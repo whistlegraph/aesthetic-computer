@@ -1,6 +1,6 @@
 import { Trampoline } from './trampoline.mjs';
 import { POOL } from './basement.mjs';
-import { bowlHeight } from './skate-bowl.mjs';
+import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
@@ -206,11 +206,28 @@ export class Match {
     }
   }
 
+  bowlChalk(p, at) {
+    if (!p.alive || this.stageScheme !== 'practice' || this.held(p.seat)?.id !== 'house-chalk-stage') return null;
+    const x = Math.round(at.x * 100) / 100, z = Math.round(at.z * 100) / 100;
+    const y = bowlHeight(x,z,this.half);
+    if (Math.hypot(x,z) > this.half || Math.abs(y-at.y) > .15) return null;
+    const dx=x-p.x, dy=y-p.y, dz=z-p.z, distance=Math.hypot(dx,dy,dz);
+    if (distance < .01 || distance > BOWL_CHALK_REACH) return null;
+    const dir = {x:dx/distance, y:dy/distance, z:dz/distance};
+    const point = bowlChalkPoint(p,dir,this.half);
+    if (!point || Math.hypot(point.x-x,point.z-z) > .06) return null;
+    const before = distance-.03;
+    const boxes = [...this.walls, ...objectBoxes(this.objects,this.tick/HZ)];
+    if (boxes.some(b => !b.slab && rayBox(p,dir,b,before) < before)) return null;
+    return {x,y,z};
+  }
   addChalk(seat, at) {
     const p = this.seats[seat]?.player;
     if (!p || Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z) > 9) return;
     const strokes = this.chalk[seat];
-    if (!this.chalking[seat] || !strokes.length) strokes.push([]);
+    const tail = strokes.at(-1)?.at(-1);
+    const gap = this.stageScheme && tail && Math.hypot(tail.x-at.x,tail.y-at.y,tail.z-at.z) > 1.0;
+    if (!this.chalking[seat] || !strokes.length || gap) strokes.push([]);
     const stroke = strokes[strokes.length - 1];
     const last = stroke[stroke.length - 1];
     if (last && Math.hypot(last.x - at.x, last.y - at.y, last.z - at.z) < 0.08) return;
@@ -387,6 +404,7 @@ export class Match {
   }
   setStageScheme(mode) {
     this.stageScheme = mode;
+    this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
     if (this.waves) this.bikes = this.bikes.filter(b => !isRideBoard(b));
     this.waveChangedAt = this.tick;
@@ -394,6 +412,7 @@ export class Match {
       const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
       if (balloon) this.balloons.release(s.player, balloon);
       delete s.player.trampoline;
+      delete s.player.trampolineBeat;
       delete s.player.balloonVault;
       delete s.drawNade;
       delete s.grab;
@@ -448,7 +467,7 @@ export class Match {
       }
       return;
     }
-    if (!c.use) return;
+    if (!c.use || it.kind === 'chalk') return;
     if (it.justGrabbed && c.repeatUse) return;
     it.justGrabbed = false;
     if (it.kind === 'shoot' && it.ammo === 0) {
@@ -772,7 +791,7 @@ export class Match {
     const facing = direction(p.yaw, p.pitch);
     let best = null, bestCost = Infinity;
     for (const it of this.items.values()) {
-      if ((it.kind !== 'shoot' && !tableNade(it)) || it.holder >= 0 || it.grab || it.spent || it.fuseAt || it.awayUntil || it.y < -0.1 ||
+      if ((it.kind !== 'shoot' && it.kind !== 'chalk' && !tableNade(it)) || it.holder >= 0 || it.grab || it.spent || it.fuseAt || it.awayUntil || it.y < -0.1 ||
           this.tick < (it.cool[p.seat] || 0) || Math.hypot(it.vx, it.vy, it.vz) >= PICKUP.slow) continue;
       const dx = it.x - p.x, dy = it.y + 0.16 - p.y, dz = it.z - p.z;
       const distance = Math.hypot(dx, dy, dz);
@@ -970,7 +989,7 @@ export class Match {
           }
       }
       // Run over it to pick it up, one item per hand (not while its fuse burns). 🦋 Wings go on the back, one bag a back, whatever is in the hand.
-      if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
+      if (this.balloons && (it.kind === 'shoot' || it.kind === 'chalk' || tableNade(it))) continue;
       if (!it.fuseAt && !it.spent && (it.stageSlot != null || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.kind === 'wings';
@@ -1192,6 +1211,7 @@ export class Match {
 
   // A departure only stops the match when it leaves one player alone.
   leave(seat) {
+    this.chalking[seat] = false;
     this.seats[seat] = null;
     this.rockets = this.rockets.filter((r) => r.owner !== seat);
     for (const it of this.items.values()) if (it.holder === seat) it.holder = -1;
@@ -1378,9 +1398,10 @@ export class Match {
         } else if (c && !c.use) s.drawNade = null;
         if (c && (c.use || c.drop || c.punch)) this.useItem(s, c);
         if (c) {
-          const drawing = !!c.chalk && this.held(p.seat)?.kind !== 'shoot';
-          if (drawing) this.addChalk(p.seat, c.chalk);
-          this.chalking[p.seat] = drawing;
+          const point = c.chalk && (this.stageScheme ? this.bowlChalk(p,c.chalk) :
+            this.held(p.seat)?.kind !== 'shoot' && c.chalk);
+          if (point) this.addChalk(p.seat, point);
+          this.chalking[p.seat] = !!point;
         }
         fire ||= !!c?.fire;
       }
@@ -1778,8 +1799,10 @@ export class Match {
   flight() {
     const loose = [...this.items.values()].filter((it) => it.holder < 0 && !(it.wearer >= 0) && !it.awayUntil &&
       (Math.abs(it.y - (it.shelf || 0)) > 0.01 || it.fuseAt || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.01));
-    if (!this.rockets.length && !this.bullets.length && !loose.length) return null;
+    const chalk = this.stageScheme && this.chalk.some(strokes => strokes.length) ? this.chalk : null;
+    if (!this.rockets.length && !this.bullets.length && !loose.length && !chalk) return null;
     return {
+      ...(chalk ? { chalk } : {}),
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
       bullets: this.bullets.map((b) => ({ x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces })),
       items: loose.map((it) => ({ id: it.id, x: it.x, y: it.y, z: it.z, vx: it.vx, vy: it.vy, vz: it.vz, spin: it.spin,
@@ -1788,6 +1811,19 @@ export class Match {
   }
   resume(kept) {
     const real = (o, keys) => !!o && keys.every((k) => Number.isFinite(o[k]));
+    if (this.stageScheme && Array.isArray(kept?.chalk)) {
+      for (const [seat, strokes] of kept.chalk.slice(0, MAX_PLAYERS).entries()) {
+        if (!Array.isArray(strokes)) continue;
+        const keptStrokes = [];
+        let left = 800;
+        for (let i=strokes.length-1; i>=0 && left; i--) {
+          if (!Array.isArray(strokes[i])) continue;
+          const points = strokes[i].slice(-left).filter(p => real(p,['x','y','z']) && Math.hypot(p.x,p.z) <= this.half);
+          if (points.length) { keptStrokes.push(points); left -= points.length; }
+        }
+        this.chalk[seat] = keptStrokes.reverse();
+      }
+    }
     for (const r of kept?.rockets || [])
       if (real(r, ['x', 'y', 'z', 'age']) && real(r.dir, ['x', 'y', 'z']))
         this.rockets.push({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, owner: -1, born: this.tick - r.age, id: ++this.eventId });

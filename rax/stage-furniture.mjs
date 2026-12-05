@@ -1,3 +1,4 @@
+import { TRAMPOLINE_STEPS, TRAMPOLINE_POSTS } from './trampoline.mjs';
 // Stage furniture is built from the same local boxes for rendering and collision.
 export const STAGE_RACK = Object.freeze({ z: -8, height: 0.92, spacing: 1.65 });
 // Just west of the centreline between the rack and balloon dispenser.
@@ -141,6 +142,7 @@ export function stageFurnitureBoxes(practice = true) {
   }
   place('schemeSwitch', buildSchemeSwitch, SCHEME_SWITCH.x, 0, SCHEME_SWITCH.z);
   if (!practice) return boxes;
+  boxes.push(...TRAMPOLINE_STEPS, ...TRAMPOLINE_POSTS);
   place('flagpole', buildFlagMast, STAGE_FLAG.x, 0, STAGE_FLAG.z);
   place('nadeTable', buildNadeTable, NADE_TABLE.x, 0, NADE_TABLE.z);
   place('rack', buildGunRack, 0, 0, STAGE_RACK.z);

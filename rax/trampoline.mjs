@@ -1,7 +1,41 @@
 // The perimeter stays pinned to the frame. Each interior node has a vertical
 // spring and shares tension with its four neighbours. Distance is in metres.
-export const TRAMPOLINE = Object.freeze({ x: 4.2, z: 4.5, half: 1.65, height: 0.72, size: 7 });
+export const TRAMPOLINE = Object.freeze({ x: 3.6, z: 3.6, half: 2.7, height: 2.55, size: 7 });
 const { x: cx, z: cz, half, height, size } = TRAMPOLINE;
+export const TRAMPOLINE_TIMING = Object.freeze({ open: 5, close: 14, release: 19 });
+const tread = 0.36,
+  rim = half + 0.22;
+export const TRAMPOLINE_STEPS = Array.from({ length: 10 }, (_, i) => {
+  const xMax = cx - half - (9 - i) * tread,
+    yMax = ((i + 1) * height) / 10;
+  return {
+    type: 'box',
+    fixture: 'trampolineStep',
+    stair: true,
+    xMin: xMax - tread,
+    xMax,
+    yMin: yMax - 0.075,
+    yMax,
+    zMin: cz - 0.5,
+    zMax: cz + 0.5,
+  };
+});
+export const TRAMPOLINE_POSTS = [-1, 1].flatMap((sx) =>
+  [-1, 1].map((sz) => {
+    const x = cx + sx * (rim - 0.15),
+      z = cz + sz * (rim - 0.15);
+    return {
+      type: 'box',
+      fixture: 'trampolinePost',
+      xMin: x - 0.06,
+      xMax: x + 0.06,
+      yMin: 0,
+      yMax: height - 0.13,
+      zMin: z - 0.06,
+      zMax: z + 0.06,
+    };
+  }),
+);
 const spacing = (2 * half) / (size - 1);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const inside = (x, z) => Math.abs(x - cx) < half && Math.abs(z - cz) < half;
@@ -113,53 +147,111 @@ export class Trampoline {
 // Contact is resolved after the body's ordinary swept movement. Capture the
 // incoming velocity before roof collision can zero it. The foot stays on the
 // cloth through compression and releases as the moving bed turns back up.
+const timing = TRAMPOLINE_TIMING;
+function releaseSpeed(impact, spring, charge, result, streak) {
+  if (result === 'start' || result === 'charged') return 9 + 5 * spring + charge * (7 + 5 * spring);
+  if (result === 'good') return impact * (0.76 + 0.17 * spring) + 3 + 2.4 * spring + Math.min(streak, 6) * 0.6;
+  if (result === 'early' || result === 'late') return impact * (0.44 + 0.17 * spring);
+  return impact * (0.55 + 0.32 * spring);
+}
+function timingOf(ticks) {
+  return ticks < timing.open ? 'compress' : ticks <= timing.close ? 'push' : 'release';
+}
 export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt) {
   delete next.trampoline;
+  delete next.trampolineBeat;
   if (!bed || !next.alive || next.bike || next.balloon || !inside(next.x, next.z)) return;
   const top = trampolineHeight(bed, next.x, next.z),
     feet = prev.y - oldEye;
-  const prior = prev.trampoline;
-  // A grounded stride crossing the perimeter steps onto the padded edge.
-  const stepOn = prev.onGround && !inside(prev.x, prev.z) && feet >= -0.03 && feet <= top + 0.03;
+  const prior = prev.trampoline,
+    last = prev.trampolineBeat;
+  const jump = !!(cmd.buttons & 1) && (cmd.jumpPressed ?? !(prev.footButtons & 1));
+  const stepOn = prev.onGround && !inside(prev.x, prev.z) && feet >= top - 0.29 && feet <= top + 0.03;
   const stood = prev.onGround && Math.abs(feet - top) < 0.015;
-  if (!prior && !stepOn && !stood && (prev.vy > 0 || feet < top - 0.07 || next.y - eye > top + 0.012)) return;
-  let impact = prior?.impact || 0,
-    ticks = (prior?.ticks || 0) + 1;
-  if (!prior) {
-    impact = clamp(-Math.min(prev.vy, next.vy), 0, 28);
-    if (impact > 0) bed.press(next.x, next.z, -Math.min(7.5, impact * 0.42) / dt);
+  if (!prior && !stepOn && !stood && (prev.vy > 0 || feet < top - 0.08 || next.y - eye > top + 0.012)) {
+    // Beneath the bed a whole upright body fits. A rising head can lift the
+    // fabric, but cannot pass through it or acquire a rider contact from below.
+    const underside = top - 0.04,
+      head = 0.18;
+    if (next.vy > 0 && prev.y + head <= underside + 0.02 && next.y + head >= underside) {
+      bed.press(next.x, next.z, Math.min(5, next.vy * 0.22) / dt);
+      next.y = underside - head;
+      next.vy = -next.vy * 0.1;
+      next.onGround = false;
+      return;
+    }
+    if (feet < top - 0.08 || next.onGround || !last) return;
+    const rising = next.vy > 0,
+      launch = last.launch || 1;
+    let { streak, result, pending } = last;
+    if (jump && !pending && !rising && feet - top < 0.25 * Math.abs(next.vy)) {
+      pending = result = 'early';
+      streak = 0;
+    } else if (jump && rising && next.vy > launch - 3.8 && last.result === 'miss') {
+      result = 'late';
+      streak = 0;
+      next.vy *= 0.78;
+    }
+    next.trampolineBeat = {
+      phase: rising ? 'rise' : 'fall',
+      progress: clamp(rising ? 1 - next.vy / launch : -next.vy / launch, 0, 1),
+      result,
+      streak,
+      launch,
+      ...(pending && { pending }),
+    };
+    return;
   }
-  const crouch = !!(cmd.buttons & 2);
-  const charge = clamp((prior?.charge || 0) + (crouch ? dt * 2 : 0), 0, 1);
+
+  let impact = prior?.impact || 0;
+  const ticks = Math.min((prior?.ticks || 0) + 1, timing.release);
+  if (!prior) {
+    impact = clamp(-Math.min(prev.vy, next.vy), 0, 42);
+    if (impact > 0) bed.press(next.x, next.z, -Math.min(8, impact * 0.42) / dt);
+  }
+  const bouncing = impact > 3,
+    phase = bouncing ? timingOf(ticks) : 'ready';
+  const crouch = !!(cmd.buttons & 2),
+    charge = clamp((prior?.charge || 0) + (crouch ? dt * 2 : 0), 0, 1);
   const spring = clamp(1 - Math.max(Math.abs(next.x - cx), Math.abs(next.z - cz)) / half, 0, 1);
-  const bounce = impact > 3 && ticks >= 6 && (top > (prior?.top ?? top) + 0.001 || ticks >= 16);
-  const jump = !!(cmd.buttons & 1) && (cmd.jumpPressed ?? !prev.trampoline?.jump);
-  const pump = !!prior && !crouch && !cmd.noInput && charge > 0.12;
-  // One landing also lifts a settled neighbour when the cloth beneath their
-  // feet rebounds faster than they can follow it under their own weight.
+  const pump = prior && !bouncing && !crouch && !cmd.noInput && charge > 0.12;
+  let press = prior?.press || (!prior && last?.pending) || null;
+  if (jump && bouncing && !press) {
+    const cue = prior ? timingOf(prior.ticks) : phase;
+    press = cue === 'push' ? 'good' : cue === 'compress' ? 'early' : 'late';
+  }
+  let streak = press === 'early' || press === 'late' ? 0 : last?.streak || 0,
+    result = press || last?.result || null;
   const clothSpeed = prior ? (top - prior.top) / dt : 0;
-  const sharedLift = prior && prior.ticks >= 6 && !impact && clothSpeed > 1.65;
+  const sharedLift = prior && !bouncing && prior.ticks >= 6 && clothSpeed > 1.65;
   next.y = top + eye;
-  if (bounce || jump || pump || sharedLift) {
-    const assisted = jump || pump || (bounce && cmd.buttons & 1);
-    const returned = impact * (0.48 + 0.43 * spring);
-    const kick = assisted
-      ? 8 + 4 * spring + charge * (7 + 5 * spring) + returned * 0.36
-      : sharedLift
+  if ((bouncing && ticks >= timing.release) || (!bouncing && (jump || pump || sharedLift))) {
+    result = bouncing
+      ? press || 'miss'
+      : sharedLift && !jump && !pump
+        ? 'miss'
+        : charge > 0.12
+          ? 'charged'
+          : 'start';
+    streak = result === 'good' ? streak + 1 : 0;
+    const kick =
+      sharedLift && !bouncing && !jump && !pump
         ? clothSpeed * 1.15
-        : returned;
-    next.vy = clamp(kick, 1, 26);
+        : releaseSpeed(impact, spring, charge, result, streak);
+    next.vy = clamp(kick, 1, 36);
     next.onGround = false;
     bed.press(next.x, next.z, (-next.vy * 0.16) / dt);
+    next.trampolineBeat = { phase: 'rise', progress: 0, result, streak, launch: next.vy };
     return;
   }
   next.vy = 0;
   next.onGround = true;
-  next.trampoline = {
-    impact: impact > 3 ? impact : 0,
-    ticks: Math.min(ticks, 16),
-    charge,
-    jump: !!(cmd.buttons & 1),
-    top,
+  next.trampoline = { impact: bouncing ? impact : 0, ticks, charge, top, ...(press && { press }) };
+  next.trampolineBeat = {
+    phase,
+    progress: bouncing ? ticks / timing.release : 0,
+    result,
+    streak,
+    launch: last?.launch || 0,
   };
 }

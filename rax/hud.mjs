@@ -18,20 +18,29 @@ export function joinCode(url, correction = ErrorCorrectLevel.M) {
   }
 }
 
-const QR_MARGIN = 1; // modules, included in drawing and hit testing (one, not two: a tighter white border, 2026-12-03, @jeffrey; on the dark HUD one module of white is quiet zone enough for a phone)
+const QR_MARGIN = 1; // Compact codes carried by world tags.
 export function compactQr(cells, cssPerUnit, deviceScale = 1) {
   const pitch = Math.max(1, Math.ceil(Math.max(1, 3 / deviceScale) / cssPerUnit));
   return { module: pitch, size: (cells.length + 2 * QR_MARGIN) * pitch };
 }
 
-export function drawQr(rect, cells, left, top, { module, size }) {
+// The room's corner patch is read from across the room. Keep a full four-module quiet zone inside its frame.
+export function joinPatchQr(cells, cssPerUnit, deviceScale, width, height) {
+  const margin = 4, across = cells.length + 2 * margin;
+  const preferred = Math.max(1, Math.ceil(3.25 / (deviceScale * cssPerUnit)));
+  const available = Math.min(width * .4, height * .36);
+  const module = Math.min(preferred, Math.max(1, Math.floor(available / across)));
+  return { module, margin, size: across * module };
+}
+
+export function drawQr(rect, cells, left, top, { module, size, margin = QR_MARGIN }) {
   rect(left, top - size, 0.000002, size, size, 0xffffff);
   cells.forEach((row, y) => {
     for (let col = 0; col < row.length;) {
       if (!row[col]) { col++; continue; }
       const start = col++;
       while (col < row.length && row[col]) col++;
-      rect(left + (start + QR_MARGIN) * module, top - (y + QR_MARGIN + 1) * module,
+      rect(left + (start + margin) * module, top - (y + margin + 1) * module,
         0, (col - start) * module, module, 0x000000);
     }
   });

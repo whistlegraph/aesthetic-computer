@@ -1,3 +1,4 @@
+import { bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { Trampoline, sampleTrampoline } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { boardObject } from './board-models.mjs';
@@ -857,7 +858,7 @@ function chooseThird(value) {
 }
 let chalkStrokes = [[], []],
   chalkVersion = 0,
-  chalkLocal = [],
+  chalkLocal = [], chalkPointer = null, chalkEdges = [],
   // Draw mode inside a build: { text, target } while you chalk the shape.
   chalkMode = null,
   aimMouse = false; // 🖱️ the right button is down with the mouse taken: the lens closes as Z closes it (2026-11-29: it drew chalk, and every shooter read for INPUT.md aims on it; chalk keeps C, and the trigger in its own mode)
@@ -3185,8 +3186,40 @@ canvas.addEventListener('paste', (e) => {
   prompt.insert(e.clipboardData?.getData('text') || '');
 });
 // Keyboard Enter, the controller's X and the ring's centre all land here.
-// Where chalk lands: the aimed surface, or 3 m ahead in the air.
+function canMarkBowl() {
+  return practiceHere() && heldKind() === 'chalk' && seat >= 0 && player?.alive && !player.bike &&
+    sheetOpen && !down && !away && !typing() && !radial.open && !wristControls() && !dock && !replay;
+}
+// Pick through the active camera, then verify the point is reachable from the body.
+function markOnBowl(pointer) {
+  const eye = view.aimOrigin(), ray = pointer ? view.aimRay(pointer.x, pointer.y) : view.aimForward();
+  if (!eye || !ray) return null;
+  const hit = bowlRay(eye, ray, Math.hypot(eye.x-player.x,eye.y-player.y,eye.z-player.z) + BOWL_CHALK_REACH, half());
+  if (!hit || hit.normal.y <= 0) return null;
+  const at = along(eye, ray, hit.t);
+  const dx=at.x-player.x, dy=at.y-player.y, dz=at.z-player.z, distance=Math.hypot(dx,dy,dz);
+  if (distance < .01 || distance > BOWL_CHALK_REACH) return null;
+  const dir={x:dx/distance,y:dy/distance,z:dz/distance};
+  const reachable=bowlChalkPoint(player,dir,half());
+  if (!reachable || Math.hypot(reachable.x-at.x,reachable.z-at.z) > .06) return null;
+  const blockers=[...fixedBoxes(), ...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)];
+  if (blockers.some(b => !b.slab && (rayBox(player,dir,b,distance) < distance-.03 || rayBox(eye,ray,b,hit.t) < hit.t-.03))) return null;
+  return reachable;
+}
+function releaseChalkPointer(id) {
+  if (!chalkPointer || chalkPointer.id !== id) return false;
+  chalkPointer = null;
+  chalkEdges.push(null);
+  return true;
+}
+// The build tool can also sketch freely in space when enabled.
 function chalkPoint() {
+  if (canMarkBowl()) {
+    if (chalkEdges.length) return chalkEdges.shift();
+    if (chalkPointer || mouseFiring || gamepad?.triggerHeld) return markOnBowl(chalkPointer);
+    return null;
+  }
+  chalkPointer=null; chalkEdges.length=0;
   if (!CHALK || heldKind() === 'shoot') return null;
   const held = ((chalkMode && gamepad?.triggerHeld) || keys.has('KeyC')) && seat >= 0 && !prompt.open;
   if (!held || !player) return null;
@@ -3786,6 +3819,13 @@ canvas.addEventListener('pointerdown', (e) => {
     void sfx.wake();
     return;
   }
+  if (canMarkBowl() && !chalkPointer) {
+    chalkPointer = {id:e.pointerId,x:e.offsetX,y:e.offsetY};
+    chalkEdges.push(markOnBowl(chalkPointer));
+    captureFinger(e.pointerId);
+    tapWalk = tapShot = null;
+    return;
+  }
   captureFinger(e.pointerId);
   const first = !touch.active;
   // 🔫 A third finger, while one walks and one looks, is the trigger: it uses what is in the hand, and holds a gun firing. So is a finger on the gun's own card. It is neither of the two that walk and look.
@@ -3800,6 +3840,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (first) void capture();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (chalkPointer?.id === e.pointerId) { chalkPointer.x=e.offsetX; chalkPointer.y=e.offsetY; inputAt=performance.now(); return; }
   if (sightDrag?.id === e.pointerId) {
     if (Math.hypot(e.offsetX - sightDrag.startX, e.offsetY - sightDrag.startY) > 4) sightDrag.moved = true;
     sightX = clamp((e.offsetX + sightDrag.dx) / canvas.clientWidth, 0, 1);
@@ -3833,6 +3874,7 @@ function enablePhoneLook() {
 }
 canvas.addEventListener('touchend', enablePhoneLook, { passive: true });
 canvas.addEventListener('pointerup', (e) => {
+  if (releaseChalkPointer(e.pointerId)) return;
   if (sightDrag?.id === e.pointerId) {
     const tap = !sightDrag.moved && freeSight(), previous = lastSightTap;
     sightDrag = null;
@@ -3871,6 +3913,7 @@ canvas.addEventListener('pointerup', (e) => {
   fingerSound(had);
 });
 canvas.addEventListener('pointercancel', (e) => {
+  if (releaseChalkPointer(e.pointerId)) return;
   if (e.pointerId === reelPointer) { endReelPointer('ui:cancel-interactions'); return; }
   if (headsetTap?.id === e.pointerId) headsetTap = null;
   if (!touchy(e)) return;
@@ -3881,8 +3924,9 @@ canvas.addEventListener('pointercancel', (e) => {
   fingerSound(had);
   if (held?.code) pressKey('keyup', held.code, held.key);
 });
-canvas.addEventListener('lostpointercapture', e => { if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
+canvas.addEventListener('lostpointercapture', e => { releaseChalkPointer(e.pointerId); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  chalkPointer = null; chalkEdges.length = 0; chalkLocal = [];
   nadeGrip = null;
   sightDrag = null; sightClick = false; lastSightTap = null;
   endReelPointer('ui:cancel-interactions');
@@ -4332,7 +4376,8 @@ document.addEventListener('mousedown', (e) => {
   if (seat >= 0 && locked() && e.button === 0 && (holding() || room === STAGE)) {
     e.preventDefault();
     mouseFiring = !!holding();
-    useQueued = true;
+    if (canMarkBowl()) chalkEdges.push(markOnBowl(null));
+    else useQueued = true;
     return;
   }
   // A click no longer opens the build prompt (jeffrey, 2026-11-08): Enter,
@@ -4625,7 +4670,11 @@ function stepXRStops(xr) {
   xr.nextView = stops[(Math.min(xrStop, stops.length - 1) + 1) % stops.length].label; // (the slate's foot says it: view.mjs)
 }
 let windAt = 0, windYaw = 0, windPitch = 0, windTurn = 0; // 🌬️ (the head's turning, lately, for the air's sound)
-addEventListener('mouseup', (e) => { if (e.button === 0) mouseFiring = false; });
+addEventListener('mouseup', (e) => {
+  if (e.button !== 0) return;
+  if (mouseFiring && canMarkBowl()) chalkEdges.push(null);
+  mouseFiring = false;
+});
 addEventListener('blur', () => { wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
 let safetyAt = -Infinity, safetyHeld = false;
@@ -5603,7 +5652,7 @@ function step(now, xr) {
   }
   // Walking through chalk dusts it: the points within reach fall as motes
   // here at once, and the server cuts the strokes for everyone.
-  if (player && seat >= 0 && now - dustedAt > 120 && Math.hypot(player.vx || 0, player.vz || 0) > 0.5) {
+  if (CHALK && !practiceHere() && player && seat >= 0 && now - dustedAt > 120 && Math.hypot(player.vx || 0, player.vz || 0) > 0.5) {
     let fell = 0;
     chalkStrokes.forEach((strokes, s) => {
       (strokes || []).forEach((stroke) => {
@@ -6335,8 +6384,13 @@ function step(now, xr) {
       drop: dropQueued,
       chalk: (() => {
         const at = chalkPoint();
-        if (at) chalkLocal.push(at);
-        else chalkLocal = [];
+        if (at) {
+          const last = chalkLocal.at(-1);
+          const gap = last ? Math.hypot(at.x-last.x, at.y-last.y, at.z-last.z) : 0;
+          if (practiceHere() && gap > 1) chalkLocal = [];
+          if (!last || gap >= .04) chalkLocal.push(at);
+          if (chalkLocal.length > 800) chalkLocal.shift();
+        } else if (chalkLocal.length) chalkLocal = [];
         return at;
       })(),
       bike: bikeQueued && !!vehicleAction(), // 🛵 (on foot: only beside a free bike, as the room judges it)
@@ -7030,7 +7084,7 @@ function step(now, xr) {
     field: groundsOf(room),
     home: home && home.room === room ? home.lot : null,
     floorAim: focusObject || !sheetOpen || scheme()?.hud?.aim === false ? null : floorAim,
-    chalk: CHALK ? chalkStrokes : [],
+    chalk: (practiceHere() || CHALK) ? chalkStrokes : [],
     chalkVersion,
     chalkLocal,
     chalkMode,

@@ -6,7 +6,7 @@
 //   #  the symbol's own colour, handed in where it is drawn
 //   o  white     k  dark     r  red     b  blue     y  yellow     g  grey
 // Add one by drawing it here. Nothing else needs to know its name.
-export const SYMBOL_INKS = { o: 0xffffff, k: 0x10131c, r: 0xff5a5f, b: 0x3b6cff, y: 0xffe066, g: 0x8b90a0, w: 0x966034, p: 0xff78c8, c: 0x41f8f9 }; // (w: a shotgun's wood; p: an SMG's stripe)
+export const SYMBOL_INKS = { o: 0xffffff, k: 0x10131c, r: 0xff5a5f, b: 0x3b6cff, y: 0xffe066, g: 0x8b90a0, w: 0x966034, p: 0xff78c8, c: 0x41f8f9, t: 0x287592, a: 0xf2a34c, m: 0xc34e77, n: 0x343451, l: 0xafeee4 }; // (w: a shotgun's wood; p: an SMG's stripe)
 export const SYMBOLS = {
   // a gun, from its side: to be taken up
   gun: ['........', '#######g', '#######.', '.##k#...', '.##.....', '.##.....', '........', '........'],
@@ -16,7 +16,8 @@ export const SYMBOLS = {
   railgun: ['............', 'gg######gggg', '##cccccccccc', '..######gggg', '..##........', '.##.........', '............', '............'],
   shotgun: ['............', 'ww########gg', 'www#######..', '.www..ww....', '..ww..ww....', '...w........', '............', '............'],
   // Twin rotors, camera light and landing feet, seen from the front.
-  drone: ['###..###', '.g....g.', '.goooog.', '..o##o..', '..oppo..', '..g..g..', '.gg..gg.', '........'],
+  drone: ['##t...t##', '.t.....t.', '.ltt#ttt.', '..talltt.', '..natont.', '..nmmtn..', '.tt...tt.'],
+  camera: ['.llt.llt.', '.tnt.tnt.', '#ttttt..l', '#ttaat.lt', 'tnnmatt#t', 'tnnmmn.nt', '.nnnnn...'],
   // a head, jaw open: what comes out of the tower
   head: ['.######.', '########', '#ok##ok#', '########', '##kkkk##', '#okokok#', '.#kkkk#.', '..####..'],
   // a glass with its sand run half through: wait

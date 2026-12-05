@@ -17,6 +17,7 @@
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 
+import { reflectionSize } from './marble-mirror.mjs';
 import { marbleNormalShader } from './skate-bowl.mjs';
 import { cloudShader } from './smoke.mjs';
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
@@ -53,6 +54,7 @@ uniform bool asleep;
 uniform vec4 portalHead, portalFoot, portalMap;
 uniform int roof;
 uniform bool mirrorReady;
+uniform sampler2D mirrorPicture;
 uniform vec3 zenith;
 uniform sampler2DArray pictures;
 uniform vec2 scales[${TEXTURE_LAYERS}];
@@ -154,7 +156,7 @@ void main() {
         vec3 v = reflect(reflected, up);
         vec2 p = v.xy / max(.001,v.z) * scale + shift;
         float coverage = smoothstep(0.,.075,1.-max(abs(p.x),abs(p.y))) * step(.001,v.z);
-        vec3 scene = textureLod(pictures, vec3(clamp(p*.5+.5,.002,.998), float(${TEXTURE_LAYERS - 3})), 0.).rgb;
+        vec3 scene = textureLod(mirrorPicture, clamp(p*.5+.5,0.,1.), 0.).rgb;
         skyColor = mix(skyColor,scene,coverage);
         fresnel = mix(fresnel,.54+.28*pow(1.-height,3.),coverage);
       }
@@ -571,7 +573,7 @@ export class LensScene3DGL {
     const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
@@ -605,6 +607,13 @@ export class LensScene3DGL {
     this.noArray = gl.createVertexArray(); // (the lens's triangle is made from its corners' numbers)
     gl.bindVertexArray(null);
     // 🖼️ The pictures laid on shapes: one array of square layers.
+    this.mirrorTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,this.mirrorTexture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     this.pictures = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.pictures);
     gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_LAYERS);
@@ -688,17 +697,25 @@ export class LensScene3DGL {
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error('WebGL 2 picture incomplete');
     });
   }
-  replayTarget() {
+  replayTarget({mirror = false} = {}) {
     const target = Object.create(this), { gl } = this;
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
     target.scene = replayScene(this.scene);
     target.layers = [{}, {}];
     target.outputFrame = gl.createFramebuffer();
     return {
-      scene: target.scene, flipY: true,
+      scene: target.scene, size: target.canvas, flipY: true,
       present: (frame, layer) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, target.outputFrame);
-        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.pictures, 0, layer);
+        if (mirror) {
+          const [width,height] = reflectionSize(this.canvas.width,this.canvas.height);
+          if (width !== target.canvas.width || height !== target.canvas.height) {
+            gl.bindTexture(gl.TEXTURE_2D,this.mirrorTexture);
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+            Object.assign(target.canvas,{width,height});
+          }
+          gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.mirrorTexture,0);
+        } else gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.pictures, 0, layer);
         target.scalesDirty = this.scalesDirty;
         target.present(frame);
       },
@@ -733,6 +750,11 @@ export class LensScene3DGL {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.pictures);
     gl.useProgram(this.worldProgram.made);
     gl.uniform1i(this.worldProgram.at.pictures, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,this.mirrorTexture);
+    gl.bindSampler(1,this.sampler);
+    gl.uniform1i(this.worldProgram.at.mirrorPicture,1);
+    gl.activeTexture(gl.TEXTURE0);
     if (this.scalesDirty) { gl.uniform2fv(this.worldProgram.at.scales, this.scaleData); this.scalesDirty = false; }
     // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = this.worldProgram.at;
@@ -867,6 +889,7 @@ export class LensScene3DGL {
     for (const { resolve } of this.fences) resolve();
     this.fences = [];
     this.releaseLayers();
+    gl.deleteTexture(this.mirrorTexture);
     gl.deleteTexture(this.pictures);
     for (const buffer of [this.buffer, this.uvBuffer, this.cover]) gl.deleteBuffer(buffer);
     gl.getExtension('WEBGL_lose_context')?.loseContext();

@@ -13,6 +13,7 @@
 // world (z below -0.5 in the stream; project.mjs `under`).
 export { unlens, lensWide } from './planet.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
+import { reflectionSize } from './marble-mirror.mjs';
 import { marbleNormalShader } from './skate-bowl.mjs';
 import { cloudShader } from './smoke.mjs';
 const MASK = 'rgba8unorm'; // 📺 the screens' mask: 1 on a screen's pixel, 0 elsewhere; 🌫️ and beside it how near the pixel's surface is (the root of half of 1/z: 0 is far off, 1 half a metre)
@@ -31,6 +32,7 @@ struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
 struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(3) var<uniform> scales: Scales;
+@group(0) @binding(4) var mirrorPicture: texture_2d<f32>;
 struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f, @location(3) edge: vec3f }
 @vertex fn vertex(@builtin(vertex_index) id: u32, @location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
   var out: Vertex;
@@ -161,7 +163,7 @@ ${cloudShader(true)}
         let v = reflect(reflected, layer.up);
         let p = v.xy / max(.001,v.z) * layer.scale + vec2f(layer.shiftX,layer.shiftY);
         let coverage = smoothstep(0.,.075,1.-max(abs(p.x),abs(p.y))) * step(.001,v.z);
-        let scene = textureSampleLevel(pictures, pixel, clamp(p*vec2f(.5,-.5)+.5, vec2f(.002), vec2f(.998)), ${TEXTURE_LAYERS - 3}, 0.).rgb;
+        let scene = textureSampleLevel(mirrorPicture, pixel, clamp(p*vec2f(.5,-.5)+.5, vec2f(0.), vec2f(1.)), 0.).rgb;
         environment = mix(skyColor, scene, coverage);
         polish = mix(fresnel, .54 + .28 * pow(1.-height, 3.), coverage);
       }
@@ -699,17 +701,23 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.pictures = device.createTexture({ size: [TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_LAYERS], format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
     this.picturesView = this.pictures.createView({ dimension: '2d-array' });
+    this.noMirror = this.pictures.createView({dimension:'2d',baseArrayLayer:0,arrayLayerCount:1});
     this.scaleData = new Float32Array(TEXTURE_LAYERS * 4).fill(1);
     this.scaleBuffer = device.createBuffer({ size: this.scaleData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.scalesDirty = true;
     this.allocateLayers();
   }
   allocateLayers() {
-    const { device, worldPipe, markPipe, solidPipe } = this;
+    const { device } = this;
     // Two pictures of the world: the whole of it, and its middle larger.
     this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.bindWorldLayers();
+  }
+  bindWorldLayers() {
+    const {device,worldPipe,markPipe,solidPipe} = this;
+    const mirror = !this.isReplayTarget && this.mirrorView || this.noMirror;
     for (const layer of this.layers) {
-      const pictured = [{ binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
+      const pictured = [{binding:4,resource:mirror}, { binding: 1, resource: this.pixel }, { binding: 2, resource: this.picturesView }, { binding: 3, resource: { buffer: this.scaleBuffer } }];
       layer.world = device.createBindGroup({ layout: worldPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] });
       layer.mark = markPipe ? device.createBindGroup({ layout: markPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }] }) : null;
       layer.solid = solidPipe ? device.createBindGroup({ layout: solidPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: layer.zoom } }, ...pictured] }) : null;
@@ -728,7 +736,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     camera.allocateCamera();
     return camera;
   }
-  replayTarget() {
+  replayTarget({mirror = false} = {}) {
     // Share material textures, pipelines and upload buffers. Each pass submits
     // before the main view writes its geometry, including in split screen.
     const target = Object.create(this);
@@ -741,8 +749,20 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     target.allocateLayers();
     return {
       scene: target.scene,
+      size: target.canvas,
       present: (frame, layer) => {
-        target.outputView = views[layer] ??= this.pictures.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 });
+        if (mirror) {
+          const [width,height] = reflectionSize(this.canvas.width,this.canvas.height);
+          if (!this.mirrorTexture || width !== target.canvas.width || height !== target.canvas.height) {
+            this.mirrorTexture?.destroy();
+            this.mirrorTexture = this.device.createTexture({size:[width,height],format:'rgba8unorm',
+              usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING});
+            this.mirrorView = this.mirrorTexture.createView();
+            this.bindWorldLayers();
+            target.resize(width,height);
+          }
+          target.outputView = this.mirrorView;
+        } else target.outputView = views[layer] ??= this.pictures.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 });
         target.scalesDirty = this.scalesDirty;
         LensScene3D.prototype.present.call(target, { ...frame, worldOnly: true });
       },
@@ -857,6 +877,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     return width * height * 4;
   }
   releaseCamera() {
+    this.mirrorTexture?.destroy();
     this.pictures.destroy();
     this.scaleBuffer.destroy();
     this.releaseLayers();

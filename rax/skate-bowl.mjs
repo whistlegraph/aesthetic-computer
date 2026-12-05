@@ -1,5 +1,6 @@
 // Cross-section of the round rooftop. The flat court and coping meet the same
 // conical bands used by the renderer, wheel contact and ray intersection.
+export const BOWL_SIDES = 96;
 const court = 10.3, bankWidth = 3.3, lipHeight = 2.1, lipAngle = 1.25;
 const profile = [[0, 0]];
 for (let i = 0; i <= 8; i++) {
@@ -74,4 +75,13 @@ export function bowlRay(o, d, max, half) {
     }
   }
   return best;
+}
+
+
+export const BOWL_CHALK_REACH = 4.5;
+export function bowlChalkPoint(origin, dir, half) {
+  const hit = bowlRay(origin, dir, BOWL_CHALK_REACH, half);
+  if (!hit || hit.normal.y <= 0) return null;
+  const x = origin.x + dir.x * hit.t, z = origin.z + dir.z * hit.t;
+  return { x, y: bowlHeight(x,z,half), z };
 }

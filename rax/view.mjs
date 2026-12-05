@@ -1,14 +1,15 @@
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { BOARD_ASSETS, boardMeshes } from './board-models.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
-import { bowlHeight, bowlRings } from './skate-bowl.mjs';
+import { BOWL_SIDES, bowlHeight, bowlRings } from './skate-bowl.mjs';
+import { drawBowlStroke } from './bowl-chalk.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
 import { wavePlatforms, wavePlatformTop, buildSchemeSwitch, SCHEME_SWITCH, buildFlagMast, buildRadioTable, buildGunRack, buildNadeTable, NADE_TABLE, NADE_SLOTS, nadeSlotX, tableNade, STAGE_GUN_NAMES, rackSlotX } from './stage-furniture.mjs';
 import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
 import { TRAMPOLINE } from './trampoline.mjs';
-import { drawTrampoline, trampolineShadow } from './trampoline-props.mjs';
+import { drawTrampoline, trampolineShadow, bounceCue, bounceChart } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -66,7 +67,7 @@ import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs'
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
-import { heldControlHints, joinCode, compactQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { unifontLine } from './unifont.mjs';
@@ -432,10 +433,14 @@ import {
   HZ, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
+const identitySprite = name => {
+  const pixels = [];
+  symbolSquares(name, 0x7fd4ff, (x, y, ink) => pixels.push([x, y, 1, 1, ink]));
+  return pixels;
+};
 const identityIcons = {
-  cinematic: [[0,2,6,5,PAPER],[1,0,2,2,PAPER],[4,0,2,2,PAPER],[6,3,1,2,PAPER],[7,2,2,4,PAPER]],
-  spectator: [[0,0,3,1,0x7fd4ff],[6,0,3,1,0x7fd4ff],[1,1,1,2,PAPER],[7,1,1,2,PAPER],
-    [1,3,7,2,PAPER],[3,4,3,1,0xff6b9d],[1,5,1,2,PAPER],[7,5,1,2,PAPER]],
+  cinematic: identitySprite('camera'),
+  spectator: identitySprite('drone'),
   agent: [[2,0,3,1,0x46c85a],[3,1,1,1,0x46c85a],[1,2,5,1,0xb44887],[0,3,7,3,0xb44887],
     [1,6,5,1,0x782c5c],[1,4,1,1,PAPER],[5,4,1,1,PAPER]],
 };
@@ -564,8 +569,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const screenBounds = projector.screenBounds = new Float32Array(4);
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
-  const mirrorLayer = stampLayer - 1;
-  const textures = createTextures({ host, layers: mirrorLayer, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const textures = createTextures({ host, layers: stampLayer, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const cloudBed = createCloudBed(model);
   textures.register('cloudbed',cloudTexture);
   textures.register('cloudhaze',cloudHazeTexture);
@@ -867,7 +871,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // centimetre under the floor it z-fought from any distance.)
       // (A platform's floor is one piece, edge to edge; a walled room's is the cellar's ceiling, with its stair hole.)
       const disc = !walled && PLAIN_ROOF && W === STAGE_HALF;
-      const sides = bowl ? 96 : 48;
+      const sides = bowl ? BOWL_SIDES : 48;
       const rim = (k,r=W) => [Math.sin(k*2*Math.PI/sides)*r,Math.cos(k*2*Math.PI/sides)*r];
       if (disc) {
         const rings = bowl ? [...new Set([0,...bowlRings(W),W])].sort((a,b)=>a-b) : [0,W];
@@ -2042,7 +2046,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const objectModels = new WeakMap(),
     previewModels = new Map();
   let promptKey, promptModel;
-  const trickNotice = {};
+  const trickNotice = {}, bounceMemory = {};
   let presenceKey, presenceModel;
   let clockSecond, clockText, clockTime, clockDate;
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
@@ -3431,6 +3435,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     floorAim = null,
     chalk = [],
     chalkLocal = [],
+    chalkLocalContinues = false,
     chalkMode = null,
     face = null,
     owner,
@@ -4440,7 +4445,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     mirrorDrawing = mirrorVisible;
     if (mirrorDrawing) {
       if (!mirrorSurface) {
-        mirrorSurface = host.replayTarget();
+        mirrorSurface = host.replayTarget({mirror:true});
         mirrorView = new Projector(mirrorSurface.scene);
         mirrorView.textures = key => textures.resolve(key);
       }
@@ -4738,7 +4743,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             hy = gunYaw; hp = gunPitch;
           } else if (it.holder === seat) gunYaw = null;
           // 🎯 The zoom is the gun brought up to the eye (2026-11-29, @jeffrey: "can our zoom also be the ADS, where the gun moves up"): as the lens closes the thing in hand comes from the hip, low and to the right, up and across to under the line of sight, stops trailing the look and stops riding the walk. It goes by the zoom's own amount, so a slow scroll is a slow raise, and it fires the same wherever it is on the way.
-          const sights = own ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = sights * sights * (3 - 2 * sights);
+          const sights = own && object.item !== 'chalk' ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = sights * sights * (3 - 2 * sights);
           if (ads > 0) { hy += (((holder.yaw - hy + 540) % 360) - 180) * ads; hp += (holder.pitch - hp) * ads; }
           const f = direction(hy, hp), r = direction(hy - 90), aside = 0.3 * (1 - ads), sightLow = ads > 0 && object.geometry?.format === OBJECT_FORMAT ? Math.min(0.5, topOfModel(sourceFrame(object.geometry, worldTime).vertices) + 0.045) : ADS_LOW, low = 0.55 - (0.55 - sightLow) * ads, bob = own ? (bobUp * 0.6 - Math.abs(bobSide) * 0.25) * (1 - Math.max(ads, bobCalm)) : 0;
           at = {
@@ -4759,6 +4764,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
         }
+        if (object.item === 'chalk') {
+          if (!holder) yaw -= .46;
+          else if (it.holder === seat && !third && !xr) {
+            // Hold the stick above the fingertips, in view even looking straight down.
+            const f = projector.forward, r = projector.right, u = projector.up;
+            at = { x:eye.x+.59*f[0]+.23*r[0]-.19*u[0],
+              y:eye.y+.59*f[1]+.23*r[1]-.19*u[1], z:eye.z+.59*f[2]+.23*r[2]-.19*u[2] };
+            // See the worn nib and the sleeve across the palm, including on a near-vertical surface ray.
+            const axis = f.map((v,k) => .36*v - .79*r[k] + .19*u[k]);
+            yaw = Math.atan2(axis[0],axis[2]);
+            pitch = -Math.atan2(axis[1],Math.hypot(axis[0],axis[2]));
+          } else if (holder) pitch += .26;
+        }
         if (holder && tableNade(object)) {
           const pull = it.holder === seat ? nadeDraw : it.pull;
           if (pull != null) {
@@ -4769,7 +4787,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pitch -= .55 * pull;
           }
         }
-        if (object.item === 'shoot' || tableNade(object)) {
+        if (object.item === 'shoot' || object.item === 'chalk' || tableNade(object)) {
           if (object.item === 'shoot' && gunLock && it.holder === seat && !xr) {
             const dx = gunLock.x-at.x, dy = gunLock.y-at.y, dz = gunLock.z-at.z;
             yaw = Math.atan2(dx,dz);
@@ -4798,6 +4816,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             gripOf.set(carry.hand, grip);
           }
         } else if (holder) gripOf.set(it.holder, { ...at, reach: 1 });
+        if (object.item === 'chalk') {
+          const made = filmSource(object.geometry, worldTime);
+          draw(made,at.x,at.y,at.z,yaw,pitch,.8);
+          continue;
+        }
         if ((holder || it.spin || object.item === 'shoot' || tableNade(object)) && object.geometry.format === OBJECT_FORMAT) {
           // Animation moves the corners while their texture coordinates stay on the material.
           // sourceFrame reuses its vertex buffer, so sample the rest pose before the live pose.
@@ -5734,7 +5757,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (mirrorDrawing) {
       mirrorDrawing = false;
-      mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } }, mirrorLayer);
+      mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
       mirrorAt = now;
       mirrorReady = true;
     }
@@ -5783,7 +5806,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const named = (o) => (o.code ? `$${o.code}` : o.geometry.name);
       const verb = holding ? { shoot: 'shoot', poke: 'poke', throw: 'throw' }[holding.item] : null;
       const carry = holding && !docked && !deckIn && !wristPreview
-        ? pad
+        ? holding.item === 'chalk'
+          ? pad ? 'hold [RT] to draw' : input === 'touch' || freeCursor ? 'drag on the bowl to draw' : 'hold click to draw'
+          : pad
           ? `[RT] ${verb} / hold [X] drop`
           : input === 'touch'
             ? null
@@ -5905,7 +5930,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const learning = now - (seatedAt ?? now) < INTRO_MS;
       const movement = movingLines(input, tried);
       const footLines = learning ? (still || !movement.length ? introLines(input) : movement) : [];
-      introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.bike && me?.alive && !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
+      introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.bike && !me?.trampolineBeat && me?.alive && !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
         ? footLines.map((line) => colourRow(hintSpans(line, THEME.text))) : null;
       const rows = bare
         ? []
@@ -6477,7 +6502,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const nearWheel = input === 'touch' && seat >= 0 && me?.alive && !me.bike && boardable(bikes.filter(isRideBoard), me);
     const rideHint = nearWheel ? 'tap board to ride'
       : nearOwnBike && (freeCursor ? 'click bike to ride' : 'tap bike to ride');
-    const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch ? rideHint || gestureHint : null;
+    const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
+      ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     if (touch && input === 'touch' && me && !wristIn && !deckIn && !bare && !radial && !prompt?.open && (touch.scheme === 'tap' ? !!tapSay : !(touch.stick && touch.look))) {
       const { unit } = hud, say = tapSay || (touch.stick ? '2nd finger looks' : 'drag to move');
       const m = model(({ rect: worldRect, text }) => {
@@ -6939,7 +6965,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const login = showPair && joinCode(pair.url, ErrorCorrectLevel.L);
       if (login || (!codeAt && !others.length && self && !scheme)) {
         const matrix = login || inviteCode;
-        const metrics = compactQr(matrix, pixelScale, devicePixelRatio);
+        const metrics = joinPatchQr(matrix, pixelScale, devicePixelRatio, W, H);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const addressRow = login && pair.address ? '/' + pair.address : '';
         const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
@@ -6964,10 +6990,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const pairSpacing = Math.min(unit, spareWidth - 3 * digitSpacing);
         const addressWidth = addressColumns * addressUnit + 3 * digitSpacing + pairSpacing;
         const addressHeight = addressRow ? Math.ceil(8 * addressUnit) + 4 * unit : 0;
-        const captionH = (firstRowH + (checkRow ? 10 : 0)) * unit + addressHeight;
-        const captionW = brand ? brand.w * unit : smallWidth(caption) * unit;
-        const width = Math.max(metrics.size, 2 * unit + Math.max(captionW, smallWidth(addressRow || '') * unit, smallWidth(checkRow || '') * unit));
-        const height = metrics.size + captionH;
+        const checkLines = [];
+        if (checkRow) {
+          let line = '';
+          for (const ch of checkRow) {
+            if (line && smallWidth(line + ch) * unit > metrics.size - 2 * unit) {
+              checkLines.push(line.trimEnd()); line = '';
+            }
+            line += ch;
+          }
+          if (line.trim()) checkLines.push(line.trim());
+        }
+        const captionH = (firstRowH + 10 * checkLines.length + 1) * unit + addressHeight;
+        const width = metrics.size + 2 * unit, height = unit + metrics.size + captionH;
         const slot = (w, h) => placeMarker(W, H, { x: W - hud.safeX - w, y: chartTop, w, h }, qrObstacles, 2 * unit);
         const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
@@ -6981,14 +7016,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
-            const captionTop = top - (fits ? metrics.size : 0);
+            const captionTop = top - (fits ? metrics.size + unit : 0);
             const backing = model(({ quad }) => {
               const x0 = -left, x1 = -(left + at.w), bottom = captionTop - captionH, z = .000004;
               quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop, z], [x1, captionTop, z],
                 [0x22102f, 0x22102f, 0x203850, 0x203850]);
             });
             const mesh = model(({ rect, small }) => {
-              if (fits) drawQr(flip(rect), matrix, left + Math.floor((at.w - metrics.size) / 2), top, metrics);
+              const paint = flip(rect), bottom = captionTop - captionH;
+              paint(left, bottom, .000003, unit, top - bottom, 0x65899a);
+              paint(left + at.w - unit, bottom, .000003, unit, top - bottom, 0x52617e);
+              paint(left, bottom, .000003, at.w, unit, 0x776380);
+              if (fits) {
+                paint(left, top - unit, .000003, at.w, unit, 0x9ebbc1);
+                drawQr(paint, matrix, left + unit, top - unit, metrics);
+              }
               const cx = left + at.w / 2, y = captionTop - 2 * unit;
               if (brand && label === caption) {
                 const paint = flip(rect), x0 = Math.round(cx - brand.w * unit / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
@@ -7015,9 +7057,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 }
                 rowY -= addressHeight - 2 * unit;
               }
-              if (checkRow) {
-                small(checkRow, cx + unit, rowY - unit, .000002, unit, INK);
-                small(checkRow, cx, rowY, 0, unit, PAPER);
+              for (const line of checkLines) {
+                small(line, cx + unit, rowY - unit, .000002, unit, INK);
+                small(line, cx, rowY, 0, unit, PAPER);
+                rowY -= 10 * unit;
               }
             });
             inviteMesh = { key, backing, mesh };
@@ -7182,6 +7225,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             });
           });
         }), W, H);
+      }
+    }
+    if (practice && !bare && !xr && seat >= 0 && !prompt?.open && !chat?.open && !deckIn && !replaying) {
+      const cue = bounceCue(me, input, bounceMemory);
+      if (cue) {
+        const u = hud.unit, w = Math.max(84, smallWidth(cue.title) + smallWidth(cue.state) + 7) * u;
+        const desired = {x:Math.round((W-w)/2), y:Math.round(H*.71), w, h:21*u};
+        const slot = placeMarker(W, H, desired, hudPack.taken, 2*u);
+        if (slot) {
+          hudPack.claim('trampoline-timing', slot);
+          projector.overlay(bounceChart(cue, slot, W, H, u), W, H);
+        }
       }
     }
     cornerRect = null;
@@ -8719,27 +8774,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
       });
+    const chalkMesh = (points, ink) => practice
+      ? model(({tri}) => drawBowlStroke(points, half, (a,b,c) => tri(a,b,c,ink)))
+      : ribbon(points, ink);
+    const chalkInk = i => practice ? blendInk(seatColor(i), 0xfffae5, .36) : tint(seatColor(i), 1.6);
     const liveChalk = new Set();
     chalk.forEach((strokes, seatIndex) => {
-      const ink = tint(seatColor(seatIndex), 1.6);
-      (strokes || []).forEach((points, k) => {
-        if (!points || points.length < 2) return;
-        const key = `${seatIndex}:${k}`;
+      (strokes || []).forEach(points => {
+        if (!points?.length) return;
+        const key = points;
         liveChalk.add(key);
-        let c = chalkModels.get(key);
-        const first = points[0];
-        if (!c || c.length !== points.length || c.x !== first.x || c.z !== first.z) {
-          c = { length: points.length, x: first.x, z: first.z, model: ribbon(points, ink) };
-          chalkModels.set(key, c);
+        let cached = chalkModels.get(key);
+        if (!cached || cached.practice !== practice || cached.half !== half || cached.length !== points.length ||
+            cached.first !== points[0] || cached.last !== points.at(-1) || cached.seat !== seatIndex) {
+          cached = { practice, half, seat:seatIndex, length:points.length, first:points[0], last:points.at(-1),
+            model:chalkMesh(points, chalkInk(seatIndex)) };
+          chalkModels.set(key, cached);
         }
-        draw(c.model, 0, 0, 0);
+        draw(cached.model,0,0,0);
       });
     });
     for (const key of chalkModels.keys()) if (!liveChalk.has(key)) chalkModels.delete(key);
-    if (chalkLocal.length >= 1 && seat >= 0) {
-      const mine = chalk[seat]?.at(-1)?.at(-1);
-      const tail = mine ? [mine, ...chalkLocal] : chalkLocal;
-      if (tail.length >= 2) draw(ribbon(tail, seat === 0 ? 0xffd9cf : 0xd6ecff), 0, 0, 0);
+    if (chalkLocal.length && seat >= 0) {
+      const mine = chalkLocalContinues && chalk[seat]?.at(-1)?.at(-1);
+      const tail = mine ? [mine,...chalkLocal] : chalkLocal;
+      draw(chalkMesh(tail,chalkInk(seat)),0,0,0);
     }
     // The KidLisp cube: six programs on six faces, turning slowly above the
     // middle of the room. Rebuilt ten times a second; turned every frame.
@@ -9331,7 +9390,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     },
     replayLook() {
       return { bend: projector.lens, time: performance.now() / 1000, scale: Math.max(projector.sx, projector.sy),
-        marbleMirror: mirrorReady ? { triangles: mirrorSurface.scene.triangleCount, at: mirrorAt } : null,
+        marbleMirror: mirrorReady ? { triangles: mirrorSurface.scene.triangleCount, at: mirrorAt, ...mirrorSurface.size } : null,
         focus: lensNow?.focus ?? 8, dof: lensNow?.dof ?? 1, blur: lensNow?.blur, glaze: host.glaze,
         asleep: lensNow?.asleep, scan: lensNow?.scan, flight: lensNow?.flight,
         idle: lensNow?.idle, dither: lensNow?.dither,

@@ -15,8 +15,9 @@ const fixture = `
 import {createView} from './view.mjs';
 import {Projector} from './project.mjs';
 import {STAGE,STAGE_HALF} from './world.mjs';
-import {TRAMPOLINE as t, Trampoline} from './trampoline.mjs';
-import {trampolineMat} from './trampoline-props.mjs';
+import {TRAMPOLINE as t, TRAMPOLINE_POSTS, TRAMPOLINE_STEPS, Trampoline} from './trampoline.mjs';
+import {boxesOf} from './paint.mjs';
+import {trampolineMat,bounceCue,drawTrampoline} from './trampoline-props.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas), bed=new Trampoline();
 const draw=Projector.prototype.draw; let expected, seen;
 Projector.prototype.draw=function(mesh,...at){
@@ -31,13 +32,20 @@ Projector.prototype.draw=function(mesh,...at){
   }
   return draw.call(this,mesh,...at);
 };
+window.supports=()=>{
+  let frame;drawTrampoline(mesh=>{frame ||= boxesOf(mesh)},[]);
+  return [...TRAMPOLINE_POSTS,...TRAMPOLINE_STEPS].every(b=>frame.some(f=>
+    Math.abs(f.x+t.x-(b.xMin+b.xMax)/2)<.001 && Math.abs(f.y-(b.yMin+b.yMax)/2)<.001 &&
+    Math.abs(f.z+t.z-(b.zMin+b.zMax)/2)<.001 && Math.abs(f.w-b.xMax+b.xMin)<.001 &&
+    Math.abs(f.h-b.yMax+b.yMin)<.001 && Math.abs(f.d-b.zMax+b.zMin)<.001));
+};
 window.drawBed=async(mode)=>{
   if(mode==='dip') { bed.press(t.x+.25,t.z-.2,-420); for(let i=0;i<5;i++) bed.step([],1/60); }
   if(mode==='wave') for(let i=0;i<12;i++) bed.step([],1/60);
   const live = mode==='dip' ? bed : bed.snapshot();
   expected=trampolineMat(live); seen=null;
   for(let i=0;i<4;i++) {
-    view.render({roomKey:STAGE,half:STAGE_HALF,seat:-1,camera:{x:t.x-3.5,y:2.25,z:t.z-4,yaw:41,pitch:-17},roof:true,bare:true,
+    view.render({roomKey:STAGE,half:STAGE_HALF,seat:-1,camera:mode==='under'?{x:t.x,y:1.4,z:t.z,yaw:70,pitch:12}:{x:t.x-6.7,y:t.height+2.6,z:t.z+5.8,yaw:131,pitch:-18},roof:true,bare:true,
       stageScheme:mode==='combat'?'flying-heads':'practice',trampoline:live,items:[],shadows:true,sunAt:.57});
     await new Promise(requestAnimationFrame);
   }
@@ -61,8 +69,12 @@ try {
     .catch((e) => {
       throw Error(JSON.stringify(errors), { cause: e });
     });
+  assert(
+    await page.evaluate(() => window.supports()),
+    'every visible leg and tread matches the collision faces'
+  );
   const pictures = {};
-  for (const mode of ['rest', 'dip', 'wave', 'combat']) {
+  for (const mode of ['rest', 'dip', 'wave', 'under', 'combat']) {
     const bed = await page.evaluate((m) => drawBed(m), mode);
     if (mode === 'combat') {
       assert.equal(bed, null);
@@ -70,9 +82,9 @@ try {
     }
     assert.deepEqual(bed.at, [TRAMPOLINE.x, 0, TRAMPOLINE.z]);
     assert(bed.edge < 1e-6);
-    if (mode === 'rest') assert(Math.abs(bed.low - 0.72) < 1e-5);
-    if (mode === 'dip') assert(bed.low < 0.49, JSON.stringify(bed));
-    if (mode === 'wave') assert(bed.high > 0.76 || bed.low < 0.65);
+    if (mode === 'rest') assert(Math.abs(bed.low - TRAMPOLINE.height) < 1e-5);
+    if (mode === 'dip') assert(bed.low < TRAMPOLINE.height - 0.2, JSON.stringify(bed));
+    if (mode === 'wave') assert(bed.high > TRAMPOLINE.height + 0.04 || bed.low < TRAMPOLINE.height - 0.07);
     const path = process.env.RAX_TRAMPOLINE_CAPTURE;
     if (path) await mkdir(path, { recursive: true });
     const bytes = await page.screenshot(path ? { path: join(path, mode + '.png') } : {});

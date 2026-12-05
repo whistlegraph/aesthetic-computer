@@ -109,7 +109,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net',
-    'world', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'marble-mirror',
+    'world', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-chalk', 'marble-mirror',
     'objects',
     'object-language',
     'prompt',
@@ -597,6 +597,16 @@ export function createRaxServer({
     }
     store.combatSlots = slots;
     builders.broadcast(STAGE);
+  }
+  function flushChalk(room, except) {
+    if (!room.match.chalkDirty) return;
+    for (const msg of room.match.takeChalk())
+      for (const ws of room.clients.keys()) if (ws !== except) send(ws,msg);
+  }
+  function sendChalk(ws, room) {
+    // The full state already includes queued point operations.
+    flushChalk(room, ws);
+    send(ws, {type:'chalk', strokes:room.match.chalk});
   }
   const sendTower = (ws, key, member) => {
     const t = tower.tower, here = t.forRoom(key);
@@ -1730,7 +1740,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       send(ws, { type: 'role', seat: member.seat, role: member.seat < 0 ? 'spectator' : 'player' });
       if (devRoom(key) && devRecent.length) send(ws, { type: 'dev-log', entries: devRecent });
-      send(ws, { type: 'chalk', strokes: room.match.chalk });
+      sendChalk(ws, room);
     send(ws, { type: 'panels', kept: kiosks.of(key), towerStation: store.data.towerStation ?? 'ac' }); // 🧩 where the room's pieces stand
       sendPark(ws, key);
       sendTower(ws, key, member);
@@ -1888,7 +1898,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     member.welcomed = true;
     if (devRoom(key) && devRecent.length)
       send(ws, { type: 'dev-log', entries: devRecent });
-    send(ws, { type: 'chalk', strokes: room.match.chalk });
+    sendChalk(ws, room);
       send(ws, { type: 'panels', kept: kiosks.of(key), towerStation: store.data.towerStation ?? 'ac' }); // 🧩 where the room's pieces stand
     sendPark(ws, key);
     sendTower(ws, key, member);
@@ -2392,8 +2402,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (!openBuild && pod && !ownPod && data?.type === 'input' && Array.isArray(data.commands))
         data.commands = data.commands.map(c => ({ ...c, chalk: null, use: false, drop: false, fire: false }));
-      // ✏️ Chalk is retired (world.mjs CHALK): a stroke sent by a page that still has it is not taken.
-      else if (!CHALK && data?.type === 'input' && Array.isArray(data.commands))
+      // Rooftop practice validates each stroke against the held chalk and the marble surface.
+      else if (!CHALK && room.match.stageScheme !== 'practice' && data?.type === 'input' && Array.isArray(data.commands))
         for (const c of data.commands) if (c && c.chalk) c.chalk = null;
       if (data?.type === 'prompt') {
         if (member.seat >= 0) {
@@ -2800,9 +2810,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (aloft(key)) for (const m of room.sessions.values()) m.crossWindow?.();
         for (const m of room.sessions.values())
           if (m.walk) { if (m.walk.until < Date.now()) m.walk = null; else m.walk.ask(); }
-        if (room.match.chalkDirty && room.match.tick % 3 === 0)
-          for (const msg of room.match.takeChalk())
-            for (const ws of room.clients.keys()) send(ws, msg);
+        if (room.match.tick % 3 === 0) flushChalk(room);
         // Every tick (60 Hz): smaller gaps to interpolate across.
         const snap = JSON.stringify(room.match.snapshot());
         tapes.frame(key, room.match, snap, room.members, room.tapeBalls);

@@ -449,9 +449,10 @@ let lastObstacles = [];
 export const besideWall = (p) => !!p && wallBeside(p, lastObstacles, CFG.playerRadius);
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline) {
   const WALLS = wallsOf(half);
-  if (player.trampoline && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
+  if ((player.trampoline || player.trampolineBeat) && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
     player = {...player};
     delete player.trampoline;
+    delete player.trampolineBeat;
   }
   if (!player.alive) return { ...player };
   const freeWalk = cmd.freeWalk && !flat && !player.bike && !cmd.bike && !player.skyEntry &&

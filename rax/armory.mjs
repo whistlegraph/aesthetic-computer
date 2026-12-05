@@ -221,6 +221,22 @@ export function rackFor(room, combatSlots = null) {
   return [];
 }
 // 🦋 A room's house wing bags (wings.mjs), listed with its rack (object-store.mjs objects): one on the round roof, off to a side of the guns' shaft.
+// Six flat chalk faces, a violet paper sleeve and a worn writing tip.
+const CHALK = `(move 0 .073 0
+  (repeat 6 side (rotate z (* side 1.047198)
+    (ink (+ 204 (* side 6)) (+ 191 (* side 6)) (+ 162 (* side 6)))
+    (quad -.040 .069 -.183 .040 .069 -.183 .040 .069 .141 -.040 .069 .141)
+    (ink 247 235 208)
+    (tri -.040 .069 .141 .040 .069 .141 0 0 .209)
+    (tri .040 .069 -.183 -.040 .069 -.183 0 0 -.183)
+    (ink (+ 80 (* side 4)) (+ 63 (* side 3)) (+ 133 (* side 5)))
+    (quad -.042 .072 -.125 .042 .072 -.125 .042 .072 .038 -.042 .072 .038)
+    (ink 224 148 102)
+    (quad -.042 .0725 -.104 .042 .0725 -.104 .042 .0725 -.087 -.042 .0725 -.087)
+  )))`;
+let chalkModel;
+export const chalkGeometry = () => chalkModel ||= sourceGeometry({ name:'Sidewalk chalk', source:CHALK });
+
 const nadeGeometry = new Map();
 const nadeShapes = {
   smoke: '(ink 90 167 166) (orb 0 .13 0 .13 8) (ink 151 218 209) (orb .06 .23 0 .09 8)',
@@ -237,6 +253,10 @@ export function nadesFor(room) {
   });
 }
 
+export function chalkFor(room) {
+  return room === STAGE ? [{ id: 'house-chalk-stage', owner: HOUSE, x: -4.2, z: 4.6,
+    item: 'chalk', first: 'bowl chalk', geometry: chalkGeometry(), house: true, version: 1, code: null }] : [];
+}
 export function wingsFor(room) {
   if (room !== STAGE) return [];
   return [{ id: 'house-wings-stage', x: 4, z: -4, owner: HOUSE, item: 'wings', effect: null, house: true, version: 1, code: null, first: 'butterfly wings',

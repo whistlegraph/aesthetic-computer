@@ -15,3 +15,13 @@ export function mirrorCamera(target, source, floor = 0) {
   target.lens = 0;
   target.frame();
 }
+
+
+// Keep the reflected scene sharp at low display density without expanding the
+// atlas used by individual paintings. Quantize sizes so small resizes reuse it.
+export function reflectionSize(width, height) {
+  const longest = Math.max(1, width, height);
+  const size = Math.max(512, Math.min(1024, Math.ceil(longest / 256) * 256));
+  const dimension = value => Math.max(512, Math.round(value * size / longest / 64) * 64);
+  return [dimension(width), dimension(height)];
+}

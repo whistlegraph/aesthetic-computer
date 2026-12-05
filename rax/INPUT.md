@@ -110,9 +110,15 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 Point forward for a frontflip, back or neutral for a backflip, or sideways for a sideflip. Hold through a full turn to begin the next one if there is enough airtime. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
 
+### Sidewalk chalk
+
+Pick up the violet-wrapped chalk on the northwest side of the practice bowl. Walk over it or reach with **RT** or keyboard **E**. Aim at nearby marble, hold **RT** and move the right stick to draw. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. Lift between strokes. Other players see your marks as you draw. Hold **X** or press **Q** to drop the chalk.
+
 ### Trampoline
 
-Jump onto the orange-rimmed trampoline northeast of the practice bowl’s centre. A landing near the centre rebounds higher than one beside the frame. Jump from the bed with **A** or **Space** for more lift. You can also crouch on it, then release to spring upward. Players on the same trampoline depress the same mat.
+Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Near the middle of the mat, press **A** or **Space** to jump. Hold crouch on the mat and release for a higher starting bounce.
+
+As you land, the white cursor crosses the timing bar. Tap **A** or **Space** while the cursor is between the green brackets to push as the bed rebounds. A good tap builds height on the next bounce. Early or late taps lose height. Release the button between bounces. Other players standing on the same mat feel the cloth move.
 
 ### 5.2 Hold, tap, latch
 

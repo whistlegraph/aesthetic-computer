@@ -15,19 +15,20 @@ const canvas=document.querySelector('#game'), view=await createView(canvas);
 const overlay=Projector.prototype.overlay;
 let row;
 Projector.prototype.overlay=function(mesh,w,h,...rest) {
-  const colors=new Map();
+  const colors=new Map(), cameraInks=[0x7fd4ff,0x287592,0xf2a34c,0xc34e77,0x343451,0xafeee4];
   for(let i=0;i<mesh.length;i+=6) {
     const rgb=(Math.round(mesh[i+3]*255)<<16)|(Math.round(mesh[i+4]*255)<<8)|Math.round(mesh[i+5]*255);
-    if(rgb!==0x6cdd54 && rgb!==0xffffff && rgb!==0xb44887 && rgb!==0x7fd4ff) continue;
+    if(rgb!==0x6cdd54 && rgb!==0xb44887 && !cameraInks.includes(rgb)) continue;
     const points=colors.get(rgb) || [];
     points.push([w/2-mesh[i],h/2-mesh[i+1]]);colors.set(rgb,points);
   }
   if(colors.has(0x6cdd54)) {
     const name=colors.get(0x6cdd54), right=Math.max(...name.map(p=>p[0]));
     const agent=colors.get(0xb44887), agentLeft=agent ? Math.min(...agent.map(p=>p[0])) : Infinity;
-    const cam=[...(colors.get(0xffffff)||[]),...(colors.get(0x7fd4ff)||[])].filter(p=>p[0]>=right && p[0]<agentLeft);
+    const painted=cameraInks.map(ink=>(colors.get(ink)||[]).filter(p=>p[0]>=right && p[0]<agentLeft));
+    const cam=painted.flat();
     const top=Math.min(...name.map(p=>p[1])), bottom=Math.max(...name.map(p=>p[1]));
-    row={right,top,bottom,agentLeft:Number.isFinite(agentLeft)?agentLeft:null,
+    row={right,top,bottom,colors:painted.filter(p=>p.length).length,agentLeft:Number.isFinite(agentLeft)?agentLeft:null,
       left:cam.length?Math.min(...cam.map(p=>p[0])):null, end:cam.length?Math.max(...cam.map(p=>p[0])):null,
       bottomIcon:cam.length?Math.max(...cam.map(p=>p[1])):null};
   }
@@ -49,6 +50,7 @@ try {
   await app.ready;app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
   browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu']});
   const page=await browser.newPage({viewport:{width:960,height:540}});
+  await page.addInitScript(()=>Object.defineProperty(navigator,'gpu',{value:undefined}));
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:probe}));
@@ -67,6 +69,8 @@ try {
     } else {
       // All widths are in native HUD pixels; the leftmost painted column is two beyond the label.
       assert.equal(row.left-row.right,2,JSON.stringify({mode,handle,row}));
+      assert.equal(row.end-row.left,9);
+      assert.equal(row.colors,6,'camera housing, lens and tally inks at native scale');
       assert(row.bottomIcon>=row.top && row.bottomIcon<=row.bottom+2,JSON.stringify(row));
       if(agents) assert.equal(row.agentLeft-row.end,2);
     }

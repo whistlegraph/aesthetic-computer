@@ -92,12 +92,21 @@ try {
         const boxes = s.hudRegions || [],
           award = boxes.find((b) => b.id === 'trick-award');
         const qr = boxes.find((b) => ['invite', 'pair', 'invite-link'].includes(b.id));
-        return award && qr && { award, qr, grid: s.grid };
+        const timing = boxes.find((b) => b.id === 'trampoline-timing');
+        return timing && award && qr && { timing, award, qr, grid: s.grid };
       },
       null,
       { timeout: 1500 }
     );
-    const { award, qr, grid } = await figures.jsonValue();
+    const { award, qr, timing, grid } = await figures.jsonValue();
+    for (const b of [qr, award])
+      assert(
+        timing.x + timing.w <= b.x ||
+          b.x + b.w <= timing.x ||
+          timing.y + timing.h <= b.y ||
+          b.y + b.h <= timing.y,
+        JSON.stringify({ timing, b })
+      );
     assert(
       award.x >= 0 && award.x + award.w <= grid.width && award.y >= 0 && award.y + award.h <= grid.height
     );

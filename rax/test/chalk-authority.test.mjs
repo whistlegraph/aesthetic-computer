@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import WebSocket from 'ws';
+// The generic test world exposes the historical open city. This fixture needs
+// the shipped round rooftop and its real server-side room size.
+const runner = process.env.NODE_TEST_CONTEXT;
+delete process.env.NODE_TEST_CONTEXT;
+const { Match } = await import('../match.mjs');
+const { chalkFor } = await import('../armory.mjs');
+const { STAGE, STAGE_HALF, CFG, PROTOCOL, roofBoxes } = await import('../world.mjs');
+const { bowlHeight, bowlChalkPoint } = await import('../skate-bowl.mjs');
+const { createRaxServer } = await import('../server.mjs');
+if (runner !== undefined) process.env.NODE_TEST_CONTEXT = runner;
+
+const [chalk] = chalkFor(STAGE);
+const input = (seq, options = {}) => ({ seq, buttons: 0, yaw: 0, pitch: -55, fwd: 0, right: 0, ...options });
+const point = (x, z = 0) => ({ x, y: bowlHeight(x, z, STAGE_HALF), z });
+const place = (p, x, z) =>
+  Object.assign(p, point(x, z), { y: point(x, z).y + CFG.eyeHeight, vx: 0, vy: 0, vz: 0, onGround: true });
+function stage() {
+  const m = new Match();
+  m.half = STAGE_HALF;
+  m.setStageScheme('practice');
+  m.setWalls(roofBoxes(STAGE_HALF, STAGE));
+  m.setObjects([chalk]);
+  m.join();
+  m.join();
+  m.phase = 'playing';
+  return m;
+}
+test('one aimed hand reserves the stick, drawing never pokes, and dropping breaks the stroke', () => {
+  const m = stage();
+  for (const s of m.seats.filter(Boolean)) {
+    place(s.player, chalk.x, chalk.z - 1);
+    m.input(s.player.seat, [input(1, { use: true })]);
+  }
+  m.step();
+  const it = m.items.get(chalk.id);
+  assert.equal(it.grab.seat, 0);
+  assert.equal(it.grab.ticks, 27);
+  assert.equal(m.snapshot().items.find((it) => it.kind === 'chalk').holder, -1);
+  for (let i = 0; i < 30; i++) m.step();
+  assert.equal(it.holder, 0);
+  place(m.seats[1].player, chalk.x, chalk.z + 0.2);
+  m.input(0, [input(2, { use: true })]);
+  m.step();
+  assert.equal(m.seats[1].player.health, 100);
+  m.input(0, [input(3, { drop: true, chalk: point(chalk.x, chalk.z) })]);
+  m.step();
+  assert.equal(it.holder, -1);
+  assert.deepEqual(m.chalk[0], []);
+});
+test('only the holder marks visible local marble, including the curved bank, with a bounded stroke history', () => {
+  const m = stage(),
+    p = m.seats[0].player;
+  place(p, 11.6, 0);
+  m.items.get(chalk.id).holder = 0;
+  const dest = point(12.6),
+    dx = dest.x - p.x,
+    dy = dest.y - p.y,
+    len = Math.hypot(dx, dy);
+  assert.ok(Math.abs(bowlChalkPoint(p, { x: dx / len, y: dy / len, z: 0 }, STAGE_HALF).y - dest.y) < 1e-6);
+  assert.equal(m.bowlChalk(m.seats[1].player, dest), null);
+  for (const bad of [{ ...dest, y: 5 }, point(4), point(14.3)]) assert.equal(m.bowlChalk(p, bad), null);
+  m.setWalls([
+    ...roofBoxes(STAGE_HALF, STAGE),
+    { type: 'box', xMin: 12, xMax: 12.2, zMin: -0.3, zMax: 0.3, yMin: 0, yMax: 3 },
+  ]);
+  assert.equal(m.bowlChalk(p, dest), null);
+  m.setWalls(roofBoxes(STAGE_HALF, STAGE));
+  for (const c of [
+    input(1, { chalk: dest }),
+    input(2, { chalk: point(12.8) }),
+    input(3),
+    input(4, { chalk: dest }),
+  ]) {
+    m.input(0, [c]);
+    m.step();
+  }
+  assert.deepEqual(
+    m.chalk[0].map((s) => s.length),
+    [2, 1],
+  );
+  const first = m.chalk[0][0][0];
+  assert.ok(Math.abs(first.y - point(first.x, first.z).y) <= 0.005);
+  for (let i = 5; i < 830; i++) {
+    m.input(0, [input(i, { chalk: point(12.55 + (i % 2) * 0.15) })]);
+    m.step();
+  }
+  assert.equal(m.chalk[0].flat().length, 800);
+  m.setStageScheme('flying-heads');
+  assert.equal(m.bowlChalk(p, dest), null);
+});
+async function until(why, check) {
+  const end = Date.now() + 6500;
+  do {
+    if (check()) return;
+    await delay(10);
+  } while (Date.now() < end);
+  assert.fail(why);
+}
+test('live witnesses agree with a late join and restored room after server restart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'rax-bowl-chalk-'));
+  let app;
+  const sockets = [];
+  async function serve() {
+    app = createRaxServer({ stateDir: dir, guests: true, listHandles: async () => [] });
+    await app.ready;
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+  }
+  async function connect(watch = false) {
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${app.server.address().port}/play?room=${STAGE}&protocol=${PROTOCOL}&watch=${Number(watch)}`,
+    );
+    sockets.push(ws);
+    const peer = { ws, seat: undefined, snap: null, strokes: null };
+    ws.on('message', (data) => {
+      const m = JSON.parse(data);
+      if (m.type === 'welcome') peer.seat = m.seat;
+      if (m.type === 'snapshot') peer.snap = m;
+      if (m.type === 'chalk') {
+        if (Number.isInteger(m.seat)) peer.strokes[m.seat] = m.strokes;
+        else peer.strokes = m.strokes;
+      }
+      if (m.type === 'chalk-ops')
+        for (const [s, k, x, y, z] of m.ops) ((peer.strokes[s] ||= [])[k] ||= []).push({ x, y, z });
+    });
+    await until(
+      'welcome, initial chalk and snapshot',
+      () => peer.seat !== undefined && peer.snap && peer.strokes,
+    );
+    return peer;
+  }
+  try {
+    await serve();
+    const a = await connect(),
+      b = await connect(),
+      m = app.rooms.get(STAGE).match;
+    await until('stage is playing', () => m.phase === 'playing');
+    place(m.seats[a.seat].player, chalk.x, chalk.z);
+    await until(
+      'walkover owns the chalk',
+      () => b.snap.items.find((i) => i.kind === 'chalk')?.holder === a.seat,
+    );
+    place(m.seats[a.seat].player, 11.65, 0);
+    place(m.seats[b.seat].player, 11.65, 0.8);
+    const draw = (peer, x, seq) =>
+      peer.ws.send(JSON.stringify({ type: 'input', commands: [input(seq, { chalk: point(x) })] }));
+    draw(b, 12.4, 1);
+    draw(a, 12.4, 1);
+    draw(a, 12.6, 2);
+    await until(
+      'two bank points per peer',
+      () => a.strokes[a.seat]?.[0]?.length === 2 && b.strokes[a.seat]?.[0]?.length === 2,
+    );
+    assert.deepEqual(a.strokes, b.strokes);
+    assert.deepEqual(a.strokes[b.seat], []);
+    const late = await connect(true);
+    assert.deepEqual(late.strokes, a.strokes);
+    const kept = structuredClone(late.strokes);
+    await app.close();
+    app = null;
+    await serve();
+    const back = await connect(true);
+    assert.deepEqual(back.strokes, kept);
+    assert.equal(back.snap.items.find((i) => i.kind === 'chalk').holder, -1);
+  } finally {
+    for (const w of sockets) w.terminate();
+    if (app) await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

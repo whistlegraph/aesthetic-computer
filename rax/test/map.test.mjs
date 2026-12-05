@@ -198,8 +198,11 @@ test('the default plain roof maps the tower and street with its hangar sealed', 
   const out = execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`], { env, encoding: 'utf8' });
   const roles = JSON.parse(out);
-  for (const feature of ['flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'schemeSwitch']) assert.ok(roles.includes(feature), feature);
-  assert.deepEqual(roles.filter((r) => !['flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'schemeSwitch'].includes(r)), ['roof', 'tower', 'street']);
+  const fixtures = ['flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'schemeSwitch', 'trampolineStep', 'trampolinePost'];
+  for (const feature of fixtures) assert.ok(roles.includes(feature), feature);
+  assert.equal(roles.filter(role => role === 'trampolineStep').length, 10);
+  assert.equal(roles.filter(role => role === 'trampolinePost').length, 4);
+  assert.deepEqual(roles.filter(role => !fixtures.includes(role)), ['roof', 'tower', 'street']);
 });
 
 test('who is on the stage and what is over it: bodies by their feet, heads and a boss where they fly, the wave', () => {

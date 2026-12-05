@@ -16,10 +16,16 @@ const note = (step, root = 392) =>
 let Smash = null;
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
 
+// MenuBandAmbientAir puts Deep at 0.15 and Warm at 0.45 on its logarithmic cutoff dial.
+const cabinHz = position => 60 * 100 ** position;
+const CABIN_DEEP = cabinHz(0.15), CABIN_MIDDLE = cabinHz(0.30), CABIN_FAST = cabinHz(0.38);
+// Web Audio low-pass Q is in dB. Two coincident one-pole stages have Q = 0.5.
+const CABIN_Q = 20 * Math.log10(0.5);
+
 // Levels and filter bands for the rooftop weather and distant traffic.
 export const AMBIENT_RANGE = {
   gain: [0, 0.03], wind: [120, 2400], whistle: [260, 2600], q: [0.3, 16],
-  city: [60, 260], rush: [500, 4200], rain: [2500, 7000], drone: [38, 90], tension: [0, 1],
+  city: [60, 260], rush: [CABIN_DEEP, CABIN_FAST], rain: [2500, 7000], drone: [38, 90], tension: [0, 1],
 };
 const fin = (v, or = 0) => (typeof v === 'number' && v - v === 0 ? v : or);
 const hold = (v, [lo, hi], or = lo) => Math.max(lo, Math.min(hi, fin(v, or)));
@@ -50,9 +56,9 @@ export function ambientMix(s = {}) {
   // 🏙️ The city under it: a low rumble of traffic, busier by day, fading as the ear climbs.
   const passing = 0.5 + 0.5 * Math.cos(T * 0.55 + Math.sin(T * 0.23));
   const cityGain = (0.003 + 0.005 * passing) * (0.45 + 0.55 * day) * (1 - ease(height / 40)) * (1 - 0.5 * open * blow);
-  // 💨 The air of the body's own going: a hiss that opens with speed and wide in a fall.
+  // The diffuse rush underneath the player's directional movement air.
   const going = unit(hold(s.speed, [0, 200]) / 14), falling = unit(hold(s.fall, [0, 200]) / 25), rushed = Math.max(going * going, falling);
-  const rushGain = 0.012 * rushed, rushFreq = 700 + 2400 * rushed;
+  const rushGain = 0.012 * rushed, rushFreq = CABIN_DEEP + (CABIN_FAST - CABIN_DEEP) * rushed;
   // 🌧️ Rain on the roofs, a high hiss, nearer in the open; snow is quieter and duller.
   const patter = (0.5 + 0.5 * Math.sin(T * 10.1 + Math.sin(T * 4.7))) ** 2;
   const rainGain = (0.008 + 0.009 * patter) * Math.max(rain, 0.35 * snow) * (0.4 + 0.6 * open), rainFreq = 4200 - 1200 * snow;
@@ -442,32 +448,41 @@ export class Sfx {
     gain.setTargetAtTime(0.22, t, 0.008);
     gain.setTargetAtTime(1, t + 0.20, 0.32);
   }
-  // 🌬️ The air a body moves through, one held voice of noise: dark and low at rest, almost nothing (the air of a cabin: Menu Band's cabin air, brown noise with a low band over it, MenuBandAirNoise.swift), opening and louder with speed over the ground, opening wide in a fall or a jump, and a narrower gust over it that rises with how fast the head turns and sits in the ear the turn leaves behind. `move`, `fall` 0..1; `turn` -1..1 (to the right is positive).
+  // Cabin air builds with speed. A turn shifts its upper bass toward the trailing ear.
   air(move = 0, turn = 0, fall = 0) {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime;
     if (!this.airVoice) {
-      const buffer = a.createBuffer(1, a.sampleRate * 4, a.sampleRate), data = buffer.getChannelData(0);
+      const rate = a.sampleRate, buffer = a.createBuffer(1, rate * 4, rate), data = buffer.getChannelData(0);
       let brown = 0, dc = 0, low = 0, mid = 0;
+      const scale = 44100 / rate;
       for (let i = 0; i < data.length; i++) {
         const white = Math.random() * 2 - 1;
-        brown += 0.004 * (white - brown); dc += 0.0007 * (brown - dc); low += 0.017 * (white - low); mid += 0.085 * (white - mid);
-        data[i] = Math.tanh((brown - dc) * 12 * 0.65 + low * 2.5 + mid * 0.35 + white * 0.08);
+        brown += 0.004 * scale * (white - brown);
+        dc += 0.0007 * scale * (brown - dc);
+        low += 0.017 * scale * (white - low);
+        mid += 0.085 * scale * (white - mid);
+        data[i] = Math.tanh((brown - dc) * 7.8 + low * 2.5 + mid * 0.35);
       }
-      const src = a.createBufferSource(), body = a.createBiquadFilter(), bodyGain = a.createGain(), gust = a.createBiquadFilter(), gustGain = a.createGain(), pan = a.createStereoPanner ? a.createStereoPanner() : a.createGain();
-      src.buffer = buffer; src.loop = true;
-      body.type = 'lowpass'; body.frequency.value = 220; body.Q.value = 0.3; bodyGain.gain.value = 0;
-      gust.type = 'bandpass'; gust.frequency.value = 500; gust.Q.value = 2.4; gustGain.gain.value = 0;
-      src.connect(body).connect(bodyGain).connect(this.environmentOutput());
-      src.connect(gust).connect(gustGain).connect(pan).connect(this.environmentOutput());
+      const fade = Math.floor(rate * 0.1), end = data.length - fade;
+      for (let i = 0; i < fade; i++) data[i] = data[end + i] + (data[i] - data[end + i]) * i / fade;
+      const src = a.createBufferSource(), cabin = a.createBiquadFilter(), bodyGain = a.createGain();
+      const gust = a.createBiquadFilter(), gustGain = a.createGain(), pan = a.createStereoPanner ? a.createStereoPanner() : a.createGain();
+      src.buffer = buffer; src.loop = true; src.loopEnd = end / rate;
+      cabin.type = 'lowpass'; cabin.frequency.value = CABIN_DEEP; cabin.Q.value = CABIN_Q;
+      gust.type = 'highpass'; gust.frequency.value = CABIN_DEEP; gust.Q.value = CABIN_Q;
+      bodyGain.gain.value = gustGain.gain.value = 0;
+      src.connect(cabin);
+      cabin.connect(bodyGain).connect(this.environmentOutput());
+      cabin.connect(gust).connect(gustGain).connect(pan).connect(this.environmentOutput());
       src.start();
-      this.airVoice = { body, bodyGain, gust, gustGain, pan };
+      this.airVoice = { cabin, bodyGain, gustGain, pan };
     }
     const v = this.airVoice, m = unit(move), f = unit(fall), turned = hold(turn, [-1, 1]), k = Math.abs(turned);
-    v.body.frequency.setTargetAtTime(180 + 900 * m + 2600 * f, t, 0.08);
+    const cruising = Math.max(m, f, 0.6 * k);
+    v.cabin.frequency.setTargetAtTime(CABIN_DEEP + (CABIN_MIDDLE - CABIN_DEEP) * cruising + (CABIN_FAST - CABIN_MIDDLE) * f, t, 0.10);
     v.bodyGain.gain.setTargetAtTime((0.012 + 0.05 * m + 0.11 * f) * MASTER, t, 0.1);
-    v.gust.frequency.setTargetAtTime(420 + 2200 * k + 900 * f, t, 0.05);
-    v.gustGain.gain.setTargetAtTime((0.09 * k + 0.03 * f) * MASTER, t, 0.05);
+    v.gustGain.gain.setTargetAtTime((0.09 * k + 0.03 * f) * MASTER, t, 0.07);
     v.pan.pan?.setTargetAtTime(-turned * 0.8, t, 0.06);
   }
   // A single noise loop supplies the weather, traffic and roof vibration.
@@ -490,7 +505,7 @@ export class Sfx {
       const src = a.createBufferSource(); src.buffer = buffer; src.loop = true; src.loopEnd = (length - fade) / rate;
       const band = (type, freq, q, to = bus) => { const f = a.createBiquadFilter(), g = a.createGain(); f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; src.connect(f).connect(g).connect(to); return { f, g }; };
       const pan = a.createStereoPanner ? a.createStereoPanner() : a.createGain(); pan.connect(bus);
-      const layers = { wind: band('bandpass', 300, 0.7), whistle: band('bandpass', 800, 8, pan), city: band('lowpass', 130, 0.4), rush: band('bandpass', 900, 0.8), rain: band('highpass', 4000, 0.5) };
+      const layers = { wind: band('bandpass', 300, 0.7), whistle: band('bandpass', 800, 8, pan), city: band('lowpass', 130, 0.4), rush: band('lowpass', CABIN_DEEP, CABIN_Q), rain: band('highpass', 4000, 0.5) };
       layers.drone = band('bandpass', 50, 0.85);
       layers.rub = band('bandpass', 35, 0.9);
       src.start();

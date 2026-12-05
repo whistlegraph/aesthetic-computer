@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Trampoline, TRAMPOLINE as mat, sampleTrampoline, trampolineHeight } from '../trampoline.mjs';
-import { rackFor, nadesFor, wingsFor } from '../armory.mjs';
+import {
+  Trampoline,
+  TRAMPOLINE as mat,
+  TRAMPOLINE_STEPS,
+  TRAMPOLINE_POSTS,
+  sampleTrampoline,
+  trampolineHeight,
+} from '../trampoline.mjs';
+import { rackFor, nadesFor, wingsFor, chalkFor } from '../armory.mjs';
 import { PICKUP } from '../hitboxes.mjs';
 import { stageFurnitureBoxes } from '../stage-furniture.mjs';
 import { WHEEL_BAYS } from '../monowheel.mjs';
@@ -151,10 +158,16 @@ test('the entire trampoline frame has flat ground, room to walk, and no pickup o
   const rim = mat.half + 0.3; // padded rails and corner feet, including their width
   const dx = (x) => Math.max(0, Math.abs(x - mat.x) - rim);
   const dz = (z) => Math.max(0, Math.abs(z - mat.z) - rim);
-  for (const item of [...rackFor(STAGE), ...nadesFor(STAGE), ...wingsFor(STAGE), ...WHEEL_BAYS]) {
+  for (const item of [
+    ...rackFor(STAGE),
+    ...nadesFor(STAGE),
+    ...wingsFor(STAGE),
+    ...chalkFor(STAGE),
+    ...WHEEL_BAYS,
+  ]) {
     assert.ok(Math.hypot(dx(item.x), dz(item.z)) > PICKUP.reach + CFG.playerRadius, item.id);
   }
-  for (const box of stageFurnitureBoxes()) {
+  for (const box of stageFurnitureBoxes().filter((b) => !b.fixture.startsWith('trampoline'))) {
     const gapX = Math.max(0, box.xMin - (mat.x + rim), mat.x - rim - box.xMax);
     const gapZ = Math.max(0, box.zMin - (mat.z + rim), mat.z - rim - box.zMax);
     assert.ok(Math.hypot(gapX, gapZ) > CFG.playerRadius, box.fixture);
@@ -182,4 +195,174 @@ test('the wings bag equips its visitor and leaves the trampoline player unequipp
     assert.equal(m.seats[riderSeat].player.wings, undefined);
     assert.ok(m.seats[riderSeat].player.trampoline);
   }
+});
+
+test('a body walks beneath the bed; a head lifts its underside, never becoming a rider', () => {
+  const fixed = stageFurnitureBoxes(),
+    bed = new Trampoline();
+  let p = { ...spawn(0), x: mat.x, z: mat.z - mat.half - 0.5, y: CFG.eyeHeight, onGround: true };
+  const step = (buttons = 0, fwd = 0) => {
+    p = move(p, { yaw: 0, pitch: 0, buttons, fwd, right: 0 }, [], 0, fixed, false, null, 16, null, bed);
+    bed.step([p], DT);
+  };
+  for (let i = 0; i < 25; i++) {
+    step(0, 1);
+    assert.equal(p.trampoline, undefined);
+    assert.ok(Math.abs(p.y - CFG.eyeHeight) < 0.01);
+  }
+  assert.ok(Math.abs(p.z - mat.z) < 1);
+  let peak = 0,
+    raised = 0;
+  for (let i = 0; i < 38; i++) {
+    step(i === 0 ? 1 : 0);
+    peak = Math.max(peak, p.y);
+    raised = Math.max(raised, trampolineHeight(bed, p.x, p.z) - mat.height);
+    assert.equal(p.trampoline, undefined);
+    assert.equal(p.trampolineBeat, undefined);
+  }
+  assert.ok(peak > CFG.eyeHeight + 0.4 && peak < mat.height);
+  assert.ok(raised > 0.015);
+  assert.ok(p.onGround);
+});
+test('the west treads reach the full mat from the flat court and walking off returns to the roof', () => {
+  const fixed = stageFurnitureBoxes(),
+    bed = new Trampoline();
+  const bottom = TRAMPOLINE_STEPS[0];
+  let p = { ...spawn(0), x: bottom.xMin - 0.5, z: mat.z, y: CFG.eyeHeight, onGround: true };
+  for (let i = 0; i < 40; i++) {
+    p = move(p, { yaw: 90, pitch: 0, buttons: 0, fwd: 1, right: 0 }, [], 0, fixed, false, null, 16, null, bed);
+    bed.step([p], DT);
+  }
+  assert.ok(p.trampoline && p.y - eyeHeightOf(p) > mat.height - 0.25);
+  for (let i = 0; i < 90; i++) {
+    p = move(
+      p,
+      { yaw: 90, pitch: 0, buttons: 0, fwd: i < 28 ? 1 : 0, right: 0 },
+      [],
+      0,
+      fixed,
+      false,
+      null,
+      16,
+      null,
+      bed,
+    );
+    bed.step([p], DT);
+  }
+  assert.equal(p.trampoline, undefined);
+  assert.equal(p.trampolineBeat, undefined);
+  assert.ok(p.onGround && Math.abs(p.y - CFG.eyeHeight) < 0.01);
+  for (const support of [...TRAMPOLINE_STEPS, ...TRAMPOLINE_POSTS]) {
+    assert.ok(fixed.includes(support));
+    assert.ok(!stageFurnitureBoxes(false).includes(support));
+  }
+});
+function bounceChain(offset = 0) {
+  const bed = new Trampoline();
+  let p = body(0, offset),
+    seq = 0;
+  function step(buttons = 0) {
+    p = advance(bed, p, cmd(++seq, buttons & 1 ? 1 : 0));
+    bed.step([p], DT);
+  }
+  step();
+  step(1);
+  return (wanted) => {
+    let tapped = false,
+      peak = 0;
+    for (let i = 0; i < 260; i++) {
+      const before = p.trampolineBeat;
+      const tap = !tapped && before?.phase === wanted && (wanted !== 'fall' || p.vy < -before.launch * 0.92);
+      tapped ||= tap;
+      step(tap ? 1 : 0);
+      peak = Math.max(peak, p.y - eyeHeightOf(p));
+      if (p.trampolineBeat?.phase === 'rise' && before?.phase === 'release')
+        return { ...p.trampolineBeat, peak };
+    }
+    assert.fail('expected a rebounding contact');
+  };
+}
+test('timed fresh taps build height, penalize early and late taps, and cap the tallest bounce', () => {
+  const next = bounceChain();
+  let speed = 0;
+  for (let n = 1; n <= 6; n++) {
+    const good = next('push');
+    assert.equal(good.streak, n);
+    assert.equal(good.result, 'good');
+    assert.ok(good.launch > speed || speed === 36);
+    speed = good.launch;
+    assert.ok(good.progress === 0);
+  }
+  assert.equal(speed, 36);
+  const early = next('compress');
+  assert.equal(early.result, 'early');
+  assert.equal(early.streak, 0);
+  assert.ok(early.launch < speed * 0.7);
+  const late = next('release');
+  assert.equal(late.result, 'late');
+  assert.ok(late.launch < early.launch);
+  const miss = next(null);
+  assert.equal(miss.result, 'miss');
+  assert.ok(miss.launch < late.launch);
+  const before = bounceChain()('fall');
+  assert.equal(before.result, 'early', 'pressing on final approach spends the next attempt');
+  const edge = bounceChain(mat.half - 0.15)('push');
+  assert.ok(edge.launch < bounceChain()('push').launch - 4);
+});
+
+test('prediction from a mid-compression snapshot agrees on a timed press, takeoff and streak', () => {
+  const m = new Match();
+  m.half = 16;
+  m.setStageScheme('practice');
+  const seat = m.join();
+  m.phase = 'playing';
+  m.seats[seat].player = body(seat, 0, 3);
+  let seq = 0;
+  while (m.seats[seat].player.trampolineBeat?.phase !== 'push' && seq < 100) {
+    m.input(seat, [cmd(++seq)]);
+    m.step();
+  }
+  const snap = m.snapshot();
+  assert.equal(snap.players[seat].trampolineBeat.phase, 'push');
+  const pending = Array.from({ length: 24 }, (_, i) => cmd(++seq, i === 0 ? 1 : 0));
+  const bed = new Trampoline(snap.trampoline);
+  const predicted = reconcile(
+    snap.players[seat],
+    pending,
+    snap.acks[seat],
+    [],
+    snap.tick,
+    [],
+    false,
+    null,
+    16,
+    undefined,
+    bed,
+    snap.players,
+  ).player;
+  for (const c of pending) {
+    m.input(seat, [c]);
+    m.step();
+  }
+  const actual = m.seats[seat].player;
+  assert.deepEqual(predicted.trampolineBeat, actual.trampolineBeat);
+  assert.equal(actual.trampolineBeat.result, 'good');
+  assert.equal(actual.trampolineBeat.streak, 1);
+  assert.ok(Math.abs(predicted.y - actual.y) < 0.002);
+});
+
+test('holding jump without a new edge across the next landing loses height', () => {
+  const bed = new Trampoline();
+  let p = body(),
+    seq = 0,
+    flights = [];
+  for (let i = 0; i < 170; i++) {
+    const was = p.trampolineBeat;
+    p = advance(bed, p, cmd(++seq, i ? 1 : 0));
+    bed.step([p], DT);
+    if (p.trampolineBeat?.phase === 'rise' && was?.phase !== 'rise') flights.push(p.trampolineBeat);
+  }
+  assert.equal(flights[0].result, 'start');
+  assert.equal(flights[1].result, 'miss');
+  assert.ok(flights[1].launch < flights[0].launch);
 });

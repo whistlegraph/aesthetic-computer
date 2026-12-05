@@ -1,5 +1,11 @@
-import { model, tint } from './paint.mjs';
-import { TRAMPOLINE, trampolineHeight } from './trampoline.mjs';
+import { model, smallWidth, tint } from './paint.mjs';
+import {
+  TRAMPOLINE,
+  TRAMPOLINE_TIMING,
+  TRAMPOLINE_STEPS,
+  TRAMPOLINE_POSTS,
+  trampolineHeight,
+} from './trampoline.mjs';
 
 const { x, z, half, height, size } = TRAMPOLINE;
 const rim = half + 0.22;
@@ -19,12 +25,34 @@ const chassis = model(({ box, quad }) => {
       box(at, height + 0.004, sign * rim, rim * 0.36, 0.12, 0.16, vinyl, 0x933a30, 0xeb7850);
       box(sign * rim, height + 0.004, at, 0.16, 0.12, rim * 0.36, vinyl, 0x933a30, 0xeb7850);
     }
-    for (const other of [-1, 1]) {
-      const fx = sign * (rim - 0.15),
-        fz = other * (rim - 0.15);
-      box(fx, 0.31, fz, 0.095, 0.58, 0.095, steel, foot);
-      box(fx, 0.05, fz, 0.24, 0.09, 0.24, foot);
-    }
+  }
+  // Steps and legs use their collision faces; the space underneath stays open.
+  for (const b of [...TRAMPOLINE_POSTS, ...TRAMPOLINE_STEPS]) {
+    const w = b.xMax - b.xMin,
+      h = b.yMax - b.yMin,
+      d = b.zMax - b.zMin;
+    const cx = (b.xMin + b.xMax) / 2 - x,
+      cz = (b.zMin + b.zMax) / 2 - z;
+    const step = b.fixture === 'trampolineStep';
+    box(cx, (b.yMin + b.yMax) / 2, cz, w, h, d, step ? 0x667d87 : steel, foot, step ? 0x9eafae : steel);
+    if (step) box(cx - w / 2 + 0.025, b.yMax + 0.003, cz, 0.043, 0.006, d - 0.03, 0xe89c63);
+  }
+  // The open stair treads sit on two inclined steel stringers.
+  const low = TRAMPOLINE_STEPS[0],
+    high = TRAMPOLINE_STEPS.at(-1);
+  for (const side of [-1, 1]) {
+    const cz = side * 0.4,
+      cuts = [
+        [low.xMin - x, 0.02],
+        [high.xMax - x, high.yMin - 0.022],
+      ];
+    const [a, b] = cuts.map(([cx, cy]) => [
+      [cx, cy, cz - 0.025],
+      [cx, cy, cz + 0.025],
+      [cx, cy + 0.055, cz + 0.025],
+      [cx, cy + 0.055, cz - 0.025],
+    ]);
+    for (let i = 0; i < 4; i++) quad(a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i], i === 2 ? steel : foot);
   }
   // A rectangular steel ribbon viewed from above: the spring ends hook over the rim.
   for (let side = 0; side < 4; side++)
@@ -112,4 +140,94 @@ export function trampolineMat(state) {
 export function drawTrampoline(draw, state) {
   draw(chassis, x, 0, z);
   draw(trampolineMat(state), x, 0, z, 0, 0, 1, 0, false);
+}
+
+// The cursor and sweet spot use the solver's contact clock, one tick per physics step.
+export function bounceCue(p, input, memory) {
+  const beat = p?.trampolineBeat;
+  const near =
+    p?.alive &&
+    !p.bike &&
+    !p.balloon &&
+    Math.abs(p.x - x) < half + 0.35 &&
+    Math.abs(p.z - z) < half + 0.35 &&
+    p.y >= height + 1.0 &&
+    p.y < height + 2.5;
+  if (!p?.alive || p.bike || p.balloon || (!beat && !near)) {
+    memory.launch = 0;
+    memory.change = '';
+    memory.phase = '';
+    return null;
+  }
+  if (memory.life !== p.life) {
+    memory.life = p.life;
+    memory.launch = 0;
+    memory.change = '';
+  }
+  const phase = beat?.phase || 'ready',
+    result = beat?.result;
+  if (phase === 'rise' && memory.phase !== 'rise' && beat.launch > 0) {
+    const delta = beat.launch - (memory.launch || 0);
+    memory.change = !memory.launch ? '' : Math.abs(delta) < 0.05 ? 'level' : delta > 0 ? 'higher' : 'lower';
+    memory.launch = beat.launch;
+  }
+  memory.phase = phase;
+  const inAir = phase === 'rise' || phase === 'fall';
+  const contact = ['compress', 'push', 'release'].includes(phase);
+  const label = input === 'pad' ? 'A' : input === 'touch' ? 'jump' : 'Space';
+  const title = phase === 'ready' ? label + ' jump' : label + ' on green';
+  const state =
+    contact && p.trampoline?.press
+      ? p.trampoline.press
+      : inAir && ['good', 'early', 'late', 'miss'].includes(result)
+        ? result + (memory.change ? ' / ' + memory.change : '')
+        : {
+            ready: 'ready',
+            compress: 'wait',
+            push: 'push!',
+            release: 'late',
+            rise: 'rising',
+            fall: 'falling',
+          }[phase];
+  return {
+    title,
+    state,
+    phase,
+    result,
+    progress: Math.max(0, Math.min(1, beat?.progress || 0)),
+    inAir,
+    contact,
+  };
+}
+export function bounceChart(cue, at, W, H, U) {
+  const timing = TRAMPOLINE_TIMING;
+  const charcoal = 0x18252d,
+    green = 0x74dfac,
+    gold = 0xffc66a,
+    white = 0xf3f1df;
+  const bar = at.w - 4 * U,
+    ink = cue.phase === 'push' || cue.result === 'good' ? green : gold;
+  return model(({ rect, small }) => {
+    const pixel = (x, y, w, h, color, depth = 0.000002) =>
+      rect(W / 2 - at.x - x - w, H / 2 - at.y - y - h, depth, w, h, color);
+    const text = (s, x, y, color) => small(s, at.x + x - W / 2, H / 2 - at.y - y, 0.000001, U, color);
+    pixel(0, 0, at.w, at.h, charcoal, 0.000004);
+    text(cue.title, 2 * U + (smallWidth(cue.title) * U) / 2, 3 * U, white);
+    text(cue.state, at.w - 2 * U - (smallWidth(cue.state) * U) / 2, 3 * U, ink);
+    const gx = 2 * U,
+      gy = 14 * U;
+    pixel(gx, gy, bar, 3 * U, 0x556673, 0.000003);
+    const left = Math.round((bar * timing.open) / timing.release);
+    const right = Math.round((bar * timing.close) / timing.release);
+    pixel(gx + left, gy, right - left, 3 * U, green);
+    pixel(gx + left, gy - 2 * U, U, 2 * U, green);
+    pixel(gx + right - U, gy - 2 * U, U, 2 * U, green);
+    if (cue.contact)
+      pixel(gx + Math.round((bar - 2 * U) * cue.progress), gy - 2 * U, 2 * U, 7 * U, white, 0.000001);
+    else if (cue.inAir) {
+      // While airborne the contact cursor is off; a separate strip shows the arc of this jump.
+      const rise = cue.phase === 'rise' ? cue.progress : 1 - cue.progress;
+      pixel(gx, gy + 5 * U, Math.max(U, Math.round(bar * rise)), U, 0xa2b7c3);
+    }
+  });
 }
