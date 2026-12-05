@@ -116,6 +116,7 @@ test('empty magazines trigger repeat handoffs without losing the goal or pending
   m.practiceDrone.hp=1;
   loan.ammo=0;
   m.hitCreature(m.practiceDrone,hit,{});
+  s.player.alive=false; // A fall during the victory lap cannot undo the win.
   advance(m,HZ*3);
   assert.equal(s.trainingResult.result,'won');
 });

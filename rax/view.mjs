@@ -1,4 +1,4 @@
-import { drawSchemeScroll, schemeScrollLayout } from './scheme-scroll.mjs';
+import { drawSchemeScroll, schemeScrollLayout, schemeScore } from './scheme-scroll.mjs';
 import { TRAINING, TRAINING_THEME, trainingWeapon } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
@@ -2165,6 +2165,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let watchDescription = null;
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
   let statusPane = null;
+  let lastDrillResult = null, drillResultAt = -Infinity;
   // 📐 The axes' colours, as in any 3D tool: x red, y green, z blue.
   const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
   let panelTop = null;
@@ -8744,29 +8745,44 @@ export async function createView(canvas, onSubmit, onRainHits) {
           m.open && i===m.row?0xffd069:0xc1edf9))),W,H);
       }
     }
-    const activeDrill = training?.seat===seat && (training.phase!=='victory' || trainingPulse);
-    const resultNotice = !training && trainingResult && trainingResult.result!=='won' && me?.alive;
-    if (seat>=0 && !xr && !prompt.open && (activeDrill || resultNotice)) {
+    const activeDrill = training?.seat===seat && training.phase!=='victory';
+    const result = trainingResult?.result;
+    if (activeDrill && !replaying) lastDrillResult=null;
+    const canShowResult = result && me?.alive && !replaying && !deathLeave && !prompt.open && !xr && seat>=0 && !activeDrill;
+    if (canShowResult && trainingResult.endedAt!==lastDrillResult) {
+      lastDrillResult=trainingResult.endedAt;
+      drillResultAt=now;
+    }
+    const resultNotice = canShowResult && now-drillResultAt<6000;
+    if (seat>=0 && !xr && !replaying && !prompt.open && (activeDrill || resultNotice)) {
       const run=activeDrill?training:trainingResult;
-      const result=run.phase==='victory'?'won':run.result;
-      const status={won:'Goal reached!',failed:'Training failed',empty:'Out of ammo',interrupted:'Drone down',finished:'Training finished'}[result];
+      const outcome={won:'Drill won!',failed:'Drill lost',interrupted:'Drill interrupted',finished:'Drill finished'};
       const action={approach:'Approaching',resupply:'Bringing '+run.weapon,giving:'Dispensing '+run.weapon,
-        positioning:'Taking position',attack:run.action || 'Tracking you',rebuild:'Rebuilding',victory:'Victory lap'}[run.phase];
+        positioning:'Taking position',attack:run.action || 'Tracking you',rebuild:'Rebuilding'}[run.phase];
       const gun=items?.find(it=>it.holder===seat && it.kind==='shoot');
-      const rows=[['Goal',run.kills+'/'+run.goal+' takedowns',0x744011]];
-      if (run.rule && run.rule!=='Any hit') rows.push(['Rule',run.rule,0x5d3870]);
-      const phaseInk={approach:0x245477,giving:0x805806,resupply:0x805806,positioning:0x8b451a,rebuild:0x8b451a,attack:0x8b2e35};
-      rows.push([run.name,action || 'Friendly',phaseInk[run.phase] || 0x424645]);
       const awaiting=['approach','resupply','giving'].includes(run.phase);
-      const equipment=gun ? trainingWeapon(gun)+' / '+gun.ammo+(gun.ammo===1?' round':' rounds')
-        : awaiting ? 'Awaiting '+run.weapon : 'Unarmed';
-      rows.push(['You',status || equipment,0x255c54]);
+      const title=resultNotice ? outcome[result] || 'Drill over' : awaiting ? 'Receive '+run.weapon :
+        run.phase==='rebuild' ? 'Wait for rebuild' : run.phase==='positioning' ? 'Find '+run.name : !gun ? 'Pick up '+run.weapon : 'Take down '+run.name;
+      const remaining=run.goal-run.kills;
+      const score=schemeScore(run.kills,run.goal);
+      const rows=[['Goal',resultNotice ? run.kills+'/'+run.goal : remaining+' left',0x744011]];
+      const phaseInk={approach:0x245477,giving:0x805806,resupply:0x805806,positioning:0x8b451a,rebuild:0x8b451a,attack:0x8b2e35};
+      if (resultNotice) {
+        rows.push(['Next','Free skate',0x255c54]);
+        const retry=self?.handle ? (input==='pad'?'Hold Y, then D-pad Up':'P, then T') : 'Toss a gun at '+run.name;
+        rows.push(['Retry',retry,0x5d3870]);
+      } else {
+        if (run.rule && run.rule!=='Any hit') rows.push(['Rule',run.rule,0x5d3870]);
+        rows.push([run.name,action || 'Ready',phaseInk[run.phase] || 0x424645]);
+        const equipment=gun ? trainingWeapon(gun)+' / '+gun.ammo : awaiting ? 'Awaiting '+run.weapon : 'Unarmed';
+        rows.push(['You',equipment,0x255c54]);
+      }
       const obstacles=[...hudPack.taken,...markerObstacles];
       if (cornerRect) obstacles.push(cornerRect);
-      const box=schemeScrollLayout(rows,W,H,hud,obstacles);
+      const box=schemeScrollLayout(title,rows,score,W,H,hud,obstacles);
       if (box) {
         hudPack.claim(TRAINING_THEME,box);
-        projector.overlay(model(({rect,text})=>drawSchemeScroll({rect:flip(rect),text},box,W,H,rows,trainingPulse)),W,H);
+        projector.overlay(model(({rect,text})=>drawSchemeScroll({rect:flip(rect),text},box,W,H,title,rows,score,trainingPulse)),W,H);
       }
     }
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {

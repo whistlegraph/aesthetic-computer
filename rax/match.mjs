@@ -1788,7 +1788,8 @@ export class Match {
     const run=this.training;
     if (!run) return;
     const s=this.seats[run.seat];
-    if (s) s.trainingResult={name:run.name,weapon:run.weapon,goal:run.goal,rule:run.rule,kills:run.kills,result};
+    if (run.phase==='victory') { this.setStageScheme('practice'); return; }
+    if (s) s.trainingResult={endedAt:this.tick,name:run.name,weapon:run.weapon,goal:run.goal,rule:run.rule,kills:run.kills,result};
     if (result==='won' && s?.player.alive && this.practiceDrone) {
       run.phase='victory'; run.since=this.tick;
       this.trainingSpawn=null;

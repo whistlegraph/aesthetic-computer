@@ -1,14 +1,21 @@
 // The scroll uses the normal AC font, with six pixels of advance per letter.
-export function schemeScrollLayout(rows, width, height, hud, obstacles) {
+const ICONS_PER_ROW = 8;
+const ICON_ADVANCE = 11;
+
+export function schemeScore(kills, goal) {
+  const first = Math.floor(Math.min(kills, goal - 1) / ICONS_PER_ROW) * ICONS_PER_ROW;
+  return { count: Math.min(ICONS_PER_ROW, goal - first), crossed: kills - first };
+}
+
+export function schemeScrollLayout(title, rows, score, width, height, hud, obstacles) {
   const label = Math.max(...rows.map(([name]) => name.length)) * 6;
-  const value = Math.max(...rows.map(([,text]) => text.length)) * 6;
-  const cols = label + value + 20, lines = rows.length * 10 + 14;
-  const unit = Math.max(1, Math.min(2 * hud.unit, Math.floor((width - 2 * hud.safeX) / cols),
-    Math.floor(height * .36 / lines)));
-  const w = cols * unit, h = lines * unit, gap = 2 * hud.unit;
-  const x = Math.round((width - w) / 2);
-  if (x < 0) return null;
-  let y = Math.max(hud.safeY, Math.round(height * .12));
+  const value = Math.max(...rows.map(([,text],i) => text.length * 6 + (i===0 ? score.count * ICON_ADVANCE + 2 : 0)));
+  const cols = Math.max(title.length * 6 + 14, label + value + 17);
+  const lines = rows.length * 9 + 20, unit = hud.unit;
+  const w = cols * unit, h = lines * unit, gap = 2 * unit;
+  const x = hud.safeX;
+  if (x + w > width) return null;
+  let y = hud.safeY;
   const across = obstacles.filter(r => x < r.x + r.w + gap && r.x < x + w + gap).sort((a,b) => a.y-b.y);
   for (const r of across) {
     if (y + h + gap <= r.y) break;
@@ -17,7 +24,7 @@ export function schemeScrollLayout(rows, width, height, hud, obstacles) {
   return y + h <= height - hud.safeY ? { x, y, w, h, unit, label } : null;
 }
 
-export function drawSchemeScroll({rect, text}, box, width, height, rows, pulse) {
+export function drawSchemeScroll({rect, text}, box, width, height, title, rows, score, pulse) {
   const {unit:u, w, h} = box, left = box.x-width/2, top = height/2-box.y;
   const band = (x,y,bw,bh,color,z=0.000004) => rect(left+x,top-y-bh,z,bw,bh,color);
   const edge = 0x704427, shade = 0xba8750, paper = 0xecd296, light = 0xffe8b1;
@@ -35,15 +42,31 @@ export function drawSchemeScroll({rect, text}, box, width, height, rows, pulse) 
     band(3*u,y+2*u,u,2*u,edge,0);
     band(w-4*u,y+2*u,u,2*u,edge,0);
   }
-  if (pulse) band(5*u,6*u,w-10*u,10*u,light,0.000002);
+  const write = (s,x,y,color) => {
+    const center = left + (x+s.length*3)*u;
+    text(s,center+u,y-u,0.000001,u,0xc4a36c,true);
+    text(s,center,y,0,u,color,true);
+  };
+  write(title,7,top-6*u,0x46301f);
+  if (pulse) band(5*u,14*u,w-10*u,10*u,light,0.000002);
   rows.forEach(([name,value,ink],i) => {
-    const y = top-(8+10*i)*u;
-    const write = (s,x,color) => {
-      const center = left + (x+s.length*3)*u;
-      text(s,center+u,y-u,0.000001,u,0xc4a36c,true);
-      text(s,center,y,0,u,color,true);
-    };
-    write(name,8,ink);
-    write(value,12+box.label,i===0 ? 0x624017 : 0x302820);
+    const baseline = 16+9*i, y = top-baseline*u;
+    write(name,7,y,ink);
+    let x=10+box.label;
+    if (i===0) {
+      for (let j=0;j<score.count;j++,x+=ICON_ADVANCE) {
+        const done=j<score.crossed, shell=done ? 0xb39360 : 0x374b51;
+        const pixel=(dx,dy,w,h,color,z=0.000001)=>band((x+dx)*u,(baseline+dy)*u,w*u,h*u,color,z);
+        pixel(0,0,3,1,shell); pixel(6,0,3,1,shell);
+        pixel(1,1,1,2,shell); pixel(7,1,1,2,shell);
+        pixel(2,2,5,2,shell); pixel(3,4,3,1,shell);
+        if (done) for (let k=0;k<7;k++) {
+          pixel(1+k,k-1,1,1,0x8b2e35,0);
+          pixel(7-k,k-1,1,1,0x8b2e35,0);
+        }
+      }
+      x+=2;
+    }
+    write(value,x,y,i===0 ? 0x624017 : 0x302820);
   });
 }
