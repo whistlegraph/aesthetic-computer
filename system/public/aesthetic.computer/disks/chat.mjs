@@ -5901,6 +5901,7 @@ function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypeface
   // System default row height (for fonts with rowHeight: null) - always use typeface.blockHeight
   const systemDefaultRowHeight = typeface.blockHeight + 1;
   
+  const wrapNow = performance.now();
   // Iterate through the messages array.
   for (let i = 0; i < chat.messages.length; i += 1) {
     const message = chat.messages[i];
@@ -5931,22 +5932,32 @@ function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypeface
     const fullMessage = message.from + " " + message.text + countSuffix + ytSuffix;
     const bounds = screen.width - leftMargin - (chat.commentCounts ? 28 : 0);
     const pos = { x: leftMargin, y: 0 };
-    const tb = message._emojiText
-      ? message._emojiText.box(fullMessage, pos, bounds)
-      : text.box(fullMessage, pos, bounds, 1, true, msgTypefaceName);
-    message.tb = tb;
-    message.fullMessage = fullMessage;
-    // Cache parsed elements on the message object (reused in paint + layout + act)
-    // AI assistant messages are markdown, not AC chat syntax — skip painting/handle parsing
-    message._parsedElements = message.from === "aa" ? [] : parseMessageElements(fullMessage);
-    if (ytSuffix) {
-      message._parsedElements.push({
-        type: "ytlink",
-        start: fullMessage.length - 2,
-        end: fullMessage.length,
-        text: message.link || "https://www.youtube.com/@aesthetic.computer/streams",
-      });
+    // Wrapping and parsing depend on the words, the width and the font, not
+    // on the scroll: a message is wrapped once, not on every scroll event.
+    const wrapKey = fullMessage + "\u0001" + bounds + "\u0001" + msgTypefaceName + "\u0001" + msgRowHeight +
+      (message._emojiText ? "\u0001e" : "") + "\u0001" + (message.link || "") +
+      // A glyph that loads late changes a width: each message is wrapped
+      // again every few seconds, at its own moment.
+      "\u0001" + Math.floor((wrapNow + i * 53) / 4000);
+    if (message._wrapKey !== wrapKey) {
+      message._wrapKey = wrapKey;
+      message.tb = message._emojiText
+        ? message._emojiText.box(fullMessage, pos, bounds)
+        : text.box(fullMessage, pos, bounds, 1, true, msgTypefaceName);
+      message.fullMessage = fullMessage;
+      // Cache parsed elements on the message object (reused in paint + layout + act)
+      // AI assistant messages are markdown, not AC chat syntax — skip painting/handle parsing
+      message._parsedElements = message.from === "aa" ? [] : parseMessageElements(fullMessage);
+      if (ytSuffix) {
+        message._parsedElements.push({
+          type: "ytlink",
+          start: fullMessage.length - 2,
+          end: fullMessage.length,
+          text: message.link || "https://www.youtube.com/@aesthetic.computer/streams",
+        });
+      }
     }
+    const tb = message.tb;
     // Add height for all lines in the message
     // Each line is msgRowHeight tall (per-message font height)
     // Plus add lineGap between lines within the message and after the message
