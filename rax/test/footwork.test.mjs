@@ -16,7 +16,21 @@ const land = (p, cmd, walls) => {
   return p;
 };
 
-test('landing taps give three different jump heights, then reset; waiting clears the chain', () => {
+test('with the chain off, a jump at each landing is the same plain jump and awards nothing', { skip: FOOTWORK.hopChain > 1 }, () => {
+  let p = repeat(body(), 16);
+  const lift = [];
+  for (let hop = 1; hop <= 3; hop++) {
+    p = walk(p, { buttons: 1, seq: 60 * hop });
+    assert.equal(p.hopChain, 1);
+    lift.push(p.vy);
+    p = land(p, { seq: 60 * hop + 59 });
+    assert.equal(p.footAward, undefined);
+  }
+  assert.equal(lift[1], lift[0]);
+  assert.equal(lift[2], lift[0]);
+});
+
+test('landing taps give three different jump heights, then reset; waiting clears the chain', { skip: FOOTWORK.hopChain < 3 }, () => {
   let p = repeat(body(), 16);
   const lift = [], awarded = [];
   for (let hop = 1; hop <= 4; hop++) {
@@ -40,7 +54,7 @@ test('a fresh tap just before landing buffers the next hop; held climbing input 
   const waiting = walk(p, { buttons: 1, jumpPressed: true });
   assert.equal(waiting.footBuffer, FOOTWORK.jumpBuffer);
   const landed = land(waiting);
-  assert.equal(walk(landed).hopChain, 2);
+  assert.equal(walk(landed).hopChain, Math.min(2, FOOTWORK.hopChain));
   const held = walk(p, { buttons: 1, jumpPressed: false });
   assert.equal(held.footBuffer, undefined);
   const still = walk(land(held, { buttons: 1, jumpPressed: false }), { buttons: 1, jumpPressed: false });

@@ -45,7 +45,7 @@ Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Gun
 WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to crouch and release to stand. Tap crouch in midair with a direction to flip. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. Caps Lock tracks the nearest eligible target until switched off. F or E
-enters a screen or uses the item in hand. Q drops, X paints the floor, G opens
+enters a screen or uses the item in hand. X held drops the item in hand, X paints the floor, G opens
 the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, V switches
 first/third person. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing

@@ -37,7 +37,7 @@ try {
   });
   const match = app.rooms.get('studio').match;
   const squeeze = async (index, value) => page.evaluate(([i,v]) => padButton(i,v), [index,value]);
-  for (const [index, side, firstPerson] of [[6,-1,true],[7,1,false]]) {
+  for (const [index, side, firstPerson] of [[7,1,false]]) { // (RT only: LT no longer punches, 2026-12-06)
     if (!firstPerson) {
       await page.keyboard.press('KeyV');
       await page.waitForFunction(() => raxDebug().third);
@@ -55,7 +55,7 @@ try {
     await page.waitForTimeout(90);
   }
   assert.deepEqual(errors, []);
-  console.log('Analog LT stayed at 1x and punched once in first person. RT punched once in third person. Both hands appeared inside the viewport.');
+  console.log('RT punched once in third person and the hand appeared inside the viewport.');
 } finally {
   await browser?.close();
   await app.close();

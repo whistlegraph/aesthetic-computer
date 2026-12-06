@@ -43,13 +43,13 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
   // 🦋 Wings on the back, in the air: a press flaps while flaps are left; held, it glides (wings.mjs). Ruined wings say nothing.
   if (p.wings > 0 && !p.onGround) return (p.flaps || 0) < WINGS.lifts.length ? [jump + ' flap', 'hold ' + jump + ' glide'] : ['hold ' + jump + ' glide'];
   if ((p.hopChain === 1 || p.hopChain === 2) && (!p.onGround || p.hopWindow > 0))
-    return [...(!p.onGround ? [pad ? 'direction + [B] flip' : 'direction + {c} flip'] : []), jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'];
+    return [...(!p.onGround ? [pad ? 'direction + [B] flip' : 'direction + {c} flip'] : []), ...(p.hopChain < FOOTWORK.hopChain ? [jump + ' at landing: ' + (p.hopChain === 2 ? 'triple' : 'double') + ' jump'] : [])];
   if (!p.onGround) return [pad ? 'direction + [B] flip' : 'direction + {c} flip']; // (only with a wall at the shoulder: 2026-12-03, @jeffrey: "wall run should only show up on the wall")
   if (p.crouchT > .55 || p.footTrick === 'slide')
     return [jump + ' jump', pad ? 'in air: [B] + direction to flip' : 'in air: {c} + direction to flip'];
   if ((!pad || !locked) && Math.hypot(p.vx || 0, p.vz || 0) >= FOOTWORK.slideSpeed)
     return ['hold ' + crouch + ' to slide'];
-  return ['run, ' + jump + ' each landing: triple jump'];
+  return FOOTWORK.hopChain >= 3 ? ['run, ' + jump + ' each landing: triple jump'] : []; // (no chain, no tip: footwork.mjs hopChain)
 }
 
 // A snapshot retains its last award. Announce it only on a new command

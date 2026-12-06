@@ -5,6 +5,7 @@ import { endWings, flap, flutter, glide, wingAir } from './wings.mjs';
 export const FOOTWORK = Object.freeze({
   landingWindow: 14, jumpBuffer: 5, slideSpeed: 6.5, slideTicks: 33,
   wallSpeed: 4, wallTicks: 27, backflipTicks: 51, tuckedTurnTicks: 30,
+  hopChain: 1, // 🦘 How many landing jumps chain: 1 is a plain jump every time; 3 brings the double and the triple back (off for now, 2026-12-06, @jeffrey: "get rid of the double jump triple jump tricks for now").
 });
 
 const isFlip = name => name === 'backflip' || name === 'frontflip' || name === 'sideflip';
@@ -180,7 +181,7 @@ export function prepareFootwork(p, cmd, cfg, dt) {
   if (jump || p.footBuffer) {
     delete p.footBuffer;
     if (running && !crouch) {
-      p.hopChain = p.hopWindow > 0 && p.hopChain < 3 ? p.hopChain + 1 : 1;
+      p.hopChain = p.hopWindow > 0 && p.hopChain < FOOTWORK.hopChain ? p.hopChain + 1 : 1;
       delete p.hopWindow;
       if (p.hopChain >= 2) {
         cfg.jumpVelocity += p.hopChain === 2 ? 1.7 : 4;
@@ -196,7 +197,7 @@ export function prepareFootwork(p, cmd, cfg, dt) {
 // Land only after the rest of world.move has resolved platforms and ceilings.
 export function landFootwork(p, prevGround) {
   if (!p.onGround || prevGround) return;
-  if (p.hopChain && p.hopChain < 3) p.hopWindow = FOOTWORK.landingWindow;
+  if (p.hopChain && p.hopChain < FOOTWORK.hopChain) p.hopWindow = FOOTWORK.landingWindow;
   else endChain(p);
   if (p.flipSeries) {
     const complete = p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks) - 1;

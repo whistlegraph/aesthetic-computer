@@ -911,7 +911,6 @@ const firingKeys = new Set(); // Only presses consumed by the held item sustain 
 let punchQueued = 0;
 let flipQueued = false;
 const skating = () => seat >= 0 && player?.alive && player.monowheel?.type === 'skateboard';
-const ltPunchState = {};
 const rtState = {}; // 🔫 the right trigger's break and reset (controller.mjs trigger)
 function padHold(label, state, held, ms) {
   const now = performance.now(), h = holdTap(state, held, now, ms);
@@ -920,7 +919,7 @@ function padHold(label, state, held, ms) {
 }
 let useQueued = false,
   dropQueued = false,
-  throwQueued = false, dropConsumed = false, keyDrop = false, keyXPressed = false,
+  throwQueued = false, dropConsumed = false, keyXPressed = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
 let posturePressQueued = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
@@ -4578,7 +4577,6 @@ document.addEventListener('keydown', (e) => {
     else if (officeFists()) punchQueued |= 2;
     else { if (holding()) firingKeys.add(e.code); useQueued = true; }
   }
-  if (seat >= 0 && e.code === 'KeyQ' && !e.repeat && !typing()) keyDrop = true;
   // 🛵 B: on or off your cabin bike (bike.mjs). Space lifts it, shift lets it sink.
   if (seat >= 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) bikeQueued = true;
   // Locked on (F, as the pad's RB: 2026-11-08), [ and ] change it like the
@@ -4642,13 +4640,6 @@ document.addEventListener('keyup', (e) => {
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
   if (e.code === 'KeyR' && wristEntry) finishWristHold(performance.now());
-  if (e.code === 'KeyQ' && keyDrop) {
-    if (!dropConsumed && !typing()) {
-      dropQueued = true;
-      if (firingKeys.size || mouseFiring || rtState.down) throwQueued = true;
-    }
-    keyDrop = false;
-  }
   keys.delete(e.code);
   firingKeys.delete(e.code);
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
@@ -5024,7 +5015,7 @@ addEventListener('mouseup', (e) => {
   if (mouseFiring && canMarkBowl()) chalkEdges.push(null);
   mouseFiring = false;
 });
-addEventListener('blur', () => { keyDrop = keyXPressed = false; keys.delete('KeyX'); wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
+addEventListener('blur', () => { keyXPressed = false; keys.delete('KeyX'); wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
 let phonesEars = null, wristBlare = null;
 let heardShotAt = -Infinity, heardRun = 0, heardShots = []; // 🔊 (own shots already heard here, waiting for the room's word of them)
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
@@ -6373,9 +6364,7 @@ function step(now, xr) {
   const canReach = !!schemeAtHand || (practiceHere() && seat >= 0 && !holding() && player?.alive && !player.bike);
   const canPunch = emptyHandsOnFoot() && !player.balloon && (controller.id || officeFists()) && sheetOpen && !down && !away &&
     !resting && !document.hidden && !screenHasControls && !typing() && !radial.open && !chalkMode && !replay && !xr;
-  const leftBreak = trigger(ltPunchState, gamepad.lt || 0).fired;
-  if (!canPunch) punchQueued = 0;
-  else if (leftBreak) punchQueued |= 1;
+  if (!canPunch) punchQueued = 0; // 👊 (One punch, the right hand's, on RT: LT threw a left until 2026-12-06, @jeffrey: "no need for a left handed punch".)
   if ((gunHeld || canReach || canPunch) && controller.id && !screenHasControls) {
     if (trigger(rtState, rt).fired && !safetyHeld && !typing() && !radial.open && !chalkMode) {
       if (schemeAtHand) selectSchemeRow(schemeAtHand);
@@ -6422,14 +6411,14 @@ function step(now, xr) {
     const carried = seat < 0 ? null : gear.find(it => it.holder === seat) ||
       gear.find(it => it.wearer === seat && it.kind === 'wings') || gear.find(it => it.wearer === seat);
     const mine = !!carried && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
-    const dropHeld = keyDrop || keyboardX || (controller.layout === 'standard' && gamepad.paintHeld);
+    const dropHeld = keyboardX || (controller.layout === 'standard' && gamepad.paintHeld);
     if (!dropHeld) dropConsumed = false;
     const definition = mine && dropHeld && objects.find(o => o.id === carried.id);
     const name = definition?.geometry?.name || definition?.name || (carried?.kind === 'shoot'
       ? carried.rail ? 'Railgun' : carried.scatter ? 'Shotgun' : carried.auto ? 'SMG' : 'Pistol'
       : carried?.kind === 'phones' ? 'Headphones' : carried?.kind || '');
     const dropGesture = padHold('drop ' + name, holds.drop, mine && dropHeld && !dropConsumed, HOLD_MS.drop);
-    if (dropGesture.since != null) holdMeter.throwControl = keyDrop || keyboardX ? '{f}' : '[RT]';
+    if (dropGesture.since != null) holdMeter.throwControl = keyboardX ? '{f}' : '[RT]';
     if (mine && dropHeld && !dropConsumed && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
       throwQueued = dropQueued = dropConsumed = true;
       useQueued = false;
@@ -7701,7 +7690,7 @@ function step(now, xr) {
         : connected && now < updatedUntil ? { text: 'rax updated', color: 0x3fb950 }
         : streakNote && now < streakNote.until ? streakNote : null,
     cursor: sight || sightGlide,
-    cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, dragging: !!sightDrag } : null,
+    cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, punch: officeFists(), dragging: !!sightDrag } : null,
     pointerSource,
     handlePoint: pointer,
     freeCursor: freeCursor && pointerSource !== 'pad',

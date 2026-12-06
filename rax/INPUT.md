@@ -72,8 +72,8 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
-| LT | 6 | lt | analog | Punch with the left hand when empty on foot. With an item, hold to aim and release for 1x. B cancels aim even with LT held. |
-| RT | 7 | rt | analog | Punch with the right hand when empty on foot. An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
+| LT | 6 | lt | analog | With an item, hold to aim and release for 1x. Nothing with empty hands. B cancels aim even with LT held. |
+| RT | 7 | rt | analog | Punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomRelease | release | Tap in first person to latch sprint, or in third person to step camera distance. Hold and move the right stick to zoom. |
@@ -104,7 +104,6 @@ Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to l
 
 | Move | Xbox | Keyboard |
 | --- | --- | --- |
-| Double and triple jump | Run and tap A again as each jump lands. | Run and tap Space at each landing. |
 | Slide | Tap B while running. | Press C, Shift or Left Ctrl while running. |
 | Air flip | In the air, hold B and point the left stick. | In the air, hold C, Shift or Left Ctrl and use WASD. |
 | Air tuck | In the air, hold B with the left stick centred. | In the air, hold C, Shift or Left Ctrl with WASD released. |
@@ -130,7 +129,7 @@ Choosing a different row stops the current arrangement and starts the selected o
 
 ### Office patrol
 
-Walk to the southeast lip of the roof and cross the stair bridge. Follow the stairs down the outside of the building and turn through the doorway on the bottom landing. Entering starts a shared fight with three office soldiers. Teammates can join by walking in. Use your equipped gun, or get close and punch with **LT** and **RT**, **E**, or a click. Defeat all three to clear the office, then take the same stairs back up. After everyone leaves, entering again starts another patrol. The stairway is open in all three roof arrangements.
+Walk to the southeast lip of the roof and cross the stair bridge. Follow the stairs down the outside of the building and turn through the doorway on the bottom landing. Entering starts a shared fight with three office soldiers. Teammates can join by walking in. Use your equipped gun, or get close and punch with **RT**, **E**, or a click. Defeat all three to clear the office, then take the same stairs back up. After everyone leaves, entering again starts another patrol. The stairway is open in all three roof arrangements.
 
 ### Sidewalk chalk
 
@@ -195,7 +194,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Wheel, third person | analog | Move the camera in and out. |
 | Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
-| Q | press | Drop the item in hand. |
+| X, item in hand | hold | Drop the item in hand, as X held does on the pad. Q is not bound (2026-12-06). |
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
 | Alt / Option | hold with WASD | Walk upright. |
 | C or Left Ctrl | hold | Crouch on foot. Release to stand. |
@@ -442,7 +441,7 @@ Keys and mouse:
 | Interact | F | E | E | E | E | E | F, E | Same |
 | Melee | V | F | V | F | C | none | none | Reserved |
 | Weapon change | wheel, 1 2 | wheel, 1 to 5 | wheel | wheel, V | wheel, 1 2 3 | wheel, 1 to 5 | none. The wheel is the lens. | Different |
-| Drop | none | none | none | none | none | G | Q | Different |
+| Drop | none | none | none | none | none | G | X held | Different |
 | Chat | Enter | Enter | Enter | Y | Enter | Y | Enter, T | Same |
 | Scores | Tab | Tab | Tab | Tab | Tab | Tab | Hold R, select Scores | On the wrist. |
 | Menu | Esc | Esc | Esc | Esc | Esc | Esc | Esc: tap, then prompt | Different. Rax has no pause. |

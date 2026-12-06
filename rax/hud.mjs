@@ -244,8 +244,8 @@ function controlAction(key, c) {
     case 'RS': if (c.cameraStick) return c.third ? 'zoom / orbit' : c.gun ? 'zoom / aim' : 'camera zoom';
       return c.docked || c.locked ? 'cursor' : 'look';
     case 'up': case 'down': return c.docked || c.locked ? 'cursor' : 'look';
-    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.fists ? (c.stage ? 'grab / right punch' : 'right punch') : c.stage ? 'grab' : null;
-    case 'LT': return c.fists && !c.docked ? 'left punch' : 'zoom';
+    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.fists ? (c.stage ? 'grab / punch' : 'punch') : c.stage ? 'grab' : null;
+    case 'LT': return c.fists && !c.docked ? null : 'zoom'; // (empty hands: LT is nothing; the one punch is RT's)
     case 'z': return 'zoom';
     case 'RB': return c.docked ? 'leave screen' : 'auto-lock';
     case 'caps': return 'auto-lock';

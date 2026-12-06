@@ -122,7 +122,7 @@ export const LEGEND = {
   pad: [
     '[LS] move / [RS] look',
     '[A] jump / armed [LT] zoom',
-    'empty: [LT] left / [RT] right punch',
+    'empty: [RT] punch',
     '[L3] sprint / [Y] ride or camera',
     'behind: [L3] distance',
     'hold [L3]: [RS] zoom / orbit',
@@ -2218,7 +2218,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let headsetRects = [];
   let wristHitBox = null;
   let mouseLookRect = null;
-  let tapControlsVisible = false, keymapOpenedAt = -Infinity;
+  let tapControlsVisible = false, keymapOpenedAt = -Infinity, sightDragged = false; // (`sightDragged`: the free cursor has been dragged this visit, so its next word is the double-click)
   // 🧭 No stack of keys in the corner (2026-12-03, @jeffrey: "less of a stack of buttons in corner … nothing in corner other than the tricks"): a key is said where it acts, while it does. Coming in, a short line says how to move and where the rest are (the wrist), and goes; getting on a bike its keys stand a few seconds; the jump's tip comes after a run, a few times.
   // 🎨 A drone's name in colours of its own (2026-12-03, @jeffrey: "the drone needs its own name colors"): a run of hues from the name itself, the same every time; and a handle's in exactly its own, one a character of "@handle" as AC keeps them ("the handle colors in bottom left should be true to users handle"), its colours not shifted onto the drone's name before it.
   const droneColors = (name) => {
@@ -8456,11 +8456,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const u = hud.unit;
       // 🎯 Under the mouse it is a thing to take hold of: its arms drawn out in gold, a bracket at each corner, and what it does said under it (drag to look, click to fire, double-click to lock in), until it is let go of.
       const hot = cursorHover, open = hot ? 2 : 0, ink = hot ? 0xffd485 : 0x00ffff;
-      const rows = hot && !hot.dragging ? [ // (in the hand it says nothing: the words are for taking hold of it)
-        hintSpans('drag: look', THEME.text),
-        ...(hot.gun ? [hintSpans('click: fire', THEME.text)] : []),
-        hintSpans('double-click: mouse-look', THEME.text),
-      ].map((spans) => spans.map((sp, i) => (i === 0 ? { ...sp, color: 0xffd485 } : sp))) : [];
+      // (One thing asked at a time, 2026-12-06, @jeffrey: "one c2a at a time": over it, drag to look, and once it has been dragged, double-click for mouse-look; in the hand, what a click does, a shot with a gun or a punch where fists are up, else nothing.)
+      if (hot?.dragging) sightDragged = true;
+      const rows = (!hot ? [] : hot.dragging
+        ? (hot.gun ? [hintSpans('click: fire', THEME.text)] : hot.punch ? [hintSpans('click: punch', THEME.text)] : [])
+        : [hintSpans(sightDragged ? 'double-click: mouse-look' : 'drag: look', THEME.text)]
+      ).map((spans) => spans.map((sp, i) => (i === 0 ? { ...sp, color: 0xffd485 } : sp)));
       const cross = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
         const pixelBar = (dx, dy, w, h, color) => {

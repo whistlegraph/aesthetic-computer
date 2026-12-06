@@ -10,7 +10,8 @@ test('each seat gets bindings for its movement context and input device', () => 
   assert.deepEqual(trickHints({ ...player, vx: 8 }, 'keys'), ['hold {shift} to slide']);
   assert.deepEqual(trickHints({ ...player, vx: 8 }, 'pad'), ['hold [B] to slide']);
   assert.doesNotMatch(trickHints({ ...player, vx: 8 }, 'pad', null, true).join(), /slide/);
-  assert.match(trickHints({ ...player, hopChain: 2, hopWindow: 4 }, 'pad').join(), /\[A\].*triple/);
+  if (FOOTWORK.hopChain >= 3) assert.match(trickHints({ ...player, hopChain: 2, hopWindow: 4 }, 'pad').join(), /\[A\].*triple/);
+  else assert.deepEqual(trickHints(player, 'keys'), []);
   assert.match(trickHints({ ...player, crouchT: 1 }, 'keys').join(), /space.*jump.*in air:.*direction to flip/);
   assert.deepEqual(trickHints({ ...player, footTrick: 'wall run' }, 'keys'), ['{space} kick off wall']);
   assert.deepEqual(trickHints(player, 'touch', 'tap'), []);
