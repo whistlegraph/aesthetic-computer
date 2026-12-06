@@ -7820,11 +7820,13 @@ class Painting {
     for (const k in $paintApiUnwrapped) {
       if (typeof $paintApiUnwrapped[k] === "function") {
         // Wrap and then transfer to #api.
+        const isInk = k === "ink", isPage = k === "page";
         p.api[k] = function () {
           if (p.immediate && p.#layer === 0) {
-            if (k !== "ink") globals(k, arguments);
-            $paintApiUnwrapped[k](...arguments);
-            if (k === "ink") p.inkrn = graph.c.slice();
+            // apply, not spread: no array is built for each call.
+            $paintApiUnwrapped[k].apply($paintApiUnwrapped, arguments);
+            if (isInk) p.inkrn = graph.c.slice();
+            else if (isPage) p.pagern = arguments[0];
             return p.api;
           }
           if (k === "ink") {
