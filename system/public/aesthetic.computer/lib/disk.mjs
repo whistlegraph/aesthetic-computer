@@ -7785,6 +7785,7 @@ graph.twoD(twoDCommands); // Set a global for passing 2d commands here.
 // stand in for x and y, as print reads them). null for a form placed by the
 // screen (center, right, bottom) or one this does not know how to name.
 const writeAt = { x: 0, y: 0 };
+let writeRunning = false; // a write is being recorded for the run cache
 function writeKey(args) {
   const text = args[0], pos = args[1];
   if (typeof text !== "string" || text === "" || pos === null || typeof pos !== "object" || Array.isArray(pos)) return null;
