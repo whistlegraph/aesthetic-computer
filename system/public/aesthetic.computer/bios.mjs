@@ -6733,6 +6733,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   // Update & Render
   let frameAlreadyRequested = false;
+  // 🧊 Frame pacing for a piece on the GPU path. A frame there takes a few ms,
+  // but its reply can land just after the next display tick, which used to be
+  // dropped: one refresh in six went unpainted at 144 Hz. The missed tick is
+  // now sent as soon as the reply lands, with the sim steps it carried.
+  let gpuPaced = false, gpuShown = false, tickMissed = false, missedUpdates = 0;
   let inputRenderPending = false;
 
   // Text changes already reach disk immediately. Submit their paint without
@@ -6843,7 +6848,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
 
-    if (frameAlreadyRequested) return;
+    if (frameAlreadyRequested) {
+      // 🧊 A display tick that found a frame still in flight. On the GPU
+      // path it is kept, and sent the moment that frame lands (below).
+      if (gpuPaced) { tickMissed = true; missedUpdates = Math.min(8, missedUpdates + updateCount); }
+      return;
+    }
+    if (tickMissed) { updateCount += missedUpdates; needsRender = true; }
+    tickMissed = false; missedUpdates = 0;
 
     inputRenderPending = false;
     frameAlreadyRequested = true;
@@ -22648,7 +22660,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (gpuFrameCanvas.style.display === "none") gpuFrameCanvas.style.display = "block";
       if (webgpuCanvas.style.display !== "none") webgpuCanvas.style.display = "none";
       if (webglCompositeCanvas.style.display !== "none") webglCompositeCanvas.style.display = "none";
-      try { frameRenderer.render(frame.buffer, null, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig); }
+      try { frameRenderer.render(frame.buffer, null, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig); gpuShown = true; }
       catch (error) { console.warn("GPU frame render failed:", error?.message || error); disableFrameRenderer(); }
     }
 
@@ -22865,6 +22877,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     } finally {
       frameAlreadyRequested = false; // 🗨️ Signal readiness for the next frame.
       clearFrameStallWatchdog();
+      gpuPaced = gpuShown; gpuShown = false;
+      if (!gpuPaced) { tickMissed = false; missedUpdates = 0; }
+      else if (tickMissed && !document.hidden && !window.__acLoopPaused) requestFrame(true, 0, performance.now());
       flushInputRender();
     }
     // if (lastRender) console.log(performance.now() - lastRender)
