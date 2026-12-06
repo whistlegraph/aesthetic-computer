@@ -3682,6 +3682,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
+    throwHint = null, // 🤾 the throw's other button, while fire is held with a thing in hand ('[X]')
     hold = null, // ⏳ { label, progress 0 to 1 }: a button being held toward its action, drawn as a meter under the crosshair
     sticks = null, // 🎮 { move: [x, y], look: [x, y], buttons: [bool] } from -1 to 1: a controller's two sticks and what is pressed, shown while looking on
     place = null, // 📍 { x, z }: this room's place in the world; your position is shown from the plaza's middle
@@ -6665,8 +6666,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : { ...span, color: span.text.includes('+') ? 0xffe066 : PAPER });
         rows.push([{ ...chord[0], debugChord: true }, ...chord.slice(1), { text: ' ' + (debugHold?.label || 'debug'), color: PAPER }]);
       }
-      if (hold?.throwControl && !bare && !replaying)
-        rows.push(colourRow(hintSpans(hold.throwControl + ' throw', THEME.text)));
+      if ((hold?.throwControl || throwHint) && !bare && !replaying)
+        rows.push(colourRow(hintSpans((hold?.throwControl || throwHint) + ' throw', THEME.text)));
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.8 : 0.26); // (❓ the crib sheet asked for with ? keeps its words while it fits: it is the keys' own list, whatever hand is in use; a pad's buttons are said where they apply)
       let visible = rows.slice(

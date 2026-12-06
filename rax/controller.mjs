@@ -106,6 +106,7 @@ export const neutralPad = () => ({
   hold: false,
   select: false,
   wrist: false,
+  wristHeld: false,
   focus: false, focusHeld: false, densityHeld: false,
   zoomClick: false,
   zoomHeld: false,
@@ -356,6 +357,7 @@ export class Controller {
       result.jump = edge(0);
       result.select = edge(0);
       result.wrist = edge(BUTTON.LB);
+      result.wristHeld = !!buttons[BUTTON.LB] && !changed && this.focused; // (the wrist comes up on a hold: let go early and it goes back down)
       result.focus = edge(BUTTON.RB);
       result.focusHeld = !!buttons[BUTTON.RB] && !changed && this.focused;
       result.use = edge(7);

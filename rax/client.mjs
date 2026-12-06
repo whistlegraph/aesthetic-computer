@@ -5281,8 +5281,8 @@ function watchTape(source) {
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
   wristTab = 'radio';
-  if (source === 'pad' || source === 'key') wristOut = true; // ⌚ (R taps the wrist up as LB and Tab do: it was a 520 ms hold on the keys alone until 2026-12-06, @jeffrey: "why is holding r necessary for wrist but lb on controller doesnt run the same progress bar")
-  else { wristEntry = { at: performance.now() }; sfx.sleeve(); }
+  // ⌚ The wrist comes up on a hold, from the keys and from a pad alike, with the same bar filling as it is held (HOLD_MS.wrist); let go early and it goes back down (2026-12-06, @jeffrey: "why does wrist come up on toggle on controller as opposed to hold"; earlier the same day R had been made a tap to match LB, the wrong way round).
+  wristEntry = { at: performance.now(), pad: source === 'pad' }; sfx.sleeve();
   return true;
 }
 // ⌚ What this body's wrist shows while its tape is not being watched: the tape, over and over at half its speed, as a map from above with the place it fell in the middle (wrist.mjs tapeDots). Made about fifteen times a second, as fast as the finest wrist grid steps. With no tape: nothing, and the wrist shows the time.
@@ -5523,7 +5523,7 @@ const BILLBOARD_RES = { north: 64, west: 96 }; // 🪧 (ninety-six squares acros
 let billboardCodes = [], billboardShown = -1; // 🪧 the pieces it turns through, and which is up
 let billboardAsked = false;
 let screamStep = -1; // 😱 the last sixteenth a falling body's scream sounded on
-let holdMeter = null, holdStep = -1;
+let holdMeter = null, holdStep = -1, throwHint = null;
 // 🧱 The build prompt, from the keys (G): for a thing of yours that is aimed at, or for a new one.
 function beginBuild() {
   if (!buildBodyReady()) return;
@@ -6013,7 +6013,7 @@ function step(now, xr) {
   }
   // 🔀 With the wrist up (LB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
   if (deckOut() && !xr) { const { fwd, right, lookX, lookY } = gamepad; Object.assign(gamepad, { fwd: -(lookY || 0), right: lookX || 0, lookX: right || 0, lookY: -(fwd || 0) }); }
-  holdMeter = null; holdBusy = false;
+  holdMeter = null; holdBusy = false; throwHint = null;
   // 🎮 A pad touched for the first time is named, bottom right over the controls, and what kind it is taken for (again if that changes: a pad with no sticks is known by its d-pad). The server is told once what it says of itself, so a kind not met before can be given its drawing (pad-art.mjs).
   if (controller.fresh) {
     padSaid = { text: controller.fresh.name, until: now + 5000 };
@@ -6150,7 +6150,7 @@ function step(now, xr) {
   if (wristEntry) {
     if (down || xr || dock || radial.open || typing() || !player?.alive || player.bike || !sheetOpen || !padFocused) wristEntry = null;
     else if (gamepad.cancel) { wristEntry = null; gamepad.cancel = false; }
-    else if (now - wristEntry.at >= HOLD_MS.wrist) finishWristHold(now);
+    else if (now - wristEntry.at >= HOLD_MS.wrist || (wristEntry.pad && !gamepad.wristHeld)) finishWristHold(now);
   }
   deathTick(now);
   const wristInput = !deathShow && deckOut() && !xr && !radial.open && !typing();
@@ -6427,6 +6427,8 @@ function step(now, xr) {
       : carried?.kind === 'phones' ? 'Headphones' : carried?.kind || '');
     const dropGesture = padHold('drop ' + name, holds.drop, mine && dropHeld && !dropConsumed, HOLD_MS.drop);
     if (dropGesture.since != null) holdMeter.throwControl = keyboardX ? '{f}' : '[RT]';
+    // 🤾 The other way round too: fire held with a thing in hand, the throw's other half is said (2026-12-06, @jeffrey: "the 'x' to throw never shows up as a contextual controller hint when holding fire").
+    else if (mine && !dropHeld && !dropConsumed && (firingKeys.size || mouseFiring || (controller.id && rtState.down))) throwHint = firingKeys.size || mouseFiring ? '{x}' : '[X]';
     if (mine && dropHeld && !dropConsumed && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
       throwQueued = dropQueued = dropConsumed = true;
       useQueued = false;
@@ -7553,6 +7555,7 @@ function step(now, xr) {
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
     hold: prompt.open ? null : holdMeter,
+    throwHint: prompt.open ? null : throwHint,
     debugHold, densityHeld: gamepad.densityHeld,
     aimHeadId: aimedBoss,
     gunLock: (lockOn?.aimTarget && seat >= 0 ? aimTargets.get(lockOn.id) : null) || sightTarget,
