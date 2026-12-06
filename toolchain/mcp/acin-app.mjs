@@ -41,8 +41,9 @@ const KEY_FILE = join(homedir(), ".ac-door-key");
 const NO_DOOR = "no door: the app is not running here, its door is off (Agents menu), or it is older than Claude in";
 // Run where the app is: find the card whose door answers (a card outlives
 // its app, and both builds may have left one), make the one request, print
-// the answer. /hello is 200 from an app that has it and 404 from an older
-// one; either way the port is the app's and the secret is right.
+// the answer. /hello is 200 from an app that has it, 404 from an older one
+// and 503 from one with no window open; in each the port is the app's and
+// the secret is right.
 const KNOCK = `
 body=$(mktemp) || exit 1; trap 'rm -f "$body"' EXIT; cat > "$body"
 port=""
@@ -50,7 +51,7 @@ for card in ${CARDS.map((c) => `"$HOME/${c}"`).join(" ")}; do
   p=$(plutil -extract port raw -o - "$card" 2>/dev/null) && s=$(plutil -extract secret raw -o - "$card" 2>/dev/null) || continue
   case "$p" in ''|*[!0-9]*) continue;; esac
   case $(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "Authorization: Bearer $s" "http://127.0.0.1:$p/hello") in
-    200|404) port=$p; secret=$s; break;;
+    200|404|503) port=$p; secret=$s; break;; # (503: the door is this app's but it has no window; the ask itself says "no page")
   esac
 done
 [ -n "$port" ] || { echo '{"ok":false,"error":"${NO_DOOR}"}'; exit 0; }
@@ -135,7 +136,9 @@ export async function relayDoor({ action, js = "", to, token, keys, server = REL
       }
       if (message.type !== "door:answer") return;
       const { id, png, ...answer } = said;
-      end(resolve, typeof png === "string" ? { ok: true, png: Buffer.from(png, "base64") } : answer);
+      // (What `info` says rides in value through the relay; laid flat here it reads as the door's does.)
+      const flat = action === "info" && answer.ok && answer.value && typeof answer.value === "object" ? answer.value : answer;
+      end(resolve, typeof png === "string" ? { ok: true, png: Buffer.from(png, "base64") } : flat);
     };
   });
 }

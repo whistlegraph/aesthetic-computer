@@ -1653,7 +1653,8 @@ final class ClaudeIn {
         guard let ask = content["ask"] as? String, let verb = content["verb"] as? String else { return }
         let js = content["js"] as? String ?? ""
         let reply: ([String: Any], Data?) -> Void = { value, png in
-            var answer = value
+            // (The relay passes on ok, value, error and png alone, so what `info` says rides in value; acin-app.mjs lays it flat again.)
+            var answer: [String: Any] = verb == "info" && value["ok"] as? Bool == true ? ["ok": true, "value": value] : value
             answer["ask"] = ask
             if let png { answer["png"] = png.base64EncodedString() }
             guard let data = try? JSONSerialization.data(withJSONObject: ["type": "door:answer", "content": answer], options: [.fragmentsAllowed]) else { return }
