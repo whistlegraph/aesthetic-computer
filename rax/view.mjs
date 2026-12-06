@@ -3962,7 +3962,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
-    if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - hud.safeY - 33 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit });
+    if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - hud.safeY - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const zoomBox = !(input === 'pad' && trigger && !trigger.scan) && (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
@@ -6746,9 +6746,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // edge on the same grid column as the right edge of the status and QR.
     const profileLeft = -layoutWidth / 2 + hud.safeX + 5 * hud.unit;
     const handleY = -layoutHeight / 2 + hud.safeY + 10 * hud.unit;
-    const handleX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (beside the portrait, in the corner)
+    // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
+    const nameRise = !bare && !xr ? 14 * hud.unit : 0, besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
+    const handleX = !bare && !xr ? -layoutWidth / 2 + hud.safeX : profileLeft;
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
-    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + hud.safeY + 8 * hud.unit; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
+    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + hud.safeY + 8 * hud.unit + nameRise; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
@@ -9375,7 +9377,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('avatar', m, W, H, false);
       // The readings share the prompt handle’s left edge.
       const stats = model(({ rect: worldRect, small }) => {
-        const x0 = handleX, y0 = vitalsTop; // (over the name, beside the portrait)
+        const x0 = besideX, y0 = vitalsTop; // (over the name, beside the portrait)
         const rect = flip(worldRect);
         const px = (x, y, w, h, c, z = 0) => rect(x0 + x * unit, y0 + y * unit, z, w * unit, h * unit, c);
         let nextX = micLevel === null ? 0 : micWidth + 3;
@@ -9446,7 +9448,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (stats.length) hudOverlay('profile-stats', stats, W, H);
     }
     if (!bare && (micLevel !== null || captionText)) {
-      const { unit } = hud, left = handleX, foot = vitalsTop - 7 * unit; // (over the name, beside the portrait)
+      const { unit } = hud, left = besideX, foot = vitalsTop - 7 * unit; // (over the name, beside the portrait)
       const mesh = model(({ rect: box, small }) => {
         const rect = flip(box);
         if (micLevel !== null) {
