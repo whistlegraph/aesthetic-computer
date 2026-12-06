@@ -4682,8 +4682,9 @@ const $commonApi = {
     sent: false,
     probe: () => { if ($commonApi.gpuFrame.probed) return; $commonApi.gpuFrame.probed = true; send({ type: "gpu-frame-probe" }); },
     // meshes: new entries for the renderer's table ({ id, verts, faces }), or null.
-    send: (buffer, overlay = false, meshes = null) => {
-      send({ type: "gpu-frame", content: { buffer, overlay, meshes } }, [buffer.buffer]);
+    // atlas: { pixels, width, height } for GLYPH ops when it changed (lib/gpu-text.mjs), or null.
+    send: (buffer, overlay = false, meshes = null, atlas = null) => {
+      send({ type: "gpu-frame", content: { buffer, overlay, meshes, atlas } }, atlas ? [buffer.buffer, atlas.pixels.buffer] : [buffer.buffer]);
       $commonApi.gpuFrame.sent = true;
     },
   },

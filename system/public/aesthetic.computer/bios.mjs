@@ -1560,6 +1560,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (reelPreviewCanvas) reelPreviewCanvas.style.opacity = reveal.opacity;
   }
   const gpuFrameMeshes = new Map();   // the 3D layer's mesh table, filled by the frames that carry new meshes
+  let gpuFrameAtlas = null;           // the newest glyph atlas a frame carried ({ pixels, width, height })
 
   // 🖥️🎨 WebGL Composite Canvas (blitted pixel buffer)
   const webglCompositeCanvas = document.createElement("canvas");
@@ -16630,7 +16631,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
       return;
     }
-    if (type === "gpu-frame") { if (content.meshes) for (const m of content.meshes) gpuFrameMeshes.set(m.id, m); pendingGpuFrame = content; return; }
+    if (type === "gpu-frame") { if (content.meshes) for (const m of content.meshes) gpuFrameMeshes.set(m.id, m); if (content.atlas) gpuFrameAtlas = content.atlas; pendingGpuFrame = content; return; }
 
     if (type === "lp-frame") { lpFrame(content); return; }
     if (type === "lp-leave") { lpLeave(); return; }
@@ -21981,7 +21982,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             if (webgpuCanvas.style.display !== "none") webgpuCanvas.style.display = "none";
             if (webglCompositeCanvas.style.display !== "none") webglCompositeCanvas.style.display = "none";
             if (overlayCan.style.display !== "none") overlayCan.style.display = "none";
-            try { frameRenderer.render(frame.buffer, frame.overlay ? { pixels: imageData.data, width: imageData.width, height: imageData.height } : null, gpuFrameMeshes); }
+            try { frameRenderer.render(frame.buffer, frame.overlay ? { pixels: imageData.data, width: imageData.width, height: imageData.height } : null, gpuFrameMeshes, gpuFrameAtlas); }
             catch (error) { console.warn("GPU frame render failed:", error?.message || error); disableFrameRenderer(); }
             skipImmediateOverlays = true;
           } else if (content.webgpuEnabled && (!content.reelFrame || content.reelGpuReveal)) {
@@ -22634,6 +22635,20 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
 
       // Note: We keep the transform scaled for the next frame to avoid redundant operations
+    }
+
+    // 🧊 A GPU frame on its own: a piece that draws only through the display
+    // list paints no pixel buffer, so nothing below would draw its frame.
+    // (A 2560×1440 buffer is 14.7 MB a frame to copy and upload; the list for
+    // the same screen of chat is a few hundred kilobytes.)
+    if (content.gpuFrame && frameRenderer && pendingGpuFrame && !pixelsDidChange) {
+      const frame = pendingGpuFrame; pendingGpuFrame = null;
+      if (canvas.style.visibility !== "hidden") canvas.style.visibility = "hidden";
+      if (gpuFrameCanvas.style.display === "none") gpuFrameCanvas.style.display = "block";
+      if (webgpuCanvas.style.display !== "none") webgpuCanvas.style.display = "none";
+      if (webglCompositeCanvas.style.display !== "none") webglCompositeCanvas.style.display = "none";
+      try { frameRenderer.render(frame.buffer, null, gpuFrameMeshes, gpuFrameAtlas); }
+      catch (error) { console.warn("GPU frame render failed:", error?.message || error); disableFrameRenderer(); }
     }
 
     if (

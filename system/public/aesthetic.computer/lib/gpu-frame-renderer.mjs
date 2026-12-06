@@ -2,13 +2,15 @@
 // triangles with per-vertex colour on the CPU (fast, no allocations across
 // frames), one vertex buffer, one pipeline, one draw. Then the CPU screen
 // buffer, when the frame asks for it, composited on top as a texture so
-// text and anything the GPU path does not draw still show. Runs in bios on
-// its own canvas, sized like the main canvas.
+// text and anything the GPU path does not draw still show. A frame may also
+// carry an atlas (gpu-text.mjs): GLYPH ops are quads that sample it, tinted,
+// in the same buffer and the same draw, so text keeps its place in the
+// drawing order. Runs in bios on its own canvas, sized like the main canvas.
 import { readFrame } from "./gpu-frame.mjs";
 import { sceneCamera, placeMesh, projectMesh, FaceList } from "./kidlisp-mesh.mjs";
 
 const SEGMENTS = 24;                       // an oval's polygon
-const FLOATS_PER_VERTEX = 7;               // x y z r g b a — z is depth: 0 for 2D (always in front), (0,1] for placed faces
+const FLOATS_PER_VERTEX = 9;               // x y z r g b a u v — z is depth: 0 for 2D (always in front), (0,1] for placed faces; u < 0 is plain colour, else a place in the atlas
 
 export async function createFrameRenderer(canvas) {
   if (typeof navigator === "undefined" || !navigator.gpu) return null;
@@ -28,22 +30,39 @@ export async function createFrameRenderer(canvas) {
   const shader = device.createShaderModule({ code: `
     struct U { resolution: vec2f, _pad: vec2f }
     @group(0) @binding(0) var<uniform> u: U;
-    struct VSOut { @builtin(position) pos: vec4f, @location(0) color: vec4f }
-    @vertex fn vs(@location(0) p: vec3f, @location(1) c: vec4f) -> VSOut {
+    @group(0) @binding(1) var s: sampler;
+    @group(0) @binding(2) var atlas: texture_2d<f32>;
+    struct VSOut { @builtin(position) pos: vec4f, @location(0) color: vec4f, @location(1) uv: vec2f }
+    @vertex fn vs(@location(0) p: vec3f, @location(1) c: vec4f, @location(2) uv: vec2f) -> VSOut {
       var o: VSOut;
       o.pos = vec4f(p.x / u.resolution.x * 2.0 - 1.0, 1.0 - p.y / u.resolution.y * 2.0, p.z, 1.0);
       o.color = vec4f(c.rgb * c.a, c.a);   // premultiplied for the blend below
+      o.uv = uv;
       return o;
     }
-    @fragment fn fs(@location(0) c: vec4f) -> @location(0) vec4f { return c; }
+    @fragment fn fs(@location(0) c: vec4f, @location(1) uv: vec2f) -> @location(0) vec4f {
+      let t = textureSampleLevel(atlas, s, uv, 0.0);
+      if (uv.x < 0.0) { return c; }
+      return vec4f(c.rgb * t.rgb, c.a) * t.a;   // the atlas cell, tinted
+    }
   ` });
   const blend = { color: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" } };
   const depthStencil = { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less-equal" };
-  const pipeline = device.createRenderPipeline({ layout: "auto", vertex: { module: shader, entryPoint: "vs", buffers: [{ arrayStride: FLOATS_PER_VERTEX * 4, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }, { shaderLocation: 1, offset: 12, format: "float32x4" }] }] }, fragment: { module: shader, entryPoint: "fs", targets: [{ format, blend }] }, primitive: { topology: "triangle-list" }, depthStencil });
+  const pipeline = device.createRenderPipeline({ layout: "auto", vertex: { module: shader, entryPoint: "vs", buffers: [{ arrayStride: FLOATS_PER_VERTEX * 4, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }, { shaderLocation: 1, offset: 12, format: "float32x4" }, { shaderLocation: 2, offset: 28, format: "float32x2" }] }] }, fragment: { module: shader, entryPoint: "fs", targets: [{ format, blend }] }, primitive: { topology: "triangle-list" }, depthStencil });
   let depthTexture = null, depthSize = { w: 0, h: 0 };
   const depthView = () => { if (!depthTexture || depthSize.w !== canvas.width || depthSize.h !== canvas.height) { depthTexture?.destroy(); depthTexture = device.createTexture({ size: [canvas.width, canvas.height], format: "depth24plus", usage: GPUTextureUsage.RENDER_ATTACHMENT }); depthSize = { w: canvas.width, h: canvas.height }; } return depthTexture.createView(); };
   const uniform = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const bindGroup = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }] });
+  // The atlas GLYPH ops sample: one white texel until a frame brings its own.
+  const sampler = device.createSampler({ magFilter: "nearest", minFilter: "nearest" });
+  let atlasTexture = null, atlasSource = null, atlasSize = { w: 1, h: 1 }, bindGroup = null;
+  const setAtlas = (pixels, w, h) => {
+    atlasTexture?.destroy();
+    atlasTexture = device.createTexture({ size: [w, h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    device.queue.writeTexture({ texture: atlasTexture }, pixels, { bytesPerRow: w * 4 }, [w, h]);
+    atlasSize = { w, h };
+    bindGroup = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: sampler }, { binding: 2, resource: atlasTexture.createView() }] });
+  };
+  setAtlas(new Uint8Array([255, 255, 255, 255]), 1, 1);
   // The overlay: the CPU buffer as a texture over the scene.
   const overlayShader = device.createShaderModule({ code: `
     @group(0) @binding(0) var s: sampler;
@@ -56,12 +75,11 @@ export async function createFrameRenderer(canvas) {
     @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f { let c = textureSample(t, s, uv); return vec4f(c.rgb * c.a, c.a); }
   ` });
   const overlayPipeline = device.createRenderPipeline({ layout: "auto", vertex: { module: overlayShader, entryPoint: "vs" }, fragment: { module: overlayShader, entryPoint: "fs", targets: [{ format, blend }] }, primitive: { topology: "triangle-list" }, depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" } });
-  const sampler = device.createSampler({ magFilter: "nearest", minFilter: "nearest" });
   let overlayTexture = null, overlayBind = null, overlaySize = { w: 0, h: 0 };
 
   let vertices = new Float32Array(1 << 18), count = 0, vertexBuffer = null, vertexCapacity = 0;
   const need = (n) => { if ((count + n) * FLOATS_PER_VERTEX > vertices.length) { const next = new Float32Array(Math.max(vertices.length * 2, (count + n) * FLOATS_PER_VERTEX)); next.set(vertices.subarray(0, count * FLOATS_PER_VERTEX)); vertices = next; } };
-  const vert = (x, y, r, g, b, a, z = 0) => { let i = count * FLOATS_PER_VERTEX; vertices[i] = x; vertices[i + 1] = y; vertices[i + 2] = z; vertices[i + 3] = r / 255; vertices[i + 4] = g / 255; vertices[i + 5] = b / 255; vertices[i + 6] = a / 255; count++; };
+  const vert = (x, y, r, g, b, a, z = 0) => { let i = count * FLOATS_PER_VERTEX; vertices[i] = x; vertices[i + 1] = y; vertices[i + 2] = z; vertices[i + 3] = r / 255; vertices[i + 4] = g / 255; vertices[i + 5] = b / 255; vertices[i + 6] = a / 255; vertices[i + 7] = -1; vertices[i + 8] = -1; count++; };
   const triangle = (x1, y1, x2, y2, x3, y3, r, g, b, a, z = 0) => { need(3); vert(x1, y1, r, g, b, a, z); vert(x2, y2, r, g, b, a, z); vert(x3, y3, r, g, b, a, z); };
   const quad = (x1, y1, x2, y2, x3, y3, x4, y4, r, g, b, a) => { triangle(x1, y1, x2, y2, x3, y3, r, g, b, a); triangle(x1, y1, x3, y3, x4, y4, r, g, b, a); };
   const strokeLine = (x1, y1, x2, y2, th, r, g, b, a) => {
@@ -95,6 +113,14 @@ export async function createFrameRenderer(canvas) {
       else for (let k = 0; k < n; k++) { const j = (k + 1) % n; strokeLine(points[k * 2], points[k * 2 + 1], points[j * 2], points[j * 2 + 1], 1, r, g, b, a); }
     },
   };
+  // A cell of the atlas as two triangles: positions in canvas pixels, uv in atlas texels.
+  visit.glyph = (x, y, w, h, u, v, r, g, b, a) => {
+    need(6);
+    const x2 = x + w, y2 = y + h, u1 = u / atlasSize.w, v1 = v / atlasSize.h, u2 = (u + w) / atlasSize.w, v2 = (v + h) / atlasSize.h;
+    const corner = (px, py, pu, pv) => { vert(px, py, r, g, b, a); const i = count * FLOATS_PER_VERTEX; vertices[i - 2] = pu; vertices[i - 1] = pv; };
+    corner(x, y, u1, v1); corner(x2, y, u2, v1); corner(x2, y2, u2, v2);
+    corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
+  };
   let clearColor = { r: 0, g: 0, b: 0, a: 1 };
   visit.clear = (r, g, b, a) => { clearColor = { r: r / 255, g: g / 255, b: b / 255, a: 1 }; count = 0; };
   // The 3D layer: the projector (kidlisp-mesh.mjs) turns placed meshes into
@@ -113,9 +139,11 @@ export async function createFrameRenderer(canvas) {
     device,
     // overlay: {pixels, width, height} of the CPU buffer, or null.
     // meshTable: the frame builder's mesh map, for PLACE ops.
-    render(frame, overlay, meshTable) {
+    // atlas: {pixels, width, height} for GLYPH ops, uploaded when it is a new object.
+    render(frame, overlay, meshTable, atlas) {
       configure();
       if (!configured.w) return;
+      if (atlas?.pixels && atlas !== atlasSource) { atlasSource = atlas; setAtlas(atlas.pixels, atlas.width, atlas.height); }
       count = 0; clearColor = { r: 0, g: 0, b: 0, a: 1 }; placed = 0;
       if (meshTable) meshes = meshTable;
       faceList.reset();
@@ -145,6 +173,6 @@ export async function createFrameRenderer(canvas) {
       device.queue.submit([encoder.finish()]);
       return count;
     },
-    destroy() { vertexBuffer?.destroy(); overlayTexture?.destroy(); depthTexture?.destroy(); device.destroy?.(); },
+    destroy() { vertexBuffer?.destroy(); overlayTexture?.destroy(); atlasTexture?.destroy(); depthTexture?.destroy(); device.destroy?.(); },
   };
 }
