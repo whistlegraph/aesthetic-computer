@@ -6050,6 +6050,20 @@ const $paintApi = {
   // text, x, y, options, wordWrap, customTypeface
   // text, pos, bg, bounds, wordWrap = true, customTypeface
   write: function () {
+    // 🧊 On a recorded frame, a write that differs from an earlier one only in
+    // where it is replays what that one recorded (lib/gpu-record.mjs run).
+    if (paintRecorder && !writeRunning && graph.recordingNow()) {
+      const key = writeKey(arguments);
+      if (key === null) { writeStats.nokey++; writeStats.why = `${typeof arguments[0]} ${JSON.stringify(arguments[1])?.slice(0, 80)} ${[...arguments].slice(2).map((v) => typeof v === "object" && v ? (v.name || v.constructor?.name) : v).join(",")}`; }
+      else writeStats.keyed++;
+      if (key !== null) {
+        const args = arguments, pan = graph.translation();
+        writeRunning = true;
+        try { paintRecorder.run(key, args[1].x + pan.x, args[1].y + pan.y, () => $paintApi.write.apply($paintApi, args)); }
+        finally { writeRunning = false; }
+        return $activePaintApi;
+      }
+    }
     let text = arguments[0],
       pos,
       bg,
@@ -7795,6 +7809,7 @@ function writeKey(args) {
 }
 
 const writeStats = { nokey: 0, keyed: 0, direct: 0, why: "" }; // TEMP
+let writeRunning = false; // a write is being recorded for the run cache
 
 class Painting {
   #layers = [];
@@ -7851,19 +7866,6 @@ class Painting {
         const isInk = k === "ink", isPage = k === "page", isWrite = k === "write";
         p.api[k] = function () {
           if (p.immediate && p.#layer === 0) {
-            // 🧊 A write that differs from an earlier one only in where it
-            // is: replay what that one recorded (lib/gpu-record.mjs run).
-            if (isWrite && paintRecorder && graph.recordingNow()) {
-              const key = writeKey(arguments);
-              if (key === null) { writeStats.nokey++; writeStats.why = `${typeof arguments[0]} ${JSON.stringify(arguments[1])?.slice(0, 80)} ${[...arguments].slice(2).map((v) => typeof v === "object" && v ? (v.name || v.constructor?.name) : v).join(",")}`; }
-              else writeStats.keyed++;
-              if (key !== null) {
-                const args = arguments, pan = graph.translation();
-                paintRecorder.run(key, args[1].x + pan.x, args[1].y + pan.y, () => $paintApiUnwrapped.write.apply($paintApiUnwrapped, args));
-                return p.api;
-              }
-            }
-            if (isWrite) writeStats.direct++;
             // apply, not spread: no array is built for each call.
             $paintApiUnwrapped[k].apply($paintApiUnwrapped, arguments);
             if (isInk) p.inkrn = graph.c.slice();
