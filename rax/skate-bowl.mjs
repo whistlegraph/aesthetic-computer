@@ -1,8 +1,7 @@
 // Cross-section of the round rooftop. The flat court and coping meet the same
 // conical bands used by the renderer, wheel contact and ray intersection.
 export const BOWL_SIDES = 96;
-// (Taller and steeper at the top, near vertical as a half pipe's is: 2026-12-05, @jeffrey: "can the half pipe be taller?". It was 2.1 m to a lip at 1.25 rad.)
-const court = 10.3, bankWidth = 3.3, lipHeight = 3.4, lipAngle = 1.4;
+const court = 10.3, bankWidth = 3.3, lipHeight = 4.1, lipAngle = 1.4;
 export const BOWL_COURT = court, BOWL_LIP = court + bankWidth;
 export function bowlGrade(radius) {
   if (radius <= court || radius >= BOWL_LIP) return 0;

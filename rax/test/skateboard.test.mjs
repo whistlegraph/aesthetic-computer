@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CFG, move, spawn, STAGE_HALF, slabOf } from '../world.mjs';
+import { bowlHeight } from '../skate-bowl.mjs';
 import { SKATE, landingCameraYaw } from '../skateboard.mjs';
 import { command } from '../net.mjs';
 import { trickHints } from '../trick-hud.mjs';
@@ -109,7 +110,7 @@ test('the bowl, Tony Hawk style: off the lip the board is locked, comes back in 
     assert.ok(Math.hypot(live.x, live.z) < STAGE_HALF, 'locked: never out over the edge');
   }
   assert.ok(airs >= 2, `${airs} airs`);
-  assert.ok(apex > 3.4, `over the lip (${apex})`);
+  assert.ok(apex > bowlHeight(STAGE_HALF, 0, STAGE_HALF), `over the lip (${apex})`);
   // A fresh A in the air: the held speed comes back and it flies on out.
   let p = mount(0, -4, 25, [slab], STAGE_HALF);
   for (let i = 0; i < 300 && !p.monowheel.pipe; i++) p = advance(p, { push: i < 40 && i % 5 === 0, yaw: 0 }, [slab], STAGE_HALF);

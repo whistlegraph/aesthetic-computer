@@ -107,13 +107,19 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone = 0
         offsets[0] + (cos * (u - cu) - sin * (v - cv)) / 1.7,
         offsets[1] + (sin * (u - cu) + cos * (v - cv)) / 1.7,
       ]);
-      triangles.push([place(...a), place(...b), place(...c), colors, uv]);
+      const vertices = [a,b,c].map((point, i) => {
+        const vertex = place(...point);
+        // Cut down the shared joint. The wheel contact remains at the stone face.
+        if (colors[i] === rimInk) vertex[1] -= .025;
+        return vertex;
+      });
+      triangles.push([...vertices, colors, uv]);
     };
     for (let j = 0; j < poly.length; j++) {
       const p = poly[j], q = poly[(j + 1) % poly.length];
       // A narrow worn arris separates flush stones. The broad face stays level.
       const center = [cu, cv];
-      const inset = ([u, v]) => [u + (cu - u) * .045, v + (cv - v) * .045];
+      const inset = ([u, v]) => [u + (cu - u) * .075, v + (cv - v) * .075];
       const ip = inset(p), iq = inset(q);
       if (onBank) {
         // Split the edge on curved sections so adjacent stones meet on the bank.

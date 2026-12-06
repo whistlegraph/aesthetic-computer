@@ -13,7 +13,7 @@ import { strokeWGSL } from './hud-strokes.mjs';
 // the view writes its overlays a whole unit nearer than anything in the
 // world (z below -0.5 in the stream; project.mjs `under`).
 export { unlens, lensWide } from './planet.mjs';
-import { DECK_COUNT, DECK_MIRROR_LAYER } from './platform-material.mjs';
+import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader } from './platform-material.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
@@ -32,7 +32,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32 }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -94,6 +94,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
 // it is). Its place came as u/z, v/z and 1/z, each run straight across the
 // picture, so dividing gives it back true to the perspective. A clear pixel
 // is not drawn at all, so a painting's empty parts are holes.
+${flagstoneLightShader(true)}
 ${marbleNormalShader(true)}
 ${cloudShader(true)}
 @fragment fn fragment(in: Vertex) -> Painted {
@@ -101,6 +102,10 @@ ${cloudShader(true)}
   var out: Painted;
   out.screen = vec4f(0.);
   let slope = vec2f(dpdx(in.tex.z), dpdy(in.tex.z)) / vec2f(dpdx(in.at.x), dpdy(in.at.y)); // ✨ (how 1/z runs across the picture: metallic's, taken here because a slope may not be asked for inside a branch)
+  let invZ = max(in.tex.z, 1e-6);
+  let eyePoint = vec3f((in.at-vec2f(layer.shiftX,layer.shiftY))/layer.scale,1.)/invZ;
+  let stoneDX = dpdx(eyePoint); let stoneDY = dpdy(eyePoint);
+  let uvDX = dpdx(in.tex.xy/invZ); let uvDY = dpdy(in.tex.xy/invZ);
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
   var bevel = 0.;
   if (layer.asleep > .5) {
@@ -160,6 +165,13 @@ ${cloudShader(true)}
     let tex = textureSampleLevel(pictures, pixel, t * s, clamp(at, 0, ${TEXTURE_LAYERS - 1}), 0.);
     if (tex.a < .5) { discard; }
     c = c * tex.rgb;
+    if (at == i32(layer.flagstone)) {
+      let hu = textureSampleLevel(pictures,pixel,fract(uv+vec2f(1./256.,0.))*s,at,0.).a-tex.a;
+      let hv = textureSampleLevel(pictures,pixel,fract(uv+vec2f(0.,1./256.))*s,at,0.).a-tex.a;
+      let relief = vec2f(hu,hv)*6.4*(1.-smoothstep(.008,.035,max(length(uvDX),length(uvDY))));
+      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2f(dot(relief,uvDX),dot(relief,uvDY)),layer.up,layer.lamp,layer.sky.a);
+      bevel = 0.;
+    }
     if (at == i32(layer.roof) && layer.sky.a > 0.) {
       let ray = normalize(vec3f((in.at - vec2f(layer.shiftX, layer.shiftY)) / layer.scale, 1.));
       let pos = (in.at - vec2f(layer.shiftX,layer.shiftY)) / layer.scale;
@@ -831,7 +843,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   allocateLayers() {
     const { device } = this;
     // Two pictures of the world: the whole of it, and its middle larger.
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     this.bindWorldLayers();
   }
   bindWorldLayers() {
@@ -919,7 +931,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
+  present({ strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -946,8 +958,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0])]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const residents = !worldOnly && !!this.resident?.flush();
     const encoder = device.createCommandEncoder();

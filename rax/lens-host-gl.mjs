@@ -15,7 +15,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 //     with a whole alpha and comes out as it is written;
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
-import { DECK_MIRROR_LAYER } from './platform-material.mjs';
+import { DECK_MIRROR_LAYER, flagstoneLightShader } from './platform-material.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
@@ -63,6 +63,7 @@ uniform sampler2D mirrorPicture;
 uniform sampler2D bowlPigment;
 uniform sampler2D deckPigment;
 uniform int stone;
+uniform int flagstone;
 uniform vec4 deckRows[36];
 uniform vec3 zenith;
 uniform sampler2DArray pictures;
@@ -94,6 +95,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
   m += sky.rgb * .3 * step(.72, 1. - max(dot(-v, face), 0.)); // (a face seen nearly edge on takes the sky)
   return clamp(m, vec3(0.), vec3(1.));
 }
+${flagstoneLightShader(false)}
 ${marbleNormalShader(false)}
 ${cloudShader(false)}
 void main() {
@@ -112,6 +114,10 @@ void main() {
   vec3 c = vColor;
   float screen = 0.;
   vec2 slope = vec2(dFdx(vTex.z), dFdy(vTex.z)) / vec2(dFdx(vAt.x), dFdy(vAt.y)); // ✨ (taken outside the branches, as the lens's are)
+  float invZ = max(vTex.z, 1e-6);
+  vec3 eyePoint = vec3((vAt-shift)/scale,1.)/invZ;
+  vec3 stoneDX = dFdx(eyePoint), stoneDY = dFdy(eyePoint);
+  vec2 uvDX = dFdx(vTex.xy/invZ), uvDY = dFdy(vTex.xy/invZ);
   if (c.g > 7.5) {
     c.g -= 8.;
     if (c.r >= 0. && c.r <= 1.5 && c.g < 3.5 && portalHead.w > 0.) {
@@ -156,6 +162,13 @@ void main() {
     vec4 texel = textureLod(pictures, vec3(t * scales[at], float(at)), 0.);
     if (texel.a < .5) discard;
     c *= texel.rgb;
+    if (at == flagstone) {
+      float hu = textureLod(pictures,vec3(fract(uv+vec2(1./256.,0.))*scales[at],float(at)),0.).a-texel.a;
+      float hv = textureLod(pictures,vec3(fract(uv+vec2(0.,1./256.))*scales[at],float(at)),0.).a-texel.a;
+      vec2 relief = vec2(hu,hv)*6.4*(1.-smoothstep(.008,.035,max(length(uvDX),length(uvDY))));
+      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2(dot(relief,uvDX),dot(relief,uvDY)),up,lamp,sky.a);
+      bevel = 0.;
+    }
     if (at == roof && sky.a > 0.) {
       vec3 ray = normalize(vec3((vAt - shift) / scale, 1.));
       vec2 pos = (vAt - shift) / scale, grad = slope * scale;
@@ -649,7 +662,7 @@ export class LensScene3DGL {
     this.warbleSources = new Float32Array(16);
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.strokeProgram = program(gl,strokeVertexGL,strokeFragmentGL,['farMask','middleMask','detailCenter','fovea']);
     this.strokeBuffer=gl.createBuffer();
@@ -815,7 +828,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
+  present({ strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -853,6 +866,7 @@ export class LensScene3DGL {
     gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
     gl.uniform1i(this.worldProgram.at.deckPigment,3);
     gl.uniform1i(this.worldProgram.at.stone,stoneLayer);
+    gl.uniform1i(this.worldProgram.at.flagstone,flagstoneLayer);
     if(deckRows && stoneLayer>=0)gl.uniform4fv(this.worldProgram.at['deckRows[0]'],deckRows);
     gl.activeTexture(gl.TEXTURE0);
     if (strokes) this.frameGeometry = {world:worldCount, hud:hudCount, strokes:strokes.count};

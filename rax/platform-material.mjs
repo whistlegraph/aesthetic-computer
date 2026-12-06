@@ -63,18 +63,44 @@ export function nextDeckReflection(boards, projector, stamps, now) {
   }
   return best;
 }
+// Surface gradient of the height map in eye space. The frame comes from the
+// projected stone itself, so rotated UV islands and steep banks light correctly.
+export function flagstoneLightShader(wgsl) {
+  const v = wgsl ? 'vec3f' : 'vec3', f = wgsl ? 'let' : 'float', local = wgsl ? 'let' : v;
+  const signature = wgsl
+    ? 'fn flagstoneLight(dx: vec3f, dy: vec3f, eye: vec3f, dh: vec2f, up: vec3f, lamp: vec3f, power: f32) -> vec3f'
+    : 'vec3 flagstoneLight(vec3 dx, vec3 dy, vec3 eye, vec2 dh, vec3 up, vec3 lamp, float power)';
+  return signature + ` {
+    ${local} area = cross(dx,dy);
+    ${f} lengthArea = max(length(area), 1e-9);
+    ${local} face = area / lengthArea;
+    ${local} outward = -sign(dot(face,eye)) * face;
+    ${local} gradient = (cross(dy,face)*dh.x + cross(face,dx)*dh.y)/lengthArea;
+    ${local} normal = normalize(outward - gradient/max(1.,length(gradient)*1.6));
+    ${f} sky = .5 + .5*dot(normal,up);
+    ${f} direct = max(0.,dot(normal,lamp))*power;
+    return ${v}(.54,.57,.62) + sky*${v}(.24,.25,.27) + direct*${v}(.49,.44,.37);
+  }`;
+}
 export function stoneTexture(pixels, w, h) {
   basaltPixels(pixels, w, h, false);
 }
 export function flagstoneTexture(pixels, w, h) {
   basaltPixels(pixels, w, h, true);
+  // Store mineral height above the alpha cutoff. The lens resolves its slope
+  // in screen space, including each stone's rotation and the incline beneath it.
+  for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
+    const u = 2*Math.PI*x/w, v = 2*Math.PI*y/h, i = 4*(y*w+x);
+    const ridge = Math.sin(3*u+2*v+.8*Math.sin(v)) * Math.cos(2*v-u);
+    pixels[i+3] = Math.max(132, Math.min(255, 185 + 32*ridge + .8*(pixels[i+1]-212)));
+  }
 }
 flagstoneTexture.still = true;
 
 // The outside wall and soffit are simple faces. Bake the joints into a
 // periodic tile so they can share the stone finish without more arena geometry.
 export function masonryTexture(pixels, w, h) {
-  flagstoneTexture(pixels,w,h);
+  basaltPixels(pixels,w,h,true);
   const count = 5, seeds = [];
   const noise = n => { const f = Math.sin(n*127.1+.8)*43758.5453; return f-Math.floor(f); };
   for (let i=0;i<count*count;i++) seeds.push({

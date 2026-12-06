@@ -9,7 +9,7 @@ import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
-import { BOWL_SIDES, BOWL_COURT, bowlHeight, bowlRings } from './skate-bowl.mjs';
+import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRings } from './skate-bowl.mjs';
 import { flagstones } from './flagstones.mjs';
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -674,10 +674,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
   const flagstoneMaterial = keyOf('fn:flagstone:256'), masonryMaterial = keyOf('fn:masonry:256');
   const roofMaterial = keyOf('fn:roof:256'), stoneMaterial=keyOf('fn:stone:256');
-  let roofLayer = -1, stoneLayer=-1;
+  let roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1;
   projector.textures = (key) => {
     const layer = textures.resolve(key);
     if (key === roofMaterial) roofLayer = layer;
+    if (key === flagstoneMaterial) flagstoneLayer = layer;
     if (key===stoneMaterial) stoneLayer=layer;
     return layer;
   };
@@ -979,10 +980,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
             quad([x0,y0,z0],[x1,y0,z1],[x1,top,z1],[x0,top,z0],tint(k%2 ? p.walls.east : p.walls.north,lit));
             tri([0,y0,0],[x1,y0,z1],[x0,y0,z0],tint(p.floor,.6));
           }
-          // A narrow steel cap follows the actual lip all the way around.
-          const [a0,c0]=rim(k,W-.16),[a1,c1]=rim(k+1,W-.16);
-          const inner=(bowl ? bowlHeight(a0,c0,W) : 0)+.012;
-          quad([a0,inner,c0],[x0,top+.012,z0],[x1,top+.012,z1],[a1,inner,c1],p.dot);
+          if (bowl) {
+            // Expose the round crown right where the transition meets the deck.
+            const radius = .085, crest = BOWL_LIP + radius * .55;
+            const ringPoint = (side, angle) => {
+              const [x,z] = rim(side, crest + radius * Math.cos(angle));
+              return [x, top - .012 + radius * Math.sin(angle), z];
+            };
+            for (let j = 0; j < 8; j++) {
+              const a = j*Math.PI/8, b = (j+1)*Math.PI/8;
+              const gray = .65 + .33*Math.sin((a+b)/2);
+              quad(ringPoint(k,a), ringPoint(k+1,a), ringPoint(k+1,b), ringPoint(k,b),
+                tint(0xe4f1ff, gray), { texture: MATERIAL.metal, uv: [[k/4,j/8],[(k+1)/4,j/8],[(k+1)/4,(j+1)/8],[k/4,(j+1)/8]] });
+            }
+          } else {
+            const [a0,c0]=rim(k,W-.16),[a1,c1]=rim(k+1,W-.16);
+            quad([a0,.012,c0],[x0,.012,z0],[x1,.012,z1],[a1,.012,c1],p.dot);
+          }
         }
         else box(0, -0.06 - PLATFORM_DEPTH / 2, 0, 2 * W, PLATFORM_DEPTH, 2 * W, p.floor, p.walls.east, p.walls.north);
         // 🪜 The fire escape (world.mjs roofBoxes): the landing as a dark grating all round, a rail of posts and one bar along its outer side, and on the east and west sides the steps back up.
@@ -10010,8 +10024,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (count > 0) shadow = { first, count, shade };
     }
     casting = false;
-    if (roofLayer >= 0) {
-      metalNow ||= shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5, -1);
+    if (roofLayer >= 0 || flagstoneLayer >= 0) {
+      metalNow ||= shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5);
       metalNow.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
     }
     // 🌊 In first person the cups are either side of the eye: the air at the left and right of the view is pushed by each ear.
@@ -10036,7 +10050,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
+    else if (host.present({ strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);
