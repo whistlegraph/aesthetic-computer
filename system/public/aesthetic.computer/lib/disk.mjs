@@ -6054,12 +6054,10 @@ const $paintApi = {
     // where it is replays what that one recorded (lib/gpu-record.mjs run).
     if (paintRecorder && !writeRunning && graph.recordingNow()) {
       const key = writeKey(arguments);
-      if (key === null) { writeStats.nokey++; writeStats.why = `${typeof arguments[0]} ${JSON.stringify(arguments[1])?.slice(0, 80)} ${[...arguments].slice(2).map((v) => typeof v === "object" && v ? (v.name || v.constructor?.name) : v).join(",")}`; }
-      else writeStats.keyed++;
       if (key !== null) {
         const args = arguments, pan = graph.translation();
         writeRunning = true;
-        try { paintRecorder.run(key, args[1].x + pan.x, args[1].y + pan.y, () => $paintApi.write.apply($paintApi, args)); }
+        try { paintRecorder.run(key, writeAt.x + pan.x, writeAt.y + pan.y, () => $paintApi.write.apply($paintApi, args)); }
         finally { writeRunning = false; }
         return $activePaintApi;
       }
@@ -7782,19 +7780,22 @@ let paintingAPIid = 0n;
 const twoDCommands = [];
 graph.twoD(twoDCommands); // Set a global for passing 2d commands here.
 
-// 🧊 What a write draws, apart from where: its text, every option but x and y,
-// the ink and the typeface. null for a form that is placed by the screen
-// (center, right, bottom…) or that this does not know how to name.
+// 🧊 What a write draws, apart from where: its text, every option but its
+// place, the ink and the typeface. The place goes to `writeAt` (left and top
+// stand in for x and y, as print reads them). null for a form placed by the
+// screen (center, right, bottom) or one this does not know how to name.
+const writeAt = { x: 0, y: 0 };
 function writeKey(args) {
   const text = args[0], pos = args[1];
   if (typeof text !== "string" || text === "" || pos === null || typeof pos !== "object" || Array.isArray(pos)) return null;
-  if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+  if (pos.center || pos.right !== undefined || pos.bottom !== undefined || pos.screen !== undefined) return null;
+  const x = pos.left !== undefined ? pos.left : pos.x, y = pos.top !== undefined ? pos.top : pos.y;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   let key = text + "\u0001" + graph.c.join(",") + "\u0001" + (tf?.name || "");
   for (const k in pos) {
-    if (k === "x" || k === "y") continue;
+    if (k === "x" || k === "y" || k === "left" || k === "top" || k === "center") continue;
     const v = pos[k];
-    if (v === undefined || v === "" ) continue;
-    if (k === "center" || k === "right" || k === "left" || k === "top" || k === "bottom" || k === "screen") return null;
+    if (v === undefined) continue;
     if (v !== null && typeof v === "object") return null;
     key += "\u0001" + k + "=" + v;
   }
@@ -7805,11 +7806,9 @@ function writeKey(args) {
     else if (typeof v.name === "string") key += "\u0001{" + v.name + "}";
     else return null;
   }
+  writeAt.x = x; writeAt.y = y;
   return key;
 }
-
-const writeStats = { nokey: 0, keyed: 0, direct: 0, why: "" }; // TEMP
-let writeRunning = false; // a write is being recorded for the run cache
 
 class Painting {
   #layers = [];
@@ -18161,7 +18160,6 @@ async function makeFrame({ data: { type, content } }) {
 
       // A GPU frame was sent this paint: bios shows it instead of the CPU canvas.
       if (recordedFrame) {
-        if (paintRecorder.frameNo % 400 === 0) { console.log("🧊 write stats", JSON.stringify(writeStats), "runs", paintRecorder.runs.size, "ops", paintRecorder.ops); writeStats.nokey = writeStats.keyed = writeStats.direct = 0; } // TEMP
         const { buffer, atlas, big } = paintRecorder.take();
         $commonApi.gpuFrame.send(buffer, false, null, atlas, big);
         recordedFrame = false;
