@@ -4803,7 +4803,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 📼 (What the room is made of is kept while a tape is to be drawn on the wrist this frame: the tape is of this room.)
     roomParts.length = 0;
-    roomRec = deathScenery?.parts || (wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS ? roomParts : null);
+    roomRec = deathScenery?.parts || ((wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) || (face && me && !bare) ? roomParts : null); // (📷 … and while the portrait's camera is on your head: its background is this room)
     if (realPlace) { for (const key of realPlace.keys) textures.hint(key, 0); draw(realPlace.model); } // (its pictures are the ground under the eye: always at their sharpest)
     else if (basement) draw(cellar);
     else if (ledges) draw(ledgesFor(ledges));
@@ -9275,7 +9275,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       facecam.sx *= 2.7;
       facecam.sy *= 2.7;
       const fd = (...a) => facecam.draw(...a);
-      fd(arena);
+      // 🌍 Behind the head, the world itself (2026-12-06, @jeffrey: "render the avatar camera background as an actual camera view in the world … not this more abstract thing"): this frame's sky and the room as it was drawn (`roomParts`, the tape's own record), from this camera. With no sky dome, the sky's colour fills the frame.
+      const skyFrom = host.scene.triangleCount;
+      facecam.replaySky(roomSky);
+      const skyBack = host.scene.triangleCount === skyFrom;
+      if (roomParts.length) for (const part of roomParts) fd(...part);
+      else fd(arena);
       // (Not the KidLisp walls: a billboard forty metres off is thousands of faces, and every one of them was turned, cut to the cam's little square and thrown away, each frame, to be a few pixels behind a head.)
       for (const o of objects)
         if (!o.item && o.geometry.format === OBJECT_FORMAT) fd(sourceFrame(o.geometry, worldTime).vertices, o.x, 0, o.z);
@@ -9299,6 +9304,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const tris = v.slice(start * 18, host.scene.triangleCount * 18);
       host.scene.triangleCount = start;
       const edges = [[0, -1], [0, 1], [1, -1], [1, 1]];
+      if (skyBack) for (const three of [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]]) {
+        if (host.scene.triangleCount >= host.scene.maxTriangles) break;
+        let at = host.scene.triangleCount++ * 18;
+        for (const [x, y] of three) { v[at++] = cx + x * sx; v[at++] = cy + y * sy; v[at++] = 0.00100005 - (projector.under || 0); v[at++] = sky[0] * (1 - grey * 0.5); v[at++] = sky[1] * (1 - grey * 0.5); v[at++] = sky[2] * (1 - grey * 0.5); }
+      }
       for (let k = 0; k < tris.length; k += 18) {
         let poly = [0, 6, 12].map((o) => Array.from(tris.subarray(k + o, k + o + 6)));
         for (const [axis, side] of edges) {

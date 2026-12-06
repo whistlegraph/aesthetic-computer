@@ -2841,8 +2841,11 @@ function connect(adopt = null) {
       beyond = next;
       // 🚁 And who looks on from the air, each a drone (your own is not drawn).
       const eyes = new Map();
-      for (const [id, name, x, y, z, yaw, country, pitch, peerRoom,lostFans=0] of data.drones || []) {
+      // 🪞 (2026-12-06, @jeffrey: "my own drone shouldnt be around me unless i enter drone mode"): your handle's drone on another screen, while it only follows your body, is not drawn or heard where you walk. Flown by hand there, it is.
+      const mine = seat >= 0 && selfMember?.handle ? '@' + selfMember.handle.toLowerCase() : null;
+      for (const [id, name, x, y, z, yaw, country, pitch, peerRoom,lostFans=0,following=0] of data.drones || []) {
         if (id === myEye) { ownLostFans=lostFans; continue; }
+        if (following && mine && name.toLowerCase().endsWith(mine)) continue;
         const was = drones.get(id), from = was ? droneAt(was, now) : null;
         // (How fast it goes, eased: what its lean is drawn from.)
         const vx = was ? (was.vx || 0) * 0.6 + ((x - was.x) / Math.max(0.03, (now - was.at) / 1000)) * 0.4 : 0;

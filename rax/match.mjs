@@ -1605,7 +1605,9 @@ export class Match {
         } else {
           s.combatRespawn = false;
           const fresh = this.fresh(p.seat, p.life + 1);
-          const dropIn = p.fell && !this.arena;
+          // 🪂 A death that was watched is played where the body fell, and only then is the body dropped from the sky at its spawn (2026-12-06, @jeffrey: "it needs to play ur death THEN drop u to spawn"; before, the eye fell from heaven on to the death's own place first).
+          const dropIn = (p.fell || s.deathWatched) && !this.arena;
+          s.deathWatched = false;
           p = { ...(dropIn ? skyEntry(fresh) : fresh), score: p.score, respawnTick: this.tick };
           if (!dropIn && !this.arena) p.sitting = true;
           s.last = {};
@@ -2247,6 +2249,7 @@ export class Match {
     const s = this.seats[seat];
     if (!s?.player || (on && s.player.alive)) return;
     s.lingerUntil = on ? this.tick + LINGER_MOST : 0;
+    if (on) s.deathWatched = true; // (🪂 its death is being played to it: it comes back down from the sky at its spawn, below)
   }
 
   damage(seat, amount, attacker, landing = false) {

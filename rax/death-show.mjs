@@ -11,7 +11,7 @@
 // Pure: the times and places only. client.mjs keeps the show; view.mjs draws it.
 
 export const SHOW = {
-  fall: 2600, // ms coming down
+  fall: 0, // ms coming down on to the place of the death: none (2026-12-06, @jeffrey: "it tries to drop you in the same death spot … it needs to play ur death THEN drop u to spawn"). The death is watched at once; the drop from the sky is the body's own, at its spawn (match.mjs deathWatched).
   watch: 8000, // ms watching before the body stands by itself
   shot: 2700, // ms on each camera place while watching
   height: 600, // m over the place at the top

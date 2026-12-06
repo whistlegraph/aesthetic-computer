@@ -4,19 +4,24 @@ import { showCamera, showPhase, cutAt, mayLeave, riseLeft, SHOW } from '../death
 
 const show = { at: 0, spot: { x: 10, y: 0, z: -4 }, from: { x: 10, y: 1.6, z: -4, yaw: 0, pitch: 0 }, cuts: true };
 
-test('the eye is in heaven at once, comes down over the body, then watches from beside it', () => {
-  assert.equal(showPhase(show, 0), 'fall');
-  assert.equal(SHOW.rise, undefined, 'no going up first');
-  const top = showCamera(show, 0).camera;
-  assert.ok(top.y > SHOW.height * 0.95 && top.pitch < -85, 'far over the place, looking down');
-  const mid = showCamera(show, SHOW.fall * 0.2);
-  assert.ok(mid.reveal && mid.reveal.r < SHOW.reach, 'the world is coming in, not all in yet');
-  const landed = showCamera(show, SHOW.fall - 1);
-  assert.ok(Math.abs(landed.camera.y - (show.spot.y + SHOW.up)) < 0.1, 'down at watching height');
-  assert.ok(landed.reveal.r >= SHOW.reach * 0.99);
-  const watch = showCamera(show, SHOW.fall + 500, { x: 12, y: 0, z: -4 });
+test('the death is watched at once, where the body fell: the eye does not come down from heaven on to it', () => {
+  assert.equal(SHOW.fall, 0);
+  assert.equal(showPhase(show, 0), 'watch');
+  const watch = showCamera(show, 500, { x: 12, y: 0, z: -4 });
   assert.equal(watch.reveal, null);
   assert.ok(Math.abs(Math.hypot(watch.camera.x - 12, watch.camera.z + 4) - SHOW.back) < 1e-6, 'round the body as it was');
+});
+
+test('a body whose death was watched comes back down from the sky at its spawn', async () => {
+  const { Match } = await import('../match.mjs');
+  const m = new Match(), seat = m.join();
+  for (let k = 0; k < 3; k++) m.step();
+  m.damage(seat, 1000, -1);
+  m.linger(seat, true);
+  m.linger(seat, false);
+  for (let k = 0; k < 300 && !m.seats[seat].player.alive; k++) m.step();
+  assert.equal(m.seats[seat].player.alive, true);
+  if (!m.arena) assert.ok(m.seats[seat].player.skyEntry || m.seats[seat].player.respawnTick < m.tick, 'dropped in from the sky');
 });
 
 test('the cuts play round, and the body may stand once they have played through', () => {
@@ -27,7 +32,6 @@ test('the cuts play round, and the body may stand once they have played through'
   const watching = SHOW.fall + 100;
   assert.equal(mayLeave(show, watching, 0), false);
   assert.equal(mayLeave(show, watching, 1), true);
-  assert.equal(mayLeave(show, SHOW.fall / 2, 5), false, 'never before the eye is down');
 });
 
 test('a body whose death is being watched stays down until it asks to stand (or the most has gone by)', async () => {
