@@ -129,16 +129,16 @@ export function targetBox(o) {
 // 🎨 One colour a kind (view.mjs draws each in its own).
 export const KINDS = {
   body: 0x3fb950, // a body, to a round: bodyBox
-  hull: 0xffe066, // the top of the column walls stop (the eye): feet to eye, playerRadius to each side
+  hull: 0xa5cf75, // the top of the column walls stop (the eye): feet to eye, playerRadius to each side
   head: 0xff5a5f, // an enemy, to a round
   bite: 0xff9f40, // how near a body's eye an enemy ends it
-  wall: 0xffffff, // the room's own walls
-  solid: 0xd0d0d0, // a fixed box: solid from every side
+  wall: 0xa6b0bf, // the room's own walls
+  solid: 0x8693a5, // a fixed box: solid from every side
   ledge: 0x69bfff, // a platform or a stair: stood on from above, never a wall
   ceiling: 0xc77dff, // stops a rising head
-  slab: 0x8fd3ff, // a platform's block: the only ground
+  slab: 0x79a1b9, // a platform's block: the only ground
   city: 0xb0483f, // round a roof, the city's buildings: solid to enemies only (match.mjs stepHeads), where no body goes
-  planet: 0xffb86b, // a hung planet: a ball
+  planet: 0xbc956c, // a hung planet: a ball
   object: 0x3fe0d0, // a built thing's part
   target: 0xff4fd8, // a target: one box round its parts
   pickup: 0xffe066, // a ring round a thing lying loose: stand inside to take it

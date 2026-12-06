@@ -15,11 +15,11 @@ window.frame = async (host,login) => {
   view.grid(host ? {pixel:2,left:32,top:0,width:(innerWidth-64)/2,height:innerHeight/2} : null);
   const self = {handle:'pilot',owner:'local',seat:0};
   for(let i=0;i<3;i++) {
-    view.render({ self,members:[self],seat:0,players:[],stats:true,shadows:false,
+    view.render({ self,members:[self],seat:0,players:[],stats:true,shadows:false, spectator:true, gauge:{mph:4,rpm:5710,feet:25},
       camera:{x:0,y:1.7,z:0,yaw:0,pitch:0},pair:login?{url:'https://rax.ac/1234',address:'1234'}:null });
     await new Promise(requestAnimationFrame);
   }
-  return { grid:canvas.raxStats.grid, regions:canvas.raxStats.hudRegions };
+  return { grid:canvas.raxStats.grid, regions:canvas.raxStats.hudRegions, plates:canvas.raxStats.debugTextPlates };
 };`;
 const app=createRaxServer({guests:false,listHandles:async()=>[]}); let browser;
 try {
@@ -30,14 +30,24 @@ try {
     const page=await browser.newPage({ viewport:{width,height},deviceScaleFactor:dpr,hasTouch:name==='touch' });
     await page.addInitScript(v=>localStorage.setItem('ac-density',String(v)),density);
     await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:fixture}));
-    await page.goto('http://127.0.0.1:'+app.server.address().port+'/?grain=0&lens=0');
+    await page.goto('http://127.0.0.1:'+app.server.address().port+'/?invite&grain=0&lens=0');
     await page.waitForFunction(()=>window.frame);
     for(const login of [false,true]){
-      const {grid,regions}=await page.evaluate(([g,l])=>frame(g,l),[host,login]);
+      const {grid,regions,plates}=await page.evaluate(([g,l])=>frame(g,l),[host,login]);
       const region=id=>regions.find(r=>r.id===id);
       const badge=region(login?'pair':'invite'), face=region('portrait'), clock=region('clock');
       const chart=region('debug-chart');
       assert(badge && face && clock && chart);
+      const dash = region('drone-gauges');
+      assert(dash && Math.abs(dash.x + dash.w / 2 - grid.width / 2) <= 1, name+' centered flight dash');
+      assert.equal(region('identity-space'), undefined);
+      assert(plates.some(r => r.id === 'clock'));
+      assert.equal(plates.filter(r => r.id === 'handle').length, 1);
+      const meets = (a,b) => a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h;
+      for (const plate of plates) {
+        assert(plate.x >= 4 && plate.y >= 4 && plate.x+plate.w <= grid.width-4 && plate.y+plate.h <= grid.height-4);
+        for (const widget of [badge, chart, dash]) assert(!meets(plate,widget), name+' '+plate.id+' overlaps '+widget.id);
+      }
       const right=r=>grid.width-r.x-r.w;
       assert(Math.abs(face.x-right(clock))<.01 && Math.abs(face.x-right(badge))<.01 && Math.abs(face.x-right(chart))<1.01,
         'portrait, status and QR share safe edges '+name+' '+JSON.stringify([face,clock,badge]));
