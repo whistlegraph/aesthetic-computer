@@ -4304,6 +4304,7 @@ function act(
                 } else {
                   jumpTarget = "prompt~" + innerPrompt;
                 }
+                if (element.jumpTo) jumpTarget = element.jumpTo; // a shortened piece link
                 // Get command description from registry
                 const cmdDescription = getCommandDescription(innerPrompt);
                 // Show confirmation modal
@@ -4327,6 +4328,7 @@ function act(
                 } else {
                   jumpTarget = "prompt~" + innerPrompt;
                 }
+                if (element.jumpTo) jumpTarget = element.jumpTo; // a shortened piece link
                 // Get command description from registry
                 const cmdDescription = getCommandDescription(innerPrompt);
                 // Show confirmation modal
@@ -5895,6 +5897,31 @@ function openYoutubeModal(videoId) {
   `;
 }
 
+// 🔗 `https://aesthetic.computer/sack~9ty` → `'sack 9ty'*`. Returns the text to
+// show and, for each link, where it sits in that text, the address it came
+// from and the piece to jump to. Addresses with a query, a file, an API path
+// or a quote in them are left as they are.
+const PIECE_LINK = /https?:\/\/(?:www\.)?(?:aesthetic\.computer|prompt\.ac)\/([^\s]+)/g;
+function shortenPieceLinks(text) {
+  const links = [];
+  if (typeof text !== "string" || !text.includes("://")) return { text, links };
+  let out = "", last = 0, match;
+  PIECE_LINK.lastIndex = 0;
+  while ((match = PIECE_LINK.exec(text)) !== null) {
+    let path = match[1], tail = "";
+    const trail = path.match(/[.,!?;:)\]]+$/);
+    if (trail) { tail = trail[0]; path = path.slice(0, -tail.length); }
+    const before = text[match.index - 1];
+    if (!path || /[?#'.%]|^api\/|^media\/|^assets\//.test(path) || (before !== undefined && !/[\s(\[{]/.test(before))) continue;
+    const word = path.replaceAll("~", " ");
+    out += text.slice(last, match.index);
+    links.push({ start: out.length, end: out.length + word.length + 2, url: match[0].slice(0, match[0].length - tail.length), jumpTo: path });
+    out += "'" + word + "'*" + tail;
+    last = match.index + match[0].length;
+  }
+  return { text: out + text.slice(last), links };
+}
+
 function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypefaceName, defaultRowHeight) {
   let height = 0;
   
@@ -5929,7 +5956,10 @@ function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypeface
     const ytSuffix = message.via === "youtube" ? "  yt" : "";
 
     // Use plain handle for layout (colors applied during rendering)
-    const fullMessage = message.from + " " + message.text + countSuffix + ytSuffix;
+    // 🔗 A link to a piece here reads as the word you would type: 'sack 9ty'*
+    // (the * says it was shortened), and a tap goes there inside AC.
+    const short = shortenPieceLinks(message.text);
+    const fullMessage = message.from + " " + short.text + countSuffix + ytSuffix;
     const bounds = screen.width - leftMargin - (chat.commentCounts ? 28 : 0);
     const pos = { x: leftMargin, y: 0 };
     // Wrapping and parsing depend on the words, the width and the font, not
@@ -5948,6 +5978,15 @@ function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypeface
       // Cache parsed elements on the message object (reused in paint + layout + act)
       // AI assistant messages are markdown, not AC chat syntax — skip painting/handle parsing
       message._parsedElements = message.from === "aa" ? [] : parseMessageElements(fullMessage);
+      const base = message.from.length + 1;
+      for (const link of short.links) {
+        for (const el of message._parsedElements) {
+          if ((el.type === "prompt" || el.type === "prompt-content") &&
+            el.start >= base + link.start && el.end <= base + link.end) el.jumpTo = link.jumpTo;
+        }
+        // The address itself stays as an unseen element, so its preview still loads.
+        message._parsedElements.push({ type: "url", text: link.url, start: base + link.end, end: base + link.end, sensitive: false });
+      }
       if (ytSuffix) {
         message._parsedElements.push({
           type: "ytlink",
