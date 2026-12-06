@@ -166,7 +166,7 @@ void main() {
       float hu = textureLod(pictures,vec3(fract(uv+vec2(1./256.,0.))*scales[at],float(at)),0.).a-texel.a;
       float hv = textureLod(pictures,vec3(fract(uv+vec2(0.,1./256.))*scales[at],float(at)),0.).a-texel.a;
       vec2 relief = vec2(hu,hv)*6.4*(1.-smoothstep(.008,.035,max(length(uvDX),length(uvDY))));
-      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2(dot(relief,uvDX),dot(relief,uvDY)),up,lamp,sky.a);
+      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2(dot(relief,uvDX),dot(relief,uvDY)),up,lamp,sky.a,sky.rgb);
       bevel = 0.;
     }
     if (at == roof && sky.a > 0.) {

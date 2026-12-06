@@ -22,13 +22,14 @@ window.frame = async (host,login) => {
   }
   return { grid:canvas.raxStats.grid, regions:canvas.raxStats.hudRegions, plates:canvas.raxStats.debugTextPlates };
 };
-window.labels = (yaw, stats, plainTags = false) => {
+window.labels = (yaw, stats, plainTags = false, crowded = false) => {
   const self = { handle: 'pilot', seat: -1, owner: 'local' };
   const peer = { handle: 'guestpilot', seat: 0, owner: 'peer' };
   view.render({ self, members: [self, peer], seat: -1, half: 64, stats, plainTags, spectator: true, shadows: false,
     camera: { x: 0, y: 8, z: 0, yaw, pitch: 0 },
     players: [{ ...spawn(0), x: 3, y: 8, z: 11, alive: true }],
-    eyes: [{ name: 'orbit', country: 'US', x: -1, y: 9, z: 9, yaw: 0, pitch: 0 }] });
+    eyes: (crowded ? ['orbit','second','third'] : ['orbit']).map(name =>
+      ({ name, country: 'US', x: -1, y: 9, z: 9, yaw: 0, pitch: 0 })) });
   return canvas.raxStats.debugTextPlates;
 };`;
 const app=createRaxServer({guests:false,listHandles:async()=>[]}); let browser;
@@ -110,7 +111,15 @@ try {
         assert.equal(full.filter(row => row.id === id).length, 1, id);
         assert(plate(full, id).h < 20 && plate(full, id).w > 10, id + ' fits one label');
       }
-      assert.deepEqual(plate(moved, 'peers'), plate(full, 'peers'));
+      const row = plate(full, 'handle'), peers = plate(full, 'peers');
+      assert.equal(row.y, peers.y);
+      assert.equal(row.h, peers.h);
+      assert.deepEqual(plate(moved, 'peers'), peers);
+      const crowd = await page.evaluate(() => labels(0,true,false,true));
+      const names = crowd.filter(r => r.id === 'drone-name');
+      assert.equal(names.length,3);
+      for (const [i,a] of names.entries()) for (const b of names.slice(i+1))
+        assert(a.x+a.w<=b.x || b.x+b.w<=a.x || a.y+a.h<=b.y || b.y+b.h<=a.y, 'separate world labels');
       for (const id of ['player-name', 'drone-name']) {
         assert(Math.abs(plate(moved, id).x - plate(full, id).x) > 5, id + ' follows camera');
         assert(plate(plain, id).w < plate(full, id).w, id + ' measures visible coordinates');

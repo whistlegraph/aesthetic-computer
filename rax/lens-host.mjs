@@ -169,7 +169,7 @@ ${cloudShader(true)}
       let hu = textureSampleLevel(pictures,pixel,fract(uv+vec2f(1./256.,0.))*s,at,0.).a-tex.a;
       let hv = textureSampleLevel(pictures,pixel,fract(uv+vec2f(0.,1./256.))*s,at,0.).a-tex.a;
       let relief = vec2f(hu,hv)*6.4*(1.-smoothstep(.008,.035,max(length(uvDX),length(uvDY))));
-      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2f(dot(relief,uvDX),dot(relief,uvDY)),layer.up,layer.lamp,layer.sky.a);
+      c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2f(dot(relief,uvDX),dot(relief,uvDY)),layer.up,layer.lamp,layer.sky.a,layer.sky.rgb);
       bevel = 0.;
     }
     if (at == i32(layer.roof) && layer.sky.a > 0.) {

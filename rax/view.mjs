@@ -3982,10 +3982,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!debugPlates || !bounds?.w || !bounds.h) return;
       const pad = hud.unit;
       const x = Math.max(hud.safeX, Math.floor(bounds.x) - pad);
-      const y = Math.max(hud.safeY, Math.floor(bounds.y) - pad);
+      // The footer uses one line box, including ascenders, flags and descenders.
+      const identityRow = (id === 'handle' || id === 'peers') && bounds.y >= layoutHeight - hud.safeY - 14*pad;
+      const y = identityRow ? layoutHeight-hud.safeY-14*pad : Math.max(hud.safeY, Math.floor(bounds.y) - pad);
       const right = Math.min(layoutWidth - hud.safeX, Math.ceil(bounds.x + bounds.w) + pad);
-      const bottom = Math.min(layoutHeight - hud.safeY, Math.ceil(bounds.y + bounds.h) + pad);
+      const bottom = identityRow ? layoutHeight-hud.safeY : Math.min(layoutHeight - hud.safeY, Math.ceil(bounds.y + bounds.h) + pad);
       if (right > x && bottom > y) debugPlates.push({ id, x, y, w: right - x, h: bottom - y });
+    }
+    // Stack bottom-center widgets on the same grid column. A long identity
+    // strip or a narrow viewport can move the stack up by one or more rows.
+    function centerFooter(w, h, preferredY) {
+      const gap = 2*hud.unit;
+      const rect = { x:Math.round((W-w)/2), y:Math.min(Math.round(preferredY),H-hud.safeY-h), w, h };
+      if (rect.x < hud.safeX) return null;
+      const overlaps = b => rect.x < b.x+b.w+gap && rect.x+w+gap > b.x &&
+        rect.y < b.y+b.h+gap && rect.y+h+gap > b.y;
+      for (let b = hudPack.taken.find(overlaps); b; b = hudPack.taken.find(overlaps))
+        rect.y = Math.floor(b.y-gap-h);
+      return rect.y >= hud.safeY ? rect : null;
     }
     function meshPlate(id, mesh) {
       if (debugPlates && mesh.length) textPlate(id, hudBounds(mesh, layoutWidth, layoutHeight));
@@ -3993,7 +4007,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     function hudOverlay(id, mesh, width, height, textBacking = true) {
       if (mesh.length) {
         if (camera?.face || stats) {
-          const bounds = hudPack.claim(id, hudBounds(mesh, width, height));
+          const bounds = hudBounds(mesh, width, height);
+          if (!((id === 'intro' || id === 'handle') && hudPack.taken.some(r => r.id === id)))
+            hudPack.claim(id, bounds);
           if (stats && textBacking) textPlate(id, bounds);
         } else if (focusObject || goal?.at || heads.length || eyes.length || tags.length || tapTo) markerObstacles.push(hudBounds(mesh, width, height));
       }
@@ -4021,6 +4037,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const skyStep = !ledges ? stepOf(skyPhase) : -1;
     const today = skyStep >= 0 ? skyAt(skyStep / STEPS) : null;
     dress(today ? (today.day ? 'day' : 'night') : paletteFor());
+    const plateBase = stats && blendInk(0x616875, today?.mid ?? PALETTES[paletteName].sky, .38);
     sky = [...rgb(orbit === 1 ? PALETTES[paletteFor()].sky : today ? today.horizon : PALETTES[paletteName].sky), 1];
     textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
     if (pendingGridSize) {
@@ -6831,10 +6848,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 📍 World position in metres (x y z), small, after a handle: yours
       // bottom left, everyone else's over their head.
       const where = (p) => [['x ' + p.x.toFixed(1), AXIS.x], ['y ' + (p.y || 0).toFixed(1), AXIS.y], ['z ' + p.z.toFixed(1), AXIS.z]];
-      const place = (small, p, left, y, n = 0, more = []) => {
-        // 🍄 In the arena the count is the point; elsewhere it follows the position.
-        const count = `${n} bop${n === 1 ? '' : 's'}`;
-        const parts = [...(ledges || !p || !stats ? [] : where(p)), ...(ledges || n ? [[count, THEME.dim]] : []), ...more]; // (metres are the debugging layer's)
+      const details = (p, n, more = []) => [
+        ...(!ledges && p && stats ? where(p) : []),
+        ...(ledges || n ? [[n+' bop'+(n===1?'':'s'), THEME.dim]] : []), ...more,
+      ];
+      const place = (small, parts, left, y) => {
         for (const [t, c, gap = 6] of parts) { // (a part may say how far the next stands from it: the clock's own parts stand close)
           const cx = left + (smallWidth(t) / 2) * unit;
           small(t, cx + unit, y - unit, 0.000002, unit, INK);
@@ -6870,9 +6888,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
               left += width + 4 * unit;
             }
           }
-          const end = place(small, null, left, ownTag.y, me ? bops[seat] || 0 : 0, system);
+          const end = place(small, details(null, me ? bops[seat] || 0 : 0, system), left, ownTag.y);
           if (stats) meshPlate('peers', inkSince(start));
-          if (end > ownTag.x) markerObstacles.push({ x: W / 2 + ownTag.x, y: H / 2 - ownTag.y - 4 * unit, w: end - ownTag.x, h: 12 * unit });
+          if (end > ownTag.x) hudPack.claim('peers', {
+            x: W/2+ownTag.x, y: H-hud.safeY-14*unit, w: end-ownTag.x, h: 14*unit,
+          });
         }
         // 🎮 In a game the score is the headline: top centre, large. A
         // chain in the air reads under it as +points (and xN from the
@@ -6962,12 +6982,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(m, W, H);
       if (tags.length && orbit <= 0.5) drawWorldNames = (blocks) => {
-        const daylight = sun(phase()), cloud = weather?.cloud || 0;
+        const daylight = sun(skyPhase), cloud = weather?.cloud || 0;
         const wet = Math.max(weather?.rain || 0, weather?.snow || 0);
         const light = Math.max(0.68, 0.82 + 0.18 * daylight - 0.08 * cloud - 0.06 * wet);
         const nearby = [];
         const names = model(({ rect, text, handleText, small, inkOffset, inkSince }) => {
-          const placedTags = [];
+          const occupied = [...blocks, ...nameBounds];
           tags.sort((p, q) => Math.hypot(p.x - eye.x, p.z - eye.z) - Math.hypot(q.x - eye.x, q.z - eye.z));
           for (const t of tags) {
             if (t.pop) continue;
@@ -6977,29 +6997,35 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const label = t.label || (member?.handle ? `@${member.handle}` : member?.name || `guest ${t.seat + 1}`);
             // 🏳️ Where they connect from (server.mjs, from Cloudflare): a small flag just before the name. (The US is the hand-drawn one the clock wears, symbols.mjs.)
             const country = t.spans ? null : t.country || (t.seat >= 0 ? members.find((m) => m.seat === t.seat)?.country : null);
-            const x = point.x;
-            let y = point.y;
-            // 🏷️ A crowd's tags never sit on one another: a tag that would
-            // land on one already placed this frame rises a line at a time
-            // (nearest first below, so the closest player keeps the spot over
-            // their own head). Its width allows for the position after it.
-            const reach = (t.spans ? spanWidthOf(t.spans, unit) : label.length * 6 * unit) / 2 + 3 * unit;
-            const wide = reach + (stats && !plainTags ? 15 * 4 * unit : 0);
-            const gap = t.spans ? 14 * unit : 9 * unit;
-            for (let tries = 0; tries < 12; tries++) {
-              const hit = placedTags.find((p) => x - reach < p.right && x + wide > p.left && Math.abs(y - p.y) < Math.max(gap, p.gap));
-              if (!hit) break;
-              y = hit.y + Math.max(gap, hit.gap);
-            }
-            placedTags.push({ left: x - reach, right: x + wide, y, gap });
-            nameBounds.push({ x: W / 2 + x - reach - (country ? 12 * unit : 0), y: H / 2 - y - 2 * unit,
-              w: reach + wide + (country ? 12 * unit : 0), h: 12 * unit });
-            // Cull once per name; most glyphs never go near a HUD block.
+            const reach = (t.spans ? spanWidthOf(t.spans, unit) : label.length*6*unit)/2 + 3*unit;
+            const flagWidth = country ? 12*unit : 0;
+            let parts = t.at && !plainTags ? details(t.at, bops[t.seat] || 0) : [];
+            const left = Math.floor(W/2 + point.x - reach - flagWidth), top = Math.floor(H/2 - point.y - 2*unit);
+            const fit = () => {
+              const extra = parts.reduce((w,[text]) => w + (smallWidth(text)+6)*unit, 0);
+              const box = { x:left, y:top, w:Math.ceil(2*reach+flagWidth+extra), h:14*unit };
+              if (box.w > W-2*hud.safeX) return null;
+              box.x = clamp(left,hud.safeX,W-hud.safeX-box.w);
+              if (Math.abs(box.x-left)>12*unit) return null;
+              for (const offset of [0,-1,1,-2,2]) {
+                box.y = top + offset*(box.h+2*unit);
+                if (box.y < hud.safeY || box.y+box.h > H-hud.safeY) continue;
+                if (!occupied.some(r => box.x < r.x+r.w+2*unit && r.x < box.x+box.w+2*unit &&
+                    box.y < r.y+r.h+2*unit && r.y < box.y+box.h+2*unit)) return box;
+              }
+              return null;
+            };
+            let at = fit();
+            if (!at && parts.length) { parts=[]; at=fit(); }
+            if (!at) continue;
+            const x = point.x + at.x-left, y = point.y - (at.y-top);
+            occupied.push(at);
+            nameBounds.push(at);
             nearby.length = 0;
-            const left = W / 2 + x - reach - 8 * unit, top = H / 2 - y - 10 * unit;
-            const right = t.at && !plainTags ? W : W / 2 + x + reach + 8 * unit;
-            for (const b of blocks) if (left < b.x + b.w && right > b.x && top < b.y + b.h && top + 31 * unit > b.y) nearby.push(b);
-
+            for (const b of blocks) {
+              if (at.x < b.x+b.w+7*unit && at.x+at.w+7*unit > b.x &&
+                  at.y < b.y+b.h+7*unit && at.y+at.h+7*unit > b.y) nearby.push(b);
+            }
             const start = stats && inkOffset();
             if (country) {
               const flagRight = x - (label.length * 6 * unit) / 2 - 3 * unit;
@@ -7017,7 +7043,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               text(label, x + unit, y - unit, 0.000002, unit, INK);
               text(label, x, y, 0, unit, t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
             }
-            if (t.at && !plainTags) place(small, t.at, x + reach, y, bops[t.seat] || 0);
+            if (parts.length) place(small, parts, x + reach, y);
             if (stats) meshPlate(t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', inkSince(start));
           }
         }, billboardInk(W, H, nearby, unit, light));
@@ -7755,11 +7781,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const backing = model(({ rect }) => {
         for (const [i, band] of bands.entries()) {
           const bottom = bands[i + 1]?.y ?? fit.height;
-          rect(-left-fit.width*unit, top-bottom*unit, .09, fit.width*unit, (bottom-band.y)*unit, band.ink);
+          rect(-left-fit.width*unit, top-bottom*unit, .09, fit.width*unit, (bottom-band.y)*unit, blendInk(plateBase, band.ink, .34));
         }
       });
       hudPack.claim('debug-chart', { x: fit.left*unit, y: fit.top*unit, w: fit.width*unit, h: fit.height*unit });
-      projector.overlay(backing, W, H, true, 0.375);
+      projector.overlay(backing, W, H, true, .25);
       projector.overlay(m, W, H);
 
     }
@@ -7892,7 +7918,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const widths = [speedDigits * 5 * size, (rpmDigits * 5 + 4) * size, Math.max(12, smallWidth(feet)) * size];
       const gap = 6 * unit, pad = 4 * unit;
       const w = widths.reduce((a,b) => a+b) + 2 * (gap+pad), h = 8 * size + 13 * unit;
-      const at = placeMarker(W, H, { x: Math.round((W-w)/2), y: Math.round(H*.92-h/2), w, h }, hudPack.taken, 2*unit);
+      const at = centerFooter(w,h,H*.92-h/2) || placeMarker(W,H,{ x:Math.round((W-w)/2), y:Math.round(H*.92-h/2), w,h },hudPack.taken,2*unit);
       if (at) {
         hudPack.claim('drone-gauges', at);
         const left = at.x-W/2, top = H/2-at.y;
@@ -7953,7 +7979,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     trainingHits=[];
     if (introRows?.length && !bare && !xr) {
       const { unit } = hud;
-      const wide = Math.ceil(Math.max(...introRows.map((row) => smallSpanWidth(row, unit)))), h = 14 * unit * introRows.length;
+      const wide = Math.ceil(Math.max(...introRows.map((row) => smallSpanWidth(row, unit))));
+      const rowStep = (H < 240*unit ? 11 : 14)*unit, h = rowStep*introRows.length;
       // 🧍 (2026-12-03, @jeffrey: "make sure these commands dont overlap with avatar"): in third person the body's own place on the screen is taken first, so the rows stand clear of it.
       if (third && me?.alive) {
         const base = me.y - CFG.eyeHeight, pts = [[0, -.1], [0, 2.05]].flatMap(([, dy]) => [[-.45, dy], [.45, dy]]).map(([dx, dy]) => projector.project(me.x + dx, base + dy, me.z)).filter(Boolean);
@@ -7963,14 +7990,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (x1 > x0 && y1 > y0) hudPack.claim('avatar', { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
         }
       }
-      const lift = 16 * unit; // (raised off the foot: 2026-12-03, @jeffrey: "controls that are centered can be more up")
-      const at = hudPack.reserve('intro', 'bc', wide + 2 * unit, h + lift), base = layoutHeight / 2 - at.y - at.h + lift;
-      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * 14 * unit, unit, { shadow: INK, tiny: true })));
+      const lift = H < 240*unit ? 4*unit : 16*unit;
+      const column = centerFooter(wide+2*unit,h,H-hud.safeY-h-lift);
+      const at = column ? hudPack.claim('intro',column) : hudPack.reserve('intro','bc',wide+2*unit,h);
+      const base = H/2 - at.y - at.h;
+      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * rowStep, unit, { shadow: INK, tiny: true })));
       introRows.forEach((row,i)=>{
         if (row.trainStart==null) return;
         const w=smallSpanWidth(row.slice(row.trainStart),unit);
         const right=at.x+(at.w+smallSpanWidth(row,unit))/2;
-        trainingHits.push({x:right-w-2*unit,y:at.y+(14*i+7)*unit,w:w+4*unit,h:14*unit,row:-1,W,H});
+        trainingHits.push({x:right-w-2*unit,y:at.y+(i+1)*rowStep-7*unit,w:w+4*unit,h:rowStep,row:-1,W,H});
       });
       hudOverlay('intro', m, W, H);
     }
@@ -9914,9 +9943,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (debugPlates?.length) {
       const panels = model(({ rect }) => {
         for (const { id, x, y, w, h } of debugPlates)
-          rect(W / 2 - x - w, H / 2 - y - h, 0.09, w, h, plateInk[id] ?? 0xb7d7ff);
+          rect(W / 2 - x - w, H / 2 - y - h, 0.09, w, h, blendInk(plateBase, plateInk[id] ?? 0xb7d7ff, .34));
       });
-      projector.overlay(panels, W, H, true, 0.375);
+      projector.overlay(panels, W, H, true, .25);
     }
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).
     if (smokeShown.length) {

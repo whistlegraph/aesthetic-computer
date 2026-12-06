@@ -68,8 +68,8 @@ export function nextDeckReflection(boards, projector, stamps, now) {
 export function flagstoneLightShader(wgsl) {
   const v = wgsl ? 'vec3f' : 'vec3', f = wgsl ? 'let' : 'float', local = wgsl ? 'let' : v;
   const signature = wgsl
-    ? 'fn flagstoneLight(dx: vec3f, dy: vec3f, eye: vec3f, dh: vec2f, up: vec3f, lamp: vec3f, power: f32) -> vec3f'
-    : 'vec3 flagstoneLight(vec3 dx, vec3 dy, vec3 eye, vec2 dh, vec3 up, vec3 lamp, float power)';
+    ? 'fn flagstoneLight(dx: vec3f, dy: vec3f, eye: vec3f, dh: vec2f, up: vec3f, lamp: vec3f, power: f32, horizon: vec3f) -> vec3f'
+    : 'vec3 flagstoneLight(vec3 dx, vec3 dy, vec3 eye, vec2 dh, vec3 up, vec3 lamp, float power, vec3 horizon)';
   return signature + ` {
     ${local} area = cross(dx,dy);
     ${f} lengthArea = max(length(area), 1e-9);
@@ -79,7 +79,7 @@ export function flagstoneLightShader(wgsl) {
     ${local} normal = normalize(outward - gradient/max(1.,length(gradient)*1.6));
     ${f} sky = .5 + .5*dot(normal,up);
     ${f} direct = max(0.,dot(normal,lamp))*power;
-    return ${v}(.54,.57,.62) + sky*${v}(.24,.25,.27) + direct*${v}(.49,.44,.37);
+    return mix(${v}(1.),horizon,.22) * (.58 + .26*sky + .43*direct);
   }`;
 }
 export function stoneTexture(pixels, w, h) {
