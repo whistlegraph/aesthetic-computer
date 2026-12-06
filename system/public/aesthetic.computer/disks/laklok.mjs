@@ -319,16 +319,7 @@ function paintCorner($) {
   if (c) paintQR($, lakQRCells, c.qrX, c.qrY);
 }
 
-// 🛋️ At rest the room is drawn 24 times a second, and at the screen's own rate
-// for two seconds after anything is touched, typed or scrolled. Chat paints
-// without stopping (its footer stripes and tickers move by the clock), and at
-// the screen's rate that kept a worker three-quarters busy for a room nobody
-// was touching: sixteen windows of it took ten cores (2026-12-05).
-const LAK_REST_FPS = 24, LAK_REST_AFTER = 2000;
-let lakTouchedAt = 0;
-
 function paint($) {
-  $.fps?.(performance.now() - lakTouchedAt < LAK_REST_AFTER ? null : LAK_REST_FPS);
   const header = headerLayout($);
   // The widgets themselves are shared with `lairk` — see lakChatOptions.
   chat.paint($, lakChatOptions(lakTheme, {
@@ -364,7 +355,6 @@ function act($) {
   // (bios forwards window focus; a plain visibilitychange never reaches act.)
   if (e.is("focus")) recentAskedAt = 0;
 
-  lakTouchedAt = performance.now();
   chat.act($, client.system, { allowDelete: true, onAction: name => laklokAction($, name) });
 }
 
