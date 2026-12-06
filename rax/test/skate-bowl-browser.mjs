@@ -12,7 +12,7 @@ import {createView} from './view.mjs';
 import {Projector} from './project.mjs';
 import {skinOf} from './skin.mjs';
 import {nameOf} from './textures.mjs';
-import {bowlHeight,bowlRings} from './skate-bowl.mjs';
+import {bowlHeight,bowlRings,bowlRay} from './skate-bowl.mjs';
 import {STAGE,STAGE_HALF,spawn,eyeHeightOf} from './world.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas);
 const draw=Projector.prototype.draw;
@@ -69,6 +69,15 @@ window.crouchedCourt=function(crouchT) {
     roof:true,bare:true,items:[],shadows:false,sunAt:.75});
   return {missing,feet};
 };
+window.chaseBank = () => {
+  const x=0,z=12.5,me={...spawn(0),x,z,y:bowlHeight(x,z,STAGE_HALF)+1.7,alive:true,
+    yaw:180,lookYaw:180,lookPitch:-8,bike:true,monowheel:{type:'skateboard',speed:7,roll:0}};
+  view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,
+    shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:5});
+  const eye=view.aimOrigin(), chest={x,y:me.y-.55,z};
+  const dx=eye.x-x,dy=eye.y-chest.y,dz=eye.z-z,len=Math.hypot(dx,dy,dz);
+  return {len,blocked:!!bowlRay(chest,{x:dx/len,y:dy/len,z:dz/len},len,STAGE_HALF)};
+};
 window.bowlShot=async function(wave,close) {
   found=null;
   const camera=close?{x:-3,y:1.6,z:-6,yaw:78,pitch:0}:{x:18,y:15,z:19,yaw:-136,pitch:-28};
@@ -96,6 +105,8 @@ try{
     }
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,close?'bowl-bank.png':wave?'bowl-wave.png':'bowl-stage.png')});
   }
+  const chase=await page.evaluate(()=>chaseBank());
+  assert(chase.len>.3 && !chase.blocked,'the chase lens stays clear of the returning bank');
   for(const crouch of [0,.5,1]) {
     const {missing,feet} = await page.evaluate(c=>crouchedCourt(c),crouch);
     assert.equal(missing,0,'no missing roof triangles at crouch '+crouch);

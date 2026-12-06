@@ -253,7 +253,7 @@ function controlAction(key, c) {
     case 'space': return c.drone ? null : c.bike ? 'up' : c.rope ? 'vault / release' : 'jump';
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
       c.locked ? 'release' : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
-    case 'X': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item ? 'hold to drop' : c.fists ? 'kick' : !c.stage ? 'paint' : null;
+    case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item ? 'hold to drop' : c.fists ? 'kick' : !c.stage ? 'paint' : null;
     case 'Y': return c.vehicle || 'camera';
     case 'v': return 'camera';
     case 'L3': return c.docked ? 'zoom' : c.drone ? (c.canTake ? 'take body' : null) : c.third ? 'camera distance' : 'sprint';
@@ -270,7 +270,6 @@ function controlAction(key, c) {
     case 'o': return c.drone && c.locked ? 'orbit' : null;
     case 'p': return c.drone ? (c.canTake ? 'take body' : null) : 'drone';
     case 'q': return !c.drone && c.item ? 'drop' : null;
-    case 'x': return !c.drone && !c.stage ? 'paint' : null;
     case 'e': case 'f':
       if (c.drone && key === 'e') return 'boost';
       return c.docked ? 'leave screen' : c.screen ? 'enter screen' : c.drone ? 'full screen' :

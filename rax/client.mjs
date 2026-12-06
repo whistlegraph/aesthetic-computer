@@ -920,7 +920,7 @@ function padHold(label, state, held, ms) {
 }
 let useQueued = false,
   dropQueued = false,
-  throwQueued = false, dropConsumed = false, keyDrop = false,
+  throwQueued = false, dropConsumed = false, keyDrop = false, keyXPressed = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
 let posturePressQueued = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
@@ -4557,9 +4557,7 @@ document.addEventListener('keydown', (e) => {
       sfx.ringBack();
     } else if (focusObject && !focusObject.wall) removeAimed();
   }
-  if (seat >= 0 && e.code === 'KeyX' && !e.repeat && !chalkMode) {
-    if (!skating() && !holding()) paintSquare();
-  }
+  if (e.code === 'KeyX' && !e.repeat && !typing() && !chalkMode) keyXPressed = true;
   if (e.code === 'KeyC' && !e.repeat && !typing() && !chalkMode && skating()) flipQueued = true;
 });
 // Paint the floor square the aim ray lands on, never
@@ -4989,7 +4987,7 @@ addEventListener('mouseup', (e) => {
   if (mouseFiring && canMarkBowl()) chalkEdges.push(null);
   mouseFiring = false;
 });
-addEventListener('blur', () => { keyDrop = false; wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
+addEventListener('blur', () => { keyDrop = keyXPressed = false; keys.delete('KeyX'); wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
 let phonesEars = null, wristBlare = null;
 let heardShotAt = -Infinity, heardRun = 0, heardShots = []; // 🔊 (own shots already heard here, waiting for the room's word of them)
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
@@ -5948,6 +5946,10 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = bodyCameraControls() && !third && !player?.bike && !player?.monowheel && !flat() && !boomSticked;
   gamepad = controller.sample(down || xr || !sheetOpen ? [] : pads, padFocused);
+  const keyboardX = !down && !xr && sheetOpen && !typing() && !chalkMode && keys.has('KeyX');
+  const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
+  keyXPressed = false;
+
   if (!trainingAvailable()) trainingMenu.open=false;
   else if (trainingMenu.open || (gamepad.dup && !gamepad.densityHeld)) {
     const action=!trainingMenu.open?'open':gamepad.cancel?'close':gamepad.dup?'up':gamepad.ddown?'down':
@@ -6231,6 +6233,7 @@ function step(now, xr) {
   } else {
     combatHoldAt = null;
   }
+  if (keyboardXTap && !trainingMenu.open) gamepad.prompt = true;
   // X in a drone operates a screen. General targeting belongs to RB.
   if (seat < 0 && gamepad.prompt && canLock && !prompt.open && !chalkMode) {
     if (dock) comeOut();
@@ -6379,21 +6382,21 @@ function step(now, xr) {
     const carried = seat < 0 ? null : gear.find(it => it.holder === seat) ||
       gear.find(it => it.wearer === seat && it.kind === 'wings') || gear.find(it => it.wearer === seat);
     const mine = !!carried && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
-    const dropHeld = keyDrop || (controller.layout === 'standard' && gamepad.paintHeld);
+    const dropHeld = keyDrop || keyboardX || (controller.layout === 'standard' && gamepad.paintHeld);
     if (!dropHeld) dropConsumed = false;
     const definition = mine && dropHeld && objects.find(o => o.id === carried.id);
     const name = definition?.geometry?.name || definition?.name || (carried?.kind === 'shoot'
       ? carried.rail ? 'Railgun' : carried.scatter ? 'Shotgun' : carried.auto ? 'SMG' : 'Pistol'
       : carried?.kind === 'phones' ? 'Headphones' : carried?.kind || '');
     const dropGesture = padHold('drop ' + name, holds.drop, mine && dropHeld && !dropConsumed, HOLD_MS.drop);
-    if (dropGesture.since != null) holdMeter.throwControl = keyDrop ? '{f}' : '[RT]';
+    if (dropGesture.since != null) holdMeter.throwControl = keyDrop || keyboardX ? '{f}' : '[RT]';
     if (mine && dropHeld && !dropConsumed && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
       throwQueued = dropQueued = dropConsumed = true;
       useQueued = false;
       nadeGrip = null;
       holdMeter = null;
     } else if (dropGesture.fired) dropQueued = dropConsumed = true;
-    if (gamepad.prompt && mine) { if (controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
+    if (gamepad.prompt && mine) { if (!keyboardXTap && controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
   }
   if (gamepad.prompt && seat >= 0 && !prompt.open && !chalkMode) {
     if (!skating() && !canPunch) paintSquare();

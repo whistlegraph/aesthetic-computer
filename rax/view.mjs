@@ -9,7 +9,7 @@ import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
-import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRings } from './skate-bowl.mjs';
+import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
 import { flagstones } from './flagstones.mjs';
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -109,7 +109,7 @@ export const LEGEND = {
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'],
     [['v', 'KeyV'], ' camera / ', ['p', 'KeyP'], ' drone'],
     [['z', 'KeyZ'], ' or right button: zoom'],
-    [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['q', 'KeyQ'], ' drop'],
+    [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' hold: drop'],
     [['caps', 'CapsLock'], ' lock on'],
     [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
     ['hold ', ['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
@@ -170,6 +170,18 @@ function flightDigits(small, value, places, step, cx, top, unit, ink, grouped = 
     };
     glyph(from[i], top + offset);
     if (offset) glyph(to[i], top + offset - h);
+  }
+}
+// Seven segments in a four-by-seven pixel cell, clipped to the same rolling
+// window as the printed speedometer digits.
+const segments = [[1,0,2,1],[3,1,1,2],[3,4,1,2],[1,6,2,1],[0,4,1,2],[0,1,1,2],[1,3,2,1]];
+const digitMasks = [63,6,91,79,102,109,125,7,127,111];
+function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
+  const mask = ch === '-' ? 64 : digitMasks[ch];
+  if (mask == null) return;
+  for (const [i,[x,row,w,h]] of segments.entries()) {
+    const high = Math.min(top,y+(1-row)*unit), low = Math.max(bottom,y+(1-row-h)*unit);
+    if (high>low) rect(cx+(x-2)*unit,low,0,w*unit,high-low,mask & (1<<i) ? ink : 0x263e40);
   }
 }
 const SKATE_LEGEND = {
@@ -315,11 +327,11 @@ function briefRow(row) {
 }
 // Verbs take their colours and each key cap the colour of the action it
 // leads to (the next verb); separators stay dim.
-function flightDashBacking(left,top,w,h,unit) {
+function flightDashBacking(left,top,w,h,unit,ink=0x18212b) {
   return model(({rect})=>{
-    rect(-left-w+2*unit, top-h, .000004, w-4*unit, h, 0x18212b);
-    for (const x of [-left-w, -left-unit]) rect(x, top-h+2*unit, .000004, unit, h-4*unit, 0x18212b);
-    for (const x of [-left-w+unit, -left-2*unit]) rect(x, top-h+unit, .000004, unit, h-2*unit, 0x18212b);
+    rect(-left-w+2*unit, top-h, .000004, w-4*unit, h, ink);
+    for (const x of [-left-w, -left-unit]) rect(x, top-h+2*unit, .000004, unit, h-4*unit, ink);
+    for (const x of [-left-w+unit, -left-2*unit]) rect(x, top-h+unit, .000004, unit, h-2*unit, ink);
   });
 }
 
@@ -2227,7 +2239,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
   let dronedAt = null, crossRows = null, reticleFoot = null;
-  let flightDash = null, trainingHits = [], lastSetup = null;
+  let flightDash = null, boardDash = null, trainingHits = [], lastSetup = null;
   let cornerRect = null; // The prompt label, in buffer pixels from the top left.
   let sideBank = 0;
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
@@ -3937,16 +3949,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const halfRow = Math.ceil(Math.max(labelWidth, ammoWidth) / 2);
       gunInset = 2 + Math.max(0, halfRow - 20);
       const height=(Number.isFinite(ammo) ? 55+(ammoRows-1)*8 : 46)*hud.unit;
-      const desired = { x: layoutWidth / 2 + 16 * hud.unit, y: layoutHeight - hud.safeY - height,
-        w: (gunInset + Math.max(59, 22 + halfRow)) * hud.unit, h: height };
+      const width = (gunInset + Math.max(59,22+halfRow))*hud.unit;
+      const desired = { x:Math.round((layoutWidth-width)/2), y:layoutHeight-hud.safeY-height, w:width, h:height };
       triggerBox = hudPack.claim('trigger', placeMarker(layoutWidth, layoutHeight, desired, hudPack.taken, 2 * hud.unit));
     }
-    // 🔫 The gun's keys stand over its card while it is in hand, not in a corner (2026-12-03, @jeffrey: "contextually put possible button combos on screen"). A finger on the card fires on a phone, so no line there.
+    // Leave the lower center to equipment. A touch fires directly on the card.
     let cardKeys = null, cardKeysBox = null;
     if (triggerBox && input !== 'touch') {
-      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / hold [X] drop' : 'click or {enter} fire / {q} drop', THEME.dim);
+      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / hold [X] drop' : 'click or {enter} fire / hold {x} drop', THEME.dim);
       const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
-      cardKeysBox = hudPack.claim('trigger-keys', placeMarker(layoutWidth, layoutHeight, { x: triggerBox.x, y: triggerBox.y - h - 2 * hud.unit, w, h }, hudPack.taken, hud.unit));
+      cardKeysBox = hudPack.claim('trigger-keys', placeMarker(layoutWidth, layoutHeight, { x: layoutWidth-hud.safeX-w, y: layoutHeight-hud.safeY-h-12*hud.unit, w, h }, controlObstacles(hudPack.taken), 2*hud.unit));
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
@@ -3991,6 +4003,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Stack bottom-center widgets on the same grid column. A long identity
     // strip or a narrow viewport can move the stack up by one or more rows.
+    function controlObstacles(regions) {
+      const gap = 9*hud.unit;
+      return regions.map(b => ['drone-gauges','vehicle-speed','trigger'].includes(b.id)
+        ? {x:b.x-gap,y:b.y-gap,w:b.w+2*gap,h:b.h+2*gap} : b);
+    }
     function centerFooter(w, h, preferredY) {
       const gap = 2*hud.unit;
       const rect = { x:Math.round((W-w)/2), y:Math.min(Math.round(preferredY),H-hud.safeY-h), w, h };
@@ -4143,6 +4160,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (Drawn in close, under a metre or so, it rises a little as it comes, so the last of the way in is over the back of the head and not through the skull.)
         eye.y += 0.22 * (1 - Math.min(1, boom / 1.2)) * (boomOrbit ? 0 : 1);
         eye.y = Math.max(eye.y, me.y - eyeHeightOf(me) + 0.3);
+        if (!camera && !xr && me.monowheel?.type === 'skateboard' && shotSlab?.round &&
+            me.y > 0 && Math.hypot(me.x,me.z) <= shotSlab.round) {
+          // The bowl wraps behind the rider on re-entry. Stop the chase lens on
+          // the near side of the bank, including its shoulder offset and lag.
+          const chest = {x:me.x, y:me.y-.55, z:me.z};
+          const dx=eye.x-chest.x, dy=eye.y-chest.y, dz=eye.z-chest.z, distance=Math.hypot(dx,dy,dz);
+          if (distance > .01) {
+            const toward = {x:dx/distance, y:dy/distance, z:dz/distance};
+            const hit = bowlRay(chest,toward,distance+.16,shotSlab.round);
+            if (hit) eye = along(chest,toward,Math.max(0,hit.t-.16));
+          }
+        }
         through = true;
       }
       // Keep the camera on the player's sightline through open block edges.
@@ -6375,7 +6404,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           ? `[RT] ${verb} / hold [X] drop`
           : input === 'touch'
             ? null
-            : verb === 'shoot' ? 'click or {enter} fire / {q} drop' : `click or {f} ${verb} / {q} drop`
+            : verb === 'shoot' ? 'click or {enter} fire / hold {x} drop' : `click or {f} ${verb} / hold {x} drop`
         : null;
       const drawing = chalkMode
         ? pad
@@ -7911,11 +7940,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const rpm = Math.round(gauge.rpm / 10) * 10, mph = Math.round(gauge.mph);
       const ease = (old, value) => Math.abs(value - old) < .06 || blend === 1 ? value : old + (value - old) * blend;
       flightDash = { at: now, mph: ease(flightDash?.mph ?? mph, mph), rpm: ease(flightDash?.rpm ?? rpm, rpm) };
-      const feet = Math.round(gauge.feet).toLocaleString('en-US');
       const size = W < 170 * unit ? unit : 2 * unit;
       const speedDigits = Math.max(3, String(Math.ceil(flightDash.mph)).length);
       const rpmDigits = Math.max(5, String(Math.ceil(flightDash.rpm)).length);
-      const widths = [speedDigits * 5 * size, (rpmDigits * 5 + 4) * size, Math.max(12, smallWidth(feet)) * size];
+      const widths = [speedDigits * 5 * size, (rpmDigits * 5 + 4) * size, Math.max(15,5*String(Math.round(gauge.feet)).length) * size];
       const gap = 6 * unit, pad = 4 * unit;
       const w = widths.reduce((a,b) => a+b) + 2 * (gap+pad), h = 8 * size + 13 * unit;
       const at = centerFooter(w,h,H*.92-h/2) || placeMarker(W,H,{ x:Math.round((W-w)/2), y:Math.round(H*.92-h/2), w,h },hudPack.taken,2*unit);
@@ -7923,13 +7951,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hudPack.claim('drone-gauges', at);
         const left = at.x-W/2, top = H/2-at.y;
         projector.overlay(flightDashBacking(left,top,w,h,unit),W,H,true);
-        const mesh = model(({ small }) => {
+        const mesh = model(({ small,rect:raw }) => {
+          const rect=flip(raw);
+          const segment = (ch,cx,y,z,u,ink,l,r,b,t) => segmentedDigit(rect,ch,cx,y,u,ink,b,t);
+          rect(left+2*unit,top-h+2*unit,.000003,w-4*unit,h-4*unit,0x172627);
+          rect(left+2*unit,top-3*unit,.000002,w-4*unit,unit,0x425258);
           let x = left + pad;
           for (const [i, label] of ['mph', 'rpm', 'ft'].entries()) {
             const center = x + widths[i]/2, y = top-3*unit;
-            if (i===2) small(feet, center, y-size, 0, size, AXIS.y);
-            else flightDigits(small, i===0 ? flightDash.mph : flightDash.rpm, i===0 ? speedDigits : rpmDigits,
-              i===0 ? 1 : 10, center, y, size, i===0 ? PAPER : 0x75dce8, i===1);
+            if (i===2) {
+              const digits=String(Math.round(gauge.feet));
+              for (let n=0;n<digits.length;n++)
+                segmentedDigit(rect,digits[n],center+(n-(digits.length-1)/2)*5*size,y-size,size,0xb2d9b6,y-8*size,y);
+            } else flightDigits(segment, i===0 ? flightDash.mph : flightDash.rpm, i===0 ? speedDigits : rpmDigits,
+              i===0 ? 1 : 10, center, y, size, i===0 ? 0xaeecd6 : 0x83d4d6, false);
             small(label, center, y-8*size-unit, 0, unit, 0xa8b8c6);
             x += widths[i] + gap;
           }
@@ -7937,7 +7972,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(mesh, W, H);
       }
     } else flightDash = null;
-    if (gauge && !Number.isFinite(gauge.rpm) && !bare) {
+    const skateGauge = gauge && !bare && !Number.isFinite(gauge.rpm) && me?.monowheel?.type === 'skateboard';
+    if (skateGauge) {
+      const {unit:u}=hud, target=Math.round(gauge.mph);
+      const dt=boardDash ? now-boardDash.at : Infinity;
+      const value=reducedMotion?.matches || dt>250 ? target : boardDash.value+(target-boardDash.value)*(1-Math.exp(-dt/80));
+      boardDash={at:now,value};
+      const w=56*u,h=22*u;
+      const at=centerFooter(w,h,H-hud.safeY-h-2*u);
+      if (at) {
+        hudPack.claim('vehicle-speed',at);
+        const left=at.x-W/2, top=H/2-at.y;
+        projector.overlay(flightDashBacking(left,top,w,h,u,0x302521),W,H,true);
+        projector.overlay(model(({rect:raw,small})=>{
+          const rect=flip(raw);
+          flightDigits(small,value,Math.max(2,String(Math.round(value)).length),1,left+18*u,top-2*u,2*u,0xffdb99);
+          small('mph',left+40*u,top-6*u,0,u,0xe7c7aa);
+          for(let i=0;i<8;i++) rect(left+(4+i*6)*u,top-h+2*u,0,4*u,u,i<value/6 ? 0xf3a758 : 0x705548);
+        }),W,H);
+      }
+    } else boardDash=null;
+    if (gauge && !Number.isFinite(gauge.rpm) && !skateGauge && !bare) {
       const { unit } = hud;
       const parts = [[String(Math.round(gauge.mph)), PAPER], [' mph', THEME.dim]];
       const width = parts.reduce((w, [t]) => w + smallWidth(t) + 1, 0) * unit;
@@ -7990,9 +8045,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (x1 > x0 && y1 > y0) hudPack.claim('avatar', { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
         }
       }
-      const lift = H < 240*unit ? 4*unit : 16*unit;
-      const column = centerFooter(wide+2*unit,h,H-hud.safeY-h-lift);
-      const at = column ? hudPack.claim('intro',column) : hudPack.reserve('intro','bc',wide+2*unit,h);
+      const lift = H < 240*unit ? 6*unit : 12*unit;
+      const w=wide+2*unit, desired={x:W-hud.safeX-w,y:H-hud.safeY-h-lift,w,h};
+      const avoid = controlObstacles(hudPack.taken);
+      const slot=placeMarker(W,H,desired,avoid,Math.max(hud.safeX,hud.safeY));
+      const at=slot ? hudPack.claim('intro',slot) : hudPack.reserve('intro','br',w,h);
       const base = H/2 - at.y - at.h;
       const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * rowStep, unit, { shadow: INK, tiny: true })));
       introRows.forEach((row,i)=>{
@@ -9907,7 +9964,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (screenFrame) blocked.push(screenFrame);
       if (clockInk) blocked.push(clockInk);
       function placeHint(id, mesh, box, opacity = 1) {
-        const at = placeMarker(W, H, box, blocked, 2 * hud.unit);
+        const at = placeMarker(W, H, box, id==='controls' ? controlObstacles(blocked) : blocked, 2 * hud.unit);
         if (!at) return null;
         const dx = at.x - box.x, dy = at.y - box.y;
         if (dx || dy) {

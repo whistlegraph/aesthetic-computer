@@ -18,9 +18,9 @@ export const SKATE = {
   fade: .55, // a push past half of pushTop adds this much less, down to it at the top
   roll: .1, // m/s² rolling resistance
   drag: .1, // per second, the rest of the friction
-  carveG: 15, // m/s² sideways the wheels hold: the turn's radius goes with speed
-  kickturn: 220, // °/s, slow or stopped: a pivot on the back wheels
-  airTurn: 140, // °/s in the air
+  carveG: 21, // m/s² sideways the wheels hold: the turn's radius goes with speed
+  kickturn: 265, // °/s, slow or stopped: a pivot on the back wheels
+  airTurn: 175, // °/s in the air
   brake: 5, // m/s² the stick held back against the roll: a powerslide
   pump: 21, // m/s² at most, the stick held along the roll through a bank
   flip: .35, // seconds of one flip trick
@@ -249,7 +249,7 @@ export function advanceBowl(before, next, half) {
   const out = next.vx * ux + next.vz * uz, along = -next.vx * uz + next.vz * ux;
   if (out < 1.5) return;
   next.onGround = false;
-  next.vy = Math.max(next.vy || 0, Math.min(10, 2.6 + out * .62));
+  next.vy = Math.max(next.vy || 0, Math.min(12.5, 3.1 + out * .78));
   next.x = ux * lip; next.z = uz * lip;
   next.vx = -uz * along; next.vz = ux * along;
   ride.pipe = { air: out, out, along, r: lip, launchVy: next.vy, launchSlope: ride.slope || 0 };
