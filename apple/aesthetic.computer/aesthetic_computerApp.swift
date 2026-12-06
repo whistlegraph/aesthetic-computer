@@ -557,6 +557,8 @@ private final class RunningDockIcon: NSView {
 private struct ComputerWindowCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @FocusedObject private var navigation: AppNavigation?
+    @AppStorage(ClaudeIn.doorSetting) private var door = ClaudeIn.doorDefault
+    @AppStorage(ClaudeIn.relaySetting) private var relay = false
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -575,6 +577,20 @@ private struct ComputerWindowCommands: Commands {
                     if response == .OK, let url = panel.url { PopPlayer.shared.openFile(url) }
                 }
             }.keyboardShortcut("o")
+        }
+        // 🦀 The two ways an agent may drive this app (ContentView.swift `ClaudeIn`).
+        // A menu, so that only someone at this Mac can open one: no page can.
+        CommandMenu("Agents") {
+            Toggle("Door on This Mac", isOn: Binding(get: { door }, set: { door = $0; ClaudeIn.shared.applyDoors() }))
+            Toggle("Relay through Aesthetic Computer", isOn: Binding(get: { relay }, set: { relay = $0; ClaudeIn.shared.applyDoors() }))
+            Button("Copy Relay Key") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(ClaudeIn.relayKey, forType: .string)
+            }.disabled(!relay)
+            Divider()
+            Button("How Agents Connect…") {
+                if let url = URL(string: ClaudeIn.docs) { NSWorkspace.shared.open(url) }
+            }
         }
     }
 }

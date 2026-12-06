@@ -1,31 +1,64 @@
 #!/usr/bin/env node
 // acin-app.mjs — claude in to the native Aesthetic Computer app.
 //
-// The Mac app (apple/aesthetic.computer, ContentView.swift `ClaudeIn`) opens
-// a door on its own loopback: where it is (`info`), a line of JavaScript run
-// in its page (`eval`), a picture of it (`shot`). The port and the secret a
-// request must carry are in ~/.ac-claude-in.json on the Mac the app runs on.
+// The Mac app (apple/aesthetic.computer, ContentView.swift `ClaudeIn`) takes
+// three verbs from an agent: where it is (`info`), a line of JavaScript run
+// in its page (`eval`), a picture of it (`shot`). There are two ways to it.
+//
+// The door: the app listens on its own loopback. The port and the secret a
+// request must carry are in a card (mode 600) on the Mac the app runs on:
+// ~/.ac-claude-in.json, or for the Mac App Store build, which may not write
+// outside its container, ~/Library/Containers/aesthetic.computer/Data/
+// .ac-claude-in.json. Both are tried and the one whose port answers is used.
 // For another Mac the request is made there, over ssh, so the secret never
-// leaves that machine and nothing is forwarded.
+// leaves that machine and nothing is forwarded. Needs no server of AC's.
+//
+// The relay (2026-12-06): where there is no way to the app's Mac, the app
+// holds a socket out to AC's session server (session-server/agent-door.mjs)
+// and an ask goes through it. The server joins an ask only to an app signed
+// in as the same user as this Mac's ~/.ac-token, and the app runs it only if
+// it is signed with the app's relay key (Agents › Copy Relay Key in the app,
+// kept here in AC_DOOR_KEY or ~/.ac-door-key, mode 600: a line `key`, or
+// `key name` for more than one app). Off in the app until its owner turns
+// it on.
 //
 //   node toolchain/mcp/acin-app.mjs [--machine blueberry] info
 //   node toolchain/mcp/acin-app.mjs [--machine blueberry] eval 'return location.href'
 //   node toolchain/mcp/acin-app.mjs [--machine blueberry] shot out.png
+//   node toolchain/mcp/acin-app.mjs --relay [--to blueberry] eval 'return location.href'
 
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { createHmac } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PATHS = { info: ["GET", "/info"], eval: ["POST", "/eval"], shot: ["GET", "/shot"] };
-// Run where the app is: read the card, make the one request, print the answer.
+const CARDS = [".ac-claude-in.json", "Library/Containers/aesthetic.computer/Data/.ac-claude-in.json"];
+const RELAY = process.env.AC_DOOR_RELAY || "wss://session-server.aesthetic.computer/agent-door";
+const KEY_FILE = join(homedir(), ".ac-door-key");
+const NO_DOOR = "no door: the app is not running here, its door is off (Agents menu), or it is older than Claude in";
+// Run where the app is: find the card whose door answers (a card outlives
+// its app, and both builds may have left one), make the one request, print
+// the answer. /hello is 200 from an app that has it and 404 from an older
+// one; either way the port is the app's and the secret is right.
 const KNOCK = `
-card="$HOME/.ac-claude-in.json"
-[ -f "$card" ] || { echo '{"ok":false,"error":"no door: the app is not running here, or is older than Claude in"}'; exit 0; }
-port=$(plutil -extract port raw -o - "$card") && secret=$(plutil -extract secret raw -o - "$card") || exit 1
+body=$(mktemp) || exit 1; trap 'rm -f "$body"' EXIT; cat > "$body"
+port=""
+for card in ${CARDS.map((c) => `"$HOME/${c}"`).join(" ")}; do
+  p=$(plutil -extract port raw -o - "$card" 2>/dev/null) && s=$(plutil -extract secret raw -o - "$card" 2>/dev/null) || continue
+  case "$p" in ''|*[!0-9]*) continue;; esac
+  case $(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "Authorization: Bearer $s" "http://127.0.0.1:$p/hello") in
+    200|404) port=$p; secret=$s; break;;
+  esac
+done
+[ -n "$port" ] || { echo '{"ok":false,"error":"${NO_DOOR}"}'; exit 0; }
 if [ "$1" = POST ]; then
-  exec curl -s --max-time 20 -X POST --data-binary @- -H "Authorization: Bearer $secret" "http://127.0.0.1:$port$2"
+  curl -s --max-time 20 -X POST --data-binary @"$body" -H "Authorization: Bearer $secret" "http://127.0.0.1:$port$2"
+else
+  curl -s --max-time 20 -H "Authorization: Bearer $secret" "http://127.0.0.1:$port$2"
 fi
-exec curl -s --max-time 20 -H "Authorization: Bearer $secret" "http://127.0.0.1:$port$2"
 `;
 const quote = (text) => `'${String(text).replace(/'/g, `'\\''`)}'`;
 
@@ -42,22 +75,96 @@ function run(machine, method, path, body) {
   });
 }
 
-// → the door's answer: an object, or for a shot { ok, png: Buffer }.
-export async function appDoor({ machine, action, js } = {}) {
+// What the app checks before it runs a relayed ask: an HMAC-SHA256, keyed
+// with the relay key as its owner copied it, over the verb, the time and
+// the JavaScript. (ContentView.swift `ClaudeIn.signed` is the other half.)
+export const sign = (key, verb, at, js = "") =>
+  createHmac("sha256", key).update(`${verb}\n${at}\n${js}`).digest("hex");
+
+// → { key, name } pairs from AC_DOOR_KEY, then ~/.ac-door-key (`key`, or `key name` a line).
+export function parseKeys(text) {
+  return String(text || "").split("\n").map((line) => line.trim().match(/^([0-9a-f]{64})(?:\s+(.+))?$/i))
+    .filter(Boolean).map(([, key, name]) => ({ key: key.toLowerCase(), name: name?.trim() || null }));
+}
+async function relayKeys() {
+  const file = await readFile(KEY_FILE, "utf8").catch(() => "");
+  return parseKeys(`${process.env.AC_DOOR_KEY || ""}\n${file}`);
+}
+
+// Which of the user's apps on the relay an ask is for, and the key to sign
+// it with. `to` is an app's name (its Mac's) or its id; left out, the only
+// app there. A key with a name is that app's; one without is any app's.
+export function pick(apps, keys, to) {
+  const wanted = to ? apps.filter((a) => a.id === to || a.name.toLowerCase() === String(to).toLowerCase()) : apps;
+  if (!apps.length) throw new Error("none of your apps is on the relay: turn it on in the app (Agents › Relay through Aesthetic Computer), signed in as you");
+  if (wanted.length !== 1) {
+    throw new Error(`${to ? `no one app is "${to}"` : "more than one app is on the relay"}: say which with to (${apps.map((a) => a.name).join(", ")})`);
+  }
+  const [app] = wanted;
+  const held = keys.find((k) => k.name?.toLowerCase() === app.name.toLowerCase()) || keys.find((k) => !k.name);
+  if (!held) throw new Error(`no relay key for ${app.name}: copy it in the app (Agents › Copy Relay Key) into AC_DOOR_KEY or ~/.ac-door-key`);
+  return { app, key: held.key };
+}
+
+// One ask through AC's session server. → the app's answer, as the door gives it.
+export async function relayDoor({ action, js = "", to, token, keys, server = RELAY, now = Date.now, Socket = WebSocket } = {}) {
+  keys ||= await relayKeys();
+  if (!keys.length) throw new Error("no relay key: copy it in the app (Agents › Copy Relay Key) into AC_DOOR_KEY or ~/.ac-door-key");
+  token ||= (await (await import("./ac-token.mjs")).loadTokens()).access_token;
+  return new Promise((resolve, reject) => {
+    const socket = new Socket(server);
+    const end = (fn, value) => { clearTimeout(timer); try { socket.close(); } catch { /* gone */ } fn(value); };
+    const timer = setTimeout(() => end(reject, new Error("the relay did not answer within 40s")), 40000);
+    socket.onopen = () => socket.send(JSON.stringify({ type: "door:hello", content: { role: "agent", token } }));
+    socket.onerror = () => end(reject, new Error("could not reach the relay"));
+    socket.onclose = () => end(reject, new Error("the relay closed"));
+    socket.onmessage = (event) => {
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      const said = message.content || {};
+      if (message.type === "door:error") {
+        return end(reject, new Error(said.message === "Unauthorized" ? "the relay refused ~/.ac-token: run ac-login" : `relay: ${said.message}`));
+      }
+      if (message.type === "door:ready") {
+        try {
+          const { app, key } = pick(said.apps || [], keys, to);
+          const at = now();
+          socket.send(JSON.stringify({ type: "door:ask", content: { id: 1, to: app.id, verb: action, js, at, mac: sign(key, action, at, js) } }));
+        } catch (error) { end(reject, error); }
+      }
+      if (message.type !== "door:answer") return;
+      const { id, png, ...answer } = said;
+      end(resolve, typeof png === "string" ? { ok: true, png: Buffer.from(png, "base64") } : answer);
+    };
+  });
+}
+
+// → the app's answer: an object, or for a shot { ok, png: Buffer }. By the
+// door; by the relay when asked (`relay`, or `to`), or when this Mac has no
+// door that answers and holds a relay key.
+export async function appDoor({ machine, action, js, relay, to } = {}) {
   const route = PATHS[action];
   if (!route) throw new Error("action is info, eval or shot");
   if (action === "eval" && !String(js || "").trim()) throw new Error("eval needs js: the inside of an async function, with a return");
-  const out = await run(machine, ...route, action === "eval" ? String(js) : "");
+  const ask = { action, js: action === "eval" ? String(js) : "", to };
+  if (relay || to) return relayDoor(ask);
+  const out = await run(machine, ...route, ask.js);
   if (action === "shot" && out.subarray(0, 4).toString("latin1") === "\x89PNG") return { ok: true, png: out };
-  try { return JSON.parse(out.toString("utf8")); } catch { return { ok: false, error: out.toString("utf8").slice(0, 200) || "no answer: the app is not listening" }; }
+  let said;
+  try { said = JSON.parse(out.toString("utf8")); } catch { said = { ok: false, error: out.toString("utf8").slice(0, 200) || "no answer: the app is not listening" }; }
+  const local = !machine || machine === "local";
+  if (local && said.error === NO_DOOR && (await relayKeys()).length) return relayDoor(ask);
+  return said;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2), at = args.indexOf("--machine");
-  const machine = at >= 0 ? args.splice(at, 2)[1] : null;
+  const args = process.argv.slice(2);
+  const flag = (name) => { const at = args.indexOf(name); return at >= 0 ? args.splice(at, 2)[1] : null; };
+  const machine = flag("--machine"), to = flag("--to");
+  const relay = args.includes("--relay") && !!args.splice(args.indexOf("--relay"), 1);
   const [action, rest] = args;
   try {
-    const said = await appDoor({ machine, action, js: rest });
+    const said = await appDoor({ machine, action, js: rest, relay, to });
     if (said.png) { await writeFile(rest || "app.png", said.png); console.log(rest || "app.png"); }
     else console.log(JSON.stringify(said, null, 2));
     process.exit(said.ok ? 0 : 1);

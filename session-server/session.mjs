@@ -175,6 +175,9 @@ if (oskiewarLiveManager?.bindDatagramSocket && oskiewarLaneOn) {
   oskiewarUdp.bind(OSKIEWAR_UDP_PORT);
 }
 const agentPresenceManager = new AgentPresenceManager();
+// 🦀 The native Mac app's door, for an agent elsewhere: both ends verified,
+// an ask only ever put to an app of the asker's own sub (agent-door.mjs).
+const agentDoorRelay = new AgentDoorRelay({ verify: (token) => verifyACToken(token) });
 // 🗼 lairk — only a verified handle with a spot (spoken in Laer Klokken and
 // @mentioned there) may walk; every handle's last position is kept in Redis.
 const lairkManager = new LairkManager({
@@ -205,6 +208,7 @@ import { DuelManager } from "./duel-manager.mjs"; // Server-authoritative duel g
 import { FightManager } from "./fight-manager.mjs"; // Fight presence + seat queue.
 import { optionalProduct } from "../shared/private-product.mjs";
 import { AgentPresenceManager } from "./agent-presence.mjs"; // Handle-scoped agent awareness.
+import { AgentDoorRelay } from "./agent-door.mjs"; // The Mac app's door, relayed to its owner's agent.
 import { WorldManager, ARENA_CFG, ARENA_SPAWNS } from "./world-manager.mjs"; // Server-authoritative 3D worlds.
 import { LairkManager } from "./lairk-manager.mjs"; // Walking in lairk, the Laer Klokken place.
 import { LAND_CFG, LAND_SPAWNS } from "../system/public/aesthetic.computer/lib/land-world.mjs";
@@ -1908,6 +1912,8 @@ wss.on("connection", async (ws, req) => {
 
   // Handle-scoped agent presence — lights the agent mark on AC surfaces.
   if (agentPresenceManager.handleConnection(ws, req)) return;
+  // The Mac app's door, relayed: token-verified, same user only.
+  if (agentDoorRelay.handleConnection(ws, req)) return;
   
   // Route status dashboard WebSocket connections separately
   if (req.url === '/status-stream') {

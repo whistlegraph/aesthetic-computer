@@ -1297,6 +1297,26 @@ enum SharedSession {
 // ~/.ac-claude-in.json (mode 600), so only this user's own tools can knock;
 // a request with an Origin (a web page's) is refused. It also keeps the
 // shared login fresh while the app runs.
+//
+// Two ways in (2026-12-06), each a switch in the Agents menu, where only
+// someone at this Mac can reach it and no page can:
+//
+// The door, above. It needs no server of AC's. On in the Developer ID build;
+// in the Mac App Store build it is off until turned on, and its card is in
+// the app's own container (the sandbox has no other place to write):
+// ~/Library/Containers/aesthetic.computer/Data/.ac-claude-in.json.
+//
+// The relay, for an agent with no way to this Mac. The app holds a socket
+// out to AC's session server (session-server/agent-door.mjs), signed in with
+// the user's own token, and takes the same three verbs from it. Off until
+// turned on. The server joins an ask only to an app of the asker's own
+// verified user, and that is not all the app asks: a token can be had by a
+// piece its user runs, so an ask must also be signed with this app's relay
+// key (Agents › Copy Relay Key), which the server never sees. An ask with
+// no good signature, an old one, or one seen before is refused.
+//
+// The page is told which ways are open, never the secret or the key:
+// window.acAgent and an `ac:agent` event.
 final class ClaudeIn {
     static let shared = ClaudeIn()
     @MainActor private var webView: WKWebView? { AppNavigation.active?.webView }
@@ -1305,7 +1325,29 @@ final class ClaudeIn {
     private var observesFrame = false
     private var batteryTimer: Timer?
     private let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
+    #if AC_STORE
+    static let doorDefault = false
+    private var card: String { "\(NSHomeDirectory())/.ac-claude-in.json" }
+    #else
+    static let doorDefault = true
     private var card: String { "\(SharedSession.home)/.ac-claude-in.json" }
+    #endif
+    static let doorSetting = "acAgentDoor", relaySetting = "acAgentRelay"
+    static let relayServer = "wss://session-server.aesthetic.computer/agent-door"
+    static let docs = "https://aesthetic.computer/llms.txt"
+    static var doorOn: Bool { UserDefaults.standard.object(forKey: doorSetting) as? Bool ?? doorDefault }
+    static var relayOn: Bool { UserDefaults.standard.bool(forKey: relaySetting) }
+    /// Made the first time it is wanted, and kept: an agent given it once goes on working.
+    static var relayKey: String {
+        if let kept = UserDefaults.standard.string(forKey: "acAgentRelayKey"), kept.count == 64 { return kept }
+        let made = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
+        UserDefaults.standard.set(made, forKey: "acAgentRelayKey")
+        return made
+    }
+    private var relay: URLSessionWebSocketTask?
+    private var relayID: String?
+    private var relayRetry: Timer?
+    private var relaySeen: [String: Double] = [:]
 
     @MainActor func start() {
         if !observesFrame {
@@ -1318,19 +1360,55 @@ final class ClaudeIn {
                     }
                 }, "computer.aesthetic.frame-agent" as CFString, nil, .deliverImmediately)
         }
-        #if !AC_STORE // (The Mac App Store build has no door: its sandbox may not listen or write the card. Mac-Store.entitlements.)
-        if listener == nil { listen() }
-        #endif
+        applyDoors()
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.keepSession() }
             keepSession()
         }
         if batteryTimer == nil {
             batteryTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.tellBattery() }
+                Task { @MainActor in self?.tellBattery(); self?.tellAgent() }
             }
             tellBattery()
         }
+    }
+
+    /// Open or shut each way in as its switch in the Agents menu says.
+    @MainActor func applyDoors() {
+        if Self.doorOn {
+            if listener == nil { listen() }
+        } else if let open = listener {
+            open.cancel()
+            listener = nil
+            try? FileManager.default.removeItem(atPath: card)
+        }
+        if Self.relayOn {
+            if relay == nil { Task { @MainActor in await self.openRelay() } }
+        } else {
+            relayRetry?.invalidate()
+            relayRetry = nil
+            relay?.cancel(with: .goingAway, reason: nil)
+            relay = nil
+            relayID = nil
+        }
+        tellAgent()
+    }
+
+    /// Which ways in are open, as `info` and the page are told. No secret, no key, no port.
+    @MainActor private var paths: [String: Any] {
+        ["door": ["on": listener != nil, "host": "127.0.0.1",
+                  "card": card.replacingOccurrences(of: SharedSession.home, with: "~"), "needs": "this Mac"],
+         "relay": ["on": Self.relayOn, "connected": relayID != nil, "server": Self.relayServer,
+                   "needs": "the same user's token and this app's relay key"],
+         "verbs": ["info", "eval", "shot"], "docs": Self.docs]
+    }
+
+    /// The page is told every ten seconds with the battery, and when a switch is thrown.
+    @MainActor private func tellAgent() {
+        guard let webView, webView.url?.scheme == "https",
+              ["aesthetic.computer", "prompt.ac", "rax.ac"].contains(webView.url?.host ?? ""),
+              let data = try? JSONSerialization.data(withJSONObject: paths) else { return }
+        webView.evaluateJavaScript("window.acAgent=\(String(decoding: data, as: UTF8.self));window.dispatchEvent(new Event('ac:agent'));true") { _, _ in }
     }
 
     /// 🔋 The machine's battery, told to the page: a web view has no
@@ -1430,41 +1508,159 @@ final class ClaudeIn {
             return json(connection, "503 Service Unavailable", ["ok": false, "error": "no page"])
         }
         switch (method, path) {
-        case ("GET", "/info"):
-            AgentActivity.begin(in: webView)()
-            json(connection, "200 OK", [
-                "ok": true, "app": Bundle.main.bundleIdentifier ?? "",
-                "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
-                "url": webView.url?.absoluteString ?? "", "title": webView.title ?? "",
-                "width": Int(webView.bounds.width), "height": Int(webView.bounds.height),
-            ])
-        case ("POST", "/eval"):
-            let finish = AgentActivity.begin(in: webView)
-            // The body is the inside of an async function: `return` what is wanted.
-            webView.callAsyncJavaScript(String(decoding: body, as: UTF8.self), arguments: [:], in: nil, in: .page) { [weak self] result in
-                defer { finish() }
-                switch result {
-                case .success(let value):
-                    let plain = JSONSerialization.isValidJSONObject([value]) ? value : String(describing: value)
-                    self?.json(connection, "200 OK", ["ok": true, "value": plain])
-                case .failure(let error):
-                    let detail = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
-                    self?.json(connection, "200 OK", ["ok": false, "error": detail])
-                }
-            }
-        case ("GET", "/shot"):
-            let finish = AgentActivity.begin(in: webView)
-            webView.takeSnapshot(with: nil) { [weak self] image, _ in
-                defer { finish() }
-                guard let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
-                      let png = bitmap.representation(using: .png, properties: [:]) else {
-                    self?.json(connection, "500 Internal Server Error", ["ok": false, "error": "no picture"]); return
-                }
-                self?.send(connection, "200 OK", "image/png", png)
+        case ("GET", "/hello"): // A knock that marks nothing: the tool finds which card's door answers.
+            json(connection, "200 OK", ["ok": true])
+        case ("GET", "/info"), ("POST", "/eval"), ("GET", "/shot"):
+            perform(String(path.dropFirst()), js: String(decoding: body, as: UTF8.self), in: webView) { [weak self] value, png in
+                if let png { self?.send(connection, "200 OK", "image/png", png) }
+                else { self?.json(connection, value["error"] as? String == "no picture" ? "500 Internal Server Error" : "200 OK", value) }
             }
         default:
             json(connection, "404 Not Found", ["ok": false, "error": "no such door"])
         }
+    }
+
+    /// One verb, for the door and the relay alike. → an answer, or for a shot its PNG.
+    @MainActor private func perform(_ verb: String, js: String, in webView: WKWebView, done: @escaping ([String: Any], Data?) -> Void) {
+        let finish = AgentActivity.begin(in: webView)
+        switch verb {
+        case "info":
+            finish()
+            done([
+                "ok": true, "app": Bundle.main.bundleIdentifier ?? "",
+                "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
+                "url": webView.url?.absoluteString ?? "", "title": webView.title ?? "",
+                "width": Int(webView.bounds.width), "height": Int(webView.bounds.height),
+                "paths": paths,
+            ], nil)
+        case "eval":
+            // The body is the inside of an async function: `return` what is wanted.
+            webView.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { result in
+                defer { finish() }
+                switch result {
+                case .success(let value):
+                    let plain = JSONSerialization.isValidJSONObject([value]) ? value : String(describing: value)
+                    done(["ok": true, "value": plain], nil)
+                case .failure(let error):
+                    let detail = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+                    done(["ok": false, "error": detail], nil)
+                }
+            }
+        case "shot":
+            webView.takeSnapshot(with: nil) { image, _ in
+                defer { finish() }
+                guard let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+                      let png = bitmap.representation(using: .png, properties: [:]) else {
+                    return done(["ok": false, "error": "no picture"], nil)
+                }
+                done(["ok": true], png)
+            }
+        default:
+            finish()
+            done(["ok": false, "error": "no such door"], nil)
+        }
+    }
+
+    // MARK: The relay
+
+    /// The token the relay is joined with: the shared login where this build
+    /// may read it, else the one the page signed in with (the store build's
+    /// only one). A page that is not AC's is never asked.
+    @MainActor private func relayToken() async -> String? {
+        #if !AC_STORE
+        if let raw = SharedSession.read(), SharedSession.live(raw), let token = raw["access_token"] as? String { return token }
+        #endif
+        guard let webView, webView.url?.scheme == "https",
+              ["aesthetic.computer", "prompt.ac"].contains(webView.url?.host ?? "") else { return nil }
+        return try? await webView.evaluateJavaScript("typeof window.acTOKEN === 'string' ? window.acTOKEN : null") as? String
+    }
+
+    @MainActor private func openRelay() async {
+        guard Self.relayOn, relay == nil, let url = URL(string: Self.relayServer) else { return }
+        // Signed out, or the page not up yet: asked again in half a minute.
+        guard let token = await relayToken(), relay == nil, Self.relayOn else { return retryRelay() }
+        let hello: [String: Any] = ["type": "door:hello", "content": [
+            "role": "app", "token": token, "name": Host.current().localizedName ?? "Mac",
+            "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
+        ]]
+        guard let data = try? JSONSerialization.data(withJSONObject: hello) else { return }
+        let task = URLSession.shared.webSocketTask(with: url)
+        task.maximumMessageSize = 1 << 18 // An ask is small: 64 KB of JavaScript at most.
+        relay = task
+        task.resume()
+        task.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
+        hear(task)
+    }
+
+    private func retryRelay() {
+        relayRetry?.invalidate()
+        relayRetry = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+            Task { @MainActor in await self?.openRelay() }
+        }
+    }
+
+    private func hear(_ task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.relay === task else { return }
+                guard case .success(let message) = result else {
+                    // Dropped, refused, or the hour the server gives a hello is up: back with a fresh token.
+                    self.relay = nil
+                    self.relayID = nil
+                    self.tellAgent()
+                    if Self.relayOn { self.retryRelay() }
+                    return
+                }
+                if case .string(let text) = message,
+                   let said = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+                   let content = said["content"] as? [String: Any] {
+                    switch said["type"] as? String {
+                    case "door:ready":
+                        self.relayID = content["id"] as? String
+                        self.tellAgent()
+                    case "door:ask":
+                        self.take(content, from: task)
+                    default: break
+                    }
+                }
+                self.hear(task)
+            }
+        }
+    }
+
+    /// Is this ask its owner's? An HMAC-SHA256, keyed with the relay key, over
+    /// verb, time and JavaScript; made within two minutes; not seen before.
+    /// (toolchain/mcp/acin-app.mjs `sign` is the other half.)
+    private func signed(verb: String, js: String, at: Double, mac: String) -> Bool {
+        let now = Date().timeIntervalSince1970 * 1000
+        relaySeen = relaySeen.filter { now - $0.value < 240_000 }
+        guard abs(now - at) < 120_000, relaySeen[mac] == nil, mac.count == 64 else { return false }
+        var given = Data()
+        var rest = Substring(mac)
+        while let byte = UInt8(rest.prefix(2), radix: 16), rest.count >= 2 { given.append(byte); rest = rest.dropFirst(2) }
+        let text = "\(verb)\n\(String(format: "%.0f", at))\n\(js)"
+        guard given.count == 32, HMAC<SHA256>.isValidAuthenticationCode(given, authenticating: Data(text.utf8),
+                using: SymmetricKey(data: Data(Self.relayKey.utf8))) else { return false }
+        relaySeen[mac] = at
+        return true
+    }
+
+    @MainActor private func take(_ content: [String: Any], from task: URLSessionWebSocketTask) {
+        guard let ask = content["ask"] as? String, let verb = content["verb"] as? String else { return }
+        let js = content["js"] as? String ?? ""
+        let reply: ([String: Any], Data?) -> Void = { value, png in
+            var answer = value
+            answer["ask"] = ask
+            if let png { answer["png"] = png.base64EncodedString() }
+            guard let data = try? JSONSerialization.data(withJSONObject: ["type": "door:answer", "content": answer], options: [.fragmentsAllowed]) else { return }
+            task.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
+        }
+        guard Self.relayOn, let at = (content["at"] as? NSNumber)?.doubleValue, let mac = content["mac"] as? String,
+              signed(verb: verb, js: js, at: at, mac: mac) else {
+            return reply(["ok": false, "error": "refused: not signed with this app's relay key"], nil)
+        }
+        guard let webView else { return reply(["ok": false, "error": "no page"], nil) }
+        perform(verb, js: js, in: webView, done: reply)
     }
 }
 #endif

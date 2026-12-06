@@ -274,9 +274,10 @@ async function toolPair(args) {
 }
 
 // The native Mac app's own door (acin-app.mjs): where it is, a line of
-// JavaScript in its page, a picture of it.
+// JavaScript in its page, a picture of it. By its loopback, or through AC's
+// relay where there is no way to its Mac.
 async function toolApp(args) {
-  const said = await appDoor({ machine: args.machine, action: args.action || "info", js: args.js });
+  const said = await appDoor({ machine: args.machine, action: args.action || "info", js: args.js, relay: args.relay === true, to: args.to });
   if (said.png) {
     const file = join(await mkdtemp(join(tmpdir(), "acin-app-")), "app.png");
     await writeFile(file, said.png);
@@ -333,13 +334,19 @@ const TOOLS = [
       "JavaScript in its page (the inside of an async function: `return` " +
       "what is wanted), `shot` saves a picture of it and returns the path. " +
       "`machine` is the ssh name of the Mac it runs on (blueberry); left " +
-      "out, this Mac. The app signs itself in from ~/.ac-token at launch.",
+      "out, this Mac. The app signs itself in from ~/.ac-token at launch. " +
+      "`relay` goes through AC's session server instead, to an app signed " +
+      "in as the ~/.ac-token user with its relay turned on (Agents menu); " +
+      "it needs that app's relay key in AC_DOOR_KEY or ~/.ac-door-key. " +
+      "`info` says which of the two ways the app has open.",
     inputSchema: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["info", "eval", "shot"], description: "default info" },
         js: { type: "string", description: "For eval: the body of an async function" },
         machine: { type: "string", description: "ssh name of the Mac the app runs on (default: this one)" },
+        relay: { type: "boolean", description: "Ask through AC's relay, not the Mac's own loopback (default: only when this Mac has no door and holds a relay key)" },
+        to: { type: "string", description: "For the relay, with more than one app on it: the app's Mac name or id" },
       },
     },
   },

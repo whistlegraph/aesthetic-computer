@@ -4,7 +4,7 @@
 <!-- The Mac App Store build (AC_MAC_STORE=-Store, AC_MAC_STORE_FLAG=AC_STORE;
      `fastlane mac build`). Mac.entitlements less its temporary exceptions, which
      App Review refuses: no shared ~/.ac-token login (the page signs in itself),
-     no Claude-in door, no Slab desktop tone, no controller Home-button
+     no Slab desktop tone, no controller Home-button
      preference, no web-process usage in the fps readout. The Developer ID
      build (install-mac.sh) keeps all of them. -->
 <dict>
@@ -17,6 +17,11 @@
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- 🦀 Claude in (ContentView.swift): a door on 127.0.0.1 for an agent on
+	     this Mac, off until its user turns it on (Agents menu). Nothing
+	     listens beyond the loopback; its card is in the app's own container. -->
+	<key>com.apple.security.network.server</key>
 	<true/>
 </dict>
 </plist>
