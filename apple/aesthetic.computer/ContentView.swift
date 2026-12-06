@@ -1342,11 +1342,19 @@ final class ClaudeIn {
     /// this user reads); one made there before is moved across and removed.
     static var relayKey: String {
         if let kept = relayKeyKept { return kept }
-        let service = "aesthetic.computer.agent-relay", account = "relay-key"
+        // (The store build and the direct one are signed differently, and the Keychain asks for the login
+        // password when one reads the other's item, holding the app still meanwhile: each keeps its own.)
+        #if AC_STORE
+        let account = "relay-key-store"
+        #else
+        let account = "relay-key"
+        #endif
+        let service = "aesthetic.computer.agent-relay"
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service, kSecAttrAccount as String: account]
         var found: AnyObject?
-        if SecItemCopyMatching(query.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { $1 } as CFDictionary, &found) == errSecSuccess,
+        if SecItemCopyMatching(query.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
+                                                   kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail]) { $1 } as CFDictionary, &found) == errSecSuccess,
            let data = found as? Data, let kept = String(data: data, encoding: .utf8), kept.count == 64 {
             relayKeyKept = kept
             return kept
