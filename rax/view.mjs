@@ -8246,7 +8246,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           shown.forEach((l, i) => {
             const last = i === shown.length - 1;
             const spans = [{ text: l.text, color: l.color }, ...(last && (blink || !l.done) ? [{ block: true }] : [])];
-            const y = H / 2 - safeY - 2 * unit - (i + occupiedRows) * 10 * unit;
+            const y = H / 2 - safeY - 2 * unit - (i + occupiedRows) * 10 * unit - (occupiedRows ? 3 * unit : 0); // (three clear rows under the corner's own line, as the prompt's rows keep)
             drawSpans({ rect, text }, spans, -W / 2 + safeX + spanWidthOf(spans, unit) / 2, y, unit, { shadow: INK });
           });
         });
@@ -8285,7 +8285,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect);
         const spans = [{ text: wire.text, color: wire.color ?? THEME.text }];
-        drawSpans({ rect, text }, spans, -W / 2 + safeX + spanWidthOf(spans, unit) / 2, H / 2 - safeY - 2 * unit - occupiedRows * 10 * unit, unit, { shadow: INK });
+        drawSpans({ rect, text }, spans, -W / 2 + safeX + spanWidthOf(spans, unit) / 2, H / 2 - safeY - 2 * unit - occupiedRows * 10 * unit - (occupiedRows ? 3 * unit : 0), unit, { shadow: INK }); // (clear of the corner's line over it: its letters' tops stood against that line's foot, and its plate lay over it, 2026-12-05)
       });
       hudOverlay('connection', m, W, H);
     }
