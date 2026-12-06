@@ -11,7 +11,7 @@
 // cropped pastes, ImageBitmaps, and a second image over MAX_IMAGE in one
 // frame (one such image, a backdrop, has a texture of its own).
 
-import { GpuFrame } from "./gpu-frame.mjs";
+import { GpuFrame, OP } from "./gpu-frame.mjs";
 
 const ATLAS_WIDTH = 2048, ATLAS_MAX_HEIGHT = 4096, MAX_IMAGE = 512, GAP = 1;
 
@@ -38,15 +38,19 @@ export class Recorder {
     this.glyphs = new WeakMap(); // drawing → Map("scale:thickness" → cell | null)
     this.images = new WeakMap(); // image.pixels → cell | null
     this.byContent = new Map(); // "WxH:hash" → cell | null
+    this.runs = new Map(); // key → { ops, x, y, until }: drawing recorded once and replayed shifted (run)
+    this.scratch = new GpuFrame(1 << 12);
+    this.tint = [0, 0, 0, 255];
+    this.frameNo = 0;
     this.dirty = false; this.full = false;
     this.large = null; this.largeUsed = false; this.largeDirty = false; // the one image too big for the atlas
   }
 
   begin(target) {
-    this.target = target; this.frame.reset(); this.clip = null; this.largeUsed = false;
+    this.target = target; this.frame.reset(); this.clip = null; this.largeUsed = false; this.frameNo += 1;
     if (this.full) { // start the atlas over; what is still drawn comes back as it is used
       this.full = false; this.pixels.fill(0); this.shelfX = this.shelfY = this.shelfH = 0;
-      this.glyphs = new WeakMap(); this.images = new WeakMap(); this.byContent = new Map(); this.dirty = true;
+      this.glyphs = new WeakMap(); this.images = new WeakMap(); this.byContent = new Map(); this.runs.clear(); this.dirty = true;
     }
   }
   get ops() { return this.frame.ops; }
@@ -172,6 +176,39 @@ export class Recorder {
     if (!cell) return false;
     this.quad(x, y, w, h, cell.u, cell.v, fw, fh);
     return true;
+  }
+
+  // Drawing that depends only on `key`, apart from where it is: recorded the
+  // first time, then replayed moved to (x, y) without running `draw` again.
+  // The mask is applied at replay, so a run half under it is still whole
+  // here. A run is recorded afresh about once a second (a glyph that was
+  // still loading shows up then), each run on its own frame.
+  run(key, x, y, draw) {
+    let run = this.runs.get(key);
+    if (!run || run.until < this.frameNo) {
+      const frame = this.frame, clip = this.clip, scratch = this.scratch;
+      scratch.reset(); this.frame = scratch; this.clip = null;
+      try { draw(); } finally { this.frame = frame; this.clip = clip; }
+      if (this.runs.size > 6000) this.runs.clear();
+      run = { ops: scratch.take(), x, y, until: this.frameNo + 100 + ((Math.random() * 80) | 0) };
+      this.runs.set(key, run);
+    }
+    this.replay(run.ops, x - run.x, y - run.y);
+  }
+
+  replay(o, dx, dy) {
+    const c = this.tint, n = o.length;
+    for (let i = 0; i < n;) {
+      const op = o[i];
+      if (op === OP.BOX) { c[0] = o[i + 6]; c[1] = o[i + 7]; c[2] = o[i + 8]; c[3] = o[i + 9]; this.box(o[i + 1] + dx, o[i + 2] + dy, o[i + 3], o[i + 4], c); i += 10; }
+      else if (op === OP.IMAGE || op === OP.BIG) {
+        const f = this.frame; f.r = o[i + 9]; f.g = o[i + 10]; f.b = o[i + 11]; f.a = o[i + 12];
+        this.quad(o[i + 1] + dx, o[i + 2] + dy, o[i + 3], o[i + 4], o[i + 5], o[i + 6], o[i + 7], o[i + 8], op === OP.BIG); i += 13;
+      }
+      else if (op === OP.LINE) { c[0] = o[i + 6]; c[1] = o[i + 7]; c[2] = o[i + 8]; c[3] = o[i + 9]; this.line(o[i + 1] + dx, o[i + 2] + dy, o[i + 3] + dx, o[i + 4] + dy, o[i + 5], c); i += 10; }
+      else if (op === OP.CLEAR) i += 5;
+      else break; // nothing else is recorded here
+    }
   }
 
   // The frame's commands, and the atlas when it changed since the last take.

@@ -85,6 +85,10 @@ let activeMask; // A box for totally masking the renderer.
 let recorder = null;
 function record(to) { recorder = to; }
 function ink() { return c; } // for functions that shadow `c`
+// For a caller that caches recorded drawing (disk.mjs, a write): is the
+// screen being recorded right now, in what ink, and how far it is panned.
+function recordingNow() { return recording(); }
+function translation() { return panTranslation; }
 function recording() { return recorder !== null && pixels === recorder.target && typeof c[0] !== "string" && c[0] !== -1; }
 
 // One drawing (a glyph) alone, in opaque white on nothing, for a recorder's
@@ -1346,6 +1350,8 @@ function color2(r, g, b, a = 255) {
 export {
   record,
   rasterizeDrawing,
+  recordingNow,
+  translation,
   makeBuffer,
   fillBuffer,
   cloneBuffer,

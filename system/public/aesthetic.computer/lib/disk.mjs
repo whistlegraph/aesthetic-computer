@@ -7768,6 +7768,32 @@ let paintingAPIid = 0n;
 const twoDCommands = [];
 graph.twoD(twoDCommands); // Set a global for passing 2d commands here.
 
+// 🧊 What a write draws, apart from where: its text, every option but x and y,
+// the ink and the typeface. null for a form that is placed by the screen
+// (center, right, bottom…) or that this does not know how to name.
+function writeKey(args) {
+  const text = args[0], pos = args[1];
+  if (typeof text !== "string" || text === "" || pos === null || typeof pos !== "object" || Array.isArray(pos)) return null;
+  if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+  let key = text + "\u0001" + graph.c.join(",") + "\u0001" + (tf?.name || "");
+  for (const k in pos) {
+    if (k === "x" || k === "y") continue;
+    const v = pos[k];
+    if (v === undefined || v === "" ) continue;
+    if (k === "center" || k === "right" || k === "left" || k === "top" || k === "bottom" || k === "screen") return null;
+    if (v !== null && typeof v === "object") return null;
+    key += "\u0001" + k + "=" + v;
+  }
+  for (let i = 2; i < args.length; i++) {
+    const v = args[i];
+    if (v === null || typeof v !== "object") key += "\u0001" + v;
+    else if (Array.isArray(v)) key += "\u0001[" + v.join(",") + "]";
+    else if (typeof v.name === "string") key += "\u0001{" + v.name + "}";
+    else return null;
+  }
+  return key;
+}
+
 class Painting {
   #layers = [];
   #layer = 0;
@@ -7820,9 +7846,19 @@ class Painting {
     for (const k in $paintApiUnwrapped) {
       if (typeof $paintApiUnwrapped[k] === "function") {
         // Wrap and then transfer to #api.
-        const isInk = k === "ink", isPage = k === "page";
+        const isInk = k === "ink", isPage = k === "page", isWrite = k === "write";
         p.api[k] = function () {
           if (p.immediate && p.#layer === 0) {
+            // 🧊 A write that differs from an earlier one only in where it
+            // is: replay what that one recorded (lib/gpu-record.mjs run).
+            if (isWrite && paintRecorder && graph.recordingNow()) {
+              const key = writeKey(arguments);
+              if (key !== null) {
+                const args = arguments, pan = graph.translation();
+                paintRecorder.run(key, args[1].x + pan.x, args[1].y + pan.y, () => $paintApiUnwrapped.write.apply($paintApiUnwrapped, args));
+                return p.api;
+              }
+            }
             // apply, not spread: no array is built for each call.
             $paintApiUnwrapped[k].apply($paintApiUnwrapped, arguments);
             if (isInk) p.inkrn = graph.c.slice();
