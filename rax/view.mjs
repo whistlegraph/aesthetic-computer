@@ -7615,7 +7615,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // (Under the code: two clear rows, the mark, two, the address, two, the border. The mark stood one row under the code and three over the address, 2026-12-05, @jeffrey: "could vertically move down a bit so it has nice vertical centering in its region".)
         const captionH = (firstRowH + 10 * checkLines.length + 3 + (brand ? 1 : 0)) * unit + addressHeight;
-        const width = metrics.size + 2 * unit, height = unit + metrics.size + captionH;
+        const width = metrics.size + 2 * unit, height = 3 * unit + metrics.size + captionH; // (the code in its frame, two clear rows, the label)
         const badgeGap = 4 * unit;
         const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
@@ -7632,24 +7632,34 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
-            const captionTop = top - (fits ? metrics.size + unit : 0);
+            // 🏷️ Two pieces (2026-12-05, @jeffrey: "so it looks rounded … then the black section under can be its own little label"): the code in a frame of its four colours with its corners off, and under it, two rows clear, the mark and the address on a dark label of their own, its corners off too.
+            const captionTop = top - (fits ? metrics.size + 4 * unit : 0);
             const backing = model(({ quad }) => {
-              const x0 = -left, x1 = -(left + at.w), bottom = captionTop - captionH, z = .000004;
-              quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop, z], [x1, captionTop, z],
+              const x0 = -left, x1 = -(left + at.w), bottom = captionTop - captionH + (fits ? unit : 0), z = .000004, r = fits ? unit : 0;
+              quad([x1, bottom + r, z], [x0, bottom + r, z], [x0, captionTop - r, z], [x1, captionTop - r, z],
                 [0x290c3d, 0x290c3d, 0x180922, 0x180922]); // (a purple plate behind the mark: 2026-12-04, @jeffrey: "color behind the raX.ac banner")
+              if (r) { // (its first and last rows a pixel in at each end)
+                quad([x1 + r, captionTop - r, z], [x0 - r, captionTop - r, z], [x0 - r, captionTop, z], [x1 + r, captionTop, z], 0x180922);
+                quad([x1 + r, bottom, z], [x0 - r, bottom, z], [x0 - r, bottom + r, z], [x1 + r, bottom + r, z], 0x290c3d);
+              }
             });
             const mesh = model(({ rect, small }) => {
               const paint = flip(rect), bottom = captionTop - captionH;
               // 🎨 Each side its own colour (2026-12-04, @jeffrey: "each side different color in the borders"): cyan left, pink right, violet under, gold over.
-              paint(left, bottom, .000003, unit, top - bottom, 0x3fd6e8);
-              paint(left + at.w - unit, bottom, .000003, unit, top - bottom, 0xff4fa3);
-              paint(left, bottom, .000003, at.w, unit, 0x9a5cff);
               if (fits) {
-                paint(left, top - unit, .000003, at.w, unit, 0xf6d23c);
+                // (The frame turns each corner a pixel inside it: no pixel at the corner itself, and the white's own corner pixel in the side's colour. 2026-12-05, @jeffrey: "knocking a single pixel off the edge of each qr white".)
+                const foot = top - metrics.size - 2 * unit;
+                paint(left, foot + unit, .000003, unit, metrics.size, 0x3fd6e8);
+                paint(left + at.w - unit, foot + unit, .000003, unit, metrics.size, 0xff4fa3);
+                paint(left + unit, foot, .000003, at.w - 2 * unit, unit, 0x9a5cff);
+                paint(left + unit, top - unit, .000003, at.w - 2 * unit, unit, 0xf6d23c);
                 drawQr(paint, matrix, left + unit, top - unit, metrics);
-                // (A pixel off each corner of the white, in the plate's own dark: 2026-12-05, @jeffrey: "knocking a single pixel off the edge of each qr white".)
                 for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
-                  paint(left + unit + cx * (metrics.size - unit), top - 2 * unit - cy * (metrics.size - unit), .000001, unit, unit, 0x180922);
+                  paint(left + unit + cx * (metrics.size - unit), top - 2 * unit - cy * (metrics.size - unit), .000001, unit, unit, cx ? 0xff4fa3 : 0x3fd6e8);
+              } else {
+                paint(left, bottom, .000003, unit, top - bottom, 0x3fd6e8);
+                paint(left + at.w - unit, bottom, .000003, unit, top - bottom, 0xff4fa3);
+                paint(left, bottom, .000003, at.w, unit, 0x9a5cff);
               }
               const cx = left + at.w / 2, y = captionTop - 2 * unit;
               if (brand && label === caption) {
@@ -8050,7 +8060,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (x1 > x0 && y1 > y0) hudPack.claim('avatar', { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
         }
       }
-      const lift = H < 240*unit ? 6*unit : 12*unit;
+      // (Six rows up: a key's cap and its shadow hang six under the row's own foot, so their foot stands the screen's own margin from the edge, as the top strip's head does from the top. It was twelve on a tall screen, which left the foot's keys more than twice as far in as everything else: 2026-12-05, @jeffrey: "can our control bottom right margins equal the same top status bar margins".)
+      const lift = 6*unit;
       const w=wide+2*unit, desired={x:W-hud.safeX-w,y:H-hud.safeY-h-lift,w,h};
       const avoid = controlObstacles(hudPack.taken);
       const slot=placeMarker(W,H,desired,avoid,Math.max(hud.safeX,hud.safeY));
