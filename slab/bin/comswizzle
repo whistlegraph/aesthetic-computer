@@ -54,6 +54,23 @@ const blob = (content) => git(["hash-object", "-w", "--stdin"], { input: content
 const put = (path, content, mode = "100644") => gitIx(["update-index", "--add", "--cacheinfo", `${mode},${blob(content)},${path}`]);
 const indexed = (path) => { try { return execFileSync("git", ["-C", ROOT, "show", `:${path}`], { env, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
 const sha12 = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 12);
+// The shared index (another session's git may hold index.lock for a moment):
+// one `update-index --index-info` call, tried again for up to 20 s while the
+// lock is held. (2026-12-06: a lock met mid catch-up crashed comswizzle after
+// main had moved, leaving the checkout on the old commit, read as a revert.)
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function sharedIndex(lines) {
+  if (!lines.length) return;
+  for (let tries = 0; ; tries++) {
+    try { git(["update-index", "--index-info"], { input: lines.join("\n") + "\n" }); return; }
+    catch (e) {
+      if (!/index\.lock/.test(String(e.stderr || e.message)) || tries >= 80) throw e;
+      if (tries === 0) say("·", "the shared index is locked by another git; waiting");
+      nap(250);
+    }
+  }
+}
+const ZERO = "0".repeat(40);
 
 // Paths are given from the repo root or from where comswizzle runs.
 const here = process.cwd();
@@ -192,26 +209,36 @@ function guard(head, base) {
 
 // Bring the shared index and untouched working files up to the commits that
 // came from the knot. A file someone is editing is left as it is, and named.
+// Batched: one diff, one ls-files, one hash-object and one index write, not a
+// handful of git calls a path (a catch-up of hundreds of files took minutes).
 function catchUp(head, base) {
-  const paths = git(["diff", "--name-only", "--no-renames", head, base]).split("\n").filter(Boolean);
-  const busy = [];
-  for (const path of paths) {
-    const was = blobAt(head, path), now = blobAt(base, path);
-    let staged = null;
-    try { staged = git(["rev-parse", "-q", "--verify", `:${path}`]); } catch {}
-    if (staged === was) {
-      if (now) git(["update-index", "--add", "--cacheinfo", `${modeAt(base, path)},${now},${path}`]);
-      else git(["update-index", "--force-remove", "--", path]);
-    }
-    const work = workBlob(path);
-    if (work === now) continue;
-    if (work === was) {
-      const abs = join(ROOT, path);
-      if (now) { mkdirSync(dirname(abs), { recursive: true }); writeFileSync(abs, execFileSync("git", ["-C", ROOT, "cat-file", "blob", now], { maxBuffer: 1 << 28 })); chmodSync(abs, modeAt(base, path) === "100755" ? 0o755 : 0o644); }
-      else rmSync(abs, { force: true });
-    } else busy.push(path);
+  const changes = git(["diff", "--raw", "--no-renames", "--no-abbrev", "-z", head, base]).split("\0").filter(Boolean);
+  const rows = [];
+  for (let i = 0; i + 1 < changes.length; i += 2) {
+    const [wasMode, nowMode, was, now] = changes[i].slice(1).split(" "); // ":<old mode> <new mode> <old blob> <new blob> <status>"
+    rows.push({ path: changes[i + 1], wasMode, nowMode, was: was === ZERO ? null : was, now: now === ZERO ? null : now });
   }
-  say("↓", `caught up ${paths.length} file(s) from the knot${busy.length ? `; edited here, so left alone (they now differ from the knot's version): ${busy.join(", ")}` : ""}`);
+  const staged = new Map();
+  for (const line of git(["ls-files", "-s", "-z"]).split("\0").filter(Boolean)) {
+    const tab = line.indexOf("\t"); const [, id, stage] = line.slice(0, tab).split(" ");
+    if (stage === "0") staged.set(line.slice(tab + 1), id);
+  }
+  const present = rows.filter((r) => existsSync(join(ROOT, r.path))).map((r) => r.path);
+  const hashes = present.length ? git(["hash-object", "--stdin-paths"], { input: present.join("\n") + "\n" }).split("\n") : [];
+  const work = new Map(present.map((p, i) => [p, hashes[i]]));
+  const lines = [], busy = [];
+  for (const r of rows) {
+    if ((staged.get(r.path) ?? null) === r.was && r.was !== r.now) lines.push(r.now ? `${r.nowMode} ${r.now}\t${r.path}` : `0 ${ZERO}\t${r.path}`);
+    const w = work.get(r.path) ?? null;
+    if (w === r.now) continue;
+    if (w === r.was) {
+      const abs = join(ROOT, r.path);
+      if (r.now) { mkdirSync(dirname(abs), { recursive: true }); writeFileSync(abs, execFileSync("git", ["-C", ROOT, "cat-file", "blob", r.now], { maxBuffer: 1 << 28 })); chmodSync(abs, r.nowMode === "100755" ? 0o755 : 0o644); }
+      else rmSync(abs, { force: true });
+    } else busy.push(r.path);
+  }
+  sharedIndex(lines);
+  say("↓", `caught up ${rows.length} file(s) from the knot${busy.length ? `; edited here, so left alone (they now differ from the knot's version): ${busy.join(", ")}` : ""}`);
 }
 
 let { head, base } = where(), sha = null;
@@ -238,15 +265,16 @@ if (base !== head) catchUp(head, base);
 // staged anything there, bring it up to the commit so they do not read as
 // staged reversals. Where someone had, theirs is left alone.
 const changed = git(["diff-tree", "--no-commit-id", "--name-only", "-r", sha]).split("\n").filter(Boolean);
+const ownLines = [];
 for (const path of changed) {
   let staged = null, before = null, after = null;
   try { staged = git(["rev-parse", `:${path}`]); } catch {}
   try { before = git(["rev-parse", `${base}:${path}`]); } catch {}
   try { after = git(["rev-parse", `${sha}:${path}`]); } catch {}
   if (staged !== before) continue;
-  if (after) git(["update-index", "--add", "--cacheinfo", `${git(["ls-tree", sha, "--", path]).split(" ")[0]},${after},${path}`]);
-  else git(["update-index", "--force-remove", "--", path]);
+  ownLines.push(after ? `${git(["ls-tree", sha, "--", path]).split(" ")[0]} ${after}\t${path}` : `0 ${ZERO}\t${path}`);
 }
+sharedIndex(ownLines);
 rmSync(dirname(index), { recursive: true, force: true });
 say("✓", `${sha.slice(0, 10)} ${message.split("\n")[0].slice(0, 90)}`);
 
