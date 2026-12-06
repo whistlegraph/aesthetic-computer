@@ -78,7 +78,7 @@ const SHIFT_MAP = {
 // The one-row guy from aesel/src/mascot.mjs.
 const GUY_DANCE = ["//(o.o)>", "//(o.o)>", "\\\\(o.o)>", "//(^.^)>", "//(o.o)>", "//(-.-)>"];
 
-const HELP = "/rax [gun|enemy|export] · /braincells · /ask [on|off] · /provider ac|claude · /model [name] · /new · /clear · /latest · /run · /preview · /piece [name] · /versions · /rollback vN · /retry · /whoami · /energy · /quit   ctrl-c interrupts a running turn · pgup/pgdn scroll · ↑↓ history";
+const HELP = "/rax [3d|gun|enemy|export] · /braincells · /ask [on|off] · /provider ac|claude · /model [name] · /new · /clear · /latest · /run · /preview · /piece [name] · /versions · /rollback vN · /retry · /whoami · /energy · /quit   ctrl-c interrupts a running turn · pgup/pgdn scroll · ↑↓ history";
 
 // Session state lives on globalThis so it survives a jump to the prompt or
 // to the piece being written; the module itself is re-evaluated on return.
@@ -523,8 +523,8 @@ function command(line, system, screen) {
     case "rax": {
       if (busy() || S.queued.length) { note("Finish the current turn before opening Rax."); return; }
       const [kind, ...description] = rest;
-      if (!kind || kind === "room" || kind === "view") {
-        system.writeFile("/tmp/rax-view", "room", false);
+      if (!kind || kind === "room" || kind === "view" || kind === "3d") {
+        system.writeFile("/tmp/rax-view", kind === "3d" ? "3d" : "room", false);
         system.jump("rax"); return;
       }
       if (kind === "export") {

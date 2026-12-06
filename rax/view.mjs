@@ -1,4 +1,5 @@
-import {FAN_SLOTS,damagedFlight} from './drone-parts.mjs';
+import {drawDrone} from "./spectator-models.mjs";
+import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
@@ -2973,30 +2974,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🚁 A looker-on's drone: a small body, four arms to four rotors (two
   // frames of them, turned, for the blur), a light at the nose.
   const droneModels = [];
-  const droneFor = (frame, phase='normal', lostFans=0) => (droneModels[phase+frame+'-'+lostFans] ||= model(({ box, quad }) => {
-    const shell = ({approach:0x3788cf,resupply:0xe2bc48,giving:0xe2bc48,positioning:0xe08034,attack:0xc13a42,rebuild:0xca7443})[phase] || 0x2a2d3a, arm = 0x4a4f63, blade = (frame & 1) ? 0xcfd6ea : 0x9aa3bd;
-    box(0, 0, 0, 0.26, 0.09, 0.34, shell, tint(shell, 0.8), tint(shell, 1.2));
-    if (phase==='attack') {
-      for (const side of [-1,1]) box(side*.14,.04,-.025,.065,.05,.23,tint(shell,1.28),shell,0xdce7ea);
-      box((frame&1)?.05:-.05,.051,.035,.065,.009,.14,0xe6d8c9);
-    }
-    const gap = (frame >> 2)/15;
-    box(0, 0.02+gap*.45, 0.18+gap*.8, 0.08, 0.05, 0.04, phase==='attack' ? 0xff584d : (phase==='giving' || phase==='resupply') ? 0xffec85 : 0x65d9ff); // the eye, at the nose
-    for (const [i,[sx,sz]] of FAN_SLOTS.entries()) {
-      const x = sx * (0.24+gap*1.1), z = sz * (0.24+gap*1.1);
-      box(x / 2, 0.01, z / 2, 0.05, 0.03, 0.05, arm, arm, arm);
-      if (lostFans & (1<<i)) continue;
-      box(x, 0.03, z, 0.06, 0.07, 0.06, arm, tint(arm, 0.8), arm);
-      // The rotor: a thin cross, turned an eighth between the two frames.
-      const a = (frame & 1) ? Math.PI / 4 : 0, R = 0.15, w = 0.025, top = 0.075;
-      for (const t of [a, a + Math.PI / 2]) {
-        const c = Math.cos(t), s = Math.sin(t);
-        const p = (u, v) => [x + c * u - s * v, top, z + s * u + c * v];
-        quad(p(-R, -w), p(R, -w), p(R, w), p(-R, w), blade);
-        quad(p(-R, w), p(R, w), p(R, -w), p(-R, -w), blade);
-      }
-    }
-  }));
+  const droneFor = (frame, phase='normal', lostFans=0) => (droneModels[phase+frame+'-'+lostFans] ||= model(mesh => drawDrone(mesh,frame,phase,lostFans,tint)));
   const plumeMeshes = [];
   function dronePlumes(strength) {
     const step = Math.min(16, Math.round(strength * 16));

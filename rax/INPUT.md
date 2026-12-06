@@ -510,3 +510,7 @@ On the skateboard, go off the lip of the bowl at any angle and the board locks t
 On a monowheel, ride straight into a bank with some speed to lock onto a line across the bowl. The board goes straight up at the lip and turns back down the same line when it lands. On a monowheel, stick input along the pipe pushes or brakes. Press **B** or **Shift** during an air to break out and carve freely.
 
 Aim at a parked board to inspect its KidLisp model. Each vehicle has its own room ID. Both monowheels use [Monowheel $6oj](https://aesthetic.computer/$6oj). The skateboard uses [Skateboard $mq3](https://aesthetic.computer/$mq3).
+
+## AC OS and WebGPU spectator
+
+Open `/rax 3d` in Aesel or `/rax/spectate` on the Rax server to watch Origin without taking a seat. WASD flies relative to the camera. Arrow keys turn and tilt it. Flying forward follows the tilt. Esc on AC OS returns to Aesel.

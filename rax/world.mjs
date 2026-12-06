@@ -78,12 +78,12 @@ export function playURL(room, home, where = globalThis.location, one = ONE_ROOM)
 }
 export const KICK = Object.freeze({ contact: .2, duration: .52, reach: 1.42, damage: 20 });
 export const FRAG_LIMIT = 10;
-export const COLORS = [0xff593b, 0x69bfff, 0xffd23f, 0x5ad17a, 0xc77dff, 0xff8fc7, 0x3fe0d0, 0xff9f40];
+import { COLORS, seatColor } from "./spectator-models.mjs";
+export { COLORS, seatColor };
 // Players one room holds at once. Seats 0 and 1 keep the original duel's
 // spawns; the rest stand on a ring facing the middle (2026-11-08).
 export const MAX_PLAYERS = 16;
 const SPAWN_YAWS = [0, 180, 90, 270, 45, 225, 135, 315];
-export const seatColor = (seat) => COLORS[((seat % COLORS.length) + COLORS.length) % COLORS.length];
 // Half the width of a room in metres, unless the room says otherwise: a
 // small studio. A room's own half-width comes from halfOf (2026-11-18);
 // everything that bounds a body, a ray or a build takes it as `half`.

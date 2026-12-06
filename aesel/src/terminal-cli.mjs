@@ -26,7 +26,7 @@ if(['--help','-h','help'].includes(args[0])){
 }else if(['--version','-V','version'].includes(args[0])){
   out(`aesel ${version}`);
 }else if(args[0]==='--ac-os'){
-  if(args.length>2)fail('use --ac-os [aesel|room|gun|enemy]');
+  if(args.length>2)fail('use --ac-os [aesel|room|3d|gun|enemy]');
   const {openNative}=await import('./ac-os.mjs');
   try{openNative(args[1]);}catch(error){fail(error.message);}
 }else if(args[0]==='doctor'){

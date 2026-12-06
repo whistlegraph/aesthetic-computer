@@ -269,7 +269,7 @@ fi
 # Copy shared JS libraries needed by pieces (pure JS, no browser deps)
 AC_LIB_DIR="${NATIVE_DIR}/../../system/public/aesthetic.computer/lib"
 mkdir -p "${INITRAMFS_DIR}/lib"
-for lib_file in saved-wifi.mjs platform-physics.mjs rax-assets.mjs rax-origin.mjs rax-symbols.mjs rax-flagstones.mjs rax-skate-bowl.mjs aesel-ac.mjs aesel-bridge.mjs; do
+for lib_file in saved-wifi.mjs platform-physics.mjs rax-assets.mjs rax-origin.mjs rax-symbols.mjs spectator-models.mjs rax-perspective.mjs rax-flagstones.mjs rax-skate-bowl.mjs aesel-ac.mjs aesel-bridge.mjs; do
     cp "${NATIVE_DIR}/lib/${lib_file}" "${INITRAMFS_DIR}/lib/"
 done
 for lib_file in melody-parser.mjs notepat-convert.mjs note-colors.mjs percussion.mjs num.mjs; do

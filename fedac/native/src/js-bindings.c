@@ -54,6 +54,7 @@ static JSClassID painting_class_id = 0;
 
 #include "raycast-js.h"
 #include "screen-triangle.h"
+#include "project-mesh.h"
 #include "screen-gpu.h"
 #include "comic-font.h"
 #include "oskiewar-math.h"
@@ -92,6 +93,23 @@ static JSValue build_oskiewar_math(JSContext *ctx) {
     JS_FreeValue(ctx,global);return math;
 }
 
+
+// projectMesh3d(world, screen, camera): non-overlapping ArrayBuffers of
+// native floats. Validate the complete ranges before entering the shared kernel.
+static JSValue js_project_mesh(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+    (void)self;
+    size_t in_bytes=0, out_bytes=0, cam_bytes=0;
+    if (argc < 3) return JS_ThrowTypeError(ctx, "expected world, screen and camera buffers");
+    const float *in=(const float *)JS_GetArrayBuffer(ctx, &in_bytes, argv[0]);
+    float *out=(float *)JS_GetArrayBuffer(ctx, &out_bytes, argv[1]);
+    const float *cam=(const float *)JS_GetArrayBuffer(ctx, &cam_bytes, argv[2]);
+    const size_t stride=12*sizeof(float);
+    if (!in || !out || !cam || in==out || out==cam || in_bytes%stride ||
+        in_bytes>stride*1000000 || out_bytes<2*in_bytes || cam_bytes!=11*sizeof(float))
+        return JS_ThrowRangeError(ctx, "invalid projection buffers");
+    int n=(int)(in_bytes/stride);
+    return JS_NewInt32(ctx, ac_project_mesh(in,n,out,2*n,cam));
+}
 
 // Pixel-space triangles for games that project their own geometry.
 static JSValue js_screen_triangle(JSContext *ctx, JSValueConst self,
@@ -8555,6 +8573,7 @@ static JSValue build_api(JSContext *ctx, ACRuntime *rt, const char *phase) {
     JS_SetPropertyStr(ctx, api, "themeSprite", JS_NewCFunction(ctx, js_theme_sprite, "themeSprite", 12));
     JS_SetPropertyStr(ctx, api, "themeQuad", JS_NewCFunction(ctx, js_theme_quad, "themeQuad", 17));
     JS_SetPropertyStr(ctx, api, "disc3d", JS_NewCFunction(ctx, js_gpu_disc, "disc3d", 8));
+    JS_SetPropertyStr(ctx, api, "projectMesh3d", JS_NewCFunction(ctx, js_project_mesh, "projectMesh3d", 3));
     JS_SetPropertyStr(ctx, api, "triangle3d", JS_NewCFunction(ctx, js_screen_triangle, "triangle3d", 12));
 
     // get (stub for texture loading — fps.mjs checks if get is available)

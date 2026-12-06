@@ -529,6 +529,8 @@ session, two-client presence and measured ping; it requires the operator's AC lo
 
 ## Spectators and controllers
 
+AC OS opens the Origin camera with `/rax 3d` in Aesel. The browser opens the same camera at `/rax/spectate`. Both read the public watch stream and share the rooftop mesh, actor models and camera in `spectator-scene.mjs`. The browser uses WebGPU and the checked-in WebAssembly projector. Rebuild it with `rax/wasm/build.sh` and a wasm32-capable Clang and wasm-ld. AC OS compiles the same projector into its native runtime and draws with GLES. Older images project in JavaScript. See [the Input Decree](INPUT.md) for controls.
+
 After 180 seconds without player input, the server releases the seat and the screen becomes a spectator. A parked body also expires after 180 seconds without player input, even while its drones are watching. Press P or use the controller’s take-body action to play again.
 
 

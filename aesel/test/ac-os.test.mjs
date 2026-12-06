@@ -44,6 +44,9 @@ test("shell opens native drafts, upgrades both bundled pieces and preserves loca
   openNative("room", root, assets);
   assert.equal(read("tmp/ac-jump"), "rax");
   assert.equal(read("tmp/rax-view"), "room");
+  openNative("3d", root, assets);
+  assert.equal(read("tmp/ac-jump"), "rax");
+  assert.equal(read("tmp/rax-view"), "3d");
   writeFileSync(join(root, "mnt/pieces/aesel.mjs"), "user edit");
   release("rax", "third viewer");
   assert.throws(() => openNative("room", root, assets), /Local edits/);

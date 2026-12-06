@@ -199,7 +199,7 @@ cp "${NATIVE_DIR}/lib/spatial-rehearsal.mjs" "${INITRAMFS_DIR}/lib/"
 # Aesel's Claude bridge translator (pieces/aesel.mjs imports it from /lib).
 cp "${NATIVE_DIR}/lib/aesel-bridge.mjs" "${INITRAMFS_DIR}/lib/"
 cp "${NATIVE_DIR}/lib/aesel-ac.mjs" "${INITRAMFS_DIR}/lib/"
-for lib_file in saved-wifi.mjs platform-physics.mjs rax-assets.mjs rax-origin.mjs rax-symbols.mjs rax-flagstones.mjs rax-skate-bowl.mjs; do
+for lib_file in saved-wifi.mjs platform-physics.mjs rax-assets.mjs rax-origin.mjs rax-symbols.mjs spectator-models.mjs rax-perspective.mjs rax-flagstones.mjs rax-skate-bowl.mjs; do
     cp "${NATIVE_DIR}/lib/${lib_file}" "${INITRAMFS_DIR}/lib/"
 done
 cp "${NATIVE_DIR}/scores/"*.nsscore "${INITRAMFS_DIR}/scores/"

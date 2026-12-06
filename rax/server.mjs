@@ -94,6 +94,9 @@ const assets = new Map([
   ['/manual.css', ['../system/public/raxdocs.css', 'text/css']],
   ['/radio-stream.mjs', ['../system/public/ac-radio/stream.mjs', 'application/javascript']],
   ['/precise.svg', ['../system/public/aesthetic.computer/cursors/precise.svg', 'image/svg+xml']],
+  ['/spectate', ['spectate.html', 'text/html']],
+  ['/wasm/project.mjs', ['wasm/project.mjs', 'application/javascript']],
+  ['/wasm/project.wasm', ['wasm/project.wasm', 'application/wasm']],
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
   // 🔗 For whoever finds rax.ac: search engines, link previews and models (meta/llms.txt). The preview art itself is on the assets CDN (index.html).
   ['/robots.txt', ['meta/robots.txt', 'text/plain; charset=utf-8']],
@@ -112,6 +115,7 @@ const assets = new Map([
     'pair-view',
     'client',
     'view',
+    'spectate', 'spectator-state', 'spectator-scene', 'spectator-models',
     'pool-view',
     'paint',
     'project',

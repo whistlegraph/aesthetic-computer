@@ -81,6 +81,9 @@ stdenv.mkDerivation {
     for name in flagstones skate-bowl symbols; do
       cp --remove-destination "${raxSrc}/$name.mjs" "lib/rax-$name.mjs"
     done
+    cp --remove-destination "${raxSrc}/spectator-models.mjs" lib/spectator-models.mjs
+    cp --remove-destination "${raxSrc}/spectator-state.mjs" lib/rax-origin.mjs
+    cp --remove-destination "${raxSrc}/spectator-scene.mjs" lib/rax-perspective.mjs
     for piece in aesel rax; do
       esbuild "pieces/$piece.mjs" --bundle --format=esm --platform=neutral --target=es2020 \
         --outfile="$out/share/ac-native/pieces/$piece.mjs"

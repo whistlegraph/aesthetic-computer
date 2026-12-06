@@ -65,14 +65,14 @@ export function syncNativePieces(root = "/", assets = bundle) {
 }
 
 export function openNative(target = "aesel", root = "/", assets = bundle) {
-  if (!["aesel", "room", "gun", "enemy"].includes(target))
-    throw Error("Use aesel, room, gun or enemy.");
+  if (!["aesel", "room", "3d", "gun", "enemy"].includes(target))
+    throw Error("Use aesel, room, 3d, gun or enemy.");
   if (!isNativeHost(root))
     throw Error(
       "Open this command on the AC OS machine connected to the display.",
     );
   syncNativePieces(root, assets);
-  const piece = target === "room" ? "rax" : "aesel";
+  const piece = (target === "room" || target === "3d") ? "rax" : "aesel";
   if (!existsSync(join(root, "pieces", piece + ".mjs")))
     throw Error(
       "This AC OS image needs a shell release with native Rax support.",
@@ -82,6 +82,6 @@ export function openNative(target = "aesel", root = "/", assets = bundle) {
     if (existsSync(say)) throw Error("Native Aesel has a pending command.");
     replace(say, "/rax " + target);
   }
-  if (target === "room") replace(join(root, "tmp/rax-view"), "room");
+  if (piece === "rax") replace(join(root, "tmp/rax-view"), target);
   replace(join(root, "tmp/ac-jump"), piece);
 }

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Origin · Rax spectator</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#2b374d; color:white; font:16px monospace }
+canvas { display:block; width:100vw; height:100vh }
+header, footer { position:fixed; left:.75rem; background:#161a26; padding:.4em .6em }
+header { top:.75rem } footer { bottom:.75rem } a { color:inherit }
+#x { color:#ff9999 } #y { color:#9fdfa0 } #z { color:#95cbff }
+</style>
+<canvas aria-label="Live 3D view of the Origin rooftop"></canvas>
+<header><span id="status" role="status">Connecting to Origin…</span> <span id="x"></span> <span id="y"></span> <span id="z"></span></header>
+<footer>WASD fly · Arrows look · <a href="./manual#controls">Controls</a></footer>
+<script type="module" src="./spectate.mjs"></script>
+</html>

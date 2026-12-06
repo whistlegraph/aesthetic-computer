@@ -234,8 +234,10 @@ at `/mnt/rax-gun.json` and `/mnt/rax-enemy.json` use Rax box geometry.
 `/rax export` writes the active draft as Rax KidLisp object source beside
 its JSON. The multiplayer room is read-only in this viewer.
 
-On AC OS the terminal shell also accepts `/rax [room|gun|enemy]`, or
-`a --ac-os [aesel|room|gun|enemy]` from a command line. Its release tarball
+Use `/rax 3d` for the live rooftop camera. Its controls follow the [Rax Input Decree](../../rax/INPUT.md#ac-os-and-webgpu-spectator).
+
+On AC OS the terminal shell also accepts `/rax [room|3d|gun|enemy]`, or
+`a --ac-os [aesel|room|3d|gun|enemy]` from a command line. Its release tarball
 includes both native pieces. Opening one of these commands applies the
 installed release to the boot drive and hands the display to AC OS.
 

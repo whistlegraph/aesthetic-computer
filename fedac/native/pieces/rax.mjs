@@ -1,4 +1,4 @@
-// Top-down spectator view of the Rax room served to native clients.
+// Map and perspective spectator views of the Rax room served to native clients.
 import { draftPath, drawDraft, kinds, parseDraft } from "../lib/rax-assets.mjs";
 
 import {
@@ -12,6 +12,23 @@ import { utf8 } from "../lib/aesel-ac.mjs";
 import { AXIS, SYMBOLS, symbolSquares } from "../lib/rax-symbols.mjs";
 import { flagstones } from "../lib/rax-flagstones.mjs";
 import { BOWL_COURT, bowlHeight } from "../lib/rax-skate-bowl.mjs";
+import {
+  newEye,
+  moveEye,
+  projection,
+  packStage,
+  cameraParameters,
+  submitBatch,
+  drawOccupants,
+} from "../lib/rax-perspective.mjs";
+let perspective,
+  eye,
+  mesh,
+  meshScene,
+  staticFaces,
+  cameraStamp,
+  hardware,
+  projectedCount;
 const mapURL = "https://aesthetic.computer/rax/map";
 let mode, draft, error, scene, background, width, height, zoom, panX, panZ;
 let nextScene, fetchingScene, nextConnect, origin, nextReport, roomSocket;
@@ -21,6 +38,11 @@ let stones, stageKey, stoneRadius, focusId, active;
 export function boot({ system }) {
   mode = system.readFile("/tmp/rax-view")?.trim() || "room";
   system.deleteFile("/tmp/rax-view");
+  perspective = mode === "3d";
+  eye = newEye();
+  mesh = meshScene = null;
+  cameraStamp = "";
+  hardware = false;
   error = "";
   draft = null;
   scene = background = null;
@@ -70,7 +92,7 @@ function poll(system, now) {
         !(stage.half > 0 && stage.half <= 128)
       )
         throw Error("Invalid Origin map");
-      const key = JSON.stringify(stage.shapes);
+      const key = JSON.stringify([stage.half, stage.shapes]);
       if (key !== stageKey) {
         scene = {
           shapes: stage.shapes.slice().sort((a, b) => a.y1 - b.y1),
@@ -84,6 +106,10 @@ function poll(system, now) {
             { court: BOWL_COURT },
           );
           stoneRadius = stage.half;
+        }
+        if (!roof?.round) {
+          stones = null;
+          stoneRadius = 0;
         }
         stageKey = key;
         background = null;
@@ -269,6 +295,82 @@ function drawActors(api, actors, size) {
   }
 }
 
+function draw3d(api, actors, now, size) {
+  moveEye(eye, now);
+  if (meshScene !== scene || !mesh) {
+    mesh = packStage(scene, stones);
+    staticFaces = new Float32Array(mesh.length * 2);
+    meshScene = scene;
+    cameraStamp = "";
+  }
+  const stamp = [eye.x, eye.y, eye.z, eye.yaw, eye.pitch, width, height].join(
+    "|",
+  );
+  const project = projection(eye, width, height, api.triangle3d);
+  if (stamp !== cameraStamp) {
+    projectedCount = 0;
+    if (mesh.length && api.projectMesh3d) {
+      const cam = cameraParameters(eye, width, height);
+      projectedCount = api.projectMesh3d(
+        mesh.buffer,
+        staticFaces.buffer,
+        cam.buffer,
+      );
+    } else {
+      // USB overlays can run on older images without the batch binding.
+      const camera = projection(eye, width, height, (...tri) => {
+        staticFaces.set(tri, projectedCount++ * 12);
+      });
+      for (let i = 0; i < mesh.length; i += 12)
+        camera.face(
+          mesh.subarray(i, i + 3),
+          mesh.subarray(i + 3, i + 6),
+          mesh.subarray(i + 6, i + 9),
+          (mesh[i + 9] << 16) | (mesh[i + 10] << 8) | mesh[i + 11],
+        );
+    }
+    cameraStamp = stamp;
+  }
+  api.wipe(43, 55, 77);
+  hardware = !!api.gpuBegin?.(43, 55, 77);
+  try {
+    submitBatch(staticFaces, projectedCount, api.triangle3d);
+    if (now - origin.lastSnapshot < 2000)
+      drawOccupants(
+        project,
+        actors,
+        [...origin.standing, ...origin.objects],
+        now,
+      );
+  } finally {
+    if (hardware) api.gpuEnd();
+  }
+  const labels = [];
+  for (const p of actors) {
+    if (!Number.isFinite(p.y)) continue;
+    const at = project.point([p.x, p.y + 0.45, p.z]);
+    if (
+      !at ||
+      at[0] < 0 ||
+      at[0] > width ||
+      at[1] < 18 * size ||
+      at[1] > height - 18 * size
+    )
+      continue;
+    const w = p.name.length * 6 * size,
+      x = Math.round(at[0] - w / 2);
+    let y = Math.round(at[1] - 10 * size);
+    for (const r of labels.slice().sort((a, b) => b.y - a.y))
+      if (x < r.x + r.w && x + w > r.x && Math.abs(y - r.y) < 13 * size)
+        y = r.y - 13 * size;
+    labels.push({ x, y, w });
+    api.ink(22, 26, 38);
+    api.box(x - size, y - size, w + 2 * size, 12 * size);
+    api.ink(...(p.kind === "drone" ? [88, 236, 238] : [255, 173, 69]));
+    api.write(p.name, { x, y, size, font: "6x10" });
+  }
+}
+
 export function paint(api) {
   const { system, screen, wipe, ink, box, write } = api;
   const now = Date.now();
@@ -279,26 +381,33 @@ export function paint(api) {
   wipe(15, 15, 28);
   if (mode === "room") {
     poll(system, now);
-    if (scene && !background) {
-      background = api.painting(width, height);
-      api.page(background);
-      wipe(15, 15, 28);
-      drawStage(api, background);
-      api.page();
-    }
-    if (background) api.paste(background, 0, 0);
     const actors = originActors(origin, now);
     active = actors;
-    if (now - origin.lastSnapshot < 2000) {
-      for (const o of origin.standing) drawObject(api, o, size);
-      for (const o of origin.objects) drawObject(api, o, size);
+    if (perspective) draw3d(api, actors, now, size);
+    else {
+      if (scene && !background) {
+        background = api.painting(width, height);
+        api.page(background);
+        wipe(15, 15, 28);
+        drawStage(api, background);
+        api.page();
+      }
+      if (background) api.paste(background, 0, 0);
+      if (now - origin.lastSnapshot < 2000) {
+        for (const o of origin.standing) drawObject(api, o, size);
+        for (const o of origin.objects) drawObject(api, o, size);
+      }
+      drawActors(api, actors, size);
     }
-    drawActors(api, actors, size);
     if (now >= nextReport) {
       system.writeFile(
         "/tmp/rax-state.json",
         JSON.stringify({
           at: now,
+          eye: perspective ? [eye.x, eye.y, eye.z] : undefined,
+          view: perspective ? "3d" : "map",
+          backend: perspective ? (hardware ? "gles" : "cpu") : "map",
+          submitted: perspective ? projectedCount : undefined,
           tick: origin.tick,
           frames: origin.frames,
           lastSnapshot: origin.lastSnapshot,
@@ -330,7 +439,9 @@ export function paint(api) {
   ink(224, 228, 245);
   const hud = { y: 3 * size, size, font: "6x10" };
   if (mode === "room") {
-    const focus = active.find((p) => p.id === focusId) || active[0];
+    const focus = perspective
+      ? { ...eye, name: "eye" }
+      : active.find((p) => p.id === focusId) || active[0];
     if (focus) {
       let x = 4 * size;
       for (const axis of ["x", "y", "z"]) {
@@ -350,13 +461,19 @@ export function paint(api) {
       write(focus.name, { ...hud, x: x + 6 * size });
     }
     const status =
-      now - origin.lastSnapshot < 2000 ? "origin live" : "connecting";
+      now - origin.lastSnapshot < 2000
+        ? perspective
+          ? "origin 3d"
+          : "origin live"
+        : "connecting";
     ink(219, 224, 233);
     write(status, { ...hud, x: width - (status.length * 6 + 4) * size });
   } else write(title, { ...hud, x: 4 * size });
   const controls =
     mode === "room"
-      ? "arrows pan   +/- zoom   tab coords   esc Aesel"
+      ? perspective
+        ? "WASD fly   arrows look   esc Aesel"
+        : "arrows pan   +/- zoom   tab coords   esc Aesel"
       : "esc Aesel";
   write(error || controls, {
     x: 4 * size,
@@ -367,12 +484,20 @@ export function paint(api) {
 }
 
 export function act({ event, system }) {
+  if (perspective && event.is("keyboard:up")) {
+    eye.keys.delete(event.key);
+    return;
+  }
   if (!event.is("keyboard:down")) return;
   if (event.key === "escape") {
     system.jump("aesel");
     return;
   }
   if (mode !== "room") return;
+  if (perspective) {
+    eye.keys.add(event.key);
+    return;
+  }
   const step = 3 / zoom;
   switch (event.key) {
     case "tab": {

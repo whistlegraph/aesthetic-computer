@@ -1,7 +1,8 @@
 import {rayBox} from './world.mjs';
 
 // The four slots use the same local coordinates and order as the rendered model.
-export const FAN_SLOTS = [[-1,-1],[1,-1],[1,1],[-1,1]];
+import { FAN_SLOTS } from './spectator-models.mjs';
+export { FAN_SLOTS };
 const body = {xMin:-.15,xMax:.15,yMin:-.08,yMax:.08,zMin:-.19,zMax:.19};
 const fans = FAN_SLOTS.map(([x,z])=>({
   xMin:x*.24-.14,xMax:x*.24+.14,yMin:.015,yMax:.13,zMin:z*.24-.14,zMax:z*.24+.14,

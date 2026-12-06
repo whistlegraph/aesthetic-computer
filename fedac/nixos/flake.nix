@@ -36,7 +36,7 @@
         path = nativeSrcPath + "/../../rax";
         name = "ac-native-rax-assets";
         filter = path: type: type == "directory" ||
-          builtins.elem (builtins.baseNameOf path) [ "flagstones.mjs" "skate-bowl.mjs" "symbols.mjs" ];
+          builtins.elem (builtins.baseNameOf path) [ "flagstones.mjs" "skate-bowl.mjs" "symbols.mjs" "spectator-models.mjs" "spectator-state.mjs" "spectator-scene.mjs" ];
       };
       specialArgs = { inherit self gitHash version nativeSrc kidlispSrc raxSrc; };
       runtimeModules = [ ./configuration.nix ];
