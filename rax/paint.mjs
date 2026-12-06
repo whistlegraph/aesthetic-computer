@@ -133,17 +133,20 @@ const colorOf = (color) => {
 };
 
 // Models contain only solid triangles. Text uses Oskiewar's exact block glyphs.
+const modelScratch = []; let modelDepth = 0; // (the buffers models grow in, by depth: model, below)
 export function model(build, decorateRects) {
   // Written straight into a growing float buffer: overlays rebuild every
   // frame, and per-vertex arrays and spreads made them a garbage storm that
   // stuttered the room while a build streamed (2026-11-08).
-  let data = new Float32Array(4096),
+  // 🧺 The buffer it grows in is kept and used again (one for each depth of a model made inside a model): a new one for every model was sixteen kilobytes at the least and three times a big mesh's own size, some forty times a frame, which was most of the 25 MB a second a page gave the collector (2026-12-05, sixteen windows on one machine). Only the mesh itself, cut to its size at the end, is new.
+  const level = modelDepth++;
+  let data = modelScratch[level] || (modelScratch[level] = new Float32Array(4096)),
     n = 0;
   const room = (k) => {
     if (n + k <= data.length) return;
     const grown = new Float32Array(Math.max(data.length * 2, n + k));
     grown.set(data);
-    data = grown;
+    data = modelScratch[level] = grown;
   };
   const vertex = (x, y, z, ink) => {
     data[n++] = x;
@@ -287,6 +290,7 @@ export function model(build, decorateRects) {
   // 🌑 A box a model casts as its shadow without drawing it: for a shape made of triangles (a body's soft parts in view.mjs), which has no boxes of its own to cast.
   const hull = (x, y, z, w, h, d) => { if (solids !== false) built.push({ x, y, z, w, h, d }); };
   // A batched HUD can measure a single label after clipping and dithering.
+  try {
   build({ tri, quad, rect, box, text, handleText, small, hull,
     inkOffset: () => n, inkSince: start => data.subarray(start, n) });
   if (solids && solids.length > 1) {
@@ -300,4 +304,5 @@ export function model(build, decorateRects) {
   if (built.length) BOXES.set(made, built);
   if (skinned) setSkin(made, skin.slice(0, (n / 18) * SKIN_FLOATS));
   return made;
+  } finally { modelDepth--; }
 }
