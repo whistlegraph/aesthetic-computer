@@ -121,6 +121,13 @@ export async function createFrameRenderer(canvas) {
     corner(x, y, u1, v1); corner(x2, y, u2, v1); corner(x2, y2, u2, v2);
     corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
   };
+  visit.image = (x, y, w, h, u, v, uw, uh, r, g, b, a) => {
+    need(6);
+    const x2 = x + w, y2 = y + h, u1 = u / atlasSize.w, v1 = v / atlasSize.h, u2 = (u + uw) / atlasSize.w, v2 = (v + uh) / atlasSize.h;
+    const corner = (px, py, pu, pv) => { vert(px, py, r, g, b, a); const i = count * FLOATS_PER_VERTEX; vertices[i - 2] = pu; vertices[i - 1] = pv; };
+    corner(x, y, u1, v1); corner(x2, y, u2, v1); corner(x2, y2, u2, v2);
+    corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
+  };
   let clearColor = { r: 0, g: 0, b: 0, a: 1 };
   visit.clear = (r, g, b, a) => { clearColor = { r: r / 255, g: g / 255, b: b / 255, a: 1 }; count = 0; };
   // The 3D layer: the projector (kidlisp-mesh.mjs) turns placed meshes into

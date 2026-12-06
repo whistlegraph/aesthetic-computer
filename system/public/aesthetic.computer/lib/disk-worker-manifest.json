@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.19e5062fe37c.mjs",
-  "sha256": "19e5062fe37c8c09bdd2330da944786030215efa18eaea20cf0256501e987a20",
-  "bytes": 2049837,
-  "sourceSha256": "10f2fc54c5d47a0fb1b26c21bec7403445e8d4573e8b83c9c8c8d92e167bfa7a",
+  "filename": "disk.worker.a9382cfddbdb.mjs",
+  "sha256": "a9382cfddbdbcd2ce100ddc82f17691fb82d9bc3b18cf8c8716353ae3193ce89",
+  "bytes": 2060515,
+  "sourceSha256": "8be496058839f799e7ca5210baa96a32c4f129a561ad170cc7f11057d27b6da4",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",
@@ -38,6 +38,7 @@
     "public/aesthetic.computer/lib/geo.mjs",
     "public/aesthetic.computer/lib/gizmo.mjs",
     "public/aesthetic.computer/lib/gpu-frame.mjs",
+    "public/aesthetic.computer/lib/gpu-record.mjs",
     "public/aesthetic.computer/lib/graph.mjs",
     "public/aesthetic.computer/lib/headers.mjs",
     "public/aesthetic.computer/lib/help.mjs",

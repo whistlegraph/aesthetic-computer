@@ -160,7 +160,9 @@ function rebuildWorker(touched) {
   if (!touched.some((t) => sources.includes(t))) return;
   const out = mkdtempSync(join(tmpdir(), "comswizzle-sys-"));
   try {
-    gitIx(["checkout-index", "--prefix", `${out}/`, "--", ...sources, "system/scripts/build-disk-worker.mjs"]);
+    // A module new in this commit is in no manifest yet: check out the touched lib files too.
+    const added = touched.filter((t) => t.startsWith("system/public/aesthetic.computer/lib/") && !sources.includes(t));
+    gitIx(["checkout-index", "--prefix", `${out}/`, "--", ...sources, ...added, "system/scripts/build-disk-worker.mjs"]);
     symlinkSync(join(ROOT, "system/node_modules"), join(out, "system/node_modules"));
     say("→", "rebuilding the disk worker from the committed sources");
     const run = spawnSync(process.execPath, [join(ROOT, "system/scripts/build-disk-worker.mjs")], { cwd: join(ROOT, "system"), env: { ...process.env, AC_DISK_WORKER_SYSTEM_DIR: join(out, "system") }, encoding: "utf8" });

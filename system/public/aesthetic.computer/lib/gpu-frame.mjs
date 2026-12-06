@@ -18,7 +18,8 @@
 //   PLACE  mesh x y z yaw pitch roll scale a     mesh = an id in frame.meshes
 //   LIGHT  x y z                                 the sun's direction (towards which it shines)
 //   GLYPH  x y w h u v r g b a                   a w×h cell of the frame's atlas at (u, v), tinted: text (gpu-text.mjs)
-export const OP = Object.freeze({ CLEAR: 1, LINE: 2, BOX: 3, OVAL: 4, TRI: 5, SHAPE: 6, CAMERA: 7, PLACE: 8, LIGHT: 9, GLYPH: 10 });
+//   IMAGE  x y w h u v uw uh r g b a             the uw×uh texels of the atlas at (u, v), drawn w×h, tinted (gpu-record.mjs)
+export const OP = Object.freeze({ CLEAR: 1, LINE: 2, BOX: 3, OVAL: 4, TRI: 5, SHAPE: 6, CAMERA: 7, PLACE: 8, LIGHT: 9, GLYPH: 10, IMAGE: 11 });
 
 export class GpuFrame {
   constructor(capacity = 1 << 16) {
@@ -49,6 +50,7 @@ export class GpuFrame {
   oval(cx, cy, rx, ry, fill = 1) { this.grow(10); const o = this.buffer; let i = this.length; o[i++] = OP.OVAL; o[i++] = cx; o[i++] = cy; o[i++] = rx; o[i++] = ry; o[i++] = fill; o[i++] = this.r; o[i++] = this.g; o[i++] = this.b; o[i++] = this.a; this.length = i; this.ops++; }
   circle(cx, cy, r, fill = 1) { this.oval(cx, cy, r, r, fill); }
   glyph(x, y, w, h, u, v) { this.grow(11); const o = this.buffer; let i = this.length; o[i++] = OP.GLYPH; o[i++] = x; o[i++] = y; o[i++] = w; o[i++] = h; o[i++] = u; o[i++] = v; o[i++] = this.r; o[i++] = this.g; o[i++] = this.b; o[i++] = this.a; this.length = i; this.ops++; }
+  image(x, y, w, h, u, v, uw, uh) { this.grow(13); const o = this.buffer; let i = this.length; o[i++] = OP.IMAGE; o[i++] = x; o[i++] = y; o[i++] = w; o[i++] = h; o[i++] = u; o[i++] = v; o[i++] = uw; o[i++] = uh; o[i++] = this.r; o[i++] = this.g; o[i++] = this.b; o[i++] = this.a; this.length = i; this.ops++; }
   tri(x1, y1, x2, y2, x3, y3, fill = 1) { this.grow(12); const o = this.buffer; let i = this.length; o[i++] = OP.TRI; o[i++] = x1; o[i++] = y1; o[i++] = x2; o[i++] = y2; o[i++] = x3; o[i++] = y3; o[i++] = fill; o[i++] = this.r; o[i++] = this.g; o[i++] = this.b; o[i++] = this.a; this.length = i; this.ops++; }
   shape(points, fill = 1) {
     const n = points.length >> 1; if (n < 2) return;
@@ -78,6 +80,7 @@ export function readFrame(buffer, visit) {
     else if (op === OP.PLACE) { visit.place?.(buffer[i], buffer[i + 1], buffer[i + 2], buffer[i + 3], buffer[i + 4], buffer[i + 5], buffer[i + 6], buffer[i + 7], buffer[i + 8]); i += 9; }
     else if (op === OP.LIGHT) { visit.light?.(buffer[i], buffer[i + 1], buffer[i + 2]); i += 3; }
     else if (op === OP.GLYPH) { visit.glyph?.(buffer[i], buffer[i + 1], buffer[i + 2], buffer[i + 3], buffer[i + 4], buffer[i + 5], buffer[i + 6], buffer[i + 7], buffer[i + 8], buffer[i + 9]); i += 10; }
+    else if (op === OP.IMAGE) { visit.image?.(buffer[i], buffer[i + 1], buffer[i + 2], buffer[i + 3], buffer[i + 4], buffer[i + 5], buffer[i + 6], buffer[i + 7], buffer[i + 8], buffer[i + 9], buffer[i + 10], buffer[i + 11]); i += 12; }
     else return i; // unknown op: stop
   }
   return i;

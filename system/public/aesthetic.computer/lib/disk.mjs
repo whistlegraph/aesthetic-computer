@@ -36,6 +36,7 @@ import * as vec3 from "../dep/gl-matrix/vec3.mjs";
 import * as vec4 from "../dep/gl-matrix/vec4.mjs";
 
 import * as graph from "./graph.mjs";
+import { Recorder as PaintRecorder } from "./gpu-record.mjs";
 import { setAskTokenProvider } from "./ask.mjs";
 import {
   splitColorCodes,
@@ -2588,6 +2589,9 @@ function hdUnload() {
 let cursorCode;
 let pieceHistoryIndex = -1; // Gets incremented to 0 when first piece loads.
 let paintCount = 0n;
+// 🧊 A piece that sets `gpuFrame.paints` has its frames recorded as display
+// lists (lib/gpu-record.mjs) and drawn by the GPU, with no pixel buffer sent.
+let paintRecorder = null, recordedFrame = false;
 let simCount = 0n;
 let booted = false;
 // let initialSim = true;
@@ -4678,6 +4682,7 @@ const $commonApi = {
   // a frame; bios draws it with WebGPU and composites the CPU buffer on top.
   gpuFrame: {
     available: false, // bios says so once its renderer is up
+    paints: false, // the piece asks for its ordinary paint calls to be recorded and drawn by the GPU
     probed: false,
     sent: false,
     probe: () => { if ($commonApi.gpuFrame.probed) return; $commonApi.gpuFrame.probed = true; send({ type: "gpu-frame-probe" }); },
@@ -10679,6 +10684,7 @@ async function load(
 
     // ♻️ Reset global state for this piece.
     paintCount = 0n;
+    $commonApi.gpuFrame.paints = false;
     paintingAPIid = 0n;
     simCount = 0n;
     booted = false;
@@ -15338,6 +15344,17 @@ async function makeFrame({ data: { type, content } }) {
         }
         Scream.lift(screen); // 😱 The piece paints on its own pixels, not the takeover's.
 
+        // 🧊 Record this frame's drawing in place of rasterizing it.
+        recordedFrame = false;
+        graph.record(null);
+        if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE &&
+            !Scream.busy() && !reel?.busy() && !$commonApi.rec.recording && !$commonApi.rec.presenting) {
+          paintRecorder ||= new PaintRecorder(graph.rasterizeDrawing);
+          paintRecorder.begin(screen.pixels);
+          graph.record(paintRecorder);
+          recordedFrame = true;
+        }
+
         // Restore kidlisp's accumulated pan state from previous frame
         $api.loadpan();
 
@@ -17029,7 +17046,18 @@ async function makeFrame({ data: { type, content } }) {
 
       // Attach a label buffer if necessary.
       // Hide label when QR is in fullscreen mode or in device mode (device.html has its own overlay)
-      if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE) {
+      // 🧊 The frame is drawn. It goes out as a display list only if something
+      // was recorded; else its pixels go as usual.
+      graph.record(null);
+      if (recordedFrame && !(painted === true && paintRecorder.ops > 0)) recordedFrame = false;
+
+      if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE && recordedFrame) {
+        // The corner label is one more image of the recorded frame.
+        paintRecorder.mask(null);
+        paintRecorder.image(label,
+          floor(currentHUDOffset.x + hudAnimationState.slideOffset.x - currentHUDLeftPad),
+          floor(currentHUDOffset.y + hudAnimationState.slideOffset.y + (currentHUDQR ? -4 : 0)), 1);
+      } else if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE) {
   const finalX = currentHUDOffset.x + hudAnimationState.slideOffset.x - currentHUDLeftPad;
         // Move label up by 4px when QR is present for tighter fit
         const qrYOffset = currentHUDQR ? -4 : 0;
@@ -17985,7 +18013,7 @@ async function makeFrame({ data: { type, content } }) {
       }
 
       // 🌡️ Heat: send only what changed since the last frame sent.
-      if (HEAT_MODE && painted === true && !dirtyBox && !sendData.reelFrame &&
+      if (HEAT_MODE && painted === true && !recordedFrame && !dirtyBox && !sendData.reelFrame &&
           screen?.pixels && !screen.pixels.buffer?.detached) {
         const started = performance.now();
         if (heat.paintStart) heat.paintMs += (started - heat.paintStart - heat.paintMs) * 0.1;
@@ -18024,7 +18052,9 @@ async function makeFrame({ data: { type, content } }) {
       // Check to see if we have a dirtyBox to render from.
       const croppedBox = dirtyBox?.croppedBox?.(screen);
 
-      if (croppedBox?.w > 0 && croppedBox?.h > 0) {
+      if (recordedFrame) {
+        // 🧊 The display list below is the frame; no pixels go.
+      } else if (croppedBox?.w > 0 && croppedBox?.h > 0) {
         transferredPixels = dirtyBox.crop(screen);
         sendData.pixels = transferredPixels;
         sendData.dirtyBox = croppedBox;
@@ -18049,10 +18079,15 @@ async function makeFrame({ data: { type, content } }) {
       }
 
       // Optional messages to send.
-      if (painted === true) sendData.paintChanged = true;
+      if (painted === true && !recordedFrame) sendData.paintChanged = true;
       if (loading === true) sendData.loading = true;
 
       // A GPU frame was sent this paint: bios shows it instead of the CPU canvas.
+      if (recordedFrame) {
+        const { buffer, atlas } = paintRecorder.take();
+        $commonApi.gpuFrame.send(buffer, false, null, atlas);
+        recordedFrame = false;
+      }
       if ($commonApi.gpuFrame.sent) { sendData.gpuFrame = true; $commonApi.gpuFrame.sent = false; }
       // WebGPU state (tell main thread whether to skip CPU rendering)
       if ($commonApi.webgpu.enabled) {
