@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { showCamera, showPhase, cutAt, mayLeave, SHOW } from '../death-show.mjs';
+import { showCamera, showPhase, cutAt, mayLeave, riseLeft, SHOW } from '../death-show.mjs';
 
 const show = { at: 0, spot: { x: 10, y: 0, z: -4 }, from: { x: 10, y: 1.6, z: -4, yaw: 0, pitch: 0 }, cuts: true };
 
@@ -49,4 +49,14 @@ test('a body whose death is being watched stays down until it asks to stand (or 
   m.linger(seat, true);
   for (let k = 0; k < HZ * 33 && !m.seats[seat].player.alive; k++) m.step();
   assert.equal(m.seats[seat].player.alive, true, 'stands after the most all the same');
+});
+
+test('the body stands by itself eight seconds after the eye lands, and the eye cuts between three places meanwhile', () => {
+  const show = { at: 0, spot: { x: 0, y: 0, z: 0 }, from: { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0 } };
+  assert.equal(SHOW.watch, 8000);
+  assert.equal(riseLeft(show, 0), SHOW.watch, 'the count waits for the eye to land');
+  assert.equal(riseLeft(show, SHOW.fall + 3000), 5000);
+  assert.equal(riseLeft(show, SHOW.fall + SHOW.watch + 50), 0);
+  const heights = [0, 1, 2].map((n) => showCamera(show, SHOW.fall + SHOW.shot * n + 100).camera.y);
+  assert.equal(new Set(heights.map((y) => y.toFixed(1))).size, 3, 'three different places');
 });

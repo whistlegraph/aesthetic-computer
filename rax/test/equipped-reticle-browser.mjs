@@ -68,7 +68,7 @@ try {
   gun.ammo=0;
   await page.waitForTimeout(350);
   assert.ok(await page.evaluate(()=>region('reticle') && window.sentStamp.length>0),'empty gun remains equipped');
-  await page.keyboard.press('KeyQ');
+  await page.keyboard.down('KeyX'); await page.waitForTimeout(700); await page.keyboard.up('KeyX'); // (X held drops: Q is unbound)
   await page.waitForFunction(()=>!raxDebug().holding && window.sentStamp==='' && !region('reticle'));
   assert.deepEqual(errors,[]);
   console.log('Empty hands and peer-held guns had no weapon reticle. Contextual lock remained usable. Pickup, empty magazine and drop updated the local HUD and shared stamp.');

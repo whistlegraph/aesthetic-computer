@@ -107,12 +107,12 @@ export const LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'],
-    [['v', 'KeyV'], ' camera / ', ['p', 'KeyP'], ' drone'],
+    [['v', 'KeyV'], ['y', 'KeyY'], ' camera / ', ['p', 'KeyP'], ' drone'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' hold: drop'],
     [['caps', 'CapsLock'], ' lock on'],
     [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
-    ['hold ', ['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
+    [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
     [['tab', 'Tab'], ['$', 'Digit4'], ' wrist / ', ['t', 'KeyT'], ' chat'],
     [['enter', 'Enter'], ' chat'],
@@ -3641,7 +3641,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     gauge = null, // 🚁 { mph, rpm, feet }: the drone's flight instruments
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
-    reveal = null, deathLeave = false, blare = null, ears = null, // 🌊 (ears: this page's own headphones, each side's loudness and the bass: sfx.mjs phonesEars)
+    reveal = null, deathRise = null, // ⏳ ({ left, of } in ms while a death is watched: the count to standing again)
+    blare = null, ears = null, // 🌊 (ears: this page's own headphones, each side's loudness and the bass: sfx.mjs phonesEars)
     // 🪽 (death-show.mjs: how far round the fallen body the world is in yet; whether it may stand again)
     replaying = false, // 🎞️ what is drawn is the last seconds before this body went down, played again
     replayHeld = false, replayWhole = false, decks = [], wristFrames = null, shareWrist = null, wristTape = null, wristPreview = 0, deckIn = false, // ⌚ (what this body's wrist shows, and whether it is being gone in to: wrist.mjs)
@@ -7906,18 +7907,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 🤸 (The trampoline's "hold A" timing bar is gone: the bounce lifts by where you land, nothing held, so there is nothing to time.)
-    // 🪽 The death has been seen through: what stands the body up again (death-show.mjs).
-    if (deathLeave && !xr && !bare) {
-      const u = hud.unit, key = input === 'pad' ? 'A' : input === 'touch' ? 'tap' : 'space', word = 'rise';
-      const w = (smallWidth(key) + smallWidth(word) + 9) * u, h = 13 * u, blink = Math.floor(now / 600) % 2;
+    // ⏳ A death being watched: the seconds until the body stands by itself, over a bar that runs down (death-show.mjs SHOW.watch). Nothing to press.
+    if (deathRise && !xr && !bare) {
+      const u = hud.unit, secs = String(Math.max(1, Math.ceil(deathRise.left / 1000))), word = 'rise in ' + secs;
+      const w = 64 * u, h = 17 * u, k = Math.max(0, Math.min(1, deathRise.left / deathRise.of));
       const at = { x: Math.round((W - w) / 2), y: Math.round(H * .78) };
       projector.overlay(model(({ rect, small }) => {
         const box = (x, y, bw, bh, color, depth) => rect(W / 2 - at.x - x - bw, H / 2 - at.y - y - bh, depth, bw, bh, color);
-        const text = (t, x, y, color) => small(t, at.x + x - W / 2, H / 2 - at.y - y, 0.000001, u, color);
         box(0, 0, w, h, 0x18252d, 0.000004);
-        box(2 * u, 2 * u, (smallWidth(key) + 2) * u, h - 4 * u, blink ? 0x74dfac : 0x3f8f68, 0.000003);
-        text(key, 3 * u + (smallWidth(key) * u) / 2, 3 * u, 0x0b1418);
-        text(word, (smallWidth(key) + 6) * u + (smallWidth(word) * u) / 2, 3 * u, 0xf3f1df);
+        small(word, at.x + w / 2 - W / 2, H / 2 - at.y - 3 * u, 0.000001, u, 0xf3f1df);
+        box(2 * u, 12 * u, w - 4 * u, 3 * u, 0x0b1418, 0.000003);
+        box(2 * u, 12 * u, Math.round((w - 4 * u) * k / u) * u, 3 * u, deathRise.left < 3000 ? 0xff6a5a : 0x74dfac, 0.000002);
       }), W, H);
     }
     cornerRect = null;
@@ -8358,7 +8358,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }), W, H);
     }
     const scanning = scanner && !bare && !xr && !radial && !replaying && !onPanel;
-    if (lensNow) lensNow.scan = scanning ? 1 : 0;
+    if (lensNow) lensNow.scan = scanning ? 1 : deathRise ? 0.75 : 0; // (🪽 a death watched is seen through the scan's tint, most of the way)
     const wind = droneBoost * (1 - droneChase);
     if (wind > 0.04 && !bare && !xr && !replaying && !radial) {
       const streaks = model(({quad}) => {
@@ -9046,7 +9046,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const activeDrill = !!training && (training.seat===seat || pilotOwnsScheme) && training.phase!=='victory';
     const result = trainingResult?.result;
     if (activeDrill && !replaying) lastDrillResult=null;
-    const canShowResult = result && me?.alive && !replaying && !deathLeave && !prompt.open && !xr && seat>=0 && !activeDrill;
+    const canShowResult = result && me?.alive && !replaying && !deathRise && !prompt.open && !xr && seat>=0 && !activeDrill;
     if (canShowResult && trainingResult.endedAt!==lastDrillResult) {
       lastDrillResult=trainingResult.endedAt;
       drillResultAt=now;

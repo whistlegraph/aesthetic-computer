@@ -52,7 +52,7 @@ import { REEL_FPS } from './reel-format.mjs';
 import { deathCuts, prepareDeathTape, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { profile } from './profiler.mjs';
-import { showCamera, showPhase, cutAt, mayLeave, SHOW } from './death-show.mjs';
+import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
@@ -2166,7 +2166,7 @@ const locked = () => document.pointerLockElement === canvas;
 let keyboardMode = false;
 const engaged = () => locked() || keyboardMode;
 const CONTROL_KEYS = [
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ControlLeft', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'KeyC', 'KeyV', 'KeyX',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ControlLeft', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'KeyC', 'KeyV', 'KeyX', 'KeyY',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyB', 'KeyE', 'KeyF', 'KeyP', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
 ];
@@ -4026,7 +4026,6 @@ function trackScreenFinger(e, lift = false) {
   return true;
 }
 canvas.addEventListener('pointerdown', (e) => {
-  if (deathShow?.leave) { endDeathShow(true); return; } // 🪽
   if (!touchy(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
   sightClick = false;
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return; // Activate on click for both mouse and touch.
@@ -4558,6 +4557,7 @@ document.addEventListener('keydown', (e) => {
     if (!player?.trampolineBeat) sfx.jump();
   }
   if (seat >= 0 && e.code === 'KeyV' && !e.repeat) chooseThird(!third);
+  if (e.code === 'KeyY' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !dock) keyY.down = keyY.pressed = true;
   // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and Escape lets a lock go (as B does).
   if (seat < 0 && e.code === 'KeyF' && !e.repeat && !typing()) { if (dock || (focusObject && faceOf(focusObject.id))) pressLock(); else fullScreen(); }
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
@@ -4640,6 +4640,7 @@ document.addEventListener('keyup', (e) => {
   const given = pieceKeys.get(e.code);
   if (given) { pieceKeys.delete(e.code); given.panel.key('up', e); return; }
   if (e.code === 'KeyR' && wristEntry) finishWristHold(performance.now());
+  if (e.code === 'KeyY' && keyY.down) { keyY.down = false; keyY.released = true; }
   keys.delete(e.code);
   firingKeys.delete(e.code);
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
@@ -4874,6 +4875,7 @@ canvas.addEventListener('pointerdown',e=>{
   else {trainingMenu.row=hit.row;trainingInput(hit.row<2 && selfMember?.signedIn ? hit.left?'down':'up' : 'choose');}
 },true);
 let droneWanted = false, cameraHeldAt = null;
+const keyY = { down: false, pressed: false, released: false }; // 🅨 (Y on the keys is Y on the pad: tap for a vehicle or the camera, held for the drone)
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
 // 🪑 In a headset: the room on a table (immersive.mjs tableEye), or null for life size. B or Y on a controller, or a poke at the wrist slate, changes it.
 let xrTable = null, slateArmed = true;
@@ -5015,7 +5017,7 @@ addEventListener('mouseup', (e) => {
   if (mouseFiring && canMarkBowl()) chalkEdges.push(null);
   mouseFiring = false;
 });
-addEventListener('blur', () => { keyXPressed = false; keys.delete('KeyX'); wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
+addEventListener('blur', () => { keyY.down = keyY.pressed = keyY.released = false; keyXPressed = false; keys.delete('KeyX'); wristEntry = null; firingKeys.clear(); mouseFiring = aimMouse = false; });
 let phonesEars = null, wristBlare = null;
 let heardShotAt = -Infinity, heardRun = 0, heardShots = []; // 🔊 (own shots already heard here, waiting for the room's word of them)
 let mouseFiring = false, lastShotAt = -Infinity; // (for the gun's picture on the keys and mouse: whether the button is down, and when this page last fired)
@@ -5276,7 +5278,7 @@ function watchTape(source) {
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
   wristTab = 'radio';
-  if (source === 'pad') wristOut = true;
+  if (source === 'pad' || source === 'key') wristOut = true; // ⌚ (R taps the wrist up as LB and Tab do: it was a 520 ms hold on the keys alone until 2026-12-06, @jeffrey: "why is holding r necessary for wrist but lb on controller doesnt run the same progress bar")
   else { wristEntry = { at: performance.now() }; sfx.sleeve(); }
   return true;
 }
@@ -5390,8 +5392,9 @@ function deathTick(now) {
   if (!deathShow) return;
   if (seat < 0 || (player?.alive && now - deathShow.at > 1500)) { endDeathShow(false); return; } // (stood up all the same: the most was reached, or the room moved it)
   deathShow.cuts = !!(replay?.cuts || replay?.initialCuts)?.length;
-  deathShow.leave = mayLeave(deathShow, now, deathShow.lap ?? 0);
-  if (deathShow.leave && (gamepad.jump || gamepad.use || jumpQueued)) { jumpQueued = false; endDeathShow(true); }
+  // ⏳ No button: eight seconds after the eye lands the body stands by itself (death-show.mjs SHOW.watch).
+  jumpQueued = false;
+  if (now - deathShow.at >= SHOW.fall + SHOW.watch) { endDeathShow(true); return; }
   if (deathShow) gamepad = { ...gamepad, select: false, jump: false, hold: false, use: false };
 }
 function openDeathWrist(event,data) {
@@ -5404,7 +5407,7 @@ function openDeathWrist(event,data) {
   const fell = data.players[seat];
   if (!wristXr && fell && !query.has('nodeathshow')) {
     replay.show = true;
-    deathShow = { at: performance.now(), spot: { x: fell.x, y: fell.y - 1.6, z: fell.z }, from: { x: fell.x, y: fell.y, z: fell.z, yaw: fell.yaw ?? yaw, pitch: fell.pitch ?? pitch }, lap: 0, leave: false };
+    deathShow = { at: performance.now(), spot: { x: fell.x, y: fell.y - 1.6, z: fell.z }, from: { x: fell.x, y: fell.y, z: fell.z, yaw: fell.yaw ?? yaw, pitch: fell.pitch ?? pitch }, lap: 0 };
     send({ type: 'linger' });
   }
 }
@@ -6096,6 +6099,8 @@ function step(now, xr) {
   if (gamepad.dleft && seat >= 0 && !dock && !lockOn && !prompt.open && !radial.open) bikeQueued = true;
   // A short Y gesture is resolved on release. A held gesture is consumed even
   // if a frame spans the threshold, the seat changes, or the pad disconnects.
+  if (keyY.down || keyY.pressed || keyY.released) gamepad = { ...gamepad, camera: gamepad.camera || keyY.pressed, cameraHeld: gamepad.cameraHeld || keyY.down, cameraRelease: gamepad.cameraRelease || keyY.released };
+  keyY.pressed = keyY.released = false;
   if (gamepad.camera && !typing() && !radial.open) cameraHeldAt = now;
   if (cameraHeldAt !== null) {
     if (typing() || radial.open || !(gamepad.cameraHeld || gamepad.cameraRelease)) cameraHeldAt = null;
@@ -7439,7 +7444,7 @@ function step(now, xr) {
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   view.render({
     fullscreenInsets, matPhase,
-    reveal: deathView?.reveal || null, deathLeave: !!deathShow?.leave, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
+    reveal: deathView?.reveal || null, deathRise: deathShow && showPhase(deathShow, now) === 'watch' ? { left: riseLeft(deathShow, now), of: SHOW.watch } : null, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
     filmSample: sample,
     bikeLock: player?.bike && lockOn && !plan.replaying ? spotOf(lockOn.id) : null,
     shareReticle: sampleStamp ? shareReticle : null,

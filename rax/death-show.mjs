@@ -6,11 +6,14 @@
 // Now the body stays down (match.mjs linger) while the eye:
 //   fall   is far over the place at once (2026-12-05, @jeffrey: "when i die can we teleport in from top right away … no need for 'rise'") and drops down over it, the world coming in round it in rings as it comes (view.mjs reveal);
 //   watch  stands off the place and watches the death played again (the reel's cuts), round and round;
-// and, once the cuts have played through, A (or Space, or a tap) stands the body up again.
+// and after SHOW.watch of that (eight seconds, counted down on the screen) the body stands again by itself: no button (2026-12-06, @jeffrey: "an 8 second countdown there until respawn / auto-rise … no button to rise it should just all happen automatically").
+// While it watches the eye cuts between three places (beside, over, low and close) and the lens tints the world (view.mjs).
 // Pure: the times and places only. client.mjs keeps the show; view.mjs draws it.
 
 export const SHOW = {
   fall: 2600, // ms coming down
+  watch: 8000, // ms watching before the body stands by itself
+  shot: 2700, // ms on each camera place while watching
   height: 600, // m over the place at the top
   back: 6, // m off the body while it is watched
   up: 2.6, // m over it
@@ -18,6 +21,7 @@ export const SHOW = {
   reach: 520, // m of world in by the end of the fall
 };
 
+const SHOTS = [[SHOW.back, SHOW.up, 0], [2.2, 9, 0.6], [3.4, 0.7, Math.PI]]; // [metres off, metres over, radians round]
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const smooth = (t) => t * t * (3 - 2 * t);
 const DEG = 180 / Math.PI;
@@ -51,8 +55,10 @@ export function showCamera(show, now, target = null) {
     return { camera: { ...eye, yaw: side > 0.02 ? look.yaw : from.yaw || 0, pitch }, reveal };
   }
   // 📼 Watching: a slow turn round the body as it was.
-  const at = target || spot, turn = (t - SHOW.fall) / 1000 * 0.22;
-  const eye = { x: at.x - Math.sin(heading + turn) * SHOW.back, y: at.y + SHOW.up, z: at.z - Math.cos(heading + turn) * SHOW.back };
+  // 🎬 Three places, one after another: beside it, over it, low and close from the other side. Each still turns slowly.
+  const at = target || spot, watched = t - SHOW.fall, turn = watched / 1000 * 0.22;
+  const [back, up, round] = SHOTS[Math.floor(watched / SHOW.shot) % SHOTS.length];
+  const eye = { x: at.x - Math.sin(heading + round + turn) * back, y: at.y + up, z: at.z - Math.cos(heading + round + turn) * back };
   return { camera: lookAt(eye, { x: at.x, y: at.y + 0.6, z: at.z }), reveal: null };
 }
 
@@ -71,6 +77,11 @@ export function cutAt(cuts, hz, seconds) {
     s -= spans[n];
   }
   return null;
+}
+
+// ⏳ How long until the body stands by itself, in ms (SHOW.watch at the moment the eye lands, 0 when it is time).
+export function riseLeft(show, now) {
+  return Math.max(0, Math.min(SHOW.watch, SHOW.fall + SHOW.watch - (now - show.at)));
 }
 
 // 🚪 May the body stand again: once the cuts have been seen through (or there were none to see, or it has been long enough).

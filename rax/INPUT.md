@@ -199,9 +199,9 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Alt / Option | hold with WASD | Walk upright. |
 | C or Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing with the gun put away. |
-| M, Mac | hold | Push to talk. While M is held, the AC Mac app recognizes speech and shows the words in a bubble above your avatar. |
 | C | hold | Draw chalk. |
-| R | hold | Open the wrist radio. Release before 520 ms to cancel. Shift + R plays the last game. |
+| R | press | Open or close the wrist radio, as Tab and LB do. Shift + R plays the last game. |
+| Y | press, hold | As Y on the pad. Tap to board a nearby vehicle or leave the one you ride, else change between first person and third person. Hold 0.7 s to switch between your body and drone. |
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Board or leave a vehicle. |
@@ -358,7 +358,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
-| Hold R for the wrist | 520 ms | controller.mjs | `wrist: 520` |
+| Wrist meter (kept; R is a tap since 2026-12-06) | 520 ms | controller.mjs | `wrist: 520` |
 | Hold X to drop | 450 ms | controller.mjs | `drop: 450` |
 | Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
 | Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
