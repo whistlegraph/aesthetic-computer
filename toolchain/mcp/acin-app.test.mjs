@@ -49,9 +49,9 @@ test("through the relay: same user answered, another user's agent and a wrong ke
 
   const app = new AppSocket(server);
   const ran = [];
-  app.on("open", () => app.send(JSON.stringify({ type: "door:hello", content: { role: "app", token: "tokA", name: "blueberry" } })));
   const seated = new Promise((r) => app.on("message", (data) => {
     const { type, content } = JSON.parse(data);
+    if (type === "door:welcome") return app.send(JSON.stringify({ type: "door:hello", content: { role: "app", token: "tokA", name: "blueberry" } }));
     if (type === "door:ready") return r();
     const good = content.mac === sign(KEY, content.verb, content.at, content.js);
     if (good) ran.push(content.js);

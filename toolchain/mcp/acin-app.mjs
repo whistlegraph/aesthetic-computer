@@ -115,13 +115,14 @@ export async function relayDoor({ action, js = "", to, token, keys, server = REL
     const socket = new Socket(server);
     const end = (fn, value) => { clearTimeout(timer); try { socket.close(); } catch { /* gone */ } fn(value); };
     const timer = setTimeout(() => end(reject, new Error("the relay did not answer within 40s")), 40000);
-    socket.onopen = () => socket.send(JSON.stringify({ type: "door:hello", content: { role: "agent", token } }));
     socket.onerror = () => end(reject, new Error("could not reach the relay"));
     socket.onclose = () => end(reject, new Error("the relay closed"));
     socket.onmessage = (event) => {
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
       const said = message.content || {};
+      // The token goes only to a server that has said it is the relay: one without the route would treat this socket as a game's and pass the frame on.
+      if (message.type === "door:welcome") return socket.send(JSON.stringify({ type: "door:hello", content: { role: "agent", token } }));
       if (message.type === "door:error") {
         return end(reject, new Error(said.message === "Unauthorized" ? "the relay refused ~/.ac-token: run ac-login" : `relay: ${said.message}`));
       }

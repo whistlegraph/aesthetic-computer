@@ -1346,6 +1346,7 @@ final class ClaudeIn {
     }
     private var relay: URLSessionWebSocketTask?
     private var relayID: String?
+    private var relayHello: String?
     private var relayRetry: Timer?
     private var relaySeen: [String: Double] = [:]
 
@@ -1587,8 +1588,8 @@ final class ClaudeIn {
         let task = URLSession.shared.webSocketTask(with: url)
         task.maximumMessageSize = 1 << 18 // An ask is small: 64 KB of JavaScript at most.
         relay = task
+        relayHello = String(decoding: data, as: UTF8.self) // (sent when the server says door:welcome, in hear)
         task.resume()
-        task.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
         hear(task)
     }
 
@@ -1615,6 +1616,9 @@ final class ClaudeIn {
                    let said = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
                    let content = said["content"] as? [String: Any] {
                     switch said["type"] as? String {
+                    case "door:welcome":
+                        // The token goes only to a server that has said it is the relay: one without the route would treat this socket as a game's and pass the frame on.
+                        if let hello = self.relayHello { self.relayHello = nil; task.send(.string(hello)) { _ in } }
                     case "door:ready":
                         self.relayID = content["id"] as? String
                         self.tellAgent()

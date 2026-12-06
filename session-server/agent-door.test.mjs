@@ -140,7 +140,7 @@ test("an ask is bounded: verb, size, signature, which app, how many at once", as
   assert.match(refused(signed({ id: 1, verb: "eval", js: "x".repeat(AGENT_DOOR_LIMITS.MAX_JS_BYTES + 1) })).error, /too large/);
   assert.match(refused({ id: 1, verb: "info" }).error, /signed/);
   assert.match(refused({ id: 1, verb: "info", at: 1, mac: "zz" }).error, /signed/);
-  assert.equal(one.sent.length, 1); // Only its door:ready.
+  assert.equal(one.sent.length, 2); // Only its door:welcome and door:ready.
 
   const two = await join(door, "app", "a1");
   const which = refused(signed({ id: 1, verb: "info" }));
@@ -207,4 +207,12 @@ test("a verified token is asked of Auth0 once in five minutes; a refused one eve
   await join(door, "agent", "nobody");
   await join(door, "agent", "nobody");
   assert.equal(asked, 4);
+});
+
+test("the relay says welcome before anything is asked of it", () => {
+  const { door } = relay();
+  const ws = new FakeSocket();
+  assert.equal(door.handleConnection(ws, req()), true);
+  assert.equal(ws.sent.length, 1);
+  assert.equal(ws.sent[0].type, "door:welcome"); // Each end waits for this before it sends its token.
 });

@@ -9,7 +9,7 @@
 // and an ask is only ever looked up among the apps of the asker's own
 // verified `sub`. An app's id is a name within that set and opens nothing by
 // itself. The token rides in the first frame, never the address (this server
-// logs addresses).
+// logs addresses), and only after this server has said `door:welcome`.
 //
 // A token is not enough to run JavaScript in someone's app: a piece can hold
 // its user's token (`authorize()`). Each ask also carries `at` and `mac`,
@@ -77,6 +77,9 @@ export class AgentDoorRelay {
     if (this.waiting >= MAX_WAITING) { refuse(ws, 4429, "Busy"); return true; }
 
     this.waiting += 1;
+    // Said first, and waited for: a server without this route (an older deploy, a rollback) treats the
+    // socket as a game's and passes its frames on, so neither end sends its token until it hears this.
+    send(ws, "door:welcome", {});
     let state = "waiting"; // → "verifying" → "in" | "gone"
     const leaveWaiting = () => { if (state === "waiting" || state === "verifying") this.waiting -= 1; };
     const late = this.timers.setTimeout(() => {
