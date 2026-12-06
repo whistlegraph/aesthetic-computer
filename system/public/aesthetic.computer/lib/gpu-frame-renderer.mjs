@@ -32,6 +32,7 @@ export async function createFrameRenderer(canvas) {
     @group(0) @binding(0) var<uniform> u: U;
     @group(0) @binding(1) var s: sampler;
     @group(0) @binding(2) var atlas: texture_2d<f32>;
+    @group(0) @binding(3) var big: texture_2d<f32>;
     struct VSOut { @builtin(position) pos: vec4f, @location(0) color: vec4f, @location(1) uv: vec2f }
     @vertex fn vs(@location(0) p: vec3f, @location(1) c: vec4f, @location(2) uv: vec2f) -> VSOut {
       var o: VSOut;
@@ -42,7 +43,9 @@ export async function createFrameRenderer(canvas) {
     }
     @fragment fn fs(@location(0) c: vec4f, @location(1) uv: vec2f) -> @location(0) vec4f {
       let t = textureSampleLevel(atlas, s, uv, 0.0);
+      let l = textureSampleLevel(big, s, uv - vec2f(2.0, 0.0), 0.0);   // u >= 2: the large image
       if (uv.x < 0.0) { return c; }
+      if (uv.x >= 2.0) { return vec4f(c.rgb * l.rgb, c.a) * l.a; }
       return vec4f(c.rgb * t.rgb, c.a) * t.a;   // the atlas cell, tinted
     }
   ` });
@@ -55,14 +58,23 @@ export async function createFrameRenderer(canvas) {
   // The atlas GLYPH ops sample: one white texel until a frame brings its own.
   const sampler = device.createSampler({ magFilter: "nearest", minFilter: "nearest" });
   let atlasTexture = null, atlasSource = null, atlasSize = { w: 1, h: 1 }, bindGroup = null;
+  let bigTexture = null, bigSource = null, bigSize = { w: 1, h: 1 };
+  const bind = () => { if (atlasTexture && bigTexture) bindGroup = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: sampler }, { binding: 2, resource: atlasTexture.createView() }, { binding: 3, resource: bigTexture.createView() }] }); };
+  const setBig = (pixels, w, h) => {
+    bigTexture?.destroy();
+    bigTexture = device.createTexture({ size: [w, h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    device.queue.writeTexture({ texture: bigTexture }, pixels, { bytesPerRow: w * 4 }, [w, h]);
+    bigSize = { w, h }; bind();
+  };
   const setAtlas = (pixels, w, h) => {
     atlasTexture?.destroy();
     atlasTexture = device.createTexture({ size: [w, h], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: atlasTexture }, pixels, { bytesPerRow: w * 4 }, [w, h]);
     atlasSize = { w, h };
-    bindGroup = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: sampler }, { binding: 2, resource: atlasTexture.createView() }] });
+    bind();
   };
   setAtlas(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  setBig(new Uint8Array([255, 255, 255, 255]), 1, 1);
   // The overlay: the CPU buffer as a texture over the scene.
   const overlayShader = device.createShaderModule({ code: `
     @group(0) @binding(0) var s: sampler;
@@ -121,6 +133,13 @@ export async function createFrameRenderer(canvas) {
     corner(x, y, u1, v1); corner(x2, y, u2, v1); corner(x2, y2, u2, v2);
     corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
   };
+  visit.big = (x, y, w, h, u, v, uw, uh, r, g, b, a) => {
+    need(6);
+    const x2 = x + w, y2 = y + h, u1 = 2 + u / bigSize.w, v1 = v / bigSize.h, u2 = 2 + (u + uw) / bigSize.w, v2 = (v + uh) / bigSize.h;
+    const corner = (px, py, pu, pv) => { vert(px, py, r, g, b, a); const i = count * FLOATS_PER_VERTEX; vertices[i - 2] = pu; vertices[i - 1] = pv; };
+    corner(x, y, u1, v1); corner(x2, y, u2, v1); corner(x2, y2, u2, v2);
+    corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
+  };
   visit.image = (x, y, w, h, u, v, uw, uh, r, g, b, a) => {
     need(6);
     const x2 = x + w, y2 = y + h, u1 = u / atlasSize.w, v1 = v / atlasSize.h, u2 = (u + uw) / atlasSize.w, v2 = (v + uh) / atlasSize.h;
@@ -147,10 +166,11 @@ export async function createFrameRenderer(canvas) {
     // overlay: {pixels, width, height} of the CPU buffer, or null.
     // meshTable: the frame builder's mesh map, for PLACE ops.
     // atlas: {pixels, width, height} for GLYPH ops, uploaded when it is a new object.
-    render(frame, overlay, meshTable, atlas) {
+    render(frame, overlay, meshTable, atlas, big) {
       configure();
       if (!configured.w) return;
       if (atlas?.pixels && atlas !== atlasSource) { atlasSource = atlas; setAtlas(atlas.pixels, atlas.width, atlas.height); }
+      if (big?.pixels && big !== bigSource) { bigSource = big; setBig(big.pixels, big.width, big.height); }
       count = 0; clearColor = { r: 0, g: 0, b: 0, a: 1 }; placed = 0;
       if (meshTable) meshes = meshTable;
       faceList.reset();
@@ -180,6 +200,6 @@ export async function createFrameRenderer(canvas) {
       device.queue.submit([encoder.finish()]);
       return count;
     },
-    destroy() { vertexBuffer?.destroy(); overlayTexture?.destroy(); atlasTexture?.destroy(); depthTexture?.destroy(); device.destroy?.(); },
+    destroy() { vertexBuffer?.destroy(); overlayTexture?.destroy(); atlasTexture?.destroy(); bigTexture?.destroy(); depthTexture?.destroy(); device.destroy?.(); },
   };
 }

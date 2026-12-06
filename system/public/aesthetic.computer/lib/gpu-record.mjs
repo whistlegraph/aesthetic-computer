@@ -8,7 +8,8 @@
 // The mask is applied here, by cutting each box, glyph and image to it.
 //
 // Not recorded, and so not seen in a recorded frame: fades, rotated or
-// cropped pastes, images wider or taller than MAX_IMAGE, ImageBitmaps.
+// cropped pastes, ImageBitmaps, and a second image over MAX_IMAGE in one
+// frame (one such image, a backdrop, has a texture of its own).
 
 import { GpuFrame } from "./gpu-frame.mjs";
 
@@ -27,10 +28,11 @@ export class Recorder {
     this.glyphs = new WeakMap(); // drawing → Map("scale:thickness" → cell | null)
     this.images = new WeakMap(); // image.pixels → cell | null
     this.dirty = false; this.full = false;
+    this.large = null; this.largeUsed = false; this.largeDirty = false; // the one image too big for the atlas
   }
 
   begin(target) {
-    this.target = target; this.frame.reset(); this.clip = null;
+    this.target = target; this.frame.reset(); this.clip = null; this.largeUsed = false;
     if (this.full) { // start the atlas over; what is still drawn comes back as it is used
       this.full = false; this.pixels.fill(0); this.shelfX = this.shelfY = this.shelfH = 0;
       this.glyphs = new WeakMap(); this.images = new WeakMap(); this.dirty = true;
@@ -90,7 +92,7 @@ export class Recorder {
   }
 
   // A quad of the atlas: w×h on screen at x, y from the uw×uh texels at u, v, cut to the mask.
-  quad(x, y, w, h, u, v, uw, uh) {
+  quad(x, y, w, h, u, v, uw, uh, large = false) {
     const k = this.clip;
     if (k) {
       const sx = uw / w, sy = uh / h;
@@ -99,7 +101,7 @@ export class Recorder {
       u += (x1 - x) * sx; v += (y1 - y) * sy; uw = (x2 - x1) * sx; uh = (y2 - y1) * sy;
       x = x1; y = y1; w = x2 - x1; h = y2 - y1;
     }
-    this.frame.image(x, y, w, h, u, v, uw, uh);
+    if (large) this.frame.big(x, y, w, h, u, v, uw, uh); else this.frame.image(x, y, w, h, u, v, uw, uh);
   }
 
   glyph(drawing, x, y, scale, thickness, c) {
@@ -128,7 +130,9 @@ export class Recorder {
   // True when the paste was recorded; false sends it to the pixel buffer.
   image(from, x, y, scale) {
     const px = from?.pixels, fw = from?.width, fh = from?.height;
-    if (!px || !(fw > 0) || !(fh > 0) || fw > MAX_IMAGE || fh > MAX_IMAGE || px.length !== fw * fh * 4) return false;
+    if (!px || !(fw > 0) || !(fh > 0) || px.length !== fw * fh * 4) return false;
+    const large = fw > MAX_IMAGE || fh > MAX_IMAGE;
+    if (large && this.largeUsed && this.large?.pixels !== px) return false;
     let w = fw, h = fh;
     if (typeof scale === "number") { if (!(scale > 0)) return false; w = Math.round(fw * scale); h = Math.round(fh * scale); }
     else if (scale && typeof scale === "object") {
@@ -138,10 +142,16 @@ export class Recorder {
       else if (scale.scale !== undefined) return false;
     }
     if (!(w > 0) || !(h > 0)) return false;
+    const f = this.frame; f.r = f.g = f.b = 255; f.a = 255;
+    if (large) {
+      if (this.large?.pixels !== px) { this.large = { pixels: px, width: fw, height: fh }; this.largeDirty = true; }
+      this.largeUsed = true;
+      this.quad(x, y, w, h, 0, 0, fw, fh, true);
+      return true;
+    }
     let cell = this.images.get(px);
     if (cell === undefined) { cell = this.store(px, fw, 0, 0, fw, fh); this.images.set(px, cell); }
     if (!cell) return false;
-    const f = this.frame; f.r = f.g = f.b = 255; f.a = 255;
     this.quad(x, y, w, h, cell.u, cell.v, fw, fh);
     return true;
   }
@@ -150,6 +160,8 @@ export class Recorder {
   take() {
     let atlas = null;
     if (this.dirty) { this.dirty = false; atlas = { pixels: this.pixels.slice(), width: this.width, height: this.height }; }
-    return { buffer: this.frame.take(), atlas };
+    let big = null;
+    if (this.largeDirty && this.large) { this.largeDirty = false; big = { pixels: new Uint8Array(this.large.pixels), width: this.large.width, height: this.large.height }; }
+    return { buffer: this.frame.take(), atlas, big };
   }
 }

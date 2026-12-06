@@ -4688,8 +4688,12 @@ const $commonApi = {
     probe: () => { if ($commonApi.gpuFrame.probed) return; $commonApi.gpuFrame.probed = true; send({ type: "gpu-frame-probe" }); },
     // meshes: new entries for the renderer's table ({ id, verts, faces }), or null.
     // atlas: { pixels, width, height } for GLYPH ops when it changed (lib/gpu-text.mjs), or null.
-    send: (buffer, overlay = false, meshes = null, atlas = null) => {
-      send({ type: "gpu-frame", content: { buffer, overlay, meshes, atlas } }, atlas ? [buffer.buffer, atlas.pixels.buffer] : [buffer.buffer]);
+    // big: { pixels, width, height } for BIG ops when it changed (lib/gpu-record.mjs), or null.
+    send: (buffer, overlay = false, meshes = null, atlas = null, big = null) => {
+      const moved = [buffer.buffer];
+      if (atlas) moved.push(atlas.pixels.buffer);
+      if (big) moved.push(big.pixels.buffer);
+      send({ type: "gpu-frame", content: { buffer, overlay, meshes, atlas, big } }, moved);
       $commonApi.gpuFrame.sent = true;
     },
   },
@@ -18084,8 +18088,8 @@ async function makeFrame({ data: { type, content } }) {
 
       // A GPU frame was sent this paint: bios shows it instead of the CPU canvas.
       if (recordedFrame) {
-        const { buffer, atlas } = paintRecorder.take();
-        $commonApi.gpuFrame.send(buffer, false, null, atlas);
+        const { buffer, atlas, big } = paintRecorder.take();
+        $commonApi.gpuFrame.send(buffer, false, null, atlas, big);
         recordedFrame = false;
       }
       if ($commonApi.gpuFrame.sent) { sendData.gpuFrame = true; $commonApi.gpuFrame.sent = false; }
