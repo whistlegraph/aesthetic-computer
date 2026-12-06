@@ -6,9 +6,11 @@
 //
 //   piece → here   sack:zone { zone, width }   where the drop zone is drawn
 //                  sack:get { url }  sack:copy  sack:play { id }
+//                  sack:pause  sack:seek { part }   the playing file
 //                  sack:remove { id }  sack:delete
 //   here → piece   { type: "sack:state", code, sack, mine, yours, uploads,
-//                    note, over, playing, loaded, missing, gone, origin, seq }
+//                    note, over, playing, time, duration, paused, loaded,
+//                    missing, gone, origin, seq }
 
 const API = "/api/sack";
 const PARALLEL = 3; // parts in flight per file
@@ -16,7 +18,7 @@ const TRIES = 4; // per part
 
 const root = document.querySelector("#sack");
 const state = { code: root?.dataset.code || "", sack: null, mine: null, uploads: [], note: "",
-  over: false, playing: null, loaded: false, missing: false, gone: false };
+  over: false, playing: null, time: 0, duration: 0, paused: false, loaded: false, missing: false, gone: false };
 let authToken, seq = 0, queued = false;
 
 // Tell the piece, at most once a frame.
@@ -31,6 +33,7 @@ function push() {
       code: state.code, sack: state.sack, mine: state.mine, yours: yours(),
       uploads: state.uploads.map(({ name, file, sent, status, error }) => ({ name, bytes: file.size, sent, status, error })),
       note: state.note, over: state.over, playing: state.playing,
+      time: state.time, duration: state.duration, paused: state.paused,
       loaded: state.loaded, missing: state.missing, gone: state.gone,
     });
   });
@@ -162,6 +165,14 @@ if (root) {
   picker.append(input);
   const audio = new Audio();
   audio.addEventListener("ended", () => { state.playing = null; push(); });
+  // Where the playing file is, for the piece's bar.
+  const tell = () => {
+    state.time = audio.currentTime || 0;
+    state.duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+    state.paused = audio.paused;
+    push();
+  };
+  for (const type of ["timeupdate", "durationchange", "pause", "play", "seeked"]) audio.addEventListener(type, tell);
   root.append(style, picker);
 
   // Canvas pixels to page pixels: the content frame covers the canvas.
@@ -184,6 +195,15 @@ if (root) {
     try { await audio.play(); state.playing = id; }
     catch { state.playing = null; location.href = file.download; } // no autoplay here: download instead
     push();
+  });
+  window.when("sack:pause", () => {
+    if (state.playing === null) return;
+    if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+  });
+  window.when("sack:seek", ({ part }) => {
+    if (state.playing === null || !Number.isFinite(audio.duration)) return;
+    audio.currentTime = Math.max(0, Math.min(1, part)) * audio.duration;
+    tell();
   });
   window.when("sack:remove", async ({ id }) => {
     try { state.sack = (await api("DELETE", { query: `?code=${state.code}&file=${id}` })).sack; await load(); }

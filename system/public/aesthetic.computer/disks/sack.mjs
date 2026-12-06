@@ -28,6 +28,7 @@ let code, scroll = 0, drag, hits = [], contentH = 0;
 let armed; // the id of a remove/delete awaiting its second tap
 let copied = 0; // frames left to say "copied"
 let zoneSent;
+let rail, scrub; // the playing file's bar, and where a drag on it points (0..1)
 let signal; // piece → ui.mjs; the runtime hands it to sim, not paint
 
 export function meta({ params }) {
@@ -39,7 +40,7 @@ export function meta({ params }) {
 
 export function boot({ params, dom: { html } }) {
   code = /^[a-z0-9]{1,12}$/i.test(params[0] || "") ? params[0] : "";
-  state = undefined; scroll = 0; hits = []; drag = armed = zoneSent = signal = undefined; copied = 0;
+  state = undefined; scroll = 0; hits = []; drag = armed = zoneSent = signal = rail = scrub = undefined; copied = 0;
   html`
     <div id="sack" data-code="${code}"></div>
     <script src="/aesthetic.computer/sack/ui.mjs"></script>
@@ -49,6 +50,7 @@ export function boot({ params, dom: { html } }) {
 export function paint({ wipe, ink, screen, text, pen, hud, net }) {
   wipe(...BG);
   hits = [];
+  rail = undefined;
   const W = screen.width;
   const colW = min(COLUMN, W - PAD * 2), X = floor((W - colW) / 2);
   let y = TOP + scroll;
@@ -133,16 +135,25 @@ export function paint({ wipe, ink, screen, text, pen, hud, net }) {
         hit(X, y - 1, colW, 12, () => signal({ type: "sack:get", content: { url: file.download } }));
         let wx = X;
         small(bytes(file.bytes), wx, y + 12); wx += text.width(bytes(file.bytes), SMALL) + 8;
-        if (file.inline && /^audio\//.test(file.type))
+        if (file.inline && /^audio\//.test(file.type)) {
           wx += word("p" + file.id, playing ? "stop" : "play", wx, y + 12, () => signal({ type: "sack:play", content: { id: file.id } }));
-        else if (file.inline)
+          if (playing) wx += word("z" + file.id, state.paused ? "resume" : "pause", wx, y + 12, () => signal({ type: "sack:pause", content: {} }));
+        } else if (file.inline)
           wx += word("v" + file.id, "view", wx, y + 12, (jump) => jump("out:" + new URL(file.inline, state.origin).href));
         if (state.yours)
           word("r" + file.id, "remove", wx, y + 12, () => signal({ type: "sack:remove", content: { id: file.id } }), true);
-        if (playing) ink(ORANGE).box(X, y + 21, colW, 1);
-        else ink(RULE).box(X, y + 21, colW, 1);
+        if (playing) {
+          // The player: how far in, as a bar you drag to jump.
+          const total = state.duration || 0, part = scrub ?? (total ? min(1, state.time / total) : 0);
+          const at = X + round(colW * part);
+          ink(RULE).box(X, y + 21, colW, 5);
+          ink(ORANGE).box(X, y + 21, at - X, 5);
+          ink(scrub === undefined ? PALE : 255).box(max(X, at - 1), y + 19, 2, 9);
+          small(`${clock(part * total)} / ${total ? clock(total) : "-:--"}`, X, y + 31, scrub === undefined ? DIM : PALE);
+          rail = { x: X, y: y + 15, w: colW, h: 16 };
+        } else ink(RULE).box(X, y + 21, colW, 1);
       }
-      y += ROW;
+      y += state.playing === file.id ? ROW + 18 : ROW;
     }
     y += 6;
     if (state.yours) drawZone("add to this sack");
@@ -217,6 +228,21 @@ export function act({ event: e, jump, store, screen }) {
     }
     return;
   }
+  // A touch on the playing file's bar scrubs; anywhere else it scrolls or taps.
+  const railPart = () => max(0, min(1, (e.x - rail.x) / rail.w));
+  if (e.is("touch") && rail && e.x >= rail.x && e.x < rail.x + rail.w && e.y >= rail.y && e.y < rail.y + rail.h) {
+    scrub = railPart();
+    return;
+  }
+  if (scrub !== undefined) {
+    if (e.is("draw") && rail) scrub = railPart();
+    if (e.is("lift")) {
+      signal?.({ type: "sack:seek", content: { part: scrub } });
+      state = { ...state, time: scrub * (state.duration || 0) }; // hold the bar there until the answer comes
+      scrub = undefined;
+    }
+    return;
+  }
   if (e.is("touch")) drag = { moved: 0 };
   if (e.is("draw") && drag) {
     scroll += e.delta?.y || 0;
@@ -247,6 +273,11 @@ function fit(text, str, w, font) {
   let head = str.slice(0, -7);
   while (head.length > 1 && text.width(head + ".." + tail, font) > w) head = head.slice(0, -1);
   return head + ".." + tail;
+}
+
+function clock(seconds) {
+  const s = max(0, floor(seconds));
+  return `${floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 // 1.9 GB, 124 MB, 12 KB: three figures at most.

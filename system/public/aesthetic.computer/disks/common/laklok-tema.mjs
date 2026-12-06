@@ -1,58 +1,87 @@
 // laklok-tema — the shared dress of the Laer Klokken rooms: `laklok` (the
 // chat), `mail` (the post) and `lairk` (the chat as a place). One tema
-// (himmel, Copenhagen's sky), one interface language (`laklok:lang`), the
+// (himmel: ler terracotta under Copenhagen's sky), one interface language (`laklok:lang`), the
 // chat widgets (lakChatOptions), and the corner chrome — the QR, the ⚙ gear, the envelope with its count, and the
 // indstillinger pane.
 //
 // (The vector sister at laklok.com/html that mirrored these was retired on
 // 2026-12-03; that address forwards to the piece.)
 
-import { skyPaper, mix } from "../../lib/sky-paper.mjs";
+import { skyPaper, skyPhase, zoneClock, contrast, mix } from "../../lib/sky-paper.mjs";
+import { hslToRgb } from "../../lib/num.mjs";
 import { qrcode as qr, ErrorCorrectLevel } from "../../dep/@akamfoad/qr/qr.mjs";
 
 export const LANG_KEY = "laklok:lang";
 
-// 🌥️ `himmel` — Copenhagen's sky over 1050 København K, now: the sky colours
-// of rax (lib/sky-paper.mjs) for the hour there, stretched to the real sunrise
-// and sunset, greyed by its cloud and rain (/api/sky-weather?place=kbh), in
-// Slab's inks. Always a dark ground, so the room's light text reads by day
-// too.
+// 🧱 `himmel` — ler, the room's old terracotta, under Copenhagen's sky over
+// 1050 København K (2026-12-06, @jeffrey, after @snakes asked for the old
+// colours back: "a ler terracotta but it should also have day night
+// variants ... it should evolve"). The clay is keyed around the sky's day,
+// stretched to the real sunrise and sunset (/api/sky-weather?place=kbh): dark
+// fired clay at night, rose at dawn, the historical ler at noon, gold in the
+// afternoon, red at dusk. Cloud greys it a little.
 export const HIMMEL_ZONE = "Europe/Copenhagen";
 export const HIMMEL_WEATHER = "/api/sky-weather?place=kbh";
+const CLAY = [ // sky phase (0 midnight, 0.25 sunrise, 0.75 sunset) → ground
+  [0, [58, 30, 28]], [0.21, [74, 38, 34]], [0.25, [190, 100, 84]], [0.33, [184, 104, 70]],
+  [0.5, [180, 100, 60]], [0.67, [186, 98, 50]], [0.75, [164, 72, 48]], [0.79, [74, 38, 34]], [1, [58, 30, 28]],
+];
+function clay(phase) {
+  let k = 0;
+  while (k < CLAY.length - 2 && phase >= CLAY[k + 1][0]) k++;
+  const [t0, a] = CLAY[k], [t1, b] = CLAY[k + 1];
+  return mix(a, b, Math.min(1, Math.max(0, (phase - t0) / (t1 - t0))));
+}
+
+// Handles and links are never clay-coloured: each kind keeps its own hue, far
+// from the ground's orange and from each other, lightened until it reads on
+// the ground of the moment. The hues swing 18° either way over the day.
+const HUES = { handle: 255, url: 185, prompt: 110, painting: 60, kidlisp: 330, log: 150 };
+function accent(hue, bg, phase) {
+  const h = (hue + 18 * Math.sin(phase * 2 * Math.PI) + 360) % 360;
+  let light = 70, color = hslToRgb(h, 100, light);
+  while (light < 90 && contrast(color, bg) < 3) color = hslToRgb(h, 100, (light += 2));
+  return color;
+}
+
 let himmelWeather = null;
 export function himmelTheme(weather = himmelWeather, now = Date.now()) {
-  const p = skyPaper(weather, true, now, HIMMEL_ZONE);
-  const bg = p.background, ink = p.text, cursor = p.block;
+  const w = weather && now - weather.at < 3_600_000 ? weather : null; // a reading counts for an hour
+  const phase = skyPhase(zoneClock(now, HIMMEL_ZONE), w?.rise, w?.set);
+  const ground = clay(phase), y = Math.round(0.3 * ground[0] + 0.59 * ground[1] + 0.11 * ground[2]);
+  const bg = mix(ground, [y, y, y], Math.min(1, Math.max(0, w?.cloud ?? 0)) * 0.3);
+  const shade = (k) => bg.map((v, i) => Math.round(v * k[i])); // ler's stripes, as parts of its ground
   const hover = [255, 240, 120];
+  const tint = Object.fromEntries(Object.entries(HUES).map(([name, hue]) => [name, accent(hue, bg, phase)]));
   return {
     bg,
-    stripeA: mix(p.top, [0, 0, 0], 0.25),
-    stripeB: p.bottom,
-    weather: p.weather,
+    stripeA: shade([0.68, 0.6, 0.43]),
+    stripeB: shade([0.83, 0.78, 0.57]),
+    weather: skyPaper(weather, true, now, HIMMEL_ZONE).weather,
     chat: {
       background: bg,
       chromeBg: bg,
-      lines: [...mix(bg, ink, 0.35), 64],
-      scrollbar: mix(cursor, ink, 0.3),
-      messageText: ink,
-      messageBox: mix(ink, cursor, 0.3),
-      log: [100, 255, 220],
+      lines: [...mix(bg, [255, 210, 150], 0.45), 64],
+      scrollbar: mix(bg, [255, 190, 110], 0.8),
+      messageText: [255, 255, 240],
+      messageBox: [255, 220, 180],
+      log: tint.log,
       logHover: hover,
-      handle: mix(cursor, [255, 255, 255], 0.35),
+      handle: tint.handle,
       handleHover: hover,
-      url: [120, 220, 255],
+      url: tint.url,
       urlHover: hover,
-      prompt: [200, 255, 180],
-      promptContent: [120, 220, 255],
+      prompt: tint.prompt,
+      promptContent: tint.url,
       promptHover: hover,
       promptContentHover: hover,
-      painting: [255, 200, 140],
+      painting: tint.painting,
       paintingHover: hover,
-      kidlisp: [255, 140, 200],
+      kidlisp: tint.kidlisp,
       kidlispHover: hover,
-      timestamp: mix(ink, bg, 0.35),
+      timestamp: mix(bg, [255, 225, 195], 0.6),
       timestampHover: hover,
-      heart: mix(cursor, [255, 255, 255], 0.55),
+      heart: [255, 220, 240],
     },
   };
 }
@@ -84,8 +113,9 @@ export function temaTick(name, onChange) {
   return name === "himmel" ? himmelTick(onChange) : false;
 }
 
-// 🎨 The room wears one tema, Copenhagen's sky (2026-12-03, @jeffrey: the
-// chooser and the other temas — ler, nat, skov, lakrids, realtime — are gone).
+// 🎨 The room wears one tema, ler under Copenhagen's sky (2026-12-03,
+// @jeffrey: the chooser and the other temas — nat, skov, lakrids, realtime —
+// are gone; 2026-12-06: the sky's inks gave way to ler's clay).
 // A tema saved before then is no longer a tema, so every room falls back here.
 export const LAK_THEMES = {
   himmel: himmelTheme(), // 🌥️ see himmelTheme / himmelTick
