@@ -56,6 +56,9 @@ try {
   assert.ok(sessions.some(m => m.look?.x === target.x && m.look?.z === target.z));
   await page.waitForTimeout(750);
   await aim();
+  await page.waitForFunction(() => window.raxDebug().warpHint === 1);
+  await page.evaluate(({x,y}) => window.raxLook({x,y,z:-8,yaw:18,pitch:0}), target);
+  await page.waitForFunction(() => !window.raxDebug().focus && window.raxDebug().warpHint > 0);
   await page.keyboard.press('b');
   await page.waitForFunction(() => window.raxDebug().warpPeer?.startsWith('eye:'));
   peer.close();

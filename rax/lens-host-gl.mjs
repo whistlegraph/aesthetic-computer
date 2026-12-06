@@ -236,7 +236,9 @@ const HUD_FRAGMENT = `#version 300 es
 precision highp float;
 in vec3 vColor;
 out vec4 outColor;
-void main() { outColor = vec4(vColor.r > 1.5 ? vColor.r - 2. : vColor.r, vColor.g > 3.5 ? vColor.g - 4. : vColor.g, vColor.b, vColor.r > 1.5 ? .58 : 1.); }`;
+void main() { float mark=floor(vColor.r*.5+.25);
+  float alpha=mark>=2.?(mark-1.)/8.:mark==1.?.58:1.;
+  outColor=vec4(vColor.r-2.*mark,vColor.g>3.5?vColor.g-4.:vColor.g,vColor.b,alpha); }`;
 const LENS_VERTEX = `#version 300 es
 out vec2 at;
 void main() {

@@ -65,3 +65,33 @@ export function moveFreecam(camera, input, seconds, air = null, hollow = true) {
   if (nz !== camera.z + vz * dt) vz = 0;
   return { ...camera, x: nx, y: ny, z: nz, vx, vy, vz };
 }
+
+// A ray can graze a moving drone on alternate frames. Confirm a hover first,
+// then allow brief misses while the same live peer remains in warp range.
+export class PeerWarpHint {
+  id = null;
+  amount = 0;
+  seen = -Infinity;
+  since = 0;
+  previous = 0;
+  retainedAt(now) { return this.amount > 0 && now - this.seen < 440; }
+  update(id, retain, now, locked = false) {
+    if (id !== this.id && (id || !retain || !this.retainedAt(now))) {
+      this.id = id;
+      this.amount = 0;
+      this.since = this.previous = now;
+    }
+    if (!this.id) return;
+    const dt = Math.max(0, now - this.previous);
+    if (id) {
+      this.seen = now;
+      const start = locked ? this.since : this.since + 90;
+      this.amount = Math.min(1, this.amount + Math.max(0, now - Math.max(this.previous, start)) / 150);
+    } else if (now > this.seen + 240) {
+      const fading = Math.min(dt, now - this.seen - 240);
+      this.amount = Math.max(0, this.amount - fading / 200);
+      if (!this.amount) this.id = null;
+    }
+    this.previous = now;
+  }
+}

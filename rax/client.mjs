@@ -58,7 +58,7 @@ import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost }
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { createBuilds } from './build-line.mjs';
-import { moveFreecam, peerWarpPose, FLOOR } from './freecam.mjs';
+import { moveFreecam, peerWarpPose, PeerWarpHint, FLOOR } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
@@ -1424,9 +1424,13 @@ function toggleOrbit() {
 function warpMessage(text) {
   chatLog = [...chatLog, { at: performance.now(), name: 'warp', seat: -1, text }].slice(-8);
 }
+const peerWarpHint = new PeerWarpHint();
+let warpHintRoom = null;
 function aimedWarpPeer() {
   const id = lockOn?.id || focusObject?.id;
-  return id?.startsWith('eye:') ? id : null;
+  if (id) return id.startsWith('eye:') ? id : null;
+  return warpHintRoom === room && peerWarpHint.retainedAt(performance.now()) &&
+    aimTargets.get(peerWarpHint.id)?.peerWarp ? peerWarpHint.id : null;
 }
 function startWarp(peerId = null, respawning = false) {
   if (seat >= 0 || warp || crashed || (!respawning && scheme()) || !sheetOpen || ws?.readyState !== WebSocket.OPEN || !snapshot) return;
@@ -2314,7 +2318,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPoint: wristCursor, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
-    focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warping: !!warp,
+    focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled,
@@ -7126,6 +7130,13 @@ function step(now, xr) {
       }
     }
   }
+  const canOfferWarp = seat < 0 && connected && sheetOpen && !held && !crashed && !warp && !scheme() &&
+    !dock && !deckOut() && !radial.open && !prompt.open && !replay && !trainingMenu.open;
+  if (warpHintRoom !== room) peerWarpHint.update(null,false,now);
+  warpHintRoom = room;
+  const hoverPeer = canOfferWarp && focusObject?.peerWarp ? focusObject.id : null;
+  const retainPeer = canOfferWarp && !focusObject && !lockOn && aimTargets.get(peerWarpHint.id)?.peerWarp;
+  peerWarpHint.update(hoverPeer,retainPeer,now,!!lockOn);
   const displayed = presentation.sample(debt / DT, elapsed);
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
@@ -7625,7 +7636,8 @@ function step(now, xr) {
     face: seat >= 0 && (player || held) && scheme()?.hud?.face !== false ? { ...face, health: (player || held).health, alive: (player || held).alive, seat, pitch, turn: gamepad.lookX + (keys.has('KeyA') || keys.has('ArrowLeft') ? -0.5 : 0) + (keys.has('KeyD') || keys.has('ArrowRight') ? 0.5 : 0) } : null,
     devLog: sheetOpen ? devLog.filter((d) => now - d.at < 120000).map((d) => ({ ...d, age: (now - d.at) / 1000 })) : [],
     owner,
-    focusObject,
+    focusObject: focusObject || (peerWarpHint.amount > 0 ? aimTargets.get(peerWarpHint.id) : null),
+    peerWarpAmount: peerWarpHint.amount,
     builder,
     builderNames,
     netLog,

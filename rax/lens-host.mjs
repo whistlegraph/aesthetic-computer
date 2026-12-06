@@ -242,7 +242,9 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
   out.color = color;
   return out;
 }
-@fragment fn fragment(in: Vertex) -> @location(0) vec4f { return vec4f(select(in.color.r, in.color.r - 2., in.color.r > 1.5), select(in.color.g, in.color.g - 4., in.color.g > 3.5), in.color.b, select(1., .58, in.color.r > 1.5)); }`;
+@fragment fn fragment(in: Vertex) -> @location(0) vec4f { let mark=floor(in.color.r*.5+.25);
+  let alpha=select(select(1.,.58,mark==1.),(mark-1.)/8.,mark>=2.);
+  return vec4f(in.color.r-2.*mark, select(in.color.g, in.color.g - 4., in.color.g > 3.5), in.color.b, alpha); }`;
 // sx, sy: what one unit of tangent is on the screen (the lens's zoom in them);
 // wide: how much wider the texture's picture is than the screen's would be flat;
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from

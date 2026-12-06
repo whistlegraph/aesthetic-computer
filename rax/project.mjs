@@ -118,15 +118,18 @@ export class Projector {
     if (runs.length && runs[runs.length - 1] === first) runs[runs.length - 1] = end;
     else runs.push(first, end);
   }
-  overlay(vertices, width, height, translucent = false) {
+  overlay(vertices, width, height, translucent = false, opacity = 1) {
     if (this.immersive) return;
     const scene = this.scene, out = scene.vertices;
     const count = Math.min(Math.floor(vertices.length / 18), scene.maxTriangles - scene.triangleCount);
     if (count <= 0) return;
+    if (opacity < 1/16) return;
     const first = scene.triangleCount;
     let at = first * 18;
     scene.triangleCount += count;
-    const sx = -2 / width, sy = 2 / height, under = this.under || 0, tint = translucent ? 2 : 0;
+    const sx = -2 / width, sy = 2 / height, under = this.under || 0, tint = opacity < 1
+      ? 2 * (1 + Math.max(1, Math.round(opacity * 8)))
+      : translucent ? 2 : 0;
     for (let k = 0; k < count * 18; k += 6) {
       out[at++] = vertices[k] * sx;
       out[at++] = vertices[k + 1] * sy;

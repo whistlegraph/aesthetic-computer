@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { ObjectStore } from '../object-store.mjs';
 import { cityBoxes, droneSolidHit, slabOf, WORLD } from '../world.mjs';
 import { createFrameChart } from '../../system/public/aesthetic.computer/lib/frame-chart.mjs';
-import { peerWarpPose } from '../freecam.mjs';
+import { peerWarpPose, PeerWarpHint } from '../freecam.mjs';
 import { Match } from '../match.mjs';
 
 test('remembered TV survives a server restart, is device-bound, and can be forgotten', async () => {
@@ -74,4 +74,23 @@ test('peer warp shares the pilot’s heading and chooses clear air behind or bes
   assert.ok(beside.x > wall.xMax + .35);
   assert.ok(Math.hypot(beside.x, beside.z - peer.z) >= 1.59);
   assert.equal(peerWarpPose(peer, [{ xMin: -2, xMax: 2, yMin: 3, yMax: 7, zMin: 0, zMax: 4 }]), null);
+});
+
+test('a peer warp hint settles, rides out aim jitter and releases a stale peer immediately', () => {
+  const hint = new PeerWarpHint();
+  const tick = (ms, aimed = 'eye:a', eligible = true) => hint.update(aimed, eligible, ms);
+  tick(0); tick(65); tick(70, null);
+  assert.equal(hint.id, null, 'a passing glance leaves no hint');
+  tick(100); tick(190); tick(265);
+  assert.equal(hint.amount, .5);
+  tick(340); tick(500, null); tick(510); tick(740, null);
+  assert.equal(hint.amount, 1, 'brief misses keep the same peer and brightness');
+  tick(850, null);
+  assert.equal(hint.amount, .5);
+  tick(950, null);
+  assert.equal(hint.id, null);
+  tick(1050); tick(1300); tick(1310, null, false);
+  assert.equal(hint.id, null, 'leaving the room or warp range clears the offer');
+  tick(1400); tick(1650); tick(1660, 'eye:b');
+  assert.equal(hint.amount, 0, 'a different peer gets its own acquisition');
 });

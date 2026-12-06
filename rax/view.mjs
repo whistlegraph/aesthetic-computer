@@ -3648,7 +3648,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     chalkMode = null,
     face = null,
     owner,
-    focusObject,
+    focusObject, peerWarpAmount = 1,
     builder = false,
     builderNames = [],
     cursor = null, // The mouse, in CSS pixels, when it (not the lock) is the aim.
@@ -8646,7 +8646,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (shareReticle) shareReticle(stamp ? packReticle(stamp, hud.unit) : '');
     // 🧭 What is locked on or aimed at says its keys under the crosshair's bracket, row under row (the name first, in the verb's colour), not in a corner (2026-12-03). With no crosshair drawn, a little under the middle of the picture.
     const showCrossRows = crossRows?.length && !bare && !xr && !radial && wristIn < 0.3;
-    const targetHintMesh = (offerAt || showCrossRows) && model(({ rect, text, small }) => {
+    const warpLabel = spectator && focusObject?.peerWarp && input !== 'touch' && !docked;
+    const hintOpacity = warpLabel ? peerWarpAmount : 1;
+    const targetHintMesh = hintOpacity >= 1/16 && (offerAt || showCrossRows) && model(({ rect, text, small }) => {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
       if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK });
       if (showCrossRows) {
@@ -9829,7 +9831,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const blocked = [...hudPack.taken, ...markerObstacles, ...nameBounds];
       if (screenFrame) blocked.push(screenFrame);
       if (clockInk) blocked.push(clockInk);
-      function placeHint(id, mesh, box) {
+      function placeHint(id, mesh, box, opacity = 1) {
         const at = placeMarker(W, H, box, blocked, 2 * hud.unit);
         if (!at) return null;
         const dx = at.x - box.x, dy = at.y - box.y;
@@ -9837,12 +9839,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           mesh = mesh.slice(); // The corner mesh is cached at its preferred position.
           for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= dx; mesh[i + 1] -= dy; }
         }
-        projector.overlay(mesh, W, H);
+        projector.overlay(mesh, W, H, false, opacity);
         blocked.push(at);
-        if (stats) textPlate(id, at);
+        if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, at);
         return hudPack.claim(id, at);
       }
-      if (targetHintMesh?.length) placeHint('target-hint', targetHintMesh, hudBounds(targetHintMesh, W, H));
+      if (targetHintMesh?.length) placeHint('target-hint', targetHintMesh, hudBounds(targetHintMesh, W, H), hintOpacity);
       if (showTargetNav) {
         const {unit} = hud, pad = input === 'pad';
         const prev = pad ? '[D<]' : '{[}', next = pad ? '[D>]' : '{]}';
