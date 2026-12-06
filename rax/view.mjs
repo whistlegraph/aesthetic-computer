@@ -3124,6 +3124,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }));
   // 🔲 Lines in the world, for the hitboxes: each [x0, y0, z0, x1, y1, z1, ink] is two thin slats crossed along it, seen from either side, so it shows from any way round. A slat is as wide as three thousandths of how far its end is from `at` (the eye), and never thinner than that at a metre and a half: about the same on the screen near and far. A long line is cut in lengths of six metres, so its width follows the eye along it.
   const WIRE_FAR = 90, WIRE_WIDE = 0.003, WIRE_PIECE = 6;
+  // 🔣 The ` panel's marks, five rows each: what a reading is, in place of its name.
+  const CHART_MARKS = (() => {
+    const turn = rows => rows.map(r => [...r].reverse().join('')), flipped = rows => [...rows].reverse();
+    const n = ['..#..', '.###.', '#.#.#', '..#..', '..#..'], e = ['..#..', '...#.', '#####', '...#.', '..#..'], ne = ['.####', '...##', '..#.#', '.#..#', '#....'];
+    return {
+      n, e, ne, s: flipped(n), w: turn(e), nw: turn(ne), se: flipped(ne), sw: turn(flipped(ne)),
+      clock: ['.###.', '#.#.#', '#.##.', '#...#', '.###.'], grid: ['#.#.#', '.#.#.', '#.#.#', '.#.#.', '#.#.#'],
+      tri: ['..#..', '..#..', '.#.#.', '.#.#.', '#####'], box: ['#####', '#...#', '#...#', '#...#', '#####'],
+      echo: ['.#...', '####.', '.....', '.####', '...#.'], wave: ['.#...', '#.#..', '#.#.#', '..#.#', '...#.'],
+      age: ['#####', '..#..', '#.#.#', '.###.', '..#..'], queue: ['#####', '.....', '.###.', '.....', '..#..'],
+      fast: ['#.#..', '.#.#.', '..#.#', '.#.#.', '#.#..'], ground: ['..#..', '.###.', '..#..', '.#.#.', '#####'],
+      air: ['..#..', '.###.', '..#..', '.#.#.', '.....'], hop: ['.###.', '#...#', '#...#', '.....', '#...#'],
+      plus: ['..#..', '..#..', '#####', '..#..', '..#..'], bang: ['..#..', '..#..', '..#..', '.....', '..#..'],
+    };
+  })();
   const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
   const plateInk = {
     handle: 0xd3b4ff, peers: 0xd3b4ff, 'player-name': 0xd3b4ff,
@@ -7624,7 +7639,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
           ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
-        const qrSlot = slot(width, height);
+        // ↔️ A framed label keeps three clear columns between its border and the mark's first and last letters, and stands out past the code by as much each side when the code is the narrower (2026-12-06, @jeffrey: "the borders … come up so close to the first r and ending c").
+        const framed = !!addressRow || !!checkRow; // (the bare "rax.ac" has no frame: 2026-12-06, @jeffrey: "wen it doesnt have thr /numbers after it can lose the borders")
+        const labelWidth = width + (framed && brand ? 2 * Math.ceil(Math.max(0, (brand.w + 8) * unit - width) / (2 * unit)) * unit : 0);
+        const day = paletteName === 'day';
+        const qrSlot = slot(labelWidth, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
         const at = fits ? qrSlot : slot(addressRow ? width : (smallWidth(label) + 2) * unit, captionH);
@@ -7633,55 +7652,63 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (login) pairAt = { rect: at };
           else inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
-          const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit].join(':');
+          const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit, day].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
             // 🏷️ Two pieces (2026-12-05, @jeffrey: "so it looks rounded … then the black section under can be its own little label"): the code in a frame of its four colours with its corners off, and under it, two rows clear, the mark and the address on a dark label of their own, its corners off too.
             const captionTop = top - (fits ? metrics.size + 4 * unit : 0);
             // (The label, in its frame: a border row, two clear, the mark, two, the address and its shadow, two, a border row. 2026-12-05, @jeffrey: "the text inside … vertically centered again … its own polychrome border".)
             const labelFoot = captionTop - captionH - 2 * unit;
+            // 🌗 By day the label is a pale plate with dark letters (2026-12-06, @jeffrey: "needs a light mode … rn it looks too dark behind"), and the frames' four colours are deeper there. The night's four moved off the plain cyan and gold toward the mark's own neon.
+            const plate = day ? [0xf6eeff, 0xf6eeff, 0xe6d9f8, 0xe6d9f8] : [0x2b1040, 0x2b1040, 0x170a24, 0x170a24];
+            const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
+            const letter = day ? 0x1a1326 : PAPER, letterShadow = day ? 0xcdbbe6 : INK;
+            const deep = c => day ? (Math.round((c >> 16 & 255) * .68) << 16) | (Math.round((c >> 8 & 255) * .68) << 8) | Math.round((c & 255) * .68) : c; // (a neon reads on the pale plate two thirds as bright)
+            const codeLeft = left + (at.w - width) / 2; // (the code, centred over a wider label)
             const backing = model(({ quad }) => {
               // (The label's dark stands inside its own frame, a row and a column in all round: labelFoot below.)
-              const r = fits ? unit : 0, x0 = -left - r, x1 = -(left + at.w) + r, bottom = (fits ? labelFoot : captionTop - captionH) + r, z = .000004;
-              quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - r, z], [x1, captionTop - r, z],
-                [0x290c3d, 0x290c3d, 0x180922, 0x180922]); // (a purple plate behind the mark: 2026-12-04, @jeffrey: "color behind the raX.ac banner")
+              const r = fits && framed ? unit : 0, inset = fits && !framed ? (at.w - width) / 2 : 0;
+              const x0 = -left - r - inset, x1 = -(left + at.w) + r + inset, bottom = (fits ? labelFoot : captionTop - captionH) + r, z = .000004;
+              quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - r, z], [x1, captionTop - r, z], plate); // (a purple plate behind the mark: 2026-12-04, @jeffrey: "color behind the raX.ac banner")
             });
             const mesh = model(({ rect, small }) => {
               const paint = flip(rect), bottom = captionTop - captionH;
-              // 🎨 Each side its own colour (2026-12-04, @jeffrey: "each side different color in the borders"): cyan left, pink right, violet under, gold over.
+              // 🎨 Each side its own colour (2026-12-04, @jeffrey: "each side different color in the borders"): mint left, pink right, violet under, gold over (cyan and a plainer gold until 2026-12-06).
               if (fits) {
                 // (The frame turns each corner a pixel inside it: no pixel at the corner itself, and the white's own corner pixel in the side's colour. 2026-12-05, @jeffrey: "knocking a single pixel off the edge of each qr white".)
                 const foot = top - metrics.size - 2 * unit;
-                paint(left, foot + unit, .000003, unit, metrics.size, 0x3fd6e8);
-                paint(left + at.w - unit, foot + unit, .000003, unit, metrics.size, 0xff4fa3);
-                paint(left + unit, foot, .000003, at.w - 2 * unit, unit, 0x9a5cff);
-                paint(left + unit, top - unit, .000003, at.w - 2 * unit, unit, 0xf6d23c);
-                drawQr(paint, matrix, left + unit, top - unit, metrics);
+                paint(codeLeft, foot + unit, .000003, unit, metrics.size, sideL);
+                paint(codeLeft + width - unit, foot + unit, .000003, unit, metrics.size, sideR);
+                paint(codeLeft + unit, foot, .000003, width - 2 * unit, unit, sideUnder);
+                paint(codeLeft + unit, top - unit, .000003, width - 2 * unit, unit, sideOver);
+                drawQr(paint, matrix, codeLeft + unit, top - unit, metrics);
                 for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
-                  paint(left + unit + cx * (metrics.size - unit), top - 2 * unit - cy * (metrics.size - unit), .000001, unit, unit, cx ? 0xff4fa3 : 0x3fd6e8);
-                // (The label's frame, the same four colours turned the same way.)
+                  paint(codeLeft + unit + cx * (metrics.size - unit), top - 2 * unit - cy * (metrics.size - unit), .000001, unit, unit, cx ? sideR : sideL);
+                // (The label's frame, the same four colours turned the same way; none round the bare "rax.ac".)
                 const tall = captionTop - labelFoot;
-                paint(left, labelFoot + unit, .000003, unit, tall - 2 * unit, 0x3fd6e8);
-                paint(left + at.w - unit, labelFoot + unit, .000003, unit, tall - 2 * unit, 0xff4fa3);
-                paint(left + unit, labelFoot, .000003, at.w - 2 * unit, unit, 0x9a5cff);
-                paint(left + unit, captionTop - unit, .000003, at.w - 2 * unit, unit, 0xf6d23c);
-                for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
-                  paint(left + unit + cx * (at.w - 3 * unit), captionTop - 2 * unit - cy * (tall - 3 * unit), .000001, unit, unit, cx ? 0xff4fa3 : 0x3fd6e8);
+                if (framed) {
+                  paint(left, labelFoot + unit, .000003, unit, tall - 2 * unit, sideL);
+                  paint(left + at.w - unit, labelFoot + unit, .000003, unit, tall - 2 * unit, sideR);
+                  paint(left + unit, labelFoot, .000003, at.w - 2 * unit, unit, sideUnder);
+                  paint(left + unit, captionTop - unit, .000003, at.w - 2 * unit, unit, sideOver);
+                  for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
+                    paint(left + unit + cx * (at.w - 3 * unit), captionTop - 2 * unit - cy * (tall - 3 * unit), .000001, unit, unit, cx ? sideR : sideL);
+                }
               } else {
-                paint(left, bottom, .000003, unit, top - bottom, 0x3fd6e8);
-                paint(left + at.w - unit, bottom, .000003, unit, top - bottom, 0xff4fa3);
-                paint(left, bottom, .000003, at.w, unit, 0x9a5cff);
+                paint(left, bottom, .000003, unit, top - bottom, sideL);
+                paint(left + at.w - unit, bottom, .000003, unit, top - bottom, sideR);
+                paint(left, bottom, .000003, at.w, unit, sideUnder);
               }
               const cx = left + at.w / 2, y = captionTop - (fits ? 3 : 2) * unit;
               if (brand && label === caption) {
                 const paint = flip(rect), x0 = left + Math.round((at.w - brand.w * unit) / 2), y0 = y - brand.h * unit; // (its top two rows under the code)
                 for (const p of brand.pixels) {
-                  paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, .000002, unit, unit, 0x080b12);
+                  paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, .000002, unit, unit, day ? letterShadow : 0x080b12);
                 }
-                for (const p of brand.pixels) paint(x0 + p.x * unit, y0 + (brand.h - p.y - 1) * unit, 0, unit, unit, parseInt(p.color.slice(1), 16));
+                for (const p of brand.pixels) paint(x0 + p.x * unit, y0 + (brand.h - p.y - 1) * unit, 0, unit, unit, deep(parseInt(p.color.slice(1), 16)));
               } else {
-                small(label, cx + unit, y - unit, 0.000002, unit, INK);
-                small(label, cx, y, 0, unit, PAPER);
+                small(label, cx + unit, y - unit, 0.000002, unit, letterShadow);
+                small(label, cx, y, 0, unit, letter);
               }
               let rowY = y - firstRowH * unit;
               if (addressRow) {
@@ -7691,16 +7718,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
                   if (i) pen += addressKern(i) * addressUnit;
                   const glyph = addressRow[i], width = smallWidth(glyph) * addressUnit;
                   const x = pen + width / 2;
-                  const ink = i === 0 ? 0xff83c6 : i <= 2 ? 0x80f4cf : 0xa9dfff;
-                  small(glyph, x + unit, rowY - unit, .000002, addressUnit, 0x151222);
+                  const ink = day ? (i === 0 ? 0xd4267f : i <= 2 ? 0x0c8f6c : 0x2c6fd6) : i === 0 ? 0xff83c6 : i <= 2 ? 0x80f4cf : 0xa9dfff;
+                  small(glyph, x + unit, rowY - unit, .000002, addressUnit, day ? letterShadow : 0x151222);
                   small(glyph, x, rowY, 0, addressUnit, ink);
                   pen += width;
                 }
                 rowY -= 10 * unit;
               }
               for (const line of checkLines) {
-                small(line, cx + unit, rowY - unit, .000002, unit, INK);
-                small(line, cx, rowY, 0, unit, PAPER);
+                small(line, cx + unit, rowY - unit, .000002, unit, letterShadow);
+                small(line, cx, rowY, 0, unit, letter);
                 rowY -= 10 * unit;
               }
             });
@@ -7749,95 +7776,145 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(m, W, H);
     }
+    // 📊 The ` panel (2026-12-06, @jeffrey: "smallen the ` perf profiler make it more graphic"): rax's own, drawn here. It was the widget every AC piece has (frame-chart.mjs), 74 wide with a word and a number a row under a heading for each group. Now one head row holds the pace and its graph, and each reading is a mark, a bar and a number on its group's band.
+    // In a small window it gives up words before readings ("it should abbreviate then truncate or hide unnecessary parts and summarize them"): the short names go first, then a group folds to one row of pips, a pip a reading in its own green, amber or red beside the worst one's number; groups fold from the bottom, and with no room for a row only the pace is left.
     if (stats && (!seats || side === tvWindow().raxLocalSlots.at(-1))) {
       const { unit } = hud, at = camera || me;
-      const rows = [];
-      const header = name => rows.push(name);
-      const shortCount = n => n >= 10000 ? (n/1000).toFixed(1)+'k' : String(n);
-      rows.push(`under 60\t${Math.floor(below60Ms / 1000)}s`, `quality\t${Math.round(worldScale * 100)}%`);
-      rows.push({ label: 'tri', value: lensFull, text: `${Math.round(lensFull * 100)}%` });
+      const GOOD = 0x77dda2, WARN = 0xffcf69, BAD = 0xff8580, WELL = 0x1c2633, DIM = 0x8796a8, VALUE = 0xd9eef5;
+      const grade = v => v < .6 ? GOOD : v < .85 ? WARN : BAD; // (a reading's own colour: how near its limit it runs)
+      const shortCount = n => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+      const signed = (n, d = 1) => (n >= 0 ? '+' : '') + n.toFixed(d);
+      const groups = [], group = name => { groups.push({ name, ink: chartInk.get(name), rows: [] }); return groups.at(-1).rows; };
+      const frame = group('frame'), under = Math.floor(below60Ms / 1000);
+      frame.push({ icon: 'clock', label: 'u60', value: Math.min(1, under / 60), text: under + 's', ink: under ? grade(.6 + under / 150) : GOOD });
+      frame.push({ icon: 'grid', label: 'qual', value: worldScale, text: Math.round(worldScale * 100) + '%', ink: grade(1.45 - worldScale) });
+      frame.push({ icon: 'tri', label: 'tri', value: lensFull, text: Math.round(lensFull * 100) + '%', ink: grade(lensFull) });
       const last = host.frameGeometry;
-      if (last) rows.push(`world tris\t${shortCount(last.world)}`, `HUD tris\t${shortCount(last.hud)}`, `HUD lines\t${shortCount(last.strokes)}`);
+      // (World, HUD and line triangles are one bar in three parts, and their sum.)
+      if (last) frame.push({ icon: 'box', label: 'geo', parts: [[last.world, 0x8fb8ff], [last.hud, 0xd3b4ff], [last.strokes, 0xffc77e]], text: shortCount(last.world + last.hud + last.strokes), ink: chartInk.get('frame') });
       if (seats) {
-        header('link');
+        const link = group('link');
         for (const [index, data] of seats.entries()) {
           if (!data) continue;
-          const who = 'P' + (index + 1);
-          rows.push(who + ' ' + (data.link?.label || 'offline') + ' ' + Math.round(data.quality * 100) + '%');
-          if (data.physics) rows.push(who + ' ' + (data.physics.grounded ? 'ground ' : 'air ') + data.physics.speed.toFixed(1) + 'm/s');
+          link.push({ icon: 'echo', label: 'P' + (index + 1), value: data.quality, text: Math.round(data.quality * 100) + '%', ink: grade(1.45 - data.quality) });
+          if (data.physics) link.push({ icon: data.physics.grounded ? 'ground' : 'air', label: 'P' + (index + 1), value: Math.min(1, data.physics.speed / 12), text: data.physics.speed.toFixed(1) });
         }
       } else if (topConnection?.snapshotAge != null) {
-        header('link');
-        rows.push(`echo jitter\t${Math.round(topConnection.jitter)}ms`, `update jitter\t${Math.round(topConnection.arrivalJitter)}ms`,
-          `last update\t${Math.round(topConnection.snapshotAge)}ms`, `queued\t${topConnection.queued}B`);
+        const link = group('link'), ms = (icon, label, n, full) => link.push({ icon, label, value: Math.min(1, n / full), text: Math.round(n) + 'ms', ink: grade(n / full) });
+        ms('echo', 'echo', topConnection.jitter, 60);
+        ms('wave', 'jit', topConnection.arrivalJitter, 60);
+        ms('age', 'age', topConnection.snapshotAge, 250);
+        link.push({ icon: 'queue', label: 'que', value: Math.min(1, topConnection.queued / 8192), text: shortCount(topConnection.queued), ink: grade(topConnection.queued / 8192) });
       }
-      if (debugRate !== null || (physicsDebug && !seats)) header('motion');
-      if (debugRate !== null) rows.push(`sim\t${debugRate}x`);
-      if (physicsDebug && !seats) {
-        const { grounded, speed, vy, hop } = physicsDebug;
-        rows.push(`${grounded ? 'ground' : 'air'}\t${speed.toFixed(1)}m/s`, `vert\t${vy.toFixed(1)}m/s`);
-        if (hop) rows.push(`hop\t${hop.steps} ticks`, `gain\t${hop.gain >= 0 ? '+' : ''}${hop.gain.toFixed(2)}m/s`);
+      if (debugRate !== null || (physicsDebug && !seats)) {
+        const motion = group('motion');
+        if (debugRate !== null) motion.push({ icon: 'fast', label: 'sim', text: debugRate + 'x' });
+        if (physicsDebug && !seats) {
+          const { grounded, speed, vy, hop } = physicsDebug;
+          motion.push({ icon: grounded ? 'ground' : 'air', label: 'spd', value: Math.min(1, speed / 12), text: speed.toFixed(1) });
+          motion.push({ icon: vy < 0 ? 's' : 'n', label: 'vert', swing: Math.max(-1, Math.min(1, vy / 10)), text: signed(vy) });
+          if (hop) motion.push({ icon: 'hop', label: 'hop', text: hop.steps + 't' }, { icon: 'plus', label: 'gain', swing: Math.max(-1, Math.min(1, hop.gain / 2)), text: signed(hop.gain, 2) });
+        }
       }
       if (weather && at) {
-        header('air');
         const air = airAt(weather, at.x + (place?.x || 0), at.y, at.z + (place?.z || 0), Date.now() / 1000, { day: sun(phase()) });
-        const bearing = (Math.round(Math.atan2(air.x, air.z) / (Math.PI / 4)) + 8) % 8;
-        const compass = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'][bearing];
-        rows.push(`wind\t${compass} ${Math.hypot(air.x, air.z).toFixed(1)}`, `lift\t${air.y.toFixed(1)}`);
+        const compass = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'][(Math.round(Math.atan2(air.x, air.z) / (Math.PI / 4)) + 8) % 8];
+        const wind = Math.hypot(air.x, air.z);
+        // (The wind's mark is an arrow the way it blows.)
+        group('air').push({ icon: compass, label: compass, value: Math.min(1, wind / 10), text: wind.toFixed(1) },
+          { icon: air.y < 0 ? 's' : 'n', label: 'lift', swing: Math.max(-1, Math.min(1, air.y / 4)), text: signed(air.y) });
       }
-      // 📐 (It ends over the controls. In a short window it ran down on to the legend's top rows; the room it is given is now only as far as the legend's top where the two share a column, and it leaves out the rows, and then the graph, that will not fit there.)
-      const legendBox = cornerHint?.box, under = legendBox && legendBox.x + legendBox.w > W - (frameChart.width + 12) * unit ? legendBox.y - 2 * unit : H;
-      // The same widget as every AC piece's (frame-chart.mjs), in hud units.
-      let fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit, margin:hud.safeX / unit });
+      // 📐 (It ends over the controls: the room it is given is only as far as the legend's top where the two share a column.)
+      const legendBox = cornerHint?.box, sw = Math.floor(W / unit), margin = Math.floor(hud.safeX / unit), top0 = Math.ceil(chartTop / unit);
+      const WIDE = 62, MID = 44, PAD = 2, HEAD = 10, ROW = 9;
+      const room = sw - 2 * margin;
+      const width = Math.max(Math.min(room, 22), Math.min(room >= 240 ? WIDE : MID, room)); // (the short names only where the window is wide enough to spare them)
+      const names = width >= WIDE, bars = width >= 34, spark = width >= 30;
+      const floor = (legendBox && legendBox.x + legendBox.w > W - (width + 12) * unit ? legendBox.y - 2 * unit : H) / unit - top0 - margin;
       if (stallNote) {
-        header('stall');
+        const stall = group('stall'), wide = width - 2 * PAD - 7;
         let line = '';
         for (const word of stallNote.split(' ')) {
-          if (line && smallWidth(line + ' ' + word) > fit.width - 6) {
-            rows.push(line);
-            line = '';
-          }
+          if (line && smallWidth(line + ' ' + word) > wide) { stall.push({ words: line }); line = ''; }
           line += (line ? ' ' : '') + word;
         }
-        rows.push(line);
-        fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit, margin:hud.safeX / unit });
+        stall.push({ words: line });
+        stall[0].icon = 'bang';
+        for (const row of stall) row.ink = BAD;
       }
-      if (chartInk.has(fit.rows.at(-1))) { fit.rows.pop(); fit.height -= 10; }
-      const left = fit.left * unit - W / 2, top = H / 2 - fit.top * unit;
-      const bands = [{ y: 0, ink: chartInk.get('frame') }];
+      // (Fold from the bottom until it fits; then leave the last groups out.)
+      const tall = () => HEAD + groups.reduce((sum, g) => sum + (g.gone ? 0 : g.folded ? ROW : g.rows.length * ROW), 0);
+      for (let i = groups.length - 1; i >= 0 && (tall() > floor || !bars); i--) groups[i].folded = true;
+      for (let i = groups.length - 1; i >= 0 && tall() > floor; i--) groups[i].gone = true;
+      const shown = groups.filter(g => !g.gone), height = tall();
+      const leftU = Math.max(0, sw - width - margin), topU = Math.max(0, Math.min(top0, H / unit - height));
+      const left = leftU * unit - W / 2, top = H / 2 - topU * unit;
+      const fps = frameChart.fps;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
-        let groupInk = chartInk.get('frame');
-        frameChart.draw({
-          box: (x, y, w, h, color, layer) => layer && rect(left + x * unit, top - (y + h) * unit, (4 - layer) * 0.000001, w * unit, h * unit, color),
-          text: (line, x, y, color) => {
-            const baseline = top - (y + 1) * unit;
-            if (chartInk.has(line)) {
-              groupInk=chartInk.get(line);
-              bands.push({ y: y - 1, ink: groupInk });
-              const w=smallWidth(line);
-              shadowed(small,line,left+(x+w/2)*unit,baseline,unit,groupInk);
-              rect(left+(x+w+3)*unit,baseline-3*unit,.000001,(fit.width-2*x-w-3)*unit,unit,0x364455);
-              return;
+        const box = (x, y, w, h, color, z = 2) => w > 0 && h > 0 && rect(left + x * unit, top - (y + h) * unit, z * 0.000001, w * unit, h * unit, color);
+        const text = (line, x, y, color) => shadowed(small, line, left + (x + smallWidth(line) / 2) * unit, top - (y + 1) * unit, unit, color);
+        const mark = (name, x, y, color) => (CHART_MARKS[name] || CHART_MARKS.box).forEach((row, r) => {
+          for (let c = 0; c < row.length; c++) if (row[c] === '#') { box(x + c + 1, y + r + 1, 1, 1, INK, 3); box(x + c, y + r, 1, 1, color, 1); }
+        });
+        // The head: the pace, and the last frames beside it, a column each, the line across at 60 a second.
+        const pace = fps ? String(fps) : '--', paceW = smallWidth(pace);
+        text(pace, PAD, 1, frameChart.ink);
+        const gone = groups.length - shown.length, more = gone ? '+' + gone : '', moreW = more ? smallWidth(more) + 2 : 0; // (groups left out for want of room, counted)
+        if (more) text(more, width - PAD - moreW + 2, 1, DIM);
+        const gx = PAD + paceW + 3, gw = width - PAD - moreW - gx, gh = 7;
+        if (spark && gw >= 6) {
+          const high = ms => Math.min(gh, Math.max(1, Math.round(ms / 33.4 * 4)));
+          box(gx, 1, gw, gh, WELL, 4);
+          box(gx, 1 + gh - high(1000 / 60), gw, 1, 0x3b4d63, 3);
+          frameChart.spark(gw, (i, ms, ink) => box(gx + i, 1 + gh - high(ms), 1, high(ms), ink, 2));
+        }
+        let y = HEAD;
+        const valueW = Math.max(12, ...shown.flatMap(g => g.rows.map(r => r.text ? smallWidth(r.text) : 0)));
+        for (const g of shown) {
+          g.y = y;
+          if (g.folded) {
+            // One row for the group: a pip a reading, and the worst one's number.
+            const rank = r => r.ink === BAD ? 2 : r.ink === WARN ? 1 : 0, worst = g.rows.reduce((w, r) => rank(r) > rank(w) ? r : w, g.rows[0]);
+            mark(worst.icon || 'box', PAD, y + 2, g.ink);
+            const label = worst.text || '', labelW = label ? smallWidth(label) : 0, pipsEnd = width - PAD - (labelW ? labelW + 2 : 0);
+            let px = PAD + 7;
+            for (const r of g.rows) { if (px + 3 > pipsEnd) break; box(px + 1, y + 4, 3, 3, INK, 3); box(px, y + 3, 3, 3, r.ink ?? g.ink, 1); px += 4; }
+            if (label) text(label, width - PAD - labelW, y, worst.ink ?? VALUE);
+            y += ROW;
+            continue;
+          }
+          for (const r of g.rows) {
+            if (r.icon) mark(r.icon, PAD, y + 2, r.words ? r.ink : g.ink);
+            if (r.words) { text(r.words, PAD + 7, y, 0xffd9c2); y += ROW; continue; }
+            let x = PAD + 7;
+            if (names) { text(r.label, x, y, g.ink); x += 18; }
+            const tw = smallWidth(r.text), bx = x, bw = width - PAD - valueW - 2 - bx;
+            text(r.text, width - PAD - tw, y, r.ink && r.ink !== GOOD ? r.ink : VALUE);
+            if (bars && bw >= 5 && (r.value != null || r.swing != null || r.parts)) {
+              box(bx, y + 3, bw, 3, WELL, 3);
+              if (r.parts) {
+                // (Parts of a whole, each at least a column when it is there.)
+                const sum = r.parts.reduce((n, [v]) => n + v, 0) || 1;
+                let px = bx;
+                for (const [v, color] of r.parts) { const w = v ? Math.max(1, Math.min(bx + bw - px, Math.round(v / sum * bw))) : 0; box(px, y + 3, w, 3, color, 2); px += w; }
+              } else if (r.swing != null) {
+                // (A reading either side of nothing: from the middle out, a tick at the middle.)
+                const mid = bx + Math.floor(bw / 2), w = Math.round(Math.abs(r.swing) * Math.floor(bw / 2));
+                box(r.swing < 0 ? mid - w : mid + 1, y + 3, w, 3, r.swing < 0 ? 0xffa4ae : g.ink, 2);
+                box(mid, y + 2, 1, 5, DIM, 1);
+              } else if (r.value > 0) box(bx, y + 3, Math.max(1, Math.round(Math.min(1, r.value) * bw)), 3, r.ink ?? g.ink, 2);
             }
-            const tab = line.indexOf('\t');
-            if (tab < 0) return shadowed(small,line, left + (x + smallWidth(line) / 2) * unit, baseline, unit, color);
-            let label = line.slice(0, tab);
-            const value = line.slice(tab + 1), width = smallWidth(value);
-            const right = fit.width - x;
-            while (label && x + smallWidth(label) + 2 > right - width) label = label.slice(0, -1);
-            if (label) shadowed(small,label, left + (x + smallWidth(label) / 2) * unit, baseline, unit, groupInk);
-            shadowed(small,value, left + (right - width / 2) * unit, baseline, unit, 0xc9e9f1);
-          },
-        }, rows, fit);
-      });
-      const backing = model(({ rect }) => {
-        for (const [i, band] of bands.entries()) {
-          const bottom = bands[i + 1]?.y ?? fit.height;
-          rect(-left-fit.width*unit, top-bottom*unit, .09, fit.width*unit, (bottom-band.y)*unit, blendInk(plateBase, band.ink, .34));
+            y += ROW;
+          }
         }
       });
-      hudPack.claim('debug-chart', { x: fit.left*unit, y: fit.top*unit, w: fit.width*unit, h: fit.height*unit });
+      const backing = model(({ rect }) => {
+        const band = (y0, y1, ink) => rect(-left - width * unit, top - y1 * unit, .09, width * unit, (y1 - y0) * unit, blendInk(plateBase, ink, .34));
+        band(0, shown[0]?.y ?? height, chartInk.get('frame'));
+        for (const [i, g] of shown.entries()) band(g.y, shown[i + 1]?.y ?? height, g.ink);
+      });
+      hudPack.claim('debug-chart', { x: leftU * unit, y: topU * unit, w: width * unit, h: height * unit });
       projector.overlay(backing, W, H, true, .25);
       projector.overlay(m, W, H);
 
