@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-29",
+  "updated": "2026-12-05",
   "opportunities": [
     {
       "id": "interplay-2027",
@@ -2374,6 +2374,1115 @@
       "source": "https://xcoax.org/",
       "checked": "2026-11-29",
       "published": "2026-11-29"
+    },
+    {
+      "id": "node-whatif-residency-2027",
+      "title": "NODE Foundation — WHATIF Residency (NODE Studio, New York)",
+      "kind": "Residency",
+      "disciplines": [
+        "Digital art",
+        "Creative coding",
+        "Research"
+      ],
+      "summary": "A five-month residency for pursuing one “burning question” through digital art and technology, with a workspace and technical support at NODE Studio.",
+      "location": "New York, NY",
+      "remote": false,
+      "dates": "Five months; start dates not stated",
+      "deadline": {
+        "date": "2026-12-10",
+        "at": null,
+        "note": "Date as published; time zone not stated"
+      },
+      "support": {
+        "paid": true,
+        "text": "$25,000",
+        "detail": "$5,000 a month for five months, plus workspace and technical support. No housing, relocation or visa help."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Applicants must be 18 or older; the call lists further exclusions. Whether residents must be present in New York is not stated."
+      },
+      "requirements": "An application form and a five-minute video.",
+      "terms": "Not stated in the call.",
+      "source": "https://nodefoundation.com/program/whatif",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "mozilla-fellowship-2027",
+      "title": "Mozilla Foundation — 2027 Fellowships (Letter of Intent)",
+      "kind": "Fellowship",
+      "disciplines": [
+        "Open source",
+        "Research"
+      ],
+      "summary": "Ten twelve-month fellowships across an Embedded and an Independent track. The main review happens at the Letter of Intent stage; a small shortlist is invited to a full application.",
+      "location": "International",
+      "remote": true,
+      "dates": "June 1, 2027 – May 2028",
+      "deadline": {
+        "date": "2026-12-17",
+        "at": "2026-12-17T23:59:00-08:00",
+        "note": "Letter of Intent; 11:59 PM Pacific (UTC−8). No extensions"
+      },
+      "support": {
+        "paid": true,
+        "text": "Up to $125,000",
+        "detail": "Up to $125,000 per fellow over twelve months."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "See the full RFP for focus areas, tracks and host organizations."
+      },
+      "requirements": "A Letter of Intent through Mozilla's online form. Full applications are by invitation on February 16, 2027 and due March 12, 2027.",
+      "terms": "Final applicants are notified April 30, 2027.",
+      "source": "https://www.mozillafoundation.org/en/what-we-do/grantmaking/fellowship/2027-call-for-applications/",
+      "sources": [
+        "https://www.mozillafoundation.org/en/what-we-do/grantmaking/fellowship/2027-call-for-applications/faqs/"
+      ],
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "ren-air-2026-27",
+      "title": "ren AiR 2026–27 (remote)",
+      "kind": "Residency",
+      "disciplines": [
+        "Digital art",
+        "Moving image"
+      ],
+      "summary": "A remote residency in which artists document their process on ren. Categories include craft and painting or illustration alongside digital work.",
+      "location": "Online",
+      "remote": true,
+      "dates": "2026–27 season",
+      "deadline": {
+        "date": "2026-12-31",
+        "at": null,
+        "note": "Date as published; time zone not stated"
+      },
+      "support": {
+        "paid": true,
+        "text": "$2,000–5,000 awards",
+        "detail": "Four $5,000 jury awards and eight $2,000 community awards."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Eligibility limits are not stated on the page we read."
+      },
+      "requirements": "Application through ren.",
+      "terms": "Rights terms were not confirmed; read them before applying.",
+      "source": "https://www.ren.global/air",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "nlnet-2027-01",
+      "title": "NLnet — January 2027 call",
+      "kind": "Grant",
+      "disciplines": [
+        "Open source",
+        "Research"
+      ],
+      "summary": "R&D grants for free and open-source software, open hardware, standards and other building blocks of an open internet stack.",
+      "location": "Remote",
+      "remote": true,
+      "dates": "Projects begin after selection",
+      "deadline": {
+        "date": "2027-01-03",
+        "at": "2027-01-03T12:00:00+01:00",
+        "note": "12:00 noon CET"
+      },
+      "support": {
+        "paid": true,
+        "text": "€5,000–€50,000",
+        "detail": "First-grant range as listed for the previous call; confirm on the call page."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Open to anyone, but projects need a strong European dimension."
+      },
+      "requirements": "A proposal through nlnet.nl/propose. All outcomes must be published under recognised open licences.",
+      "terms": "NLnet published a stricter generative-AI policy on October 20, 2026; read it before writing.",
+      "source": "https://nlnet.nl/news/2026/20261103-call.html",
+      "sources": [
+        "https://nlnet.nl/propose/"
+      ],
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "stereolux-arts-technologies-ecologies-2027",
+      "title": "Stereolux × Institute for Future Technologies — Arts · Technologies · Écologies (Nantes)",
+      "kind": "Residency",
+      "disciplines": [
+        "Digital art",
+        "Creative coding",
+        "Research"
+      ],
+      "summary": "A residency for work in any medium that questions digital technology against ecology, with a 100 m² workspace and fab-lab access.",
+      "location": "Nantes, France",
+      "remote": false,
+      "dates": "June 2–18, 2027",
+      "deadline": {
+        "date": "2027-01-08",
+        "at": "2027-01-08T23:59:00+01:00",
+        "note": "23:59, France"
+      },
+      "support": {
+        "paid": true,
+        "text": "€7,000 + housing",
+        "detail": "€7,000 covering fees and production, plus housing, workspace and fab lab."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Open to all artists as published; the full PDF, including dossier language and any nationality limits, was not read."
+      },
+      "requirements": "See the call PDF.",
+      "terms": "Not stated in the call.",
+      "source": "https://stereolux.org/magazine/appel-candidatures",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "ligeti-zentrum-residency-2027",
+      "title": "ligeti zentrum — Artists and Scientists in Residence 2027 (Hamburg)",
+      "kind": "Residency",
+      "disciplines": [
+        "Sound",
+        "Research",
+        "Creative coding"
+      ],
+      "summary": "A three-month residency answering one of four lab briefs. One brief is a swarm of 16 wireless Raspberry Pi speakers with synchronised multichannel streaming.",
+      "location": "Hamburg, Germany",
+      "remote": false,
+      "dates": "April–June 2027",
+      "deadline": {
+        "date": "2027-01-10",
+        "at": null,
+        "note": "Date as published; listings give midnight CET, unconfirmed"
+      },
+      "support": {
+        "paid": true,
+        "text": "Stipend + accommodation (unconfirmed)",
+        "detail": "Listings report €1,200 a month net plus accommodation; the amount was not confirmed on the organizer's page."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Individuals only."
+      },
+      "requirements": "A proposal for one of the four briefs. An information call runs December 9 at 10:00 CET.",
+      "terms": "Not stated in the call.",
+      "source": "https://ligeti-zentrum.de/residency-2027/",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "cini-dair-2027",
+      "title": "Fondazione Giorgio Cini — D.A.I.R. Digital Artist in Residence (Venice)",
+      "kind": "Residency",
+      "disciplines": [
+        "Digital art",
+        "Research",
+        "Creative coding"
+      ],
+      "summary": "Two one-month residencies for the creative reuse of the foundation's digitised collections, with access to its labs.",
+      "location": "Venice, Italy",
+      "remote": false,
+      "dates": "One month between February 15 and December 10, 2027",
+      "deadline": {
+        "date": "2027-01-10",
+        "at": null,
+        "note": "Date as published; time zone not stated"
+      },
+      "support": {
+        "paid": false,
+        "text": "Accommodation",
+        "detail": "Accommodation and lab access for one month. No stipend seen; travel support not confirmed."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "All nationalities."
+      },
+      "requirements": "An abstract of up to 1,500 characters, with the materials listed in the call.",
+      "terms": "Not stated in the call.",
+      "source": "https://www.cini.it/wp-content/uploads/2026/11/20261116-BandoDAIR_2027-eng.pdf",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "newberry-artists-in-residence-2027",
+      "title": "Newberry Library — Artists-in-Residence 2027–28 (Chicago)",
+      "kind": "Residency",
+      "disciplines": [
+        "Research"
+      ],
+      "summary": "A one-month residency for an artistic project that needs research in the Newberry's collections.",
+      "location": "Chicago, IL",
+      "remote": false,
+      "dates": "One month in 2027–28",
+      "deadline": {
+        "date": "2027-01-15",
+        "at": null,
+        "note": "Date as published; time not stated"
+      },
+      "support": {
+        "paid": true,
+        "text": "$3,000",
+        "detail": "$3,000 stipend and research space. No housing."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "No residency restrictions; citizenship is not a factor."
+      },
+      "requirements": "A project that depends on the Newberry collection; see the call for materials.",
+      "terms": "Not stated in the call.",
+      "source": "https://www.newberry.org/research/fellowships/artists-in-residence",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "folger-artistic-research-2027",
+      "title": "Folger Institute — Artistic Research Fellowships 2027–28",
+      "kind": "Fellowship",
+      "disciplines": [
+        "Research",
+        "Performance"
+      ],
+      "summary": "One to three months of primary research on the early modern world (about 1400–1800) for artists, on site or virtual.",
+      "location": "Washington, DC, or virtual",
+      "remote": true,
+      "dates": "One to three months in 2027–28",
+      "deadline": {
+        "date": "2027-01-15",
+        "at": "2027-01-15T23:59:00-05:00",
+        "note": "11:59 PM Eastern"
+      },
+      "support": {
+        "paid": true,
+        "text": "$4,000–5,000 a month",
+        "detail": "$4,000 per virtual month or $5,000 per on-site month."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Citizenship rules were not confirmed; check the call."
+      },
+      "requirements": "See the fellowship page for application materials.",
+      "terms": "Not stated in the call.",
+      "source": "https://www.folger.edu/research/the-folger-institute/fellowships/apply-for-a-fellowship/artistic-research-fellowships/",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "arcan-dna-2027",
+      "title": "ARCAN — DNA 2027 Digital Arts Festival (Grenoble)",
+      "kind": "Open call",
+      "disciplines": [
+        "Digital art",
+        "Creative coding",
+        "Sound"
+      ],
+      "summary": "A call for works for a three-day digital arts festival; selected artists must be present for all three days.",
+      "location": "Grenoble, France",
+      "remote": false,
+      "dates": "May 21–23, 2027",
+      "deadline": {
+        "date": "2027-01-20",
+        "at": null,
+        "note": "Date as published; time zone not stated"
+      },
+      "support": {
+        "paid": true,
+        "text": "€1,000 per work",
+        "detail": "€1,000 per work, plus meals, travel and lodging; any travel cap was not confirmed."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Application language not confirmed."
+      },
+      "requirements": "See the call.",
+      "terms": "Presence on all three days is required.",
+      "source": "https://arcan.io/evenements/dna2027-appel/",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "witt-residency-2027-28",
+      "title": "Roman J. Witt Residency 2027–28 — U-M Stamps School + UMMA (Ann Arbor)",
+      "kind": "Residency",
+      "disciplines": [
+        "Digital art",
+        "Performance",
+        "Research"
+      ],
+      "summary": "A residency of up to twelve weeks for established artists and designers, with heavy student contact at the University of Michigan.",
+      "location": "Ann Arbor, MI",
+      "remote": false,
+      "dates": "Up to 12 weeks in 2027–28",
+      "deadline": {
+        "date": "2027-01-25",
+        "at": null,
+        "note": "Date as published; time not stated"
+      },
+      "support": {
+        "paid": true,
+        "text": "$20,000",
+        "detail": "$20,000 honorarium, housing, studio and up to $5,000 for materials."
+      },
+      "fee": {
+        "status": "paid",
+        "text": "$15 SlideRoom fee"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Established artists and designers."
+      },
+      "requirements": "A SlideRoom application.",
+      "terms": "Residents are expected to work closely with students.",
+      "source": "https://stamps.umich.edu/about/visiting/witt-residency-application",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "artificio-air-2027",
+      "title": "Artificio A.I.R. — Artificial Intelligence Residence (Cagliari)",
+      "kind": "Residency",
+      "disciplines": [
+        "Digital art",
+        "Creative coding"
+      ],
+      "summary": "A four-week residency for work that uses AI as a production tool, ending in an exhibition. Selection is rolling, so earlier applications are read first.",
+      "location": "Cagliari, Italy",
+      "remote": false,
+      "dates": "Four weeks",
+      "deadline": {
+        "date": "2027-01-30",
+        "at": "2027-01-30T23:59:00+01:00",
+        "note": "23:59 Italian time; rolling selection"
+      },
+      "support": {
+        "paid": true,
+        "text": "€2,400 + production",
+        "detail": "€2,400 for four weeks, up to €2,000 production, travel and lodging, and an exhibition."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Any nationality."
+      },
+      "requirements": "See the call.",
+      "terms": "Not stated in the call.",
+      "source": "https://artificio.opificioinnova.it/air/en.html",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "harvestworks-air-2027",
+      "title": "Harvestworks — 2027 Artists-in-Residence",
+      "kind": "Commission",
+      "disciplines": [
+        "Sound",
+        "Creative coding",
+        "Digital art"
+      ],
+      "summary": "Commissions for new technology-centred work; the call names custom-built instruments and multichannel audio.",
+      "location": "New York, NY",
+      "remote": false,
+      "dates": "2027",
+      "deadline": {
+        "date": "2027-01-30",
+        "at": null,
+        "note": "23:59 as published; time zone not stated"
+      },
+      "support": {
+        "paid": true,
+        "text": "$5,000",
+        "detail": "$5,000 commission: a $2,000 artist fee and $3,000 in lab time."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "US residents. Whether presence in New York is required is not stated."
+      },
+      "requirements": "See the call.",
+      "terms": "Not stated in the call.",
+      "source": "https://www.harvestworks.org/event/open-call-2027-artists-in-residence-program/",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "speculum-artium-2027",
+      "title": "Speculum Artium 2027 (Trbovlje)",
+      "kind": "Open call",
+      "disciplines": [
+        "Digital art",
+        "Sound",
+        "Performance"
+      ],
+      "summary": "A new-media festival call; artists may send up to three proposals.",
+      "location": "Trbovlje, Slovenia",
+      "remote": false,
+      "dates": "September 29 – October 2, 2027",
+      "deadline": {
+        "date": "2027-01-31",
+        "at": "2027-01-31T23:59:00+01:00",
+        "note": "23:59 CET"
+      },
+      "support": {
+        "paid": true,
+        "text": "Presentation funds",
+        "detail": "Presentation funds, with lodging, shipping and travel “where needed”; amounts not stated."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Worldwide."
+      },
+      "requirements": "Up to three proposals.",
+      "terms": "Not stated in the call.",
+      "source": "https://speculumartium.si/wp21/speculum-artium-2027-open-call-text/?lang=en",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "clyfford-still-institute-fellowship-2027",
+      "title": "Clyfford Still Museum — Institute Residential Fellowship 2027 (Denver)",
+      "kind": "Fellowship",
+      "disciplines": [
+        "Research"
+      ],
+      "summary": "Four month-long fellowships; studio-art fellows work from the museum's collection and archives.",
+      "location": "Denver, CO",
+      "remote": false,
+      "dates": "July 1–31, 2027",
+      "deadline": {
+        "date": "2027-02-01",
+        "at": null,
+        "note": "Date as published; time not stated"
+      },
+      "support": {
+        "paid": false,
+        "text": "Not confirmed",
+        "detail": "Stipend and housing were not confirmed on the page we read."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Eligibility not confirmed."
+      },
+      "requirements": "See the call. Virtual information sessions run December 15 and January 15.",
+      "terms": "Not stated in the call.",
+      "source": "https://clyffordstillmuseum.org/institute/institute-art/",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "rifs-planetary-transitions-2027",
+      "title": "Planetary Transitions 2027 — RIFS Potsdam, with DAAD Artists-in-Berlin",
+      "kind": "Residency",
+      "disciplines": [
+        "Research",
+        "Digital art",
+        "Sound"
+      ],
+      "summary": "A four- to six-month artist residency at a sustainability research institute; themes include digitalization and consumption.",
+      "location": "Potsdam, Germany",
+      "remote": false,
+      "dates": "Four to six months; start date not stated",
+      "deadline": {
+        "date": "2027-02-07",
+        "at": null,
+        "note": "Date as published; time not stated"
+      },
+      "support": {
+        "paid": true,
+        "text": "€2,500 a month",
+        "detail": "€2,500 a month, a travel lump sum and up to €5,000 housing support."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "Any field, all nationalities."
+      },
+      "requirements": "See the call.",
+      "terms": "Not stated in the call.",
+      "source": "https://www.rifs-potsdam.de/en/node/12558",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "nsf-pesose-2027-03",
+      "title": "NSF — Pathways to Enable Secure Open-Source Ecosystems (PESOSE)",
+      "kind": "Grant",
+      "disciplines": [
+        "Open source",
+        "Research"
+      ],
+      "summary": "Funding to grow managing organizations around existing open-source projects, in three tracks.",
+      "location": "United States",
+      "remote": false,
+      "dates": "Next date after this: September 7, 2027",
+      "deadline": {
+        "date": "2027-03-02",
+        "at": null,
+        "note": "Date as published by NSF"
+      },
+      "support": {
+        "paid": true,
+        "text": "Up to $300,000 (Track 1)",
+        "detail": "Track 1 up to $300,000, about 30 awards; Tracks 2 and 3 up to $1.5 million."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "US organizations; confirm which organization types qualify in the solicitation (NSF 26-506)."
+      },
+      "requirements": "A full NSF proposal.",
+      "terms": "Not stated in the call.",
+      "source": "https://www.nsf.gov/funding/opportunities/pesose-pathways-enable-secure-open-source-ecosystems",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "saari-residence-2028",
+      "title": "Saari Residence 2028 — Kone Foundation",
+      "kind": "Residency",
+      "disciplines": [
+        "Performance",
+        "Sound",
+        "Digital art",
+        "Research"
+      ],
+      "summary": "Two-month residencies with housing, workspace and a monthly grant; open to all disciplines, and to joint applications.",
+      "location": "Mynämäki, Finland",
+      "remote": false,
+      "dates": "2028",
+      "deadline": {
+        "date": "2027-03-31",
+        "at": "2027-03-31T16:00:00+03:00",
+        "note": "16:00 Finnish time; applications open March 1, 2027"
+      },
+      "support": {
+        "paid": true,
+        "text": "Monthly grant + housing",
+        "detail": "Housing, workspace and a monthly grant. The 2028 figure is not yet published."
+      },
+      "fee": {
+        "status": "unknown",
+        "text": "Application fee not stated"
+      },
+      "eligibility": {
+        "international": true,
+        "text": "All disciplines and nationalities."
+      },
+      "requirements": "Guidelines for 2028 were not yet published when checked.",
+      "terms": "Not stated in the call.",
+      "source": "https://koneensaatio.fi/en/saari-residence/residency-applicants/",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "met-emerging-technology-associate-2026",
+      "title": "The Metropolitan Museum of Art — Emerging Technology Associate",
+      "kind": "Job",
+      "disciplines": [
+        "Digital art",
+        "Creative coding"
+      ],
+      "summary": "A two-year, end-dated role combining design and software prototyping for museum technology pilots.",
+      "location": "New York, NY",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": null,
+      "support": {
+        "paid": true,
+        "text": "$95,000–105,000",
+        "detail": "Annual salary as posted."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "A Workday application.",
+      "terms": "Posted November 12, 2026. Closing date not stated on the posting.",
+      "source": "https://metmuseum.wd5.myworkdayjobs.com/en-US/metmuseumdirect/job/Emerging-Technology--Associate_JR-44222",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "unl-emerging-media-arts-video-interactive-2027",
+      "title": "University of Nebraska–Lincoln, Carson Center — Assistant Professor, Emerging Media Arts: Video & Interactive Media (tenure track)",
+      "kind": "Job",
+      "disciplines": [
+        "Moving image",
+        "Digital art",
+        "Creative coding"
+      ],
+      "summary": "Tenure-track line in video and interactive media at a center for emerging media arts.",
+      "location": "Lincoln, NE",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": {
+        "date": "2027-01-04",
+        "at": null,
+        "note": "Review begins January 4; open until filled"
+      },
+      "support": {
+        "paid": true,
+        "text": "Salary not listed",
+        "detail": "No salary range on the posting."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "Letter, CV, teaching philosophy, portfolio links and three references. A terminal degree, or a BA with five years of professional work.",
+      "terms": "Open until filled.",
+      "source": "https://employment.unl.edu/postings/103216",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "unl-music-technology-practice-2027",
+      "title": "University of Nebraska–Lincoln, Korff School of Music — Assistant Professor of Practice, Music Technology / Sound Engineering",
+      "kind": "Job",
+      "disciplines": [
+        "Sound"
+      ],
+      "summary": "Professor-of-practice line covering spatial audio and electronic production, with a strong studio and live-sound load.",
+      "location": "Lincoln, NE",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": {
+        "date": "2027-01-04",
+        "at": null,
+        "note": "Review begins January 4; open until filled"
+      },
+      "support": {
+        "paid": true,
+        "text": "Salary not listed",
+        "detail": "No salary range on the posting."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "Letter, CV and three reference contacts. The degree requirement was not confirmed.",
+      "terms": "Open until filled.",
+      "source": "https://employment.unl.edu/postings/103095",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "uw-interaction-design-ai-teaching-professor-2027",
+      "title": "University of Washington, Division of Design — Assistant Teaching Professor, Interaction Design (AI focus)",
+      "kind": "Job",
+      "disciplines": [
+        "Creative coding",
+        "Digital art",
+        "Research"
+      ],
+      "summary": "Teaching-track line shaping how AI is taught in an interaction design program; six courses a year.",
+      "location": "Seattle, WA",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": {
+        "date": "2027-01-15",
+        "at": null,
+        "note": "Priority date; open until filled"
+      },
+      "support": {
+        "paid": true,
+        "text": "$9,000–10,000 a month",
+        "detail": "Nine-month appointment."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "Cover letter (three pages), CV, teaching statement with evidence, 10–15 work samples and student work. A master's degree plus two years' experience.",
+      "terms": "Open until filled.",
+      "source": "https://apply.interfolio.com/196779",
+      "sources": [
+        "https://jobs.chronicle.com/job/38073245/"
+      ],
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "alfred-electronic-art-time-based-media-2027",
+      "title": "Alfred University, School of Art & Design — Assistant Professor, Electronic Art & Time-Based Media (tenure track)",
+      "kind": "Job",
+      "disciplines": [
+        "Sound",
+        "Moving image",
+        "Digital art"
+      ],
+      "summary": "Tenure-track line in video and sonic art, in a program built around artist-made sound and imaging systems.",
+      "location": "Alfred, NY",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": null,
+      "support": {
+        "paid": true,
+        "text": "$62,354–65,158",
+        "detail": "Annual salary as posted."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "MFA required. Full materials list not read.",
+      "terms": "Closing date not confirmed on the posting.",
+      "source": "https://alfreduniversity.applytojob.com/apply/0qKS470tyO/Assistant-Professor-Of-Electronic-Art-Time-Based-Media",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "ucdavis-california-studio-teaching-residency-2027",
+      "title": "UC Davis — Manetti Shrem California Studio, Teaching Artist Residency (Fall 2027 / Spring 2028)",
+      "kind": "Job",
+      "disciplines": [
+        "Digital art",
+        "Performance",
+        "Research"
+      ],
+      "summary": "A paid one-quarter teaching residency for a practicing artist.",
+      "location": "Davis, CA",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": {
+        "date": "2027-01-26",
+        "at": null,
+        "note": "Initial review January 26; final date February 12"
+      },
+      "support": {
+        "paid": true,
+        "text": "About $31,500",
+        "detail": "One quarter, plus travel and enrichment funds."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "Resume, cover letter, 18 or more images, creative, teaching and DEI statements, two course outlines and three references. MFA or equivalent.",
+      "terms": "One academic quarter.",
+      "source": "https://recruit.ucdavis.edu/JPF08014",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "ucsc-creative-technologies-lecturer-pool-2027",
+      "title": "UC Santa Cruz — Creative Technologies Lecturer Pool",
+      "kind": "Job",
+      "disciplines": [
+        "Creative coding",
+        "Sound",
+        "Games"
+      ],
+      "summary": "A lecturer pool for an online major: creative coding, sound synthesis and playable media.",
+      "location": "Online",
+      "remote": true,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": {
+        "date": "2027-08-06",
+        "at": null,
+        "note": "Pool open through August 6, 2027",
+        "rolling": true
+      },
+      "support": {
+        "paid": true,
+        "text": "$8,872–12,650 a course",
+        "detail": "Per five-credit course."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "An AP Recruit application. MFA or two years of creative work.",
+      "terms": "Appointments are made from the pool as courses need staffing.",
+      "source": "https://recruit.ucsc.edu/JPF02098",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "stripe-creative-engineer-creative-lab-2026",
+      "title": "Stripe — Creative Engineer, Stripe Creative Lab",
+      "kind": "Job",
+      "disciplines": [
+        "Creative coding",
+        "Digital art",
+        "Games"
+      ],
+      "summary": "Builds experimental websites, realtime graphics, creative tools and installations in a small creative lab; six or more years' experience.",
+      "location": "Remote (US/Canada) or New York",
+      "remote": true,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": null,
+      "support": {
+        "paid": true,
+        "text": "$173,000–259,600",
+        "detail": "Base range as posted, plus equity."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "Resume, cover letter, role questions and a portfolio.",
+      "terms": "Posted October 27, 2026. No closing date on the posting.",
+      "source": "https://stripe.com/careers/listing/creative-engineer-stripe-creative-lab/8283782",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "openai-builder-education-lead-2026",
+      "title": "OpenAI — Builder Education Lead",
+      "kind": "Job",
+      "disciplines": [
+        "Creative coding",
+        "Research"
+      ],
+      "summary": "A hands-on technical educator writing lessons, labs and examples for people building with the platform.",
+      "location": "San Francisco, CA",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": null,
+      "support": {
+        "paid": true,
+        "text": "$207,000–230,000",
+        "detail": "Base range as posted, plus equity."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "An Ashby application.",
+      "terms": "Posted November 17, 2026.",
+      "source": "https://jobs.ashbyhq.com/openai/d6fac6f4-0b96-4c09-9349-9b7fc99a6547",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "openai-creative-prototyper-2026",
+      "title": "OpenAI — Creative Prototyper, Business Marketing",
+      "kind": "Job",
+      "disciplines": [
+        "Creative coding",
+        "Digital art"
+      ],
+      "summary": "Builds interactive prototypes and creative tools for marketing; asks for ten or more years of such work.",
+      "location": "San Francisco, CA (hybrid)",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": null,
+      "support": {
+        "paid": true,
+        "text": "$223,000–247,000",
+        "detail": "Base range as posted, plus equity."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "A portfolio.",
+      "terms": "Hybrid, three days a week in the office.",
+      "source": "https://jobs.ashbyhq.com/openai/2f98ffeb-de34-48c5-845b-dacd69827da6",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "black-forest-labs-creative-technologist-2026",
+      "title": "Black Forest Labs — Creative Technologist",
+      "kind": "Job",
+      "disciplines": [
+        "Digital art",
+        "Creative coding",
+        "Moving image"
+      ],
+      "summary": "A creative technologist on the marketing team of an image-model company.",
+      "location": "San Francisco, CA, or Freiburg, Germany",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": null,
+      "support": {
+        "paid": true,
+        "text": "$220,000–320,000",
+        "detail": "Base range as posted, plus equity."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "A portfolio.",
+      "terms": "On site.",
+      "source": "https://jobs.ashbyhq.com/black-forest-labs/7f3983ee-a0a5-4729-a392-e8def4e64cb7",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "hinge-futures-creative-technologist-2026",
+      "title": "Hinge — Creative Technologist, Hinge Futures",
+      "kind": "Job",
+      "disciplines": [
+        "Creative coding",
+        "Digital art"
+      ],
+      "summary": "A prototyping role on a small R&D team; three to five or more years' experience.",
+      "location": "New York, NY",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": null,
+      "support": {
+        "paid": true,
+        "text": "$167,475–234,150",
+        "detail": "Base range as posted."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "A portfolio of built things.",
+      "terms": "No closing date on the posting.",
+      "source": "https://jobs.lever.co/matchgroup/c5aa29ad-57f2-4e80-a625-efbb9e24bd26",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
+    },
+    {
+      "id": "breakfast-senior-software-engineer-2026",
+      "title": "BREAKFAST — Senior Software Engineer",
+      "kind": "Job",
+      "disciplines": [
+        "Creative coding",
+        "Digital art"
+      ],
+      "summary": "Software for large motorised artworks driven by live data, at a kinetic-art studio.",
+      "location": "Brooklyn, NY",
+      "remote": false,
+      "dates": "Open posting, read December 5, 2026",
+      "deadline": null,
+      "support": {
+        "paid": true,
+        "text": "$170,000–200,000",
+        "detail": "Salary as posted, plus profit share."
+      },
+      "fee": {
+        "status": "free",
+        "text": "No application fee"
+      },
+      "eligibility": {
+        "international": false,
+        "text": "Work authorization or employer sponsorship; check the posting."
+      },
+      "requirements": "See the posting.",
+      "terms": "On site at the Brooklyn Navy Yard.",
+      "source": "https://theartistbreakfast.com/jobs",
+      "checked": "2026-12-05",
+      "published": "2026-12-05"
     }
   ]
 }
