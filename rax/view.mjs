@@ -8014,7 +8014,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const labelW = compact ? smallSpanWidth(label, unit) : normalW;
       const belowClock = labelW > available && clockBox ? clockBox.h + 2 * unit : 0;
       const hintOffset = labelW ? labelW + 4 * unit : 0;
-      const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : freeCursor ? '{esc} to prompt' : '{esc} to tap', THEME.dim);
+      const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : '{esc} to prompt', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
       const sameLine = hintOffset + hintW <= (belowClock ? W - 2 * safeX : available);
       const wrapGap = hintW && !sameLine ? 3 * unit : 0; // (the hint on a row of its own stands clear of the place's numbers)
