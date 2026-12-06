@@ -1,0 +1,662 @@
+% !TEX program = xelatex
+% Rax inputs and outputs: a single-sheet poster (36 x 24 in, landscape).
+% Every binding, message type, route and number on this sheet was read from
+% rax/ at origin/main 76325659c5 (2026-12-06). See notes.md for the file list.
+\documentclass[10pt]{article}
+\usepackage[paperwidth=36in,paperheight=24in,margin=0in]{geometry}
+
+% === FONTS (house: Latin Modern; YWFT Processing Bold for the title only) ===
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Latin Modern Sans}[
+  Extension=.otf,
+  UprightFont=lmsans10-regular,
+  BoldFont=lmsans10-bold,
+  ItalicFont=lmsans10-oblique,
+  BoldItalicFont=lmsans10-boldoblique,
+]
+\setsansfont{Latin Modern Sans}[
+  Extension=.otf,
+  UprightFont=lmsans10-regular,
+  BoldFont=lmsans10-bold,
+  ItalicFont=lmsans10-oblique,
+  BoldItalicFont=lmsans10-boldoblique,
+]
+\setmonofont{Latin Modern Mono}[
+  Extension=.otf,
+  UprightFont=lmmono10-regular,
+  ItalicFont=lmmono10-italic,
+  BoldFont=lmmonolt10-bold,
+  Scale=0.92,
+]
+\newfontfamily\acbold{ywft-processing-bold}[
+  Path=../../../system/public/type/webfonts/,
+  Extension=.ttf
+]
+
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\graphicspath{{./}{figures/}}
+\usepackage{alltt}
+\usepackage{tikz}
+\usetikzlibrary{calc, positioning, arrows.meta, shapes.geometric}
+% A block of flowing content, set in a box, then placed at (x, y) from the sheet's top left.
+\newsavebox{\blkbox}
+\newenvironment{blk}[3]{\gdef\blkx{#2}\gdef\blky{#3}\lrbox{\blkbox}\begin{minipage}[t]{#1}}{\end{minipage}\endlrbox}
+\AddToHook{env/blk/after}{\tikz[remember picture,overlay]\node[anchor=north west,inner sep=0pt,outer sep=0pt] at ([xshift=\blkx,yshift=-\blky]current page.north west){\usebox{\blkbox}};}
+\usepackage{hyperref}
+\usepackage{attachfile2}
+\hypersetup{pdfauthor={@jeffrey}, pdftitle={Rax inputs and outputs}, hidelinks}
+
+% === COLORS: AC palette (papers/arxiv-plork/plork.tex) ===
+\definecolor{acpink}{RGB}{180,72,135}
+\definecolor{acpurple}{RGB}{120,80,180}
+\definecolor{acdark}{RGB}{64,56,74}
+\definecolor{acgray}{RGB}{119,119,119}
+\definecolor{acgold}{RGB}{176,132,24}
+\definecolor{achandle}{RGB}{0,116,196}
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{Aesthetic{\acdot}Computer}
+
+% House table lives one directory up.
+\makeatletter\def\input@path{{../../}}\makeatother
+\usepackage{ac-paper-table}
+
+% Sheet: paper, pastel columns, and the dark panels the game itself draws on.
+\definecolor{paper}{RGB}{250,246,238}
+\definecolor{tintin}{RGB}{222,236,250}
+\definecolor{tintout}{RGB}{252,228,238}
+\definecolor{tintwire}{RGB}{234,227,247}
+\definecolor{inkin}{RGB}{36,84,150}
+\definecolor{inkout}{RGB}{160,50,105}
+\definecolor{inkwire}{RGB}{96,62,160}
+\definecolor{panel}{HTML}{FFFFFF}   % rax's key-cap fill (highlight.mjs)
+\definecolor{panelhi}{HTML}{F1EEF6}
+\definecolor{panelrule}{HTML}{CFCBD8}
+
+% rax THEME (rax/highlight.mjs)
+\definecolor{thtext}{HTML}{2A2630}
+\definecolor{thdim}{HTML}{6E7280}
+\definecolor{thnumber}{HTML}{B5560A}
+\definecolor{thstring}{HTML}{1E7B34}
+\definecolor{thhead}{HTML}{1C6FB8}
+\definecolor{thkey}{HTML}{7A3FC0}
+\definecolor{thverb}{HTML}{946600}
+% rax ACTION_COLORS (rax/view.mjs)
+\definecolor{cmove}{HTML}{1F6FD0}
+\definecolor{clook}{HTML}{1A7FB5}
+\definecolor{cjump}{HTML}{23863A}
+\definecolor{ccam}{HTML}{8A3FD9}
+\definecolor{cbuild}{HTML}{947000}
+\definecolor{cuse}{HTML}{C4640C}
+\definecolor{cdrop}{HTML}{D03A3A}
+\definecolor{clock}{HTML}{008893}
+\definecolor{cpaint}{HTML}{C93C92}
+\definecolor{cchalk}{HTML}{5A5F70}
+\definecolor{cprompt}{HTML}{5757C8}
+\definecolor{clist}{HTML}{A06C0C}
+\definecolor{cchat}{HTML}{2F8F45}
+\definecolor{cbike}{HTML}{0C8F70}
+% rax BUTTONS (rax/highlight.mjs)
+\definecolor{padA}{HTML}{3FB950}
+\definecolor{padB}{HTML}{E5534B}
+\definecolor{padX}{HTML}{4A90E2}
+\definecolor{padY}{HTML}{F5C518}
+\definecolor{padG}{HTML}{5A5F70}
+\definecolor{padink}{HTML}{181818}
+\definecolor{padbody}{HTML}{15171E}
+\definecolor{padrim}{HTML}{3A3F52}
+\definecolor{tinthead}{RGB}{240,233,220}
+\definecolor{tintctl}{RGB}{252,243,214}
+\definecolor{tinttrk}{RGB}{225,243,229}
+\definecolor{inkctl}{RGB}{138,98,14}
+\definecolor{inktrk}{RGB}{34,112,64}
+
+\input{figures/rax-mark.tex}
+
+% === TYPE SIZES ===
+\newcommand{\fbody}{\fontsize{16.8}{22}\selectfont}
+\newcommand{\fcard}{\fontsize{31}{34}\selectfont\bfseries}
+\newcommand{\fsect}{\fontsize{66}{66}\selectfont\bfseries}
+\newcommand{\fcode}{\fontsize{15.5}{20}\selectfont\ttfamily}
+\newcommand{\ftab}{\fontsize{15}{18.5}\selectfont}
+
+% === KEY CAPS AND PAD BADGES ===
+% \K[colour]{label}: a key cap as rax draws one: dark fill, the action's colour for line and ink.
+\newcommand{\K}[2][thtext]{\tikz[baseline=(k.base)]\node[draw=#1,fill=panel,text=#1,rounded corners=2.6pt,line width=1.1pt,inner xsep=4.5pt,inner ysep=3.2pt,minimum width=0.32in,font=\ttfamily\bfseries\fontsize{13.5}{13.5}\selectfont](k){\vphantom{Xg}#2};}
+\newcommand{\padbadge}[3]{\tikz[baseline=(p.base)]\node[circle,fill=#1,text=#2,inner sep=0pt,minimum size=0.33in,font=\sffamily\bfseries\fontsize{13}{13}\selectfont](p){\vphantom{X}#3};}
+\newcommand{\PA}{\padbadge{padA}{white}{A}}
+\newcommand{\PB}{\padbadge{padB}{white}{B}}
+\newcommand{\PX}{\padbadge{padX}{white}{X}}
+\newcommand{\PY}{\padbadge{padY}{padink}{Y}}
+\newcommand{\PG}[1]{\tikz[baseline=(p.base)]\node[fill=padG,text=white,rounded corners=4pt,inner xsep=5pt,inner ysep=3.6pt,font=\sffamily\bfseries\fontsize{12}{12}\selectfont](p){\vphantom{Xg}#1};}
+\newcommand{\dl}{$\leftarrow$}\newcommand{\dr}{$\rightarrow$}\newcommand{\du}{$\uparrow$}\newcommand{\dd}{$\downarrow$}
+\newcommand{\ms}{\textcolor{thdim}{\,·\,}}
+
+% === CODE ===
+\newcommand{\ck}[1]{\textcolor{thkey}{#1}}
+\newcommand{\cs}[1]{\textcolor{thstring}{#1}}
+\newcommand{\cn}[1]{\textcolor{thnumber}{#1}}
+\newcommand{\cd}[1]{\textcolor{thdim}{#1}}
+\newcommand{\ch}[1]{\textcolor{thhead}{#1}}
+\newcommand{\cv}[1]{\textcolor{thverb}{#1}}
+\newtcolorbox{codebox}[1][]{enhanced, colback=panel, colframe=panelrule, boxrule=0.8pt, arc=7pt,
+  left=11pt, right=9pt, top=2pt, bottom=2pt, before skip=5pt, after skip=9pt, #1}
+\newenvironment{code}{\begin{codebox}\color{thtext}\fcode\begin{alltt}}{\end{alltt}\end{codebox}}
+% Inline code on paper and on the dark panels.
+\newcommand{\cp}[1]{{\ttfamily\color{acpurple}#1}}
+\newcommand{\cw}[1]{{\ttfamily\color{thkey}#1}}
+
+% === CARDS ===
+\newcommand{\card}[3]{% colour, icon, name
+  \par\vspace{\cardgap}\noindent\raisebox{-0.14in}{#2}\hspace{0.12in}{\fcard\color{#1}#3}\par\vspace{5pt}\noindent\ignorespaces}
+\newlength{\cardgap}\setlength{\cardgap}{12pt}
+\newcommand{\icon}[1]{\begin{tikzpicture}[x=0.1in,y=0.1in,line width=1.6pt,line cap=round,line join=round]#1\end{tikzpicture}}
+\newcommand{\wlabel}[1]{\par\vspace{3pt}\noindent{\fontsize{19}{22}\selectfont\bfseries\color{inkwire}#1}\par}
+
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+
+\begin{document}
+\pagecolor{paper}
+\null
+
+% ===================================================================
+% GROUND: bands, columns and panels (inches; y runs down from the top)
+% ===================================================================
+\begin{tikzpicture}[remember picture,overlay,x=1in,y=-1in,shift={(current page.north west)}]
+  % head band
+  \fill[tinthead] (0,0) rectangle (36,3.05);
+  % the raX.ac mark, pixel for pixel (rax/rax-mark.mjs)
+  \begin{scope}[shift={(0.62,0.42)},x=0.19in,y=0.19in]
+    \raxmarkpixels
+  \end{scope}
+  \node[anchor=base west,text=acdark,inner sep=0pt,font=\acbold\fontsize{140}{140}\selectfont] at (9.3,2.14) {controls};
+  \node[anchor=base west,text=thdim,inner sep=0pt,font=\fontsize{19}{19}\selectfont] at (0.66,2.82)
+    {{\bfseries\color{achandle}@jeffrey}\quad \textcolor{thtext}{Aesthetic}{\color{acpink}.}\textcolor{thtext}{Computer}\quad 2026-12-06\quad The Rax Input Decree '26\IfFileExists{\jobname-source.zip}{\quad\attachfile[color=0.706 0.282 0.529,icon=Paperclip,mimetype=application/zip,description={Machine-readable poster source bundle}]{\jobname-source.zip}\ source bundle: text sources only}{}};
+
+  \fill[tintin,rounded corners=18pt] (0.45,3.4) rectangle (35.55,15.6);
+  \node[anchor=base west,inner sep=0pt,text=inkin,font=\fsect] at (0.8500000000000001,4.45) {KEYS};
+  \fill[tintin,rounded corners=18pt] (0.45,15.9) rectangle (14.4,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inkin,font=\fsect] at (0.8500000000000001,16.95) {PAD};
+  \fill[tintin,rounded corners=18pt] (14.7,15.9) rectangle (19.68,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inkin,font=\fsect] at (15.1,16.95) {GLASS};
+  \fill[tintin,rounded corners=18pt] (19.99,15.9) rectangle (24.97,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inkin,font=\fsect] at (20.389999999999997,16.95) {HEADSET};
+  \fill[tintin,rounded corners=18pt] (25.28,15.9) rectangle (30.26,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inkin,font=\fsect] at (25.68,16.95) {VOICE};
+  \fill[tintin,rounded corners=18pt] (30.57,15.9) rectangle (35.55,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inkin,font=\fsect] at (30.97,16.95) {AGENT};
+  \node[anchor=base east,inner sep=0pt,text=acdark,font=\fontsize{36}{36}\selectfont] at (35.1,4.45) {mouse: \textcolor{clook!80!black}{\bfseries look}\quad left: \textcolor{cuse!80!black}{\bfseries use, fire}\quad right, wheel: \textcolor{clook!80!black}{\bfseries zoom}};
+\end{tikzpicture}
+\begin{blk}{34.0in}{0.9in}{4.75in}
+\begin{tikzpicture}[x=1in,y=-1in]
+\fill[cprompt!16!white,draw=cprompt,line width=3pt,rounded corners=9pt] (0.070,0.070) rectangle (2.070,2.070);
+\node[anchor=center,inner sep=0pt,text=cprompt!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (1.070,0.490) {esc};
+\node[anchor=center,inner sep=0pt,text=cprompt!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (1.070,1.810) {prompt};
+\fill[acdark!16!white,draw=acdark,line width=3pt,rounded corners=9pt] (2.210,0.070) rectangle (4.210,2.070);
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (3.210,0.490) {`};
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (3.210,1.810) {debug};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (4.350,0.070) rectangle (6.350,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (5.350,1.070) {1};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (6.490,0.070) rectangle (8.490,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (7.490,1.070) {2};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (8.630,0.070) rectangle (10.630,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (9.630,1.070) {3};
+\fill[clist!16!white,draw=clist,line width=3pt,rounded corners=9pt] (10.770,0.070) rectangle (12.770,2.070);
+\node[anchor=center,inner sep=0pt,text=clist!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (11.770,0.490) {4 \$};
+\node[anchor=center,inner sep=0pt,text=clist!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (11.770,1.810) {\$ list};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (12.910,0.070) rectangle (14.910,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (13.910,1.070) {5};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (15.050,0.070) rectangle (17.050,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (16.050,1.070) {6};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (17.190,0.070) rectangle (19.190,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (18.190,1.070) {7};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (19.330,0.070) rectangle (21.330,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (20.330,1.070) {8};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (21.470,0.070) rectangle (23.470,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (22.470,1.070) {9};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (23.610,0.070) rectangle (25.610,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (24.610,1.070) {0};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (25.750,0.070) rectangle (27.750,2.070);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (26.750,1.070) {-};
+\fill[cdrop!16!white,draw=cdrop,line width=3pt,rounded corners=9pt] (27.890,0.070) rectangle (32.030,2.070);
+\node[anchor=center,inner sep=0pt,text=cdrop!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (29.960,0.490) {del};
+\node[anchor=center,inner sep=0pt,text=cdrop!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (29.960,1.810) {remove};
+\fill[acdark!16!white,draw=acdark,line width=3pt,rounded corners=9pt] (0.070,2.210) rectangle (3.140,4.210);
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (1.605,2.630) {tab};
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (1.605,3.950) {wrist};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (3.280,2.210) rectangle (5.280,4.210);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (4.280,3.210) {q};
+\fill[cmove!16!white,draw=cmove,line width=3pt,rounded corners=9pt] (5.420,2.210) rectangle (7.420,4.210);
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (6.420,2.630) {w};
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (6.420,3.950) {move};
+\fill[cuse!16!white,draw=cuse,line width=3pt,rounded corners=9pt] (7.560,2.210) rectangle (9.560,4.210);
+\node[anchor=center,inner sep=0pt,text=cuse!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (8.560,2.630) {e};
+\node[anchor=center,inner sep=0pt,text=cuse!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (8.560,3.950) {use};
+\fill[acdark!16!white,draw=acdark,line width=3pt,rounded corners=9pt] (9.700,2.210) rectangle (11.700,4.210);
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (10.700,2.630) {r};
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (10.700,3.950) {wrist};
+\fill[cchat!16!white,draw=cchat,line width=3pt,rounded corners=9pt] (11.840,2.210) rectangle (13.840,4.210);
+\node[anchor=center,inner sep=0pt,text=cchat!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (12.840,2.630) {t};
+\node[anchor=center,inner sep=0pt,text=cchat!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (12.840,3.950) {chat};
+\fill[ccam!16!white,draw=ccam,line width=3pt,rounded corners=9pt] (13.980,2.210) rectangle (15.980,4.210);
+\node[anchor=center,inner sep=0pt,text=ccam!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (14.980,2.630) {y};
+\node[anchor=center,inner sep=0pt,text=ccam!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (14.980,3.950) {camera};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (16.120,2.210) rectangle (18.120,4.210);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (17.120,3.210) {u};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (18.260,2.210) rectangle (20.260,4.210);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (19.260,3.210) {i};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (20.400,2.210) rectangle (22.400,4.210);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (21.400,3.210) {o};
+\fill[ccam!16!white,draw=ccam,line width=3pt,rounded corners=9pt] (22.540,2.210) rectangle (24.540,4.210);
+\node[anchor=center,inner sep=0pt,text=ccam!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (23.540,2.630) {p};
+\node[anchor=center,inner sep=0pt,text=ccam!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (23.540,3.950) {drone};
+\fill[clock!16!white,draw=clock,line width=3pt,rounded corners=9pt] (24.680,2.210) rectangle (26.680,4.210);
+\node[anchor=center,inner sep=0pt,text=clock!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (25.680,2.630) {[};
+\node[anchor=center,inner sep=0pt,text=clock!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (25.680,3.950) {target};
+\fill[clock!16!white,draw=clock,line width=3pt,rounded corners=9pt] (26.820,2.210) rectangle (28.820,4.210);
+\node[anchor=center,inner sep=0pt,text=clock!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (27.820,2.630) {]};
+\node[anchor=center,inner sep=0pt,text=clock!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (27.820,3.950) {target};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (28.960,2.210) rectangle (32.030,4.210);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (30.495,3.210) {\textbackslash};
+\fill[clock!16!white,draw=clock,line width=3pt,rounded corners=9pt] (0.070,4.350) rectangle (3.782,6.350);
+\node[anchor=center,inner sep=0pt,text=clock!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (1.926,4.770) {caps};
+\node[anchor=center,inner sep=0pt,text=clock!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (1.926,6.090) {lock on};
+\fill[cmove!16!white,draw=cmove,line width=3pt,rounded corners=9pt] (3.922,4.350) rectangle (5.922,6.350);
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (4.922,4.770) {a};
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (4.922,6.090) {move};
+\fill[cmove!16!white,draw=cmove,line width=3pt,rounded corners=9pt] (6.062,4.350) rectangle (8.062,6.350);
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (7.062,4.770) {s};
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (7.062,6.090) {move};
+\fill[cmove!16!white,draw=cmove,line width=3pt,rounded corners=9pt] (8.202,4.350) rectangle (10.202,6.350);
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (9.202,4.770) {d};
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (9.202,6.090) {move};
+\fill[cuse!16!white,draw=cuse,line width=3pt,rounded corners=9pt] (10.342,4.350) rectangle (12.342,6.350);
+\node[anchor=center,inner sep=0pt,text=cuse!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (11.342,4.770) {f};
+\node[anchor=center,inner sep=0pt,text=cuse!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (11.342,6.090) {fire};
+\fill[cbuild!16!white,draw=cbuild,line width=3pt,rounded corners=9pt] (12.482,4.350) rectangle (14.482,6.350);
+\node[anchor=center,inner sep=0pt,text=cbuild!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (13.482,4.770) {g};
+\node[anchor=center,inner sep=0pt,text=cbuild!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (13.482,6.090) {build};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (14.622,4.350) rectangle (16.622,6.350);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (15.622,5.350) {h};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (16.762,4.350) rectangle (18.762,6.350);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (17.762,5.350) {j};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (18.902,4.350) rectangle (20.902,6.350);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (19.902,5.350) {k};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (21.042,4.350) rectangle (23.042,6.350);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (22.042,5.350) {l};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (23.182,4.350) rectangle (25.182,6.350);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (24.182,5.350) {;};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (25.322,4.350) rectangle (27.322,6.350);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (26.322,5.350) {'};
+\fill[cchat!16!white,draw=cchat,line width=3pt,rounded corners=9pt] (27.462,4.350) rectangle (32.030,6.350);
+\node[anchor=center,inner sep=0pt,text=cchat!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (29.746,4.770) {enter};
+\node[anchor=center,inner sep=0pt,text=cchat!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (29.746,6.090) {chat};
+\fill[acdark!16!white,draw=acdark,line width=3pt,rounded corners=9pt] (0.070,6.490) rectangle (4.852,8.490);
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (2.461,6.910) {shift};
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (2.461,8.230) {crouch};
+\fill[clook!16!white,draw=clook,line width=3pt,rounded corners=9pt] (4.992,6.490) rectangle (6.992,8.490);
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (5.992,6.910) {z};
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (5.992,8.230) {zoom};
+\fill[cdrop!16!white,draw=cdrop,line width=3pt,rounded corners=9pt] (7.132,6.490) rectangle (9.132,8.490);
+\node[anchor=center,inner sep=0pt,text=cdrop!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (8.132,6.910) {x};
+\node[anchor=center,inner sep=0pt,text=cdrop!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (8.132,8.230) {drop};
+\fill[acdark!16!white,draw=acdark,line width=3pt,rounded corners=9pt] (9.272,6.490) rectangle (11.272,8.490);
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (10.272,6.910) {c};
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (10.272,8.230) {crouch};
+\fill[ccam!16!white,draw=ccam,line width=3pt,rounded corners=9pt] (11.412,6.490) rectangle (13.412,8.490);
+\node[anchor=center,inner sep=0pt,text=ccam!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (12.412,6.910) {v};
+\node[anchor=center,inner sep=0pt,text=ccam!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (12.412,8.230) {camera};
+\fill[cbike!16!white,draw=cbike,line width=3pt,rounded corners=9pt] (13.552,6.490) rectangle (15.552,8.490);
+\node[anchor=center,inner sep=0pt,text=cbike!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (14.552,6.910) {b};
+\node[anchor=center,inner sep=0pt,text=cbike!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (14.552,8.230) {ride};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (15.692,6.490) rectangle (17.692,8.490);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (16.692,7.490) {n};
+\fill[acdark!16!white,draw=acdark,line width=3pt,rounded corners=9pt] (17.832,6.490) rectangle (19.832,8.490);
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (18.832,6.910) {m};
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (18.832,8.230) {talk};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (19.972,6.490) rectangle (21.972,8.490);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (20.972,7.490) {,};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (22.112,6.490) rectangle (24.112,8.490);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (23.112,7.490) {.};
+\fill[acdark!16!white,draw=acdark,line width=3pt,rounded corners=9pt] (24.252,6.490) rectangle (26.252,8.490);
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (25.252,6.910) {/ ?};
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (25.252,8.230) {all keys};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (26.392,6.490) rectangle (32.030,8.490);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (29.211,7.490) {shift};
+\fill[acdark!16!white,draw=acdark,line width=3pt,rounded corners=9pt] (0.070,8.630) rectangle (3.140,10.630);
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (1.605,9.050) {ctrl};
+\node[anchor=center,inner sep=0pt,text=acdark!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (1.605,10.370) {crouch};
+\fill[cmove!16!white,draw=cmove,line width=3pt,rounded corners=9pt] (3.280,8.630) rectangle (6.350,10.630);
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (4.815,9.050) {alt};
+\node[anchor=center,inner sep=0pt,text=cmove!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (4.815,10.370) {walk};
+\fill[white,draw=panelrule,line width=1pt,rounded corners=9pt] (6.490,8.630) rectangle (9.560,10.630);
+\node[anchor=center,inner sep=0pt,text=panelrule!70!black,font=\ttfamily\fontsize{22}{22}\selectfont] at (8.025,9.630) {cmd};
+\fill[cjump!16!white,draw=cjump,line width=3pt,rounded corners=9pt] (9.700,8.630) rectangle (22.400,10.630);
+\node[anchor=center,inner sep=0pt,text=cjump!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (16.050,9.050) {space};
+\node[anchor=center,inner sep=0pt,text=cjump!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (16.050,10.370) {jump};
+\fill[clook!16!white,draw=clook,line width=3pt,rounded corners=9pt] (23.610,8.630) rectangle (25.610,10.630);
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (24.610,9.050) {\dl};
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (24.610,10.370) {look};
+\fill[clook!16!white,draw=clook,line width=3pt,rounded corners=9pt] (25.750,8.630) rectangle (27.750,10.630);
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (26.750,9.050) {\dd};
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (26.750,10.370) {look};
+\fill[clook!16!white,draw=clook,line width=3pt,rounded corners=9pt] (27.890,8.630) rectangle (29.890,10.630);
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (28.890,9.050) {\du};
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (28.890,10.370) {look};
+\fill[clook!16!white,draw=clook,line width=3pt,rounded corners=9pt] (30.030,8.630) rectangle (32.030,10.630);
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\ttfamily\bfseries\fontsize{50}{50}\selectfont] at (31.030,9.050) {\dr};
+\node[anchor=center,inner sep=0pt,text=clook!80!black,font=\bfseries\fontsize{25}{25}\selectfont] at (31.030,10.370) {look};
+\end{tikzpicture}
+\end{blk}
+
+\begin{blk}{10.6in}{3.6in}{16.1in}
+\raggedleft\scalebox{1.6}{\begin{tikzpicture}[x=0.78in,y=0.78in,line join=round,line cap=round,
+  nm/.style={font=\bfseries\fontsize{12.5}{13}\selectfont,text=inkin,inner sep=1.5pt},
+  fn/.style={font=\fontsize{11.5}{12}\selectfont,text=acdark,inner sep=1.5pt},
+  ld/.style={inkin,line width=0.9pt}]
+  % --- an Xbox Wireless Controller, from the front. Triggers and bumpers stand behind the top edge.
+  \foreach \s in {1,-1} {
+    \fill[padG] (\s*1.02,1.26) .. controls (\s*1.1,1.72) and (\s*1.9,1.74) .. (\s*2.06,1.2) -- cycle;
+    \fill[padG!72!black] (\s*0.78,1.2) .. controls (\s*0.95,1.46) and (\s*2.05,1.44) .. (\s*2.32,0.98) -- (\s*2.2,0.9) -- (\s*0.8,1.1) -- cycle;
+  }
+  % body
+  \fill[padbody] (0,1.20) .. controls (0.9,1.22) and (1.3,1.30) .. (1.75,1.22)
+    .. controls (2.15,1.14) and (2.32,0.85) .. (2.42,0.45)
+    .. controls (2.58,-0.15) and (2.72,-0.9) .. (2.62,-1.4)
+    .. controls (2.55,-1.78) and (2.2,-1.95) .. (1.95,-1.78)
+    .. controls (1.65,-1.58) and (1.5,-1.0) .. (1.2,-0.7)
+    .. controls (1.0,-0.52) and (0.6,-0.5) .. (0,-0.5)
+    .. controls (-0.6,-0.5) and (-1.0,-0.52) .. (-1.2,-0.7)
+    .. controls (-1.5,-1.0) and (-1.65,-1.58) .. (-1.95,-1.78)
+    .. controls (-2.2,-1.95) and (-2.55,-1.78) .. (-2.62,-1.4)
+    .. controls (-2.72,-0.9) and (-2.58,-0.15) .. (-2.42,0.45)
+    .. controls (-2.32,0.85) and (-2.15,1.14) .. (-1.75,1.22)
+    .. controls (-1.3,1.30) and (-0.9,1.22) .. (0,1.20) -- cycle;
+  % the raised plate round the Xbox button
+  \draw[padrim,line width=1.2pt] (-0.62,1.19) .. controls (-0.5,0.62) and (0.5,0.62) .. (0.62,1.19);
+  % left stick (upper left), right stick (lower right)
+  \foreach \x/\y in {-1.45/0.52,0.74/-0.14} {
+    \fill[padrim] (\x,\y) circle (0.37); \fill[padG!55!black] (\x,\y) circle (0.29);
+    \fill[padG] (\x,\y) circle (0.22); \draw[padG!55!black,line width=1pt] (\x,\y) circle (0.14);
+  }
+  % d-pad (lower left): a dished disc with a cross
+  \fill[padrim] (-0.74,-0.14) circle (0.35);
+  \fill[padG,rounded corners=1.5pt] (-0.85,-0.45) rectangle (-0.63,0.17); \fill[padG,rounded corners=1.5pt] (-1.05,-0.25) rectangle (-0.43,-0.03);
+  % face buttons (upper right)
+  \fill[padY] (1.45,0.84) circle (0.155); \node[text=padink,font=\bfseries\fontsize{9.5}{9}\selectfont] at (1.45,0.84) {Y};
+  \fill[padA] (1.45,0.20) circle (0.155); \node[text=white,font=\bfseries\fontsize{9.5}{9}\selectfont] at (1.45,0.20) {A};
+  \fill[padX] (1.13,0.52) circle (0.155); \node[text=white,font=\bfseries\fontsize{9.5}{9}\selectfont] at (1.13,0.52) {X};
+  \fill[padB] (1.77,0.52) circle (0.155); \node[text=white,font=\bfseries\fontsize{9.5}{9}\selectfont] at (1.77,0.52) {B};
+  % Xbox button, View, Share, Menu
+  \fill[white] (0,0.9) circle (0.17); \draw[padbody,line width=1.3pt] (-0.085,0.985)--(0.085,0.815) (-0.085,0.815)--(0.085,0.985);
+  \fill[padG] (-0.44,0.52) circle (0.085); \fill[padG] (0.44,0.52) circle (0.085);
+  \draw[padbody,line width=0.7pt] (-0.475,0.5) rectangle (-0.425,0.55) (-0.455,0.485) rectangle (-0.405,0.535);
+  \draw[padbody,line width=0.7pt] (0.4,0.55)--(0.48,0.55) (0.4,0.52)--(0.48,0.52) (0.4,0.49)--(0.48,0.49);
+  \fill[padG,rounded corners=2pt] (-0.1,0.26) rectangle (0.1,0.36);
+  % --- what each is in rax
+  \draw[ld,draw=clook!85!black] (-1.56,1.52)--(-1.9,1.86); \node[nm,text=clook!85!black,anchor=south] at (-2.1,2.2) {LT}; \node[fn,text=clook!85!black,anchor=south] at (-2.1,1.96) {zoom};
+  \draw[ld,draw=acdark!85!black] (-1.2,1.3)--(-1.05,1.86); \node[nm,text=acdark!85!black,anchor=south] at (-1.05,2.2) {LB}; \node[fn,text=acdark!85!black,anchor=south] at (-1.05,1.96) {wrist};
+  \draw[ld,draw=cuse!85!black] (1.56,1.52)--(1.9,1.86); \node[nm,text=cuse!85!black,anchor=south] at (2.1,2.2) {RT}; \node[fn,text=cuse!85!black,anchor=south] at (2.1,1.96) {use, fire};
+  \draw[ld,draw=clock!85!black] (1.2,1.3)--(1.05,1.86); \node[nm,text=clock!85!black,anchor=south] at (1.05,2.2) {RB}; \node[fn,text=clock!85!black,anchor=south] at (1.05,1.96) {lock on};
+  \draw[ld,draw=thdim!85!black] (0,1.08)--(0,1.86); \node[nm,text=thdim!85!black,anchor=south] at (0,2.2) {Xbox}; \node[fn,text=thdim!85!black,anchor=south] at (0,1.96) {not rax's};
+  \draw[ld,draw=cmove!85!black] (-1.82,0.52)--(-2.95,0.52); \node[nm,text=cmove!85!black,anchor=east] at (-2.98,0.66) {LS}; \node[fn,text=cmove!85!black,anchor=east] at (-2.98,0.42) {move};
+  \node[nm,text=cmove!85!black,anchor=east] at (-2.98,0.1) {L3}; \node[fn,text=cmove!85!black,anchor=east] at (-2.98,-0.14) {sprint};
+  \draw[ld,draw=ccam!85!black] (1.61,0.84)--(2.95,0.98); \node[nm,text=ccam!85!black,anchor=west] at (2.98,1.12) {Y}; \node[fn,text=ccam!85!black,anchor=west] at (2.98,0.88) {camera};
+  \draw[ld,draw=acdark!85!black] (1.93,0.52)--(2.95,0.5); \node[nm,text=acdark!85!black,anchor=west] at (2.98,0.64) {B}; \node[fn,text=acdark!85!black,anchor=west] at (2.98,0.4) {crouch};
+  \draw[ld,draw=cjump!85!black] (1.6,0.16)--(2.95,0.02); \node[nm,text=cjump!85!black,anchor=west] at (2.98,0.16) {A}; \node[fn,text=cjump!85!black,anchor=west] at (2.98,-0.08) {jump};
+  \draw[ld,draw=cdrop!85!black] (1.13,0.36)--(1.13,-0.02)--(2.2,-0.46)--(2.95,-0.46); \node[nm,text=cdrop!85!black,anchor=west] at (2.98,-0.32) {X}; \node[fn,text=cdrop!85!black,anchor=west] at (2.98,-0.56) {drop};
+  \draw[ld,draw=cprompt!85!black] (-0.44,0.43)--(-0.3,0.2)--(-0.3,-0.72)--(-0.62,-1.2); \node[nm,text=cprompt!85!black,anchor=north] at (-0.62,-1.2) {VIEW}; \node[fn,text=cprompt!85!black,anchor=north] at (-0.62,-1.44) {full screen};
+  \draw[ld,draw=clist!85!black] (0.44,0.43)--(0.3,0.2)--(0.3,-0.72)--(0.62,-1.2); \node[nm,text=clist!85!black,anchor=north] at (0.62,-1.2) {START}; \node[fn,text=clist!85!black,anchor=north] at (0.62,-1.44) {\$ list};
+  \draw[ld,draw=cbike!85!black] (-0.98,-0.38)--(-1.42,-2.0); \node[nm,text=cbike!85!black,anchor=north] at (-1.5,-2.0) {D-pad}; \node[fn,text=cbike!85!black,anchor=north] at (-1.5,-2.24) {ride, targets};
+  \draw[ld,draw=clook!85!black] (0.98,-0.38)--(1.42,-2.0); \node[nm,text=clook!85!black,anchor=north] at (1.5,-2.0) {RS}; \node[fn,text=clook!85!black,anchor=north] at (1.5,-2.24) {look};
+\end{tikzpicture}}
+\end{blk}
+
+\begin{blk}{2.6in}{0.85in}{17.6in}
+{\fontsize{30}{46}\selectfont\color{acdark}\raggedright hold\par \PX{} drop\par \PY{} drone\par \PB{} remove\par \PG{START} prompt\par}
+\end{blk}
+
+\begin{blk}{4.3in}{15.1in}{17.4in}
+\raggedright
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}tap}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}walk\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}hold}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}run\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}drag}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}look\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}pinch}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}camera\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}third finger}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}use\par}\vspace{0.12in}
+\end{blk}
+
+\begin{blk}{4.3in}{20.389999999999997in}{17.4in}
+\raggedright
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}left stick}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}walk\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}right stick}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}turn 30°\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}pinch}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}walk, bare hands\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}VR and AR}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}\par}\vspace{0.12in}
+\end{blk}
+
+\begin{blk}{4.3in}{25.68in}{17.4in}
+\raggedright
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}hold \scalebox{1.6}{\K{m}}}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}speak\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}captions}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}your words, on screen\par}\vspace{0.12in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}@jeffrey only}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}for now\par}\vspace{0.12in}
+\vspace{0.35in}\par \scalebox{3.4}{\icon{
+  \draw[inkin,rounded corners=5pt] (1.5,2) rectangle (3.3,5.2); \draw[inkin] (0.5,3.2) arc (180:360:1.9 and 2.1) (2.4,1.1)--(2.4,0) (1.2,0)--(3.6,0);
+  \draw[inkin] (5.4,2)--(5.4,3.4) (6.4,1.2)--(6.4,4.2) (7.4,2.2)--(7.4,3.2);}}
+\end{blk}
+
+\begin{blk}{4.3in}{30.97in}{17.4in}
+\raggedright
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}walk}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}\par}\vspace{0.0in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}look}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}\par}\vspace{0.0in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}use}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}\par}\vspace{0.0in}
+{\fontsize{34}{38}\selectfont{\bfseries\color{inkin!85!black}talk}\par\vspace{0.03in}\fontsize{26}{33}\selectfont\color{acdark}\par}\vspace{0.0in}
+\vspace{0.2in}{\fontsize{26}{33}\selectfont\color{acdark}ask an agent to do it for you\par}\vspace{0.35in}\scalebox{3.4}{\icon{
+  \draw[inkin] (1.6,4.8) .. controls (0.6,4.8) and (1.4,2.6) .. (0,2.5) .. controls (1.4,2.4) and (0.6,0.2) .. (1.6,0.2);
+  \draw[inkin] (6.2,4.8) .. controls (7.2,4.8) and (6.4,2.6) .. (7.8,2.5) .. controls (6.4,2.4) and (7.2,0.2) .. (6.2,0.2);
+  \fill[inkin] (2.8,2.5) circle (0.3) (3.9,2.5) circle (0.3) (5.0,2.5) circle (0.3);}}
+\end{blk}
+
+\clearpage
+
+\begin{tikzpicture}[remember picture,overlay,x=1in,y=-1in,shift={(current page.north west)}]
+  % head band
+  \fill[tinthead] (0,0) rectangle (36,3.05);
+  % the raX.ac mark, pixel for pixel (rax/rax-mark.mjs)
+  \begin{scope}[shift={(0.62,0.42)},x=0.19in,y=0.19in]
+    \raxmarkpixels
+  \end{scope}
+  \node[anchor=base west,text=acdark,inner sep=0pt,font=\acbold\fontsize{140}{140}\selectfont] at (9.3,2.14) {tricks};
+  \node[anchor=base west,text=thdim,inner sep=0pt,font=\fontsize{19}{19}\selectfont] at (0.66,2.82)
+    {{\bfseries\color{achandle}@jeffrey}\quad \textcolor{thtext}{Aesthetic}{\color{acpink}.}\textcolor{thtext}{Computer}\quad 2026-12-06\quad The Rax Input Decree '26\IfFileExists{\jobname-source.zip}{\quad\attachfile[color=0.706 0.282 0.529,icon=Paperclip,mimetype=application/zip,description={Machine-readable poster source bundle}]{\jobname-source.zip}\ source bundle: text sources only}{}};
+
+  \fill[tinttrk,rounded corners=18pt] (0.45,3.4) rectangle (35.55,15.3);
+  \node[anchor=base west,inner sep=0pt,text=inktrk,font=\fsect] at (0.8500000000000001,4.45) {ON FOOT};
+  \fill[tinttrk,rounded corners=18pt] (0.45,15.6) rectangle (11.95,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inktrk,font=\fsect] at (0.8500000000000001,16.65) {SKATEBOARD};
+  \fill[tinttrk,rounded corners=18pt] (12.25,15.6) rectangle (23.75,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inktrk,font=\fsect] at (12.65,16.65) {MONOWHEEL};
+  \fill[tinttrk,rounded corners=18pt] (24.05,15.6) rectangle (35.55,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inktrk,font=\fsect] at (24.45,16.65) {BIKE};
+  \node[anchor=north east,inner sep=0pt] at (11.6,16.15) {\includegraphics[width=4.0in]{figures/obj-mq3.png}};
+  \node[anchor=south east,inner sep=0pt] at (23.4,23.1) {\includegraphics[width=6.2in]{figures/obj-6oj.png}};
+  \node[anchor=north east,inner sep=0pt] at (35.199999999999996,16.1) {\includegraphics[width=2.7in]{figures/obj-te7.png}};
+\end{tikzpicture}
+\begin{blk}{34.0in}{1.0in}{4.3in}
+\begin{tikzpicture}[x=2.42in,y=1.7in,line cap=round,line join=round,
+  gr/.style={draw=inktrk!35!white,line width=4pt},
+  pth/.style={draw=inktrk,line width=5.5pt},
+  nm/.style={font=\bfseries\fontsize{51.8}{51.8}\selectfont,text=inktrk!85!black,inner sep=1pt,anchor=base},
+  sb/.style={font=\fontsize{31.5}{35.1}\selectfont,text=acdark,inner sep=1pt,anchor=base},
+  hn/.style={inner sep=0pt,anchor=north,font=\fontsize{15}{16}\selectfont,text=acdark},
+  ln/.style={font=\bfseries\fontsize{35.1}{35.1}\selectfont,text=inktrk!55!white,inner sep=0pt,anchor=base west}]
+\draw[gr] (0,6.00)--(13.9,6.00);
+\draw[pth] (0.3,6.14)--(2.3,6.14);
+\draw[pth,dash pattern=on 9pt off 9pt] (2.3,6.14)--(4.2,6.14);
+\draw[pth] (4.2,6.14) .. controls (4.8,7.95) and (5.6,7.95) .. (6.3,7.30);
+\fill[inktrk!10!white,draw=inktrk!45!white,line width=2pt,rounded corners=3pt] (6.3,6.75) rectangle (8.7,7.85);
+\draw[inktrk!30!white,line width=1.2pt] (6.3,7.12)--(8.7,7.12);
+\draw[inktrk!30!white,line width=1.2pt] (6.3,7.48)--(8.7,7.48);
+\draw[pth] (6.3,7.30)--(8.7,7.30);
+\draw[pth] (8.7,7.30) .. controls (9.1,8.10) and (9.8,8.20) .. (10.4,7.75);
+\draw[pth,-{Triangle[length=20pt,width=20pt]}] (10.4,7.75) to[out=-35,in=180] (11.3,6.78) arc (-90:270:0.42) to[out=0,in=110] (13.3,6.16);
+\node[nm] at (1.25,6.62) {run};
+\node[nm] at (3.25,6.62) {slide};
+\node[nm] at (5.00,7.90) {jump};
+\node[nm] at (7.50,8.05) {wall run};
+\node[nm] at (9.60,8.40) {wall kick};
+\node[nm] at (11.30,7.90) {flip};
+\node[nm] at (13.00,6.95) {land};
+\node[sb] at (12.55,7.50) {front, back, side};
+\node[hn] at (1.25,5.78) {\scalebox{2.13}{6.5 m/s}};
+\node[hn] at (3.25,5.78) {\scalebox{2.13}{tap \K{shift} \PB}};
+\node[hn] at (5.00,5.78) {\scalebox{2.13}{\K[cjump]{space} \PA}};
+\node[hn] at (7.50,5.78) {\scalebox{2.13}{hold \K[cmove]{w} \PG{LS}}};
+\node[hn] at (9.30,5.78) {\scalebox{2.13}{\K[cjump]{space} \PA}};
+\node[hn] at (11.90,5.78) {\scalebox{2.13}{hold \K{c}+\K[cmove]{w}\K[cmove]{a}\K[cmove]{s}\K[cmove]{d}\ \PB+\PG{LS}}};
+\draw[gr] (0,3.30)--(13.9,3.30);
+\node[ln] at (0,4.85) {TRAMPOLINE};
+\node[ln] at (10.3,4.85) {WINGS};
+\draw[acdark,line width=3pt] (0.85,3.30)--(0.85,3.80) (2.75,3.30)--(2.75,3.80);
+\draw[cuse,line width=7pt] (0.65,3.82) .. controls (1.4,3.66) and (2.2,3.66) .. (2.95,3.82);
+\draw[pth] (1.8,3.76) .. controls (1.95,4.85) and (2.7,4.95) .. (3.3,4.55) to[out=-35,in=180] (4.3,3.92) arc (-90:270:0.36) to[out=0,in=180] (5.9,4.30) -- (7.4,4.30);
+\draw[pth,-{Triangle[length=20pt,width=20pt]}] (7.4,4.30) to[out=25,in=205] (8.3,4.50) to[out=25,in=170] (9.3,4.55) to[out=-10,in=165] (13.3,3.46);
+\fill[white,draw=inktrk,line width=4pt] (5.90,4.30) circle (0.241in);
+\fill[white,draw=inktrk,line width=4pt] (7.40,4.30) circle (0.241in);
+\node[nm] at (0.95,4.25) {bounce};
+\node[nm] at (4.30,4.80) {again};
+\node[nm] at (5.90,4.60) {tuck};
+\node[nm] at (7.40,4.60) {layout};
+\node[nm] at (9.00,4.80) {flap};
+\node[nm] at (11.60,4.25) {glide};
+\node[hn] at (1.80,3.08) {\scalebox{2.13}{hold \K[cjump]{space} \PA}};
+\node[hn] at (4.00,3.08) {\scalebox{2.13}{keep both held}};
+\node[hn] at (5.75,3.08) {\scalebox{2.13}{hold \K{c} \PB}};
+\node[hn] at (7.55,3.08) {\scalebox{2.13}{double-tap \K{c} \PB}};
+\node[hn] at (9.30,3.08) {\scalebox{2.13}{\K[cjump]{space} \PA}};
+\node[hn] at (11.60,3.08) {\scalebox{2.13}{hold}};
+\end{tikzpicture}
+\end{blk}
+
+\begin{blk}{8.6in}{0.8500000000000001in}{17.25in}
+{\fontsize{28}{32}\selectfont\color{acdark}get on: \scalebox{1.9}{\fontsize{15}{16}\selectfont\K[cbike]{b} \PY}\par}\vspace{0.2in}
+\raggedright
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}ollie}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cjump]{space} \PA}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}kickflip}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cmove]{a} \PG{LS} left}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}heelflip}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cmove]{d} \PG{LS} right}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}shove-it}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cmove]{s} \PG{LS} back}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}360 flip}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cmove]{w} \PG{LS} forward}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}bowl lock}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cjump]{space} \PA{} breaks free}}\par}\vspace{0.17in}
+\end{blk}
+
+\begin{blk}{10.6in}{12.65in}{17.25in}
+{\fontsize{28}{32}\selectfont\color{acdark}get on: \scalebox{1.9}{\fontsize{15}{16}\selectfont\K[cbike]{b} \PY}\par}\vspace{0.2in}
+\raggedright
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}pump}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}hold \K{shift} \PB{} through a bank}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}turbo}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}keep your speed}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}pipe exit}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K{shift} \PB{} in the air}}\par}\vspace{0.17in}
+\end{blk}
+
+\begin{blk}{10.6in}{24.45in}{17.25in}
+{\fontsize{28}{32}\selectfont\color{acdark}get on: \scalebox{1.9}{\fontsize{15}{16}\selectfont\K[cbike]{b} \PY}\par}\vspace{0.2in}
+\raggedright
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}lift}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cjump]{space} \PA}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}lower}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K{shift} \PB}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}side dash}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cmove]{a}\K[cmove]{a} \PG{LS} twice}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}180}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}\K[cmove]{a}\K[cmove]{d}\K[cmove]{a} \PG{LS} left, right, left}}\par}\vspace{0.17in}
+{\fontsize{38}{42}\selectfont{\bfseries\color{inktrk!85!black}360}\quad\raisebox{-0.07in}{\scalebox{2.3}{\fontsize{15}{16}\selectfont\color{acdark}hold the last}}\par}\vspace{0.17in}
+\end{blk}
+
+\clearpage
+
+\begin{tikzpicture}[remember picture,overlay,x=1in,y=-1in,shift={(current page.north west)}]
+  % head band
+  \fill[tinthead] (0,0) rectangle (36,3.05);
+  % the raX.ac mark, pixel for pixel (rax/rax-mark.mjs)
+  \begin{scope}[shift={(0.62,0.42)},x=0.19in,y=0.19in]
+    \raxmarkpixels
+  \end{scope}
+  \node[anchor=base west,text=acdark,inner sep=0pt,font=\acbold\fontsize{140}{140}\selectfont] at (9.3,2.14) {capabilities};
+  \node[anchor=base west,text=thdim,inner sep=0pt,font=\fontsize{19}{19}\selectfont] at (0.66,2.82)
+    {{\bfseries\color{achandle}@jeffrey}\quad \textcolor{thtext}{Aesthetic}{\color{acpink}.}\textcolor{thtext}{Computer}\quad 2026-12-06\quad The Rax Input Decree '26\IfFileExists{\jobname-source.zip}{\quad\attachfile[color=0.706 0.282 0.529,icon=Paperclip,mimetype=application/zip,description={Machine-readable poster source bundle}]{\jobname-source.zip}\ source bundle: text sources only}{}};
+
+  \fill[tintin,rounded corners=18pt] (0.45,3.4) rectangle (35.55,10.3);
+  \node[anchor=base west,inner sep=0pt,text=inkin,font=\fsect] at (0.8500000000000001,4.45) {IN};
+  \fill[tintout,rounded corners=18pt] (0.45,10.6) rectangle (35.55,23.55);
+  \node[anchor=base west,inner sep=0pt,text=inkout,font=\fsect] at (0.8500000000000001,11.65) {OUT};
+  \begin{scope}[blend mode=multiply]
+    \node[anchor=south east,inner sep=0pt] at (35.35,23.4) {\includegraphics[width=8.6in]{figures/out-body.png}};
+  \end{scope}
+\end{tikzpicture}
+\begin{blk}{6.2in}{0.85in}{5.0in}
+\color{inkin}{\scalebox{3.5}{\icon{
+  \draw[inkin] (0,0) rectangle (2,2) (2.4,0) rectangle (4.4,2) (4.8,0) rectangle (6.8,2) (2.4,2.4) rectangle (4.4,4.4);
+  \draw[inkin,rounded corners=4pt] (8.2,0) rectangle (10.6,4.4); \draw[inkin] (9.4,4.4)--(9.4,2.6) (8.2,2.6)--(10.6,2.6);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Keys and mouse\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright locked pointer looks, 0.12° a count\ms \cp{Escape} frees the mouse\ms twice: the prompt\par}
+\end{blk}
+
+\begin{blk}{6.2in}{7.76in}{5.0in}
+\color{inkin}{\scalebox{3.5}{\icon{
+  \draw[inkin,rounded corners=4pt] (0,0) rectangle (3,5); \draw[inkin] (1.5,2.2) circle (0.5); \draw[inkin] (1.5,2.2) circle (1.05);
+  \draw[inkin,rounded corners=4pt] (4.2,0) rectangle (7.2,5); \fill[inkin] (5.2,3.4) circle (0.3) (6.3,1.6) circle (0.3);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Glass\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright tap: walk\ms hold: run\ms drag: look\ms pinch: camera\ms third finger: use\par}
+\end{blk}
+
+\begin{blk}{6.2in}{14.67in}{5.0in}
+\color{inkin}{\scalebox{3.5}{\icon{
+  \draw[inkin,rounded corners=5pt] (0,1) rectangle (6.4,4.2); \draw[inkin] (2.4,1)--(3.2,2)--(4,1);
+  \draw[inkin] (7.6,0.4)--(7.6,2.4) (8.5,0.4)--(8.5,3.2) (9.4,0.4)--(9.4,3.4) (10.3,0.4)--(10.3,3);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Headset and hands\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright VR and AR\ms left stick walks\ms right stick turns 30°\ms hands: a pinch walks\par}
+\end{blk}
+
+\begin{blk}{6.2in}{21.580000000000002in}{5.0in}
+\color{inkin}{\scalebox{3.5}{\icon{
+  \draw[inkin,rounded corners=5pt] (1.5,2) rectangle (3.3,5.2); \draw[inkin] (0.5,3.2) arc (180:360:1.9 and 2.1) (2.4,1.1)--(2.4,0) (1.2,0)--(3.6,0);
+  \draw[inkin] (5.4,2)--(5.4,3.4) (6.4,1.2)--(6.4,4.2) (7.4,2.2)--(7.4,3.2);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Microphone\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright @jeffrey only\ms hold \K{m}: caption\par}
+\end{blk}
+
+\begin{blk}{6.2in}{28.490000000000002in}{5.0in}
+\color{inkin}{\scalebox{3.5}{\icon{
+  \draw[inkin] (1.6,4.8) .. controls (0.6,4.8) and (1.4,2.6) .. (0,2.5) .. controls (1.4,2.4) and (0.6,0.2) .. (1.6,0.2);
+  \draw[inkin] (6.2,4.8) .. controls (7.2,4.8) and (6.4,2.6) .. (7.8,2.5) .. controls (6.4,2.4) and (7.2,0.2) .. (6.2,0.2);
+  \fill[inkin] (2.8,2.5) circle (0.3) (3.9,2.5) circle (0.3) (5.0,2.5) circle (0.3);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Agents\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright ask an agent to walk, look, use and talk for you\par}
+\end{blk}
+
+\begin{blk}{8.0in}{0.85in}{12.1in}
+\color{inkout}{\scalebox{3.5}{\icon{
+  \draw[inkout,rounded corners=3pt] (0,0.6) rectangle (7,5); \draw[inkout] (0,2.2) .. controls (2.3,3.1) and (4.7,3.1) .. (7,2.2); \draw[inkout] (2.4,0)--(4.6,0);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Picture\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright a stereographic lens\par}
+\end{blk}
+
+\begin{blk}{8.0in}{9.55in}{12.1in}
+\color{inkout}{\scalebox{3.5}{\icon{
+  \draw[inkout,rounded corners=3pt] (1.2,1.2) rectangle (5.2,4.2); \draw[inkout] (2,1.2)--(2.2,0) (4.4,1.2)--(4.2,0) (2,4.2)--(2.2,5.4) (4.4,4.2)--(4.2,5.4);
+  \draw[inkout] (2.2,2.7)--(3,2.7)--(3.4,3.5)--(4.2,2);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright HUD and wrist\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright legend\ms meters\ms trick names\ms mph\ms a wrist screen\par}
+\end{blk}
+
+\begin{blk}{8.0in}{18.25in}{12.1in}
+\color{inkout}{\scalebox{3.5}{\icon{
+  \draw[inkout] (0,1.8) rectangle (1.6,3.6); \draw[inkout] (1.6,1.8)--(3.4,0.4)--(3.4,5)--(1.6,3.6);
+  \draw[inkout] (4.6,1.8) arc (-40:40:1.4) (5.9,0.9) arc (-45:45:2.6);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Sound\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright synth cues\ms radio\ms a recorded voice\par}
+\end{blk}
+
+\begin{blk}{8.0in}{0.85in}{17.4in}
+\color{inkout}{\scalebox{3.5}{\icon{
+  \draw[inkout,rounded corners=6pt] (1.6,0.6) rectangle (7,4.4); \fill[inkout] (3.2,2.5) circle (0.5) (5.4,2.5) circle (0.5);
+  \draw[inkout] (0,1.4)--(0.7,2)--(0,2.6)--(0.7,3.2) (8.6,1.4)--(7.9,2)--(8.6,2.6)--(7.9,3.2);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Rumble\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright a shot\ms a hit, from its side\ms a death\par}
+\end{blk}
+
+\begin{blk}{8.0in}{9.55in}{17.4in}
+\color{inkout}{\scalebox{3.5}{\icon{
+  \draw[inkout,rounded corners=3pt] (0,0.4) rectangle (7.6,4.8); \draw[inkout] (2.2,2.9) circle (0.85) (5.4,2.9) circle (0.85); \draw[inkout] (1.6,0.4)--(2.2,1.4)--(5.4,1.4)--(6,0.4);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Tapes and reels\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright six seconds\ms whole games\ms death reels\par}
+\end{blk}
+
+\begin{blk}{8.0in}{18.25in}{17.4in}
+\color{inkout}{\scalebox{3.5}{\icon{
+  \draw[inkout] (0,3)rectangle(2,5) (0,0)rectangle(2,2) (3,3)rectangle(5,5); \fill[inkout] (0.65,3.65)rectangle(1.35,4.35) (0.65,0.65)rectangle(1.35,1.35) (3.65,3.65)rectangle(4.35,4.35) (3,0)rectangle(3.8,0.8) (4.2,1.2)rectangle(5,2) (3,1.6)rectangle(3.6,2.2);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright QR sign-in\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright scan with a signed-in phone\par}
+\end{blk}
+
+\begin{blk}{8.0in}{27.0in}{12.1in}
+\color{inkout}{\scalebox{3.5}{\icon{
+  \draw[inkout] (0,2.6) .. controls (2,5.4) and (5.4,5.4) .. (7.4,2.6) .. controls (5.4,-0.2) and (2,-0.2) .. (0,2.6); \draw[inkout] (3.7,2.6) circle (1.15); \fill[inkout] (3.7,2.6) circle (0.4);}}\par\vspace{0.12in}\fontsize{54}{58}\selectfont\bfseries\raggedright Looking on\par}\vspace{0.06in}{\fontsize{33}{41}\selectfont\color{acdark}\raggedright spectators\ms a map\ms a list of people\par}
+\end{blk}
+
+\end{document}

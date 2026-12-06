@@ -1,0 +1,68 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:36:24.034Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-keys-left.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "374cb810861a2199295abb83b0a25acff11722b87c8205cce6ba65dbdf171b4f",
+  "references": [
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/keys-left-1.png",
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 68.951,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 3116,
+    "input_tokens_details": {
+      "image_tokens": 2304,
+      "text_tokens": 812
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8604
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "aaead08ec8660dddf514c12f204ef7c57c6d84fa7b756ee59eee125a24d8a632",
+    "checkedAt": "2026-12-06T22:47:22.037Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title KEYS. Every key read against the data, row by row: esc prompt, ` debug, 1 2 3 plain, 4 $ with $ list, 5 6 plain; tab wrist, q plain, w move, e use, r wrist, t chat, y camera; caps lock on, a move, s move, d move, f fire, g build, h plain; shift crouch, z zoom, x drop, c crouch, v camera, b ride; ctrl crouch, alt walk, cmd plain, space jump. 34 keys, none extra, none missing, colours as specified."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Keyboard flat, front-on, rows in standard order top to bottom; space bar runs off the right edge by intent."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "No figures or objects besides keys; keys sit on an even grid without overlap."
+      }
+    }
+  }
+}

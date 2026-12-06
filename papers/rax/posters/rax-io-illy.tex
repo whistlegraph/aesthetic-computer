@@ -1,0 +1,224 @@
+% !TEX program = xelatex
+% Rax inputs and outputs: a single-sheet poster (36 x 24 in, landscape).
+% Every binding, message type, route and number on this sheet was read from
+% rax/ at origin/main 76325659c5 (2026-12-06). See notes.md for the file list.
+\documentclass[10pt]{article}
+\usepackage[paperwidth=36in,paperheight=24in,margin=0in]{geometry}
+
+% === FONTS (house: Latin Modern; YWFT Processing Bold for the title only) ===
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Latin Modern Sans}[
+  Extension=.otf,
+  UprightFont=lmsans10-regular,
+  BoldFont=lmsans10-bold,
+  ItalicFont=lmsans10-oblique,
+  BoldItalicFont=lmsans10-boldoblique,
+]
+\setsansfont{Latin Modern Sans}[
+  Extension=.otf,
+  UprightFont=lmsans10-regular,
+  BoldFont=lmsans10-bold,
+  ItalicFont=lmsans10-oblique,
+  BoldItalicFont=lmsans10-boldoblique,
+]
+\setmonofont{Latin Modern Mono}[
+  Extension=.otf,
+  UprightFont=lmmono10-regular,
+  ItalicFont=lmmono10-italic,
+  BoldFont=lmmonolt10-bold,
+  Scale=0.92,
+]
+\newfontfamily\acbold{ywft-processing-bold}[
+  Path=../../../system/public/type/webfonts/,
+  Extension=.ttf
+]
+
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\graphicspath{{./}{figures/}}
+\usepackage{alltt}
+\usepackage{tikz}
+\usetikzlibrary{calc, positioning, arrows.meta, shapes.geometric}
+% A block of flowing content, set in a box, then placed at (x, y) from the sheet's top left.
+\newsavebox{\blkbox}
+\newenvironment{blk}[3]{\gdef\blkx{#2}\gdef\blky{#3}\lrbox{\blkbox}\begin{minipage}[t]{#1}}{\end{minipage}\endlrbox}
+\AddToHook{env/blk/after}{\tikz[remember picture,overlay]\node[anchor=north west,inner sep=0pt,outer sep=0pt] at ([xshift=\blkx,yshift=-\blky]current page.north west){\usebox{\blkbox}};}
+\usepackage{hyperref}
+\usepackage{attachfile2}
+\hypersetup{pdfauthor={@jeffrey}, pdftitle={Rax inputs and outputs}, hidelinks}
+
+% === COLORS: AC palette (papers/arxiv-plork/plork.tex) ===
+\definecolor{acpink}{RGB}{180,72,135}
+\definecolor{acpurple}{RGB}{120,80,180}
+\definecolor{acdark}{RGB}{64,56,74}
+\definecolor{acgray}{RGB}{119,119,119}
+\definecolor{acgold}{RGB}{176,132,24}
+\definecolor{achandle}{RGB}{0,116,196}
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{Aesthetic{\acdot}Computer}
+
+% House table lives one directory up.
+\makeatletter\def\input@path{{../../}}\makeatother
+\usepackage{ac-paper-table}
+
+% Sheet: paper, pastel columns, and the dark panels the game itself draws on.
+\definecolor{paper}{RGB}{250,246,238}
+\definecolor{tintin}{RGB}{222,236,250}
+\definecolor{tintout}{RGB}{252,228,238}
+\definecolor{tintwire}{RGB}{234,227,247}
+\definecolor{inkin}{RGB}{36,84,150}
+\definecolor{inkout}{RGB}{160,50,105}
+\definecolor{inkwire}{RGB}{96,62,160}
+\definecolor{panel}{HTML}{FFFFFF}   % rax's key-cap fill (highlight.mjs)
+\definecolor{panelhi}{HTML}{F1EEF6}
+\definecolor{panelrule}{HTML}{CFCBD8}
+
+% rax THEME (rax/highlight.mjs)
+\definecolor{thtext}{HTML}{2A2630}
+\definecolor{thdim}{HTML}{6E7280}
+\definecolor{thnumber}{HTML}{B5560A}
+\definecolor{thstring}{HTML}{1E7B34}
+\definecolor{thhead}{HTML}{1C6FB8}
+\definecolor{thkey}{HTML}{7A3FC0}
+\definecolor{thverb}{HTML}{946600}
+% rax ACTION_COLORS (rax/view.mjs)
+\definecolor{cmove}{HTML}{1F6FD0}
+\definecolor{clook}{HTML}{1A7FB5}
+\definecolor{cjump}{HTML}{23863A}
+\definecolor{ccam}{HTML}{8A3FD9}
+\definecolor{cbuild}{HTML}{947000}
+\definecolor{cuse}{HTML}{C4640C}
+\definecolor{cdrop}{HTML}{D03A3A}
+\definecolor{clock}{HTML}{008893}
+\definecolor{cpaint}{HTML}{C93C92}
+\definecolor{cchalk}{HTML}{5A5F70}
+\definecolor{cprompt}{HTML}{5757C8}
+\definecolor{clist}{HTML}{A06C0C}
+\definecolor{cchat}{HTML}{2F8F45}
+\definecolor{cbike}{HTML}{0C8F70}
+% rax BUTTONS (rax/highlight.mjs)
+\definecolor{padA}{HTML}{3FB950}
+\definecolor{padB}{HTML}{E5534B}
+\definecolor{padX}{HTML}{4A90E2}
+\definecolor{padY}{HTML}{F5C518}
+\definecolor{padG}{HTML}{5A5F70}
+\definecolor{padink}{HTML}{181818}
+\definecolor{padbody}{HTML}{15171E}
+\definecolor{padrim}{HTML}{3A3F52}
+\definecolor{tinthead}{RGB}{240,233,220}
+\definecolor{tintctl}{RGB}{252,243,214}
+\definecolor{tinttrk}{RGB}{225,243,229}
+\definecolor{inkctl}{RGB}{138,98,14}
+\definecolor{inktrk}{RGB}{34,112,64}
+
+\input{figures/rax-mark.tex}
+
+% === TYPE SIZES ===
+\newcommand{\fbody}{\fontsize{16.8}{22}\selectfont}
+\newcommand{\fcard}{\fontsize{31}{34}\selectfont\bfseries}
+\newcommand{\fsect}{\fontsize{66}{66}\selectfont\bfseries}
+\newcommand{\fcode}{\fontsize{15.5}{20}\selectfont\ttfamily}
+\newcommand{\ftab}{\fontsize{15}{18.5}\selectfont}
+
+% === KEY CAPS AND PAD BADGES ===
+% \K[colour]{label}: a key cap as rax draws one: dark fill, the action's colour for line and ink.
+\newcommand{\K}[2][thtext]{\tikz[baseline=(k.base)]\node[draw=#1,fill=panel,text=#1,rounded corners=2.6pt,line width=1.1pt,inner xsep=4.5pt,inner ysep=3.2pt,minimum width=0.32in,font=\ttfamily\bfseries\fontsize{13.5}{13.5}\selectfont](k){\vphantom{Xg}#2};}
+\newcommand{\padbadge}[3]{\tikz[baseline=(p.base)]\node[circle,fill=#1,text=#2,inner sep=0pt,minimum size=0.33in,font=\sffamily\bfseries\fontsize{13}{13}\selectfont](p){\vphantom{X}#3};}
+\newcommand{\PA}{\padbadge{padA}{white}{A}}
+\newcommand{\PB}{\padbadge{padB}{white}{B}}
+\newcommand{\PX}{\padbadge{padX}{white}{X}}
+\newcommand{\PY}{\padbadge{padY}{padink}{Y}}
+\newcommand{\PG}[1]{\tikz[baseline=(p.base)]\node[fill=padG,text=white,rounded corners=4pt,inner xsep=5pt,inner ysep=3.6pt,font=\sffamily\bfseries\fontsize{12}{12}\selectfont](p){\vphantom{Xg}#1};}
+\newcommand{\dl}{$\leftarrow$}\newcommand{\dr}{$\rightarrow$}\newcommand{\du}{$\uparrow$}\newcommand{\dd}{$\downarrow$}
+\newcommand{\ms}{\textcolor{thdim}{\,·\,}}
+
+% === CODE ===
+\newcommand{\ck}[1]{\textcolor{thkey}{#1}}
+\newcommand{\cs}[1]{\textcolor{thstring}{#1}}
+\newcommand{\cn}[1]{\textcolor{thnumber}{#1}}
+\newcommand{\cd}[1]{\textcolor{thdim}{#1}}
+\newcommand{\ch}[1]{\textcolor{thhead}{#1}}
+\newcommand{\cv}[1]{\textcolor{thverb}{#1}}
+\newtcolorbox{codebox}[1][]{enhanced, colback=panel, colframe=panelrule, boxrule=0.8pt, arc=7pt,
+  left=11pt, right=9pt, top=2pt, bottom=2pt, before skip=5pt, after skip=9pt, #1}
+\newenvironment{code}{\begin{codebox}\color{thtext}\fcode\begin{alltt}}{\end{alltt}\end{codebox}}
+% Inline code on paper and on the dark panels.
+\newcommand{\cp}[1]{{\ttfamily\color{acpurple}#1}}
+\newcommand{\cw}[1]{{\ttfamily\color{thkey}#1}}
+
+% === CARDS ===
+\newcommand{\card}[3]{% colour, icon, name
+  \par\vspace{\cardgap}\noindent\raisebox{-0.14in}{#2}\hspace{0.12in}{\fcard\color{#1}#3}\par\vspace{5pt}\noindent\ignorespaces}
+\newlength{\cardgap}\setlength{\cardgap}{12pt}
+\newcommand{\icon}[1]{\begin{tikzpicture}[x=0.1in,y=0.1in,line width=1.6pt,line cap=round,line join=round]#1\end{tikzpicture}}
+\newcommand{\wlabel}[1]{\par\vspace{3pt}\noindent{\fontsize{19}{22}\selectfont\bfseries\color{inkwire}#1}\par}
+
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+
+\begin{document}
+\pagecolor{paper}
+\null
+
+% ===================================================================
+% GROUND: bands, columns and panels (inches; y runs down from the top)
+% ===================================================================
+\begin{tikzpicture}[remember picture,overlay,x=1in,y=-1in,shift={(current page.north west)}]
+  % head band
+  \fill[tinthead] (0,0) rectangle (36,3.05);
+  % the raX.ac mark, pixel for pixel (rax/rax-mark.mjs)
+  \begin{scope}[shift={(0.62,0.42)},x=0.19in,y=0.19in]
+    \raxmarkpixels
+  \end{scope}
+  \node[anchor=base west,text=acdark,inner sep=0pt,font=\acbold\fontsize{140}{140}\selectfont] at (9.3,2.14) {controls};
+  \node[anchor=base west,text=thdim,inner sep=0pt,font=\fontsize{19}{19}\selectfont] at (0.66,2.82)
+    {{\bfseries\color{achandle}@jeffrey}\quad \textcolor{thtext}{Aesthetic}{\color{acpink}.}\textcolor{thtext}{Computer}\quad 2026-12-06\quad The Rax Input Decree '26\IfFileExists{\jobname-source.zip}{\quad\attachfile[color=0.706 0.282 0.529,icon=Paperclip,mimetype=application/zip,description={Machine-readable poster source bundle}]{\jobname-source.zip}\ source bundle: text sources only}{}};
+
+  \begin{scope}\clip[rounded corners=18pt] (0.45,3.4) rectangle (17.849999999999998,15.0); \node[anchor=north west,inner sep=0pt] at (0.45,3.4) {\includegraphics[width=17.4in,height=11.6in]{figures/illy-keys-left.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (18.15,3.4) rectangle (35.55,15.0); \node[anchor=north west,inner sep=0pt] at (18.15,3.4) {\includegraphics[width=17.4in,height=11.6in]{figures/illy-keys-right.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (0.45,15.3) rectangle (11.95,22.97); \node[anchor=north west,inner sep=0pt] at (0.45,15.3) {\includegraphics[width=11.5in,height=7.669999999999998in]{figures/illy-pad.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (12.25,15.3) rectangle (23.75,22.97); \node[anchor=north west,inner sep=0pt] at (12.25,15.3) {\includegraphics[width=11.5in,height=7.669999999999998in]{figures/illy-glass.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (24.05,15.3) rectangle (35.55,22.97); \node[anchor=north west,inner sep=0pt] at (24.05,15.3) {\includegraphics[width=11.499999999999996in,height=7.669999999999998in]{figures/illy-headset.jpg}};\end{scope}
+\end{tikzpicture}
+\clearpage
+
+\begin{tikzpicture}[remember picture,overlay,x=1in,y=-1in,shift={(current page.north west)}]
+  % head band
+  \fill[tinthead] (0,0) rectangle (36,3.05);
+  % the raX.ac mark, pixel for pixel (rax/rax-mark.mjs)
+  \begin{scope}[shift={(0.62,0.42)},x=0.19in,y=0.19in]
+    \raxmarkpixels
+  \end{scope}
+  \node[anchor=base west,text=acdark,inner sep=0pt,font=\acbold\fontsize{140}{140}\selectfont] at (9.3,2.14) {tricks};
+  \node[anchor=base west,text=thdim,inner sep=0pt,font=\fontsize{19}{19}\selectfont] at (0.66,2.82)
+    {{\bfseries\color{achandle}@jeffrey}\quad \textcolor{thtext}{Aesthetic}{\color{acpink}.}\textcolor{thtext}{Computer}\quad 2026-12-06\quad The Rax Input Decree '26\IfFileExists{\jobname-source.zip}{\quad\attachfile[color=0.706 0.282 0.529,icon=Paperclip,mimetype=application/zip,description={Machine-readable poster source bundle}]{\jobname-source.zip}\ source bundle: text sources only}{}};
+
+  \begin{scope}\clip[rounded corners=18pt] (0.45,3.4) rectangle (17.849999999999998,15.0); \node[anchor=north west,inner sep=0pt] at (0.45,3.4) {\includegraphics[width=17.4in,height=11.6in]{figures/illy-onfoot.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (18.15,3.4) rectangle (35.55,15.0); \node[anchor=north west,inner sep=0pt] at (18.15,3.4) {\includegraphics[width=17.4in,height=11.6in]{figures/illy-air.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (0.45,15.3) rectangle (11.95,22.97); \node[anchor=north west,inner sep=0pt] at (0.45,15.3) {\includegraphics[width=11.5in,height=7.669999999999998in]{figures/illy-skateboard.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (12.25,15.3) rectangle (23.75,22.97); \node[anchor=north west,inner sep=0pt] at (12.25,15.3) {\includegraphics[width=11.5in,height=7.669999999999998in]{figures/illy-monowheel.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (24.05,15.3) rectangle (35.55,22.97); \node[anchor=north west,inner sep=0pt] at (24.05,15.3) {\includegraphics[width=11.499999999999996in,height=7.669999999999998in]{figures/illy-bike.jpg}};\end{scope}
+\end{tikzpicture}
+\clearpage
+
+\begin{tikzpicture}[remember picture,overlay,x=1in,y=-1in,shift={(current page.north west)}]
+  % head band
+  \fill[tinthead] (0,0) rectangle (36,3.05);
+  % the raX.ac mark, pixel for pixel (rax/rax-mark.mjs)
+  \begin{scope}[shift={(0.62,0.42)},x=0.19in,y=0.19in]
+    \raxmarkpixels
+  \end{scope}
+  \node[anchor=base west,text=acdark,inner sep=0pt,font=\acbold\fontsize{140}{140}\selectfont] at (9.3,2.14) {capabilities};
+  \node[anchor=base west,text=thdim,inner sep=0pt,font=\fontsize{19}{19}\selectfont] at (0.66,2.82)
+    {{\bfseries\color{achandle}@jeffrey}\quad \textcolor{thtext}{Aesthetic}{\color{acpink}.}\textcolor{thtext}{Computer}\quad 2026-12-06\quad The Rax Input Decree '26\IfFileExists{\jobname-source.zip}{\quad\attachfile[color=0.706 0.282 0.529,icon=Paperclip,mimetype=application/zip,description={Machine-readable poster source bundle}]{\jobname-source.zip}\ source bundle: text sources only}{}};
+
+  \begin{scope}\clip[rounded corners=18pt] (0.45,3.4) rectangle (17.849999999999998,15.0); \node[anchor=north west,inner sep=0pt] at (0.45,3.4) {\includegraphics[width=17.4in,height=11.6in]{figures/illy-screen.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (18.15,3.4) rectangle (35.55,15.0); \node[anchor=north west,inner sep=0pt] at (18.15,3.4) {\includegraphics[width=17.4in,height=11.6in]{figures/illy-sound.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (0.45,15.3) rectangle (11.95,22.97); \node[anchor=north west,inner sep=0pt] at (0.45,15.3) {\includegraphics[width=11.5in,height=7.669999999999998in]{figures/illy-voice.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (12.25,15.3) rectangle (23.75,22.97); \node[anchor=north west,inner sep=0pt] at (12.25,15.3) {\includegraphics[width=11.5in,height=7.669999999999998in]{figures/illy-tapes.jpg}};\end{scope}
+  \begin{scope}\clip[rounded corners=18pt] (24.05,15.3) rectangle (35.55,22.97); \node[anchor=north west,inner sep=0pt] at (24.05,15.3) {\includegraphics[width=11.499999999999996in,height=7.669999999999998in]{figures/illy-lookon.jpg}};\end{scope}
+\end{tikzpicture}
+\end{document}

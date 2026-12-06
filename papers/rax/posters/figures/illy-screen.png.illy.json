@@ -1,0 +1,68 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:42:47.018Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-screen.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "8c7e2db75c2be70475ce77c7448085875f4bcf3d59e4248af3ad3a7dc5a752f1",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/style.jpg"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 75.593,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2774,
+    "input_tokens_details": {
+      "image_tokens": 2240,
+      "text_tokens": 534
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8262
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "442ad94efa5538a86e19defba5b875b25f0e485fd2ce629686270d25ee10501c",
+    "checkedAt": "2026-12-06T22:48:13.845Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title SCREEN. Three rows read against the data: picture a stereographic lens; HUD legend · meters · trick names · mph; wrist a screen on your wrist. One monitor with a fisheye stone plaza and a skateboard, no text on its screen; one forearm with a square wrist screen. The plaza scene is an impression, not a capture of the game."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Monitor seen from the front with its lit screen to the viewer on its stand; wrist screen face up on the back of the wrist."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "One hand with five fingers; strap wraps the wrist; monitor stand sits on the surface with a shadow."
+      }
+    }
+  }
+}

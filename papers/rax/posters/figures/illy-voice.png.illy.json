@@ -1,0 +1,68 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:44:49.017Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-voice.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "4066aafdd2a9959a451da9cca67500431df022710b9d904ebf5f987cc3d3ce4c",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/style.jpg"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 78.251,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2763,
+    "input_tokens_details": {
+      "image_tokens": 2240,
+      "text_tokens": 523
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8251
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "f552f36d4b96d7bc5dcb04c2741099cfc636ee1fdc911379c7a9f83fa97317e1",
+    "checkedAt": "2026-12-06T22:48:14.549Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title VOICE AND AGENT. Left, read against the data: voice; hold m and speak; your words are captioned; @jeffrey only, for now. Right: agent; ask an agent to; walk · look · use · talk; for you. One microphone, one pair of braces with three dots. No robot, no person, no extra text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Microphone upright on its stand, sound strokes to its right; braces open and close in the right order."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "No figures; microphone base rests on the surface with a shadow."
+      }
+    }
+  }
+}

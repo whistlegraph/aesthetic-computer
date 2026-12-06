@@ -1,0 +1,67 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:46:52.813Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-lookon.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "cec42b04e6ee3ab64107d8ac22ac0024749843107f867b381ba246d555f9cb5c",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 76.249,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2051,
+    "input_tokens_details": {
+      "image_tokens": 1536,
+      "text_tokens": 515
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 7539
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "dcca05131175953f1523c9c211b6e9dece0105e7bd4796cade13de3d4706cf8b",
+    "checkedAt": "2026-12-06T22:48:15.402Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title SIGN IN AND LOOK ON. Left, read against the data: QR sign-in; scan with a signed-in phone. Right: looking on; spectators, a map, a list of people. One hand with a phone, one drawn code square, one eye, one folded map. No extra text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Phone held upright with its back (camera) to the viewer, pointed at the code behind it, as asked."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "One hand, fingers wrapped round the phone edge and countable; map lies flat with a soft shadow."
+      }
+    }
+  }
+}

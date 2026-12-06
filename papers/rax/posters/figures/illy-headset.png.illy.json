@@ -1,0 +1,68 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:41:39.025Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-headset.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "af7403489e6201b78e058ff652a6fa511041dbae2faa0fd2771655e0d94f0612",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/style.jpg"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 75.249,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2767,
+    "input_tokens_details": {
+      "image_tokens": 2240,
+      "text_tokens": 527
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8255
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "63374ba5d6f439ebf88016d62ef2701e0a850b15841336e845c99eb46d0d609c",
+    "checkedAt": "2026-12-06T22:48:12.989Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title HEADSET, subtitle VR and AR. Three rows read against the data: left stick walk; right stick turn 30°; pinch walk, with bare hands. One man, one white headset, two controllers. No brand marks, no extra text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Headset worn over the eyes facing forward; each controller held upright with its stick under the thumb."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Two arms, two legs, both bare feet flat on the floor with a shadow; each hand closed around its controller, fingers countable."
+      }
+    }
+  }
+}

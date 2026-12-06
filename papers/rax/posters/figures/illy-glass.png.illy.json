@@ -1,0 +1,68 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:39:40.833Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-glass.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "db827e9d71a44ddae4991fa4b850d152093d579c0bdbddb50dd6ad2d0a7f72d6",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/style.jpg"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 73.511,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2790,
+    "input_tokens_details": {
+      "image_tokens": 2240,
+      "text_tokens": 550
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8278
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "0473a93124d906d35bd44bfee79e3b4996c906e3ee664b2fe4e8069b62f5bbe0",
+    "checkedAt": "2026-12-06T22:47:23.924Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title GLASS. Five phones, five hands, five label pairs read against the data: tap walk, hold run, drag look, pinch camera, third finger use. One ring on tap, two on hold, a slide arrow on drag, two arrows on pinch, three fingertips with the third ringed. No extra text, blank screens."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Each phone upright with its glass to the viewer; each hand enters from below and touches the glass."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Fingers counted per hand: pointing hands show one extended finger with the rest curled, the pinch shows thumb and index, the last shows three extended fingers; no extra digits; fingertips rest on the glass."
+      }
+    }
+  }
+}

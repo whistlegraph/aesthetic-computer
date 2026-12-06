@@ -1,0 +1,69 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T21:53:14.811Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-bike.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "190bc7531171b9dc74ded3ec4d3990d5e1eb52a58c82821d39f13df57a044d55",
+  "references": [
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/mod-bike-2.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/obj-te7.png",
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 72.979,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 4084,
+    "input_tokens_details": {
+      "image_tokens": 3392,
+      "text_tokens": 692
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 9572
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "8722d64468d2098ea5f69c7c5c477bfe84f5346df5acfab05590834455d8cf03",
+    "checkedAt": "2026-12-06T21:55:51.974Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title BIKE. Six rows read against the data: get on: b, Y; lift space A; lower shift B; side dash a a LS twice; 180 a d a LS left, right, left; 360 hold the last. One cabin hoverbike: blue body, flat roof on four posts, no wheels. No person, no extra text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Hoverbike seen three-quarter from above, roof over the seat, nose toward lower right, matching the model render."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Hovering by intent, shadow directly beneath, four posts meet roof and body."
+      }
+    }
+  }
+}

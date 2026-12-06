@@ -1,0 +1,68 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:37:19.490Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-keys-right.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "8e432970ee79f6bf7091db1f68ba14553f5e34d19e3479865e9089db2dc62457",
+  "references": [
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/keys-right-1.png",
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 64.103,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 3083,
+    "input_tokens_details": {
+      "image_tokens": 2341,
+      "text_tokens": 742
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8571
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "629b01e09d55130a5cb57f850dbb42185e21b3f6a2dabda73a6bd4f7849add4a",
+    "checkedAt": "2026-12-06T22:47:22.334Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Top line reads mouse: look, left: use, fire, right, wheel: zoom, with one drawn mouse. Every key read against the data: 7 8 9 0 - plain, del remove; u i o plain, p drone, [ target, ] target, \\ plain; j k l ; ' plain, enter chat; n plain, m talk, , . plain, / ? all keys, shift plain; space jump coming in from the left, four arrow keys left, down, up, right, each look. None extra, none missing."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Keyboard flat, front-on; arrows point left, down, up, right in that order; mouse seen from above."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "No figures; keys on an even grid; the mouse sits clear of the keys."
+      }
+    }
+  }
+}

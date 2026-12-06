@@ -1,0 +1,69 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:35:30.540Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-air.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "862ac9d7033dd00ee507e3a75a6a43c6a78a59346eca55353442bdcdd0cbc70e",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-air.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/style.jpg",
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 75.815,
+  "archived": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/archive/illy-air-2026-12-06T22-35-30-531Z.png",
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 4517,
+    "input_tokens_details": {
+      "image_tokens": 3776,
+      "text_tokens": 741
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 10005
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "bf7455a3e79f8001e57920277331f1e020a4b5647e05633fe6c59830acc3ca2c",
+    "checkedAt": "2026-12-06T22:47:24.618Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title IN THE AIR, labels TRAMPOLINE and WINGS. Six figures and names in order: bounce, again, tuck, layout, flap, glide. Buttons read against the data: hold space A; keep both held; hold c B; double-tap c B; space A; hold. One trampoline, one path with loop, two open circles, arrowhead."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Figures read left to right; flip inverted in the loop; winged figures face right."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Two arms and two legs each; two wings on each winged figure; bouncer just above the mat with bounce strokes; trampoline legs on the ground line."
+      }
+    }
+  }
+}

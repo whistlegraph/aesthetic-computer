@@ -1,0 +1,69 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T21:52:08.032Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-monowheel.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "800748756030c881779591807214910ee3307276d500475f5a6c20a3b8d3d053",
+  "references": [
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/mod-monowheel-2.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/obj-6oj.png",
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 66.325,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 3709,
+    "input_tokens_details": {
+      "image_tokens": 3040,
+      "text_tokens": 669
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 9197
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "2ff0394494c3b6e1caa7c171b4c728a64022d8046347ae9d098c161847a882dd",
+    "checkedAt": "2026-12-06T21:55:51.902Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title MONOWHEEL. Four rows read against the data: get on: b, Y; pump hold shift B through a bank; turbo keep your speed; pipe exit shift B in the air. One board: centre tyre with pale hub and pink spoke marks, two black footboards with pink edges. No person, no extra text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Board seen three-quarter from above, footboards front and back of the tyre as in the model render; no devices."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Tyre and rear footboard rest on the shaded bank; motion strokes behind; no floating parts."
+      }
+    }
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T21:49:56.455Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "ae3d4f56a7fe04c3b8ffc663f8aba821b73cb94e8d8acd081f9ec4cd06f9c6dc",
+  "references": [
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/mod-skateboard-2.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/obj-mq3.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/style.jpg"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 69.88,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 3116,
+    "input_tokens_details": {
+      "image_tokens": 2400,
+      "text_tokens": 716
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8604
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "84a74dcfdcb69e954efdc02666ce67d21b88ead347f586148bd4ac0e512f1383",
+    "checkedAt": "2026-12-06T21:50:23.593Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title SKATEBOARD. Seven rows read letter by letter against the data: get on: b, Y; ollie space, A; kickflip a, LS, left; heelflip d, LS, right; shove-it s, LS, back; 360 flip w, LS, forward; bowl lock space, A, breaks free. One skateboard: black deck, two orange ends, one teal stripe, cream wheels. No person, no extra text, no logo."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "One board seen three-quarter from above, deck face up, wheels beneath; no screens or devices."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "No figures. Board is airborne by intent (mid-ollie) with a soft shadow below and motion strokes; shadow sits under the board. Wheels visible are two of four from this angle, consistent."
+      }
+    }
+  }
+}

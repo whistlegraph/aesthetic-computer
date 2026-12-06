@@ -1,0 +1,67 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:45:50.111Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-tapes.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "4d075960882e80c64445825b3ea21ec58ac4bd9ed5774f23035dae061af0aa45",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 73.884,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2023,
+    "input_tokens_details": {
+      "image_tokens": 1536,
+      "text_tokens": 487
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 7511
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "f39d71eb31012dfcb400cfabf5507094d57df32d6bcfdc43e17759a075e5a31f",
+    "checkedAt": "2026-12-06T22:48:15.116Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title TAPES AND REELS. Three rows read against the data: six seconds always kept; whole games wave games, start to end; death reels 1080 × 1920. One cassette with a blank label, one film strip with blank frames. No extra text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Cassette seen from the front, reels side by side; film strip curls toward the viewer."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "No figures; both objects rest on the surface with shadows that agree."
+      }
+    }
+  }
+}

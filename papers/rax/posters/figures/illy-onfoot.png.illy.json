@@ -1,0 +1,69 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:34:25.448Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-onfoot.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "7ab8478ea991db89b65cae1e24d4ceba866458a26127dfab4dcacd4b85f456b2",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-onfoot.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/style.jpg",
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 70.845,
+  "archived": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/archive/illy-onfoot-2026-12-06T22-34-25-429Z.png",
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 4548,
+    "input_tokens_details": {
+      "image_tokens": 3776,
+      "text_tokens": 772
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 10036
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "35bb73961f6546f5376fdab3e94761a3a43d1f15a8be12aac71e555b09c6497f",
+    "checkedAt": "2026-12-06T22:47:24.137Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title ON FOOT. Seven figures and names in order: run, slide, jump, wall run, wall kick, flip (front, back, side), land. Buttons read against the data: 6.5 m/s; tap shift B; space A; hold w LS; space A; hold c + w a s d B + LS; nothing under land. One wall panel, one path. The lander's leading hand and the runner's trailing foot touch the frame edge."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "All figures travel left to right; wall runner against the wall face; flip figure inverted in the loop."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Two arms and two legs on each figure. Runner and lander on the ground, slider on hip and hand, wall runner's foot on the wall path; jump, kick and flip airborne by intent."
+      }
+    }
+  }
+}

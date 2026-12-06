@@ -1,0 +1,68 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:43:53.635Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-sound.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "bf72e2c0b33665b016eefa5a0f15204fafa88116429ce9aafbb56f131a532ab6",
+  "references": [
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/style.jpg"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 84.02,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2771,
+    "input_tokens_details": {
+      "image_tokens": 2240,
+      "text_tokens": 531
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8259
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "69603db6383b5ee7c1a461c1c6f06b707bbfabaa56f7dc5b488db43ad9ecc143",
+    "checkedAt": "2026-12-06T22:48:14.124Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title SOUND AND RUMBLE. Read against the data: sound, then synth cues, radio, a recorded voice; rumble, then a shot, a hit, from its side, a death. One man, one pair of headphones with sound marks at each cup, one controller with shake marks. No extra text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Headphones on both ears; controller held face up toward the player, grips in the palms."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Two arms, both hands closed around the controller grips with thumbs on top; fingers countable; cable hangs from the left cup."
+      }
+    }
+  }
+}

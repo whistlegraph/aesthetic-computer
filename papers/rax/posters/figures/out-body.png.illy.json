@@ -1,0 +1,69 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T20:57:36.653Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/out-body.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "097725856bc5113031fb63451d432ee4388be4b2c3f72e719f81f9b72060b9c2",
+  "references": [
+    "/private/tmp/claude-501/s/647351093603/scratchpad/refs/ref-07.jpg",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/refs/ref-01.jpg",
+    "/private/tmp/claude-501/s/647351093603/scratchpad/refs/ref-04.jpg"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 290.144,
+  "archived": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/archive/out-body-2026-12-06T20-57-36-634Z.png",
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 4999,
+    "input_tokens_details": {
+      "image_tokens": 4486,
+      "text_tokens": 513
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 10487
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "bd5d43c46d0b6deddb1cbedafdb23e38fb461895f4a960b159a3a54e2b8566d7",
+    "checkedAt": "2026-12-06T20:58:31.865Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "One man, drawn from the three reference photos: long face, shoulder-length brown hair parted and tucked behind the headphones, light eyes, clean-shaven. One pair of over-ear headphones, one cord from his left earcup down to one square watch on his left wrist, one black controller, one monitor with one stand and one cable. Three coloured zigzag sound marks at each earcup. Shake marks appear at one grip only, not both as asked: a small shortfall, accepted. No letters, numbers or logos."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Monitor: the camera sees only its grey back, stand, port and cable; no screen content; he faces its screen side. Controller: the camera sees its front edge and both grips with no face buttons or sticks, so nothing is mirrored. Watch face is toward the camera on the left wrist."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Two arms, two hands closed round the two grips with plausible finger counts, two crossed legs, two bare feet (toes visible on the near foot, the other tucked under the knee). He sits on the marble floor with a contact shadow; the monitor base sits flat with a shadow. Pink and blue light on his face, shirt and trousers comes from the monitor's screen side."
+      }
+    }
+  }
+}

@@ -1,0 +1,532 @@
+% !TEX program = xelatex
+% Rax inputs and outputs: a single-sheet poster (36 x 24 in, landscape).
+% Every binding, message type, route and number on this sheet was read from
+% rax/ at origin/main 76325659c5 (2026-12-06). See notes.md for the file list.
+\documentclass[10pt]{article}
+\usepackage[paperwidth=36in,paperheight=24in,margin=0in]{geometry}
+
+% === FONTS (house: Latin Modern; YWFT Processing Bold for the title only) ===
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Latin Modern Sans}[
+  Extension=.otf,
+  UprightFont=lmsans10-regular,
+  BoldFont=lmsans10-bold,
+  ItalicFont=lmsans10-oblique,
+  BoldItalicFont=lmsans10-boldoblique,
+]
+\setsansfont{Latin Modern Sans}[
+  Extension=.otf,
+  UprightFont=lmsans10-regular,
+  BoldFont=lmsans10-bold,
+  ItalicFont=lmsans10-oblique,
+  BoldItalicFont=lmsans10-boldoblique,
+]
+\setmonofont{Latin Modern Mono}[
+  Extension=.otf,
+  UprightFont=lmmono10-regular,
+  ItalicFont=lmmono10-italic,
+  BoldFont=lmmonolt10-bold,
+  Scale=0.92,
+]
+\newfontfamily\acbold{ywft-processing-bold}[
+  Path=../../../system/public/type/webfonts/,
+  Extension=.ttf
+]
+
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\graphicspath{{./}{figures/}}
+\usepackage{alltt}
+\usepackage{tikz}
+\usetikzlibrary{calc, positioning, arrows.meta, shapes.geometric}
+% A block of flowing content, set in a box, then placed at (x, y) from the sheet's top left.
+\newsavebox{\blkbox}
+\newenvironment{blk}[3]{\gdef\blkx{#2}\gdef\blky{#3}\lrbox{\blkbox}\begin{minipage}[t]{#1}}{\end{minipage}\endlrbox}
+\AddToHook{env/blk/after}{\tikz[remember picture,overlay]\node[anchor=north west,inner sep=0pt,outer sep=0pt] at ([xshift=\blkx,yshift=-\blky]current page.north west){\usebox{\blkbox}};}
+\usepackage{hyperref}
+\usepackage{attachfile2}
+\hypersetup{pdfauthor={@jeffrey}, pdftitle={Rax inputs and outputs}, hidelinks}
+
+% === COLORS: AC palette (papers/arxiv-plork/plork.tex) ===
+\definecolor{acpink}{RGB}{180,72,135}
+\definecolor{acpurple}{RGB}{120,80,180}
+\definecolor{acdark}{RGB}{64,56,74}
+\definecolor{acgray}{RGB}{119,119,119}
+\definecolor{acgold}{RGB}{176,132,24}
+\definecolor{achandle}{RGB}{0,116,196}
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{Aesthetic{\acdot}Computer}
+
+% House table lives one directory up.
+\makeatletter\def\input@path{{../../}}\makeatother
+\usepackage{ac-paper-table}
+
+% Sheet: paper, pastel columns, and the dark panels the game itself draws on.
+\definecolor{paper}{RGB}{250,246,238}
+\definecolor{tintin}{RGB}{222,236,250}
+\definecolor{tintout}{RGB}{252,228,238}
+\definecolor{tintwire}{RGB}{234,227,247}
+\definecolor{inkin}{RGB}{36,84,150}
+\definecolor{inkout}{RGB}{160,50,105}
+\definecolor{inkwire}{RGB}{96,62,160}
+\definecolor{panel}{HTML}{FFFFFF}   % rax's key-cap fill (highlight.mjs)
+\definecolor{panelhi}{HTML}{F1EEF6}
+\definecolor{panelrule}{HTML}{CFCBD8}
+
+% rax THEME (rax/highlight.mjs)
+\definecolor{thtext}{HTML}{2A2630}
+\definecolor{thdim}{HTML}{6E7280}
+\definecolor{thnumber}{HTML}{B5560A}
+\definecolor{thstring}{HTML}{1E7B34}
+\definecolor{thhead}{HTML}{1C6FB8}
+\definecolor{thkey}{HTML}{7A3FC0}
+\definecolor{thverb}{HTML}{946600}
+% rax ACTION_COLORS (rax/view.mjs)
+\definecolor{cmove}{HTML}{1F6FD0}
+\definecolor{clook}{HTML}{1A7FB5}
+\definecolor{cjump}{HTML}{23863A}
+\definecolor{ccam}{HTML}{8A3FD9}
+\definecolor{cbuild}{HTML}{947000}
+\definecolor{cuse}{HTML}{C4640C}
+\definecolor{cdrop}{HTML}{D03A3A}
+\definecolor{clock}{HTML}{008893}
+\definecolor{cpaint}{HTML}{C93C92}
+\definecolor{cchalk}{HTML}{5A5F70}
+\definecolor{cprompt}{HTML}{5757C8}
+\definecolor{clist}{HTML}{A06C0C}
+\definecolor{cchat}{HTML}{2F8F45}
+\definecolor{cbike}{HTML}{0C8F70}
+% rax BUTTONS (rax/highlight.mjs)
+\definecolor{padA}{HTML}{3FB950}
+\definecolor{padB}{HTML}{E5534B}
+\definecolor{padX}{HTML}{4A90E2}
+\definecolor{padY}{HTML}{F5C518}
+\definecolor{padG}{HTML}{5A5F70}
+\definecolor{padink}{HTML}{181818}
+\definecolor{padbody}{HTML}{15171E}
+\definecolor{padrim}{HTML}{3A3F52}
+\definecolor{tinthead}{RGB}{240,233,220}
+\definecolor{tintctl}{RGB}{252,243,214}
+\definecolor{tinttrk}{RGB}{225,243,229}
+\definecolor{inkctl}{RGB}{138,98,14}
+\definecolor{inktrk}{RGB}{34,112,64}
+
+\input{figures/rax-mark.tex}
+
+% === TYPE SIZES ===
+\newcommand{\fbody}{\fontsize{16.8}{22}\selectfont}
+\newcommand{\fcard}{\fontsize{31}{34}\selectfont\bfseries}
+\newcommand{\fsect}{\fontsize{66}{66}\selectfont\bfseries}
+\newcommand{\fcode}{\fontsize{15.5}{20}\selectfont\ttfamily}
+\newcommand{\ftab}{\fontsize{15}{18.5}\selectfont}
+
+% === KEY CAPS AND PAD BADGES ===
+% \K[colour]{label}: a key cap as rax draws one: dark fill, the action's colour for line and ink.
+\newcommand{\K}[2][thtext]{\tikz[baseline=(k.base)]\node[draw=#1,fill=panel,text=#1,rounded corners=2.6pt,line width=1.1pt,inner xsep=4.5pt,inner ysep=3.2pt,minimum width=0.32in,font=\ttfamily\bfseries\fontsize{13.5}{13.5}\selectfont](k){\vphantom{Xg}#2};}
+\newcommand{\padbadge}[3]{\tikz[baseline=(p.base)]\node[circle,fill=#1,text=#2,inner sep=0pt,minimum size=0.33in,font=\sffamily\bfseries\fontsize{13}{13}\selectfont](p){\vphantom{X}#3};}
+\newcommand{\PA}{\padbadge{padA}{white}{A}}
+\newcommand{\PB}{\padbadge{padB}{white}{B}}
+\newcommand{\PX}{\padbadge{padX}{white}{X}}
+\newcommand{\PY}{\padbadge{padY}{padink}{Y}}
+\newcommand{\PG}[1]{\tikz[baseline=(p.base)]\node[fill=padG,text=white,rounded corners=4pt,inner xsep=5pt,inner ysep=3.6pt,font=\sffamily\bfseries\fontsize{12}{12}\selectfont](p){\vphantom{Xg}#1};}
+\newcommand{\dl}{$\leftarrow$}\newcommand{\dr}{$\rightarrow$}\newcommand{\du}{$\uparrow$}\newcommand{\dd}{$\downarrow$}
+\newcommand{\ms}{\textcolor{thdim}{\,·\,}}
+
+% === CODE ===
+\newcommand{\ck}[1]{\textcolor{thkey}{#1}}
+\newcommand{\cs}[1]{\textcolor{thstring}{#1}}
+\newcommand{\cn}[1]{\textcolor{thnumber}{#1}}
+\newcommand{\cd}[1]{\textcolor{thdim}{#1}}
+\newcommand{\ch}[1]{\textcolor{thhead}{#1}}
+\newcommand{\cv}[1]{\textcolor{thverb}{#1}}
+\newtcolorbox{codebox}[1][]{enhanced, colback=panel, colframe=panelrule, boxrule=0.8pt, arc=7pt,
+  left=11pt, right=9pt, top=2pt, bottom=2pt, before skip=5pt, after skip=9pt, #1}
+\newenvironment{code}{\begin{codebox}\color{thtext}\fcode\begin{alltt}}{\end{alltt}\end{codebox}}
+% Inline code on paper and on the dark panels.
+\newcommand{\cp}[1]{{\ttfamily\color{acpurple}#1}}
+\newcommand{\cw}[1]{{\ttfamily\color{thkey}#1}}
+
+% === CARDS ===
+\newcommand{\card}[3]{% colour, icon, name
+  \par\vspace{\cardgap}\noindent\raisebox{-0.14in}{#2}\hspace{0.12in}{\fcard\color{#1}#3}\par\vspace{5pt}\noindent\ignorespaces}
+\newlength{\cardgap}\setlength{\cardgap}{12pt}
+\newcommand{\icon}[1]{\begin{tikzpicture}[x=0.1in,y=0.1in,line width=1.6pt,line cap=round,line join=round]#1\end{tikzpicture}}
+\newcommand{\wlabel}[1]{\par\vspace{3pt}\noindent{\fontsize{19}{22}\selectfont\bfseries\color{inkwire}#1}\par}
+
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+
+\begin{document}
+\pagecolor{paper}
+\null
+
+% ===================================================================
+% GROUND: bands, columns and panels (inches; y runs down from the top)
+% ===================================================================
+\begin{tikzpicture}[remember picture,overlay,x=1in,y=-1in,shift={(current page.north west)}]
+  % head band
+  \fill[tinthead] (0,0) rectangle (36,3.05);
+  % the raX.ac mark, pixel for pixel (rax/rax-mark.mjs)
+  \begin{scope}[shift={(0.62,0.42)},x=0.19in,y=0.19in]
+    \raxmarkpixels
+  \end{scope}
+  \node[anchor=base west,text=acdark,inner sep=0pt,font=\acbold\fontsize{140}{140}\selectfont] at (9.3,2.14) {inputs and outputs};
+  \node[anchor=base west,text=thdim,inner sep=0pt,font=\fontsize{19}{19}\selectfont] at (0.66,2.82)
+    {{\bfseries\color{achandle}@jeffrey}\quad \textcolor{thtext}{Aesthetic}{\color{acpink}.}\textcolor{thtext}{Computer}\quad 2026-12-06\quad The Rax Input Decree '26\IfFileExists{\jobname-source.zip}{\quad\attachfile[color=0.706 0.282 0.529,icon=Paperclip,mimetype=application/zip,description={Machine-readable poster source bundle}]{\jobname-source.zip}\ source bundle: text sources only}{}};
+  % columns
+  \fill[tintin,rounded corners=14pt] (0.45,3.4) rectangle (6.95,23.55);
+  \fill[tintout,rounded corners=14pt] (29.05,3.4) rectangle (35.55,23.55);
+  \fill[tintwire,rounded corners=14pt] (7.25,3.4) rectangle (28.75,11.55);
+  \fill[tintctl,rounded corners=14pt] (7.25,11.85) rectangle (16.75,23.55);
+  \fill[tinttrk,rounded corners=14pt] (17.05,11.85) rectangle (28.75,23.55);
+
+  % the body the outputs reach (illy, gpt-image-2; white paper multiplied onto the column tint)
+  \begin{scope}[blend mode=multiply]
+    \node[anchor=south,inner sep=0pt] at (32.3,23.32) {\includegraphics[width=5.9in]{figures/out-body.png}};
+  \end{scope}
+  % section names
+  \node[anchor=base west,inner sep=0pt,text=inkin,font=\fsect] at (0.78,4.42) {IN};
+  \node[anchor=base west,inner sep=0pt,text=inkout,font=\fsect] at (29.38,4.42) {OUT};
+  \node[anchor=base west,inner sep=0pt,text=inkwire,font=\fsect] at (7.6,4.42) {WIRE};
+  \node[anchor=base west,inner sep=0pt,text=inkctl,font=\fsect] at (7.6,12.87) {CONTROLS};
+  \node[anchor=base west,inner sep=0pt,text=inktrk,font=\fsect] at (17.4,12.87) {TRICKS};
+\end{tikzpicture}
+
+% ===================================================================
+% IN
+% ===================================================================
+\begin{blk}{5.86in}{0.78in}{4.62in}
+\fontsize{21.5}{28}\selectfont\raggedright\color{acdark}\setlength{\cardgap}{40pt}
+\card{inkin}{\icon{
+  \draw[inkin] (0,0) rectangle (2,2) (2.4,0) rectangle (4.4,2) (4.8,0) rectangle (6.8,2) (2.4,2.4) rectangle (4.4,4.4);
+  \draw[inkin,rounded corners=4pt] (8.2,0) rectangle (10.6,4.4); \draw[inkin] (9.4,4.4)--(9.4,2.6) (8.2,2.6)--(10.6,2.6);}}{Keys and mouse}
+locked pointer looks, 0.12° a count\ms \cp{Escape} frees the mouse\ms twice: the prompt
+
+\card{inkin}{\icon{
+  \draw[inkin,rounded corners=7pt] (0,0.2) rectangle (9.4,4.6);
+  \draw[inkin] (2.3,3.1) circle (0.85); \draw[inkin] (6.0,1.7) circle (0.85);
+  \fill[padY] (7.3,3.9) circle (0.34); \fill[padA] (7.3,2.5) circle (0.34); \fill[padX] (6.6,3.2) circle (0.34); \fill[padB] (8.0,3.2) circle (0.34);
+  \draw[inkin] (2.9,1.3)--(2.9,2.3) (2.4,1.8)--(3.4,1.8);}}{Standard pad}
+\begin{center}
+\begin{tikzpicture}[x=0.78in,y=0.78in,line join=round,line cap=round,
+  nm/.style={font=\bfseries\fontsize{12.5}{13}\selectfont,text=inkin,inner sep=1.5pt},
+  fn/.style={font=\fontsize{11.5}{12}\selectfont,text=acdark,inner sep=1.5pt},
+  ld/.style={inkin,line width=0.9pt}]
+  % --- an Xbox Wireless Controller, from the front. Triggers and bumpers stand behind the top edge.
+  \foreach \s in {1,-1} {
+    \fill[padG] (\s*1.02,1.26) .. controls (\s*1.1,1.72) and (\s*1.9,1.74) .. (\s*2.06,1.2) -- cycle;
+    \fill[padG!72!black] (\s*0.78,1.2) .. controls (\s*0.95,1.46) and (\s*2.05,1.44) .. (\s*2.32,0.98) -- (\s*2.2,0.9) -- (\s*0.8,1.1) -- cycle;
+  }
+  % body
+  \fill[padbody] (0,1.20) .. controls (0.9,1.22) and (1.3,1.30) .. (1.75,1.22)
+    .. controls (2.15,1.14) and (2.32,0.85) .. (2.42,0.45)
+    .. controls (2.58,-0.15) and (2.72,-0.9) .. (2.62,-1.4)
+    .. controls (2.55,-1.78) and (2.2,-1.95) .. (1.95,-1.78)
+    .. controls (1.65,-1.58) and (1.5,-1.0) .. (1.2,-0.7)
+    .. controls (1.0,-0.52) and (0.6,-0.5) .. (0,-0.5)
+    .. controls (-0.6,-0.5) and (-1.0,-0.52) .. (-1.2,-0.7)
+    .. controls (-1.5,-1.0) and (-1.65,-1.58) .. (-1.95,-1.78)
+    .. controls (-2.2,-1.95) and (-2.55,-1.78) .. (-2.62,-1.4)
+    .. controls (-2.72,-0.9) and (-2.58,-0.15) .. (-2.42,0.45)
+    .. controls (-2.32,0.85) and (-2.15,1.14) .. (-1.75,1.22)
+    .. controls (-1.3,1.30) and (-0.9,1.22) .. (0,1.20) -- cycle;
+  % the raised plate round the Xbox button
+  \draw[padrim,line width=1.2pt] (-0.62,1.19) .. controls (-0.5,0.62) and (0.5,0.62) .. (0.62,1.19);
+  % left stick (upper left), right stick (lower right)
+  \foreach \x/\y in {-1.45/0.52,0.74/-0.14} {
+    \fill[padrim] (\x,\y) circle (0.37); \fill[padG!55!black] (\x,\y) circle (0.29);
+    \fill[padG] (\x,\y) circle (0.22); \draw[padG!55!black,line width=1pt] (\x,\y) circle (0.14);
+  }
+  % d-pad (lower left): a dished disc with a cross
+  \fill[padrim] (-0.74,-0.14) circle (0.35);
+  \fill[padG,rounded corners=1.5pt] (-0.85,-0.45) rectangle (-0.63,0.17); \fill[padG,rounded corners=1.5pt] (-1.05,-0.25) rectangle (-0.43,-0.03);
+  % face buttons (upper right)
+  \fill[padY] (1.45,0.84) circle (0.155); \node[text=padink,font=\bfseries\fontsize{9.5}{9}\selectfont] at (1.45,0.84) {Y};
+  \fill[padA] (1.45,0.20) circle (0.155); \node[text=white,font=\bfseries\fontsize{9.5}{9}\selectfont] at (1.45,0.20) {A};
+  \fill[padX] (1.13,0.52) circle (0.155); \node[text=white,font=\bfseries\fontsize{9.5}{9}\selectfont] at (1.13,0.52) {X};
+  \fill[padB] (1.77,0.52) circle (0.155); \node[text=white,font=\bfseries\fontsize{9.5}{9}\selectfont] at (1.77,0.52) {B};
+  % Xbox button, View, Share, Menu
+  \fill[white] (0,0.9) circle (0.17); \draw[padbody,line width=1.3pt] (-0.085,0.985)--(0.085,0.815) (-0.085,0.815)--(0.085,0.985);
+  \fill[padG] (-0.44,0.52) circle (0.085); \fill[padG] (0.44,0.52) circle (0.085);
+  \draw[padbody,line width=0.7pt] (-0.475,0.5) rectangle (-0.425,0.55) (-0.455,0.485) rectangle (-0.405,0.535);
+  \draw[padbody,line width=0.7pt] (0.4,0.55)--(0.48,0.55) (0.4,0.52)--(0.48,0.52) (0.4,0.49)--(0.48,0.49);
+  \fill[padG,rounded corners=2pt] (-0.1,0.26) rectangle (0.1,0.36);
+  % --- what each is in rax
+  \draw[ld] (-1.56,1.52)--(-1.9,1.86); \node[nm,anchor=south] at (-2.1,2.2) {LT}; \node[fn,anchor=south] at (-2.1,1.96) {zoom};
+  \draw[ld] (-1.2,1.3)--(-1.05,1.86); \node[nm,anchor=south] at (-1.05,2.2) {LB}; \node[fn,anchor=south] at (-1.05,1.96) {wrist};
+  \draw[ld] (1.56,1.52)--(1.9,1.86); \node[nm,anchor=south] at (2.1,2.2) {RT}; \node[fn,anchor=south] at (2.1,1.96) {use, fire};
+  \draw[ld] (1.2,1.3)--(1.05,1.86); \node[nm,anchor=south] at (1.05,2.2) {RB}; \node[fn,anchor=south] at (1.05,1.96) {lock on};
+  \draw[ld] (0,1.08)--(0,1.86); \node[nm,anchor=south] at (0,2.2) {Xbox}; \node[fn,anchor=south] at (0,1.96) {not rax's};
+  \draw[ld] (-1.82,0.52)--(-2.95,0.52); \node[nm,anchor=east] at (-2.98,0.66) {LS}; \node[fn,anchor=east] at (-2.98,0.42) {move};
+  \node[nm,anchor=east] at (-2.98,0.1) {L3}; \node[fn,anchor=east] at (-2.98,-0.14) {sprint};
+  \draw[ld] (1.61,0.84)--(2.95,0.98); \node[nm,anchor=west] at (2.98,1.12) {Y}; \node[fn,anchor=west] at (2.98,0.88) {camera};
+  \draw[ld] (1.93,0.52)--(2.95,0.5); \node[nm,anchor=west] at (2.98,0.64) {B}; \node[fn,anchor=west] at (2.98,0.4) {crouch};
+  \draw[ld] (1.6,0.16)--(2.95,0.02); \node[nm,anchor=west] at (2.98,0.16) {A}; \node[fn,anchor=west] at (2.98,-0.08) {jump};
+  \draw[ld] (1.13,0.36)--(1.13,-0.02)--(2.2,-0.46)--(2.95,-0.46); \node[nm,anchor=west] at (2.98,-0.32) {X}; \node[fn,anchor=west] at (2.98,-0.56) {drop};
+  \draw[ld] (-0.44,0.43)--(-0.3,0.2)--(-0.3,-0.72)--(-0.62,-1.2); \node[nm,anchor=north] at (-0.62,-1.2) {VIEW}; \node[fn,anchor=north] at (-0.62,-1.44) {full screen};
+  \draw[ld] (0.44,0.43)--(0.3,0.2)--(0.3,-0.72)--(0.62,-1.2); \node[nm,anchor=north] at (0.62,-1.2) {START}; \node[fn,anchor=north] at (0.62,-1.44) {\$ list};
+  \draw[ld] (-0.98,-0.38)--(-1.42,-2.0); \node[nm,anchor=north] at (-1.5,-2.0) {D-pad}; \node[fn,anchor=north] at (-1.5,-2.24) {ride, targets};
+  \draw[ld] (0.98,-0.38)--(1.42,-2.0); \node[nm,anchor=north] at (1.5,-2.0) {RS}; \node[fn,anchor=north] at (1.5,-2.24) {look};
+\end{tikzpicture}
+\end{center}
+\vspace{-4pt}
+walk 3.2, jog 6.5, sprint 10~m/s\ms trigger breaks at 0.62
+
+\card{inkin}{\icon{
+  \draw[inkin,rounded corners=4pt] (0,0) rectangle (3,5); \draw[inkin] (1.5,2.2) circle (0.5); \draw[inkin] (1.5,2.2) circle (1.05);
+  \draw[inkin,rounded corners=4pt] (4.2,0) rectangle (7.2,5); \fill[inkin] (5.2,3.4) circle (0.3) (6.3,1.6) circle (0.3);}}{Glass}
+tap: walk\ms hold: run\ms drag: look\ms pinch: camera\ms third finger: use
+
+\card{inkin}{\icon{
+  \draw[inkin,rounded corners=5pt] (0,1) rectangle (6.4,4.2); \draw[inkin] (2.4,1)--(3.2,2)--(4,1);
+  \draw[inkin] (7.6,0.4)--(7.6,2.4) (8.5,0.4)--(8.5,3.2) (9.4,0.4)--(9.4,3.4) (10.3,0.4)--(10.3,3);}}{Headset and hands}
+VR and AR\ms left stick walks\ms right stick turns 30°\ms hands: a pinch walks
+
+\card{inkin}{\icon{
+  \draw[inkin,rounded corners=5pt] (1.5,2) rectangle (3.3,5.2); \draw[inkin] (0.5,3.2) arc (180:360:1.9 and 2.1) (2.4,1.1)--(2.4,0) (1.2,0)--(3.6,0);
+  \draw[inkin] (5.4,2)--(5.4,3.4) (6.4,1.2)--(6.4,4.2) (7.4,2.2)--(7.4,3.2);}}{Microphone}
+@jeffrey only\ms hold \K{m}: caption
+
+\card{inkin}{\icon{
+  \draw[inkin] (1.6,4.8) .. controls (0.6,4.8) and (1.4,2.6) .. (0,2.5) .. controls (1.4,2.4) and (0.6,0.2) .. (1.6,0.2);
+  \draw[inkin] (6.2,4.8) .. controls (7.2,4.8) and (6.4,2.6) .. (7.8,2.5) .. controls (6.4,2.4) and (7.2,0.2) .. (6.2,0.2);
+  \fill[inkin] (2.8,2.5) circle (0.3) (3.9,2.5) circle (0.3) (5.0,2.5) circle (0.3);}}{Agents}
+\cp{window.rax}\ms \cp{\#rax-mirror}\ms \cp{acin\_in(\{ handle, label \})}
+\begin{code}
+\ch{rax}.\cv{state}()  \cd{// \{ room, place, you, nearby, said \}}
+\ch{rax}.\cv{describe}()        \cd{// the same, in sentences}
+\ck{await} \ch{rax}.\cv{walkTo}(\cs{'Pistol'}, \{ \ck{within}: \cn{1.2} \})
+\ch{rax}.\cv{look}(\{ \ck{yaw}: \cn{90} \})   \cd{// 0 north, 90 east}
+\ck{await} \ch{rax}.\cv{move}(\{ \ck{fwd}: \cn{1}, \ck{seconds}: \cn{2} \})
+\ch{rax}.\cv{use}() \cv{drop}() \cv{jump}() \cv{say}(\cs{'hello'}) \cv{stop}()
+\ch{rax}.\cv{spectate}() \cv{takeBody}() \cv{rumble}(\cs{'hit'})
+\end{code}
+\end{blk}
+
+% ===================================================================
+% WIRE
+% ===================================================================
+\begin{blk}{20.9in}{7.55in}{4.72in}
+\begin{tikzpicture}[x=1in,y=1in,
+  st/.style={draw=inkwire,line width=1.4pt,rounded corners=7pt,fill=white,align=center,inner sep=5pt,minimum height=1.3in,text width=2.44in,font=\fontsize{15}{18.5}\selectfont,text=acdark},
+  ar/.style={-{Triangle[length=9pt,width=9pt]},line width=2.2pt,draw=inkwire}]
+  \node[st] (a) at (1.35,0) {{\bfseries a hand}\\ keys, pad, glass, headset, agent\\ sampled once a frame};
+  \node[st] (b) at (4.38,0) {{\ttfamily\bfseries\color{acpurple}command}\\ one for each tick: \texttt{seq}, \texttt{yaw}, \texttt{pitch}, \texttt{fwd}, \texttt{right}, \texttt{buttons}};
+  \node[st] (c) at (7.41,0) {{\ttfamily\bfseries\color{acpurple}\{ type: 'input' \}}\\ at most 12 commands\\ \texttt{wss://…/rax/play}};
+  \node[st] (d) at (10.44,0) {{\bfseries server}\\ runs each command once, in order, at 60 Hz, 16 seats a room};
+  \node[st] (e) at (13.47,0) {{\ttfamily\bfseries\color{acpurple}snapshot}\\ every tick, to every seat and everyone looking on};
+  \node[st] (f) at (16.5,0) {{\bfseries client}\\ \texttt{reconcile} its own body, \texttt{interpolate} the rest};
+  \node[st] (g) at (19.53,0) {{\bfseries out}\\ picture, HUD, wrist, sound, rumble, tape};
+  \foreach \p/\q in {a/b,b/c,c/d,d/e,e/f,f/g} \draw[ar] (\p) -- (\q);
+\end{tikzpicture}
+
+\vspace{0.16in}
+\begin{minipage}[t]{5.5in}
+\wlabel{client to server}
+\begin{code}
+\{ \ck{type}: \cs{'input'}, \ck{commands}: [ \{
+    \ck{seq}: \cn{4211},
+    \ck{yaw}: \cn{90}, \ck{pitch}: \cn{-12},  \cd{// ±85}
+    \ck{fwd}: \cn{1}, \ck{right}: \cn{0},     \cd{// -1 … 1}
+    \ck{buttons}: \cn{1},  \cd{// 1 jump · 2 crouch}
+    \ck{fire}: \cn{false}, \ck{use}: \cn{true},
+    \ck{drop}: \cn{false}, \ck{duck}: \cn{false},
+    \ck{bike}: \cn{false}, \ck{chalk}: \cn{null}
+\} ] \}
+\end{code}
+\vspace{-4pt}
+{\fbody\raggedright\color{acdark}optional: \cp{punch} \cp{kick} \cp{sit} \cp{push} \cp{flip} \cp{sight} \cp{lock} \cp{nadePull} \cp{nadeThrow} \cp{posturePress} \cp{jumpPressed} \cp{freeWalk} \cp{loud}\par}
+\end{minipage}\hfill
+\begin{minipage}[t]{5.25in}
+\wlabel{server to client}
+\begin{code}
+\{ \ck{type}: \cs{'snapshot'},
+  \ck{tick}: \cn{88231}, \ck{epoch}, \ck{phase},
+  \ck{players}: [ \{ \ck{x}, \ck{y}, \ck{z}, \ck{yaw}, \ck{pitch},
+     \ck{alive}, \ck{life}, \ck{footTrick},
+     \ck{kills}, \ck{deaths}, … \} ],
+  \ck{acks}:  [\cn{4211}, …], \cd{// by seat}
+  \ck{moves}: [ … ],     \cd{// steps lived}
+  \ck{items}, \ck{bullets}, \ck{rockets}, \ck{drones},
+  \ck{balloons}, \ck{bikes}, \ck{events} \}
+\end{code}
+\vspace{-9pt}
+\begin{code}
+\cv{reconcile}(authority, pending, ack)
+  \cd{// take the server's body, then run}
+  \cd{// again each command with seq > ack}
+\cv{interpolate}(history, tick, seat)
+\end{code}
+\end{minipage}\hfill
+\begin{minipage}[t]{5.05in}
+\wlabel{every other message type}
+\vspace{4pt}
+{\fontsize{14}{18.6}\selectfont\color{acdark}\raggedright
+{\bfseries\color{inkwire}up}\quad \cp{identity} \cp{account} \cp{account-none} \cp{pair} \cp{resume-tv} \cp{forget-tv} \cp{say} \cp{look} \cp{crash} \cp{follow} \cp{take-drone} \cp{take-body} \cp{drone-training} \cp{prompt} \cp{remove} \cp{restore} \cp{screen} \cp{paint} \cp{kidlisp-mod} \cp{cancel-build} \cp{clear-room} \cp{chalk-clear} \cp{chalk-dust} \cp{walk} \cp{arrive} \cp{seam} \cp{elevator} \cp{take-floor} \cp{tower-station} \cp{panel} \cp{deck} \cp{hands} \cp{wrist-face} \cp{reticle} \cp{pad} \cp{linger} \cp{rise} \cp{notepat-watch} \cp{notepat-key} \cp{ping} \cp{seat-active} \cp{frame-pace} \cp{stall} \cp{diagnostic}\par\vspace{7pt}
+{\bfseries\color{inkwire}down}\quad \cp{welcome} \cp{role} \cp{auth} \cp{identity} \cp{pair} \cp{kicked} \cp{said} \cp{presence} \cp{deaths} \cp{whereabouts} \cp{objects} \cp{jobs} \cp{build-accepted} \cp{build-result} \cp{chalk} \cp{chalk-ops} \cp{bowl-paint} \cp{platform-paint} \cp{travel} \cp{arrival} \cp{gate} \cp{beyond} \cp{walk} \cp{elevator} \cp{elevator-result} \cp{tower} \cp{park} \cp{home} \cp{panel} \cp{panels} \cp{deck} \cp{hands} \cp{wrist-face} \cp{reticle} \cp{ball} \cp{notepat-frame} \cp{notepat-sound} \cp{pong} \cp{restart} \cp{seat-idle} \cp{braincells}\par}
+\end{minipage}\hfill
+\begin{minipage}[t]{4.72in}
+\wlabel{HTTP, under \texttt{/rax}}
+\begin{code}
+\cv{GET}  /health  \cd{protocol, revision}
+\cv{GET}  /manual.json  /manual  /llms.txt
+\cv{GET}  /spectate  \cd{WebGPU, no seat}
+\cv{GET}  /room\cd{?room=}  /world\cd{?room=}
+\cv{GET}  /map  /people  /geography
+\cv{GET}  /tower\cd{?q=}  /weather  /incoming
+\cv{GET}  /tapes  /tapes/\cd{<file>}
+\cv{GET}  /radio-now/\cd{<station>}
+\cv{GET}  /radio-sync/\cd{<station>}
+\cv{GET}  /native-scene.txt  /native-live.txt
+\cv{GET}  /stalls   \cs{POST} /frame-error
+\cs{POST} /pair  /pair/who  /pair/scan
+\cs{POST} /pair/device  /pair/locate
+\ck{WS}   /play  /builder  /link
+\end{code}
+\end{minipage}
+\end{blk}
+
+% ===================================================================
+% CONTROLS
+% ===================================================================
+\begin{blk}{8.86in}{7.57in}{13.12in}
+\color{thtext}\ftab
+\colorlet{actablerule}{panelrule}\colorlet{actablehead}{panelhi}
+\begin{actable}[colback=panel,colframe=panelrule,fontupper=\ftab\color{thtext},boxrule=1pt,left=0pt,right=0pt,top=0pt,bottom=0pt,before skip=0pt]{@{\hspace{7pt}}>{\bfseries}p{1.22in}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\acth{action} & \acth{keys and mouse} & \acth{standard pad} \\ \hline
+\textcolor{cmove}{move} & \K[cmove]{w}\K[cmove]{a}\K[cmove]{s}\K[cmove]{d} full pace\ms \K[cmove]{alt} walk & \PG{LS} reach is pace\ms \PG{L3} sprint latch \\ \hline
+\textcolor{clook}{look} & mouse\ms \K[clook]{\dl}\K[clook]{\dr}\K[clook]{\du}\K[clook]{\dd} & \PG{RS} \\ \hline
+\textcolor{cjump}{jump} & \K[cjump]{space} & \PA \\ \hline
+crouch & hold \K{shift} \K{c} \K{ctrl} & tap \PB\ms hold while crouched: sit \\ \hline
+\textcolor{cuse}{use, fire} & \K[cuse]{f}\K[cuse]{e}\ms left mouse & \PG{RT} \\ \hline
+punch & in the offices: \K{e}\K{f} or a click & \PG{RT}, hands empty \\ \hline
+\textcolor{clook}{zoom} & \K[clook]{z}\ms right mouse\ms wheel & \PG{LT} with an item\ms \PG{L3}+\PG{RS} \\ \hline
+\textcolor{cdrop}{drop} & hold \K[cdrop]{x} 450 ms & hold \PX{} 450 ms \\ \hline
+\textcolor{clock}{lock on} & \K[clock]{caps}\ms \K[clock]{[}\K[clock]{]} next & tap \PG{RB}\ms \PG{D\dl}\PG{D\dr} next \\ \hline
+\textcolor{cdrop}{remove} & \K[cdrop]{del} & locked: hold \PB{} 600 ms \\ \hline
+\textcolor{ccam}{camera} & \K[ccam]{v}\ms tap \K[ccam]{y} & tap \PY \\ \hline
+\textcolor{ccam}{drone} & \K[ccam]{p}\ms hold \K[ccam]{y} 700 ms & hold \PY{} 700 ms \\ \hline
+\textcolor{cbike}{ride} & \K[cbike]{b}\ms tap \K[cbike]{y} & tap \PY{} or \PG{D\dl} beside one \\ \hline
+\textcolor{cpaint}{paint}\textcolor{thdim}{,} \textcolor{cbuild}{build} & \K[cpaint]{x} paint\ms \K[cbuild]{g} build & \textcolor{thdim}{none} \\ \hline
+\textcolor{cchalk}{chalk} & hold \K[cchalk]{c}\ms left mouse & hold \PG{RT}, draw with \PG{RS} \\ \hline
+wrist & tap \K{tab} or \K{r} & tap \PG{LB} \\ \hline
+\textcolor{clist}{\$ list} & \K[clist]{\$} & tap \PG{START} or \PG{D\dr} \\ \hline
+\textcolor{cchat}{chat} & \K[cchat]{enter}\K[cchat]{t}\ms Enter never fires & \textcolor{thdim}{none} \\ \hline
+\textcolor{cprompt}{prompt} & \K[cprompt]{esc} twice & hold \PG{START} 700 ms \\ \hline
+\textcolor{cprompt}{full screen} & \K[cprompt]{f} as a drone & tap \PG{VIEW}\ms hold \PA\PB\PX\PY \\ \hline
+\textcolor{cprompt}{density} & \K[cprompt]{[}\K[cprompt]{]} standalone & hold \PG{VIEW} + \PG{D\du}\PG{D\dd} \\ \hline
+all keys & \K{?} shift + slash & on the wrist: every button \\ \hline
+debug & \K{\textasciigrave} & hold \PG{L3}+\PG{R3} 600 ms \\ \hline
+talk & hold \K{m}\ms Mac app, @jeffrey only & \textcolor{thdim}{none}
+\end{actable}
+\end{blk}
+
+% ===================================================================
+% TRICKS
+% ===================================================================
+\begin{blk}{11.1in}{17.36in}{13.42in}
+\color{thtext}
+\begin{tikzpicture}[x=1in,y=1in,
+  tn/.style={draw=#1,line width=1.6pt,rounded corners=6pt,fill=panelhi,text=thtext,align=center,inner xsep=8pt,inner ysep=5pt,font=\bfseries\fontsize{16.5}{19}\selectfont,minimum height=0.6in},
+  tn/.default=thdim,
+  ta/.style={-{Triangle[length=9pt,width=9pt]},line width=2pt,draw=thdim},
+  tl/.style={font=\fontsize{13.5}{16.5}\selectfont,text=thtext,align=center,inner sep=2pt},
+  ts/.style={font=\fontsize{12.5}{15}\selectfont,text=thdim,align=center,inner sep=2pt}]
+  % on the ground, then up a wall
+  \node[tn] (run) at (0.62,0) {run};
+  \node[tn=cjump] (slide) at (3.0,0) {slide};
+  \node[tn=cjump] (jump) at (5.3,0) {jump};
+  \node[tn=cjump] (wall) at (7.9,0) {wall run};
+  \node[tn=cjump] (kick) at (10.3,0) {wall kick};
+  \draw[ta] (run) -- node[tl,above=2pt] {tap \K{shift} \PB} (slide);
+  \draw[ta] (slide) -- node[tl,above=2pt] {\K[cjump]{space} \PA} (jump);
+  \draw[ta] (jump) -- node[tl,above=2pt] {hold \K[cmove]{w} \PG{LS}} (wall);
+  \draw[ta] (wall) -- node[tl,above=2pt] {\K[cjump]{space} \PA} (kick);
+  \node[ts,anchor=north] at (0.62,-0.34) {6.5 m/s};
+  \node[ts,anchor=north] at (3.0,-0.34) {33 ticks at most};
+  \node[ts,anchor=north] at (7.9,-0.34) {along a wall, 27 ticks};
+  % the air
+  \node[draw=clook,line width=1.6pt,rounded corners=6pt,fill=panel,minimum width=10.9in,minimum height=0.66in] (air) at (5.45,-1.5) {};
+  \node[text=clook,font=\bfseries\fontsize{16.5}{17}\selectfont] at (7.2,-1.5) {in the air};
+  \draw[ta] (jump) -- (jump |- air.north);
+  \draw[ta] (kick) -- (kick |- air.north);
+  \node[tn=cuse,minimum height=0.5in] (tramp) at (0.95,-1.5) {trampoline};
+  \node[tl,anchor=west] at (1.78,-1.5) {hold \K[cjump]{space} \PA{} through the mat};
+  % what the air offers
+  \node[tn=cpaint,text width=1.5in] (flip) at (1.05,-3.48) {frontflip\\ backflip\\ sideflip};
+  \node[tn=cpaint] (tuck) at (4.95,-3.3) {tuck};
+  \node[tn=cpaint] (lay) at (6.9,-3.3) {layout};
+  \node[tn=cbike] (flap) at (8.95,-3.3) {flap};
+  \node[tn=cbike] (glide) at (10.4,-3.3) {glide};
+  \draw[ta] (flip |- air.south) -- node[tl,right=3pt,pos=0.45,align=left] {hold \K{c} \PB\\[2pt] + \K[cmove]{w}\K[cmove]{a}\K[cmove]{s}\K[cmove]{d} \PG{LS}} (flip);
+  \draw[ta] (tuck |- air.south) -- node[tl,left=3pt,pos=0.45,align=right] {hold \K{c} \PB\\[2pt] no direction} (tuck);
+  \draw[ta] (lay |- air.south) -- node[tl,left=3pt,pos=0.45,align=right] {double-tap\\[2pt] \K{c} \PB} (lay);
+  \draw[ta] (flap |- air.south) -- node[tl,left=3pt,pos=0.45,align=right] {wings on:\\[2pt] \K[cjump]{space} \PA} (flap);
+  \draw[ta] (flap) -- node[tl,above=2pt] {hold} (glide);
+  \draw[ta] (glide.south) to[out=-125,in=-55] (flap.south);
+  \node[ts,anchor=north] at (9.675,-4.2) {1.5 s of glide gives a flap back};
+  \draw[ta] (flip.north east) to[out=30,in=-30,looseness=2.6] (flip.south east);
+  \node[tl,anchor=west,align=left] at (2.62,-3.48) {keep both held:\\ the next turn};
+  \node[ts,anchor=north] at (4.95,-3.66) {release: the turn ends};
+  \node[ts,anchor=north] at (6.9,-3.66) {tap once: straighten};
+  % landing
+  \node[tn,text width=5.0in,align=left,font=\fontsize{14}{18}\selectfont] (land) at (2.82,-5.22) {{\bfseries landing, 1.6 s:} \textcolor{thverb}{\texttt{double backflip}}\ms \textcolor{thverb}{\texttt{triple flip}}\ms \textcolor{thverb}{\texttt{4× flip}}};
+  \draw[ta] (flip) -- (flip |- land.north);
+  \node[tl,anchor=west,text=thdim,text width=5.0in,align=left,font=\fontsize{14}{18}\selectfont] at (5.75,-5.22) {\textcolor{thtext}{resting:} double and triple jump};
+\end{tikzpicture}
+
+\vspace{0.16in}
+\ftab
+\colorlet{actablerule}{panelrule}\colorlet{actablehead}{panelhi}
+\begin{actable}[colback=panel,colframe=panelrule,fontupper=\ftab\color{thtext},boxrule=1pt,left=0pt,right=0pt,top=0pt,bottom=0pt,before skip=0pt]{@{\hspace{7pt}}>{\bfseries\raggedright\arraybackslash}p{1.95in}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\acth{on wheels} & \acth{keys} & \acth{pad} \\ \hline
+bike side dash & \K[cmove]{a}\K[cmove]{a} or \K[cmove]{d}\K[cmove]{d} & flick \PG{LS} twice to one side \\ \hline
+bike 180, 360 & \K[cmove]{a}\K[cmove]{d}\K[cmove]{a} or \K[cmove]{d}\K[cmove]{a}\K[cmove]{d}\ms hold the last: 360 & \PG{LS} left, right, left\ms hold the last: 360 \\ \hline
+skateboard ollie & \K[cjump]{space}\ms from a \K{shift} crouch: higher & \PA\ms from a held \PB: higher \\ \hline
+kickflip, heelflip, 360 shove-it, 360 flip & in the air, flick \K[cmove]{a}\ms \K[cmove]{d}\ms \K[cmove]{s}\ms \K[cmove]{w}\newline \K{c} is a kickflip too & in the air, flick \PG{LS} left\ms right\ms back\ms forward \\ \hline
+bowl lock & off the lip the board locks to the bowl\ms \K[cjump]{space} breaks free & \PA{} breaks free \\ \hline
+monowheel pump, turbo & hold \K{shift} through a bank\ms held speed charges turbo\ms \K{shift} in a pipe air exits & hold \PB{} through a bank\ms \PB{} in a pipe air exits
+\end{actable}
+\end{blk}
+
+% ===================================================================
+% OUT
+% ===================================================================
+\begin{blk}{5.86in}{29.38in}{4.62in}
+\fontsize{21.5}{28}\selectfont\raggedright\color{acdark}\setlength{\cardgap}{34pt}
+\card{inkout}{\icon{
+  \draw[inkout,rounded corners=3pt] (0,0.6) rectangle (7,5); \draw[inkout] (0,2.2) .. controls (2.3,3.1) and (4.7,3.1) .. (7,2.2); \draw[inkout] (2.4,0)--(4.6,0);}}{Picture}
+a stereographic lens
+
+\card{inkout}{\icon{
+  \draw[inkout,rounded corners=3pt] (1.2,1.2) rectangle (5.2,4.2); \draw[inkout] (2,1.2)--(2.2,0) (4.4,1.2)--(4.2,0) (2,4.2)--(2.2,5.4) (4.4,4.2)--(4.2,5.4);
+  \draw[inkout] (2.2,2.7)--(3,2.7)--(3.4,3.5)--(4.2,2);}}{HUD and wrist}
+legend\ms meters\ms trick names\ms mph\ms a wrist screen
+
+\card{inkout}{\icon{
+  \draw[inkout] (0,1.8) rectangle (1.6,3.6); \draw[inkout] (1.6,1.8)--(3.4,0.4)--(3.4,5)--(1.6,3.6);
+  \draw[inkout] (4.6,1.8) arc (-40:40:1.4) (5.9,0.9) arc (-45:45:2.6);}}{Sound}
+synth cues\ms radio\ms a recorded voice
+
+\card{inkout}{\icon{
+  \draw[inkout,rounded corners=6pt] (1.6,0.6) rectangle (7,4.4); \fill[inkout] (3.2,2.5) circle (0.5) (5.4,2.5) circle (0.5);
+  \draw[inkout] (0,1.4)--(0.7,2)--(0,2.6)--(0.7,3.2) (8.6,1.4)--(7.9,2)--(8.6,2.6)--(7.9,3.2);}}{Rumble}
+a shot\ms a hit, from its side\ms a death
+
+\card{inkout}{\icon{
+  \draw[inkout,rounded corners=3pt] (0,0.4) rectangle (7.6,4.8); \draw[inkout] (2.2,2.9) circle (0.85) (5.4,2.9) circle (0.85); \draw[inkout] (1.6,0.4)--(2.2,1.4)--(5.4,1.4)--(6,0.4);}}{Tapes and reels}
+six seconds\ms whole games\ms death reels
+
+\card{inkout}{\icon{
+  \draw[inkout] (0,3)rectangle(2,5) (0,0)rectangle(2,2) (3,3)rectangle(5,5); \fill[inkout] (0.65,3.65)rectangle(1.35,4.35) (0.65,0.65)rectangle(1.35,1.35) (3.65,3.65)rectangle(4.35,4.35) (3,0)rectangle(3.8,0.8) (4.2,1.2)rectangle(5,2) (3,1.6)rectangle(3.6,2.2);}}{QR sign-in}
+scan with a signed-in phone
+
+\card{inkout}{\icon{
+  \draw[inkout] (0,2.6) .. controls (2,5.4) and (5.4,5.4) .. (7.4,2.6) .. controls (5.4,-0.2) and (2,-0.2) .. (0,2.6); \draw[inkout] (3.7,2.6) circle (1.15); \fill[inkout] (3.7,2.6) circle (0.4);}}{Looking on}
+spectators\ms a map\ms a list of people
+\end{blk}
+
+\end{document}

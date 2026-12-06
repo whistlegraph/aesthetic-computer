@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "paper": "Rax inputs and outputs: cards",
+  "pdf": "rax-io-cards.pdf",
+  "pdfSha256": "ab7b7bfad16f37bb6a1d2ce5bff369f1acc96cce836dfcef99fa2c7d0dece923",
+  "visualInference": true,
+  "reviewer": {
+    "kind": "visual-inference",
+    "name": "Claude"
+  },
+  "reviewedAt": "2026-12-06T23:15:12Z",
+  "brand": {
+    "canonicalName": "Aesthetic.Computer",
+    "dotColor": "#B44887",
+    "design": "pass",
+    "checks": {
+      "period": "pass",
+      "dotColor": "pass"
+    },
+    "notes": "The wordmark appears once, in the cover's byline, with its period in AC pink. Fourteen 4 x 6 in cards, all light. Title, counter, body and foot sit 0.38 in from the trim, inside a 0.3 in safe zone checked on the safe-zone proof (rax-io-cards-safe.pdf); bodies are capped in height so none reaches the foot."
+  },
+  "expectedFigures": 0,
+  "figures": [],
+  "expectedDiagrams": 1,
+  "diagrams": [
+    {
+      "id": "pad-layout",
+      "page": 5,
+      "crop": [
+        0.08,
+        0.25,
+        0.84,
+        0.5
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "The poster's Xbox pad drawing at card width: fourteen leaders, none crossing a label; the control names read at the card's size."
+    }
+  ]
+}

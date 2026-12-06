@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "paper": "Rax inputs and outputs",
+  "pdf": "rax-io.pdf",
+  "pdfSha256": "ca0274a4463a9d8df1b66d7373ab5d11c4cde0aa5f25a5b956c2ea5198635a9b",
+  "visualInference": true,
+  "reviewer": {
+    "kind": "visual-inference",
+    "name": "Claude"
+  },
+  "reviewedAt": "2026-12-06T23:15:12Z",
+  "brand": {
+    "canonicalName": "Aesthetic.Computer",
+    "dotColor": "#B44887",
+    "design": "pass",
+    "checks": {
+      "period": "pass",
+      "dotColor": "pass"
+    },
+    "notes": "The wordmark appears once, in the head band's byline, with its period in AC pink. Five modules: KEYS, PAD, TRICKS, ALSO IN, OUT. All light; no tables, no code, no routes. Inspected whole at 52 dpi and by module."
+  },
+  "expectedFigures": 0,
+  "figures": [],
+  "expectedDiagrams": 4,
+  "diagrams": [
+    {
+      "id": "trick-chain",
+      "page": 2,
+      "crop": [
+        0.0125,
+        0.142,
+        0.975,
+        0.5
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Side-view course in three lanes: on foot, trampoline and wings, on wheels. Trick names sit on the path, inputs under the ground line; no boxes."
+    },
+    {
+      "id": "pad-layout",
+      "page": 1,
+      "crop": [
+        0.0125,
+        0.66,
+        0.39,
+        0.325
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Xbox pad with leader labels coloured by action, matching the key map."
+    },
+    {
+      "id": "out-body",
+      "page": 3,
+      "crop": [
+        0.745,
+        0.73,
+        0.24,
+        0.245
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Coloured-pencil drawing of @jeffrey from three AV-shoot reference photos: cross-legged on marble, headphones, controller, the monitor seen from behind. White paper multiplied onto the pink column; whole figure and monitor inside the frame."
+    },
+    {
+      "id": "key-map",
+      "page": 1,
+      "crop": [
+        0.0125,
+        0.142,
+        0.975,
+        0.51
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "A full keyboard, each bound key filled and outlined in its action's colour with the action's word under its legend; unbound keys white. The mouse's three jobs sit on the title line."
+    }
+  ]
+}

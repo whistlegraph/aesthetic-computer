@@ -1,0 +1,68 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-06T22:38:31.136Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-pad.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "2d2c200e4d950b9fd537c3047ccd2baf642570a12c0075879d109504396b3ed0",
+  "references": [
+    "/private/tmp/claude-501/s/647351093603/scratchpad/illyrefs/pad-1.png",
+    "/Users/jas/aesthetic-computer/papers/rax-io-poster/figures/illy-skateboard.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 75.251,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 3072,
+    "input_tokens_details": {
+      "image_tokens": 2416,
+      "text_tokens": 656
+    },
+    "output_tokens": 5488,
+    "output_tokens_details": {
+      "image_tokens": 5488,
+      "text_tokens": 0
+    },
+    "total_tokens": 8560
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "0efd9305b23f98c7b832c345d51509896aa1613364225c9e54eda16f5ad282c9",
+    "checkedAt": "2026-12-06T22:47:23.069Z",
+    "reviewer": "Claude (visual inference)",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Title PAD. Fifteen labels read against the data: LT zoom, LB wrist, Xbox not rax's, RB lock on, RT use, fire, LS move, L3 sprint, Y camera, B crouch, A jump, X drop, VIEW full screen, START $ list, D-pad ride, targets, RS look. Bottom row: hold, X drop, Y drone, B remove, START prompt. One controller; no hands, no extra text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Controller face-on: left stick upper left, d-pad lower left, right stick lower right, face buttons Y top, B right, A bottom, X left. Each leader lands on its control: triggers and bumpers at the top, VIEW on the left small button, START on the right small button, D-pad and RS below."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Single object, no figures; L3 shares the left stick with LS and has no separate leader, as in the source diagram."
+      }
+    }
+  }
+}
