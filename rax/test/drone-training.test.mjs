@@ -193,6 +193,31 @@ test('individual scheme fans disappear, weaken flight, and the fourth loss count
   assert(damaged.z<healthy.z && damaged.y<healthy.y && damaged.x!==healthy.x);
 });
 
+test('the same side drone flies through a sprint, turn and jump and settles beside the player', () => {
+  const {m,s}=bowl(), p=s.player, drone=s.friendlyDrone;
+  let maxStep=0;
+  const step=()=>{
+    const {x,y,z}=drone;
+    m.tick++;
+    m.stepPracticeDrone();
+    assert.equal(s.friendlyDrone,drone);
+    maxStep=Math.max(maxStep,Math.hypot(drone.x-x,drone.y-y,drone.z-z));
+  };
+  for(let i=0;i<2*HZ;i++) {
+    const outbound=i<HZ;
+    p.z+=(outbound?10:-10)/HZ;
+    p.yaw=outbound?0:180;
+    p.y=1.7+4*Math.sin(Math.PI*i/(2*HZ));
+    step();
+  }
+  p.y=1.7;
+  for(let i=0;i<2*HZ;i++) step();
+  assert(maxStep>0 && maxStep<=16/HZ+1e-8);
+  const to=m.trainerSpot(p,3.2,70);
+  assert(Math.hypot(drone.x-to.x,drone.y-to.y,drone.z-to.z)<.05);
+  assert.equal(m.snapshot().friendlyDrones.length,1);
+});
+
 test('a piloted drone replaces its side companion and a stranger remains independent', () => {
   const {m,seat}=bowl(), gun=m.items.get(TRAINING_GUN);
   const watcher={eye:'pilot',x:5,y:3,z:5,yaw:0,ownerSeat:seat};

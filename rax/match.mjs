@@ -1839,11 +1839,22 @@ export class Match {
     if (this.stageScheme==='practice') {
       for (const s of this.seats) if (s?.player.alive) {
         const p=s.player;
-        if (!s.friendlyDrone || s.friendlyDrone.life!==p.life ||
-            Math.hypot(s.friendlyDrone.x-p.x,s.friendlyDrone.z-p.z)>9 || Math.abs(s.friendlyDrone.y-p.y)>3) {
-          s.friendlyDrone={...this.trainerSpot(p,3.2),life:p.life};
+        const to = this.trainerSpot(p, 3.2, 70);
+        if (!s.friendlyDrone || s.friendlyDrone.life !== p.life) {
+          s.friendlyDrone = {...to, life:p.life};
         }
-        const d=s.friendlyDrone;
+        const d = s.friendlyDrone;
+        // The same drone flies to the player's shoulder, including when a
+        // fast board or a jump opens a large gap. Speeds are metres/second.
+        const dx = to.x - d.x, dy = to.y - d.y, dz = to.z - d.z;
+        const gain = Math.min(4, 16 / (Math.hypot(dx, dy, dz) || 1));
+        const thrust = 1 - Math.exp(-8 * DT);
+        d.vx = (d.vx || 0) * (1 - thrust) + dx * gain * thrust;
+        d.vy = (d.vy || 0) * (1 - thrust) + dy * gain * thrust;
+        d.vz = (d.vz || 0) * (1 - thrust) + dz * gain * thrust;
+        d.x += d.vx * DT;
+        d.y += d.vy * DT;
+        d.z += d.vz * DT;
         d.yaw=Math.atan2(p.x-d.x,p.z-d.z)*180/Math.PI;
       }
       return;
