@@ -751,6 +751,10 @@ function fillBuffer(buffer, fillProcess, painting, api) {
   const savedPan = { x: panTranslation.x, y: panTranslation.y };
   panTranslation.x = 0;
   panTranslation.y = 0;
+  // The mask belongs to the buffer it was set on (the screen): it must not
+  // cut what is drawn into this one.
+  const savedMask = activeMask;
+  activeMask = null;
 
   setBuffer(buffer);
   api.screen.pixels = buffer.pixels; // Set the API's pixel buffer.
@@ -768,6 +772,7 @@ function fillBuffer(buffer, fillProcess, painting, api) {
   // Restore old buffer, color, and panTranslation.
   panTranslation.x = savedPan.x;
   panTranslation.y = savedPan.y;
+  activeMask = savedMask;
   setBuffer(savedBuffer);
   color(...rc);
   return buffer;
