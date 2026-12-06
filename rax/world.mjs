@@ -280,11 +280,10 @@ export function labBoxes() {
   }
   return (labSolids = list);
 }
-// A single occupied storey below the painted bowl. The upper bridge meets
-// both the marble coping (2.1 m) and the fully extended tower mat (2.55 m).
+// The office stair bridge meets the rim one shallow step below the coping.
 export const TOWER_OFFICE = Object.freeze({
   floor:-6.2, radius:STAGE_HALF-SHAFT_INSET, doorHalf:1.4, stairZ:-15.3,
-  bridgeX:10.5, bridgeTop:2.32, steps:36, stairWidth:2,
+  bridgeX:10.5, bridgeTop:bowlHeight(STAGE_HALF, 0, STAGE_HALF) - .12, steps:36, stairWidth:2,
 });
 export function inTowerOffice(p) {
   return !!p && p.y >= TOWER_OFFICE.floor && p.y < -PLATFORM_DEPTH &&
