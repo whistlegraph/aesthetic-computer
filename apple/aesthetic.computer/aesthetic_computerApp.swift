@@ -561,6 +561,9 @@ private struct ComputerWindowCommands: Commands {
     @AppStorage(ClaudeIn.relaySetting) private var relay = false
 
     var body: some Commands {
+        // 🪟 The delegate's way to a new window, given here as well as by a window's own view: the menus exist
+        // before any window does, and a launch that restores none had no way to open one (AppDelegate.windowAtLaunch).
+        let _ = { if AppDelegate.shared?.openPromptWindow == nil { AppDelegate.shared?.openPromptWindow = { openWindow(id: "prompt") } } }()
         CommandGroup(replacing: .newItem) {
             Button("New Window") { openWindow(id: "prompt") }
                 .keyboardShortcut("n")
@@ -657,6 +660,21 @@ class AppDelegate: NSObject, ACApplicationDelegate {
         PadRouter.shared.start()
         dockIcon = RunningDockIcon(tile: NSApp.dockTile)
         NSApp.activate(ignoringOtherApps: true)
+        windowAtLaunch()
+    }
+
+    /// 🪟 A launch always ends with a window. The scene is a plain WindowGroup, so macOS restores what was open
+    /// at the last quit, and after a quit with every window closed that is nothing: the app came up as a Dock
+    /// icon and menus alone, every launch, until someone found New Window (2026-12-06, five launches of five).
+    /// Asked twice, a moment apart, in case the menus (which hold the way to a new window) are not up at the first.
+    private func windowAtLaunch(tries: Int = 2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self else { return }
+            let has = NSApp.windows.contains { $0.canBecomeMain && !($0 is NSPanel) && ($0.isVisible || $0.isMiniaturized) }
+            if has || self.awaitingPromptWindow { return }
+            if self.openPromptWindow != nil { self.showPromptWindow() }
+            else if tries > 1 { self.windowAtLaunch(tries: tries - 1) }
+        }
     }
 
     @objc private func controllerConnected(_ note: Notification) {

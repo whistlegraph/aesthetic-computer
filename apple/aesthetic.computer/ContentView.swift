@@ -1338,12 +1338,31 @@ final class ClaudeIn {
     static var doorOn: Bool { UserDefaults.standard.object(forKey: doorSetting) as? Bool ?? doorDefault }
     static var relayOn: Bool { UserDefaults.standard.bool(forKey: relaySetting) }
     /// Made the first time it is wanted, and kept: an agent given it once goes on working.
+    /// It is in the Keychain (2026-12-06: it sat in the app's preferences, a file any process of
+    /// this user reads); one made there before is moved across and removed.
     static var relayKey: String {
-        if let kept = UserDefaults.standard.string(forKey: "acAgentRelayKey"), kept.count == 64 { return kept }
-        let made = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
-        UserDefaults.standard.set(made, forKey: "acAgentRelayKey")
-        return made
+        if let kept = relayKeyKept { return kept }
+        let service = "aesthetic.computer.agent-relay", account = "relay-key"
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service, kSecAttrAccount as String: account]
+        var found: AnyObject?
+        if SecItemCopyMatching(query.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { $1 } as CFDictionary, &found) == errSecSuccess,
+           let data = found as? Data, let kept = String(data: data, encoding: .utf8), kept.count == 64 {
+            relayKeyKept = kept
+            return kept
+        }
+        let old = UserDefaults.standard.string(forKey: "acAgentRelayKey")
+        let key = old?.count == 64 ? old! : SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
+        SecItemDelete(query as CFDictionary)
+        let stored = SecItemAdd(query.merging([kSecValueData as String: Data(key.utf8),
+            kSecAttrLabel as String: "Aesthetic Computer agent relay key"]) { $1 } as CFDictionary, nil) == errSecSuccess
+        // (Only once it is safely in the Keychain is the old copy removed; if the Keychain refuses, the key stays where it was and still works.)
+        if stored { UserDefaults.standard.removeObject(forKey: "acAgentRelayKey") }
+        else if old == nil { UserDefaults.standard.set(key, forKey: "acAgentRelayKey") }
+        relayKeyKept = key
+        return key
     }
+    private static var relayKeyKept: String?
     private var relay: URLSessionWebSocketTask?
     private var relayID: String?
     private var relayHello: String?
