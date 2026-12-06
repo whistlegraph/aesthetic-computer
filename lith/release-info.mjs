@@ -4,17 +4,22 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
-let lastCommit, lookup;
+let lastCommit, lookup, lookedAt = 0;
 
 // Read the exact served revision even when the remote has already moved on.
 export function commitInfo(root, revision) {
   if (!root || !/^[a-f0-9]{7,40}$/.test(revision)) return null;
-  if (revision !== lastCommit) {
+  // Read again every ten minutes: `today` counts the last 24 hours.
+  if (revision !== lastCommit || Date.now() - lookedAt > 600000) {
     lastCommit = revision;
-    lookup = exec("git", ["-C", root, "show", "-s", "--format=%h%x00%cI%x00%an%x00%s", revision],
-      { timeout: 3000 }).then(({ stdout }) => {
+    lookedAt = Date.now();
+    const shown = exec("git", ["-C", root, "show", "-s", "--format=%h%x00%cI%x00%an%x00%s", revision], { timeout: 3000 });
+    // Updates in the last 24 hours, up to this revision.
+    const counted = exec("git", ["-C", root, "rev-list", "--count", "--since=24.hours", revision], { timeout: 3000 })
+      .then(({ stdout }) => Number.parseInt(stdout, 10) || 0).catch(() => 0);
+    lookup = Promise.all([shown, counted]).then(([{ stdout }, today]) => {
       const [hash, date, author, message] = stdout.trimEnd().split("\0");
-      return { hash: hash.slice(0, 7), date, author, message };
+      return { hash: hash.slice(0, 7), date, author, message, today };
     }).catch(() => null);
   }
   return lookup;

@@ -14,6 +14,7 @@ function ageOf(date, now) {
 
 const colors = {
   age: [0x83dae0, 0x21606c],
+  count: [0xc8f56a, 0x3f6a10],
   author: [0xffa6da, 0x843764],
   subject: [0xffeac2, 0x493b30],
 };
@@ -44,7 +45,9 @@ export function createReleaseBadge() {
       if (commit) {
         const age = ageOf(commit.date, Date.now());
         const name = (commit.author || "").replace(/^https?:\/\//, "").replace(/^prompt\.ac\/(?=@)/, "");
-        if (age) add("  " + age, "age");
+        // How many updates went out in the last 24 hours, this one included.
+        if (commit.today > 1) add("  " + commit.today + " today", "count");
+        if (age) add((commit.today > 1 ? " " : "  ") + age, "age");
         if (name) add(" " + (name === "Jeffrey Alan Scudder" ? "@jeffrey" : name), "author");
         if (commit.message) add(" " + commit.message.trim().slice(0, 180), "subject");
         length += 10;
