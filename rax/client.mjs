@@ -3684,6 +3684,7 @@ function pressKey(type, code, key) {
   document.dispatchEvent(e);
 }
 const typing = () => prompt.open || chat.open;
+let cribOpen = false; // ❓ The whole key list, up while walking: ? (Shift + /) puts it up and takes it down, Escape takes it down (view.mjs `crib`).
 // UI and look controls can be active even while the physics command is neutral.
 let seatControlPending = false, lastSeatReport = -Infinity;
 function noteSeatControl() {
@@ -4337,6 +4338,9 @@ if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
 document.addEventListener('keydown', (e) => {
   if (e.isTrusted && !e.repeat && CONTROL_KEYS.includes(e.code)) useControls('mouse');
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
+  // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
+  if (e.key === '?' && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) cribOpen = !cribOpen; return; }
+  if (cribOpen && e.code === 'Escape' && !typing()) { e.preventDefault(); cribOpen = false; return; }
   if (trainingAvailable() && (trainingMenu.open || e.code==='KeyT') && !e.metaKey && !e.ctrlKey && !e.altKey) {
     const action=trainingMenu.open?({Escape:'close',KeyT:'close',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'choose',NumpadEnter:'choose'}[e.code]):'open';
     if (action && (!e.repeat || ['up','down'].includes(action))) trainingInput(action);
@@ -4489,13 +4493,7 @@ document.addEventListener('keydown', (e) => {
   if (enter) {
     e.preventDefault();
     if (e.repeat) return;
-    if (!typing() && !radial.open && !chalkMode && !dock && !wristControls() && (heldKind() === 'shoot' || tableNade(snapshot?.items?.find(it => it.holder === seat)))) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || !player?.alive) return;
-      keys.add(e.code);
-      firingKeys.add(e.code);
-      useQueued = true;
-      return;
-    }
+    // (Enter never fires: with a gun in hand it chats as it does empty-handed. F, E and the left mouse button fire. 2026-12-06, @jeffrey: "enter to fire gun instead of chat is weird".)
     // 🖼️ Aimed at a world panel, Enter presses it.
     if (!prompt.open && !radial.open && !chalkMode && panels.hot) return void (e.repeat || (keyHolds = panels.press())); // (held while the key is down)
     // (The build prompt open, Enter sends it.)
@@ -6964,8 +6962,10 @@ function step(now, xr) {
       const speed = Math.hypot(player.vx, player.vz);
       if (player.alive && speed >= 9 && !fastKickHeld) { kick.speed(); fastKickHeld = true; }
       if (speed < 6.5 || !player.alive) fastKickHeld = false;
-      if (!statsShown || !player.alive || player.bike || hop?.life !== player.life) hop = null;
-      if (statsShown && player.alive && !player.bike) {
+      // (No hop forecast on a bike or under wings: a flap or a glide is not the arc it draws, and its rings stood under the body all the way down.)
+      const geared = player.bike || wearing();
+      if (!statsShown || !player.alive || geared || hop?.life !== player.life) hop = null;
+      if (statsShown && player.alive && !geared) {
         if (tookOff)
           hop = { life: player.life, start: Math.hypot(before.vx, before.vz), gain: 0, steps: 0, landed: false, takeoff: hopFoot(before), forecast: null };
         if (hop && !hop.landed) {
@@ -7718,6 +7718,7 @@ function step(now, xr) {
     flash: escFlash,
     shotFlashes: now - (shotFlashes.at(-1)?.at ?? -Infinity) < 300 ? shotFlashes : [],
     legend: sheetOpen && sheetShown && seat >= 0 && legendShown(),
+    crib: cribOpen && sheetOpen && sheetShown,
     corner: sheetOpen && sheetShown && !down && !film,
     screens: sceneScreens,
     screenPrograms,

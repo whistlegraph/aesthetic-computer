@@ -206,10 +206,11 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | V | press | Change between first person and third person. |
 | P | press | Become a drone. As a drone: take a body. |
 | B | press | Board or leave a vehicle. |
-| T, Enter | press | T opens chat. In play, Enter fires the equipped gun (hold for automatic fire). Otherwise Enter presses the aimed panel, asks for a floor in the lift, or opens chat. |
+| T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
 | Tab, `$` | press | Tab toggles the wrist radio. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
+| `?` (Shift + `/`) | press | Show or hide the full list of keys. Escape hides it. |
 | Backquote | press | Toggle the debug layer. |
 | Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | During play the first press gives the mouse the touch controls. Select `use [wasd]` at bottom right to restore mouse look and expand the keymap, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |

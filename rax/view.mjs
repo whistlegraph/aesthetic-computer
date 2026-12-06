@@ -115,8 +115,9 @@ export const LEGEND = {
     ['hold ', ['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
     [['tab', 'Tab'], ['$', 'Digit4'], ' wrist / ', ['t', 'KeyT'], ' chat'],
-    [['enter', 'Enter'], ' fire gun / chat'],
+    [['enter', 'Enter'], ' chat'],
     [['esc', 'Escape'], ' twice: prompt'],
+    [['?', 'Slash'], ' all keys'],
   ],
   pad: [
     '[LS] move / [RS] look',
@@ -3706,7 +3707,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     locked = false, bikeLock = null,
     shotFlashes = [], // 💥 the last moments' shots (client.mjs)
     flash = null, // ⎋ { color, at }: a step of Escape just taken, shown around the screen
-    legend = false,
+    legend = false, crib = false, // (`crib`: the whole key list asked for with ?, client.mjs)
     held = {},
     fullscreenInsets = null,
     corner = false,
@@ -6570,10 +6571,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // The controls for the hand in use, until the player has played
               // a while (H, on the keys, brings them back).
               // ⌚ In at the wrist, every key for the hand in use, and under them the wrist's own (always shown there: it is a different way of holding the controls). This is where the whole list lives now; walking, the corner holds none of it (2026-12-03).
-              ...(wristIn > 0.6 && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying && wristTab === 'radio' ? legendRows(input, held, me?.monowheel ? rideLegend(me) : me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
+              ...(((wristIn > 0.6 && wristTab === 'radio') || crib) && !xr && input !== 'touch' && !scheme?.legend && me?.alive && !replaying ? legendRows(crib && !(wristIn > 0.6) ? 'keys' : input, held, me?.monowheel ? rideLegend(me) : me?.bike ? BIKE_LEGEND : PLAIN_ROOF && inLab(me) ? LAB_LEGEND : LEGEND).filter((row) => !stage || !row.some((span) => /paint|build/.test(span.text || ''))) : []),
               ...(wristIn > 0.6 && !xr ? legendRows(input === 'touch' ? 'keys' : input, held, WRIST_LEGEND) : []),
               // (A game's legend is its whole hint, and stays; a bike's keys stand a few seconds after getting on.)
-              ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (me?.bike && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || (me?.monowheel ? rideLegend(me) : BIKE_LEGEND)) : []),
+              ...(showLegend && !(wristIn > 0.6 && !xr) && (scheme?.legend || (!crib && me?.bike && now - (bikedAt ?? -Infinity) < BIKE_KEYS_MS)) ? legendRows(input, held, scheme?.legend || (me?.monowheel ? rideLegend(me) : BIKE_LEGEND)) : []),
               // 🧭 (Looking on as a drone, locked on, in at a screen, chalk in hand or riding the lift: none of it is said here any more. A mode's keys stand at the foot of the screen (footRows), what is locked on or aimed at says its keys under the crosshair (crossRows), 2026-12-03, @jeffrey: "should go too".)
             ];
       const modeLines = (text, lead) => text.split('\n').map((l, i) => i === 0 && lead && text.includes('\n') ? [{ text: l, color: THEME.verb }] : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)));
@@ -6651,13 +6652,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (hold?.throwControl && !bare && !replaying)
         rows.push(colourRow(hintSpans(hold.throwControl + ' throw', THEME.text)));
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
-      const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * 0.26;
+      const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.8 : 0.26); // (❓ the crib sheet asked for with ? keeps its words while it fits: it is the keys' own list, whatever hand is in use; a pad's buttons are said where they apply)
       let visible = rows.slice(
         -Math.max(3, Math.floor((height - 2 * safeY) / (11 * unit)) - 3),
       ).map((r) => clipSpans(brief && r.legend ? briefRow(r) : r, columns)).filter((r) => r.length);
       // 📐 The controls give way to a small screen (a narrow window, a page zoomed in): while they are wider than two fifths of it, or taller than a third, the top rows go, down to the last (the hint for what is aimed at). They come back as the screen grows.
       if (!prompt.open && !saying)
-        while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * 0.4 || visible.length * 14 * unit > height / (wristIn > 0.6 && !xr ? 1.35 : 3))) visible = visible.slice(1); // (⌚ in at the wrist the whole list stands: it is asked for there)
+        while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.9 : 0.4) || visible.length * 14 * unit > height / ((wristIn > 0.6 || crib) && !xr ? 1.35 : 3))) visible = visible.slice(1); // (⌚ in at the wrist the whole list stands: it is asked for there)
       if (input === 'keys' && !prompt.open && !saying && showLegend && now - keymapOpenedAt < 200)
         visible = visible.slice(-Math.max(1, Math.ceil(visible.length * (now - keymapOpenedAt) / 200)));
       promptRows = prompt.open || saying ? visible.length : 0;

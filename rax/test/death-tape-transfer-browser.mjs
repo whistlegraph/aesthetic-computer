@@ -43,10 +43,10 @@ try {
   await delay(450);
   await page.keyboard.press('g');
   assert.equal(await page.evaluate(() => !!document.querySelector('#game').raxStats.promptOpen), false);
-  await page.keyboard.down('Enter');
+  await page.keyboard.down('f');
   for (let i = 0; i < 30 && gun.ammo > 8; i++) await delay(50);
-  await page.keyboard.up('Enter');
-  assert.ok(gun.ammo <= 8, 'Enter fires the equipped automatic gun');
+  await page.keyboard.up('f');
+  assert.ok(gun.ammo <= 8, 'F fires the equipped automatic gun');
   await delay(250);
   const remaining = gun.ammo;
   await delay(250);
