@@ -7595,12 +7595,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const brand = (!login || pair.address) && joinBrand;
         const firstRowH = brand ? brand.h + 1 : 10;
         const checkRow = check && check !== caption && (!addressRow || check !== pair.address) ? check : null;
-        // 🔢 The address at the face's own advance, one clear column between glyphs: nothing is spread to fill the card, and no gap parts the pairs. A 1's open side takes a 4 or a 7 a column in, the only pairs of this face that close up without touching. (2026-12-05, @jeffrey: "could they be more optically centered / kerned")
+        // 🔢 The address as wide as the mark over it: its five glyphs set evenly from the mark's left edge to its right, so the two rows stand as one block (2026-12-05, @jeffrey: "spaced out so it matches the rax.ac width … doesnt have to be so close"). It was spread to the card with a wider gap between the pairs, then set tight at one column. Without the mark, one column.
         const addressUnit = unit;
-        const addressKern = i => i > 1 && addressRow[i - 1] === '1' && '47'.includes(addressRow[i]) ? 0 : 1;
-        let addressColumns = 0;
-        for (let i = 0; i < addressRow.length; i++) addressColumns += smallWidth(addressRow[i]) + (i ? addressKern(i) : 0);
-        const addressWidth = addressColumns * addressUnit;
+        const addressInk = [...addressRow].reduce((w, ch) => w + smallWidth(ch), 0), addressGaps = Math.max(1, addressRow.length - 1);
+        const addressSpare = brand ? Math.max(addressGaps, brand.w - addressInk) : addressGaps;
+        const addressKern = i => Math.floor(addressSpare / addressGaps) + (i <= addressSpare % addressGaps ? 1 : 0); // (columns before glyph i; a column left over goes to the first gaps)
+        const addressWidth = (addressInk + addressSpare) * addressUnit;
         const addressHeight = addressRow ? Math.ceil(8 * addressUnit) + 4 * unit : 0;
         const checkLines = [];
         if (checkRow) {
@@ -7661,8 +7661,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               let rowY = y - firstRowH * unit;
               if (addressRow) {
                 rowY -= 2 * unit;
-                // Centred by weight, not by box: the slash is a third of a digit's ink, so it counts a column short and the digits carry the middle. A spare half pixel goes right, where the shadow already leans.
-                let pen = Math.floor(at.x + (at.w - addressWidth + addressUnit) / 2) - addressUnit - W / 2;
+                let pen = left + Math.round((at.w - addressWidth) / 2); // (the mark's own left edge)
                 for (let i = 0; i < addressRow.length; i++) {
                   if (i) pen += addressKern(i) * addressUnit;
                   const glyph = addressRow[i], width = smallWidth(glyph) * addressUnit;
