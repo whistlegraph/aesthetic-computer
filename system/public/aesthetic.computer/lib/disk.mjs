@@ -7794,6 +7794,8 @@ function writeKey(args) {
   return key;
 }
 
+const writeStats = { nokey: 0, keyed: 0, direct: 0, why: "" }; // TEMP
+
 class Painting {
   #layers = [];
   #layer = 0;
@@ -7853,12 +7855,15 @@ class Painting {
             // is: replay what that one recorded (lib/gpu-record.mjs run).
             if (isWrite && paintRecorder && graph.recordingNow()) {
               const key = writeKey(arguments);
+              if (key === null) { writeStats.nokey++; writeStats.why = `${typeof arguments[0]} ${JSON.stringify(arguments[1])?.slice(0, 80)} ${[...arguments].slice(2).map((v) => typeof v === "object" && v ? (v.name || v.constructor?.name) : v).join(",")}`; }
+              else writeStats.keyed++;
               if (key !== null) {
                 const args = arguments, pan = graph.translation();
                 paintRecorder.run(key, args[1].x + pan.x, args[1].y + pan.y, () => $paintApiUnwrapped.write.apply($paintApiUnwrapped, args));
                 return p.api;
               }
             }
+            if (isWrite) writeStats.direct++;
             // apply, not spread: no array is built for each call.
             $paintApiUnwrapped[k].apply($paintApiUnwrapped, arguments);
             if (isInk) p.inkrn = graph.c.slice();
@@ -18154,6 +18159,7 @@ async function makeFrame({ data: { type, content } }) {
 
       // A GPU frame was sent this paint: bios shows it instead of the CPU canvas.
       if (recordedFrame) {
+        if (paintRecorder.frameNo % 400 === 0) { console.log("🧊 write stats", JSON.stringify(writeStats), "runs", paintRecorder.runs.size, "ops", paintRecorder.ops); writeStats.nokey = writeStats.keyed = writeStats.direct = 0; } // TEMP
         const { buffer, atlas, big } = paintRecorder.take();
         $commonApi.gpuFrame.send(buffer, false, null, atlas, big);
         recordedFrame = false;
