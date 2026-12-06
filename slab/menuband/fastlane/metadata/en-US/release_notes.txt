@@ -1,7 +1,9 @@
-Ocarina: switch the instrument from Piano to Ocarina and the menu bar holds a blue vessel flute with five buttons, L R A Y X. The switch now shows a picture of each.
+Ocarina: switch the instrument from Piano to Ocarina and the menu bar holds a blue vessel flute with five buttons, L R A Y X. The switch now shows a picture of each, in a larger control.
 
 A cleaner instrument panel: the AC Grand Piano and AC Whistle sit on cells 1 and 79 as a small ` tab, the same backtick you type to reach them.
 
 Recording: a red mic beside REC shows the mic is on the take, headsets with separate mic and earcups record the voice properly, and the monitored voice comes through fuller with a gentle leveler.
 
 The popover closes cleanly on macOS 27, keys respond faster, and settings are grouped into sections.
+
+The Air slider is in the popover, and the Abc toggle is gone.
