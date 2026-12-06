@@ -12,11 +12,17 @@
 // running; one that changes goes back to the page until it is still again.
 // Only the main view's projector keeps any (project.mjs `resident`), only on
 // the WebGPU host (lens-host.mjs), and only where the flat path would have
-// drawn it: no planet, no lens in the page, no texture, no screen.
+// drawn it: no planet, no lens in the page, no screen. A shape that wears
+// textures (skin.mjs) takes its skin with it: after its corners, seven
+// numbers a face, the texture's layer and each corner's place on it. The
+// layer is the one the texture stood on when the shape was sent; when it
+// moves (textures.mjs gives layers up and hands them out again) the shape
+// goes back to the page for a few frames and is sent anew.
 // (2026-12-04, @jeffrey: "perhaps we need to adopt a streaming geometry kind
 // of model so despite geometric complexity we can have consistent performance".)
 
 import { NEAR, SHARE } from './planet.mjs';
+import { SKIN_FLOATS, SMOOTH_SURFACE } from './skin.mjs';
 
 export const RESIDENT_STILL = 3; // frames a shape must be drawn unchanged before it is kept on the card
 export const RESIDENT_LEAST = 48; // faces: a smaller shape is as soon drawn in the page
@@ -71,18 +77,19 @@ export class Resident {
     this.captured = true;
   }
   // A shape to draw, turned to the eye by `m` (project.mjs modelToView: three rows of four). False: draw it in the page this time.
-  add(shape, m, lift, blue, p) {
+  // `skin` and `worn` (project.mjs `worn`): the shape's textures, and the layers they stand on now.
+  add(shape, m, lift, blue, p, skin = null, worn = null) {
     if (!this.frameLayout || shape.length < RESIDENT_LEAST * 18) return false;
     let k = this.kept.get(shape);
-    const print = fingerprint(shape);
+    const print = skin ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark : fingerprint(shape);
     if (!k) {
-      k = { print, since: this.frameNo, buffer: null, group: null, tris: Math.floor(shape.length / 18), bytes: 0, used: 0 };
+      k = { print, since: this.frameNo, buffer: null, group: null, tris: Math.floor(shape.length / 18), bytes: 0, used: 0, skin, skinned: false };
       this.kept.set(shape, k);
       return false;
     }
-    if (k.print !== print) { this.drop(k); k.print = print; k.since = this.frameNo; return false; }
+    if (k.print !== print || (k.skin || null) !== skin) { this.drop(k); k.print = print; k.skin = skin; k.since = this.frameNo; return false; } // (another skin on the same shape is a change too)
     if (this.frameNo - k.since < RESIDENT_STILL) return false;
-    if (!k.buffer && !this.upload(shape, k)) return false;
+    if (!k.buffer && !this.upload(shape, k, skin, worn)) return false;
     k.used = this.frameNo;
     if (!this.captured) this.capture(p);
     const at = this.count * INSTANCE_FLOATS;
@@ -93,7 +100,7 @@ export class Resident {
     }
     const v = this.instances;
     for (let i = 0; i < 12; i++) v[at + i] = m[i];
-    v[at + 12] = lift; v[at + 13] = blue; v[at + 14] = 0; v[at + 15] = 0;
+    v[at + 12] = lift; v[at + 13] = blue; v[at + 14] = k.skinned ? 1 : 0; v[at + 15] = k.tris; // (a skin begins after the shape's last face)
     const stretch = p.card ? p.stretch || 1 : 1;
     v[at + 16] = p.sx * stretch; v[at + 17] = p.sy * stretch; v[at + 18] = p.shiftX || 0; v[at + 19] = p.shiftY || 0;
     this.draws.push(k);
@@ -101,12 +108,23 @@ export class Resident {
     this.faces += k.tris;
     return true;
   }
-  upload(shape, k) {
-    const bytes = shape.byteLength;
+  upload(shape, k, skin = null, worn = null) {
+    const bytes = shape.byteLength + (skin ? k.tris * SKIN_FLOATS * 4 : 0);
     if (this.bytes + bytes > RESIDENT_BYTES) this.evict(bytes);
     if (this.bytes + bytes > RESIDENT_BYTES) return false;
     k.buffer = this.device.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.device.queue.writeBuffer(k.buffer, 0, shape.buffer, shape.byteOffset, bytes);
+    this.device.queue.writeBuffer(k.buffer, 0, shape.buffer, shape.byteOffset, shape.byteLength);
+    k.skinned = !!skin;
+    if (skin) {
+      // 🖼️ Each face's texture as the layer it stands on now (-1: none yet, or none; SMOOTH_SURFACE kept as it is).
+      const worked = new Float32Array(k.tris * SKIN_FLOATS);
+      worked.set(skin.subarray(0, worked.length));
+      for (let i = 0; i < worked.length; i += SKIN_FLOATS) {
+        const key = worked[i];
+        worked[i] = key === SMOOTH_SURFACE ? SMOOTH_SURFACE : key >= 0 ? worn.layers.get(key) ?? -1 : -1;
+      }
+      this.device.queue.writeBuffer(k.buffer, shape.byteLength, worked);
+    }
     k.group = this.device.createBindGroup({ layout: this.shapeLayout, entries: [{ binding: 0, resource: { buffer: k.buffer } }] });
     k.bytes = bytes;
     this.bytes += bytes;
@@ -192,15 +210,22 @@ fn residentDepth(z: f32) -> f32 {
   // The face's three corners, turned to the eye, and their colours.
   var p: array<vec3f, 3>;
   var c: array<vec3f, 3>;
+  var uv: array<vec2f, 3>;
+  // 🖼️ A skinned shape's faces each have seven more numbers after the last corner: the layer, and u, v for each corner.
+  var worn = -1.;
+  let skin = u32(inst.marks.w) * 18u + face * 7u;
+  if (inst.marks.z > .5) { worn = residentShape[skin]; }
   for (var j = 0u; j < 3u; j++) {
     let k = (face * 3u + j) * 6u;
     let v = vec4f(residentShape[k], residentShape[k + 1u], residentShape[k + 2u], 1.);
     p[j] = vec3f(dot(inst.r0, v), dot(inst.r1, v), dot(inst.r2, v));
     c[j] = vec3f(residentShape[k + 3u], residentShape[k + 4u], residentShape[k + 5u]);
+    if (worn >= 0.) { uv[j] = vec2f(residentShape[skin + 1u + j * 2u], residentShape[skin + 2u + j * 2u]); }
   }
   // What is left past the near plane (project.mjs put: each corner after where its edge from the one before crosses).
   var q: array<vec3f, 4>;
   var qc: array<vec3f, 4>;
+  var quv: array<vec2f, 4>;
   var kept = 0u;
   for (var j = 0u; j < 3u; j++) {
     let prev = (j + 2u) % 3u;
@@ -209,9 +234,10 @@ fn residentDepth(z: f32) -> f32 {
       let t = (near - p[prev].z) / (p[j].z - p[prev].z);
       q[kept] = vec3f(mix(p[prev].xy, p[j].xy, t), near);
       qc[kept] = mix(c[prev], c[j], t);
+      quv[kept] = mix(uv[prev], uv[j], t);
       kept++;
     }
-    if (inside) { q[kept] = p[j]; qc[kept] = c[j]; kept++; }
+    if (inside) { q[kept] = p[j]; qc[kept] = c[j]; quv[kept] = uv[j]; kept++; }
   }
   // Which corners of what is left this vertex is: the fan's first triangle, or its second.
   let second = slot >= 3u;
@@ -274,8 +300,11 @@ fn residentDepth(z: f32) -> f32 {
   let depth = residentDepth(z[corner]);
   let colour = qc[ids[corner]];
   out.position = vec4f((mine - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
-  out.color = vec3f(colour.r, colour.g + inst.marks.x, colour.b + inst.marks.y);
-  out.tex = vec4f(0., 0., 1. / max(1e-4, z[corner]), -1.);
+  // 🖼️ A textured face's blue is lifted by 8 and its place on the texture goes over its distance (project.mjs emit): u/z, v/z, 1/z, layer.
+  let w = 1. / max(1e-4, z[corner]);
+  out.color = vec3f(colour.r, colour.g + inst.marks.x, colour.b + inst.marks.y + select(0., 8., worn >= 0.));
+  out.tex = vec4f(0., 0., w, select(-1., ${SMOOTH_SURFACE}., worn < -1.5));
+  if (worn >= 0.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
   out.edge = vec3f(select(0., 1., corner == 0u), select(0., 1., corner == 1u), select(0., 1., corner == 2u));
   out.at = mine;
   return out;

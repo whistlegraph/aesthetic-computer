@@ -9,6 +9,7 @@ const SCREENS = new WeakSet();
 export const screen = (made) => (SCREENS.add(made), made);
 const isScreen = (made) => SCREENS.has(made);
 const BOXES = new WeakMap(); // 🧱 a resident shape's box, in its own metres
+const WORN = new WeakMap(); // 🧱 a skin's own texture keys, and the layers they stood on when last asked
 const BOW = 0.006; // how far a straight edge may cut under the ball's round, in the picture (about a pixel and a half)
 // 🧻 What lies flat on the land (the grass, a path a few millimetres over it,
 // paint, the far land a little under it) is one thin layer on another. A
@@ -617,6 +618,26 @@ export class Projector {
     }
     if (far && least < this.nearest) this.nearest = least > SPLIT ? least : SPLIT;
   }
+  // 🖼️ The layers a skin's textures stand on this frame, asked once a texture
+  // and not once a triangle (the asking keeps each texture alive, as `draw`'s
+  // does). `mark` changes when any of them moves to another layer.
+  worn(skin) {
+    let w = WORN.get(skin);
+    if (!w) {
+      const keys = new Set();
+      for (let i = 0; i < skin.length; i += SKIN_FLOATS) if (skin[i] >= 0) keys.add(skin[i]);
+      w = { keys: [...keys], layers: new Map(), mark: 0 };
+      WORN.set(skin, w);
+    }
+    let mark = 17;
+    for (const key of w.keys) {
+      const layer = this.textures ? this.textures(key) : -1;
+      w.layers.set(key, layer);
+      mark = Math.imul(mark ^ (layer + 2), 16777619) ^ key;
+    }
+    w.mark = mark;
+    return w;
+  }
   draw(vertices, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) {
     const cy = Math.cos(yaw),
       sy = Math.sin(yaw),
@@ -658,11 +679,14 @@ export class Projector {
     }
     // For a flat, untextured mesh the input already holds the three colours.
     // The perspective divide goes directly to the output when no edge needs clipping.
-    const flat = !halvings && !(skin && this.textures) && !this.decay && (this.card || !this.lens) && vertices instanceof Float32Array;
+    const still = !halvings && !this.decay && (this.card || !this.lens) && vertices instanceof Float32Array;
+    const flat = still && !(skin && this.textures);
     // 🧱 A shape that stays as it is, where the flat path would draw it, is the card's to draw (resident.mjs): only where it stands goes over.
-    if (this.resident && flat && !skin && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
+    // 🖼️ (One that wears textures goes too, its skin beside it: 2026-12-05. `raxResidentSkins = false` keeps those in the page.)
+    const dressed = skin && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS;
+    if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
         this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
-        this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this)) {
+        this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this, skin, skin ? this.worn(skin) : null)) {
       this.nearestOf(vertices, m);
       this.lift = 0;
       return;
