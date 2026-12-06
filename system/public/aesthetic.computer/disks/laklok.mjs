@@ -135,9 +135,10 @@ function recentLine($) {
 }
 
 async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, net, query }) {
-  // 🧊 `laklok~gpu`: the same paint calls, recorded and drawn by the GPU
-  // (lib/gpu-record.mjs). An opt-in while the two paths are compared.
-  if ([...(colon || []), ...(params || [])].includes("gpu")) { api.gpuFrame.paints = true; api.gpuFrame.probe(); }
+  // 🧊 The paint calls are recorded and drawn by the GPU (lib/gpu-record.mjs);
+  // a browser with neither WebGPU nor WebGL2 paints pixels as before.
+  // `laklok~pixels` asks for the pixel path, to compare the two.
+  if (![...(colon || []), ...(params || [])].includes("pixels")) { api.gpuFrame.paints = true; api.gpuFrame.probe(); }
   client = new Chat(debug, send);
   commentCounts?.dispose();
   commentCounts = createCommentCounts("clock", () => api.needsPaint?.());
