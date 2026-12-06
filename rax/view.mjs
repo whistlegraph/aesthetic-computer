@@ -7647,6 +7647,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (fits) {
                 paint(left, top - unit, .000003, at.w, unit, 0xf6d23c);
                 drawQr(paint, matrix, left + unit, top - unit, metrics);
+                // (A pixel off each corner of the white, in the plate's own dark: 2026-12-05, @jeffrey: "knocking a single pixel off the edge of each qr white".)
+                for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
+                  paint(left + unit + cx * (metrics.size - unit), top - 2 * unit - cy * (metrics.size - unit), .000001, unit, unit, 0x180922);
               }
               const cx = left + at.w / 2, y = captionTop - 2 * unit;
               if (brand && label === caption) {
