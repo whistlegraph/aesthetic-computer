@@ -7944,8 +7944,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const speedDigits = Math.max(3, String(Math.ceil(flightDash.mph)).length);
       const rpmDigits = Math.max(5, String(Math.ceil(flightDash.rpm)).length);
       const widths = [speedDigits * 5 * size, (rpmDigits * 5 + 4) * size, Math.max(15,5*String(Math.round(gauge.feet)).length) * size];
-      const gap = 6 * unit, pad = 4 * unit;
-      const w = widths.reduce((a,b) => a+b) + 2 * (gap+pad), h = 8 * size + 13 * unit;
+      // 📐 The same clear room on every side of what the dash says (2026-12-05, @jeffrey: "can the led sign have nice margin too … better padding"): the figures stood against the rule over them and against the left edge, and a label's descender in the plate's rim. Inside the rim: the rule, two clear rows, the figures, one, the labels, two; three clear columns at each side.
+      const gap = 6 * unit, pad = 5 * unit;
+      const w = widths.reduce((a,b) => a+b) + 2 * (gap+pad), h = 8 * size + 18 * unit;
       const at = centerFooter(w,h,H*.92-h/2) || placeMarker(W,H,{ x:Math.round((W-w)/2), y:Math.round(H*.92-h/2), w,h },hudPack.taken,2*unit);
       if (at) {
         hudPack.claim('drone-gauges', at);
@@ -7958,7 +7959,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rect(left+2*unit,top-3*unit,.000002,w-4*unit,unit,0x425258);
           let x = left + pad;
           for (const [i, label] of ['mph', 'rpm', 'ft'].entries()) {
-            const center = x + widths[i]/2, y = top-3*unit;
+            const center = x + widths[i]/2, y = top-5*unit;
             if (i===2) {
               const digits=String(Math.round(gauge.feet));
               for (let n=0;n<digits.length;n++)
