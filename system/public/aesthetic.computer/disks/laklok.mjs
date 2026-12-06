@@ -135,6 +135,9 @@ function recentLine($) {
 }
 
 async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, net, query }) {
+  // 🧊 `laklok~gpu`: the same paint calls, recorded and drawn by the GPU
+  // (lib/gpu-record.mjs). An opt-in while the two paths are compared.
+  if ([...(colon || []), ...(params || [])].includes("gpu")) { api.gpuFrame.paints = true; api.gpuFrame.probe(); }
   client = new Chat(debug, send);
   commentCounts?.dispose();
   commentCounts = createCommentCounts("clock", () => api.needsPaint?.());
@@ -156,9 +159,6 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   // message bar; the room is the whole picture. URL `~` separators land in
   // params, `:` in colon, so scan both.
   lakTV = [...(colon || []), ...(params || [])].includes("tv");
-  // 🧊 `laklok~gpu`: the same paint calls, recorded and drawn by the GPU
-  // (lib/gpu-record.mjs). An opt-in while the two paths are compared.
-  if ([...(colon || []), ...(params || [])].includes("gpu")) { api.gpuFrame.paints = true; api.gpuFrame.probe(); }
 
   // 📱 Generate the laklok.com QR once; painted top-right each frame.
   // The bare domain: a 21×21 code that fits the 25px header (the full
