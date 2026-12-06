@@ -7640,8 +7640,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
           ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
         // ↔️ A framed label keeps three clear columns between its border and the mark's first and last letters, and stands out past the code by as much each side when the code is the narrower (2026-12-06, @jeffrey: "the borders … come up so close to the first r and ending c").
-        const framed = !!addressRow || !!checkRow; // (the bare "rax.ac" has no frame: 2026-12-06, @jeffrey: "wen it doesnt have thr /numbers after it can lose the borders")
-        const labelWidth = width + (framed && brand ? 2 * Math.ceil(Math.max(0, (brand.w + 8) * unit - width) / (2 * unit)) * unit : 0);
+        // (The bare "rax.ac" lost its frame for a few hours and has it again, 2026-12-06, @jeffrey: "can the rax.ac label still have rounded borders".)
+        const labelWidth = width + (brand ? 2 * Math.ceil(Math.max(0, (brand.w + 8) * unit - width) / (2 * unit)) * unit : 0);
         const day = paletteName === 'day';
         const qrSlot = slot(labelWidth, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
@@ -7667,8 +7667,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const codeLeft = left + (at.w - width) / 2; // (the code, centred over a wider label)
             const backing = model(({ quad }) => {
               // (The label's dark stands inside its own frame, a row and a column in all round: labelFoot below.)
-              const r = fits && framed ? unit : 0, inset = fits && !framed ? (at.w - width) / 2 : 0;
-              const x0 = -left - r - inset, x1 = -(left + at.w) + r + inset, bottom = (fits ? labelFoot : captionTop - captionH) + r, z = .000004;
+              const r = fits ? unit : 0;
+              const x0 = -left - r, x1 = -(left + at.w) + r, bottom = (fits ? labelFoot : captionTop - captionH) + r, z = .000004;
               quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - r, z], [x1, captionTop - r, z], plate); // (a purple plate behind the mark: 2026-12-04, @jeffrey: "color behind the raX.ac banner")
             });
             const mesh = model(({ rect, small }) => {
@@ -7684,16 +7684,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 drawQr(paint, matrix, codeLeft + unit, top - unit, metrics);
                 for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
                   paint(codeLeft + unit + cx * (metrics.size - unit), top - 2 * unit - cy * (metrics.size - unit), .000001, unit, unit, cx ? sideR : sideL);
-                // (The label's frame, the same four colours turned the same way; none round the bare "rax.ac".)
+                // (The label's frame, the same four colours turned the same way.)
                 const tall = captionTop - labelFoot;
-                if (framed) {
-                  paint(left, labelFoot + unit, .000003, unit, tall - 2 * unit, sideL);
-                  paint(left + at.w - unit, labelFoot + unit, .000003, unit, tall - 2 * unit, sideR);
-                  paint(left + unit, labelFoot, .000003, at.w - 2 * unit, unit, sideUnder);
-                  paint(left + unit, captionTop - unit, .000003, at.w - 2 * unit, unit, sideOver);
-                  for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
-                    paint(left + unit + cx * (at.w - 3 * unit), captionTop - 2 * unit - cy * (tall - 3 * unit), .000001, unit, unit, cx ? sideR : sideL);
-                }
+                paint(left, labelFoot + unit, .000003, unit, tall - 2 * unit, sideL);
+                paint(left + at.w - unit, labelFoot + unit, .000003, unit, tall - 2 * unit, sideR);
+                paint(left + unit, labelFoot, .000003, at.w - 2 * unit, unit, sideUnder);
+                paint(left + unit, captionTop - unit, .000003, at.w - 2 * unit, unit, sideOver);
+                for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
+                  paint(left + unit + cx * (at.w - 3 * unit), captionTop - 2 * unit - cy * (tall - 3 * unit), .000001, unit, unit, cx ? sideR : sideL);
               } else {
                 paint(left, bottom, .000003, unit, top - bottom, sideL);
                 paint(left + at.w - unit, bottom, .000003, unit, top - bottom, sideR);
