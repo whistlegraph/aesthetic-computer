@@ -34,7 +34,43 @@ const C = {
   del: [255, 115, 115],
   day: [130, 140, 170],
   status: [90, 96, 120],
+  punct: [112, 120, 148], // — ; ( )
+  arrow: [240, 180, 90],
+  number: [240, 190, 100], // 3×3.006, 12-02, 25px, v10
+  code: [235, 150, 200], // `ticks`, camelCase, snake_case, a.b.c
+  string: [220, 190, 140], // "double quotes"
+  link: [120, 165, 255], // laklok.com/html
+  path: [100, 215, 195], // lith/release.sh, /api/commits, disk.mjs
+  sigil: [250, 235, 110], // $kidlisp, #code, ~tv
+  flag: [255, 160, 90], // --reveal
+  caps: [180, 160, 240], // HUD, SSH, RAX
+  revert: [255, 115, 115],
+  merge: [190, 150, 220],
 };
+
+// What a commit message is made of, tried in this order at each character.
+// A rule only starts where a word does not run into it, so `ID@Xbox` has no
+// handle and `it's` opens no quote.
+const EXT = "mjs|js|ts|json|md|sh|fish|html|css|swift|lisp|py|tex|pdf|yml|toml|mp3|wav|png";
+const TLD = "com|org|net|computer|app|ac|io|dev|studio|life|art";
+const RULES = [
+  ["code", /`[^`]+`/y],
+  ["string", /"[^"]+"/y],
+  ["quote", /'[^'\s][^']{0,60}'(?!\w)/y],
+  ["link", new RegExp(`(?:https?:\\/\\/)?[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:${TLD})(?:\\/[\\w.\\/~@$#%?=&+-]*)?(?![\\w-])`, "y")],
+  ["handle", /@[A-Za-z0-9][A-Za-z0-9._-]*/y],
+  ["sigil", /[$#~][A-Za-z0-9][\w-]*/y],
+  ["flag", /--?[a-z][\w-]*/y],
+  ["hash", /(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}(?![\w-])/y],
+  ["number", /v?\d+(?:[.,:×x-]\d+)*(?:px|ms|fps|hz|kb|mb|gb|[kxs%])?(?![A-Za-z_])/iy],
+  ["path", new RegExp(`\\.{0,2}\\/?[\\w.@~-]+(?:\\/[\\w.@~-]+)+\\/?|\\/[A-Za-z][\\w.-]*|[\\w-]+(?:\\.[\\w-]+)*\\.(?:${EXT})(?![\\w-])`, "y")],
+  ["code", /[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+(?![\w-])|[a-z]{2,}[A-Z][a-z][A-Za-z0-9]*(?![\w-])|[a-z_]\w+(?:\.[a-z_]\w+)+(?:\(\))?|[A-Za-z_]\w*\(\)/y],
+  ["caps", /[A-Z][A-Z0-9]+(?![A-Za-z0-9_])/y],
+  ["punct", /[—–;()[\]{}]/y],
+  ["arrow", /[→←↑↓⇒]|->|=>/y],
+  ["word", /[A-Za-z0-9_][A-Za-z0-9_-]*/y],
+];
+const LOOSE = new Set(["link", "path", "handle"]); // May end a sentence: drop its stop.
 
 // Plain English words that happen to be pieces are only highlighted
 // inside quotes or as the message's scope prefix.
@@ -77,6 +113,7 @@ let frame = 0;
 
 let tangledBtn, githubBtn, hashBtn;
 const widths = new Map();
+const parsed = new Map(); // message → runs, until the piece list changes.
 
 // 🧮 Helpers
 
@@ -114,13 +151,15 @@ function hashColor(sha) {
   return rgb.map((v) => 120 + floor((v / peak) * 120));
 }
 
-// A handle's colors from its owner, or a soft rainbow seeded by the name.
-function handleInk(handle, i) {
-  const set = handleColors[handle.slice(1)];
-  if (set?.[i]) return [set[i].r, set[i].g, set[i].b];
+// A name always lands on the same hue.
+function seedHue(name) {
   let seed = 0;
-  for (const ch of handle) seed = (seed * 31 + ch.charCodeAt(0)) % 360;
-  const hue = (seed + i * 22) % 360;
+  for (const ch of name) seed = (seed * 31 + ch.charCodeAt(0)) % 360;
+  return seed;
+}
+
+// A soft, bright color at a hue.
+function soft(hue) {
   const f = (n) => {
     const k = (n + hue / 30) % 12;
     return floor(255 * (0.72 - 0.28 * max(-1, min(k - 3, 9 - k, 1))));
@@ -128,24 +167,68 @@ function handleInk(handle, i) {
   return [f(0), f(8), f(4)];
 }
 
-// Split a message into colored runs: scope prefix, 'quotes', piece names.
+// A handle's colors from its owner, or a soft rainbow seeded by the name.
+function handleInk(handle, i) {
+  const set = handleColors[handle.slice(1)];
+  if (set?.[i]) return [set[i].r, set[i].g, set[i].b];
+  return soft((seedHue(handle) + i * 22) % 360);
+}
+
+// Add a run, joining it to the last one when the color is the same.
+function push(out, s, color) {
+  const last = out[out.length - 1];
+  if (last && last[1] === color) last[0] += s;
+  else out.push([s, color]);
+}
+
+// Split a message into colored runs. Each scope keeps its own hue down the
+// list (every `rax …:` the same), then the body is read rule by rule.
 function runs(message) {
   const out = [];
   let rest = message;
-  const scope = rest.match(/^([a-z0-9$@~._\-/ +,]{2,40}):\s/i);
-  if (scope && scope[1].split(/\s*[+,]\s*|\s+/).length <= 4) {
+  const lead = rest.match(/^(Revert|Reapply|Merge)\b/);
+  const scope = !lead && rest.match(/^([a-z0-9$@~._\-/ +,]{2,40}):\s/i);
+  if (lead) {
+    out.push([lead[1], lead[1] === "Merge" ? C.merge : C.revert]);
+    rest = rest.slice(lead[1].length);
+  } else if (scope && scope[1].split(/\s*[+,]\s*|\s+/).length <= 4) {
     for (const part of scope[1].split(/(\s*[+,]\s*)/)) {
-      if (part) out.push([part, /^[\s+,]+$/.test(part) ? C.time : C.piece]);
+      if (!part) continue;
+      const joint = /^[\s+,]+$/.test(part);
+      out.push([part, joint ? C.punct : soft(seedHue(part.split(/\s+/)[0].toLowerCase()))]);
     }
-    out.push([":", C.time]);
+    out.push([":", C.punct]);
     rest = rest.slice(scope[1].length + 1);
   }
-  for (const token of rest.split(/('[^'\s][^']*'|`[^`]+`|[A-Za-z0-9$_\-]+)/)) {
-    if (!token) continue;
-    const word = token.toLowerCase();
-    if (/^['`].+['`]$/.test(token)) out.push([token, C.quote]);
-    else if (word.length >= 3 && pieces?.has(word) && !COMMON.has(word)) out.push([token, C.piece]);
-    else out.push([token, C.message]);
+
+  let i = 0;
+  while (i < rest.length) {
+    const midWord = i > 0 && /[A-Za-z0-9_']/.test(rest[i - 1]);
+    let hit = null;
+    for (const [kind, rule] of RULES) {
+      if (midWord && kind !== "punct" && kind !== "arrow") continue;
+      rule.lastIndex = i;
+      const m = rule.exec(rest);
+      if (!m) continue;
+      hit = [kind, LOOSE.has(kind) ? m[0].replace(/[.,:]+$/, "") : m[0]];
+      break;
+    }
+    if (!hit) {
+      push(out, rest[i], C.message);
+      i += 1;
+      continue;
+    }
+    const [kind, s] = hit;
+    if (kind === "word") {
+      const word = s.toLowerCase();
+      const piece = word.length >= 3 && pieces?.has(word) && !COMMON.has(word);
+      push(out, s, piece ? C.piece : C.message);
+    } else if (kind === "handle") {
+      // Lettered like the author column.
+      for (let k = 0; k < s.length; k++) out.push([s[k], handleInk(s, k)]);
+    } else if (kind === "hash") out.push([s, hashColor(s)]);
+    else push(out, s, C[kind]);
+    i += s.length;
   }
   return out;
 }
@@ -239,6 +322,7 @@ async function fetchPieces(store) {
   try {
     const data = await (await fetch("/docs.json")).json();
     pieces = new Set(Object.keys(data.pieces || {}).map((k) => k.toLowerCase()));
+    parsed.clear();
     store["commits:pieces"] = pieces;
   } catch {}
 }
@@ -378,7 +462,8 @@ function paint($) {
       // The message, ticking sideways when it's longer than its room.
       const room = msgEnd - x;
       if (room > 8) {
-        const parts = runs(c.message);
+        let parts = parsed.get(c.message);
+        if (!parts) parsed.set(c.message, (parts = runs(c.message)));
         const full = parts.reduce((sum, [s]) => sum + width(s), 0);
         let offset = 0;
         let copies = [0];
