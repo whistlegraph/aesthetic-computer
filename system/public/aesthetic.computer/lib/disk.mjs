@@ -6057,7 +6057,7 @@ const $paintApi = {
       if (key !== null) {
         const args = arguments, pan = graph.translation();
         writeRunning = true;
-        try { paintRecorder.run(key, writeAt.x + pan.x, writeAt.y + pan.y, () => $paintApi.write.apply($paintApi, args)); }
+        try { paintRecorder.run(key, writeAt.x + pan.x, writeAt.y + pan.y, () => graph.unmasked(() => $paintApi.write.apply($paintApi, args))); }
         finally { writeRunning = false; }
         return $activePaintApi;
       }
@@ -15424,7 +15424,7 @@ async function makeFrame({ data: { type, content } }) {
         if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE &&
             !Scream.busy() && !reel?.busy() && !$commonApi.rec.recording && !$commonApi.rec.presenting) {
           paintRecorder ||= new PaintRecorder(graph.rasterizeDrawing);
-          paintRecorder.begin(screen.pixels);
+          paintRecorder.begin(screen.pixels, screen.width, screen.height);
           graph.record(paintRecorder);
           painting.paint(); // what was queued before this frame is drawn first, as it would have been
           painting.immediate = true;

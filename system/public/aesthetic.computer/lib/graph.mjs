@@ -88,6 +88,13 @@ function ink() { return c; } // for functions that shadow `c`
 // For a caller that caches recorded drawing (disk.mjs, a write): is the
 // screen being recorded right now, in what ink, and how far it is panned.
 function recordingNow() { return recording(); }
+// Run `fun` with no mask, without telling the recorder: a write recorded for
+// replay must be whole, and the recorder clips it when it is replayed.
+function unmasked(fun) {
+  const saved = activeMask;
+  activeMask = null;
+  try { return fun(); } finally { activeMask = saved; }
+}
 function translation() { return panTranslation; }
 function recording() { return recorder !== null && pixels === recorder.target && typeof c[0] !== "string" && c[0] !== -1; }
 
@@ -1356,6 +1363,7 @@ export {
   record,
   rasterizeDrawing,
   recordingNow,
+  unmasked,
   translation,
   makeBuffer,
   fillBuffer,

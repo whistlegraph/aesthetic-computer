@@ -46,7 +46,8 @@ export class Recorder {
     this.large = null; this.largeUsed = false; this.largeDirty = false; // the one image too big for the atlas
   }
 
-  begin(target) {
+  begin(target, screenW = 0, screenH = 0) {
+    this.screenW = screenW; this.screenH = screenH;
     this.target = target; this.frame.reset(); this.clip = null; this.largeUsed = false; this.frameNo += 1;
     if (this.full) { // start the atlas over; what is still drawn comes back as it is used
       this.full = false; this.pixels.fill(0); this.shelfX = this.shelfY = this.shelfH = 0;
@@ -191,9 +192,28 @@ export class Recorder {
       try { draw(); } finally { this.frame = frame; this.clip = clip; }
       if (this.runs.size > 6000) this.runs.clear();
       run = { ops: scratch.take(), x, y, until: this.frameNo + 100 + ((Math.random() * 80) | 0) };
-      this.runs.set(key, run);
+      // The rasterizer leaves out what is off the screen: a run that is
+      // empty, starts above or left of the screen, or reaches its bottom or
+      // right edge is not kept, and is recorded again until it is whole.
+      if (x >= 0 && y >= 0 && this.whole(run.ops)) this.runs.set(key, run); else this.runs.delete(key);
     }
     this.replay(run.ops, x - run.x, y - run.y);
+  }
+
+  whole(o) {
+    const W = this.screenW, H = this.screenH, M = 20, n = o.length;
+    if (!n || !W) return false;
+    for (let i = 0; i < n;) {
+      const op = o[i];
+      let x, y, r, b;
+      if (op === OP.BOX) { x = o[i + 1]; y = o[i + 2]; r = x + o[i + 3]; b = y + o[i + 4]; i += 10; }
+      else if (op === OP.IMAGE || op === OP.BIG) { x = o[i + 1]; y = o[i + 2]; r = x + o[i + 3]; b = y + o[i + 4]; i += 13; }
+      else if (op === OP.LINE) { x = Math.min(o[i + 1], o[i + 3]); y = Math.min(o[i + 2], o[i + 4]); r = Math.max(o[i + 1], o[i + 3]); b = Math.max(o[i + 2], o[i + 4]); i += 10; }
+      else if (op === OP.CLEAR) { i += 5; continue; }
+      else return false;
+      if (x < 0 || y < 0 || r > W - M || b > H - M) return false;
+    }
+    return true;
   }
 
   replay(o, dx, dy) {
