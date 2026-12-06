@@ -24,9 +24,9 @@ export function compactQr(cells, cssPerUnit, deviceScale = 1) {
   return { module: pitch, size: (cells.length + 2 * QR_MARGIN) * pitch };
 }
 
-// The room's corner patch is read from across the room. Keep a full four-module quiet zone inside its frame.
+// The room's corner patch is read from across the room. Its quiet zone is two modules inside its frame: it was the full four, and the card stood wider and taller than it needed (2026-12-05, @jeffrey: "lose a few pixels in width / height of margin of qr code to make the whole thing a little tighter").
 export function joinPatchQr(cells, unit = 1) {
-  const margin = 4;
+  const margin = 2;
   return { module: unit, margin, size: (cells.length + 2 * margin) * unit };
 }
 

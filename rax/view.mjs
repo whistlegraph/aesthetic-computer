@@ -7601,7 +7601,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const addressSpare = brand ? Math.max(addressGaps, brand.w - addressInk) : addressGaps;
         const addressKern = i => Math.floor(addressSpare / addressGaps) + (i <= addressSpare % addressGaps ? 1 : 0); // (columns before glyph i; a column left over goes to the first gaps)
         const addressWidth = (addressInk + addressSpare) * addressUnit;
-        const addressHeight = addressRow ? Math.ceil(8 * addressUnit) + 4 * unit : 0;
+        const addressHeight = addressRow ? Math.ceil(8 * addressUnit) + unit : 0; // (its seven rows, two clear over the foot's border)
         const checkLines = [];
         if (checkRow) {
           let line = '';
@@ -7613,7 +7613,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           if (line.trim()) checkLines.push(line.trim());
         }
-        const captionH = (firstRowH + 10 * checkLines.length + 3) * unit + addressHeight;
+        // (Under the code: two clear rows, the mark, two, the address, two, the border. The mark stood one row under the code and three over the address, 2026-12-05, @jeffrey: "could vertically move down a bit so it has nice vertical centering in its region".)
+        const captionH = (firstRowH + 10 * checkLines.length + 3 + (brand ? 1 : 0)) * unit + addressHeight;
         const width = metrics.size + 2 * unit, height = unit + metrics.size + captionH;
         const badgeGap = 4 * unit;
         const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
@@ -7649,7 +7650,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               }
               const cx = left + at.w / 2, y = captionTop - 2 * unit;
               if (brand && label === caption) {
-                const paint = flip(rect), x0 = left + Math.round((at.w - brand.w * unit) / 2), y0 = y + unit - brand.h * unit; // (its top where the small caption's was)
+                const paint = flip(rect), x0 = left + Math.round((at.w - brand.w * unit) / 2), y0 = y - brand.h * unit; // (its top two rows under the code)
                 for (const p of brand.pixels) {
                   paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, .000002, unit, unit, 0x080b12);
                 }
@@ -7671,7 +7672,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
                   small(glyph, x, rowY, 0, addressUnit, ink);
                   pen += width;
                 }
-                rowY -= addressHeight - 2 * unit;
+                rowY -= 10 * unit;
               }
               for (const line of checkLines) {
                 small(line, cx + unit, rowY - unit, .000002, unit, INK);
@@ -9055,8 +9056,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     } else headlineKey=null;
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
       const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' auto-track', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
-      const w = Math.ceil(smallSpanWidth(spans, unit)), h = 10 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
-      projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - 8 * unit, unit, { tiny: true, shadow: INK })), W, H);
+      // (Its room is the key's own height and its shadow, and it is drawn at the top of it: it was drawn eight rows down in a room ten tall, so the key hung out under what it had asked for and whatever was placed next lay over it. 2026-12-05, @jeffrey: "should also fit within its proper region".)
+      const w = Math.ceil(smallSpanWidth(spans, unit)), h = 11 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
+      if (box) projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - unit, unit, { tiny: true, shadow: INK })), W, H);
     }
     if (zoomBox && !gunSight) {
       const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)

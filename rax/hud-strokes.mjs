@@ -2,6 +2,9 @@
 // instance. Its mask coordinates and inverse depth keep it behind scenery.
 import { bend, NEAR } from './planet.mjs';
 
+// How a debugging line's ink goes with its distance: [how far toward white, how bright], from a metre and a half to forty.
+export const depthInk = far => { const near=Math.min(1,1.5/Math.max(far,1.5)), t=Math.min(1,Math.max(0,(far-1.5)/38.5)); return [.45*near*near, 1-.58*Math.sqrt(t)]; };
+
 export class HudStrokes {
   data = new Float32Array(16 * 256);
   count = 0;
@@ -54,8 +57,11 @@ export class HudStrokes {
         const larger=new Float32Array(2*this.data.length);
         larger.set(this.data); this.data=larger;
       }
+      // 🌗 A line's ink by how far off it is (2026-12-05, @jeffrey: "hitboxes / bounding boxes can have zdepth coloring … they dont need to be fully flat"): lifted toward white close to, let down to under half far off, so a box's near edges stand before its far ones and a far box behind a near one.
+      const [lift,dim]=depthInk((Math.max(a[2],NEAR)+Math.max(b[2],NEAR))/2);
+      const tone=c=>(c/255+(1-c/255)*lift)*dim;
       this.data.set([p[0],p[1],q[0],q[1],p[2],p[3],q[2],q[3],p[4],q[4],width,height,
-        ((ink>>16)&255)/255,((ink>>8)&255)/255,(ink&255)/255,0],16*this.count++);
+        tone((ink>>16)&255),tone((ink>>8)&255),tone(ink&255),0],16*this.count++);
     }
   }
 }
