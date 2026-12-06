@@ -1,3 +1,4 @@
+import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
 // The world is drawn flat (a pinhole's picture, wider than the screen) into
 // a texture; then one triangle over the screen looks each pixel up in it
@@ -247,7 +248,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -267,6 +268,12 @@ fn look(at: vec2f, within: bool) -> vec3f {
 fn maskAt(at: vec2f, within: bool, filtering: sampler) -> vec4f {
   if (within) { return textureSampleLevel(middleMask, filtering, at, 0.); }
   return textureSampleLevel(farMask, filtering, at, 0.);
+}
+fn hudRing(ndc:vec2f)->f32 {
+  let inner=(ndc-u.detailCenter)/max(.0001,u.fovea);
+  let within=u.fovea>0. && max(abs(inner.x),abs(inner.y))<.985;
+  let uv=select(ndc,inner,within)*vec2f(.5,-.5)+.5;
+  return maskAt(uv,within,shadowPoint).b;
 }
 fn ringed(at: vec2f, within: bool) -> f32 { return maskAt(at, within, nearest).b; }
 fn masked(at: vec2f, within: bool) -> f32 { return maskAt(at, within, nearest).r; }
@@ -594,15 +601,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let ray = in.at * vec2f(u.sy / u.sx, 1.);
     rgb = mix(rgb, hyperspace(ray, u.time, u.flight), smoothstep(0., .92, u.flight));
   }
-  // ✏️ A ringed shape's outline (lens-host-gl.mjs, line for line): one pixel wide, only where the shape meets what is not it.
-  if (u.ring.a > 0.) {
-    let p = select(farAt, sharpAt, within);
-    let px = select(1. / vec2f(textureDimensions(farMask)), 1. / vec2f(textureDimensions(middleMask)), within);
-    if (ringed(p, within) < .5) {
-      let n = max(max(ringed(p + vec2f(px.x, 0.), within), ringed(p - vec2f(px.x, 0.), within)), max(ringed(p + vec2f(0., px.y), within), ringed(p - vec2f(0., px.y), within)));
-      rgb = mix(rgb, u.ring.rgb, step(.5, n) * u.ring.a);
-    }
-  }
   // Quantize only mixed edge pixels. The ordered pattern stays on the paper grid.
   let cell = vec2u(in.position.xy) % 4u;
   let bayer = array<u32,16>(0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
@@ -634,7 +632,20 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let value = dot(rgb, vec3f(.2126, .7152, .0722));
     rgb += speck * u.grain * (.25 + 3. * value * (1. - value));
   }
-  return vec4f(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * u.dither), 1.);
+  rgb=mix(rgb,floor(rgb*31.+threshold)/31.,edge*u.dither);
+  let maskNdc=ndc+bend*farWidth*vec2f(2.,-2.);
+  let dx=dpdx(maskNdc); let dy=dpdy(maskNdc);
+  if (u.ring.a>0.) {
+    let scale=max(u.hudPixel,1.);
+    let offset=(floor(in.position.xy/scale)+.5)*scale-in.position.xy;
+    let cell=maskNdc+dx*offset.x+dy*offset.y;
+    if (hudRing(cell)<.5) {
+      let neighbor=max(max(hudRing(cell+dx*scale),hudRing(cell-dx*scale)),
+                       max(hudRing(cell+dy*scale),hudRing(cell-dy*scale)));
+      rgb=mix(rgb,u.ring.rgb,step(.5,neighbor)*u.ring.a);
+    }
+  }
+  return vec4f(rgb,1.);
 }`;
 
 // The flat picture's scale beside the screen's: under 1 (wider) so the
@@ -739,9 +750,16 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.pixel = device.createSampler({ magFilter: 'nearest', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }); // (pixels stay pixels up close)
     const primitive = { topology: 'triangle-list', cullMode: 'none' };
     const depth = { format: this.depthFormat, depthWriteEnabled: true, depthCompare: 'less-equal' };
-    const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS });
+    const worldModule = device.createShaderModule({ code: world }), hudModule = device.createShaderModule({ code: hud }), lensModule = device.createShaderModule({ code: LENS + strokeWGSL });
+    const fragment = GPUShaderStage.FRAGMENT;
+    const lensBindings = device.createBindGroupLayout({entries:[
+      ...[0,3,5,6].map(binding=>({binding,visibility:fragment,texture:{}})),
+      ...[1,4,7].map(binding=>({binding,visibility:fragment,sampler:{}})),
+      {binding:2,visibility:fragment,buffer:{type:'uniform'}},
+    ]});
+    const lensLayout = device.createPipelineLayout({bindGroupLayouts:[lensBindings]});
     const lensPipeline = target => ({
-      layout: 'auto', vertex: { module: lensModule, entryPoint: 'vertex' }, fragment: { module: lensModule, entryPoint: 'fragment', targets: [{ format: target }] },
+      layout: lensLayout, vertex: { module: lensModule, entryPoint: 'vertex' }, fragment: { module: lensModule, entryPoint: 'fragment', targets: [{ format: target }] },
       primitive, depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'always' },
     });
     const made = [
@@ -763,11 +781,18 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencil: { format: this.depthFormat, depthWriteEnabled: false, depthCompare: 'less', stencilFront: inside, stencilBack: inside, stencilWriteMask: 0 },
       }));
     }
-    this.uniform = device.createBuffer({ size: 352, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = device.createBuffer({ size: 368, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'nearest', minFilter: 'nearest' });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' }); // for a picture drawn finer than it is shown (aa)
     this.ready = Promise.all([this.ready, ...made]).then(([, worldPipe, hudPipe, lensPipe, solidPipe, markPipe]) => {
       this.worldPipe = worldPipe; this.hudPipe = hudPipe; this.lensPipe = lensPipe; this.solidPipe = solidPipe || null; this.markPipe = markPipe || null;
+      this.strokePipe = device.createRenderPipeline({
+        layout: lensLayout,
+        vertex: { module:lensModule, entryPoint:'strokeVertex', buffers:[{arrayStride:64,stepMode:'instance',
+          attributes:[0,1,2,3].map(i=>({shaderLocation:i,offset:i*16,format:'float32x4'}))}] },
+        fragment: {module:lensModule,entryPoint:'strokeFragment',targets:[{format}]},
+        primitive:{topology:'triangle-strip'}, depthStencil:{format:this.depthFormat,depthCompare:'always',depthWriteEnabled:false},
+      });
       this.replayPipeline = () => format === 'rgba8unorm' ? lensPipe : device.createRenderPipeline(lensPipeline('rgba8unorm'));
       this.allocateCamera();
       // 🧱 The resident shapes (resident.mjs): the world's own fragments, fed by corners the card works out. Built after the rest, and left out if it will not build: the page draws everything then, as before.
@@ -823,7 +848,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     // device queue and finish submitting before the other view begins its frame.
     const camera = Object.create(LensScene3D.prototype);
     for (const key of ['device', 'format', 'depthFormat', 'shadows', 'glaze', 'worldPipe', 'hudPipe',
-      'lensPipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
+      'lensPipe', 'strokePipe', 'replayPipeline', 'solidPipe', 'markPipe', 'pixel', 'sampler', 'smooth', 'buffer', 'uvBuffer', 'uniform', 'cover'])
       camera[key] = this[key];
     camera.canvas = canvas;
     camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
@@ -892,7 +917,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // The lens draws the picture's edges in, so they were being drawn finer
   // than they are ever shown: this spends the pixels where they are seen.
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
-  present({ portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
+  present({ strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
     const { device, scene } = this;
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -911,10 +936,11 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         device.queue.writeBuffer(this.buffer, to * 72, scene.vertices, from * 18, count * 18);
         if (textured) device.queue.writeBuffer(this.uvBuffer, to * 48, scene.uvs, from * 12, count * 12);
       });
+    if (strokes) this.frameGeometry = {world:worldCount, hud:hudCount, strokes:strokes.count};
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
-      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0])]));
+      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width)]));
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
@@ -951,6 +977,15 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
         depthStencilAttachment: { view: this.depthView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard', ...stencil },
       });
     }
+    if (strokes?.count && !worldOnly) {
+      if (!this.strokeBuffer || this.strokeBuffer.size < strokes.data.byteLength) {
+        this.strokeBuffer?.destroy();
+        this.strokeBuffer=device.createBuffer({size:strokes.data.byteLength,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.VERTEX});
+      }
+      device.queue.writeBuffer(this.strokeBuffer,0,strokes.data,0,strokes.count*16);
+      pass.setPipeline(this.strokePipe); pass.setBindGroup(0,this.bind);
+      pass.setVertexBuffer(0,this.strokeBuffer); pass.draw(4,strokes.count);
+    }
     if (hudCount) { pass.setPipeline(this.hudPipe); pass.setVertexBuffer(0, this.buffer); pass.draw(hudCount * 3, 1, hudFirst * 3); }
     pass.end();
     device.queue.submit([encoder.finish()]);
@@ -982,6 +1017,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     this.bowlUploads.update(source,(x,y,bytes)=>this.device.queue.writeTexture({texture:this.bowlTexture,origin:[x,y]},bytes,{bytesPerRow:PAINT_TILE*4},[PAINT_TILE,PAINT_TILE]));
   }
   releaseCamera() {
+    this.strokeBuffer?.destroy();
     this.deckTexture.destroy();this.deckBuffer.destroy();
     this.bowlTexture.destroy();
     this.mirrorTexture?.destroy();

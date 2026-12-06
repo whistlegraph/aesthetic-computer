@@ -40,6 +40,7 @@ import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, sh
 import { describeCrossing } from './solids.mjs';
 import { gainInk, hopFoot } from './hop-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
+import { HudStrokes } from './hud-strokes.mjs';
 import { targetBox, shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { skyDome } from './sky-dome.mjs';
@@ -3095,6 +3096,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }));
   // 🔲 Lines in the world, for the hitboxes: each [x0, y0, z0, x1, y1, z1, ink] is two thin slats crossed along it, seen from either side, so it shows from any way round. A slat is as wide as three thousandths of how far its end is from `at` (the eye), and never thinner than that at a metre and a half: about the same on the screen near and far. A long line is cut in lengths of six metres, so its width follows the eye along it.
   const WIRE_FAR = 90, WIRE_WIDE = 0.003, WIRE_PIECE = 6;
+  const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
+  const hudStrokes = new HudStrokes();
   let wireKept = null; // { set, x, y, z, made }: what stands still, as last built, and where the eye was
   const wireMesh = (list, at, width = WIRE_WIDE) => model(({ quad }) => {
     const wide = (x, y, z) => width * Math.max(1.5, Math.hypot(x - at.x, y - at.y, z - at.z));
@@ -4000,6 +4003,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     host.beginFrame();
     hudRuns.length = 0;
+    hudStrokes.count = 0;
     projector.hudRuns = !xr && backend !== 'canvas2d' ? hudRuns : null;
     screenBounds[0] = screenBounds[1] = Infinity;
     screenBounds[2] = screenBounds[3] = -Infinity;
@@ -4444,7 +4448,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
@@ -5694,9 +5698,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       ring(flight.takeoff, 0.18, 0xd0d4e0);
       if (landingGain !== null) ring(points.at(-1).foot, 0.38, gainInk(landingGain));
-      projector.draw(wireMesh(lines, eye, 0.006));
+      if (lensNow && projector.hudRuns) hudStrokes.project(lines,projector,layoutWidth,layoutHeight);
+      else projector.draw(wireMesh(lines, eye, 0.006));
     }
-    // 🔲 The hitboxes (the debugging layer: ` or the right stick clicked; 2026-11-29, @jeffrey: "can debug mode show the hitboxes on stuff?"): every volume the room's sums are done on, as lines in the world, each kind its own colour (hitboxes.mjs KINDS). Bodies as a round meets them (green) with the top of the column walls stop (lime); enemies as a round meets them (red) and how near they bite (orange); loose things' rings to stand in to take them (yellow); the walls (pale grey), fixed boxes (slate), ledges (blue), ceilings (purple), the roof's block (pale blue), round a roof the city's buildings, which only enemies meet (dark red), planets (amber), built things' parts (cyan) and targets (pink). The sizes are the room's own, read from where it reads them; nothing is measured off what is drawn.
+    // 🔲 The hitboxes (the debugging layer: ` or the right stick clicked; 2026-11-29, @jeffrey: "can debug mode show the hitboxes on stuff?"): every volume the room's sums are done on, as lines in the world, each kind its own colour (hitboxes.mjs KINDS). Bodies as a round meets them (green) with the top of the column walls stop (lime); enemies as a round meets them (red) and how near they bite (orange); loose items' pickup rings (by item type); the walls (pale grey), fixed boxes (slate), ledges (blue), ceilings (purple), the roof's block (pale blue), round a roof the city's buildings, which only enemies meet (dark red), planets (amber), built things' parts (cyan) and targets (pink). The sizes are the room's own, read from where it reads them; nothing is measured off what is drawn.
     // (Lines are thin slats, wider the further off so they stay about a pixel or two; what stands still is built again only when it changes or the eye has gone half a metre.)
     if (hitboxes && stats && !bare) {
       const all = Array.from({ length: Math.max(players.length, seat + 1) }, (_, i) => (i === seat && me ? me : players[i]));
@@ -5704,13 +5709,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // ⏱️ (The lists handed in are new every frame, so what stands still is looked at again only a few times a second, or when the eye has gone half a metre: built every frame it was a hundred thousand corners a frame.)
       if (!wireKept || now - wireKept.at > 250 || Math.hypot(eye.x - wireKept.x, eye.y - wireKept.y, eye.z - wireKept.z) > 0.5) {
         const set = stillShapes({ fixed, objects: solidObjects, time: worldTime, half, open: hitboxes.open || null });
-        if (!wireKept || wireKept.set !== set || Math.hypot(eye.x - wireKept.x, eye.y - wireKept.y, eye.z - wireKept.z) > 0.5)
-          wireKept = { set, x: eye.x, y: eye.y, z: eye.z, made: wireMesh(shapeLines(set.filter((s) => s.kind !== 'planet'), { eye, far: WIRE_FAR }), eye) };
+        if (!wireKept || wireKept.set !== set || Math.hypot(eye.x-wireKept.x,eye.y-wireKept.y,eye.z-wireKept.z) > .5) {
+          const lines = shapeLines(set.filter(s=>s.kind!=='planet'),{eye,far:WIRE_FAR});
+          wireKept = {set,x:eye.x,y:eye.y,z:eye.z,lines};
+        }
         wireKept.at = now;
       }
       const set = wireKept.set;
-      projector.draw(wireKept.made);
-      projector.draw(wireMesh(shapeLines(movingShapes({ players: all, heads, items, eyes, fixed, from: eye, time:worldTime }), { eye, far: WIRE_FAR }), eye));
+      const hudWires = lensNow && projector.hudRuns;
+      if (hudWires) {
+        wireKept.chords ??= HudStrokes.chords(wireKept.lines, WIRE_PIECE);
+        hudStrokes.project(wireKept.chords,projector,layoutWidth,layoutHeight);
+      } else projector.draw(wireKept.made ??= wireMesh(wireKept.lines, eye));
+      const movingLines = shapeLines(movingShapes({ players: all, heads, items, eyes, fixed, from: eye, time:worldTime }), { eye, far: WIRE_FAR });
+      if (hudWires) hudStrokes.project(movingLines, projector, layoutWidth, layoutHeight);
+      else projector.draw(wireMesh(movingLines, eye));
       // 🪐 (A planet is drawn where the land's round puts it, so its ball is drawn there too: draw() moves it as it moves the planet.)
       for (const s of set) if (s.kind === 'planet' && Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) - s.ball < WIRE_FAR * 4)
         draw(wireMesh(shapeLines([{ ...s, x: 0, y: 0, z: 0 }], { sides: 48 }), { x: eye.x - s.x, y: eye.y - s.y, z: eye.z - s.z }), s.x, s.y, s.z);
@@ -7626,9 +7639,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (stats && (!seats || side === tvWindow().raxLocalSlots.at(-1))) {
       const { unit } = hud, at = camera || me;
-      const rows = [`under 60\t${Math.floor(below60Ms / 1000)}s`, `quality\t${Math.round(worldScale * 100)}%`];
+      const rows = [];
+      const header = name => rows.push(name);
+      const shortCount = n => n >= 10000 ? (n/1000).toFixed(1)+'k' : String(n);
+      rows.push(`under 60\t${Math.floor(below60Ms / 1000)}s`, `quality\t${Math.round(worldScale * 100)}%`);
+      rows.push({ label: 'tri', value: lensFull, text: `${Math.round(lensFull * 100)}%` });
+      const last = host.frameGeometry;
+      if (last) rows.push(`world tris\t${shortCount(last.world)}`, `HUD tris\t${shortCount(last.hud)}`, `HUD lines\t${shortCount(last.strokes)}`);
       if (seats) {
-        rows.length = 0;
+        header('link');
         for (const [index, data] of seats.entries()) {
           if (!data) continue;
           const who = 'P' + (index + 1);
@@ -7636,17 +7655,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (data.physics) rows.push(who + ' ' + (data.physics.grounded ? 'ground ' : 'air ') + data.physics.speed.toFixed(1) + 'm/s');
         }
       } else if (topConnection?.snapshotAge != null) {
+        header('link');
         rows.push(`echo jitter\t${Math.round(topConnection.jitter)}ms`, `update jitter\t${Math.round(topConnection.arrivalJitter)}ms`,
           `last update\t${Math.round(topConnection.snapshotAge)}ms`, `queued\t${topConnection.queued}B`);
       }
+      if (debugRate !== null || (physicsDebug && !seats)) header('motion');
       if (debugRate !== null) rows.push(`sim\t${debugRate}x`);
       if (physicsDebug && !seats) {
         const { grounded, speed, vy, hop } = physicsDebug;
         rows.push(`${grounded ? 'ground' : 'air'}\t${speed.toFixed(1)}m/s`, `vert\t${vy.toFixed(1)}m/s`);
         if (hop) rows.push(`hop\t${hop.steps} ticks`, `gain\t${hop.gain >= 0 ? '+' : ''}${hop.gain.toFixed(2)}m/s`);
       }
-      rows.push({ label: 'tri', value: lensFull, text: `${Math.round(lensFull * 100)}%` });
       if (weather && at) {
+        header('air');
         const air = airAt(weather, at.x + (place?.x || 0), at.y, at.z + (place?.z || 0), Date.now() / 1000, { day: sun(phase()) });
         const bearing = (Math.round(Math.atan2(air.x, air.z) / (Math.PI / 4)) + 8) % 8;
         const compass = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'][bearing];
@@ -7657,6 +7678,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // The same widget as every AC piece's (frame-chart.mjs), in hud units.
       let fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit, margin:hud.safeX / unit });
       if (stallNote) {
+        header('stall');
         let line = '';
         for (const word of stallNote.split(' ')) {
           if (line && smallWidth(line + ' ' + word) > fit.width - 6) {
@@ -7668,20 +7690,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
         rows.push(line);
         fit = frameChart.layout(rows, { screenW: W / unit, screenH: under / unit, top: chartTop / unit, margin:hud.safeX / unit });
       }
+      if (chartInk.has(fit.rows.at(-1))) { fit.rows.pop(); fit.height -= 10; }
       const left = fit.left * unit - W / 2, top = H / 2 - fit.top * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
+        let groupInk = chartInk.get('frame');
         frameChart.draw({
           box: (x, y, w, h, color, layer) => rect(left + x * unit, top - (y + h) * unit, (4 - layer) * 0.000001, w * unit, h * unit, color),
           text: (line, x, y, color) => {
             const baseline = top - (y + 1) * unit;
+            if (chartInk.has(line)) {
+              groupInk=chartInk.get(line);
+              const w=smallWidth(line);
+              small(line,left+(x+w/2)*unit,baseline,0,unit,groupInk);
+              rect(left+(x+w+3)*unit,baseline-3*unit,.000001,(fit.width-2*x-w-3)*unit,unit,0x364455);
+              return;
+            }
             const tab = line.indexOf('\t');
             if (tab < 0) return small(line, left + (x + smallWidth(line) / 2) * unit, baseline, 0, unit, color);
             let label = line.slice(0, tab);
             const value = line.slice(tab + 1), width = smallWidth(value);
             const right = fit.width - x;
             while (label && x + smallWidth(label) + 2 > right - width) label = label.slice(0, -1);
-            if (label) small(label, left + (x + smallWidth(label) / 2) * unit, baseline, 0, unit, 0x9cafc1);
+            if (label) small(label, left + (x + smallWidth(label) / 2) * unit, baseline, 0, unit, groupInk);
             small(value, left + (right - width / 2) * unit, baseline, 0, unit, 0xc9e9f1);
           },
         }, rows, fit);
@@ -9972,7 +10003,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
+    else if (host.present({ strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);
@@ -10034,7 +10065,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const p = poseObject(o, worldTime);
           return { id: o.id, x: p.x, z: p.z, boxes: p.geometry.boxes };
         }),
-      triangles: host.scene.triangleCount, residentFaces: host.resident?.faces || 0, residentShapes: host.resident?.count || 0,
+      frameGeometry: stats ? host.frameGeometry : undefined, triangles: host.scene.triangleCount, residentFaces: host.resident?.faces || 0, residentShapes: host.resident?.count || 0,
       drawCalls: 1,
       qualityLevel, worldScale,
       cpuMs: (section(-1), performance.now() - start),

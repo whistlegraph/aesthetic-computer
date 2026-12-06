@@ -145,6 +145,8 @@ export const KINDS = {
   watcher: 0x9a9a9a, // someone looking on
 };
 
+const pickupInk = {shoot:0xffce78, poke:0xffce78, throw:0xffa983, phones:0xc8a4ff, wings:0x94e8cf, chalk:0xa7ddff};
+
 const boxed = (b) => Number.isFinite(b?.xMin) && Number.isFinite(b.xMax) && Number.isFinite(b.yMin) && Number.isFinite(b.yMax) && Number.isFinite(b.zMin) && Number.isFinite(b.zMax);
 const as = (kind, b) => ({ kind, xMin: b.xMin, xMax: b.xMax, yMin: b.yMin, yMax: b.yMax, zMin: b.zMin, zMax: b.zMax });
 const kindOf = (b) => (b.slab ? 'slab' : b.ceiling ? 'ceiling' : b.platform || b.stair ? 'ledge' : 'solid');
@@ -186,7 +188,7 @@ export function moving({ players = [], heads = [], items = [], eyes = [], fixed 
     shapes.push(hull ? {kind:'head',...hull.box, mesh:hull.mesh} : as('head', cube({x,y,z},r)));
     shapes.push({ kind: 'bite', ball: biteReach({ r: kind ? r : 0, boss }), x, y, z }); // (a plain head carries no size of its own in the room, and bites at the least)
   }
-  for (const it of items || []) if (!(it.holder >= 0) && it.y < PICKUP.under) shapes.push({ kind: 'pickup', ring: PICKUP.reach, x: it.x, y: it.y, z: it.z });
+  for (const it of items || []) if (!(it.holder >= 0) && it.y < PICKUP.under) shapes.push({ kind: 'pickup', ink:pickupInk[it.kind] ?? KINDS.pickup, ring: PICKUP.reach, x: it.x, y: it.y, z: it.z });
   for (const w of eyes) if (Number.isFinite(w?.x) && !inside(watcherBox(w))) shapes.push(as('watcher', watcherBox(w)));
   for (const b of fixed) if (b.lift && boxed(b)) shapes.push(as('ledge', b));
   return shapes;
@@ -203,7 +205,7 @@ export function lines(shapes, { eye = null, far = Infinity, sides = 24 } = {}) {
     }
   };
   for (const s of shapes) {
-    const ink = KINDS[s.kind] ?? 0xffffff;
+    const ink = s.ink ?? KINDS[s.kind] ?? 0xffffff;
     if (s.ring || s.ball) {
       const r = s.ring || s.ball;
       if (eye && Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) - r > far) continue;

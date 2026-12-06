@@ -1,3 +1,4 @@
+import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
 // The same two passes as lens-host.mjs, in WebGL 2, from the same triangle
 // stream: the world drawn flat and wide into a picture (with the screens'
@@ -257,6 +258,7 @@ uniform vec2 radio;
 uniform vec4 radioSource, radioProject;
 uniform vec4 bang, warble[4];
 uniform vec2 warbleBass;
+uniform float hudPixel;
 uniform float pivot, reach, unit, chroma; // 🎥 the body's distance (0: the eye's own), the smear's most in pixels; 🌈 one of the screen's pixels, and the lens's colour split (lens-host.mjs)
 uniform vec3 slide; // 🎥 the eye's travel this frame: right, up, ahead
 uniform float reading;
@@ -273,6 +275,14 @@ out vec4 outColor;
 vec2 turned(vec2 p) { return vec2(p.x, 1. - p.y); } // a picture's first row is its bottom one here
 float lit(bool within, vec2 p) { return within ? textureLod(middleLit, turned(p), 0.).a : textureLod(pictureLit, turned(p), 0.).a; }
 vec3 look(vec2 p, bool within) { return within ? textureLod(middle, turned(p), 0.).rgb : textureLod(picture, turned(p), 0.).rgb; }
+float hudRing(vec2 ndc) {
+  vec2 inner=(ndc-detailCenter)/max(.0001,fovea);
+  bool within=fovea>0. && max(abs(inner.x),abs(inner.y))<.985;
+  vec2 uv=(within?inner:ndc)*.5+.5;
+  ivec2 size=within?textureSize(middleMask,0):textureSize(farMask,0);
+  ivec2 cell=clamp(ivec2(uv*vec2(size)),ivec2(0),size-1);
+  return within?texelFetch(middleMask,cell,0).b:texelFetch(farMask,cell,0).b;
+}
 float ringed(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).b : textureLod(farMask, turned(p), 0.).b; }
 float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turned(p), 0.).r : textureLod(farMask, turned(p), 0.).r; }
 // 🌫️ The smear, the focus and the air (lens-host.mjs nearness, air and soft, line for line: the why is there). 2026-11-29.
@@ -558,15 +568,6 @@ void main() {
     vec2 ray = at * vec2(sy / sx, 1.);
     rgb = mix(rgb, hyperspace(ray, time, flight), smoothstep(0., .92, flight));
   }
-  // ✏️ A ringed shape's outline, as a stencil's: one pixel of the picture wide, only where the shape meets what is not it, so it fits the form seen and draws none of its own inner edges (2026-11-30, @jeffrey).
-  if (ring.a > 0.) {
-    vec2 p = within ? sharpAt : farAt;
-    vec2 px = within ? 1. / vec2(textureSize(middleMask, 0)) : 1. / vec2(textureSize(farMask, 0));
-    if (ringed(p, within) < .5) {
-      float n = max(max(ringed(p + vec2(px.x, 0.), within), ringed(p - vec2(px.x, 0.), within)), max(ringed(p + vec2(0., px.y), within), ringed(p - vec2(0., px.y), within)));
-      rgb = mix(rgb, ring.rgb, step(.5, n) * ring.a);
-    }
-  }
   // Quantize only mixed edge pixels. The ordered pattern stays on the paper grid.
   ivec2 cell = ivec2(pos) % 4;
   float threshold = (float(bayer[cell.y * 4 + cell.x]) + 0.5) / 16.;
@@ -597,7 +598,20 @@ void main() {
     float value = dot(rgb, vec3(.2126, .7152, .0722));
     rgb += speck * filmGrain * (.25 + 3. * value * (1. - value));
   }
-  outColor = vec4(mix(rgb, floor(rgb * 31. + threshold) / 31., edge * dither), 1.);
+  rgb=mix(rgb,floor(rgb*31.+threshold)/31.,edge*dither);
+  vec2 maskNdc=ndc+bend*farWidth*vec2(2.,-2.);
+  vec2 dx=dFdx(maskNdc),dy=dFdy(maskNdc);
+  if (ring.a>0.) {
+    float scale=max(hudPixel,1.);
+    vec2 offset=(floor(gl_FragCoord.xy/scale)+.5)*scale-gl_FragCoord.xy;
+    vec2 cell=maskNdc+dx*offset.x+dy*offset.y;
+    if (hudRing(cell)<.5) {
+      float neighbor=max(max(hudRing(cell+dx*scale),hudRing(cell-dx*scale)),
+                         max(hudRing(cell+dy*scale),hudRing(cell-dy*scale)));
+      rgb=mix(rgb,ring.rgb,step(.5,neighbor)*ring.a);
+    }
+  }
+  outColor=vec4(rgb,1.);
 }`;
 
 function program(gl, vertex, fragment, names) {
@@ -635,8 +649,16 @@ export class LensScene3DGL {
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
+    this.strokeProgram = program(gl,strokeVertexGL,strokeFragmentGL,['farMask','middleMask','detailCenter','fovea']);
+    this.strokeBuffer=gl.createBuffer();
+    this.strokeArray=gl.createVertexArray();
+    gl.bindVertexArray(this.strokeArray); gl.bindBuffer(gl.ARRAY_BUFFER,this.strokeBuffer);
+    for (let i=0;i<4;i++) {
+      gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,4,gl.FLOAT,false,64,i*16); gl.vertexAttribDivisor(i,1);
+    }
+    gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -791,7 +813,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
+  present({ strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -831,6 +853,7 @@ export class LensScene3DGL {
     gl.uniform1i(this.worldProgram.at.stone,stoneLayer);
     if(deckRows && stoneLayer>=0)gl.uniform4fv(this.worldProgram.at['deckRows[0]'],deckRows);
     gl.activeTexture(gl.TEXTURE0);
+    if (strokes) this.frameGeometry = {world:worldCount, hud:hudCount, strokes:strokes.count};
     if (this.scalesDirty) { gl.uniform2fv(this.worldProgram.at.scales, this.scaleData); this.scalesDirty = false; }
     // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = this.worldProgram.at;
@@ -909,6 +932,7 @@ export class LensScene3DGL {
     gl.uniform1f(u.fovea, fovea); gl.uniform1f(u.idle, l.idle || 0); gl.uniform1f(u.dither, l.dither || 0); gl.uniform1f(u.filmGrain, l.grain || 0); gl.uniform1f(u.scan, l.scan || 0); gl.uniform4f(u.ring, ...(l.ring || [0, 0, 0, 0])); gl.uniform1f(u.flight, l.flight || 0);
     gl.uniform1f(u.time, (l.time ?? performance.now() / 1000) % 1000); gl.uniform1f(u.glaze, l.glaze ?? this.glaze);
     gl.uniform1f(u.height, this.canvas.height);
+    gl.uniform1f(u.hudPixel,this.canvas.width/(l.hudWidth || this.canvas.width));
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);
     gl.uniform2f(u.blur, l.blur?.[0] || 0, l.blur?.[1] || 0); gl.uniform1f(u.focus, l.focus > 0 ? 1 / l.focus : 0); gl.uniform1f(u.dof, l.dof || 0);
     gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
@@ -923,6 +947,20 @@ export class LensScene3DGL {
     });
     gl.bindVertexArray(this.noArray);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (strokes?.count && !this.outputFrame) {
+      const {made,at}=this.strokeProgram;
+      gl.useProgram(made);
+      gl.uniform1i(at.farMask,4); gl.uniform1i(at.middleMask,5);
+      gl.uniform1f(at.fovea,fovea); gl.uniform2fv(at.detailCenter,l.detailCenter || [0,0]);
+      gl.bindSampler(4,this.sampler); gl.bindSampler(5,this.sampler);
+      gl.bindVertexArray(this.strokeArray); gl.bindBuffer(gl.ARRAY_BUFFER,this.strokeBuffer);
+      if (this.strokeCapacity !== strokes.data.length) {
+        gl.bufferData(gl.ARRAY_BUFFER,strokes.data.byteLength,gl.DYNAMIC_DRAW);
+        this.strokeCapacity=strokes.data.length;
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,strokes.data,0,strokes.count*16);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,strokes.count);
+    }
     for (let unit = 0; unit < 8; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
     if (hudCount) {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
@@ -986,6 +1024,7 @@ export class LensScene3DGL {
     this.fences = [];
     this.releaseLayers();
     gl.deleteTexture(this.mirrorTexture);
+    gl.deleteVertexArray(this.strokeArray); gl.deleteProgram(this.strokeProgram.made); gl.deleteBuffer(this.strokeBuffer);
     gl.deleteTexture(this.pictures);
     for (const buffer of [this.buffer, this.uvBuffer, this.cover]) gl.deleteBuffer(buffer);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
