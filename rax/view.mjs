@@ -989,7 +989,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             };
             for (let j = 0; j < 8; j++) {
               const a = j*Math.PI/8, b = (j+1)*Math.PI/8;
-              const gray = .65 + .33*Math.sin((a+b)/2);
+              // Sky on the crown, reflected stone on the lower shoulders.
+              const gray = .20 + .74*Math.sin((a+b)/2)**1.6;
               quad(ringPoint(k,a), ringPoint(k+1,a), ringPoint(k+1,b), ringPoint(k,b),
                 tint(0xe4f1ff, gray), { texture: MATERIAL.metal, uv: [[k/4,j/8],[(k+1)/4,j/8],[(k+1)/4,(j+1)/8],[k/4,(j+1)/8]] });
             }
