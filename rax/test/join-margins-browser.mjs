@@ -10,6 +10,7 @@ import { createRaxServer } from '../server.mjs';
 
 const fixture = `
 import { createView } from './view.mjs';
+import { spawn } from './world.mjs';
 const canvas = document.querySelector('#game'), view = await createView(canvas);
 window.frame = async (host,login) => {
   view.grid(host ? {pixel:2,left:32,top:0,width:(innerWidth-64)/2,height:innerHeight/2} : null);
@@ -20,6 +21,15 @@ window.frame = async (host,login) => {
     await new Promise(requestAnimationFrame);
   }
   return { grid:canvas.raxStats.grid, regions:canvas.raxStats.hudRegions, plates:canvas.raxStats.debugTextPlates };
+};
+window.labels = (yaw, stats, plainTags = false) => {
+  const self = { handle: 'pilot', seat: -1, owner: 'local' };
+  const peer = { handle: 'guestpilot', seat: 0, owner: 'peer' };
+  view.render({ self, members: [self, peer], seat: -1, half: 64, stats, plainTags, spectator: true, shadows: false,
+    camera: { x: 0, y: 8, z: 0, yaw, pitch: 0 },
+    players: [{ ...spawn(0), x: 3, y: 8, z: 11, alive: true }],
+    eyes: [{ name: 'orbit', country: 'US', x: -1, y: 9, z: 9, yaw: 0, pitch: 0 }] });
+  return canvas.raxStats.debugTextPlates;
 };`;
 const app=createRaxServer({guests:false,listHandles:async()=>[]}); let browser;
 try {
@@ -91,6 +101,23 @@ try {
         assert(contrast >= 4.5, tag+' '+pixel.role+' caption contrast '+contrast.toFixed(2));
       }
       console.log(tag+' '+Math.round(badge.w*scale)+' × '+Math.round(badge.h*scale)+' CSS px, '+face.x+' grid pixels at both edges');
+    }
+    if (name === 'laptop') {
+      const read = (yaw, stats = true, plain = false) => page.evaluate(args => labels(...args), [yaw, stats, plain]);
+      const full = await read(0), moved = await read(8), plain = await read(0, true, true);
+      const plate = (rows, id) => rows.find(row => row.id === id);
+      for (const id of ['peers', 'player-name', 'drone-name']) {
+        assert.equal(full.filter(row => row.id === id).length, 1, id);
+        assert(plate(full, id).h < 20 && plate(full, id).w > 10, id + ' fits one label');
+      }
+      assert.deepEqual(plate(moved, 'peers'), plate(full, 'peers'));
+      for (const id of ['player-name', 'drone-name']) {
+        assert(Math.abs(plate(moved, id).x - plate(full, id).x) > 5, id + ' follows camera');
+        assert(plate(plain, id).w < plate(full, id).w, id + ' measures visible coordinates');
+      }
+      const behind = await read(180);
+      assert(plate(behind, 'peers') && !plate(behind, 'drone-name') && !plate(behind, 'player-name'));
+      assert.equal(await read(0, false), undefined);
     }
     if (!host) {
       for (const next of [{width:720,height:560},{width:1130,height:420}]) {

@@ -260,7 +260,9 @@ export function model(build, decorateRects) {
   };
   // 🌑 A box a model casts as its shadow without drawing it: for a shape made of triangles (a body's soft parts in view.mjs), which has no boxes of its own to cast.
   const hull = (x, y, z, w, h, d) => { if (solids !== false) built.push({ x, y, z, w, h, d }); };
-  build({ tri, quad, rect, box, text, handleText, small, hull });
+  // A batched HUD can measure a single label after clipping and dithering.
+  build({ tri, quad, rect, box, text, handleText, small, hull,
+    inkOffset: () => n, inkSince: start => data.subarray(start, n) });
   if (solids && solids.length > 1) {
     const found = crossings(solids);
     if (found.length) audit.report?.(found);

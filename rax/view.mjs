@@ -3097,6 +3097,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🔲 Lines in the world, for the hitboxes: each [x0, y0, z0, x1, y1, z1, ink] is two thin slats crossed along it, seen from either side, so it shows from any way round. A slat is as wide as three thousandths of how far its end is from `at` (the eye), and never thinner than that at a metre and a half: about the same on the screen near and far. A long line is cut in lengths of six metres, so its width follows the eye along it.
   const WIRE_FAR = 90, WIRE_WIDE = 0.003, WIRE_PIECE = 6;
   const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
+  const plateInk = {
+    handle: 0xd3b4ff, peers: 0xd3b4ff, 'player-name': 0xd3b4ff,
+    'drone-name': 0x9ce4dc, 'drone-marker': 0x9ce4dc, network: 0x9ce4dc, connection: 0x9ce4dc,
+    controls: 0xffccab, hold: 0xffccab, 'target-hint': 0xffccab, 'target-navigation': 0xffccab,
+    'object-label': 0xffddae, 'enemy-label': 0xffb8c5, 'target-health': 0xffb8c5, 'damage-label': 0xffb8c5,
+    'world-label': 0xc9e6ab, 'world-marker': 0xc9e6ab,
+  };
   const hudStrokes = new HudStrokes();
   let wireKept = null; // { set, x, y, z, made }: what stands still, as last built, and where the eye was
   const wireMesh = (list, at, width = WIRE_WIDE) => model(({ quad }) => {
@@ -3934,6 +3941,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const zoomBox = !(input === 'pad' && trigger && !trigger.scan) && (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
       ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('9.9x')) * hud.unit, 10 * hud.unit) : null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
+    const W = layoutWidth, H = layoutHeight;
     let clockInk = null;
     const markers = [], markerObstacles = [], nameBounds = [];
     const encounterPanels = [];
@@ -3963,6 +3971,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const right = Math.min(layoutWidth - hud.safeX, Math.ceil(bounds.x + bounds.w) + pad);
       const bottom = Math.min(layoutHeight - hud.safeY, Math.ceil(bounds.y + bounds.h) + pad);
       if (right > x && bottom > y) debugPlates.push({ id, x, y, w: right - x, h: bottom - y });
+    }
+    function meshPlate(id, mesh) {
+      if (debugPlates && mesh.length) textPlate(id, hudBounds(mesh, layoutWidth, layoutHeight));
     }
     function hudOverlay(id, mesh, width, height, textBacking = true) {
       if (mesh.length) {
@@ -5403,6 +5414,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const m = model(({ rect: worldRect, text }) =>
         rows.forEach((spans, i) => drawSpans({ rect: flip(worldRect), text }, spans, sx, sy + (rows.length - i) * 11 * unit, unit, { shadow: INK })),
       );
+      meshPlate('build-status', m);
       projector.overlay(m, W, H);
     }
     // 🏷️ What can be picked up and what is coming for you, named by its $code over it, coloured by what it is (2026-12-03, @jeffrey: "can guns have contextual $labels syntax highlighted … in-world … as pickupable or weapons … and enemies … as enemies, cuz they are lisp codes too"): a gun lying loose in gold, an enemy in red; near ones only, the nearer the brighter.
@@ -5482,9 +5494,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         kept.push(t);
         nameBounds.push(b);
       }
-      if (kept.length) projector.overlay(model(({ rect: worldRect, text, small }) => {
+      if (kept.length) projector.overlay(model(({ rect: worldRect, text, small, inkOffset, inkSince }) => {
         const mirror = (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c);
         for (const t of kept) {
+          const start = stats && inkOffset();
           // (Near the eye a cell of the label at a time is let go, by its place in a four by four Bayer square, not faded: crisp to the last pixel.)
           const rect = t.level >= 16 ? mirror : (x, y, z, w, h, c) => {
             for (let i = 0; i < w; i += u) for (let j = 0; j < h; j += u) {
@@ -5515,6 +5528,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (bw - on) rect(x0 + (1 + on) * u, y0 + u, 0.000002, (bw - on) * u, 2 * u, 0x3a2a2e);
             }
           }
+          if (stats) meshPlate(t.weapon ? 'object-label' : 'enemy-label', inkSince(start));
         }
       }), layoutWidth, layoutHeight);
     }
@@ -6110,7 +6124,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const x = d.x - (d.cockpit ? ahead.x * 0.20 : 0), z = d.z - (d.cockpit ? ahead.z * 0.20 : 0);
       draw(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, y, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
       if (d.boost > 0.04) draw(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
-      if (d.name) tags.push({ label: d.name, color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d, country: d.country });
+      if (d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d, country: d.country });
     }
     filmActors = null;
     // 🎯 Damage numbers: up and away from where the hit landed, then gone.
@@ -6794,9 +6808,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       hudOverlay('handle', presenceModel, width, height);
     }
-    const W = layoutWidth,
-      H = layoutHeight,
-      pixel = W / Math.max(1, canvas.clientWidth);
+    const pixel = W / Math.max(1, canvas.clientWidth);
     let drawWorldNames;
     const chatting = !bare && chat && (chat.open || chat.lines.length);
     if (!xr && (tags.length || ownTag || chatting || ride)) {
@@ -6823,10 +6835,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (d < 0.001 || wallDistance(eye, { x: dx / d, y: dy / d, z: dz / d }, d, solidObjects, worldTime, half) < d - 0.3) return null;
         return { x: Math.round(s.x * W / 2), y: Math.round(s.y * H / 2) + 10 * unit };
       };
-      const m = model(({ rect: worldRect, text, handleText, small }) => {
+      const m = model(({ rect: worldRect, text, handleText, small, inkOffset, inkSince }) => {
         const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
         const system = [...(charge && !clockBox && !seats ? [[charge, battery.charging ? 0x69bfff : battery.level < 0.2 ? 0xff6b6b : battery.level < 0.5 ? 0xffe066 : 0x3fb950]] : [])];
         if (ownTag && !scheme) {
+          const start = stats && inkOffset();
           const mine = self?.handle?.toLowerCase();
           const peers = members.filter(m => m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner);
           let left = ownTag.x;
@@ -6843,6 +6856,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           }
           const end = place(small, null, left, ownTag.y, me ? bops[seat] || 0 : 0, system);
+          if (stats) meshPlate('peers', inkSince(start));
           if (end > ownTag.x) markerObstacles.push({ x: W / 2 + ownTag.x, y: H / 2 - ownTag.y - 4 * unit, w: end - ownTag.x, h: 12 * unit });
         }
         // 🎮 In a game the score is the headline: top centre, large. A
@@ -6925,8 +6939,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const point = visibleTag(t);
           if (!point) continue;
           const { x, y } = point;
+          const start = stats && inkOffset();
           text(t.label, x + unit, y - unit, 0.000002, unit, INK);
           text(t.label, x, y, 0, unit, t.color);
+          if (stats) meshPlate('damage-label', inkSince(start));
         }
       });
       projector.overlay(m, W, H);
@@ -6935,7 +6951,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const wet = Math.max(weather?.rain || 0, weather?.snow || 0);
         const light = Math.max(0.68, 0.82 + 0.18 * daylight - 0.08 * cloud - 0.06 * wet);
         const nearby = [];
-        const names = model(({ rect, text, handleText, small }) => {
+        const names = model(({ rect, text, handleText, small, inkOffset, inkSince }) => {
           const placedTags = [];
           tags.sort((p, q) => Math.hypot(p.x - eye.x, p.z - eye.z) - Math.hypot(q.x - eye.x, q.z - eye.z));
           for (const t of tags) {
@@ -6969,6 +6985,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const right = t.at && !plainTags ? W : W / 2 + x + reach + 8 * unit;
             for (const b of blocks) if (left < b.x + b.w && right > b.x && top < b.y + b.h && top + 31 * unit > b.y) nearby.push(b);
 
+            const start = stats && inkOffset();
             if (country) {
               const flagRight = x - (label.length * 6 * unit) / 2 - 3 * unit;
               const dot = (c, r, color, w) => rect(-(flagRight - (w - c) * unit + unit), y - (r + 1) * unit, 0, unit, unit, color);
@@ -6986,6 +7003,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               text(label, x, y, 0, unit, t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
             }
             if (t.at && !plainTags) place(small, t.at, x + reach, y, bops[t.seat] || 0);
+            if (stats) meshPlate(t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', inkSince(start));
           }
         }, billboardInk(W, H, nearby, unit, light));
         projector.overlay(names, W, H);
@@ -7288,7 +7306,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           rect(x - unit, y - unit, 0, 2 * unit, 2 * unit, color);
         });
-        markers.push(m);
+        markers.push({ id: 'world-marker', mesh: m });
       }
     }
     // 📍 The goal's own place in the room: a marker over it when it is in view (a chevron that bobs, the word and the metres), and when it is not, the same at the screen's edge on the side to turn to. A nudge toward it.
@@ -7329,7 +7347,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (x !== null) {
         x = Math.round(x / unit) * unit; y = Math.round(y / unit) * unit;
         const dist = far < 10 ? `${far.toFixed(1)}m` : `${far.toFixed(0)}m`, hot = Math.floor(now / 130) % 4 === 0;
-        markers.push(model(({ rect: worldRect, small }) => {
+        markers.push({ id: drone || to.drone ? 'drone-marker' : 'world-marker', mesh: model(({ rect: worldRect, small }) => {
           const rect = flip(worldRect);
           if (drone) {
             mapIconSquares('drone',color,(col,row,ink)=>{
@@ -7356,7 +7374,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           } else if (kind || goal?.symbol) drawSymbol(rect, kind || goal.symbol, x - 4 * unit, y + 4 * unit, unit, hot ? 0xffffff : color);
           else { rect(x - unit, y - 2 * unit, 0.000002, 3 * unit, 3 * unit, INK); rect(x - 2 * unit, y - unit, 0, 3 * unit, 3 * unit, color); }
           small(dist, x + unit, y - 7 * unit, 0.000002, unit, INK); small(dist, x, y - 6 * unit, 0, unit, color);
-        }));
+        }) });
         }
       }
     }
@@ -7692,32 +7710,42 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (chartInk.has(fit.rows.at(-1))) { fit.rows.pop(); fit.height -= 10; }
       const left = fit.left * unit - W / 2, top = H / 2 - fit.top * unit;
+      const bands = [{ y: 0, ink: chartInk.get('frame') }];
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
         let groupInk = chartInk.get('frame');
         frameChart.draw({
-          box: (x, y, w, h, color, layer) => rect(left + x * unit, top - (y + h) * unit, (4 - layer) * 0.000001, w * unit, h * unit, color),
+          box: (x, y, w, h, color, layer) => layer && rect(left + x * unit, top - (y + h) * unit, (4 - layer) * 0.000001, w * unit, h * unit, color),
           text: (line, x, y, color) => {
             const baseline = top - (y + 1) * unit;
             if (chartInk.has(line)) {
               groupInk=chartInk.get(line);
+              bands.push({ y: y - 1, ink: groupInk });
               const w=smallWidth(line);
-              small(line,left+(x+w/2)*unit,baseline,0,unit,groupInk);
+              shadowed(small,line,left+(x+w/2)*unit,baseline,unit,groupInk);
               rect(left+(x+w+3)*unit,baseline-3*unit,.000001,(fit.width-2*x-w-3)*unit,unit,0x364455);
               return;
             }
             const tab = line.indexOf('\t');
-            if (tab < 0) return small(line, left + (x + smallWidth(line) / 2) * unit, baseline, 0, unit, color);
+            if (tab < 0) return shadowed(small,line, left + (x + smallWidth(line) / 2) * unit, baseline, unit, color);
             let label = line.slice(0, tab);
             const value = line.slice(tab + 1), width = smallWidth(value);
             const right = fit.width - x;
             while (label && x + smallWidth(label) + 2 > right - width) label = label.slice(0, -1);
-            if (label) small(label, left + (x + smallWidth(label) / 2) * unit, baseline, 0, unit, groupInk);
-            small(value, left + (right - width / 2) * unit, baseline, 0, unit, 0xc9e9f1);
+            if (label) shadowed(small,label, left + (x + smallWidth(label) / 2) * unit, baseline, unit, groupInk);
+            shadowed(small,value, left + (right - width / 2) * unit, baseline, unit, 0xc9e9f1);
           },
         }, rows, fit);
       });
-      hudOverlay('debug-chart', m, W, H, false);
+      const backing = model(({ rect }) => {
+        for (const [i, band] of bands.entries()) {
+          const bottom = bands[i + 1]?.y ?? fit.height;
+          rect(-left-fit.width*unit, top-bottom*unit, .09, fit.width*unit, (bottom-band.y)*unit, band.ink);
+        }
+      });
+      hudPack.claim('debug-chart', { x: fit.left*unit, y: fit.top*unit, w: fit.width*unit, h: fit.height*unit });
+      projector.overlay(backing, W, H, true, 0.375);
+      projector.overlay(m, W, H);
 
     }
     // The address locates the body or drone and returns to the prompt when tapped.
@@ -9795,7 +9823,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const at = claim('target-health', full || narrow || slot((smallWidth(oneLine)+4)*u,10*u));
         if (at) {
           const x = at.x-W/2+2*u, top=H/2-at.y-u, base=top-(label?10*u:0);
-          projector.overlay(model(({rect:raw,small}) => {
+          const health = model(({rect:raw,small}) => {
             const rect=flip(raw);
             if (!full && !narrow) {
               shadowed(small,oneLine,x+smallWidth(oneLine)*u/2,top,u,PAPER);
@@ -9807,20 +9835,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
               rect(x+u,base-5*u,0,Math.round(14*clamp(hp/Math.max(max,1),0,1))*u,2*u,0x86e39d);
             }
             shadowed(small,hpText,x+((full?19:0)+smallWidth(hpText)/2)*u,base,u,PAPER);
-          }),W,H);
+          });
+          meshPlate('target-health', health);
+          projector.overlay(health, W, H);
         }
       }
     }
     if (markers.length || drawWorldNames) {
       const blocked = [...hudPack.taken, ...markerObstacles, ...(screenFrame ? [screenFrame] : [])];
       if (clockInk) blocked.push(clockInk);
-      for (const mesh of markers) {
+      for (const { id, mesh } of markers) {
         const rect = hudBounds(mesh, W, H), at = placeMarker(W, H, rect, blocked, hud.unit);
         if (!at) continue;
         for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= at.x - rect.x; mesh[i + 1] -= at.y - rect.y; }
         projector.overlay(mesh, W, H);
         blocked.push(at);
         nameBounds.push(at);
+        textPlate(id, at);
       }
       drawWorldNames?.(blocked);
     }
@@ -9867,10 +9898,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     previousRegions = hudPack.taken;
     if (debugPlates?.length) {
       const panels = model(({ rect }) => {
-        for (const { x, y, w, h } of debugPlates)
-          rect(W / 2 - x - w, H / 2 - y - h, 0.09, w, h, 0x172436);
+        for (const { id, x, y, w, h } of debugPlates)
+          rect(W / 2 - x - w, H / 2 - y - h, 0.09, w, h, plateInk[id] ?? 0xb7d7ff);
       });
-      projector.overlay(panels, W, H, true);
+      projector.overlay(panels, W, H, true, 0.375);
     }
     // 🌫️ The smoke, after all the world and the far puffs first: each is laid over what is already there (lens-host.mjs).
     if (smokeShown.length) {
