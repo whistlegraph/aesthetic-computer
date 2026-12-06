@@ -35,6 +35,16 @@ export function textSet(label, keepCase = false) {
   }
   return { letters, width: Math.max(0, pen - 1) };
 }
+// 📦 The columns and rows a font_1 label's ink covers in its six-column cells, case kept (a key cap's name): for a box drawn round it with the same clear pixel on every side (highlight.mjs).
+export function textInkBox(label) {
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  [...String(label)].forEach((ch, i) => (glyphRows[ch] || glyphRows['?']).forEach((bits, row) => {
+    if (!bits) return;
+    top = Math.min(top, row); bottom = Math.max(bottom, row);
+    left = Math.min(left, i * 6 + 31 - Math.clz32(bits & -bits)); right = Math.max(right, i * 6 + 31 - Math.clz32(bits));
+  }));
+  return Number.isFinite(left) ? { left, right, top, bottom } : { left: 0, right: 4, top: 1, bottom: 7 };
+}
 // font_1 draws row zero one pixel above its origin. Center a sprite on the
 // actual ink, including descenders, keeping every edge on a whole pixel.
 export function textIconTop(label, keepCase, height) {

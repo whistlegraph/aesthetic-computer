@@ -1,5 +1,5 @@
 import { glyphs as chunky } from './chunky-font.mjs';
-import { smallWidth } from './paint.mjs';
+import { smallWidth, textInkBox } from './paint.mjs';
 import { padHint } from './controller.mjs';
 // Coloured runs of pixel text: syntax colours for Aesel's code, controller
 // face buttons as coloured badges, and verbs in the dev strip.
@@ -157,7 +157,8 @@ export function hintSpans(line, color = THEME.text, own = false) {
   return spans;
 }
 // A key cap: the key's name in a thin outline, lit while it is held.
-const capWidth = (k) => k.length * 6 + 4;
+// (Sized to the name's own ink, as the small caps are: outline, one clear pixel, the ink, one clear pixel, outline. It was the six-column cells plus four, which put the name half a pixel off the middle, its top row against the outline and its foot row in it: 2026-12-05, @jeffrey: "b is on edge of its border … correct margin on all sides".)
+const capWidth = (k) => { const ink = textInkBox(k); return ink.right - ink.left + 5; };
 
 // A running step's verb is yellow with ticking dots; a finished one is green.
 export function devSpans({ kind, text, done, age = 0 }, color = THEME.text, live = false) {
@@ -368,12 +369,13 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
     }
     if (s.cap) {
       // An outline a unit thick on a dark ground; the name in the middle.
-      const bw = capWidth(s.cap) * unit, bh = 9 * unit, top = y - 7 * unit;
+      // (font_1's row r of a name drawn at y - unit lies from y - r to y - r + 1, in units.)
+      const ink = textInkBox(s.cap), bw = capWidth(s.cap) * unit, bh = (ink.bottom - ink.top + 5) * unit, top = y - (ink.bottom + 2) * unit;
       const line = s.lit ? THEME.verb : THEME.dim;
       if (shadow !== null) rect(left + unit, top - unit, z + 3 * step, bw, bh, shadow);
       rect(left, top, z + 2 * step, bw, bh, line);
       rect(left + unit, top + unit, z + step, bw - 2 * unit, bh - 2 * unit, 0x15171e);
-      text(s.cap, left + bw / 2, y - unit, z, unit, s.lit ? THEME.verb : THEME.text, true);
+      text(s.cap, left + (2 - ink.left) * unit + ((s.cap.length * 6 - 1) * unit) / 2, y - unit, z, unit, s.lit ? THEME.verb : THEME.text, true);
       left += bw + unit;
       continue;
     }
