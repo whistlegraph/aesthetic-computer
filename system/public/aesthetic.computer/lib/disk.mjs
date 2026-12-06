@@ -2064,9 +2064,16 @@ function enableFrameBasedMonitoring() {
   frameBasedMonitoring = true;
 
   let lastDimensions = null;
+  // The hash walks the whole painting. Once a refresh it was a sixth of the
+  // worker's time at 2560×1440 and 144 Hz, in every piece; ten looks a second
+  // still tell another window within 100 ms.
+  const CHECK_EVERY_MS = 100;
+  let lastCheck = 0;
 
   function checkPaintingChanges() {
-    if ($commonApi.system?.painting && !$commonApi._processingBroadcast) {
+    const now = performance.now();
+    if ($commonApi.system?.painting && !$commonApi._processingBroadcast && now - lastCheck >= CHECK_EVERY_MS) {
+      lastCheck = now;
       const currentHash = generatePaintingHash($commonApi.system.painting);
       const currentDimensions = {
         width: $commonApi.system.painting.width,
@@ -5723,9 +5730,15 @@ function generatePaintingHash(painting) {
   // Simple hash using width, height, and sample of pixels
   let hash = painting.width * 31 + painting.height * 37;
 
-  // Sample every 100th pixel to create a lightweight hash
-  for (let i = 0; i < painting.pixels.length; i += 100) {
-    hash = ((hash << 5) - hash + painting.pixels[i]) & 0xffffffff;
+  // A light hash of a sample of the pixels: every 97th one, whole (all four
+  // channels), read as a word. It used to read every 100th byte, which is
+  // only ever the red channel, and four times as many reads.
+  const px = painting.pixels;
+  if ((px.byteOffset & 3) === 0) {
+    const words = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2);
+    for (let i = 0; i < words.length; i += 97) hash = ((hash << 5) - hash + words[i]) | 0;
+  } else {
+    for (let i = 0; i < px.length; i += 100) hash = ((hash << 5) - hash + px[i]) | 0;
   }
 
   return hash.toString(36);
@@ -7760,6 +7773,11 @@ class Painting {
   #layer = 0;
   api = {};
   inkrn;
+  // 🧊 Draw each call as it is made in place of queueing it for `paint`. Set
+  // for a recorded frame (lib/gpu-record.mjs), where the queue and its replay
+  // were the largest cost left. Only layer 0 does this: it is replayed first,
+  // so drawing it at once keeps the order; other layers still wait.
+  immediate = false;
 
   // panrn; // In order for this feature to work, translation needs to be stored outside of graph / captured differently?
 
@@ -7803,6 +7821,12 @@ class Painting {
       if (typeof $paintApiUnwrapped[k] === "function") {
         // Wrap and then transfer to #api.
         p.api[k] = function () {
+          if (p.immediate && p.#layer === 0) {
+            if (k !== "ink") globals(k, arguments);
+            $paintApiUnwrapped[k](...arguments);
+            if (k === "ink") p.inkrn = graph.c.slice();
+            return p.api;
+          }
           if (k === "ink") {
             $paintApiUnwrapped[k](...arguments);
             p.inkrn = graph.c.slice();
@@ -15351,11 +15375,14 @@ async function makeFrame({ data: { type, content } }) {
         // 🧊 Record this frame's drawing in place of rasterizing it.
         recordedFrame = false;
         graph.record(null);
+        painting.immediate = false;
         if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE &&
             !Scream.busy() && !reel?.busy() && !$commonApi.rec.recording && !$commonApi.rec.presenting) {
           paintRecorder ||= new PaintRecorder(graph.rasterizeDrawing);
           paintRecorder.begin(screen.pixels);
           graph.record(paintRecorder);
+          painting.paint(); // what was queued before this frame is drawn first, as it would have been
+          painting.immediate = true;
           recordedFrame = true;
         }
 
@@ -17053,6 +17080,7 @@ async function makeFrame({ data: { type, content } }) {
       // 🧊 The frame is drawn. It goes out as a display list only if something
       // was recorded; else its pixels go as usual.
       graph.record(null);
+      painting.immediate = false;
       if (recordedFrame && !(painted === true && paintRecorder.ops > 0)) recordedFrame = false;
 
       if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE && recordedFrame) {
