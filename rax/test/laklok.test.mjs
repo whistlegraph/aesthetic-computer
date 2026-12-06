@@ -12,7 +12,7 @@ import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, placeFor, worldPlace, halfOf, roofBoxes, WORLD, HOME_ROOM } from '../world.mjs';
 import { cube, key, word, fromKey, fromWord, same, isCube, ORIGIN } from '../lattice.mjs';
-import { PARTITIONS, partition, partitionKey, clearOfOrigin } from '../partitions.mjs';
+import { PARTITIONS, partition, partitionKey, clearOfOrigin, crossing, CROSS } from '../partitions.mjs';
 import { AC_WINDOWS } from '../ac-window.mjs';
 import { LAKLOK, LAKLOK_WORDS, LAKLOK_CUBE, LAKLOK_ADDRESS, LAKLOK_DIALS, BELFRY, laklokBoxes, paintLaklok, laklokSpawn } from '../laklok.mjs';
 import { PARTITION_CHAT_MAX, stamp, stamped, isStamped, plain, heardLine, subOf, partitionChat } from '../partition-chat.mjs';
@@ -104,6 +104,23 @@ test('what is said in AC\'s room becomes a line of rax\'s buffer; a deleted one 
   assert.equal(heardLine({ from: '@alki', text: 'hej rax 63.5,1.7,-2.2' }), null, 'heard from rax already');
   assert.equal(heardLine({ from: '@e', text: '   ' }), null);
   assert.equal(heardLine(null), null);
+});
+
+test('an eye that flies into a partition\'s cube is in it, and one that flies out is home, at the same place in the lattice', () => {
+  const H = HOME_ROOM;
+  assert.equal(crossing(H, H, { x: 0, y: 5, z: 0 }), null, 'over the origin');
+  assert.equal(crossing(H, H, { x: 55, y: 5, z: 0 }), null, 'a metre short of the cube');
+  assert.equal(crossing(H, H, { x: 64, y: 5, z: 9 }), null, 'beside it');
+  assert.equal(crossing(H, H, { x: 64, y: -9, z: 0 }), null, 'under it, by the shaft');
+  assert.deepEqual(crossing(H, H, { x: 57, y: 5, z: -3 }), { to: LAKLOK, at: { x: -7, y: 5, z: -3 } });
+  assert.deepEqual(crossing(H, H, { x: 64, y: 30, z: 0 }), { to: LAKLOK, at: { x: 0, y: 30, z: 0 } }, 'by the spire too');
+  assert.equal(crossing(LAKLOK, H, { x: -7, y: 5, z: -3 }), null, 'in it');
+  assert.equal(crossing(LAKLOK, H, { x: -9.5, y: 5, z: 0 }), null, 'a little out is still in: the line does not chatter');
+  assert.deepEqual(crossing(LAKLOK, H, { x: -10.5, y: 5, z: 2 }), { to: H, at: { x: 53.5, y: 5, z: 2 } });
+  assert.equal(crossing(H, H, { x: 53.5, y: 5, z: 2 }), null, 'and home there is not in again');
+  assert.ok(CROSS.OUT > CROSS.IN);
+  assert.equal(crossing('studio', H, { x: 500, y: 0, z: 0 }), null, 'a room made by name has no way through the air');
+  assert.equal(crossing(H, H, { x: NaN, y: 0, z: 0 }), null);
 });
 
 // A stand-in for the chat server's socket: what was sent, and a way to say things to the page.

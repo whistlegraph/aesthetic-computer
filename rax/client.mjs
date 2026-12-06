@@ -82,7 +82,7 @@ import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wris
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
-import { partition } from './partitions.mjs';
+import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
@@ -7289,6 +7289,11 @@ function step(now, xr) {
   } else if (xr) releaseXRContacts();
   acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
+  // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
+  if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
+    const over = partitionCrossing(room, HOME_ROOM, freecam);
+    if (over) { freecam = { ...freecam, ...over.at }; eyeCarried = true; followFlight = null; travel(over.to); }
+  }
   if (!miniature) panels.frame(now);
   // Away from the plaza the kiosks are scenery. Their pixels and frame cache
   // survive the crossing, while their input and sound stay in the plaza.

@@ -359,6 +359,8 @@ import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
+import { PARTITIONS, partition } from './partitions.mjs';
+import { middle as cubeMiddle } from './lattice.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
@@ -4739,6 +4741,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
       draw(arenas.get(kind));
       if (roomKey === LAKLOK) draw(laklokBelfry ||= model(paintLaklok)); // 🔔 (laklok.mjs: the belfry on the roof, one still model)
+      // 🧭 What stands in the lattice beside this room (partitions.mjs): from home, each partition's tower where its cube is; from a partition, home's roof and tower where the origin is. Still things, to fly to.
+      if (!scheme && !(orbit > 0.02)) {
+        const far = (W, bowl, part) => { const k = `${W}:${bowl ? 'bowl' : 'open'}:tower`; if (!arenas.has(k)) arenas.set(k, buildArena(PALETTES[paletteName], W, false, true, bowl)); if (bowl && BARE_STAGE) return [arenas.get(k)]; /* (🪨 the bare roof is a disc in the clouds: no tower under it) */ const c = `${W}:${paletteName}:shaftFar`; if (!arenas.has(c)) arenas.set(c, buildCity(PALETTES[paletteName], W, 'shaftFar')); return [arenas.get(k), arenas.get(c)]; };
+        if (roomKey === STAGE) for (const part of PARTITIONS) {
+          const m = cubeMiddle(part.cube);
+          for (const made of far(WORLD, false)) draw(made, m.x, m.y, m.z);
+          if (part.key === LAKLOK) draw(laklokBelfry ||= model(paintLaklok), m.x, m.y, m.z);
+        } else if (partition(roomKey)) {
+          const m = cubeMiddle(partition(roomKey).cube);
+          for (const made of far(STAGE_HALF, PLAIN_ROOF)) draw(made, -m.x, -m.y, -m.z);
+        }
+      }
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
       const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
       // 🪨 (The bare roof is a disc in the clouds and nothing more: no tower under it, no lab, no street. 2026-12-05, @jeffrey: "lots of space under building too … still detritus like leftover from the skyscraper".)

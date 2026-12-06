@@ -15,7 +15,7 @@
 // No face is walked through yet: nothing leads from one to another but its address.
 //
 // One more line here is one more partition; what stands in it is its own module's.
-import { cube, key, word, outside, same, ORIGIN } from './lattice.mjs';
+import { cube, key, word, outside, same, middle, ORIGIN } from './lattice.mjs';
 
 export const PARTITIONS = Object.freeze([
   // 🔔 The top of the clock tower (laklok.mjs): the first cube of the neighbourhood east of the origin's.
@@ -28,3 +28,28 @@ export const partition = (room) => PARTITIONS.find((p) => p.key === room || p.wo
 export const partitionKey = (room) => partition(room)?.key || null;
 // Whether a cube may hold a partition: not one of the origin's neighbourhood.
 export const clearOfOrigin = (c) => !same(outside(c), outside(ORIGIN));
+
+// 🧭 Going between home and a partition through the air. A partition stands
+// where its cube is: from home it is seen there (view.mjs), and an eye that
+// flies into its cube is in it; one that flies out of it is home again, at
+// the same place in the lattice. (Home's middle is the lattice's: 0,0,0.)
+// In at IN metres of the cube's middle, out at OUT: the two do not chatter.
+// A partition's structure may stand taller than its cube: TALL over the deck.
+export const CROSS = Object.freeze({ IN: 8, OUT: 10, TALL: 40, UNDER: 8 });
+// → { to, at } (the room to go to, and where the eye is in its metres), or null. `p` is the eye in `room`'s metres.
+export function crossing(room, home, p) {
+  if (!p || ![p.x, p.y, p.z].every(Number.isFinite)) return null;
+  const { IN, OUT, TALL, UNDER } = CROSS;
+  if (room === home) {
+    for (const part of PARTITIONS) {
+      const m = middle(part.cube), x = p.x - m.x, y = p.y - m.y, z = p.z - m.z;
+      if (Math.abs(x) < IN && Math.abs(z) < IN && y > -UNDER && y < TALL) return { to: part.key, at: { x, y, z } };
+    }
+    return null;
+  }
+  const part = PARTITIONS.find((q) => q.key === room);
+  if (!part) return null;
+  if (Math.abs(p.x) <= OUT && Math.abs(p.z) <= OUT && p.y >= -UNDER - (OUT - IN) && p.y <= TALL + (OUT - IN)) return null;
+  const m = middle(part.cube);
+  return { to: home, at: { x: p.x + m.x, y: p.y + m.y, z: p.z + m.z } };
+}

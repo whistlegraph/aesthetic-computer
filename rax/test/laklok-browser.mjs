@@ -77,17 +77,28 @@ try {
   report.home = await home.evaluate(() => ({ room: raxDebug().room, chats: fakeChat.length, open: raxPartitionChat.open }));
   assert.deepEqual(report.home, { room: 'origin', chats: 0, open: false });
   await app.close().catch(() => {});
-  // 5. By its numbers, as a drone with no sign-in (a server that seats no guests): the tower from the air; the room is heard, nothing can be said.
+  // 5. Through the air, as a drone with no sign-in (a server that seats no guests): from home the tower is seen 64 m east; flown into its cube the eye is in laklok, where it was in the lattice; flown out, home again.
   const airy = await serve(false);
-  const air = await open(`${airy.base}/~4,0,0?debug`, null);
-  await air.waitForFunction(() => raxPartitionChat.open);
-  report.air = await air.evaluate(() => ({ room: raxDebug().room, seat: raxDebug().seat, panels: raxDebug().panels, said: (fakeChat[0].hear('message', { from: '@alki', text: 'hej drone' }), rax.state().said.map((s) => s.text)), sent: fakeChat[0].sent.length }));
-  assert.equal(report.air.room, LAKLOK); assert.equal(report.air.seat, -1); assert.deepEqual(report.air.said, ['hej drone']); assert.equal(report.air.sent, 0);
-  for (const [name, at] of [['laklok-air-far', { x: 30, y: -6, z: -60, yaw: 26, pitch: -16 }], ['laklok-air-south', { x: 6, y: 13, z: -34, yaw: 8, pitch: 4 }], ['laklok-air-near', { x: 13, y: 10, z: -19, yaw: 33, pitch: 2 }], ['laklok-belfry', { x: 0, y: 2.2, z: -6.5, yaw: 0, pitch: -16 }]]) {
-    await air.evaluate((at) => raxLook(at), at);
-    await nap(1800);
-    await air.screenshot({ path: join(out, `${name}.png`) });
-  }
+  const air = await open(`${airy.base}/?debug`, null);
+  await air.waitForFunction(() => raxDebug().room === 'origin' && raxDebug().seat === -1);
+  const shot = async (name, at) => { await air.evaluate((at) => raxLook(at), at); await nap(1800); await air.screenshot({ path: join(out, `${name}.png`) }); };
+  await shot('travel-1-from-origin', { x: -6, y: 7, z: -24, yaw: 68, pitch: 4 });
+  await shot('travel-2-halfway', { x: 30, y: 10, z: -14, yaw: 66, pitch: 6 });
+  assert.equal(await air.evaluate(() => raxDebug().room), 'origin', 'still home, short of the cube');
+  await air.evaluate(() => raxLook({ x: 57.5, y: 2.5, z: -4, yaw: 60, pitch: -4 }));
+  await air.waitForFunction((k) => raxDebug().room === k && raxPartitionChat.open, {}, LAKLOK);
+  await nap(1500);
+  report.flownIn = await air.evaluate(() => ({ room: raxDebug().room, path: location.pathname, at: rax.state().position, said: (fakeChat[0].hear('message', { from: '@alki', text: 'hej drone' }), rax.state().said.map((s) => s.text)), sent: fakeChat[0].sent.length }));
+  assert.equal(report.flownIn.path, '/~4,0,0'); assert.deepEqual(report.flownIn.said, ['hej drone']); assert.equal(report.flownIn.sent, 0);
+  await air.screenshot({ path: join(out, 'travel-3-arrived.png') });
+  await shot('travel-4-looking-back', { x: -9, y: 5, z: -3, yaw: -86, pitch: -4 });
+  await shot('laklok-belfry', { x: 0, y: 2.2, z: -6.5, yaw: 0, pitch: -16 });
+  await air.evaluate(() => raxLook({ x: -12, y: 6, z: -6, yaw: 60, pitch: 6 }));
+  await air.waitForFunction(() => raxDebug().room === 'origin');
+  await nap(1500);
+  report.flownOut = await air.evaluate(() => ({ room: raxDebug().room, chats: fakeChat.filter((c) => !c.closed).length, open: raxPartitionChat.open }));
+  assert.deepEqual(report.flownOut, { room: 'origin', chats: 0, open: false });
+  await air.screenshot({ path: join(out, 'travel-5-home-again.png') });
   await airy.app.close().catch(() => {});
   report.realChatRequests = real; report.errors = errors;
   assert.deepEqual(real, [], 'AC\'s chat server was never asked');

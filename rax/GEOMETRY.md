@@ -10,7 +10,7 @@
   cube you are in. Until cubes are rooms of their own, every cube is home.
 - Live (2026-12-05): the first cubes that are rooms of their own, the partitions
   (`partitions.mjs`): `4,0,0` is Laklok, the top of a clock tower. Reached by
-  address only.
+  address, or flown to as a drone: it stands where its cube is, 64 m east.
 - Not built: every cube a room, going through a face, levels.
 
 Decided by @jeffrey ("defaults", 2026-11-27): going down a level makes you

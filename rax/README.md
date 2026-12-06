@@ -643,8 +643,11 @@ the rax label goes to the homepage.
 A partition is a cube of the lattice (`GEOMETRY.md`) that is a room of its own (`partitions.mjs`).
 Every other cube asked for by its numbers is still home; a partition has its own authority and
 its own block, and is reached by its numbers or by a word. They stand in a neighbourhood beside
-the origin's (another level-1 cube), never among the cubes round the origin. No face is walked
-through yet: an address is the only way in. One more line in `PARTITIONS` is one more partition.
+the origin's (another level-1 cube), never among the cubes round the origin. It can be flown to: a
+partition's tower is seen from home where its cube is, an eye (a drone) that flies into the cube is
+in the partition, and one that flies out is home at the same place in the lattice (`crossing`).
+No face is walked through yet: a body gets there by address, or by going as a drone and taking a
+body there. One more line in `PARTITIONS` is one more partition.
 
 **Laklok** is the first: `rax.ac/~4,0,0` (also `~laklok`, `~laer-klokken`, `~klokken`), the Laer
 Klokken chat as the top of a clock tower (`laklok.mjs`). Bodies arrive in the belfry: the deck is
