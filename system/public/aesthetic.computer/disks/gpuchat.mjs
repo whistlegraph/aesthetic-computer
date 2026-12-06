@@ -88,8 +88,7 @@ function paint($) {
       (x, y, w, h, c) => { frame.ink(c[0], c[1], c[2]); frame.box(x, y, w, h); },
       (str, x, y, c) => { frame.ink(c[0], c[1], c[2]); atlas.text(frame, str, x, y, glyph); });
     gpuFrame.send(frame.take(), false, null, atlas.take());
-    $.needsPaint(); // no pixels changed, but the next frame is still wanted
-    return false;
+    return false; // no pixels changed; sim asks for the next frame
   }
 
   path = "cpu";
@@ -99,8 +98,14 @@ function paint($) {
     (str, x, y, c) => ink(...c).write(str, { x, y }));
 }
 
+// Returning false from paint rests the piece, and a needsPaint called inside
+// paint is overridden by that return: the next frame is asked for here.
+function sim({ needsPaint }) {
+  if (path === "gpu") needsPaint();
+}
+
 function meta() {
   return { title: "gpuchat", desc: "A screen of chat on the GPU display list: a benchmark." };
 }
 
-export { boot, paint, meta };
+export { boot, paint, sim, meta };
