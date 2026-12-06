@@ -282,7 +282,7 @@ const ACTION_COLORS = {
   camera: 0xb46bff, build: 0xffe066, builds: 0xffe066, use: 0xff9f43, drop: 0xff6b6b,
   cursor: 0x00ffff, paint: 0xff7ac8, chalk: 0xe8e8e8, rooms: 0x2ec4b6, 'lock on': 0x00ffff, lock: 0x00ffff, remove: 0xff6b6b, cancel: 0xff6b6b, prompt: 0xb0b0ff, '$ list': 0xffd28a, list: 0xffd28a, chat: 0x9be7a0,
   change: 0xffe066, next: 0x00ffff, unlock: 0x00ffff,
-  Train: 0xd7a6ff, up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, boost: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
+  train: 0xd7a6ff, up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, boost: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
 };
 const actionColor = (text) => {
   const word = text.replace(/^[\s:]*(drag to )?/, '').trim();
@@ -6594,7 +6594,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (!droneRows.length) droneRows.push(row);
           if (row.length) row.push({text:' / ',color:THEME.dim});
           row.trainStart=row.length;
-          row.push(...colourRow(hintSpans(pad?'[D^] Train':input==='touch'?'Train':'{t} Train',THEME.dim)));
+          row.push(...colourRow(hintSpans(pad?'[D^] train':input==='touch'?'train':'{t} train',THEME.dim)));
         }
       }
       const targetHint = spectator ? (!localOffer && objectHint && (warpOffer || focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint : null)
