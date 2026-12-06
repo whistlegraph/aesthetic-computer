@@ -735,18 +735,43 @@ export function replayScene(main) {
   return scene;
 }
 
+// 🚦 A window coming up says so to the others of this browser, and they hold their drawing until it has its device (2026-12-05, sixteen windows of one app on one machine: four came up and twelve never did. Windows drawing as fast as they can keep the browser's one graphics process so busy that a new window's ask for an adapter is never answered, and the game waits on it for good; with the running windows held still, all sixteen came up). A window holds for six seconds at the most of any stretch, so one that never comes up cannot stop the rest.
+const startChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('rax-gpu-start') : null;
+const giveWay = { until: 0, spent: 0, heard: 0, skipped: 0 };
+startChannel?.addEventListener('message', ({ data }) => {
+  const now = performance.now();
+  if (data === 'started') { giveWay.until = 0; return; }
+  if (data !== 'starting') return;
+  giveWay.spent = Math.max(0, giveWay.spent - (now - giveWay.heard) / 2); // (what it has held comes back at half the clock's rate)
+  giveWay.heard = now;
+  if (giveWay.spent < 6000) giveWay.until = now + 600;
+});
+const givingWay = () => {
+  const now = performance.now();
+  if (now >= giveWay.until) { giveWay.skipped = 0; return false; }
+  if (giveWay.skipped) giveWay.spent += Math.min(100, now - giveWay.skipped);
+  giveWay.skipped = now;
+  return true;
+};
+
 export class LensScene3D extends WebGPUOskiewarScene3D {
   static async create(canvas, options = {}) {
-    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) throw new Error('WebGPU adapter unavailable');
-    const device = await adapter.requestDevice();
+    const say = () => startChannel?.postMessage('starting'), saying = startChannel ? setInterval(say, 300) : 0;
+    say();
+    let device;
     try {
+      const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) throw new Error('WebGPU adapter unavailable');
+      device = await adapter.requestDevice();
       const host = new LensScene3D(canvas, device, options);
       await host.ready;
       return host;
     } catch (error) {
-      device.destroy();
+      device?.destroy();
       throw error;
+    } finally {
+      clearInterval(saying);
+      startChannel?.postMessage('started');
     }
   }
   constructor(canvas, device, options = {}) {
@@ -933,6 +958,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   // ✨ metal: { layer, up, lamp, power, shift } (view.mjs `shineOf`), or null when nothing metal is drawn or there is no lens to say the picture's scale.
   present({ strokes, portal, hudRuns, worldOnly = false, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
     const { device, scene } = this;
+    if (!this.outputView && givingWay()) return; // 🚦 (another window of this browser is coming up: the picture stands as it is)
     if (!this.depth) this.resize(this.canvas.width, this.canvas.height);
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
     // 🪶 aa (1, 2 or 3): the world is drawn that many times finer each way than it is shown and each screen pixel takes the mean of what falls in it, so edges are soft where they were stepped (full-screen anti-aliasing, by supersampling).
