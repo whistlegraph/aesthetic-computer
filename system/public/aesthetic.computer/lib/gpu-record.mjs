@@ -15,6 +15,16 @@ import { GpuFrame } from "./gpu-frame.mjs";
 
 const ATLAS_WIDTH = 2048, ATLAS_MAX_HEIGHT = 4096, MAX_IMAGE = 512, GAP = 1;
 
+// FNV-1a over the pixels, a word at a time where the array allows it.
+function contentHash(px) {
+  let h = 0x811c9dc5;
+  if ((px.byteOffset & 3) === 0) {
+    const words = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2);
+    for (let i = 0; i < words.length; i++) { h ^= words[i]; h = Math.imul(h, 0x01000193); }
+  } else for (let i = 0; i < px.length; i++) { h ^= px[i]; h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+
 export class Recorder {
   // rasterize(drawing, scale, thickness) → { pixels, width, height, originX, originY }, white on nothing.
   constructor(rasterize) {
@@ -27,6 +37,7 @@ export class Recorder {
     this.shelfX = 0; this.shelfY = 0; this.shelfH = 0;
     this.glyphs = new WeakMap(); // drawing → Map("scale:thickness" → cell | null)
     this.images = new WeakMap(); // image.pixels → cell | null
+    this.byContent = new Map(); // "WxH:hash" → cell | null
     this.dirty = false; this.full = false;
     this.large = null; this.largeUsed = false; this.largeDirty = false; // the one image too big for the atlas
   }
@@ -35,7 +46,7 @@ export class Recorder {
     this.target = target; this.frame.reset(); this.clip = null; this.largeUsed = false;
     if (this.full) { // start the atlas over; what is still drawn comes back as it is used
       this.full = false; this.pixels.fill(0); this.shelfX = this.shelfY = this.shelfH = 0;
-      this.glyphs = new WeakMap(); this.images = new WeakMap(); this.dirty = true;
+      this.glyphs = new WeakMap(); this.images = new WeakMap(); this.byContent = new Map(); this.dirty = true;
     }
   }
   get ops() { return this.frame.ops; }
@@ -150,7 +161,14 @@ export class Recorder {
       return true;
     }
     let cell = this.images.get(px);
-    if (cell === undefined) { cell = this.store(px, fw, 0, 0, fw, fh); this.images.set(px, cell); }
+    if (cell === undefined) {
+      // An image made anew each frame with the same pixels (the corner label)
+      // is one cell: found by what it holds, not by which array holds it.
+      const key = fw + "x" + fh + ":" + contentHash(px);
+      cell = this.byContent.get(key);
+      if (cell === undefined) { cell = this.store(px, fw, 0, 0, fw, fh); this.byContent.set(key, cell); }
+      this.images.set(px, cell);
+    }
     if (!cell) return false;
     this.quad(x, y, w, h, cell.u, cell.v, fw, fh);
     return true;
