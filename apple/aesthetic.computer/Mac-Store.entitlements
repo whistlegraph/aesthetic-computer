@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- The Mac App Store build (AC_MAC_STORE=-Store, AC_MAC_STORE_FLAG=AC_STORE;
+     `fastlane mac build`). Mac.entitlements less its temporary exceptions, which
+     App Review refuses: no shared ~/.ac-token login (the page signs in itself),
+     no Claude-in door, no Slab desktop tone, no controller Home-button
+     preference, no web-process usage in the fps readout. The Developer ID
+     build (install-mac.sh) keeps all of them. -->
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>

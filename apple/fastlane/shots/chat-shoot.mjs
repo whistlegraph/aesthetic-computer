@@ -6,9 +6,12 @@ const OUT = process.argv[2] || "raw"; mkdirSync(OUT, { recursive: true });
 const local = process.env.LOCAL ? readFileSync("laklok.mjs", "utf8") : null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await puppeteer.launch({ headless: "new", executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox", "--mute-audio"] });
-for (const d of [{ name: "iphone69", width: 440, height: 956, deviceScaleFactor: 3 }, { name: "ipad13", width: 1032, height: 1376, deviceScaleFactor: 2 }]) {
+const DEVICES = [{ name: "iphone69", width: 440, height: 956, deviceScaleFactor: 3, isMobile: true }, { name: "ipad13", width: 1032, height: 1376, deviceScaleFactor: 2, isMobile: true },
+  { name: "mac", width: 1440, height: 900, deviceScaleFactor: 2, isMobile: false }] // DEVICES=mac: the Mac App Store size alone
+  .filter((d) => (process.env.DEVICES ? process.env.DEVICES.split(",").includes(d.name) : d.name !== "mac"));
+for (const d of DEVICES) {
   const ctx = await browser.createBrowserContext(); const page = await ctx.newPage();
-  await page.setViewport({ ...d, isMobile: true });
+  await page.setViewport(d);
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
   const sockets = [];
   const cdp = await page.createCDPSession(); await cdp.send("Network.enable");

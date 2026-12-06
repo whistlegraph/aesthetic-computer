@@ -24,16 +24,22 @@ def wrap(d,text,f,maxw):
         if len(g)<=n and all(d.textlength(l,font=f)<=maxw for l in g): hi=mid
         else: lo=mid
     return greedy(d,words,f,hi)
-for dev,(W,H) in {'iphone69':(1320,2868),'ipad13':(2064,2752)}.items():
-    ph=dev=='iphone69'
+import os
+SIZES={'iphone69':(1320,2868),'ipad13':(2064,2752),'mac':(2880,1800)}  # COMPOSE=mac: the Mac App Store set alone, into ../screenshots/mac/en-US/
+DEVS=os.environ.get('COMPOSE','iphone69,ipad13').split(',')
+MAC_PROSE={'kidlisp':'Eight lines of KidLisp draw this, and the code is a link anyone can open.'}  # (the Mac window has no room for the source over it)
+for dev,(W,H) in ((d,SIZES[d]) for d in DEVS):
+    ph=dev=='iphone69'; mac=dev=='mac'
     for i,(name,src,title,prose,where) in enumerate(shots,1):
+        if mac: prose=MAC_PROSE.get(name,prose)
         im=Image.open(src.format(dev)).convert('RGB')
         if im.size!=(W,H): im=im.resize((W,H),Image.LANCZOS)
         d=ImageDraw.Draw(im)
         inset=int(W*0.04); pad=int(W*(0.05 if ph else 0.03)); pw=W-2*inset
-        tsize=int(W*(0.14 if ph else 0.08)); ft=ImageFont.truetype(YW,tsize)
+        if mac: inset=int(H*0.05); pad=int(H*0.04); pw=int(W*(0.9 if name=='notepat' else 0.5))  # (notepat: one line of prose above the keys)
+        tsize=int(H*0.1) if mac else int(W*(0.14 if ph else 0.08)); ft=ImageFont.truetype(YW,tsize)
         while d.textlength(title+'.',font=ft)>pw-2*pad: ft=ImageFont.truetype(YW,ft.size-4)
-        fp=ImageFont.truetype(LM,int(W*(0.049 if ph else 0.034)))
+        fp=ImageFont.truetype(LM,int(H*0.046) if mac else int(W*(0.049 if ph else 0.034)))
         lines=wrap(d,prose,fp,pw-2*pad); lh=int(fp.size*1.18)
         ph_=pad+int(tsize*1.1)+lh*len(lines)+pad
         # float the block to the calmest band of this screen: least edge detail under it, with a mild pull toward top or bottom
@@ -46,7 +52,7 @@ for dev,(W,H) in {'iphone69':(1320,2868),'ipad13':(2064,2752)}.items():
             sc=busy+pull
             if best is None or sc<best[0]: best=(sc,yy)
         y0=best[1]*8
-        if (dev,name)==('ipad13','notepat'): y0=int(H*0.035)  # keys fill this screen; sit over the key tops
+        if (dev,name) in (('ipad13','notepat'),('mac','notepat')): y0=int(H*0.035) if dev=='ipad13' else int(H*0.01)  # keys fill this screen; sit over the key tops
         # no plate: type straight on the screen with a hard offset shadow, coloured against what is under it
         region=im.crop((inset,y0,inset+pw,y0+ph_)).convert('L').resize((32,32))
         light=sum(region.tobytes())/1024>150
@@ -64,10 +70,11 @@ for dev,(W,H) in {'iphone69':(1320,2868),'ipad13':(2064,2752)}.items():
         put((x,y),title,ft,FG); put((x+d.textlength(title,font=ft),y),'.',ft,PINK)
         y+=int(tsize*1.1)+int(tsize*0.12)
         for ln in lines: put((x,y),ln,fp,FG); y+=lh
-        im.save(f'../screenshots/ios/en-US/{i}_{dev}_{name}.png')
+        out='../screenshots/mac/en-US' if mac else '../screenshots/ios/en-US'; os.makedirs(out,exist_ok=True)
+        im.save(f'{out}/{i}_{dev}_{name}.png')
 names=[s[0] for s in shots]
-for dev in ['iphone69','ipad13']:
-    ims=[Image.open(f'../screenshots/ios/en-US/{i}_{dev}_{n}.png') for i,n in enumerate(names,1)]
+for dev in DEVS:
+    ims=[Image.open(f"../screenshots/{'mac' if dev=='mac' else 'ios'}/en-US/{i}_{dev}_{n}.png") for i,n in enumerate(names,1)]
     h=900; ims=[im.resize((int(im.width*h/im.height),h),Image.LANCZOS) for im in ims]
     s=Image.new('RGB',(sum(i.width for i in ims)+10*len(ims)+10,h+20),(120,120,120)); x=10
     for im in ims: s.paste(im,(x,10)); x+=im.width+10

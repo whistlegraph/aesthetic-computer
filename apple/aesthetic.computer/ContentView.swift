@@ -1318,7 +1318,9 @@ final class ClaudeIn {
                     }
                 }, "computer.aesthetic.frame-agent" as CFString, nil, .deliverImmediately)
         }
+        #if !AC_STORE // (The Mac App Store build has no door: its sandbox may not listen or write the card. Mac-Store.entitlements.)
         if listener == nil { listen() }
+        #endif
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.keepSession() }
             keepSession()

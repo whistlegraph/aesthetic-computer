@@ -7,10 +7,12 @@ import puppeteer from "/home/jas/aesthetic-computer/node_modules/puppeteer/lib/e
 import { mkdirSync } from "node:fs";
 const OUT = process.argv[2] || "out"; mkdirSync(OUT, { recursive: true });
 const only = process.argv[3] ? process.argv[3].split(",") : null;
+// DEVICES=mac renders the Mac App Store size alone (2880×1800, a desktop pointer, no touch).
 const DEVICES = [
-  { name: "iphone69", width: 440, height: 956, deviceScaleFactor: 3 },
-  { name: "ipad13", width: 1032, height: 1376, deviceScaleFactor: 2 },
-];
+  { name: "iphone69", width: 440, height: 956, deviceScaleFactor: 3, isMobile: true },
+  { name: "ipad13", width: 1032, height: 1376, deviceScaleFactor: 2, isMobile: true },
+  { name: "mac", width: 1440, height: 900, deviceScaleFactor: 2, isMobile: false },
+].filter((d) => (process.env.DEVICES ? process.env.DEVICES.split(",").includes(d.name) : d.name !== "mac"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const drag = async (page, pts) => {
   await page.mouse.move(pts[0][0], pts[0][1]); await sleep(300); await page.mouse.down(); await sleep(400);
@@ -72,7 +74,7 @@ const browser = await puppeteer.launch({
 for (const d of DEVICES) for (const [name, run] of Object.entries(SHOTS)) {
   if (only && !only.includes(name)) continue;
   const ctx = await browser.createBrowserContext(); const page = await ctx.newPage();
-  await page.setViewport({ width: d.width, height: d.height, deviceScaleFactor: d.deviceScaleFactor, isMobile: true, hasTouch: false });
+  await page.setViewport({ width: d.width, height: d.height, deviceScaleFactor: d.deviceScaleFactor, isMobile: d.isMobile, hasTouch: false });
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
   try { await run(page, d); await page.screenshot({ path: `${OUT}/${d.name}_${name}.png` }); console.log("ok", d.name, name); }
   catch (e) { console.log("FAIL", d.name, name, e.message); }

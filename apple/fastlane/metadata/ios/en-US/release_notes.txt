@@ -1,1 +1,3 @@
-New store screenshots and description.
+Notifications show their picture. A chat alert carries the painting, KidLisp still or clip it is about, and a tap opens it. Alerts from one room stack together, and a laklok alert opens laklok.
+
+Sharing a Rax tape opens the system share sheet.
