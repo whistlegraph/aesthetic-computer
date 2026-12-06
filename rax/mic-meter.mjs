@@ -7,6 +7,11 @@ const captions = (on) => { try { window.webkit?.messageHandlers?.acCaptions?.pos
 // with audio capture". The meter asks for play-and-record while it listens and gives playback back
 // when it stops (2026-11-30).
 const audioSession = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
+// 🪟 One window of the Mac app listens for all of them (2026-12-05): each one open used to hold its own
+// stream, and macOS ran its voice processing for every one. The windows queue for a lock (Web Locks,
+// shared by an origin's pages); the one that has it listens and tells the rest its level, and when it
+// closes or is hidden the next takes over.
+const SHARED = 'rax-mic';
 const RETRY = [1000, 2000, 4000, 8000]; // 🔁 a mic that drops or will not open is asked again, more slowly each time
 
 export class MicMeter {
@@ -49,10 +54,24 @@ export class MicMeter {
     else { this.talk(false); this.stop(); }
   }
 
-  async start() {
+  start() {
     if (!this.enabled || !this.visible || this.session) return;
-    const session = this.session = { level: 0, ceiling: -30, next: 0 };
+    const session = this.session = { level: 0, ceiling: -30, next: 0, sent: -1, sentAt: 0 };
+    if (!globalThis.navigator?.locks?.request || typeof BroadcastChannel !== 'function') return this.listen(session);
+    if (!this.channel) {
+      this.channel = new BroadcastChannel(SHARED);
+      this.channel.onmessage = ({ data }) => { this.heard = { level: Math.min(8, Math.max(0, data?.level | 0)), at: performance.now() }; };
+    }
+    session.waiting = new AbortController();
+    navigator.locks.request(SHARED, { signal: session.waiting.signal }, () => {
+      if (this.session !== session) return;
+      return new Promise((release) => { session.release = release; void this.listen(session); }); // (held until `stop`)
+    }).catch(() => {});
+  }
+
+  async listen(session) {
     this.hint = 'mic waiting';
+    session.listening = true;
     try {
       audioSession('play-and-record');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -90,6 +109,8 @@ export class MicMeter {
 
   read(now) {
     const session = this.session;
+    // (Another window has the mic: its level, while it is still being told.)
+    if (session && !session.listening) return this.heard && performance.now() - this.heard.at < 500 ? this.heard.level : 0;
     if (!session?.source) return 0;
     if (now >= session.next) {
       session.next = now + 40;
@@ -99,6 +120,10 @@ export class MicMeter {
       const db = 10 * Math.log10(Math.max(1e-12, power / session.samples.length));
       session.ceiling = Math.max(-32, Math.min(-12, Math.max(db, session.ceiling - 0.04)));
       session.level = Math.min(8, Math.max(0, Math.ceil(8 * (db + 62) / (session.ceiling + 62))));
+      if (this.channel && (session.level !== session.sent || now - session.sentAt > 200)) {
+        session.sent = session.level; session.sentAt = now;
+        try { this.channel.postMessage({ level: session.level }); } catch {}
+      }
     }
     return session.level;
   }
@@ -107,7 +132,9 @@ export class MicMeter {
     const session = this.session;
     this.session = null;
     if (!this.visible || !this.enabled) clearTimeout(this.retryTimer);
-    if (session) audioSession('playback');
+    session?.waiting?.abort();
+    session?.release?.();
+    if (session?.listening) audioSession('playback');
     session?.source?.disconnect();
     session?.analyser?.disconnect();
     if (session?.context) void session.context.close().catch(() => {});

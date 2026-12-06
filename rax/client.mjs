@@ -987,6 +987,7 @@ const prompt = new Prompt();
 const chat = new Prompt();
 const CHAT_MAX = 140, CHAT_SHOWN_MS = 14000;
 let chatLog = []; // { at, handle, name, colors, text }
+const SEAT_NOTICE_MS = 12000; let seatIdleAt = null, seatIdleForced = false; // 🪑 when the room last let this screen's idle seat go
 // 💬 partition-chat (partition-chat.mjs): in a partition with a chat, AC's room is heard in this buffer, and this page's own lines are said there too, as its own handle.
 const partChat = partitionChat({ token: () => (accountExpected() ? accountToken() : null),
   heard: (line) => { chatLog = [...chatLog, { at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text: line.text.slice(0, CHAT_MAX) }].slice(-8); sfx.ringMove(8); } });
@@ -1198,6 +1199,7 @@ let padRemembered = keptHands() === 'pad';
 const keepHands = (hands) => { padRemembered = hands === 'pad'; try { if (keptHands() !== hands) localStorage.setItem('rax-hands', hands); } catch {} };
 let pointerSource = padRemembered ? 'pad' : touch.active ? 'touch' : 'mouse';
 if (padRemembered) touch.active = false;
+const PAD_MEMORY_MS = 6000; let padSeenAt = null;
 const controlMode = () => pointerSource === 'pad' ? 'pad' : touch.active ? 'touch' : 'keys';
 function useControls(source) {
   if (pointerSource === source) return;
@@ -1223,13 +1225,38 @@ for (const type of ['pointerdown', 'pointermove']) {
   });
 }
 const playVitals = (beat, inhale, bpm) => sfx.vitals(beat, inhale, bpm);
-const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden, clock: () => Date.now() + (clockOffset || 0) });
+// 🪟 One window sounds (2026-12-05, @jeffrey: "resource sharing across multiple windows"): with four of the Mac app's open on one room, each ran the whole of the room's sound and the room was heard four times over. The windows of one origin share a lock (Web Locks); the one last focused takes it from whichever has it, and the rest are quiet with their sound's clock stopped. One that closes hands it to the next in line. (`?sound=all` or no Web Locks: every window sounds, as before.)
+let soundsHere = true, soundTurn = 0, soundQueued = null;
+function soundLost() {
+  soundsHere = false;
+  sfx.quiet();
+  sfx.audio?.suspend?.().catch(() => {});
+}
+function holdSound(take) {
+  if (take && soundsHere && soundTurn) return; // (already this window's)
+  const turn = ++soundTurn;
+  soundQueued?.abort();
+  soundQueued = take ? null : new AbortController();
+  navigator.locks.request('rax-sound', take ? { steal: true } : { signal: soundQueued.signal }, () => {
+    if (turn !== soundTurn) return;
+    soundQueued = null;
+    soundsHere = true;
+    if (sfx.audio && sfx.audio.state === 'suspended' && sheetOpen && !document.hidden) sfx.audio.resume().catch(() => {});
+    return new Promise(() => {}); // (kept until another window takes it, or this one closes)
+  }).catch(() => { if (turn === soundTurn) { soundLost(); holdSound(false); } }); // (taken by a window that was focused: wait in line for it back)
+}
+const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden && soundsHere, clock: () => Date.now() + (clockOffset || 0) });
+if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
+  soundsHere = false;
+  holdSound(document.hasFocus());
+  for (const type of ['focus', 'pointerdown', 'keydown']) addEventListener(type, () => holdSound(true), true);
+}
 // 🗣️ The game's calls, spoken in @jeffrey's own voice (voice.mjs): each goal is said once as it comes up, on the beat of the room's clock, and the last five seconds before a bell are counted on their seconds.
 // 🔇 No spoken lines (2026-11-29, @jeffrey: "can we remove the jeffrey utterances … altogether other than the scream"): the voice is a quiet one with the same calls, so the goal is shown and nothing is said, and no caller's picture comes up. The fall's scream is sfx.mjs's own and stays. (createVoice, voice.mjs, is there to put back.)
 const voice = { goal: (goal) => goal, say() {}, saying: () => null, drop() {}, warm: async () => {}, has: () => false, load: async () => null };
 const notepatScreen = createNotepatScreen({
   at: kioskPlan('lobby').find(p => p.id === 'yard-notepat'), sfx,
-  audible: () => room === 'lobby' && sheetOpen && !document.hidden,
+  audible: () => room === 'lobby' && sheetOpen && !document.hidden && soundsHere,
   clock: () => Date.now() + (clockOffset || 0) + (connection.rtt || 0) / 2, send: message => send(message),
 });
 // 🍎 AC's native app starts a page's sound itself once the page has booted (it may play with no gesture), by the word AC's own pages answer to. Standing alone, rax answers to it too, so its sound comes back after the app loads it afresh. (Under the prompt the prompt's page has the word.)
@@ -2297,6 +2324,8 @@ if (hosted) void peekRoom();
 const raxDebug = query.has('debug');
 if (raxDebug) window.raxSfx = sfx; // (?debug: the sounds, for a test to stop their clock and see it start again)
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
+if (raxDebug) window.raxSound = () => soundsHere; // (?debug: is this the window that sounds)
+if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
 if (query.has('debug'))
   window.raxDebug = () => ({
     gyro: gyro.status(),
@@ -2692,7 +2721,7 @@ function connect(adopt = null) {
       if (!reducedMotion.matches) timeWarpAt = messageAt;
     }
     if (data.type === 'seat-idle') {
-      chatLog = [...chatLog, { at: performance.now(), name:'rax', seat:-1, text:'Seat released after 3 idle minutes. Press P to return.' }].slice(-8);
+      seatIdleAt = performance.now(); // (said on its own plate at the foot of the screen: view.mjs seatNotice)
     }
     if (data.type === 'welcome' || data.type === 'role') {
       lastStamp = undefined;
@@ -5921,6 +5950,9 @@ function step(now, xr) {
   const connectedPads = readGamepads(padBrowser());
   updateSplit(connectedPads, room);
   const pads = playerPads(connectedPads);
+  // 🎮 A pad remembered from before the reload (rax-hands) counts only while one may still show itself: a browser hides a pad until it is pressed. With none there after PAD_MEMORY_MS the keys' words are shown, and a pad pressed later takes them back (2026-12-05, @jeffrey: "the hold start to prompt if controller isnt connect shouldnt be there").
+  if (pads.length) padSeenAt = now;
+  else if (pointerSource === 'pad' && !ff1Player && now - (padSeenAt ?? 0) > PAD_MEMORY_MS) useControls('mouse');
   // A controller should just work: if it's touched while the game is in the
   // background, ask the rig to bring the game to the front.
   if (!document.hasFocus() && window.raxRig?.claimFocus && now - claimedAt > 1000) {
@@ -7491,7 +7523,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,

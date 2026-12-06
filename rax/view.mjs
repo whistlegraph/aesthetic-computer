@@ -3661,7 +3661,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
+    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, seatNotice = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -7919,7 +7919,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : freeCursor ? '{esc} to prompt' : '{esc} to tap', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
       const sameLine = hintOffset + hintW <= (belowClock ? W - 2 * safeX : available);
-      const h = (hintW && !sameLine ? 2 : 1) * 10 * unit;
+      const wrapGap = hintW && !sameLine ? 3 * unit : 0; // (the hint on a row of its own stands clear of the place's numbers)
+      const h = (hintW && !sameLine ? 2 : 1) * 10 * unit + wrapGap;
       cornerRows = (h + belowClock) / (10 * unit);
       const buttonW = sameLine && hintW ? hintOffset + hintW : Math.max(labelW, hintW);
       cornerRect = { x: safeX, y: safeY + belowClock, w: input === 'touch' ? Math.max(buttonW, 44 * pixel - safeX) : buttonW,
@@ -7929,7 +7930,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const top = y - belowClock;
         drawSpans({ rect, text, small }, label, left + labelW / 2, top, unit, { shadow: INK, tiny: compact });
         if (hintW) drawSpans({ rect, text, small }, hint, left + (sameLine ? hintOffset : 0) + hintW / 2,
-          sameLine ? top : top - 10 * unit, unit, { shadow: INK, tiny: true });
+          sameLine ? top : top - 10 * unit - wrapGap, unit, { shadow: INK, tiny: true });
       });
       hudOverlay('prompt-button', m, W, H);
     }
@@ -8067,6 +8068,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const at = hudPack.reserve('now-playing', 'bc', spanWidthOf(spans, unit) + 2 * unit, 9 * unit), base = layoutHeight / 2 - at.y - at.h;
       const m = model(({ rect: worldRect, text, small }) => drawSpans({ rect: flip(worldRect), text, small }, spans, at.x + at.w / 2 - layoutWidth / 2, base + Math.round(nowPlaying.out * 6) * unit, unit, { shadow: INK }));
       hudOverlay('now-playing', m, W, H);
+    }
+    // 🪑 The seat let go after three idle minutes (room.mjs expireIdleSeats): said once on a small badge in the middle of the picture, a little over the crosshair, with the key that takes it back under it. It was a line of chat from "rax" up the left side (2026-12-05, @jeffrey: "i dont like rax seat released message formatting or placement or design", "more front and center", "a border and border radius").
+    if (seatNotice && !bare && !xr && !radial && seatNotice.out < 1) {
+      const { unit } = hud, pad = 5 * unit;
+      const back = input === 'pad' ? '[L3] return' : input === 'touch' ? '' : '{p} return';
+      const title = [{ text: 'seat released', color: 0xffdb99 }];
+      const under = [{ text: 'idle 3 min' + (back ? '   ' : ''), color: THEME.dim }, ...(back ? hintSpans(back, PAPER) : [])];
+      const w = Math.ceil(Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit)) / unit) * unit + 2 * pad, h = 28 * unit;
+      const at = { x: Math.round((W - w) / 2), y: Math.round(H * 0.36 - h / 2), w, h };
+      hudPack.claim('seat-notice', at);
+      const rise = Math.round(seatNotice.out * 6) * unit, left = at.x - W / 2, top = H / 2 - at.y + rise, see = 1 - seatNotice.out;
+      // (A row of the badge, `row` units down from its top: how far its rounded corner stands in from the side.)
+      const rows = h / unit, corner = (row, round, of = rows) => { const k = Math.min(row, of - 1 - row); return k < round.length ? round[k] : 0; };
+      const OUTER = [3, 2, 1], INNER = [2, 1];
+      projector.overlay(model(({ rect: worldRect }) => {
+        const rect = flip(worldRect);
+        for (let row = 1; row < rows - 1; row++) { const inset = (1 + (corner(row - 1, INNER, rows - 2))) * unit; rect(left + inset, top - (row + 1) * unit, .000004, w - 2 * inset, unit, 0x1c1718); }
+      }), W, H, true, see);
+      projector.overlay(model(({ rect: worldRect, text, small }) => {
+        const rect = flip(worldRect), pen = { rect, text, small }, cx = at.x + at.w / 2 - layoutWidth / 2;
+        // The border: each row's outer span less its inner one.
+        for (let row = 0; row < rows; row++) {
+          const out = corner(row, OUTER) * unit, y = top - (row + 1) * unit;
+          const inn = row === 0 || row === rows - 1 ? null : (1 + corner(row - 1, INNER, rows - 2)) * unit;
+          if (inn === null) rect(left + out, y, .000003, w - 2 * out, unit, 0xb98f5a);
+          else { rect(left + out, y, .000003, inn - out, unit, 0xb98f5a); rect(left + w - inn, y, .000003, inn - out, unit, 0xb98f5a); }
+        }
+        drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: INK });
+        drawSpans(pen, under, cx, top - 16 * unit, unit, { shadow: INK, tiny: true });
+      }), W, H, false, see);
     }
     // Brief optical streak across the shooter's own view of the muzzle.
     if (muzzleGlint) {
