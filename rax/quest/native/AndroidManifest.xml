@@ -14,6 +14,10 @@
   <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
   <uses-feature android:glEsVersion="0x00030000" android:required="true" />
   <uses-feature android:name="com.oculus.feature.PASSTHROUGH" android:required="true" />
+  <!-- No boundary (2026-12-05, @jeffrey: "i dont like working wiht boundaries on"): the room is the real one,
+       seen through, so the headset draws no boundary in this app. The system's own boundary setting stays on:
+       with it switched off in the developer settings the headset gives no passthrough to anything. -->
+  <uses-feature android:name="com.oculus.feature.BOUNDARYLESS_APP" android:required="true" />
   <uses-permission android:name="com.oculus.permission.HAND_TRACKING" />
   <uses-feature android:name="oculus.software.handtracking" android:required="true" />
   <queries>

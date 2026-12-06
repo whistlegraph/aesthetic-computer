@@ -4032,7 +4032,9 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!locked() && view.pairHit(e.offsetX, e.offsetY)) return; // Activate on click for both mouse and touch.
   const sight = e.pointerType === 'mouse' && freeSight();
   if (overSight(sight, e.offsetX, e.offsetY)) {
-    sightDrag = { id: e.pointerId, startX: e.offsetX, startY: e.offsetY, moved: false, dx: sight.x - e.offsetX, dy: sight.y - e.offsetY };
+    // (Taken hold of, the sight comes under the pointer: it was held by wherever in its fifteen pixels the press fell, so the page's cursor stood beside it through the drag and it came back a jump away, 2026-12-05.)
+    sightDrag = { id: e.pointerId, startX: e.offsetX, startY: e.offsetY, moved: false, dx: 0, dy: 0 };
+    sightX = clamp(e.offsetX / canvas.clientWidth, 0, 1); sightY = clamp(e.offsetY / canvas.clientHeight, 0, 1);
     e.preventDefault(); captureFinger(e.pointerId);
     if (lockOn) selectTarget(null);
     tapShot = tapWalk = null;
@@ -4159,6 +4161,7 @@ canvas.addEventListener('pointerup', (e) => {
       if (ray) {
         // 🎯 (2026-12-03, @jeffrey: "when double clicking can the cursor animate not jump"): the look eases onto where the sight was, and the sight glides in to the middle with it.
         lockGlide = { y0: yaw, p0: pitch, y1: (Math.atan2(ray.x, ray.z) * 180 / Math.PI + 360) % 360, p1: clamp(Math.asin(clamp(ray.y, -1, 1)) * 180 / Math.PI, -85, 85), sx: tap.x, sy: tap.y, at: performance.now() };
+        tapWalk = tapShot = null; // (the first click of the two ordered a walk or a shot there: locking in takes it back)
         canvas.focus();
         void capture(true);
       }
@@ -4241,6 +4244,13 @@ document.addEventListener('pointerlockchange', () => {
   }
   // 🪟 A lock lost to ⌘-Tab, another tab or another window is not Escape (2026-12-03, @jeffrey: "when tabbing in and out our mouse cursor doesnt snap"). The page can still say it has focus as the lock ends (the Mac app lets go on resigning active, before WebKit tells the page), and read as Escape it went to the free cursor with Escape's flash and note, or asked for the lock again and the app froze the pointer over the app just switched to. So what the unlock meant is decided a moment later, once focus has settled: gone away, nothing, and the click that comes back takes the mouse again.
   const at = performance.now();
+  // 🖱️ The Mac app holds the mouse in the middle of the page and lets it go there (PointerLock.lock), and sends the page no pointer moves while it holds it: so the page's own cursor came back where the mouse was before it was taken, or not at all, until the mouse next moved (2026-12-05, @jeffrey: "the svg cursor / crosshair disappears").
+  if (appHoldsMouse) {
+    const r = canvas.getBoundingClientRect();
+    pointerAt = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    mouseAt = { x: r.width / 2, y: r.height / 2, at };
+    if (pagePointerOn) positionPagePointer();
+  }
   setTimeout(() => { if (!locked() && document.hasFocus() && !document.hidden) unlocked(at); }, 100);
 });
 let firstLockedMove = false;
@@ -4276,7 +4286,7 @@ function leaveMouseCanvas() {
 }
 canvas.addEventListener('pointerleave', leaveMouseCanvas);
 window.addEventListener('blur', leaveMouseCanvas);
-document.addEventListener('pointerlockchange', clearMouseHover);
+document.addEventListener('pointerlockchange', () => { if (locked() || !appHoldsMouse) clearMouseHover(); }); // (let go by the Mac app the mouse is in the middle, said above)
 document.addEventListener('mousemove', (e) => {
   if (locked() && (e.movementX || e.movementY)) useControls('mouse');
   if (e.movementX || e.movementY) inputAt = performance.now(); // (a hand on the mouse: not idle)

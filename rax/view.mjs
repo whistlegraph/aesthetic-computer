@@ -370,7 +370,7 @@ import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerL
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
 import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
-import { smallWidth, textInkWidth, textIconTop } from './paint.mjs';
+import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
 import { PARTITIONS, partition } from './partitions.mjs';
@@ -6907,14 +6907,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
           let left = ownTag.x;
           if (peers.length) {
             const name = peers.length === 1 ? (peers[0].handle ? '@' + peers[0].handle : peers[0].name || 'guest') : peers.length + ' others';
-            const available = Math.max(0, Math.floor((W / 2 - hud.safeX - left) / (6 * unit)));
-            const label = ('+ ' + name).slice(0, Math.min(22, available));
+            // (Set by its ink, paint.mjs textSet: in six-column cells "+ 3 others" stood with a wide gap round the plus and the 3.)
+            let label = ('+ ' + name).slice(0, 22), set = textSet(label);
+            while (label.length > 2 && left + set.width * unit > W / 2 - hud.safeX) set = textSet(label = label.slice(0, -1));
             if (label.length > 2) {
-              const width = (label.length * 6 - 1) * unit;
-              const center = left + width / 2;
-              text(label, center + unit, ownTag.baseline - unit, 0.000002, unit, INK);
-              text(label, center, ownTag.baseline, 0, unit, PAPER);
-              left += width + 4 * unit;
+              for (const { ch, cell } of set.letters) {
+                const center = left + (cell + 2.5) * unit;
+                text(ch, center + unit, ownTag.baseline - unit, 0.000002, unit, INK);
+                text(ch, center, ownTag.baseline, 0, unit, PAPER);
+              }
+              left += set.width * unit + 4 * unit;
             }
           }
           const end = place(small, details(null, me ? bops[seat] || 0 : 0, system), left, ownTag.y);
@@ -7593,15 +7595,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const brand = (!login || pair.address) && joinBrand;
         const firstRowH = brand ? brand.h + 1 : 10;
         const checkRow = check && check !== caption && (!addressRow || check !== pair.address) ? check : null;
-        // Give each bitmap digit its native proportions and keep two clear columns after the slash.
-        const slashWidth = smallWidth('/'), addressGap = 2;
-        const digitWidth = addressRow ? smallWidth(pair.address) : 0;
-        const addressColumns = slashWidth + addressGap + digitWidth;
+        // 🔢 The address at the face's own advance, one clear column between glyphs: nothing is spread to fill the card, and no gap parts the pairs. A 1's open side takes a 4 or a 7 a column in, the only pairs of this face that close up without touching. (2026-12-05, @jeffrey: "could they be more optically centered / kerned")
         const addressUnit = unit;
-        const spareWidth = Math.max(0, metrics.size - 2 * unit - addressColumns * addressUnit);
-        const digitSpacing = Math.min(unit, Math.floor(spareWidth / 3));
-        const pairSpacing = Math.min(unit, spareWidth - 3 * digitSpacing);
-        const addressWidth = addressColumns * addressUnit + 3 * digitSpacing + pairSpacing;
+        const addressKern = i => i > 1 && addressRow[i - 1] === '1' && '47'.includes(addressRow[i]) ? 0 : 1;
+        let addressColumns = 0;
+        for (let i = 0; i < addressRow.length; i++) addressColumns += smallWidth(addressRow[i]) + (i ? addressKern(i) : 0);
+        const addressWidth = addressColumns * addressUnit;
         const addressHeight = addressRow ? Math.ceil(8 * addressUnit) + 4 * unit : 0;
         const checkLines = [];
         if (checkRow) {
@@ -7662,15 +7661,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
               let rowY = y - firstRowH * unit;
               if (addressRow) {
                 rowY -= 2 * unit;
-                let pen = Math.round(at.x + (at.w - addressWidth) / 2) - W / 2;
+                // Centred by weight, not by box: the slash is a third of a digit's ink, so it counts a column short and the digits carry the middle. A spare half pixel goes right, where the shadow already leans.
+                let pen = Math.floor(at.x + (at.w - addressWidth + addressUnit) / 2) - addressUnit - W / 2;
                 for (let i = 0; i < addressRow.length; i++) {
+                  if (i) pen += addressKern(i) * addressUnit;
                   const glyph = addressRow[i], width = smallWidth(glyph) * addressUnit;
                   const x = pen + width / 2;
                   const ink = i === 0 ? 0xff83c6 : i <= 2 ? 0x80f4cf : 0xa9dfff;
                   small(glyph, x + unit, rowY - unit, .000002, addressUnit, 0x151222);
                   small(glyph, x, rowY, 0, addressUnit, ink);
-                  pen += width + (i === 0 ? addressGap * addressUnit : addressUnit + digitSpacing);
-                  if (i === 2) pen += pairSpacing;
+                  pen += width;
                 }
                 rowY -= addressHeight - 2 * unit;
               }
@@ -8425,13 +8425,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const stamp = gunEquipped && shareReticle ? [] : null;
     let sheetAim = null;
     const sheetFlying = sheetCursor?.traveling;
-    if ((freeCursor || gunEquipped) && cursor && !cursorHover?.dragging && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
+    if ((freeCursor || gunEquipped) && cursor && !sheetFlying && !bare && scheme?.hud?.reticle !== false) {
       const x = Math.round(cursor.x * W / canvas.clientWidth - W / 2);
       const y = Math.round(H / 2 - cursor.y * H / canvas.clientHeight);
       const u = hud.unit;
       // 🎯 Under the mouse it is a thing to take hold of: its arms drawn out in gold, a bracket at each corner, and what it does said under it (drag to look, click to fire, double-click to lock in), until it is let go of.
       const hot = cursorHover, open = hot ? 2 : 0, ink = hot ? 0xffd485 : 0x00ffff;
-      const rows = hot ? [
+      const rows = hot && !hot.dragging ? [ // (in the hand it says nothing: the words are for taking hold of it)
         hintSpans('drag: look', THEME.text),
         ...(hot.gun ? [hintSpans('click: fire', THEME.text)] : []),
         hintSpans('double-click: mouse-look', THEME.text),

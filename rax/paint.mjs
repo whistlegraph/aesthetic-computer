@@ -19,6 +19,22 @@ export function textInkWidth(label, keepCase = false) {
   }
   return 0;
 }
+// 🔡 A font_1 run set by its ink: each letter's own painted columns with one clear column after, a space three wide.
+// The six-column cell leaves a narrow letter (i, l, t, +) in a wide gap, and a run of words reads unevenly spaced
+// (2026-12-05, @jeffrey: "the drone + others type is not regularly kerned either"). Returns each letter with the
+// column its cell starts at, and the run's whole width in columns.
+export function textSet(label, keepCase = false) {
+  const letters = []; let pen = 0;
+  for (const raw of label) {
+    const ch = keepCase ? raw : raw.toLowerCase();
+    const bits = (glyphRows[ch] || glyphRows[raw] || glyphRows['?']).reduce((a, b) => a | b, 0);
+    if (!bits) { pen += 3; continue; }
+    const first = 31 - Math.clz32(bits & -bits), last = 31 - Math.clz32(bits);
+    letters.push({ ch: raw, cell: pen - first });
+    pen += last - first + 2;
+  }
+  return { letters, width: Math.max(0, pen - 1) };
+}
 // font_1 draws row zero one pixel above its origin. Center a sprite on the
 // actual ink, including descenders, keeping every edge on a whole pixel.
 export function textIconTop(label, keepCase, height) {
