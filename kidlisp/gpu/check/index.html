@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8"><title>kidlisp gpu check</title><pre id="out">running…</pre>
+<script type="module">
+import { compile, WOBBLE } from "./wgsl.mjs"; // (served beside a copy of ../wgsl.mjs)
+const PROBE = `
+(later probe a b c
+  (def q (/ a b))
+  (def r (% (* a 7.3) c))
+  (def s (sqrt (- a 0.2)))
+  (+ (if (> q r) (min q 4 c) else (max r -4))
+     (clamp s 0.1 0.9) (abs b) (floor (* c 3)) (sign b) (< a c) (= b 0)
+     (pow (abs a) 1.5) (atan2 a c) (exp (- (abs b))) (tan (* a 0.3))))`;
+const N = 8192;
+const { wgsl, fns } = compile(WOBBLE + PROBE);
+const input = new Float32Array(N * 4);
+let seed = 12345; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+for (let i = 0; i < N; i++) { input[i * 4] = rnd() * 4 - 2; input[i * 4 + 1] = rnd() * 4 - 2; input[i * 4 + 2] = rnd() * 4 - 2; input[i * 4 + 3] = rnd() * 60; }
+for (let i = 0; i < 64; i++) input[i * 4 + 1] = 0; // (some divisors of zero, and equalities)
+const amount = 0.35, speed = 2.25;
+const code = `${wgsl}
+@group(0) @binding(0) var<storage, read> points: array<vec4f>;
+@group(0) @binding(1) var<storage, read_write> moved: array<vec4f>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let p = points[id.x];
+  moved[id.x] = vec4f(wobble_x(p.x, p.y, p.z, p.w, ${amount}, ${speed}), wobble_y(p.x, p.y, p.z, p.w, ${amount}, ${speed}), wobble_z(p.x, p.y, p.z, p.w, ${amount}, ${speed}), probe(p.x, p.y, p.z));
+}`;
+try {
+  const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice();
+  const info = adapter.info || {};
+  device.pushErrorScope("validation");
+  const module = device.createShaderModule({ code });
+  const messages = (await module.getCompilationInfo()).messages.map(m => `${m.type} ${m.lineNum}: ${m.message}`);
+  const pipeline = device.createComputePipeline({ layout: "auto", compute: { module, entryPoint: "main" } });
+  const a = device.createBuffer({ size: input.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  const b = device.createBuffer({ size: input.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  const back = device.createBuffer({ size: input.byteLength, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(a, 0, input);
+  const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: a } }, { binding: 1, resource: { buffer: b } }] });
+  const t0 = performance.now();
+  const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
+  pass.setPipeline(pipeline); pass.setBindGroup(0, group); pass.dispatchWorkgroups(N / 64); pass.end();
+  encoder.copyBufferToBuffer(b, 0, back, 0, input.byteLength);
+  device.queue.submit([encoder.finish()]);
+  await back.mapAsync(GPUMapMode.READ);
+  const gpuMs = performance.now() - t0;
+  const error = await device.popErrorScope();
+  const got = new Float32Array(back.getMappedRange().slice(0));
+  const names = ["wobble_x", "wobble_y", "wobble_z", "probe"], worst = [0, 0, 0, 0], worstAt = [null, null, null, null];
+  const t1 = performance.now();
+  for (let i = 0; i < N; i++) {
+    const [x, y, z, t] = input.subarray(i * 4, i * 4 + 4);
+    const want = [fns["wobble_x"](x, y, z, t, amount, speed), fns["wobble_y"](x, y, z, t, amount, speed), fns["wobble_z"](x, y, z, t, amount, speed), fns.probe(x, y, z)];
+    for (let k = 0; k < 4; k++) { const d = Math.abs(want[k] - got[i * 4 + k]); if (!(d <= worst[k])) { worst[k] = d; worstAt[k] = { in: [x, y, z, t], js: want[k], gpu: got[i * 4 + k] }; } }
+  }
+  const cpuMs = performance.now() - t1;
+  window.result = { ok: true, adapter: [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(" "), inputs: N, worst: Object.fromEntries(names.map((n, k) => [n, worst[k]])), worstProbe: worstAt[3], gpuMs: +gpuMs.toFixed(2), cpuMs: +cpuMs.toFixed(2), messages, error: error?.message || null, wgsl: code };
+} catch (e) { window.result = { ok: false, error: String(e?.stack || e), wgsl: code }; }
+document.querySelector("#out").textContent = JSON.stringify(window.result, null, 2);
+</script>
