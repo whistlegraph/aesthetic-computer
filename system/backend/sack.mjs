@@ -12,6 +12,27 @@ export const PART_BYTES = 16 * 1024 * 1024; // multipart piece size
 export const FILES_PER_DROP = 200;
 export const PENDING_MS = 24 * 60 * 60 * 1000; // an unfinished upload holds its space this long
 
+// Grants live on the authenticated account's @handles document. A handle
+// rename keeps its grant. A new owner of the old spelling starts fresh.
+export async function sackLimits(db, user) {
+  const account = await db.collection("@handles").findOne({ _id: user }, { projection: { sackLimits: 1 } });
+  const grant = account?.sackLimits;
+  const granted = (value, fallback) => Number.isSafeInteger(value) ? Math.max(value, fallback) : fallback;
+  const limit = granted(grant?.limit, HANDLE_LIMIT);
+  let fileLimit = granted(grant?.fileLimit, FILE_LIMIT);
+  if (fileLimit < 10 * GB) {
+    const exists = { projection: { _id: 1 } };
+    const visitor = await db.collection("laklok-themes").findOne({ _id: user }, exists)
+      || await db.collection("chat-clock").findOne({ user, deleted: { $ne: true } }, exists)
+      || await db.collection("account-activity").findOne({
+        user, tenant: "aesthetic", piece: { $in: ["laklok", "laer-klokken", "laklok-vector"] },
+        action: { $in: ["piece_opened", "laklok_visible_minute"] },
+      }, exists);
+    if (visitor) fileLimit = 10 * GB;
+  }
+  return { fileLimit: Math.min(fileLimit, limit), limit };
+}
+
 // A dropped file's name, safe to keep and to put in a zip: no folders, no
 // control characters, never empty, never a dot-path.
 export function cleanName(name) {
@@ -43,14 +64,14 @@ export const showsInline = (type) =>
   /^(audio|video)\//.test(type) || ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(type);
 
 // Validate a drop into [{ name, bytes, type }]. Throws a message fit for a 400.
-export function parseDrop(files, taken = new Set()) {
+export function parseDrop(files, taken = new Set(), fileLimit = FILE_LIMIT) {
   if (!Array.isArray(files) || files.length === 0) throw new Error("Drop at least one file.");
   if (files.length > FILES_PER_DROP) throw new Error(`At most ${FILES_PER_DROP} files a drop.`);
   const names = new Set(taken);
   return files.map((file) => {
     const bytes = Number(file?.bytes);
     if (!Number.isInteger(bytes) || bytes < 1) throw new Error("Every file needs a size above zero.");
-    if (bytes > FILE_LIMIT) throw new Error(`${cleanName(file?.name)} is over the 2 GB a file may be.`);
+    if (bytes > fileLimit) throw new Error(`${cleanName(file?.name)} is over the ${fileLimit / GB} GB a file may be.`);
     const name = uniqueName(cleanName(file?.name), names);
     names.add(name);
     return { name, bytes, type: cleanType(file?.type) };
@@ -78,9 +99,18 @@ export async function storageFor(db, user, now = Date.now()) {
 
 export const partCount = (bytes) => Math.max(1, Math.ceil(bytes / PART_BYTES));
 
+function zip64Extra(values) {
+  if (!values.length) return Buffer.alloc(0);
+  const extra = Buffer.alloc(4 + values.length * 8);
+  extra.writeUInt16LE(1, 0);
+  extra.writeUInt16LE(values.length * 8, 2);
+  values.forEach((value, i) => extra.writeBigUInt64LE(BigInt(value), 4 + i * 8));
+  return extra;
+}
+
 // 📦 A stored (uncompressed) zip, written as it is read so a sack of any size
-// streams through without being held. `entries` is [{ name, open }] where
-// open() returns an async iterable of Buffers. Offsets past 4 GB use zip64.
+// streams through without being held. Each entry supplies its name, stored
+// byte count, and open() stream. Large entries and offsets use ZIP64.
 export async function* zipStream(entries, when = new Date()) {
   const time = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
   const date = ((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
@@ -92,16 +122,27 @@ export async function* zipStream(entries, when = new Date()) {
   for (const entry of entries) {
     const name = Buffer.from(entry.name, "utf8");
     const at = offset;
+    const large = entry.bytes >= U32;
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(large ? 45 : 20, 4);
     local.writeUInt16LE(FLAGS, 6);
     local.writeUInt16LE(0, 8); // stored
     local.writeUInt16LE(time, 10);
     local.writeUInt16LE(date, 12);
     local.writeUInt16LE(name.length, 26);
+    if (large) {
+      local.writeUInt32LE(U32, 18);
+      local.writeUInt32LE(U32, 22);
+      local.writeUInt16LE(20, 28);
+    }
     yield local; yield name;
     offset += 30 + name.length;
+    if (large) {
+      const extra = zip64Extra([entry.bytes, entry.bytes]);
+      yield extra;
+      offset += extra.length;
+    }
 
     let crc = 0, size = 0;
     for await (const chunk of entry.open()) {
@@ -109,45 +150,47 @@ export async function* zipStream(entries, when = new Date()) {
       size += chunk.length;
       yield chunk;
     }
-    if (size > U32) throw new Error(`${entry.name} is too large to zip.`);
+    if (!large && size >= U32) throw new Error(`${entry.name} is too large to zip.`);
     offset += size;
 
-    const after = Buffer.alloc(16);
+    const after = Buffer.alloc(large ? 24 : 16);
     after.writeUInt32LE(0x08074b50, 0);
     after.writeUInt32LE(crc, 4);
-    after.writeUInt32LE(size, 8);
-    after.writeUInt32LE(size, 12);
+    if (large) {
+      after.writeBigUInt64LE(BigInt(size), 8);
+      after.writeBigUInt64LE(BigInt(size), 16);
+    } else {
+      after.writeUInt32LE(size, 8);
+      after.writeUInt32LE(size, 12);
+    }
     yield after;
-    offset += 16;
-    central.push({ name, crc, size, at });
+    offset += after.length;
+    central.push({ name, crc, size, at, large });
   }
 
   const centralAt = offset;
-  for (const { name, crc, size, at } of central) {
+  for (const { name, crc, size, at, large } of central) {
     const far = at >= U32;
+    const extra = zip64Extra([...(large ? [size, size] : []), ...(far ? [at] : [])]);
     const head = Buffer.alloc(46);
     head.writeUInt32LE(0x02014b50, 0);
     head.writeUInt16LE(45, 4);
-    head.writeUInt16LE(far ? 45 : 20, 6);
+    head.writeUInt16LE(large || far ? 45 : 20, 6);
     head.writeUInt16LE(FLAGS, 8);
     head.writeUInt16LE(0, 10);
     head.writeUInt16LE(time, 12);
     head.writeUInt16LE(date, 14);
     head.writeUInt32LE(crc, 16);
-    head.writeUInt32LE(size, 20);
-    head.writeUInt32LE(size, 24);
+    head.writeUInt32LE(large ? U32 : size, 20);
+    head.writeUInt32LE(large ? U32 : size, 24);
     head.writeUInt16LE(name.length, 28);
-    head.writeUInt16LE(far ? 12 : 0, 30);
+    head.writeUInt16LE(extra.length, 30);
     head.writeUInt32LE(far ? U32 : at, 42);
     yield head; yield name;
     offset += 46 + name.length;
-    if (far) {
-      const extra = Buffer.alloc(12);
-      extra.writeUInt16LE(0x0001, 0);
-      extra.writeUInt16LE(8, 2);
-      extra.writeBigUInt64LE(BigInt(at), 4);
+    if (extra.length) {
       yield extra;
-      offset += 12;
+      offset += extra.length;
     }
   }
   const centralSize = offset - centralAt;

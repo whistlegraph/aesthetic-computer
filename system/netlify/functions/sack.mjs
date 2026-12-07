@@ -6,7 +6,7 @@
 // GET    ?code=X                 → { sack }                      (public)
 // GET    ?code=X&file=ID[&inline=1] → 302 to the file              (public)
 // GET    ?code=X&zip=1           → the whole sack as a .zip       (public)
-// GET                            → { handle, used, limit, sacks } (yours)
+// GET                            → { handle, used, limit, fileLimit, sacks } (yours)
 // POST   { action: "begin", code?, name?, files: [{ name, bytes, type }] }
 //          → { code, partBytes, uploads: [{ id, name, parts: [url] }] }
 // PUT    each part (partBytes long, the last one shorter) to its url, in order.
@@ -30,7 +30,7 @@ import { connect } from "../../backend/database.mjs";
 import { respond } from "../../backend/http.mjs";
 import { generateUniqueCode } from "../../backend/generate-short-code.mjs";
 import {
-  SACKS, HANDLE_LIMIT, PART_BYTES, cleanName, parseDrop, partCount, sackBytes,
+  SACKS, sackLimits, fileCounts, PART_BYTES, cleanName, parseDrop, partCount, sackBytes,
   showsInline, storageFor, zipStream,
 } from "../../backend/sack.mjs";
 
@@ -60,15 +60,20 @@ function storage() {
     // Finish an upload from the parts storage itself holds, so the browser
     // never has to read an ETag back across origins.
     complete: async (Key, UploadId) => {
-      const Parts = [];
-      let PartNumberMarker;
-      do {
-        const page = await send(ListPartsCommand, { Key, UploadId, PartNumberMarker });
-        for (const part of page.Parts || []) Parts.push({ ETag: part.ETag, PartNumber: part.PartNumber });
-        PartNumberMarker = page.IsTruncated ? page.NextPartNumberMarker : undefined;
-      } while (PartNumberMarker);
-      if (!Parts.length) throw new Error("nothing uploaded");
-      await send(CompleteMultipartUploadCommand, { Key, UploadId, MultipartUpload: { Parts } });
+      try {
+        const Parts = [];
+        let PartNumberMarker;
+        do {
+          const page = await send(ListPartsCommand, { Key, UploadId, PartNumberMarker });
+          for (const part of page.Parts || []) Parts.push({ ETag: part.ETag, PartNumber: part.PartNumber });
+          PartNumberMarker = page.IsTruncated ? page.NextPartNumberMarker : undefined;
+        } while (PartNumberMarker);
+        if (!Parts.length) throw new Error("nothing uploaded");
+        await send(CompleteMultipartUploadCommand, { Key, UploadId, MultipartUpload: { Parts } });
+      } catch (error) {
+        // A concurrent or retried commit may already have completed this exact key.
+        if (error.name !== "NoSuchUpload") throw error;
+      }
       return (await send(HeadObjectCommand, { Key })).ContentLength;
     },
     abort: (Key, UploadId) => send(AbortMultipartUploadCommand, { Key, UploadId }).catch(() => {}),
@@ -107,7 +112,7 @@ export function createHandler({
     return handle ? "@" + String(handle).replace(/^@/, "") : null;
   };
 
-  async function begin(store, db, user, body) {
+  async function begin(store, db, user, body, { fileLimit, limit }) {
     const sacks = db.collection(SACKS);
     let sack = null;
     if (body.code) {
@@ -115,13 +120,13 @@ export function createHandler({
       if (!sack) return reply(404, { error: "No such sack of yours." });
     }
     let drop;
-    try { drop = parseDrop(body.files, new Set((sack?.files || []).map((file) => file.name))); }
+    try { drop = parseDrop(body.files, new Set((sack?.files || []).map((file) => file.name)), fileLimit); }
     catch (error) { return reply(400, { error: error.message }); }
 
     const adding = drop.reduce((sum, file) => sum + file.bytes, 0);
     const { bytes: used } = await storageFor(db, user.sub);
-    if (used + adding > HANDLE_LIMIT)
-      return reply(413, { error: "That is more than your sack space has left.", used, limit: HANDLE_LIMIT, adding });
+    if (used + adding > limit)
+      return reply(413, { error: "That is more than your sack space has left.", used, limit, adding });
 
     const now = new Date();
     if (!sack) {
@@ -130,20 +135,37 @@ export function createHandler({
       await sacks.insertOne({ ...sack, updated: now });
     }
     const files = [], uploads = [];
-    for (const file of drop) {
-      const id = fileId(), key = `${user.sub}/sack/${sack.code}/${id}`;
-      const uploadId = await store.begin(key, file.type);
-      const parts = [];
-      for (let n = 1; n <= partCount(file.bytes); n++) parts.push(await store.partUrl(key, uploadId, n));
-      files.push({ id, ...file, key, uploadId, done: false, at: now });
-      uploads.push({ id, name: file.name, parts });
+    const owner = { user: user.sub, code: sack.code, nuked: { $ne: true } };
+    const release = async () => {
+      await Promise.all(files.map(file => store.abort(file.key, file.uploadId)));
+      await sacks.updateOne(owner, { $pull: { files: { id: { $in: files.map(file => file.id) } } } });
+    };
+    try {
+      for (const file of drop) {
+        const id = fileId(), key = `${user.sub}/sack/${sack.code}/${id}`;
+        const uploadId = await store.begin(key, file.type);
+        files.push({ id, ...file, key, uploadId, done: false, at: now });
+        const parts = [];
+        for (let n = 1; n <= partCount(file.bytes); n++) parts.push(await store.partUrl(key, uploadId, n));
+        uploads.push({ id, name: file.name, parts });
+      }
+      const reserved = await sacks.updateOne(owner, { $push: { files: { $each: files } }, $set: { updated: now } });
+      if (!reserved.matchedCount) throw new Error("Sack was removed during upload setup.");
+      // Concurrent drops can both pass the first check. Count our reservation
+      // before handing out its URLs, and release only this drop if it lost.
+      const total = (await storageFor(db, user.sub)).bytes;
+      if (total > limit) {
+        await release();
+        return reply(413, { error: "That is more than your sack space has left.", used: total - adding, limit, adding });
+      }
+    } catch (error) {
+      await release();
+      throw error;
     }
-    await sacks.updateOne({ user: user.sub, code: sack.code },
-      { $push: { files: { $each: files } }, $set: { updated: now } });
     return reply(200, { code: sack.code, partBytes: PART_BYTES, uploads });
   }
 
-  async function commit(store, db, user, body) {
+  async function commit(store, db, user, body, { fileLimit, limit }) {
     const sacks = db.collection(SACKS);
     const sack = await sacks.findOne({ user: user.sub, code: String(body.code || ""), nuked: { $ne: true } });
     if (!sack) return reply(404, { error: "No such sack of yours." });
@@ -152,23 +174,37 @@ export function createHandler({
     let { bytes: used } = await storageFor(db, user.sub);
     for (const file of sack.files) {
       if (file.done || !ids.has(file.id)) continue;
+      const reserved = fileCounts(file) ? file.bytes : 0;
+      let bytes;
       try {
-        const bytes = await store.complete(file.key, file.uploadId);
-        // The space was reserved at the declared size; charge what arrived.
-        used += bytes - file.bytes;
-        if (used > HANDLE_LIMIT) { used -= bytes; await store.remove([file.key]); throw new Error("over the limit"); }
-        Object.assign(file, { bytes, done: true, at: new Date() });
-        delete file.uploadId;
+        bytes = await store.complete(file.key, file.uploadId);
+        // A completed file must fit its own live reservation as well as the
+        // current grant. Independent commits cannot spend the same free bytes.
+        if (bytes > reserved || bytes > fileLimit || used - reserved + bytes > limit) {
+          await store.remove([file.key]);
+          throw new Error("over the limit");
+        }
       } catch (error) {
         console.warn("[sack] commit failed:", sack.code, file.id, error.message);
         await store.abort(file.key, file.uploadId);
+        await sacks.updateOne({ _id: sack._id }, { $pull: { files: { uploadId: file.uploadId } } });
+        used -= reserved;
         failed.push(file.id);
+        continue;
       }
+      const done = { ...file, bytes, done: true, at: new Date() };
+      delete done.uploadId;
+      const saved = await sacks.updateOne({ _id: sack._id, "files.uploadId": file.uploadId },
+        { $set: { "files.$": done, updated: done.at } });
+      if (!saved.matchedCount) {
+        const kept = await sacks.findOne({ _id: sack._id, "files.id": file.id, nuked: { $ne: true } });
+        if (!kept) await store.remove([file.key]);
+      }
+      used += bytes - reserved;
     }
-    sack.files = sack.files.filter((file) => !failed.includes(file.id));
-    sack.updated = new Date();
-    await sacks.updateOne({ _id: sack._id }, { $set: { files: sack.files, updated: sack.updated } });
-    return reply(200, { sack: present(sack, await handleOf(user.sub)), failed });
+    const latest = await sacks.findOne({ _id: sack._id, nuked: { $ne: true } });
+    if (!latest) return reply(404, { error: "No such sack of yours." });
+    return reply(200, { sack: present(latest, await handleOf(user.sub)), failed });
   }
 
   async function rename(db, user, body) {
@@ -193,10 +229,10 @@ export function createHandler({
       await sacks.updateOne({ _id: sack._id }, { $set: { nuked: true, files: [], updated: new Date() } });
       return reply(200, { code: sack.code, deleted: true });
     }
-    sack.files = sack.files.filter((file) => file.id !== params.file);
-    sack.updated = new Date();
-    await sacks.updateOne({ _id: sack._id }, { $set: { files: sack.files, updated: sack.updated } });
-    return reply(200, { sack: present(sack, await handleOf(user.sub)) });
+    const updated = await sacks.findOneAndUpdate({ _id: sack._id, nuked: { $ne: true } },
+      { $pull: { files: { id: params.file } }, $set: { updated: new Date() } }, { returnDocument: "after" });
+    if (!updated) return reply(404, { error: "No such sack of yours." });
+    return reply(200, { sack: present(updated, await handleOf(user.sub)) });
   }
 
   // Everything reachable by code alone.
@@ -215,7 +251,7 @@ export function createHandler({
       if (!done.length) return reply(404, { error: "This sack is empty." });
       const name = `${sack.name.replace(/\.[a-z0-9]{1,5}$/i, "")}-${sack.code}.zip`;
       // An S3 body is already an async iterable of Buffers.
-      const entries = done.map((file) => ({ name: file.name,
+      const entries = done.map((file) => ({ name: file.name, bytes: file.bytes,
         open: async function* () { yield* await store.read(file.key); } }));
       return { statusCode: 200, body: ReadableStream.from(zipStream(entries)), headers: {
         ...CORS, "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "application/zip",
@@ -247,7 +283,7 @@ export function createHandler({
         const sacks = await db.collection(SACKS).find({ user: user.sub, nuked: { $ne: true } })
           .sort({ updated: -1 }).limit(500).toArray();
         const { bytes: used } = await storageFor(db, user.sub);
-        return reply(200, { handle, used, limit: HANDLE_LIMIT, sacks: sacks.map((sack) => ({
+        return reply(200, { handle, used, ...await sackLimits(db, user.sub), sacks: sacks.map((sack) => ({
           code: sack.code, name: sack.name, when: sack.when, updated: sack.updated,
           bytes: sackBytes(sack), files: sack.files.filter((file) => file.done).length })) });
       }
@@ -259,9 +295,9 @@ export function createHandler({
       if (body.action === "begin") {
         await db.collection(SACKS).createIndex({ code: 1 }, { unique: true });
         await db.collection(SACKS).createIndex({ user: 1, updated: -1 });
-        return await begin(store, db, user, body);
+        return await begin(store, db, user, body, await sackLimits(db, user.sub));
       }
-      if (body.action === "commit") return await commit(store, db, user, body);
+      if (body.action === "commit") return await commit(store, db, user, body, await sackLimits(db, user.sub));
       if (body.action === "rename") return await rename(db, user, body);
       return reply(400, { error: "action must be begin, commit or rename." });
     } catch (error) {
