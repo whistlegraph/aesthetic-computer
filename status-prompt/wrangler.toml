@@ -3,8 +3,10 @@ main = "worker.mjs"
 compatibility_date = "2026-07-18"
 workers_dev = true
 
+# status.aesthetic.computer since 2026-12-07; it was status.prompt.ac, and
+# nothing may depend on prompt.ac now.
 routes = [
-  { pattern = "status.prompt.ac", custom_domain = true }
+  { pattern = "status.aesthetic.computer", custom_domain = true }
 ]
 
 [triggers]

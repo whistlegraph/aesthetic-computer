@@ -103,9 +103,9 @@ function render(status) {
     </article>`).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="refresh" content="60"><title>prompt.ac status</title>
+  <meta http-equiv="refresh" content="60"><title>Aesthetic Computer status</title>
   <style>html{color-scheme:dark}body{margin:0;background:#111;color:#eee;font:16px ui-monospace,monospace}main{max-width:720px;margin:8vh auto;padding:24px}h1{font-size:1.35rem}p,small{color:#999}.summary{color:${status.ok ? "#70e49b" : "#ff7a8a"}}.check{display:flex;gap:14px;align-items:center;border-top:1px solid #292929;padding:16px 4px}.lamp{width:10px;height:10px;border-radius:50%;background:#ff596e;box-shadow:0 0 14px #ff596e}.ok .lamp{background:#55df88;box-shadow:0 0 14px #55df88}a{color:inherit;text-decoration:none}.check div{display:flex;flex:1;justify-content:space-between;gap:12px}footer{margin-top:30px;color:#666;font-size:.8rem}@media(max-width:560px){.check div{display:block}.check small{display:block;margin-top:5px}}</style></head>
-  <body><main><h1>status.prompt.ac</h1><p class="summary">${status.ok ? "All watched paths are operational." : "One or more watched paths need attention."}</p>${cards}<footer>Checked ${escapeHtml(status.checkedAt)} from Cloudflare · <a href="/api/status">JSON</a></footer></main></body></html>`;
+  <body><main><h1>status.aesthetic.computer</h1><p class="summary">${status.ok ? "All watched paths are operational." : "One or more watched paths need attention."}</p>${cards}<footer>Checked ${escapeHtml(status.checkedAt)} from Cloudflare · <a href="/api/status">JSON</a></footer></main></body></html>`;
 }
 
 async function saveSnapshot(env, status) {

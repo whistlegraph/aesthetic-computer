@@ -6,7 +6,7 @@ const json = (body, init = {}) => new Response(JSON.stringify(body), {
   ...init,
 });
 
-describe("status.prompt.ac checks", () => {
+describe("status.aesthetic.computer checks", () => {
   it("covers core API, database, asset delivery, and upload signing", async () => {
     const calls = [];
     const fakeFetch = async (url) => {
