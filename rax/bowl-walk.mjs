@@ -1,0 +1,113 @@
+// 🛤️ The bowl's walkway (2026-12-06, @jeffrey: "can we put items now in little
+// pads on the edge of the bowl / in a sort of walk way around bowl edge / with
+// handrail / so they are more like powerup spots / and that way you can skate
+// and play in the bowl without grabbing power ups unnecessarily or running
+// over them"): a deck all round the outside of the lip, level with the coping,
+// a handrail on its outer side, and a low pad on it for each thing the bare
+// roof lends. One module says where it all is: the solids bodies meet
+// (world.mjs roofBoxes), where each thing lies (object-store.mjs) and what is
+// drawn (view.mjs buildArena).
+import { TOWER_TRAMPOLINE } from './trampoline.mjs';
+import { bowlHeight, BOWL_SIDES } from './skate-bowl.mjs';
+
+const half = TOWER_TRAMPOLINE.half; // (world.mjs STAGE_HALF: the round roof's radius)
+// `railAt`: the rail's circle, a hand in from the deck's edge. `cells` and `posts`: how many boxes the deck and the rail are (a ring cannot be one box).
+export const WALK = Object.freeze({ inner: half, outer: half + 2.4, y: bowlHeight(half, 0, half), thick: .22, rail: 1, railAt: half + 2.15, cells: 192, posts: 256 });
+// (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
+export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
+// What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.
+export const PAD_ITEMS = Object.freeze(['house-smg-stage', 'house-phones-1', 'house-wings-stage']);
+const TURN = Math.PI * 2, mm = n => Math.round(n * 1000) / 1000;
+// The angle is the rim's own (view.mjs buildArena): 0 north (+z), a quarter turn east.
+const at = (angle, r) => [Math.sin(angle) * r, Math.cos(angle) * r];
+export const PADS = Object.freeze(PAD_ITEMS.map((id, k) => {
+  const angle = k * TURN / PAD_ITEMS.length, [x, z] = at(angle, PAD.radius);
+  return Object.freeze({ id, angle, x: mm(x), z: mm(z), y: WALK.y + PAD.height });
+}));
+// A house thing set on its pad (`shelf` is the height it rests at and comes back to, match.mjs).
+export const onPad = o => {
+  const pad = PADS.find(p => p.id === o.id);
+  return pad ? { ...o, x: pad.x, z: pad.z, shelf: pad.y } : o;
+};
+// The top a loose thing comes to rest on at (x, z): a pad, the deck, or nothing.
+export function walkTop(x, z) {
+  const r = Math.hypot(x, z);
+  if (r < WALK.inner || r > WALK.outer) return null;
+  return PADS.some(p => Math.abs(x - p.x) <= PAD.half && Math.abs(z - p.z) <= PAD.half) ? WALK.y + PAD.height : WALK.y;
+}
+
+let solids;
+export function walkBoxes() {
+  if (solids) return solids;
+  const { inner, outer, y, thick, rail, railAt, cells, posts } = WALK, list = [];
+  const box = (walk, xMin, xMax, yMin, yMax, zMin, zMax, flags) => list.push({ type: 'box', xMin, xMax, yMin, yMax, zMin, zMax, walk, ...flags });
+  // The deck: each cell the square round a slice of the ring. It laps a hand in over the coping, which is as high,
+  // and stops short of the drawn edge, so that no square's corner is a floor out past the rail.
+  for (let k = 0; k < cells; k++) {
+    const xs = [], zs = [];
+    for (const a of [k, k + 1]) for (const r of [inner - .1, outer - .2]) { const [x, z] = at(a * TURN / cells, r); xs.push(x); zs.push(z); }
+    box('deck', Math.min(...xs), Math.max(...xs), y - thick, y, Math.min(...zs), Math.max(...zs), { platform: true });
+  }
+  // The rail: square posts shoulder to shoulder on its circle (the tower office's wall is made so). They are what a
+  // round, a bike or a head meets. A body on foot or on a board meets the circle itself (railStop).
+  const side = railAt * Math.sin(Math.PI / posts) + .02;
+  for (let k = 0; k < posts; k++) {
+    const [x, z] = at((k + .5) * TURN / posts, railAt);
+    box('rail', x - side, x + side, y, y + rail, z - side, z + side);
+  }
+  // A pad is stepped up on to, like a stair's tread.
+  for (const p of PADS) box('pad', p.x - PAD.half, p.x + PAD.half, y, p.y, p.z - PAD.half, p.z + PAD.half, { stair: true });
+  return (solids = list);
+}
+
+// A body whose height is the rail's does not cross its circle, from either side: it is put back a body's `radius`
+// short of it and keeps what speed it had along it (squares in a ring snag a body pressed against them).
+export function railStop(before, next, feet, radius) {
+  if (feet > WALK.y + WALK.rail || next.y < WALK.y) return;
+  const r = Math.hypot(next.x, next.z);
+  if (Math.abs(r - WALK.railAt) >= radius || !r) return;
+  const inside = Math.hypot(before.x, before.z) <= WALK.railAt, limit = WALK.railAt + (inside ? -radius : radius);
+  const ux = next.x / r, uz = next.z / r, out = next.vx * ux + next.vz * uz;
+  next.x = ux * limit; next.z = uz * limit;
+  if (inside ? out > 0 : out < 0) { next.vx -= out * ux; next.vz -= out * uz; }
+}
+
+// Drawn with a model's own `quad` and `tri` (paint.mjs): the deck in the rim's
+// stone, brackets under it, the rail in the coping's chrome, a lit drum a pad.
+const PAD_INKS = [0xffe066, 0x65f8f9, 0xff7a1a, 0xff78c8, 0x8ef07a];
+export function drawWalk({ quad, tri }, { stone, metal, tint }) {
+  const { inner, outer, y, thick, rail } = WALK, sides = BOWL_SIDES, low = y - thick;
+  const paved = corners => ({ texture: stone, uv: corners.map(([x, , z]) => [x / 3.2, z / 3.2]) });
+  for (let k = 0; k < sides; k++) {
+    const a = k * TURN / sides, b = (k + 1) * TURN / sides, lit = .72 + .28 * Math.cos((k + .5) * TURN / sides - 2.4);
+    const [ix0, iz0] = at(a, inner), [ix1, iz1] = at(b, inner), [ox0, oz0] = at(a, outer), [ox1, oz1] = at(b, outer);
+    const top = [[ix0, y, iz0], [ox0, y, oz0], [ox1, y, oz1], [ix1, y, iz1]];
+    quad(...top, 0xa9a59c, paved(top));
+    quad([ix0, low, iz0], [ix1, low, iz1], [ox1, low, oz1], [ox0, low, oz0], 0x4c4a47);
+    quad([ox0, low, oz0], [ox1, low, oz1], [ox1, y, oz1], [ox0, y, oz0], tint(0x827e77, lit), { texture: stone, uv: [[k / 3, 0], [(k + 1) / 3, 0], [(k + 1) / 3, .07], [k / 3, .07]] });
+    if (k % 4 === 0) tri([ix0, low, iz0], [ox0 * .985, low, oz0 * .985], [ix0, low - 1.3, iz0], tint(0x5d5a56, lit));
+  }
+  const spans = 64, r = WALK.railAt + .035, chrome = shade => tint(0xe4f1ff, shade);
+  const skin = (k, v0, v1) => ({ texture: metal, uv: [[k / 2, v0], [(k + 1) / 2, v0], [(k + 1) / 2, v1], [k / 2, v1]] });
+  for (let k = 0; k < spans; k++) {
+    const a = k * TURN / spans, b = (k + 1) * TURN / spans, bar = y + rail;
+    const [x0, z0] = at(a, r), [x1, z1] = at(b, r), [p0, q0] = at(a, r - .07), [p1, q1] = at(b, r - .07);
+    quad([p0, bar, q0], [p1, bar, q1], [x1, bar, z1], [x0, bar, z0], chrome(.94), skin(k, 0, .2));
+    quad([p0, bar - .07, q0], [p1, bar - .07, q1], [p1, bar, q1], [p0, bar, q0], chrome(.62), skin(k, .2, .4));
+    quad([x0, y + .5, z0], [x1, y + .5, z1], [x1, y + .55, z1], [x0, y + .55, z0], chrome(.7), skin(k, .4, .6));
+    // A post: two blades crossed, so it has a face from any side.
+    const [cx, cz] = at(a, r - .035), [tx, tz] = [Math.cos(a) * .035, -Math.sin(a) * .035], [nx, nz] = [Math.sin(a) * .035, Math.cos(a) * .035];
+    for (const [dx, dz, shade] of [[tx, tz, .78], [nx, nz, .5]])
+      quad([cx - dx, y, cz - dz], [cx + dx, y, cz + dz], [cx + dx, bar, cz + dz], [cx - dx, bar, cz - dz], chrome(shade), skin(k, .6, 1));
+  }
+  PADS.forEach((p, n) => {
+    const ink = PAD_INKS[n % PAD_INKS.length], facets = 12, R = PAD.half + .07, lip = p.y + .004;
+    const ring = (k, radius) => [p.x + Math.sin(k * TURN / facets) * radius, p.z + Math.cos(k * TURN / facets) * radius];
+    for (let k = 0; k < facets; k++) {
+      const [x0, z0] = ring(k, R), [x1, z1] = ring(k + 1, R), [a0, c0] = ring(k, R * .72), [a1, c1] = ring(k + 1, R * .72);
+      quad([x0, y, z0], [x1, y, z1], [x1, lip, z1], [x0, lip, z0], tint(0x2b2e36, .7 + .3 * Math.cos(k * TURN / facets - 2.4)));
+      quad([a0, lip, c0], [x0, lip, z0], [x1, lip, z1], [a1, lip, c1], 0x30343d);
+      tri([p.x, lip, p.z], [a0, lip, c0], [a1, lip, c1], [0xffffff, ink, ink]);
+    }
+  });
+}

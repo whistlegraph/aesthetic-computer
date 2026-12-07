@@ -8,6 +8,7 @@ import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { geometry, MAX_OBJECTS, MAX_VERSIONS } from './objects.mjs';
 import { STAGE, WORLD, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE, halfOf } from './world.mjs';
+import { onPad } from './bowl-walk.mjs';
 const digest = (token) => createHash('sha256').update(token).digest('hex');
 // Builds placed when the room was larger come inside the walls: the whole
 // room scales about its centre until the farthest build stands within
@@ -187,11 +188,8 @@ export class ObjectStore {
       : [];
     if (room === STAGE && BARE_STAGE) {
       const [phones] = phonesFor(room);
-      return [
-        ...wingsFor(room),
-        { ...phones, x: -2.5, z: -2.3, shelf: 0 },
-        { ...houseSmg({ id: 'house-smg-stage', x: -4, z: -2.3 }), shelf: 0 },
-      ].filter(here).concat(loan);
+      // 🛤️ (Each on its own pad on the walkway round the bowl, bowl-walk.mjs, and nothing lying in the bowl to be skated over: 2026-12-06, @jeffrey: "so they are more like powerup spots".)
+      return [...wingsFor(room), phones, houseSmg({ id: 'house-smg-stage', x: 0, z: 0 })].map(onPad).filter(here).concat(loan);
     }
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
     return this.stored(room).concat(loan,rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)

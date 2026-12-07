@@ -4,6 +4,7 @@ import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, trampolineContact } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
+import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, SKATE } from './skateboard.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
@@ -348,12 +349,16 @@ function officeRoof(half) {
     [{...common[0],towerOffice:true}, ...common.slice(1), ...towerOfficeBoxes()]);
   return officeRoofs.get(half);
 }
-const trampolineRoofs = new Map(), trainingRoofs = new Map();
+const trampolineRoofs = new Map(), trainingRoofs = new Map(), bareRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice' || scheme === TRAINING);
 let laklokRoof = null;
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
-  if (room === STAGE && BARE_STAGE) return officeRoof(half);
+  if (room === STAGE && BARE_STAGE) {
+    // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs)
+    if (!bareRoofs.has(half)) bareRoofs.set(half, slabOf(half).round ? [...officeRoof(half), ...walkBoxes()] : officeRoof(half));
+    return bareRoofs.get(half);
+  }
   if (room === STAGE) {
     if (practice === 'tower-trampoline') {
       if (!trampolineRoofs.has(half)) trampolineRoofs.set(half,[...officeRoof(half), ...stageFurnitureBoxes(practice)]);
@@ -614,7 +619,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     const reach = 1.6 + Math.hypot(player.vx || 0,player.vz || 0)*DT;
     fixed = fixed.filter(b => !b.slab && (!b.office ||
       (b.xMax >= player.x-reach && b.xMin <= player.x+reach && b.zMax >= player.z-reach && b.zMin <= player.z+reach)));
-  } else if (slab) fixed = fixed.filter((b) => !b.slab);
+  } else if (slab) {
+    // 🛤️ (Of the bowl's walkway, bowl-walk.mjs, only the cells within a stride of the body: there are hundreds round the ring.)
+    const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0) * DT;
+    fixed = fixed.filter((b) => !b.slab && (!b.walk ||
+      (b.xMax >= player.x - reach && b.xMin <= player.x + reach && b.zMax >= player.z - reach && b.zMin <= player.z + reach)));
+  }
   const roofAt = p => slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
   const groundAt = p => poolRoom ? POOL.bottom : slab && !onSlab(slab, p.x, p.z) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
@@ -719,6 +729,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const sitting = !player.prone && !player.layout && !flat && !afloat && grounded && !(cmd.buttons & 1) &&
     !cmd.fwd && !cmd.right && (player.sitting || (cmd.sit && (cmd.buttons & 2)));
   if (sitting) cmd = { ...cmd, buttons: (cmd.buttons || 0) | 2 };
+  // 🛤️ (Beside the walkway's rail, bowl-walk.mjs: a body meets its circle, after the step, and not its posts.)
+  const railed = fixed.some((b) => b.walk === 'rail');
   const cfg = {
     ...CFG,
     ...(wheel ? {...wheelMotion, jumpVelocity: wheelMotion.jumpVelocity + (player.monowheel.crouched && player.monowheel.type === 'skateboard' ? SKATE.pop : 0) + Math.max(-1.5, Math.min(4.5, Math.tan(player.monowheel.slope)*player.monowheel.speed*.7)), hVelDecay: player.onGround ? .55 : .997} : {}),
@@ -726,7 +738,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     groundY: support?.yMax ?? dome ?? (slab?.shaftInset && feet < 0 ? ABYSS : floorHere),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
-    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...solid, ...boxes.filter((b) => b.yMax > feet + step),
+    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid), ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
   lastObstacles = cfg.obstacles;
@@ -745,6 +757,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     { ...cmd, buttons, right: -(cmd.right || 0), dt: DT },
     STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg,
   );
+  if (railed) railStop(player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
   if (sitting) next.sitting = true;
   else if (next.sitting) delete next.sitting;
   if (next.climbYaw !== undefined) delete next.climbYaw;

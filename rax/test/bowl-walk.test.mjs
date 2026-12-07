@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Match } from '../match.mjs';
+import { HZ, CFG, move, spawn, surfaceHit, slabOf, STAGE, STAGE_HALF } from '../world.mjs';
+import { BOWL_LIP, bowlHeight } from '../skate-bowl.mjs';
+import { PICKUP } from '../hitboxes.mjs';
+import { houseSmg, wingsFor, phonesFor } from '../armory.mjs';
+import { WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
+
+// (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
+const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF, shaftInset: .6 }, roof = [slab, ...walkBoxes()];
+const lent = () => [...wingsFor(STAGE), phonesFor(STAGE)[0], houseSmg({ id: 'house-smg-stage', x: 0, z: 0 })].map(onPad);
+const body = (over) => ({ ...spawn(0), x: 0, y: CFG.eyeHeight, z: 0, yaw: 0, pitch: 0, ...over });
+let seq = 0;
+const walk = (p, cmd = {}) => move(p, { seq: ++seq, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: 0, ...cmd }, [], seq / HZ, roof, false, null, STAGE_HALF);
+const out = (p) => Math.hypot(p.x, p.z), feet = (p) => p.y - CFG.eyeHeight;
+const degrees = (a) => a * 180 / Math.PI;
+
+test('every thing the bare roof lends lies on its own pad on the walkway, none in the bowl', () => {
+  const things = lent();
+  assert.deepEqual(things.map(o => o.id).sort(), [...PAD_ITEMS].sort());
+  assert.equal(new Set(things.map(o => `${o.x},${o.z}`)).size, things.length);
+  for (const o of things) {
+    const r = Math.hypot(o.x, o.z);
+    assert.ok(r > WALK.inner && r < WALK.railAt, `${o.id} is on the deck`);
+    assert.equal(o.shelf, WALK.y + PAD.height);
+    assert.equal(walkTop(o.x, o.z), o.shelf);
+    assert.ok(r - STAGE_HALF > PICKUP.reach, 'out of reach from the coping');
+  }
+  // Evenly round the ring.
+  const gaps = PADS.map((p, k) => (PADS[(k + 1) % PADS.length].angle - p.angle + 2 * Math.PI) % (2 * Math.PI));
+  for (const gap of gaps) assert.ok(Math.abs(gap - 2 * Math.PI / PADS.length) < 1e-9);
+  assert.equal(WALK.y, bowlHeight(BOWL_LIP, 0, STAGE_HALF));
+});
+
+test('a body walks up the bank on to the deck, is stopped by the rail and slides along it', () => {
+  for (const yaw of [0, 45, 200, 313]) {
+    let p = body({ yaw });
+    for (let k = 0; k < HZ * 6; k++) p = walk(p, { yaw, fwd: 1 });
+    assert.ok(p.onGround && Math.abs(feet(p) - WALK.y) < 1e-6, `stands on the deck at ${yaw}`);
+    assert.ok(Math.abs(out(p) - (WALK.railAt - CFG.playerRadius)) < 1e-6, `held at the rail at ${yaw}`);
+    const from = Math.atan2(p.x, p.z);
+    for (let k = 0; k < HZ; k++) p = walk(p, { yaw: degrees(Math.atan2(p.x, p.z)) + 70, fwd: 1 });
+    assert.ok(p.onGround && out(p) < WALK.railAt && Math.abs(Math.atan2(p.x, p.z) - from) > .3, `slides round at ${yaw}`);
+  }
+  // Still, and a minute on, it has not sunk through a seam between two cells.
+  let p = body({ x: Math.sin(1) * 15, z: Math.cos(1) * 15, y: CFG.eyeHeight + WALK.y, onGround: true });
+  for (let k = 0; k < HZ; k++) p = walk(p);
+  assert.ok(p.onGround && Math.abs(feet(p) - WALK.y) < 1e-6);
+});
+
+test('the rail is solid to a round and a jump clears it', () => {
+  const eye = { x: 0, y: WALK.y + .5, z: 15 };
+  for (const yaw of [0, 33, 90, 251]) {
+    const a = yaw * Math.PI / 180, from = { x: Math.sin(a) * 15, y: eye.y, z: Math.cos(a) * 15 };
+    const hit = surfaceHit(from, { x: Math.sin(a), y: 0, z: Math.cos(a) }, 20, [], 0, STAGE_HALF, null, slab, roof);
+    assert.ok(hit && Math.abs(15 + hit.t - WALK.railAt) < .35, `a round stops at the rail at ${yaw}`);
+  }
+  assert.ok(roof.filter(b => b.walk === 'rail').every(b => b.yMin === WALK.y && b.yMax === WALK.y + WALK.rail && !b.platform && !b.stair));
+  let p = body({ z: WALK.railAt - CFG.playerRadius, y: CFG.eyeHeight + WALK.y, onGround: true });
+  p = walk(p, { fwd: 1, buttons: 1 });
+  for (let k = 0; k < HZ && p.y > 0; k++) p = walk(p, { fwd: 1 });
+  assert.ok(out(p) > WALK.outer && feet(p) < WALK.y, 'over the rail and off the roof');
+});
+
+test('a body steps up on to a pad and takes what is there; a body at the coping does not', () => {
+  const m = new Match(), seat = m.join();
+  m.half = STAGE_HALF;
+  m.setWalls(roof);
+  m.setObjects(lent());
+  const gun = m.items.get('house-smg-stage'), pad = PADS.find(p => p.id === gun.id);
+  assert.equal(gun.y, pad.y);
+  const stand = (x, z, y) => { Object.assign(m.seats[seat].player, { x, y: y + CFG.eyeHeight, z, vx: 0, vy: 0, vz: 0, onGround: true }); for (let k = 0; k < HZ / 4; k++) m.step(); };
+  stand(0, STAGE_HALF - .05, WALK.y);
+  assert.equal(gun.holder, -1, 'not from the coping');
+  stand(0, 0, 0);
+  assert.equal(gun.holder, -1, 'nor from the court');
+  assert.ok([...m.items.values()].every(it => it.holder < 0 && !(it.wearer >= 0) && it.y === pad.y));
+  let p = body({ z: STAGE_HALF + .3, y: CFG.eyeHeight + WALK.y, onGround: true });
+  for (let k = 0; k < HZ && Math.abs(p.z - pad.z) > .05; k++) p = walk(p, { fwd: .4 });
+  assert.ok(p.onGround && Math.abs(feet(p) - pad.y) < 1e-6, 'stepped up');
+  stand(p.x, p.z, pad.y);
+  assert.equal(gun.holder, seat);
+});

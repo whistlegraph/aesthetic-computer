@@ -6,6 +6,7 @@ import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { POOL } from './basement.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
+import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
@@ -343,6 +344,7 @@ export class Match {
     this.officeSolids = boxes.filter(b => b.office);
     this.officeCover = this.officeSolids.filter(b => b.office === 'wall' || b.office === 'furniture');
     this.waveSolids = boxes.filter(b => b.wavePlatform);
+    this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
   }
   setObjects(list = []) {
@@ -1193,7 +1195,9 @@ export class Match {
       }
       const support = (it.kind === 'chalk' || it.kind === 'shoot') && paintPlatformAt(this.waveSolids,it.x,it.z,previousY,Infinity);
       const ground = this.slab?.round ? bowlHeight(it.x, it.z, this.slab.round) : 0;
-      const terrain = Math.max(ground,support?.yMax ?? ground);
+      // 🛤️ (A thing let fall on the bowl's walkway lies on its deck, if it came from above it.)
+      const deck = this.walkway ? walkTop(it.x, it.z) : null;
+      const terrain = Math.max(ground,support?.yMax ?? ground,deck !== null && previousY >= deck - .1 ? deck : ground);
       const restY = it.x === it.home.x && it.z === it.home.z ? Math.max(terrain, it.shelf || 0) : terrain;
       if (it.y <= restY) {
         it.y = restY;
@@ -1206,9 +1210,10 @@ export class Match {
         it.spin *= 0.8;
         if (Math.hypot(it.vx, it.vz) < 0.2) it.vx = it.vz = 0;
       }
-      it.x = Math.max(-this.half + 0.5, Math.min(this.half - 0.5, it.x));
-      it.z = Math.max(-this.half + 0.5, Math.min(this.half - 0.5, it.z));
-      if (this.slab?.round) { const far = Math.hypot(it.x, it.z), most = this.slab.round - 0.5; if (far > most) { it.x *= most / far; it.z *= most / far; } } // ⭕ (a round roof: kept on the disc, not in a corner of its square)
+      const edge = this.walkway ? WALK.railAt : this.half; // 🛤️ (the bowl's walkway is roof too: a thing is kept inside its rail)
+      it.x = Math.max(-edge + 0.5, Math.min(edge - 0.5, it.x));
+      it.z = Math.max(-edge + 0.5, Math.min(edge - 0.5, it.z));
+      if (this.slab?.round) { const far = Math.hypot(it.x, it.z), most = (this.walkway ? edge : this.slab.round) - 0.5; if (far > most) { it.x *= most / far; it.z *= most / far; } } // ⭕ (a round roof: kept on the disc, not in a corner of its square)
       // A thrown item hits the first other player it reaches while fast.
       if (it.thrownBy >= 0 && !tableNade(it)) {
         const struck = Math.hypot(it.vx, it.vy, it.vz) >= 5 && this.targets.find((t) =>
@@ -1244,11 +1249,13 @@ export class Match {
       // Run over it to pick it up, one item per hand (not while its fuse burns). 🦋 Wings go on the back, one bag a back, whatever is in the hand.
       if ((this.balloons || this.waves) && it.kind === 'chalk') continue;
       if (this.balloons && (it.kind === 'shoot' || tableNade(it))) continue;
-      if (!it.fuseAt && !it.spent && (it.stageSlot != null || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
+      // 🛤️ (Up on the bowl's walkway and its bank a thing is as high as the lip: it is taken by a body standing level with it, as on a wave's deck.)
+      const raised = it.stageSlot != null || (this.walkway && it.y >= PICKUP.under);
+      if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.kind === 'wings' || it.kind === 'phones';
           if (!q.alive || (bag ? this.worn(q.seat, it.kind) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
-          if (it.stageSlot != null && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
+          if (raised && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
           if (Math.hypot(q.x - it.x, q.z - it.z) < PICKUP.reach) {
             if (it.kind === 'phones') { it.wearer = q.seat; q.phones = it.tint; }
             else if (bag) { it.wearer = q.seat; q.wings = it.hp; }
