@@ -375,7 +375,7 @@ function sim($) {
 
 function leave() {
   commentCounts?.dispose();
-  client.kill();
+  client.system.server.kill(); // (`client.kill()` was never a function: the throw left the socket open and skipped the rest.)
   // A loaded module is never freed: do not keep the room's history with it.
   // (Once the last frames of the switch have drawn.)
   const gone = client;
