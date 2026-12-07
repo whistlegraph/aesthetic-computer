@@ -82,7 +82,7 @@
   urlcolor=acpurple,
   citecolor=acpurple,
   pdfauthor={@jeffrey},
-  pdftitle={Aesthetic Computer '27: A Runtime and the Network Around It},
+  pdftitle={Aesthetic Dot Computer '27: A Runtime and the Network Around It},
 }
 
 % === SECTION FORMATTING ===
@@ -128,8 +128,9 @@
 \begin{document}
 
 \twocolumn[{%
+\paperspromocorner
 \begin{center}
-{\acbold\fontsize{26pt}{30pt}\selectfont\color{acdark} Aesthetic Computer '27}\par
+{\acbold\fontsize{26pt}{30pt}\selectfont\color{acdark} Aesthetic D\makebox[\fontcharwd\font`o][c]{\tikz[baseline=0pt]\fill[acpink] (0,0.47ex) circle (0.45ex);}t Computer '27}\par
 \vspace{0.3em}
 \includegraphics[width=0.46\textwidth]{figures/cover}\par
 \vspace{0.2em}
@@ -191,7 +192,7 @@ Table~\ref{tab:growth} puts the March figures beside December's. The method is t
 
 \begin{table}[t]
 \centering
-\begin{actable}{Y|R{0.2\linewidth}|R{0.2\linewidth}}
+\begin{actable}[colback=acsoftplum]{Y|R{0.2\linewidth}|R{0.2\linewidth}}
 \acth{Measure} & \acth{'26} & \acth{'27} \\ \hline
 Commits, all & 11,045 & 26,509 \\ \hline
 Commits, not counting the oven & 11,045 & 20,598 \\ \hline
@@ -204,9 +205,11 @@ Core runtime, lines & 63,309 & 73,861 \\ \hline
 Registered handles & 2,801 & 3,289 \\ \hline
 Paintings & 4,404 & 6,011 \\ \hline
 KidLisp programs & 16,244 & 19,419 \\ \hline
-Chat messages, main room & 18,020 & 19,395
+Chat messages, main room & 18,020 & 19,395 \\ \hline
+Chat messages, \cw{laklok.com} & 15,680 & 40,629 \\ \hline
+Chat messages, \cw{sotce.net} & 296 & 305
 \end{actable}
-\caption{The '26 paper's figures (March 2026) beside the same counts in December. Repository rows are from commit \texttt{3e43c5208a}; database rows are from \texttt{/api/metrics} on December~7. Core runtime is the sum of \texttt{boot}, \texttt{bios}, \texttt{disk}, \texttt{kidlisp} and \texttt{prompt}. The oven made 239 of its commits before April, after the '26 count was taken.}
+\caption{The '26 paper's figures (March 2026) beside the same counts in December. Repository rows are from commit \texttt{3e43c5208a}; database rows are from \texttt{/api/metrics} on December~7. Core runtime is the sum of \texttt{boot}, \texttt{bios}, \texttt{disk}, \texttt{kidlisp} and \texttt{prompt}. The oven made 239 of its commits before April, after the '26 count was taken. '26 counted only the main room. The March figures for the other two rooms are counted back from each message's timestamp to March~4, when the '26 count was committed, so a message deleted since is missing from them. The same method gives the main room 18,021.}
 \label{tab:growth}
 \end{table}
 
@@ -264,7 +267,7 @@ The other thing the count hides is who typed. Of the 17,598 commits, 4,872 carry
 \sitecard{menuband.app}{The menu bar piano's front door.\sitehow{Forwards to the Mac App Store; the app is Swift.}}{\acnew}{opened Jul 5 \textperiodcentered\ 7 visits \textperiodcentered\ 587 changes} &
 \sitecard{tv.whistlegraph.org}{A viewer for the whistlegraph archive.\sitehow{Served from the \cw{whistlegraph.org} folder.}}{\acnew}{opened Aug 16}
 \end{tabularx}
-\caption{Twenty addresses of the network, each with the mark its own site serves. \acnew{} marks a host that first appears in the web server's host list after April~1, 2026; \acold{} marks one that was already answering in March. Some new hosts are older projects brought home: No Paint dates from 2020, and Whistlegraph is the practice AC grew out of. The grey line says how the site is made. Visit counts are human page visits from September~23 to December~6. Changes are commits in 2026 to the site's own source, the build machine's left out; an app's count is for the app, not its web page. \cw{rax.ac}, \cw{choir.ac} and \cw{tv.whistlegraph.org} are not counted separately by the visit tracker.}
+\caption{Twenty addresses of the network, each with its site's mark. \acnew{} marks a host that first appears in the web server's host list after April~1, 2026; \acold{} marks one that was already answering in March. Some new hosts are older projects brought home: No Paint dates from 2020, and Whistlegraph is the practice AC grew out of. The grey line says how the site is made. Visit counts are human page visits from September~23 to December~6. Changes are commits in 2026 to the site's own source, the build machine's left out; an app's count is for the app, not its web page. \cw{rax.ac} has no visit count because the world counts its walkers itself (Section~\ref{sec:evidence}); \cw{choir.ac} joined the visit tracker on December~7, after this window; \cw{tv.whistlegraph.org} is counted with \cw{whistlegraph.org}.}
 \label{fig:sites}
 \end{figure*}
 
@@ -275,7 +278,7 @@ Table~\ref{tab:parts} lists the new parts in the order they started. The paragra
 
 \begin{table*}[t]
 \centering
-\begin{actable}{Q{0.13\textwidth}|Q{0.1\textwidth}|R{0.07\textwidth}|Y|Y}
+\begin{actable}[colback=acsoftteal]{Q{0.13\textwidth}|Q{0.1\textwidth}|R{0.07\textwidth}|Y|Y}
 \acth{Part} & \acth{First commit} & \acth{Commits} & \acth{What it is} & \acth{One size fact} \\ \hline
 AC Native OS & Mar 4 & 1,089 & A Linux kernel and one binary that boot a laptop from USB straight into pieces. & 44,721 lines of C, up from 11,943 in March. \\ \hline
 lith & Mar 28 & 408 & The web server: Express behind Caddy, on a seventh machine beside the six AC already ran. & 56 hostnames in one Caddyfile of 2,081 lines. \\ \hline
@@ -377,7 +380,7 @@ What they do not share is a runtime. That is the honest change from '26. The pie
 
 \subsection{Standing totals}
 
-Table~\ref{tab:growth} gives the totals. Since March, 488 handles were registered, 1,607 paintings were saved and 3,175 KidLisp programs were stored. User-published pieces rose by 30, from 265 to 295. That last number is the one '26 cared most about, and it is the slowest.
+Table~\ref{tab:growth} gives the totals. Since March, 488 handles were registered, 1,607 paintings were saved and 3,175 KidLisp programs were stored. User-published pieces rose by 30, from 265 to 295. That last number is the one '26 cared most about, and it is the slowest. The fastest is in the chat: the Danish room went from 15,680 messages to 40,629, while the main room went from 18,020 to 19,395.
 
 \subsection{Eleven weeks}
 
@@ -385,7 +388,7 @@ The daily visit rollup starts on September~23, so I have eleven weeks and two wh
 
 \begin{table}[t]
 \centering
-\begin{actable}{Y|R{0.12\linewidth}|R{0.12\linewidth}|R{0.12\linewidth}}
+\begin{actable}[colback=acsoftpink]{Y|R{0.12\linewidth}|R{0.12\linewidth}|R{0.12\linewidth}}
 \acth{Site} & \acth{Oct} & \acth{Nov} & \acth{All} \\ \hline
 \sitemark{aesthetic.computer}\hspace{0.25em}{\ttfamily\footnotesize aesthetic.computer} & 6,296 & 10,127 & 20,301 \\ \hline
 \sitemark{sotce.net}\hspace{0.25em}{\ttfamily\footnotesize sotce.net} & 1,904 & 1,561 & 3,992 \\ \hline
@@ -425,7 +428,7 @@ I did not plan this. '26 imagined people publishing programs. What a group of pe
 \subsection{Rooms}
 \label{sec:rooms}
 
-Four rooms share the handle. The main chat at the prompt has 19,395 messages since 2024. The Danish room, \site{laklok.com}, has 40,611 since it opened in May 2025: twice as many, in a little over half the time. \site{sotce.net} keeps a room of its own beside the writing, and choir, an iPhone app for comments on culture, opened in October.
+Four rooms share the handle. The main chat at the prompt has 19,395 messages since 2024. The Danish room, \site{laklok.com}, has 40,629 since it opened in May 2025: twice as many, in a little over half the time. It had 15,680 in March. \site{sotce.net} keeps a room of its own beside the writing, and choir, an iPhone app for comments on culture, opened in October.
 
 I have closed the main chat for now. It is an experiment: to make room for the Danish room to grow, and to see how that community changes when it is the open room on the network. Its people already wander. In the thirty days to December~7, 48 of the 87 handles in it opened something outside the chat: the radio, a painting tool, \cw{notepat}, or a program another member published.
 
@@ -461,9 +464,7 @@ The paper mill is part of the same method. The public index lists 92 papers. I w
 
 \textbf{Visits are not people.} A visit is a page view and a boot is a page load. Someone who opens the chat forty times a day is forty boots. The 131 active handles is the nearest thing to a head count, and signing in is not proof of a human.
 
-\textbf{The instruments disagree.} The visit tracker and the boot telemetry count automated traffic differently and must not be added. The 30-day report itself failed on five sections the first time I ran it; I pulled those separately a minute later, so their windows differ from the rest by about two minutes.
-
-\textbf{The chat count is partial.} The chat total in Table~\ref{tab:growth} counts the main room only. The Danish room and the room on \cw{sotce.net} are stored separately; the endpoint has counted them since December~6, and Section~\ref{sec:rooms} uses those counts.
+\textbf{The instruments disagree.} The visit tracker and the boot telemetry count automated traffic differently and must not be added. The 30-day report itself failed on five sections the first time I ran it, because each section had fifteen seconds to answer; I pulled those separately a minute later, so their windows differ from the rest by about two minutes. The report now gives a longer window more time, and a fresh 30-day report returns every section.
 
 \textbf{Some figures are remembered.} The Discord's 5,000 members is my recollection; I have not re-counted it for this paper. The TikTok and Instagram views come from the Whistlegraph post index and the Instagram API snapshot of September~2.
 

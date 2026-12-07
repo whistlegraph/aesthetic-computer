@@ -1,0 +1,187 @@
+% ac-paper-badges.sty — site badges for every lane of the mill
+%
+% A paper that names a web address shows that site's own favicon beside it.
+% The marks live on one shelf, papers/favicons/<host>.png, filled by
+% `node papers/bin/favicons.mjs <host>`. A host with no file on the shelf
+% falls back to a small grey square, so a missing mark never stops a build.
+%
+% The vocabulary comes from the New URLs broadside (new-urls-fall-2026) and is
+% shared here so arXiv papers, briefings, proposals and internal sheets all
+% draw a site the same way.
+%
+%   \site{laklok.com}                     favicon + host, inline in a sentence
+%   \sitemark{laklok.com}                 the favicon alone
+%   \sitetile{laklok.com}{30pt}           the favicon large, as a rounded tile
+%   \pill{acpink}{NEW}                    a small coloured label
+%   \acnew  \aclive  \acold               the three standing pills
+%   \host{laklok.com}{the conversation}   a ruled heading for a block of addresses
+%   \addr{GET}{/api/x}{why}{date}{commit}{\aclive}   one address under a host
+%   \sitecard{host}{what it is}{pill}{foot}          one cell of a network grid
+%   \jeffrey                              the byline handle, coloured per character,
+%                                         on a light chip with a rounded border
+%   \paperspromo  \paperspromocorner      a card for papers.aesthetic.computer
+%
+% Load it from a paper one directory below papers/ after setting
+%   \makeatletter\def\input@path{{../}}\makeatother
+% as the house table and source bundle already require.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ac-paper-badges}[2026/12/07 Aesthetic Computer site badges]
+\RequirePackage{xcolor}
+\RequirePackage{graphicx}
+\RequirePackage{ragged2e}
+\RequirePackage{tikz}
+\usetikzlibrary{calc}
+\RequirePackage{hyperref}
+
+\providecolor{acpink}{RGB}{180,72,135}
+\providecolor{acpurple}{RGB}{120,80,180}
+\providecolor{acdark}{RGB}{64,56,74}
+\providecolor{acgray}{RGB}{119,119,119}
+\providecolor{acrule}{HTML}{DCD6DF}
+\providecolor{acgreen}{HTML}{2D7650}
+\providecolor{acorange}{HTML}{A85D24}
+
+% Where the shelf is, seen from the paper's own directory.
+\providecommand{\acfavicondir}{../favicons}
+
+% The favicon alone, sized to the surrounding text.
+\newcommand{\sitemark}[1]{%
+  \IfFileExists{\acfavicondir/#1.png}%
+    {\raisebox{-0.18em}{\includegraphics[width=1em,height=1em]{\acfavicondir/#1.png}}}%
+    {\raisebox{-0.12em}{\textcolor{acrule}{\rule{0.86em}{0.86em}}}}}
+
+% Favicon and host together, for use inside a sentence or a table cell.
+\newcommand{\site}[1]{\mbox{\sitemark{#1}\hspace{0.28em}\texttt{#1}}}
+
+% A small coloured label.
+\newcommand{\pill}[2]{{\fontsize{5.6pt}{6.4pt}\selectfont\setlength{\fboxsep}{1.6pt}%
+  \colorbox{#1!13}{\textcolor{#1}{\sffamily\bfseries #2}}}}
+\newcommand{\acnew}{\pill{acpink}{NEW}}
+\newcommand{\aclive}{\pill{acgreen}{LIVE}}
+\newcommand{\acold}{\pill{acgray}{BEFORE}}
+
+% \host{host}{what it is} — a ruled heading for a block of addresses.
+\newcommand{\host}[2]{%
+  \par\vspace{0.5em}%
+  {\color{acdark}\rule{\linewidth}{1.2pt}}\par\vspace{0.25em}%
+  {\sitemark{#1}\hspace{0.3em}{\ttfamily\bfseries\color{acdark}#1}}\par\vspace{0.1em}%
+  {\footnotesize\color{acgray}\RaggedRight#2\par}\vspace{0.4em}}
+
+% \addr{method}{path}{why}{date}{commit}{pill} — one address under a host.
+\newcommand{\addr}[6]{%
+  \par\nointerlineskip{\color{acrule}\hrule height 0.5pt}\vspace{0.4em}%
+  {\ttfamily\footnotesize{\bfseries\color{acpink}#1}\ {\bfseries\color{acdark}#2}}\par\vspace{0.1em}%
+  {\footnotesize\color{acdark}\RaggedRight#3\par}\vspace{0.14em}%
+  {\ttfamily\scriptsize\color{acgray}#4\ \ #5}\hfill#6\par\vspace{0.45em}}
+
+% \sitetile{host}{size} — the favicon large, with rounded corners and a hairline
+% edge, like an app icon. A missing mark draws a pale tile.
+\newcommand{\sitetile}[2]{%
+  \begin{tikzpicture}[baseline=(tile.south)]
+    \node[inner sep=0pt, minimum width=#2, minimum height=#2] (tile) {};
+    \begin{scope}
+      \clip[rounded corners=0.2*#2] (tile.south west) rectangle (tile.north east);
+      \IfFileExists{\acfavicondir/#1.png}%
+        {\node[inner sep=0pt] at (tile.center) {\includegraphics[width=#2,height=#2]{\acfavicondir/#1.png}};}%
+        {\fill[acrule!60] (tile.south west) rectangle (tile.north east);}
+    \end{scope}
+    \draw[acrule, line width=0.5pt, rounded corners=0.2*#2] (tile.south west) rectangle (tile.north east);
+  \end{tikzpicture}}
+
+% \sitecard{host}{what it is}{pill}{foot} — one cell of a network grid: a large
+% tile with the pill beside it, then host, one line and a foot.
+% Set several in a row inside minipages or a tabularx.
+\providecommand{\sitecardtile}{30pt}
+\newcommand{\sitecard}[4]{%
+  {\sitetile{#1}{\sitecardtile}\hfill\raisebox{\dimexpr\sitecardtile-7pt\relax}{#3}}\par\vspace{-0.15em}%
+  {\ttfamily\bfseries\scriptsize\color{acdark}#1}\par\vspace{0.1em}%
+  {\scriptsize\color{acdark}\RaggedRight#2\par}\vspace{0.1em}%
+  {\ttfamily\fontsize{5.8pt}{7pt}\selectfont\color{acgray}#4\par}}
+
+% \sitehow{how it works} — a second, grey line inside a \sitecard's description.
+\newcommand{\sitehow}[1]{\par\vspace{0.1em}{\color{acgray}\itshape #1}}
+
+% ── handles ────────────────────────────────────────────────────────────────
+% An AC handle is coloured one character at a time, in the colours its owner
+% chose at the prompt. GET /api/handle-colors?handle=<name> returns them, one
+% {r,g,b} for each character of "@name".
+%
+% Owners pick their colours on a dark screen, and many are too pale for paper.
+% So on paper the handle sits on a light chip with a rounded border, and each
+% colour keeps its hue and saturation while its lightness is moved into a
+% darker band: L' = 0.12 + 0.32 L. A pale colour lands near 41% and a dark one
+% near 27%, so the order of light and dark along the handle is kept and every
+% character reads on white.
+%
+%   \hc{CFE6FF}{@}                 one character in one colour
+%   \handlechip[2F6EC4]{\hc{..}{@}\hc{..}{j}...}
+%                                  the handle on a light chip; the optional
+%                                  colour tints the chip and its border
+%   \handlechipdark{...}           the old dark chip, colours as chosen
+%   \jeffrey                       @jeffrey in his own colours, linked
+\newif\ifachandlelight \achandlelighttrue
+\def\ac@hcsplit#1,#2,#3\relax{\def\ac@x{#1}\def\ac@y{#2}\def\ac@z{#3}}
+% \ac@hclight{RRGGBB} defines the colour ac@hc: the same hue on paper.
+\newcommand{\ac@hclight}[1]{%
+  \convertcolorspec{HTML}{#1}{hsb}\ac@hsb
+  \expandafter\ac@hcsplit\ac@hsb\relax
+  \let\ac@hue\ac@x
+  \convertcolorspec{HTML}{#1}{rgb}\ac@rgb
+  \expandafter\ac@hcsplit\ac@rgb\relax
+  \pgfmathsetmacro\ac@max{max(\ac@x,\ac@y,\ac@z)}%
+  \pgfmathsetmacro\ac@min{min(\ac@x,\ac@y,\ac@z)}%
+  \pgfmathsetmacro\ac@l{(\ac@max+\ac@min)/2}%
+  \pgfmathsetmacro\ac@den{1-abs(2*\ac@l-1)}%
+  \ifdim\ac@den pt<0.0001pt \def\ac@s{0}\else
+    \pgfmathsetmacro\ac@s{min(1,(\ac@max-\ac@min)/\ac@den)}\fi
+  \pgfmathsetmacro\ac@L{0.12+0.32*\ac@l}%
+  \pgfmathsetmacro\ac@v{\ac@L+\ac@s*min(\ac@L,1-\ac@L)}%
+  \ifdim\ac@v pt<0.0001pt \def\ac@sv{0}\else
+    \pgfmathsetmacro\ac@sv{2*(1-\ac@L/\ac@v)}\fi
+  \definecolor{ac@hc}{hsb}{\ac@hue,\ac@sv,\ac@v}}
+\newcommand{\hc}[2]{\ifachandlelight
+  {\ac@hclight{#1}\textcolor{ac@hc}{#2}}\else\textcolor[HTML]{#1}{#2}\fi}
+\providecolor{acchip}{HTML}{F7F5F9}
+\newcommand{\handlechip}[2][]{{\achandlelighttrue
+  \if\relax\detokenize{#1}\relax
+    \colorlet{ac@chipfill}{acchip}\colorlet{ac@chipdraw}{acrule}%
+  \else
+    \definecolor{ac@tint}{HTML}{#1}%
+    \colorlet{ac@chipfill}{ac@tint!6!white}\colorlet{ac@chipdraw}{ac@tint!38!white}%
+  \fi
+  \tikz[baseline=(ac@chip.base)]\node[fill=ac@chipfill, draw=ac@chipdraw,
+    line width=0.5pt, rounded corners=2.6pt, inner xsep=3.4pt, inner ysep=1.9pt]
+    (ac@chip) {\ttfamily\bfseries\strut #2};}}
+\newcommand{\handlechipdark}[1]{{\achandlelightfalse\setlength{\fboxsep}{2.2pt}%
+  \raisebox{-0.05em}{\colorbox{acdark}{\ttfamily\bfseries #1}}}}
+% Colours fetched 2026-12-06, checked 2026-12-07. Refetch if the handle is repainted.
+\providecommand{\jeffrey}{\href{https://prompt.ac/@jeffrey}{\handlechip[2F6EC4]{%
+  \hc{CFE6FF}{@}\hc{A8D0FF}{j}\hc{7FB8FF}{e}\hc{5A9FFB}{f}\hc{4A90E2}{f}\hc{3A7BD5}{r}\hc{2F6EC4}{e}\hc{CFE6FF}{y}}}}
+
+% ── the papers project ─────────────────────────────────────────────────────
+% \paperspromo           a small linked card for papers.aesthetic.computer:
+%                        the pals mark, the site's masthead and its address
+% \paperspromocorner     the same card pinned to the top right of the page,
+%                        in the top margin; put it in the title block of page 1
+% The card looks for the pals mark at figures/pals.pdf beside the paper.
+\providecommand{\acpalsmark}{figures/pals.pdf}
+\providecolor{acpaperbg}{HTML}{FBFBF8}
+\newcommand{\ac@promofont}{\ifdefined\acbold\acbold\else\sffamily\bfseries\fi}
+\newcommand{\paperspromo}{\href{https://papers.aesthetic.computer}{%
+  \tikz[baseline=(ac@promo.base)]\node[fill=acpaperbg, draw=acrule,
+    line width=0.5pt, rounded corners=3.5pt, inner xsep=4.5pt, inner ysep=3.2pt]
+    (ac@promo) {%
+      \IfFileExists{\acpalsmark}%
+        {\raisebox{-0.45em}{\includegraphics[height=1.7em]{\acpalsmark}}\hspace{0.45em}}{}%
+      \begin{tabular}{@{}l@{}}
+        {\fontsize{8.6pt}{9.6pt}\selectfont\rmfamily\color{acdark}papers\ {\color{acgray}---}\
+          {\ac@promofont\color{acgray}Aesthetic{\color{acpink}.}Computer}}\\[-0.05em]
+        {\fontsize{6.6pt}{7.6pt}\selectfont\ttfamily\color{acpurple}papers.aesthetic.computer}
+      \end{tabular}};}}
+\newcommand{\paperspromocorner}{%
+  \begin{tikzpicture}[remember picture, overlay]
+    \node[anchor=north east, inner sep=0pt] at
+      ([xshift=-0.75in, yshift=-0.2in]current page.north east) {\paperspromo};
+  \end{tikzpicture}}
+
+\endinput

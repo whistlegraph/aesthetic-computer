@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "paper": "Aesthetic Dot Computer '27: A Runtime and the Network Around It",
+  "pdf": "ac-27.pdf",
+  "expectedFigures": 0,
+  "expectedDiagrams": 3,
+  "visualInference": true,
+  "pdfSha256": "eb56be67ea1465d2565cabb513162fec7f0826b933d0638af01b479a30465b3f",
+  "reviewedAt": "2026-12-07T21:22:16Z",
+  "reviewer": {
+    "kind": "visual-inference",
+    "agent": "Claude"
+  },
+  "brand": {
+    "canonicalName": "Aesthetic.Computer",
+    "dotColor": "#B44887",
+    "design": "pass",
+    "checks": {
+      "period": "pass",
+      "dotColor": "pass"
+    },
+    "notes": "Title retitled by @jeffrey to 'Aesthetic Dot Computer '27' in YWFT Processing; the o of Dot is a solid disc in the brand pink #B44887, inspected at 220 dpi: sits on the baseline at x-height with clear space either side of D and t. Body, byline, abstract, captions, papers card and the two cited titles ('26 paper, Network Audit) now set the name through \\ac with the pink period; prepare reports brand text PASS. 'Aesthetic Dot Computer' in Table 2 is the recording-artist name. Contact sheet: 9 pages, papers card top right of page 1, light rounded @jeffrey chip in the byline, tinted tables on pages 2, 5 and 7, references carry papers.aesthetic.computer links. Cover art clean. Re-inspected 2026-12-07 after the limits fixes: page 2 Table 1 gains two chat rows (laklok.com, sotce.net) and a caption note, rows aligned and the soft-plum fill intact; page 4 Figure 2 caption's last sentence rewritten, the card grid unchanged; page 6 and page 8 text reflows cleanly with no widows; the pink period still shows on page 2 and page 8."
+  },
+  "diagrams": [
+    {
+      "id": "commits-by-month",
+      "page": 3,
+      "crop": [
+        0.08,
+        0.06,
+        0.42,
+        0.19
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Twelve monthly bars, pink for hand or agent commits and grey for oven builds stacked above; legend top right inside the plot, three gridlines labelled 1000 to 3000, month initials under each bar. April and May grey towers read at once as the point of the figure; caption directly beneath in the left column."
+    },
+    {
+      "id": "twenty-addresses",
+      "page": 4,
+      "crop": [
+        0.08,
+        0.13,
+        0.85,
+        0.75
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Five rows of four site cards on equal tiles, equal gutters and baselines; NEW/BEFORE pills on one baseline top right; mono host, one line, italic how-it-works line, mono foot. Seven marks are now bespoke badges (aesthetic.computer white pals on brand pink, prompt.ac prompt screen, papers folded sheet with pals, jas.life flat portrait, oskiewar.com the game's icon, laklok.com wall clock, notepat.com four keys); inspected at 300 px and at tile size: each reads, none repeats another, and the aesthetic.computer badge is told apart from justanothersystem.org's pink-on-white pals. No blank tile remains. Caption now reads 'each with its site's mark'."
+    },
+    {
+      "id": "network",
+      "page": 6,
+      "crop": [
+        0.08,
+        0.06,
+        0.85,
+        0.27
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Six served products on top, six device products below, each row of equal-width rounded boxes with visible gutters (the 'AC for iOS & Mac' box was shortened this pass so no peer borders touch); four full-width bands in four tints with grey row labels left-aligned; every product drops one straight vertical rule to its band. Caption at full width beneath."
+    }
+  ],
+  "figures": []
+}
