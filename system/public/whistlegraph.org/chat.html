@@ -19,11 +19,11 @@ try {
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { color-scheme: dark; --paper: #272332; --ink: #f6e9be; --link: #ffa4ce; }
 }
-body { margin: 0; background: var(--paper); color: var(--ink); font-family: system-ui, sans-serif; }
-main { max-width: 48rem; margin: auto; padding: clamp(1.25rem, 5vw, 3rem); }
-header { border-bottom: 2px solid var(--ink); padding-bottom: 1rem; }
-header img { display: block; width: min(12rem, 60vw); height: auto; }
-h1 { margin: clamp(2rem, 12vh, 6rem) 0 0; max-width: 17ch; font-size: clamp(2rem, 7vw, 4.5rem); line-height: 1.08; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: Georgia, "Times New Roman", serif; }
+main { max-width: 48rem; margin: auto; padding: 12px 16px 32px; }
+header { padding: 8px 0 4px; }
+header img { display: block; width: min(32.5rem, 100%); height: auto; }
+h1 { margin: .5rem 0; font-size: 1.125rem; font-weight: normal; line-height: 1.45; }
 a { color: var(--link); text-underline-offset: .12em; }
 a:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
 </style>

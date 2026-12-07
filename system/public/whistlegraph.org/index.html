@@ -34,8 +34,8 @@
     --ink:#25204a;
     --dim:#645e85;
     --margin:#b44887;
-    --link:#1a56d6;
-    --seen:#7850b4;
+    --link:#193ea3;
+    --seen:#713d88;
     --hi:#fff3a0;
     --line:#25204a;
     --rule:rgba(40,30,90,.35);
@@ -45,6 +45,7 @@
     --rowhi:rgba(255,243,160,.6);
     --edge:rgba(0,0,0,.45);
     --art:#fffdf6;
+    --serif:Georgia,"Times New Roman",serif;
     --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --mono:ui-monospace,"Berkeley Mono Variable",Menlo,"DejaVu Sans Mono",monospace;
   }
@@ -70,24 +71,21 @@
   body{
     background:var(--paper);
     color:var(--ink);
-    font:16px/1.6 var(--sans);
+    font:16px/1.45 var(--serif);
     -webkit-font-smoothing:antialiased;
   }
-  /* Aesthetic.Computer bumper */
-  .bumper{display:block; background:var(--margin); color:var(--paper); text-align:center; font-size:14px; line-height:1.4; padding:8px 16px; text-decoration:none}
-  .bumper:visited{color:var(--paper)}
-  .bumper:hover{background:var(--ink); color:var(--paper)}
-  .bumper b{text-decoration:underline; text-underline-offset:2px}
   /* the page: one plain paper column */
   .pad{
     max-width:820px; margin:0 auto; min-height:100vh;
-    padding:24px 18px 56px; position:relative;
+    padding:12px 16px 40px; position:relative;
   }
   a{color:var(--link); text-decoration:underline; text-underline-offset:2px}
   a:visited{color:var(--seen)}
   a:hover{background:var(--hi); text-decoration:none}
 
   header{padding:8px 0 4px;position:relative}
+  .site-links{display:flex; flex-wrap:wrap; gap:2px 1em; margin:6px 0 0; font-size:15px}
+  .site-links a{padding:3px 0}
   .theme-open{position:absolute;right:0;top:0;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:18px/1 var(--sans);padding:8px;cursor:pointer;z-index:2}
   /* the settings gear — the exact Feather gear from kidlisp.com, spin and all */
   .theme-open svg{width:16px;height:16px;display:block}
@@ -120,8 +118,8 @@
     .logo img:hover{scale:1.14}   /* the letter under the finger, a bit more */
   }
   h1.mark{
-    font-family:var(--sans);
-    font-weight:800; font-size:clamp(30px,8vw,52px); line-height:.95;
+    font-family:var(--serif);
+    font-weight:700; font-size:clamp(30px,8vw,52px); line-height:.95;
     letter-spacing:-.01em; color:var(--ink);
   }
   h1.mark b{color:var(--margin); font-weight:normal}
@@ -136,8 +134,8 @@
   p{margin:9px 0}
   .dim{color:var(--dim)}
   h2{
-    font-family:var(--sans); font-weight:700;
-    font-size:20px; letter-spacing:.02em; margin:4px 0 10px;
+    font-family:var(--serif); font-weight:700;
+    font-size:20px; margin:4px 0 10px;
   }
   h2::before{content:"› "; color:var(--margin)}
 
@@ -174,11 +172,11 @@
   .sortbar button:hover{background:var(--tint)}
   .sortbar button svg{width:13px; height:13px; display:block; pointer-events:none}
   .sortbar button.on{background:var(--margin); color:var(--paper); border-color:var(--margin)}
-  .sectionbar{display:flex; flex-wrap:wrap; gap:0; margin:7px 0 13px; border-bottom:2px solid var(--line); align-items:flex-end}
-  .sectionbar .sl{font-size:11px; color:var(--dim); padding:7px 9px 6px 0; text-transform:uppercase; letter-spacing:.08em}
-  .sectionbar button, .sectionbar a.tab{font:inherit; font-size:14px; color:var(--ink); border:1px solid transparent; border-bottom:0; background:transparent; padding:7px 11px 6px; cursor:pointer; margin-bottom:-2px; text-decoration:none}
-  .sectionbar button:hover, .sectionbar a.tab:hover{border-color:var(--line); background:var(--tint)}
-  .sectionbar button.on{background:var(--ink); color:var(--paper); border-color:var(--ink)}
+  .sectionbar{display:flex; flex-wrap:wrap; gap:0 14px; margin:8px 0; padding:2px 0; border-block:1px solid var(--rule)}
+  .sectionbar button, .sectionbar a.tab{font:inherit; color:var(--link); border:0; background:transparent; padding:4px 0; cursor:pointer; text-decoration:underline; text-underline-offset:2px}
+  .sectionbar a.tab:visited{color:var(--seen)}
+  .sectionbar button:hover, .sectionbar a.tab:hover{background:var(--hi)}
+  .sectionbar button.on{font-weight:bold; color:var(--ink); text-decoration:none}
   .archive-kind{display:block; font-size:9px; letter-spacing:.03em; text-transform:uppercase; color:var(--margin)}
   .archive-desc{display:block; max-width:520px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .archive-links{display:block; color:var(--dim); font-size:11.5px; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
@@ -216,7 +214,7 @@
      cell — which is what gives its two lines something finite to ellipsize
      against. */
   td.ti{min-width:0}
-  td.ti a{color:var(--ink); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  td.ti a{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   td.ti .by{display:block; color:var(--dim); font-size:11.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   td.yr{color:var(--dim); text-align:right; white-space:nowrap; overflow:hidden; font-variant-numeric:tabular-nums; font-size:12.5px}
   td.yr .vw{display:block; font-size:11px}
@@ -317,17 +315,12 @@
   /* touch: sort chips + section tabs get real finger room */
   @media (pointer:coarse){
     .sortbar button{padding:5px 9px}
-    .sectionbar button, .sectionbar a.tab{padding:9px 13px 8px}
+    .sectionbar button, .sectionbar a.tab{padding:9px 0}
   }
-.room-nav{display:flex;gap:.4rem;align-items:center;justify-content:center;font:600 1rem var(--sans);border-bottom:1px solid var(--ink)}
-.room-nav a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 .65rem}
-.room-nav a[aria-current]{color:var(--ink);text-decoration:none}
 </style>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261014-mime-bumper" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
-<nav aria-label="Whistlegraph" class="room-nav"><a href="/" aria-current="page">Index</a><a href="https://laklok.com/">Chat on Laklok ↗</a></nav>
-<a class="bumper" href="https://aesthetic.computer/" data-i18n-html="bumper.ac">Enter whistlegraph codes, musical notes and more on <b>Aesthetic.Computer</b></a>
 <div class="pad">
 
   <dialog class="theme-dialog" id="themeDialog" aria-labelledby="themeTitle">
@@ -378,6 +371,10 @@
         <img src="/letters/10-p.png" alt="" width="106" height="173" style="left:83.059%;top:16.917%;width:6.987%">
         <img src="/letters/11-h.png" alt="" width="136" height="178" style="left:91.035%;top:32.707%;width:8.965%">
       </div>
+      <nav class="site-links" aria-label="Whistlegraph links">
+        <a href="https://laklok.com/" data-i18n="links.chat">Chat on Laklok</a>
+        <a href="https://aesthetic.computer/">Aesthetic.Computer</a>
+      </nav>
     </header>
     <!-- the top tabs — always visible, so nothing lives buried at the bottom -->
     <div class="sectionbar" id="sectionbar" aria-label="Archive section" data-i18n-attrs="aria-label:section.aria">
@@ -574,7 +571,7 @@ const EN={
   "filters.toggle":"Filters","filters.label":"Filter:",
   "section.aria":"Archive section","section.works":"Whistlegraphs","section.posts":"Posts",
   "section.about":"History","section.wild":"Wild",
-  "bumper.ac":"Enter whistlegraph codes, musical notes and more on <b>Aesthetic.Computer</b>",
+  "links.chat":"Chat on Laklok",
   "sort.viewed":"Popularity","sort.duration":"Duration","sort.videos":"Most videos",
   "sort.year":"By year","sort.title":"Title A–Z","sort.author":"Author A–Z",
   "sort.reverse":"Reverse order","sort.newest":"Newest","sort.oldest":"Oldest",

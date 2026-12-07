@@ -11,7 +11,8 @@ test("Whistlegraph MIME bumper records only trusted activations and the destinat
     const orgHtml = await readFile(new URL("../public/whistlegraph.org/index.html", import.meta.url), "utf8");
     const mimeHtml = await readFile(new URL("../public/mime/index.html", import.meta.url), "utf8");
     const mimeTracker = mimeHtml.match(/<script type="module" src="[^"]*visit-tracker[^>]*><\/script>/)[0];
-    const bumper = orgHtml.match(/<a class="bumper"[^>]*>[\s\S]*?<\/a>/)[0];
+    // Exercise the historical referral after the homepage retired its MIME banner.
+    const bumper = '<a class="bumper" href="https://mime.ac/">MIME</a>';
     const tracker = orgHtml.match(/<script type="module" src="[^"]*visit-tracker[^>]*><\/script>/)[0];
     await context.route("**/*", async route => {
       const request = route.request(), url = new URL(request.url());
