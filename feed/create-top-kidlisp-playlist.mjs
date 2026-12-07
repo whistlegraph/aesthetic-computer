@@ -103,7 +103,7 @@ async function createChannel(playlistId) {
   try {
     const channel = {
       title: 'KidLisp',
-      curator: 'prompt.ac',
+      curator: 'aesthetic.computer',
       summary: 'KidLisp is a TV friendly programming language for kids of all ages! Developed by @jeffrey of Aesthetic Computer.',
       playlists: [
         `${FEED_API_URL}/playlists/${playlistId}`

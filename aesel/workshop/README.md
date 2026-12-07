@@ -57,7 +57,7 @@ form the model *can* write, then turning it into the media.
 **0:00 — Install and sign in (10 min)**
 
 ```sh
-curl -fsSL https://prompt.ac/aesel.sh | sh
+curl -fsSL https://aesthetic.computer/aesel.sh | sh
 ac login
 ac whoami            # → @yourhandle
 ```

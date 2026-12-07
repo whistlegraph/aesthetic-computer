@@ -6,7 +6,7 @@
   - [x] Add visualizer via BIOS streaming API
   - [x] Show current program info
   - [x] Fix iOS Safari visualization (use time-domain fallback)
-  - [x] Add QR code linking to prompt.ac/r8dio
+  - [x] Add QR code linking to aesthetic.computer/r8dio
   - [x] Add pressed state for play button
   - [x] Refactor to use shared radio.mjs lib
   + Done
@@ -41,8 +41,8 @@ const CONFIG = {
   streamUrl: "/api/radio-live/r8dio",
   streamId: "r8dio-stream",
   metadataUrl: "/api/radio-now-playing?station=r8dio",
-  qrUrl: "https://prompt.ac/r8dio",
-  qrLabel: "prompt.ac/r8dio",
+  qrUrl: "https://aesthetic.computer/r8dio",
+  qrLabel: "aesthetic.computer/r8dio",
   websiteUrl: "https://r8dio.dk",
   websiteLabel: "r8dio.dk",
 };

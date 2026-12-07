@@ -2,10 +2,10 @@
 //
 // Two flows:
 //   `link`           — device generates a code, displays it, polls for
-//                      a claim. Type `link CODE` on prompt.ac (logged in)
+//                      a claim. Type `link CODE` on aesthetic.computer (logged in)
 //                      to claim it.
 //   `link ABCD12`    — device polls an already-displayed web code that the
-//                      user generated on prompt.ac via the `link` piece.
+//                      user generated on aesthetic.computer via the `link` piece.
 //
 // On success: writes /mnt/config.json (handle, sub, email, token, optional
 // claudeToken/githubPat), writes /claude-token + /github-pat, then reboots
@@ -141,7 +141,7 @@ function paint({ wipe, ink, write, screen, system, sound }) {
       ink(255, 220, 80);
       write(pairCode, { x: pad, y: stateY, size: 3, font: "matrix" });
       ink(160, 200, 255);
-      write("on prompt.ac type: link " + pairCode, { x: pad, y: stateY + 30, size: 1, font });
+      write("on aesthetic.computer type: link " + pairCode, { x: pad, y: stateY + 30, size: 1, font });
       const dots = ".".repeat((Math.floor(frame / 20) % 3) + 1);
       ink(T.fgMute, T.fgMute + 10, T.fgMute);
       write("waiting" + dots, { x: pad, y: stateY + 46, size: 1, font });
@@ -238,7 +238,7 @@ function paint({ wipe, ink, write, screen, system, sound }) {
       write("enter: retry  esc: back", { x: pad, y: stateY + 30, size: 1, font });
     } else {
       write("link        — generate a code here", { x: pad, y: stateY + 30, size: 1, font });
-      write("link CODE   — claim a code from prompt.ac", { x: pad, y: stateY + 44, size: 1, font });
+      write("link CODE   — claim a code from aesthetic.computer", { x: pad, y: stateY + 44, size: 1, font });
       write("esc: back", { x: pad, y: stateY + 60, size: 1, font });
     }
     return drawHints(ink, write, T, h);

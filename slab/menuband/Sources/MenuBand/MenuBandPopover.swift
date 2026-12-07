@@ -2355,7 +2355,7 @@ final class MenuBandPopoverViewController: NSViewController {
     }
 
     @objc private func openMenuBandSite() {
-        if let url = URL(string: "https://prompt.ac/menuband") {
+        if let url = URL(string: "https://menuband.app") {
             NSWorkspace.shared.open(url)
         }
     }

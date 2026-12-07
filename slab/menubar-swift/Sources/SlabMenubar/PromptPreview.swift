@@ -354,10 +354,9 @@ final class PromptPreview {
         setLogicalSize(CGSize(width: 128 * displayAspect, height: 128))
         layoutWindow()
         layoutCard(animated: false)
-        // The rock encodes prompt.ac because a QR's payload is measured in
-        // bytes and eleven of them decide whether the symbol needs a bigger
-        // grid. Nothing is scanning this card, so it loads the address AC calls
-        // itself — the same piece, served from the name the work lives under.
+        // The rock encodes the bare aesthetic.computer address. Older sessions
+        // encoded prompt.ac (shorter, so a smaller QR), and nothing may depend
+        // on prompt.ac now, so any such address is read as aesthetic.computer.
         let named = trimmed.replacingOccurrences(of: "prompt.ac/", with: "aesthetic.computer/")
         let base = named.contains("://") ? named : "https://" + named
         // `nogap` + `nolabel` strip the runtime's own frame and corner label:

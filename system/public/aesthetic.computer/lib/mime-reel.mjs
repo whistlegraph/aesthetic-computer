@@ -815,7 +815,7 @@ function liveFor(card, w, h, previous) {
 
 // The address never changes. Paste its opaque badge as one image each frame.
 function qrImage(address) {
-  const rows = qr("https://prompt.ac/" + address, { errorCorrectLevel: ErrorCorrectLevel.M }).modules;
+  const rows = qr("https://aesthetic.computer/" + address, { errorCorrectLevel: ErrorCorrectLevel.M }).modules;
   const size = rows.length, pixels = new Uint8ClampedArray(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const i = (y * size + x) * 4;

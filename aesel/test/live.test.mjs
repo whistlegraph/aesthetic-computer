@@ -26,14 +26,16 @@ test("names are pronounceable and channels stay short enough to scan", () => {
   // The address is short so the code can be. Measure the real scan URL rather
   // than a copy of it, so lengthening it fails here instead of quietly growing
   // the symbol a version — which costs modules on the rock, where someone is
-  // holding a phone up to it. A phone gets the URL with `https://` in front,
-  // so that is what is measured: 32 bytes is a version-2 code at level L.
+  // holding a phone up to it. The block encodes the bare address, which stays
+  // a version-2 code (29 wide with its quiet zone). With `https://` in front
+  // it is 36 bytes, a version-3 code at level L (53 bytes at most): it was 27
+  // on prompt.ac, but nothing may depend on prompt.ac now.
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const url = new LivePiece({ cwd: tmpdir() }).scanUrl;
     const scanned = `https://${url}`;
     assert.ok(
-      Buffer.byteLength(scanned) <= 32,
-      `${scanned} is too long for a version-2 code`,
+      Buffer.byteLength(scanned) <= 53,
+      `${scanned} is too long for a version-3 code`,
     );
     const block = qrBlock(url);
     assert.equal(block.width, 29);
@@ -48,7 +50,7 @@ test("names are pronounceable and channels stay short enough to scan", () => {
 // redirect in lith/Caddyfile now, not here.
 test("the scan URL is the short route, not the command line", () => {
   const live = new LivePiece({ cwd: tmpdir(), channel: "Ab0-_9Zz" });
-  assert.equal(live.scanUrl, "prompt.ac/~Ab0-_9Zz");
+  assert.equal(live.scanUrl, "aesthetic.computer/~Ab0-_9Zz");
   const [, channel] = live.scanUrl.match(/\/~(.+)$/);
   assert.equal(channel, "Ab0-_9Zz", "the channel travels whole, needing no encoding");
 });
@@ -74,7 +76,7 @@ function decodeBlock(block) {
 
 test("the rendered code matches the encoder module for module", async () => {
   const { qrcode, ErrorCorrectLevel } = await import("../src/vendor/qr.mjs");
-  const url = "prompt.ac/~Ab0-_9Zz";
+  const url = "aesthetic.computer/~Ab0-_9Zz";
   const quiet = 2;
   const modules = qrcode(url, { errorCorrectLevel: ErrorCorrectLevel.L }).modules;
   const grid = decodeBlock(qrBlock(url, { quiet }));
@@ -225,7 +227,7 @@ test("a session mints a blank piece, pushes it, and cleans up after itself", asy
   });
 
   assert.equal(live.file, join(root, "movika.mjs"));
-  assert.equal(live.scanUrl, "prompt.ac/~Ab0-_9Zz");
+  assert.equal(live.scanUrl, "aesthetic.computer/~Ab0-_9Zz");
   assert.equal(live.publishedUrl("jeffrey"), "https://aesthetic.computer/@jeffrey/movika");
   assert.equal(live.publishedUrl(""), "");
 
@@ -342,7 +344,7 @@ test("a signed-in session owns its channel and scans its published address", () 
     channel: "Ab0-_9Zz",
   });
   assert.equal(live.channel, "jeffrey/murafi");
-  assert.equal(live.scanUrl, "prompt.ac/@jeffrey/murafi");
+  assert.equal(live.scanUrl, "aesthetic.computer/@jeffrey/murafi");
   assert.equal(
     live.publishedUrl("jeffrey"),
     "https://aesthetic.computer/@jeffrey/murafi",
@@ -356,7 +358,7 @@ test("signing out falls back to the opaque channel", () => {
   const live = new LivePiece({ cwd: tmpdir(), slug: "murafi", handle: "jeffrey", channel: "Ab0-_9Zz" });
   live.handle = "";
   assert.equal(live.channel, "Ab0-_9Zz");
-  assert.equal(live.scanUrl, "prompt.ac/~Ab0-_9Zz");
+  assert.equal(live.scanUrl, "aesthetic.computer/~Ab0-_9Zz");
 });
 
 test("a push carries the session's token, and omits the header without one", async () => {

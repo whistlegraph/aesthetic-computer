@@ -1008,9 +1008,10 @@
         }
     }
 
-    # --- prompt.ac/2018 → Jeffrey's prehistory-year media memorial ---
+    # --- aesthetic.computer/2018 → Jeffrey's prehistory-year media memorial ---
+    # (also prompt.ac/2018, its first address; nothing should depend on prompt.ac)
     @promptac_2018 {
-        host prompt.ac
+        host prompt.ac aesthetic.computer
         path /2018 /2018/*
     }
     handle @promptac_2018 {
@@ -1020,18 +1021,19 @@
         file_server
     }
 
-    # --- prompt.ac/~<channel> → a live Aesthetic Code session ---
+    # --- aesthetic.computer/~<channel> → a live Aesthetic Code session ---
     # The address a phone gets when it scans the prompt rock. It exists to be
     # short: every byte of it is a module of QR, and the long form it expands
     # to (`/prompt~channel%20<id>~!autorun`) costs an extra version of the
-    # symbol — smaller modules, on the surface hardest to scan. Twenty-seven
-    # bytes with the scheme keeps it at version 2.
+    # symbol. It was prompt.ac/~<channel> (nine bytes shorter) until prompt.ac
+    # lapsed in 2026; prompt.ac keeps the route for old codes, but nothing
+    # should depend on it.
     #
     # A redirect rather than a rewrite: the prompt reads the channel out of its
     # own location client-side, so it has to actually arrive at the long URL.
     # Must sit above @promptac, which otherwise sends every path to aesthetic.computer.
     @promptac_channel {
-        host prompt.ac
+        host prompt.ac aesthetic.computer
         path_regexp promptacchannel ^/~([A-Za-z0-9_-]{4,16})$
     }
     handle @promptac_channel {
@@ -1044,8 +1046,8 @@
     # The easel.* names are the same files under the name they had first;
     # installed copies poll easel.json, so both stay served.
     #
-    # prompt.ac because it is nine bytes shorter than aesthetic.computer and an
-    # install line is read aloud and typed by hand more often than it is copied.
+    # The install line names aesthetic.computer; prompt.ac (nine bytes shorter)
+    # keeps serving the files for old copies of it, but nothing should depend on it.
     @aesel_install {
         host prompt.ac aesthetic.computer
         path /aesel.sh /aesel.tar.gz /aesel.json /easel.sh /easel.tar.gz /easel.json

@@ -485,7 +485,7 @@ export function drawQRCode(ctx, state, theme, layout) {
   // Outline
   ink(...theme.qrOutline).box(qrX - 1, qrY - 1, qrSize + 2, qrSize + 2, "outline");
   
-  // QR label below - "prompt.ac/r8dio" etc.
+  // QR label below - "aesthetic.computer/r8dio" etc.
   if (state.qrLabel) {
     const labelY = qrY + qrSize + 4;
     // Right-align label under QR code

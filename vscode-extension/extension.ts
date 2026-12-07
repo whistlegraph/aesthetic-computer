@@ -1971,7 +1971,7 @@ async function activate(context: vscode.ExtensionContext): Promise<void> {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("aestheticComputer.openOSPage", () => {
-      vscode.env.openExternal(vscode.Uri.parse('https://prompt.ac/os'));
+      vscode.env.openExternal(vscode.Uri.parse('https://aesthetic.computer/os'));
     })
   );
 

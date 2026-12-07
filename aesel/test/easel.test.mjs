@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EASEL_HEIGHT, aeselDuration, aeselFrame, aeselNextFrame } from "../src/easel.mjs";
 
-const canvas = { piece: "balozo", address: "prompt.ac/@jeffrey/balozo" };
+const canvas = { piece: "balozo", address: "aesthetic.computer/@jeffrey/balozo" };
 
 test("the easel is always the same size, whatever is on it", () => {
   const widths = new Set();
@@ -17,7 +17,7 @@ test("the easel is always the same size, whatever is on it", () => {
 test("the name is written on, then the address follows", () => {
   const early = aeselFrame(60, canvas).join("\n");
   assert.match(early, /b▌/, "mid-write shows a cursor");
-  assert.ok(!early.includes("prompt.ac"), "the address waits its turn");
+  assert.ok(!early.includes("aesthetic.computer"), "the address waits its turn");
 
   const done = aeselFrame(aeselDuration(canvas.piece, canvas.address), canvas).join("\n");
   assert.ok(done.includes("balozo"), "the piece name lands");

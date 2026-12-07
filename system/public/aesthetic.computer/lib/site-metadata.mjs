@@ -13,7 +13,7 @@ export function entryMetadata(host, slug) {
 const canonicalHosts = new Map([
   ["aesthetic.computer", "aesthetic.computer"],
   ["www.aesthetic.computer", "aesthetic.computer"],
-  ["prompt.ac", "prompt.ac"], ["www.prompt.ac", "prompt.ac"],
+  ["prompt.ac", "aesthetic.computer"], ["www.prompt.ac", "aesthetic.computer"],
   ["notepat.com", "notepat.com"], ["www.notepat.com", "notepat.com"],
   ["nopaint.art", "nopaint.art"], ["www.nopaint.art", "nopaint.art"],
   ["laklok.com", "laklok.com"], ["www.laklok.com", "laklok.com"],

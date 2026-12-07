@@ -36,8 +36,8 @@ const CONFIG = {
   streamUrl: "/api/radio-live/kpbj",
   streamId: "kpbj-stream",
   metadataUrl: "/api/radio-now-playing?station=kpbj",
-  qrUrl: "https://prompt.ac/kpbj",
-  qrLabel: "prompt.ac/kpbj",
+  qrUrl: "https://aesthetic.computer/kpbj",
+  qrLabel: "aesthetic.computer/kpbj",
   websiteUrl: "https://kpbj.fm",
   websiteLabel: "kpbj.fm",
 };

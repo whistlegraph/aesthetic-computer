@@ -226,7 +226,7 @@ function createColorChannel(playlistId) {
 
   return {
     title: `KidLisp Colors`,
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'A visual tour through all CSS color names available in KidLisp! Perfect for learning colors and exploring the full palette of web design.',
     playlists: [
       `${FEED_API_URL}/playlists/${playlistId}`

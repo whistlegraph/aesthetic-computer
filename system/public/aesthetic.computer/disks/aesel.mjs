@@ -88,7 +88,7 @@ function transport() {
   };
 }
 
-// The version line reads what prompt.ac serves to installers.
+// The version line reads what aesthetic.computer serves to installers.
 async function readVersion(state) {
   try {
     const { version } = await (await fetch("https://aesthetic.computer/aesel.json")).json();

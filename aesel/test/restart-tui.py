@@ -120,7 +120,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
         assert saved['ui']['cursor'] == len('unfinished 🟣 draft') - 2
         assert saved['ui']['queued'] == ['queued-once']
         assert saved['options']['mouseEnabled'] is False
-        assert saved['slab']['pinned'] == 'prompt.ac/notepat'
+        assert saved['slab']['pinned'] == 'aesthetic.computer/notepat'
         checkpoint_path = Path(second['args'][second['args'].index('--checkpoint') + 1])
         assert checkpoint_path.name == first['sessionId'] + '.json'
         wait_for(lambda: b'REIFIED_FIXTURE_VERSION' in output)

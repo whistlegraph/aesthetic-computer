@@ -55,12 +55,12 @@ async function constructUrl() {
             if (isCodespaces) {
               console.log(`🌐 Codespaces URL: ${displayUrl}`);
               console.log(`🍃 Local Check:    ${checkUrl}`);
-              console.log(`📡 World:          https://prompt.ac\n`);
+              console.log(`📡 World:          https://aesthetic.computer\n`);
             } else {
               qrcode.generate(displayUrl, { small: true });
               console.log(`💻 LAN   ${displayUrl}`);
               console.log(`🍃 Local ${localUrl}`);
-              console.log(`📡 World https://prompt.ac\n`);
+              console.log(`📡 World https://aesthetic.computer\n`);
             }
           }, 100);
           break;

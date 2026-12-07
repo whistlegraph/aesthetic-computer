@@ -17580,8 +17580,8 @@ async function makeFrame({ data: { type, content } }) {
 
             } else {
 
-              // Always use prompt.ac for QR codes (even in dev/local)
-              let url = "https://prompt.ac";
+              // QR codes always point at aesthetic.computer (even in dev/local)
+              let url = "https://aesthetic.computer";
 
               // Use the cached nanoid code with appropriate sigil prefix for a short URL
               // $ for KidLisp, * for clock melodies

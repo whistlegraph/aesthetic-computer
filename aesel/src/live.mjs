@@ -29,10 +29,10 @@ import { DEFAULT_RUNTIME, runtimeFor, runtimeForExtension } from "./runtimes.mjs
 
 export const SITE = "https://aesthetic.computer";
 // Scannable codes get smaller the shorter the text, and this address exists to
-// be scanned — see `scanUrl` for the short route it uses. prompt.ac is the same runtime as aesthetic.computer behind a
-// leaner shell, and nine bytes shorter — which is a whole version of the code
-// once the scheme a phone camera needs is added back on.
-export const SCAN_HOST = "prompt.ac";
+// be scanned — see `scanUrl` for the short route it uses. It was prompt.ac
+// (nine bytes shorter) until that domain lapsed in 2026; nothing should
+// depend on prompt.ac now, so the scan names aesthetic.computer itself.
+export const SCAN_HOST = "aesthetic.computer";
 const DISKS = join("system", "public", "aesthetic.computer", "disks");
 
 // Pieces belong in the disks folder when the workspace is the Aesthetic

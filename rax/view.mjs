@@ -7447,7 +7447,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.overlay(buttons, W, H);
     }
     const codeURL = spectator && scanner && focusObject?.code && !radial && !bare
-      ? `https://${focusObject.vehicle ? 'aesthetic.computer' : 'prompt.ac'}/$${focusObject.code}` : null;
+      ? `https://aesthetic.computer/$${focusObject.code}` : null;
     const codeTag = codeURL ? joinCode(codeURL) : null;
     const codeSize = codeTag && compactQr(codeTag, pixelScale, devicePixelRatio);
     const codeLabel = codeURL && '$' + focusObject.code;

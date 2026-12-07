@@ -149,7 +149,7 @@ async function boot({ api, wipe, debug, send, hud, store, colon, params, jump, n
   await chat.boot(api, client.system, { emoji: true, radioCommands: false, onAction: name => laklokAction(api, name) }); // Use default font
   if (lakDemo) stageDemo();
 
-  // 🚫 chat.boot stamps a prompt.ac/chat QR to the LEFT of the HUD label; clear
+  // 🚫 chat.boot stamps an aesthetic.computer/chat QR to the LEFT of the HUD label; clear
   // it so laklok shows only its own laklok.com QR in the top-right (paintCorner).
   hud.qr(null);
 

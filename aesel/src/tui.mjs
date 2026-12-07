@@ -1316,7 +1316,7 @@ function notePublished(item) {
   state.media = null;
   if (!profile.private) slabSession.artifact("piece", null);
   redraw();
-  slabSession.live(`${slug}.mjs`, `prompt.ac/@${handle}/${slug}`, `${handle}/${slug}`, { source: "publication" });
+  slabSession.live(`${slug}.mjs`, `aesthetic.computer/@${handle}/${slug}`, `${handle}/${slug}`, { source: "publication" });
   slabSession.published();
   slabSession.revision({ version, revision: "", updatedAt: new Date().toISOString() });
 }

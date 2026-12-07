@@ -3217,7 +3217,7 @@ class KidLisp {
   // Generate QR code as a data URI for a given code
   async generateQRDataUri(code) {
     try {
-      const url = `https://prompt.ac/$${code}`;
+      const url = `https://aesthetic.computer/$${code}`;
       const { ErrorCorrectLevel } = await import("../dep/@akamfoad/qr/qr.mjs");
       const cells = qr(url, { errorCorrectLevel: ErrorCorrectLevel.M }).modules;
       

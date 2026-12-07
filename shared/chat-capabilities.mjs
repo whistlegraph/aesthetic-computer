@@ -51,7 +51,7 @@ export const TOKENS = [
   { token: "*code", name: "clock", example: "*bell", does: "Opens that clock piece." },
   { token: "!code", name: "tape", example: "!x7q", does: "Opens that tape recording." },
   { token: "r8dio", name: "r8dio", example: "r8dio", does: "Bare word — starts the radio player. `@r8dio` stays a handle." },
-  { token: "https://… | www.…", name: "url", example: "https://prompt.ac", does: "Opens in the browser. A URL that trips the sensitive-word list renders as [click to reveal link]." },
+  { token: "https://… | www.…", name: "url", example: "https://aesthetic.computer", does: "Opens in the browser. A URL that trips the sensitive-word list renders as [click to reveal link]." },
   { token: "youtube link", name: "youtube", example: "https://youtu.be/dQw4w9WgXcQ", does: "Watch/shorts/embed/youtu.be links get an inline player." },
   { token: "name@host.tld", name: "email", example: "me@aesthetic.computer", does: "Opens a mailto:." },
 ];

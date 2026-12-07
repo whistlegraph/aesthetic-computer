@@ -5238,7 +5238,7 @@ class ArteryTUI {
       } else if (this.userPiecesError) {
         this.writeLine(`${BG_BLACK}${FG_RED} ❌ ${this.userPiecesError}${' '.repeat(Math.max(0, boxWidth - 5 - this.userPiecesError.length))}${RESET}`);
       } else if (this.userPieces.length === 0) {
-        this.writeLine(`${BG_BLACK}${FG_YELLOW} No pieces found. Create one at prompt.ac!${' '.repeat(Math.max(0, boxWidth - 44))}${RESET}`);
+        this.writeLine(`${BG_BLACK}${FG_YELLOW} No pieces found. Create one at aesthetic.computer!${' '.repeat(Math.max(0, boxWidth - 53))}${RESET}`);
       } else {
         // Show list of pieces (max 12 visible)
         const maxVisible = Math.min(12, this.innerHeight - 10);

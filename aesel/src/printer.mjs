@@ -137,7 +137,7 @@ const installed = () => ["a", "aesel", "ac"].map((command) => {
 const lib = [process.env.AESEL_HOME, born, ...installed()].filter(Boolean)
   .map((home) => path.join(home, "src", "libaesel.mjs")).find((file) => existsSync(file));
 if (!lib) {
-  console.error("${name} needs Aesel: curl -fsSL https://prompt.ac/aesel.sh | sh");
+  console.error("${name} needs Aesel: curl -fsSL https://aesthetic.computer/aesel.sh | sh");
   process.exit(1);
 }
 const { main } = await import(pathToFileURL(lib).href);

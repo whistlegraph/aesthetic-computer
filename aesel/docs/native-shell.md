@@ -44,7 +44,7 @@ place at `tui.mjs:55` — `input`, `cursor`, `entries`, `approval`, `piece`,
 model/view seam already exists, and the view side is five hundred lines.
 
 The product ships as an 85 KB tarball behind `curl -fsSL
-https://prompt.ac/aesel.sh | sh` (or the older easel.sh), which checks for Node and unpacks to
+https://aesthetic.computer/aesel.sh | sh` (or the older easel.sh), which checks for Node and unpacks to
 `~/.local/share/aesel/app`. `bin/easel` is bash, resolves its own symlink chain, and
 refuses to start unless `[[ -t 0 && -t 1 ]]` — an interactive terminal is a hard
 precondition, not a preference.
@@ -336,7 +336,7 @@ So, plainly: **is an iOS Aesel a real editor or a viewer with a prompt?**
 It is a real single-file editor with a deliberately weak model, and the
 interesting thing about it is not the editing. It is that the piece is live and
 already published while you are making it. You type a sentence, the file changes,
-`prompt.ac/@handle/slug` is already serving it, and the preview is in the same
+`aesthetic.computer/@handle/slug` is already serving it, and the preview is in the same
 window instead of on a second device across the desk. That is a coherent product
 and it is arguably a *better* demonstration of what Aesthetic Computer is than
 the desktop app, because the whole live-piece apparatus stops needing a second

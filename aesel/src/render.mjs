@@ -509,7 +509,7 @@ export function hostInk(host) {
   const root = host.toLowerCase().split(".").slice(-2).join(".");
   // FNV-1a with a final mix, seeded so the network's ten main roots —
   // aesthetic.computer, nopaint.art, sotce.net, laklok.com, notepaint.art,
-  // whistlegraph.org, notepat.com, oskiewar.com, mime.ac, prompt.ac — each
+  // whistlegraph.org, notepat.com, oskiewar.com, mime.ac — each
   // take a different one of the ten colours.
   let h = (0x811c9dc5 ^ 363237) >>> 0;
   for (const ch of root) h = Math.imul((h ^ ch.charCodeAt(0)) >>> 0, 0x01000193) >>> 0;

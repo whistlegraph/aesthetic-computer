@@ -291,7 +291,7 @@ const llmsTxt = [
   `- [The Whistlegraph Index](${SITE_URL}/index.md): Every work, candidate, and archived code as Markdown, with resolved score and video URLs. Start here.`,
   `- [graphs.json](${SITE_URL}/graphs.json): The same records as JSON — works, candidates, legacy, aliases.`,
   `- [posts.json](${SITE_URL}/posts.json): All ${postItems.length} published appearances with per-post metrics and many-to-many work relationships.`,
-  `- [commands.json](${SITE_URL}/api/commands): The canonical prompt feed consumed by aesthetic.computer, prompt.ac, and ac-native.`,
+  `- [commands.json](${SITE_URL}/api/commands): The canonical prompt feed consumed by aesthetic.computer and ac-native.`,
   "",
   "## Reading a record",
   "",

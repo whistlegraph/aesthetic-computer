@@ -123,7 +123,7 @@ async function listPieces(userId, userInfo, sortBy = 'top', limit = 50) {
     const preview = colorizeKidlisp(p.source.substring(0, 65).replace(/\n/g, ' '));
     const date = new Date(p.when).toLocaleDateString();
     const minted = p.tezos?.minted ? `${GREEN}✓ kept${RESET}` : `${RED}unkept${RESET}`;
-    const url = `https://prompt.ac/$${code}`;
+    const url = `https://aesthetic.computer/$${code}`;
     
     console.log(`${BOLD}${(i+1).toString().padStart(2)}.${RESET} ${YELLOW}$${code}${RESET} ${minted} ${DIM}· 💫 ${hits} hits · ${date}${RESET}`);
     console.log(`    ${preview}${RESET}`);

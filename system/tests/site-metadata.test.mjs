@@ -22,7 +22,7 @@ test("canonical URLs retain public identities while removing query credentials",
   }
   assert.equal(canonicalPageUrl("www.notepat.com", "/"), "https://notepat.com/");
   assert.equal(canonicalPageUrl("p5.prompt.ac", "/"), "https://p5.aesthetic.computer/");
-  assert.equal(canonicalPageUrl("prompt.ac", "/line?code=secret"), "https://prompt.ac/line");
+  assert.equal(canonicalPageUrl("prompt.ac", "/line?code=secret"), "https://aesthetic.computer/line");
   assert.equal(canonicalPageUrl("attacker.invalid", "/"), null);
   assert.equal(new URL(canonicalPageUrl("aesthetic.computer", "//attacker.invalid/path")).host, "aesthetic.computer");
 });

@@ -6,7 +6,7 @@
 // The music-video move (requested by @minanimals): play your song on the
 // computer (dj / notepat) so every clip carries the track's audio for
 // syncing in an editor — hold space for each shot, end up with a pile of
-// pre-synced takes on prompt.ac.
+// pre-synced takes on aesthetic.computer.
 //
 // Cameras: the built-in webcam works out of the box, and USB cams are
 // plug-and-play — the stream thread polls /dev/videoN every second, so a

@@ -35,7 +35,7 @@ const dateStr = () => new Date().toLocaleDateString('en-US', {
 const CHANNELS = {
   kidlisp: {
     title: 'KidLisp',
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'KidLisp is a TV friendly programming language for kids of all ages! Developed by @jeffrey of Aesthetic Computer.',
     dynamicPlaylists: [
       { slug: 'top-100', title: () => `Top 100 as of ${dateStr()}`, summary: 'The 100 most popular KidLisp pieces by total hits', handle: null, limit: 100 },
@@ -55,7 +55,7 @@ const CHANNELS = {
 
   paintings: {
     title: 'Paintings',
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'User-created art from Aesthetic Computer drawing tools.',
     dynamicPlaylists: [
       { slug: 'recent', title: () => `Recent Paintings as of ${dateStr()}`, summary: 'The latest paintings from Aesthetic Computer', handle: null, limit: 100 },
@@ -74,7 +74,7 @@ const CHANNELS = {
 
   mugs: {
     title: 'Mugs',
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'Print-on-demand ceramic mugs made from paintings and KidLisp art.',
     dynamicPlaylists: [
       { slug: 'recent', title: () => `Recent Mugs as of ${dateStr()}`, summary: 'The latest mugs from Aesthetic Computer', handle: null, limit: 50 },
@@ -96,7 +96,7 @@ const CHANNELS = {
 
   clocks: {
     title: 'Clocks',
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'User-created musical clocks — time displays with melody.',
     dynamicPlaylists: [
       { slug: 'top', title: () => `Top Clocks as of ${dateStr()}`, summary: 'The most popular clocks by total hits', handle: null, limit: 100 },
@@ -120,7 +120,7 @@ const CHANNELS = {
 
   moods: {
     title: 'Moods',
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'Text status updates from Aesthetic Computer users.',
     dynamicPlaylists: [
       { slug: 'recent', title: () => `Recent Moods as of ${dateStr()}`, summary: 'The latest moods from the community', handle: null, limit: 100 },
@@ -137,7 +137,7 @@ const CHANNELS = {
 
   chats: {
     title: 'Chats',
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'Live chat rooms — community conversation in real-time.',
     dynamicPlaylists: [], // No dynamic playlists — all static
     staticItems: [
@@ -148,7 +148,7 @@ const CHANNELS = {
 
   instruments: {
     title: 'Instruments',
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'Curated sequences using parameterized pieces for ambient display.',
     dynamicPlaylists: [], // Chords playlist is static — migrated from KidLisp channel
     // Chords playlist ID: ea5e26c9-e755-4f88-807e-c68a91cff49a (seeded via feed-state.json)
@@ -156,7 +156,7 @@ const CHANNELS = {
 
   tapes: {
     title: 'Tapes',
-    curator: 'prompt.ac',
+    curator: 'aesthetic.computer',
     summary: 'Session recordings and replays from Aesthetic Computer.',
     dynamicPlaylists: [
       { slug: 'recent', title: () => `Recent Tapes as of ${dateStr()}`, summary: 'The latest session recordings', handle: null, limit: 50 },

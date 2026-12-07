@@ -7,7 +7,7 @@ $tar = (Get-Command tar.exe -CommandType Application -ErrorAction Stop).Source
 $major = (& $node --version).TrimStart('v').Split('.')[0]
 if ($LASTEXITCODE -ne 0 -or [int]$major -lt 22) { throw 'Install Node.js 22 or newer, then run this installer again.' }
 
-$release = Invoke-RestMethod 'https://prompt.ac/aesel.json'
+$release = Invoke-RestMethod 'https://aesthetic.computer/aesel.json'
 if ($release.version -notmatch '^\d+\.\d+\.\d+([.-][a-zA-Z0-9.-]+)?$' -or $release.sha256 -notmatch '^[0-9a-f]{64}$') {
     throw 'Invalid Aesel release manifest.'
 }
@@ -21,7 +21,7 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     if (-not (Test-Path -LiteralPath $versionDir)) {
         $archive = Join-Path $stage 'release.tar.gz'
-        Invoke-WebRequest -UseBasicParsing 'https://prompt.ac/aesel.tar.gz' -OutFile $archive
+        Invoke-WebRequest -UseBasicParsing 'https://aesthetic.computer/aesel.tar.gz' -OutFile $archive
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $release.sha256) { throw 'Release checksum mismatch.' }
         $app = Join-Path $stage 'app'
         New-Item -ItemType Directory -Path $app | Out-Null

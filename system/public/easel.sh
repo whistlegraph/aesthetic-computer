@@ -1,9 +1,9 @@
 #!/bin/sh
 # Aesel — the Aesthetic Computer terminal editor.
 #
-#   curl -fsSL https://prompt.ac/aesel.sh | sh
+#   curl -fsSL https://aesthetic.computer/aesel.sh | sh
 #
-# (prompt.ac/easel.sh is this same script under the name it had first; the
+# (aesthetic.computer/easel.sh is this same script under the name it had first; the
 # only difference is that it fetches easel.tar.gz, the same bytes as
 # aesel.tar.gz under the old name.)
 #

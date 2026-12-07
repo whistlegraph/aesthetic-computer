@@ -36,13 +36,13 @@ function summary(text) {
 
 // Any way of naming a piece → the bare host+path the rock encodes:
 // `notepat`, `/notepat:c`, `@jeffrey/butterfly`, `$cow`,
-// `https://aesthetic.computer/@jeffrey/butterfly` → `prompt.ac/…`.
+// `https://aesthetic.computer/@jeffrey/butterfly` → `aesthetic.computer/…`.
 export function previewAddress(target = "") {
   const path = String(target || "").trim().split(/\s+/)[0]
     .replace(/^https?:\/\//, "")
     .replace(/^(www\.)?(aesthetic\.computer|prompt\.ac)(\/|$)/, "")
     .replace(/^\/+/, "");
-  return path ? `prompt.ac/${path}` : "";
+  return path ? `aesthetic.computer/${path}` : "";
 }
 
 export class SlabSession {

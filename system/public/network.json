@@ -80,11 +80,12 @@
     {
       "url": "https://prompt.ac/",
       "title": "Prompt",
-      "summary": "A fast HTML prompt for navigating Aesthetic Computer pieces and Whistlegraph works.",
+      "summary": "A short promotional address for Aesthetic Computer.",
       "llms": "https://prompt.ac/llms.txt",
       "aliases": [
         "www.prompt.ac"
       ],
+      "note": "This domain only redirects to aesthetic.computer, keeping the path. Link to aesthetic.computer directly; nothing should depend on prompt.ac.",
       "resources": [
         {
           "title": "Website",
@@ -92,24 +93,9 @@
           "description": "Public entry point."
         },
         {
-          "title": "Piece catalog",
-          "url": "https://aesthetic.computer/llms-full.txt",
-          "description": "Piece names, links, source and advertised controls."
-        },
-        {
-          "title": "Whistlegraph commands",
-          "url": "https://whistlegraph.org/api/commands",
-          "description": "Public JSON command feed."
-        },
-        {
-          "title": "Aesel terminal release",
-          "url": "https://prompt.ac/aesel.json",
-          "description": "Current terminal version, archive and checksum."
-        },
-        {
-          "title": "Source repository",
-          "url": "https://tangled.org/aesthetic.computer/core",
-          "description": "Canonical source; GitHub is a mirror."
+          "title": "Aesthetic Computer",
+          "url": "https://aesthetic.computer/",
+          "description": "Where every prompt.ac address leads."
         }
       ]
     },
@@ -146,7 +132,7 @@
         },
         {
           "title": "Terminal release manifest",
-          "url": "https://prompt.ac/aesel.json",
+          "url": "https://aesthetic.computer/aesel.json",
           "description": "Current terminal build and archive."
         },
         {
