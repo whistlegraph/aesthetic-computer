@@ -1,0 +1,30 @@
+{
+  "slug": "butterfly-cosplayer-pop",
+  "title": "butterfly cosplayer pop!",
+  "artist": "Whistlegraph Dot Org",
+  "album": "butterfly cosplayer pop!",
+  "bpm": 124,
+  "key": "A minor / C major",
+  "meter": "4/4",
+  "duration": 120.1,
+  "released": "2026-12-07",
+  "status": "released",
+  "audio": "/assets/pop/butterfly-cosplayer-pop.mp3",
+  "cover": "/assets/pop/butterfly-cosplayer-pop.jpg",
+  "sections": [
+    {
+      "name": "",
+      "t": 0,
+      "focus": [
+        0.5,
+        0.5
+      ],
+      "still": true
+    }
+  ],
+  "links": {
+    "hyperfollow": "https://distrokid.com/hyperfollow/whistlegraphdotorg/butterfly-cosplayer-pop",
+    "flac": "https://assets.aesthetic.computer/pop/butterfly-cosplayer-pop.flac"
+  },
+  "credits": "Voice, piano and composition: Whistlegraph Dot Org (Jeffrey Scudder). Choir: six whistlegraph.org takes by Camille Klein, Alex Freundlich and friends, arranged into SATB. Ad-libs: Pruttivox, a synthetic voice of Prutti, used with his OK; the little girl: Fia. Rock kit: DRSKit and CrocellKit by the DrumGizmo team (https://drumgizmo.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). CC0 samples: Notre-Dame de Paris bells (Mxsmanic, Freesound 139109, 139110), C harmonica (Sadiquecat, Freesound 792605), Meta Piano upright, Salamander grand (Alexander Holm)."
+}

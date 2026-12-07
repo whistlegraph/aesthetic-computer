@@ -21,6 +21,7 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
 - **Form:** Electronic · Indie Dance / Nu Disco · secondary Dance · label Aesthetic Dot Computer ·
   songwriter and credits under his legal name. Details: `imab/release/distrokid/UPLOAD.md`.
 - **Spotify Canvas (to upload once live):** `imab/canvas/imab-canvas-paper.mp4` (720×1280, 8 s loop).
+- **On AC:** `aesthetic.computer/butterfly-cosplayer-pop!` (also `butterfly-cosplayer-pop`, for links that lose the "!"); listed on pop.aesthetic.computer with the HyperFollow page and the lossless FLAC.
 
 ## Gundrumbasic — SUBMITTED (DistroKid 2026-11-23, release date 2026-11-23)
 
