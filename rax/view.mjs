@@ -703,6 +703,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const facecam = new Projector(host.scene);
   let camRoom = null; // (the portrait's room, as last cut to its square: { at, lay, data })
+  const camClipA = new Float64Array(64), camClipB = new Float64Array(64); // (the portrait's cut: a triangle and the most corners four cuts can give it, kept)
   let camYaw = null, camAt0 = 0; // 📷 (the face cam's own heading, which comes round after the head's: face cam below)
   // A small studio: a floor marked only by faint dots every two metres, four
   // plain walls and a low ceiling, all at the world's edges.
@@ -9350,39 +9351,52 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let at = host.scene.triangleCount++ * 18;
         for (const [x, y] of three) { v[at++] = cx + x * sx; v[at++] = cy + y * sy; v[at++] = 0.00100005 - (projector.under || 0); v[at++] = sky[0] * (1 - grey * 0.5); v[at++] = sky[1] * (1 - grey * 0.5); v[at++] = sky[2] * (1 - grey * 0.5); }
       }
+      // ⏱️ Cut with no garbage (2026-12-06, on the FF1 in split screen this loop was a quarter of the main thread: three arrays made for every triangle, and more for every edge it was cut on). A triangle wholly off one side is left out at once, one wholly in the square goes over as it is, and only one that crosses an edge is cut, in two kept buffers.
+      const under = projector.under || 0, tinted = redden || grey, room18 = roomEnd * 18;
       for (let k = 0; k < tris.length; k += 18) {
-        if (k === roomEnd * 18) keepRoom();
-        let poly = [0, 6, 12].map((o) => Array.from(tris.subarray(k + o, k + o + 6)));
-        for (const [axis, side] of edges) {
-          const out = [];
-          for (let i = 0; i < poly.length; i++) {
-            const a = poly[i], b = poly[(i + 1) % poly.length];
-            const ina = a[axis] * side <= 1, inb = b[axis] * side <= 1;
-            if (ina) out.push(a);
-            if (ina !== inb) {
-              const t = (side - a[axis]) / (b[axis] - a[axis]);
-              out.push(a.map((x, n) => x + (b[n] - x) * t));
+        if (k === room18) keepRoom();
+        const x0 = tris[k], y0 = tris[k + 1], x1 = tris[k + 6], y1 = tris[k + 7], x2 = tris[k + 12], y2 = tris[k + 13];
+        if ((x0 > 1 && x1 > 1 && x2 > 1) || (x0 < -1 && x1 < -1 && x2 < -1) || (y0 > 1 && y1 > 1 && y2 > 1) || (y0 < -1 && y1 < -1 && y2 < -1)) continue;
+        let src = tris, from = k, n = 3;
+        if (!(x0 >= -1 && x0 <= 1 && x1 >= -1 && x1 <= 1 && x2 >= -1 && x2 <= 1 && y0 >= -1 && y0 <= 1 && y1 >= -1 && y1 <= 1 && y2 >= -1 && y2 <= 1)) {
+          let a = camClipA, b = camClipB;
+          for (let c = 0; c < 18; c++) a[c] = tris[k + c];
+          for (let e = 0; e < 4 && n >= 3; e++) {
+            const axis = e >> 1, side = e & 1 ? 1 : -1;
+            let m = 0;
+            for (let i = 0; i < n; i++) {
+              const ai = i * 6, bi = ((i + 1) % n) * 6, av = a[ai + axis], bv = a[bi + axis];
+              const ina = av * side <= 1, inb = bv * side <= 1;
+              if (ina) { for (let c = 0; c < 6; c++) b[m * 6 + c] = a[ai + c]; m++; }
+              if (ina !== inb) {
+                const t = (side - av) / (bv - av);
+                for (let c = 0; c < 6; c++) b[m * 6 + c] = a[ai + c] + (a[bi + c] - a[ai + c]) * t;
+                m++;
+              }
             }
+            const swap = a; a = b; b = swap; n = m;
           }
-          poly = out;
-          if (poly.length < 3) break;
+          if (n < 3) continue;
+          src = a; from = 0;
         }
-        for (let i = 1; i + 1 < poly.length; i++) {
+        const depth = (k < room18 ? 0.0005 : 0) - under;
+        for (let i = 1; i + 1 < n; i++) {
           if (host.scene.triangleCount >= host.scene.maxTriangles) break;
           let at = host.scene.triangleCount++ * 18;
-          for (const p of [poly[0], poly[i], poly[i + 1]]) {
-            v[at++] = cx + p[0] * sx;
-            v[at++] = cy + p[1] * sy;
-            v[at++] = (k < roomEnd * 18 ? 0.0005 : 0) + p[2] * 0.0005 - (projector.under || 0);
-            if (redden || grey) {
-              const l = (p[3] + p[4] + p[5]) / 3, r = p[3] + (l - p[3]) * grey, g = p[4] + (l - p[4]) * grey, bl = p[5] + (l - p[5]) * grey;
+          for (let j = 0; j < 3; j++) {
+            const o = from + (j === 0 ? 0 : i + j - 1) * 6, p3 = src[o + 3], p4 = src[o + 4], p5 = src[o + 5];
+            v[at++] = cx + src[o] * sx;
+            v[at++] = cy + src[o + 1] * sy;
+            v[at++] = depth + src[o + 2] * 0.0005;
+            if (tinted) {
+              const l = (p3 + p4 + p5) / 3, r = p3 + (l - p3) * grey, g = p4 + (l - p4) * grey, bl = p5 + (l - p5) * grey;
               v[at++] = r + (1 - r) * redden;
               v[at++] = g * (1 - redden * 0.7);
               v[at++] = bl * (1 - redden * 0.7);
             } else {
-              v[at++] = p[3];
-              v[at++] = p[4];
-              v[at++] = p[5];
+              v[at++] = p3;
+              v[at++] = p4;
+              v[at++] = p5;
             }
           }
         }
