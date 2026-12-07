@@ -938,7 +938,7 @@ async function boot(
   }
 
   // 📱 QR code in the top-left corner, to the left of the HUD label.
-  hud.qr(helpRoom ? null : "https://prompt.ac/chat");
+  hud.qr(helpRoom ? null : "https://aesthetic.computer/chat");
 
   rowHeight = typeface.blockHeight + 1;
 

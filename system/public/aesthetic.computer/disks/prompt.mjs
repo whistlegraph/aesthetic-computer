@@ -2345,7 +2345,7 @@ async function route($, text) {
     return true;
   } else if (slug === "pod" || slug === "podcast") {
     // 🎙️ Jump to the podcast (Aesthetic Dot Computer on Buzzsprout)
-    jump(`https://pod.prompt.ac`);
+    jump(`https://www.buzzsprout.com/2628235`);
     return true;
   } else if (slug === "at") {
     // Jump to ATProto user pages landing
@@ -5100,7 +5100,7 @@ async function route($, text) {
     makeFlash($);
     return true;
   } else if (text === "prod") {
-    jump("https://prompt.ac"); // Visit the live site.
+    jump("https://aesthetic.computer"); // Visit the live site.
     makeFlash($);
     return true;
   } else if (text === "local" || text.startsWith("local")) {
