@@ -3889,7 +3889,7 @@ if (STORY) {
           }
           return z;
         };
-        for (const [name, at, g, wet] of [
+        for (let [name, at, g, wet] of [
           // THE WAKE-UP (@jeffrey 2026-12-04: "put the hey guys after the 'fixing it now' … like
           // he is waking up again … glitching then starting"): out of the intro, after Prutti's
           // "here we go!", so "steps" glitches out onto chorus 1 (WAKE)
@@ -3939,18 +3939,30 @@ if (STORY) {
             let pk = 0; for (const v of m) pk = Math.max(pk, Math.abs(v));
             const w = Math.round(0.005 * SR); let acc = 0;
             for (let i = 0; i < m.length; i++) { acc += m[i] * m[i] - (i >= w ? m[i - w] * m[i - w] : 0); if (Math.sqrt(Math.max(0, acc) / w) > 0.25 * pk) { heyOn = Math.max(0, i - w); break; } }
-            const S16 = BEAT / 4, src = m.slice(Math.max(0, heyOn - Math.round(0.003 * SR)), heyOn + Math.round(0.08 * SR));
+            // each hit is his whole "he": from the first breath of the "h" (3% of the peak) to 70 ms
+            // into the vowel, held until the vowel, then struck away; its vowel lands on the song's
+            // own sixteenths (his "hey" lies half a sixteenth off them), the last at least 70 ms
+            // before his "hey"
+            const rms = (i) => { let e2 = 0; for (let j = Math.max(0, i - 120); j < Math.min(m.length, i + 120); j++) e2 += m[j] * m[j]; return Math.sqrt(e2 / 240); };
+            let hOn = heyOn; while (hOn > 0 && rms(hOn - 120) > 0.03 * pk) hOn -= 120;   // (5 ms of loudness, stepped back 2.5 ms at a time: a single sample crosses zero)
+            hOn = Math.max(0, heyOn - Math.min(heyOn - hOn, Math.round(0.03 * SR)));   // (only its last 30 ms: with all 75 ms of "h" and 70 of vowel each hit outlasted its sixteenth and they smeared into one)
+            // and his sentence moves (≤ a sixteenth later; 46 ms) so his "hey" is on a sixteenth too:
+            // its stutters come evenly, he · he · he · hey (off it, the last "he" ran into his "hey")
+            const S16 = BEAT / 4, src = m.slice(hOn, heyOn + Math.round(0.05 * SR)), vIn = heyOn - hOn;
+            at += Math.ceil((at + heyOn / SR) / S16 - 1e-6) * S16 - (at + heyOn / SR);
+            const vowel = at + heyOn / SR, gLast = Math.round(vowel / S16) * S16 - S16;
             const GR = [[5, 4, -3, 0.75], [7, 2, -1.5, 0.85], [11, 1, 0, 0.95]];   // [bits, hold, semitones, gain], far to near
             GR.forEach(([bits, hold, semi, gg], k) => {
-              const ratio = 2 ** (semi / 12), q = 2 ** bits, n = Math.floor(src.length / ratio), gr = new Float32Array(n), atk = Math.round(0.002 * SR), tau = 0.03 * SR;
+              const ratio = 2 ** (semi / 12), q = 2 ** bits, n = Math.floor(src.length / ratio), gr = new Float32Array(n), atk = Math.round(0.002 * SR), tau = 0.025 * SR;
               let held = 0;
-              for (let j = 0; j < n; j++) { if (j % hold === 0) held = Math.round((src[Math.floor(j * ratio)] ?? 0) * q) / q; gr[j] = held * Math.min(1, j / atk, (n - j) / Math.round(0.004 * SR)) * Math.exp(-Math.max(0, j - atk) / tau); }
-              const t = at + heyOn / SR - (GR.length - k) * S16; stutterAt.push(t);
+              const vj = Math.floor(vIn / ratio);
+              for (let j = 0; j < n; j++) { if (j % hold === 0) held = Math.round((src[Math.floor(j * ratio)] ?? 0) * q) / q; gr[j] = held * Math.min(1, j / atk, (n - j) / Math.round(0.004 * SR)) * Math.exp(-Math.max(0, j - vj) / tau); }
+              const t = gLast - (GR.length - 1 - k) * S16 - vj / SR; stutterAt.push(t);
               putf(heyBuf, gr, t, g * 0.9 * gg, 0, n, 0);
             });
             const g0 = heyOn, g1 = Math.min(m.length, heyOn + Math.round(4 * S16 * SR)), P = BEAT / 8 * SR, ed = Math.round(0.003 * SR);
-            for (let i = g0; i < g1; i++) { const ph = ((i - g0) % P) / P, onEnd = 0.75 * P; const u = ph * P; m[i] *= u < onEnd ? Math.min(1, (u + ed) / ed, (onEnd - u) / ed) : 0.05; }
-            console.log(`wake: he-he-he-hey — three stutters at ${stutterAt.map((t) => t.toFixed(2)).join(", ")} s before his "hey" at ${(at + heyOn / SR).toFixed(2)} s, "hey guys" chopped in 32nds`);
+            for (let i = g0; i < g1; i++) { const u = ((at * SR + i) % P + P) % P, onEnd = 0.75 * P; m[i] *= u < onEnd ? Math.min(1, (u + ed) / ed, (onEnd - u) / ed) : 0.05; }   // on the song's thirty-seconds
+            console.log(`wake: he-he-he-hey — three "he"s (${(vIn / SR * 1000).toFixed(0)} ms of "h" each) on the sixteenths ${[2, 1, 0].map((k) => (gLast - k * S16).toFixed(2)).join(", ")} s before his "hey" at ${vowel.toFixed(2)} s, "hey guys" chopped in 32nds`);
           }
           putf(heyBuf, m, at, g * 0.9, 0, m.length, Math.round(0.4 * SR));
           if (name === "hey-steps") {
@@ -4130,19 +4142,19 @@ if (STORY) {
           for (let gen = 0; gen < 6; gen++) {
             const w0 = D * (1 - 2 ** -gen), w1 = D * (1 - 2 ** -(gen + 1)), count = 2 ** gen, len = (w1 - w0) / count;
             const midis = pcs.map((pc) => HIGHFIZZ ? Math.min(100, 72 + pc + 7 * gen) : Math.max(28, 48 + pc - 5 * gen));
-            const lpA = 1 - Math.exp(-2 * Math.PI * (2000 / (gen + 1)) / SR);
+            const lpA = 1 - Math.exp(-2 * Math.PI * (1500 / (gen + 1)) / SR);   // twice over: 12 dB an octave
             for (let c = 0; c < count; c++) {
               const n = Math.round((HIGHFIZZ ? len * 0.8 : Math.max(len * 0.8, 0.04)) * SR); if (n < 64) continue;
               const over = HIGHFIZZ ? 1 : Math.max(1, n / (len * SR));   // how many overlap: they share the level
               const x = new Float32Array(n), y = new Float32Array(n), bits = 2 ** Math.max(2, 7 - gen);
-              let lp = 0;
-              for (let i = 0; i < n; i++) { const v = Math.round(rnd() * bits) / bits * Math.exp(-i / (n * 0.6)); x[i] = HIGHFIZZ ? v : (lp += lpA * (v - lp)); }
+              let lp = 0, lp2 = 0;
+              for (let i = 0; i < n; i++) { const v = Math.round(rnd() * bits) / bits * Math.exp(-i / (n * 0.6)); lp += lpA * (v - lp); lp2 += lpA * (lp - lp2); x[i] = HIGHFIZZ ? v : lp2; }
               for (const m of midis) { const P = Math.max(2, Math.round(SR / (440 * 2 ** ((m - 69) / 12)))); const r = new Float32Array(n);
                 for (let i = 0; i < n; i++) { r[i] = x[i] + (i >= P ? 0.96 * r[i - P] : 0); y[i] += r[i]; } }
               let pk = 0; for (const v of y) pk = Math.max(pk, Math.abs(v));
               for (let i = 0; i < n; i++) y[i] *= (0.5 / Math.max(1e-6, pk)) * Math.min(1, i / 24, (n - i) / 96);
               const side = (c + gen) % 2 ? glitchL : glitchR;
-              putf(side, y, f0t + w0 + c * len, 2.2 * 0.88 ** gen / Math.sqrt(over), 0, n, Math.round(0.004 * SR)); bursts++;   // (at 0.5·0.8^gen it sat 16 dB under the grains, unheard)
+              putf(side, y, f0t + w0 + c * len, (HIGHFIZZ ? 2.2 : 1.1) * 0.88 ** gen / Math.sqrt(over), 0, n, Math.round(0.004 * SR)); bursts++;   // (at 0.5·0.8^gen it sat 16 dB under the grains, unheard)
             }
           }
           console.log(`fizzle: the fizz breaks into ${bursts} chorded bursts (${pcs.join(".")}), each generation twice as many, ${HIGHFIZZ ? "a fifth higher" : "a fourth lower and darker"}`);
