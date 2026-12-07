@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Match } from '../match.mjs';
 import { trickHints } from '../trick-hud.mjs';
 import { boardable } from '../bike.mjs';
-import { isMonowheel, wheelDrive, WHEEL_BAYS } from '../monowheel.mjs';
+import { isMonowheel, wheelDrive, wheelGrade, wheelMotion, WHEEL_BAYS } from '../monowheel.mjs';
 import { CFG, move, spawn, STAGE_HALF, slabOf } from '../world.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 
@@ -137,6 +137,7 @@ test('gravity carries a coasting board downhill and uphill momentum adds lift to
       vx: Math.sin((yaw * Math.PI) / 180) * 5,
       monowheel: { ...p.monowheel, speed: 5 },
     };
+    p = advance(p, {}, [flat], STAGE_HALF);
     return advance(p, { buttons: jumping ? 1 : 0 }, [flat], STAGE_HALF);
   };
   const up = course(12, 90),
@@ -150,17 +151,60 @@ test('gravity carries a coasting board downhill and uphill momentum adds lift to
   assert(rising.vy > course(6, 90, true).vy && rising.vy > dropping.vy + 1);
 });
 
-test('pumping follows travel through curved banks, adds nothing on flat or in air, and keeps excess downhill speed', () => {
-  const p = { ...standing(), vx:0, vz:12, onGround:true, monowheel:{speed:12} };
-  const roll = (grade, duck, ground = true, fwd = 0) =>
-    wheelDrive({...p, onGround:ground}, {yaw:0, fwd, duck}, 1/60, grade).state.speed;
-  assert.equal(roll(0,true), roll(0,false));
-  assert.equal(roll(-.7,true,false), roll(-.7,false,false));
-  assert(roll(-.7,true) > roll(-.7,false) && roll(-.7,false) > 12);
-  assert(roll(.7,false) < 12 && roll(.7,true) > roll(.7,false));
-  assert(roll(-.7,false,true,1) > 12, 'holding a push leaves descent speed above cruise');
-  assert.equal(wheelDrive({...p, vx:0,vz:0,monowheel:{speed:0}}, {duck:true},1/60,-.7).state.speed,
-    wheelDrive({...p, vx:0,vz:0,monowheel:{speed:0}}, {},1/60,-.7).state.speed);
+test('coasting trades height for speed and spends 1.6 J/kg per metre through a reversal', () => {
+  for (const hz of [20, 30, 60, 120]) {
+    const dt = 1 / hz, half = 14;
+    const speed = 4;
+    let x = 12, ride = { speed }, loss = 0, returned = false;
+    let previous = x;
+    const energy = .5 * speed ** 2 + CFG.gravity * bowlHeight(x, 0, half);
+    for (let i = 0; i < hz * 2; i++) {
+      const h = bowlHeight(x, 0, half);
+      loss += 1.6 * Math.hypot(x - previous, h - bowlHeight(previous, 0, half));
+      const p = { x, z: 0, yaw: 90, onGround: true, monowheel: ride };
+      const drive = wheelDrive(p, {}, dt, wheelGrade(x, 0, 90, half), half, h);
+      ride = drive.state;
+      const measured = .5 * ride.speed ** 2 + CFG.gravity * h + loss;
+      assert(Math.abs(measured - energy) < .15, hz + ' Hz, energy error ' + (measured - energy));
+      if (x < 12 && ride.speed < 0) returned = true;
+      previous = x;
+      x += drive.cmd.fwd * wheelMotion.runSpeed * dt;
+    }
+    assert(returned, hz + ' Hz rolled back');
+  }
+});
+
+test('a wheel released at rest crosses the court and climbs the opposite bank', () => {
+  const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF };
+  const high = bowlHeight(13.5, 0, STAGE_HALF);
+  const at = { ...board, x: 13.5, y: CFG.eyeHeight + high, yaw: 270 };
+  let p = advance(standing(), { bike: true }, [slab], STAGE_HALF, at), distance = 0;
+  for (let i = 0; i < 360; i++) {
+    const next = advance(p, {}, [slab], STAGE_HALF);
+    if (p.x < -10.3 && next.x > p.x) {
+      const spent = CFG.gravity * (high - (p.y - CFG.eyeHeight));
+      assert(Math.abs(spent - 1.6 * distance) < 1, 'apex within 1 J/kg of the rolling loss');
+      return;
+    }
+    distance += Math.hypot(next.x - p.x, next.y - p.y, next.z - p.z);
+    p = next;
+  }
+  assert.fail('never turned on the far bank');
+});
+
+test('a crouched wheel earns 20 J/kg per radian traveled through the bank', () => {
+  const half = 14, yaw = 90;
+  const step = (x, ride, duck, ground = true) => wheelDrive(
+    { x, z: 0, yaw, onGround: ground, monowheel: ride }, { fwd: 1, duck }, 1/60,
+    wheelGrade(x, 0, yaw, half), half, bowlHeight(x, 0, half)).state;
+  for (const [start, end] of [[12, 12.2], [12.2, 12], [0, .2], [12, 12]]) {
+    const run = (duck, ground) => step(end, step(start, { speed: 24 }, duck), duck, ground).speed;
+    const coast = run(false, true), pump = run(true, true);
+    const angle = x => Math.atan(wheelGrade(x, 0, yaw, half));
+    assert(Math.abs((pump ** 2 - coast ** 2) / 2 - 20 * Math.abs(angle(end) - angle(start))) < 1e-9);
+    assert(coast > 19, 'motor governor preserves excess speed');
+    assert.equal(run(true, false), run(false, false));
+  }
 });
 
 test('steering follows camera-relative points and the camera orbits independently on a coast', () => {

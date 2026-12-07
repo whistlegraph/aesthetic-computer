@@ -593,6 +593,33 @@ const BIKE_MIDDLE = 1.3, BIKE_ROUND = 1.4;
 // 🧱 The solids of the last move, for asking whether a body stands by a wall (the HUD's hint, on the page; a server's last move is anyone's).
 let lastObstacles = [];
 export const besideWall = (p) => !!p && wallBeside(p, lastObstacles, CFG.playerRadius);
+function wheelWall(next, free) {
+  const lost = Math.hypot(free.vx - next.vx, free.vz - next.vz);
+  if (lost < .05) return 0;
+  const left = Math.hypot(next.vx, next.vz), meant = Math.hypot(free.vx, free.vz);
+  const ride = next.monowheel;
+  next.monowheel = { ...ride, speed: meant ? ride.speed * Math.min(1, left / meant) : 0, escape: .9 };
+  delete next.monowheel.pipe;
+  if (left > .5) next.yaw = (Math.atan2(next.vx, next.vz) * 180 / Math.PI + (ride.speed < 0 ? 180 : 0) + 360) % 360;
+  return lost;
+}
+
+function wheelLand(before, next, half) {
+  if (before.onGround || !next.onGround) return;
+  const gx = wheelGrade(next.x, next.z, 90, half), gz = wheelGrade(next.x, next.z, 0, half);
+  const f = direction(next.yaw), grade = gx * f.x + gz * f.z;
+  const length = Math.hypot(1, grade), vy = before.vy - CFG.gravity * DT;
+  // Resolve the incoming velocity along the tire, across it and into the bank.
+  const rolls = (next.vx * f.x + next.vz * f.z + vy * grade) / length;
+  const normal = (next.vx * gx + next.vz * gz - vy) / Math.hypot(1, gx, gz);
+  const slide = Math.sqrt(Math.max(0, next.vx ** 2 + next.vz ** 2 + vy ** 2 - rolls ** 2 - normal ** 2));
+  next.monowheel.speed = rolls;
+  next.vx = f.x * rolls / length;
+  next.vz = f.z * rolls / length;
+  const mph = Math.hypot(Math.max(0, normal), slide) * 2.236936292;
+  if (mph > 12) next.landingHit = { mph, up: 0 };
+}
+
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline) {
   const WALLS = wallsOf(half);
   if ((player.trampoline || player.trampolineBeat) && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
@@ -706,11 +733,27 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     return finishBikeStep(player, next);
   }
   if (wheel) {
+    if (player.monowheel.type !== 'skateboard') {
+      const ride = player.monowheel, pipe = ride.pipe;
+      if (pipe && ![pipe.yaw, pipe.lane, pipe.air ?? 0].every(Number.isFinite))
+        player = { ...player, monowheel: { ...ride, pipe: null, escape: .9 } };
+      for (const key of ['speed', 'roll', 'slope', 'lean', 'charge', 'escape', 'h']) {
+        if (ride[key] !== undefined && !Number.isFinite(ride[key]))
+          player = { ...player, monowheel: { ...player.monowheel, [key]: 0 } };
+      }
+      for (const key of ['vx', 'vy', 'vz', 'yaw']) {
+        if (!Number.isFinite(player[key])) player = { ...player, [key]: 0 };
+      }
+    }
     const grade = wheelGrade(player.x,player.z,player.yaw,slab?.round);
     const drive = (player.monowheel.type === 'skateboard' ? skateDrive : wheelDrive)(player, cmd, DT, grade, slab?.round, feet);
     if (player.monowheel.type !== 'skateboard' && player.monowheel.pipe?.air && !drive.state.pipe) {
       const f = direction(player.yaw);
-      player = {...player, vx:f.x*player.monowheel.speed, vz:f.z*player.monowheel.speed};
+      // Tip the vertical velocity out at 45 degrees when the rider releases the chord.
+      const exit = Math.abs(player.vy) * Math.SQRT1_2 * Math.sign(player.monowheel.speed);
+      drive.state.speed = exit;
+      drive.cmd.fwd = exit / wheelMotion.runSpeed;
+      player = {...player, vx:f.x*exit, vy:player.vy * Math.SQRT1_2, vz:f.z*exit};
     }
     if (drive.state.pipe && !player.monowheel.pipe) {
       const f=direction(drive.state.pipe.yaw), along=player.vx*f.x+player.vz*f.z;
@@ -758,16 +801,17 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   posture(body, cmd, footwork && !body.balloon && !body.skyEntry && !body.trampoline, headroom, cfg);
   const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
   if (!footwork) clearFootwork(body);
-  // 🛹 A skateboard's step is taken in parts when it is long (skateboard.mjs skateSteps), each met by the walls and the rail, so at any speed nothing is passed through; and what a wall takes from it is counted (skateWall).
-  const skating = wheel && player.monowheel.type === 'skateboard', parts = skating ? skateSteps(player) : 1;
+  const skating = wheel && player.monowheel.type === 'skateboard';
+  // Limit work from a stale powered-wheel snapshot. A full-scale motor command fits well within 256 strides.
+  const parts = wheel ? Math.min(skating ? Infinity : 256, skateSteps(player)) : 1;
   const stepCfg = STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg;
   let next = body, struck = 0;
   for (let part = 0; part < parts; part++) {
     const from = next, stepCmd = { ...cmd, buttons, right: -(cmd.right || 0), dt: DT / parts };
     next = pmove(from, stepCmd, stepCfg);
     if (railed) railStop(parts > 1 ? from : player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
-    if (!skating) continue;
-    const took = skateWall(next, pmove(from, stepCmd, { ...stepCfg, obstacles: null }));
+    if (!wheel) continue;
+    const took = (skating ? skateWall : wheelWall)(next, pmove(from, stepCmd, { ...stepCfg, obstacles: null }));
     if (took) { struck += took; cmd = { ...cmd, yaw: next.yaw, fwd: cmd.fwd * (next.monowheel.speed / (from.monowheel.speed || 1)) }; }
   }
   if (struck) player = { ...player, monowheel: next.monowheel };
@@ -839,7 +883,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     }
   }
   // Bound speed also bounds discrete collision steps.
-  const speed = Math.hypot(next.vx, next.vz), most = player.monowheel?.type === 'skateboard' ? SKATE.top : 22; // (🛹 a skateboard has no top but its own: skateboard.mjs)
+  const speed = Math.hypot(next.vx, next.vz), most = player.monowheel?.type === 'skateboard' ? SKATE.top : wheel ? wheelMotion.runSpeed : 22; // (🛹 a skateboard has no top but its own: skateboard.mjs)
   if (speed > most) {
     next.vx *= most / speed;
     next.vz *= most / speed;
@@ -870,10 +914,15 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     const distance = Math.hypot(next.x-player.x, next.z-player.z) * Math.sign(player.monowheel.speed);
     const skate = player.monowheel.type === 'skateboard';
     next.monowheel = {...player.monowheel, roll: (player.monowheel.roll + distance / (skate ? SKATE.wheel : WHEEL_RADIUS)) % (Math.PI * 2)};
-    if (next.monowheel?.type === 'skateboard') advanceBowl(player,next,slab?.round); else advancePipe(player,next,slab?.round);
-    if (skate) skateLand(player, next, slab?.round && Math.abs(next.y - eyeHeightOf(next) - roofAt(next)) < .05 ? slab.round : 0); // (the bank's slope only where it is the bank that is landed on)
-    // 💥 A slam into a wall on the board (skateboard.mjs skateWall): the room takes what the wall took as a landing.
-    if (skate && struck * 2.236936292 > 12 && !(next.landingHit?.mph > struck * 2.236936292)) next.landingHit = { mph: struck * 2.236936292, up: 0 };
+    const bank = slab?.round && Math.abs(next.y - eyeHeightOf(next) - roofAt(next)) < .05 ? slab.round : 0;
+    if (skate) {
+      advanceBowl(player, next, slab?.round);
+      skateLand(player, next, bank);
+    } else {
+      const returned = advancePipe(player, next, slab?.round, cfg.gravity);
+      if (!returned) wheelLand(player, next, bank);
+    }
+    if (struck * 2.236936292 > 12 && !(next.landingHit?.mph > struck * 2.236936292)) next.landingHit = { mph: struck * 2.236936292, up: 0 };
   }
   if (freeWalk) {
     const moving = cmd.fwd || cmd.right;
