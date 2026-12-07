@@ -1474,6 +1474,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if on { MenuBandBeatBus.shared.note(note, velocity: vel) }
             DispatchQueue.main.async {
+                if on {
+                    // Slab's compositor zoom can outlive its initiating input.
+                    // A musical onset is an explicit return to the normal
+                    // desktop, without sharing the note or velocity.
+                    DistributedNotificationCenter.default().postNotificationName(
+                        NSNotification.Name("computer.aestheticcomputer.menuband.note-started"),
+                        object: nil,
+                        userInfo: nil,
+                        deliverImmediately: true
+                    )
+                }
                 self?.visualizerOverlay.noteEvent(midi: note, velocity: vel, on: on)
             }
         }

@@ -522,7 +522,11 @@ final class ToneTrialsTracksView: NSView {
         for item in upcoming where item.index > trials.progress {
             let distance = CGFloat(Double(item.index) - position)
             let y = targetY - distance * spacing
-            guard y >= 22, y < bounds.height + 8,
+            // Let the pill travel all the way out of the bottom of the lane.
+            // Fade it while its lower edge crosses the boundary so the panel
+            // never cuts a bright note off mid-pixel.
+            let exitFade = min(1, max(0, (y + 8) / 40))
+            guard exitFade > 0, y < bounds.height + 8,
                   let label = KeyboardIconRenderer.labelByMidi[item.key.midi] else { continue }
             let width = max(10, min(20, item.key.rect.width - 2))
             let rect = NSRect(x: item.key.rect.midX - width / 2, y: y - 8,
@@ -530,12 +534,12 @@ final class ToneTrialsTracksView: NSView {
             let color = KeyboardIconRenderer.noteColor(forMidi: item.key.midi)
             NSGraphicsContext.saveGraphicsState()
             let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5 * exitFade)
             shadow.shadowBlurRadius = 3
             shadow.shadowOffset = NSSize(width: 0, height: -1)
             shadow.set()
             let pill = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
-            color.setFill()
+            color.withAlphaComponent(color.alphaComponent * exitFade).setFill()
             pill.fill()
             NSGraphicsContext.restoreGraphicsState()
             let rgb = color.usingColorSpace(.sRGB) ?? color
@@ -543,7 +547,8 @@ final class ToneTrialsTracksView: NSView {
                 + 0.0722 * rgb.blueComponent
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
-                .foregroundColor: light > 0.5 ? NSColor.black : NSColor.white
+                .foregroundColor: (light > 0.5 ? NSColor.black : NSColor.white)
+                    .withAlphaComponent(exitFade)
             ]
             let size = label.size(withAttributes: attrs)
             label.draw(at: NSPoint(x: rect.midX - size.width / 2,

@@ -214,6 +214,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.autoenablesItems = false
         menu.delegate = self
         statusItem.menu = menu
+        // Resting the pointer on the shape explains it: one row per edge.
+        ShapeHover.shared.attach(to: statusItem.button) { [weak self] in
+            self?.state ?? StateSnapshot()
+        }
         ResourceGraph.shared.syncEnabled()
         irisIconMenu.autoenablesItems = false
         irisIconMenu.delegate = self
@@ -237,6 +241,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             selector: #selector(menuBandPerformanceFocusChanged(_:)),
             name: NSNotification.Name(
                 "computer.aestheticcomputer.menuband.performance-focus"
+            ),
+            object: nil
+        )
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(menuBandNoteStarted(_:)),
+            name: NSNotification.Name(
+                "computer.aestheticcomputer.menuband.note-started"
             ),
             object: nil
         )
@@ -522,6 +534,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Menu Band note input returns the compositor to 1×. The notification
+    /// carries no note data; it only releases a lens that would otherwise stay
+    /// magnified over the status item after the performance interaction.
+    @objc private func menuBandNoteStarted(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state.zoomLens, ZoomLens.isEngaged else { return }
+            ZoomLens.zoomOut()
+        }
+    }
+
     /// Validate the owner PID so a Menu Band crash cannot strand Slab's
     /// shortcut disabled. This also seeds the correct state if Slab launches
     /// while Menu Band is already focused.
@@ -614,6 +636,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.applyInputNotificationState()
 
                 self.updateIcon()
+                ShapeHover.shared.refresh()
                 self.updateAnimTimer()
                 self.updateBlinkTimer()
 
@@ -716,6 +739,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// and rewrite titles in place rather than restructuring the menu.
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === self.menu else { return }
+        // The dropdown takes the hover card's place while it is open.
+        ShapeHover.shared.menuOpen = true
         popRenderTimer?.invalidate()
         guard !state.popRenders.isEmpty else { return }
         let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -727,6 +752,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         guard menu === self.menu else { return }
+        ShapeHover.shared.menuOpen = false
         popRenderTimer?.invalidate()
         popRenderTimer = nil
     }
