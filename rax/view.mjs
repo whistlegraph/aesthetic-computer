@@ -3845,7 +3845,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(padSaid && input === 'pad' ? (() => { const art = padArt(padSaid.id, padSaid.layout, held.pad || []), b = padSaid.battery; return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
-        { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
+        { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 4 },
+        // 🚦 What is drawing, as a light (2026-12-06, @jeffrey: "can our profile always report our stack … what renderer we used in sort of red light / green light way"): green the GPU's own path, amber WebGL, red the canvas.
+        { t: backend === 'webgpu' ? 'gpu' : backend === 'webgl2' ? 'gl' : '2d', c: backend === 'webgpu' ? 0x5ee08a : backend === 'webgl2' ? 0xffc04d : 0xff5a4d, gap: 5 },
         ...(ping ? [{ link: topConnection, w: 12, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...clockTime,
