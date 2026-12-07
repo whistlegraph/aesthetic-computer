@@ -5,12 +5,17 @@
  * - AC Pane (3D flip view with front webview + back terminal)
  */
 
+const { app, BrowserWindow, ipcMain, globalShortcut, Menu, Tray, dialog, shell, nativeImage, screen, Notification, net, session, systemPreferences, nativeTheme } = require('electron');
+
+if (process.platform === 'linux') {
+  app.on('browser-window-created', (_event, window) => window.setMenuBarVisibility(false));
+}
+
 if (process.argv.includes('--rax-rig')) {
   require('./rax-rig').launchRaxRig();
   return;
 }
 
-const { app, BrowserWindow, ipcMain, globalShortcut, Menu, Tray, dialog, shell, nativeImage, screen, Notification, net, session, systemPreferences, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
