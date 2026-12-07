@@ -1015,9 +1015,11 @@
         path /2018 /2018/*
     }
     handle @promptac_2018 {
+        # The page lives at prompt.ac/2018/index.html under this root, so the
+        # path is kept whole: stripping /2018 left `/` and `/2018/` pointing at
+        # a folder with no index and only /2018/index.html loaded.
         root * /opt/ac/system/public/prompt.ac
-        uri strip_prefix /2018
-        try_files {path} {path}/ /2018/index.html
+        try_files {path} {path}/index.html /2018/index.html
         file_server
     }
 
