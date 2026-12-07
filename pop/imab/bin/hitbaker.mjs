@@ -73,7 +73,7 @@ const LOOP = FLOW || process.argv.includes("--loop");
 const PRISM = LOOP || process.argv.includes("--prism");
 const POCKET = PRISM || process.argv.includes("--pocket");
 const STORY = POCKET || process.argv.includes("--story");
-const WORK = resolve(process.env.HOME, ".cache/ac/imab", CLOSURE_AIR ? "word-comp-air" : REVEAL ? "reveal" : CLOSURE_GATE ? "word-comp-gate" : WORD_COMP ? "word-comp" : PAIRED ? "paired" : CLASSIC_TONE ? "oldvox-tone" : CLEAN ? "tone-clean" : TONE ? "tone" : FLOW ? "flow" : LOOP ? "loop" : PRISM ? "prism" : POCKET ? "pocket" : STORY ? "story" : ".");
+const WORK = process.env.IMAB_WORK ? resolve(process.env.IMAB_WORK) : resolve(process.env.HOME, ".cache/ac/imab", CLOSURE_AIR ? "word-comp-air" : REVEAL ? "reveal" : CLOSURE_GATE ? "word-comp-gate" : WORD_COMP ? "word-comp" : PAIRED ? "paired" : CLASSIC_TONE ? "oldvox-tone" : CLEAN ? "tone-clean" : TONE ? "tone" : FLOW ? "flow" : LOOP ? "loop" : PRISM ? "prism" : POCKET ? "pocket" : STORY ? "story" : ".");
 mkdirSync(WORK, { recursive: true });
 const sh = (cmd, args, opts = {}) => spawnSync(cmd, args, { stdio: ["ignore", "ignore", "inherit"], ...opts });
 
@@ -5116,11 +5116,14 @@ if (!JS) {
     // PRESSED TO VINYL (@jeffrey 2026-12-04: "let's bake it to a material … for our final pop
     // … vinyl!"): pop/lib/material.mjs `vinyl` — mono lows, lacquer, the off-centre swing,
     // the inner groove's lost top, and the surface — last, before the master's limiter
-    if (!process.argv.includes("--no-vinyl")) {
+    // --material NAME picks any pop/lib/material.mjs material (cd, vinyl, vinyl-sharp, tape) or
+    // none (@jeffrey 2026-12-07: "make a batch of no material and different materials … so i can decide")
+    const MAT_ARG = process.argv.includes("--material") ? process.argv[process.argv.indexOf("--material") + 1] : null;
+    if (!process.argv.includes("--no-vinyl") && MAT_ARG !== "none") {
       const { applyMaterial } = await import("../../lib/material.mjs");
       // …then a CD instead (@jeffrey 2026-12-04: "switch material from vinyl to CD, so it
       // feels more 90s"); --vinyl brings the record back
-      const mat = process.argv.includes("--vinyl") ? "vinyl-sharp" : "cd";
+      const mat = MAT_ARG || (process.argv.includes("--vinyl") ? "vinyl-sharp" : "cd");
       applyMaterial(st, SR, mat);
       console.log(`material: ${mat}`);
     }

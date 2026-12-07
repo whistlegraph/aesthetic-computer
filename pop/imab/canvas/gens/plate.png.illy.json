@@ -1,0 +1,67 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-07T19:14:12.250Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1152x2048",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/pop/imab/canvas/gens/plate.png",
+  "promptPath": "/Users/jas/aesthetic-computer/pop/imab/canvas/plate.illy.txt",
+  "researchPath": null,
+  "promptHash": "debdcb8b064b09c11928b859a92018a93bdb1d0a3597410768522f797174da2a",
+  "references": [
+    "/Users/jas/aesthetic-computer/pop/imab/cover/gens/remaster-gptimage.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 37.994,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2039,
+    "input_tokens_details": {
+      "image_tokens": 1521,
+      "text_tokens": 518
+    },
+    "output_tokens": 1413,
+    "output_tokens_details": {
+      "image_tokens": 1413,
+      "text_tokens": 0
+    },
+    "total_tokens": 3452
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "b945dde91fce95ffc8dbc3387cc1d8514b6e602ca0f9ef64afb9a8b72b35aa9f",
+    "checkedAt": "2026-12-07T19:15:25.726Z",
+    "reviewer": "visual-inference",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "One blank white sheet, no marks or text on it. One light-blue snap barrette, upper left. One capped black felt-tip and one capped hot-pink felt-tip, lower right. Fabric matches the cover: blue ground, white dots, green leaves, red-orange and yellow flowers. No hands, people, text or logos. Deviations: the barrette sits inside the top 15% band and the marker tips run into the bottom 15% band; the sheet reads about 0-1 degree rotated, not 2, and no corner lift. Accepted because Spotify's UI covers those bands and the sheet is only a backdrop for compositing."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "No devices, books or signs. Markers lie flat with caps on, clips up; barrette lies flat, hinge at left. Camera is straight overhead, consistent across all four quadrants."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Sheet lies flat on the fabric with a faint edge shadow on the right and bottom. Markers and barrette rest on the fabric with small contact shadows; nothing floats or intersects; the two markers are the same scale. Light is soft daylight from upper left, no unexplained glow."
+      }
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-07T18:51:54.166Z",
+  "pipeline": "pop-cover",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "2048x2048",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/pop/imab/cover/gens/remaster-gptimage.png",
+  "promptPath": "/Users/jas/aesthetic-computer/pop/imab/cover/remaster.illy.txt",
+  "researchPath": null,
+  "promptHash": "978379d27f798e39eaf28ede6bc7b6c458772c61c94b38e421126b3ac55d6e9a",
+  "references": [
+    "/Users/jas/aesthetic-computer/pop/imab/cover/refs/score-original.jpg"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 54.983,
+  "archived": "/Users/jas/aesthetic-computer/pop/imab/cover/gens/archive/remaster-gptimage-2026-12-07T18-51-54-155Z.png",
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 2284,
+    "input_tokens_details": {
+      "image_tokens": 1521,
+      "text_tokens": 763
+    },
+    "output_tokens": 3568,
+    "output_tokens_details": {
+      "image_tokens": 3568,
+      "text_tokens": 0
+    },
+    "total_tokens": 5852
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "1dcad45fa4a854b64e020033daf5a4436bb396d6ac09079c878fc41153d3145e",
+    "checkedAt": "2026-12-07T18:55:40.080Z",
+    "reviewer": "claude",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "One white sheet, green ruled border; 20 black drawings in 4 rows of 5, stages match the source (one dot on stage 18, two on 19, face on 20). Text read letter by letter: i'm / a / but — ter / fly; flap — ing / for / you / guys; (it's) just / a / cos — tume / I; put / on / in / my / ROOM!; caption Butterfly Cosplayer [IMAB]. 12 pink sparkles in three rows of four. Props: one red marker, the two motion-blurred fingers beside it with no nail (as the source), one black marker at right, the crossed pair of blue barrettes bottom right, the white strip bottom left. Surround keeps blue ground, green leaves, red/orange/yellow flowers. No invented finger."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "No screens or devices. Sheet upright, top-down view; black marker nib points left onto the sheet as in the source; barrettes flat with the same crossing."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Hand is two blurred fingers reaching from the top right and ending on the green line, same as the source; sheet flat on the marbled paper; marker and barrettes rest on the sheet with soft contact shadows under overhead daylight; nothing floats or intersects."
+      }
+    }
+  }
+}

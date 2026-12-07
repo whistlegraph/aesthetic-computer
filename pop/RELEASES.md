@@ -7,6 +7,21 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
 
 ---
 
+## butterfly cosplayer pop! — SUBMITTED (DistroKid 2026-12-07 · uuid CC93FCF5-2FE6-44E9-94B09A7433020CAE · release date 2026-12-07)
+
+- **Lane:** `pop/imab/` · the "i'm a butterfly" whistlegraph as a 124 BPM pop single · 2:00.
+  Artist Whistlegraph Dot Org (mapped on Spotify, Apple Music, YouTube Music); title lowercase,
+  no "(feat.)" and no featured artist (DistroKid drops a featured artist that isn't in the title).
+- **Master:** v47, `hitbaker.mjs --reveal --words 0`, cd material · −9.7 LUFS · −2.3 dBTP ·
+  6.9 LU. Uploaded as `imab/release/distrokid/butterfly cosplayer pop - Whistlegraph Dot Org.flac`;
+  Mixea skipped ("Use my originals").
+- **Cover:** the paper score remaster with each drawing's new stroke inked hot pink
+  (`imab/cover/bin/new-stroke.py`); artwork AI = No. Song AI = Yes → part of the audio → vocals
+  (the Pruttivox ad-libs).
+- **Form:** Electronic · Indie Dance / Nu Disco · secondary Dance · label Aesthetic Dot Computer ·
+  songwriter and credits under his legal name. Details: `imab/release/distrokid/UPLOAD.md`.
+- **Spotify Canvas (to upload once live):** `imab/canvas/imab-canvas-paper.mp4` (720×1280, 8 s loop).
+
 ## Gundrumbasic — SUBMITTED (DistroKid 2026-11-23, release date 2026-11-23)
 
 - **What:** gundrum and bass 2 — a five-movement drum-and-bass fugue suite at 172 BPM in D minor, 2:20, every
