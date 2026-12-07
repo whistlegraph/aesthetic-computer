@@ -94,3 +94,24 @@ test('on the dark bar a dark shell is lifted, a bright one is itself, none is th
   assert.notEqual(markInk(PAD_COLOURS['carbon black']), PAD_COLOURS['carbon black']);
   assert.equal(markInk(null, 0x123456), 0x123456);
 });
+
+test('a pad colour is kept with the handle, across a restart, and forgotten by word', async () => {
+  const { ScoreStore } = await import('../scores.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'rax-pad-'));
+  const a = new ScoreStore(dir);
+  await a.load();
+  assert.equal(a.padOf('tester'), null);
+  assert.equal(a.setPad('Tester', 0x1f6fe0), 0x1f6fe0);
+  assert.equal(a.setPad('not a handle!', 5), null);
+  await a.close();
+  const b = new ScoreStore(dir);
+  await b.load();
+  assert.equal(b.padOf('TESTER'), 0x1f6fe0);
+  assert.equal(b.setPad('tester', null), null);
+  assert.equal(b.padOf('tester'), null);
+  assert.equal(b.setPad('tester', 0x1000000), null);
+  await b.close();
+});

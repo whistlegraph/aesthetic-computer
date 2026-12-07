@@ -2045,6 +2045,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const takeover = !!incumbent;
       member.handle = handle;
       member.accountId = account.sub;
+      send(ws, { type: 'pad-colour', colour: scores.padOf(handle) }); // 🎨 the colour this handle's pad is drawn in (scores.mjs setPad)
       if (member.ff1) setTimeout(shadowFF1, 0);
       // 🏢 Its floor of the tower is its home, held for good from now on.
       // (Homes on the park's lots stay where they stand; none are added.)
@@ -2743,6 +2744,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         });
       // Everything this handle has made that can stand in the space.
       // 📋 The scores tab asks who has been here (scores.mjs): everyone, most kills first. No more than once a second to a screen.
+      // 🎨 `pad blue` at the prompt: kept with the handle, and said back (a number, or null to forget it). Once a second at most.
+      if (data?.type === 'pad-colour' && member.handle && !(Date.now() - member.padColourAt < 1000)) {
+        member.padColourAt = Date.now();
+        send(ws, { type: 'pad-colour', colour: scores.setPad(member.handle, data.colour) });
+      }
       if (data?.type === 'scores' && member.ready && !(Date.now() - member.scoresAt < 1000)) {
         member.scoresAt = Date.now();
         send(ws, { type: 'scores', rows: scores.rows() });

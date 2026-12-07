@@ -40,7 +40,7 @@ export class ScoreStore {
     try {
       const data = JSON.parse(await readFile(join(this.directory, 'scores.json'), 'utf8'));
       for (const [key, p] of Object.entries(data?.people || {}))
-        if (typeof p?.name === 'string') this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), at: Number(p.at) || 0 };
+        if (typeof p?.name === 'string') this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), at: Number(p.at) || 0, ...(Number.isInteger(p.pad) ? { pad: p.pad & 0xffffff } : {}) };
       this.backfilled = Number(data?.backfilled) || 0;
     } catch (e) {
       if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; // (a torn file starts again from the history)
@@ -64,6 +64,15 @@ export class ScoreStore {
     p.k += Math.max(0, kills); p.d += Math.max(0, deaths); p.at = Math.max(p.at, at);
     this.revision++;
     return p;
+  }
+  // 🎨 A handle's pad colour (pad-colour.mjs; 2026-12-06, @jeffrey: "pad colors cant be a web thing?"): the colour is the player's, kept with them, so whichever pad they pick up on whichever machine is theirs. A browser cannot tell two pads of one model apart; it can tell who signed in.
+  padOf(handle) { const p = HANDLE.test(handle || '') ? this.people[handle.toLowerCase()] : null; return Number.isInteger(p?.pad) ? p.pad : null; }
+  setPad(handle, colour) {
+    const p = this.person({ handle });
+    if (!p) return null;
+    if (Number.isInteger(colour) && colour >= 0 && colour <= 0xffffff) p.pad = colour; else delete p.pad;
+    this.revision++;
+    return p.pad ?? null;
   }
   // The database's own count of a handle's deaths (deaths.mjs): never fewer than that here.
   deathsKnown(handle, total) {

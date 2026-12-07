@@ -11,7 +11,7 @@ import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
 import { outsideView } from './device.mjs';
 import { sightFrame, heardBodies } from './sound-sight.mjs';
-import { padCommand, setPadColour, padNames, adoptPadColour } from './pad-colour.mjs';
+import { padCommand, setPadColour, padColour, colourOf, padNames, adoptPadColour } from './pad-colour.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
 import { pickupAvailable, platformTopRay, schemeScreenRow, schemeSwitchFor, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
@@ -1012,6 +1012,7 @@ function setSimulationRate(rate, now) {
 }
 let hop = null;
 let selfMember = null;
+let ownPadColour; // 🎨 the signed-in player's pad colour as the room keeps it (a number, null for none, undefined before it is told): it goes with the handle, not the pad (pad-colour.mjs)
 const mayBoardBike = (row) => !row[0].startsWith('bike-@') || row[0].slice(6) === selfMember?.handle?.toLowerCase();
 const nearbyBike = (p, bikes = snapshot?.bikes) => boardable(bikes, p, mayBoardBike);
 function vehicleAction() {
@@ -3012,6 +3013,12 @@ function connect(adopt = null) {
     if (data.type === 'wrist-face' && data.room===room && Number.isInteger(data.seat)) wristFrames.set(data.seat,data);
     if (data.type === 'deck' && Number.isInteger(data.seat)) deckSeats.set(data.seat, performance.now());
     if (data.type === 'restart' && data.seconds > 0 && Number.isFinite(data.seconds)) restartAt = performance.now() + data.seconds * 1000;
+    if (data.type === 'pad-colour') {
+      // 🎨 What this handle's pad is drawn in. A colour chosen on this machine before colours went with the handle is handed up once, where the room has none.
+      const local = controller.id ? padColour({ id: controller.id, index: controller.index }) : null;
+      if (data.colour === null && ownPadColour === undefined && local !== null) send({ type: 'pad-colour', colour: local });
+      ownPadColour = Number.isInteger(data.colour) ? data.colour : null;
+    }
     if (data.type === 'scores' && Array.isArray(data.rows)) scoreRoster = data.rows; // 📋 everyone who has been in rax (scores.mjs)
     if (data.type === 'deaths' && Number.isFinite(data.deaths)) deathCount = data.deaths; // ☠️ this handle's deaths in rax, from the database (deaths.mjs)
     if (data.type === 'braincells' && Number.isFinite(data.remaining)) {
@@ -3630,7 +3637,7 @@ function goalGunCode() {
 }
 function submitPrompt(gesture = true) {
   // 🎨 `pad blue`, `pad robot white`, `pad off`: the colour of the pad in this view's hand, said once and kept (pad-colour.mjs; 2026-12-06, @jeffrey: a pad does not say its own).
-  { const colour = controller.id ? padCommand(prompt.text) : null; if (colour) { setPadColour({ id: controller.id, index: controller.index }, colour.said); prompt.text = ''; sfx.ringPick(3); return true; } }
+  { const colour = controller.id ? padCommand(prompt.text) : null; if (colour) { if (selfMember?.handle && ws?.readyState === WebSocket.OPEN) { ownPadColour = colourOf(colour.said); send({ type: 'pad-colour', colour: ownPadColour }); } else setPadColour({ id: controller.id, index: controller.index }, colour.said); prompt.text = ''; sfx.ringPick(3); return true; } }
   if (ff1Player && prompt.text.trim().toLowerCase() === 'forget tv') {
     const grant = localStorage.getItem('rax:tv-grant');
     if (grant && ws?.readyState === WebSocket.OPEN && ['rax.ac', 'aesthetic.computer'].includes(new URL(ws.url).hostname)) {
@@ -6097,6 +6104,7 @@ function step(now, xr) {
   // Down (socket dead or the server silent): every menu closes, the pad is
   // ignored and the HUD rests; only the way back to the paper stays open.
   down = netDown(now);
+  try { (tvWindow().raxPadTints ??= {})[localSeat] = selfMember?.handle ? ownPadColour : undefined; } catch {} // 🎨 this view's player's pad colour, for the strip that names every pad (view.mjs)
   // 📡 (And with no signal: the screen is up in place of the world. A pad is still heard there, for START; a flight in is not begun under it, so the first picture cuts straight in; a socket ten seconds in opening is given up, and the server asked again.)
   signal = signalStep(signal, { now, wanted: sheetOpen && !!ws && !parked && !ws.left && !held && !xr && !film, open: ws?.readyState === WebSocket.OPEN, closed: ws?.readyState === WebSocket.CLOSED, pictured: !!snapshot, online: navigator.onLine !== false });
   if (signal.shown !== (canvas.dataset.signal === 'none')) canvas.dataset.signal = signal.shown ? 'none' : 'found'; // (said on the canvas, for a test or a script to read)
@@ -7705,7 +7713,7 @@ function step(now, xr) {
     controller: controller.id,
     padLayout: controller.layout,
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
-    padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
+    padSaid: controller.id ? { colour: selfMember?.handle ? ownPadColour : undefined, battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
     agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
