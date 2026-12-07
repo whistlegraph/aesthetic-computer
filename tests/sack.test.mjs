@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, openSync, writeSync, closeSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHandler } from "../system/netlify/functions/sack.mjs";
@@ -15,10 +15,16 @@ import {
 } from "../system/backend/sack.mjs";
 
 // ── Fakes ───────────────────────────────────────────────────────────────────
-const matches = (doc, query) => Object.entries(query).every(([key, want]) =>
-  want && typeof want === "object" && "$ne" in want ? doc[key] !== want.$ne : doc[key] === want);
+const matches = (doc, query) => Object.entries(query).every(([key, want]) => {
+  if (key.startsWith("files.")) return doc.files.some(file => matches(file, { [key.slice(6)]: want }));
+  if (want && typeof want === "object") {
+    if ("$ne" in want) return doc[key] !== want.$ne;
+    if ("$in" in want) return want.$in.includes(doc[key]);
+  }
+  return doc[key] === want;
+});
 
-function fakeDb() {
+function fakeCollection() {
   const docs = [];
   const collection = {
     docs,
@@ -32,16 +38,30 @@ function fakeDb() {
     insertOne: async (doc) => { docs.push({ _id: docs.length + 1, ...structuredClone(doc) }); },
     updateOne: async (query, change) => {
       const doc = docs.find((each) => matches(each, query));
-      if (!doc) return;
-      Object.assign(doc, structuredClone(change.$set || {}));
+      if (!doc) return { matchedCount: 0 };
+      for (const [key, value] of Object.entries(change.$set || {})) {
+        if (key === "files.$") doc.files[doc.files.findIndex(f => f.uploadId === query["files.uploadId"])] = structuredClone(value);
+        else doc[key] = structuredClone(value);
+      }
+      for (const [key, value] of Object.entries(change.$pull || {})) doc[key] = doc[key].filter(item => !matches(item, value));
       for (const [key, value] of Object.entries(change.$push || {})) doc[key].push(...structuredClone(value.$each));
+      return { matchedCount: 1 };
     },
     findOneAndUpdate: async (query, change) => {
       await collection.updateOne(query, change);
       return docs.find((doc) => matches(doc, query)) || null;
     },
   };
-  return { collection: () => collection, docs };
+  return collection;
+}
+
+function fakeDb() {
+  const collections = new Map();
+  const collection = (name) => {
+    if (!collections.has(name)) collections.set(name, fakeCollection());
+    return collections.get(name);
+  };
+  return { collection, docs: collection("sacks").docs };
 }
 
 // Storage that remembers what was begun and lets a test say what "arrived".
@@ -196,6 +216,50 @@ test("space is counted per handle and a full handle is refused", async () => {
   assert.equal((await storageFor(db, ME)).bytes, 0);
 });
 
+test("room participants and account grants get their effective upload limits", async () => {
+  const { call, db, store } = rig();
+  const mine = async () => (await call("GET", { as: ME })).json;
+  const begin = async (bytes) => call("POST", { as: ME, body: {
+    action: "begin", fileLimit: 50 * GB, files: [{ name: "masters.zip", bytes }],
+  } });
+  assert.equal((await mine()).fileLimit, 2 * GB);
+  assert.equal((await begin(2 * GB + 1)).status, 400);
+  for (const [collection, record] of [
+    ["chat-clock", { user: ME }], ["laklok-themes", { _id: ME }],
+    ["account-activity", { user: ME, tenant: "aesthetic", piece: "laklok", action: "piece_opened" }],
+  ]) {
+    db.collection(collection).docs.push(record);
+    assert.equal((await mine()).fileLimit, 10 * GB);
+    assert.equal((await mine()).limit, HANDLE_LIMIT);
+    db.collection(collection).docs.pop();
+  }
+  db.collection("@handles").docs.push({ _id: ME, sackLimits: { fileLimit: 10 * GB, limit: 50 * GB } });
+  assert.equal((await mine()).limit, 50 * GB);
+  assert.equal((await call("GET", { as: OTHER })).json.fileLimit, FILE_LIMIT);
+  assert.equal((await begin(10 * GB + 1)).status, 400);
+  assert.equal((await begin(10 * GB)).status, 200);
+  const [file] = db.docs[0].files;
+  store.objects.set(file.key, { length: 10 * GB });
+  const commit = async (doc) => call("POST", { as: ME, body: {
+    action: "commit", code: doc.code, ids: [doc.files[0].id],
+  } });
+  assert.deepEqual((await commit(db.docs[0])).json.failed, []);
+  assert.equal((await begin(10 * GB)).status, 200);
+  const [oversize] = db.docs[1].files;
+  store.objects.set(oversize.key, { length: 10 * GB + 1 });
+  assert.deepEqual((await commit(db.docs[1])).json.failed, [oversize.id]);
+  assert.equal((await mine()).used, 10 * GB);
+});
+
+test("concurrent drops respect available storage", async () => {
+  const { call, db } = rig();
+  db.collection("laklok-themes").docs.push({ _id: ME });
+  const begin = () => call("POST", { as: ME, body: { action: "begin", files: [{ name: "large", bytes: 6 * GB }] } });
+  const results = await Promise.all([begin(), begin()]);
+  assert.ok(results.some(r => r.status === 413));
+  assert.ok((await storageFor(db, ME)).bytes <= HANDLE_LIMIT);
+});
+
 test("deleting a file or a sack removes the stored bytes", async () => {
   const { call, db, store } = rig();
   await call("POST", { as: ME, body: { action: "begin", files: [{ name: "a", bytes: 3 }, { name: "b", bytes: 3 }] } });
@@ -223,4 +287,36 @@ test("a zip past 4 GB keeps valid offsets", async () => {
   assert.ok(tail.includes(Buffer.from([0x50, 0x4b, 0x06, 0x06])), "zip64 end record");
   assert.ok(tail.includes(Buffer.from([0x50, 0x4b, 0x06, 0x07])), "zip64 locator");
   assert.equal(tail.readUInt32LE(tail.length - 22), 0x06054b50);
+});
+
+test("a 10 GB single master is readable as one ZIP64 archive entry", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sack-zip64-"));
+  const path = join(dir, "masters.zip");
+  const block = Buffer.alloc(8 * 1024 * 1024);
+  const bytes = 10 * GB;
+  const last = block.subarray(0, bytes % block.length);
+  const entry = { name: "master.wav", bytes, open: async function* () {
+    for (let i = 0; i < Math.floor(bytes / block.length); i++) yield block;
+    if (last.length) yield last;
+  } };
+  try {
+    const fd = openSync(path, "w");
+    let offset = 0;
+    try {
+      for await (const chunk of zipStream([entry])) {
+        // Seek over the zero payload. Only the archive headers occupy disk.
+        if (chunk !== block && chunk !== last) writeSync(fd, chunk, 0, chunk.length, offset);
+        offset += chunk.length;
+      }
+    } finally { closeSync(fd); }
+    const inspect = execFileSync("unzip", ["-l", path]).toString();
+    assert.match(inspect, /10000000000\s+.*master\.wav/);
+    // Check the local header and payload with an independent ZIP reader too.
+    execFileSync("python3", ["-c", [
+      "import sys, zipfile",
+      "with zipfile.ZipFile(sys.argv[1]) as archive:",
+      "    with archive.open('master.wav') as master:",
+      "        assert master.read(16) == bytes(16)",
+    ].join("\n"), path]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

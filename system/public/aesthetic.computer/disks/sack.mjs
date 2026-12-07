@@ -84,7 +84,7 @@ export function paint({ wipe, ink, screen, text, pen, hud, net }) {
     for (let x = X; x < X + colW; x += 6) { ink(edge).box(x, y, 3, 1); ink(edge).box(x, y + ZONE_H - 1, 3, 1); }
     for (let yy = y; yy < y + ZONE_H; yy += 6) { ink(edge).box(X, yy, 1, 3); ink(edge).box(X + colW - 1, yy, 1, 3); }
     ink(ORANGE).write(title, { x: X + floor((colW - text.width(title)) / 2), y: y + 10 });
-    const sub = "drag files here or tap";
+    const sub = mine?.fileLimit ? `tap or drop · ${bytes(mine.fileLimit)} per file` : "drag files here or tap";
     small(sub, X + floor((colW - text.width(sub, SMALL)) / 2), y + 25);
     zone = { x: X, y, w: colW, h: ZONE_H };
     y += ZONE_H + 8;
