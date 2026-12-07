@@ -17,6 +17,9 @@ export const VISIT_PROPERTIES = Object.freeze({
   "notepat.com": ["www.notepat.com"],
   "laklok.com": ["www.laklok.com"],
   "sotce.net": ["www.sotce.net"],
+  // rax.ac is absent on purpose: the world counts its walkers over its own
+  // socket (rax-audience.mjs, read with rax/walks-cli.mjs), not page by page.
+  "choir.ac": ["www.choir.ac"],
   "prompt.ac": ["www.prompt.ac", "l5.prompt.ac", "p5.prompt.ac", "processing.prompt.ac"],
   "menuband.app": ["www.menuband.app"],
   "aesel.app": ["www.aesel.app"],

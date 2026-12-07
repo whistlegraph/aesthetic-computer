@@ -91,6 +91,10 @@ test("property identity comes from a reviewed HTTPS origin, not submitted data",
   assert.equal(validateVisit(value, "https://notepaint.art").property, "notepaint.art");
   assert.equal(visitProperty("www.notepaint.art"), "notepaint.art");
   assert.equal(validateVisit(value, "https://shop.aesthetic.computer").property, "shop.aesthetic.computer");
+  assert.equal(validateVisit(value, "https://choir.ac").property, "choir.ac");
+  assert.equal(visitProperty("www.choir.ac"), "choir.ac");
+  // rax.ac counts walkers over the world's socket, so the page tracker stays off.
+  for (const host of ["rax.ac", "p2.rax.ac"]) assert.equal(visitProperty(host), null);
 });
 
 test("only the public Laklok HTML interface gets its own landing count", () => {

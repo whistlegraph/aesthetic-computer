@@ -475,7 +475,9 @@ The shared AC shell covers AC, notepat.com, nopaint.art, laklok.com and mime.ac
 when those domains serve it. Static entry pages cover Whistlegraph, Jas,
 KidLisp, Prompt, Aesel, Just Another System, Quiltnet and the public AC paper,
 giving, bills, pop, NFT and language front doors. Oskiewar uses its standalone
-shell. Sotce uses its function-generated HTML. Client domains on the same DNS
+shell. Sotce uses its function-generated HTML. choir.ac's app page loads the
+tracker directly (counted from 2026-12-07). rax.ac is left out on purpose:
+the world counts its walkers through the Rax audience above. Client domains on the same DNS
 account (false.work, danzballet.studio, regarde.io, drvkforlife.com) are
 collected under **Clients**, following explicit authorization. Public landing
 pages only; draft/labs/builds hosts are excluded. Shopify uses
