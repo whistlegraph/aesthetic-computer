@@ -1,0 +1,22 @@
+{
+  "lexicon": 1,
+  "id": "computer.aesthetic.artwork",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A catalog entry linking to a published Aesthetic Computer work. Record keys are tape-<code> or kidlisp-<code>.",
+      "record": {
+        "type": "object",
+        "required": ["kind", "code", "url", "createdAt"],
+        "properties": {
+          "kind": { "type": "string", "knownValues": ["tape", "kidlisp"] },
+          "code": { "type": "string", "maxLength": 128 },
+          "url": { "type": "string", "format": "uri" },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "creatorHandle": { "type": "string", "description": "The creator's public Aesthetic Computer handle." }
+        }
+      }
+    }
+  }
+}

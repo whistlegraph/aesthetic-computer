@@ -1,0 +1,12 @@
+{
+  "lexicon": 1,
+  "id": "computer.aesthetic.space",
+  "defs": {
+    "main": {
+      "type": "space",
+      "title": "Aesthetic Computer",
+      "key": "literal:self",
+      "collections": ["computer.aesthetic.mood", "computer.aesthetic.painting", "computer.aesthetic.piece", "computer.aesthetic.artwork"]
+    }
+  }
+}

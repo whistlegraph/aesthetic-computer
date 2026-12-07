@@ -12,7 +12,29 @@ Running our own PDS gives us:
 - **Privacy**: No third-party data hosting
 - **Federation**: Still interoperate with Bluesky and other ATProto networks
 
-## Current Status — 2026-10-08
+## Production check · 2026-12-02
+
+`at.aesthetic.computer` serves PDS `0.4.6000`. The running image matched
+the official `ghcr.io/bluesky-social/pds:0.4` digest
+`sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93`.
+The Spaces migration reported 4,203 stores migrated and 4,203 keys published.
+The separate `aesthetic.computer` identity is hosted by Bluesky.
+
+The NYC3 droplet uses the 80 GiB disk included in its 2-vCPU, 4 GiB plan.
+After the resize, the root filesystem had 62 GiB available.
+Administrative SSH uses public port 2200 or Tailscale port 22. Both the PDS
+account database and Knot database passed SQLite checks after reboot.
+
+The [Aesel health task](../../aesel/tasks/ops/at-health.json) checks PDS health,
+a public repository read, the Spaces API authentication challenge, the
+[Knot](../knot/README.md) version, and the public Git main ref. After the owner signs in, it also reads the invite-only Space policy.
+The [setup command](../login-prototype/provision-space.mjs) runs on the monitor host with
+`npm ci --prefix at/login-prototype && node at/login-prototype/provision-space.mjs`.
+Run the health task with
+`node aesel/src/run-task.mjs --task aesel/tasks/ops/at-health.json --out <new-directory> --live`.
+Each run writes probe evidence and the model assessment to its output directory.
+
+## Status · 2026-10-08 (before the 12-02 check)
 
 Live at **https://at.aesthetic.computer**, serving 4,203 repositories marked
 active (account state, not daily activity). The running version is `0.4.5037`;
