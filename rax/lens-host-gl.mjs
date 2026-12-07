@@ -20,6 +20,7 @@ import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
 import { replayScene, uploadLensGeometry, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
+import { ResidentGL, RESIDENT_VERTEX_GL } from './resident.mjs';
 
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
@@ -652,6 +653,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
+const WORLD_NAMES = ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -685,7 +687,14 @@ export class LensScene3DGL {
     this.warbleSources = new Float32Array(16);
     this.glaze = stored('rax:glaze') === 'off' ? 0 : 1;
     this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky']);
+    this.worldProgram = program(gl, WORLD_VERTEX, WORLD_FRAGMENT, WORLD_NAMES);
+    // 🧱 The world's shapes that stay as they are, kept on the card (resident.mjs ResidentGL): left out with ?resident=0, or if their program will not build.
+    try {
+      if (!(globalThis.location && new URLSearchParams(location.search).get('resident') === '0')) {
+        this.residentProgram = program(gl, RESIDENT_VERTEX_GL, WORLD_FRAGMENT, [...WORLD_NAMES, 'frame[0]', 'inst[0]', 'shapeData']);
+        this.resident = new ResidentGL(gl, this.scene);
+      }
+    } catch (error) { console.warn('🧱 resident shapes off:', error?.message || error); this.residentProgram = this.resident = null; }
     this.markProgram = program(gl, MARK_VERTEX, MARK_FRAGMENT, []);
     this.strokeProgram = program(gl,strokeVertexGL,strokeFragmentGL,['farMask','middleMask','detailCenter','fovea']);
     this.strokeBuffer=gl.createBuffer();
@@ -764,7 +773,7 @@ export class LensScene3DGL {
     // 🧊 The card's side of a frame, as view.mjs asks it of the WebGPU one.
     this.fences = [];
     this.device = { queue: { onSubmittedWorkDone: () => this.settled() } };
-    this.lost = (event) => { event.preventDefault(); options.onDeviceLost?.({ reason: 'unknown', message: 'WebGL 2 context lost' }); };
+    this.lost = (event) => { event.preventDefault(); this.resident?.forget(); options.onDeviceLost?.({ reason: 'unknown', message: 'WebGL 2 context lost' }); };
     canvas.addEventListener('webglcontextlost', this.lost);
   }
   // A promise kept when the card has finished all it has been handed so far.
@@ -873,38 +882,45 @@ export class LensScene3DGL {
         }
       });
     gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.DITHER);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindSampler(0, null);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.pictures);
-    gl.useProgram(this.worldProgram.made);
-    gl.uniform1i(this.worldProgram.at.pictures, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D,this.mirrorTexture);
-    gl.bindSampler(1,this.sampler);
-    gl.uniform1i(this.worldProgram.at.mirrorPicture,1);
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
-    gl.bindSampler(2,this.sampler);
-    gl.uniform1i(this.worldProgram.at.bowlPigment,2);
-    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
-    gl.uniform1i(this.worldProgram.at.deckPigment,3);
-    gl.uniform1i(this.worldProgram.at.stone,stoneLayer);
-    gl.uniform1i(this.worldProgram.at.flagstone,flagstoneLayer);
-    if(deckRows && stoneLayer>=0)gl.uniform4fv(this.worldProgram.at['deckRows[0]'],deckRows);
-    gl.activeTexture(gl.TEXTURE0);
-    if (strokes) this.frameGeometry = {world:worldCount, hud:hudCount, strokes:strokes.count};
-    if (this.scalesDirty) { gl.uniform2fv(this.worldProgram.at.scales, this.scaleData); this.scalesDirty = false; }
-    // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
-    const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = this.worldProgram.at;
-    gl.uniform1i(w.mirrorReady, mirrorReady ? 1 : 0); gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
-    if (portal) {
-      gl.uniform4fv(w.portalHead,portal,0,4);
-      gl.uniform4fv(w.portalFoot,portal,4,4);
-      gl.uniform4fv(w.portalMap,portal,8,4);
-    } else gl.uniform4f(w.portalHead,0,0,0,0);
-    gl.uniform1i(w.asleep, l.asleep ? 1 : 0);
-    gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);
-    gl.uniform3fv(w.east, m?.east || [-1,0,0]); gl.uniform3fv(w.up, m?.up || [0, 1, 0]); gl.uniform3fv(w.lamp, m?.lamp || [0, 1, 0]); gl.uniform4f(w.sky, clear[0], clear[1], clear[2], m?.power || 0);
+    // (The world's fragments are drawn by two programs, the page's stream and the kept shapes (resident.mjs), and each is told the same.)
+    const residents = !this.outputFrame && this.residentProgram && !!this.resident?.flush();
+    const dress = (P) => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindSampler(0, null);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.pictures);
+      gl.useProgram(P.made);
+      gl.uniform1i(P.at.pictures, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D,this.mirrorTexture);
+      gl.bindSampler(1,this.sampler);
+      gl.uniform1i(P.at.mirrorPicture,1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D,this.bowlTexture);
+      gl.bindSampler(2,this.sampler);
+      gl.uniform1i(P.at.bowlPigment,2);
+      gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.deckTexture);gl.bindSampler(3,this.sampler);
+      gl.uniform1i(P.at.deckPigment,3);
+      gl.uniform1i(P.at.stone,stoneLayer);
+      gl.uniform1i(P.at.flagstone,flagstoneLayer);
+      if(deckRows && stoneLayer>=0)gl.uniform4fv(P.at['deckRows[0]'],deckRows);
+      gl.activeTexture(gl.TEXTURE0);
+      if (this.scalesDirty || P !== this.worldProgram) gl.uniform2fv(P.at.scales, this.scaleData); // (the kept shapes' program is told each frame it draws: it may not have drawn when they last changed)
+      // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
+      const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = P.at;
+      gl.uniform1i(w.mirrorReady, mirrorReady ? 1 : 0); gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
+      if (portal) {
+        gl.uniform4fv(w.portalHead,portal,0,4);
+        gl.uniform4fv(w.portalFoot,portal,4,4);
+        gl.uniform4fv(w.portalMap,portal,8,4);
+      } else gl.uniform4f(w.portalHead,0,0,0,0);
+      gl.uniform1i(w.asleep, l.asleep ? 1 : 0);
+      gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);
+      gl.uniform3fv(w.east, m?.east || [-1,0,0]); gl.uniform3fv(w.up, m?.up || [0, 1, 0]); gl.uniform3fv(w.lamp, m?.lamp || [0, 1, 0]); gl.uniform4f(w.sky, clear[0], clear[1], clear[2], m?.power || 0);
+    };
+    if (residents) dress(this.residentProgram);
+    dress(this.worldProgram);
+    this.scalesDirty = false;
+    if (strokes) this.frameGeometry = {world:worldCount, hud:hudCount, strokes:strokes.count, resident: residents ? this.resident.faces : 0};
     // 1. The world, flat and wide, with its shadows: once whole, once its middle.
     const zooms = [1, fovea ? 1 / fovea : 1];
     (fovea ? this.layers : [this.layers[0]]).forEach((layer, n) => {
@@ -920,6 +936,14 @@ export class LensScene3DGL {
       // The second target holds packed depth and material bits. Its alpha is
       // the low depth byte and must never blend the mask with the last surface.
       this.indexedBlend?.disableiOES(gl.BLEND, 1);
+      // 🧱 The kept shapes first, the page's after (lens-host.mjs: what is drawn over them, the see-through and the smoke, is still laid over what is there).
+      if (residents) {
+        gl.useProgram(this.residentProgram.made);
+        gl.uniform1f(this.residentProgram.at.zoom, zooms[n]);
+        gl.uniform2fv(this.residentProgram.at.detailCenter, n && l.detailCenter || [0, 0]);
+        gl.bindVertexArray(this.noArray);
+        this.resident.draw(this.residentProgram.at);
+      }
       gl.useProgram(this.worldProgram.made);
       gl.uniform1f(this.worldProgram.at.zoom, zooms[n]);
       gl.uniform2fv(this.worldProgram.at.detailCenter, n && l.detailCenter || [0, 0]);
@@ -1056,6 +1080,7 @@ export class LensScene3DGL {
   }
   destroy() {
     const { gl } = this;
+    this.resident?.destroy(); this.resident = null;
     gl.deleteTexture(this.deckTexture);
     gl.deleteTexture(this.bowlTexture);
     this.canvas.removeEventListener('webglcontextlost', this.lost);

@@ -10,8 +10,9 @@
 // A shape becomes resident when it has been drawn the same (the same array,
 // its numbers unchanged, a sample of them read each time) for a few frames
 // running; one that changes goes back to the page until it is still again.
-// Only the main view's projector keeps any (project.mjs `resident`), only on
-// the WebGPU host (lens-host.mjs), and only where the flat path would have
+// Only the main view's projector keeps any (project.mjs `resident`), on the
+// WebGPU host (lens-host.mjs: Resident) and the WebGL 2 one (lens-host-gl.mjs:
+// ResidentGL, the same shapes kept in textures), and only where the flat path would have
 // drawn it: no planet, no lens in the page, no screen. A shape that wears
 // textures (skin.mjs) takes its skin with it: after its corners, seven
 // numbers a face, the texture's layer and each corner's place on it. The
@@ -38,6 +39,17 @@ function fingerprint(v) {
   return h ^ ((v[n - 1] * 4096) | 0);
 }
 
+// 🖼️ Each face's texture as the layer it stands on now (-1: none yet, or none; SMOOTH_SURFACE kept as it is).
+function wornSkin(tris, skin, worn) {
+  const worked = new Float32Array(tris * SKIN_FLOATS);
+  worked.set(skin.subarray(0, worked.length));
+  for (let i = 0; i < worked.length; i += SKIN_FLOATS) {
+    const key = worked[i];
+    worked[i] = key === SMOOTH_SURFACE ? SMOOTH_SURFACE : key >= 0 ? worn.layers.get(key) ?? -1 : -1;
+  }
+  return worked;
+}
+
 export class Resident {
   constructor(device, scene) {
     this.device = device;
@@ -50,14 +62,15 @@ export class Resident {
     this.instances = new Float32Array(INSTANCE_FLOATS * 256);
     this.draws = []; // [record, …] for this frame, in order
     this.frameData = new Float32Array(20);
-    this.frameBuffer = device.createBuffer({ size: this.frameData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.frameBuffer = device?.createBuffer ? device.createBuffer({ size: this.frameData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) : null;
+    this.ready = false; // (true once the host can draw what is kept: useLayouts, or ResidentGL's own)
     this.instanceBuffer = null;
     this.instanceCapacity = 0;
     this.layout = null; // the pipeline's group 1 and 2 layouts, set by the host (useLayouts)
     this.frameGroup = null;
     this.faces = 0; // faces kept this frame, for the stats
   }
-  useLayouts(frameLayout, shapeLayout) { this.frameLayout = frameLayout; this.shapeLayout = shapeLayout; this.frameGroup = null; }
+  useLayouts(frameLayout, shapeLayout) { this.frameLayout = frameLayout; this.shapeLayout = shapeLayout; this.frameGroup = null; this.ready = true; }
   // Once a frame, before anything is drawn.
   begin() {
     this.frameNo++;
@@ -80,7 +93,7 @@ export class Resident {
   // `skin` and `worn` (project.mjs `worn`): the shape's textures, and the layers they stand on now.
   // `sky`: 1 and up for a layer of the sky, which is drawn at a depth of its own at the far end (view.mjs), not at its corners'.
   add(shape, m, lift, blue, p, skin = null, worn = null, sky = 0) {
-    if (!this.frameLayout || shape.length < RESIDENT_LEAST * 18) return false;
+    if (!this.ready || shape.length < RESIDENT_LEAST * 18) return false;
     let k = this.kept.get(shape);
     const print = skin ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark : fingerprint(shape);
     if (!k) {
@@ -114,24 +127,20 @@ export class Resident {
     const bytes = shape.byteLength + (skin ? k.tris * SKIN_FLOATS * 4 : 0);
     if (this.bytes + bytes > RESIDENT_BYTES) this.evict(bytes);
     if (this.bytes + bytes > RESIDENT_BYTES) return false;
-    k.buffer = this.device.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.device.queue.writeBuffer(k.buffer, 0, shape.buffer, shape.byteOffset, shape.byteLength);
+    const worked = skin ? wornSkin(k.tris, skin, worn) : null;
     k.skinned = !!skin;
-    if (skin) {
-      // 🖼️ Each face's texture as the layer it stands on now (-1: none yet, or none; SMOOTH_SURFACE kept as it is).
-      const worked = new Float32Array(k.tris * SKIN_FLOATS);
-      worked.set(skin.subarray(0, worked.length));
-      for (let i = 0; i < worked.length; i += SKIN_FLOATS) {
-        const key = worked[i];
-        worked[i] = key === SMOOTH_SURFACE ? SMOOTH_SURFACE : key >= 0 ? worn.layers.get(key) ?? -1 : -1;
-      }
-      this.device.queue.writeBuffer(k.buffer, shape.byteLength, worked);
-    }
-    k.group = this.device.createBindGroup({ layout: this.shapeLayout, entries: [{ binding: 0, resource: { buffer: k.buffer } }] });
+    this.store(k, shape, worked, bytes);
     k.bytes = bytes;
     this.bytes += bytes;
     this.live.add(k);
     return true;
+  }
+  // The shape (and its skin after it) kept on the card: k.buffer, and whatever the host draws it by.
+  store(k, shape, worked, bytes) {
+    k.buffer = this.device.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.device.queue.writeBuffer(k.buffer, 0, shape.buffer, shape.byteOffset, shape.byteLength);
+    if (worked) this.device.queue.writeBuffer(k.buffer, shape.byteLength, worked);
+    k.group = this.device.createBindGroup({ layout: this.shapeLayout, entries: [{ binding: 0, resource: { buffer: k.buffer } }] });
   }
   drop(k) {
     if (!k.buffer) return;
@@ -176,8 +185,179 @@ export class Resident {
       pass.draw(k.tris * 6, 1, 0, i); // (six corners a face: what is left of it past the near plane is at most two)
     }
   }
-  destroy() { for (const k of [...this.live]) this.drop(k); this.frameBuffer.destroy(); this.instanceBuffer?.destroy(); }
+  destroy() { for (const k of [...this.live]) this.drop(k); this.frameBuffer?.destroy(); this.instanceBuffer?.destroy(); }
 }
+
+// 🧱 The same, for WebGL 2 (lens-host-gl.mjs), which has no storage buffers: each shape is kept in a float texture
+// (RGBA32F, SHAPE_ROW texels a row: its corners, then its skin), read by RESIDENT_VERTEX_GL, and drawn one draw call a
+// shape with its twenty numbers given as uniforms. (2026-12-06, @jeffrey: "our webgl2 renderer should be very fast!":
+// Firefox draws rax with WebGL 2, and its frame's JavaScript was 10 ms against Chrome's WebGPU 1.3, as the page sent
+// every face of the world each frame.)
+const SHAPE_ROW = 2048;
+export class ResidentGL extends Resident {
+  constructor(gl, scene) {
+    super(null, scene);
+    this.gl = gl;
+    this.ready = true;
+  }
+  store(k, shape, worked) {
+    const gl = this.gl, floats = shape.length + (worked ? worked.length : 0);
+    const texels = Math.ceil(floats / 4), rows = Math.ceil(texels / SHAPE_ROW);
+    const data = new Float32Array(rows * SHAPE_ROW * 4);
+    data.set(shape);
+    if (worked) data.set(worked, shape.length);
+    k.buffer = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, k.buffer);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, SHAPE_ROW, rows, 0, gl.RGBA, gl.FLOAT, data);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  drop(k) {
+    if (!k.buffer) return;
+    this.gl.deleteTexture(k.buffer);
+    k.buffer = k.group = null;
+    this.bytes -= k.bytes;
+    k.bytes = 0;
+    this.live.delete(k);
+  }
+  flush() {
+    if ((this.frameNo & 255) === 0) this.evict();
+    return this.count > 0;
+  }
+  // ✏️ With RESIDENT_VERTEX_GL's program in use (`at`: its uniforms), texture unit 4 free.
+  draw(at) {
+    const gl = this.gl;
+    gl.uniform4fv(at['frame[0]'], this.frameData, 0, 20);
+    gl.uniform1i(at.shapeData, 4);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindSampler(4, null);
+    for (let i = 0; i < this.draws.length; i++) {
+      const k = this.draws[i];
+      gl.bindTexture(gl.TEXTURE_2D, k.buffer);
+      gl.uniform4fv(at['inst[0]'], this.instances, i * INSTANCE_FLOATS, INSTANCE_FLOATS);
+      gl.drawArrays(gl.TRIANGLES, 0, k.tris * 6);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  forget() { this.live.clear(); this.bytes = 0; this.kept = new WeakMap(); } // (a lost context took every texture with it)
+  destroy() { for (const k of [...this.live]) this.drop(k); }
+}
+
+// 🖊️ RESIDENT_VERTEX, below, line for line in GLSL ES 3.00, for the WebGL 2 world's fragments (lens-host-gl.mjs WORLD_FRAGMENT).
+// A face's eighteen numbers are read as six texels, its skin's seven as three.
+export const RESIDENT_VERTEX_GL = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D shapeData;
+uniform vec4 frame[5]; // range, split, thin0, thin1, thin2
+uniform vec4 inst[5]; // three rows of the turn to the eye, marks, lens
+uniform float zoom;
+uniform vec2 detailCenter;
+out vec3 vColor;
+out vec4 vTex;
+out vec2 vAt;
+out vec3 vEdge;
+vec4 texel(int t) { return texelFetch(shapeData, ivec2(t & ${SHAPE_ROW - 1}, t >> ${Math.log2(SHAPE_ROW)}), 0); }
+float residentDepth(float z) {
+  if (z <= frame[1].x) return frame[0].x - frame[0].y / z;
+  if (z >= frame[1].y) return frame[0].z - frame[0].w / z;
+  return frame[1].z;
+}
+void main() {
+  gl_Position = vec4(2., 2., 2., 1.);
+  vColor = vec3(0.); vTex = vec4(0., 0., 0., -1.); vAt = vec2(0.); vEdge = vec3(0.);
+  int face = gl_VertexID / 6, slot = gl_VertexID % 6;
+  float near = frame[1].w;
+  vec4 marks = inst[3], lens = inst[4];
+  float f[24];
+  int start = face * 18, o = start & 3;
+  for (int t = 0; t < 6; t++) { vec4 c = texel((start >> 2) + t); f[t * 4] = c.x; f[t * 4 + 1] = c.y; f[t * 4 + 2] = c.z; f[t * 4 + 3] = c.w; }
+  float worn = -1.;
+  float g[12];
+  int so = 0;
+  if (marks.z > .5) {
+    int skin = int(marks.w) * 18 + face * 7;
+    so = skin & 3;
+    for (int t = 0; t < 3; t++) { vec4 c = texel((skin >> 2) + t); g[t * 4] = c.x; g[t * 4 + 1] = c.y; g[t * 4 + 2] = c.z; g[t * 4 + 3] = c.w; }
+    worn = g[so];
+  }
+  vec3 p[3]; vec3 c[3]; vec2 uv[3];
+  for (int j = 0; j < 3; j++) {
+    int k = o + j * 6;
+    vec4 v = vec4(f[k], f[k + 1], f[k + 2], 1.);
+    p[j] = vec3(dot(inst[0], v), dot(inst[1], v), dot(inst[2], v));
+    c[j] = vec3(f[k + 3], f[k + 4], f[k + 5]);
+    uv[j] = worn >= 0. ? vec2(g[so + 1 + j * 2], g[so + 2 + j * 2]) : vec2(0.);
+  }
+  vec3 q[4]; vec3 qc[4]; vec2 quv[4];
+  int kept = 0;
+  for (int j = 0; j < 3; j++) {
+    int prev = (j + 2) % 3;
+    bool inside = p[j].z >= near;
+    if (inside != (p[prev].z >= near)) {
+      float t = (near - p[prev].z) / (p[j].z - p[prev].z);
+      q[kept] = vec3(mix(p[prev].xy, p[j].xy, t), near); qc[kept] = mix(c[prev], c[j], t); quv[kept] = mix(uv[prev], uv[j], t);
+      kept++;
+    }
+    if (inside) { q[kept] = p[j]; qc[kept] = c[j]; quv[kept] = uv[j]; kept++; }
+  }
+  bool second = slot >= 3;
+  int corner = slot % 3;
+  if (kept < 3 || (second && kept < 4)) return;
+  ivec3 ids = second ? ivec3(0, 2, 3) : ivec3(0, 1, 2);
+  vec2 s[3]; float z[3];
+  for (int j = 0; j < 3; j++) { vec3 a = q[ids[j]]; z[j] = a.z; s[j] = a.xy * lens.xy / a.z + lens.zw; }
+  vec2 mine = s[corner];
+  vec4 t0 = frame[2];
+  if (t0.x > .5) {
+    vec4 t1 = frame[3], t2 = frame[4];
+    vec2 m = (s[0] + s[1] + s[2]) / 3.;
+    bool middle = t0.w > 0. && abs(m.x - t2.x) < t0.w && abs(m.y - t2.y) < t0.w;
+    float px = middle ? t1.z : t1.x, py = middle ? t1.w : t1.y;
+    float least = t0.y;
+    float x0 = (s[0].x - m.x) / px, y0 = (s[0].y - m.y) / py;
+    float x1 = (s[1].x - m.x) / px, y1 = (s[1].y - m.y) / py;
+    float x2 = (s[2].x - m.x) / px, y2 = (s[2].y - m.y) / py;
+    float e01 = (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0);
+    float e12 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
+    float e20 = (x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2);
+    float span = e01 > e12 ? (e01 > e20 ? e01 : e20) : (e12 > e20 ? e12 : e20);
+    float twice = abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0));
+    bool facing = false;
+    if (span > least * least && twice * twice < least * least * span && twice > 1e-9 * span) {
+      float kx = 1. / lens.x, ky = 1. / lens.y, ox = lens.z, oy = lens.w;
+      float X0 = (s[0].x - ox) * kx * z[0], Y0 = (s[0].y - oy) * ky * z[0];
+      float X1 = (s[1].x - ox) * kx * z[1], Y1 = (s[1].y - oy) * ky * z[1];
+      float X2 = (s[2].x - ox) * kx * z[2], Y2 = (s[2].y - oy) * ky * z[2];
+      vec3 n = cross(vec3(X1 - X0, Y1 - Y0, z[1] - z[0]), vec3(X2 - X0, Y2 - Y0, z[2] - z[0]));
+      vec3 sum = vec3(X0 + X1 + X2, Y0 + Y1 + Y2, z[0] + z[1] + z[2]);
+      float along = dot(n, sum);
+      facing = along * along > t0.z * t0.z * dot(n, n) * dot(sum, sum);
+    }
+    if (facing) {
+      float reach = sqrt(span);
+      vec2 e = vec2(x2 - x1, y2 - y1);
+      if (span == e01) e = vec2(x1 - x0, y1 - y0); else if (span != e12) e = vec2(x0 - x2, y0 - y2);
+      e = e / reach;
+      float grow = (least * reach) / twice - 1.;
+      vec2 own = corner == 0 ? vec2(x0, y0) : corner == 1 ? vec2(x1, y1) : vec2(x2, y2);
+      float d = (own.y * e.x - own.x * e.y) * grow;
+      mine += vec2(-e.y * d * px, e.x * d * py);
+    }
+  }
+  float depth = residentDepth(z[corner]);
+  if (marks.z < -.5) depth = 1. + marks.z / 4194304.; // (🌌 a layer of the sky)
+  vec3 colour = qc[ids[corner]];
+  gl_Position = vec4((mine - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
+  float w = 1. / max(1e-4, z[corner]);
+  vColor = vec3(colour.r, colour.g + marks.x, colour.b + marks.y + (worn >= 0. ? 8. : 0.));
+  vTex = vec4(0., 0., w, worn < -1.5 ? ${SMOOTH_SURFACE}. : -1.);
+  if (worn >= 0.) vTex = vec4(quv[ids[corner]] * w, w, worn);
+  vEdge = vec3(corner == 0 ? 1. : 0., corner == 1 ? 1. : 0., corner == 2 ? 1. : 0.);
+  vAt = mine;
+}`;
 
 // 🖊️ The resident shapes' corners, worked out on the card as project.mjs
 // works out a flat shape's (draw → put → emit): each face's three corners
