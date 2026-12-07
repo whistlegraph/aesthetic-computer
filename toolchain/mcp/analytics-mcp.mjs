@@ -74,8 +74,9 @@ async function journeyReport(mode, args = {}) {
   if (property !== undefined && !visitScopeMatch(scope).property.$in.includes(visitProperty(property))) throw new Error("Property is outside the selected scope");
   const quoted = "'" + JSON.stringify({ hours, limit, scope, handle, property }).replaceAll("'", "'\\''") + "'";
   const remote = `cd /opt/ac/system && node --env-file=.env ../toolchain/analytics/journey-report.mjs ${mode} ${quoted}`;
+  // As long as the report's longest part deadline, so a 30-day journey is not cut short here.
   const { stdout } = await pexec("ssh", ["-i", sshKey(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", LITH, remote],
-    { timeout: 30000, maxBuffer: 2 * 1024 * 1024 });
+    { timeout: 90_000, maxBuffer: 2 * 1024 * 1024 });
   return JSON.parse(stdout.slice(stdout.indexOf("{")));
 }
 
@@ -185,9 +186,13 @@ const checkedHours = (hours, max = 840) => {
 
 // The report is as slow as its slowest part, so each part gets a deadline and
 // comes back `unavailable` past it. `timings` (seconds) names the slow one.
-// Healthy lith parts take 4 to 8 s when they all run at once, so the deadline
-// sits well above that: it is for a stalled part, not a slow one.
-const PART_DEADLINE_MS = 15_000;
+// Healthy lith parts take 4 to 8 s for a day's window when they all run at
+// once, so the deadline sits well above that: it is for a stalled part, not a
+// slow one. A longer window always builds live (the snapshot holds only the
+// 24-hour report) and scans more rows, so the deadline grows by 3 s per day of
+// window: 15 s up to five days, 90 s at thirty. A fixed 15 s once cost a
+// 30-day report five of its parts.
+const partDeadlineMs = hours => Math.min(90_000, Math.max(15_000, hours / 24 * 3_000));
 
 // The parts by name. The jasellite timer builds the first set: lith, public
 // APIs, and the social accounts whose env files are copied there. The second
@@ -257,12 +262,13 @@ async function keptPart(name, build) {
 // on disk for the next call.
 async function runParts(names, { hours = 24, scope = "all" } = {}, { keep = false } = {}) {
   hours = checkedHours(hours);
+  const deadline = partDeadlineMs(hours);
   const values = {}, timings = {}, kept = {};
   await Promise.all(names.map(async name => {
     const began = Date.now();
     let timer;
     const late = new Promise(resolve => {
-      timer = setTimeout(() => resolve({ unavailable: `no answer within ${PART_DEADLINE_MS / 1000} s` }), PART_DEADLINE_MS);
+      timer = setTimeout(() => resolve({ unavailable: `no answer within ${deadline / 1000} s` }), deadline);
     });
     const failed = error => ({ unavailable: String(error.message || error) });
     const build = async () => reportPart(name, { hours, scope });
