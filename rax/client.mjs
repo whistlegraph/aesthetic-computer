@@ -9,8 +9,9 @@ import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera } from './skateboard.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
+import { outsideView } from './device.mjs';
 import { sightFrame, heardBodies } from './sound-sight.mjs';
-import { padCommand, setPadColour } from './pad-colour.mjs';
+import { padCommand, setPadColour, padNames, adoptPadColour } from './pad-colour.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
 import { pickupAvailable, platformTopRay, schemeScreenRow, schemeSwitchFor, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
@@ -39,7 +40,7 @@ import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
-import { reconcile, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive } from './net.mjs';
+import { reconcile, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive, DEVICE_REBUILD_MS } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { hopFoot, projectHop } from './hop-preview.mjs';
@@ -73,6 +74,7 @@ import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud } from './phones.mjs';
 import { ReleaseFollower } from './release-follow.mjs';
+import { SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
 import { createPairDesk, ff1Player, secondPlayer, localSeat, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
@@ -898,6 +900,9 @@ let yaw = 0,
   eventId = 0;
 let walkCameraChosen = false;
 function chooseThird(value) {
+  // 🛸 Shot down, the device is the camera that is not there: behind the body is not to be had until it has rebuilt (net.mjs DEVICE_REBUILD_MS), and asking says how long.
+  const left = value ? deviceDownLeft(seat) : 0;
+  if (left) { streakNote = { text: `device rebuilding ${Math.ceil(left / 1000)}`, until: performance.now() + 1200, color: 0x65d9ff }; return; }
   third = value;
   walkCameraChosen = true;
 }
@@ -1210,16 +1215,20 @@ function netDown(now) {
 }
 // While the socket is down, ask the server's health every two seconds and
 // rejoin as soon as it answers.
-function watchHealth() {
-  if (healthPoll) return;
+// ⏳ (2026-12-06: the first ten seconds as they were, then longer between, to eight seconds: no-signal.mjs retryIn. `healthTries`: askings since the socket went that got no answer. An asking gives up after four seconds, where it used to wait as long as the browser would.)
+let healthTries = 0, healthAsking = false;
+function watchHealth(soon = false) {
+  if (healthPoll || healthAsking) return;
   const ask = async () => {
     healthPoll = null;
     if (ws && ws.readyState !== WebSocket.CLOSED) return;
+    healthAsking = true;
     try {
-      const r = await fetch(new URL('./health', location.href), { cache: 'no-store' });
+      const r = await fetch(new URL('./health', location.href), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
       if (r.ok) {
         const h = await r.json().catch(() => ({}));
         logNet(`server up: ${String(h.revision || '').slice(0, 10)}, building ${h.building ?? '?'}`, { good: true });
+        healthAsking = false;
         connect();
         return;
       }
@@ -1227,10 +1236,21 @@ function watchHealth() {
     } catch (error) {
       logNet(`server unreachable: ${String(error?.message || error).slice(0, 40)}`, { bad: true });
     }
-    healthPoll = setTimeout(ask, 2000);
+    healthAsking = false;
+    healthPoll = setTimeout(ask, retryIn(++healthTries));
   };
-  healthPoll = setTimeout(ask, 1000);
+  healthPoll = setTimeout(ask, soon ? 0 : retryIn(healthTries));
 }
+// 📡 The network is back, or the page is looked at again: ask now, and count from the start again.
+function retryNow() {
+  if (!ws || ws.readyState !== WebSocket.CLOSED || parked || ws.left || healthAsking) return;
+  clearTimeout(healthPoll); healthPoll = null; healthTries = 0;
+  watchHealth(true);
+}
+addEventListener('online', retryNow);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) retryNow(); });
+// 📡 No signal (no-signal.mjs; 2026-12-06, @jeffrey: "i dont even see why we should load the world while offline"): no socket open past its grace and no picture held, so no world is drawn. `signal`: { since, shown, cutAt }, stepped each frame.
+let signal = { since: null, shown: false, cutAt: null }, socketAt = 0, openedAfter = 0; // (`socketAt`: when the socket now held was asked for; `openedAfter`: how many sockets had been asked for when one last opened)
 const controller = new Controller();
 const radial = new Radial();
 const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
@@ -1587,6 +1607,10 @@ function droneHit(from, to) {
 }
 let freecamPlaced = false;
 let lookAt = 0, lookSaid = ''; // When and what this eye last told the room of itself.
+// 🛸 The devices out in this room, by their bodies' seats (server.mjs tellDevices; never this page's own), and when and what this page last said of its own.
+let devices = new Map(), deviceAt = 0, deviceSaid = '';
+// (`devicesDown`: whose was shot down, this page's own too, and until when by this page's clock.)
+const devicesDown = new Map(), deviceDownLeft = (who, now = performance.now()) => Math.max(0, (devicesDown.get(who) || 0) - now);
 // Just arrived and not seated yet (the seat waits for a signed-in handle):
 // that is joining, not watching, so none of the spectator's mode shows.
 let joiningUntil = 0;
@@ -1875,7 +1899,7 @@ function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
   if (!face) dock = null;
   if (id && !face && !lockOn) {
     thirdBeforeLock = third;
-    if (seat >= 0 && !aimTargets.has(id) && !emptyHandsOnFoot()) third = true;
+    if (seat >= 0 && !aimTargets.has(id) && !emptyHandsOnFoot() && !deviceDownLeft(seat)) third = true;
   }
   if ((!id || face) && lockOn) third = thirdBeforeLock;
   lockOn = id && !face ? { id, keyboard, pad, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
@@ -2733,6 +2757,7 @@ function connect(adopt = null) {
   connectAttempts++;
   logNet(adopt ? `stepping into room ${room} (its door was open)` : `connecting to room ${room} (try ${connectAttempts})`);
   ws = adopt ? adopt.socket : new WebSocket(url);
+  socketAt = performance.now();
   const socket = ws;
   restartAt = 0;
   socket.onclose = socket.onerror = null;
@@ -2744,7 +2769,7 @@ function connect(adopt = null) {
     if (socket === ws && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'arrive', passage }));
   });
   socket.onopen = () => {
-    if (socket === ws) { bootMark('open'); logNet('socket open', { good: true }); }
+    if (socket === ws) { bootMark('open'); logNet('socket open', { good: true }); healthTries = 0; openedAfter = connectAttempts; }
   };
   socket.onmessage = (e) => {
     if (socket !== ws) return;
@@ -2916,6 +2941,13 @@ function connect(adopt = null) {
         eyes.set(id, { id, name, x, y, z, yaw, pitch, room: peerRoom, lostFans, following, vx, vz, country, from, at: now });
       }
       drones = eyes;
+      return;
+    }
+    // 🛸 Whose device is out behind them here, and where (device.mjs): drawn off that body's arm by the view, hummed by drone-sfx. Not a drone: it is in no list a sight, a lock or a round reads.
+    if (data.type === 'devices') {
+      const now = performance.now(), next = new Map();
+      for (const [who, x, y, z, yaw, pitch] of data.list || []) if (who !== seat && [who, x, y, z, yaw, pitch].every(Number.isFinite)) next.set(who, { seat: who, x, y, z, yaw, pitch, at: now });
+      devices = next;
       return;
     }
     if (data.type === 'park') park = { neighbours: data.neighbours, plaza: data.plaza };
@@ -3251,6 +3283,16 @@ function connect(adopt = null) {
         continue;
       }
       if (event.type === 'downed') {drones.delete(event.eye);if (event.eye===myEye) ownLostFans=0;}
+      // 🛸 A body's device shot down (2026-12-06, @jeffrey: "if you shoot another players drone / destroy it can it knock you back to 1st person"): it is gone from the air at once, and if it was this body's the picture is back in its own eye, with a jolt, until it has rebuilt.
+      if (event.type === 'downed' && Number.isInteger(event.device)) {
+        devices.delete(event.device);
+        devicesDown.set(event.device, performance.now() + DEVICE_REBUILD_MS);
+        if (event.device === seat && seat >= 0) {
+          third = thirdBeforeLock = false; // (on a board too: "yeah on the board")
+          face.hurtAt = performance.now(); kick.death?.();
+          streakNote = { text: 'device down', until: performance.now() + 1500, color: 0xff6b6b };
+        }
+      }
       if (currentDecals) {
         view.effect(event);
         // Some impacts (including a drone collision) only announce the frag.
@@ -5698,6 +5740,7 @@ if (ff1Mixer) {
   window.addEventListener('gamepaddisconnected', e => {
     bindings.delete(e.gamepad.index);
     delete window.raxPadLevels?.[e.gamepad.index];
+    delete window.raxPadKeys?.[e.gamepad.index];
   });
   const pollPads = async () => {
     let next = 4000;
@@ -5723,6 +5766,10 @@ if (ff1Mixer) {
         if (bindings.size < pads.length) next = 200;
       }
       window.raxPadLevels = levels;
+      // 🎨 The pad itself, not the order it woke in (pad-colour.mjs, 2026-12-06): the bridge's name for each bound pad is what its colour is kept by. (A bridge that fails a poll leaves the names: the pads are still the pads.)
+      const names = padNames(bindings, rows);
+      for (const pad of pads) if (names[pad.index]) adoptPadColour(pad, names[pad.index]);
+      window.raxPadKeys = names;
     } catch { window.raxPadLevels = {}; }
     if (!window.closed) setTimeout(pollPads, next);
   };
@@ -6050,7 +6097,14 @@ function step(now, xr) {
   // Down (socket dead or the server silent): every menu closes, the pad is
   // ignored and the HUD rests; only the way back to the paper stays open.
   down = netDown(now);
-  if (down) {
+  // 📡 (And with no signal: the screen is up in place of the world. A pad is still heard there, for START; a flight in is not begun under it, so the first picture cuts straight in; a socket ten seconds in opening is given up, and the server asked again.)
+  signal = signalStep(signal, { now, wanted: sheetOpen && !!ws && !parked && !ws.left && !held && !xr && !film, open: ws?.readyState === WebSocket.OPEN, closed: ws?.readyState === WebSocket.CLOSED, pictured: !!snapshot, online: navigator.onLine !== false });
+  if (signal.shown !== (canvas.dataset.signal === 'none')) canvas.dataset.signal = signal.shown ? 'none' : 'found'; // (said on the canvas, for a test or a script to read)
+  if (signal.shown) {
+    flightStarted = null;
+    if (ws.readyState === WebSocket.CONNECTING && now - socketAt > SIGNAL.stuck) ws.close();
+  }
+  if (down || signal.shown) {
     if (radial.open) radial.close();
     if (prompt.open) prompt.open = false;
     chat.open = false;
@@ -6060,7 +6114,7 @@ function step(now, xr) {
   sampleAudience(pads, xr);
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = false; // (🦘 L3 is a jump now, below; the stick's rim is still the sprint)
-  gamepad = controller.sample(down || xr || !sheetOpen ? [] : pads, padFocused);
+  gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
   const keyboardX = !down && !xr && sheetOpen && !typing() && !chalkMode && keys.has('KeyX');
   const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
   keyXPressed = false;
@@ -6869,6 +6923,17 @@ function step(now, xr) {
       try { sessionStorage.setItem('rax-eye', JSON.stringify({ room, x: freecam.x, y: freecam.y, z: freecam.z, yaw, pitch, at: Date.now() })); } catch {}
     }
   }
+  // 🛸 A body tells the room where its device is while it is out behind it (view.device(): the camera's own place), ten times a second as it moves and twice a second still; and once that it has docked.
+  if (third && seat >= 0 && deviceDownLeft(seat, now)) third = false; // (shot down: not behind the body by choice until it has rebuilt, on foot or on a board)
+  if (seat >= 0 && connected && !joining() && now - deviceAt > 100) {
+    const at = sheetOpen && !replay && !document.hidden && !inHeadset ? view.device() : null;
+    const said = at ? `${at.x.toFixed(1)} ${at.y.toFixed(1)} ${at.z.toFixed(1)} ${Math.round(at.yaw / 5)} ${Math.round(at.pitch / 5)}` : '';
+    if (said !== deviceSaid || (at && now - deviceAt > 500)) {
+      deviceSaid = said; deviceAt = now;
+      const r = (n) => Math.round(n * 100) / 100;
+      send(at ? { type: 'device', x: r(at.x), y: r(at.y), z: r(at.z), yaw: Math.round(at.yaw), pitch: Math.round(at.pitch) } : { type: 'device', out: false });
+    }
+  } else if (seat < 0) deviceSaid = '';
   const probe = connection.probe(
     performance.now(),
     ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048,
@@ -7041,7 +7106,9 @@ function step(now, xr) {
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline));
       predictedTrampoline?.step(snapshot.players, 1/HZ, player);
       if (player.monowheel && !before.monowheel) {
-        third = true; yaw = player.yaw; pitch = -8; skateOrbitX = skateOrbitY = 0; landingFollowUntil = manualOrbitUntil = 0;
+        // 🛸 On a board the picture is what it was (2026-12-06, @jeffrey: "first person on vehicles should be the default / unless ur drones out"): through the rider's own eye with the device docked, from behind with it out. Getting on no longer lets it out.
+        if (third) { yaw = player.yaw; pitch = -8; }
+        skateOrbitX = skateOrbitY = 0; landingFollowUntil = manualOrbitUntil = 0;
       }
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
@@ -7295,7 +7362,7 @@ function step(now, xr) {
   }
   skateRollEnd(sfx);
   // 🚁 Every drone in the room hums where it is, and says what it is doing (drone-sfx.mjs).
-  try { droneSound(sfx, connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() ? { eyes: drones, heads: shownHeads, training: snapshot?.training, results: snapshot?.trainingResults, now } : null); } catch (error) { console.warn('🚁 drone sound', error); } // (a sound never stops the frame)
+  try { droneSound(sfx, connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() ? { eyes: drones, devices: [...devices.values()].filter((d) => now - d.at < 1500), heads: shownHeads, training: snapshot?.training, results: snapshot?.trainingResults, now } : null); } catch (error) { console.warn('🚁 drone sound', error); } // (a sound never stops the frame)
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
@@ -7577,6 +7644,8 @@ function step(now, xr) {
     courtyard: sky,
     drones: shownDrones,
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
+    devices: sheetOpen && devices.size && !plan.replaying ? new Map([...devices].filter(([, d]) => now - d.at < 1500)) : null, // 🛸 the others' devices, out behind them, by seat (device.mjs)
+    devicesDown: devicesDown.size ? new Map([...devicesDown].map(([who, until]) => [who, until - now]).filter(([, left]) => left > 0)) : null, // (shot down: ms until each has rebuilt, this page's own among them)
     onDevice: (out) => sfx.device(out), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
@@ -7648,7 +7717,7 @@ function step(now, xr) {
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && (third || player?.monowheel || (player?.sitting && tick - player.respawnTick < HZ * .65) || fixedCamera() || (seat >= 0 && player?.alive === false)) && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    third: !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
     scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],
@@ -7795,6 +7864,9 @@ function step(now, xr) {
     netLog,
     connected: !down, // connecting counts; a dead or long-silent socket shows the log
     offline: sheetOpen && down,
+    // 📡 (the screen in place of the world; or, for a quarter of a second after, what is left of it over the first picture)
+    noSignal: signal.shown ? { since: signal.since, mild: reducedMotion.matches, hint: sheetShown, line: signalLine({ host: location.host, tries: connectAttempts - openedAfter + healthTries, seconds: (now - signal.since) / 1000, online: navigator.onLine !== false }) }
+      : signalCut(signal, now) !== null && !reducedMotion.matches ? { cut: signalCut(signal, now) } : null,
     decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
     silence: lostOf(now), wristSkizz: (skizzNow = skizzOf(now, lostOf(now))), wristHeld: wristOut && down && stale === room && sheetOpen && sheetShown && !xr && !film && !idleShot, // (⌚ `bare` hides the wrist with the panels; not one that was up when the room went)
     asleep,

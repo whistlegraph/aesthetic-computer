@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { padArt } from '../pad-art.mjs';
-import { PAD_COLOURS, colourOf, markInk, padColour, padCommand, padKey, setPadColour, tintArt } from '../pad-colour.mjs';
+import { PAD_COLOURS, adoptPadColour, colourOf, markInk, padColour, padCommand, padKey, padNames, setPadColour, tintArt } from '../pad-colour.mjs';
 
 const XBOX = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
 const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
@@ -41,6 +41,41 @@ test('chosen once, kept for that pad and no other; off forgets it', () => {
   assert.equal(padColour(one, s), null);
   assert.equal(padColour(two, s), PAD_COLOURS['robot white']);
   assert.equal(padColour({ id: '', index: 0 }, s), null);
+});
+
+// (2026-12-06: the FF1's bridge names the physical pad, client.mjs pollPads publishes the names as raxPadKeys.)
+test('the machine\'s names: one for each bound pad whose row has a well-made id, none for a row without', () => {
+  const rows = [{ key: 'input31', mask: 0, level: 80, id: '1a2b3c4d' }, { key: 'input32', mask: 1, level: null, id: '99aabbcc' }, { key: 'input40', mask: 0 }, { key: 'input41', id: 'AA:BB:CC:DD:EE:FF' }];
+  assert.deepEqual(padNames(new Map([[0, 'input32'], [1, 'input31']]), rows), { 0: '99aabbcc', 1: '1a2b3c4d' });
+  assert.deepEqual(padNames(new Map([[0, 'input40'], [2, 'input41'], [3, 'gone']]), rows), {}, 'an old bridge, an address, a row that left: no name, the index key stands');
+  assert.deepEqual(padNames(new Map(), rows), {});
+});
+
+test('a named pad keeps its colour whichever index it wakes at, and takes over once what was kept under its index', (t) => {
+  const s = store(), blue = PAD_COLOURS['shock blue'], white = PAD_COLOURS['robot white'];
+  setPadColour({ id: XBOX, index: 0 }, 'blue', s);
+  setPadColour({ id: XBOX, index: 1 }, 'white', s);
+  // The bridge arrives: the pad at 0 is 1a2b3c4d, the pad at 1 is 99aabbcc.
+  assert.equal(adoptPadColour({ id: XBOX, index: 0 }, '1a2b3c4d', s), true);
+  assert.equal(adoptPadColour({ id: XBOX, index: 1 }, '99aabbcc', s), true);
+  assert.deepEqual(JSON.parse(s.getItem('rax:pad-colours')), { 'pad:1a2b3c4d': blue, 'pad:99aabbcc': white });
+  assert.equal(adoptPadColour({ id: XBOX, index: 0 }, '1a2b3c4d', s), false, 'once');
+  // Woken the other way round after a restart: each is still its own colour.
+  globalThis.raxPadKeys = { 0: '99aabbcc', 1: '1a2b3c4d' };
+  t.after(() => { delete globalThis.raxPadKeys; });
+  assert.equal(padColour({ id: XBOX, index: 0 }, s), white);
+  assert.equal(padColour({ id: XBOX, index: 1 }, s), blue);
+  // A choice made now is the pad's, not the index's; and the pad gone from the names is the index again, which gave its colour up.
+  setPadColour({ id: XBOX, index: 0 }, 'red', s);
+  assert.equal(JSON.parse(s.getItem('rax:pad-colours'))['pad:99aabbcc'], PAD_COLOURS.red);
+  delete globalThis.raxPadKeys[0];
+  assert.equal(padColour({ id: XBOX, index: 0 }, s), null);
+  // A pad that already has its own colour leaves the index's alone; a third pad then takes that.
+  setPadColour({ id: XBOX, index: 0 }, 'green', s);
+  assert.equal(adoptPadColour({ id: XBOX, index: 0 }, '99aabbcc', s), false);
+  assert.equal(adoptPadColour({ id: XBOX, index: 0 }, '0badf00d', s), true);
+  assert.deepEqual(JSON.parse(s.getItem('rax:pad-colours')), { 'pad:1a2b3c4d': blue, 'pad:99aabbcc': PAD_COLOURS.red, 'pad:0badf00d': PAD_COLOURS.green });
+  assert.equal(adoptPadColour({ id: XBOX, index: 0 }, null, s), false);
 });
 
 test('the drawing wears it: the body in the colour, a held button still lit, an unchosen pad as it was', () => {

@@ -2,6 +2,7 @@
 """Expose the FF1 output level to its Rax iframe and handle BlackShark volume keys."""
 import array
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -113,6 +114,24 @@ def watch_pad_levels():
             pad_levels = {}
         time.sleep(10)
 
+# A name for the physical pad that outlives a reconnect and a reboot, for the
+# page to keep a colour by (pad-colour.mjs). Its Bluetooth address never leaves
+# this file: the name is eight hex digits of a hash of it, salted with this
+# machine's id so that it cannot be searched back to an address. None when the
+# device has no address (a wired pad says an empty `uniq`).
+def pad_name(device):
+    try:
+        uniq = (device / "uniq").read_text().strip().lower()
+    except OSError:
+        return None
+    if not uniq:
+        return None
+    try:
+        salt = Path("/etc/machine-id").read_text().strip()
+    except OSError:
+        salt = ""
+    return hashlib.sha256((salt + "|" + uniq).encode()).hexdigest()[:8]
+
 def pad_status():
     rows = []
     for device in xbox_inputs():
@@ -125,7 +144,11 @@ def pad_status():
                 fcntl.ioctl(fd, 0x80604518, bits)  # EVIOCGKEY(96)
             codes = (304, 305, 307, 308, 310, 311, 314, 315)
             mask = sum(((bits[key // 8] >> (key % 8)) & 1) << i for i, key in enumerate(codes))
-            rows.append({"key": device.name, "mask": mask, "level": pad_levels.get(device.name)})
+            row = {"key": device.name, "mask": mask, "level": pad_levels.get(device.name)}
+            name = pad_name(device)
+            if name:
+                row["id"] = name
+            rows.append(row)
         except OSError:
             continue
     return rows

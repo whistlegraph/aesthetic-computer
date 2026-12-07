@@ -2,7 +2,7 @@ import { TRAINING } from './drone-training.mjs';
 import { flippingGun, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
-import { TOWER_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
+import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
@@ -553,11 +553,12 @@ function climbFacade(slab, player, next, cmd, feet) {
 
 // Stand back from the middle along the seat's yaw, so every spawn faces in.
 // Seats past the first eight take an inner ring, turned half a step.
+// 🤸 Round the mat, not on it (2026-12-06, @jeffrey: "yeah go ahead"): on the bare roof every arrival was the middle, which is now the cloth — a first jump was a trampoline's, the eye sat low, and two on one screen stood inside each other. A seat stands on the stone a mat's width from the middle, facing in at the mat and whoever else has arrived; the second eight a step and a half further out, between them. Server and page both ask here, and a sky drop comes down on the same spot.
+export const BOWL_SPAWN = Object.freeze({ near: 2 * BOWL_TRAMPOLINE.half, far: 2 * BOWL_TRAMPOLINE.half + 1.4 });
 export function spawnPoint(seat, half = WORLD) {
-  if (BARE_STAGE && half === STAGE_HALF) return { x: 0, z: 0, yaw: SPAWN_YAWS[seat % SPAWN_YAWS.length] }; // 🪨 (all in at the middle)
-  const outer = seat < SPAWN_YAWS.length;
+  const outer = seat < SPAWN_YAWS.length, bowl = BARE_STAGE && half === STAGE_HALF;
   const yaw = SPAWN_YAWS[seat % SPAWN_YAWS.length] + (outer ? 0 : 22.5);
-  const r = outer ? half - 3 : half - 5.5;
+  const r = bowl ? (outer ? BOWL_SPAWN.near : BOWL_SPAWN.far) : outer ? half - 3 : half - 5.5;
   const f = direction(yaw);
   return { x: Math.round(-f.x * r * 1000) / 1000 || 0, z: Math.round(-f.z * r * 1000) / 1000 || 0, yaw };
 }

@@ -5,8 +5,14 @@
 // docked on the left forearm (wrist.mjs), and out in the air where the
 // third-person camera is. `out` is how far it has gone, 0 docked to 1 out, and
 // the camera's own way out of the head goes by the same number (view.mjs), so
-// the two are one motion. Step 1 is this page's own picture only: nothing of
-// it is on the wire.
+// the two are one motion. Step 1 was this page's own picture only. Step 2
+// (the same day, "go ahead"): a seated page says where its camera is while the
+// device is out (net.mjs devicePose, server.mjs tellDevices), and everyone
+// else draws it there: off that body's forearm, hovering, and back. A round
+// from anyone else breaks it ("if you shoot another players drone / destroy
+// it can it knock you back to 1st person"): its body is back in its own eye,
+// its forearm bare, until it has rebuilt (net.mjs DEVICE_REBUILD_MS). Nothing
+// else touches it: no body, no lock, no scheme, not its own body's rounds.
 import { WRIST } from './wrist.mjs';
 
 // `rate`: how fast `out` closes on where it is going, per second (within a
@@ -14,12 +20,20 @@ import { WRIST } from './wrist.mjs';
 // not kept waiting; `dockFirst`: the arm starts up once `out` is under this;
 // `bare`: past this the forearm has no band on it; `lens`: nearer the eye than
 // this (metres) it is behind the lens and not drawn.
-export const DEVICE = { rate: 11, wristRate: 16, dockFirst: 0.35, bare: 0.05, lens: 0.22, snap: 0.01 };
+// Seen by others: `seen` times the watch's size once it is out (the slab is
+// 12 cm on the arm: 24 cm, and 64 cm across its rotors, reads from six
+// metres; at one and a half times it was a dozen pixels there), `follow` how fast its drawn place closes on the place last told,
+// per second, `reform` the last of its rebuilding (ms), when it is seen
+// growing back on the forearm.
+export const DEVICE = { rate: 11, wristRate: 16, dockFirst: 0.35, bare: 0.05, lens: 0.22, snap: 0.01, seen: 2, follow: 12, reform: 1200 };
 
 // Out when the picture is from behind the body (asked for, or forced: a board,
 // the sit after a respawn, down, a scheme's camera). Docked through the body's
 // own eye, while the wrist is being raised or read, in a headset and on a bike.
 export const deviceTarget = ({ third = false, wrist = false, xr = false, bike = false } = {}) => (third && !wrist && !xr && !bike ? 1 : 0);
+
+// 🎥 Whether the picture is from outside the body (2026-12-06, @jeffrey: "first person on vehicles should be the default / unless ur drones out"; shot down, "yeah on the board"). `chosen`: asked for (V, the wheel, a lock); it is the device let out, on foot and on a board alike, and with the device shot down (`down`) it is not to be had. Three views stay outside with no device: `dead` (a body does not see its own death from in it), `sit` (the moment sat down after a respawn) and `fixed` (a scheme's own camera).
+export const outsideView = ({ chosen = false, down = false, dead = false, sit = false, fixed = false } = {}) => (!!chosen && !down) || !!dead || !!sit || !!fixed;
 
 // One frame of the way there, by the time passed and not by the frame. `still`
 // (motion reduced): it is there at once.
@@ -47,15 +61,22 @@ const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] 
 // `left`: the body's left, level. Out, its face looks back at the lens (the
 // camera is on its underside, where it lay against the arm). Between, it
 // arcs up and out past the body's left side, not through the trunk.
-export function deviceFlight(docked, eye, forward, out, left = [0, 0, 0]) {
+// `face`: the way its face ends up looking, for who sees it from outside
+// (deviceHover); its own page has it look back at the lens.
+export function deviceFlight(docked, eye, forward, out, left = [0, 0, 0], face = null) {
   const s = deviceAlong(out), from = [docked.x, docked.y, docked.z], to = [eye.x, eye.y, eye.z];
   const far = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
   const bow = Math.sin(Math.PI * s) * Math.min(1, far / 2), arc = [left[0] * 0.3, 0.25, left[2] * 0.3];
   const at = from.map((v, k) => v + (to[k] - v) * s + arc[k] * bow);
-  const n = unit(docked.n.map((v, k) => v + (-forward[k] - v) * s));
+  const n = unit(docked.n.map((v, k) => v + ((face ? face[k] : -forward[k]) - v) * s));
   const near = Math.hypot(to[0] - at[0], to[1] - at[1], to[2] - at[2]);
   return { at, n, along: s, unfold: deviceUnfold(s), hidden: s >= 1 || (s > 0.5 && near < DEVICE.lens) }; // (near the arm it is never hidden: a wrist brought up to be read is as close to the eye as that)
 }
+
+// Hovering, seen from outside, it lies nearly flat as a quadcopter does: its
+// face up and tipped back a little from the way it looks, its rotors level,
+// its underside (the lens) down toward what it films.
+export const deviceHover = (forward) => unit([-forward[0] * 0.35, 1, -forward[2] * 0.35]);
 
 // Its rotors, in the wrist slab's own space (the face at z = 0 looking along
 // -z): an arm out from each corner, a hub, and a thin cross turned an eighth

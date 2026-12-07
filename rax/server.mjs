@@ -42,6 +42,7 @@ import { ScoreStore } from './scores.mjs';
 import { createTapes } from './tapes.mjs';
 import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
+import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUILD_MS } from './net.mjs';
 import { schemeFor } from './schemes.mjs';
 import { LAKLOK, laklokSpawn } from './laklok.mjs';
 import { handsValid, headValid } from './immersive.mjs';
@@ -194,7 +195,7 @@ const assets = new Map([
     'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
     'unifont', // 🔤 GNU Unifont's ASCII as pixels, for the $labels on things that come near (bin/unifont-font.mjs)
     'orbits', // 🪐 the planets going round (view.mjs's sky)
-    'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'device', 'drone-sfx', 'sound-sight', 'pad-colour', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
+    'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'no-signal', 'device', 'drone-sfx', 'sound-sight', 'pad-colour', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
@@ -1726,6 +1727,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const pilot=[...opened.sessions.values()].find(m=>m.eye===eye);
         if (pilot) pilot.lostFans=mask;
       };
+      // 🛸 A body's device shot down (match.mjs roundImpact): gone from the room, and not out again until it has rebuilt.
+      opened.match.deviceDown = seat => {
+        const m = [...opened.sessions.values()].find(m => m.seat === seat);
+        if (m) { m.device = null; m.deviceDownUntil = Date.now() + DEVICE_REBUILD_MS; }
+      };
       opened.match.droneDown = event => {
         const m = [...opened.sessions.values()].find(m => m.eye === event.eye);
         if (!m) return;
@@ -2763,6 +2769,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const who = member.handle?.toLowerCase();
         if (who && member.ready && member.drone && !room.counterpart(who, member, true) && ![...rooms.values()].some((r) => r.parked.has(who)) && room.stand(member)) room.assign(member.handle);
       }
+      // 🛸 A body's device, out behind it (device.mjs, net.mjs devicePose; 2026-12-06, @jeffrey: "going into third person releases the drone"): a seated page says where its camera is, and the room is told so it can be drawn. It is kept apart from `look`: nothing that reads a drone's eye (thrown things, bangs, locks, schemes, training, the map, the balloons) ever reads this. A round does (match.mjs `devices`), at the place kept here, not at one the page claims: held to the leash and stopped short of the first wall from its body's head. `out: false` docks it; unheard of for a second and a half it is docked too; shot down, it is not heard of again until it has rebuilt.
+      if (data?.type === 'device' && member.seat >= 0) {
+        const body = room.match.seats[member.seat]?.player;
+        if (data.out === false || member.deviceDownUntil > Date.now()) member.device = null;
+        else if (Date.now() - (member.device?.at || 0) >= DEVICE_EVERY_MS) {
+          const pose = body?.alive ? devicePose(data, body) : null;
+          if (pose) member.device = { ...deviceStop(body, pose, (from, dir, max) => room.match.firstSurface(from, dir, max)), at: Date.now() };
+        }
+      }
       // 💥 A drone that flew into something goes up as one shot down does (match.mjs 'downed'): a burst everyone sees, and its own eye set back at the perch. The death is counted under its drone's name (deaths.mjs countDrone), a handle's drone and a guest's alike. (Once in a second and a half at most: a client says it, and is not believed faster.) 2026-11-30, @jeffrey.
       if (data?.type === 'crash' && member.seat < 0 && !(member.respawnAt > Date.now()) && [data.x, data.y, data.z].every(Number.isFinite) && Date.now() - (member.crashedAt || 0) > 1500) {
         member.crashedAt = Date.now();
@@ -3051,6 +3066,26 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const ws of here.room.clients.keys()) sendText(ws, word);
     }
   };
+  // 🛸 The devices out in each room, by their bodies' seats, fifteen times a second: [seat, x, y, z, yaw, pitch]. A page is not told of its own; a room with none is told so once.
+  let deviceTick = 0;
+  const tellDevices = () => {
+    if (++deviceTick % 4) return;
+    const fresh = Date.now() - DEVICE_FRESH_MS;
+    for (const room of rooms.values()) {
+      const list = [];
+      for (const m of room.sessions.values())
+        if (m.seat >= 0 && m.device?.at > fresh && room.match.seats[m.seat]?.player?.alive) list.push([m.seat, m.device.x, m.device.y, m.device.z, m.device.yaw, m.device.pitch]);
+      if (!list.length && !room.devicesSeen) continue;
+      room.devicesSeen = list.length;
+      const word = JSON.stringify({ type: 'devices', list });
+      for (const [ws, m] of room.sessions) {
+        if (!list.some((d) => d[0] === m.seat)) { m.devicesTold = list.length; sendText(ws, word); continue; }
+        const others = list.filter((d) => d[0] !== m.seat);
+        if (others.length || m.devicesTold) sendText(ws, JSON.stringify({ type: 'devices', list: others }));
+        m.devicesTold = others.length;
+      }
+    }
+  };
   let previous = performance.now(),
     debt = 0;
   let diagnosticStart = previous, loopGapMaxMs = 0, tickMaxMs = 0;
@@ -3083,12 +3118,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       horde?.step();
       tellBeyond();
+      tellDevices();
       if (Date.now() - flightAt > 2000) keepFlights();
       for (const [key, room] of rooms) {
         if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000 && (m.handle || !(m.settling > Date.now())))
           .map((m) => ({ eye:m.eye, ownerSeat:room.trainerSeat(m),name:m.droneName,x:m.look.x,y:m.look.y,z:m.look.z,yaw:m.look.yaw,lostFans:m.lostFans || 0 }));
+        room.match.devices = [...room.sessions.values()].filter((m) => m.seat >= 0 && m.device && Date.now() - m.device.at < DEVICE_FRESH_MS && room.match.seats[m.seat]?.player?.alive)
+          .map((m) => ({ seat: m.seat, x: m.device.x, y: m.device.y, z: m.device.z })); // 🛸 the devices out behind their bodies, for rounds to meet
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
         if (room.match.balloons) {
           const second = Math.floor(room.match.now() / 1000);

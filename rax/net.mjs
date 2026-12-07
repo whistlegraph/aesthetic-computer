@@ -46,6 +46,28 @@ export function command(raw) {
   };
 }
 
+// 🛸 A body's device, out behind it (device.mjs; 2026-12-06, @jeffrey: "the drone / 3rd person camera are personified / actualized"): the one thing a seated page says of where its camera is, so the room can draw it. It is for the eye only, so it is held to its own body: a number that is not one is refused, and a place farther than the leash from the head is brought in along its line to the leash. The boom is 14 m at its longest and trails 3 m behind a fall; the server's head is a round trip behind the page's.
+// `DEVICE_REBUILD_MS`: shot down, how long before it can go out again (a free drone is back in two seconds; this costs its body the camera, so it is longer). `DEVICE_BOX`: what a round meets, about its rotors' span as it is drawn.
+export const DEVICE_LEASH = 20, DEVICE_EVERY_MS = 60, DEVICE_FRESH_MS = 1500, DEVICE_REBUILD_MS = 6000, DEVICE_GAP = 0.4; // (the gap is wider than its box: what a round meets is never in the wall)
+export const DEVICE_BOX = { half: 0.34, tall: 0.16 };
+export const deviceBox = (d) => ({ xMin: d.x - DEVICE_BOX.half, xMax: d.x + DEVICE_BOX.half, yMin: d.y - DEVICE_BOX.tall, yMax: d.y + DEVICE_BOX.tall, zMin: d.z - DEVICE_BOX.half, zMax: d.z + DEVICE_BOX.half });
+// Its own page's camera looks through walls; the device everyone else sees, and a round meets, does not go into them. From its body's head toward the place told it stops `gap` short of the first solid between. `meet(origin, dir, max)`: how far along a ray the room's first surface is, or nothing (match.mjs firstSurface). With the wall nearer than twice the gap it stands half way to it: never in the wall, never in the head.
+export function deviceStop(head, at, meet, gap = DEVICE_GAP) {
+  const d = { x: at.x - head.x, y: at.y - head.y, z: at.z - head.z }, far = Math.hypot(d.x, d.y, d.z);
+  if (!(far > 1e-6)) return at;
+  const dir = { x: d.x / far, y: d.y / far, z: d.z / far }, first = meet(head, dir, far);
+  if (!(first < far)) return at;
+  const t = Math.max(first - gap, first / 2), r = (n) => Math.round(n * 100) / 100;
+  return { ...at, x: r(head.x + dir.x * t), y: r(head.y + dir.y * t), z: r(head.z + dir.z * t), stopped: true };
+}
+export function devicePose(raw, head, leash = DEVICE_LEASH) {
+  if (!raw || !head || ![raw.x, raw.y, raw.z, raw.yaw, raw.pitch, head.x, head.y, head.z].every(Number.isFinite)) return null;
+  const d = [raw.x - head.x, raw.y - head.y, raw.z - head.z], far = Math.hypot(...d), k = far > leash ? leash / far : 1;
+  if (!Number.isFinite(k)) return null; // (a number too big to measure)
+  const r = (n) => Math.round(n * 100) / 100;
+  return { x: r(head.x + d[0] * k), y: r(head.y + d[1] * k), z: r(head.z + d[2] * k), yaw: r(((raw.yaw % 360) + 360) % 360), pitch: r(clamp(raw.pitch, -90, 90)) };
+}
+
 // 🪑 The idle seat's rule, kept once for the room and the page (2026-12-06, @jeffrey: "the 'move your stick to stay' is weird / it should follow the server idle rules"). The room lets a seat go SEAT_IDLE_MS after the last sign of a hand on it (room.mjs `expireIdleSeats`): a command that does something (match.mjs `input`), or the page's word that a control is held ('seat-active'). The page keeps the time of the last such thing it sent and counts the last SEAT_WARN_MS down to that same moment (client.mjs `seatActiveAt`, pair-desk.mjs). The FF1 had a rule of its own before: thirty seconds of a still pad.
 export const SEAT_IDLE_MS = 180000, SEAT_WARN_MS = 10000;
 export const commandActive = c => !!(c && (c.fwd || c.right || c.buttons || c.fire || c.use || c.drop || c.punch || c.kick || c.bike));

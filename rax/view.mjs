@@ -1,5 +1,5 @@
 import {drawDrone} from "./spectator-models.mjs";
-import { DEVICE, deviceTarget, deviceStep, deviceCamera, deviceFlight, drawDeviceRotors } from './device.mjs';
+import { DEVICE, deviceTarget, deviceStep, deviceCamera, deviceFlight, deviceHover, drawDeviceRotors } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -89,6 +89,7 @@ import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.
 import { glyphs as chunky } from './chunky-font.mjs';
 import { unifontLine } from './unifont.mjs';
 import { glide } from './dock.mjs';
+import { noSignalFrame, GROUND as SIGNAL_GROUND } from './no-signal.mjs';
 import { cursorOver, cursorCells, INKS as cursorInks } from './ac/lib/cursor-shape.mjs';
 
 // The HUD cannot sample the world behind it. Draw the shared cursor's solid
@@ -188,7 +189,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 }
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' tail'], [['w', 'KeyW'], ' push'],
-    [['space', 'Space'], ' ollie / ', ['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['b', 'KeyB'], ' step off']],
+    [['space', 'Space'], ' ollie / ', ['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
   pad: ['[LS] forward: push · sides: carve', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
   touch: [],
 };
@@ -1550,6 +1551,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
   let deviceOut = 0, deviceAsked = 0;
+  // 🛸 The others' devices as they are drawn here, by seat: { out, at, f } (how far out, where, and the way its camera looks), each flown off its body's forearm and back by this page's own clock from the place the room last told (client.mjs `devices`); and a plate under each in its body's colour.
+  const devicesSeen = new Map(), deviceBellies = new Map();
+  const deviceBelly = (i) => { const c = seatColor(i); if (!deviceBellies.has(c)) deviceBellies.set(c, model(({ box }) => box(0, 0, 0.047, WRIST.w * 0.86, WRIST.h * 0.86, 0.01, c, c, c))); return deviceBellies.get(c); };
   const deviceWings = [], deviceWing = (unfold, frame) => (deviceWings[Math.round(unfold * 8) * 2 + (frame & 1)] ||= model((mesh) => drawDeviceRotors(mesh, Math.round(unfold * 8) / 8, frame)));
 
   let wornSpots = null, wornHitBox = null; // (👆 the worn watch's corners this frame, and the box a finger opens it in)
@@ -3705,6 +3709,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     hold = null, // ⏳ { label, progress 0 to 1 }: a button being held toward its action, drawn as a meter under the crosshair
     sticks = null, // 🎮 { move: [x, y], look: [x, y], buttons: [bool] } from -1 to 1: a controller's two sticks and what is pressed, shown while looking on
     place = null, // 📍 { x, z }: this room's place in the world; your position is shown from the plaza's middle
+    devices = null, devicesDown = null, // 🛸 Map seat → { x, y, z, yaw, pitch }: the others' devices out behind them; Map seat → ms: whose was shot down and how long until it has rebuilt (this page's own too)
     eyes = [], // 🚁 whoever looks on, each a small drone where their eye is: { name, x, y, z, yaw, vx, vz }
     beyond = [], // 👀 the people in the rooms around this one, in this room's metres: { name, seat, x, y, z, yaw, pitch, vx, vz }
     hung = [], // 🪐 the planets hung over home, in this room's metres (orbits.mjs hungFor): { id, x, y, z, r, ink, dark }
@@ -3740,6 +3745,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     radio = null,
     wire = null, // 📟 { text, color }: one line of the connection's story, top left, while the room is still up (the server quiet, or just back on new code; a pad's name is not said here but bottom right, padSaid)
     offline = false, // The sheet is open and the connection is down: the log panel, nothing else.
+    noSignal = null, // 📡 { since, mild, hint, line }: no server and no picture held, so that screen and no world; or { cut } (0 to 1) as it gives way to the first picture (no-signal.mjs)
     jobs = [],
     builds = [], // 🧱 this page's own builds, each with its state (client.mjs buildRows): { state, text, note, phase, parts, seconds, tries, name, where, version }
     worldTime = 0,
@@ -3851,7 +3857,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The FF1 owns one physical display. Its seat cameras each project their portion of the same strip.
     const tv = ff1Player ? tvWindow() : null;
     const statusWidth = tv ? Math.ceil(tv.innerWidth / pixelScale) : 0;
-    const tvHud = tv ? hudLayout(statusWidth, Math.ceil(tv.innerHeight / pixelScale), null, pixelScale, 0, fullscreenInsets) : null;
+    // 📐 One margin in a split (2026-12-06, @jeffrey: "hud elements align properly … vertically align too … have equal margins"): the strip stood in from the television's edge by the whole screen's margin, a row lower and further in than each view's own line and corner, which stand in by the view's. In a split it takes the view's margin too, so the strip, the lines and the corners are on one row and one edge.
+    const tvHud = tv ? hudLayout(seats ? layoutWidth : statusWidth, seats ? layoutHeight : Math.ceil(tv.innerHeight / pixelScale), null, pixelScale, 0, fullscreenInsets) : null;
     const clockFace = (() => {
       const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
@@ -3890,7 +3897,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🎮 Short (2026-12-06, @jeffrey: "the controller p1 xbox bluetooth p2 xbox bluetooth things are weird / too long / esp on split screen"): P1 and P2 beside the small pad when the screen is split, and with one view the pad and its charge, which the clock's line already draws once a pad is in the hand (so nothing is written here then). Its maker is still said to a reader of the page, and ?debug writes maker, wire and charge as before (controller.mjs `padLabel`).
         const t = padLabel(seat, { split: slots.length > 1, level, id: pad?.id, debug: STRIP_DEBUG });
         const inClock = slots.length === 1 && padSaid && input === 'pad' && !STRIP_DEBUG;
-        return { icon: !inClock, t: inClock ? '' : t, say: 'P' + (seat + 1) + ' ' + padName(pad?.id).slice(0, 22), ink: markInk(padColour({ id: pad?.id, index })), c: Number.isFinite(level) && level <= PAD_LOW ? 0xff6b6b : markInk(padColour({ id: pad?.id, index }), PAPER) }; // 🎨 (the small pad and its P1 / P2 in the colour chosen for that pad: pad-colour.mjs)
+        return { seat, icon: !inClock, t: inClock ? '' : t, say: 'P' + (seat + 1) + ' ' + padName(pad?.id).slice(0, 22), ink: markInk(padColour({ id: pad?.id, index })), c: Number.isFinite(level) && level <= PAD_LOW ? 0xff6b6b : markInk(padColour({ id: pad?.id, index }), PAPER) }; // 🎨 (the small pad and its P1 / P2 in the colour chosen for that pad: pad-colour.mjs)
       });
       if (!slots.length) {
         const policy = document.permissionsPolicy || document.featurePolicy;
@@ -3903,7 +3910,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const label = parts.map(p => p.say || p.t).join('  ');
       const right = statusWidth - tvHud.safeX;
       const pen = Math.max(2, right - clockFace.wide);
-      const shown = parts.filter(p => p.icon || p.t);
+      // 🪟 In a split each view says whose it is, at its own top left before where it stands (2026-12-06, @jeffrey: "i dislike the status bar on top interfering with the coordinates … a better split screen design where hud elements align"): the pads' P1 to P4 are left out of the strip, which is then short enough to stand beside the top right view's own line and not over it.
+      tv.raxPadTags = slots.length > 1 ? Object.fromEntries(parts.filter(p => p.seat !== undefined).map(p => [p.seat, { t: 'P' + (p.seat + 1), c: p.c }])) : null;
+      const shown = parts.filter(p => (p.icon || p.t) && !(tv.raxPadTags && p.seat !== undefined));
       const labelWidth = shown.reduce((w, p) => w + smallWidth(p.t) + (p.icon ? (p.t ? 11 : 9) : 0), (shown.length - 1) * 5);
       const ownRow = pen - 10 - labelWidth < 6;
       const end = ownRow ? right : pen - 10;
@@ -4110,6 +4119,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     hudRuns.length = 0;
     hudStrokes.count = 0;
     projector.hudRuns = !xr && backend !== 'canvas2d' ? hudRuns : null;
+    if (noSignal && noSignal.cut == null && !xr) return void drawNoSignal(noSignal, hud, now, input === 'touch' && freeCursor ? 'keys' : input); // 📡 (no signal: no world, below)
     screenBounds[0] = screenBounds[1] = Infinity;
     screenBounds[2] = screenBounds[3] = -Infinity;
     // 🌑 Shadows follow the sun itself, not the sky's three-second pictures.
@@ -4130,7 +4140,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     camDt = Math.max(0, Math.min(0.1, (camNow - (camAt || camNow)) / 1000)); camAt = camNow;
     if (!me) chalkEyeBend = 0;
     // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
-    const deviceFlies = !!me && seat >= 0 && !xr && !me.bike;
+    const deviceFlies = !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
     const deviceGoal = deviceFlies ? deviceTarget({ third, wrist: deckIn || wristPreview > 0 }) : 0;
     if (deviceGoal !== deviceAsked) { deviceAsked = deviceGoal; if (deviceFlies && !replaying) onDevice?.(!!deviceGoal); }
     deviceOut = deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
@@ -4166,7 +4176,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // Sink onto the trailing hip and bank toward it, leaving look and shot direction in the player's hands.
         const hipShift = -.065 * pose.slideLead * slideWeight * (1 - raised);
         slideBank = .055 * pose.slideLead * slideWeight * (1 - raised);
-        if (!third) eye = { x: origin.x + side.x * (bobSide + hipShift), y: origin.y + bobUp - .105 * slideWeight * (1 - raised), z: origin.z + side.z * (bobSide + hipShift) };
+        // 🛹 Through the rider's own eye the board's lean tips the horizon a little (four degrees at most; not at all with motion reduced).
+        if (!third && !xr && me.monowheel && !reducedMotion?.matches) slideBank += Math.max(-.07, Math.min(.07, .08 * (me.monowheel.lean || 0)));
+        if (!third) eye = { x: origin.x + side.x * (bobSide + hipShift), y: origin.y + bobUp - .105 * slideWeight * (1 - raised) + (me.monowheel ? boardDeckHeight(me.monowheel) - boardCrouch(me) : 0), /* (🛹 the rider's head is up on the deck, and down in a crouch) */ z: origin.z + side.z * (bobSide + hipShift) };
       }
       // 🎥 Behind the body the camera hangs from a spot that follows it a moment late: it trails a run and catches up at a stop. (A body that went more than eight metres in one frame is in a new place, not moving.)
       // (2026-12-03, @jeffrey: "there is still skipping on the camera while falling". The new place was told by how far the camera trailed, over four metres, and a fall off the roof trails that far from about 35 m down: the camera was put back on the body, trailed off again, and was put back, a 4 m jump every fifth frame to the street. Now the body's own step tells a new place, and the trail is held to CAM_TRAIL metres, so a fast fall carries the camera that far behind it, smoothly.)
@@ -5945,7 +5957,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       { const hop = !far && p.bike && !p.monowheel ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
       // 👟 Through its own eye a body sees itself when it looks down: its trunk, its arms and its legs, striding (no head, which the eye is in; the arm on a gun is drawn with the gun). Not in a headset, whose hands are its own.
       const whole = !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
-      if (whole || (!xr && i === seat && !p.bike)) {
+      if (whole || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
         let rig = rigOf(far ? `far:${far.name || i}` : i, p, now);
@@ -6197,7 +6209,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
             pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             // 🛸 With the device out this body's forearm is bare, here and in a tape of it; the device itself is drawn on its way, and not once it is behind the lens.
-            const away = !far && i === seat && deviceOut > DEVICE.bare;
+            // (Another body's device: told out, it leaves this forearm for the place told and hovers there, following; no longer told, it comes back. Shot down, it is gone at once and the forearm is bare until it has rebuilt, the last of which is seen: the casing grows back. An arm brought up to be read has its screen all the same.)
+            const downLeft = !far && !replaying ? devicesDown?.get(i) || 0 : 0, told = !far && i !== seat && !replaying && !(downLeft > 0) ? devices?.get(i) : null;
+            let seen = !far && i !== seat ? devicesSeen.get(i) : null;
+            if (seen && (downLeft > 0 || replaying)) { devicesSeen.delete(i); seen = null; }
+            if (told && !seen) devicesSeen.set(i, seen = { out: 0, at: [told.x, told.y, told.z], f: [0, 0, 1] });
+            if (seen) {
+              if (told) {
+                const to = [told.x, told.y, told.z], k = Math.hypot(to[0] - seen.at[0], to[1] - seen.at[1], to[2] - seen.at[2]) > 8 ? 1 : 1 - Math.exp(-camDt * DEVICE.follow), d = direction(told.yaw, told.pitch);
+                seen.at = seen.at.map((v, a) => v + (to[a] - v) * k);
+                seen.f = [d.x, d.y, d.z];
+              }
+              seen.out = deviceStep(seen.out, told ? 1 : 0, camDt, { rate: TRY.device ?? DEVICE.rate, still: !!reducedMotion?.matches });
+              if (!told && seen.out <= 0) { devicesSeen.delete(i); seen = null; }
+            }
+            const away = (!far && i === seat && deviceOut > DEVICE.bare) || (seen && seen.out > DEVICE.bare) || (downLeft > 0 && !lockK);
             if (!away) bone(wristBand, worn.on, elbow);
             // 🎧 The cord from the left cup's jack down into the watch, sagging. (Through its own eye, not the bit by the eye.)
             if (p.phones && !away) {
@@ -6217,6 +6243,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
               drawWatch(air, true, false);
               if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
             } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, !mine && !far && !replaying && wristFrames?.get(i));
+            if (seen?.out > 0) {
+              const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f));
+              const air = { ...poseAt(g.at, g.n), scale: 1 + (DEVICE.seen - 1) * g.along };
+              if (away) drawWatch(air, false, false, i);
+              if (g.unfold > 0.06) draw(deviceWing(g.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
+              draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
+            } else if (downLeft > 0 && downLeft < DEVICE.reform && away) draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, 1 - downLeft / DEVICE.reform);
+
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
             // 👆 Where your own watch is on the glass while it is worn, for a finger to tap it open (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person"): the face's corners, in the picture's -1..1.
             if (mine && !raised) { const c = wristCorners(pose).map(point => projector.project(...point, EYE_NEAR)); wornSpots = c.every(Boolean) ? c : null; }
@@ -8062,6 +8096,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
       const label = [];
       // (Where you are is said here, in every pane, on every screen: an FF1's strip along the top no longer says it too.)
+      const padTag = seats && tv?.raxPadTags?.[side];
+      if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
       if (worldPosition) {
         for (const axis of ['x', 'y', 'z']) {
           if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
@@ -8069,7 +8105,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const available = (clockBox?.x ?? W - safeX) - safeX - 2 * unit;
-      const normalW = spanWidthOf(label, unit), compact = normalW > available;
+      const normalW = spanWidthOf(label, unit), compact = normalW > available || !!seats; // (in a split the line is in the strip's own small letters, so the two read as one row)
       const labelW = compact ? smallSpanWidth(label, unit) : normalW;
       const belowClock = labelW > available && clockBox ? clockBox.h + 2 * unit : 0;
       const hintOffset = labelW ? labelW + 4 * unit : 0;
@@ -8370,6 +8406,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Offline: no panel over the room. The top-left text spits the
     // connection's log a letter at a time under the corner block, as a
     // machine going down and coming back up would (2026-11-15).
+    if (noSignal?.cut != null && !xr) projector.overlay(noSignalMesh(noSignal, hud.unit, now), W, H); // 📡 (what is left of the no-signal screen, tearing off the first picture)
     if (!offline) netSince = null;
     if (offline) {
       const { unit } = hud;
@@ -10468,6 +10505,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
       gpu,
     };
   }
+  // 📡 No signal (no-signal.mjs; 2026-12-06, @jeffrey: "i dont even see why we should load the world while offline / or like we could probably be cooler"): the whole frame is that screen, as HUD rectangles, so the three renderers draw it alike and none of the world is built. The way to the prompt stays in its corner. `cut`: only what is left of it, laid over the world's first picture.
+  let signalMesh = null, signalKey = '';
+  function noSignalMesh(state, unit, now) {
+    const W = layoutWidth, H = layoutHeight;
+    const f = noSignalFrame({ W, H, unit, now, since: state.since, mild: !!state.mild, cut: state.cut ?? null, line: state.line || '' });
+    if (signalMesh && f.key === signalKey) return signalMesh;
+    signalKey = f.key;
+    return (signalMesh = model(({ rect, text, small }) => {
+      const r = f.rects, n = r.length / 5;
+      for (let i = 0; i < n; i++) rect(W / 2 - r[i * 5] - r[i * 5 + 2], H / 2 - r[i * 5 + 1] - r[i * 5 + 3], 0.000002 + (n - i) * 0.000001, r[i * 5 + 2], r[i * 5 + 3], r[i * 5 + 4]); // (later ones nearer)
+      for (const w of f.words) {
+        const wide = (w.small ? smallWidth(w.text) : w.text.length * 6 - 1) * w.unit, left = Math.round((w.x - W / 2 - wide / 2) / unit) * unit; // (on the HUD's own pixels: half of one off and the canvas renderer breaks the small face)
+        (w.small ? small : text)(w.text, left + wide / 2, H / 2 - Math.round(w.y) - 4 * w.unit, 0, w.unit, w.color);
+      } // (a line of type stands four of its pixels either side of the height it is given)
+    }));
+  }
+  function drawNoSignal(state, hud, now, input) {
+    const W = layoutWidth, H = layoutHeight, { unit, safeX, safeY } = hud;
+    projector.under = 1;
+    projector.overlay(noSignalMesh(state, unit, now), W, H);
+    cornerRect = null;
+    if (state.hint && !secondPlayer) {
+      const hint = hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : input === 'touch' ? 'to prompt' : '{esc} to prompt', THEME.dim);
+      const w = smallSpanWidth(hint, unit);
+      cornerRect = { x: safeX, y: safeY, w: input === 'touch' ? Math.max(w, 44 * unit) : w, h: input === 'touch' ? 44 * unit : 10 * unit };
+      projector.overlay(model(({ rect: worldRect, text, small }) => drawSpans({ rect: (x, y, z, w, h, c) => worldRect(-x - w, y, z, w, h, c), text, small }, hint, -W / 2 + safeX + w / 2, H / 2 - safeY - 2 * unit, unit, { shadow: INK, tiny: true })), W, H);
+    }
+    lensNow = null;
+    if (host.present({ hudRuns: projector.hudRuns, clear: [...rgb(SIGNAL_GROUND), 1], lens: null }) !== false) onSubmit?.();
+  }
   return {
     canvas,
     // ⏱️ Each frame's drawing is timed (eased): when it runs long the lens
@@ -10549,6 +10616,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The camera's centre ray: exactly the crosshair's normal, bob, nod and
     // third-person offset included (2026-11-03).
     cameraUp() { return projector.up; },
+    // 🛸 Where this page's device is while it is out: the camera's own place and the way it looks, for the room to be told (client.mjs). Nothing while it is docked, coming in, or shot down.
+    device() {
+      const f = projector.forward;
+      return deviceAsked && lastEye && f ? { x: lastEye.x, y: lastEye.y, z: lastEye.z, yaw: Math.atan2(f[0], f[2]) * 180 / Math.PI, pitch: Math.asin(Math.max(-1, Math.min(1, f[1]))) * 180 / Math.PI } : null;
+    },
     aimForward() {
       const f = projector.forward;
       return f && lastEye ? { x: f[0], y: f[1], z: f[2] } : null;

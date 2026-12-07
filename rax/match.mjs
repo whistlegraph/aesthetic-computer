@@ -32,7 +32,7 @@ import {
  HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE } from './world.mjs';
 import { airAt } from './air.mjs';
 import { CLEAN_PAD, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
-import { command, commandActive } from './net.mjs';
+import { command, commandActive, deviceBox } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -118,6 +118,8 @@ export class Match {
     // 🚁 Those looking on from their drones, [{ eye, x, y, z }], set each
     // tick by the server: a round that meets one blows it up.
     this.watchers = [];
+    // 🛸 The devices out behind their bodies, [{ seat, x, y, z }], set each tick by the server (net.mjs devicePose): a round from anyone but its own body breaks one. Nothing else here reads them.
+    this.devices = [];
     this.nearOpponent = false;
     this.zombies = []; // 🧟 the horde's walkers standing here, set each tick (horde.mjs inRoom)
     this.zombieKills = [];
@@ -893,8 +895,20 @@ export class Match {
         body = target = watcher = zombie = wing = tore = null;
       }
     }
+    let device = null;
+    if (bulletsOnly) for (const v of this.devices) {
+      if (v.seat === owner) continue; // (nobody shoots their own camera down)
+      const d = rayBox(from, dir, deviceBox(v), at);
+      if (d < at) { at = d; device = v; body = target = watcher = zombie = wing = tore = balloon = null; }
+    }
     const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.officeSolids.length && from.y < 0 ? this.officeSolids : this.waveSolids);
-    return { body, target, watcher, zombie, wing, tore, balloon, surface, at, fan };
+    return { body, target, watcher, zombie, wing, tore, balloon, device, surface, at, fan };
+  }
+  // 🛸 How far along a ray the room's first solid is, as a round finds it, or Infinity (net.mjs deviceStop).
+  firstSurface(from, dir, max) {
+    let t = surfaceHit(from, dir, max, this.objects, this.tick / HZ, this.half, this.open, this.slab, this.officeSolids.length && from.y < 0 ? this.officeSolids : this.waveSolids)?.t ?? Infinity;
+    for (const wall of this.walls) if (!wall.water && !wall.slab) { const d = rayBox(from, dir, wall, max); if (d > 0) t = Math.min(t, d); } // (a wall the head is in stops nothing)
+    return t;
   }
 
   hitCreature(zombie, b, dir, fan=-1) {
@@ -1286,7 +1300,15 @@ export class Match {
     return end;
   }
 
-  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore, balloon, fan=-1 }) {
+  roundImpact(b, dir, { body, target, watcher, zombie, wing, tore, balloon, device, fan=-1 }) {
+    // 🛸 A body's device a round meets comes apart as a drone does, in one (it is a hand across: no fan of it is picked out), and its body is told (server.mjs deviceDown). `device`: whose it was; no score is kept of it.
+    if (device) {
+      const at = { x: device.x, y: device.y, z: device.z };
+      this.devices = this.devices.filter((v) => v !== device);
+      this.deviceDown?.(device.seat);
+      this.emit('downed', { eye: `device:${device.seat}`, device: device.seat, attacker: b.owner, at });
+      b.dead = true;
+    }
     if (balloon) { this.popBalloon(balloon, b.owner); b.dead = true; }
     if (wing) { this.tearWings(wing, b.owner, b); b.dead = true; }
     if (tore) this.tearWings(tore, b.owner, b);
@@ -1415,8 +1437,8 @@ export class Match {
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
   parkBikes() {
     if (this.stageScheme === 'practice' || this.stageScheme === TRAINING) {
-      // 🪨 (On the bare roof one skateboard waits, a couple of steps off the middle: 2026-12-05, @jeffrey: "lets put a skateboard on it".)
-      const bays = BARE_STAGE ? [{ id: 'skateboard-1', x: 2.2, z: 1.6, yaw: 0 }] : WHEEL_BAYS;
+      // 🪨 (On the bare roof one skateboard waits, a couple of steps off where the first body arrives: 2026-12-05, @jeffrey: "lets put a skateboard on it". It lay at 2.2, 1.6, a couple of steps off the middle while that was the arrival; world.mjs BOWL_SPAWN put a seat a metre from it. Here it is in the first body's view, beside the mat, and past the reach (bike.mjs BOARD) of the first three to arrive, so none of them is asked to ride it before a step is taken.)
+      const bays = BARE_STAGE ? [{ id: 'skateboard-1', x: 2.2, z: -1.2, yaw: 0 }] : WHEEL_BAYS;
       for (const {id, ...at} of bays) {
         if (this.bikes.some(b => b.id === id)) continue;
         const home = {...at, y:CFG.eyeHeight};

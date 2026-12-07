@@ -12,8 +12,15 @@
 // the page's browser started. So a colour is kept by model and index
 // ("045e:0b13#0"): right for as long as the pads keep their order, and swapped
 // if they are woken in the other order after a restart. Where the machine can
-// say which pad is which (`window.raxPadKeys[index]`, from the FF1's pad bridge,
-// were it to send a name that outlives a reconnect), that is the key instead.
+// say which pad is which (`window.raxPadKeys[index]`), that is the key instead.
+//
+// 🎮 The FF1 says (2026-12-06, @jeffrey: "yeah go ahead"): its pad bridge
+// (bin/ff1-volume.py /pads) gives each pad an `id`, eight hex digits of a salted
+// hash of its Bluetooth address — the address itself never reaches the page or
+// localStorage. client.mjs pollPads ties a row to a browser index by the buttons
+// held, `padNames` turns that into raxPadKeys, and the colour is kept as
+// "pad:1a2b3c4d": the blue pad is blue whichever is woken first. A colour chosen
+// before this, under the index, goes once to the pad first seen there (`adoptPadColour`).
 import { padSaid } from './pad-art.mjs';
 
 // The colours Xbox pads are sold in, by their names, and plain words for them.
@@ -66,6 +73,28 @@ export function setPadColour(pad, said, store = storage()) {
   kept = list;
   try { store?.setItem(STORE, JSON.stringify(list)); } catch {}
   return colour;
+}
+
+// What the bridge calls each bound pad: `bindings` is browser index → the row's `key` (a Linux input name, new at every reconnect), `rows` what /pads said. → { index: id }, only for an id of the bridge's own shape.
+export function padNames(bindings, rows = []) {
+  const names = {};
+  for (const [index, key] of bindings) {
+    const id = rows.find((row) => row.key === key)?.id;
+    if (typeof id === 'string' && /^[0-9a-f]{8}$/.test(id)) names[index] = id;
+  }
+  return names;
+}
+// A pad just named by the machine takes the colour that was kept under its index, where it has none of its own; the index gives it up, so the other pad never takes it too. → whether one moved.
+export function adoptPadColour(pad, named, store = storage()) {
+  if (!pad?.id || !named) return false;
+  readAt = -Infinity;
+  const list = { ...all(store) }, old = padKey(pad), key = padKey(pad, named);
+  if (!Number.isInteger(list[old]) || key in list) return false;
+  list[key] = list[old];
+  delete list[old];
+  kept = list;
+  try { store?.setItem(STORE, JSON.stringify(list)); } catch {}
+  return true;
 }
 
 const light = (c) => (.299 * (c >> 16 & 255) + .587 * (c >> 8 & 255) + .114 * (c & 255)) / 255;

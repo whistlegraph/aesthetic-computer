@@ -62,14 +62,15 @@ export function nextLine(v, state, now, busy = 0) {
 
 // The rotors' numbers for one frame, every one finite and in its range.
 // `speed`, `climb`: m/s; `away`: how fast it leaves the ear, m/s (toward is negative); `distance`: m.
-export function humOf({ speed = 0, climb = 0, away = 0, distance = 0, big = false, hurt = 0, seed = 0, talking = false } = {}) {
-  const work = hold(speed / 14, 0, 1, 0), lift = hold(climb / 5, -.6, 1, 0), torn = hold(hurt / 4, 0, 1, 0), d = hold(distance, 0, 1e6, 1e6);
+// `small`: a body's device out behind it (device.mjs): higher, under half as loud, and nothing by 12 m.
+export function humOf({ speed = 0, climb = 0, away = 0, distance = 0, big = false, small = false, hurt = 0, seed = 0, talking = false } = {}) {
+  const work = hold(speed / 14, 0, 1, 0), lift = hold(climb / 5, -.6, 1, 0), torn = hold(hurt / 4, 0, 1, 0), d = hold(distance * (small ? 2.5 : 1), 0, 1e6, 1e6);
   // (Three times the true bend, so a pass at a body's pace is heard as one.)
   const bend = hold(343 / (343 + 3 * hold(away, -40, 40, 0)), .8, 1.25, 1);
   const far = hold(1 - (d / EARSHOT) ** 2, 0, 1, 0);
-  const loud = (.035 + .04 * work + .025 * Math.max(0, lift)) * far * (big ? 1.25 : 1) * (talking ? .5 : 1);
+  const loud = (.035 + .04 * work + .025 * Math.max(0, lift)) * far * (big ? 1.25 : small ? .4 : 1) * (talking ? .5 : 1);
   return {
-    pitch: hold(((big ? 118 : 148) + 14 * hold(seed, 0, 1, 0)) * (1 + .32 * work + .22 * lift) * bend, 40, 600, 150),
+    pitch: hold(((big ? 118 : small ? 205 : 148) + 14 * hold(seed, 0, 1, 0)) * (1 + .32 * work + .22 * lift) * bend, 40, 600, 150),
     split: 1.013 + .03 * torn, // (a torn fan beats against the others)
     cutoff: hold(700 + 1500 * work + 500 * Math.max(0, lift), 200, 4000, 700),
     gain: hold(loud, 0, .15, 0),
@@ -305,6 +306,8 @@ export function droneSound(sfx, scene) {
   const now = finite(scene.now) ? scene.now : performance.now();
   const shown = [];
   for (const d of scene.eyes?.values?.() || []) if (now - d.at < 1500) shown.push({ key: 'eye:' + d.id, kind: 'eye', x: d.x, y: d.y, z: d.z, following: !!d.following, fans: d.lostFans || 0 });
+  // 🛸 A body's device (client.mjs `devices`): its hum only. It says nothing and is not named to the ear's picture: it is its wearer's, not a stranger.
+  for (const d of scene.devices || []) shown.push({ key: 'device:' + d.seat, kind: 'device', x: d.x, y: d.y, z: d.z, fans: 0 });
   for (const [id, x, y, z, , kind, , , , , , , lostFans] of scene.heads || [])
     if (kind === 'practice-drone' || kind === 'friendly-drone') shown.push({ key: 'head:' + id, kind, x, y, z, fans: lostFans || 0 });
   const near = shown.filter(d => [d.x, d.y, d.z].every(finite)).map(d => ({ ...d, d: Math.hypot(d.x - ear.x, d.y - ear.y, d.z - ear.z) }))
@@ -345,11 +348,12 @@ export function droneSound(sfx, scene) {
     if (fresh && v.pan.positionX) { v.pan.positionX.value = d.x; v.pan.positionY.value = d.y; v.pan.positionZ.value = d.z; }
     else if (v.pan.positionX) { set(v.pan.positionX, d.x, t); set(v.pan.positionY, d.y, t); set(v.pan.positionZ, d.z, t); }
     else v.pan.setPosition?.(d.x, d.y, d.z);
-    const h = humOf({ speed: Math.hypot(v.vx, v.vy * .5, v.vz), climb: v.vy, away: v.away, distance: d.d, big: d.kind === 'practice-drone', hurt: d.fans, seed: v.seed, talking: now < (v.talkUntil || 0) });
+    const h = humOf({ speed: Math.hypot(v.vx, v.vy * .5, v.vz), climb: v.vy, away: v.away, distance: d.d, big: d.kind === 'practice-drone', small: d.kind === 'device', hurt: d.fans, seed: v.seed, talking: now < (v.talkUntil || 0) });
     set(v.rotors[0].frequency, h.pitch, t, .08); set(v.rotors[1].frequency, h.pitch * h.split, t, .08); set(v.rotors[2].frequency, h.pitch / 2, t, .08);
     set(v.low.frequency, h.cutoff, t, .12);
     set(v.gain.gain, h.gain, t, .1); set(v.depth.gain, h.depth, t, .1); set(v.flutter.frequency, h.flutter, t, .1);
     set(v.wash.gain, h.wash, t, .1); set(v.band.frequency, h.washAt, t, .12);
+    if (d.kind === 'device') continue;
     const line = nextLine(v, droneState(d.kind, d, run, result), now, talkUntil);
     if (line && d.d < SPEAKS_WITHIN) say(sfx, v, line, now);
     if (sightOpen()) heard(d.key, 'drone', d, now < (v.talkUntil || 0) ? 1 : Math.min(1, .2 + h.gain * 5), { word: now < (v.talkUntil || 0) ? 'drone speaking' : '', can: true }); // 👂
@@ -358,7 +362,7 @@ export function droneSound(sfx, scene) {
   for (const v of [...voices.values()]) {
     if (live.has(v.key)) continue;
     const gone = !there.has(v.key);
-    if (now >= (v.talkUntil || 0) && (!gone || now - v.seenAt > LINGER)) { letGo(sfx, v); continue; } // (never cut off mid-word)
+    if (v.kind === 'device' || (now >= (v.talkUntil || 0) && (!gone || now - v.seenAt > LINGER))) { letGo(sfx, v); continue; } // (never cut off mid-word)
     for (const g of [v.gain.gain, v.wash.gain, v.depth.gain]) set(g, 0, t, .08);
     if (!gone) continue;
     v.gone = true;
