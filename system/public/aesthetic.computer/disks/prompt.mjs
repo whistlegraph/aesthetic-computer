@@ -1297,6 +1297,7 @@ async function boot({
   // if (vscode) console.log("🟣 Running `prompt` in the VSCode extension.");
 
   net.requestDocs().then((d) => {
+    if (!d) return;
     autocompletions = { ...d.pieces, ...d.prompts };
     pieceDocKeys = new Set(Object.keys(d.pieces || {}));
     tooltipDocs = { ...d.pieces, ...d.prompts }; // Include both pieces and prompts for tooltips
@@ -1540,18 +1541,6 @@ async function boot({
     // If !autorun was specified, schedule execution via sim function
     if (hasAutorun) {
       pendingAutorun = { text };
-    }
-
-    // Ensure text and cursor position persist after any system initialization
-    if (!hasAutorun) {
-      setTimeout(() => {
-        if (system.prompt.input.text !== text) {
-          system.prompt.input.text = text;
-          send({ type: "keyboard:text:replace", content: { text } });
-        }
-        // Always ensure cursor is at the end
-        system.prompt.input.snap();
-      }, 100);
     }
   } else {
     system.prompt.input.text = "";
@@ -9091,6 +9080,7 @@ function handleProblem(candidate, validated) {
 }
 
 function activated($, state) {
+  $.system.prompt.input.hideDraftWhenInactive = theme === "default";
   // Clear any latent text when activating to prevent MOTD showing when focused
   // but only if we don't have params (which means we're not coming from backspace navigation)
   if (state === true && !$.params[0]) {
@@ -9115,7 +9105,7 @@ function activated($, state) {
                  theme === "neo" ? ($.dark ? [0, 255, 0] : [0, 80, 0]) :
                  theme === "poe" ? ($.dark ? [11, 11, 14] : [244, 240, 232]) :
                  scheme.dark.block; // Trigger startup animation...
-    makeFlash($ /*, $.params[0]*/); // Always sets firstActivation flag to false.
+    makeFlash($, !$.params[0]);
   }
   // console.log(state, firstCommandSent)
   // if (state === false && firstCommandSent) return;

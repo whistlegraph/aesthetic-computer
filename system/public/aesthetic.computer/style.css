@@ -422,3 +422,17 @@ canvas[data-type="3d"].visible {
     text-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
   }
 }
+
+#ac-prompt-warning {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 32px);
+  right: calc(env(safe-area-inset-right, 0px) + 6px);
+  z-index: 2147483647;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #251805;
+  color: #ffad36;
+  font: bold 22px/1.1 system-ui, sans-serif;
+  pointer-events: none;
+  user-select: none;
+}

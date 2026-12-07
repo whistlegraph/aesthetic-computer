@@ -1545,6 +1545,7 @@ class TextInput {
   commandSentOnce = false; // 🏴
 
   closeOnEmptyEnter = false;
+  hideDraftWhenInactive = false;
 
   // Add support for loading from preloaded system typeface.
   constructor(
@@ -2922,7 +2923,7 @@ class TextInput {
       ti.#lastUserText = ti.text;
       ti.backdropTouchOff = false;
 
-      ti.text = ti.#lastPrintedText || ti.text;
+      ti.text = ti.#lastPrintedText || (ti.hideDraftWhenInactive ? "" : ti.text);
 
 
       $.act("text-input:uneditable");
