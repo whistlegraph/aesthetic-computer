@@ -63,6 +63,7 @@ async function readQr(image) {
 async function post(base, path, body) {
   const res = await fetch(new URL(path, base), {
     method: "POST",
+    redirect: "error",
     headers: { "content-type": "application/json", "user-agent": UA },
     body: JSON.stringify(body),
   });
@@ -78,7 +79,8 @@ export async function pairScreen({ image, url, code, base } = {}) {
   }
   const match = address && PAIR.exec(address);
   if (match) [, base, code] = match;
-  base ||= HOME;
+  // Production screen QRs use the short domain. Submit credentials at the canonical AC endpoint.
+  if (!base || base === "https://rax.ac/") base = HOME;
   if (!CODE.test(code || "")) return { ok: false, error: "no-code", why: "Give a picture of the screen, its pairing address, or the code." };
   if (!/^https:\/\/([a-z0-9-]+\.)*aesthetic\.computer\//.test(base) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(base))
     return { ok: false, error: "foreign", why: `The token is not sent to ${new URL(base).host}.` };

@@ -12,13 +12,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serveStdio, serveHttp, httpPort } from "./http-front.mjs";
 import { loadTokens } from "./ac-token.mjs";
 import { pairScreen } from "./acin-pair.mjs";
 import { appDoor } from "./acin-app.mjs";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 const pexec = promisify(execFile);
@@ -253,10 +253,33 @@ function toolOut() {
   return text({ linked: false, note: `Detached from @${room}; the mark goes dark on every surface.` });
 }
 
+// The operator registers each rig's local pairing command outside the repository.
+async function pairRig({ machine, screen, image, url, code }) {
+  if (typeof machine !== "string" || !["top", "bottom"].includes(screen) || image || url || code)
+    throw new Error("Select one registered machine and its top or bottom screen.");
+  const file = join(homedir(), ".config/aesthetic-computer/acin-rigs.json");
+  let rigs;
+  try { rigs = JSON.parse(await readFile(file, "utf8")); }
+  catch (error) {
+    if (error.code === "ENOENT") throw new Error("Register a rig in " + file);
+    throw error;
+  }
+  const command = Object.hasOwn(rigs, machine) && rigs[machine];
+  if (typeof command !== "string" || !isAbsolute(command)) throw new Error("Unknown Rax rig.");
+  const { stdout } = await pexec(command, ["inherit", screen], { timeout: 45000 });
+  const result = JSON.parse(stdout);
+  const handle = canonicalRoom(result.handle);
+  if (!handle || result.side !== screen || !Number.isInteger(result.seat))
+    throw new Error("The rig did not confirm the selected screen's identity and seat.");
+  return { ok: true, handle, server: "rax.ac", machine, screen, drone: result.drone,
+    seat: result.seat, room: result.room, alreadyPaired: !!result.alreadyPaired };
+}
+
 // A rax screen with nobody signed in is seated as the shared session's handle
 // (acin-pair.mjs), and this session is linked to that handle's room after.
 async function toolPair(args) {
-  const said = await pairScreen({ image: args.image, url: args.url, code: args.code });
+  const rig = args.machine !== undefined || args.screen !== undefined;
+  const said = rig ? await pairRig(args) : await pairScreen({ image: args.image, url: args.url, code: args.code });
   if (!said.ok) throw new Error(said.why);
   let linked = null;
   const room = canonicalRoom(said.handle);
@@ -267,9 +290,11 @@ async function toolPair(args) {
     paired: true,
     handle: `@${said.handle}`,
     server: said.server,
-    linked: !!state.socket,
-    surfaces: (linked || state.lastStatus)?.surfaces,
-    note: "That one screen is seated as the handle until it reloads or its connection drops; then capture its QR and pair again.",
+    linked: !!state.socket && state.room === room,
+    surfaces: state.room === room ? (linked || state.lastStatus)?.surfaces : undefined,
+    ...(rig && { machine: said.machine, screen: said.screen, drone: said.drone, seat: said.seat,
+      room: said.room, alreadyPaired: said.alreadyPaired }),
+    note: "The selected screen is signed in for this connection. Pair it again after a reconnect.",
   });
 }
 
@@ -309,7 +334,8 @@ const TOOLS = [
   {
     name: "acin_pair",
     description:
-      "Claude in to a rax screen that is signed out (the desktop app driven " +
+      "Claude into a named rig drone with machine and screen using this Mac’s ac-login. " +
+      "Alternatively, pair a screen that is signed out (the desktop app driven " +
       "by a controller, a TV, a kiosk): reads the pairing QR it shows bottom " +
       "left out of a picture of that screen and signs that one screen in as " +
       "the shared ~/.ac-token handle, as a phone scanning it would, then " +
@@ -319,6 +345,8 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
+        machine: { type: "string", description: "Rig name registered on this Mac. Supply screen as well." },
+        screen: { type: "string", enum: ["top", "bottom"], description: "Monitor on the selected rig." },
         image: { type: "string", description: "Path to a picture of the screen showing the QR (a Frame capture)" },
         url: { type: "string", description: "The pairing address, if already read (…/rax/pair#code)" },
         code: { type: "string", description: "The bare pairing code" },
@@ -390,7 +418,7 @@ async function handleMessage(message) {
               "window signed in via ~/.ac-token; the claude crab shows " +
               "top-right while attached. Presence drops when this session ends. " +
               "A signed-out rax screen is signed in with acin_pair from a Frame " +
-              "capture of its QR.",
+              "capture of its QR, or by machine and screen on a registered Rax rig.",
           },
         };
       case "initialized":
