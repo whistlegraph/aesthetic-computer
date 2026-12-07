@@ -249,6 +249,8 @@ const assets = new Map([
   ],
 ]);
 
+// 🧵 The addresses a split screen's other views are loaded from (pair-desk.mjs `viewOrigin`): rax.ac under another name, to the browser a place of its own.
+const VIEW_HOST = /^p[2-4]\.rax\.ac$/;
 export function createRaxServer({
   prefix = '',
   // The mount it answered at before a rename: pages are sent on to `prefix`
@@ -1305,6 +1307,8 @@ export function createRaxServer({
       res
         .writeHead(200, {
           'Content-Type': asset[1],
+          // 🧵 Each address a process of its own in the browser (pair-desk.mjs `apart`: the views of a split screen are p2, p3 and p4.rax.ac, and a view only gets its own thread if both it and the page it stands in ask for this).
+          'Origin-Agent-Cluster': '?1',
           ...(path === '/pair' ? { 'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } : {}),
           // ⏱️ (`?profile`: the browser may sample this page's stacks, for window.raxProfile: profiler.mjs. Asked for only then, as it costs a little.)
           ...(asset[0] === 'index.html' && url.searchParams.has('profile') ? { 'Document-Policy': 'js-profiling' } : {}),
@@ -1508,12 +1512,12 @@ export function createRaxServer({
     }
     if (
       url.pathname !== `${prefix}/play` ||
-      (origin && origin.host !== req.headers.host && !origins.includes(origin.host))
+      (origin && origin.host !== req.headers.host && !origins.includes(origin.host.replace(VIEW_HOST, 'rax.ac')))
     ) {
       socket.destroy();
       return;
     }
-    const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer', 'https://prompt.ac'].includes(origin?.origin) &&
+    const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer', 'https://prompt.ac'].includes(origin?.origin.replace(VIEW_HOST, 'rax.ac')) &&
       req.headers.dnt !== '1' && req.headers['sec-gpc'] !== '1' &&
       !automatedVisit({ userAgent: req.headers['user-agent'] });
     // 🏳️ The country the visitor connects from, as Cloudflare says (CF-IPCountry: two letters), for the flag by their name (view.mjs). Not for a browser that asks not to be tracked, and never anything finer.

@@ -52,8 +52,67 @@ export const ff1Player = consoleFlag !== '0' && (consoleFlag === 'ff1'
   || /\bRaxFF1\/\d+\b/.test(globalThis.navigator?.userAgent || '')
   || Array.from(globalThis.location?.ancestorOrigins || []).includes('http://127.0.0.1:8080'));
 const secondFrame = ff1Player ? window.frameElement?.closest('iframe[data-rax-second-pad]') : null;
-export const localSeat = Number(secondFrame?.dataset.raxSeat || (secondFrame ? 1 : 0));
+// 🧵 A view in a process of its own (2026-12-06, @jeffrey: "we can keep 4 player splitscreen at 144fps"). Views that share an address share one thread, and take turns on it: four of them drew 58 frames a second on a machine where each alone drew 143. A view loaded from an address of its own (p2.rax.ac, p3, p4: `viewOrigin`) is given its own process by the browser, and so its own thread; measured, four such drew 136 each. It cannot read the first view's window, so what the views share (`tvWindow`) is said between them in messages (`shared`, below), and it draws its own canvas where the first view used to draw for it.
+const viewQuery = new URLSearchParams(globalThis.location?.search);
+const apartSeat = ff1Player && !secondFrame && globalThis.window && window.parent !== window && /^[1-3]$/.test(viewQuery.get('seat') || '') ? Number(viewQuery.get('seat')) : 0;
+export const apart = apartSeat > 0;
+export const localSeat = apart ? apartSeat : Number(secondFrame?.dataset.raxSeat || (secondFrame ? 1 : 0));
 export const secondPlayer = localSeat !== 0;
+// Where the view of seat `s` is loaded from when it is to have a process of its own, or null (then it is a frame of this same address, as before). ?views=one keeps them all here.
+const loopback = /^(127\.\d+\.\d+\.\d+|localhost)$/;
+function viewOrigin(s) {
+  if (viewQuery.get('views') === 'one' || apartFailed) return null;
+  if (location.hostname === 'rax.ac') return `https://p${s + 1}.rax.ac`;
+  if (viewQuery.get('views') === 'apart' && loopback.test(location.hostname) && location.port) return `${location.protocol}//${location.hostname}:${Number(location.port) + s}`; // (a test on one machine: the same server on the next ports)
+  return null;
+}
+let apartFailed = false;
+const friendly = (origin) => { try { const h = new URL(origin).hostname; return h === 'rax.ac' || (loopback.test(h) && loopback.test(location.hostname)); } catch { return false; } };
+const parentOrigin = apart ? (location.ancestorOrigins?.[0] || (document.referrer ? new URL(document.referrer).origin : '')) : '';
+// 📨 What the views share, as this view has heard it. The first view's window is the one true copy; each other view keeps this one, hears changes twenty times a second and says its own part back.
+const shared = apart ? { innerWidth: Number(viewQuery.get('tw')) || innerWidth * 2, innerHeight: Number(viewQuery.get('th')) || innerHeight * 2, raxPane: { left: 0, top: 0 }, raxPad: Number(viewQuery.get('pad')), acDensity: viewQuery.get('td') } : null;
+const SHARED_KEYS = ['raxLocalSlots', 'raxHudSeats', 'raxPadTags', 'raxSplitArrival', 'raxIdleSeconds', 'raxPadLevels', 'raxPadTints', 'raxBoxesUntil', 'raxSoloPosition', 'raxStatusStrip', 'innerWidth', 'innerHeight'];
+const OWN_ROWS = ['raxHudSeats', 'raxPadTints', 'raxSeatActive']; // (each view writes its own seat's entry of these)
+const SAID_BY_ANY = ['raxBoxesUntil', 'raxSoloPosition']; // (any view may change these for all)
+let forwardedPad = null;
+if (apart && friendly(parentOrigin)) try {
+  const { raxGrant } = JSON.parse(window.name || '{}'), key = 'rax:player' + (localSeat + 1) + ':rax:tv-grant';
+  if (/^[a-f0-9]{64}$/.test(raxGrant || '') && !localStorage.getItem(key)) localStorage.setItem(key, raxGrant);
+  window.name = '';
+} catch {}
+if (apart && friendly(parentOrigin)) {
+  const heard = {};
+  addEventListener('message', (e) => {
+    if (e.source !== window.parent || e.origin !== parentOrigin) return;
+    if (e.data?.type === 'rax:pad') { forwardedPad = { ...e.data.pad, at: performance.now() }; return; }
+    if (e.data?.type !== 'rax:tv') return;
+    for (const [key, json] of Object.entries(e.data.state)) {
+      heard[key] = json;
+      const mine = OWN_ROWS.includes(key) ? shared[key]?.[localSeat] : undefined;
+      shared[key] = json === undefined ? undefined : JSON.parse(json);
+      if (mine !== undefined && shared[key]) shared[key][localSeat] = mine;
+    }
+  });
+  let landedSaid = 0, fresh = true;
+  const say = () => {
+    const report = { type: 'rax:view', seat: localSeat, fresh, pads: Array.from(navigator.getGamepads?.() || []).filter(p => p?.connected && p.index === shared.raxPad).length };
+    try {
+      report.rows = JSON.stringify(Object.fromEntries(OWN_ROWS.map(key => [key, shared[key]?.[localSeat] ?? null])));
+      if (shared.raxSeatLetGo?.[localSeat]) { report.letGo = true; shared.raxSeatLetGo[localSeat] = false; }
+      const arrival = shared.raxSplitArrival;
+      if (arrival?.landed && arrival.seat === localSeat && landedSaid !== arrival.at) { report.landed = arrival.landed; landedSaid = arrival.at; }
+      for (const key of SAID_BY_ANY) { const json = JSON.stringify(shared[key]); if (json !== heard[key]) { (report.said ??= {})[key] = json; heard[key] = json; } }
+    } catch {}
+    window.parent.postMessage(report, parentOrigin);
+    fresh = false;
+  };
+  setInterval(say, 50);
+  say();
+}
+// (To the first view from one apart: leave the whole screen for `href`.)
+export function leaveSplit(href) { if (apart) window.parent.postMessage({ type: 'rax:leave', href }, parentOrigin); else window.parent.location.assign(href); }
+// Where this view's pane stands on the television, in its pixels.
+export const paneOffset = () => apart ? shared.raxPane : { left: window.frameElement?.offsetLeft || 0, top: window.frameElement?.offsetTop || 0 };
 const slots = [null, null, null, null], frames = [null, null, null, null]; // (four views at most: a quarter of the screen each)
 const preferred = [null, null, null, null], lastBattery = [null, null, null, null];
 let previousPads = null;
@@ -94,7 +153,7 @@ if (ff1Player && !secondPlayer) {
     if (Array.isArray(saved)) saved.slice(0, 4).forEach((v, i) => { if (Number.isInteger(v)) preferred[i] = v; });
   } catch {}
 }
-export const tvWindow = () => secondPlayer ? window.parent : window;
+export const tvWindow = () => apart ? shared : secondPlayer ? window.parent : window;
 // 🛬 A split screen starts as one thing (2026-12-06, @jeffrey: "when split screen starts can the animation / initialization be uniform / not like one then the other"). The view already there used to carry on, half as wide, while the new one flew in beside it. Now every view flies from the moment the new half is made (`updateSplit`), holds until the new one has its first picture of the room (client.mjs `arrivalFlight` says so here), and all land together on one clock: the wall's, since each frame's own starts when it loads.
 const SPLIT_HOLD_MS = 6000; // (a new half that never lands does not keep the others flying)
 const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
@@ -115,11 +174,16 @@ export function splitSeats() {
   return tvWindow().raxHudSeats ??= [null, null, null, null];
 }
 export function playerPads(pads) {
+  if (apart) {
+    const own = Array.from(pads).filter(p => p?.index === shared.raxPad);
+    // (🎮 A browser that will not show this frame the pad: the first view reads it and says it over, a frame late.)
+    return own.length || !forwardedPad || forwardedPad.index !== shared.raxPad || performance.now() - forwardedPad.at > 500 ? own : [forwardedPad];
+  }
   if (secondPlayer) return Array.from(pads).filter(p => p?.index === Number(secondFrame.dataset.raxSecondPad));
   return ff1Player ? Array.from(pads).filter(p => p?.index === slots[0]) : pads;
 }
 export const preferredPad = seat => slots[seat];
-export const padBrowser = () => secondPlayer ? window.parent.navigator : globalThis.navigator;
+export const padBrowser = () => secondPlayer && !apart ? window.parent.navigator : globalThis.navigator;
 
 export function updateSplit(pads, room, now = performance.now()) {
   if (!ff1Player || secondPlayer) return;
@@ -174,6 +238,15 @@ export function updateSplit(pads, room, now = performance.now()) {
       frame.title = 'Rax player ' + (s + 1); frame.allow = 'gamepad; autoplay';
       const url = new URL(location.href); url.searchParams.delete('embed');
       if (room) url.pathname = url.pathname.replace(/(?:~[^/]*)?$/, '~' + encodeURIComponent(room));
+      const own = viewOrigin(s);
+      if (own) { // 🧵 (a process of its own: see `apart`)
+        const there = new URL(own); url.protocol = there.protocol; url.host = there.host;
+        for (const [k, v] of Object.entries({ seat: s, pad: slots[s], tw: innerWidth, th: innerHeight, td: topDensity() })) if (v !== null) url.searchParams.set(k, v);
+        frame.dataset.raxApart = '1';
+        // 🪪 (The sign-in this television remembers for that seat goes with it once: the new address has its own storage, and would ask them to pair again.)
+        try { const grant = localStorage.getItem('rax:player' + (s + 1) + ':rax:tv-grant'); if (/^[a-f0-9]{64}$/.test(grant || '')) frame.name = JSON.stringify({ raxGrant: grant }); } catch {}
+        keepApart(frame, s);
+      }
       frame.src = url.href; document.body.append(frame);
       window.raxSplitArrival = { seat: s, at: Date.now(), landed: 0 }; // 🛬 (every view flies in with it: `splitFlight`)
     }
@@ -187,6 +260,66 @@ export function updateSplit(pads, room, now = performance.now()) {
       el.style.setProperty('--rax-pane-' + k, val);
   }
 }
+// 📨 The first view's side of the views apart: it says what is shared to each (only what has changed since it last said it), hears each one's own part, and reads a pad for a view whose browser will not show it one.
+const apartSaid = new Map(); // frame → { key: json last said, heardAt }
+let apartTimer = null, padLoop = 0;
+function keepApart(frame, seat) {
+  apartSaid.set(frame, { made: performance.now(), heard: 0, wantsPad: false });
+  apartTimer ??= setInterval(sayApart, 50);
+}
+const topDensity = () => { try { return localStorage.getItem('ac-density'); } catch { return null; } }; // (the grain chosen on this screen is every view's: each address keeps its own storage)
+function sayApart() {
+  const now = performance.now();
+  const common = { acDensity: JSON.stringify(topDensity()) }; // (written out once a turn, for every view)
+  for (const key of SHARED_KEYS) { try { common[key] = JSON.stringify(window[key]); } catch {} }
+  for (const [frame, said] of apartSaid) {
+    const s = frames.indexOf(frame);
+    if (s < 0 || !frame.isConnected) { apartSaid.delete(frame); continue; }
+    // A view that never answers (the address is not there, or the browser will not load it) is made again as a frame of this address, and no more are tried apart.
+    if (!said.heard && now - said.made > 12000) {
+      console.warn('rax: the view at ' + frame.src + ' did not answer; splitting within this page instead.');
+      apartFailed = true; apartSaid.delete(frame); frame.remove(); frames[s] = null; previousPads = null;
+      continue;
+    }
+    if (!said.heard) continue; // (nothing is said to a view until it has spoken: it is not there to hear it)
+    const state = {};
+    for (const [key, json] of Object.entries({ ...common, raxPane: JSON.stringify({ left: frame.offsetLeft, top: frame.offsetTop }), raxPad: JSON.stringify(slots[s]) }))
+      if (said[key] !== json) { said[key] = json; state[key] = json; }
+    if (Object.keys(state).length) frame.contentWindow?.postMessage({ type: 'rax:tv', state }, new URL(frame.src).origin);
+  }
+  if (!apartSaid.size) { clearInterval(apartTimer); apartTimer = null; }
+  if (!padLoop && [...apartSaid.values()].some(said => said.wantsPad)) padLoop = requestAnimationFrame(sayPads);
+}
+function sayPads() {
+  padLoop = 0;
+  const pads = navigator.getGamepads?.() || [];
+  let any = false;
+  for (const [frame, said] of apartSaid) {
+    const s = frames.indexOf(frame), p = said.wantsPad && s > 0 ? pads[slots[s]] : null;
+    if (!said.wantsPad) continue;
+    any = true;
+    if (p?.connected) frame.contentWindow?.postMessage({ type: 'rax:pad', pad: { index: p.index, id: p.id, connected: true, mapping: p.mapping, timestamp: p.timestamp, axes: Array.from(p.axes), buttons: p.buttons.map(b => ({ pressed: b.pressed, touched: b.touched, value: b.value })) } }, new URL(frame.src).origin);
+  }
+  if (any) padLoop = requestAnimationFrame(sayPads);
+}
+if (ff1Player && !secondPlayer && globalThis.window) addEventListener('message', (e) => {
+  const frame = frames.find(f => f && f.dataset.raxApart && f.contentWindow === e.source);
+  const said = frame && apartSaid.get(frame), s = frames.indexOf(frame), d = e.data;
+  if (!said || e.origin !== new URL(frame.src).origin || !d) return;
+  if (d.type === 'rax:leave') { try { const to = new URL(d.href); if (['aesthetic.computer', 'prompt.ac', 'rax.ac', location.hostname].includes(to.hostname)) location.assign(to.href); } catch {} return; }
+  if (d.type !== 'rax:view' || d.seat !== s) return;
+  if (d.fresh) for (const key of Object.keys(said)) if (!['made', 'heard', 'wantsPad'].includes(key)) delete said[key]; // (a view newly loaded has heard nothing)
+  said.heard = performance.now();
+  said.wantsPad = d.pads === 0;
+  try {
+    for (const [key, row] of Object.entries(JSON.parse(d.rows || '{}'))) if (OWN_ROWS.includes(key)) (window[key] ??= key === 'raxHudSeats' ? [null, null, null, null] : {})[s] = row ?? undefined;
+    if (d.letGo) (window.raxSeatLetGo ??= {})[s] = true;
+    const arrival = window.raxSplitArrival;
+    if (d.landed && arrival && !arrival.landed && arrival.seat === s) arrival.landed = d.landed;
+    for (const [key, json] of Object.entries(d.said || {})) if (SAID_BY_ANY.includes(key)) { window[key] = json === undefined ? undefined : JSON.parse(json); said[key] = json; } // (not said back to the view that said it)
+  } catch {}
+});
+
 function playerStorage(store) {
   const keyFor = key => secondPlayer && /^(rax|dool)[-:]/.test(key) ? 'rax:player' + (localSeat + 1) + ':' + key : key;
   return {

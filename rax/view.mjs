@@ -28,7 +28,7 @@ import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './base
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
-import { ff1Player, localSeat, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
+import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
 import { wearAll, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
@@ -607,7 +607,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const why = [];
   if (!wantGL) {
     try {
-      if (ff1Player) {
+      if (ff1Player && !apart) { // (🧵 a view in a process of its own draws its own canvas: pair-desk.mjs `apart`)
         const display = secondPlayer ? window.parent.raxSplitDisplay : await createSplitDisplay(canvas, options);
         if (!display) throw new Error('FF1 shared display unavailable');
         if (!secondPlayer) window.raxSplitDisplay = display;
@@ -2270,7 +2270,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // (bios.mjs). Under the prompt the page lays the grid itself.
   const acDensity = () => {
     let saved;
-    try { saved = parseFloat(localStorage.getItem('ac-density')); } catch {}
+    try { saved = parseFloat(apart ? tvWindow().acDensity : localStorage.getItem('ac-density')); } catch {} // (🧵 a view apart takes the first view's: its own address has its own storage)
     if (Number.isFinite(saved) && saved > 0) return saved;
     if (ff1Player) {
       const tv = tvWindow();
@@ -4011,8 +4011,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const strip = tv?.raxStatusStrip;
     if (strip) {
-      const left = secondPlayer ? window.frameElement.offsetLeft : 0;
-      const top = secondPlayer ? window.frameElement.offsetTop : 0;
+      const { left, top } = secondPlayer ? paneOffset() : { left: 0, top: 0 };
       const key = [left, top, layoutWidth, layoutHeight, pixelScale].join(',');
       if (statusPane?.strip !== strip || statusPane.key !== key) {
         let xMin = layoutWidth, yMin = layoutHeight, xMax = 0, yMax = 0;

@@ -907,7 +907,8 @@
     handle @raxacwww {
         redir https://rax.ac{uri} 308
     }
-    @raxac host rax.ac
+    # (p2, p3, p4: the other views of a split screen, each a browser process of its own. rax/pair-desk.mjs `apart`.)
+    @raxac host rax.ac p2.rax.ac p3.rax.ac p4.rax.ac
     handle @raxac {
         @raxac_bare not path /rax /rax/* /dool /dool/*
         rewrite @raxac_bare /rax{uri}

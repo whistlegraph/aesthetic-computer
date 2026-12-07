@@ -1251,7 +1251,9 @@ export async function createSplitDisplay(layout, options) {
       }
       present(frame);
       const now = performance.now();
-      if (index === (window.raxLocalSlots?.at(-1) ?? 0) || now - last > 24) compose(now);
+      // (The last view drawn here puts the screen together. A view in a process of its own is not drawn here: pair-desk.mjs `apart`.)
+      const here = (window.raxLocalSlots || [0]).filter(id => cameras[id]);
+      if (index === (here.at(-1) ?? 0) || now - last > 24) compose(now);
     };
     if (index) {
       const release = () => {

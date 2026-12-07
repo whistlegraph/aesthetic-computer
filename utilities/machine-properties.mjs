@@ -86,4 +86,7 @@ export const excludedHosts = {
   "duckweedtri.prompt.ac": "Redirect-only AC alias.",
   "rax.ac": "Serves rax (aesthetic.computer/rax) at its root; covered by the aesthetic.computer property.",
   "www.rax.ac": "Redirect-only alias of rax.ac.",
+  "p2.rax.ac": "rax.ac under another name: a split screen's second view, loaded there so the browser gives it a process of its own.",
+  "p3.rax.ac": "As p2.rax.ac, for the third view.",
+  "p4.rax.ac": "As p2.rax.ac, for the fourth view.",
 };

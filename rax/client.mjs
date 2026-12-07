@@ -75,7 +75,7 @@ import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud } from './phones.mjs';
 import { ReleaseFollower } from './release-follow.mjs';
 import { SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
-import { createPairDesk, ff1Player, secondPlayer, localSeat, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
+import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -234,7 +234,7 @@ function leave() {
     // 📺 On a console the prompt comes up at rax's own grain (screen pixels to a picture's pixel: six on the FF1's television, where AC's own would be three), so pressing START is not a change of density (2026-11-30, @jeffrey). Only there: AC keeps a density it is given, and a browser's own is its owner's.
     const density = consoleMode && canvas.width ? Math.round((canvas.clientWidth * devicePixelRatio) / canvas.width) : 0;
     if (density > 0) to.searchParams.set('density', density);
-    (secondPlayer ? window.parent : window).location.assign(to.href); // (🪟 any pad's held START leaves the whole split screen: a second view used to go to the prompt alone, inside its own part of the screen)
+    if (secondPlayer) leaveSplit(to.href); else location.assign(to.href); // (🪟 any pad's held START leaves the whole split screen: a second view used to go to the prompt alone, inside its own part of the screen)
   }
 }
 // 🌍 rax is one persistent world: you come back where you last stood. This
@@ -3074,7 +3074,7 @@ function connect(adopt = null) {
       }
     }
     const tvSocket = ff1Player && socket === ws && socket.url.startsWith('wss://') &&
-      ['rax.ac', 'aesthetic.computer'].includes(new URL(socket.url).hostname);
+      ['rax.ac', 'aesthetic.computer'].includes(new URL(socket.url).hostname.replace(/^p[2-4]\.rax\.ac$/, 'rax.ac')); // (🧵 a view apart is at p2, p3 or p4.rax.ac)
     if (tvSocket && data.type === 'remember-tv' && /^[a-f0-9]{64}$/.test(data.grant))
       try { localStorage.setItem('rax:tv-grant', data.grant); } catch {}
     if (tvSocket && data.type === 'forget-tv') {
@@ -3640,7 +3640,7 @@ function submitPrompt(gesture = true) {
   { const colour = controller.id ? padCommand(prompt.text) : null; if (colour) { if (selfMember?.handle && ws?.readyState === WebSocket.OPEN) { ownPadColour = colourOf(colour.said); send({ type: 'pad-colour', colour: ownPadColour }); } else setPadColour({ id: controller.id, index: controller.index }, colour.said); prompt.text = ''; sfx.ringPick(3); return true; } }
   if (ff1Player && prompt.text.trim().toLowerCase() === 'forget tv') {
     const grant = localStorage.getItem('rax:tv-grant');
-    if (grant && ws?.readyState === WebSocket.OPEN && ['rax.ac', 'aesthetic.computer'].includes(new URL(ws.url).hostname)) {
+    if (grant && ws?.readyState === WebSocket.OPEN && ['rax.ac', 'aesthetic.computer'].includes(new URL(ws.url).hostname.replace(/^p[2-4]\.rax\.ac$/, 'rax.ac'))) {
       send({ type: 'forget-tv', grant });
       prompt.text = '';
       return true;

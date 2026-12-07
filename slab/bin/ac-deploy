@@ -375,7 +375,9 @@ async function purgeEdge(raxPages = null) { // (given rax's pages, only their ad
       const zones = await (await fetch(`https://api.cloudflare.com/client/v4/zones?name=${zoneName}`, { headers })).json();
       const zone = zones.result?.[0]?.id;
       if (!zone) { say("·", `purge ${zoneName}: zone not found`); return; }
-      const urls = raxPages?.flatMap(page => [...new Set([RAX_HOSTS[zoneName], "/rax/"])].map(prefix => `https://${zoneName}${prefix}${page}`));
+      // (rax.ac is also p2, p3 and p4.rax.ac, the other views of a split screen: rax/pair-desk.mjs `apart`. A view left with an older page than the first would not be the same rax.)
+      const names = zoneName === "rax.ac" ? ["rax.ac", "p2.rax.ac", "p3.rax.ac", "p4.rax.ac"] : [zoneName];
+      const urls = raxPages?.flatMap(page => names.flatMap(name => [...new Set([RAX_HOSTS[zoneName], "/rax/"])].map(prefix => `https://${name}${prefix}${page}`)));
       const batches = [];
       if (urls) {
         for (let i = 0; i < urls.length; i += 30) batches.push({ files: urls.slice(i, i + 30) });
