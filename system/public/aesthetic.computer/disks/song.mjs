@@ -638,6 +638,6 @@ function meta() {
   };
 }
 
-export { boot, paint, sim, act, leave, meta };
+export { boot, paint, sim, act, leave, meta, songs };
 
 // 📚 Library

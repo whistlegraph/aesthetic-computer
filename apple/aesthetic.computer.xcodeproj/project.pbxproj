@@ -42,6 +42,38 @@
 		ACAC20261117000000000016 = {isa = PBXBuildFile; fileRef = ACAC20261117000000000004; };
 		ACAC20181118000000000004 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAC20181118000000000001; };
 		ACAC20181118000000000005 /* notify.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ACAC20181118000000000003; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		365DE456997F05CD0CB386EA /* AestheticWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = EF8A0A2D5DE87F2999093F0A /* AestheticWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		212E310563126D394FA162F8 /* ClockComplication.appex in Embed Clock Complication */ = {isa = PBXBuildFile; fileRef = C311A8B46A8AC98EDD0881F2 /* ClockComplication.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C47ACA5DDD83A906161BB8CC /* AestheticWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3B343015940FDAE966960B /* AestheticWatch.swift */; };
+		2DB9A57B085AC95CDE1E4D94 /* Notepat.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC578D39B715B21A1E8186F /* Notepat.swift */; };
+		450EEFE2F02357DCE87A0CC1 /* Watch assets in Resources */ = {isa = PBXBuildFile; fileRef = 41F5CDCA2B2931B000F7FF87 /* Assets.xcassets */; };
+		31E8B123D4A40F8BBE5D07B6 /* ClockComplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 495BC939D882261E3672C503 /* ClockComplication.swift */; };
+		ACFACE202612070000000002 /* Pad.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACFACE202612070000000001 /* Pad.swift */; };
+		ACFACE202612070000000003 /* Pad.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACFACE202612070000000001 /* Pad.swift */; };
+		AF560E22F48B648BC87BD561 /* Song.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7AB9C24FFB5604DFC2CA22; };
+		3525BCFE20574A66F291C67E /* NetworkClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8719BF41A11A2197215267D; };
+		DA9398EE7D918ED237AAEB89 /* WatchScores.m in Sources */ = {isa = PBXBuildFile; fileRef = C8BAD61487AF24031407682D; };
+		0E6D0C78310E2F77D2B45A5E /* quickjs.c in Sources */ = {isa = PBXBuildFile; fileRef = E3AA3B96DA155A95E065081E; settings = {COMPILER_FLAGS = "-O2 -DNDEBUG -w"; }; };
+		D7FAB89D5227BC79CF44A4D0 /* libregexp.c in Sources */ = {isa = PBXBuildFile; fileRef = 02A3CCA693541576D5EB3331; settings = {COMPILER_FLAGS = "-O2 -DNDEBUG -w"; }; };
+		D604DAB591022A0B5C828B88 /* libunicode.c in Sources */ = {isa = PBXBuildFile; fileRef = EBDB0887F59A55412B200233; settings = {COMPILER_FLAGS = "-O2 -DNDEBUG -w"; }; };
+		8599A57A46020ADBBA9AA4DA /* dtoa.c in Sources */ = {isa = PBXBuildFile; fileRef = 239E328415EAC8053084CF4F; settings = {COMPILER_FLAGS = "-O2 -DNDEBUG -w"; }; };
+		3C6DADF9932A5BE5B83A32DC /* watch-scores.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 76B31F193F44AA36E7BDDE35; };
+		6F57D22BEC7790FC45B4FAD7 /* song.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 375400DE884143FC0A321CB7; };
+		B1765DA6243848C9D82F39A0 /* clock-offline-scheduler.mjs in Resources */ = {isa = PBXBuildFile; fileRef = DF43F4FDAB5C9726A59DA17F; };
+		EFD2BAE5DD0D5C26C7AD2AD7 /* melody-parser.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 45B6BF9B3FE5F5BD5459C967; };
+		3E7D8E997A51C026B1091FCC /* notepat-convert.mjs in Resources */ = {isa = PBXBuildFile; fileRef = C8D3EE375B07B66A93D51159; };
+		1BD9F5B47906DE1A88BA7F63 /* voice-moods.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 8CABFBBD48E459A34AA78D49; };
+		7E130F89CBAFA0DB5DB2F40D /* notepat-programs.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 7BDABEB6F5F9588F580F59EE; };
+		A22473384235C7464C6AC3A6 /* wave-timbre.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 0FA3F37E54FF47EF66FFD6F2; };
+		ACFACE202612070000000015 /* QuickJS license in Resources */ = {isa = PBXBuildFile; fileRef = ACFACE202612070000000014; };
+		ACFACE202612070000000032 /* ywft-processing-bold.ttf */ = {isa = PBXBuildFile; fileRef = ACFACE202612070000000031; };
+		ACFACE202612070000000034 /* WatchSynth.m */ = {isa = PBXBuildFile; fileRef = ACFACE202612070000000033; };
+		D215A2D8C21449F493E2A9FE /* AC Prompt.watchface in Resources */ = {isa = PBXBuildFile; fileRef = EF806DDE4D074BB991CE988A; };
+		A69B967291F746311EBE08D1 /* ACDial.swift */ = {isa = PBXBuildFile; fileRef = F8786F41BC0D77C2AFA69BD7; };
+		D03E7CFFE545E4BB5779AD0E /* ACDial.swift */ = {isa = PBXBuildFile; fileRef = F8786F41BC0D77C2AFA69BD7; };
+		2FFE4D56C4D41D8279ABBA06 /* prompt-guide.png */ = {isa = PBXBuildFile; fileRef = 452DE9336E8D0632C98F6273; };
+		EE9F9EA1E299CB4DF77B8A4D /* prompt-guide.png */ = {isa = PBXBuildFile; fileRef = 452DE9336E8D0632C98F6273; };
+		156746530CD4603387F8E946 /* ywft-processing-bold.ttf */ = {isa = PBXBuildFile; fileRef = ACFACE202612070000000031; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -54,6 +86,8 @@
 		};
 		ACAC20261117000000000029 = {isa = PBXContainerItemProxy; containerPortal = 41F5CDBB2B2931AF00F7FF87; proxyType = 1; remoteGlobalIDString = ACAC20261117000000000024; remoteInfo = AestheticComputerDockTile; };
 		ACAC2018111800000000000C = {isa = PBXContainerItemProxy; containerPortal = 41F5CDBB2B2931AF00F7FF87; proxyType = 1; remoteGlobalIDString = ACAC20181118000000000008; remoteInfo = notify; };
+		548C9E670449E544A9D2A64B /* AestheticWatch proxy */ = {isa = PBXContainerItemProxy; containerPortal = 41F5CDBB2B2931AF00F7FF87; proxyType = 1; remoteGlobalIDString = 757279BE94B6DD1609F56556; remoteInfo = AestheticWatch; };
+		04073CA81CB545A0961756B9 /* ClockComplication proxy */ = {isa = PBXContainerItemProxy; containerPortal = 41F5CDBB2B2931AF00F7FF87; proxyType = 1; remoteGlobalIDString = 7E49894B50D3300F1B20A11B; remoteInfo = ClockComplication; };
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -70,6 +104,8 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		ACAC20261117000000000023 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (ACAC20261117000000000013,); name = "Embed Dock Tile"; runOnlyForDeploymentPostprocessing = 0; };
+		BE2AA2DA64CD048E4BC2D126 /* Embed Watch Content */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "$(CONTENTS_FOLDER_PATH)/Watch"; dstSubfolderSpec = 16; files = (365DE456997F05CD0CB386EA /* AestheticWatch.app in Embed Watch Content */, ); name = "Embed Watch Content"; runOnlyForDeploymentPostprocessing = 0; };
+		AA445A02286CFDB2260102E2 /* Embed Clock Complication */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (212E310563126D394FA162F8 /* ClockComplication.appex in Embed Clock Complication */, ); name = "Embed Clock Complication"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -105,6 +141,37 @@
 		ACAC20181118000000000001 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		ACAC20181118000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		ACAC20181118000000000003 /* notify.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = notify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DD3B343015940FDAE966960B /* AestheticWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AestheticWatch.swift; sourceTree = "<group>"; };
+		FAC578D39B715B21A1E8186F /* Notepat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notepat.swift; sourceTree = "<group>"; };
+		495BC939D882261E3672C503 /* ClockComplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClockComplication.swift; sourceTree = "<group>"; };
+		B0E81923811A3EBCEA8212AA /* Watch Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		FE812CEB1AECCA993633C50A /* Complication Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		EF8A0A2D5DE87F2999093F0A /* AestheticWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AestheticWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C311A8B46A8AC98EDD0881F2 /* ClockComplication.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClockComplication.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		ACFACE202612070000000001 /* Pad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pad.swift; sourceTree = "<group>"; };
+		0A7AB9C24FFB5604DFC2CA22 /* Song.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Song.swift"; sourceTree = "<group>"; };
+		F8719BF41A11A2197215267D /* NetworkClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NetworkClock.swift"; sourceTree = "<group>"; };
+		C8BAD61487AF24031407682D /* WatchScores.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "WatchScores.m"; sourceTree = "<group>"; };
+		E3AA3B96DA155A95E065081E /* quickjs.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../xbox/native-bios/third_party/quickjs-ng/quickjs.c"; sourceTree = "<group>"; };
+		02A3CCA693541576D5EB3331 /* libregexp.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../xbox/native-bios/third_party/quickjs-ng/libregexp.c"; sourceTree = "<group>"; };
+		EBDB0887F59A55412B200233 /* libunicode.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../xbox/native-bios/third_party/quickjs-ng/libunicode.c"; sourceTree = "<group>"; };
+		239E328415EAC8053084CF4F /* dtoa.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../xbox/native-bios/third_party/quickjs-ng/dtoa.c"; sourceTree = "<group>"; };
+		76B31F193F44AA36E7BDDE35 /* watch-scores.mjs */ = {isa = PBXFileReference; lastKnownFileType = text.javascript; path = "watch-scores.mjs"; sourceTree = "<group>"; };
+		375400DE884143FC0A321CB7 /* song.mjs */ = {isa = PBXFileReference; lastKnownFileType = text.javascript; path = "../../system/public/aesthetic.computer/disks/song.mjs"; sourceTree = "<group>"; };
+		DF43F4FDAB5C9726A59DA17F /* clock-offline-scheduler.mjs */ = {isa = PBXFileReference; lastKnownFileType = text.javascript; path = "../../pop/teknull/bin/clock-offline-scheduler.mjs"; sourceTree = "<group>"; };
+		45B6BF9B3FE5F5BD5459C967 /* melody-parser.mjs */ = {isa = PBXFileReference; lastKnownFileType = text.javascript; path = "../../system/public/aesthetic.computer/lib/melody-parser.mjs"; sourceTree = "<group>"; };
+		C8D3EE375B07B66A93D51159 /* notepat-convert.mjs */ = {isa = PBXFileReference; lastKnownFileType = text.javascript; path = "../../system/public/aesthetic.computer/lib/notepat-convert.mjs"; sourceTree = "<group>"; };
+		8CABFBBD48E459A34AA78D49 /* voice-moods.mjs */ = {isa = PBXFileReference; lastKnownFileType = text.javascript; path = "../../system/public/aesthetic.computer/lib/voice-moods.mjs"; sourceTree = "<group>"; };
+		7BDABEB6F5F9588F580F59EE /* notepat-programs.mjs */ = {isa = PBXFileReference; lastKnownFileType = text.javascript; path = "../../system/public/aesthetic.computer/lib/notepat-programs.mjs"; sourceTree = "<group>"; };
+		0FA3F37E54FF47EF66FFD6F2 /* wave-timbre.mjs */ = {isa = PBXFileReference; lastKnownFileType = text.javascript; path = "../../system/public/aesthetic.computer/lib/sound/wave-timbre.mjs"; sourceTree = "<group>"; };
+		4B06E75AC8FD11615F0989DA /* WatchScores.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "WatchScores.h"; sourceTree = "<group>"; };
+		ACFACE202612070000000014 /* QuickJS license */ = {isa = PBXFileReference; lastKnownFileType = text; name = "QuickJS license"; path = "../../xbox/native-bios/third_party/quickjs-ng/LICENSE"; sourceTree = "<group>"; };
+		ACFACE202612070000000031 /* ywft-processing-bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../../system/public/type/webfonts/ywft-processing-bold.ttf"; sourceTree = "<group>"; };
+		ACFACE202612070000000033 /* WatchSynth.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "WatchSynth.m"; sourceTree = "<group>"; };
+		ACFACE202612070000000035 /* WatchSynth.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "WatchSynth.h"; sourceTree = "<group>"; };
+		EF806DDE4D074BB991CE988A /* AC Prompt.watchface */ = {isa = PBXFileReference; lastKnownFileType = file; name = "AC Prompt.watchface"; path = "Faces/AC Prompt.watchface"; sourceTree = "<group>"; };
+		F8786F41BC0D77C2AFA69BD7 /* ACDial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ACDial.swift"; sourceTree = "<group>"; };
+		452DE9336E8D0632C98F6273 /* prompt-guide.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "prompt-guide.png"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -135,6 +202,7 @@
 				41F5CDC52B2931AF00F7FF87 /* aesthetic.computer */,
 				41F5CDE92B29356F00F7FF87 /* aesthetic */,
 				ACAC2018111800000000000E /* notify */,
+				5150A9D2F5A62A44775EDF96 /* watch files */,
 				41F5CDC42B2931AF00F7FF87 /* Products */,
 				41F5CDDF2B29348800F7FF87 /* Frameworks */,
 			);
@@ -148,6 +216,8 @@
 				41F5CDC32B2931AF00F7FF87 /* aesthetic.computer.app */,
 				41F5CDE62B29356F00F7FF87 /* aesthetic.appex */,
 				ACAC20181118000000000003 /* notify.appex */,
+				EF8A0A2D5DE87F2999093F0A /* AestheticWatch.app */,
+				C311A8B46A8AC98EDD0881F2 /* ClockComplication.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -207,6 +277,8 @@
 			sourceTree = "<group>";
 		};
 		ACAC2018111800000000000E /* notify */ = {isa = PBXGroup; children = (ACAC20181118000000000001 /* NotificationService.swift */, ACAC20181118000000000002 /* Info.plist */,); path = notify; sourceTree = "<group>"; };
+		D1C8268BC03C8F7EADABC164 /* ClockComplication files */ = {isa = PBXGroup; children = (ACFACE202612070000000031 /* ywft-processing-bold.ttf */, 495BC939D882261E3672C503 /* ClockComplication.swift */, FE812CEB1AECCA993633C50A /* Complication Info.plist */, ); path = ClockComplication; sourceTree = "<group>"; };
+		5150A9D2F5A62A44775EDF96 /* watch files */ = {isa = PBXGroup; children = (452DE9336E8D0632C98F6273 /* prompt-guide.png */, F8786F41BC0D77C2AFA69BD7 /* ACDial.swift */, EF806DDE4D074BB991CE988A /* AC Prompt.watchface */, ACFACE202612070000000035 /* WatchSynth.h */, ACFACE202612070000000033 /* WatchSynth.m */, ACFACE202612070000000014 /* QuickJS license */, 4B06E75AC8FD11615F0989DA /* WatchScores.h */, 0FA3F37E54FF47EF66FFD6F2 /* wave-timbre.mjs */, 7BDABEB6F5F9588F580F59EE /* notepat-programs.mjs */, 8CABFBBD48E459A34AA78D49 /* voice-moods.mjs */, C8D3EE375B07B66A93D51159 /* notepat-convert.mjs */, 45B6BF9B3FE5F5BD5459C967 /* melody-parser.mjs */, DF43F4FDAB5C9726A59DA17F /* clock-offline-scheduler.mjs */, 375400DE884143FC0A321CB7 /* song.mjs */, 76B31F193F44AA36E7BDDE35 /* watch-scores.mjs */, 239E328415EAC8053084CF4F /* dtoa.c */, EBDB0887F59A55412B200233 /* libunicode.c */, 02A3CCA693541576D5EB3331 /* libregexp.c */, E3AA3B96DA155A95E065081E /* quickjs.c */, C8BAD61487AF24031407682D /* WatchScores.m */, F8719BF41A11A2197215267D /* NetworkClock.swift */, 0A7AB9C24FFB5604DFC2CA22 /* Song.swift */, DD3B343015940FDAE966960B /* AestheticWatch.swift */, ACFACE202612070000000001 /* Pad.swift */, FAC578D39B715B21A1E8186F /* Notepat.swift */, B0E81923811A3EBCEA8212AA /* Watch Info.plist */, D1C8268BC03C8F7EADABC164 /* ClockComplication files */, ); path = watch; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -218,12 +290,14 @@
 				41F5CDC02B2931AF00F7FF87 /* Frameworks */,
 				41F5CDC12B2931AF00F7FF87 /* Resources */,
 				41F5CDF82B29357000F7FF87 /* Embed Foundation Extensions */,
+				BE2AA2DA64CD048E4BC2D126 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				41F5CDF32B29356F00F7FF87 /* PBXTargetDependency */,
 				ACAC2018111800000000000D /* PBXTargetDependency */,
+				4857846BC90337CAEADE757E /* AestheticWatch dependency */,
 			);
 			name = aesthetic.computer;
 			packageProductDependencies = (
@@ -252,6 +326,8 @@
 		ACAC20261012000000000019 /* AestheticComputerMac */ = {isa = PBXNativeTarget; buildConfigurationList = ACAC20261012000000000017; buildPhases = (ACAC2026101200000000000E, ACAC20261012000000000013, ACAC20261012000000000014, ACAC20261117000000000023, ACAC20261206000000000001,); buildRules = (); dependencies = (ACAC20261117000000000028,); name = AestheticComputerMac; productName = "Aesthetic.Computer"; productReference = ACAC20261012000000000018; productType = "com.apple.product-type.application"; };
 		ACAC20261117000000000024 /* AestheticComputerDockTile */ = {isa = PBXNativeTarget; buildConfigurationList = ACAC20261117000000000025; buildPhases = (ACAC20261117000000000020, ACAC20261117000000000021, ACAC20261117000000000022,); buildRules = (); dependencies = (); name = AestheticComputerDockTile; productName = AestheticComputerDockTile; productReference = ACAC20261117000000000006; productType = "com.apple.product-type.bundle"; };
 		ACAC20181118000000000008 /* notify */ = {isa = PBXNativeTarget; buildConfigurationList = ACAC20181118000000000009; buildPhases = (ACAC20181118000000000006, ACAC20181118000000000007,); buildRules = (); dependencies = (); name = notify; productName = notify; productReference = ACAC20181118000000000003; productType = "com.apple.product-type.app-extension"; };
+		757279BE94B6DD1609F56556 /* AestheticWatch */ = {isa = PBXNativeTarget; buildConfigurationList = A62ED9E2563E5467505A2330 /* AestheticWatch configuration */; buildPhases = (8822622373EABCD26340D28E /* AestheticWatch Sources */, 84C00F554DEB3548E6548A55 /* Watch Resources */, AA445A02286CFDB2260102E2 /* Embed Clock Complication */, ); buildRules = (); dependencies = (C7335ED37589D072506A6DCF /* ClockComplication dependency */, ); name = AestheticWatch; productName = AestheticWatch; productReference = EF8A0A2D5DE87F2999093F0A /* AestheticWatch.app */; productType = "com.apple.product-type.application"; };
+		7E49894B50D3300F1B20A11B /* ClockComplication */ = {isa = PBXNativeTarget; buildConfigurationList = D3A88EB8632AEECD34D5C03C /* ClockComplication configuration */; buildPhases = (7A49C51C00DE6A7A79CB329A /* ClockComplication Sources */, ACFACE202612070000000030 /* Dial Resources */, ); buildRules = (); dependencies = (); name = ClockComplication; productName = ClockComplication; productReference = C311A8B46A8AC98EDD0881F2 /* ClockComplication.appex */; productType = "com.apple.product-type.app-extension"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -290,6 +366,8 @@
 				41F5CDC22B2931AF00F7FF87 /* aesthetic.computer */,
 				41F5CDE52B29356F00F7FF87 /* aesthetic */,
 				ACAC20181118000000000008 /* notify */,
+				757279BE94B6DD1609F56556 /* AestheticWatch */,
+				7E49894B50D3300F1B20A11B /* ClockComplication */,
 			);
 		};
 /* End PBXProject section */
@@ -304,6 +382,7 @@
 				41F5CDCB2B2931B000F7FF87 /* Assets.xcassets in Resources */,
 				AC1250000000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
 				AC1250000000000000000003 /* Settings.bundle in Resources */,
+				D215A2D8C21449F493E2A9FE /* AC Prompt.watchface in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -318,6 +397,8 @@
 		};
 		ACAC20261012000000000013 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC2026101200000000000F, ACAC20261012000000000010, ACAC20261012000000000011, ACAC20261117000000000010, ACAC20261117000000000012, ACAC20261126000000000002,); runOnlyForDeploymentPostprocessing = 0; };
 		ACAC20261117000000000021 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC20261117000000000016,); runOnlyForDeploymentPostprocessing = 0; };
+		84C00F554DEB3548E6548A55 /* Watch Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (156746530CD4603387F8E946 /* ywft-processing-bold.ttf */, 2FFE4D56C4D41D8279ABBA06 /* prompt-guide.png */, ACFACE202612070000000015 /* QuickJS license in Resources */, A22473384235C7464C6AC3A6 /* wave-timbre.mjs in Resources */, 7E130F89CBAFA0DB5DB2F40D /* notepat-programs.mjs in Resources */, 1BD9F5B47906DE1A88BA7F63 /* voice-moods.mjs in Resources */, 3E7D8E997A51C026B1091FCC /* notepat-convert.mjs in Resources */, EFD2BAE5DD0D5C26C7AD2AD7 /* melody-parser.mjs in Resources */, B1765DA6243848C9D82F39A0 /* clock-offline-scheduler.mjs in Resources */, 6F57D22BEC7790FC45B4FAD7 /* song.mjs in Resources */, 3C6DADF9932A5BE5B83A32DC /* watch-scores.mjs in Resources */, 450EEFE2F02357DCE87A0CC1 /* Watch assets in Resources */, ); runOnlyForDeploymentPostprocessing = 0; };
+		ACFACE202612070000000030 /* Dial Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (EE9F9EA1E299CB4DF77B8A4D /* prompt-guide.png */, ACFACE202612070000000032 /* ywft-processing-bold.ttf */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -349,6 +430,8 @@
 		ACAC2026101200000000000E = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC20261012000000000008, ACAC20261012000000000009, ACAC2026101200000000000A, ACAC2026101200000000000B, ACAC2026101200000000000C, ACAC2026101200000000000D, ACAC20261117000000000011,); runOnlyForDeploymentPostprocessing = 0; };
 		ACAC20261117000000000020 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC20261117000000000014, ACAC20261117000000000015,); runOnlyForDeploymentPostprocessing = 0; };
 		ACAC20181118000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (ACAC20181118000000000004,); runOnlyForDeploymentPostprocessing = 0; };
+		8822622373EABCD26340D28E /* AestheticWatch Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A69B967291F746311EBE08D1 /* ACDial.swift */, ACFACE202612070000000034 /* WatchSynth.m */, 8599A57A46020ADBBA9AA4DA /* dtoa.c in Sources */, D604DAB591022A0B5C828B88 /* libunicode.c in Sources */, D7FAB89D5227BC79CF44A4D0 /* libregexp.c in Sources */, 0E6D0C78310E2F77D2B45A5E /* quickjs.c in Sources */, DA9398EE7D918ED237AAEB89 /* WatchScores.m in Sources */, 3525BCFE20574A66F291C67E /* NetworkClock.swift in Sources */, AF560E22F48B648BC87BD561 /* Song.swift in Sources */, C47ACA5DDD83A906161BB8CC /* AestheticWatch.swift in Sources */, ACFACE202612070000000002 /* Pad.swift in Sources */, 2DB9A57B085AC95CDE1E4D94 /* Notepat.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
+		7A49C51C00DE6A7A79CB329A /* ClockComplication Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D03E7CFFE545E4BB5779AD0E /* ACDial.swift */, ACFACE202612070000000003 /* Pad.swift in Sources */, 31E8B123D4A40F8BBE5D07B6 /* ClockComplication.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -359,6 +442,8 @@
 		};
 		ACAC20261117000000000028 = {isa = PBXTargetDependency; target = ACAC20261117000000000024; targetProxy = ACAC20261117000000000029; };
 		ACAC2018111800000000000D = {isa = PBXTargetDependency; target = ACAC20181118000000000008; targetProxy = ACAC2018111800000000000C; };
+		4857846BC90337CAEADE757E /* AestheticWatch dependency */ = {isa = PBXTargetDependency; target = 757279BE94B6DD1609F56556 /* AestheticWatch */; targetProxy = 548C9E670449E544A9D2A64B /* AestheticWatch proxy */; };
+		C7335ED37589D072506A6DCF /* ClockComplication dependency */ = {isa = PBXTargetDependency; target = 7E49894B50D3300F1B20A11B /* ClockComplication */; targetProxy = 04073CA81CB545A0961756B9 /* ClockComplication proxy */; };
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
@@ -730,6 +815,90 @@
 			SWIFT_OPTIMIZATION_LEVEL = "-O";
 			TARGETED_DEVICE_FAMILY = "1,2";
 		}; name = Release; };
+		D1BC75F8E933A10AA153F749 /* AestheticWatch Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+				SWIFT_OBJC_BRIDGING_HEADER = watch/WatchScores.h;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/../xbox/native-bios/third_party/quickjs-ng";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = FB5948YR3S;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = watch/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Aesthetic;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = aesthetic.computer;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = aesthetic.computer.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			}; name = Debug; };
+		5D7D458F8B84DBB84B30A028 /* AestheticWatch Release */ = {isa = XCBuildConfiguration; buildSettings = {
+				SWIFT_OBJC_BRIDGING_HEADER = watch/WatchScores.h;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/../xbox/native-bios/third_party/quickjs-ng";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = FB5948YR3S;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = watch/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Aesthetic;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = aesthetic.computer;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = aesthetic.computer.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			}; name = Release; };
+		6E523A206FF9DBB107AB3C5E /* ClockComplication Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = FB5948YR3S;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = watch/ClockComplication/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "AC clock";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = aesthetic.computer.watchkitapp.clock;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			}; name = Debug; };
+		594B35E64D3B63104181B9C6 /* ClockComplication Release */ = {isa = XCBuildConfiguration; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 8;
+				DEVELOPMENT_TEAM = FB5948YR3S;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = watch/ClockComplication/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "AC clock";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = aesthetic.computer.watchkitapp.clock;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			}; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -763,6 +932,8 @@
 		ACAC20261012000000000017 = {isa = XCConfigurationList; buildConfigurations = (ACAC20261012000000000015, ACAC20261012000000000016,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		ACAC20261117000000000025 = {isa = XCConfigurationList; buildConfigurations = (ACAC20261117000000000026, ACAC20261117000000000027,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		ACAC20181118000000000009 = {isa = XCConfigurationList; buildConfigurations = (ACAC2018111800000000000A, ACAC2018111800000000000B,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A62ED9E2563E5467505A2330 /* AestheticWatch configuration */ = {isa = XCConfigurationList; buildConfigurations = (D1BC75F8E933A10AA153F749 /* AestheticWatch Debug */, 5D7D458F8B84DBB84B30A028 /* AestheticWatch Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		D3A88EB8632AEECD34D5C03C /* ClockComplication configuration */ = {isa = XCConfigurationList; buildConfigurations = (6E523A206FF9DBB107AB3C5E /* ClockComplication Debug */, 594B35E64D3B63104181B9C6 /* ClockComplication Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 
 	};

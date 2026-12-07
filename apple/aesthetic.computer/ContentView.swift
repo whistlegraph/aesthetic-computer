@@ -2,6 +2,9 @@ import SwiftUI
 import WebKit
 import Network
 import Combine
+#if os(iOS)
+import ClockKit
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -930,6 +933,9 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var lastBackgroundedAt: Date? = nil
     @State private var lastForceLiveTrigger: Int = 0
+    #if os(iOS)
+    @State private var watchFaceError: String?
+    #endif
     @State private var wasOffline = false
     @State private var usageScene = UUID()
 
@@ -1022,9 +1028,20 @@ struct ContentView: View {
             }
             #if os(iOS)
             .onOpenURL { url in
-                if url.isFileURL { pop.openFile(url) }
+                if url.scheme == "aesthetic", url.host == "watchface", ["/prompt", "/dual"].contains(url.path) {
+                    guard let face = Bundle.main.url(forResource: "AC Prompt", withExtension: "watchface") else {
+                        watchFaceError = "The face is missing from this build."
+                        return
+                    }
+                    CLKWatchFaceLibrary().addWatchFace(at: face) { error in
+                        watchFaceError = error?.localizedDescription
+                    }
+                } else if url.isFileURL { pop.openFile(url) }
                 else { navigation.open(url) }
             }
+            .alert("AC Prompt", isPresented: Binding(get: { watchFaceError != nil }, set: { if !$0 { watchFaceError = nil } })) {
+                Button("OK") { watchFaceError = nil }
+            } message: { Text(watchFaceError ?? "") }
             #endif
             .onAppear { handleScenePhase(scenePhase) }
             .onDisappear { LaunchPing.remove(scene: usageScene) }
