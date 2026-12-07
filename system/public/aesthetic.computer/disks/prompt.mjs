@@ -9164,6 +9164,7 @@ function leave(api) {
   mimeArmed = false;
   fairyAtMimes = false;
   mimeReveal = 0;
+  veilCache = null; // A loaded module is never freed: do not leave it holding three screens.
 }
 
 export const nohud = true;

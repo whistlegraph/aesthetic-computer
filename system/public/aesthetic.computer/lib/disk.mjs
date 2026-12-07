@@ -7832,7 +7832,8 @@ class Painting {
     paintingAPIid += 1n;
 
     p.inkrn = graph.c.slice(); // Init global state machine read-outs.
-    p.pagern = graph.getBuffer();
+    // `pagern` is read when asked for (below), not captured here: a painting
+    // a piece keeps would otherwise hold the whole frame it was made on.
     // p.panrn = graph.getPan();
 
     // Filter for and then wrap every rendering behavior of $paintApi into a
@@ -7963,7 +7964,7 @@ class Painting {
 
     this.api.inkrn = () => this.inkrn; // Return current ink color.
     // this.api.panrn = graph.getPan; // Return current panTranslation.
-    this.api.pagern = () => this.pagern; // Return current page buffer.
+    this.api.pagern = () => this.pagern ?? graph.getBuffer(); // Return current page buffer.
 
     // This links to abstract, solitary graph functions that do not need
     // to be wrapped or deferred for rendering.
@@ -11200,6 +11201,22 @@ let pendingExportEvents = [];
 //       frame.
 // TODO: Make simple needsPaint example.
 // TODO: Try to remove as many API calls from here as possible.
+
+// The screen as a piece's `$` sees it outside of paint. `pixels` reads the
+// live screen until something sets its own (KidLisp pages do).
+function screenView() {
+  let own;
+  return {
+    width: screen.width,
+    height: screen.height,
+    get pixels() {
+      return own ?? screen.pixels;
+    },
+    set pixels(buffer) {
+      own = buffer;
+    },
+  };
+}
 
 async function makeFrame({ data: { type, content } }) {
   if (type === "signup:view" || type === "onboarding:audio-state") {
@@ -14451,11 +14468,9 @@ async function makeFrame({ data: { type, content } }) {
 
       // Use screen.width/height instead of content.width/height to get the most up-to-date dimensions
       // content.width/height can be stale if a reframe just happened
-      $api.screen = {
-        width: screen.width,
-        height: screen.height,
-        pixels: screen.pixels,
-      };
+      // `pixels` reads the live screen: a `$` a piece keeps past this frame
+      // (a button's action, a text input) must not hold this frame's buffer.
+      $api.screen = screenView();
 
       $api.cursor = (code) => {
         cursorCode = code;
