@@ -1,4 +1,5 @@
 import { createFrameChart } from "./frame-chart.mjs";
+import { pieceFromFactory } from "./piece-factory.mjs";
 import { HUD_DEFAULT_OFFSET, HUD_TEXT_INSET_Y } from "./prompt-layout.mjs";
 import { createPreviewEvidence } from "./preview-evidence.mjs";
 import { createPlaybackClock } from "./playback-clock.mjs";
@@ -9047,8 +9048,12 @@ async function load(
         });
 
         sourceCode = updatedCode;
+        // 🏭 Prototype (off unless `globalThis.acPieceFactory` is set): run the
+        // piece's body as a function compiled once per source, so a visit
+        // leaves nothing the browser must keep. See lib/piece-factory.mjs.
+        loadedModule = globalThis.acPieceFactory === true ? await pieceFromFactory(updatedCode) : null;
         // Retry dynamic import on network failures (sub-dependency fetches can fail on bad connections)
-        {
+        if (!loadedModule) {
           const maxImportAttempts = 3;
           for (let attempt = 1; attempt <= maxImportAttempts; attempt++) {
             try {

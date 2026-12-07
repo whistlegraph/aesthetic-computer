@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.3c4f30e29e37.mjs",
-  "sha256": "3c4f30e29e37427759862c66f770b84f78fc7d132879d66a74c49b943cef5fca",
-  "bytes": 2070090,
-  "sourceSha256": "e4f243c6d8c98a3fbef6b9e774a21dae43ba284463c12cae5349f8da52f01b5f",
+  "filename": "disk.worker.7b4a672d374b.mjs",
+  "sha256": "7b4a672d374beeb0ba1f1acd1c57f603ab769cb1d2d0c5554c41a8f81bef3268",
+  "bytes": 2132633,
+  "sourceSha256": "300537c63aebd1f0eda1a63f2fdb2f88e8389e10440193858188ed1c2bbf2bca",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",
@@ -31,6 +31,7 @@
     "public/aesthetic.computer/lib/december-baby.mjs",
     "public/aesthetic.computer/lib/diagnostics.mjs",
     "public/aesthetic.computer/lib/disk.mjs",
+    "public/aesthetic.computer/lib/es-module-lexer.asm.mjs",
     "public/aesthetic.computer/lib/fade-state.mjs",
     "public/aesthetic.computer/lib/frame-capture.mjs",
     "public/aesthetic.computer/lib/frame-chart.mjs",
@@ -66,6 +67,7 @@
     "public/aesthetic.computer/lib/pads.mjs",
     "public/aesthetic.computer/lib/params.mjs",
     "public/aesthetic.computer/lib/parse.mjs",
+    "public/aesthetic.computer/lib/piece-factory.mjs",
     "public/aesthetic.computer/lib/piece-permissions.mjs",
     "public/aesthetic.computer/lib/pixel-sample.mjs",
     "public/aesthetic.computer/lib/platform.mjs",
