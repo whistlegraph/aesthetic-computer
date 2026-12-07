@@ -164,10 +164,12 @@ public — `ship.mjs` refuses it and `feed.mjs` drops it.
 
 ## Feed / hosting
 
-**Canonical podcast URL: `https://pod.prompt.ac`** — Buzzsprout custom domain
-(CNAME `pod.prompt.ac → app.buzzsprout.com`, DNS-only, in the prompt.ac
-Cloudflare zone). `https://podcast.aesthetic.computer` 301-redirects there
-(proxied CNAME + redirect rule in the aesthetic.computer zone). The
+**Canonical podcast URL: `https://podcast.aesthetic.computer`** — it
+302-redirects to the show on Buzzsprout, `https://www.buzzsprout.com/2628235`
+(proxied CNAME + redirect rule in the aesthetic.computer zone). Until
+2026-12 the canonical address was `pod.prompt.ac`, Buzzsprout's custom domain
+in the prompt.ac zone; prompt.ac lapsed and nothing may depend on it now
+(Buzzsprout's custom-domain setting still names it until that is changed). The
 subscribable RSS is Buzzsprout's: `https://feeds.buzzsprout.com/2628235.rss`.
 
 Legacy self-hosted feed (pre-Buzzsprout): DO Spaces

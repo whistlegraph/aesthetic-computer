@@ -1,6 +1,6 @@
 # Score for Aesthetic.Computer & Pals
 
-Working rules for this monorepo, maintained by [@jeffrey](https://prompt.ac/@jeffrey).
+Working rules for this monorepo, maintained by [@jeffrey](https://aesthetic.computer/@jeffrey).
 Read the relevant subsystem score before changing it. Keep implementation
 catalogs, account setup, backlogs, and dated status in the linked references.
 

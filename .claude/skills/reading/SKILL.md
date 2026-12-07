@@ -64,8 +64,9 @@ episode. Tooling lives in `marketing/podcast/bin/`. Voice is jeffrey-pvc via
       really landed.
 
    It then prints the finish block. Audio is never committed to git — it lives on
-   Buzzsprout + the CDN. Canonical show URL: `https://pod.prompt.ac`
-   (`podcast.aesthetic.computer` 301s there); RSS
+   Buzzsprout + the CDN. Canonical show URL: `https://podcast.aesthetic.computer`
+   (it forwards to the show on Buzzsprout; never use `pod.prompt.ac`, which
+   lapsed with prompt.ac); RSS
    `https://feeds.buzzsprout.com/2628235.rss`.
 
 4. **Light the papers listing** — deploy the PDF + regen the site index so the

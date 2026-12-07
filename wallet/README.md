@@ -20,7 +20,7 @@ Then load in Chrome:
 ## Two Modes
 
 ### 1. Integrated (Logged-in Users)
-Users logged into prompt.ac get wallet functionality built-in:
+Users logged into aesthetic.computer get wallet functionality built-in:
 - Encrypted keys stored server-side tied to their account
 - No extension needed
 - Seamless keeps minting, buying, selling

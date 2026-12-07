@@ -60,7 +60,7 @@ speaker analysis for visuals, a BPM clock, MIDI in, reverb and glitch sends.
 **Menu Band** ([`slab/menuband/`](../slab/menuband/)) is the same keyboard as
 a macOS menu-bar app: CoreAudio + CoreMIDI, GM instruments, metronome, tape
 deck. [On the Mac App Store](https://apps.apple.com/us/app/menu-band/id6767311903)
-since July 2026; full build at prompt.ac/menuband.
+since July 2026; full build at menuband.app.
 
 ## 2 · Record
 

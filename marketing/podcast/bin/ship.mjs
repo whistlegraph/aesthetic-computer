@@ -155,7 +155,7 @@ console.log(`  papers pdf ${b}  ${pdf}${b === 200 ? "" : "  (deploy the papers s
 
 // ── finish ───────────────────────────────────────────────────────────────
 console.log(`\n\x1b[32m✓ ${slug} shipped\x1b[0m — episode is live on ${flags.has("--cdn-only") || buzzsproutQueued ? "the CDN" : "Buzzsprout + CDN"}.${buzzsproutQueued ? " Buzzsprout upload is queued." : ""}`);
-console.log(`  Subscribe/verify: https://feeds.buzzsprout.com/2628235.rss  ·  https://pod.prompt.ac`);
+console.log(`  Subscribe/verify: https://feeds.buzzsprout.com/2628235.rss  ·  https://podcast.aesthetic.computer`);
 if (b !== 200 || !flags.has("--papers")) {
   console.log(`\n  Finish the papers listing (lights the "podcast" link on the essay):`);
   if (!flags.has("--papers")) console.log(`    node bin/ship.mjs ${slug} --papers      # (or) papers deploy+index`);

@@ -53,7 +53,7 @@ const MONGODB_CONNECTION_STRING = process.env.MONGODB_CONNECTION_STRING;
 - **ID**: `23b63744-649f-4274-add5-d1b439984e51`
 - **URL**: https://feed.aesthetic.computer/api/v1/channels/23b63744-649f-4274-add5-d1b439984e51
 - **Title**: KidLisp
-- **Curator**: prompt.ac
+- **Curator**: aesthetic.computer
 
 ### Current Playlists (as of October 6, 2025)
 - **f60493a2-9e69-4e6b-837e-76047f48438c** - Top 100 as of Monday, October 6, 2025

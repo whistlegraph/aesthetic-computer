@@ -7,7 +7,7 @@ the review log. Written 2026-05-29 against v1.4.1 (build 141) as a plan; kept
 since as the standing account of what Apple has said back.
 
 The App Store build ships as a **reduced, sandboxed subset** of the
-direct-download version. The full version stays at prompt.ac/menuband.
+direct-download version. The full version stays at menuband.app.
 
 ---
 

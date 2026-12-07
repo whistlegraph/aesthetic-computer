@@ -56,7 +56,7 @@ menubar draws as a scannable code on the session's prompt rock.
 A signed-in session owns its code channel by name — `<handle>/<slug>` — and
 `/run` accepts a push to it only from that handle's token. Ownership is the
 token, not the secrecy of the name, so the channel's name can be the piece's
-public address: `prompt.ac/@handle/slug` is what the rock shows, from the moment
+public address: `aesthetic.computer/@handle/slug` is what the rock shows, from the moment
 the session opens until after it closes. Signed out there is nothing published
 and no channel to own, so the code falls back to the opaque `~<channel>` route.
 

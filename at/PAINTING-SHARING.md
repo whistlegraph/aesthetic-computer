@@ -22,7 +22,7 @@ node share-latest-painting.mjs @jeffrey --message "Amazing artwork! 🎨"
 **Features:**
 - ✅ Fetches latest painting from user's gallery
 - ✅ Downloads and uploads image as Bluesky blob
-- ✅ Includes proper AC URL: `https://prompt.ac/@handle/painting/{slug}`
+- ✅ Includes proper AC URL: `https://aesthetic.computer/@handle/painting/{slug}`
 - ✅ Preview mode for testing
 - ✅ Custom message support
 
@@ -55,7 +55,7 @@ All posts follow this format:
 ```
 New painting by @{handle} 🎨✨
 
-https://prompt.ac/@{handle}/painting/{slug}
+https://aesthetic.computer/@{handle}/painting/{slug}
 
 [embedded image]
 ```
@@ -78,7 +78,7 @@ $ node bulk-share-paintings.mjs 10
 
 [1/10] 🎨 Posting painting by @fifi
     Slug: 2025.10.09.09.51.18.882
-    URL: https://prompt.ac/@fifi/painting/2025.10.09.09.51.18.882
+    URL: https://aesthetic.computer/@fifi/painting/2025.10.09.09.51.18.882
     ✅ Downloaded 29692 bytes
     ✅ Uploaded to Bluesky
     ✅ Posted! https://bsky.app/profile/aesthetic.computer/post/3m2rrdqdk722z

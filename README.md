@@ -37,4 +37,4 @@ signup and guestbook prototypes, and Nelamesh Scope, for the
 
 ## Identity
 
-Built by [@jeffrey](https://prompt.ac/@jeffrey) — `did:plc:k3k3wknzkcnekbnyde4dbatz`
+Built by [@jeffrey](https://aesthetic.computer/@jeffrey) — `did:plc:k3k3wknzkcnekbnyde4dbatz`

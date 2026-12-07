@@ -2,7 +2,7 @@
 
 ## Overview
 Tezos wallet for aesthetic.computer "keeps" (NFTs). Two deployment modes:
-1. **Integrated** - For logged-in prompt.ac users (server-stored encrypted keys)
+1. **Integrated** - For logged-in aesthetic.computer users (server-stored encrypted keys)
 2. **Extension** - Chrome extension for standalone/cross-dApp use
 
 ## Quick Build
@@ -27,7 +27,7 @@ Extension Mode:
   popup.js <--message--> background.js (has keys) <--taquito--> Tezos RPC
 
 Integrated Mode:
-  prompt.ac <--decrypt--> client-side keys <--taquito--> Tezos RPC
+  aesthetic.computer <--decrypt--> client-side keys <--taquito--> Tezos RPC
                 ↑
         encrypted keys from server (user account)
 ```

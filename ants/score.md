@@ -12,7 +12,7 @@ Runtime note:
 
 ## Current Tasks
 
-> **The Queen ([@jeffrey](https://prompt.ac/@jeffrey)) maintains this list. Agents pick from it.**
+> **The Queen ([@jeffrey](https://aesthetic.computer/@jeffrey)) maintains this list. Agents pick from it.**
 
 ### Agent Memory Logging (automatic — @jeffrey's sessions)
 

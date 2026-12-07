@@ -21,7 +21,7 @@ Two brands, one funnel: **@whistlegraph** (established audience) feeds **@aesthe
 | **@aesthetic.computer** | TikTok | primary growth target (391 fo · 2026-07-03) | ⚠️ OAuth app exists (silo); posting still manual |
 | **Aesthetic Dot Computer** | YouTube | primary growth target (4 subs · 70 views) | ✅ **full** — `yt.mjs` (upload/edit/thumb/delete) |
 | **@aesthetic.computer** | Bluesky | changelog + paintings feed (81 fo) | ✅ **full** — `at/cli.mjs post` (link facets) + `x` MCP |
-| **AC Readings** | Podcast (pod.prompt.ac) | essay audio → Spotify/Apple/YT | ✅ publish via Buzzsprout API (`reading` skill) |
+| **AC Readings** | Podcast (podcast.aesthetic.computer) | essay audio → Spotify/Apple/YT | ✅ publish via Buzzsprout API (`reading` skill) |
 | **@oskiewar** | Instagram | game posts itself (3 reels/day staged; 2 fo · 2026-08-09) | ✅ **full** — xbox/live/marketing/reel.mjs --publish --live; vault/oskiewar/instagram.env |
 | @whistlegraph | Instagram | established funnel source | 🟡 official Reel app staged — `whistlegraph-ig.mjs`; separate Meta app/token still needs provisioning |
 | @whistlegraph | TikTok | established funnel source (2.6M fo · 99M likes) | ⚠️ download/analyze only (`toolchain/whistlegraph/`) |
