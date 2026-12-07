@@ -139,6 +139,8 @@ function paint($) {
   button('reset', 'Reset', x, y, stacked ? w : 43);
   if (stacked) y += 32;
   button('save', supporter === true ? 'Save colors' : supporter === false ? 'Support monthly' : 'Check support', stacked ? x : x + 49, y, stacked ? w : w - 49);
+  // A newcomer sent here from signup needs a way on that is not the paywall.
+  if (supportSource === 'signup') { y += 32; button('continue', 'Continue', x, y, w); }
   handleScrollMax = max(0, y + handleScroll + 34 - screen.height);
   ink(15, 15, 20).box(0, 0, screen.width, 32, 'fill');
   button('music', handleMusic ? 'Music on' : 'Music off', screen.width - 80, 5, 72);
@@ -162,6 +164,7 @@ function act($) {
     tap();
     if (id === 'music') send?.({ type: 'onboarding:audio', content: { action: 'toggle' } });
     if (id === 'reset') { colors = defaultColors.map(c => ({ ...c })); help.repeat(); }
+    if (id === 'continue') { jump('laklok'); return; }
     if (id === 'save') {
       if (supporter === null) { void checkSupport(net, help); return; }
       if (supporter === false) {
