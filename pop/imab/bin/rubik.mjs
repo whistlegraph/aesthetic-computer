@@ -198,6 +198,26 @@ const enforce = (st, bar, home) => {
     if (st.grid.kick.filter((x) => x).length >= 3) break;
     if (!st.grid.kick[s] && !st.grid.kick[s - 1] && !st.grid.kick[s + 1]) st.grid.kick[s] = v;
   }
+  // THE KICK'S GRAMMAR (@jeffrey 2026-12-06: "some of the kicks around 0:39 feel too
+  // polyrhythmic, arhythmic … work on the intellectual aspect of the percussion … make sure
+  // it vibes"). A twist could leave the whole row one sixteenth late (bars 17-18: kicks on
+  // the "e" of 2, 3 and 4, each a flam against the beat it just missed). So the puzzle is
+  // still free, but the kick only stands where a drummer's foot goes:
+  //   · on a beat, an "&" or an "a" (the pickup into the next beat)
+  //   · on an "e" only as the second of a double (a kick on the beat before it), and never
+  //     straight after the backbeat — otherwise it moves on to the "&", or goes
+  //   · never three sixteenths running
+  //   · the bar's second half always has its foot down: beat 3, its push or its "&"
+  if (!kickPinned(bar)) {
+    const k = st.grid.kick;
+    for (const s of [1, 5, 9, 13]) {
+      if (!k[s] || (k[s - 1] && s !== 5 && s !== 13)) continue;
+      if (!k[s + 1]) k[s + 1] = k[s];
+      k[s] = 0;
+    }
+    for (let s = 1; s < STEPS - 1; s++) if (k[s - 1] && k[s] && k[s + 1]) k[s] = 0;
+    if (!k[7] && !k[8] && !k[10]) k[8] = home.grid.kick[8] || home.grid.kick[0] || 1;
+  }
   for (const [r, cap] of Object.entries(CAP)) {
     const cells = st.grid[r].map((v, s) => [v, s]).filter(([v]) => v);
     if (cells.length <= cap) continue;

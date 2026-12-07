@@ -289,8 +289,41 @@ const smp = (y) => {
 // towards the end")
 const BEDROOM_FROM = 92, BEDROOM_KEEP = new Set(["keys", "vox", "halo", "toy", "rock", "egg"]);   // egg: the hand shaker plays the bedroom out   // the toy piano and the rock kit play into the bedroom
 const outOfBedroom = (buf, t) => REVEAL && t >= BEDROOM_FROM * (4 * 60 / 124) - 0.02 && !BEDROOM_KEEP.has(busName.get(buf)) && !/^(harm|room|ad)/.test(busName.get(buf));
+// THE LAST VERSE ARRIVES IN TURNS (@jeffrey 2026-12-06: "tone down the orchestration on the
+// opening bars of that last verse so it sounds a bit r&b smooth for a bar or two until it
+// jumps back to the extreme … all the instruments arrive staggered"; --no-smooth-verse is
+// the old wall). From the room choir's downbeat (bar 84) it is him, the choir, the piano a
+// little under, the bass and sub, and a soft kick and backbeat. Then, in beats from that
+// downbeat: the ride at 6 (smooth eighths, below), the kit to full and the left guitar at 8,
+// the right guitar at 10, the acid line, the bells and mallets and every texture at 12 —
+// bar 87 is the wall again.   [arrives at beat, level until then]
+const SMOOTH = REVEAL && !process.argv.includes("--no-pop") && !process.argv.includes("--no-smooth-verse");
+const ARRIVALS = [[/^(hat|open|shakl|shakr|brush)$/, 6, 0], [/^(kick|back)$/, 8, 0.6], [/^keys$/, 8, 0.75], [/^(rock|crash|click|gun|stamp|clank|gtrL)$/, 8, 0],
+  [/^gtrR$/, 10, 0], [/^(acid|glock|xylo|bell|ding|harp|horn|rail|toy|stab|stabecho|wash|wash2|mach|egg|glitchL|glitchR|bubL|bubR|fishL|fishR|heal|spokes|fan|cards|mat|air|osc)$/, 12, 0]];
+// THE CALL IS A BREAK (@jeffrey 2026-12-06: "lets see if we can resolve all that percussion
+// better maybe by making that section more drum n bass, after the first verse while they
+// are talking"; --no-dnb gives the puzzle, the cymbals and the word toms back). Bars 16-23
+// had three ideas at once — the twisted kit, a cymbal solo and toms on his syllables. Now
+// it is one drummer playing a breakbeat on the record's own grid (see dnbBar).
+const DNB = REVEAL && !process.argv.includes("--no-pop") && !process.argv.includes("--no-dnb");
+const CYMBALS = !DNB && REVEAL && !process.argv.includes("--no-pop") && !process.argv.includes("--no-cymbals") && !process.argv.includes("--no-word-drums");
+let arriveBypass = false;
+const arrivingName = (name, t) => {
+  if (!SMOOTH || arriveBypass) return 1;
+  const b = (t - 84 * (4 * 60 / 124)) / (60 / 124);
+  if (b < -0.02 || b >= 12) return 1;
+  for (const [re, at, lvl] of ARRIVALS) if (re.test(name)) return b < at - 0.02 ? lvl : 1;
+  return 1;
+};
+const arriving = (buf, t) => arrivingName(busName.get(buf), t);
+// a kick's press on the rest of the band follows the kick: while it is still arriving
+// (60% through the first two bars of the last verse) it presses 60% as hard. @jeffrey
+// 2026-12-06, "at 1:33-34 i hear a pop in the 'aaaaa'": the full press with a soft kick
+// cut the held harmonies with nothing to cover it.
+const duckDepth = (t) => DUCK_DEPTH * arrivingName("kick", t);
 const put = (buf, y, t, g) => {
   if (outOfBedroom(buf, t)) return;
+  g *= arriving(buf, t); if (!g) return;
   if (!JS) { if (y && y.length) SCORE.push(`put ${busName.get(buf)} ${smp(y)} ${t} ${g}`); return; }
   const a = Math.floor(t * SR); if (a < 0 || a >= NT) return;
   const z = Math.min(NT, a + y.length);
@@ -300,6 +333,7 @@ const put = (buf, y, t, g) => {
 // fadeOut samples before lim (0 = no fade); plays min(length, lim) samples
 const putf = (buf, y, t, g, fadeIn, lim, fadeOut) => {
   if (outOfBedroom(buf, t)) return;
+  g *= arriving(buf, t); if (!g) return;
   if (!JS) { if (y && y.length) SCORE.push(`putf ${busName.get(buf)} ${smp(y)} ${t} ${g} ${fadeIn} ${lim} ${fadeOut}`); return; }
   const a = Math.floor(t * SR);
   for (let j = 0; j < y.length && j < lim && a + j < NT; j++) {
@@ -459,7 +493,7 @@ if (BACH) {
 const duck = new Float32Array(JS ? NT : 1).fill(1);
 // --bach pumps harder ("could use more side chaining", @jeffrey 2026-12-01): a deeper press, a slower exhale
 const DUCK_DEPTH = BACH ? 0.85 : 0.72, DUCK_TAU = BACH ? 0.2 : 0.16;
-if (!JS) { for (let b = 0; b < BARS * 4; b++) if (!inBreak(Math.floor(b / 4)) && !QUIET("kick", Math.floor(b / 4))) SCORE.push(`duck ${b * BEAT} ${DUCK_DEPTH} ${DUCK_TAU}`); }
+if (!JS) { for (let b = 0; b < BARS * 4; b++) if (!inBreak(Math.floor(b / 4)) && !QUIET("kick", Math.floor(b / 4))) SCORE.push(`duck ${b * BEAT} ${duckDepth(b * BEAT).toFixed(3)} ${DUCK_TAU}`); }
 else {
   // THE PUMP is a feature: deep press, slow exhale — the bed breathes
   // against the kick the whole record
@@ -908,21 +942,84 @@ if (REVEAL) {
       const y = readF32(resolve(ROOT, h.sample));
       let pk = 1e-9; for (const v of y) pk = Math.max(pk, Math.abs(v));
       const z = y.map((v) => v / pk);
-      rsmp.set(key, h.dark ? darken(z) : z);
+      // (@jeffrey 2026-12-06: "make sure hats around the last verse around 1:33 dont feel like
+      // glitchy pops"): a third of the cymbal bus's energy sat under 300 Hz — stick thump and
+      // the room under the ride — so each sparse hit read as a pop. The cymbals lose it.
+      rsmp.set(key, h.dark ? darken(z) : POP && (h.bus === "hat" || h.bus === "open") ? thin(z) : z);
     }
     return rsmp.get(key);
   };
+  const thin = (z) => { const k = 1 - Math.exp(-2 * Math.PI * 450 / SR), o = new Float32Array(z.length); let l1 = 0, l2 = 0; for (let i = 0; i < z.length; i++) { l1 += k * (z[i] - l1); const v = z[i] - l1; l2 += k * (v - l2); o[i] = v - l2; } return o; };
   let hits = 0;
+  // …and through the last verse's first four bars the twisted hat row gives way to a ride
+  // played smooth: straight eighths from the third beat of bar 85, the beats a little
+  // stronger, growing to bar 88 where the puzzle takes the cymbals back
+  if (SMOOTH) {
+    arriveBypass = true;
+    for (let e = 0, t0 = T(85) + 2 * BEAT; t0 + e * BEAT / 2 < T(88) - 0.01; e++) {
+      const t = t0 + e * BEAT / 2, y = rload({ sample: `pop/gundrum/assets/rockkit/rock-ride-bow-v2-0${1 + (e % 2)}.wav`, bus: "hat" });
+      putf(hatBuf, y, t + 0.004, (e % 2 ? 0.2 : 0.3) * (0.6 + 0.4 * e / 20), 0, Math.round(0.6 * SR), Math.round(0.05 * SR));
+    }
+    arriveBypass = false;
+  }
   // the break's roll: bar 75 in sixteenths, quiet to everyone, into the finale
   if (REVEAL) for (let k = 0; k < 16; k++) {
     const y = clap({ force: Math.round((0.3 + 0.9 * (k / 15) ** 1.5) * 20) / 20, hands: 2 + 2 * k, seed: 750 + k });
     putf(RBUS.clap ?? backBuf, y, T(75) + k * BEAT / 4, 0.8 + 0.4 * (k / 15), 0, y.length, Math.round(0.03 * SR));
   }
+  // dnbBar: a two-step break in sixteenths. The snare never leaves 2 and 4 and the kick
+  // never leaves 1, so the count is always there; what moves is the second kick — on the
+  // "&" of 3, where the sub already plays — with a pickup kick on odd bars, ghost snares
+  // dragging into the backbeats, and closed hats on every sixteenth, the eighths leaning.
+  // Every fourth bar turns round (a doubled kick, the ghosts crowding in), and the eighth
+  // bar rolls the snare up into chorus 1.
+  const dnbBar = (bar) => {
+    const k = bar - 16, turn = k % 4 === 3, last = bar === 23, RKP = "pop/gundrum/assets/rockkit/rock-", RLP = "pop/imab/samples/real/";
+    // (@jeffrey 2026-12-06: "not be SOOOO extreme of a shift"): the first bar is a hinge —
+    // the four on the floor carries on under the break's snare and hats, no ghosts yet, the
+    // hats at two thirds — and the ghosts come in light through the second
+    const KICK = k === 0 ? [0, 4, 8, 12] : last ? [0, 10] : turn ? [0, 2, 10, 11] : k % 2 ? [0, 3, 10] : [0, 10];
+    const GHOST = k === 0 ? [] : last ? [7] : turn ? [7, 9, 14, 15] : k % 2 ? [7, 14] : [7, 15];
+    const lift = k === 0 ? 0.65 : k === 1 ? 0.8 : 0.85 + 0.15 * k / 7;
+    for (let s16 = 0; s16 < 16; s16++) {
+      const t = T(bar) + s16 * BEAT / 4, dv = dyn(bar, s16 / 4, "drums");
+      putf(hatBuf, rload({ sample: `${RLP}hat-closed.wav`, bus: "hat" }), t, (s16 % 4 === 0 ? 0.3 : s16 % 2 === 0 ? 0.24 : 0.13) * lift, 0, Math.round(0.09 * SR), Math.round(0.03 * SR));
+      if (s16 === 6 && k % 2 === 0) putf(openBuf, rload({ sample: `${RLP}hat-open.wav`, bus: "open" }), t, 0.26 * lift, 0, Math.round(0.2 * SR), Math.round(0.04 * SR));
+      if (KICK.includes(s16)) {
+        const g = s16 === 0 ? 1 : 0.85;
+        putf(kickBuf, rload({ sample: `${RLP}kick.wav` }), t, 0.95 * g * dv, 0, Math.round(0.4 * SR), Math.round(0.03 * SR));
+        put(kickBuf, thump, t, 0.8 * g);
+        if (BANG) put(kickBuf, BANG, t, 0.65 * g);
+        if (!JS) SCORE.push(`duck ${t.toFixed(4)} ${duckDepth(t).toFixed(3)} ${DUCK_TAU}`);
+      }
+      if (last && s16 >= 8) { putf(backBuf, rload({ sample: `${RLP}snare.wav`, dark: true }), t, (0.35 + 0.1 * (s16 - 8)) * dv, 0, Math.round(0.2 * SR), Math.round(0.03 * SR)); continue; }
+      if (s16 === 4 || s16 === 12) putf(backBuf, rload({ sample: `${RLP}snare.wav`, dark: true }), t + 0.012 * BEAT, 1.25 * dv * lift, 0, Math.round(0.32 * SR), Math.round(0.03 * SR));
+      else if (GHOST.includes(s16)) putf(backBuf, rload({ sample: `${RKP}snare-ghost-0${1 + (s16 % 3)}.wav`, dark: true }), t, 0.3 * lift, 0, Math.round(0.18 * SR), Math.round(0.03 * SR));
+    }
+  };
+  // THE DJ'S PULSE (@jeffrey 2026-12-06: "draw a rhythmic bpm throughline through the whole
+  // track so we can ensure it's highly DJ'able"; --no-pulse takes it out). The record opened
+  // on twelve bars of piano and ended on six with almost no low end on the beat, so there
+  // was nothing to beatmatch on the way in or out. Now a felt kick — a G1 sine with a soft
+  // knock, no click — sits on every beat of the intro, growing from barely there to just
+  // under the drop's kick, and on every beat of the bedroom from bar 94, falling away to
+  // the end. It plays under the hammering, not over it.
+  if (REVEAL && !process.argv.includes("--no-pulse")) {
+    const n = Math.round(0.32 * SR), heart = new Float32Array(n);
+    for (let j = 0; j < n; j++) { const t = j / SR; heart[j] = Math.sin(2 * Math.PI * (49 * t + 0.6 * (1 - Math.exp(-t / 0.012)))) * Math.min(1, t / 0.006) * Math.exp(-t / 0.11); }
+    const INTRO = [100, 101, 102, 103, 0, 1, 2, 3, 4, 5, 6, 7];
+    INTRO.forEach((bar, i) => { for (let b = 0; b < 4; b++) put(bar >= 100 ? rockBuf : kickBuf, heart,   /* bars 100-103 sit past the bedroom gate on the score's clock: only kept buses pass */ T(bar) + b * BEAT, (0.22 + 0.33 * ((i + b / 4) / 12) ** 1.3) * (b % 2 ? 0.85 : 1)); });
+    for (let bar = 94; bar < 98; bar++) for (let b = 0; b < 4; b++) put(rockBuf, heart, T(bar) + b * BEAT, 0.5 * Math.max(0.15, 1 - (bar - 94 + b / 4) / 4.5) * (b % 2 ? 0.85 : 1));
+    console.log("pulse: a felt kick on every beat of the intro and the bedroom");
+  }
   for (let bar = 8; bar < BEDROOM_FROM; bar++) {        // the bedroom has no drums
+    if (DNB && bar >= 16 && bar < 24) { dnbBar(bar); continue; }
     for (const h of rubikBar(bar, { backbeat: arc(bar) >= 0.3 })) {
       const t = T(bar) + h.beat * BEAT;
       const buf = h.bus === "shakl" ? (Math.round(h.beat * 4) % 2 ? shakL : shakR) : RBUS[h.bus];
       if (!buf) continue;
+      if (SMOOTH && bar >= 84 && bar < 88 && (h.bus === "hat" || h.bus === "open")) continue;   // the smooth ride has these bars
+      if (CYMBALS && bar >= 16 && bar < 20 && (h.bus === "hat" || h.bus === "open" || h.bus === "shakl")) continue;   // the cymbal solo has these
       const dv = dyn(bar, h.beat, "drums");
       if (REVEAL && /clap/.test(h.sample || "")) {
         // the clap is simulated (clapsim.mjs): how hard from the dynamics, how many people
@@ -957,7 +1054,7 @@ if (REVEAL) {
       if (h.voice === "kick") {
         put(kickBuf, thump, t, 0.85 * h.gain);
         if (BANG) put(kickBuf, BANG, t, 0.7 * h.gain);
-        if (!JS) SCORE.push(`duck ${t.toFixed(4)} ${DUCK_DEPTH} ${DUCK_TAU}`);
+        if (!JS) SCORE.push(`duck ${t.toFixed(4)} ${duckDepth(t).toFixed(3)} ${DUCK_TAU}`);
       }
       hits++;
     }
@@ -1233,7 +1330,7 @@ if (REVEAL) {
       let said = 0;
       tune.forEach(([t, nm], k) => {
         const at = pass0 + t;
-        if (at < T(19) - 0.05 || at >= T(24) - 0.1) return;
+        if (at < T(DNB ? 22 : 19) - 0.05 || at >= T(24) - 0.1) return;   // DNB: the toms only speak in the last two bars, as the fill
         const lowC = nm === "C3", ghost = nm[0] === "D";
         const smp = ghost ? alt("snare-v2-01", "snare-v2-02") : lowC ? alt("tom-floor-v2-01", "tom-floor-v2-02") : alt("tom-high-v2-01", "tom-high-v2-02");
         const grow = 0.55 + 0.45 * (at - T(19)) / (T(24) - T(19)), g = (ghost ? 0.3 : lowC ? 0.62 : 0.55) * grow;
@@ -1242,6 +1339,29 @@ if (REVEAL) {
         said++;
       });
       console.log(`word drums: ${said} of his syllables played on the toms, bars 19-23`);
+      // THE CYMBALS DANCE ROUND HIM (@jeffrey 2026-12-06: "can we do like a cymbal solo there,
+      // to dance around the lyrics", then of a first cut that filled each gap with its own
+      // figure: "a bit arhythmic"; --no-cymbals takes it out). Bars 16-19, before the toms
+      // take his syllables. Now it is one steady hand: the ride on every eighth, dead on the
+      // grid, the beats stronger — and it simply lifts off wherever he sings a note, so the
+      // pulse never changes, only who has it. The bell marks the last eighth before each of
+      // his notes, an open hat answers on the "&" of 4, and a splash opens it. The puzzle's
+      // own hats and shakers sit these four bars out (they were twisted against it).
+      if (CYMBALS) {
+        const E8 = BEAT / 2, onsets = tune.map(([t]) => pass0 + t), free = [];
+        for (let k = 0; k < 4 * 8; k++) { const ts = T(16) + k * E8; free.push(!onsets.some((o) => ts > o - 0.09 && ts < o + 0.13)); }
+        let rung = 0;
+        put(crashBuf, rk("crash-b-01"), T(16) + E8, 0.3);
+        for (let k = 1; k < free.length; k++) {
+          if (!free[k]) continue;
+          const ts = T(16) + k * E8, onBeat = k % 2 === 0, grow = 0.75 + 0.25 * k / 31;
+          if (k % 8 === 7) putf(openBuf, rk(k % 16 === 7 ? "hat-open-01" : "hat-open-02"), ts, 0.3 * grow, 0, Math.round(0.22 * SR), Math.round(0.04 * SR));
+          else if (!free[k + 1] && k + 1 < free.length) put(openBuf, rk(k % 4 < 2 ? "ride-bell-01" : "ride-bell-02"), ts, 0.3 * grow);
+          else put(hatBuf, rk(onBeat ? "ride-bow-v2-01" : "ride-bow-v2-02"), ts, (onBeat ? 0.32 : 0.22) * grow);
+          rung++;
+        }
+        console.log(`cymbals: ${rung} hits round his notes, bars 16-19`);
+      }
     }
   }
   // THE HARMONICA (@jeffrey 2026-12-04: "some harmonica sampled and pitched to be accurate
@@ -1327,7 +1447,7 @@ if (REVEAL) {
     // (@jeffrey 2026-12-04: "the church bells are a bit loud … could be pitched higher … or
     // mixed around with the vocals on those parts more"): the ring an octave up, on C4 out of
     // the bottom of his range, ~4 dB down (NDG), and the bus ducks under his voice (voxDuck)
-    const rate = 261.63 / 170.5 * (POP ? 2 ** (10 / 1200) : 1), NDG = 0.6;   // POP: the study read the ring 10 cents under C
+    const rate = 261.63 / 170.5 * (POP ? 2 ** (10 / 1200) : 1), NDG = POP && !process.argv.includes("--quiet-bells") ? 0.85 : 0.6;   /* (@jeffrey 2026-12-06: "the hammering when it turns to church bells, can we highlight that more": +3 dB, and bar 31 hammers on, below) */   // POP: the study read the ring 10 cents under C
     const vary = (y, from, secs, r) => { const n = Math.round(secs * SR), o = Math.round(from * SR), z = new Float32Array(n); for (let j = 0; j < n; j++) { const x = o + j * r, i0 = Math.floor(x); z[j] = (y[i0] ?? 0) + ((y[i0 + 1] ?? 0) - (y[i0] ?? 0)) * (x - i0); } return z; };
     const strike = 14.74;
     const ring = vary(big, strike, 2 * BAR, rate);
@@ -1336,6 +1456,13 @@ if (REVEAL) {
     for (let k = 0; k < 8; k++) {
       const chop = vary(big, strike, BEAT / 2 * 0.9, rate * 0.97 ** k);
       putf(k % 2 ? ndR : ndL, chop, T(30) + k * BEAT / 2, (0.75 - 0.04 * k) * NDG, 0, chop.length, Math.round(0.02 * SR));
+    }
+    // …and the bell keeps hammering: through the first three beats of bar 31 the strike in
+    // sixteenths, climbing back up from where the eighths sank to and growing, side to side,
+    // into the great bell backwards
+    if (POP && !process.argv.includes("--quiet-bells")) for (let k = 0; k < 12; k++) {
+      const chop = vary(big, strike, BEAT / 4 * 0.9, rate * 0.97 ** (7 - 7 * k / 11));
+      putf(k % 2 ? ndL : ndR, chop, T(31) + k * BEAT / 4, (0.4 + 0.035 * k) * NDG, 0, chop.length, Math.round(0.015 * SR));
     }
     const peal = vary(all, 3.2, 3 * BAR, rate);
     for (let i = 0; i < peal.length; i++) peal[i] *= Math.sin(Math.PI * i / peal.length) ** 1.5;
@@ -1455,6 +1582,32 @@ if (REVEAL) {
     const sv = MACH.servo(0.35, 180, 460); putf(machBuf, sv, T(6) + 3 * BEAT + 0.1, 0.9, 0, sv.length, 0);
     const b1 = MACH.beep(1568, 0.07), b2 = MACH.beep(2093, 0.11);
     putf(machBuf, b1, T(7) - 0.42, 1, 0, b1.length, 0); putf(machBuf, b2, T(7) - 0.31, 1, 0, b2.length, 0);
+    // THE LAST BEEP ECHOES (@jeffrey 2026-12-06: "can the last beep before the first drop have
+    // some reverb / computer beeep beeep beeeop echo … like some doppler"): its echoes go out in
+    // dotted eighths, left, right, each lower (moving away: a doppler fall more each time, and
+    // gliding down as it sounds), longer, darker and quieter, the last bending down nine
+    // semitones ("beeeop"); all in a hall that is gone by the drop. --no-beep-echo: dry
+    if (POP && !process.argv.includes("--no-beep-echo")) {
+      const t0 = T(7) - 0.31, d = 3 * BEAT / 4, end = T(8) - 0.12, sum = new Float32Array(Math.round((end - t0 + 0.6) * SR));
+      const glideBeep = (f0, f1, sec, dark) => { const n = Math.round(sec * SR), y = new Float32Array(n), a = 1 - Math.exp(-2 * Math.PI * dark / SR); let ph = 0, lp = 0;
+        for (let i = 0; i < n; i++) { const f = f0 * (f1 / f0) ** ((i / n) ** 1.5); ph += f / SR; lp += a * (Math.tanh(3 * Math.sin(2 * Math.PI * ph)) - lp); y[i] = lp * Math.min(1, i / 48, (n - i) / 240) * 0.07; }
+        return y; };
+      for (let i = 0; i < b2.length; i++) sum[i] += b2[i];
+      let k = 1;
+      for (; t0 + k * d < end; k++) {
+        const last = t0 + (k + 1) * d >= end, f0 = 2093 * 2 ** (-1.2 * k / 12), f1 = f0 * 2 ** ((last ? -9 : -1.5) / 12);
+        const y = glideBeep(f0, f1, 0.11 + 0.05 * k + (last ? 0.15 : 0), 7000 / k), g = 0.75 ** (k - 1), o = Math.round(k * d * SR);   // (the first as loud as the beep: at 0.8·0.62^k they sat 6-24 dB under it, unheard in the march)
+        putf(k % 2 ? glitchL : glitchR, y, t0 + k * d, g, 0, y.length, Math.round(0.03 * SR));
+        for (let i = 0; i < y.length && o + i < sum.length; i++) sum[o + i] += g * y[i];
+      }
+      const gone = Math.round((T(8) + 0.05 - t0) * SR), fall = Math.round(0.25 * SR);
+      for (const [hb, spread] of [[cathL, 0], [cathR, 23]]) {
+        const w = hall(sum, { room: 0.9, damp: 0.35, tail: 1.6, spread });
+        for (let i = gone - fall; i < w.length; i++) w[i] *= i < gone ? (gone - i) / fall : 0;   // gone by the drop
+        putf(hb, w, t0, 0.55, 0, Math.min(w.length, gone), 0);
+      }
+      console.log(`beep: the last boot beep echoes ${k - 1} times, falling away, into a hall gone by the drop`);
+    }
   };
   // THE OSCILLATOR (@jeffrey 2026-12-04: "at 0:17 can we start up a sine wave oscillator,
   // so people kind of are like OHHH it's techno"): at bar 5 a sine powers up — from 28 Hz,
@@ -1471,7 +1624,9 @@ if (REVEAL) {
       const target = 440 * 2 ** ((root + up - 69) / 12);
       const f = t < BAR ? 28 * (target / 28) ** Math.min(1, t / BAR) ** 2 : target;
       ph += f / SR;
-      const gate = t < BAR ? 1 : Math.exp(-u / (0.55 - 0.3 * x)) * Math.min(1, u / 0.02);
+      // (the held tone hands over to the first pulse without a gap: cut to zero on the bar line
+      // and risen again in 2 ms it was a click, @jeffrey 2026-12-06 "little clicks i dont like")
+      const gate = t < BAR ? 1 : Math.max(Math.exp(-u / (0.55 - 0.3 * x)) * Math.min(1, u / 0.02), t < BAR + S16 ? Math.exp(-((t - BAR) / S16) / 0.08) : 0);
       const drive = 1 + 3 * x;
       y[i] = Math.tanh(drive * Math.sin(2 * Math.PI * ph)) / Math.tanh(drive) * gate * Math.min(1, t / (0.8 * BAR)) * (0.5 + 0.5 * x);
     }
@@ -1487,7 +1642,7 @@ if (REVEAL) {
         const target = 440 * 2 ** (((ROOT[chord(bar)] ?? 45) + 12 - 69) / 12);
         const f = t < BAR ? 56 * (target / 56) ** Math.min(1, t / BAR) ** 2 : target;
         ph2 += f / SR;
-        const gate = t < BAR ? 1 : (k % 2 ? 1 : 0.35) * Math.exp(-u / 0.4) * Math.min(1, u / 0.02);
+        const gate = t < BAR ? 1 : Math.max((k % 2 ? 1 : 0.35) * Math.exp(-u / 0.4) * Math.min(1, u / 0.02), t < BAR + S16 ? Math.exp(-((t - BAR) / S16) / 0.08) : 0);
         z[i] = Math.sin(2 * Math.PI * ph2) * gate * Math.min(1, t / (0.8 * BAR)) * (0.35 + 0.45 * x);
       }
       putf(oscBuf, z, u0, 0.4, 0, m, Math.round(0.004 * SR));
@@ -1540,7 +1695,7 @@ if (REVEAL) {
       const t = T(bar) + b * BEAT, g = bar === door && b === 0 ? 1.15 : 1;
       put(kickBuf, thump, t, 0.9 * g);
       if (BANG) put(kickBuf, BANG, t, 0.8 * g);
-      if (!JS) SCORE.push(`duck ${t.toFixed(4)} ${DUCK_DEPTH} ${DUCK_TAU}`);
+      if (!JS) SCORE.push(`duck ${t.toFixed(4)} ${duckDepth(t).toFixed(3)} ${DUCK_TAU}`);
     }
   }
   console.log(`rubik: ${hits} hits over bars 8–95 · e.g. ${describeBar(17)}`);
@@ -2143,6 +2298,25 @@ if (BACH) {
     const ch = chord(bar >= 100 ? bar - 100 : bar), phrase = bar % 8, sec = SEC(bar), verse = sec.startsWith("verse");
     const t0 = T(bar), loud = verse ? 0.7 : sec === "finale" ? 1 : 0.85;
     if (REVEAL) {
+      // THE SYNTH IN THE BREAKBEAT (@jeffrey 2026-12-06: "the dnb is cool but maybe the piano
+      // hammering there should go synth instead of piano, or be like more melodic, dance
+      // around the percs", then: "that new melody is cool for the bridge but it should still
+      // blend more with the piano hammering"; --no-dnb-synth is the plain upright). Bars 16-23
+      // the upright keeps hammering, lighter and below G4, and the melody is its top voice:
+      // each riff note is struck on the piano and doubled by a soft sine-triangle synth, so it
+      // rises out of the hammering rather than sitting on it. The riff plays in the break's
+      // holes — never the kick's 1 or the snare's 2 and 4. Bar A climbs the chord and flares
+      // up an octave on its "a" of 3 (his "flap-PING" leap); bar B answers falling. It grows
+      // over the eight bars, and the last climbs into chorus 1 and holds its top note.
+      let dnbRiff = null;
+      if (DNB && bar >= 16 && bar < 24 && !process.argv.includes("--no-dnb-synth")) {
+        const k = bar - 16, ar = [toneNear(67, ch)];
+        while (ar.length < 8) ar.push(toneNear(ar[ar.length - 1] + 1, ch));
+        const A = [[2, 1, 0.35], [3, 2, 0.35], [6, 3, 0.6], [8, 2, 0.35], [9, 3, 0.35], [11, 5, 0.75], [14, 4, 0.5]];
+        const B = [[2, 4, 0.35], [3, 3, 0.35], [6, 2, 0.6], [8, 1, 0.75], [11, 0, 0.35], [14, 1, 0.35], [15, 2, 0.35]];
+        const LAST = [[2, 1, 0.3], [3, 2, 0.3], [5, 3, 0.3], [6, 4, 0.3], [7, 5, 0.3], [8, 7, 3.5]];
+        dnbRiff = { floor: ar[0], lift: 0.75 + 0.25 * k / 7, notes: (bar === 23 ? LAST : k % 2 ? B : A).map(([s16, i, len]) => [s16, ar[i], len]) };
+      }
       // THE HAMMERED UPRIGHT, all the way through (@jeffrey 2026-12-04: "i love the
       // hammering", "keep the piano throughout", the opening shouldn't be "so
       // cacophonous", and the hammering can "sidechain / dip the vocals to give them
@@ -2249,6 +2423,16 @@ if (BACH) {
           }
         }
         continue;
+      }
+      if (dnbRiff) {
+        // the hammering under the melody: eighths, lighter, and nothing at or above the riff's floor
+        voicing = voicing.filter((m) => m < dnbRiff.floor); steps = E8;
+        const hv = vel; vel = (b) => 0.62 * hv(b);
+        for (const [s16, m, len] of dnbRiff.notes) {
+          const at = t0 + s16 * S16, v = (s16 % 4 === 2 ? 1 : 0.85) * dnbRiff.lift * (len > 1 ? 0.75 : 1);
+          play(at, m, Math.max(len, 0.5), 0.95 * v);
+          put(keysBuf, waveNote(m, len, 0.9, 0.75), at + 0.003, 0.24 * v);
+        }
       }
       if (bar === 8 || bar === 76) [r - 24, ...top, toneNear(r + 28, ch)].forEach((m, j) => play(t0 + 0.004 * j, m, 3, 1.2));   // the drop
       if (bar === 95) {                           // the last bar: one soft chord, then C left to ring
@@ -3065,8 +3249,22 @@ if (STORY) {
           // being tweaked by prutti again"): the two butters of the break sag as they sound — a
           // tape slowed by hand, the first down a minor sixth by its end, the second an octave
           if (POP && door === 76 && !process.argv.includes("--no-drag")) {
-            const st = i ? 12 : 8, y = [];
-            for (let q = 0, j = 0; q < lead.length - 1; j++) { const i0 = Math.floor(q), f = q - i0; y.push(lead[i0] * (1 - f) + lead[i0 + 1] * f); q += 2 ** (-st * Math.min(1, j / lead.length) ** 1.3 / 12); }
+            // TWO DIFFERENT HANDS (@jeffrey 2026-12-06: "more elaborate, not just the same one
+            // twice", then of a first cut with notches, dropouts and a platter stop: "toooo
+            // crazy … id rather it sound a bit like me more, higher pitched"). So they stay his
+            // voice and they lean up, not down: the first lifts to the chord tone above and
+            // settles back onto its note; the second starts on its note and rides up to the
+            // chord tone above (a fifth at most) and stays there. --plain-drag is the old pair
+            // (both sagging, a minor sixth and an octave).
+            const L = lead.length, y = [], PLAIN = process.argv.includes("--plain-drag");
+            const up1 = Math.min(7, toneUp(m + 1, ch) - m);
+            const semis = (x) => PLAIN ? -(i ? 12 : 8) * Math.min(1, x) ** 1.3
+              : !i ? up1 * Math.sin(Math.PI * Math.min(1, x / 0.9)) ** 2
+              : up1 * Math.min(1, x / 0.7) ** 1.3;
+            for (let q = 0, j = 0; q < L - 1 && j < 1.7 * L; j++) {
+              const i0 = Math.floor(q), f = q - i0;
+              y.push(lead[i0] * (1 - f) + lead[i0 + 1] * f); q += 2 ** (semis(j / L) / 12);
+            }
             const dl = Float32Array.from(y);
             putf(voxStem, pump(dl, at), at, 0.85 + 0.05 * i, Math.round(0.004 * SR), dl.length, Math.round(0.1 * SR));
           } else
@@ -3145,6 +3343,24 @@ if (STORY) {
       const ad = spawnSync("node", [resolve(HERE, "adlibs.mjs")], { encoding: "utf8" });
       if (ad.status !== 0) throw new Error(`adlibs.mjs failed: ${ad.stderr}`);
       const AD = JSON.parse(ad.stdout), E8 = BEAT;
+      // FIA IS THE LITTLE GIRL (@jeffrey 2026-12-06: "can [her] voice sound a bit less default
+      // eleven labs … or read me the lines and ill have fia say them … cut it up and
+      // aesthetivox her"). Fia read the script (Desktop: "is it going to start again.m4a",
+      // "kat vox.m4a"); each take is trimmed, high-passed, lightly denoised and levelled into
+      // ~/.cache/ac/imab/fia/ (Whisper checked every clip whole), and replaces the ElevenLabs
+      // girl wherever it exists. The chain after is the same: up 4.2 semitones into a child,
+      // her syllables snapped and placed by syllablevox, then the call line. She read "and
+      // around" three ways; --fia-around 1|2|3 picks (3, the big one, by default). --no-fia
+      // gives the ElevenLabs girl back. Her recordings stay out of the repo.
+      if (!process.argv.includes("--no-fia")) {
+        const FIA = resolve(process.env.HOME, ".cache/ac/imab/fia"), pick = process.argv.includes("--fia-around") ? process.argv[process.argv.indexOf("--fia-around") + 1] : "3";
+        let n = 0;
+        for (const [id, f] of [["askF", "askF"], ["yaaa", "yaaa"], ["aroundK", `around${pick}`], ["squeal", "squeal"], ["works", "works"], ["yaK", "yaK"]]) {
+          const path = resolve(FIA, `${f}.wav`);
+          if (existsSync(path)) { AD[id] = path; n++; }
+        }
+        if (n) console.log(`fia: ${n} of the little girl's lines are Fia's own (around take ${pick})`);
+      }
       // talky, not sung (@jeffrey 2026-12-04: "less singy more talky"): the takes as spoken,
       // slowed to 0.88 so they don't rush; the sung version is --sung-call
       const TALKY = !process.argv.includes("--sung-call");   // a beat a syllable: "not spoken so fast"
@@ -3152,6 +3368,41 @@ if (STORY) {
       // (@jeffrey 2026-12-04, after hearing it: "i like it better before the intro conversation"):
       // the intro talk is off; --intro-talk brings it back. The machine still boots in the intro
       const INTRO_TALK = process.argv.includes("--intro-talk");
+      // WRITTEN FLOWS (@jeffrey 2026-12-06: "did we nicely percussion time the syllables of
+      // these adlibs … so they work musically as well as they did before … maybe they can even
+      // be better now"). On the grid was not yet musical: the stressed syllables fell where the
+      // flow put them, the notes were random jumps, and Prutti and Fia sang "and around and
+      // around we go" at once in two rhythms. So her question, her cheer and "and around" are
+      // written out: each syllable on a 16th chosen for it (the stressed ones on beats, "is it"
+      // and "and a" as pickups, "yaaa" on the snare), each note the chord tone nearest a line
+      // drawn for it; and Prutti sings "and around" WITH her, the same syllables on the same
+      // 16ths, under her. Each cut belongs to one take (her clips in fia/, his line as voiced);
+      // a take that does not cut to it is placed as before. --no-flow places them all as before.
+      const S16f = BEAT / 4, CHT = { C: [0, 4, 7], F: [5, 9, 0], G: [7, 11, 2], Am: [9, 0, 4], Dm: [2, 5, 9] };
+      const nearTone = (m, t) => { const pcs = CHT[chord(Math.floor(t / BAR + 1e-6))] ?? CHT.C; for (let d = 0; d < 12; d++) for (const x of [m - d, m + d]) if (pcs.includes(((x % 12) + 12) % 12)) return x; return m; };
+      // a melody as steps through the chord (0: its first tone at or above base, 1 the next …),
+      // so every syllable moves (nearest tones to a drawn line collapsed into repeats)
+      const chordStep = (base, k, t) => { const pcs = CHT[chord(Math.floor(t / BAR + 1e-6))] ?? CHT.C, is = (x) => pcs.includes(((x % 12) + 12) % 12);
+        let x = base; while (!is(x)) x++;
+        for (let n = 0; n < Math.abs(k); n++) { x += Math.sign(k); while (!is(x)) x += Math.sign(k); }
+        return x; };
+      const NN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+      // …but a syllable pulled far from where it was sung loses its consonants (written notes
+      // turned her "we go" into "me too"), so by default each syllable goes to the chord tone
+      // nearest its own pitch (pcs: her own sing-song, in the bar's chord); steps writes notes
+      const flowOf = (bar, slots, steps, base, sylls, hold, own = false, arp = "") => {
+        const chs = slots.map((s) => chord(Math.floor((T(bar) + s * S16f) / BAR + 1e-6)));
+        const midis = steps ? slots.map((s, i) => chordStep(base, steps[i], T(bar) + s * S16f)) : null;
+        return { at: T(bar) + slots[0] * S16f, slots: slots.map((s) => s - slots[0]), midis, pcs: own ? null : chs.map((c) => (CHT[c] ?? CHT.C).join(".")).join("|"), sylls, hold, arp,
+          tag: `bar ${bar}, ${midis ? midis.map((m) => NN[m % 12] + (Math.floor(m / 12) - 1)).join(" ") : own ? "her own pitch" : `each syllable to the nearest tone of ${[...new Set(chs)].join(" / ")}`}` };
+      };
+      // her second ROUND runs up its chord and back (D5 G5 B5 G5 D5, a 16th each; --no-arp: one
+      // note): run down (D5 B4 G4 B4 D5) it led "we go" in as "me now" (Whisper, 2026-12-06)
+      const AROUND = [6, 7, 8, 12, 14, 16, 22, 24];   // and a ROUND · and · a ROUND · we GO (16ths from bar 74; GO on beat 3 of 75, after "two more times")
+      // HER LEVEL (@jeffrey 2026-12-06: "maybe the adlibs from her are a bit too loud? … compared to
+      // pruttis"): measured in the mix, her question sat 3 dB over his answer, her cheer 2.5-6 dB
+      // over his lines near it, and her "and around" 2.4 dB over his in the duet. Now her
+      // question and cheer are at his level, and in the duet she sits ~1.5 dB under him.
       const LINES = [
         // he asks on the left, in his own register; he answers himself on the right an octave
         // down, each half on its own beat
@@ -3163,15 +3414,23 @@ if (STORY) {
         INTRO_TALK && { take: AD.bootF, bus: adR, intro: true, seed: 45, floor: 140, g: 0.85, fade: 0.06, notes: [["G4", 2]], vox: true, grid: 0.5, jumps: "0,4,7,12,16" },
         process.argv.includes("--now") && { take: AD.now,   /* (@jeffrey 2026-12-05: "the 'now!' in the start maybe can go away too") */ bus: adR, endAt: T(8) - 0.12, snap: false, seed: 31, floor: 140, g: 0.9, fade: 0.03, notes: [["G4", 2]], beep: true, vox: true, grid: 0.25, jumps: "12" },
         process.argv.includes("--eek") && { take: AD.squeal, child: true,   /* (@jeffrey 2026-12-04: "leave out the eeek") */ bus: adL, slot: T(16) - 0.1, seed: 7, floor: 140, g: 0.8, fade: 0.08, notes: [["G4", 2]], vox: true, grid: 0.25, jumps: "12,7,12,4,0" },
-        { take: AD.askF, child: true, bus: adL, slot: T(16) + 3 * BEAT, grid: 0.25, seed: 3, floor: 140, g: 0.75, vox: true, jumps: "0,4,7,2,9,-3,12,5", fade: 0.04, notes: [["G4", 2]] },
-        { take: AD.takF, bus: adL, endAt: T(24) - 0.1, snap: false, seed: 37, floor: 140, g: 0.85, fade: 0.04, notes: [["G4", 2]], vox: true, grid: 0.25, jumps: "0,7,12,4,9" },
+        { take: AD.askF, child: true, bus: adL, slot: T(16) + 3 * BEAT, grid: 0.25, seed: 3, floor: 140, g: 0.53, vox: true, jumps: "0,4,7,2,9,-3,12,5", fade: 0.04, notes: [["G4", 2]],
+          // is it GO-ing to START a GAIN, PRUT-ti? — GO-ing on the downbeat of 17, START and PRUT on its snares, ti rising
+          ...(AD.askF.endsWith("/fia/askF.wav") ? { flow: flowOf(17, [-2, -1, 0, 2, 4, 7, 8, 12, 14], null, 0, "0.31,0.45,0.69,0.96,1.50,1.62,2.03,2.39", 3) } : {}) },
+        // her "yaaaaa!" cheers him back in, ending as his "i'm" starts; Prutti's "tak, smukke
+        // blomst!" moves up to finish just ahead of it (--no-yaaa puts it back on the door)
+        AD.yaaa && !process.argv.includes("--no-yaaa") && { take: AD.yaaa, child: true, bus: adR, endAt: T(24) + LEAD_IN - 0.03, snap: false, seed: 53, floor: 140, g: 0.57, fade: 0.06, notes: [["G4", 2]], vox: true, grid: 0.25,
+          // Fia's cheer keeps its own rise, set on the nearest note (sung on one note it was
+          // heard as "meow"; her own contour is heard as "yeah!")
+          ...(AD.yaaa.includes("/fia/") ? { jumps: "0", keep: 1, flow: flowOf(23, [4], null, 0, "", 0, true) } : { jumps: "0,4,7,12" }) },   // (on the snare, beat 2 of 23; its own pitch — snapped to B4 it was heard as "wow")
+        { take: AD.takF, bus: adL, endAt: AD.yaaa && !process.argv.includes("--no-yaaa") ? T(24) - 2.5 * BEAT : T(24) - 0.1, snap: false, seed: 37, floor: 140, g: 0.85, fade: 0.04, notes: [["G4", 2]], vox: true, grid: 0.25, jumps: "0,7,12,4,9" },
         { take: AD.yesF, bus: adR, slot: T(18), grid: 0.25, seed: 6, floor: 70, g: POP ? 1.25 : 0.85 /* (@jeffrey 2026-12-05: "a little too quiet") */, vox: true, shift: -12, jumps: "0,7,-5,12,4,-7,9,2,-3,5", fade: 0.1, dial: true, notes: [["D4", 2]] },
-        { take: AD.rev, bus: adL, slot: T(72) + BEAT, grid: 0.25, seed: 19, floor: 140, g: 0.8, vox: true, jumps: "0,2,4,7,9,12,14,16", fade: 0.05, notes: [["G4", 2]], rev: true },
+        { take: AD.rev, bus: adL, slot: T(72) /* "two more times" runs 4 s: from the break's downbeat it ends as "and around" begins */, grid: 0.25, seed: 19, floor: 140, g: 0.8, vox: true, jumps: "0,2,4,7,9,12,14,16", fade: 0.05, notes: [["G4", 2]], rev: true },
         { take: AD.planet, bus: adL, slot: T(80) + 2 * BEAT,   /* done before the big "room" */ grid: 0.25, seed: 23, floor: 140, g: 0.85, vox: true, jumps: "0,4,7,12,9,7,12,16", fade: 0.06, notes: [["G4", 2]] },
         { take: AD.go, bus: adL, endAt: T(84) - 0.04, grid: 0.25, seed: 33, floor: 140, g: 0.9, vox: true, jumps: "0,7,12,7,12,16", fade: 0.03, notes: [["G4", 2]] },   // "go go go!" in the stop before the last pass
         { take: AD.loop, bus: adR, slot: T(84) + 2 * BEAT, grid: 0.25, seed: 29, floor: 140, g: 0.85, vox: true, jumps: "0,7,4,12,7,9,12,16", fade: 0.05, notes: [["G4", 2]] },
-        { take: AD.around, bus: adR, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: POP ? 1.25 : 0.85,   /* (@jeffrey 2026-12-05: "they should both be saying and around and around we go"): measured 6-10 dB under his held fly, her the lower — both up, her the more */ vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] },
-        { take: AD.aroundK, child: true, bus: adL, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: POP ? 1.35 : 0.75, vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] },   // and her with him
+        { take: AD.around, bus: adR, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: POP ? 1.25 : 0.85,   /* (@jeffrey 2026-12-05: "they should both be saying and around and around we go"): measured 6-10 dB under his held fly, her the lower — both up, her the more */ vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] , flow: flowOf(74, AROUND, null, 0, "0.17,0.45,1.39,1.59,1.84,2.53,2.87", 4) },
+        { take: AD.aroundK, child: true, bus: adL, endAt: T(76) - 0.04, grid: 0.25, seed: 21, floor: 140, g: POP ? 0.85 : 0.75, vox: true, jumps: "0,4,7,12,7,4,9,12", fade: 0.05, notes: [["G4", 2]] , ...(AD.aroundK.endsWith("/fia/around3.wav") ? { flow: flowOf(74, AROUND, null, 0, "0.31,0.48,1.26,1.69,1.85,2.42,2.61", 3, false, process.argv.includes("--no-arp") ? "" : "5:0,1,2,1,0") } : {}) },   // and her with him
         // …and at the very end, in the bedroom, Laura again, won over (@jeffrey: "adlibs in
         // the end like 'wow, i really gotta try that one'")
         { take: AD.end, bus: adL, at: T(95) + 2 * BEAT, seed: 11, floor: 140, g: 0.28, vox: true, fade: 0.3, notes: [["E4", 2], ["G4", 1], ["A4", 2], ["C5", 1], ["B4", 1], ["A4", 1], ["G4", 2]] },
@@ -3188,23 +3447,52 @@ if (STORY) {
       const heard = (e) => (e < EXT ? T(100) + e : T(0) + (e - EXT));
       for (const L of LINES.filter(Boolean)) {
         const spec = L.notes.map(([n, e]) => `${n}:${(e * E8).toFixed(3)}`).join(",");
-        const key = createHash("sha1").update(JSON.stringify([L.take, spec, L.seed, L.floor, TALKY ? "talk-voip" : "sung-voip", L.vox ? readFileSync(resolve(HERE, "syllablevox.py"), "utf8") : 0, L.shift ?? 0, L.jumps ?? "", L.grid ?? 0.5, "swing", L.child ? "child4" : 0])).digest("hex").slice(0, 10) + "w";   // w: the warm line
+        // a take with its words beside it (Fia's: fia/<line>-words.json, from Whisper) is cut
+        // into syllables at her word starts too, not only at loudness dips, and is not
+        // silence-trimmed first (her clips are trimmed already, and the word times are theirs)
+        const wordsOf = L.take.replace(/\.wav$/, "-words.json"), bounds = L.vox && wordsOf !== L.take && existsSync(wordsOf)
+          ? ((w) => (Array.isArray(w) ? w : w.words)).call(null, JSON.parse(readFileSync(wordsOf, "utf8"))).filter((w) => /[a-z]/i.test(w.text)).slice(1).map((w) => (w.fromMs / 1000).toFixed(3)).join(",") : "";
+        // and each syllable's attack, not its first breath, lands on the 16th (--onset: the file
+        // then starts 60 ms before its first 16th, so it is placed 60 ms early, below), a child
+        // never sings over A5 (--top 81), and the phone line keeps her start and drops its lost
+        // packet only inside a held vowel (--placed) — every word of hers checked in, every
+        // word heard out (Whisper, 2026-12-06)
+        // Then (@jeffrey: "a little bit of pops in them", "the kat vox needs to be more excited /
+        // in the rhythm"): her syllables fade at their pauses over her own room tone (--fades),
+        // run as a steady flow on the grid (--tight), keep 60% of her own lilt, and she is raised
+        // 5.5 semitones, not 4.2 — at 4.2 the tight flow lost "around" and "we go"; at 5.5 every
+        // word is heard and no click is left (Whisper and a click scan, 2026-12-06)
+        const kidSemis = bounds ? "5.5" : "4.2";
+        const voxArgs = [...(L.child ? ["--ceil", "1100"] : []), ...(bounds ? ["--dip", "2.5", "--bounds", bounds, "--onset", "--fades", "--tight", ...(L.child ? ["--top", "81"] : [])] : []), ...(L.keep != null ? ["--keep", String(L.keep)] : bounds ? ["--keep", "0.6"] : [])];
+        // its written flow (WRITTEN FLOWS, above): the cut, rhythm, notes and last length; it
+        // brings its own attack timing and fades, and its phone line keeps the start
+        const flowArgs = L.flow && L.vox && !process.argv.includes("--no-flow") ? ["--sylls", L.flow.sylls, "--slots", L.flow.slots.join(","), ...(L.flow.midis ? ["--midis", L.flow.midis.join(",")] : L.flow.pcs ? ["--pcs", L.flow.pcs] : []), ...(L.child ? [] : ["--low", "52"]), ...(L.flow.arp ? ["--arp", L.flow.arp] : []), "--hold", String(L.flow.hold ?? 0), ...(voxArgs.includes("--onset") ? [] : ["--onset", "--fades"])] : [];
+        const key = createHash("sha1").update(JSON.stringify([L.take, spec, L.seed, L.floor, TALKY ? "talk-voip" : "sung-voip", L.vox ? readFileSync(resolve(HERE, "syllablevox.py"), "utf8") : 0, L.shift ?? 0, L.jumps ?? "", L.grid ?? 0.5, "swing", L.child ? "child4" : 0, voxArgs, bounds ? "placed" : 0, kidSemis, flowArgs])).digest("hex").slice(0, 10) + "w";   // w: the warm line
         const sung = `${WORK}/adlib-${key}-sung.wav`, call = `${WORK}/adlib-${key}-call.wav`;
         if (!existsSync(call)) {
           const src = `${WORK}/adlib-${key}-src.wav`;
-          sh("ffmpeg", ["-y", "-v", "error", "-i", L.take, "-af", "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse", "-ac", "1", "-ar", String(SR), src]);
+          sh("ffmpeg", ["-y", "-v", "error", "-i", L.take, ...(bounds ? [] : ["-af", "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse"]), "-ac", "1", "-ar", String(SR), src]);
           // his little girl: the whole voice up ~4 semitones, formants with it (a smaller throat)
-          if (L.child) { const kid = src.replace("-src.wav", "-kid.wav"); if (sh("rubberband", ["-q", "-3", "-p", "4.2", src, kid]).status !== 0) throw new Error("rubberband could not make the child voice"); renameSync(kid, src); }
+          if (L.child) { const kid = src.replace("-src.wav", "-kid.wav"); if (sh("rubberband", ["-q", "-3", "-p", kidSemis, src, kid]).status !== 0) throw new Error("rubberband could not make the child voice"); renameSync(kid, src); }
           // PRUTTI, VOXED (@jeffrey 2026-12-04: "vox up prutti's voice a bit, pitch it around … not
           // just straight up eleven labs output … adjust / place each syllable … grok the
           // utterances"): bin/syllablevox.py finds his syllables, snaps each to a note and
           // jumps it around, and lays them on the eighth-note grid
-          if (L.vox) { if (sh(PY, [resolve(HERE, "syllablevox.py"), src, sung, "--seed", String(L.seed), "--root", "60", "--grid", String(L.grid ?? 0.5), "--shift", String(L.shift ?? 0), "--swing", "0", ...(L.jumps ? ["--jumps", L.jumps] : [])]).status !== 0) throw new Error("syllablevox failed"); }
+          if (L.vox) {
+            const vox = (extra) => sh(PY, [resolve(HERE, "syllablevox.py"), src, sung, "--seed", String(L.seed), "--root", "60", "--grid", String(L.grid ?? 0.5), "--shift", String(L.shift ?? 0), "--swing", "0", ...(L.jumps ? ["--jumps", L.jumps] : []), ...voxArgs, ...extra]);
+            let r = vox(flowArgs);
+            if (r.status === 3 && flowArgs.length) {   // this take does not cut to its written flow
+              console.log(`call: ${L.take.split("/").pop()} does not cut to its written flow; placed as before`);
+              writeFileSync(`${call}.noflow`, ""); r = vox([]);
+            }
+            if (r.status !== 0) throw new Error("syllablevox failed");
+          }
           else if (TALKY) { if (sh("rubberband", ["-q", "-3", "-T", "0.88", src, sung]).status !== 0) throw new Error("rubberband could not slow the call"); }
           else if (sh(PY, [SINGER, src, sung, "--notes", spec, "--f0-floor", String(L.floor), "--f0-ceil", "900", "--vibrato-cents", "18", "--formant-db", "0", "--release-ms", "180"]).status !== 0) throw new Error("aesthetivox could not sing the call");
-          if (sh(PY, [CALL, sung, call, "--seed", String(L.seed)]).status !== 0) throw new Error("phonecall.py failed");
+          if (sh(PY, [CALL, sung, call, "--seed", String(L.seed), ...(bounds || (flowArgs.length && !existsSync(`${call}.noflow`)) ? ["--placed"] : [])]).status !== 0) throw new Error("phonecall.py failed");
         }
-        const y = readF32(call);
+        let y = readF32(call);
+        const flowed = flowArgs.length > 0 && !existsSync(`${call}.noflow`);
         // the answer follows the question at once and is done before the first butter
         // (@jeffrey: "between the butters, or like not overlap, or like come sooner")
         let at = L.at;
@@ -3222,6 +3510,13 @@ if (STORY) {
           at = askEnd + 0.15 + (L.lag ?? 0);
           const firstButter = T(20) + BEAT - 0.12;
           if (at + y.length / SR > firstButter) at = Math.max(askEnd - 0.4 + (L.lag ?? 0), firstButter - y.length / SR);
+        }
+        if (bounds && L.snap !== false) at -= 0.06;   // its first attack is 60 ms in (--onset)
+        if (flowed) console.log(`call: ${L.take.split("/").pop()} sung to its written flow at ${(L.flow.at).toFixed(3)} s, ${L.flow.tag} (${call.split("/").pop()})`);
+        if (flowed) {   // its first syllable's attack on its written 16th; and done by its end, if it has one
+          at = L.flow.at - 0.06;
+          if (L.endAt != null && at + y.length / SR > L.endAt) y = y.subarray(0, Math.max(0, Math.round((L.endAt - at) * SR)));
+          if (L.slot != null) chainEnd = at + y.length / SR;
         }
         if (L.take === AD.ask) askEnd = at + y.length / SR;
         console.log(`call: ${L.take.split("/").pop().split("-")[0]} at ${at.toFixed(2)} s for ${(y.length / SR).toFixed(2)} s`);
@@ -3418,15 +3713,24 @@ if (STORY) {
           y[i] = w * (0.55 + 0.45 * Math.sin(2 * Math.PI * tph)) * (0.04 + 0.5 * x ** 2) * Math.min(1, (n - i) / (0.004 * SR));
         }
         putf(railBuf, y, T(75), 0.8, Math.round(0.01 * SR), n, 0);
-        const m = Math.round(0.9 * SR), z = new Float32Array(m);
-        let zp = 0, sub = 0, seed = 7;
+        // THE BOOM WIGGLES (@jeffrey 2026-12-06: "on the 1:14 drop booooom can we have some
+        // wiggle there, at the tail of the decay some pitching wiggles"; --no-wiggle is the
+        // straight one): it lands on G1 dead straight, then from a quarter second in its pitch
+        // starts to wobble — wider (to ±2 semitones) and faster (5 → 9 Hz) as it dies — and it
+        // rings 0.7 s longer so the wobble has a tail to be heard in, an octave partial over
+        // it so small speakers get the wiggle too
+        const WIG = POP && !process.argv.includes("--no-wiggle");
+        const m = Math.round((WIG ? 1.6 : 0.9) * SR), z = new Float32Array(m);
+        let zp = 0, sub = 0, seed = 7, wp = 0;
         for (let i = 0; i < m; i++) {
           const t = i / SR;
           seed = (seed * 1103515245 + 12345) & 0x7fffffff;
           const noise = (seed / 0x7fffffff - 0.5) * Math.exp(-t / 0.03);
           zp += 3000 * Math.exp(-t / 0.05) / SR + (POP ? 49 : 50) / SR;
-          sub += (POP ? 49 : 45) / SR;   // POP: the boom on G1 (45 Hz sat between F and F#)
-          z[i] = 0.8 * noise + 0.6 * Math.sin(2 * Math.PI * zp) * Math.exp(-t / 0.12) + 0.9 * Math.sin(2 * Math.PI * sub) * Math.exp(-t / 0.35) * Math.min(1, t / 0.003);
+          const wx = WIG ? Math.max(0, Math.min(1, (t - 0.25) / 1.0)) : 0;
+          wp += (5 + 4 * wx) / SR;
+          sub += (POP ? 49 : 45) * 2 ** (2 * wx ** 0.7 * Math.sin(2 * Math.PI * wp) / 12) / SR;   // POP: the boom on G1 (45 Hz sat between F and F#)
+          z[i] = 0.8 * noise + 0.6 * Math.sin(2 * Math.PI * zp) * Math.exp(-t / 0.12) + (0.9 * Math.sin(2 * Math.PI * sub) + (WIG ? 0.22 * wx * Math.sin(4 * Math.PI * sub) : 0)) * Math.exp(-t / (WIG ? 0.35 + 0.2 * wx : 0.35)) * Math.min(1, t / 0.003);
         }
         putf(railBuf, z, T(76), 0.9, 0, m, Math.round(0.05 * SR));
       }
@@ -3623,6 +3927,31 @@ if (STORY) {
             return out;
           };
           const m = name === "hey-steps" ? (POP && !process.argv.includes("--no-knobs") ? knobs(closeUp(z)) : closeUp(z)) : ring(z, Math.max(wet, 0.1));   // dry: no hall on his sentence
+          // HE-HE-HE-HEY (@jeffrey 2026-12-06: "can the 'hey guys' after the fix while prutti is
+          // fixing be like glitchy like he-he-he-hey guys … wildin' out percussive choppy there
+          // glitching"): three hits of his "he" on the sixteenths before his "hey" — each 80 ms,
+          // struck and gone in ~30 ms like a drum, coming up from crushed and low (5 bits, held
+          // 4 samples, three semitones flat) to clean and in tune, as he boots; and his "hey guys"
+          // itself chopped in thirty-seconds (a quarter of each off). --no-hey-stutter: as before
+          const STUTTER = name === "hey-steps" && POP && !process.argv.includes("--no-hey-stutter");
+          let heyOn = 0, stutterAt = [];
+          if (STUTTER) {
+            let pk = 0; for (const v of m) pk = Math.max(pk, Math.abs(v));
+            const w = Math.round(0.005 * SR); let acc = 0;
+            for (let i = 0; i < m.length; i++) { acc += m[i] * m[i] - (i >= w ? m[i - w] * m[i - w] : 0); if (Math.sqrt(Math.max(0, acc) / w) > 0.25 * pk) { heyOn = Math.max(0, i - w); break; } }
+            const S16 = BEAT / 4, src = m.slice(Math.max(0, heyOn - Math.round(0.003 * SR)), heyOn + Math.round(0.08 * SR));
+            const GR = [[5, 4, -3, 0.75], [7, 2, -1.5, 0.85], [11, 1, 0, 0.95]];   // [bits, hold, semitones, gain], far to near
+            GR.forEach(([bits, hold, semi, gg], k) => {
+              const ratio = 2 ** (semi / 12), q = 2 ** bits, n = Math.floor(src.length / ratio), gr = new Float32Array(n), atk = Math.round(0.002 * SR), tau = 0.03 * SR;
+              let held = 0;
+              for (let j = 0; j < n; j++) { if (j % hold === 0) held = Math.round((src[Math.floor(j * ratio)] ?? 0) * q) / q; gr[j] = held * Math.min(1, j / atk, (n - j) / Math.round(0.004 * SR)) * Math.exp(-Math.max(0, j - atk) / tau); }
+              const t = at + heyOn / SR - (GR.length - k) * S16; stutterAt.push(t);
+              putf(heyBuf, gr, t, g * 0.9 * gg, 0, n, 0);
+            });
+            const g0 = heyOn, g1 = Math.min(m.length, heyOn + Math.round(4 * S16 * SR)), P = BEAT / 8 * SR, ed = Math.round(0.003 * SR);
+            for (let i = g0; i < g1; i++) { const ph = ((i - g0) % P) / P, onEnd = 0.75 * P; const u = ph * P; m[i] *= u < onEnd ? Math.min(1, (u + ed) / ed, (onEnd - u) / ed) : 0.05; }
+            console.log(`wake: he-he-he-hey — three stutters at ${stutterAt.map((t) => t.toFixed(2)).join(", ")} s before his "hey" at ${(at + heyOn / SR).toFixed(2)} s, "hey guys" chopped in 32nds`);
+          }
           putf(heyBuf, m, at, g * 0.9, 0, m.length, Math.round(0.4 * SR));
           if (name === "hey-steps") {
             // the machine boots back up into his sentence: relays clack in, the drive seeks, a
@@ -3634,7 +3963,8 @@ if (STORY) {
               const fu = MACH.fan(3.4, 8, 150, (u) => Math.min(1, u * 2) * (u > 0.55 ? Math.max(0.25, 1 - (u - 0.55) * 1.7) : 1)); putf(machBuf, fu, b + 0.2, 0.6, Math.round(0.1 * SR), fu.length, Math.round(0.4 * SR));
               const sv = MACH.servo(0.4, 160, 420); putf(machBuf, sv, b + 0.95, 0.9, 0, sv.length, 0);
               const p1 = MACH.beep(1568, 0.07), p2 = MACH.beep(2093, 0.11);
-              putf(machBuf, p1, at - 0.36, 1, 0, p1.length, 0); putf(machBuf, p2, at - 0.25, 1, 0, p2.length, 0); }
+              const pre = STUTTER ? (stutterAt[0] ?? at) - at : 0;   // the beeps step back ahead of his stutters
+              putf(machBuf, p1, at + pre - 0.36, 1, 0, p1.length, 0); putf(machBuf, p2, at + pre - 0.25, 1, 0, p2.length, 0); }
             // "steps" glitches out (@jeffrey 2026-12-04: "can we extend the word steeeps … steps
             // should kind of glitch out"): after he says it, its "ste-" comes back in
             // sixteenths, then thirty-seconds, each a little lower and coarser, the last few
@@ -3780,6 +4110,43 @@ if (STORY) {
         let seedF = 9;
         for (let j = 0; j < SR * 0.6; j++) { seedF = (seedF * 1103515245 + 12345) & 0x7fffffff; if (seedF % 997 < 12 * (1 - j / (SR * 0.6))) out[g0 + 14 * grain + j] = 0.25 * ((seedF & 1) ? 1 : -1); }
         putf(voxStem, out, T(bar) + vocalPickup + roomAt / SR, gain, 0, out.length, Math.round(0.05 * SR));
+        // THE FIZZ GOES FRACTAL (@jeffrey 2026-12-06: "can the first buggy fizzzzzz also have some
+        // more chorded fizz fractal fizz out"): as the grains die the fizz itself breaks apart —
+        // bursts of crushed noise rung through the bar's chord (three combs on its root, third
+        // and fifth); each generation twice as many bursts, half as long, a fifth higher,
+        // quieter and wider, packed into half the time of the one before, until it is dust.
+        // Then, the same night: "the glitches you fixed i prefer the old one … its a bit too high
+        // pitched … i wanted it lower": so it falls instead — the combs start on the chord at
+        // C3 and go a fourth lower each generation, the noise darker each time (2 kHz down to
+        // 400 Hz), and a burst never shorter than 40 ms (a short one cannot ring a low comb),
+        // so the last generations overlap into a falling buzz-roll that thins to nothing.
+        // --high-fizz: the rising one; --no-fractal-fizz: the crackle alone
+        const HIGHFIZZ = process.argv.includes("--high-fizz");
+        if (POP && !process.argv.includes("--no-fractal-fizz")) {
+          const f0t = T(bar) + vocalPickup + (roomAt + g0 + 4 * grain) / SR, D = 1.6;
+          const pcs = { C: [0, 4, 7], F: [5, 9, 0], G: [7, 11, 2], Am: [9, 0, 4], Dm: [2, 5, 9] }[chord(Math.floor(f0t / BAR))] ?? [0, 4, 7];
+          let sd = 77; const rnd = () => ((sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+          let bursts = 0;
+          for (let gen = 0; gen < 6; gen++) {
+            const w0 = D * (1 - 2 ** -gen), w1 = D * (1 - 2 ** -(gen + 1)), count = 2 ** gen, len = (w1 - w0) / count;
+            const midis = pcs.map((pc) => HIGHFIZZ ? Math.min(100, 72 + pc + 7 * gen) : Math.max(28, 48 + pc - 5 * gen));
+            const lpA = 1 - Math.exp(-2 * Math.PI * (2000 / (gen + 1)) / SR);
+            for (let c = 0; c < count; c++) {
+              const n = Math.round((HIGHFIZZ ? len * 0.8 : Math.max(len * 0.8, 0.04)) * SR); if (n < 64) continue;
+              const over = HIGHFIZZ ? 1 : Math.max(1, n / (len * SR));   // how many overlap: they share the level
+              const x = new Float32Array(n), y = new Float32Array(n), bits = 2 ** Math.max(2, 7 - gen);
+              let lp = 0;
+              for (let i = 0; i < n; i++) { const v = Math.round(rnd() * bits) / bits * Math.exp(-i / (n * 0.6)); x[i] = HIGHFIZZ ? v : (lp += lpA * (v - lp)); }
+              for (const m of midis) { const P = Math.max(2, Math.round(SR / (440 * 2 ** ((m - 69) / 12)))); const r = new Float32Array(n);
+                for (let i = 0; i < n; i++) { r[i] = x[i] + (i >= P ? 0.96 * r[i - P] : 0); y[i] += r[i]; } }
+              let pk = 0; for (const v of y) pk = Math.max(pk, Math.abs(v));
+              for (let i = 0; i < n; i++) y[i] *= (0.5 / Math.max(1e-6, pk)) * Math.min(1, i / 24, (n - i) / 96);
+              const side = (c + gen) % 2 ? glitchL : glitchR;
+              putf(side, y, f0t + w0 + c * len, 2.2 * 0.88 ** gen / Math.sqrt(over), 0, n, Math.round(0.004 * SR)); bursts++;   // (at 0.5·0.8^gen it sat 16 dB under the grains, unheard)
+            }
+          }
+          console.log(`fizzle: the fizz breaks into ${bursts} chorded bursts (${pcs.join(".")}), each generation twice as many, ${HIGHFIZZ ? "a fifth higher" : "a fourth lower and darker"}`);
+        }
         // the machine powers down under it: its whine falls, its fan winds down, a relay drops out
         { const t0 = T(bar) + vocalPickup + roomAt / SR + 0.12;
           const wd = MACH.whine(1.9, 2400, 45, (u) => (1 - u) ** 1.4), fd = MACH.fan(2.6, 140, 6, (u) => (1 - u) ** 2);
@@ -4533,7 +4900,10 @@ if (!JS) {
       // consonants (above 2 kHz) lifted further, and the band under them comes down a little:
       // [door, voice +, consonants +, band -]
       { const k2 = 1 - Math.exp(-2 * Math.PI * 2000 / SR), up = Math.round(0.1 * SR);
-        for (const [door, vg, cg, bd] of [[8, 0.5, 2.2, 0.2], [16, 0.5, 2.0, 0.2], [24, 0.45, 2.0, 0.2], [76, 0.6, 2.4, 0.25], [84, 0.4, 1.8, 0.15]]) {
+        // --words <0..1> scales the whole of it (voice, consonants, the band's dip, the ride, the
+        // opened consonants): 1 is v31, 0 leaves the passes as the mix had them (v24)
+        const WORDS = process.argv.includes("--words") ? Math.max(0, Math.min(1.5, Number(process.argv[process.argv.indexOf("--words") + 1]))) : 1;
+        for (const [door, vg, cg, bd] of [[8, 0.5, 2.2, 0.2], [16, 0.5, 2.0, 0.2], [24, 0.45, 2.0, 0.2], [76, 0.6, 2.4, 0.25], [84, 0.4, 1.8, 0.15]].map(([d, ...r]) => [d, ...r.map((v) => v * WORDS)])) {
           const ob = composed.indexOf(door); if (ob < 0) continue;
           const a = Math.max(0, Math.round(ob * barN - 0.1 * SR)), z = Math.min(st.length >> 1, Math.round((ob + 8) * barN)), l2 = [0, 0];
           // RIDDEN: measured in the source, "flapping" is sung 6-10 dB under "butterfly" and
@@ -4554,10 +4924,10 @@ if (!JS) {
           const cons = (i) => { let m = 0; for (const [f, t] of CONS) { const x = Math.min((i - (p0c + f * SR)) / ce, ((p0c + t * SR) - i) / ce); if (x > 0) m = Math.max(m, Math.min(1, x)); } return m; };
           for (let i = a; i < z; i++) {
             const g = Math.min(1, (i - a) / up, (z - i) / up) * (i >= s0 - up && i < s1 + 1.4 * bt ? Math.min(1, Math.max(0, (s0 - i) / up), Math.max(0, (i - s1 - 1.33 * bt) / up)) : 1);   // the tear has its own voice
-            for (const c of [0, 1]) { const lv = lead[2 * i + c] ?? 0; l2[c] += k2 * (lv - l2[c]); if (g > 0) { const cc = c ? ccPrev : (ccPrev = cons(i)), rr = (1 + (ride[i - a] - 1) * g) * (1 + 2.2 * cc * g); st[2 * i + c] = (st[2 * i + c] - lv) * (1 - bd * g) * (1 - 0.37 * cc * g) + lv * rr * (1 + vg * g) + cg * g * rr * (lv - l2[c]); } }
+            for (const c of [0, 1]) { const lv = lead[2 * i + c] ?? 0; l2[c] += k2 * (lv - l2[c]); if (g > 0) { const cc = c ? ccPrev : (ccPrev = WORDS * cons(i)), rr = (1 + (ride[i - a] - 1) * g * WORDS) * (1 + 2.2 * cc * g); st[2 * i + c] = (st[2 * i + c] - lv) * (1 - bd * g) * (1 - 0.37 * cc * g) + lv * rr * (1 + vg * g) + cg * g * rr * (lv - l2[c]); } }
           }
         }
-        console.log("every line: the voices up front through all five sung passes"); }
+        console.log(`every line: the voices up front through all five sung passes (--words ${WORDS})`); }
       { const b8 = composed.indexOf(8);
         if (b8 > 0) {
           // SAID TWICE ("so it doesnt get confused with [another word] … we could enforce it with
@@ -4582,6 +4952,31 @@ if (!JS) {
           }
           console.log("butterfly: the first one said up front (voice +3.5 dB, consonants lifted, band -2 dB)");
         } }
+      // THE "JUST" (@jeffrey 2026-12-06: "the first 'just' doesnt really sound like just …
+      // maybe we can work on the sung just"; --no-just leaves it). The take sings "it's just",
+      // but its "it's" is a 60 ms blip (7.60-7.75 s into the pass) and its "j" only a hiss,
+      // 15-25 dB under the band (7.75-7.89 s), right before the held G — so the held vowel
+      // arrived with no "j" on it. In every sung pass (the same take, the same place) the
+      // "it's" comes up 6 dB, the "j" 12 dB in its hiss band (above 1.5 kHz), and the band
+      // dips 5 dB under the "j" so it lands  [from s, to s, voice +, hiss +, band dip]
+      // …then, the same night: "i prefer the old just too … this one is too airy". So it is off;
+      // --just puts it back
+      if (POP && process.argv.includes("--just")) {
+        const kj = 1 - Math.exp(-2 * Math.PI * 1500 / SR), ce = Math.round(0.012 * SR), SPANS = [[7.60, 7.75, 1.0, 0.6, 0.15], [7.75, 7.89, 0.4, 3.0, 0.45]];
+        let n = 0;
+        for (const door of [8, 24, 76, 84]) {
+          const ob = composed.indexOf(door); if (ob < 0) continue;
+          const p0 = ob * barN - 0.06 * SR, l2 = [0, 0];
+          const a = Math.round(p0 + 7.5 * SR), z = Math.round(p0 + 8.0 * SR);
+          for (let i = a; i < z && i < (st.length >> 1); i++) {
+            let vg = 0, hg = 0, bd = 0;
+            for (const [f, t, v, h, d] of SPANS) { const x = Math.min((i - (p0 + f * SR)) / ce, ((p0 + t * SR) - i) / ce); if (x > 0) { const m = Math.min(1, x); vg = Math.max(vg, v * m); hg = Math.max(hg, h * m); bd = Math.max(bd, d * m); } }
+            for (const c of [0, 1]) { const lv = lead[2 * i + c] ?? 0; l2[c] += kj * (lv - l2[c]); if (vg || hg || bd) st[2 * i + c] = (st[2 * i + c] - lv) * (1 - bd) + lv * (1 + vg) + hg * (lv - l2[c]); }
+          }
+          n++;
+        }
+        console.log(`just: "it's" and the "j" brought out in ${n} passes`);
+      }
       console.log(`tear: bar 82's first two beats down a 56k line, torn a fifth apart (${(s0 / SR).toFixed(2)}-${(s1 / SR).toFixed(2)} s engine time)`);
     }
     // THE BODY (same note): measured, 1.2-6 kHz falls 7-9 dB when the guitars leave at bar 92
@@ -4625,7 +5020,36 @@ if (!JS) {
     // speeds up — tempo and pitch together, as a deck does — easing to +3% by chorus 1,
     // holding through it, and braking back to speed over the last beat of bar 31 into the
     // break. Everything after comes a little earlier; the end is padded
-    if (!process.argv.includes("--no-rpm")) {
+    // ONE TEMPO (@jeffrey 2026-12-06: "draw a rhythmic bpm throughline through the whole
+    // track so we can ensure it's highly DJ'able"): the deck's speed-up moved the tempo with
+    // the pitch — 3% fast through chorus 1 and 2.5% over the butters — so no beat grid held
+    // from one end of the record to the other. The platter still rises, but only in pitch
+    // (rubberband, a pitch map over each ride, the length kept to the sample): every bar is
+    // the same length from the first downbeat to the last. --rpm-tempo is the old deck.
+    const RPM_TEMPO = process.argv.includes("--rpm-tempo");
+    if (!RPM_TEMPO && !process.argv.includes("--no-rpm")) {
+      const b16 = composed.indexOf(16), b24 = composed.indexOf(24), b31 = composed.indexOf(31), b72 = composed.indexOf(72), b76 = composed.indexOf(76);
+      const ride = (a, z, semis, tag) => {
+        const pad = Math.round(0.25 * SR), s0 = Math.max(0, a - pad), s1 = Math.min(st.length >> 1, z + pad), seg = st.subarray(2 * s0, 2 * s1);
+        const raw = `${WORK}/rpm-${tag}.f32`, inW = `${WORK}/rpm-${tag}-in.wav`, outW = `${WORK}/rpm-${tag}-out.wav`, mapF = `${WORK}/rpm-${tag}.map`;
+        writeFileSync(raw, Buffer.from(seg.buffer, seg.byteOffset, seg.byteLength));
+        sh("ffmpeg", ["-y", "-v", "error", "-f", "f32le", "-ar", String(SR), "-ac", "2", "-i", raw, "-c:a", "pcm_f32le", inW]);
+        const lines = []; for (let f = 0; f < s1 - s0; f += 1024) lines.push(`${f} ${semis(Math.min(1, Math.max(0, (s0 + f - a) / (z - a)))).toFixed(4)}`);
+        writeFileSync(mapF, lines.join("\n") + "\n");
+        if (sh("rubberband", ["-q", "-3", "-t", "1", "--pitchmap", mapF, inW, outW]).status !== 0) throw new Error("rubberband could not ride the pitch");
+        const up = spawnSync("ffmpeg", ["-v", "error", "-i", outW, "-f", "f32le", "-ac", "2", "-ar", String(SR), "pipe:1"], { maxBuffer: 1 << 30 }).stdout;
+        const u = new Float32Array(up.buffer, up.byteOffset, up.length >> 2), n = seg.length >> 1, xf = Math.round(0.02 * SR);
+        for (let i = 0; i < n; i++) { const g = Math.min(1, Math.max(0, (i - (a - s0) + xf) / xf), Math.max(0, ((z - s0) + xf - i) / xf)); for (const c of [0, 1]) seg[2 * i + c] = seg[2 * i + c] * (1 - g) + (u[2 * i + c] ?? 0) * g; }
+      };
+      const ST3 = 12 * Math.log2(1.03), ST25 = 12 * Math.log2(1.025);
+      if (b16 > 0 && b24 > 0 && b31 > 0) {
+        const span = (b31 + 1 - b16) * barN, up = (b24 - b16) * barN / span, brake = (b31 + 0.75 - b16) * barN / span;
+        ride(Math.round(b16 * barN), Math.round((b31 + 1) * barN), (x) => x < up ? ST3 * (0.5 - 0.5 * Math.cos(Math.PI * x / up)) : x < brake ? ST3 : ST3 * (1 - (x - brake) / (1 - brake)), "a");
+      }
+      if (b72 > 0 && b76 > 0) ride(Math.round(b72 * barN), Math.round(b76 * barN), (x) => ST25 * x ** 1.5, "b");
+      console.log("rpm: the pitch rides up (+3% into chorus 1, +2.5% over the butters), the tempo holds");
+    }
+    if (RPM_TEMPO && !process.argv.includes("--no-rpm")) {
       const b16 = composed.indexOf(16), b24 = composed.indexOf(24), b31 = composed.indexOf(31);
       if (b16 > 0 && b24 > 0 && b31 > 0) {
         const n = st.length >> 1, src = st.slice(), i16 = b16 * barN, i24 = b24 * barN, iBrake = (b31 + 0.75) * barN, iEnd = (b31 + 1) * barN;
@@ -4750,6 +5174,21 @@ if (!JS) {
         console.log(`unmud: ${fc} Hz eased ${(100 * on / n).toFixed(0)}% of the time, ${most.toFixed(1)} dB at most`);
       }
     }
+    // THE AIR STAYS (@jeffrey 2026-12-06: "in the starting samples i hear some of the 'air'
+    // die out … make sure the first 10 seconds has perfect noise profile"): every sample of
+    // the opening brings its own hiss and takes it away when it ends. samples/air/intro-air.f32
+    // (bin/intro-air.py) is steady noise with the spectrum of that opening's own quiet floor;
+    // it lies under the first 10.5 s and is gone by 13 s, when the band is the air
+    { const airF = resolve(HERE, "../samples/air/intro-air.f32");
+      if (REVEAL && existsSync(airF) && !process.argv.includes("--no-air-bed")) {
+        const ab = readFileSync(airF), air = new Float32Array(ab.buffer, ab.byteOffset, ab.length >> 2);
+        const hold = 10.5 * SR, gone = 13 * SR, n = Math.min(air.length >> 1, st.length >> 1, gone);
+        // (@jeffrey 2026-12-06: "can the noise profile fade in / room noise too, in first few
+        // bars"): it comes up over the first two bars, not in 20 ms; --air-at-once for the old
+        const fin = process.argv.includes("--air-at-once") ? 0.02 * SR : 2 * BAR * SR;
+        for (let i = 0; i < n; i++) { const g = (i < fin ? 0.5 - 0.5 * Math.cos(Math.PI * i / fin) : 1) * (i < hold ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (i - hold) / (gone - hold))); st[2 * i] += g * air[2 * i]; st[2 * i + 1] += g * air[2 * i + 1]; }
+        console.log(`air: a steady floor under the first 10 seconds, coming up over the first ${(fin / SR).toFixed(1)} s`);
+      } }
     writeFileSync(`${WORK}/.hitbaker.f32`, buf);
     console.log("weeplace space: width plan applied");
   }
@@ -4778,7 +5217,8 @@ if (print.status !== 0) throw new Error("could not print the premaster");
 // ── master: the cut-wax material chain, retuned for the chart print:
 // wider highs, more excitement, 16.5k ceiling, TARGET −8.5 ────────────
 // reveal: −9 (@jeffrey 2026-12-04: "the overall volume" — the loud edge of the house law)
-const TARGET = POP ? -9.5 : REVEAL ? -10.0 : BACH ? -10.0 : LEAN ? -11.0 : -10.0;   // house master law: −10 ±1 LUFS, ≤ −2 dBTP
+const TARGET = process.argv.includes("--target") ? Number(process.argv[process.argv.indexOf("--target") + 1])   // --target -12: the streaming print (Spotify plays everything at -14; see release/distrokid/UPLOAD.md)
+  : POP ? -9.5 : REVEAL ? -10.0 : BACH ? -10.0 : LEAN ? -11.0 : -10.0;   // house master law: −10 ±1 LUFS, ≤ −2 dBTP
 // --bach: the record retuned so C is 528 Hz (C5 523.25 → 528, +14.6 cents;
 // the tempo rides up with it, 124 → 125.1)
 const MATERIAL = (BACH ? `asetrate=${Math.round(SR * 528 / (440 * 2 ** (3 / 12)))},aresample=${SR},` : "") +
@@ -4805,6 +5245,16 @@ const MATERIAL = (BACH ? `asetrate=${Math.round(SR * 528 / (440 * 2 ** (3 / 12))
 sh("ffmpeg", ["-y", "-v", "error", "-i", `${WORK}/hitbaker-premaster.wav`,
   "-filter_complex", `[0:a]${MATERIAL}[out]`, "-map", "[out]",
   "-ar", String(SR), "-c:a", "pcm_f32le", `${WORK}/hitbaker-wax.wav`]);
+// EXACTLY 125 (@jeffrey 2026-12-06, for DJs): the --bach retune (C = 528 Hz) carries the
+// tempo up with the pitch, 124 → 125.127 BPM — a number no DJ types in. The waxed print is
+// eased 0.1% slower with its pitch kept (rubberband's finer engine), so the record sits on
+// 125.000 BPM to the sample and its tuning stays C = 528. --no-exact-bpm leaves 125.127.
+if (BACH && !process.argv.includes("--no-exact-bpm")) {
+  const was = 124 * Math.round(SR * 528 / (440 * 2 ** (3 / 12))) / SR, waxT = `${WORK}/hitbaker-wax-125.wav`;
+  if (sh("rubberband", ["-q", "-3", "-T", String(125 / was), `${WORK}/hitbaker-wax.wav`, waxT]).status !== 0) throw new Error("rubberband could not set the tempo");
+  sh("ffmpeg", ["-y", "-v", "error", "-i", waxT, "-ar", String(SR), "-c:a", "pcm_f32le", `${WORK}/hitbaker-wax.wav`]);
+  console.log(`tempo: ${was.toFixed(3)} → 125.000 BPM (pitch kept)`);
+}
 
 const measure = (file) => {
   const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file,

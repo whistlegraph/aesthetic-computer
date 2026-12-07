@@ -48,7 +48,9 @@ export const ADLIBS = [
   // as the butters go round (@jeffrey 2026-12-04: "so it's like jeffrey is some kind of
   // imab machine … when butter butter happens, before the around and around we go, prutti
   // can say 'oh boy, i'm revving it more!'")
-  ["rev", PRUTTI, "[delighted, cranking a lever] oh boy... i'm revving it more!", { ...WILD, similarity_boost: 0.9 }],
+  // (@jeffrey 2026-12-06: "instead of revving it more say TWO MORE TIMES!", then "maybe he
+  // should say 'im executing it two more times!'" — the finale and the room choir are the two)
+  ["rev", PRUTTI, "[delighted, cranking a lever] oh boy... i'm executing it TWO MORE TIMES!", { ...WILD, similarity_boost: 0.9 }],
   // around 1:30, as the power chords hit (@jeffrey 2026-12-04)
   ["planet", PRUTTI, "[ecstatic, over the noise] we got the whole planetary whistlegraph graphing now! keep whistlegraphing!", { ...WILD, similarity_boost: 0.9 }],
   // as the room choir comes in (@jeffrey 2026-12-04: "prutti at 1:33 can say 'keep looping
@@ -89,6 +91,9 @@ export const ADLIBS = [
   // smukke blomst!'"): Danish in every language
   ["takF", PRUTTI, "[warm, delighted, a little teasing] tak, smukke blomst!", { ...MID, similarity_boost: 0.9 }],
   // …and she has the last word (@jeffrey 2026-12-04: "in the end she says 'ya!' and laughs")
+  // she cheers him back in (@jeffrey 2026-12-06: "can she say 'Yaaaaa!' … right before
+  // jeffrey starts again the 'i'm'")
+  ["yaaa", LAURA, "[a little girl, cheering, thrilled] yaaaaaa!", WILD],
   ["yaK", LAURA, "[a little girl, delighted] ya! [giggles happily]", WILD],
   ["end", PRUTTI, "[amazed, then decided] wow... i really gotta learn that one.", { ...MID, similarity_boost: 0.9 }],
 ]

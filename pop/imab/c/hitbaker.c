@@ -469,16 +469,26 @@ int main(int argc, char **argv) {
         else if (!strcmp(c, "wobble")) wobble(bus_of(tok[1]), !strcmp(tok[2], "amp"), D(3), D(4), D(5));
         else if (!strcmp(c, "eq")) eq(bus_of(tok[1]), tok[2], D(3), D(4), nt > 5 ? D(5) : 0.707);
         else if (!strcmp(c, "hduck")) {   // hduck <t> <depth> <tau>: one piano hammer dipping the voices
-            long at = (long)floor(D(1) * SR), win = (long)floor(0.4 * SR);
+            // The dip comes in over 6 ms (a raised cosine), not in one sample. @jeffrey
+            // 2026-12-06: "at 1:33-34 i hear a pop in the 'aaaaa'". An instant 11-22% gain
+            // step on a held harmony vowel is a click, and the piano's soft hammer does not
+            // cover it the way a kick covers its own duck.
+            long at = (long)floor(D(1) * SR), win = (long)floor(0.4 * SR), atk = (long)floor(0.006 * SR);
             double depth = D(2), tau = D(3) * SR;
-            for (long j = 0; j < win && at + j < NT; j++)
-                hduck[at + j] = (float)fmin(hduck[at + j], 1 - depth * exp(-j / tau));
+            for (long j = 0; j < win && at + j < NT; j++) {
+                double in = j < atk ? 0.5 - 0.5 * cos(M_PI * j / atk) : 1;
+                hduck[at + j] = (float)fmin(hduck[at + j], 1 - depth * in * exp(-(j < atk ? 0 : j - atk) / tau));
+            }
         }
         else if (!strcmp(c, "duck")) {   // duck <t> [depth tau]: one kick's press (default 0.72 deep, 0.16 s)
-            long at = (long)floor(D(1) * SR), win = (long)floor(0.5 * SR);
+            // in over 4 ms (a raised cosine), not one sample: a held voice pressed in a
+            // single sample clicks wherever the kick is too soft to cover it
+            long at = (long)floor(D(1) * SR), win = (long)floor(0.5 * SR), atk = (long)floor(0.004 * SR);
             double depth = nt > 2 ? D(2) : 0.72, tau = (nt > 3 ? D(3) : 0.16) * SR;
-            for (long j = 0; j < win && at + j < NT; j++)
-                duck[at + j] = (float)fmin(duck[at + j], 1 - depth * exp(-j / tau));
+            for (long j = 0; j < win && at + j < NT; j++) {
+                double in = j < atk ? 0.5 - 0.5 * cos(M_PI * j / atk) : 1;
+                duck[at + j] = (float)fmin(duck[at + j], 1 - depth * in * exp(-(j < atk ? 0 : j - atk) / tau));
+            }
         }
         else if (!strcmp(c, "stage")) {
             if (nstage >= MAXSTAGE) ac_die("too many stages", NULL);
