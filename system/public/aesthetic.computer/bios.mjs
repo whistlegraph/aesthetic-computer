@@ -16870,11 +16870,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             },
             "*",
           );
-        } else {
-          // Try to open in a new tab. The user gesture was lost crossing the
-          // worker postMessage boundary, so popup blockers may veto this.
-          // Fall back to same-tab navigation when blocked so the link always
-          // works. See disk.mjs jump() + net.web() for the out: flow.
+        } else if (window.matchMedia("(display-mode: standalone)").matches || navigator.standalone) {
+          // Preserve the installed web app's existing external link handling.
           let opened = null;
           try {
             opened = window.open(content.url, "_blank", "noopener");
@@ -16884,6 +16881,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           if (!content.preserve && (!opened || opened.closed || typeof opened.closed === "undefined")) {
             window.location.href = content.url;
           }
+        } else {
+          // A noopener popup can return null even when it succeeds. One ordinary
+          // same-tab navigation keeps the destination and Back history together.
+          const url = /^www\./i.test(content.url) ? "https://" + content.url : content.url;
+          window.location.assign(url);
         }
       } else {
         window.location.href = content.url; // Redirect in the current tab
