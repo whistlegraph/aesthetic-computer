@@ -353,63 +353,128 @@ export function createRaxServer({
     edge: 0, // (UTC ms at which the audio sent so far runs out)
   });
   radioFeeds.set('/rax-radio.mp3', radioFeeds.get('/ac-radio.mp3'));
-  // 🇩🇰 r8Dio in English (2026-12-06, @jeffrey: "live danish->translation in r8Dio … that can show in rax radio"): while a page follows its captions, the audio this
-  // process already relays goes out in nine-second slices to be translated, and the English comes back as the same subtitle lines the DJ's are. It trails the voice by
-  // about twelve seconds (a slice, then the answer). Nothing is sent while nobody reads, and no more than four hours a day.
+  // 🇩🇰 r8Dio in English (2026-12-06, @jeffrey: "live danish->translation in r8Dio … that can show in rax radio", then "so the subtitles and audio arrive on time"):
+  // the station is held back thirteen seconds here, and in that time each eight seconds of it is translated, so a line is ready before its sentence is played and is
+  // stamped with when that will be. On lith the audio is read all the time from the station's own relay on this box, so a page tuning in hears it at once; the
+  // thirteen seconds it starts on are translated when the first reader arrives. Nothing is translated while nobody reads, and no more than four hours a day.
   const translateKey = process.env.OPENAI_API_KEY;
-  if (translateKey && radioFeeds.has('/r8dio.mp3')) radioFeeds.get('/r8dio.mp3').captions = { clients: new Set(), translate: true };
-  const SLICE_MS = 9000, TRANSLATE_DAY_MS = 4 * 3600 * 1000, CUE_CHARS = 48;
+  const HOLD_MS = 13000, SLICE_MS = 8000, TRANSLATE_DAY_MS = 4 * 3600 * 1000, CUE_CHARS = 48;
+  if (translateKey && radioFeeds.has('/r8dio.mp3'))
+    Object.assign(radioFeeds.get('/r8dio.mp3'), { held: [], heardTo: 0, captions: { clients: new Set(), translate: true, recent: [], slice: null } });
   let translatedDay = '', translatedMs = 0;
-  function hearForTranslation(feed, chunk) {
-    const c = feed.captions, now = Date.now();
-    if (!c.clients.size) { c.heard = null; return; }
-    c.heard ||= { parts: [], since: now };
-    c.heard.parts.push(Buffer.from(chunk));
-    if (now - c.heard.since < SLICE_MS) return;
-    const { parts, since } = c.heard;
-    c.heard = null;
-    const day = new Date(now).toISOString().slice(0, 10);
+  // One read of a held station: every block is stamped for thirteen seconds later than it would have played, and waits here until then.
+  async function holdStation(feed) {
+    if (feed.active) return;
+    const request = feed.active = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 12000);
+    const c = feed.captions;
+    Object.assign(feed, { held: [], heardTo: 0 });
+    Object.assign(c, { recent: [], slice: null });
+    try {
+      const upstream = await fetch(feed.url, { signal: request.signal });
+      if (!upstream.ok || !upstream.body) return;
+      const encode = timedMP3Blocks();
+      for await (const data of upstream.body) {
+        if (request !== feed.active) break;
+        timeout.refresh();
+        const chunk = Buffer.from(data), packets = [...encode(chunk)], from = feed.heardTo || Date.now() + 800 + HOLD_MS;
+        for (const p of packets) {
+          const h = new DataView(p.buffer, p.byteOffset, 20), utc = h.getFloat64(4) + HOLD_MS;
+          h.setFloat64(4, utc);
+          feed.heardTo = utc + h.getFloat32(16) * 1000; // (when the audio read so far will have been played)
+        }
+        feed.held.push({ due: Date.now() + HOLD_MS, chunk, packets });
+        c.recent.push({ chunk, from });
+        while (c.recent.length && c.recent[0].from < feed.heardTo - HOLD_MS - 1000) c.recent.shift();
+        if (!c.clients.size) { c.slice = null; continue; }
+        c.slice ||= { parts: [], from };
+        c.slice.parts.push(chunk);
+        if (feed.heardTo - c.slice.from >= SLICE_MS) { translate(feed, c.slice.parts, c.slice.from, feed.heardTo - c.slice.from); c.slice = null; }
+      }
+    } catch { /* The station is unavailable. */ }
+    finally {
+      clearTimeout(timeout);
+      if (feed.active === request) {
+        closeStation(feed);
+        // (Read from this box's relay it stays warm; read from the station itself, only while someone listens.)
+        if (radioOrigin) setTimeout(() => void holdStation(feed), 3000).unref();
+      }
+    }
+  }
+  if (radioOrigin) for (const feed of radioFeeds.values()) if (feed.held) void holdStation(feed);
+  setInterval(() => {
+    for (const feed of new Set(radioFeeds.values())) {
+      if (!feed.held) continue;
+      const now = Date.now();
+      while (feed.held.length && feed.held[0].due <= now) {
+        const { chunk, packets } = feed.held.shift();
+        for (const [out, timed] of feed.listeners) {
+          if (timed && !packets.length) continue;
+          if (out.writableLength > 128 * 1024) { out.destroy(); continue; }
+          if (!out.headersSent) out.writeHead(200, { 'Content-Type': timed ? 'application/octet-stream' : 'audio/mpeg', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no', 'Accept-Ranges': 'none' });
+          if (timed) { for (const packet of packets) out.write(packet); }
+          else out.write(chunk);
+        }
+      }
+    }
+  }, 50).unref();
+  // The first reader: what is about to be played was read before anyone asked, so it goes now, in one piece.
+  function translateHeld(feed) {
+    const c = feed.captions;
+    Object.assign(c, { said: '', last: '', slice: null });
+    if (c.recent.length) translate(feed, c.recent.map(r => r.chunk), c.recent[0].from, feed.heardTo - c.recent[0].from);
+  }
+  function translate(feed, parts, from, ms) {
+    const day = new Date().toISOString().slice(0, 10);
     if (day !== translatedDay) { translatedDay = day; translatedMs = 0; }
     if (translatedMs >= TRANSLATE_DAY_MS) return;
-    translatedMs += now - since;
-    c.turn = (c.turn || Promise.resolve()).then(() => translateSlice(feed, Buffer.concat(parts), now - since)).catch(() => {});
-  }
-  async function translateSlice(feed, audio, ms) {
+    translatedMs += ms;
     const c = feed.captions;
-    if (!c.clients.size) return;
+    c.turn = (c.turn || Promise.resolve()).then(() => translateSlice(feed, Buffer.concat(parts), from, ms)).catch(() => {});
+  }
+  async function translateSlice(feed, audio, from, ms) {
+    const c = feed.captions;
+    if (!c.clients.size || from + ms < Date.now()) return; // (nobody reads, or it has already been played)
     const form = new FormData();
     form.set('model', 'whisper-1');
     form.set('response_format', 'verbose_json');
     if (c.said) form.set('prompt', c.said); // (the last lines, so a sentence cut by the slice reads on)
     form.set('file', new Blob([audio], { type: 'audio/mpeg' }), 'r8dio.mp3');
-    const res = await fetch('https://api.openai.com/v1/audio/translations', { method: 'POST', headers: { Authorization: 'Bearer ' + translateKey }, body: form, signal: AbortSignal.timeout(20000) });
+    const res = await fetch('https://api.openai.com/v1/audio/translations', { method: 'POST', headers: { Authorization: 'Bearer ' + translateKey }, body: form, signal: AbortSignal.timeout(HOLD_MS) });
     if (!res.ok) { await res.body?.cancel(); return; }
     const heard = await res.json();
     // Music and silence come back as invented words: leave out what the model itself doubts was speech, and a slice that only repeats the last.
-    const text = (heard.segments || []).filter(s => !(s.no_speech_prob > 0.6)).map(s => String(s.text || '').trim()).join(' ').replace(/\s+/g, ' ').trim();
+    // Each line is placed where the model heard it, within its segment by its length.
+    const cues = [];
+    for (const s of heard.segments || []) {
+      const text = String(s.text || '').replace(/\s+/g, ' ').trim();
+      if (!text || s.no_speech_prob > 0.6) continue;
+      const pieces = [];
+      let line = '';
+      for (const word of text.split(' ')) {
+        if (line && (line + ' ' + word).length > CUE_CHARS) { pieces.push(line); line = word; }
+        else line = line ? line + ' ' + word : word;
+      }
+      if (line) pieces.push(line);
+      const start = Math.max(0, s.start * 1000 || 0), span = Math.max(600, Math.min(ms, s.end * 1000 || ms) - start);
+      const total = pieces.reduce((n, p) => n + p.length + 4, 0);
+      let at = from + start;
+      for (const piece of pieces) {
+        const pieceMs = Math.round(span * (piece.length + 4) / total);
+        cues.push({ text: piece, ms: pieceMs, utc: Math.round(at) });
+        at += pieceMs;
+      }
+    }
+    const text = cues.map(q => q.text).join(' ');
     if (!text || text === c.last) return;
     c.last = text;
     c.said = text.slice(-200);
-    const pieces = [];
-    let line = '';
-    for (const word of text.split(' ')) {
-      if (line && (line + ' ' + word).length > CUE_CHARS) { pieces.push(line); line = word; }
-      else line = line ? line + ' ' + word : word;
-    }
-    if (line) pieces.push(line);
-    const total = pieces.reduce((n, p) => n + p.length + 4, 0), span = Math.min(ms, 12000), now = Date.now();
-    let at = c.until > now && c.until - now < 4000 ? c.until : now; // (after the lines before; a backlog is dropped, not read late)
-    for (const piece of pieces) {
-      const pieceMs = Math.round(span * (piece.length + 4) / total);
-      sayCaption(feed, piece, pieceMs, at);
-      at += pieceMs;
-    }
-    c.until = at;
+    for (const q of cues) sayCaption(feed, q.text, q.ms, q.utc);
   }
   function sayCaption(feed, text, ms, utc) {
     const line = 'data: ' + JSON.stringify({ text: text.slice(0, 200), ms, utc }) + '\n\n';
     const queued = (feed.captions.queued || []).filter(c => c.until > Date.now());
-    feed.captions.queued = [...queued.slice(-7), { line, until: utc + ms }];
+    feed.captions.queued = [...queued.slice(-15), { line, until: utc + ms }];
     for (const out of feed.captions.clients) {
       if (out.writableLength > 64 * 1024) out.destroy();
       else out.write(line);
@@ -503,6 +568,7 @@ export function createRaxServer({
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
     res.write(': rax radio subtitles\n\n');
     for (const cue of feed.captions.queued || []) if (cue.until > Date.now()) res.write(cue.line);
+    if (feed.captions.translate && !feed.captions.clients.size) translateHeld(feed);
     feed.captions.clients.add(res);
     res.on('close', () => feed.captions.clients.delete(res));
   }
@@ -513,8 +579,9 @@ export function createRaxServer({
     feed.listeners.set(res, timed);
     res.on('close', () => {
       feed.listeners.delete(res);
-      if (!feed.listeners.size) closeStation(feed);
+      if (!feed.listeners.size && !(feed.held && radioOrigin)) closeStation(feed);
     });
+    if (feed.held) return void holdStation(feed);
     if (feed.active) return;
     const request = feed.active = new AbortController();
     const timeout = setTimeout(() => request.abort(), 12000);
@@ -526,7 +593,6 @@ export function createRaxServer({
       for await (const chunk of upstream.body) {
         if (request !== feed.active) break;
         timeout.refresh();
-        if (feed.captions?.translate) hearForTranslation(feed, chunk);
         const packets = [...encode(chunk)];
         for (const p of packets) { const h = new DataView(p.buffer, p.byteOffset, 20); feed.edge = h.getFloat64(4) + h.getFloat32(16) * 1000; }
         for (const [out, timed] of feed.listeners) {

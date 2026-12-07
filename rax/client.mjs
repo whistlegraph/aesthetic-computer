@@ -5134,7 +5134,7 @@ function tendCaptions() {
     captionSource.onmessage = (e) => {
       try {
         const cue = JSON.parse(e.data);
-        if (typeof cue.text === 'string' && Number.isFinite(cue.utc) && Number.isFinite(cue.ms)) captionCues = [...captionCues.slice(-7), cue];
+        if (typeof cue.text === 'string' && Number.isFinite(cue.utc) && Number.isFinite(cue.ms)) captionCues = [...captionCues.slice(-23), cue].sort((a, b) => a.utc - b.utc);
       } catch {}
     };
   }
