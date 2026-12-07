@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { aggregate } from "../src/metrics-cli.mjs";
+import { lookupFile } from "../src/workspace-tools.mjs";
+
+function temporary(t) {
+  const dir=mkdtempSync(join(tmpdir(),"aesel-metrics-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  return dir;
+}
+
+test("aggregate deduplicates receipts and pairs legacy calls without exporting content", t=>{
+  const root=temporary(t);
+  function session(name,isPrivate,events){
+    const dir=join(root,name);mkdirSync(dir);
+    writeFileSync(join(dir,"meta.json"),JSON.stringify({session_id:name,private:isPrivate,engine:"ac",subject:"sensitive-subject"}));
+    writeFileSync(join(dir,"events.jsonl"),events.map((e,i)=>JSON.stringify({ts:i+1,...e})).join("\n"));
+  }
+  const start={kind:"turn",status:"started",id:"1",version:"0.8.67"};
+  const round={kind:"response_receipt",turnId:"1",roundId:"x",input:5,output:2,costUSD:.01,complete:true};
+  const tool={kind:"tool_receipt",turnId:"1",roundId:"x",toolId:"a",tool:"bash",origin:"host",elapsedMs:3,resultBytes:4,outcome:"failed",repeated:true};
+  session("a",false,[{kind:"user",text:"sensitive-prompt"},start,
+    {kind:"tool_call",id:"tool-a",name:"command",input:"cd /private; rg sensitive-text"},
+    tool,tool,round,round,{kind:"tool_result",id:"tool-a"},{kind:"turn",status:"completed",id:"1",tokens:7,costUSD:.01},
+    start,{kind:"tool_call",id:"lost",name:"command",input:"sensitive-program"},{kind:"turn",status:"failed",id:"1"}]);
+  session("b",true,[start,{kind:"turn",id:"1",status:"completed",tokens:2,costUSD:0}]);
+  const result=aggregate({root});
+  assert.equal(result.totals.turns,2);
+  assert.equal(result.totals.turnsWithUSD,1);
+  assert.equal(result.totals.reportedUSD,.01);
+  assert.equal(result.totals.tokens,7);
+  assert.equal(result.coverage.privateSkipped,1);
+  assert.equal(result.coverage.detailedToolCalls,1);
+  assert.equal(result.coverage.legacyToolCalls,1);
+  assert.equal(result.leadingCommands.rg,1);
+  const bash=result.byTool.find(r=>r.tool==="bash");
+  assert.deepEqual([bash.failed,bash.repeats,bash.duration.p95Ms],[1,1,3]);
+  assert.equal(result.responseToolMix["host/bash"].reportedUSD,.01);
+  assert.equal(aggregate({root,includePrivate:true}).totals.turnsWithUSD,2);
+  assert.equal(aggregate({root,until:2}).totals.turns,0);
+  assert.equal(aggregate({root,versionFilter:"different"}).totals.turns,0);
+  assert.doesNotMatch(JSON.stringify(result),/sensitive|\/private/);
+});
+
+test("one-file lookup returns bounded literal matches and merges overlapping context", async t=>{
+  const dir=temporary(t), file=join(dir,"source with spaces.txt");
+  writeFileSync(file,"one\r\n[a]\r\nthree\r\n[a]\r\nfive\r\nsix\r\n[a]");
+  assert.equal(await lookupFile(file,"[a]",{context:1,limit:2}),"1\tone\n2\t[a]\n3\tthree\n4\t[a]\n5\tfive");
+  assert.equal(await lookupFile(file,"[a]",{context:0,limit:2}),"2\t[a]\n…\n4\t[a]");
+  assert.equal(await lookupFile(file,"absent"),"No matches.");
+  await assert.rejects(lookupFile(file,""),/literal/);
+  await assert.rejects(lookupFile(file,"a",{context:-1}),/context/);
+  await assert.rejects(lookupFile(join(dir,"missing"),"a"),/ENOENT/);
+});
+
+test("weekly snapshots enforce a seven-day window, exclude private data and escape imported labels", async t=>{
+  const {weekSnapshot}=await import("../src/metrics-cli.mjs");
+  const {metricsHTML}=await import("../src/metrics-view.mjs");
+  const root=temporary(t), until=Date.UTC(2026,10,30), from=until-7*86400000;
+  for (const [id,ts,privateSession] of [["included",from,false],["old",from-1,false],["future",until,false],["private",from,true]]) {
+    const dir=join(root,id);mkdirSync(dir);
+    writeFileSync(join(dir,"meta.json"),JSON.stringify({session_id:id,private:privateSession}));
+    writeFileSync(join(dir,"events.jsonl"),JSON.stringify({kind:"turn",id:"turn",status:"started",ts}));
+  }
+  const report=weekSnapshot(until,root);
+  assert.equal(report.totals.turns,1);
+  assert.equal(report.coverage.privateSkipped,1);
+  assert.equal(Date.parse(report.window.from),from);
+  report.leadingCommands={"<unsafe>":1};
+  const html=metricsHTML(report);
+  assert.match(html,/&lt;unsafe&gt;/);
+  assert.doesNotMatch(html,/<unsafe>|\$0\.00000/);
+  assert.throws(()=>weekSnapshot(until,join(root,"missing")));
+});
+
+test("archive survives invalid, stale and out-of-order collections and keeps a daily snapshot", async t=>{
+  const {archive}=await import("../scripts/archive-metrics.mjs");
+  const {weekSnapshot}=await import("../src/metrics-cli.mjs");
+  const {readFileSync,readdirSync}=await import("node:fs");
+  const root=temporary(t), dir=join(root,"archive"), now=Date.UTC(2026,11,2,14);
+  const raw=JSON.stringify(weekSnapshot(now,root));
+  archive(raw,dir,now);
+  archive(raw,dir,now);
+  assert.deepEqual(readdirSync(dir).sort(),["2026-12-02.json","latest.json"]);
+  assert.throws(()=>archive("{}",dir,now));
+  assert.throws(()=>archive(raw,dir,now+86400000));
+  assert.throws(()=>archive(JSON.stringify(weekSnapshot(now-100,root)),dir,now),/backwards/);
+  assert.equal(readFileSync(join(dir,"latest.json"),"utf8"),raw);
+});

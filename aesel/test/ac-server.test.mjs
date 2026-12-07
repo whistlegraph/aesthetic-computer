@@ -485,3 +485,53 @@ test("pro offers a selected medium's artifact tools, so an edit becomes a new ve
   await engine.startTurn("hello");
   assert.deepEqual(requests.at(-1).tools.map(tool => tool.name).filter(name => name.startsWith("artifact_")), ["artifact_create"]);
 });
+
+test("a tool receipt and a partial response retain the same hosted ledger ID", async () => {
+  const id = "66810e49-245d-416c-960a-d27c3d3fe944";
+  const events = [
+    {type:"message_start", message:{model:"served",usage:{input_tokens:7,cache_read_input_tokens:24}}},
+    {type:"content_block_start",index:0,content_block:{type:"tool_use",id:"settings-1",name:"aesel_settings"}},
+    {type:"content_block_delta",index:0,delta:{type:"input_json_delta",partial_json:'{"action":"read"}'}},
+    {type:"content_block_stop",index:0},
+    {type:"error",error:{message:"stream interrupted"}},
+  ];
+  const engine = new AcServer({workspace:true,model:"requested",token:async()=>"test",settings:async()=>({}),fetch:async()=>({
+    ...await serving(events)(), headers:new Headers({"x-aesel-response-id":id}),
+  })});
+  const receipts = [];
+  engine.on("notification", e => { if (["workspace/toolReceipt", "inference/receipt"].includes(e.method)) receipts.push(e.params); });
+  await engine.startTurn("read settings");
+  assert.equal(receipts.length, 2);
+  const [tool, response] = receipts;
+  assert.equal(tool.origin, "aesel");
+  assert.equal(tool.tool, "aesel_settings");
+  assert.equal(tool.roundId, id);
+  assert.equal(response.responseId, id);
+  assert.equal(response.roundId, id);
+  assert.equal(response.complete, false);
+  assert.equal(response.cacheRead, 24);
+  assert.equal(response.output, null);
+  assert.equal(response.costUSD, null);
+});
+
+test("opted-in packed lookup receipts distinguish repeated calls from failures", async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"aesel-lookup-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,"source.txt"),"first\nneedles\nlast\n");
+  const call=(id,path)=>[
+    {type:"content_block_start",index:0,content_block:{type:"tool_use",id,name:"lookup_file"}},
+    {type:"content_block_delta",index:0,delta:{type:"input_json_delta",partial_json:JSON.stringify({path,text:"needle"})}},
+    {type:"content_block_stop",index:0},
+    {type:"message_delta",delta:{stop_reason:"tool_use"}},
+  ];
+  const serve=serving(call("a","source.txt"),call("b","source.txt"),call("c","missing"),say("done"));
+  const engine=new AcServer({workspace:true,toolMetrics:true,cwd:dir,token:async()=>"fixture",fetch:serve});
+  const receipts=[];
+  engine.on("notification",({method,params})=>{if(method==="workspace/toolReceipt") receipts.push(params);});
+  await engine.startTurn("inspect");
+  assert.deepEqual(receipts.map(r=>[r.tool,r.origin,r.repeated,r.outcome]),[
+    ["lookup_file","aesel",false,"ok"],["lookup_file","aesel",true,"ok"],["lookup_file","aesel",false,"failed"],
+  ]);
+  assert.equal(receipts[0].resultBytes,Buffer.byteLength("1\tfirst\n2\tneedles\n3\tlast"));
+  assert.doesNotMatch(JSON.stringify(receipts),/source\.txt|needles/);
+});

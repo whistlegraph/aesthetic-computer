@@ -23,7 +23,7 @@
    "path": "page",
    "signature": "page(buffer)",
    "doc": "Point subsequent drawing at another painting buffer; page(screen) comes back.",
-   "source": "lib/disk.mjs:6885",
+   "source": "lib/disk.mjs:6915",
    "examples": [
     "disks/bits.mjs:33  page(sys.painting)",
     "disks/breathe.mjs:29  page(screen);",
@@ -43,11 +43,11 @@
    "path": "ink",
    "signature": "ink(r, g, b, a) | ink(gray, a) | ink(\"red\") | ink([r, g, b]) | ink() (random)",
    "doc": "Set the paint color for everything drawn next. Returns the API so calls chain: ink(255, 0, 0).line(0, 0, 10, 10).",
-   "source": "lib/disk.mjs:6915",
+   "source": "lib/disk.mjs:6945",
    "examples": [
-    "disks/$.mjs:168  ink([160, 160, 160]).write(compressedText, { x, y, size: scale });",
-    "disks/$.mjs:195  ink([160, 160, 160]).write(compressedText, { x: startX, y, size: scale });",
-    "disks/$.mjs:204  ink([160, 160, 160]).write(compressedText, { x: loopX, y, size: scale });"
+    "disks/$.mjs:94  ink(\"gray\").write(feedStatus, { center: \"xy\" });",
+    "disks/$.mjs:107  ink(previewError ? \"red\" : \"gray\").write(previewError ? \"Preview unavailable\" : \"Loading preview...\",",
+    "disks/$.mjs:110  ink(64).line(0, height, screen.width - 1, height);"
    ]
   },
   {
@@ -55,7 +55,7 @@
    "path": "ink2",
    "signature": "ink2(...color)",
    "doc": "Secondary color, used by gradient-aware primitives.",
-   "source": "lib/disk.mjs:6919",
+   "source": "lib/disk.mjs:6949",
    "examples": []
   },
   {
@@ -63,11 +63,11 @@
    "path": "wipe",
    "signature": "wipe(...color)",
    "doc": "Fill the whole screen with a color; the usual first line of paint().",
-   "source": "lib/disk.mjs:6925",
+   "source": "lib/disk.mjs:6955",
    "examples": [
-    "disks/$.mjs:67  wipe(0);",
-    "disks/$.mjs:324  wipe(0);",
-    "disks/$.mjs:705  wipe(\"black\").ink(\"cyan\").write(\"$\", { center: \"xy\", size: 4 });"
+    "disks/$.mjs:92  wipe(8, 8, 12);",
+    "disks/$.mjs:183  wipe(\"black\").ink(\"cyan\").write(\"$\", { center: \"xy\", size: 4 });",
+    "disks/1but.mjs:104  wipe(deathFlash * 18, 10, 20);"
    ]
   },
   {
@@ -75,7 +75,7 @@
    "path": "backgroundFill",
    "signature": "backgroundFill(color)",
    "doc": "Set background fill color for reframe operations (especially for KidLisp pieces)",
-   "source": "lib/disk.mjs:6984",
+   "source": "lib/disk.mjs:7014",
    "examples": []
   },
   {
@@ -107,9 +107,9 @@
    "doc": "",
    "source": "lib/graph.mjs:2241",
    "examples": [
+    "disks/$.mjs:100  paste(frame, x, 0, width / WIDTH);",
     "disks/25.4.13.19.24.mjs:52  paste(drawing, x, y, scale);",
-    "disks/angel.mjs:65  paste(painting, xposition, screen.height - painting.height);",
-    "disks/arena.mjs:3185  paste(buffer, centerX, centerY);"
+    "disks/angel.mjs:65  paste(painting, xposition, screen.height - painting.height);"
    ]
   },
   {
@@ -164,7 +164,7 @@
    "path": "compositeLayers",
    "signature": "compositeLayers(layers)",
    "doc": "GPU-accelerated multi-layer compositing",
-   "source": "lib/graph.mjs:6308",
+   "source": "lib/graph.mjs:6379",
    "examples": []
   },
   {
@@ -172,7 +172,7 @@
    "path": "batchedEffects",
    "signature": "batchedEffects(options = {})",
    "doc": "GPU-accelerated batched effects (zoom+scroll+contrast+brightness in one pass)",
-   "source": "lib/graph.mjs:6403",
+   "source": "lib/graph.mjs:6474",
    "examples": []
   },
   {
@@ -223,7 +223,7 @@
    "path": "setBufferAlpha",
    "signature": "setBufferAlpha(buffer, alpha)",
    "doc": "Set the alpha of every non-transparent pixel in a buffer to a uniform value. Useful for per-stroke alpha — must be called after drawing on the buffer.",
-   "source": "lib/disk.mjs:7102",
+   "source": "lib/disk.mjs:7132",
    "examples": [
     "disks/line.mjs:215  setBufferAlpha(nopaint.buffer, strokeAlpha);"
    ]
@@ -273,7 +273,7 @@
    "path": "tri",
    "signature": "tri(x1, y1, x2, y2, x3, y3, mode = \"fill\")",
    "doc": "Triangle from three points; mode \"fill\" or \"outline\".",
-   "source": "lib/graph.mjs:4774",
+   "source": "lib/graph.mjs:4845",
    "examples": [
     "disks/blank.mjs:480  tri(proj[a][0], proj[a][1], proj[b][0], proj[b][1], proj[c][0], proj[c][1]);",
     "disks/blank.mjs:481  tri(proj[a][0], proj[a][1], proj[c][0], proj[c][1], proj[d][0], proj[d][1]);",
@@ -321,7 +321,7 @@
    "path": "grid",
    "signature": "grid({ box: { x, y, w: cols, h: rows }, transform: { scale, angle, width: twidth, height: theight, anchor }, centers = [], }, buffer,)",
    "doc": "",
-   "source": "lib/graph.mjs:4911",
+   "source": "lib/graph.mjs:4982",
    "examples": [
     "disks/mirrorprint.mjs:53  const g = grid(lines * 7 + 2);",
     "disks/mirrorprint.mjs:73  const g = grid(14);",
@@ -333,10 +333,9 @@
    "path": "draw",
    "signature": "draw(drawing, x, y, scale = 1, angle = 0, thickness = 1)",
    "doc": "Draw a stored vector drawing (from `drawing`/store) at a position.",
-   "source": "lib/graph.mjs:5274",
+   "source": "lib/graph.mjs:5345",
    "examples": [
-    "disks/icon.mjs:6  - [] Use angle: `draw(drawing, x, y, scale = 1, angle = 0)`",
-    "disks/wgr.mjs:540  draw({ x, y, pressure }) {"
+    "disks/icon.mjs:6  - [] Use angle: `draw(drawing, x, y, scale = 1, angle = 0)`"
    ]
   },
   {
@@ -344,7 +343,7 @@
    "path": "setShowClippedWireframes",
    "signature": "setShowClippedWireframes(enabled)",
    "doc": "Function to toggle wireframe rendering",
-   "source": "lib/graph.mjs:8395",
+   "source": "lib/graph.mjs:8466",
    "examples": [
     "disks/1v1.mjs:1464  setShowClippedWireframes(showWireframes);",
     "disks/1v1.mjs:2023  setShowClippedWireframes(showWireframes);",
@@ -356,7 +355,7 @@
    "path": "clearWireframeBuffer",
    "signature": "clearWireframeBuffer()",
    "doc": "Function to clear wireframe buffer (called at start of frame)",
-   "source": "lib/graph.mjs:8400",
+   "source": "lib/graph.mjs:8471",
    "examples": [
     "disks/1v1.mjs:1469  clearWireframeBuffer();",
     "disks/fps.mjs:331  clearWireframeBuffer();"
@@ -367,7 +366,7 @@
    "path": "drawBufferedWireframes",
    "signature": "drawBufferedWireframes()",
    "doc": "Function to draw all buffered wireframes (called at end of frame)",
-   "source": "lib/graph.mjs:8578",
+   "source": "lib/graph.mjs:8649",
    "examples": [
     "disks/1v1.mjs:1603  drawBufferedWireframes();",
     "disks/fps.mjs:402  drawBufferedWireframes();"
@@ -378,7 +377,7 @@
    "path": "getRenderStats",
    "signature": "getRenderStats()",
    "doc": "Function to get current render stats",
-   "source": "lib/graph.mjs:8418",
+   "source": "lib/graph.mjs:8489",
    "examples": []
   },
   {
@@ -386,7 +385,7 @@
    "path": "printLine",
    "signature": "printLine(text, font, startX, startY, blockWidth = 6, scale = 1, xOffset = 0, thickness = 1, rotation = 0, fontMetadata = null, fallbackFont = null,)",
    "doc": "",
-   "source": "lib/graph.mjs:5537",
+   "source": "lib/graph.mjs:5608",
    "examples": []
   },
   {
@@ -398,7 +397,7 @@
    "examples": [
     "disks/baktok.mjs:133  pan(noshake ? 0 : choose(-1, 0, 1), noshake ? 0 : choose(-1, 0, 1));",
     "disks/baktok.mjs:136  pan(noshake ? 0 : choose(-1, 0, 1), noshake ? 0 : choose(-1, 0, 1));",
-    "disks/clock.mjs:3767  const pan = 0;    // Centered pan (could be enhanced later)"
+    "disks/clock.mjs:3772  const pan = 0;    // Centered pan (could be enhanced later)"
    ]
   },
   {
@@ -440,9 +439,9 @@
    "doc": "Clip drawing to a rectangle until unmask().",
    "source": "lib/graph.mjs:1855",
    "examples": [
-    "disks/chat.mjs:1557  mask({",
-    "disks/clocks.mjs:152  mask({",
-    "disks/commits.mjs:358  mask({ x: 0, y: topMargin, width: w, height: chatHeight });"
+    "disks/$.mjs:114  mask({ x: 0, y: listY, width: screen.width, height: listHeight });",
+    "disks/chat.mjs:1552  mask({",
+    "disks/clocks.mjs:152  mask({"
    ]
   },
   {
@@ -452,9 +451,9 @@
    "doc": "Lift the clip set by mask().",
    "source": "lib/graph.mjs:1860",
    "examples": [
-    "disks/chat.mjs:2535  unmask();",
-    "disks/clocks.mjs:205  unmask(); // End masking",
-    "disks/commits.mjs:517  unmask();"
+    "disks/$.mjs:134  unmask();",
+    "disks/chat.mjs:2533  unmask();",
+    "disks/clocks.mjs:205  unmask(); // End masking"
    ]
   },
   {
@@ -462,7 +461,7 @@
    "path": "steal",
    "signature": "steal(x, y, width, height)",
    "doc": "",
-   "source": "lib/graph.mjs:7954",
+   "source": "lib/graph.mjs:8025",
    "examples": []
   },
   {
@@ -470,7 +469,7 @@
    "path": "scroll",
    "signature": "scroll(dx = 0, dy = 0)",
    "doc": "Scroll the entire pixel buffer by x and/or y pixels with wrapping",
-   "source": "lib/graph.mjs:5820",
+   "source": "lib/graph.mjs:5891",
    "examples": [
     "disks/gulmo.mjs:36  let scroll = 0; // continuous forward scroll (fractional rows)",
     "disks/mibo.mjs:54  let scrollPhase = 0; // accumulated depth-scroll (fly-forward), advances in onSim",
@@ -482,7 +481,7 @@
    "path": "flip",
    "signature": "flip(horizontal = false, vertical = false)",
    "doc": "Mirror the screen.",
-   "source": "lib/graph.mjs:5946",
+   "source": "lib/graph.mjs:6017",
    "examples": [
     "disks/textfence.mjs:229  const completed = flip();",
     "disks/textfence.mjs:243  if (flip()) {"
@@ -493,7 +492,7 @@
    "path": "spin",
    "signature": "spin(steps = 0, anchorX = null, anchorY = null)",
    "doc": "Each ring rotates by exactly 'steps' pixels, preserving all data",
-   "source": "lib/graph.mjs:6495",
+   "source": "lib/graph.mjs:6566",
    "examples": []
   },
   {
@@ -501,7 +500,7 @@
    "path": "sort",
    "signature": "sort()",
    "doc": "Pixel-sort the screen — a glitch effect.",
-   "source": "lib/graph.mjs:7844",
+   "source": "lib/graph.mjs:7915",
    "examples": []
   },
   {
@@ -509,7 +508,7 @@
    "path": "zoom",
    "signature": "zoom(level = 1, anchorX = 0.5, anchorY = 0.5)",
    "doc": "Zoom the entire pixel buffer with 1.0 as neutral (no change) level < 1.0 zooms out, level > 1.0 zooms in, level = 1.0 does nothing anchorX, anchorY: 0.0 = top/left, 0.5 = center, 1.0 = bottom/right Uses bilinear sampling with hard-edge thresholding for smooth scaling with crisp output",
-   "source": "lib/graph.mjs:6927",
+   "source": "lib/graph.mjs:6998",
    "examples": [
     "disks/map.mjs:215  zoom(d / pinch.d, x, y);",
     "disks/map.mjs:225  if (e.is(\"scroll\")) zoom(Math.exp(-e.y * 0.004), cursor?.x, cursor?.y);",
@@ -521,7 +520,7 @@
    "path": "suck",
    "signature": "suck(strength = 1, centerX, centerY)",
    "doc": "Radial displacement transformation with pixel-perfect nearest neighbor sampling Creates discrete, lossless pixel movement without blur or center holes",
-   "source": "lib/graph.mjs:7342",
+   "source": "lib/graph.mjs:7413",
    "examples": []
   },
   {
@@ -529,7 +528,7 @@
    "path": "blur",
    "signature": "blur(strength = 1, quality = \"medium\")",
    "doc": "Efficient Gaussian blur using separable filtering with linear sampling optimization Creates smooth blur effect by applying horizontal then vertical Gaussian convolution",
-   "source": "lib/graph.mjs:7494",
+   "source": "lib/graph.mjs:7565",
    "examples": [
     "disks/notepat.mjs:8105  blur(0.5);"
    ]
@@ -539,7 +538,7 @@
    "path": "sharpen",
    "signature": "sharpen(strength = 1)",
    "doc": "Apply sharpening filter to enhance edges and details strength: 0 = no sharpening, 1 = normal sharpening, >1 = aggressive sharpening",
-   "source": "lib/graph.mjs:7735",
+   "source": "lib/graph.mjs:7806",
    "examples": [
     "disks/notepat.mjs:6084  sharpen(sharpenAmount);"
    ]
@@ -551,7 +550,7 @@
    "doc": "Invert every pixel's color.",
    "source": "lib/graph.mjs:2123",
    "examples": [
-    "disks/lairk.mjs:528  const inv = camMatrix && invert(camMatrix);"
+    "disks/lairk.mjs:518  const inv = camMatrix && invert(camMatrix);"
    ]
   },
   {
@@ -569,7 +568,7 @@
    "path": "shear",
    "signature": "shear(shearX = 0, shearY = 0)",
    "doc": "KidPix-style shear function shearX: horizontal shear factor (positive = right lean, negative = left lean) shearY: vertical shear factor (positive = down lean, negative = up lean)",
-   "source": "lib/graph.mjs:7969",
+   "source": "lib/graph.mjs:8040",
    "examples": []
   },
   {
@@ -577,7 +576,7 @@
    "path": "resetScrollState",
    "signature": "resetScrollState()",
    "doc": "Reset scroll accumulators - called when pieces change",
-   "source": "lib/graph.mjs:5803",
+   "source": "lib/graph.mjs:5874",
    "examples": []
   },
   {
@@ -585,11 +584,10 @@
    "path": "noise16",
    "signature": "noise16()",
    "doc": "",
-   "source": "lib/graph.mjs:5667",
+   "source": "lib/graph.mjs:5738",
    "examples": [
     "disks/graphics.mjs:29  painting(6, 6, ({ noise16 }) => noise16()),",
-    "disks/ordfish.mjs:213  ready <= GO ? noise16(0) : wipe();",
-    "disks/wgr.mjs:185  noise16();"
+    "disks/ordfish.mjs:213  ready <= GO ? noise16(0) : wipe();"
    ]
   },
   {
@@ -597,7 +595,7 @@
    "path": "noise16DIGITPAIN",
    "signature": "noise16DIGITPAIN()",
    "doc": "",
-   "source": "lib/graph.mjs:5692",
+   "source": "lib/graph.mjs:5763",
    "examples": [
     "disks/hell_-world.mjs:944  noise16DIGITPAIN();",
     "disks/images.mjs:20  imgToExport = painting(256, 256, ({noise16DIGITPAIN}) => noise16DIGITPAIN());",
@@ -609,7 +607,7 @@
    "path": "noise16Aesthetic",
    "signature": "noise16Aesthetic()",
    "doc": "",
-   "source": "lib/graph.mjs:5717",
+   "source": "lib/graph.mjs:5788",
    "examples": [
     "disks/login-pattern.mjs:15  noise16Aesthetic().ink(0, 100).box(0, 0, width, height);"
    ]
@@ -619,7 +617,7 @@
    "path": "noise16Sotce",
    "signature": "noise16Sotce()",
    "doc": "",
-   "source": "lib/graph.mjs:5742",
+   "source": "lib/graph.mjs:5813",
    "examples": []
   },
   {
@@ -627,7 +625,7 @@
    "path": "noiseTinted",
    "signature": "noiseTinted(tint, amount, saturation)",
    "doc": "",
-   "source": "lib/graph.mjs:5767",
+   "source": "lib/graph.mjs:5838",
    "examples": [
     "disks/aframe.mjs:83  noiseTinted([0, 0, 0], 0.9, 0.1);",
     "disks/decode.mjs:57  noiseTinted([189, 164, 166], 0.8, 0.6);",
@@ -639,7 +637,7 @@
    "path": "pasteWithAlpha",
    "signature": "pasteWithAlpha(source, x, y, alpha)",
    "doc": "🎨 Alpha-blended paste for crossfade compositing",
-   "source": "lib/disk.mjs:7170",
+   "source": "lib/disk.mjs:7200",
    "examples": [
     "disks/merry-fade.mjs:85  if (outAlpha > 0) pasteWithAlpha(outgoing, 0, 0, outAlpha);"
    ]
@@ -649,11 +647,11 @@
    "path": "kidlisp",
    "signature": "kidlisp(x = 0, y = 0, width, height, source, options = {})",
    "doc": "🎯 Simplified KidLisp integration using global singleton instance",
-   "source": "lib/disk.mjs:7206",
+   "source": "lib/disk.mjs:7236",
    "examples": [
-    "disks/$.mjs:369  kidlisp(",
     "disks/cross-tab-test.mjs:76  kidlisp(",
-    "disks/kidlisp-in-js.mjs:64  kidlisp(0, 0, hw, h, \"(wipe green) (ink blue) (box 20 20 60 60)\");"
+    "disks/kidlisp-in-js.mjs:64  kidlisp(0, 0, hw, h, \"(wipe green) (ink blue) (box 20 20 60 60)\");",
+    "disks/kidlisp-in-js.mjs:65  kidlisp(hw, 0, hw, h, \"$air\");"
    ]
   },
   {
@@ -661,11 +659,11 @@
    "path": "sound.synth",
    "signature": "sound.synth(…)",
    "doc": "Play a synthesized tone. `tone` is Hz or a note name like \"c4\"; returns a voice with .kill() and .update().",
-   "source": "lib/disk.mjs:13999",
+   "source": "lib/disk.mjs:14068",
    "examples": [
-    "disks/$.mjs:646  sound.synth({",
     "disks/1but.mjs:66  sound.synth({ type: \"triangle\", tone: 1047, attack: 0, decay: 0.1, duration: 0.1, volume: 0.25 });",
-    "disks/1but.mjs:67  sound.synth({ type: \"triangle\", tone: 1319, attack: 0.06, decay: 0.1, duration: 0.1, volume: 0.2 });"
+    "disks/1but.mjs:67  sound.synth({ type: \"triangle\", tone: 1319, attack: 0.06, decay: 0.1, duration: 0.1, volume: 0.2 });",
+    "disks/1but.mjs:92  sound.synth({ type: \"sawtooth\", tone: 280, attack: 0, decay: 0.14, duration: 0.14, volume: 0.55 });"
    ]
   },
   {
@@ -673,7 +671,7 @@
    "path": "sound.play",
    "signature": "sound.play(sfx, options, callbacks)",
    "doc": "Play a loaded sample or sfx by id.",
-   "source": "lib/disk.mjs:13914",
+   "source": "lib/disk.mjs:13983",
    "examples": [
     "disks/1v1.mjs:695  bgmPlaying = sound.play(bgmSfx, { loop: true, volume: 0.4 });",
     "disks/1v1.mjs:763  bgmPlaying = sound.play(bgmSfx, { loop: true, volume: 0.4 });",
@@ -709,9 +707,9 @@
    "path": "hud.label",
    "signature": "hud.label(text, color, offset)",
    "doc": "Take over the system's corner label — the only sanctioned way to draw in the top-left.",
-   "source": "lib/disk.mjs:4039",
+   "source": "lib/disk.mjs:4069",
    "examples": [
-    "disks/$.mjs:642  hud.label(`Previewing ${entry.codeText}`, \"cyan\");",
+    "disks/$.mjs:25  hud.label(`$${entry.code}`, \"cyan\");",
     "disks/aesel.mjs:207  api.hud.label(\"Aesel TUI\");",
     "disks/audio.mjs:81  hud.label(\"audio\");"
    ]
@@ -721,7 +719,7 @@
    "path": "write",
    "signature": "write(text, { x, y, size, center: \"x\" | \"xy\" }) | write(text, x, y)",
    "doc": "Draw text in the current ink. Chains from ink(): ink(\"white\").write(\"hi\", { x: 10, y: 40 }).",
-   "source": "lib/disk.mjs:6017",
+   "source": "lib/disk.mjs:6047",
    "examples": [
     "disks/aesel.mjs:443  for (const [text, color] of row.fact) x = write(text.length > room ? text.slice(0, room - 1) + \"…\" : text, x, top + 2, color);",
     "disks/aesel.mjs:445  } else if (!row.blank) write(row.text, EDGE, top + 2, row.ink);",

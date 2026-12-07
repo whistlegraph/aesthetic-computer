@@ -3,9 +3,11 @@
 set -euo pipefail
 fail() { printf 'aesel: %s\n' "$*" >&2; exit 1; }
 case "${1:-}" in
+    dash) exec "$(dirname "$0")/easel" "$@" ;;
     -h|--help)
         cat <<'HELP'
 Usage: aesel
+       aesel dash [--snapshot FILE] [--json]
        a [directory] [TUI options]
 
 Open the native Aesel Mac app, or activate its existing window.

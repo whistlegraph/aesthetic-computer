@@ -108,6 +108,7 @@ export class AcServer extends EventEmitter {
     resumeThreadId = "",
     model = DEFAULT_AC_MODEL,
     developerInstructions = "",
+    toolMetrics = false,
     // How the bridge reaches the piece on disk and the token that pays for the
     // turn. Both are injected so this file can be tested without either.
     piece = null,
@@ -155,6 +156,7 @@ export class AcServer extends EventEmitter {
     this.apiKey = apiKey;
     this.workspace = workspace;
     this.rounds = rounds;
+    this.toolMetrics = toolMetrics;
     this.extensions = extensions;
     this.preview = preview;
     this.frameCapture = frameCapture;
@@ -346,6 +348,7 @@ export class AcServer extends EventEmitter {
 
   async startTurn(text, {cadence=null}={}) {
     text = withCadence(text, cadence);
+    this.toolInputs = this.toolMetrics ? new Set() : null;
     this.jev?.beginTurn();
     this.pendingTriage = null;
     this.imageRequested = false;
@@ -428,6 +431,7 @@ export class AcServer extends EventEmitter {
 
   // One request, streamed. Returns why the model stopped.
   async #round(advise = true) {
+    const started = Date.now();
     const controller = this.controller = new AbortController();
     this.emit("notification", { method: "turn/progress", params: { phase: "connecting" } });
     const token = this.apiKey || await this.token?.();
@@ -509,6 +513,9 @@ export class AcServer extends EventEmitter {
     }
 
     this.emit("notification", { method: "turn/progress", params: { phase: "waiting" } });
+    const responseId = response.headers?.get?.("x-aesel-response-id") || null;
+    // Older relays and direct providers have no ledger id. Still group local tools and usage.
+    const roundId = responseId || randomUUID();
     const messageId = `msg-${this.turns}-${Date.now()}`;
     const blocks = [];
     const results = [];
@@ -525,6 +532,7 @@ export class AcServer extends EventEmitter {
     // each is cumulative for its own field, so later values replace rather than
     // add. The interface turns this into watt-hours; see energy.mjs.
     const usage = {};
+    let charged = null, complete = false, servedModel = null;
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -555,6 +563,7 @@ export class AcServer extends EventEmitter {
 
           const reportedModel = event.message?.model || event.model;
           if (typeof reportedModel === "string" && reportedModel) {
+            servedModel = reportedModel;
             this.emit("notification", { method: "model/reported", params: { requested: this.model, reported: reportedModel, ...(event.message?.id ? {providerRequestID: event.message.id} : {}) } });
           }
           const counts = event.usage || event.message?.usage;
@@ -608,13 +617,14 @@ export class AcServer extends EventEmitter {
               blocks.push(block);
               // A complete tool block is a checkpoint; do not wait for the next
               // explanation or the end of this response before showing it.
-              results.push(await this.#runTool(block));
+              results.push(await this.#observedTool(block, roundId));
               partials.delete(event.index);
             }
           } else if (event.type === "message_delta") {
             if (event.delta?.stop_reason) { stop = event.delta.stop_reason; finished = true; }
           } else if (event.type === "braincells") {
             // What the relay charged for this response, sent as the stream closes.
+            if (Number.isFinite(event.charged)) charged = event.charged;
             if (Number.isFinite(event.charged)) this.emit("notification", { method: "account/braincells", params: { charged: event.charged } });
           } else if (event.type === "error") {
             throw new Error(event.error?.message || "inference error");
@@ -623,7 +633,15 @@ export class AcServer extends EventEmitter {
       }
 
       if (!finished || (partials.size && !(stop === "max_tokens" && this.outputContinuations))) throw new Error("Inference stream ended before the response completed. Saved checkpoints are preserved.");
+      complete = true;
     } finally {
+      const count = key => Number.isFinite(usage[key]) ? usage[key] : null;
+      this.emit("notification", { method: "inference/receipt", params: {
+        turnId: this.turnId, roundId, responseId, model: servedModel || this.model,
+        elapsedMs: Date.now() - started, complete, braincells: charged,
+        input: count("input_tokens"), output: count("output_tokens"), cacheRead: count("cache_read_input_tokens"),
+        cacheWrite: count("cache_creation_input_tokens"), costUSD: count("cost"),
+      } });
       await reader.cancel?.().catch(() => {});
       reader.releaseLock?.();
     }
@@ -677,7 +695,32 @@ export class AcServer extends EventEmitter {
     return { stop: "tool_use" };
   }
 
-  async #runTool(block) {
+  async #observedTool(block, roundId) {
+    if (!this.workspace && !this.toolMetrics) return this.#runTool(block);
+    let repeated;
+    if (this.toolInputs) {
+      const signature = JSON.stringify([block.name, block.input]);
+      repeated = this.toolInputs.has(signature);
+      this.toolInputs.add(signature);
+    }
+    const started = Date.now();
+    const invokesProcess = ["search", "bash"].includes(block.name);
+    let execution = { origin: invokesProcess ? "unresolved" : this.extensions?.has(block.name) ? "extension" : "aesel" };
+    let result, exitCode;
+    try {
+      result = await this.#runTool(block, target => { execution = target; }, code => { exitCode = code; });
+      return result;
+    } finally {
+      this.emit("notification", { method: "workspace/toolReceipt", params: {
+        turnId: this.turnId, roundId, tool: block.name, toolId: block.id, ...execution,
+        ...(this.toolMetrics && { repeated, outcome: !result ? "interrupted" :
+          result.is_error || (exitCode !== undefined && exitCode !== 0) ? "failed" : "ok" }),
+        elapsedMs: Date.now() - started, resultBytes: typeof result?.content === "string" ? new TextEncoder().encode(result.content).length : null,
+      } });
+    }
+  }
+
+  async #runTool(block, onSpawn, onExit) {
     const signal = this.controller?.signal;
     const itemId = `tool-${block.id}`;
     if(this.controls?.has(block.name)) {
@@ -689,7 +732,7 @@ export class AcServer extends EventEmitter {
         return {type:'tool_result',tool_use_id:block.id,is_error:true,content:error.message};
       }
     }
-    if(this.workspace && WORKSPACE_TOOL_NAMES.has(block.name)) return this.#runWorkspaceTool(block, itemId, signal);
+    if(this.workspace && WORKSPACE_TOOL_NAMES.has(block.name)) return this.#runWorkspaceTool(block, itemId, signal, onSpawn, onExit);
     if(this.workspace && this.extensions?.has(block.name)) {
       const item = { id: itemId, type: "dynamicToolCall", tool: this.extensions.describe(block.name, block.input || {}) };
       this.emit("notification", { method: "item/started", params: { item } });
@@ -840,7 +883,7 @@ export class AcServer extends EventEmitter {
 
   // Shown the way the CLI bridges show theirs: a command is a command, a write
   // is a file change, and a read or search is a quiet tool line.
-  async #runWorkspaceTool(block, itemId, signal) {
+  async #runWorkspaceTool(block, itemId, signal, onSpawn, onExit) {
     const input = block.input || {};
     const item = block.name === "bash" ? { id: itemId, type: "commandExecution", command: String(input.command || "") }
       : ["edit_file", "write_file"].includes(block.name) ? { id: itemId, type: "fileChange", path: String(input.path || ""), summary: "" }
@@ -848,7 +891,7 @@ export class AcServer extends EventEmitter {
     this.emit("notification", { method: "item/started", params: { item } });
     try {
       signal?.throwIfAborted();
-      const content = await runWorkspaceTool(block.name, input, { cwd: this.cwd, signal, approve: (kind, subject) => this.#approve(kind, subject) });
+      const content = await runWorkspaceTool(block.name, input, { cwd: this.cwd, signal, onSpawn, onExit, approve: (kind, subject) => this.#approve(kind, subject) });
       if (item.type === "commandExecution") this.emit("notification", { method: "item/commandExecution/outputDelta", params: { itemId, delta: content } });
       const exit = item.type === "commandExecution" ? /\[exit (\S+)\]$/.exec(content)?.[1] : undefined;
       this.emit("notification", { method: "item/completed", params: { item: item.type === "commandExecution"

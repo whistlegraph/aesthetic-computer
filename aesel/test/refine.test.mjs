@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
-import {refineTask,parseChoice,parseExperience,materialise,changed,validate} from '../bin/refine.mjs';
+import {improvesNavigation,refineTask,parseChoice,parseExperience,materialise,changed,validate} from '../bin/refine.mjs';
 
 const edit=(stage,file,from,to)=>{const path=join(stage,'context/harness/aesel',file);const text=readFileSync(path,'utf8');assert.ok(text.includes(from),`${from} in ${file}`);writeFileSync(path,text.replace(from,to));};
 
@@ -70,4 +70,17 @@ test('a base run that never reached the model stops the round before any improve
   await assert.rejects(refineTask({id:'t',domain:'d',requests:['x']},{runs,library,rollout,claude:async()=>{asked++;return {text:'',usd:1};},log:()=>{}}),e=>e.infrastructure&&/braincells/.test(e.message));
   assert.equal(asked,0);
  }finally{rmSync(runs,{recursive:true,force:true});rmSync(library,{recursive:true,force:true});}
+});
+
+
+test("navigation improvements require delivery, complete pricing and lower time and cost", () => {
+ const run = (costUSD, ms, delivered=true) => ({delivered,ms,turns:[{usage:{costUSD}}]});
+ const base = run(.02,150,false), candidate = run(.01,100);
+ assert.equal(improvesNavigation(base,candidate),true);
+ assert.equal(improvesNavigation(base,run(.01,100,false)),false);
+ assert.equal(improvesNavigation(base,run(.03,100)),false);
+ assert.equal(improvesNavigation(base,run(.01,200)),false);
+ candidate.turns[0].usage.unpricedRounds=1;
+ assert.equal(improvesNavigation(base,candidate),false);
+ assert.equal(improvesNavigation(candidate,base),false);
 });

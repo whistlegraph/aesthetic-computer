@@ -11,6 +11,8 @@
 // auto-allow the same way it does for Claude and Codex.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { dirname, isAbsolute, resolve } from "node:path";
 
 // Cut every tool answer to this. A 9,000-line file read whole is a round that
@@ -20,6 +22,15 @@ const DEFAULT_LINES = 200;
 const COMMAND_TIMEOUT = 120000;
 
 export const WORKSPACE_TOOLS = [
+  {
+    name: "lookup_file",
+    description: "Find literal text in one file and read nearby numbered lines in one call. Runs inside Aesel. Use search for regexes or multiple files.",
+    input_schema: { type: "object", properties: {
+      path: { type: "string" }, text: { type: "string", minLength: 1 },
+      context: { type: "integer", minimum: 0, maximum: 12 },
+      limit: { type: "integer", minimum: 1, maximum: 32 },
+    }, required: ["path", "text"] },
+  },
   {
     name: "read_file",
     description: `Read a text file, with line numbers. Returns at most ${DEFAULT_LINES} lines unless 'limit' says otherwise; use 'offset' (1-based line) to page through a long file.`,
@@ -41,6 +52,7 @@ export const WORKSPACE_TOOLS = [
       properties: {
         pattern: { type: "string", description: "A ripgrep regular expression." },
         path: { type: "string", description: "Directory or file to search; defaults to the working directory." },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Return at most this many matching lines across all files." },
         glob: { type: "string", description: "Only files matching this glob, e.g. '*.mjs'." },
       },
       required: ["pattern"],
@@ -70,7 +82,7 @@ export const WORKSPACE_TOOLS = [
   },
   {
     name: "bash",
-    description: `Run a shell command in the working directory (bash -lc). Output is stdout and stderr together, cut to ${MAX_OUTPUT} characters. Times out after ${COMMAND_TIMEOUT / 1000} s. Use it for tests, git, builds and listing files.`,
+    description: `Run a shell command in the working directory (bash -c). Output is stdout and stderr together, cut to ${MAX_OUTPUT} characters. Times out after ${COMMAND_TIMEOUT / 1000} s. Use it for tests, git, builds and listing files.`,
     input_schema: {
       type: "object",
       properties: { command: { type: "string" } },
@@ -82,7 +94,7 @@ export const WORKSPACE_TOOLS = [
 export const WORKSPACE_TOOL_NAMES = new Set(WORKSPACE_TOOLS.map((tool) => tool.name));
 
 export const WORKSPACE_INSTRUCTIONS =
-  "Tools: read_file, search, edit_file, write_file and bash act on the working directory. Look before you change: search or read the code you are about to edit. Make the smallest change that does the job, then run the relevant test or check with bash and report what it actually printed. Do not claim something works without having run it.";
+  "Tools: lookup_file, read_file, search, edit_file, write_file and bash act on the working directory. Look before you change: search or read the code you are about to edit. Make the smallest change that does the job, then run the relevant test or check with bash and report what it actually printed. Do not claim something works without having run it.";
 
 // The person's own command-line tools, named so the model reaches for them
 // instead of searching the disk. A CLI costs nothing until it is run, works on
@@ -136,7 +148,7 @@ export function contextMap(contextDir) {
 // unrelated /usr/sbin/ac (login accounting), and a login shell's path_helper
 // put it ahead of Aesel's, so `ac publish` ran the wrong program. The shell is
 // not a login shell for the same reason: it would reorder PATH again.
-const AESEL_BIN = resolve(new URL("..", import.meta.url).pathname, "bin");
+const AESEL_BIN = resolve(fileURLToPath(new URL("..", import.meta.url)), "bin");
 const TOOL_ENV = { ...process.env, PATH: [AESEL_BIN, resolve(process.env.HOME || "", ".local/bin"), process.env.PATH || "/usr/bin:/bin"].join(":") };
 
 function clip(text) {
@@ -147,9 +159,28 @@ function clip(text) {
 // Each command runs in its own process group, and a timeout or an interrupt
 // kills the whole group. Killing only the shell left its children (a grep -r
 // over a whole repo) holding the output pipe open, so the call never ended.
-function run(command, args, { cwd, signal, timeout = COMMAND_TIMEOUT }) {
+// Select the same first executable as PATH lookup and spawn that entry. Keep
+// the link name for argv[0]; realpath tells the receipt who supplied the file.
+function executableFor(command, cwd) {
+  for (const dir of TOOL_ENV.PATH.split(":")) {
+    const path = resolve(cwd, dir, command);
+    try {
+      fs.accessSync(path, fs.constants.X_OK);
+      if (fs.statSync(path).isFile()) return { path, executable: fs.realpathSync(path) };
+    } catch {}
+  }
+}
+
+function run(command, args, { cwd, signal, onSpawn, timeout = COMMAND_TIMEOUT }) {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd, env: TOOL_ENV, detached: true });
+    const target = onSpawn && executableFor(command, cwd);
+    const child = spawn(target?.path || command, args, { cwd, env: TOOL_ENV, detached: true, argv0: command });
+    if (onSpawn) child.once("spawn", () => {
+      let bin;
+      try { bin = fs.realpathSync(AESEL_BIN); } catch {}
+      const executable = target?.executable;
+      onSpawn({ origin: executable ? (bin && executable.startsWith(bin + "/") ? "packed" : "host") : "unresolved", executable });
+    });
     const killGroup = () => { try { process.kill(-child.pid, "SIGKILL"); } catch {} };
     signal?.addEventListener("abort", killGroup, { once: true });
     let output = "";
@@ -183,11 +214,49 @@ function run(command, args, { cwd, signal, timeout = COMMAND_TIMEOUT }) {
   });
 }
 
+// Stream large files, stop after the requested matches and their trailing
+// context, and emit overlapping context once. No executable or regex compiler.
+export async function lookupFile(file, text, { context = 2, limit = 6, signal } = {}) {
+  if (typeof text !== "string" || !text.length || /[\r\n]/.test(text)) throw Error("Supply literal text on one line.");
+  if (!Number.isInteger(context) || context < 0 || context > 12 || !Number.isInteger(limit) || limit < 1 || limit > 32)
+    throw Error("Use context 0–12 and limit 1–32.");
+  const { createInterface } = await import("node:readline");
+  signal?.throwIfAborted();
+  if (!fs.statSync(file).isFile()) throw Error("Choose a regular text file.");
+  const stream = fs.createReadStream(file, { encoding: "utf8", signal });
+  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+  const before = [], output = [];
+  let number = 0, last = 0, matches = 0, through = 0, chars = 0;
+  function emit(n, line) {
+    if (n <= last) return;
+    if (last && n > last + 1) output.push("…");
+    const row = n + "\t" + line.slice(0, 1000) + (line.length > 1000 ? "…" : "");
+    output.push(row); chars += row.length + 1; last = n;
+  }
+  try {
+    for await (const line of lines) {
+      number++;
+      if (matches < limit && line.includes(text)) {
+        matches++; through = number + context;
+        for (const [n, previous] of before) emit(n, previous);
+      }
+      if (number <= through) emit(number, line);
+      if (chars >= MAX_OUTPUT || (matches === limit && number >= through)) break;
+      if (context) {
+        before.push([number, line.slice(0, 1001)]);
+        if (before.length > context) before.shift();
+      }
+    }
+  } finally { lines.close(); stream.destroy(); }
+  return output.length ? clip(output.join("\n")) : "No matches.";
+}
+
 // Run one workspace tool. `approve(kind, subject)` resolves true when the
 // person (or their auto-allow) lets it go ahead.
-export async function runWorkspaceTool(name, input = {}, { cwd, signal, approve }) {
+export async function runWorkspaceTool(name, input = {}, { cwd, signal, approve, onSpawn, onExit }) {
   const at = (path) => resolve(cwd, isAbsolute(String(path)) ? String(path) : String(path || "."));
 
+  if (name === "lookup_file") return lookupFile(at(input.path), input.text, { context: input.context, limit: input.limit, signal });
   if (name === "read_file") {
     const lines = readFileSync(at(input.path), "utf8").split("\n");
     const start = Math.max(1, Number(input.offset) || 1);
@@ -201,9 +270,16 @@ export async function runWorkspaceTool(name, input = {}, { cwd, signal, approve 
     const args = ["--line-number", "--no-heading", "--color", "never", "--max-columns", "300"];
     if (input.glob) args.push("--glob", String(input.glob));
     args.push("--", String(input.pattern), at(input.path));
-    const { code, output } = await run("rg", args, { cwd, signal, timeout: 30000 });
+    const { code, output } = await run("rg", args, { cwd, signal, onSpawn, timeout: 30000 });
+    onExit?.(code === 1 ? 0 : code);
     if (code === 1) return "No matches.";
-    return clip(output.split(`${cwd}/`).join(""));
+    const text = output.split(`${cwd}/`).join("");
+    if (code === 0 && Number.isInteger(input.limit) && input.limit > 0) {
+      const limit = Math.min(100, input.limit);
+      const lines = text.trimEnd().split("\n");
+      if (lines.length > limit) return clip(lines.slice(0, limit).join("\n") + "\n… more matches; narrow the search.");
+    }
+    return clip(text);
   }
 
   if (name === "edit_file") {
@@ -229,7 +305,8 @@ export async function runWorkspaceTool(name, input = {}, { cwd, signal, approve 
   if (name === "bash") {
     const command = String(input.command || "");
     if (!(await approve("command", command))) throw new Error("The person declined this command.");
-    const { code, output } = await run("bash", ["-c", command], { cwd, signal });
+    const { code, output } = await run("bash", ["-c", command], { cwd, signal, onSpawn });
+    onExit?.(code);
     return clip(`${output}${output.endsWith("\n") || !output ? "" : "\n"}[exit ${code}]`);
   }
 

@@ -92,6 +92,7 @@ import { Artifacts, MEDIA, mediaTypesText, asksMediaTypes } from './artifacts.mj
 import { desktopSnapshot, readDesktopSession, writeDesktopSession, restoreDesktopEngine, writeDesktopControl, readDesktopIntent } from "./desktop-session.mjs";
 import { archiveThread, replaceWork } from './new-work.mjs';
 import { FrameDiff } from './frame-diff.mjs';
+import { selfEditInstructions } from "./self-edit.mjs";
 import { Transcript } from "./transcript.mjs";
 import {markStartup,flushStartupTrace} from './startup-trace.mjs';
 import {Appearance} from './appearance.mjs';
@@ -146,6 +147,7 @@ slabSession.start();
 slabSession.identity(session.handle);
 // The AC network device registry: this machine runs the Aesel TUI.
 const aeselVersion = currentVersion();
+const toolMetrics = !profile.private && existsSync(path.join(configDir(), "tool-metrics.enabled"));
 if (!process.env.AESEL_DESKTOP) void session.token().then(token => reportDevice("open", { token, version: aeselVersion }), () => {});
 process.once("exit", () => slabSession.close());
 let sharingAcknowledgment;
@@ -606,6 +608,7 @@ function styleInstructions() {
 function proInstructions() {
   return [
     harnessText("pro-identity", { cwd }),
+    selfEditInstructions(cwd, aeselRoot),
     // What Aesel is for. Without this a model asked for "a jumping game" built
     // an HTML page, served it and read screenshots — nothing anyone could open
     // on Aesthetic Computer.
@@ -634,7 +637,7 @@ function proInstructions() {
     ...(session.handle === "jeffrey" && existsSync(path.join(cwd, "slab/bin/ac-deploy"))
       ? [harnessText("pro-deploy")]
       : []),
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 // The native tools, named so the model reaches for them instead of the shell.
@@ -787,6 +790,7 @@ inboxPoll.unref?.();
 // One engine at a time, wired to the same handlers however it was built.
 function openEngine({ resume = "" } = {}) {
   const opened = new backend.Engine({
+    toolMetrics,
     cwd,
     pro,
     resumeThreadId: resume,
@@ -2089,10 +2093,16 @@ function handleNotification({ method, params = {} }) {
       state.progressBytes = 0;
       engine.turnId = params.turn?.id || engine.turnId;
       slabSession.working();
-      transcript.event("turn", { status: "started", id: engine.turnId || "" });
+      transcript.event("turn", { status: "started", id: engine.turnId || "", ...(toolMetrics && { engine: backend.id, version: aeselVersion }) });
       break;
     case "session/close":
       closeAfterTurn = true;
+      break;
+    case "workspace/toolReceipt":
+      transcript.event("tool_receipt", params);
+      break;
+    case "inference/receipt":
+      transcript.event("response_receipt", params);
       break;
     case "account/braincells":
       // The relay's own charge for the response that just ended.
@@ -2140,7 +2150,7 @@ function handleNotification({ method, params = {} }) {
       const summary = itemSummary(params.item);
       if (summary) {
         recordToolActivity(state, params.item, false, {detail: pro});
-        transcript.event("tool_call", { id: params.item.id, name: summary.kind, input: summary.text });
+        transcript.event("tool_call", { id: params.item.id, name: summary.kind, ...(toolMetrics && { itemType: params.item.type }), input: summary.text });
       }
       break;
     }
@@ -2164,7 +2174,9 @@ function handleNotification({ method, params = {} }) {
           suffix = ` · ${item.status}`;
         }
         recordToolActivity(state, item, true, {detail: pro});
-        transcript.event("tool_result", { id: item.id, name: summary.kind, summary: `${summary.text}${suffix}` });
+        const outcome = item.error || item.isError || String(item.status || "").startsWith("failed") || (Number.isFinite(item.exitCode) && item.exitCode !== 0) ? "failed"
+          : item.exitCode === 0 || ["done","completed","success"].includes(item.status) ? "ok" : null;
+        transcript.event("tool_result", { id: item.id, name: summary.kind, ...(toolMetrics && { itemType: item.type, outcome }), summary: `${summary.text}${suffix}` });
       }
       break;
     }
@@ -2223,7 +2235,12 @@ function handleNotification({ method, params = {} }) {
       turnAssistant = [];
       transcript.event("turn", {
         status: params.turn?.status || "completed",
-        id: params.turn?.id || "",
+        id: completedId || "",
+        ...(toolMetrics && state.turnActivity && {
+          tokens: state.turnActivity.metered ? state.turnActivity.tokens : null,
+          costUSD: state.turnActivity.pricedReports ? state.turnActivity.usd : null,
+          partiallyPriced: Boolean(state.turnActivity.pricedReports && state.turnActivity.unpricedReports),
+        }),
         ...(failure ? { error: failure.message || JSON.stringify(failure) } : {}),
       });
       // Whatever the turn wrote goes out now rather than on the coalescing

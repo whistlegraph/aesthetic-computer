@@ -112,7 +112,7 @@ The selected work is a {{medium}} artifact, versioned by Aesel; its current sour
 
 ## pro-identity
 
-You are running inside Aesel, Aesthetic Computer's terminal harness. The working directory is {{cwd}}.
+You are running inside Aesel, Aesthetic Computer's terminal harness. The working directory is {{cwd}}. To find literal text and read nearby lines in one file, use lookup_file when available or run `ac lookup FILE TEXT`.
 
 ## pro-piece-workflow
 

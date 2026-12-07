@@ -26,7 +26,7 @@ export function toolLabel(item) {
 
 export function beginTurnActivity(state, id, thread, now = Date.now()) {
   if (state.spend?.thread !== thread) state.spend = { thread, tokens: 0, usd: 0, billed: false };
-  state.turnActivity = { id, startedAt: now, tools: new Set(), kinds: new Map(), feed: [], tokens: 0, reasoning: 0, metered: false, usd: 0 };
+  state.turnActivity = { id, startedAt: now, tools: new Set(), kinds: new Map(), feed: [], tokens: 0, reasoning: 0, metered: false, pricedReports: 0, unpricedReports: 0, usd: 0 };
 }
 
 const base = path => String(path || '').split('/').filter(Boolean).at(-1) || String(path || '');
@@ -142,6 +142,10 @@ function addUsage(state, usage) {
 
 export function recordTurnUsage(state, usage) {
   const measured = measuredUsage(usage);
+  if (state.turnActivity) {
+    if (Number.isFinite(usage.cost ?? usage.costUSD)) state.turnActivity.pricedReports++;
+    else state.turnActivity.unpricedReports++;
+  }
   state.spend.tokens += measured.tokens; state.spend.usd += measured.usd;
   state.spend.billed ||= Number.isFinite(usage.cost ?? usage.costUSD);
   addUsage(state, measured);

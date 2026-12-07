@@ -16,7 +16,8 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 const PROTOCOL = "2025-06-18";
-const CONNECT_TIMEOUT = 6000;
+// Thirty-odd servers start at once here; a healthy one can need most of 6 s.
+const CONNECT_TIMEOUT = 12000;
 const CALL_TIMEOUT = 120000;
 const CLIENT = { name: "aesel", version: "1" };
 

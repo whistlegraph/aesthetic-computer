@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
     root = Path(tmp)
+    (root / 'SCORE.md').write_text('# Pointer fixture\n\nFirst hover before reload.\n')
     runtime = root / 'runtime'
     launcher = os.environ.get('AESEL_TEST_LAUNCHER')
     js_runtime = os.environ.get('AESEL_TEST_RUNTIME','node')
@@ -90,6 +91,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
         send('/preview notepat')
         send('hold turn')
         wait_for(lambda: any(row.get('text') == 'hold turn' for row in rows()))
+        (root / 'SCORE.md').write_text('# Pointer fixture\n\nVerified hover after reload.\n')
         send('/reify')
         wait_for(lambda: b'reify queued' in output)
         assert len(connections()) == 1
@@ -126,12 +128,34 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
         assert len([row for row in rows() if row.get('text') == 'queued-once']) == 1
         # Ctrl-U clears the restored editor draft before typing the command.
         os.write(master, b'\x15')
+        send('/mouse on')
+        # Send actual SGR pointer motion along the status row. A match must
+        # come from a fresh draw in the reloaded process, after input.
+        mark = len(output)
+        for column in range(1, 101):
+            os.write(master, f'\x1b[<35;{column};28M'.encode())
+            until = time.monotonic() + .035
+            while time.monotonic() < until:
+                if select.select([master], [], [], .005)[0]:
+                    output.extend(os.read(master, 65536))
+            if b'Verified hover after reload.' in output[mark:]:
+                break
+        else:
+            raise AssertionError('Moving the pointer across the status bar never showed the reloaded score')
         broken = runtime / 'src' / 'broken-reify-test.mjs'
         broken.write_text('export const broken = ;')
         send('/restart')
         wait_for(lambda: b'Reify stopped:' in output)
         assert len(connections()) == 2 and child.poll() is None
         broken.unlink()
+        missing = runtime / 'src' / 'uninstalled-helper.mjs'
+        with (runtime / 'src/tui.mjs').open('a') as entry:
+            entry.write('\nimport "./uninstalled-helper.mjs";\n')
+        offset = len(output)
+        send('/reify')
+        wait_for(lambda: b'uninstalled-helper.mjs' in output[offset:])
+        assert len(connections()) == 2 and child.poll() is None
+        missing.write_text('export {};\n')
         send('reify through control')
         wait_for(lambda: len(connections()) == 3)
         assert next(row['result'] for row in rows() if row['event'] == 'reify-response')['status'] == 'queued'
@@ -154,7 +178,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
         assert child.returncode == 0
         snapshot = json.loads(checkpoint_path.read_text())
         assert len([entry for entry in snapshot['ui']['entries'] if entry['text'] == 'startup-once']) == 1
-        print('PASS: reify loads edited code; preserves PID, Slab identity, thread, settings, draft, queue and preview; waits for final reply; syntax failure leaves session running')
+        print('PASS: reify verifies score hover via pointer input, rejects a missing import, loads edited code; preserves PID, Slab identity, thread, settings, draft, queue and preview; waits for final reply; syntax failure leaves session running')
     finally:
         if child.poll() is None:
             child.kill()

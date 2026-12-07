@@ -32,6 +32,8 @@ export const SURFACES = {
 
 // Runners by task kind. Whistlegraph's is private; it is there when the vault is linked.
 const RUNNERS = {
+  "self-edit-navigation": { module: join(root, "aesel/src/self-edit-replay.mjs"), run: "runSelfEditReplay" },
+  "at-health": { module: join(root, "aesel/src/at-health.mjs"), run: "runAtHealth", harness: false },
   piece: { module: join(root, "aesel/src/piece-run.mjs"), run: "runPieceTask", missing: "" },
   whistlegraph: {
     module: join(root, "lith/whistlegraph-run.mjs"),
@@ -118,6 +120,11 @@ export function usageByTurn(events) {
     u.rounds += 1;
     u.input += e.params.usage.input_tokens ?? 0;
     u.output += e.params.usage.output_tokens ?? 0;
+    const counts = e.params.usage;
+    for (const [key, value] of [["cacheRead", counts.cache_read_input_tokens], ["cacheWrite", counts.cache_creation_input_tokens], ["costUSD", counts.cost]]) {
+      if (Number.isFinite(value)) u[key] = (u[key] ?? 0) + value;
+    }
+    if (!Number.isFinite(counts.cost)) u.unpricedRounds = (u.unpricedRounds ?? 0) + 1;
   }
   return usage;
 }
@@ -225,7 +232,7 @@ export async function main(argv = process.argv.slice(2)) {
   mkdirSync(join(out, "source"));
   writeFileSync(join(out, "task.json"), JSON.stringify(task, null, 2) + "\n");
 
-  const harness = await applyHarness(values.harness ? resolve(values.harness) : null);
+  const harness = runner.harness === false ? {} : await applyHarness(values.harness ? resolve(values.harness) : null);
   for (const [name, report] of Object.entries(harness)) {
     const surface = SURFACES[name];
     if (existsSync(surface.source)) copySurface(surface.source, join(out, "harness", name));

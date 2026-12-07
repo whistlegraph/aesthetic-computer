@@ -148,8 +148,7 @@ function act({
   if (
     e.is("touch") ||
     e.is("keyboard:down:enter") ||
-    e.is("keyboard:down:escape") ||
-    e.is("keyboard:down:`")
+    e.is("keyboard:down:escape")
   ) {
     if (!swap.btn.down) {
       capturing = false;

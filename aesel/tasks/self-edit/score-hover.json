@@ -1,0 +1,12 @@
+{
+  "id": "score-hover",
+  "kind": "self-edit-navigation",
+  "domain": "self-edit",
+  "model": "anthropic/claude-sonnet-5.5",
+  "revision": "c8688ddfb96609232a65cb707b2d07b67ca222d2",
+  "requests": [
+    "Put the score icon beside the working folder on the bottom status line. Locate the function that draws the pro status line.",
+    "Hovering the icon should show the active score. Locate the pointer dispatch that assigns the hover target in the TUI.",
+    "Change the page icon to a plain treble clef. Locate the function that measures the rendered terminal width of a string."
+  ]
+}

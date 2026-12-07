@@ -6,6 +6,11 @@ Usage: a [directory] [--runtime mjs|lisp|p5|l5]
                       [--pro] [--private]
        aesthetic [directory]
        (ac and easel are the same command as a)
+       aesthetic metrics [--json] [--days N] [--until ISO_DATE] [--engine ENGINE] [--version VERSION] [--include-private]
+       aesel dash [--snapshot FILE] [--json]
+       aesthetic metrics --snapshot
+       aesthetic metrics --enable | --disable
+       aesthetic lookup FILE TEXT [CONTEXT [MATCHES]]
        a --ac-os [aesel|room|gun|enemy]
        aesthetic doctor
        aesthetic login | logout | whoami

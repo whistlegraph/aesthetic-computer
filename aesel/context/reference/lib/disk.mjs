@@ -50,6 +50,9 @@ import * as geo from "./geo.mjs";
 import * as gizmo from "./gizmo.mjs";
 import * as Scream from "./scream.mjs";
 import * as ui from "./ui.mjs";
+import { parseClockMelody } from "./melody-parser.mjs";
+import { chatHit } from "./sound/chat-hit.mjs";
+import { gmVoiceNumber } from "./notepat-programs.mjs";
 import * as help from "./help.mjs";
 import * as platform from "./platform.mjs";
 
@@ -79,6 +82,7 @@ import { logs, log } from "./logs.mjs";
 import { soundWhitelist } from "./sound/sound-whitelist.mjs";
 
 import { CamDoll } from "./cam-doll.mjs";
+import { hint as fairyHint } from "./december-baby.mjs"; // 👈 "tap to go back" under the corner label.
 
 import { TextFields, TextInput, Typeface } from "../lib/type.mjs";
 
@@ -832,6 +836,10 @@ let SHARE_SUPPORTED; // Whether navigator.share is supported. (For `dl`)
 let PREVIEW_OR_ICON; // Whether we are in preview or icon mode. (From boot.)
 let VSCODE; // Whether we are running the vscode extesion or not. (From boot.)
 let TV_MODE = false; // Whether running in TV mode (disables touch/keyboard input)
+// 👈 The back fairy: a fresh hint per piece until the label has been used a few times.
+let backHint = null; // { since, leaving } for the current piece; `false` once done here.
+let backHintUses = 0;
+let lastPenDevice = null;
 let DEVICE_MODE = false; // Whether running in device mode (device.kidlisp.com - skip HUD overlays)
 let SOLO_MODE = false; // Whether running in solo mode (prevents navigating away from piece)
 let HIGHLIGHT_MODE = false; // Whether HUD highlighting is enabled
@@ -1839,6 +1847,7 @@ let hideLabel = false;
 let hideLabelForFrame = false;
 let hideLabelViaTab = false; // Track if label is hidden via tab key toggle
 let hideSource = false; // `?nosource`: a KidLisp $code labels itself by name, not source
+let nosourceAsked = false; // `?nosource` was in the address (carried on jumps)
 
 // Put the corner label back at once, no animation: a piece that isn't
 // KidLisp never hides it, so a Tab-hidden label stops at the next such piece.
@@ -1891,6 +1900,7 @@ function toggleHUDVisibility(isDoubleTap = false, skipSound = false) {
 
     if (!skipSound) {
       $commonApi.sound.synth({
+        ui: true,
         type: "sine",
         tone: hudAnimationState.visible ? 600 : 400,
         duration: 0.15,
@@ -1912,6 +1922,7 @@ function toggleHUDVisibility(isDoubleTap = false, skipSound = false) {
 
     if (!skipSound) {
       $commonApi.sound.synth({
+        ui: true,
         type: "sine",
         tone: hudAnimationState.visible ? 600 : 400,
         duration: 0.15,
@@ -2002,6 +2013,7 @@ function toggleQRFullscreen() {
     // Play sound feedback
     if ($commonApi?.sound?.synth) {
       $commonApi.sound.synth({
+        ui: true,
         type: "sine",
         tone: hudAnimationState.qrFullscreen ? 500 : 250,
         duration: 0.12,
@@ -2098,6 +2110,18 @@ function enableFrameBasedMonitoring() {
 let lastBroadcastTime = 0;
 let broadcastThrottleDelay = 100; // Minimum ms between broadcasts
 let pieceMetadata = null; // Metadata for current piece (trustLevel, etc.)
+let promptFailureReported = false;
+function flagPromptFailure() {
+  if (currentPath !== "aesthetic.computer/disks/prompt" || promptFailureReported) return;
+  promptFailureReported = true;
+  send({ type: "prompt:runtime-error" });
+}
+
+function reportPieceFailure(message, error) {
+  console.warn(message, error);
+  flagPromptFailure();
+}
+
 let currentPath,
   currentHost,
   currentSearch,
@@ -2754,7 +2778,7 @@ let videoSwitching = false;
 let preloadPromises = {};
 let inFocus;
 const frameChart = createFrameChart();
-const fpsHud = { on: false, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
+const fpsHud = { on: false, reelPaintAt: -Infinity, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
 
 // ⏱️ Where the worker's time goes, for the fps HUD: each second, how much of
 // it the worker was busy (every message, timed where it arrives) and how long
@@ -3233,6 +3257,7 @@ let baseTime = Date.now(); // Virtual clock base
 let baseReal = Date.now(); // Real time at last baseTime
 let clockFetching = false;
 let lastServerTime = undefined;
+const clockReadings = []; // Recent { rtt, offset } readings from /api/clock.
 let clockOffset = 0; // Smoothed offset from server
 const playbackClock = createPlaybackClock(() => baseTime + (Date.now() - baseReal));
 
@@ -3355,9 +3380,13 @@ const $commonApi = {
             const approxClientMidpoint = t0 + rtt / 2;
             const targetOffset = serverTime - approxClientMidpoint;
 
-            // Blend the clock offset gradually (e.g. 10% of the way each resync)
-            const blendFactor = 0.25;
-            clockOffset += (targetOffset - clockOffset) * blendFactor;
+            // A reading is only as good as its round trip — the server's time
+            // fell somewhere inside it — so use the recent one with the
+            // shortest. Blending every reading in made each clock wobble, and
+            // the first fetch, queued behind boot, put clocks ~2 s off.
+            clockReadings.push({ rtt, offset: targetOffset });
+            if (clockReadings.length > 8) clockReadings.shift();
+            clockOffset = clockReadings.reduce((a, b) => (b.rtt < a.rtt ? b : a)).offset;
 
             // Recompute base time to keep virtual time in sync
             baseTime = Date.now() + clockOffset;
@@ -3497,7 +3526,7 @@ const $commonApi = {
     // which boot never read; the ledger spells it `auto-scale`.)
     {
       paramStore.remember("nolabel", hideLabel);
-      paramStore.remember("nosource", hideSource);
+      paramStore.remember("nosource", nosourceAsked); // not the $code default
       const carried = serialize(paramStore.carried("jump"));
 
       if (carried) {
@@ -3899,7 +3928,7 @@ const $commonApi = {
     try {
       act(cachedAPI);
     } catch (e) {
-      console.warn("️ ✒ Act failure...", e);
+      reportPieceFailure("️ ✒ Act failure...", e);
     }
   },
   // 🚥 `Get` api
@@ -4035,6 +4064,7 @@ const $commonApi = {
     // Whether the corner label is hidden (nolabel, a pack, the shell's own
     // overlay, the Tab toggle): a piece need not prepare a label nobody sees.
     hidden: () => hideLabel || hideLabelForFrame || hideLabelViaTab,
+    frameChartBounds: () => fpsHud.bounds && { ...fpsHud.bounds },
     sourceless: () => hideSource,
     label: (text, color, offset, plainTextOverride) => {
       currentHUDTxt = text;
@@ -7693,6 +7723,12 @@ function executeLispCode(source, api, isAccumulating = false) {
       }
       globalKidLispInstance.frameCount++;
 
+      // The shorthand a piece is written in (`w/2`, `(min w h)*0.3`) is
+      // expanded here, as a full-screen piece expands it when it loads.
+      // Without this an embedded program got the bare token `w/2` for a
+      // coordinate and lost every `)*k` multiplier.
+      globalKidLispInstance.ast = globalKidLispInstance.precompileAST(globalKidLispInstance.ast);
+
       // Normal KidLisp evaluation (dollar codes already resolved)
       const result = globalKidLispInstance.evaluate(globalKidLispInstance.ast, api, globalKidLispInstance.localEnv);
       // console.log(`🔍 Evaluation result:`, result);
@@ -10376,6 +10412,7 @@ async function load(
           // 🔊 Microwave-style beep for bake completion (only for robo)
           if (currentPath?.includes('robo')) {
             $commonApi.sound.synth({
+              ui: true,
               tone: 800, // Higher pitched beep like a microwave
               duration: 0.1,
               attack: 0.01,
@@ -10488,6 +10525,7 @@ async function load(
             memory: module.memory || Infinity,
             gutterMax: module.gutterMax,
             lineSpacing: module.lineSpacing,
+            layoutText: module.layoutText,
           },
           module.reply,
           module.halt,
@@ -10715,6 +10753,7 @@ async function load(
 
     formsSent = {}; // Clear 3D list for GPU.
     currentPath = path;
+    promptFailureReported = false;
     currentHost = host;
     currentSearch = search;
     // console.log("Set currentSearch to:", search);
@@ -10726,11 +10765,15 @@ async function load(
   // Parse search parameters properly to check for nolabel
   // Also hide label in pack mode (standalone bundles have no URL params)
   hideLabel = (typeof window !== "undefined" && window.acPACK_MODE && !window.acKEEP_LABEL) || hideLabelForFrame;
-  hideSource = false;
+  // A piece entered by its `$code` labels itself by that name; source typed
+  // on the prompt labels itself with the source.
+  hideSource = typeof slug === "string" && slug.length > 1 && slug.startsWith("$");
+  nosourceAsked = false;
   if (parsed.search) {
     const searchParams = new URLSearchParams(parsed.search);
     if (searchParams.has("nolabel")) hideLabel = hideLabelForFrame = true;
-    if (searchParams.has("nosource")) hideSource = true;
+    nosourceAsked = searchParams.has("nosource");
+    if (nosourceAsked) hideSource = true;
     if (searchParams.has("autoreload")) autoUpdateForFrame = true;
   }
   if (shellHTMLMode) hideLabel = true; // the shell's DOM corner overlay replaces it
@@ -10833,6 +10876,7 @@ async function load(
     currentHUDTextColor = undefined;
     currentHUDStatusColor = "red"; //undefined;
     currentHUDButton = undefined;
+    backHint = null;
     currentHUDHovered = false;
     currentHUDHoverAmount = 0;
     currentHUDScrub = 0;
@@ -10989,12 +11033,18 @@ async function startGlobalVersionPoll() {
       }
       updatePollController = new AbortController();
       const res = await fetch(
-        `/api/version?current=${globalVersionInfo.deployed}`,
+        `/api/version?current=${globalVersionInfo.deployed}&deploy=${globalVersionInfo.deploying ? 1 : 0}&phase=${globalVersionInfo.phase || 0}`,
         { signal: updatePollController.signal, cache: "no-store" },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data.changed === false) continue; // Server held the request open.
+      if (data.changed === false) {
+        if (!!data.deploying !== !!globalVersionInfo.deploying || data.phase !== globalVersionInfo.phase) {
+          globalVersionInfo = { ...globalVersionInfo, deploying: !!data.deploying, phase: data.phase };
+          $commonApi.needsPaint?.();
+        }
+        continue;
+      }
       if (!/^[a-f0-9]{7}$/i.test(data.deployed || "") ||
           data.deployed === globalVersionInfo.deployed) {
         // Cached full responses and transient version lookup failures are not
@@ -11016,7 +11066,7 @@ async function startGlobalVersionPoll() {
         console.warn("📦 Could not request SW cache clear:", e);
       }
       try { $commonApi.needsPaint?.(); } catch {}
-      break; // Stop polling — update is available
+      // Keep watching so the prompt can announce subsequent releases.
     } catch (e) {
       if (e.name === "AbortError") break;
       console.warn("📦 Version poll error:", e);
@@ -11029,6 +11079,7 @@ async function startGlobalVersionPoll() {
 // Start by responding to a load message, then change
 // the message response to makeFrame.
 if (isWorker) {
+  self.addEventListener("unhandledrejection", flagPromptFailure);
   // Signal to bios.mjs that disk.mjs has loaded successfully
   postMessage({ type: "worker-ready" });
 
@@ -11235,7 +11286,7 @@ async function makeFrame({ data: { type, content } }) {
     globalThis.MIME_MODE = content.mime === true && content.noauth === true;
     // 🎞️ The mime feed as one runtime: cards are pieces, swiped between here.
     if (globalThis.MIME_MODE && content.reel === true && !reel) {
-      import("./mime-reel.mjs?v=live-6").then((module) => {
+      import("./mime-reel.mjs?v=live-7").then((module) => {
         reel = module;
         const reelJump = (to, jumped) => {
           // The feed can arrive before the initial slot has booted. Starting
@@ -11448,7 +11499,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      console.warn("️ ✒ Act failure...", e);
+      reportPieceFailure("️ ✒ Act failure...", e);
     }
     return;
   }
@@ -11479,7 +11530,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      console.warn("️ ✒ Act failure...", e);
+      reportPieceFailure("️ ✒ Act failure...", e);
     }
     return;
   }
@@ -11709,7 +11760,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      console.warn("️ ✒ Act failure...", e);
+      reportPieceFailure("️ ✒ Act failure...", e);
     }
     return;
   }
@@ -11828,7 +11879,7 @@ async function makeFrame({ data: { type, content } }) {
       try {
         act($api);
       } catch (e) {
-        console.warn("️ ✒ Act failure...", e);
+        reportPieceFailure("️ ✒ Act failure...", e);
       }
     }
     return;
@@ -11844,7 +11895,7 @@ async function makeFrame({ data: { type, content } }) {
       try {
         receive({ type, content });
       } catch (e) {
-        console.warn("🎵 DISK.MJS: Piece receive function error:", e);
+        reportPieceFailure("🎵 DISK.MJS: Piece receive function error:", e);
       }
     } else {
       console.log("🎵 DISK.MJS: No piece receive function found, triggering act event");
@@ -11864,7 +11915,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
       }
     }
@@ -11881,7 +11932,7 @@ async function makeFrame({ data: { type, content } }) {
       try {
         receive({ type, content });
       } catch (e) {
-        console.warn("🎵 DISK.MJS: Piece receive function error for WAV:", e);
+        reportPieceFailure("🎵 DISK.MJS: Piece receive function error for WAV:", e);
       }
     } else {
       console.log("🎵 DISK.MJS: No piece receive function found for WAV, triggering act event");
@@ -11902,7 +11953,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
       }
     }
@@ -11953,7 +12004,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      console.warn("️ ✒ Act failure...", e);
+      reportPieceFailure("️ ✒ Act failure...", e);
     }
     return;
   }
@@ -12047,7 +12098,7 @@ async function makeFrame({ data: { type, content } }) {
       try {
         act($api);
       } catch (e) {
-        console.warn("️ ✒ Act failure...", e);
+        reportPieceFailure("️ ✒ Act failure...", e);
       }
       // One frame for the change: pieces that rest while the window is in the
       // background (the prompt's steady caret) redraw as it comes and goes.
@@ -12070,7 +12121,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      console.warn("️ ✒ Act failure (live:track-color)", e);
+      reportPieceFailure("️ ✒ Act failure (live:track-color)", e);
     }
   }
 
@@ -12090,7 +12141,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      console.warn("️ ✒ Act failure (env:info)", e);
+      reportPieceFailure("️ ✒ Act failure (env:info)", e);
     }
   }
 
@@ -12139,7 +12190,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       leave({ store, screen, system: $commonApi.system }); // Trigger leave.
     } catch (e) {
-      console.warn("👋 Leave failure...", e);
+      reportPieceFailure("👋 Leave failure...", e);
     }
     */
     return;
@@ -13073,7 +13124,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       beat($activePaintApi);
     } catch (e) {
-      console.warn(" 💗 Beat failure...", e);
+      reportPieceFailure(" 💗 Beat failure...", e);
     }
 
     send({ type: "beat", content: sound });
@@ -13134,6 +13185,7 @@ async function makeFrame({ data: { type, content } }) {
 
     function triggerBackspaceAction(overrideContent) {
       $commonApi.sound.synth({
+        ui: true,
         tone: 800,
         beats: 0.1,
         attack: 0.01,
@@ -13162,6 +13214,7 @@ async function makeFrame({ data: { type, content } }) {
 
     function triggerShareAction() {
       $commonApi.sound.synth({
+        ui: true,
         tone: 1800,
         beats: 0.15,
         attack: 0.01,
@@ -13169,6 +13222,7 @@ async function makeFrame({ data: { type, content } }) {
         volume: 0.15,
       });
       $commonApi.sound.synth({
+        ui: true,
         tone: 1800 / 2,
         beats: 0.15 * 2,
         attack: 0.01,
@@ -13205,6 +13259,7 @@ async function makeFrame({ data: { type, content } }) {
 
         // Play a sound to indicate recording started
         $commonApi.sound.synth({
+          ui: true,
           tone: 2000,
           duration: 0.05,
           attack: 0.01,
@@ -13280,6 +13335,7 @@ async function makeFrame({ data: { type, content } }) {
             downloadScreenshot(); // 🖼️ Take a screenshot.
           }
           $commonApi.sound.synth({
+            ui: true,
             tone: 1600,
             duration: 0.02,
             attack: 0.01,
@@ -13288,13 +13344,18 @@ async function makeFrame({ data: { type, content } }) {
           });
         }
 
+        // 📊 ` toggles the FPS / performance overlay in every piece, the
+        // prompt included. It no longer leaves for the prompt (2026-12-02).
+        if (data.key === "`" && !data.repeat && !getPackMode()) {
+          send({ type: "fps:hud", content: { toggle: true } });
+        }
+
         // ⛈️ Jump back to the `prompt` from anywhere..
         if (
           !getPackMode() && // Disable navigation keys in OBJKT mode
           !SOLO_MODE && // Disable navigation keys in solo mode
           !globalThis.MIME_MODE && // MIME owns navigation; the piece still receives these keys
-          (data.key === "`" ||
-            data.key === "Enter" ||
+          (data.key === "Enter" ||
             data.key === "Backspace" ||
             data.key === "Escape") &&
           system !== "prompt" &&
@@ -13310,7 +13371,7 @@ async function makeFrame({ data: { type, content } }) {
           currentText !== "jas" &&
           currentText !== "nopaint" && // owns Enter/Escape and locks input while saving
           // numrank keeps Backspace/Enter for gameplay, and aesel for its
-          // typing line (Enter sends, Backspace deletes); ` and Escape still leave.
+          // typing line (Enter sends, Backspace deletes); Escape still leaves.
           !(
             (currentText === "numrank" || /^aesel(?:[:~]|$)/.test(currentText || "")) &&
             (data.key === "Backspace" || data.key === "Enter")
@@ -13327,6 +13388,7 @@ async function makeFrame({ data: { type, content } }) {
             // Play the sound AFTER a brief delay so it doesn't get recorded
             setTimeout(() => {
               $commonApi.sound.synth({
+                ui: true,
                 tone: 600,
                 duration: 0.15,
                 attack: 0.01,
@@ -13367,6 +13429,7 @@ async function makeFrame({ data: { type, content } }) {
           }
 
           $commonApi.sound.synth({
+            ui: true,
             tone: data.key === "Backspace" ? 800 : 1200,
             beats: 0.1,
             attack: 0.01,
@@ -13376,7 +13439,7 @@ async function makeFrame({ data: { type, content } }) {
 
           send({ type: "keyboard:unlock" });
 
-          // 🌐 Branded domain: Escape/backtick/Enter navigates to aesthetic.computer
+          // 🌐 Branded domain: Escape/Enter navigates to aesthetic.computer
           if (data.key !== "Backspace" && redirectIfBrandedDomain()) return;
 
           const promptSlug = "prompt";
@@ -13575,6 +13638,12 @@ async function makeFrame({ data: { type, content } }) {
     };
 
     const $sound = {
+      parseMelody: parseClockMelody,
+      chatHit: (text, options = {}) => chatHit(text, { ...options, tone: $sound.freq(options.tone) }),
+      preloadInstrument(type, tone = 440) {
+        const number = gmVoiceNumber(type);
+        if (number) send({ type: "gm:warm", content: { program: number - 1, tone: $sound.freq(tone) } });
+      },
       get time() {
         const currentTime = content.audioTime;
         // Add comprehensive logging for audio timing (throttled to avoid spam)
@@ -14009,8 +14078,10 @@ async function makeFrame({ data: { type, content } }) {
       decay = 0.9, // A multiplier for when the sound fades.
       volume,
       pan = 0,
+      ui = false,
       immediate = false, // Bypass the next frame batch for latency-critical input.
       probe = null, // Opt-in main-thread → AudioWorklet profiling metadata.
+      at, // Wall-clock ms (Date.now) to be heard at; sent ahead, it lands on the sample.
       generator = null, // Custom waveform generator function for type "custom"
       // 🐦 Expression — all optional; see lib/sound/synth.mjs `_express`.
       slide, // hz or note to glide to (exponentially) over slideDuration
@@ -14030,8 +14101,22 @@ async function makeFrame({ data: { type, content } }) {
 
       tone = $sound.freq(tone);
       // console.log("⛈️ Tone:", tone);
+      // Instrument numbers match the Sound & MIDI panel in Notepat.
+      const program = gmVoiceNumber(type) ?? (ui ? (type === "sine" ? 9 : 13) : null);
       // Add generator to sound data for custom type
       const soundData = { id, type, tone, beats, attack, decay, volume, pan, probe };
+      if (program) soundData.gmProgram = program - 1;
+      if (ui) {
+        soundData.ui = true;
+        // Vary the strike length while keeping the cue on its original beat.
+        if (Number.isFinite(beats)) {
+          // Give a sampled mallet time to speak, even for a 1 ms button click.
+          beats = Math.max(beats, 0.075 * sound.bpm / 60) * (0.92 + Math.random() * 0.16);
+          soundData.beats = beats;
+        }
+        soundData.decay = Math.min(1, decay * (0.92 + Math.random() * 0.16));
+      }
+      if (Number.isFinite(at)) soundData.at = at;
       // `tone` stays top-level (bios telemetry reads it); the expression
       // rides in `options`, which is what the worklet hands to Synth.
       const options = { tone };
@@ -14228,6 +14313,7 @@ async function makeFrame({ data: { type, content } }) {
     // System beep.
     $commonApi.beep = (tone = 1200) => {
       $sound.synth({
+        ui: true,
         tone,
         beats: 0.1,
         attack: 0.01,
@@ -14324,7 +14410,7 @@ async function makeFrame({ data: { type, content } }) {
             }
             $api.rec.tapeTimerStep($api);
           } catch (e) {
-            console.warn("🧮 Sim failure...", e);
+            reportPieceFailure("🧮 Sim failure...", e);
           }
         }
         if (simStarted) workTime.sim += performance.now() - simStarted;
@@ -14350,7 +14436,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
         reframed = false;
 
@@ -14372,7 +14458,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
         send({ type: "load-failure" });
         loadFailure = undefined;
@@ -14389,7 +14475,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
         signals.length = 0;
       }
@@ -14423,13 +14509,14 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api);
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
       };
       reel?.tick(reelDispatch, content.pen?.events);
 
       content.pen?.events.forEach((data) => {
         penEventCount++;
+        if (data.device && data.device !== "robot") lastPenDevice = data.device;
         Object.assign(data, {
           device: data.device,
           hudButtonActive: currentHUDButtonActive, // Add global HUD button flag
@@ -14471,6 +14558,7 @@ async function makeFrame({ data: { type, content } }) {
             piece !== "toss"
           ) {
             sound.synth({
+              ui: true,
               tone: 1600,
               duration: 0.02,
               attack: 0.01,
@@ -14492,6 +14580,7 @@ async function makeFrame({ data: { type, content } }) {
               // TextButton so it reads as pressable before you commit.
               hover: () => {
                 currentHUDHovered = true;
+                if (backHint && backHint.leaving == null) backHint.leaving = performance.now() - backHint.since;
                 $api.needsPaint();
               },
               leave: () => {
@@ -14499,6 +14588,8 @@ async function makeFrame({ data: { type, content } }) {
                 $api.needsPaint();
               },
               down: () => {
+                if (backHint && backHint.leaving == null) backHint.leaving = performance.now() - backHint.since;
+                backHintUses += 1;
                 originalColor = currentHUDTextColor;
                 currentHUDScrub = 0;
                 currentHUDScrubReadyState = null;
@@ -14516,6 +14607,7 @@ async function makeFrame({ data: { type, content } }) {
                 if ($api.slug !== "camera") masked = true;
 
                 $api.sound.synth({
+                  ui: true,
                   tone: 600,
                   beats: 0.1,
                   attack: 0.01,
@@ -14538,6 +14630,7 @@ async function makeFrame({ data: { type, content } }) {
                   currentHUDScrub = 0;
                   currentHUDScrubReadyState = null;
                   $api.sound.synth({
+                    ui: true,
                     tone: 1200,
                     beats: 0.1,
                     attack: 0.01,
@@ -14580,6 +14673,7 @@ async function makeFrame({ data: { type, content } }) {
                 currentHUDButtonDirectTouch = false;
 
                 $api.sound.synth({
+                  ui: true,
                   tone: 1200,
                   beats: 0.1,
                   attack: 0.01,
@@ -14650,6 +14744,7 @@ async function makeFrame({ data: { type, content } }) {
 
                 if (nextReadyState !== currentHUDScrubReadyState && nextReadyState !== null) {
                   $api.sound.synth({
+                    ui: true,
                     tone: nextReadyState === "share" ? 1600 : 900,
                     beats: 0.07,
                     attack: 0.01,
@@ -14701,6 +14796,7 @@ async function makeFrame({ data: { type, content } }) {
 
                 if (currentHUDScrub !== 0) {
                   $api.sound.synth({
+                    ui: true,
                     tone: 260,
                     beats: 0.09,
                     attack: 0.01,
@@ -14717,6 +14813,7 @@ async function makeFrame({ data: { type, content } }) {
                 send({ type: "keyboard:lock" });
                 $api.needsPaint();
                 $api.sound.synth({
+                  ui: true,
                   tone: 200,
                   beats: 0.1,
                   attack: 0.01,
@@ -14743,7 +14840,7 @@ async function makeFrame({ data: { type, content } }) {
           if (reel?.pen(data, reelDispatch)) return; // 🎞️ The reel's, or held.
           if (!masked && !TV_MODE) act($api); // Run the act function for all pen events (skip in TV mode).
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
       });
 
@@ -14764,7 +14861,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api); // Skip 3D pen events in TV mode
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
       });
 
@@ -14802,7 +14899,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api); // Execute piece shortcut (skip in TV mode).
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
       });
 
@@ -14816,7 +14913,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api); // Execute piece shortcut (skip in TV mode).
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
       });
 
@@ -14835,7 +14932,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api); // Execute cancel for all buttons (skip in TV mode)
         } catch (e) {
-          console.warn("️ ✒ Act failure (UI cancel)...", e);
+          reportPieceFailure("️ ✒ Act failure (UI cancel)...", e);
         }
       }
 
@@ -14874,7 +14971,7 @@ async function makeFrame({ data: { type, content } }) {
             act($api);
           }
         } catch (e) {
-          console.warn("️ ✒ Act failure...", e);
+          reportPieceFailure("️ ✒ Act failure...", e);
         }
       });
       // 🎬 Forward actAlerts to demoplay conductor for wait-for actions
@@ -15170,7 +15267,7 @@ async function makeFrame({ data: { type, content } }) {
             });
           }
         } catch (e) {
-          console.warn("🥾 Boot failure...", e);
+          reportPieceFailure("🥾 Boot failure...", e);
         }
         send({ type: "disk-loaded-and-booted" });
       }
@@ -15181,6 +15278,7 @@ async function makeFrame({ data: { type, content } }) {
       // Note: Always marked false on a disk's first frame.
 
       let painted = false;
+      let reelMeter;
       let dirtyBox;
 
       // Render a thumbnail instead of the piece.
@@ -15207,7 +15305,7 @@ async function makeFrame({ data: { type, content } }) {
           painted = true;
           paintCount += 1n;
         } catch (err) {
-          console.warn("🖼️ Preview failure...", err);
+          reportPieceFailure("🖼️ Preview failure...", err);
           previewMode = false;
           previewOrIconMode = previewMode || iconMode;
         }
@@ -15229,7 +15327,7 @@ async function makeFrame({ data: { type, content } }) {
           painted = true;
           paintCount += 1n;
         } catch (err) {
-          console.warn("🪷 Icon failure...", err);
+          reportPieceFailure("🪷 Icon failure...", err);
           iconMode = false;
           previewOrIconMode = previewMode || iconMode;
         }
@@ -15244,7 +15342,15 @@ async function makeFrame({ data: { type, content } }) {
         (noPaint === false || Scream.busy() || fairies.length > 0 || (system === "nopaint" && nopaintPerf)) &&
         booted
       ) {
-        let paintOut;
+        let paintOut, chart;
+        fpsHud.bounds = null;
+        if (fpsHud.on) {
+          frameChart.sample(performance.now());
+          workTimeRoll();
+          const rows = [...fpsHudMeters(), ...(HEAT_MODE ? heatRows() : [])];
+          chart = frameChart.layout(rows, { screenW: screen.width, screenH: screen.height, top: 21 });
+          fpsHud.bounds = { x: chart.left, y: chart.top, w: chart.width, h: chart.height };
+        }
         Scream.lift(screen); // 😱 The piece paints on its own pixels, not the takeover's.
 
         // Restore kidlisp's accumulated pan state from previous frame
@@ -15437,7 +15543,7 @@ async function makeFrame({ data: { type, content } }) {
           // Reset pan for system UI rendering
           $api.unpan();
         } catch (e) {
-          console.warn("🎨 Paint failure...", e);
+          reportPieceFailure("🎨 Paint failure...", e);
         }
 
         // `DirtyBox` and `undefined` always set `noPaint` to `true`.
@@ -15469,11 +15575,8 @@ async function makeFrame({ data: { type, content } }) {
 
         layer(1000); // Always make sure this stuff draws on top.
 
-        if (fpsHud.on) {
-          frameChart.sample(performance.now());
-          workTimeRoll();
-          const rows = [...fpsHudMeters(), ...(HEAT_MODE ? heatRows() : [])];
-          const fit = frameChart.layout(rows, { screenW: screen.width, screenH: screen.height, top: 21 });
+        if (chart) {
+          const fit = chart;
           const { left, top } = fit;
           // The glaze leaves this box out of its screen simulation.
           const box = [left / screen.width, top / screen.height, fit.width / screen.width, fit.height / screen.height];
@@ -15481,11 +15584,22 @@ async function makeFrame({ data: { type, content } }) {
             fpsHud.box = box.join();
             send({ type: "fps:hud:box", content: box });
           }
-          const color = (value, alpha = 1) => ink(value >> 16, (value >> 8) & 255, value & 255, Math.round(alpha * 255));
-          frameChart.draw({
-            box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(left + x, top + y, w, h),
-            text: (value, x, y, c) => color(c).write(value, { x: left + x, y: top + y }, undefined, undefined, false, "MatrixChunky8"),
-          }, rows, fit);
+          const drawChart = (paintInk, x0, y0) => {
+            const color = (value, alpha = 1) => paintInk(value >> 16, (value >> 8) & 255, value & 255, Math.round(alpha * 255));
+            frameChart.draw({
+              box: (x, y, w, h, c, layer, alpha) => color(c, alpha).box(x0 + x, y0 + y, w, h),
+              text: (value, x, y, c) => color(c).write(value, { x: x0 + x, y: y0 + y }, undefined, undefined, false, "MatrixChunky8"),
+            }, fit.rows, fit);
+          };
+          if (reel) {
+            // The meter belongs to the viewport. Keep its pixels out of card snapshots.
+            const now = performance.now();
+            if (now - fpsHud.reelPaintAt >= 100) {
+              const image = $api.painting(fit.width, fit.height, p => drawChart(p.ink, 0, 0));
+              reelMeter = { left, top, width: fit.width, height: fit.height, pixels: image.pixels };
+              fpsHud.reelPaintAt = now;
+            }
+          } else drawChart(ink, left, top);
         }
 
         // const piece = $api.slug?.split("~")[0];
@@ -16396,6 +16510,7 @@ async function makeFrame({ data: { type, content } }) {
 
       // Return frame data back to the main thread.
       let sendData = { width: screen.width, height: screen.height };
+      if (reelMeter) sendData.reelMeter = reelMeter;
       if (inputLatencySequence !== undefined) sendData.inputLatencySequence = inputLatencySequence;
       if (platform.Aesthetic && platform.MacOS) {
         sendData.windowColor = nativeWindowWipe && nativeWindowWipe.slug === $commonApi.slug
@@ -17859,6 +17974,42 @@ async function makeFrame({ data: { type, content } }) {
         }
       }
 
+      // 👈 The back fairy, on the recording-UI layer so tapes and
+      // screenshots never carry it and piece pixels stay untouched.
+      if (
+        backHint !== false && backHintUses < 3 && label && currentHUDTxt &&
+        piece !== "prompt" && $commonApi.slug !== "prompt" &&
+        hudAnimationState.visible && !hudAnimationState.qrFullscreen &&
+        !DEVICE_MODE && !TV_MODE && !globalThis.NOAUTH_MODE && !getPackMode() &&
+        currentHUDOffset && screen.width >= 120 && screen.height >= 80
+      ) {
+        const now = performance.now();
+        backHint ??= { since: now + 900, leaving: null }; // Let the piece land first.
+        const touch = lastPenDevice
+          ? lastPenDevice !== "mouse"
+          : /Mobi|Android|iPhone|iPad/i.test(globalThis.navigator?.userAgent || "");
+        const labelBox = {
+          x: currentHUDOffset.x + hudAnimationState.slideOffset.x,
+          y: currentHUDOffset.y + hudAnimationState.slideOffset.y,
+          w: Math.max(8, currentHUDLabelMeasuredWidth - currentHUDLeftPad),
+          h: Math.min(24, Math.max(8, currentHUDTextHeight || 10)),
+        };
+        const age = now - backHint.since;
+        let alive = true;
+        const fairy = $api.painting(screen.width, Math.min(screen.height, 90), ($) => {
+          $.unpan();
+          $.unmask();
+          alive = fairyHint($, labelBox, touch ? "tap to go back" : "click to go back", age, $api.text, backHint.leaving);
+        });
+        if (alive) {
+          if (age >= 0) $commonApi.recordingUI.add("backFairy", fairy, 0, 0);
+          $api.needsPaint();
+        } else {
+          backHint = false;
+          $api.needsPaint(); // One clean frame clears the layer.
+        }
+      }
+
       // Update availability still reaches BIOS for opted-in auto reloads.
       // Interactive updates live in the HUD label or prompt's bottom hash button.
       if (globalUpdateReady) {
@@ -18303,7 +18454,7 @@ function maybeLeave() {
     try {
       leave({ ...painting.api, screen, ...$commonApi }); // Trigger leave.
     } catch (e) {
-      console.warn("👋 Leave failure...", e);
+      reportPieceFailure("👋 Leave failure...", e);
     }
     leaveLoad();
     leaveLoad = null;

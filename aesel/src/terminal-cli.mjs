@@ -41,6 +41,16 @@ if(['--help','-h','help'].includes(args[0])){
   out(`engine bridge ac: ${session.handle?'ready (hosted, no subscription needed)':'needs an @handle — run ac, then /login'}`);
   out(`default engine bridge: ${setting('BACKEND')||'the one you chose last (first launch: aesthetic)'}`);
   out(`account: ${session.label()}`);
+}else if(args[0]==='dash'){
+  await run('metrics-dash.mjs',args.slice(1));
+}else if(args[0]==='metrics'){
+  await run('metrics-cli.mjs',args.slice(1));
+}else if(args[0]==='lookup'){
+  if(args.length<3 || args.length>5)fail('usage: ac lookup FILE TEXT [CONTEXT [MATCHES]]');
+  const {lookupFile}=await import('./workspace-tools.mjs');
+  try { out(await lookupFile(args[1],args[2],{
+    context:args[3]===undefined?2:Number(args[3]),limit:args[4]===undefined?6:Number(args[4]),
+  })); } catch(error) { fail(error.message); }
 }else if(args[0]==='history'){
   await run('history-cli.mjs',args.slice(1));
 }else if(args[0]==='harness'){

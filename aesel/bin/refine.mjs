@@ -157,6 +157,18 @@ export function addToLibrary(root, domain, task, { harness, chosen, why, edits, 
 
 const requestsOf = (task) => task.requests ?? (task.prompt ? [task.prompt] : []);
 
+// A partial or unpriced run cannot establish a saving.
+export function navigationCost(result) {
+  if (result.error || !result.turns?.length || !result.turns.every(t => Number.isFinite(t.usage?.costUSD) && !t.usage.unpricedRounds)) return Infinity;
+  return result.turns.reduce((sum, t) => sum + t.usage.costUSD, 0);
+}
+
+export function improvesNavigation(base, candidate) {
+  const before = navigationCost(base), after = navigationCost(candidate);
+  return candidate.delivered && candidate.turns.length === base.turns.length &&
+    Number.isFinite(before) && after < before && candidate.ms < base.ms;
+}
+
 // --- the two things a round spends money on ---------------------------------
 
 function run(command, args, { cwd, timeout }) {
@@ -319,7 +331,23 @@ export async function refineTask(task, { runs, library, from = "", model = "", a
   const order = distinct.map((label) => [createHash("sha256").update(task.id + label).digest("hex"), label]).sort().map(([, label]) => label);
   const letters = Object.fromEntries(order.map((label, i) => [String.fromCharCode(65 + i), label]));
   let chosen = "base", why = "";
-  if (order.length > 1) {
+  if (task.kind === "self-edit-navigation") {
+    const candidates = distinct.filter(label => improvesNavigation(results.base, results[label]));
+    const best = candidates.sort((a,b) => navigationCost(results[a]) - navigationCost(results[b]))[0];
+    if (best) {
+      const again = await runOf("confirm-candidate", harnesses[best]);
+      const control = await runOf("confirm-base", base);
+      if (improvesNavigation(control, again)) {
+        const hover = await run("python3", [join(aesel, "test/restart-tui.py")], { cwd: aesel, timeout: 120 });
+        writeFileSync(join(round, "hover-check.txt"), hover.out + hover.err);
+        if (hover.code === 0) {
+          chosen = best;
+          why = "Every lookup passed, cost and elapsed time fell in both pairs, and pointer hover passed after reify.";
+        }
+      }
+    }
+    if (!why) why = "The candidate did not pass both comparisons and the reify hover check.";
+  } else if (order.length > 1) {
     const select = stageFor(join(round, "select"), task, null);
     for (const [letter, label] of Object.entries(letters)) serveDeliverable(runDirOf(label), results[label], join(select, "context/outputs", letter));
     writeFileSync(join(select, "MISSION.md"), prompt("select.md", { n: String(order.length) }));

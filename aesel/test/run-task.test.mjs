@@ -28,7 +28,7 @@ test('a run records frames as files and keeps their names in events.jsonl',()=>{
 test('the trace reads as request, rounds, actions and observations',()=>{
  const out=mkdtempSync(join(tmpdir(),'run-'));execFileSync('mkdir',[join(out,'frames')]);
  const record=recorder(out);for(const e of events)record.write(e);
- const usage=usageByTurn(record.events);assert.deepEqual(usage,{1:{rounds:2,input:150,output:50}});
+ const usage=usageByTurn(record.events);assert.deepEqual(usage,{1:{rounds:2,input:150,output:50,unpricedRounds:2}});
  const trace=renderTrace({id:'pink-ball',kind:'whistlegraph'},record.events,{delivered:true,turns:[{turn:1,delivered:true,acceptance:'reviewed-with-notes',repairs:1,notes:['Make the ball pink.'],usage:usage[1]}]});
  for(const want of ['## Turn 1','> a pink ball','### Round 1',"**model:** I'm rolling out a pink ball.",'**action:** `write_piece`','**observation:** painted · 1 runtime error','TypeError','![0 ms](frames/turn-1-render-1-1.png)','_repairing the picture_','### Round 2','**review:** findings — The ball is blue.','- Make the ball pink.','turn 1: reviewed-with-notes, repaired · 2 rounds, 50 tokens out'])
   assert.ok(trace.includes(want),want);

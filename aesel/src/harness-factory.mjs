@@ -237,6 +237,7 @@ export async function ownProblems(harness, output) {
 export async function streamText(response) {
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let tail = "", text = "", usage = {};
+  const calls = new Map();
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -248,12 +249,17 @@ export async function streamText(response) {
       let event;
       try { event = JSON.parse(line.slice(5)); } catch { continue; }
       if (event.type === "content_block_delta" && event.delta?.type === "text_delta") text += event.delta.text;
+      if (event.type === "content_block_start" && event.content_block?.type === "tool_use") {
+        calls.set(event.index, { block: event.content_block, json: "" });
+      }
+      if (event.delta?.type === "input_json_delta" && calls.has(event.index)) calls.get(event.index).json += event.delta.partial_json;
       if (event.type === "message_start") Object.assign(usage, event.message?.usage);
       if (event.type === "message_delta") Object.assign(usage, event.usage);
       if (event.type === "error") throw new Error(event.error?.message || "inference failed");
     }
   }
-  return { text, usage };
+  const tools = [...calls.values()].map(({block, json}) => ({ ...block, input: json ? JSON.parse(json) : block.input }));
+  return tools.length ? { text, usage, tools } : { text, usage };
 }
 
 const stamp = (date = new Date()) => date.toISOString().replace(/[:.]/g, "-").slice(0, 19);

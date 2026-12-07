@@ -468,3 +468,11 @@ pro mode. The daemon keeps its own refusals.
 
 One transcript per session, whichever engine wrote it, lands under
 `~/.local/share/aesel/transcripts/<session>/` as `events.jsonl` + `meta.json`.
+
+### Comparing local TUI tool usage
+
+Run `ac metrics` to summarize this seat's existing TUI transcripts. `ac metrics --enable` collects additional local turn totals, tool outcomes, and repeated-call counts in new or reified non-private sessions. `ac metrics --disable` turns off that additional collection on the next launch. The report skips private sessions by default. `--include-private` explicitly includes their existing records in a local report.
+
+Use `ac metrics --days 7 --engine ac --json` for a weekly cohort. Add `--until 2026-12-01T00:00:00Z` for a previous interval or `--version VERSION` for a release. The JSON includes sample counts, p50 and p95 durations, returned bytes, known outcomes, and identical tool inputs repeated within a turn. Older records have lower coverage. Reported USD applies to model responses. A response containing several different tools appears once under `mixed tools`. Missing prices stay outside the priced count. Leading command names are hints from submitted commands; an executable receipt identifies the directly launched process.
+
+For a single file, `ac lookup FILE TEXT [CONTEXT [MATCHES]]` returns numbered lines around literal matches. In a hosted workspace, `lookup_file` runs the same lookup inside the existing process. The defaults are two lines of context and six matches. Results stop at the configured match or output limit.

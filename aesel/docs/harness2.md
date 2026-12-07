@@ -175,3 +175,11 @@ Not yet done: carrying lessons into a live session — the index always on, a
 lesson loading when its cue matches, always-on text under a size cap — and the
 two things the hand-run pass above asked for, a scorer per task where one is
 possible and several runs per arm.
+
+### Aesel self-edit replay
+
+Run the three score-control source lookups with `node aesel/src/run-task.mjs --live --task aesel/tasks/self-edit/score-hover.json --out <empty-dir>`. The task searches a pinned revision with one read-only tool. It records model rounds, cache reads and writes, reported USD, lookup count, result bytes and elapsed time. The renderer and pointer dispatch run separately in `python3 aesel/test/restart-tui.py`, which sends real pointer motion after reify.
+
+For this task, `refine.mjs` retains a candidate only if it finds every target, lowers reported cost and elapsed time in two paired comparisons, and passes the reify pointer check. Use a different control or repository task to measure how well a change generalizes.
+
+Hosted TUI transcripts store local `response_receipt` and `tool_receipt` events. Join on `roundId` within the transcript. A relay-issued `responseId` joins the response to the Braincell spend row. Older relays yield a null response ID. Unreported counters and USD are null. For workspace tools that start a process, `executable` identifies the directly launched program. For a shell command this is the shell itself.
