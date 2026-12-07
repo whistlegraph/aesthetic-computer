@@ -7,5 +7,7 @@ version=$(/usr/bin/chromium --version)
 major=$(printf '%s\n' "$version" | sed -nE 's/^Chromium ([0-9]+)\..*/\1/p')
 arch=$(uname -m)
 ua="Mozilla/5.0 (X11; Linux $arch) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major:-0}.0.0.0 Safari/537.36 RaxFF1/1"
+# WebGPU: Chromium on Linux offers no adapter without these (2026-12-06: the FF1 was on the WebGL2 path, and split screen ran near 36 fps). The Radeon's Vulkan driver is there.
 exec /usr/bin/chromium --ozone-platform=wayland --no-first-run --no-default-browser-check \
+  --enable-unsafe-webgpu --enable-features=Vulkan,WebGPU --ignore-gpu-blocklist \
   --user-data-dir="$HOME/.local/share/rax-game" --user-agent="$ua" --kiosk --app=https://rax.ac/
