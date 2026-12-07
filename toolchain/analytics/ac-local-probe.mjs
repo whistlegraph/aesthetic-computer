@@ -85,6 +85,9 @@ const toIp = n => [24, 16, 8, 0].map(s => (n >>> s) & 255).join(".");
 
 // 🏓 One ping each, 256 at a time, half a second to answer (a whole one on Linux,
 // whose -W counts seconds).
+// Pings out at once. 256 forks in one burst stalled an 8 GB Mac that was
+// already swapping (2026-12-06); 48 still sweeps a /24 in about three seconds.
+const SWEEP_AT_ONCE = 48;
 const PING = ip => OS === "darwin" ? ["/sbin/ping", ["-c1", "-W500", "-t1", ip]]
   : OS === "win32" ? ["ping", ["-n", "1", "-w", "500", ip]] : ["ping", ["-c1", "-W1", ip]];
 async function sweep(net) {
@@ -97,7 +100,7 @@ async function sweep(net) {
   for (let i = 1; i < 2 ** (32 - bits) - 1; i++) ips.push(toIp(base + i));
   const alive = new Map();
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(256, ips.length) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(SWEEP_AT_ONCE, ips.length) }, async () => {
     while (next < ips.length) {
       const ip = ips[next++];
       const out = await run(...PING(ip), 2500);

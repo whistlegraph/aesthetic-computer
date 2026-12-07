@@ -315,7 +315,10 @@ if (isMain) {
       // fresh probe, so the wallpaper's constellation shows the outage.
       const probing = probeInfra(state.infra ||= {}).catch(() => null);
       // A slow room never holds the feed: past 20 s the tick goes without it.
-      const looking = Promise.race([probeLocal(state.local ||= {}),
+      // One room probe at a time: a probe still out when the next tick comes is
+      // waited on again, not joined by a second sweep of 250 pings.
+      state.looking ||= probeLocal(state.local ||= {}).finally(() => { state.looking = null; });
+      const looking = Promise.race([state.looking,
         new Promise(r => setTimeout(() => { console.error(`${new Date().toISOString()} room probe past 20 s, tick goes without it`); r(null); }, 20000))])
         .catch(error => { console.error(`${new Date().toISOString()} room probe: ${String(error?.stack || error).slice(0, 400)}`); return null; });
       try {

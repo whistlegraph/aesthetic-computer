@@ -5,7 +5,7 @@
 // aesthetez-mcp.mjs serves these as tools; crypto-mcp borrows market() and
 // tokens() so both servers count a sale the same way.
 
-import { TEZOS, KEEPS, HEN } from "./tezos-wallets.mjs";
+import { TEZOS, KEEPS, HEN, CASHOUT } from "./tezos-wallets.mjs";
 import { tezosRevenue } from "../analytics/tezos-revenue.mjs";
 
 const TZKT = "https://api.tzkt.io/v1";
@@ -378,7 +378,7 @@ export async function ledger({ days = 30 } = {}) {
     w.operations++; w.xtz += tez((t.bakerFee || 0) + (t.storageFee || 0) + (t.allocationFee || 0));
     if (t.status === "applied" && Number(t.amount) > 0 && !ours.has(t.target?.address)) {
       paidOut += tez(t.amount);
-      const who = short(t.target);
+      const who = CASHOUT[t.target?.address] || short(t.target);
       out[who] = round((out[who] || 0) + tez(t.amount), 4);
     }
   }
