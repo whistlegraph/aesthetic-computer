@@ -3813,7 +3813,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (spectator) connection = null;
     // The corner join code is retired for now: rax is joining the AC homepage.
     const cells = null;
-    const hud = hudLayout(layoutWidth, layoutHeight, cells, pixelScale, grid ? 1 : 0, fullscreenInsets);
+    // 📐 One margin for every view of a split, whatever its shape (2026-12-06): the margin grows with a screen's shorter side, so of three views the tall one stood further in than the two beside it. Each takes the margin of the smallest view on the screen.
+    const splitViews = seats ? tvWindow().raxLocalSlots.length : 0;
+    const marginW = splitViews > 1 ? Math.ceil(tvWindow().innerWidth / 2 / pixelScale) : layoutWidth, marginH = splitViews > 2 ? Math.ceil(tvWindow().innerHeight / 2 / pixelScale) : layoutHeight;
+    const hud = hudLayout(marginW, marginH, cells, pixelScale, grid ? 1 : 0, fullscreenInsets);
     // Direction symbols can use the casing. Only the clock and profile need rows outside it.
     const wristSide = Math.min(layoutWidth * 0.02, hud.unit);
     const wristTop = Math.min(layoutHeight * 0.12, hud.safeY + 9 * hud.unit);
@@ -3858,7 +3861,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const tv = ff1Player ? tvWindow() : null;
     const statusWidth = tv ? Math.ceil(tv.innerWidth / pixelScale) : 0;
     // 📐 One margin in a split (2026-12-06, @jeffrey: "hud elements align properly … vertically align too … have equal margins"): the strip stood in from the television's edge by the whole screen's margin, a row lower and further in than each view's own line and corner, which stand in by the view's. In a split it takes the view's margin too, so the strip, the lines and the corners are on one row and one edge.
-    const tvHud = tv ? hudLayout(seats ? layoutWidth : statusWidth, seats ? layoutHeight : Math.ceil(tv.innerHeight / pixelScale), null, pixelScale, 0, fullscreenInsets) : null;
+    const tvHud = tv ? hudLayout(seats ? marginW : statusWidth, seats ? marginH : Math.ceil(tv.innerHeight / pixelScale), null, pixelScale, 0, fullscreenInsets) : null;
     const clockFace = (() => {
       const ping = (topConnection?.label || '').toLowerCase(), bars = topConnection?.bars || 0, ink = bars >= 3 ? 0x3fb950 : bars >= 2 ? 0xffe066 : 0xff6b6b;
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
@@ -4013,7 +4016,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (triggerBox && input !== 'touch') {
       cardKeys = hintSpans(input === 'pad' ? '[RT] fire / hold [X] drop' : 'click or {enter} fire / hold {x} drop', THEME.dim);
       const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
-      cardKeysBox = hudPack.claim('trigger-keys', placeMarker(layoutWidth, layoutHeight, { x: layoutWidth-hud.safeX-w, y: layoutHeight-hud.safeY-h-12*hud.unit, w, h }, controlObstacles(hudPack.taken), 2*hud.unit));
+      // 🪟 (In a split the card's keys stand over the card they are for, in the middle, and not in the bottom right corner: there they pushed that view's own control rows a line higher than its neighbours'.)
+      const keysAt = seats ? { x: Math.round(triggerBox.x + (triggerBox.w - w) / 2), y: triggerBox.y - h - 2 * hud.unit, w, h } : { x: layoutWidth-hud.safeX-w, y: layoutHeight-hud.safeY-h-12*hud.unit, w, h };
+      cardKeysBox = hudPack.claim('trigger-keys', placeMarker(layoutWidth, layoutHeight, keysAt, controlObstacles(hudPack.taken), 2*hud.unit));
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
@@ -6740,7 +6745,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             return hintSpans(label, THEME.text, physical).map(span => ({ ...span, lit }));
           });
-          rows.push(colourRow([...caps, { text: ' ' + row.action, color: row.held ? THEME.text : THEME.dim }]));
+          rows.push(Object.assign(colourRow([...caps, { text: ' ' + row.action, color: row.held ? THEME.text : THEME.dim }]), { caption: true })); // (marked: in a split these are the last rows of every view)
         }
         if (mouseShortcut) rows.push(mouseShortcut);
       }
@@ -6761,12 +6766,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.8 : 0.26); // (❓ the crib sheet asked for with ? keeps its words while it fits: it is the keys' own list, whatever hand is in use; a pad's buttons are said where they apply)
       let visible = rows.slice(
         -Math.max(3, Math.floor((height - 2 * safeY) / (11 * unit)) - 3),
-      ).map((r) => clipSpans(brief && r.legend ? briefRow(r) : r, columns)).filter((r) => r.length);
+      ).map((r) => Object.assign(clipSpans(brief && r.legend ? briefRow(r) : r, columns), { sticks: !!r.caption })).filter((r) => r.length);
       // 📐 The controls give way to a small screen (a narrow window, a page zoomed in): while they are wider than two fifths of it, or taller than a third, the top rows go, down to the last (the hint for what is aimed at). They come back as the screen grows.
       if (!prompt.open && !saying)
         while (visible.length > 1 && (Math.max(...visible.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.9 : 0.4) || visible.length * 14 * unit > height / ((wristIn > 0.6 || crib) && !xr ? 1.35 : 3))) visible = visible.slice(1); // (⌚ in at the wrist the whole list stands: it is asked for there)
       if (input === 'keys' && !prompt.open && !saying && showLegend && now - keymapOpenedAt < 200)
         visible = visible.slice(-Math.max(1, Math.ceil(visible.length * (now - keymapOpenedAt) / 200)));
+      // 🪟 In a split the rows for the controls in the hand (the sticks held, mostly) are the last in every view, on the same lines, and what is said of the thing in hand or aimed at stands over them (2026-12-06, @jeffrey: "hud elements align properly … vertically align too"). It was under them, so a view with a gun had its sticks a row higher than its neighbour's.
+      if (seats && !prompt.open && !saying) visible = [...visible.filter(r => !r.sticks), ...visible.filter(r => r.sticks)];
       promptRows = prompt.open || saying ? visible.length : 0;
       // A phone has send and cancel as caps; the key hints are for keys.
       const typing = (saying || (prompt.open && !radial && !prompt.busy)) && input !== 'touch';
@@ -6828,7 +6835,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const right = legendAt.x + legendAt.w - width / 2;
             visible.forEach((spans, i) => {
               const w = smallSpanWidth(spans, unit);
-              const rowY = height / 2 - legendAt.y - 4 * unit - i * 14 * unit;
+              const rowY = height / 2 - legendAt.y - (seats ? 6 : 4) * unit - i * 14 * unit; // (📐 in a split the last row's foot is on the margin itself, as far from the bottom as the top line is from the top)
               if (spans[0]?.debugChord && chordFill) {
                 const end = spans.findIndex(span => span.text === ')');
                 if (end > 1) {
@@ -6852,12 +6859,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The portrait frame extends one pixel left of the image. Put its visible
     // edge on the same grid column as the right edge of the status and QR.
     const profileLeft = -layoutWidth / 2 + hud.safeX + 5 * hud.unit;
-    const handleY = -layoutHeight / 2 + hud.safeY + 10 * hud.unit;
+    const splitFoot = seats ? 3 * hud.unit : 0; // 📐 (in a split the name's line stands on the bottom margin, its tails under it, as the top line hangs from the top one: the name, the portrait and the hearts all come down by this)
+    const handleY = -layoutHeight / 2 + hud.safeY + 10 * hud.unit - splitFoot;
     // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
     const nameRise = !bare && !xr ? 14 * hud.unit : 0, besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
     const handleX = !bare && !xr ? -layoutWidth / 2 + hud.safeX : profileLeft;
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
-    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + hud.safeY + 8 * hud.unit + nameRise; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
+    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + hud.safeY + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.

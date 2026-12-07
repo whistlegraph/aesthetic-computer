@@ -54,8 +54,8 @@ export const ff1Player = consoleFlag !== '0' && (consoleFlag === 'ff1'
 const secondFrame = ff1Player ? window.frameElement?.closest('iframe[data-rax-second-pad]') : null;
 export const localSeat = Number(secondFrame?.dataset.raxSeat || (secondFrame ? 1 : 0));
 export const secondPlayer = localSeat !== 0;
-const slots = [null, null, null], frames = [null, null, null];
-const preferred = [null, null, null], lastBattery = [null, null, null];
+const slots = [null, null, null, null], frames = [null, null, null, null]; // (four views at most: a quarter of the screen each)
+const preferred = [null, null, null, null], lastBattery = [null, null, null, null];
 let previousPads = null;
 const padActivity = new Map();
 function activePads(pads, now) {
@@ -91,7 +91,7 @@ function activePads(pads, now) {
 }
 if (ff1Player && !secondPlayer) {
   try { const saved = JSON.parse(window.sessionStorage.getItem('rax:pad-slots'));
-    if (Array.isArray(saved)) saved.slice(0, 3).forEach((v, i) => { if (Number.isInteger(v)) preferred[i] = v; });
+    if (Array.isArray(saved)) saved.slice(0, 4).forEach((v, i) => { if (Number.isInteger(v)) preferred[i] = v; });
   } catch {}
 }
 export const tvWindow = () => secondPlayer ? window.parent : window;
@@ -112,7 +112,7 @@ export function splitLanded() {
 export const splitActive = () => secondPlayer || frames.some(Boolean);
 export function splitSeats() {
   if (!ff1Player || (tvWindow().raxLocalSlots?.length || 0) < 2) return null;
-  return tvWindow().raxHudSeats ??= [null, null, null];
+  return tvWindow().raxHudSeats ??= [null, null, null, null];
 }
 export function playerPads(pads) {
   if (secondPlayer) return Array.from(pads).filter(p => p?.index === Number(secondFrame.dataset.raxSecondPad));
@@ -146,6 +146,7 @@ export function updateSplit(pads, room, now = performance.now()) {
   root.classList.toggle('rax-split', shown.length > 1);
   root.classList.toggle('rax-second-alone', shown.length === 1 && shown[0] !== 0);
   root.classList.toggle('rax-three', shown.length === 3);
+  root.classList.toggle('rax-four', shown.length === 4);
   for (let s = 0; s < slots.length; s++) {
     if (was[s] !== slots[s]) {
       if (window.raxHudSeats) window.raxHudSeats[s] = null;
@@ -179,9 +180,10 @@ export function updateSplit(pads, room, now = performance.now()) {
     if (frame) frame.dataset.raxSecondPad = String(slots[s]);
     const el = frame || document.getElementById('game'), pos = shown.indexOf(s);
     if (!el) continue;
-    const left = pos < 1 ? '0px' : '50%';
+    // 🪟 Four views are the screen's quarters, and nobody's view moves to make them: the first stays top left and gives up its lower half, the second and third stay where three had them (right, top and bottom), and the fourth takes the quarter under the first.
+    const left = pos < 1 || pos === 3 ? '0px' : '50%';
     const width = pos < 0 ? '1px' : shown.length === 1 ? '100%' : pos === 0 ? '50%' : '50%';
-    for (const [k,val] of Object.entries({left, width, top:pos === 2 ? '50%' : '0px', height:shown.length === 3 && pos > 0 ? '50%' : '100%'}))
+    for (const [k,val] of Object.entries({left, width, top:pos >= 2 ? '50%' : '0px', height:shown.length === 4 || (shown.length === 3 && pos > 0) ? '50%' : '100%'}))
       el.style.setProperty('--rax-pane-' + k, val);
   }
 }

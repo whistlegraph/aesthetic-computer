@@ -1104,12 +1104,14 @@ const splitShader = `
 @group(0) @binding(0) var leftEye: texture_2d<f32>;
 @group(0) @binding(1) var rightEye: texture_2d<f32>;
 @group(0) @binding(2) var pixel: sampler;
-struct Layout { screen: vec4f, state: vec4f }
+struct Layout { screen: vec4f, state: vec4f, more: vec4f }
 @group(0) @binding(3) var<uniform> splitInfo: Layout;
 @group(0) @binding(4) var thirdEye: texture_2d<f32>;
 @group(0) @binding(5) var firstHud: texture_2d<f32>;
 @group(0) @binding(6) var secondHud: texture_2d<f32>;
 @group(0) @binding(7) var thirdHud: texture_2d<f32>;
+@group(0) @binding(8) var fourthEye: texture_2d<f32>;
+@group(0) @binding(9) var fourthHud: texture_2d<f32>;
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32((i << 1u) & 2u) * 2. - 1., f32(i & 2u) * 2. - 1., 0., 1.);
 }
@@ -1119,30 +1121,47 @@ struct Layout { screen: vec4f, state: vec4f }
   let seam = splitInfo.screen.z;
   let count = splitInfo.screen.w;
   let phase = splitInfo.state.x;
-  let band = .044;
-  let sway = band * (.32 * sin(uv.y * 5. + phase) + .12 * sin(uv.y * 11. - phase * .7));
+  // 🪡 The seam between views is a few of the picture's own pixels, dithered (2026-12-06, @jeffrey: "more subtle / tinier and dithered … cuter … just a few pixels wide not this big shmear"). It was a soft blend 4% of the screen to each side. Now each pixel is wholly one view or the other, chosen against a four-by-four pattern across a band five pixels wide, and the band wanders a pixel or two as it goes.
+  let band = 2.5 / size.x;
+  let bandY = 2.5 / size.y;
+  let sway = (1.2 * sin(uv.y * 9. + phase) + .6 * sin(uv.y * 23. - phase * .7)) / size.x;
+  let grain = dither(p.xy);
   let columns = count > 1.;
   let rightWidth = 1. - seam;
   let w1 = select(1., seam, columns);
-  let h2 = select(1., .5, count == 3.);
-  let world1 = picture(leftEye, uv, vec2f(0.), vec2f(w1, 1.), splitInfo.state.y);
-  var world = world1;
-  var hud = picture(firstHud, uv, vec2f(0.), vec2f(w1, 1.), splitInfo.state.y);
-  if (columns && uv.x >= seam - band * 1.5) {
+  let h1 = select(1., .5, count == 4.);
+  let h2 = select(1., .5, count >= 3.);
+  var world = picture(leftEye, uv, vec2f(0.), vec2f(w1, h1), splitInfo.state.y);
+  var hud = picture(firstHud, uv, vec2f(0.), vec2f(w1, h1), splitInfo.state.y);
+  // (Four: the fourth view is the quarter under the first, run into it across the same soft seam the right column has.)
+  if (count == 4. && uv.y > .5 - bandY * 2. && uv.x < seam + band * 2.) {
+    let origin4 = vec2f(0., .5);
+    let extent4 = vec2f(w1, .5);
+    let low = picture(fourthEye, uv, origin4, extent4, splitInfo.more.x);
+    let flow4 = 1.2 * sin(uv.x * 14. - phase) / size.y; // (the same wander as the right column's seam, so the line across the middle is one line)
+    if (smoothstep(.5-bandY+flow4, .5+bandY+flow4, uv.y) > grain) { world = low; }
+    if (uv.x < seam && uv.y >= .5) { hud = picture(fourthHud, uv, origin4, extent4, splitInfo.more.x); }
+  }
+  if (columns && uv.x >= seam - band * 2.) {
     let origin2 = vec2f(seam, 0.);
     let extent = vec2f(rightWidth, h2);
     var right = picture(rightEye, uv, origin2, extent, splitInfo.state.z);
     if (uv.x >= seam) { hud = picture(secondHud, uv, origin2, extent, splitInfo.state.z); }
-    if (count == 3. && uv.y > .5 - band * 1.5) {
+    if (count >= 3. && uv.y > .5 - bandY * 2.) {
       let origin3 = vec2f(seam, .5);
       let bottom = picture(thirdEye, uv, origin3, extent, splitInfo.state.w);
-      let flow = band * .22 * sin(uv.x * 8. - phase);
-      right = mix(right, bottom, smoothstep(.5-band+flow, .5+band+flow, uv.y));
+      let flow = 1.2 * sin(uv.x * 14. - phase) / size.y;
+      if (smoothstep(.5-bandY+flow, .5+bandY+flow, uv.y) > grain) { right = bottom; }
       if (uv.x >= seam && uv.y >= .5) { hud = picture(thirdHud, uv, origin3, extent, splitInfo.state.w); }
     }
-    world = mix(world, right, smoothstep(seam-band+sway, seam+band+sway, uv.x));
+    if (smoothstep(seam-band+sway, seam+band+sway, uv.x) > grain) { world = right; }
   }
   return vec4f(world.rgb * (1. - hud.a) + hud.rgb, 1.);
+}
+// (An ordered four-by-four threshold, a sixteenth to fifteen sixteenths, by the pixel.)
+fn dither(at: vec2f) -> f32 {
+  var pattern = array<f32, 16>(0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
+  return (pattern[(u32(at.y) & 3u) * 4u + (u32(at.x) & 3u)] + .5) / 16.;
 }
 fn picture(img: texture_2d<f32>, uv: vec2f, origin: vec2f, extent: vec2f, ready: f32) -> vec4f {
   if (ready == 0.) { return vec4f(0.); }
@@ -1168,8 +1187,8 @@ export async function createSplitDisplay(layout, options) {
       fragment: { module, entryPoint: 'fragment', targets: [{ format }] } });
   } catch (error) { renderer.destroy(); throw error; }
   layout.before(surface);
-  const uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const cameras = [null, null, null];
+  const uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const cameras = [null, null, null, null];
   let last = 0, group, bound = [];
 
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1180,20 +1199,20 @@ export async function createSplitDisplay(layout, options) {
     if (!ready) return;
     last = now;
     const raster = views.find(camera => camera?.mapRaster)?.mapRaster;
-    const height = raster?.displayH ?? Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 3 && i > 0 ? 2 : 1)));
+    const height = raster?.displayH ?? Math.max(1, ...views.map((camera,i) => (camera?.image?.height || 0) * (views.length === 4 || (views.length === 3 && i > 0) ? 2 : 1)));
     const width = raster?.displayW ?? Math.max(1, Math.round(height * surface.clientWidth / Math.max(1, surface.clientHeight)));
     if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
-    const textures = [0,1,2].map(i => views[i]?.image ? views[i] : ready);
-    const bindings = [textures[0].image, textures[1].image, textures[2].image, ...textures.map(t => t.hud)];
+    const textures = [0,1,2,3].map(i => views[i]?.image ? views[i] : ready);
+    const bindings = [...textures.map(t => t.image), ...textures.map(t => t.hud)];
     if (bindings.some((tex,i) => tex !== bound[i])) {
-      const units = [0,1,4,5,6,7];
+      const units = [0,1,4,8,5,6,7,9];
       group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
         ...bindings.map((tex,i) => ({ binding: units[i], resource: tex.createView() })),
         { binding: 2, resource: renderer.sampler }, { binding: 3, resource: { buffer: uniform } }] });
       bound = bindings;
     }
     device.queue.writeBuffer(uniform, 0, new Float32Array([width, height, .5, views.length,
-      reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI), ...[0,1,2].map(i => Number(!!views[i]?.image))]));
+      reducedMotion.matches ? 0 : (now / 1600) % (20 * Math.PI), ...[0,1,2].map(i => Number(!!views[i]?.image)), Number(!!views[3]?.image), 0, 0, 0]));
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(),
       loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });

@@ -234,7 +234,7 @@ function leave() {
     // 📺 On a console the prompt comes up at rax's own grain (screen pixels to a picture's pixel: six on the FF1's television, where AC's own would be three), so pressing START is not a change of density (2026-11-30, @jeffrey). Only there: AC keeps a density it is given, and a browser's own is its owner's.
     const density = consoleMode && canvas.width ? Math.round((canvas.clientWidth * devicePixelRatio) / canvas.width) : 0;
     if (density > 0) to.searchParams.set('density', density);
-    location.assign(to.href);
+    (secondPlayer ? window.parent : window).location.assign(to.href); // (🪟 any pad's held START leaves the whole split screen: a second view used to go to the prompt alone, inside its own part of the screen)
   }
 }
 // 🌍 rax is one persistent world: you come back where you last stood. This
