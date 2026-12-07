@@ -353,6 +353,68 @@ export function createRaxServer({
     edge: 0, // (UTC ms at which the audio sent so far runs out)
   });
   radioFeeds.set('/rax-radio.mp3', radioFeeds.get('/ac-radio.mp3'));
+  // 🇩🇰 r8Dio in English (2026-12-06, @jeffrey: "live danish->translation in r8Dio … that can show in rax radio"): while a page follows its captions, the audio this
+  // process already relays goes out in nine-second slices to be translated, and the English comes back as the same subtitle lines the DJ's are. It trails the voice by
+  // about twelve seconds (a slice, then the answer). Nothing is sent while nobody reads, and no more than four hours a day.
+  const translateKey = process.env.OPENAI_API_KEY;
+  if (translateKey && radioFeeds.has('/r8dio.mp3')) radioFeeds.get('/r8dio.mp3').captions = { clients: new Set(), translate: true };
+  const SLICE_MS = 9000, TRANSLATE_DAY_MS = 4 * 3600 * 1000, CUE_CHARS = 48;
+  let translatedDay = '', translatedMs = 0;
+  function hearForTranslation(feed, chunk) {
+    const c = feed.captions, now = Date.now();
+    if (!c.clients.size) { c.heard = null; return; }
+    c.heard ||= { parts: [], since: now };
+    c.heard.parts.push(Buffer.from(chunk));
+    if (now - c.heard.since < SLICE_MS) return;
+    const { parts, since } = c.heard;
+    c.heard = null;
+    const day = new Date(now).toISOString().slice(0, 10);
+    if (day !== translatedDay) { translatedDay = day; translatedMs = 0; }
+    if (translatedMs >= TRANSLATE_DAY_MS) return;
+    translatedMs += now - since;
+    c.turn = (c.turn || Promise.resolve()).then(() => translateSlice(feed, Buffer.concat(parts), now - since)).catch(() => {});
+  }
+  async function translateSlice(feed, audio, ms) {
+    const c = feed.captions;
+    if (!c.clients.size) return;
+    const form = new FormData();
+    form.set('model', 'whisper-1');
+    form.set('response_format', 'verbose_json');
+    if (c.said) form.set('prompt', c.said); // (the last lines, so a sentence cut by the slice reads on)
+    form.set('file', new Blob([audio], { type: 'audio/mpeg' }), 'r8dio.mp3');
+    const res = await fetch('https://api.openai.com/v1/audio/translations', { method: 'POST', headers: { Authorization: 'Bearer ' + translateKey }, body: form, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) { await res.body?.cancel(); return; }
+    const heard = await res.json();
+    // Music and silence come back as invented words: leave out what the model itself doubts was speech, and a slice that only repeats the last.
+    const text = (heard.segments || []).filter(s => !(s.no_speech_prob > 0.6)).map(s => String(s.text || '').trim()).join(' ').replace(/\s+/g, ' ').trim();
+    if (!text || text === c.last) return;
+    c.last = text;
+    c.said = text.slice(-200);
+    const pieces = [];
+    let line = '';
+    for (const word of text.split(' ')) {
+      if (line && (line + ' ' + word).length > CUE_CHARS) { pieces.push(line); line = word; }
+      else line = line ? line + ' ' + word : word;
+    }
+    if (line) pieces.push(line);
+    const total = pieces.reduce((n, p) => n + p.length + 4, 0), span = Math.min(ms, 12000), now = Date.now();
+    let at = c.until > now && c.until - now < 4000 ? c.until : now; // (after the lines before; a backlog is dropped, not read late)
+    for (const piece of pieces) {
+      const pieceMs = Math.round(span * (piece.length + 4) / total);
+      sayCaption(feed, piece, pieceMs, at);
+      at += pieceMs;
+    }
+    c.until = at;
+  }
+  function sayCaption(feed, text, ms, utc) {
+    const line = 'data: ' + JSON.stringify({ text: text.slice(0, 200), ms, utc }) + '\n\n';
+    const queued = (feed.captions.queued || []).filter(c => c.until > Date.now());
+    feed.captions.queued = [...queued.slice(-7), { line, until: utc + ms }];
+    for (const out of feed.captions.clients) {
+      if (out.writableLength > 64 * 1024) out.destroy();
+      else out.write(line);
+    }
+  }
   function closeStation(feed) {
     feed.active?.abort();
     feed.active = null;
@@ -384,14 +446,7 @@ export function createRaxServer({
           let cue;
           try { cue = JSON.parse(data.slice(6)); } catch { continue; }
           if (typeof cue?.text !== 'string' || !Number.isFinite(cue.ms)) continue;
-          const utc = Math.max(feed.edge, Date.now()), ms = Math.min(cue.ms, 15000);
-          const line = 'data: ' + JSON.stringify({ text: cue.text.slice(0, 200), ms, utc }) + '\n\n';
-          const queued = (feed.captions.queued || []).filter(c => c.until > Date.now());
-          feed.captions.queued = [...queued.slice(-7), { line, until: utc + ms }];
-          for (const out of feed.captions.clients) {
-            if (out.writableLength > 64 * 1024) out.destroy();
-            else out.write(line);
-          }
+          sayCaption(feed, cue.text, Math.min(cue.ms, 15000), Math.max(feed.edge, Date.now()));
         }
       }
     } catch { /* The station went quiet or the last listener left. */ }
@@ -463,7 +518,7 @@ export function createRaxServer({
     if (feed.active) return;
     const request = feed.active = new AbortController();
     const timeout = setTimeout(() => request.abort(), 12000);
-    if (feed.captions) void followCaptions(feed, request.signal);
+    if (feed.captions?.url) void followCaptions(feed, request.signal);
     try {
       const upstream = await fetch(feed.url, { signal: request.signal });
       if (!upstream.ok || !upstream.body) return;
@@ -471,6 +526,7 @@ export function createRaxServer({
       for await (const chunk of upstream.body) {
         if (request !== feed.active) break;
         timeout.refresh();
+        if (feed.captions?.translate) hearForTranslation(feed, chunk);
         const packets = [...encode(chunk)];
         for (const p of packets) { const h = new DataView(p.buffer, p.byteOffset, 20); feed.edge = h.getFloat64(4) + h.getFloat32(16) * 1000; }
         for (const [out, timed] of feed.listeners) {
@@ -841,8 +897,11 @@ export function createRaxServer({
       res.writeHead(now ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(now || {}));
       return;
     }
-    if (path === '/radio-captions/rax-radio' && req.method === 'GET') {
-      listenToCaptions(radioFeeds.get('/rax-radio.mp3'), res);
+    const captionStation = /^\/radio-captions\/(rax-radio|r8dio)$/.exec(path);
+    if (captionStation && req.method === 'GET') {
+      const captioned = radioFeeds.get('/' + captionStation[1] + '.mp3');
+      if (captioned?.captions) listenToCaptions(captioned, res);
+      else res.writeHead(404).end();
       return;
     }
     const timedStation = /^\/radio-sync\/(rax-radio|kpbj|r8dio)$/.exec(path);

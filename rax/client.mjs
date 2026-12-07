@@ -5118,21 +5118,25 @@ async function saveReelTape(tape) {
   } finally { tape.saving = false; }
 }
 // 💬 RAX RADIO's DJ lines, as subtitles (server.mjs listenToCaptions): followed only while that station is heard, from the tower or the wrist, each line shown from when the audio it came beside plays.
-let captionSource = null, captionCues = [];
+// 🇩🇰 r8Dio's talk comes the same way, in English (server.mjs translateSlice), about twelve seconds behind the voice.
+const captionedStations = { ac: 'rax-radio', r8dio: 'r8dio' };
+let captionSource = null, captionCues = [], captionFor = null;
 function tendCaptions() {
-  const heard = radioPreview(sfx.radios, radioChannel, towerChannel)?.channel === wristStations[0];
+  const heard = captionedStations[radioPreview(sfx.radios, radioChannel, towerChannel)?.channel?.id] || null;
+  if (heard !== captionFor && captionSource) {
+    captionSource.close();
+    captionSource = null;
+    captionCues = [];
+  }
+  captionFor = heard;
   if (heard && !captionSource) {
-    captionSource = new EventSource(new URL('./radio-captions/rax-radio', import.meta.url));
+    captionSource = new EventSource(new URL('./radio-captions/' + heard, import.meta.url));
     captionSource.onmessage = (e) => {
       try {
         const cue = JSON.parse(e.data);
         if (typeof cue.text === 'string' && Number.isFinite(cue.utc) && Number.isFinite(cue.ms)) captionCues = [...captionCues.slice(-7), cue];
       } catch {}
     };
-  } else if (!heard && captionSource) {
-    captionSource.close();
-    captionSource = null;
-    captionCues = [];
   }
 }
 // Keep the tuned station's metadata across audio gaps. Only one request for
@@ -5238,7 +5242,7 @@ function wristMenuNow() {
     radioStatus: tab === 'radio' ? status + (fromTower ? '' : ' ' + wristVolume + '%') : '',
     radioWave: sfx.radioWave(preview, performance.now(), deckOut() && !ff1Player ? 20 : 10),
     radioNow: selected ? (nowPlaying?.station === station ? nowPlaying : { loading: !!nowRequest }) : null,
-    caption: preview?.channel === wristStations[0] ? subtitleNow() : null });
+    caption: captionedStations[preview?.channel?.id] ? subtitleNow() : null });
   wristPointer(wristMenuPiece, 'move', deckOut() ? wristCursor : null);
   return wristMenuPiece;
 }
