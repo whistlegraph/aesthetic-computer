@@ -28,7 +28,7 @@ export function usageTokens(usage) {
 
 // A row carries no prompt, output, address or credential: who, which model,
 // how much, whether purchased Braincells paid for it, and the token counts.
-export function spendRow({ product, client, handle, user, model, braincells, paid, usage, provider, at = new Date() }) {
+export function spendRow({ product, client, handle, user, model, braincells, paid, usage, provider, responseId, at = new Date() }) {
   const amount = Math.max(0, Math.ceil(Number(braincells) || 0));
   if (!amount) return null;
   const tokens = usageTokens(usage);
@@ -37,6 +37,8 @@ export function spendRow({ product, client, handle, user, model, braincells, pai
     product: clean(product, 40) || "unknown", client: clean(client, 40),
     handle: clean(handle, 64), user: clean(user, 200), model: clean(model) || "unknown",
     braincells: amount, paid: Boolean(paid),
+    ...(responseId ? { responseId } : {}),
+    ...(Number.isFinite(usage?.cost) && usage.cost >= 0 ? { costUSD: usage.cost } : {}),
     ...(provider ? { provider: clean(provider, 40) } : {}), ...(tokens ? { tokens } : {}),
   };
 }

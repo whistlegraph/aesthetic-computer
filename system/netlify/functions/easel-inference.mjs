@@ -31,7 +31,7 @@
 // real charge when the stream ends.
 
 import { stream } from "@netlify/functions";
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { inferenceProviderFailure } from "../../backend/easel-provider-error.mjs";
 import { relayInference } from "../../backend/easel-stream.mjs";
 import { requestHostedInference } from "../../backend/easel-provider.mjs";
@@ -197,6 +197,7 @@ export const handler = stream(async (event) => {
   // Pass the SSE through untouched, watching for the usage block on the way so
   // the meter records real spend. Tapping the stream rather than buffering it
   // keeps the first token as fast as the provider makes it.
+  const responseId = randomUUID();
   const passthrough = relayInference(upstream.body, {
     abort: () => controller.abort(),
     onFinish: () => clearTimeout(deadline),
@@ -211,7 +212,7 @@ export const handler = stream(async (event) => {
       // Reporting only, after billing: which model, for whom, paid or free.
       const {recordSpend}=await import("../../backend/braincell-ledger.mjs");
       await recordSpend({product:asWorker?"whistlegraph":"aesel",client:spendClient(event.headers),
-        handle,user:userSub,model,braincells,paid:Boolean(paidHold),usage,provider});
+        handle,user:userSub,model,braincells,paid:Boolean(paidHold),usage,provider,responseId});
       return braincells;
     },
   });
@@ -222,6 +223,8 @@ export const handler = stream(async (event) => {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       "X-Accel-Buffering": "no",
+      "X-Aesel-Response-Id": responseId,
+      "Access-Control-Expose-Headers": "X-Aesel-Response-Id",
       "Access-Control-Allow-Origin": "*",
     },
     body: passthrough,
