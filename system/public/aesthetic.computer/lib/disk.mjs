@@ -2546,6 +2546,7 @@ const imageCache = {
 let screen;
 let nativeWindowWipe = null;
 let inputLatencySequence; // Set only by the opt-in native benchmark.
+const defaultHUDOffset = { ...HUD_DEFAULT_OFFSET };
 let currentDisplay; // TODO: Remove this? 22.09.29.11.38
 
 // 🖼️ HD layer — an OffscreenCanvas 2D surface at native device resolution,
@@ -13176,8 +13177,11 @@ async function makeFrame({ data: { type, content } }) {
       width: content.innerWidth,
       height: content.innerHeight,
       subdivisions: content.subdivisions,
+      safeTop: content.safeTop || 0,
+      raxCornerSize: content.raxCornerSize,
       pixelRatio: content.pixelRatio, // For the `hd()` native-resolution layer.
     };
+    defaultHUDOffset.y = HUD_DEFAULT_OFFSET.y + currentDisplay.safeTop;
     $commonApi.display = currentDisplay;
 
     // IMPORTANT: Update screen dimensions immediately so the next paint uses correct size
@@ -16485,7 +16489,7 @@ async function makeFrame({ data: { type, content } }) {
         });
 
         if (piece === "video") currentHUDOffset = { x: 0, y: 6 };
-        if (!currentHUDOffset) currentHUDOffset = { ...HUD_DEFAULT_OFFSET };
+        if (!currentHUDOffset) currentHUDOffset = defaultHUDOffset;
 
         // Apply animation effects to HUD label position
         if (hudAnimationState.animating) {

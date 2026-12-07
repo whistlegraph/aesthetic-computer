@@ -2671,10 +2671,21 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // 📐 The frame's pixel grid for underlays (lib/rax-sheet.mjs): CSS pixels
     // per buffer pixel and where the canvas starts, so a world drawn beneath
     // the paper can lay its pixels on the same grid.
+    const pixel = projectedWidth / width;
+    const left = parseFloat(wrapper.style.left) || 0;
+    const top = parseFloat(wrapper.style.top) || 0;
+    // Only count the portion of the paper that reaches into the unsafe area.
+    const viewportStyle = getComputedStyle(document.documentElement);
+    const safeGridInset = (property, edge, viewport) => {
+      const margin = parseFloat(viewportStyle.getPropertyValue(property)) || 0;
+      return margin > 0 ? Math.max(0, Math.ceil((edge - viewport + margin) / pixel)) : 0;
+    };
+    const safeTop = safeGridInset("--ac-safe-top", -top, 0);
+    const safeRight = safeGridInset("--ac-safe-right", left + projectedWidth, innerWidth);
+    const safeBottom = safeGridInset("--ac-safe-bottom", top + projectedHeight, innerHeight);
+    const raxCornerSize = Math.min(32 + safeRight + safeBottom, Math.floor(width * .3), Math.floor(height * .36));
     window.acFrameGrid = {
-      pixel: projectedWidth / width,
-      left: parseFloat(wrapper.style.left) || 0,
-      top: parseFloat(wrapper.style.top) || 0,
+      pixel, left, top, safeTop, safeRight, safeBottom, raxCornerSize,
       width,
       height,
     };
@@ -3023,7 +3034,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       content: {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
-        subdivisions,
+        subdivisions, safeTop, raxCornerSize,
         pixelRatio: window.devicePixelRatio, // For the worker's `hd()` layer.
         width,  // Include the new screen dimensions so the worker can update immediately
         height,

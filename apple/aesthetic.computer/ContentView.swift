@@ -727,6 +727,17 @@ struct WebView: ACWebViewRepresentable {
         )
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
+        config.userContentController.addUserScript(WKUserScript(source: """
+            if (location.hostname === 'aesthetic.computer') {
+                const viewport = document.querySelector('meta[name="viewport"]');
+                if (viewport && !viewport.content.includes('viewport-fit='))
+                    viewport.content += ', viewport-fit=cover';
+                const style = document.documentElement.style;
+                style.setProperty('--ac-safe-top', 'env(safe-area-inset-top, 0px)');
+                style.setProperty('--ac-safe-bottom', 'env(safe-area-inset-bottom, 0px)');
+                style.setProperty('--ac-safe-right', 'env(safe-area-inset-right, 0px)');
+            }
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         #endif
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addUserScript(userScript)
@@ -839,6 +850,10 @@ struct WebView: ACWebViewRepresentable {
         }
         #else
         webView.customUserAgent = "Aesthetic"
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        #if DEBUG
+        if #available(iOS 16.4, *) { webView.isInspectable = true }
+        #endif
 
         // 👆 Forward touches immediately (default UIScrollView behaviour
         // delays the first touch by ~150ms which swallows the tap that
@@ -945,7 +960,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
+        GeometryReader { _ in
             ZStack {
                 backdrop.ignoresSafeArea()
 
@@ -984,7 +999,6 @@ struct ContentView: View {
                         #endif
                 }
             }
-            .padding(.bottom, geometry.safeAreaInsets.bottom > 0 ? 24 : 0)
             .background(backdrop)
             #if os(macOS)
             .overlay(alignment: .top) {
@@ -1049,6 +1063,9 @@ struct ContentView: View {
                 }
             }
         }
+        #if os(iOS)
+        .ignoresSafeArea(.container, edges: .vertical)
+        #endif
     }
 
     private func recover(_ reason: String, failed: Bool = false) {

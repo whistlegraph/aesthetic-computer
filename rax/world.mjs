@@ -70,6 +70,7 @@ export const HOME_CITY = 'ca';
 export const HOST_CITIES = { 'nj.rax.ac': 'nj', 'rax-nj.aesthetic.computer': 'nj' };
 export const servedFrom = (url, where = globalThis.location) =>
   /^(localhost|127\.|\[::1\])/.test(url.hostname) ? 'local'
+  : /^(?:\d+\.\d+\.\d+\.\d+|\[.*\])$/.test(url.hostname) ? null
   : HOST_CITIES[url.host] || (url.host === where?.host || /(^|\.)(aesthetic\.computer|rax\.ac|prompt\.ac)$/.test(url.host) && !/^(rax-|nj\.)/.test(url.host) ? HOME_CITY : url.host);
 export function playURL(room, home, where = globalThis.location, one = ONE_ROOM) {
   const away = one ? null : ROOM_HOSTS[room], local = /^(localhost|127\.|\[::1\])/.test(where?.hostname || '');

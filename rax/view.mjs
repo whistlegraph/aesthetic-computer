@@ -3877,6 +3877,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const splitViews = seats ? tvWindow().raxLocalSlots.length : 0;
     const marginW = splitViews > 1 ? Math.ceil(tvWindow().innerWidth / 2 / pixelScale) : layoutWidth, marginH = splitViews > 2 ? Math.ceil(tvWindow().innerHeight / 2 / pixelScale) : layoutHeight;
     const hud = hudLayout(marginW, marginH, cells, pixelScale, grid ? 1 : 0, fullscreenInsets);
+    if (grid?.safeTop) hud.safeY = Math.max(hud.safeY, Math.ceil(grid.safeTop * grid.pixel / pixelScale) + 6 * hud.unit);
     // Direction symbols can use the casing. Only the clock and profile need rows outside it.
     const wristSide = Math.min(layoutWidth * 0.02, hud.unit);
     const wristTop = Math.min(layoutHeight * 0.12, hud.safeY + 9 * hud.unit);
@@ -4419,11 +4420,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const anchor = b ? { x: (b.xMin + b.xMax) / 2, y: (b.yMin + b.yMax) / 2, z: (b.zMin + b.zMax) / 2 } : { x: 0, y: ground, z: 0 };
       const far = { x: anchor.x + Math.sin(a) * reach * pullback, y: anchor.y + height * pullback, z: anchor.z - Math.cos(a) * reach * pullback };
       const px = layoutWidth / Math.max(1, canvas.clientWidth);
-      // The crosshair's centre sits 22 prompt pixels in from the corner; on
-      // the host's grid a buffer pixel is a prompt pixel.
-      const inset = grid ? orbitInset : orbitInset * px;
-      const cornerX = 1 - 2 * (inset + (grid ? paperRight : 0)) / layoutWidth;
-      const cornerY = 2 * (inset + (grid ? paperBottom : 0)) / layoutHeight - 1;
+      // Anchor the subject inside the paper's safe corner in render pixels.
+      const paperScale = grid ? grid.pixel * px : px;
+      const insetX = (orbitInset + (grid?.safeRight || 0)) * paperScale;
+      const insetY = (orbitInset + (grid?.safeBottom || 0)) * paperScale;
+      const cornerX = 1 - 2 * (insetX + (grid ? paperRight : 0)) / layoutWidth;
+      const cornerY = 2 * (insetY + (grid ? paperBottom : 0)) / layoutHeight - 1;
       // (On the way home the prompt's own crosshair flies from the middle to this corner over the paper, eased out (disks/prompt.mjs `back`: 1 - (1 - t)²), and this one flies under the paper: on the same curve they are one cursor. This one went on a smoothstep, behind at the start and ahead at the end, and there were two.)
       const homing = orbit > orbitWas || (orbit === orbitWas && wasHoming && orbit < 1), toCorner = homing ? 1 - (1 - orbit) * (1 - orbit) : 1 - landed;
       wasHoming = homing;
@@ -8170,11 +8172,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (worldPosition) {
         for (const axis of ['x', 'y', 'z']) {
           if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
-          label.push({ text: worldPosition[axis].toFixed(1), color: AXIS[axis], gap: 0 });
+          const value = worldPosition[axis];
+          const text = H > W && !seats ? String(Math.round(value)) : value.toFixed(1);
+          label.push({ text, color: AXIS[axis], gap: 0 });
         }
       }
       const available = (clockBox?.x ?? W - safeX) - safeX - 2 * unit;
-      const normalW = spanWidthOf(label, unit), compact = normalW > available || !!seats; // (in a split the line is in the strip's own small letters, so the two read as one row)
+      const normalW = spanWidthOf(label, unit), compact = !!seats || (H <= W && normalW > available);
       const labelW = compact ? smallSpanWidth(label, unit) : normalW;
       const belowClock = labelW > available && clockBox ? clockBox.h + 2 * unit : 0;
       const hintOffset = labelW ? labelW + 4 * unit : 0;
@@ -10641,7 +10645,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (grid) resize();
     },
     grid(g) {
-      const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height } : null;
+      const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height, safeTop: g.safeTop || 0, safeRight: g.safeRight || 0, safeBottom: g.safeBottom || 0 } : null;
       if (JSON.stringify(next) === JSON.stringify(grid)) return;
       grid = next;
       if (!grid) canvas.style.cssText = '';

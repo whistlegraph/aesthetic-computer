@@ -4217,7 +4217,8 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   const had = [!!touch.stick, !!touch.look];
-  touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, shownButtons()), true);
+  const flight = e.pointerType === 'touch' && seat < 0 && !typing() && !radial.open && !dock && !deckOut();
+  touchButton(touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now(), radial.open, shownButtons(), flight), true);
   fingerSound(had);
   if (first) void capture();
 });
@@ -4312,8 +4313,9 @@ canvas.addEventListener('pointercancel', (e) => {
   fingerSound(had);
   if (held?.code) pressKey('keyup', held.code, held.key);
 });
-canvas.addEventListener('lostpointercapture', e => { releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
+canvas.addEventListener('lostpointercapture', e => { if (touch.look?.flight && touch.look.id === e.pointerId) touch.cancel(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  if (touch.look?.flight) touch.cancel({ pointerId: touch.look.id });
   pendingScheme = null;
   chalkTrail.clear();
   chalkPointer = null; chalkEdges.length = 0; chalkLocal = [];
@@ -6327,6 +6329,7 @@ function step(now, xr) {
     padFloorRepeat = now + (gamepad.dup || gamepad.ddown ? 300 : 140);
   } else if (!gamepad.floorDirection || !riding) padFloorRepeat = 0;
   const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now, !deckOut());
+  if (touch.look?.flight && seat < 0 && sheetOpen && !down && !away && !resting && !document.hidden && !typing() && !radial.open && !dock && !deckOut()) pad.fwd = 1;
   if (pad.run && !radial.open) runToward(pad.run.x, pad.run.y, now);
   if (!touch.pinch) pinchCaught = false;
   else if (pad.zoom) pinchBoom(pad.zoom);

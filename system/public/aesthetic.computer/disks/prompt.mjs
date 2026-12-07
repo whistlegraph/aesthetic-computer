@@ -93,6 +93,7 @@ import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs";
 import * as decemberBaby from "../lib/december-baby.mjs?v=52a5398f28e5";
+import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
 import { signed as shop } from "../lib/shop.mjs";
@@ -5580,6 +5581,9 @@ class MediaPreviewBox {
 
 // 🎨 Paint
 function paint($) {
+  const safeTop = $.display?.safeTop || 0;
+  const prompt = $.system.prompt.input?.prompt;
+  if (prompt) prompt.top = PROMPT_TEXT_ORIGIN.y + safeTop;
   const darkPaper = theme === "default" ? updatePromptWeather($) : $.dark;
   // Time-based animation counter (used by both MOTD and ghost hint)
   const now = performance.now();
@@ -5721,6 +5725,7 @@ function paint($) {
 
   const { screen, ink, history, net, help } = $;
   const curtain = curtainClear ? createPack(screen.width, screen.height) : null;
+  if (safeTop) curtain?.claim("status-bar", { x: 0, y: 0, w: screen.width, h: safeTop });
   let releaseSlot;
   const updating = !!(versionInfo?.deploying || $.system.update.ready);
   const debugChart = $.hud?.frameChartBounds?.();
@@ -5836,7 +5841,7 @@ function paint($) {
           const ii = i + 1;
           ink(140, 90, 235, 80 / ii).write(t, {
             x: 6,
-            y: 6 + $.system.prompt.input.typeface.blockHeight * ii,
+            y: safeTop + 6 + $.system.prompt.input.typeface.blockHeight * ii,
           });
         });
       }
@@ -5863,7 +5868,7 @@ function paint($) {
             }
             ink(darkPaper ? "white" : "red", 32).write(text, {
               x: 6,
-              y: 6 + i * $.system.prompt.input.typeface.blockHeight,
+              y: safeTop + 6 + i * $.system.prompt.input.typeface.blockHeight,
             });
           });
         }
@@ -5945,7 +5950,7 @@ function paint($) {
       // Position in top right corner with small margin
       const charMargin = 6;
       const baseCharCountX = screen.width - (charCountText.length * charWidth) - charMargin;
-      const baseCharCountY = 6;
+      const baseCharCountY = 6 + safeTop;
 
       // Gentle per-character chaos (slower, subtler movement)
       const chaosThreshold = 0.5;
@@ -5988,7 +5993,7 @@ function paint($) {
       const cpWidth = 4;
       const cpMargin = 6;
       const cpX = screen.width - (cursorText.length * cpWidth) - cpMargin;
-      const cpY = fillPercent > 0.7 ? 16 : 14;
+      const cpY = safeTop + (fillPercent > 0.7 ? 16 : 14);
       const cpColor = darkPaper ? [80, 80, 90] : [140, 140, 150];
       const cpShadow = darkPaper ? [0, 0, 0, 120] : [255, 255, 255, 120];
       for (let i = 0; i < cursorText.length; i++) {
@@ -6059,7 +6064,7 @@ function paint($) {
     ink(0, 0, 0, 140).box(0, 0, screen.width, screen.height);
 
     // 🎯 Progress bar at top — only moves forward
-    const barY = 1;
+    const barY = 1 + safeTop;
     const barHeight = 2;
     const fullWidth = screen.width - 2;
     const filledWidth = Math.floor(fullWidth * progress);
@@ -6068,7 +6073,7 @@ function paint($) {
 
     // 📋 Title
     const titleText = `PACK ${code}`;
-    const titleY = 6;
+    const titleY = 6 + safeTop;
     ink(...accent).write(titleText, { center: "x", y: titleY });
 
     // Step list — show done + active + first pending, skip others
@@ -6918,7 +6923,7 @@ function paint($) {
     }
 
     if (showEntry) {
-      const side = Math.min(32, Math.floor(screen.width * .3), Math.floor(screen.height * .36));
+      const side = $.display?.raxCornerSize ?? Math.min(32, Math.floor(screen.width * .3), Math.floor(screen.height * .36));
       const x = screen.width - side, y = screen.height - side;
       if (!raxBtn || raxBtn.box.x !== x || raxBtn.box.y !== y || raxBtn.box.w !== side) {
         raxBtn ||= new $.ui.Button(x, y, side, side);
@@ -6943,7 +6948,7 @@ function paint($) {
       const commitText = versionInfo.running || versionInfo.deployed;
       const commit = versionInfo.commit?.hash === commitText ? versionInfo.commit : recentCommits.find(c => c.hash === commitText && c.date);
       // Create button using TextButtonSmall (MatrixChunky8 font) in the top-right
-      const buttonY = 6;
+      const buttonY = 6 + safeTop;
       if (!commitBtn) {
         commitBtn = new $.ui.TextButtonSmall(commitText, { center: "x", y: buttonY, screen });
       } else {

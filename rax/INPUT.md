@@ -228,6 +228,8 @@ The glass has two schemes. `Tap` is the default. `Sticks` is the old scheme. Add
 
 ### 7.1 Tap
 
+In drone view, touch the world to fly forward. Drag that finger to look as you fly. Lifting it releases the throttle.
+
 A phone starts in third person. On the home stage, the camera eases toward a loose gun or the current enemy. The player advances toward the gun and keeps a firing distance from enemies. Dragging, holding or tapping a destination takes over.
 
 | Input | Edge | Body on foot |

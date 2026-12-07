@@ -133,8 +133,7 @@ function placeFold(g, visible, t) {
   }
   if (!turning && !foldLoop) animateFold(performance.now());
   const box = sheet.getBoundingClientRect();
-  // At 32 grid pixels the exposed triangle has the same area as the MIMEs wordmark.
-  const size = Math.min(32 * g.pixel, box.width * .3, box.height * .36);
+  const size = Math.min((g.raxCornerSize ?? 32) * g.pixel, box.width * .3, box.height * .36);
   // The paper contains transparent pixels. Clip the live guest itself so weather
   // can only be seen through the corner, including before the first paper frame.
   const right = box.right + (innerWidth - box.right) * t;

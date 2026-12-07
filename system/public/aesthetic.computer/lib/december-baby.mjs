@@ -196,7 +196,8 @@ export function paint($, regions, home) {
   const lift = Math.sin(Math.PI * t) * Math.min(state.from.y * 0.5, 30 * u, 12 + dist * 0.2);
   const float = Math.round(Math.sin(now / 420) * 2 * u * e);
   const x = Math.round(lerp(state.from.x, to.x, e));
-  const y = Math.round(lerp(state.from.y, to.y, e) - lift + float);
+  const flightY = Math.round(lerp(state.from.y, to.y, e) - lift + float);
+  const y = $.display?.safeTop ? Math.max($.display.safeTop + 6 * u, flightY) : flightY;
   state.at = to;
   state.size = size;
   if (t >= 1) { state.from = to; state.fromSize = size; }

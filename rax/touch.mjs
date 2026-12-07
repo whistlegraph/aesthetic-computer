@@ -64,7 +64,7 @@ export class TouchPad {
     return buttons.find(b => x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 3 && y <= b.y + b.h + 3);
   }
   // Returns the button the touch landed on, if any.
-  down({ pointerId: id, clientX: x, clientY: y }, width, height, now, menu = false, buttons = []) {
+  down({ pointerId: id, clientX: x, clientY: y }, width, height, now, menu = false, buttons = [], flight = false) {
     this.active = true;
     const hit = this.buttonAt(buttons, x, y);
     if (hit) {
@@ -75,7 +75,7 @@ export class TouchPad {
     if (this.scheme === 'tap') {
       // ☝️ One finger looks (or, held, runs); a second, with it, pinches. A third is the client's (the trigger).
       const first = this.look || this.run;
-      if (!first && !this.pinch) this.look = { id, x, y, sx: x, sy: y, at: now, far: 0 };
+      if (!first && !this.pinch) this.look = { id, x, y, sx: x, sy: y, at: now, far: 0, flight };
       else if (first && !this.pinch) {
         const a = { id: first.id, x: first.x, y: first.y };
         this.pinch = { a, b: { id, x, y }, d: Math.hypot(x - a.x, y - a.y) || 1 };
@@ -149,7 +149,7 @@ export class TouchPad {
     for (const side of ['stick', 'look']) {
       const f = this[side];
       if (f?.id !== id) continue;
-      if (now - f.at <= TAP_MS && f.far <= TAP_PX) { this.events.push({ type: 'tap', x: f.sx, y: f.sy }); this.taught.tap = true; }
+      if (!f.flight && now - f.at <= TAP_MS && f.far <= TAP_PX) { this.events.push({ type: 'tap', x: f.sx, y: f.sy }); this.taught.tap = true; }
       this[side] = null;
     }
   }
@@ -166,7 +166,7 @@ export class TouchPad {
   // Once per frame: stick vector, look delta in CSS pixels, pinch, the held finger, ring taps.
   sample(width, height, now, allowRun = true) {
     // (tap scheme) A look finger that has stayed put for HOLD_MS becomes the run finger.
-    if (allowRun && this.scheme === 'tap' && this.look && !this.run && this.look.far <= TAP_PX && now - this.look.at >= HOLD_MS) {
+    if (allowRun && this.scheme === 'tap' && this.look && !this.look.flight && !this.run && this.look.far <= TAP_PX && now - this.look.at >= HOLD_MS) {
       const { id, x, y } = this.look;
       this.run = { id, x, y };
       this.look = null;
