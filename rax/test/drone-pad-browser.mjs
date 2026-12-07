@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
+import { BalloonDispenser } from '../balloons.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-drone-pad-'));
@@ -28,6 +29,7 @@ try {
   });
   await page.goto(`http://127.0.0.1:${app.server.address().port}/?room=${STAGE}&debug`);
   await page.waitForFunction(() => window.rax?.state().connected && window.raxDebug?.().seat === -1 && window.raxDebug().tick > 5);
+  const match = app.rooms.get(STAGE).match;
   const set = (index, pressed) => page.evaluate(async ([button, down]) => {
     window.pressPad(button, down);
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -58,18 +60,35 @@ try {
   await set(5, false);
   assert.equal(await page.evaluate(() => localStorage.getItem('rax:pad-lock')), 'off');
   assert.match(await page.evaluate(() => window.raxDebug().lock), /^eye:/);
-  clearInterval(beacon);
-  visitor.terminate();
   await set(5, true);
   await set(5, false);
+  await page.waitForFunction(() => localStorage.getItem('rax:pad-lock') === 'on' && raxDebug().lock?.startsWith('eye:'));
+  clearInterval(beacon);
+  visitor.terminate();
+  await page.waitForFunction(() => raxDebug().lock && !raxDebug().lock.startsWith('eye:'));
   await set(5, true);
   await set(5, false);
   await page.waitForFunction(() => !window.raxDebug().lock);
 
+  // A live player takes priority over the board directly underneath the drone.
+  const board = match.snapshot().bikes.find(row => row[5] < 0);
+  const [boardId, bx, by, bz] = board;
+  await page.evaluate(p => raxLook(p), { x: bx, y: by + 2, z: bz, yaw: 0, pitch: 0 });
+  await set(5, true);
+  await set(5, false);
+  await page.waitForFunction(id => raxDebug().lock === id, boardId);
+  const other = match.join();
+  Object.assign(match.seats[other].player, { x: bx + 5, y: by + 2, z: bz });
+  await page.waitForFunction(i => raxDebug().lock === 'seat:' + i, other);
+  match.leave(other);
+  await page.waitForFunction(id => raxDebug().lock === id, boardId);
+  await set(5, true);
+  await set(5, false);
+
   // Give the pilot a clear approach. From this point the physical RT samples
   // drive the ordinary flight simulation, look packets and server collision.
-  const match = app.rooms.get(STAGE).match;
-  await page.waitForFunction(() => window.raxDebug().tick > 200);
+  match.balloons ??= new BalloonDispenser();
+  await page.waitForFunction(tick => window.raxDebug().tick > tick + 180, match.tick);
   const target = match.balloons.balls.find(b => b.tethered) || match.balloons.balls[0];
   const pose = { x: target.x, y: target.y + target.vy * 0.65, z: target.z - 6, yaw: 0, pitch: 0 };
   await page.evaluate(p => window.raxLook(p), pose);

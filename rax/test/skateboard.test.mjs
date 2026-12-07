@@ -12,8 +12,18 @@ let seq = 0;
 const advance = (p, cmd = {}, fixed = [], half = 180, boarding) =>
   move(p, { seq: ++seq, yaw: 80, pitch: 42, fwd: 0, right: 0, buttons: 0, ...cmd }, [], 0, fixed, false, null, half, boarding);
 const mount = (x = 0, z = 0, yaw = 0, fixed = [], half = 180) =>
-  advance({ ...spawn(0), x: 0, y: CFG.eyeHeight, z: 0, yaw: 0, pitch: 0 }, { bike: true }, fixed, half,
+  advance({ ...spawn(0), x: 0, y: CFG.eyeHeight, z: 0, yaw: 0, pitch: 0 }, { bike: true, yaw }, fixed, half,
     ['skateboard-1', x, CFG.eyeHeight, z, yaw, -1, -1]);
+test('mounting either representation points the deck and its first push along the rider’s view', () => {
+  const parked = { id: 'skateboard-1', x: 0, y: CFG.eyeHeight, z: 0, yaw: 270 };
+  for (const board of [parked, [parked.id, 0, parked.y, 0, parked.yaw, -1, -1]]) {
+    let p = advance(spawn(0), { bike: true, yaw: 90 }, [], 180, board);
+    assert.equal(p.yaw, 90);
+    for (let i = 0; i < 60; i++) p = advance(p, { fwd: 1, yaw: 90 });
+    assert.ok(p.x > 1 && Math.abs(p.z) < .001);
+  }
+});
+
 const run = (p, n, cmd = {}, ...rest) => { for (let i = 0; i < n; i++) p = advance(p, typeof cmd === 'function' ? cmd(i, p) : cmd, ...rest); return p; };
 
 test('held forward pushes in strokes, release coasts, and older push commands still work', () => {

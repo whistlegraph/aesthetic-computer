@@ -208,6 +208,7 @@ const assets = new Map([
     'hud-strokes', 'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
+  ['/sounds/park-wheels.wav', ['sounds/park-wheels.wav', 'audio/wav']],
   ['/sounds/board-rev.wav', ['sounds/board-rev.wav', 'audio/wav']],
   ...['pipes', 'grate'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
@@ -1517,7 +1518,7 @@ export function createRaxServer({
       socket.destroy();
       return;
     }
-    const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer', 'https://prompt.ac'].includes(origin?.origin.replace(VIEW_HOST, 'rax.ac')) &&
+    const audienceAllowed = ['https://aesthetic.computer', 'https://rax.ac', 'https://www.aesthetic.computer'].includes(origin?.origin.replace(VIEW_HOST, 'rax.ac')) &&
       req.headers.dnt !== '1' && req.headers['sec-gpc'] !== '1' &&
       !automatedVisit({ userAgent: req.headers['user-agent'] });
     // 🏳️ The country the visitor connects from, as Cloudflare says (CF-IPCountry: two letters), for the flag by their name (view.mjs). Not for a browser that asks not to be tracked, and never anything finer.

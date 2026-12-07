@@ -161,7 +161,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 
 | Context | Difference from the body on foot |
 | --- | --- |
-| Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. Auto-lock can select loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
+| Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Y shows the drone from behind. L3 takes a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
 | Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Crouch on the crown to hang underneath again. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. Tap Y or DLEFT to get off. |
@@ -497,9 +497,9 @@ The bare bowl has a skateboard near the center and an SMG beside the headphones.
 
 On a monowheel, point the left stick or **WASD** toward your destination on screen. The monowheel carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
 
-On a monowheel, hold controller **B** or keyboard **Shift** through a curved bank to pump for speed. Sustained speed charges turbo, which carries through jumps. Slowing down on the ground clears turbo.
+On a monowheel, hold controller **B** or keyboard **Shift** through a curved bank to pump for speed. Holding more than 7 m/s for 0.9 seconds charges turbo. Full throttle then accelerates toward 89 mph on level ground. The teal dash shows mph and turbo charge. The park motor hum rises an octave in turbo, which carries through jumps. Slowing down on the ground clears turbo.
 
-On the skateboard, hold the left stick forward or **W** to push at a steady cadence on flat ground. Center it to coast. There is no push in the air or up a steep bank.
+On the skateboard, hold the left stick forward or **W** to push at a steady cadence on flat ground. Tap **X** with empty hands for an extra push. The board points where you look when you mount. The amber dash shows mph and whether you are pushing, rolling, carving, braking or airborne. Center the stick to coast. There is no push in the air or up a steep bank.
 
 The stick tilts the board. Push it left or right to lean and carve. The board carves tighter when slow and wider when fast. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
 

@@ -228,7 +228,7 @@ function leave() {
     if (locked()) document.exitPointerLock();
     toHost({ type: 'rax:sheet:leave' });
   } else {
-    const origin = ['aesthetic.computer', 'prompt.ac'].includes(location.hostname)
+    const origin = location.hostname === 'aesthetic.computer'
       ? location.origin : 'https://aesthetic.computer';
     const to = new URL('/prompt', origin);
     // 📺 On a console the prompt comes up at rax's own grain (screen pixels to a picture's pixel: six on the FF1's television, where AC's own would be three), so pressing START is not a change of density (2026-11-30, @jeffrey). Only there: AC keeps a density it is given, and a browser's own is its owner's.
@@ -1787,6 +1787,16 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
+  if (seat < 0) {
+    const own = ownBodySeat();
+    (snapshot?.players || []).forEach((body, i) => {
+      if (!body?.alive || i === own) return;
+      const member = members.find(m => m.seat === i);
+      const box = bodyBox(body);
+      add('seat:' + i, member?.handle ? '@' + member.handle : member?.name || 'player',
+        { ...boxMiddle(box), peer: true }, box);
+    });
+  }
   for (const row of snapshot?.bikes || []) {
     if (row[5] >= 0 || (seat >= 0 && !mayBoardBike(row))) continue;
     const board = boardObject(row, boardType(row), CFG.eyeHeight);
@@ -1828,9 +1838,10 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   for (const drone of drones.values()) {
     if (now - drone.at >= 1500) continue;
     const { x, y, z, yaw:eyeYaw } = droneAt(drone, now);
-    const peerWarp = seat < 0 && !scheme() && drone.room === room &&
+    const peer = seat < 0 && drone.room === room;
+    const peerWarp = peer && !scheme() &&
       Math.hypot(x - freecam.x, y - freecam.y, z - freecam.z) <= 30;
-    add('eye:' + drone.id, drone.name || 'drone', { x, y, z, peerWarp,droneScale:1,yaw:eyeYaw,lostFans:drone.lostFans }, watcherBox({ x, y, z }));
+    add('eye:' + drone.id, drone.name || 'drone', { x, y, z, peer, peerWarp,droneScale:1,yaw:eyeYaw,lostFans:drone.lostFans }, watcherBox({ x, y, z }));
   }
 }
 function aimedActor(from, ray, reach, minCosine = 0.9986) {
@@ -2007,11 +2018,12 @@ function enemyTarget(id) {
 const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
 function padTargetDistance(id) {
   const from = seat < 0 ? freecam : player, point = spotOf(id);
-  const eye = id.startsWith('eye:') || isSchemeDrone(aimTargets.get(id)?.kind); // (a drone: anywhere in the air near enough, as it is seen)
-  if (!from || !point || (combatRoom() && !eye && !enemyTarget(id))) return null;
+  if (!from || !point || (seat < 0 && id.startsWith('eye:') && !point.peer)) return null;
+  const aerialReach = point.peer || id.startsWith('eye:') || isSchemeDrone(point.kind);
+  if (combatRoom() && !aerialReach && !enemyTarget(id)) return null;
   const dx = point.x - from.x, dy = point.y - from.y, dz = point.z - from.z;
   const distance = Math.hypot(dx, dy, dz);
-  if (!distance || (!id.startsWith('balloon:') && (distance > (eye ? 30 : 18) || (!eye && Math.abs(dy) > 4)))) return null;
+  if (!distance || (!id.startsWith('balloon:') && (distance > (aerialReach ? 30 : 18) || (!aerialReach && Math.abs(dy) > 4)))) return null;
   const dir = { x: dx / distance, y: dy / distance, z: dz / distance };
   const slab = platformSlab();
   const obstruction = surfaceHit(from, dir, distance, solids().filter(o => o.id !== id),
@@ -2029,14 +2041,14 @@ function nearestEnemy(drones = false) {
   let best = null, nearest = Infinity, drone = null, droneNear = Infinity;
   for (const t of aimTargets.values()) {
     const enemy = enemyTarget(t.id);
-    if (!enemy && !(drones && (t.id.startsWith('eye:') || isSchemeDrone(t.kind)))) continue;
+    if (!enemy && !(drones && (t.peer || t.id.startsWith('eye:') || isSchemeDrone(t.kind)))) continue;
     const d = enemy ? lockScore(t.id, padTargetDistance(t.id)) : padTargetDistance(t.id);
     if (d === null) continue;
     if (enemy && d < nearest) { best = t; nearest = d; }
     if (!enemy && d < droneNear) { drone = t; droneNear = d; }
   }
   // A deliberate hold beside a peer still enables warp on the balloon range.
-  if (drones && drone && best?.id.startsWith('balloon:') && droneNear < nearest) return drone;
+  if (drones && drone && best?.id.startsWith('balloon:') && (drone.peer || droneNear < nearest)) return drone;
   return best || drone;
 }
 function pressLock() {
@@ -2126,7 +2138,7 @@ function carry(elapsed, now, turned) {
 const CAPS_SWITCH = 0.75, CAPS_HOLD_MS = 4000;
 let capsHeldUntil = 0;
 function autoLockDistance(id) {
-  if (id.startsWith('soldier:')) return padTargetDistance(id);
+  if (id.startsWith('soldier:') || (seat < 0 && id.startsWith('eye:')) || aimTargets.get(id)?.peer) return padTargetDistance(id);
   const from = seat < 0 ? freecam : player, point = from && spotOf(id);
   if (!point) return null;
   return Math.hypot(point.x - from.x, point.y - from.y, point.z - from.z);
@@ -2160,21 +2172,23 @@ function lockThreat(id) {
   return enemyTarget(id) && !id.startsWith('balloon:');
 }
 function nearestSelectable() {
-  let best = null, enemy = null, threatPresent = false;
+  let best = null, peer = null, enemy = null, threatPresent = false;
   const pending = combatLockPending();
   for (const id of selectables()) {
-    const kind = aimTargets.get(id)?.kind;
+    const target = aimTargets.get(id);
     // Balloons are range targets. A scheme waits for its drone through every handoff and rebuild.
     const threat = lockThreat(id);
     if (threat) threatPresent = true;
-    if (id.startsWith('eye:') || (!threat && (pending || isSchemeDrone(kind)))) continue;
+    if ((id.startsWith('eye:') && !target?.peer) || (!threat && (pending || isSchemeDrone(target?.kind)))) continue;
     const d = autoLockDistance(id);
     if (!Number.isFinite(d)) continue;
     if (threat) {
       if (!enemy || d < enemy.d) enemy = { id, d };
+    } else if (target?.peer) {
+      if (!peer || d < peer.d) peer = { id, d };
     } else if (!best || d < best.d) best = { id, d };
   }
-  return enemy || (threatPresent ? null : best);
+  return enemy || (threatPresent ? null : peer || best);
 }
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
 function cycleLock(dir, keyboard = false) {
@@ -2203,7 +2217,11 @@ function cycleLock(dir, keyboard = false) {
   const combatCycle = automatic && (combatLockPending() || [...aimTargets.keys()].some(lockThreat));
   const list = selectables()
     .filter(id => !combatCycle || lockThreat(id))
-    .filter(id => automatic ? !id.startsWith('eye:') || current.id === id : !fromPad || padTargetDistance(id) !== null)
+    .filter(id => {
+      if (aimTargets.get(id)?.peer) return padTargetDistance(id) !== null;
+      if (automatic) return !id.startsWith('eye:') || current.id === id;
+      return !fromPad || padTargetDistance(id) !== null;
+    })
     .map((id) => ({ id, b: bearing(id) }))
     .filter((x) => x.b !== null)
     .sort((a, b) => a.b - b.b);
@@ -4924,6 +4942,7 @@ function stickCameraZoom(axis, dt, at, gun) {
   }
 }
 // 🎠 …and left and right swing the camera round the body, which keeps facing where it faced: a free look. Let go of L3 and the camera comes back behind.
+let lastSkateHeading = null;
 let skateOrbitX = 0, skateOrbitY = 0, manualOrbitUntil = 0, landingFollowUntil = 0, skatePush = false;
 let boomOrbit = 0; // degrees round the body from straight behind
 const keepBoom = () => {
@@ -6077,6 +6096,12 @@ function frame(now, xr) {
     buildIds: jobs.map((j) => j.id) });
 }
 function step(now, xr) {
+  const heading = skating() ? player.yaw : null;
+  if (heading !== null && !xr && !lockOn && !replay) {
+    if (lastSkateHeading === null) { yaw = heading; boomOrbit = 0; }
+    else if (!third) yaw = (yaw + heading - lastSkateHeading + 720) % 360;
+  }
+  lastSkateHeading = heading;
   const simNow = simulationTime(now);
   const padFocused = !document.hidden && (document.hasFocus() || ff1Player);
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
@@ -6142,7 +6167,9 @@ function step(now, xr) {
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!(focusObject?.panel || focusObject?.screen), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
-    item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike,
+    item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
+    board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
+    pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
     cameraStick: false, fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
     vehicle: vehicleAction(), signedIn: !!selfMember?.handle, canTake: !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
@@ -6453,7 +6480,7 @@ function step(now, xr) {
     if (gamepad.cancel) backRadial();
     gamepad.jump = gamepad.select = gamepad.prompt = gamepad.cancel = false;
   }
-  if (gamepad.cancel && skating() && !prompt.open && !radial.open && !chalkMode && !typing() && !dock && !wristInput) gamepad.cancel = false; // 🛹 (B on the board is the held crouch, below; tricks are the stick flicked in the air: skateboard.mjs)
+  if (gamepad.cancel && player?.monowheel && !prompt.open && !radial.open && !chalkMode && !typing() && !dock && !wristInput) gamepad.cancel = false; // 🛹 (B on the board is the held crouch, below; tricks are the stick flicked in the air: skateboard.mjs)
   if (gamepad.cancel) {
     // B cancels your build while its square or object is highlighted.
     const highlighted = jobs.some((j) => j.owner === owner && ((focusObject && focusObject.id === j.objectId) || (floorAim && Math.hypot(-18 + floorAim.i * 2 + 1 - j.x, -18 + floorAim.j * 2 + 1 - j.z) < 2.5)));
@@ -6637,10 +6664,13 @@ function step(now, xr) {
     const arrowDt = Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
     yaw = (yaw - turnX * 130 * arrowDt + 360) % 360;
     pitch = clamp(pitch - turnY * 90 * arrowDt, -85, 85);
-    if (player?.monowheel?.type === 'skateboard' && player.alive && third && !xr && !dock && !lockOn && !deckOut() && !radial.open && !replay && !lockGlide && !reducedMotion.matches) {
+    if (player?.monowheel?.type === 'skateboard' && player.alive && !xr && !dock && !lockOn && !deckOut() && !radial.open && !replay && !lockGlide && !reducedMotion.matches) {
       // 🎥 The camera follows the board (skateboard.mjs skateCamera); a look given by hand is kept for a moment, then it comes round behind again.
       if (gamepad.lookX || gamepad.lookY || pad.dx || pad.dy || turnX || turnY || cameraStick) manualOrbitUntil = now + 1400;
-      if (now > manualOrbitUntil) { const cam = skateCamera(player, yaw, pitch, Math.min(.1, elapsed)); yaw = cam.yaw; pitch = clamp(cam.pitch, -76, 70); }
+      if (!third && now > manualOrbitUntil && (gamepad.fwd > .48 || keys.has('KeyW'))) {
+        yaw += ((player.yaw - yaw + 540) % 360 - 180) * (1 - Math.exp(-5 * Math.min(.1, elapsed)));
+      }
+      if (third && now > manualOrbitUntil) { const cam = skateCamera(player, yaw, pitch, Math.min(.1, elapsed)); yaw = cam.yaw; pitch = clamp(cam.pitch, -76, 70); }
     }
     // 🦘 The left stick clicked in is a jump too, the thumb never leaving the stick (2026-12-06, @jeffrey: "can we explore l3 thumbstick clicking in being jump / as opposed to the camera controls it is now"). The camera's step is that stick held in half a second and let go.
     if (gamepad.zoomClick) l3DownAt = now;
@@ -7120,7 +7150,8 @@ function step(now, xr) {
       predictedTrampoline?.step(snapshot.players, 1/HZ, player);
       if (player.monowheel && !before.monowheel) {
         // 🛸 On a board the picture is what it was (2026-12-06, @jeffrey: "first person on vehicles should be the default / unless ur drones out"): through the rider's own eye with the device docked, from behind with it out. Getting on no longer lets it out.
-        if (third) { yaw = player.yaw; pitch = -8; }
+        if (third || skating()) { yaw = player.yaw; boomOrbit = 0; }
+        if (third) pitch = -8;
         skateOrbitX = skateOrbitY = 0; landingFollowUntil = manualOrbitUntil = 0;
       }
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
@@ -7327,10 +7358,11 @@ function step(now, xr) {
         selectTarget(null);
       } else {
       const hostileWins = nearest && lockThreat(nearest.id) && !lockThreat(lockOn?.id);
+      const peerWins = nearest && aimTargets.get(nearest.id)?.peer && !aimTargets.get(lockOn?.id)?.peer;
       const nowFriendly = lockOn && isSchemeDrone(aimTargets.get(lockOn.id)?.kind) && !enemyTarget(lockOn.id);
       if (!nearest && lockOn) selectTarget(null);
       if (nearest && nearest.id !== lockOn?.id && (hostileWins || nowFriendly || (performance.now() > capsHeldUntil &&
-          (current == null || nearest.d < current - CAPS_SWITCH)))) {
+          (peerWins || current == null || nearest.d < current - CAPS_SWITCH)))) {
         const was = !!lockOn;
         selectTarget(nearest.id, true, padRemembered, true);
         if (was) sfx.ringMove(0); else sfx.ringOpen();
@@ -7381,7 +7413,9 @@ function step(now, xr) {
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
   if (movingBody && connected && !down && sheetOpen && !document.hidden && document.hasFocus() &&
       !typing() && !radial.open && !dock && !nearing && !touring && !warp && !held && !joining()) {
-    sfx.boardRev(!deckOut() && !replay && seat >= 0 && movingBody.monowheel?.type !== 'skateboard' ? movingBody.monowheel : null, movingBody.onGround); // (🛹 a skateboard has no motor to rev: a crouch on it was sounding the monowheel's engine, 2026-12-06, @jeffrey: "why does crouching on skateboard make a weird sound")
+    const motor = !deckOut() && !replay && seat >= 0 && movingBody.monowheel?.type !== 'skateboard' ? movingBody.monowheel : null;
+    sfx.wheelMotor(motor, movingBody.onGround, beatAt(worldClock));
+    sfx.boardRev(motor, movingBody.onGround);
     const flyingInput = gamepad.fwd || gamepad.right || pad.fwd || pad.right ||
       ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(key => keys.has(key));
     const speed = seat < 0 ? (flyingInput ? Math.hypot(movingBody.vx, movingBody.vy, movingBody.vz) : 0)
@@ -7409,6 +7443,7 @@ function step(now, xr) {
     lastMotionLook = { room, seat, life: movingBody.life, flaps: movingBody.flaps || 0, yaw, pitch, vy: movingBody.vy || 0, aloftAt: aloft ? (continuous && prev.aloftAt != null ? prev.aloftAt : performance.now()) : null };
   } else if (lastMotionLook) {
     lastMotionLook = null;
+    sfx.wheelMotor();
     sfx.boardRev();
     sfx.motion();
     sfx.flutter(false);

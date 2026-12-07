@@ -3,7 +3,7 @@
 
 When no pad is connected, this script scans in short bursts. A known pad that
 is visible is reconnected. A pad in pairing mode is paired, trusted and
-connected. This also re-pairs a pad that was bonded to another host.
+connected. A saved Bluetooth bond survives failed reconnect attempts.
 """
 import os
 from pathlib import Path
@@ -137,14 +137,13 @@ def log(msg):
 def link(mac, name):
     details = info(mac)
     if "Paired: yes" in details:
+        if "Trusted: yes" not in details:
+            ctl("trust", mac, timeout=5)
         log(f"connecting {name} {mac}")
-        if "Connection successful" in ctl("connect", mac, timeout=12):
-            return True
-        # The pad is advertising but refused the old bond: it is in pairing mode.
-        log(f"bond refused, re-pairing {name}")
-        ctl("remove", mac, timeout=5)
-        time.sleep(1)
-        ctl("--timeout", str(SCAN_SECONDS), "scan", "on", timeout=SCAN_SECONDS + 3)
+        # A waking Xbox pad can advertise before its HID connection is ready.
+        # Let the next scan retry with the same keys.
+        result = ctl("connect", mac, timeout=12)
+        return "Connection successful" in result or "Connected: yes" in info(mac)
     log(f"pairing {name} {mac}")
     out = session(["pairable on", f"pair {mac}", f"trust {mac}", f"connect {mac}"], 14)
     ok = "Connection successful" in out or "Connected: yes" in info(mac)
@@ -157,8 +156,13 @@ def main():
     log(f"watching for pads matching /{NAMES.pattern}/")
     readers = {}
     missed = {}
+    had_pad = False
     while True:
         connected = {mac:name for mac,name in devices("Connected") if is_pad(mac,name)}
+        if connected and not had_pad:
+            subprocess.run(["systemctl", "--user", "--no-block", "start", "rax-game.service"],
+                           check=False)
+        had_pad = bool(connected)
         monitor(connected, readers)
         if connected:
             time.sleep(POLL_SECONDS)

@@ -675,7 +675,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const riding = cmd.bike ? !player.bike && board !== null && rideable(fixed, flat, player) : !!player.bike && !flat && !poolRoom;
   const wheel = riding && (player.monowheel || (!player.bike && isRideBoard(board)));
   if (wheel && !player.bike) {
-    const [x,y,z,yaw] = Array.isArray(board) ? board.slice(1,5) : [board.x,board.y,board.z,board.yaw];
+    const [x,y,z,parkedYaw] = Array.isArray(board) ? board.slice(1,5) : [board.x,board.y,board.z,board.yaw];
+    const yaw = boardType(board) === 'skateboard' ? (Number.isFinite(cmd.yaw) ? cmd.yaw : player.yaw) : parkedYaw;
     return clearFootwork({...player, x,y,z,yaw, pitch:0, vx:0,vy:0,vz:0, sitting:false, bike:true, onGround:true,
       monowheel:{type:boardType(board),speed:0, lean:0, charge:0, turbo:false, roll:0}});
   }

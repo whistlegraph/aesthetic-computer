@@ -49,3 +49,13 @@ test('keyboard chords combine duplicate movement verbs, and mode changes clear r
   assert.deepEqual(heldControlHints(state, 100, 'pad', [], {drone: true}), []);
   assert.deepEqual(heldControlHints(state, 200, 'keys', ['KeyB', 'KeyE'], {drone: true}).map(r => r.action), ['warp home', 'boost']);
 });
+
+test('held controls change with the vehicle even if B stays down across the mount', () => {
+  const state = {};
+  const actions = (keys, context) => heldControlHints(state, 10, 'pad', keys, context).map(row => row.action);
+  assert.deepEqual(actions(['B'], {bike:true}), ['down']);
+  assert.deepEqual(actions(['LS','A','B','X'], {bike:true, board:'skateboard'}), ['push / carve','ollie','crouch','push']);
+  assert.deepEqual(actions(['LS','A','B'], {bike:true, board:'monowheel'}), ['drive / steer','jump','pump']);
+  assert.deepEqual(heldControlHints({}, 0, 'pad', ['A','B','X'], {board:'skateboard', panel:true, carryingGear:true}).map(row => row.action), ['push','crouch','hold to drop']);
+  assert.deepEqual(actions(['LS','A'], {boat:true}), ['row','swim']);
+});

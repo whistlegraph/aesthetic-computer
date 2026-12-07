@@ -237,9 +237,26 @@ const KEY_CONTROLS = {
 };
 
 function controlAction(key, c) {
+  if (!c.drone && !c.docked && c.board) {
+    const skate = c.board === 'skateboard';
+    switch (key) {
+      case 'LS': return skate ? 'push / carve' : 'drive / steer';
+      case 'w': return skate ? 'push' : 'drive';
+      case 's': return skate ? 'brake' : 'reverse';
+      case 'a': case 'd': return skate ? 'carve' : 'steer';
+      case 'A': case 'space': case 'L3':
+        return key === 'A' && c.panel ? 'push' : skate ? 'ollie' : 'jump';
+      case 'B': case 'shift':
+        if (key === 'B' && c.locked) return 'release';
+        return skate ? 'crouch' : c.pipeAir ? 'break out' : 'pump';
+      case 'ctrl': return null;
+      case 'X': case 'x': if (skate && !c.carryingGear) return 'push'; break;
+      case 'c': return skate && c.air ? 'kickflip' : null;
+    }
+  }
   switch (key) {
     case 'LS': case 'w': case 'a': case 's': case 'd':
-      return c.docked ? 'look' : c.rope ? 'climb / steer' : c.crown ? 'steer' : c.bike || c.drone ? 'fly' : 'move';
+      return c.docked ? 'look' : c.rope ? 'climb / steer' : c.crown ? 'steer' : c.boat ? 'row' : c.bike || c.drone ? 'fly' : 'move';
     case 'left': case 'right': return c.docked ? 'cursor' : c.locked ? 'switch target' : 'look';
     case 'RS': if (c.cameraStick) return c.third ? 'zoom / orbit' : c.gun ? 'zoom / aim' : 'camera zoom';
       return c.docked || c.locked ? 'cursor' : 'look';
@@ -249,11 +266,11 @@ function controlAction(key, c) {
     case 'z': return 'zoom';
     case 'RB': return c.docked ? 'leave screen' : 'auto-lock';
     case 'caps': return 'auto-lock';
-    case 'A': return c.docked || c.panel ? 'push' : c.drone ? (c.locked ? 'orbit' : null) : c.bike ? 'up' : c.rope ? 'vault / release' : 'jump';
-    case 'space': return c.drone ? null : c.bike ? 'up' : c.rope ? 'vault / release' : 'jump';
+    case 'A': return c.docked || c.panel ? 'push' : c.drone ? (c.locked ? 'orbit' : null) : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
+    case 'space': return c.drone ? null : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
       c.locked ? 'release' : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
-    case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item ? 'hold to drop' : c.fists ? 'kick' : !c.stage ? 'paint' : null;
+    case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear ? 'hold to drop' : c.fists ? 'kick' : !c.stage ? 'paint' : null;
     case 'Y': return c.vehicle || 'camera';
     case 'v': return 'camera';
     case 'L3': return c.docked ? 'zoom' : c.drone ? (c.canTake ? 'take body' : null) : c.third ? 'camera distance' : 'sprint';
@@ -282,7 +299,7 @@ function controlAction(key, c) {
 }
 
 export function heldControlHints(memory, now, input, controls, context) {
-  const scope = context && `${input}:${context.drone ? 'drone' : 'body'}:${context.layout || ''}`;
+  const scope = context && `${input}:${context.drone ? 'drone' : context.board || (context.bike ? 'bike' : context.boat ? 'boat' : context.rope ? 'rope' : context.crown ? 'crown' : 'body')}:${context.layout || ''}`;
   if (memory.scope !== scope) { memory.scope = scope; memory.controls = new Map(); }
   if (!scope) return [];
   const keys = new Set(input === 'keys' ? controls.map(code => KEY_CONTROLS[code]).filter(Boolean) : controls);

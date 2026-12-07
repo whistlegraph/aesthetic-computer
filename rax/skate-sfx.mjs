@@ -16,6 +16,25 @@ const WHEELS = [[1, 1.3, 1, 1], [1.13, 1.9, 1.06, 1.045], [.9, 1.1, .94, .96], [
 const boards = new Map(); // key → { wheels, spots, ground, stroke, flip, bail, asked }
 let noise = null;
 
+// One decoded copy of the park's native two-second loop per audio context.
+const parkLoops = new WeakMap();
+function parkLoop(a) {
+  let entry = parkLoops.get(a);
+  if (!entry || (!entry.buffer && performance.now() >= entry.retry)) {
+    entry = { buffer: null, retry: Infinity };
+    parkLoops.set(a, entry);
+    fetch(new URL('./sounds/park-wheels.wav', import.meta.url))
+      .then(response => {
+        if (!response.ok) throw new Error('park wheel loop unavailable');
+        return response.arrayBuffer();
+      })
+      .then(data => a.decodeAudioData(data))
+      .then(buffer => { entry.buffer = buffer; })
+      .catch(() => { entry.retry = performance.now() + 10000; });
+  }
+  return entry.buffer;
+}
+
 function bufferOf(a) {
   if (noise?.sampleRate === a.sampleRate) return noise;
   // Pink-ish: rolling on marble is grain, not hiss.
@@ -90,6 +109,24 @@ export function skateRoll(sfx, key, p, ground) {
   }
   const mid = { x: (b.spots[0].x + b.spots[3].x) / 2, y: (b.spots[0].y + b.spots[3].y) / 2, z: (b.spots[0].z + b.spots[3].z) / 2 };
   set(b.deck.pan.positionX, mid.x, t); set(b.deck.pan.positionY, mid.y, t); set(b.deck.pan.positionZ, mid.z, t);
+  if (!b.roll) {
+    const buffer = parkLoop(a);
+    if (buffer) {
+      const src = a.createBufferSource(), gain = a.createGain();
+      src.buffer = buffer;
+      src.loop = true;
+      gain.gain.value = 0;
+      src.connect(gain).connect(b.deck.pan);
+      src.start();
+      b.roll = { src, gain };
+    }
+  }
+  if (b.roll) {
+    const amount = Math.min(1, v / 32);
+    set(b.roll.src.playbackRate, .55 + 1.35 * (.03 + .17 * amount), t);
+    const volume = (.006 + Math.sqrt(amount) * .055) * Math.min(1, Math.max(0, (v - .3) / 1.5));
+    set(b.roll.gain.gain, contact * volume, t, contact ? 1/12 : 1/45);
+  }
   set(b.deck.band.frequency, 105 + 3 * Math.min(v, 30) + (ride.crouched ? -18 : 0), t, .1);
   set(b.deck.gain.gain, contact * Math.min(1, v / 8) * (ride.crouched ? .1 : .06) * (1 + Math.abs(lean) * .5), t, contact ? .06 : .02);
   if (sightOpen()) heard('board:' + key, 'board', mid, contact * Math.min(1, v / 8), { owner: key, can: true }); // 👂
@@ -123,6 +160,12 @@ export function skateRollEnd(sfx) {
       w.ringGain.gain.setTargetAtTime(0, t, .03);
       w.src.stop(t + .2); w.ring.stop(t + .2);
       w.src.onended = () => { w.src.disconnect(); w.band.disconnect(); w.gain.disconnect(); w.ring.disconnect(); w.ringGain.disconnect(); w.pan.disconnect(); };
+    }
+    if (b.roll) {
+      const { src, gain } = b.roll;
+      gain.gain.setTargetAtTime(0, t, .025);
+      src.stop(t + .18);
+      src.onended = () => { src.disconnect(); gain.disconnect(); };
     }
     const d = b.deck;
     d.gain.gain.setTargetAtTime(0, t, .03);

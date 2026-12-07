@@ -13,7 +13,7 @@ export const boardType = (board) => {
 };
 export const isRideBoard = (b) => !!boardType(b);
 export const WHEEL_RADIUS = 0.28; // m, tire radius
-const CRUISE = 9, TURBO = 14; // m/s along the surface at full throttle
+const CRUISE = 9, TURBO = 40; // m/s along the surface at full throttle
 const MOTOR = 32; // m/s² of tractive acceleration at full throttle
 const ROLL = 1.6; // m/s² of rolling loss with the motor released
 const GRAVITY = 28; // m/s², the same gravity as the airborne rider

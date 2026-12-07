@@ -373,6 +373,7 @@ export class Sfx {
   }
   quiet() {
     this.boardRev();
+    this.wheelMotor();
     this.stopRadio();
     this.stopRadio('tower');
     this.stopClip();
@@ -576,6 +577,33 @@ export class Sfx {
     if (this.screamAsked || !this.audio) return;
     this.screamAsked = true;
     fetch(new URL('./scream.mp3', import.meta.url)).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => b && this.audio.decodeAudioData(b)).then((buffer) => { this.screamBuffer = buffer || null; }).catch(() => {});
+  }
+  // Oskiewar's park tuned the monowheel to the music every eight beats.
+  wheelMotor(board, grounded, beat = 0) {
+    const a = this.audio, speed = Math.abs(board?.speed || 0);
+    let voice = this.wheelMotorVoice;
+    if (!this.ready || !grounded || !board || board.type === 'skateboard' || speed < (voice ? .12 : .28)) {
+      if (voice) {
+        voice.gain.gain.setTargetAtTime(0, a.currentTime, .015);
+        voice.osc.stop(a.currentTime + .09);
+        this.wheelMotorVoice = null;
+      }
+      return;
+    }
+    const t = a.currentTime;
+    if (!voice) {
+      const osc = a.createOscillator(), gain = a.createGain();
+      gain.gain.value = 0;
+      osc.frequency.value = 75;
+      osc.connect(gain).connect(this.environmentOutput());
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+      osc.start();
+      this.wheelMotorVoice = voice = { osc, gain };
+    }
+    const note = [33, 29, 36, 31][Math.floor(beat / 8) % 4] + (board.turbo ? 12 : 0);
+    voice.osc.frequency.setTargetAtTime(440 * 2 ** ((note - 69) / 12), t, .125);
+    const level = (.002 + .005 * Math.sqrt(Math.min(1, speed / 32))) * Math.min(1, (speed - .12) / .9);
+    voice.gain.gain.setTargetAtTime(level, t, .035);
   }
   prepareBoardRev() {
     if (this.boardRevBuffer || this.boardRevLoading || !this.audio || performance.now() < (this.boardRevRetry || 0)) return;

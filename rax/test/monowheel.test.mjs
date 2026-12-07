@@ -325,3 +325,15 @@ test('house pickup codes distinguish loose tools, moored boats and boardable veh
   assert.deepEqual(mooredBoats([{...berths[0],boat:true}]).map(b=>[b.id,b.code]),[['rowboat-2','7sl']]);
   for(const type of ['rowboat','hoverbike']) assert(sourceGeometry({source:rideSource(type)}).boxes.length>3);
 });
+
+test('charged full throttle reaches 89 mph on flat ground without an instantaneous boost', () => {
+  let p = advance(standing(), { bike:true }, [], 500, board);
+  for (let i=0; i<180; i++) {
+    const speed = p.monowheel.speed;
+    p = advance(p, {fwd:1, yaw:0}, [], 500);
+    assert.ok(p.monowheel.speed - speed <= 32/60 + .01);
+    if (!p.monowheel.turbo) assert.ok(p.monowheel.speed <= 9.01);
+  }
+  assert.ok(p.monowheel.turbo);
+  assert.ok(Math.hypot(p.vx,p.vz) * 2.23694 >= 89);
+});

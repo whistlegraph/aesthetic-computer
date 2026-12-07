@@ -16,7 +16,7 @@
 import { WRIST } from './wrist.mjs';
 
 // `rate`: how fast `out` closes on where it is going, per second (within a
-// hundredth in 0.42 s); `wristRate` when the wrist is asked for, so the arm is
+// hundredth in 0.77 s); `wristRate` when the wrist is asked for, so the arm is
 // not kept waiting; `dockFirst`: the arm starts up once `out` is under this;
 // `bare`: past this the forearm has no band on it; `lens`: nearer the eye than
 // this (metres) it is behind the lens and not drawn.
@@ -25,7 +25,7 @@ import { WRIST } from './wrist.mjs';
 // metres; at one and a half times it was a dozen pixels there), `follow` how fast its drawn place closes on the place last told,
 // per second, `reform` the last of its rebuilding (ms), when it is seen
 // growing back on the forearm.
-export const DEVICE = { rate: 11, wristRate: 16, dockFirst: 0.35, bare: 0.05, lens: 0.22, snap: 0.01, seen: 2, follow: 12, reform: 1200 };
+export const DEVICE = { rate: 6, wristRate: 10, dockFirst: 0.35, bare: 0.05, lens: 0.22, snap: 0.01, seen: 2, follow: 12, reform: 1200 };
 
 // Out when the picture is from behind the body (asked for, or forced: a board,
 // the sit after a respawn, down, a scheme's camera). Docked through the body's
@@ -66,7 +66,7 @@ const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] 
 export function deviceFlight(docked, eye, forward, out, left = [0, 0, 0], face = null) {
   const s = deviceAlong(out), from = [docked.x, docked.y, docked.z], to = [eye.x, eye.y, eye.z];
   const far = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-  const bow = Math.sin(Math.PI * s) * Math.min(1, far / 2), arc = [left[0] * 0.3, 0.25, left[2] * 0.3];
+  const bow = Math.sin(Math.PI * s) * Math.min(1, far / 2), arc = [left[0] * 0.43, 0.34, left[2] * 0.43];
   const at = from.map((v, k) => v + (to[k] - v) * s + arc[k] * bow);
   const n = unit(docked.n.map((v, k) => v + ((face ? face[k] : -forward[k]) - v) * s));
   const near = Math.hypot(to[0] - at[0], to[1] - at[1], to[2] - at[2]);

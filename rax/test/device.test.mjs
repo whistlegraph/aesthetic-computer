@@ -19,10 +19,10 @@ test('it goes by the time passed, arrives, and is there at once with motion redu
   let out = 0, t = 0;
   while (out < 1 && t < 2) { out = deviceStep(out, 1, 1 / 60); t += 1 / 60; }
   assert.equal(out, 1);
-  assert.ok(t > 0.3 && t < 0.5, `out in ${t.toFixed(2)} s`);
+  assert.ok(t > 0.7 && t < 0.85, `out in ${t.toFixed(2)} s`);
   for (t = 0; out > 0 && t < 2; t += 1 / 60) out = deviceStep(out, 0, 1 / 60, { rate: DEVICE.wristRate });
   assert.equal(out, 0);
-  assert.ok(t < 0.35, `docked for the wrist in ${t.toFixed(2)} s`);
+  assert.ok(t > 0.4 && t < 0.5, `docked for the wrist in ${t.toFixed(2)} s`);
   assert.equal(deviceStep(0, 1, 1 / 60, { still: true }), 1);
   assert.equal(deviceStep(NaN, 1, 1 / 60), 1);
   assert.equal(deviceStep(0.5, 0, NaN), 0);

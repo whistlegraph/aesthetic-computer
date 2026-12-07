@@ -190,7 +190,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' tail'], [['w', 'KeyW'], ' push'],
     [['space', 'Space'], ' ollie / ', ['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] forward: push · sides: carve', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
+  pad: ['[LS] forward: push · sides: carve', '[X] push', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
@@ -3007,6 +3007,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const launch = ride.pipe?.launchVy;
     return .08 + (launch ? .17 * Math.max(0, 1 - Math.abs(p.vy / launch)) : 0);
   }
+  const boardShoulderYaw = p => p.yaw + (p.monowheel.type === 'skateboard' ? 26 : 82);
   const boardDeckHeight = ride => ride.type === 'skateboard' ? DECK_UP + .014 + (ride.flip ? .16 * Math.sin(Math.PI * ride.flip) : 0) : .367;
   function drawBike(p, i, base, now, handle, since = -1, renderBike = draw) {
     if (p.monowheel) {
@@ -3225,8 +3226,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const hudStrokes = new HudStrokes();
   let wireKept = null; // { set, x, y, z, made }: what stands still, as last built, and where the eye was
-  const wireMesh = (list, at, width = WIRE_WIDE) => model(({ quad }) => {
-    const wide = (x, y, z) => width * Math.max(1.5, Math.hypot(x - at.x, y - at.y, z - at.z));
+  const wireMesh = (list, at, width = WIRE_WIDE, minDistance = 1.5) => model(({ quad }) => {
+    const wide = (x, y, z) => width * Math.max(minDistance, Math.hypot(x - at.x, y - at.y, z - at.z));
     for (const [x0, y0, z0, x1, y1, z1, ink] of list) {
       const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, long = Math.hypot(dx, dy, dz);
       if (long < 1e-6) continue;
@@ -3244,6 +3245,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
   });
+  function drawDeviceLine(wrist, flight, eye, right) {
+    const end = flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09));
+    const span = Math.hypot(...end.map((v, i) => v - wrist[i]));
+    if (span < .08) return;
+    const sag = Math.min(.23, span * .13);
+    const lines = [];
+    let previous = wrist;
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 6, next = wrist.map((v, j) => v + (end[j] - v) * t - (j === 1 ? 4 * sag * t * (1 - t) : 0));
+      lines.push([...previous, ...next, 0x9aaeb7]);
+      previous = next;
+    }
+    projector.draw(wireMesh(lines, eye, .0012, .12));
+  }
   const panelModels = new Map(); // a world panel's face and slab, by its id
   // Each worn screen shares its last raster at a detail level appropriate for this eye.
   const remoteFaces=new Map();
@@ -3398,7 +3413,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
   const tapeBody = (fd, p, i, now, f, rigPrefix) => {
     if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
-    if (p.monowheel) p = {...p, yaw:p.yaw+82, y:p.y+boardDeckHeight(p.monowheel)-boardCrouch(p)};
+    if (p.monowheel) p = {...p, yaw:boardShoulderYaw(p), y:p.y+boardDeckHeight(p.monowheel)-boardCrouch(p)};
     const flip = backflipPose(p, p.y - CFG.eyeHeight);
     if (flip) {
       const drawPart = fd;
@@ -6016,7 +6031,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const deckYaw = p.yaw * Math.PI / 180;
       const headLead = skating ? skateHeadLead(p) : 0;
       if (p.monowheel) {
-        p = {...p, yaw:p.yaw+82};
+        p = {...p, yaw:boardShoulderYaw(p)};
         base += boardDeckHeight(p.monowheel) - boardCrouch(p); // (🧎 B held on a skateboard: the trunk sinks, the legs fold to the deck)
       }
       const yaw = p.yaw * Math.PI / 180;
@@ -6090,7 +6105,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         const hx = p.x + (warp?.x || 0), hb = base + (warp?.y || 0), hz = p.z + (warp?.z || 0);
         // Hips stay across the deck. Look over the leading shoulder into the landing.
-        const headYaw = skating ? trunkYaw + (headLead * .7 - 53) * Math.PI / 180 : trunkYaw;
+        const headYaw = skating ? deckYaw + headLead * Math.PI / 180 : trunkYaw;
         if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt, false);
         castActor(boxesOf(f.head), p.x, base, p.z, headYaw, headLean, 1, headTilt);
         castActor(boxesOf(f.torso), p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
@@ -6115,7 +6130,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const stride = p.bike ? 0 : rig.amp * (1 - rig.slide),
           right = direction(p.yaw - 90), ahead = direction(p.yaw);
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
-        const hipDeg = p.yaw - (rig.hip * 180) / Math.PI, hipRight = direction(hipDeg - 90), legYaw = yaw - rig.hip;
+        const hipDeg = (skating ? deckYaw * 180 / Math.PI + 82 : p.yaw) - rig.hip * 180 / Math.PI, hipRight = direction(hipDeg - 90), legYaw = hipDeg * Math.PI / 180;
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
         for (const side of [-1, 1]) {
           // (An arm swings by the stride's own count, against its own side's leg; going backwards it swings the other way round.)
@@ -6154,8 +6169,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (skating) {
               const slope = p.monowheel.slope || 0, along = .19 * side;
               const forward = along * Math.cos(slope);
-              want[0] = p.x + Math.sin(deckYaw) * forward;
-              want[2] = p.z + Math.cos(deckYaw) * forward;
+              want[0] = eyeAt[0] + Math.sin(deckYaw) * forward;
+              want[2] = eyeAt[2] + Math.cos(deckYaw) * forward;
               want[1] = p.y - CFG.eyeHeight + boardDeckHeight(p.monowheel) + .075 + along * Math.sin(slope);
             }
             // 🦶 A push (skateboard.mjs stroke): the back foot steps off beside the deck, down to the ground, back past the tail and up again.
@@ -6187,6 +6202,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const shoulder = onTrunk(0.27 * side, 1.27), S = [shoulder.x, shoulder.y, shoulder.z], hang = ARM[0] + ARM[1] - 0.05;
           const to = [S[0] - Math.sin(trunkYaw) * Math.sin(armPitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(armPitch) * hang, S[2] - Math.cos(trunkYaw) * Math.sin(armPitch) * hang + right.z * 0.04 * side];
           const pole = flail ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side];
+          if (skating) {
+            const lift = .08 * side * (p.monowheel.lean || 0);
+            to[0] = S[0] + right.x * side * .34 + ahead.x * .13;
+            to[1] = S[1] - .28 + lift;
+            to[2] = S[2] + right.z * side * .34 + ahead.z * .13;
+          }
           if (wall) {
             to[0] = S[0] + wall.x * 0.35;
             to[1] = S[1] + 0.19 + 0.26 * reachBeat;
@@ -6203,7 +6224,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // 🙌 Out of its own eye, a body's empty hands are held up where it sees them: low at the left and the right of the picture, the elbows down and out, riding its step a little (2026-11-29, @jeffrey: "if no gun is held then hands still appear … on left and right of screen … in fps pov"). They go where the eye looks, as a held thing does. The left one gives way to the wrist as that comes up.
           let ready = 0;
-          if (!whole && !far && i === seat && !flail && !wall && !xr && me && me.alive !== false) {
+          if (!skating && !whole && !far && i === seat && !flail && !wall && !xr && me && me.alive !== false) {
             // 🖥️ (In at a screen they go down out of the picture, as the gun does, and come back up as the eye leaves it: 2026-11-30, @jeffrey: the arm was drawn over the screen.)
             rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((docked ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (docked ? 14 : 7));
             ready *= 1 - up;
@@ -6305,6 +6326,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             const mine = !far && i === seat && !replaying;
             const fly = mine && deviceOut > 0 ? deviceFlight(pose, projector.eye, projector.forward, deviceOut, [-right.x, 0, -right.z]) : null;
+            if (fly && deviceOut > DEVICE.bare) drawDeviceLine(worn.on, fly, eye, projector.right);
             if (fly && !fly.hidden) {
               const air = { ...poseAt(fly.at, fly.n), scale: pose.scale };
               drawWatch(air, true, false);
@@ -6313,6 +6335,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (seen?.out > 0) {
               const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f));
               const air = { ...poseAt(g.at, g.n), scale: 1 + (DEVICE.seen - 1) * g.along };
+              if (seen.out > DEVICE.bare) drawDeviceLine(worn.on, g, eye, [-seen.f[2], 0, seen.f[0]]);
               if (away) drawWatch(air, false, false, i);
               if (g.unfold > 0.06) draw(deviceWing(g.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
@@ -8239,27 +8262,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(mesh, W, H);
       }
     } else flightDash = null;
-    const skateGauge = gauge && !bare && !Number.isFinite(gauge.rpm) && me?.monowheel?.type === 'skateboard';
-    if (skateGauge) {
-      const {unit:u}=hud, target=Math.round(gauge.mph);
-      const dt=boardDash ? now-boardDash.at : Infinity;
-      const value=reducedMotion?.matches || dt>250 ? target : boardDash.value+(target-boardDash.value)*(1-Math.exp(-dt/80));
-      boardDash={at:now,value};
-      const w=56*u,h=22*u;
-      const at=centerFooter(w,h,H-hud.safeY-h-2*u);
+    const dashboardRide = me?.monowheel;
+    const boardGauge = gauge && !bare && !Number.isFinite(gauge.rpm) && dashboardRide;
+    if (boardGauge) {
+      const skate = dashboardRide.type === 'skateboard', {unit:u} = hud;
+      const dt = boardDash?.type === dashboardRide.type ? now - boardDash.at : Infinity;
+      const value = reducedMotion?.matches || dt > 250 ? gauge.mph : boardDash.value + (gauge.mph - boardDash.value) * (1 - Math.exp(-dt / 80));
+      boardDash = {at:now, type:dashboardRide.type, value};
+      const mode = skate ? (!me.onGround ? 'air' : dashboardRide.stroke ? 'push' : dashboardRide.braking ? 'brake' : Math.abs(dashboardRide.lean || 0) > .18 ? 'carve' : value < 1 ? 'rest' : 'roll')
+        : dashboardRide.turbo ? 'turbo' : dashboardRide.charge > 0 ? 'charge' : 'drive';
+      const w = 70*u, h = 25*u, at = centerFooter(w,h,H-hud.safeY-h-2*u);
       if (at) {
         hudPack.claim('vehicle-speed',at);
-        const left=at.x-W/2, top=H/2-at.y;
-        projector.overlay(flightDashBacking(left,top,w,h,u,0x302521),W,H,true);
+        const left = at.x-W/2, top = H/2-at.y;
+        const ink = skate ? 0xffdb99 : dashboardRide.turbo ? 0xe9abff : 0x98ecdc;
+        projector.overlay(flightDashBacking(left,top,w,h,u,skate ? 0x302521 : 0x122d33),W,H,true);
         projector.overlay(model(({rect:raw,small})=>{
           const rect=flip(raw);
-          flightDigits(small,value,Math.max(2,String(Math.round(value)).length),1,left+18*u,top-2*u,2*u,0xffdb99);
-          small('mph',left+40*u,top-6*u,0,u,0xe7c7aa);
-          for(let i=0;i<8;i++) rect(left+(4+i*6)*u,top-h+2*u,0,4*u,u,i<value/6 ? 0xf3a758 : 0x705548);
+          flightDigits(small,value,Math.max(2,String(Math.round(value)).length),1,left+19*u,top-2*u,2*u,ink);
+          small('mph',left+48*u,top-2*u,0,u,ink);
+          small(mode,left+48*u,top-11*u,0,u,ink);
+          const fill = skate ? Math.min(1,value/100) : dashboardRide.charge || 0;
+          for (let i=0; i<10; i++) rect(left+(5+i*6)*u,top-h+2*u,0,4*u,2*u,i<fill*10 ? ink : skate ? 0x705548 : 0x355158);
         }),W,H);
       }
     } else boardDash=null;
-    if (gauge && !Number.isFinite(gauge.rpm) && !skateGauge && !bare) {
+    if (gauge && !Number.isFinite(gauge.rpm) && !boardGauge && !bare) {
       const { unit } = hud;
       const parts = [[String(Math.round(gauge.mph)), PAPER], [' mph', THEME.dim]];
       const width = parts.reduce((w, [t]) => w + smallWidth(t) + 1, 0) * unit;
