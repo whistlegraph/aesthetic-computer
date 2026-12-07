@@ -28,3 +28,15 @@ Browser validation: `node tests/browser/nopaint-ai-web.test.mjs` from the repo
 root. It uses one isolated Chrome instance, mocked authentication/provider/
 publication endpoints, and saves desktop, phone and dark-mode screenshots.
 No paid inference or public test paintings are created.
+
+## AC pixel pieces
+
+Sack uses `dom.html` for a transparent semantic document. The piece computes
+its layout in AC pixels and draws its text, buttons, focus ring and slider in
+`paint`. `dom.placeControls({ revision, height, boxes })` places the native
+elements at those coordinates. Each box carries its semantic node's key and
+document-relative `x, y, w, h`. The browser adapter rejects stale revisions,
+preserves node identity and reports focus and scroll to the piece. Native
+controls keep their ordinary click, key, upload and screen-reader behavior.
+
+See `disks/sack.mjs` for the piece and `sack/ui.mjs` for its browser adapter.

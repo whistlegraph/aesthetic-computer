@@ -165,12 +165,10 @@ const transport = el("div", undefined, "transport");
 transport.hidden = true;
 const seek = el("input");
 seek.type = "range";
-seek.dataset.acFace = "seek";
 seek.min = 0;
 seek.step = 1;
 const timing = el("span", "", "clock");
 const stop = button("Stop", "", () => stopPlaying(true));
-stop.dataset.acFace = "stop";
 transport.append(seek, timing, stop);
 seek.addEventListener("input", () => {
   if (!Number.isFinite(audio.duration)) return;
@@ -183,13 +181,15 @@ function updatePlayback() {
   const row = rows.get(active);
   if (!row) return;
   const action = audio.paused ? "Resume" : "Pause";
-  if (row.label.textContent !== action) {
-    row.label.textContent = action;
-    row.preview.dataset.glyph = audio.paused ? "play" : "pause";
+  if (row.preview.textContent !== action) {
+    row.preview.textContent = action;
     row.preview.setAttribute("aria-label", action + " " + row.name);
   }
   const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
   seek.disabled = !duration;
+  // Some platform accessibility trees expose only the numeric range value.
+  const description = duration ? "Position in seconds. Track length " + spokenTime(duration) + "." : "Loading audio.";
+  if (seek.getAttribute("aria-description") !== description) seek.setAttribute("aria-description", description);
   seek.max = duration;
   seek.value = Math.floor(audio.currentTime || 0);
   timing.textContent = duration ? clock(audio.currentTime) + " / " + clock(duration) : "Loading audio…";
@@ -204,8 +204,7 @@ function stopPlaying(focus = false) {
   transport.hidden = true;
   if (row) {
     delete row.li.dataset.active;
-    row.label.textContent = "Play";
-    row.preview.dataset.glyph = "play";
+    row.preview.textContent = "Play";
     row.preview.setAttribute("aria-label", "Play " + row.name);
     if (focus) row.preview.focus();
   }
@@ -253,7 +252,7 @@ function showTransfers() {
       row = { li, label, progress };
       transferRows.set(upload.id, row);
     }
-    row.label.textContent = upload.name + " · " + (upload.error || upload.status);
+    row.label.textContent = upload.name + " / " + (upload.error || upload.status);
     row.progress.value = upload.sent;
   }
   for (const [id, row] of transferRows) {
@@ -264,15 +263,13 @@ function setUploadAvailable() {
   const zone = get("upload");
   zone.hidden = !state.mine || (!!state.code && !yours());
   zone.querySelector("button").setAttribute("aria-disabled", String(uploading));
-  get("drop-hint").textContent = state.mine ? `or drop files here · ${size(state.mine.fileLimit)} per file` : "";
+  get("drop-hint").textContent = state.mine ? `or drop files here / ${size(state.mine.fileLimit)} per file` : "";
 }
 
 function makeRow(file) {
   const li = el("li", undefined, "file");
   const info = el("div", undefined, "file-info");
   const isAudio = file.inline && file.type.startsWith("audio/");
-  const icon = el("span", isAudio ? "♫" : "▤", "file-icon");
-  icon.setAttribute("aria-hidden", "true");
   const detail = el("div"), actions = el("div", undefined, "file-actions");
   const download = link("Download", file.download, "button download");
   download.setAttribute("aria-label", "Download " + file.name);
@@ -286,22 +283,11 @@ function makeRow(file) {
     preview.setAttribute("aria-label", preview.textContent + " " + file.name);
     actions.append(preview);
   }
-  let label;
-  if (isAudio) {
-    for (const [control, kind] of [[preview, "play"], [download, "download"]]) {
-      const icon = el("span", "", "pixel-icon");
-      icon.setAttribute("aria-hidden", "true");
-      const caption = el("span", control.textContent);
-      control.replaceChildren(icon, caption);
-      control.dataset.acFace = kind;
-      if (kind === "play") label = caption;
-    }
-  }
   actions.append(download);
   detail.append(title, el("span", size(file.bytes), "details"));
-  info.append(icon, detail);
+  info.append(detail);
   li.append(info, actions);
-  return { li, preview, label, actions, name: file.name };
+  return { li, preview, actions, name: file.name };
 }
 
 function removal(file) {
@@ -328,11 +314,11 @@ function renderSack() {
   const list = get("files").querySelector("ul");
   get("files").hidden = false;
   get("title").textContent = sack.name;
-  document.title = sack.name + " · Sack · Aesthetic Computer";
+  document.title = sack.name + " / Sack / Aesthetic Computer";
   const meta = get("meta");
   meta.replaceChildren();
-  if (sack.handle) meta.append(link(sack.handle, "/" + sack.handle), " · ");
-  meta.append(`${sack.files.length} file${sack.files.length === 1 ? "" : "s"} · ${size(sack.bytes)}`);
+  if (sack.handle) meta.append(link(sack.handle, "/" + sack.handle));
+  meta.append(el("span", `${sack.files.length} file${sack.files.length === 1 ? "" : "s"} / ${size(sack.bytes)}`));
   const tools = get("tools");
   if (!tools.querySelector(".share")) {
     tools.replaceChildren(button("Copy link", "share", async () => {
@@ -377,13 +363,13 @@ async function load() {
     const storage = get("storage");
     storage.hidden = !mine;
     if (mine) {
-      storage.querySelector("p").textContent = `${mine.handle} · ${size(mine.used)} of ${size(mine.limit)} used`;
+      storage.querySelector("p").textContent = `${mine.handle} / ${size(mine.used)} of ${size(mine.limit)} used`;
       const meter = storage.querySelector("meter");
       meter.max = mine.limit; meter.value = mine.used;
       const list = storage.querySelector("ul");
       list.replaceChildren();
       if (!state.code || yours()) for (const item of mine.sacks.filter(item => item.files && item.code !== state.code)) {
-        const li = el("li"); li.append(link(item.name, "/sack~" + item.code), ` · ${size(item.bytes)}`); list.append(li);
+        const li = el("li"); li.append(link(item.name, "/sack~" + item.code), ` / ${size(item.bytes)}`); list.append(li);
       }
     }
     say("");
@@ -392,6 +378,53 @@ async function load() {
     get("title").textContent = error.status === 404 ? "Sack not found" : "Could not open Sack";
     report(error);
   }
+}
+
+// Supply content and action identities. The disk chooses every visible position.
+function describeSack(item) {
+  const lines = [];
+  const line = (...items) => { if (items.length) lines.push(items); };
+  const text = (node, kind = "text") => {
+    if (node?.textContent) line(item(node, kind));
+  };
+  const action = node => item(node, node.classList.contains("danger") ? "danger" :
+    ["play", "upload", "download", "share"].find(kind => node.classList.contains(kind)) || "button");
+  line(...Array.from(root.querySelectorAll("nav a"), n => item(n, "nav")));
+  text(get("title"), "title");
+  const meta = get("meta");
+  if (meta.children.length) line(...Array.from(meta.children, n => item(n, n.tagName === "A" ? "link" : "muted")));
+  else text(meta, "muted");
+  line(...Array.from(get("tools").children, action));
+  text(get("status")); text(get("error"), "error");
+  if (!get("upload").hidden) {
+    const upload = action(get("upload").querySelector("button"));
+    if (root.hasAttribute("data-over")) upload.text = "Drop to upload";
+    line(upload);
+    text(get("drop-hint"), "muted");
+  }
+  for (const row of transferRows.values()) {
+    text(row.label); line({ ...item(row.progress, "meter", ""), fraction: row.progress.position });
+  }
+  if (!get("files").hidden) text(get("files-title"), "heading");
+  for (const row of rows.values()) {
+    text(row.li.querySelector(".file-title"), "file");
+    text(row.li.querySelector(".details"), "muted");
+    line(...Array.from(row.actions.children, action));
+    if (row.li.contains(transport) && !transport.hidden) {
+      line({ ...item(seek, "seek", ""), fraction: +seek.max ? seek.valueAsNumber / Number(seek.max) : 0 });
+      line(item(timing, "muted"), action(stop));
+    }
+  }
+  if (!get("storage").hidden) {
+    text(get("storage-title"), "heading"); text(get("storage").querySelector("p"), "muted");
+    const meter = get("storage").querySelector("meter");
+    line({ ...item(meter, "meter", ""), fraction: meter.value / meter.max });
+    for (const li of get("storage").querySelectorAll("li")) {
+      text(li.firstElementChild, "link"); text(li.lastElementChild, "muted");
+    }
+  }
+  line(...Array.from(get("manage").children, action));
+  return lines;
 }
 
 if (root) {
@@ -404,7 +437,7 @@ if (root) {
       if (event.key !== "Escape") event.stopPropagation();
     });
   }
-  const detachLayout = attachNativeControlLayout(root);
+  const detachLayout = attachNativeControlLayout(root, describeSack);
   const lifetime = new AbortController();
   for (const type of ["dragover", "dragleave", "drop"]) {
     window.addEventListener(type, event => {

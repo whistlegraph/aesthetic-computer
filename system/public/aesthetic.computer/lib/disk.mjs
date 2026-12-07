@@ -9784,6 +9784,11 @@ async function load(
     $commonApi.content.add(processed);
   };
 
+  // Place a dom.html semantic surface at the document-pixel boxes chosen by paint.
+  $commonApi.dom.placeControls = (layout) => {
+    send({ type: "signal", content: { type: "dom:place-controls", content: layout } });
+  };
+
   $commonApi.dom.css = (strings, ...vars) => {
     const processed = defaultTemplateStringProcessor(strings, ...vars);
     $commonApi.content.add(`<style>${processed}</style>`);

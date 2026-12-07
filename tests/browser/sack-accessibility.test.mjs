@@ -29,14 +29,29 @@ async function audit(page, state) {
   console.log("Passed axe checks — " + state);
 }
 
-// AC can composite through WebGL. Sample the displayed face at the native hit target.
-async function checkPlayFace(page) {
-  const play = page.locator('#sack[data-ac-painted] [data-ac-face="play"]').first();
-  await play.waitFor({ timeout: 12000 });
-  const image = PNG.sync.read(await play.screenshot());
-  const offset = 4 * (8 * image.width + image.width - 6);
-  assert.deepEqual([...image.data.subarray(offset, offset + 3)], [163, 237, 175]);
-  assert.equal(await play.evaluate(n => getComputedStyle(n).backgroundColor), "rgba(0, 0, 0, 0)");
+// Hiding the whole native layer must leave both text and controls on screen.
+async function checkCanvas(page) {
+  const play = page.getByRole("button", { name: /^(Play|Resume) Studio master/ });
+  await page.locator("#sack[data-ac-painted]").waitFor();
+  await play.scrollIntoViewIfNeeded();
+  const root = page.locator("#sack");
+  assert.equal(await root.evaluate(n => getComputedStyle(n).opacity), "0");
+  const pos = await play.boundingBox();
+  const title = await page.locator(".file-title").first().boundingBox();
+  const containsInk = async (rect, rgb) => {
+    const shot = PNG.sync.read(await page.screenshot({ clip: {
+      x: Math.ceil(rect.x), y: Math.max(0, Math.ceil(rect.y)), width: Math.floor(rect.width),
+      height: Math.floor(rect.height) } }));
+    for (let i = 0; i < shot.data.length; i += 4) {
+      if (rgb.every((v, ch) => shot.data[i + ch] === v)) return true;
+    }
+    return false;
+  };
+  // Wait for the worker paint to reach the compositor after native scrolling.
+  await page.waitForFunction(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+  assert.ok(await containsInk(pos, [163,237,175]), "AC draws the Play button at its native target");
+  if (title.y >= 0 && title.y + title.height <= page.viewportSize().height)
+    assert.ok(await containsInk(title, [255,244,222]), "AC paints the actual filename");
 }
 
 let server, browser;
@@ -83,13 +98,18 @@ try {
   await page.goto(base + "/sack~ax1", { waitUntil: "domcontentloaded" });
   const upload = page.getByRole("button", { name: "Upload files" });
   await upload.waitFor({ timeout: 35000 });
-  await checkPlayFace(page);
+  await checkCanvas(page);
+  const headingHeight = await page.locator("h1").evaluate(n => n.offsetHeight);
+  const zoomText = await page.addStyleTag({ content: ":root { font-size: 200% !important }" });
+  await page.waitForFunction(before => document.querySelector("h1").offsetHeight >= 2 * before, headingHeight);
+  await zoomText.evaluate(n => n.remove());
+  await page.waitForFunction(before => document.querySelector("h1").offsetHeight === before, headingHeight);
   await audit(page, "owner");
   const play = page.getByRole("button", { name: "Play Studio master.wav" });
   // Start at the landmark and reach the file through the page's native tab order.
   await page.getByRole("main").focus();
   for (let i = 0; i < 16 && !await play.evaluate(n => n === document.activeElement); i++) await page.keyboard.press("Tab");
-  assert.ok(await play.evaluate(n => n === document.activeElement && getComputedStyle(n).outlineStyle !== "none"));
+  assert.ok(await play.evaluate(n => n === document.activeElement && n.matches(":focus-visible")));
   assert.ok(await play.evaluate(n => n.dispatchEvent(new KeyboardEvent("keydown",
     { key: "+", ctrlKey: true, bubbles: true, cancelable: true }))), "Sack permits browser text zoom");
   await page.keyboard.press("Enter");
@@ -102,16 +122,23 @@ try {
   assert.ok(Number(await seek.inputValue()) >= 1, "seek responds to the keyboard");
   assert.ok(await seek.evaluate(n => n === document.activeElement), "playback updates preserve focus");
   assert.match(await seek.getAttribute("aria-valuetext"), /1 second of 4 seconds/);
+  const session = await ctx.newCDPSession(page);
+  const { nodes } = await session.send("Accessibility.getFullAXTree");
+  const slider = nodes.find(n => n.role.value === "slider" && n.name?.value === "Seek in Studio master.wav");
+  assert.equal(slider?.description?.value, "Position in seconds. Track length 4 seconds.");
+  await session.detach();
+  await page.waitForFunction(() => document.querySelector(".transport input").offsetWidth > 44);
   const rail = await seek.boundingBox();
   await seek.click({ position: { x: rail.width * 0.75, y: rail.height / 2 } });
   assert.ok(Number(await seek.inputValue()) >= 2, "the painted rail accepts a pointer seek");
   await page.setViewportSize({ width: 320, height: 640 });
   await page.getByRole("button", { name: "Resume Studio master.wav" }).scrollIntoViewIfNeeded();
-  await checkPlayFace(page);
+  await checkCanvas(page);
   await page.emulateMedia({ forcedColors: "active" });
-  assert.ok(await seek.evaluate(n => getComputedStyle(n).opacity === "1"), "system colors show the native slider");
+  await page.waitForFunction(() => matchMedia("(forced-colors: active)").matches);
+  assert.equal(await page.locator("#sack").evaluate(n => getComputedStyle(n).opacity), "0", "AC owns high-contrast drawing too");
   await page.emulateMedia({ forcedColors: "none" });
-  await checkPlayFace(page);
+  await checkCanvas(page);
   await audit(page, "320px, paused player");
   const main = page.getByRole("main");
   assert.ok(await main.evaluate(n => n.scrollWidth <= n.clientWidth), "no horizontal scroll");

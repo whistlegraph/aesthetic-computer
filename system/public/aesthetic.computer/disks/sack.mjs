@@ -1,7 +1,8 @@
-import { paintPixelControls } from "../lib/ui/pixel-controls.mjs";
+import { layoutPixelControls, paintPixelDocument } from "../lib/ui/pixel-controls.mjs";
 
 export const nohud = true; // Sack supplies its own link back to the AC prompt.
-let layout, painted, acknowledged;
+let doc, layout, pending, place;
+let view = { scroll: 0, focus: 0 };
 
 export function meta({ params }) {
   return {
@@ -10,15 +11,18 @@ export function meta({ params }) {
   };
 }
 
-export function boot({ params, dom: { html } }) {
-  layout = painted = acknowledged = undefined;
+export function boot({ params, dom }) {
+  const { html } = dom;
+  place = dom.placeControls;
+  doc = layout = pending = undefined;
+  view = { scroll: 0, focus: 0 };
   const code = /^[a-z0-9]{1,12}$/i.test(params[0] || "") ? params[0] : "";
   html`
     <link rel="stylesheet" href="/aesthetic.computer/sack/style.css">
     <main id="sack" lang="en" data-native-controls tabindex="-1" data-code="${code}" aria-labelledby="sack-title">
       <div class="sack-wrap">
         <nav aria-label="Sack navigation">
-          <a class="sack-brand" href="/sack"><span aria-hidden="true" class="sack-icon"></span>Sack</a>
+          <a class="sack-brand" href="/sack">Sack</a>
           <a href="/prompt">AC prompt</a>
         </nav>
         <header>
@@ -51,30 +55,35 @@ export function boot({ params, dom: { html } }) {
 }
 
 export function paint(api) {
-  api.wipe(25, 24, 30);
-  if (layout && layout.width === api.screen.width && layout.height === api.screen.height) {
-    paintPixelControls(api, layout.controls);
-    painted = layout.revision;
+  if (doc && !layout) {
+    layout = layoutPixelControls(api, doc);
+    pending = { revision: doc.revision, height: layout.height,
+      boxes: layout.boxes.map(({ key, x, y, w, h }) => ({ key, x, y, w, h })) };
   }
+  paintPixelDocument(api, layout, doc, view);
   return false;
 }
 
 export function sim({ signal }) {
-  if (painted !== acknowledged) {
-    acknowledged = painted;
-    signal({ type: "native-controls:painted", content: painted });
-  }
+  if (!pending) return;
+  if (place) place(pending);
+  else signal({ type: "dom:place-controls", content: pending }); // Older cached runtime.
+  pending = undefined;
 }
 
-export function act({ event, net, hud, jump, store, needsPaint }) {
+export function act({ event, net, jump, store, needsPaint }) {
+  if (event.is("reframed")) { layout = undefined; needsPaint(); }
   if (!event.is("signal")) return;
   for (const message of event.signal) {
-    if (message.type === "native-controls:layout") {
-      layout = message;
+    if (message.type === "native-controls:document") {
+      doc = message;
+      layout = undefined;
+      needsPaint();
+    } else if (message.type === "native-controls:view") {
+      view = message;
       needsPaint();
     } else if (message.type === "sack:created") {
       net.rewrite("sack~" + message.code);
-      hud.label("sack " + message.code, "white");
     } else if (message.type === "sack:login") {
       store["prompt:splash"] = true;
       jump("prompt");

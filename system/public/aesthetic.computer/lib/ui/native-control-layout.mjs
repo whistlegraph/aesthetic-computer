@@ -1,69 +1,79 @@
-// Measure the actual native hit targets and project their edges into the AC framebuffer.
-// The CSS faces remain available during resize, in forced colors and when the piece exits.
-export function attachNativeControlLayout(root) {
+// A piece paints a document in AC pixels. Its native controls occupy the same
+// document coordinates, keeping browser focus, hit testing and scrolling intact.
+export function attachNativeControlLayout(root, describe) {
   const canvas = document.querySelector("canvas[data-ac-visit-canvas]");
-  if (!canvas) return () => {};
+  const page = root.firstElementChild;
+  const keys = new WeakMap();
+  let nodes = new Map(), nextKey = 0, revision = 0, previous = "", frame = 0;
+  const lifetime = new AbortController(), events = { signal: lifetime.signal };
   const colors = matchMedia("(forced-colors: active)");
-  let revision = 0, frame = 0, previous = "", closed = false;
-  const lifetime = new AbortController();
-  const events = { signal: lifetime.signal };
-  function measure() {
+  const probe = document.createElement("span");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText = "position:absolute;width:1rem;height:1px;pointer-events:none;color:CanvasText;background:Canvas;border:1px solid Highlight";
+  root.append(probe);
+  function publish() {
     frame = 0;
-    if (closed || colors.matches || !root.isConnected) return;
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const scaleX = canvas.width / rect.width, scaleY = canvas.height / rect.height;
-    const px = x => Math.round((x - rect.left) * scaleX);
-    const py = y => Math.round((y - rect.top) * scaleY);
-    const controls = [];
-    for (const node of root.querySelectorAll("[data-ac-face]")) {
-      const b = node.getBoundingClientRect();
-      if (!b.width || !b.height || b.bottom < rect.top || b.top > rect.bottom) continue;
-      const x = px(b.left), y = py(b.top);
-      const control = { kind: node.dataset.acFace, x, y, w: px(b.right) - x, h: py(b.bottom) - y,
-        focused: node.matches(":focus-visible") };
-      if (control.kind === "seek") control.fraction = Number(node.max) > 0 ? node.valueAsNumber / Number(node.max) : 0;
-      else {
-        const icon = node.querySelector(".pixel-icon")?.getBoundingClientRect();
-        if (icon) {
-          control.iconX = px(icon.left + icon.width / 2);
-          control.iconY = py(icon.top + icon.height / 2);
-        }
-        control.showPause = node.dataset.glyph === "pause";
-      }
-      controls.push(control);
+    if (!root.isConnected || !canvas?.width) return;
+    const rect = canvas.getBoundingClientRect(), scale = rect.width / canvas.width;
+    if (!scale) return;
+    const currentNodes = new Map();
+    function item(node, kind, text = node.textContent) {
+      if (!keys.has(node)) keys.set(node, ++nextKey);
+      const key = keys.get(node);
+      currentNodes.set(key, node);
+      return { key, kind, text };
     }
-    const snapshot = JSON.stringify([canvas.width, canvas.height, controls]);
-    if (snapshot === previous) return;
-    previous = snapshot;
-    delete root.dataset.acPainted;
-    window.signal({ type: "native-controls:layout", revision: ++revision, controls,
-      width: canvas.width, height: canvas.height });
+    const lines = describe(item);
+    nodes = currentNodes;
+    const style = getComputedStyle(probe);
+    const doc = { lines, width: Math.floor(root.clientWidth / scale),
+      target: Math.ceil(44 / scale), em: probe.getBoundingClientRect().width / scale,
+      colors: colors.matches ? [style.backgroundColor, style.color, style.borderColor].map(c => c.match(/\d+/g).slice(0,3).map(Number)) : null };
+    const serialized = JSON.stringify(doc);
+    if (serialized !== previous) {
+      previous = serialized;
+      window.signal({ type: "native-controls:document", revision: ++revision, ...doc });
+    }
+    sendView();
   }
-  function schedule() {
-    if (!closed && !frame) frame = requestAnimationFrame(measure);
+  let lastView = "";
+  function sendView() {
+    const scale = canvas.getBoundingClientRect().width / canvas.width;
+    if (!scale) return;
+    const active = document.activeElement;
+    const view = { scroll: Math.round(root.scrollTop / scale),
+      focus: active?.matches(":focus-visible") ? keys.get(active) || 0 : 0 };
+    const serial = JSON.stringify(view);
+    if (lastView !== serial) {
+      lastView = serial;
+      window.signal({ type: "native-controls:view", ...view });
+    }
   }
-  function reset() {
-    previous = "";
-    delete root.dataset.acPainted;
-    schedule();
-  }
-  window.when("native-controls:painted", drawn => {
-    if (!closed && drawn === revision && !colors.matches) root.dataset.acPainted = "";
+  window.when("dom:place-controls", layout => {
+    if (!root.isConnected || layout.revision !== revision) return;
+    const scale = canvas.getBoundingClientRect().width / canvas.width;
+    page.style.height = layout.height * scale + "px";
+    for (const { key, x, y, w, h } of layout.boxes) {
+      const n = nodes.get(key);
+      if (!n) continue;
+      Object.assign(n.style, { position: "absolute", left: x * scale + "px", top: y * scale + "px",
+        width: w * scale + "px", height: h * scale + "px" });
+    }
+    root.dataset.acPainted = "";
+    sendView();
   });
+  function schedule() { if (!frame) frame = requestAnimationFrame(publish); }
   const resize = new ResizeObserver(schedule);
-  resize.observe(canvas); resize.observe(root); resize.observe(root.firstElementChild);
-  const mutations = new MutationObserver(schedule);
-  mutations.observe(root.firstElementChild, { childList: true, subtree: true, characterData: true, attributes: true });
-  const canvasSize = new MutationObserver(reset);
+  for (const n of [canvas, root, probe]) resize.observe(n);
+  const observer = new MutationObserver(schedule);
+  observer.observe(page, { subtree: true, childList: true, characterData: true, attributes: true,
+    attributeFilter: ["hidden", "disabled", "aria-disabled", "data-active", "value", "max"] });
+  observer.observe(root, { attributes: true, attributeFilter: ["data-over"] });
+  const canvasSize = new MutationObserver(schedule);
   canvasSize.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
-  for (const event of ["scroll", "focusin", "focusout", "input"]) root.addEventListener(event, schedule, events);
-  colors.addEventListener("change", reset, events);
-  document.fonts?.addEventListener("loadingdone", schedule, events);
+  for (const type of ["focusin", "focusout", "scroll"]) root.addEventListener(type, sendView, events);
+  root.addEventListener("input", schedule, events);
+  colors.addEventListener("change", schedule, events);
   schedule();
-  return () => {
-    closed = true; cancelAnimationFrame(frame); lifetime.abort();
-    resize.disconnect(); mutations.disconnect(); canvasSize.disconnect();
-    delete root.dataset.acPainted;
-  };
+  return () => { lifetime.abort(); cancelAnimationFrame(frame); observer.disconnect(); resize.disconnect(); canvasSize.disconnect(); };
 }

@@ -129,10 +129,10 @@ the rules the tool can evaluate. Uploaded media needs its own review for
 captions, transcripts or other alternatives where applicable.
 
 
-The Sack check samples the composited AC Play button inside its native click
-target on desktop and at 320 CSS pixels wide. Forced colors restores the
-browser's range control. The control painter and browser layout adapter live
-under `system/public/aesthetic.computer/lib/ui/`.
+Sack lays out and draws the entire document with AC's pixel renderer. The test
+samples both the filename and the Play button with the native layer transparent.
+It checks pointer seeking, keyboard input, forced colors and the duration
+exposed in Chrome's accessibility tree.
 
 Run `node tests/browser/website-link-navigation.test.mjs` to exercise a confirmed
 external link through the AC runtime in Chrome and check the tab count and Back.
