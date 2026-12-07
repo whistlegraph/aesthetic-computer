@@ -179,7 +179,10 @@ async function handle(event, context, { authorize, connect, getHandleOrEmail, cr
     } else if (slug === "all") {
       // List all moods from the database and return
       // them as { moods }.
-      const moods = await allMoods(database, handle);
+      // `?limit=N` asks for the newest N only; the prompt asks for 20 and was
+      // sent every mood there is on each visit.
+      const limit = Math.min(Math.max(parseInt(event.queryStringParameters?.limit || "0", 10) || 0, 0), 5000);
+      const moods = await allMoods(database, handle, limit);
       await database.disconnect();
       return respond(200, { moods });
     } else if (slug === "search") {

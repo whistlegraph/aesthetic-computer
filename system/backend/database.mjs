@@ -151,7 +151,7 @@ async function moodFor(sub, database) {
 
 // Get all moods with handles included.
 // 🗒️ There will be no `\n` filtering here, so it should happen on client rendering.
-async function allMoods(database, handles = null) {
+async function allMoods(database, handles = null, limit = 0) {
   const collection = database.db.collection("moods");
   const matchStage = { deleted: { $ne: true } };
 
@@ -189,6 +189,7 @@ async function allMoods(database, handles = null) {
     },
     { $sort: { when: -1 } },
   ];
+  if (limit > 0) pipeline.push({ $limit: limit }); // The newest few (`?limit=N`).
 
   const records = await collection.aggregate(pipeline).toArray();
   return records;

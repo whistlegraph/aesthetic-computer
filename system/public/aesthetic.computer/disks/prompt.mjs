@@ -7749,6 +7749,7 @@ let curtainAnimating = false; // The curtain caret drew this paint: keep frames 
 // one bitmap, and each frame copies it in; the input then skips its own box.
 let veilCache = null; // { key, of, ofPixels, buf, bufPixels, bitmap }
 function paintVeiledBackdrop($, pal) {
+  if (promptAway) return false; // A frame after `leave` must not build the cache again.
   const np = $.system.nopaint;
   const under = $.system.painting;
   const { screen } = $;
@@ -9165,6 +9166,7 @@ function leave(api) {
   fairyAtMimes = false;
   mimeReveal = 0;
   veilCache = null; // A loaded module is never freed: do not leave it holding three screens.
+  motdCandidates = []; // Nor every mood it fetched.
 }
 
 export const nohud = true;
