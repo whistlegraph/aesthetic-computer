@@ -491,6 +491,17 @@ function inferTitleDesc(source) {
 }
 
 // Generates some metadata fields that are shared both on the client and server.
+// 🎖️ Drawn badges, made for the papers (see papers/favicons/README.md) and
+// served from /favicons. The front door wears the pals; laklok.com and
+// notepat.com wear their own. Every other page keeps the oven's live icon.
+const SITE_BADGES = { "laklok.com": "laklok.com", "notepat.com": "notepat.com" };
+function siteBadge(host = "", pieceName = "") {
+  const name = `${host}`.toLowerCase().replace(/:\d+$/, "").replace(/^www\./, "");
+  const file = SITE_BADGES[name] ||
+    (name === "aesthetic.computer" && pieceName === "prompt" ? "aesthetic.computer" : null);
+  return file ? `https://aesthetic.computer/favicons/${file}.png` : null;
+}
+
 function metadata(host, slug, pieceMetadata, protocol = "https:", objktContext = null) {
   if (!checkPackMode()) {
     const entry = entryMetadata(host, slug);
@@ -578,12 +589,15 @@ function metadata(host, slug, pieceMetadata, protocol = "https:", objktContext =
   if (pieceName === 'keep' && slugParts.length > 1 && slugParts[1].startsWith('$')) {
     pieceName = slugParts[1]; // Use the $CODE for the icon
   }
-  icon = pieceMetadata?.icon_url || `https://oven.aesthetic.computer/icon/128x128/${pieceName}.png`;
+  // A drawn badge (papers/favicons) wins over the oven's live screenshot on
+  // the front door and on the second names that carry one.
+  const badge = siteBadge(host, pieceName);
+  icon = badge || pieceMetadata?.icon_url || `https://oven.aesthetic.computer/icon/128x128/${pieceName}.png`;
   
   // Animated WebP icon for browsers that support it (Chrome, Firefox)
   // Pieces can opt-in via meta() { return { animatedIcon: true } }
   const animatedIcon = pieceMetadata?.animatedIcon;
-  const iconWebp = animatedIcon 
+  const iconWebp = animatedIcon && !badge 
     ? `https://oven.aesthetic.computer/icon/128x128/${pieceName}.webp`
     : null;
 
