@@ -29,7 +29,7 @@ struct Tape: Codable, Identifiable, Equatable {
     
     /// URL to view this tape on Aesthetic Computer
     var webURL: URL? {
-        URL(string: "https://prompt.ac/!\(id)")
+        URL(string: "https://aesthetic.computer/!\(id)")
     }
     
     var formattedDuration: String {

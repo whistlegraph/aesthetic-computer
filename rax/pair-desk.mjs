@@ -5,7 +5,7 @@ import { seatIdleSeconds } from './net.mjs';
 // signed in it keeps one live code from its socket, asked for again before
 // the code runs out, and forgets it with the socket. A code lives in this
 // page's memory only: a reload asks for a new one.
-// (prompt.ac sends the phone on to aesthetic.computer, keeping the path and the fragment, so the phone's own AC sign-in is the one asked: a shorter address, a smaller code. 2026-11-30.)
+// (The phone's code once named prompt.ac, which forwarded to aesthetic.computer; it is rax.ac/pair now, and nothing may depend on prompt.ac. 2026-12-07.)
 // (rax.ac/pair since 2026-11-30: a phone not signed in goes straight to hi.aesthetic.computer from there and comes back to rax.ac, whose own sign-in Auth0 returns to. Twenty-seven letters with the code, the same small QR.)
 export const PAIR_URL = 'https://rax.ac/pair#';
 const SETTLE = 1500; // a walker between rooms looks gated for a moment: wait it out
@@ -306,7 +306,7 @@ if (ff1Player && !secondPlayer && globalThis.window) addEventListener('message',
   const frame = frames.find(f => f && f.dataset.raxApart && f.contentWindow === e.source);
   const said = frame && apartSaid.get(frame), s = frames.indexOf(frame), d = e.data;
   if (!said || e.origin !== new URL(frame.src).origin || !d) return;
-  if (d.type === 'rax:leave') { try { const to = new URL(d.href); if (['aesthetic.computer', 'prompt.ac', 'rax.ac', location.hostname].includes(to.hostname)) location.assign(to.href); } catch {} return; }
+  if (d.type === 'rax:leave') { try { const to = new URL(d.href); if (['aesthetic.computer', 'rax.ac', location.hostname].includes(to.hostname)) location.assign(to.href); } catch {} return; }
   if (d.type !== 'rax:view' || d.seat !== s) return;
   if (d.fresh) for (const key of Object.keys(said)) if (!['made', 'heard', 'wantsPad'].includes(key)) delete said[key]; // (a view newly loaded has heard nothing)
   said.heard = performance.now();

@@ -50,7 +50,7 @@ esac
 # Only for aesthetic.computer: a file:// study or an arbitrary URL has no idea
 # what these mean.
 case "$url" in
-  https://aesthetic.computer/*|https://prompt.ac/*)
+  https://aesthetic.computer/*)
     sep="?"
     case "$url" in *\?*) sep="&" ;; esac
     url="${url}${sep}nogap&density=${SLAB_WEB_DENSITY:-2}"

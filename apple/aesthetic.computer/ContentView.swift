@@ -12,7 +12,7 @@ import AppKit
         let origin = frame.securityOrigin
         guard origin.protocol == "https", let path = frame.request.url?.path else { return nil }
         if origin.host == "rax.ac" { return URL(string: "https://rax.ac/microphone-access") }
-        if ["aesthetic.computer", "prompt.ac"].contains(origin.host),
+        if origin.host == "aesthetic.computer",
            path == "/rax" || path.hasPrefix("/rax/") {
             return URL(string: "https://" + origin.host + "/rax/microphone-access")
         }
@@ -418,7 +418,7 @@ final class BootStatus: ObservableObject {
         }
         // 🎙️ AC's own pages are granted the mic and camera outright: macOS asks once, for the app, and
         // WebKit never asks again on each load (2026-11-30, @jeffrey: "only ask for allow mic once").
-        return origin.protocol == "https" && ["aesthetic.computer", "rax.ac", "prompt.ac"].contains(origin.host) ? .grant : .deny
+        return origin.protocol == "https" && ["aesthetic.computer", "rax.ac"].contains(origin.host) ? .grant : .deny
     }
 
     // MARK: navigation
@@ -472,7 +472,7 @@ final class BootStatus: ObservableObject {
         // can heartbeat back, so we'd false-alarm on the static offline page.
         // (Only AC's own pages heartbeat: the sign-in page at hi.aesthetic.computer, or any page not AC's, would always read as stopped answering. 2026-12-03, @jeffrey: "the reloading the page has stopped answering thing is weird")
         if let url = webView.url, url.scheme == "https" || url.scheme == "http",
-           let host = url.host?.lowercased(), ["aesthetic.computer", "rax.ac", "prompt.ac", "localhost", "127.0.0.1"].contains(host) || host.hasSuffix(".local") {
+           let host = url.host?.lowercased(), ["aesthetic.computer", "rax.ac", "localhost", "127.0.0.1"].contains(host) || host.hasSuffix(".local") {
             bootStatus?.startWatchdog()
         } else {
             bootStatus?.stopWatchdog()
@@ -676,7 +676,7 @@ final class BootStatus: ObservableObject {
             }
         case "share":
             guard message.frameInfo.securityOrigin.protocol == "https",
-                  ["aesthetic.computer", "rax.ac", "prompt.ac"].contains(message.frameInfo.securityOrigin.host),
+                  ["aesthetic.computer", "rax.ac"].contains(message.frameInfo.securityOrigin.host),
                   let webView = message.webView,
                   let body = dictionary["body"] as? [String: Any],
                   let urlString = body["url"] as? String, let url = URL(string: urlString) else { return }
@@ -1451,7 +1451,7 @@ final class ClaudeIn {
     /// The page is told every ten seconds with the battery, and when a switch is thrown.
     @MainActor private func tellAgent() {
         guard let webView, webView.url?.scheme == "https",
-              ["aesthetic.computer", "prompt.ac", "rax.ac"].contains(webView.url?.host ?? ""),
+              ["aesthetic.computer", "rax.ac"].contains(webView.url?.host ?? ""),
               let data = try? JSONSerialization.data(withJSONObject: paths) else { return }
         webView.evaluateJavaScript("window.acAgent=\(String(decoding: data, as: UTF8.self));window.dispatchEvent(new Event('ac:agent'));true") { _, _ in }
     }
@@ -1616,7 +1616,7 @@ final class ClaudeIn {
         if let raw = SharedSession.read(), SharedSession.live(raw), let token = raw["access_token"] as? String { return token }
         #endif
         guard let webView, webView.url?.scheme == "https",
-              ["aesthetic.computer", "prompt.ac"].contains(webView.url?.host ?? "") else { return nil }
+              webView.url?.host == "aesthetic.computer" else { return nil }
         return try? await webView.evaluateJavaScript("typeof window.acTOKEN === 'string' ? window.acTOKEN : null") as? String
     }
 

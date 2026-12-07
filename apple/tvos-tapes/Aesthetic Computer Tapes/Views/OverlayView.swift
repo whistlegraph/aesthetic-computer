@@ -54,10 +54,10 @@ struct OverlayView: View {
     // MARK: - Top Right: QR Code
     private var topRightSection: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            QRCodeView(url: "https://prompt.ac/!\(tape.id)")
+            QRCodeView(url: "https://aesthetic.computer/!\(tape.id)")
                 .frame(width: 140, height: 140)
-            
-            Text("prompt.ac/!\(tape.id)")
+
+            Text("aesthetic.computer/!\(tape.id)")
                 .font(.system(size: 16, weight: .medium, design: .monospaced))
                 .foregroundColor(.white.opacity(0.7))
             

@@ -884,7 +884,7 @@ final class PromptPreview {
 
     private static func frameURLMatches(_ url: URL?, channel: String) -> Bool {
         guard let url, url.scheme == "https",
-              ["aesthetic.computer", "prompt.ac"].contains(url.host ?? "") else { return false }
+              url.host == "aesthetic.computer" else { return false }
         return url.path == "/@" + channel
     }
 

@@ -2,13 +2,13 @@
 // only the rooms world.mjs ROOM_HOSTS sends there. Pages are still served by
 // lith; they open their socket here for those rooms. Nothing is built here
 // (lith keeps the store), so the room is what the house puts in it.
-//   RAX_ONLY_ROOMS=east RAX_ORIGINS=aesthetic.computer,prompt.ac node rax/satellite.mjs
+//   RAX_ONLY_ROOMS=east RAX_ORIGINS=aesthetic.computer,rax.ac node rax/satellite.mjs
 // Bundled into one file and set up on a box by rax/satellite/deploy.sh.
 import { createRaxServer } from './server.mjs';
 
 const port = Number(process.env.RAX_PORT || 8786);
 const rooms = (process.env.RAX_ONLY_ROOMS || 'east').split(',').filter(Boolean);
-const origins = (process.env.RAX_ORIGINS || 'aesthetic.computer,prompt.ac,www.aesthetic.computer,rax.ac').split(',').filter(Boolean);
+const origins = (process.env.RAX_ORIGINS || 'aesthetic.computer,www.aesthetic.computer,rax.ac').split(',').filter(Boolean);
 const app = createRaxServer({
   prefix: '/rax',
   stateDir: process.env.RAX_STATE || './rax-state',
