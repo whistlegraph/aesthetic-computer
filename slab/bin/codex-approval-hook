@@ -1,0 +1,74 @@
+#!/bin/bash
+# Codex hook for sessions started by codex-slab: show a waiting approval.
+#
+# Codex 0.174 writes no approval event to its rollout, so the watcher
+# (codex-session-watch.mjs) saw a session waiting on an approval as `working`
+# for as long as nobody answered (2026-12-06: a prox-launched Codex on poorslice
+# sat 30 minutes behind one). Codex's own hooks do fire, so:
+#   codex-approval-hook ask   (PermissionRequest) → awaiting "codex needs approval: <what>"
+#   codex-approval-hook done  (PostToolUse)       → working again
+# It writes the same state files as the watcher and prints nothing, so it never
+# answers the approval: the prompt still waits for a person.
+#
+#   codex-approval-hook install   adds both hooks to ~/.codex/hooks.json (keeping
+#   any others). Codex runs a hook only once a person has trusted it: open `co`
+#   once on that Mac afterwards and trust it when Codex asks.
+set -u
+
+if [[ "${1:-}" == "install" ]]; then
+  hook="$HOME/.local/bin/codex-approval-hook"
+  [[ -x "$hook" ]] || { echo "codex-approval-hook: $hook is missing; link it first" >&2; exit 1; }
+  mkdir -p "$HOME/.codex"
+  HOOK="$hook" /usr/bin/python3 - "$HOME/.codex/hooks.json" <<'PY'
+import json, os, sys
+path, hook = sys.argv[1], os.environ["HOOK"]
+try:
+    with open(path) as f: doc = json.load(f)
+except FileNotFoundError:
+    doc = {}
+hooks = doc.setdefault("hooks", {})
+for event, arg in (("PermissionRequest", "ask"), ("PostToolUse", "done")):
+    command = f"{hook} {arg}"
+    groups = hooks.setdefault(event, [])
+    if not any(h.get("command") == command for g in groups for h in g.get("hooks", [])):
+        groups.append({"hooks": [{"type": "command", "command": command, "timeout": 5}]})
+with open(path, "w") as f:
+    json.dump(doc, f, indent=2)
+    f.write("\n")
+print(f"codex-approval-hook: {path} has PermissionRequest + PostToolUse; trust them once in `co`")
+PY
+  exit $?
+fi
+
+sid=${SLAB_PROMPT_SESSION_ID:-}
+[[ -n "$sid" ]] || exit 0
+SLAB_HOME=${SLAB_HOME:-$HOME/.local/share/slab}
+AWAITING="$SLAB_HOME/state/awaiting-prompts/$sid"
+RUNNING="$SLAB_HOME/state/running-tools/$sid"
+mkdir -p "${AWAITING%/*}" "${RUNNING%/*}" 2>/dev/null
+input=$(cat)
+
+case "${1:-}" in
+  ask)
+    what=$(printf '%s' "$input" | /usr/bin/python3 -c '
+import json, sys
+try: d = json.load(sys.stdin)
+except Exception: d = {}
+t = d.get("tool_input")
+if isinstance(t, dict):
+    t = t.get("command") or t.get("cmd") or t.get("description") or json.dumps(t)
+if isinstance(t, list): t = " ".join(map(str, t))
+print(" ".join(str(t or d.get("tool_name") or "").split())[:160])
+' 2>/dev/null)
+    printf 'codex needs approval: %s\n' "${what:-a tool call}" > "$AWAITING" 2>/dev/null
+    rm -f "$RUNNING"
+    ;;
+  done)
+    # Only undo our own mark: a turn-complete note belongs to the watcher.
+    if [[ -f "$AWAITING" ]] && grep -q '^codex needs approval' "$AWAITING" 2>/dev/null; then
+      rm -f "$AWAITING"
+      : >> "$RUNNING"
+    fi
+    ;;
+esac
+exit 0
