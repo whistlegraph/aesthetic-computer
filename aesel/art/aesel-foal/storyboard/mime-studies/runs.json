@@ -1,0 +1,80 @@
+[
+  {
+    "mime": "image/svg+xml",
+    "chapter": "print/chapter.mp4",
+    "start": 0,
+    "seedMatchesFoal": true,
+    "files": [
+      {
+        "role": "aesel",
+        "file": "print/aesel/runs/2026-11-21T20-58-09/output.svg",
+        "sha256": "155405c0790da5a36d439e672eebd1ecc75ecdab759eeea2f06df8f54bf799b6",
+        "receipt": "print/aesel/runs/2026-11-21T20-58-09/run.json"
+      },
+      {
+        "role": "foal-1",
+        "file": "print/field-print/runs/2026-11-21T20-59-47/output.svg",
+        "sha256": "4c0bf35e1d38e5295b94883a33cd9ddd1c7c8f5932f88f5dc030467b1e21b198",
+        "receipt": "print/field-print/runs/2026-11-21T20-59-47/run.json"
+      },
+      {
+        "role": "foal-2",
+        "file": "print/field-print/runs/2026-11-21T21-01-37/output.svg",
+        "sha256": "ed4b71b075e5fc110aabaca67cb2bf5292fd725ed175b8c43cab26bb0ff485d3",
+        "receipt": "print/field-print/runs/2026-11-21T21-01-37/run.json"
+      }
+    ]
+  },
+  {
+    "mime": "text/x-lisp",
+    "chapter": "kidlisp/chapter.mp4",
+    "start": 18,
+    "seedMatchesFoal": true,
+    "files": [
+      {
+        "role": "aesel",
+        "file": "kidlisp/aesel/runs/2026-11-21T20-57-21/output.lisp",
+        "sha256": "39ce779f62f17663b7d72e4dda72b2437e9aeb37097f1990ff37d92e2210c753",
+        "receipt": "kidlisp/aesel/runs/2026-11-21T20-57-21/run.json"
+      },
+      {
+        "role": "foal-1",
+        "file": "kidlisp/field-spinner/runs/2026-11-21T20-57-34/output.lisp",
+        "sha256": "9d99d0f44d5ac3d9ed738245d866d762c6f9312587e3a2662102a2a36a99e57f",
+        "receipt": "kidlisp/field-spinner/runs/2026-11-21T20-57-34/run.json"
+      },
+      {
+        "role": "foal-2",
+        "file": "kidlisp/field-spinner/runs/2026-11-21T20-58-46/output.lisp",
+        "sha256": "8391fcc4894fd27c41d1db539eef32105680c47d9783b5f5c00e1487ebc9032f",
+        "receipt": "kidlisp/field-spinner/runs/2026-11-21T20-58-46/run.json"
+      }
+    ]
+  },
+  {
+    "mime": "audio/wav",
+    "chapter": "hum/chapter.mp4",
+    "start": 36,
+    "seedMatchesFoal": true,
+    "files": [
+      {
+        "role": "aesel",
+        "file": "hum/aesel/runs/2026-11-21T20-57-21/output.wav",
+        "sha256": "e940f91b0ec7c0bd7db94b3161dbe50a5fdac01c5dcdc1caf239cee105d3dfd7",
+        "receipt": "hum/aesel/runs/2026-11-21T20-57-21/run.json"
+      },
+      {
+        "role": "foal-1",
+        "file": "hum/field-chime/runs/2026-11-21T20-57-28/output.wav",
+        "sha256": "28c90b0ca27f8ec503c940cd7bb4e24ef1499a064e0ae8144e218ed1904470b7",
+        "receipt": "hum/field-chime/runs/2026-11-21T20-57-28/run.json"
+      },
+      {
+        "role": "foal-2",
+        "file": "hum/field-chime/runs/2026-11-21T20-57-34/output.wav",
+        "sha256": "0256f678e38d7155121977324ec51147526ee161bd4af772afd6f1c87a6fb2e1",
+        "receipt": "hum/field-chime/runs/2026-11-21T20-57-34/run.json"
+      }
+    ]
+  }
+]

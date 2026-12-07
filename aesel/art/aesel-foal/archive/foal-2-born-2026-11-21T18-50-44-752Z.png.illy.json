@@ -1,0 +1,66 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:39:19.421Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-2-born.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/prompts/foal-2-born.txt",
+  "researchPath": null,
+  "promptHash": "00d0b0aac6028dd8affc9494069cf8226a7312520a3db943a9651f21af4a01ac",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 58.607,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1590,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 566
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+      "image_tokens": 1756,
+      "text_tokens": 0
+    },
+    "total_tokens": 3346
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "8e25a983ef533fc913931f4920bdf6761e36cdf3d798f1b965b547f564400d2f",
+    "checkedAt": "2026-11-21T18:41:58.774Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at 700px, no quadrant crops. Adult with red glasses and bandana; foal about a third of adult height with small bandana and no glasses; rolled poster; same easel and poster, no text; cable and tower present; no tack."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Adult head turned down toward the foal; foal looks up at the adult, standing between adult and easel."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Foal stands on four legs, rolled poster held in its mouth; adult sitting, one hoof raised; four legs each."
+      }
+    }
+  }
+}

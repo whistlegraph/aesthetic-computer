@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:59:57.265Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/coat-studies.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/prompts/coat-studies.txt",
+  "researchPath": null,
+  "promptHash": "58d8ed378b9286ca2102f93e1139d185aab722001969e33fbc974f20ff5a3fa9",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-coat.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 46.355,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff7a-2f74-79f0-a2e7-21fa9d475ec9",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "6e6b9b9247f92e046302a418035d1532e8f2804f61100de073024a306c82e373",
+    "checkedAt": "2026-11-21T19:02:49.874Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at about 760px on a sheet, no quadrant crops. Four foals in a two-by-two grid in one pose: peach dapples, mint leg stripes, cream-plum pinto, pink with yellow spots; three swatch dots beside each; pink bows on all four. No adult, tack or text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "All four side-on facing right, same size."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Four legs on each, all grounded."
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "harness": "field-print",
+  "output": "image/svg+xml",
+  "model": "anthropic/claude-sonnet-5.5",
+  "at": "2026-11-21T20:59:47.773Z",
+  "inputs": {
+    "texts": [
+      "Turn the same radish comet into a crescent-shaped golden beet satellite; keep the ink, silhouette scale, white sticker outline and dark ground."
+    ],
+    "images": [],
+    "files": []
+  },
+  "rounds": 2,
+  "problems": [],
+  "usage": [
+    {
+      "input_tokens": 3454,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 8000,
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard",
+      "output_tokens_details": {
+        "thinking_tokens": 6561
+      }
+    },
+    {
+      "input_tokens": 4937,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 5267,
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard",
+      "output_tokens_details": {
+        "thinking_tokens": 1739
+      }
+    }
+  ],
+  "file": "runs/2026-11-21T20-59-47/output.svg"
+}

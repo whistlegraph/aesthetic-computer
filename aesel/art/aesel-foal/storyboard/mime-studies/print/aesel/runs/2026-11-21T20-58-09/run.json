@@ -1,0 +1,50 @@
+{
+  "harness": "aesel",
+  "output": "image/svg+xml",
+  "model": "anthropic/claude-sonnet-5.5",
+  "at": "2026-11-21T20:58:09.010Z",
+  "inputs": {
+    "texts": [
+      "Make a single bold linocut sticker of a daikon radish flying like a comet, three trailing leaves, white die-cut outline, dark aubergine background. Vermilion ink, bright green ink and cream, rough uneven blockprint edges. Square, no letters, no text, large iconic silhouette. Make a screenprinted vector image in a square viewBox. No text, no type, no image tags, no gradients. Fill the frame with silhouette and speed marks."
+    ],
+    "images": [],
+    "files": []
+  },
+  "rounds": 2,
+  "problems": [],
+  "usage": [
+    {
+      "input_tokens": 328,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 8000,
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard",
+      "output_tokens_details": {
+        "thinking_tokens": 6537
+      }
+    },
+    {
+      "input_tokens": 1835,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 4439,
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard",
+      "output_tokens_details": {
+        "thinking_tokens": 1416
+      }
+    }
+  ],
+  "file": "runs/2026-11-21T20-58-09/output.svg"
+}

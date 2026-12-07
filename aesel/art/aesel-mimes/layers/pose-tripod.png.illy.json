@@ -1,0 +1,50 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:25:02.302Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/layers/pose-tripod.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/layers/prompts/pose-tripod.txt",
+  "researchPath": null,
+  "promptHash": "e13b60d15badd52f4854dea2c39d525f455332c18d50a0629a3a3d66ad814038",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/gens/base-tripod.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 41.681,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1493,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 469
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+      "image_tokens": 1756,
+      "text_tokens": 0
+    },
+    "total_tokens": 3249
+  },
+  "check": {
+    "status": "unverified",
+    "imageSha256": "47e09e0e49070bf93de9757d3890bcfb200a2fa5ee3b0234937f086e83076e21"
+  }
+}

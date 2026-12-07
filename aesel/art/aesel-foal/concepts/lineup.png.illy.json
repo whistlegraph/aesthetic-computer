@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:59:10.365Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/lineup.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/prompts/lineup.txt",
+  "researchPath": null,
+  "promptHash": "5e4b818eb05d4e8bdea5acd9b8e7951644d0d6498207679ab627a7c4464f39ca",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-coat.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 74.611,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff78-fa35-7122-80f5-f7fbb284b636",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "f5b3b049d057d8d8b28508ae06c772eae0f98f290939f98eaf4284af4121efa9",
+    "checkedAt": "2026-11-21T19:02:48.200Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at about 760px on a sheet, no quadrant crops. Six foals, six coats and bow colours, each with its sign: rolled poster, headphones, pencil behind ear, plain handheld, paintbrush, star wand. No adult, no tack, no text, no glasses."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "All six in a row on one ground line, three-quarter view."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Four legs counted on each; the two with raised hooves hold their objects in the hoof."
+      }
+    }
+  }
+}

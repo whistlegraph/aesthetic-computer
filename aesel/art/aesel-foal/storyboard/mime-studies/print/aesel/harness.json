@@ -1,0 +1,7 @@
+{
+  "name": "aesel",
+  "inputs": [
+    "text"
+  ],
+  "output": "image/svg+xml"
+}

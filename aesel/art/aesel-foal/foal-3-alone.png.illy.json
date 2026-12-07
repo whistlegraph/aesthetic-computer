@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:59:09.140Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-3-alone.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/prompts/foal-3-alone.txt",
+  "researchPath": null,
+  "promptHash": "92f8de167e3a85e3f5c384505b8ce0f56636f0b19ba7700015b2675b7e8f1fe3",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-3-bow.png",
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-coat.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 73.319,
+  "archived": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/archive/foal-3-alone-2026-11-21T18-59-09-127Z.png",
+  "framed": null,
+  "requestId": "01a1ff79-098e-7bd3-a3f6-4eaae1648750",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "7907b518e6feb2d30c26a0816e4e63062b59de563df6f699de82f7a5075c1434",
+    "checkedAt": "2026-11-21T19:02:47.728Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at about 760px on a sheet, no quadrant crops. Peach dappled foal with pink bow and large eyes, small against its half-size easel with the pink-sun teal-sky poster; tiny Aesel with glasses and bandana at the yellow-sun easel; tower; teal line from the foal's easel to Aesel's; coat matches frame 2; no tack, text or glasses on the foal."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Foal side-on facing right at its easel; Aesel far upper centre; tower beside Aesel's easel."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Foal: three hooves grounded, one foreleg raised holding the brush on the canvas; four legs."
+      }
+    }
+  }
+}

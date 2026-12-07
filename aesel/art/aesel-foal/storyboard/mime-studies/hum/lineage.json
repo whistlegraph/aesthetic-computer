@@ -1,0 +1,9 @@
+{
+  "mime": "audio/wav",
+  "seed": "aesel/runs/2026-11-21T20-57-21/output.wav",
+  "foal": "field-chime",
+  "variations": [
+    "field-chime/runs/2026-11-21T20-57-28/output.wav",
+    "field-chime/runs/2026-11-21T20-57-34/output.wav"
+  ]
+}

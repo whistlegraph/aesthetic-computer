@@ -1,0 +1,66 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:50:44.795Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-2-born.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/prompts/foal-2-born.txt",
+  "researchPath": null,
+  "promptHash": "860d009331b702adf19c3a500997265147e52f157e8976ab8a94f13e236d7f19",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-bandana.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 35.291,
+  "archived": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/archive/foal-2-born-2026-11-21T18-50-44-752Z.png",
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1497,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 473
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+      "image_tokens": 1756,
+      "text_tokens": 0
+    },
+    "total_tokens": 3253
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "157ed7a93b7a639873b60324132424518b43be8451d9532a1d417ebfba4959af",
+    "checkedAt": "2026-11-21T18:52:40.970Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Bow take, viewed whole at 800px, no quadrant crops. Foal wears a pink ribbon bow, no bandana, no glasses; Aesel keeps bandana and red glasses; poster, easel, cable, tower unchanged; no tack, no text. Baby proportions and peach dappled coat NOT applied: that edit failed on exhausted API credits."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Aesel looks down at the foal; foal looks up, between Aesel and the easel."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Foal on four legs with the rolled poster in its mouth; Aesel sitting, one hoof raised; four legs each."
+      }
+    }
+  }
+}

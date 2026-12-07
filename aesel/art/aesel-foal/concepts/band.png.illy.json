@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T19:02:11.101Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/band.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/prompts/band.txt",
+  "researchPath": null,
+  "promptHash": "50861023f279deeee0d4aca19706e2a6139b5615492aba0226fc3c9963afdc48",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-coat.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 16.204,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff7a-e52c-79e1-9edf-c8c5526c68a6",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "d21b1550c8e2b8132d2a0766b97a5be5b63e0dfbb578f99ac550e750fbe61b9c",
+    "checkedAt": "2026-11-21T19:02:50.735Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at about 760px on a sheet, no quadrant crops. Four foals with hand drums, whistle pipe, one-string box and triangle, each at a small easel showing dots, rising line, thick wave, spark; Aesel behind at the big easel with the four marks stacked; four teal lines. No tack, text or notation. The olive foal's mane is olive rather than plum."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Foals in a row facing right toward their easels; Aesel centre behind."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Hooves on drums, string and triangle; four legs each where visible."
+      }
+    }
+  }
+}

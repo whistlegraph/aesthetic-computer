@@ -1,0 +1,11 @@
+{
+  "name": "field-chime",
+  "inputs": [
+    "text"
+  ],
+  "output": "audio/wav",
+  "foal": {
+    "of": "aesel",
+    "seed": "seed.wav"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "harness": "field-print",
+  "output": "image/svg+xml",
+  "model": "anthropic/claude-sonnet-5.5",
+  "at": "2026-11-21T21:01:37.678Z",
+  "inputs": {
+    "texts": [
+      "Turn it into a pair of carrot rockets crossing paths like scissors. Preserve the seed sticker’s printmaking hand. Use hot orange and cobalt."
+    ],
+    "images": [],
+    "files": []
+  },
+  "rounds": 2,
+  "problems": [],
+  "usage": [
+    {
+      "input_tokens": 3459,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 8000,
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard",
+      "output_tokens_details": {
+        "thinking_tokens": 4837
+      }
+    },
+    {
+      "input_tokens": 6666,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 6391,
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard",
+      "output_tokens_details": {
+        "thinking_tokens": 1579
+      }
+    }
+  ],
+  "file": "runs/2026-11-21T21-01-37/output.svg"
+}

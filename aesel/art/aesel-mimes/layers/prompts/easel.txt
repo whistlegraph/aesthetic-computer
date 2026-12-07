@@ -1,0 +1,7 @@
+Edit this colored-pencil picture. Keep the wooden A-frame easel and its blank cream-white canvas EXACTLY as drawn, in the same place and size, in the same crisp colored-pencil hand, complete with all its legs and its shelf.
+
+REMOVE everything else: the donkey is gone entirely, and so are the teal cable, the server tower, the horizon line and the ground shadow. Only the easel with its blank canvas remains. Redraw any part of the easel the donkey used to cover so it is whole. The canvas stays blank cream-white, not green.
+
+THE BACKGROUND: replace the cream paper everywhere with one perfectly flat, uniform, pure chroma-key green (RGB 0,255,0) field, edge to edge, with no texture, no paper grain, no gradient, no vignette, no horizon line, no ground, and NO shadow of any kind cast on it. The green touches the outline of the subject cleanly. Nothing in the subject itself is green.
+
+No words, letters, numbers, logos or brand marks.

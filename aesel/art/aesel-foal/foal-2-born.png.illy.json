@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:57:35.704Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-2-born.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/prompts/foal-2-born.txt",
+  "researchPath": null,
+  "promptHash": "94497d5909f44a2b98321f9f97ebc95e247316eda124028f6fe8e3307b4fb348",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-bow.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/gens/base-sit.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 41.295,
+  "archived": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/archive/foal-2-born-2026-11-21T18-57-35-637Z.png",
+  "framed": null,
+  "requestId": "01a1ff77-fcc4-7ab3-930f-53d7bdc462ef",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "c49c1485385ac1fbbbedc2b5f6fef53440fa4e67e888ad247738856139e2e844",
+    "checkedAt": "2026-11-21T18:57:55.911Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "fal openai/gpt-image-2.6/sunburst/edit take, viewed whole at 800px, no quadrant crops. Foal: peach-apricot coat with cream dapples, plum mane and tail tuft, pink ribbon bow, large eyes, no glasses, baby proportions. Aesel: lavender, red glasses, pink bandana. Poster, easel, cable, tower unchanged; no tack, no text. Pencil hand matches frame 1."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Aesel looks down at the foal; foal looks up at Aesel, standing between Aesel and the easel."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Foal on four legs, rolled poster in its mouth; Aesel sitting with one hoof raised; four legs each."
+      }
+    }
+  }
+}

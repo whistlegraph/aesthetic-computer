@@ -1,0 +1,66 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:50:45.888Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-3-alone.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/prompts/foal-3-alone.txt",
+  "researchPath": null,
+  "promptHash": "3d235817d36016fe31a7b104da4e85bd8ddf9f3053ab3b1ad2127ab837af5b3a",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-3-bandana.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 36.354,
+  "archived": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/archive/foal-3-alone-2026-11-21T18-50-45-704Z.png",
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1603,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 579
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+      "image_tokens": 1756,
+      "text_tokens": 0
+    },
+    "total_tokens": 3359
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "260bab9950a45371462a8bf0c64c6bce9f026bc92ae08ae4b30325a116a2c3ba",
+    "checkedAt": "2026-11-21T18:52:41.103Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Bow take, viewed whole at 800px, no quadrant crops. Foal wears a pink ribbon bow, no bandana, no glasses; distant Aesel with glasses and bandana at the yellow-sun easel; tower; teal line from the foal's easel to Aesel's easel, and Aesel's cable to the tower visible; no tack, no text. Baby proportions and peach dappled coat NOT applied: that edit failed on exhausted API credits."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Foal side-on facing right at its small easel; Aesel far upper right; tower at the right of the horizon."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Foal: three hooves grounded, one foreleg raised holding the brush on the canvas; four legs counted."
+      }
+    }
+  }
+}

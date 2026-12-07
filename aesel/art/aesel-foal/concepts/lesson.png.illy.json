@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:59:54.843Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/lesson.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/prompts/lesson.txt",
+  "researchPath": null,
+  "promptHash": "af26fe50c0878948fa6eb9b455a570e1cce1b556e2f5c8f19bc6c74ae894ee5a",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-coat.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 43.909,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff7a-1c85-78b1-a41a-437b0d25fa42",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "4009f29e0def77b97484cca2d7bd6985d24634cbff2c14d603107267e88b7d96",
+    "checkedAt": "2026-11-21T19:02:49.049Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at about 760px on a sheet, no quadrant crops. Aesel with glasses and bandana bent beside the peach foal at a small easel with the start of a yellow sun. No tack or text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Aesel leans over the foal, both facing the canvas; foal looks up."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Aesel's hoof rests on the foal's back rather than guiding the painting hoof as briefed; foal on four legs with one raised holding the brush."
+      }
+    }
+  }
+}

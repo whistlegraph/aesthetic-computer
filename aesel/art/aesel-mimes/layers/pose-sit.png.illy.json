@@ -1,0 +1,50 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:25:01.172Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/layers/pose-sit.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/layers/prompts/pose-sit.txt",
+  "researchPath": null,
+  "promptHash": "e0062f9d1890d05ffba2025fa57268167fbeb9b81d7615c45c94d2d05796801d",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/gens/base-sit.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 40.551,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1486,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 462
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+      "image_tokens": 1756,
+      "text_tokens": 0
+    },
+    "total_tokens": 3242
+  },
+  "check": {
+    "status": "unverified",
+    "imageSha256": "d610f64a5529ee711650d58c65f083f4fde50a5be8bafc161dc82e5ff3b05448"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:45:43.879Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/layers/hold-pdf.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/layers/prompts/hold-pdf.txt",
+  "researchPath": null,
+  "promptHash": "1e88c59c478d32e150407749588eeb5b5c41c0ac962697a54252dedd8f5bf954",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/layers/pose-sit.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 30.935,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1567,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 543
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+      "image_tokens": 1756,
+      "text_tokens": 0
+    },
+    "total_tokens": 3323
+  },
+  "check": {
+    "status": "unverified",
+    "imageSha256": "468bff82d8c5fcc3cc19765f93c254b2028c0759c85c4f89b8535d97b600fd1f"
+  }
+}

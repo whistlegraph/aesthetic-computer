@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+// field-print — a foal of Aesel.
+//
+//   ./field-print "words"        make one
+//   ./field-print --dry "words"  show what would be sent, spend nothing
+//   ./field-print --help
+//
+// This folder is the whole program: harness.json says what goes in and what
+// comes out, prompt.md is what it knows. It runs on libaesel.
+import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const born = "/Users/jas/aesthetic-computer/aesel";
+const installed = () => ["a", "aesel", "ac"].map((command) => {
+  try { return path.dirname(path.dirname(realpathSync(execFileSync("which", [command], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()))); } catch { return ""; }
+});
+const lib = [process.env.AESEL_HOME, born, ...installed()].filter(Boolean)
+  .map((home) => path.join(home, "src", "libaesel.mjs")).find((file) => existsSync(file));
+if (!lib) {
+  console.error("field-print needs Aesel: curl -fsSL https://prompt.ac/aesel.sh | sh");
+  process.exit(1);
+}
+const { main } = await import(pathToFileURL(lib).href);
+try { await main(here, process.argv.slice(2)); } catch (error) { console.error(`field-print: ${error?.message || error}`); process.exit(1); }

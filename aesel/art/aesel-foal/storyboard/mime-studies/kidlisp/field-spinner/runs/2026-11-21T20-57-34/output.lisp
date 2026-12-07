@@ -1,0 +1,12 @@
+fade:indigo-blue-black
+(ink 255 40 180)
+(line 0 h w/2 h/2)
+(line w/2 h/2 w 0)
+(spin 2.4)
+(ink 255 90 200)
+(line w 100 w/2 h/2)
+(line w/2 h/2 0 28)
+(ink 255 200 0)
+(circle w/2 h/2 3)
+(spin -4.8)
+(zoom 1.04)

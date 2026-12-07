@@ -1,0 +1,39 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T19:07:41.209Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/sb-1-making.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/prompts/sb-1-making.txt",
+  "researchPath": null,
+  "promptHash": "1ba1918b1e45cfa0e20235462026edff77b9300034d499bcdbf281b673e63051",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/gens/base-tripod.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 71.669,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff80-ea8b-7300-9411-977746c8ee02",
+  "seed": null,
+  "check": {
+    "status": "unverified",
+    "imageSha256": "4e20674fa79b36322575776881ad26dd3decc283ac898ccfa9ddfb0fc1adbcbc"
+  }
+}

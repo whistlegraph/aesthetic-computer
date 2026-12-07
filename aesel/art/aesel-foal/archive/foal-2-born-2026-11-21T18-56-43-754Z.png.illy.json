@@ -1,0 +1,39 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:55:50.986Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "google/nano-banana-2.1/edit",
+  "mode": "edit",
+  "size": "1024x1536",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-2-born.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/prompts/foal-2-born.txt",
+  "researchPath": null,
+  "promptHash": "94497d5909f44a2b98321f9f97ebc95e247316eda124028f6fe8e3307b4fb348",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-bow.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/gens/base-sit.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 20.421,
+  "archived": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/archive/foal-2-born-2026-11-21T18-55-50-970Z.png",
+  "framed": null,
+  "requestId": "01a1ff76-b9e4-7651-a41c-02cb05cfc984",
+  "seed": null,
+  "check": {
+    "status": "unverified",
+    "imageSha256": "9c01f3f717a0fa28855d549b0d37976c8aea1acdd59bcaa3dd392b480ac69370"
+  }
+}

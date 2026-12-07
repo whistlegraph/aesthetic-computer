@@ -1,0 +1,66 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:36:17.122Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/prompts/foal-1-made.txt",
+  "researchPath": null,
+  "promptHash": "d9f0eee3cfbd839cc72ce4e7e08741479a5994464cd9ff2775a48a1bf9feaf72",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/gens/base-sit.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 85.184,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1569,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 545
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+      "image_tokens": 1756,
+      "text_tokens": 0
+    },
+    "total_tokens": 3325
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "291edaf2f31de3620750cca6b68d118d14ad531926e76addf798a374f0766784",
+    "checkedAt": "2026-11-21T18:41:45.043Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at 800px, no quadrant crops. One adult donkey, red glasses, pink bandana, no tack; easel with sun-over-pink-skyline poster, no text; teal cable to slim banded tower on horizon."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Donkey side-on facing right toward the canvas, canvas three-quarter toward viewer, tower upper right."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Dog-sit: rump and tail on ground, three hooves grounded, one front hoof raised and empty; four legs counted."
+      }
+    }
+  }
+}

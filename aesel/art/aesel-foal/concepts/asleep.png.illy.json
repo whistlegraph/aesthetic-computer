@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T19:00:50.683Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/asleep.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/prompts/asleep.txt",
+  "researchPath": null,
+  "promptHash": "58fecdf7938cfeab4b167ce29ce075a2132f1dc146693d1810511f77bd91527b",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-coat.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 51.138,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff7a-ddfa-76e3-b3a0-c130ed1d9ff9",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "f16ece587359269b216074ec6f69984e8dad29b6b6852cbb45994ec42aabc396",
+    "checkedAt": "2026-11-21T19:02:50.287Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at about 760px on a sheet, no quadrant crops. Dusk wash and stars; peach foal curled asleep under the big easel; its small easel with a finished sun poster; Aesel with glasses and bandana still painting; tower with one lit window and the teal cable. No tack or text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Aesel faces the big canvas and glances down; foal curled toward the viewer."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Foal's legs tucked under, eyes closed; Aesel's brush touches the canvas."
+      }
+    }
+  }
+}

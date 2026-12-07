@@ -1,0 +1,6 @@
+The two bow-only takes archived here (foal-2-born and foal-3-alone, OpenAI gpt-image-2.6-sunburst, 2026-11-21 about 18:50Z)
+were generated from prompts whose files were overwritten while the calls were in flight. The text was rewritten from memory as
+prompts/pending/foal-2-born.bow-sent.txt and foal-3-alone.bow-sent.txt; their SHA-256 does not match the promptHash in the two
+.illy.json records, probably a whitespace difference. Treat the recorded hash as authoritative and the .bow-sent.txt files as a
+close reconstruction. Both takes were superseded the same day by the coat versions made on fal openai/gpt-image-2.6/sunburst/edit.
+The foal-2-born nano-banana takes also archived here (one portrait, one square) were a short-lived trial on fal google/nano-banana-2.1/edit and were not used.

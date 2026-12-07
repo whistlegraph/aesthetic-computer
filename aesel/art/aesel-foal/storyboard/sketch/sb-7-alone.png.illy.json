@@ -1,0 +1,40 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T20:13:22.904Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/sketch/sb-7-alone.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/prompts/sketch/sb-7-alone.txt",
+  "researchPath": null,
+  "promptHash": "bd4ddb19ae12d4d1c66aa3c36de1729cfe654952f5618eae27279a61eb36afa6",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/sb-7-alone.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-2-born.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 39.498,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ffbd-6c2a-7d91-ad41-6d86efb0599e",
+  "seed": null,
+  "check": {
+    "status": "unverified",
+    "imageSha256": "1d4f60e6e6ee4a323b5c9fd1ad8be076409934beeb7f57663b9c42baee9c7c9d"
+  }
+}

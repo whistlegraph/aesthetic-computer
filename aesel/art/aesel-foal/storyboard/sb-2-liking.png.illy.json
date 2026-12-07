@@ -1,0 +1,38 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T19:07:39.624Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/sb-2-liking.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/prompts/sb-2-liking.txt",
+  "researchPath": null,
+  "promptHash": "71a2136ff4d4c2d72cb5237d1689ca9d90b0cd74586e610ee7b11f307dda96ed",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 65.236,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff80-f40b-7b30-9624-280075330d7f",
+  "seed": null,
+  "check": {
+    "status": "unverified",
+    "imageSha256": "75a0c4b6eaf78b678bf8db9c6b269c8b71f6aa1eda13b4b40d5d6718a5fdfc9a"
+  }
+}

@@ -1,0 +1,7 @@
+Edit this colored-pencil picture. Keep the donkey EXACTLY as drawn, pixel for pixel in the same place and size: the same sitting pose, fur, ears, mane, tail, red reading glasses, pink bandana, raised empty front hoof, the same crisp colored-pencil hand.
+
+REMOVE everything else: the wooden easel and its canvas, the teal cable, the server tower, the horizon line and the ground shadow are all gone. Only the donkey remains. Where the easel overlapped nothing of the donkey is lost; his raised hoof is complete.
+
+THE BACKGROUND: replace the cream paper everywhere with one perfectly flat, uniform, pure chroma-key green (RGB 0,255,0) field, edge to edge, with no texture, no paper grain, no gradient, no vignette, no horizon line, no ground, and NO shadow of any kind cast on it. The green touches the outline of the subject cleanly. Nothing in the subject itself is green.
+
+No words, letters, numbers, logos or brand marks.

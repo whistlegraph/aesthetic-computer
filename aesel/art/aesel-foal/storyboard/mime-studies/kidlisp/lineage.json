@@ -1,0 +1,13 @@
+{
+  "mime": "text/x-lisp",
+  "seed": "aesel/runs/2026-11-21T20-57-21/output.lisp",
+  "foal": "field-spinner",
+  "variations": [
+    "field-spinner/runs/2026-11-21T20-57-34/output.lisp",
+    "field-spinner/runs/2026-11-21T20-58-46/output.lisp"
+  ],
+  "replacedRun": {
+    "file": "field-spinner/runs/2026-11-21T20-57-42/output.lisp",
+    "why": "KidLisp WASM compiler rejected h-8."
+  }
+}

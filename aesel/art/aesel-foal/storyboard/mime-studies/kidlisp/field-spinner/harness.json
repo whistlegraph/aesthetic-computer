@@ -1,0 +1,11 @@
+{
+  "name": "field-spinner",
+  "inputs": [
+    "text"
+  ],
+  "output": "text/x-lisp",
+  "foal": {
+    "of": "aesel",
+    "seed": "seed.lisp"
+  }
+}

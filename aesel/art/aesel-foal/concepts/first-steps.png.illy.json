@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:59:58.821Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/first-steps.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/prompts/first-steps.txt",
+  "researchPath": null,
+  "promptHash": "5060b35685d53136103d7209ac9f8e3615b6dde99fabc51f14bf1032a7d03ffe",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-coat.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 47.593,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff7a-33bd-7f71-a8ec-20814999fa62",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "f6e9ababc28010d70fd867c64b759c55d618a2bdf3626b1eb8bb628c10084ce3",
+    "checkedAt": "2026-11-21T19:02:49.457Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at about 760px on a sheet, no quadrant crops. One peach dappled foal with crooked pink bow holding a paper with a wobbly yellow sun in its mouth; Aesel's ear tips and red glasses rim at the left edge. No tack or text."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Foal three-quarter toward viewer, legs splayed."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Four legs splayed and grounded; paper held in the mouth."
+      }
+    }
+  }
+}

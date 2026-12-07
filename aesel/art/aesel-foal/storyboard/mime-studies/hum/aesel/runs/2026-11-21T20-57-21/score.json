@@ -1,0 +1,5 @@
+{"bpm": 135, "notes": [
+  {"at": 0, "beats": 0.2, "pitch": "C3", "wave": "triangle", "gain": 0.75},
+  {"at": 0.75, "beats": 0.2, "pitch": "E3", "wave": "triangle", "gain": 0.7},
+  {"at": 1.5, "beats": 1.5, "pitch": "C6", "wave": "sine", "gain": 0.5}
+]}

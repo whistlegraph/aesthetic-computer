@@ -1,0 +1,66 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:41:03.308Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "model": "gpt-image-2.6-sunburst",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-3-alone.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/prompts/foal-3-alone.txt",
+  "researchPath": null,
+  "promptHash": "e89e100814ae9a6c33c52901d477702f07c362b93cbec5d6054cf4c8fba9889a",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-3-take1.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 61.027,
+  "archived": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/archive/foal-3-alone-2026-11-21T18-41-03-271Z.png",
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1800,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 776
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+      "image_tokens": 1756,
+      "text_tokens": 0
+    },
+    "total_tokens": 3556
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "a37da64a4ddece6349d76a779130b9cb76712d7440d62a5b30ca10f9b34b2ea6",
+    "checkedAt": "2026-11-21T18:42:00.397Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Second take, viewed whole at 800px, no quadrant crops. Foal in foreground with bandana, no glasses, at small easel with pink-sun teal-sky violet-skyline poster, no text; tiny adult with glasses at yellow-sun easel in distance; tower; teal line from foal's easel to adult's easel; no tack. First take had five limbs on the foal and was replaced."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Foal side-on facing right at its easel; adult far upper right facing its own easel; tower at right edge of horizon."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Foal: three hooves on the ground, fourth foreleg raised holding the brush to the canvas; four legs counted."
+      }
+    }
+  }
+}

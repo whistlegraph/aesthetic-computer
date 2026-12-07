@@ -1,0 +1,40 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T20:12:52.527Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/sketch/sb-6-leaving.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/prompts/sketch/sb-6-leaving.txt",
+  "researchPath": null,
+  "promptHash": "c2c9a3dd37201e2b8b7b1b2519a5b8da5eb28346addfdee2aa6e303ae129e647",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/storyboard/sb-6-leaving.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-2-born.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 41.749,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ffbc-eacb-71e3-8210-e0f3d83d288d",
+  "seed": null,
+  "check": {
+    "status": "unverified",
+    "imageSha256": "1f3426d897681d11cd2b6f7166a4239a031cd0af2f23672573fe62f9aa9cb4e2"
+  }
+}

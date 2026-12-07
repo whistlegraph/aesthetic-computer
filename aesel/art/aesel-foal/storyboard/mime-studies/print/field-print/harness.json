@@ -1,0 +1,11 @@
+{
+  "name": "field-print",
+  "inputs": [
+    "text"
+  ],
+  "output": "image/svg+xml",
+  "foal": {
+    "of": "aesel",
+    "seed": "seed.svg"
+  }
+}

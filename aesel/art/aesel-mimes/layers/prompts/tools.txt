@@ -1,0 +1,19 @@
+A sheet of six separate small objects drawn in exactly the colored-pencil hand of the reference image (soft children's-book colored pencil, visible pencil grain, crisp confident outlines), arranged in a tidy grid of three columns and two rows, each object centered in its own cell with wide empty space around it, none touching or overlapping.
+
+Every long object lies exactly HORIZONTAL with its working tip pointing to the RIGHT and its handle to the left.
+
+Top row, left to right:
+1. A short magic wand: dark wooden stick with a bright yellow five-point star on its right tip.
+2. An ordinary yellow hexagonal pencil with a pink eraser at the left end and a sharpened graphite point at the right.
+3. A round artist's paintbrush: wooden handle, silver ferrule, bristles loaded with bright pink paint at the right tip.
+
+Bottom row, left to right:
+4. A slim white conductor's baton with a cork handle at the left, tapering to a fine point at the right.
+5. A black fountain pen with a gold nib at the right tip.
+6. A small upright gray handheld game console, standing vertical: a little square dark-olive screen at the top, a plus-shaped direction pad at lower left and two round buttons at lower right, generic with no markings.
+
+No donkey, no easel, no hands, no hooves. Objects only.
+
+THE BACKGROUND: one perfectly flat, uniform, pure chroma-key green (RGB 0,255,0) field, edge to edge, with no texture, no paper grain, no gradient, no grid lines, no cell borders and NO shadows. Nothing in the objects themselves is bright green.
+
+No words, letters, numbers, logos or brand marks.

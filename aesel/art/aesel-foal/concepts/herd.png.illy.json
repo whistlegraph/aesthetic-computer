@@ -1,0 +1,55 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-11-21T18:59:09.229Z",
+  "pipeline": "marketing",
+  "provider": "fal",
+  "model": "openai/gpt-image-2.6/sunburst/edit",
+  "mode": "edit",
+  "size": "1536x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/herd.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/concepts/prompts/herd.txt",
+  "researchPath": null,
+  "promptHash": "0adfb59e8bc0318b5a149549a20c9c8ecc1b4fcd14a40ab61397c3586829aa9e",
+  "references": [
+    "/private/tmp/claude-501/-Users-jas-aesthetic-computer/c9b40832-7000-4ed2-b452-b2526a9085bb/scratchpad/foal-2-coat.png",
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-foal/foal-1-made.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 73.352,
+  "archived": null,
+  "framed": null,
+  "requestId": "01a1ff78-f9ac-74e0-9725-5ceec83825f4",
+  "seed": null,
+  "check": {
+    "status": "passed",
+    "imageSha256": "1d47b707303a006db3b8ee5a73690f5f448c8d762e2182af5afa06e37ea47eb9",
+    "checkedAt": "2026-11-21T19:02:48.649Z",
+    "reviewer": "claude-fork",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "Viewed whole at about 760px on a sheet, no quadrant crops. Aesel with glasses and bandana at the big easel cabled to the far tower; four foals (peach, mint, olive, blue) at four small easels with poster, waveform, pixel heart and yellow-circle canvases; four teal lines to the big easel. No tack or text. Aesel is mid-distance but larger than the brief's 'middle distance' implies."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "Foals face their own easels around the foreground; Aesel centre."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Each foal stands on four legs or three plus a raised working hoof; lines meet at the big easel's foot."
+      }
+    }
+  }
+}
