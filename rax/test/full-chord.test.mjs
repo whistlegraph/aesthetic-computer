@@ -21,14 +21,14 @@ test('A + B + X + Y held fills the screen once, with a meter', () => {
   for (const i of [0, 1, 2, 3]) set(i);
   const start = at(2000);
   assert.equal(start.fullProgress, 0);
-  assert.ok(!start.swap);
+  assert.ok(!start.fullscreen);
   const half = at(2000 + HOLD_MS.full / 2);
   assert.ok(half.fullProgress > 0.4 && half.fullProgress < 0.6);
-  assert.ok(!half.swap);
+  assert.ok(!half.fullscreen);
   const done = at(2000 + HOLD_MS.full);
-  assert.ok(done.swap, 'full screen once the meter is full');
+  assert.ok(done.fullscreen, 'full screen once the meter is full');
   const after = at(2000 + HOLD_MS.full * 3);
-  assert.ok(!after.swap, 'only once per hold');
+  assert.ok(!after.fullscreen, 'only once per hold');
   assert.equal(after.fullProgress, 1);
 });
 
@@ -53,17 +53,33 @@ test('three of the four do nothing to the screen', () => {
   at(2000);
   const got = at(2000 + HOLD_MS.full * 2);
   assert.equal(got.fullProgress, null);
-  assert.ok(!got.swap);
+  assert.ok(!got.fullscreen);
 });
 
 test('let go and held again, it toggles again', () => {
   const { set, at } = pad();
   for (const i of [0, 1, 2, 3]) set(i);
   at(2000);
-  assert.ok(at(2000 + HOLD_MS.full).swap);
+  assert.ok(at(2000 + HOLD_MS.full).fullscreen);
   for (const i of [0, 1, 2, 3]) set(i, 0);
   at(3000);
   for (const i of [0, 1, 2, 3]) set(i);
   at(4000);
-  assert.ok(at(4000 + HOLD_MS.full).swap);
+  assert.ok(at(4000 + HOLD_MS.full).fullscreen);
+});
+
+test('View release distinguishes a tap, a solo hold, a density change and a lost focus', () => {
+  const p=blank(), c=new Controller();
+  const view=(on)=>{p.buttons[8]={pressed:on,value:Number(on)};};
+  const at=(t,focused=true)=>c.sample([p],focused,t);
+  at(0);
+  view(true); at(10); view(false); assert.equal(at(200).swap,true);
+  view(true); at(500); assert.equal(at(1100).fullscreen,false);
+  view(false); const release=at(1101);
+  assert.equal(release.fullscreen,true); assert.equal(release.swap,false);
+  assert.equal(at(1120).fullscreen,false);
+  view(true); at(1500); p.buttons[12].pressed=true; assert.equal(at(2300).density,1);
+  p.buttons[12].pressed=false; view(false); assert.equal(at(2400).fullscreen,false);
+  view(true); at(3000); at(3020,false); at(3500); view(false);
+  assert.equal(at(4000).fullscreen,false);
 });

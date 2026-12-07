@@ -74,7 +74,7 @@ the selected target. Releasing the stick leaves it in place. While focused on a 
 at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets or moves between screens. On the east-side tabletop radio, D-pad up/down selects a station and A or RT tunes it for the room. B or RB leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
 RT uses the item in hand, including a poke; a gun's trigger breaks at 0.62 of its travel and
 resets at 0.30. X paints floor squares; with an item in hand, X held (0.45 s) drops it and a tap
-does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, D-pad up/down selects a floor. With View held, D-pad up/down changes picture density. View tapped fills the screen.
+does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, D-pad up/down selects a floor. With View held, D-pad up/down changes picture density. Hold View alone for 600 ms and release to toggle fullscreen. A tap steps camera distance in third person and toggles fullscreen elsewhere.
 Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
 camera's distance. Hold L3 and R3 together for 600 ms to toggle debug; R3 alone does nothing. Tap LB on foot to raise or lower your left wrist. Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.

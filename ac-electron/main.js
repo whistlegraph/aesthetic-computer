@@ -1386,6 +1386,17 @@ function runAcLoginInPane(host) {
   return login.promise;
 }
 
+ipcMain.on('rax:toggle-fullscreen', (event) => {
+  const guest = event.sender;
+  const host = guest.hostWebContents;
+  if (!host || guest.mainFrame !== event.senderFrame) return;
+  const url = new URL(guest.getURL());
+  const raxPage = url.origin === 'https://rax.ac' ||
+    (url.origin === 'https://aesthetic.computer' && /^\/rax(?:\/|$)/.test(url.pathname));
+  const win = BrowserWindow.fromWebContents(host);
+  if (raxPage && win?.isFocused()) win.setFullScreen(!win.isFullScreen());
+});
+
 ipcMain.handle('ac:desktop-login', async (event) => {
   const host = event.sender.hostWebContents;
   if (!host || host.isDestroyed() || !fs.existsSync(acLoginPath)) {

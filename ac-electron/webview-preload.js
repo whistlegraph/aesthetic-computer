@@ -51,6 +51,8 @@ window.acElectron = {
   // one document and the next is the page's colour, not the shell's cream.
   setBackdrop: (color) => ipcRenderer.sendToHost('ac-backdrop', color),
 
+  toggleRaxFullscreen: () => ipcRenderer.send('rax:toggle-fullscreen'),
+
   // Check if we're in Electron
   isElectron: true,
 

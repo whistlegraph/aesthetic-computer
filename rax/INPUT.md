@@ -74,7 +74,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | With an item, hold to aim and release for 1x. Nothing with empty hands. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
-| VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
+| VIEW | 8 | swap | release | Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
 | L3 | 10 | zoomClick | press | Jump, as A. It no longer latches the sprint, steps the camera distance, or zooms and orbits with the right stick (2026-12-06). |
 | R3 | 11 | none | none | Nothing. Reserved (section 11). |

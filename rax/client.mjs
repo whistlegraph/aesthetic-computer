@@ -1712,6 +1712,8 @@ function postProcess(elapsed) {
 // a host (the Mac app, the prompt's page) is told so it can do it itself.
 function fullScreen() {
   if (consoleMode) return;
+  if (window.raxRig?.toggleFullscreen) return window.raxRig.toggleFullscreen();
+  if (window.acElectron?.toggleRaxFullscreen) return window.acElectron.toggleRaxFullscreen();
   const full = document.fullscreenElement || document.webkitFullscreenElement;
   const done = full
     ? (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)
@@ -6278,7 +6280,7 @@ function step(now, xr) {
   // VIEW (back) fills the screen with the room, and gives it back.
   // 📏 View tapped behind a body steps the camera's distance (2026-12-06: L3 was that, and is the jump now); anywhere else it fills the screen, as it did.
   if (gamepad.swap && seat >= 0 && third && player?.alive && !dock && !wristControls() && !typing()) { boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0]; keepBoom(); }
-  else if (gamepad.swap) fullScreen();
+  else if (gamepad.fullscreen || gamepad.swap) fullScreen();
   // 🧰 Start and Select held together show and hide the debugging layer, as ` does (the right stick alone is nothing: controller.mjs): the frame meter, where you stand in metres, the hitboxes (hitboxes.mjs), and the fences on the lines between rooms.
   if (debugStep < 0) debugLabel = statsShown ? 'hide debug' : 'show debug';
   // 🖥️ A + B + X + Y held is full screen (controller.mjs), on the same meter and clicks.

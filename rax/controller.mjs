@@ -128,6 +128,7 @@ export const neutralPad = () => ({
   debug: false,
   debugProgress: null,
   fullProgress: null,
+  fullscreen: false,
   camera: false,
   cameraHeld: false,
   cameraRelease: false,
@@ -211,6 +212,7 @@ export class Controller {
     this.debugDone = false;
     this.fullHoldAt = null;
     this.fullDone = false;
+    this.viewDownAt = null;
     this.viewUsed = false; // View was held and the d-pad pressed with it: letting View go does not fill the screen
   }
   // One pad's four axes with each stick's learned resting point taken away.
@@ -294,6 +296,7 @@ export class Controller {
       this.index = null;
       this.focused = false;
       this.sprint = this.both = this.viewUsed = false;
+      this.viewDownAt = null;
       this.debugHoldAt = null;
       this.debugDone = false;
       this.fullHoldAt = null;
@@ -334,12 +337,14 @@ export class Controller {
     if (allFace && focused && this.focused && !changed) {
       this.fullHoldAt ??= now;
       if (!this.fullDone) result.fullProgress = Math.min(1, (now - this.fullHoldAt) / HOLD_MS.full);
-      if (result.fullProgress === 1) result.swap = this.fullDone = true;
+      if (result.fullProgress === 1) result.fullscreen = this.fullDone = true;
       if (this.fullDone) result.fullProgress = 1;
     } else {
       this.fullHoldAt = null;
       if (!this.faceChord) this.fullDone = false;
     }
+    if (!focused || changed || this.both || this.faceChord) this.viewDownAt = null;
+    else if (edge(BUTTON.VIEW)) this.viewDownAt = now;
     if (focused) {
       // Each stick's deadzone: the widest any connected pad still needs.
       this.deadzones = FIRST.map((fixed, s) =>
@@ -392,7 +397,10 @@ export class Controller {
       result.cameraRelease = letGo(3);
       result.start = letGo(9); // (let go: the client makes a tap of it, or a hold: holdTap)
       result.startHeld = !!buttons[9] && !buttons[8] && !this.both && !changed && this.focused;
-      result.swap ||= letGo(8) && !this.viewUsed;
+      if (letGo(BUTTON.VIEW) && !this.viewUsed && this.viewDownAt !== null) {
+        if (now - this.viewDownAt >= HOLD_MS.full) result.fullscreen = true;
+        else result.swap = true;
+      }
       if (this.faceChord) {
         result.hold = result.backHeld = result.paintHeld = result.cameraHeld = false;
         result.jump = result.select = result.cancel = result.prompt = result.camera = result.cameraRelease = false;
@@ -405,6 +413,7 @@ export class Controller {
       // Show physical travel after calibration, before gait, look acceleration or wrist remapping.
       result.analog = { LS: reach, RS: right, LT: result.lt, RT: result.rt };
     }
+    if (!buttons[BUTTON.VIEW]) this.viewDownAt = null;
     if (!buttons[8] && !buttons[9]) this.both = false;
     this.previous = buttons;
     this.focused = focused;
