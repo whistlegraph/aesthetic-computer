@@ -1430,6 +1430,10 @@ const nopaint = {
 const undoPaintings = []; // Stores the last two paintings.
 let undoPosition = 0;
 
+function centeredPaintingOffset(screenSize, paintingSize) {
+  return floor((screenSize - paintingSize) / 2);
+}
+
 function addUndoPainting(painting, step = "unspecified") {
   if (!painting) return; // If there is no painting present, silently pass.
   const op = painting.pixels;
@@ -4332,12 +4336,8 @@ const $commonApi = {
           return;
         }
 
-        sys.nopaint.translation.x = floor(
-          screen.width / 2 - sys.painting.width / 2,
-        );
-        sys.nopaint.translation.y = floor(
-          screen.height / 2 - sys.painting.height / 2,
-        );
+        sys.nopaint.translation.x = centeredPaintingOffset(screen.width, sys.painting.width);
+        sys.nopaint.translation.y = centeredPaintingOffset(screen.height, sys.painting.height);
       },
       storeTransform: (store, sys) => {
         store["painting:transform"] = {
@@ -13167,6 +13167,20 @@ async function makeFrame({ data: { type, content } }) {
 
       screen.width = content.width;
       screen.height = content.height;
+      // Keep a fixed-size painting in nopan if it was centered before the resize.
+      const sys = $commonApi.system;
+      if (
+        (system === "nopaint" || system === "prompt") &&
+        (oldWidth !== screen.width || oldHeight !== screen.height) &&
+        store["painting:resolution-lock"] === true &&
+        sys.painting &&
+        sys.nopaint.zoomLevel === 1 &&
+        sys.nopaint.translation.x === centeredPaintingOffset(oldWidth, sys.painting.width) &&
+        sys.nopaint.translation.y === centeredPaintingOffset(oldHeight, sys.painting.height)
+      ) {
+        sys.nopaint.resetTransform($commonApi);
+        sys.nopaint.storeTransform(store, sys);
+      }
       // Create fresh buffer - bios.mjs freeze frame provides visual continuity
       // The piece's paint() will fill correct content on next frame
       screen.pixels = new Uint8ClampedArray(content.width * content.height * 4);
