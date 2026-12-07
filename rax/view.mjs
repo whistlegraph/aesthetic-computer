@@ -702,6 +702,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let staged = []; // 🎭 (stage)
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const facecam = new Projector(host.scene);
+  let camRoom = null; // (the portrait's room, as last cut to its square: { at, lay, data })
   let camYaw = null, camAt0 = 0; // 📷 (the face cam's own heading, which comes round after the head's: face cam below)
   // A small studio: a floor marked only by faint dots every two metres, four
   // plain walls and a low ceiling, all at the world's edges.
@@ -9289,11 +9290,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       facecam.sy *= 2.7;
       const fd = (...a) => facecam.draw(...a);
       // 🌍 Behind the head, the world itself (2026-12-06, @jeffrey: "render the avatar camera background as an actual camera view in the world … not this more abstract thing"): this frame's sky and the room as it was drawn (`roomParts`, the tape's own record), from this camera. With no sky dome, the sky's colour fills the frame.
-      const skyFrom = host.scene.triangleCount;
-      facecam.replaySky(roomSky);
-      const skyBack = host.scene.triangleCount === skyFrom;
-      if (roomParts.length) for (const part of roomParts) fd(...part);
-      else fd(arena);
+      // 🩸 What it feels, in the picture's own colours: a red flash as it is hit, a slow red pulse as its health runs low, and grey when it is dead.
+      const flash = hurtFor < 0.35 ? (1 - hurtFor / 0.35) * 0.55 : 0, hp = face.health ?? 100;
+      const redden = Math.max(flash, hp < 35 ? (0.5 + 0.5 * Math.sin(now / 160)) * 0.25 * (1 - hp / 35) : 0), grey = face.alive === false ? 0.75 : 0;
+      // ⏱️ The room behind the head is turned and cut ten times a second and kept between (2026-12-06, on the FF1 in split screen it was a tenth of the whole frame's work, every frame, for a picture the size of a thumb); the body in front is drawn every frame.
+      const lay = [S / W, S / H, (2 * (W / 2 + x0) + S) / W - 1, (2 * y0 + S) / H, projector.under || 0].join();
+      const kept = !redden && !grey && camRoom && camRoom.lay === lay && now >= camRoom.at && now - camRoom.at < 100 ? camRoom : null;
+      let skyBack = false;
+      if (!kept) {
+        const skyFrom = host.scene.triangleCount;
+        facecam.replaySky(roomSky);
+        skyBack = host.scene.triangleCount === skyFrom;
+        if (roomParts.length) for (const part of roomParts) fd(...part);
+        else fd(arena);
+      }
       const roomEnd = host.scene.triangleCount - start; // (the room's triangles come first: they are laid behind the body's, so a wall between this camera and the head never covers the face)
       // (Not the KidLisp walls: a billboard forty metres off is thousands of faces, and every one of them was turned, cut to the cam's little square and thrown away, each frame, to be a few pixels behind a head.)
       for (const o of objects)
@@ -9304,9 +9314,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const s of [-1, 1]) fd(fs.upperArm, me.x + ahead.z * 0.27 * s + ahead.x * NECK * Math.sin(lean) * 0.92, base + 1.27 * Math.cos(lean), me.z - ahead.x * 0.27 * s + ahead.z * NECK * Math.sin(lean) * 0.92, yawR, Math.PI / 2);
       fd(fs.head, ...headAt, yawR, nod);
       fd(eyeFor(me, face.seat, now, face), ...headAt, yawR, nod);
-      // 🩸 What it feels, in the picture's own colours: a red flash as it is hit, a slow red pulse as its health runs low, and grey when it is dead.
-      const flash = hurtFor < 0.35 ? (1 - hurtFor / 0.35) * 0.55 : 0, hp = face.health ?? 100;
-      const redden = Math.max(flash, hp < 35 ? (0.5 + 0.5 * Math.sin(now / 160)) * 0.25 * (1 - hp / 35) : 0), grey = face.alive === false ? 0.75 : 0;
       // Into the frame: clip each triangle to the cam's square (so big ones
       // keep correct depth and nothing spills), scale it into the portrait,
       // and pull it in front of the world.
@@ -9318,12 +9325,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const tris = v.slice(start * 18, host.scene.triangleCount * 18);
       host.scene.triangleCount = start;
       const edges = [[0, -1], [0, 1], [1, -1], [1, 1]];
+      if (kept) {
+        const n = Math.min(kept.data.length / 18, host.scene.maxTriangles - host.scene.triangleCount);
+        v.set(kept.data.subarray(0, n * 18), host.scene.triangleCount * 18);
+        host.scene.triangleCount += n;
+      }
+      const roomFrom = host.scene.triangleCount;
+      const keepRoom = () => { if (!kept && !redden && !grey) camRoom = { at: now, lay, data: v.slice(roomFrom * 18, host.scene.triangleCount * 18) }; };
       if (skyBack) for (const three of [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]]) {
         if (host.scene.triangleCount >= host.scene.maxTriangles) break;
         let at = host.scene.triangleCount++ * 18;
         for (const [x, y] of three) { v[at++] = cx + x * sx; v[at++] = cy + y * sy; v[at++] = 0.00100005 - (projector.under || 0); v[at++] = sky[0] * (1 - grey * 0.5); v[at++] = sky[1] * (1 - grey * 0.5); v[at++] = sky[2] * (1 - grey * 0.5); }
       }
       for (let k = 0; k < tris.length; k += 18) {
+        if (k === roomEnd * 18) keepRoom();
         let poly = [0, 6, 12].map((o) => Array.from(tris.subarray(k + o, k + o + 6)));
         for (const [axis, side] of edges) {
           const out = [];
@@ -9359,6 +9374,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
       }
+      if (roomEnd * 18 >= tris.length) keepRoom();
       projector.markOverlay(start);
     }
     // 👁️ Looking on there is no face: the connection and where the eye is, in
