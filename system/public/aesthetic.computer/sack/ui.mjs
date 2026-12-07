@@ -1,3 +1,5 @@
+import { attachNativeControlLayout } from "../lib/ui/native-control-layout.mjs";
+
 // Main-thread controls for the Sack piece. All remote filenames are inserted as text.
 const API = "/api/sack";
 const PARALLEL = 3; // parts in flight per file
@@ -152,31 +154,46 @@ function clock(seconds) {
   return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
 }
 
+function spokenTime(seconds) {
+  const whole = Math.floor(seconds || 0);
+  const minutes = Math.floor(whole / 60), remainder = whole % 60;
+  const unit = (n, label) => n + " " + label + (n === 1 ? "" : "s");
+  return [minutes && unit(minutes, "minute"), (!minutes || remainder) && unit(remainder, "second")].filter(Boolean).join(" ");
+}
+
 const transport = el("div", undefined, "transport");
 transport.hidden = true;
 const seek = el("input");
 seek.type = "range";
+seek.dataset.acFace = "seek";
 seek.min = 0;
 seek.step = 1;
 const timing = el("span", "", "clock");
 const stop = button("Stop", "", () => stopPlaying(true));
+stop.dataset.acFace = "stop";
 transport.append(seek, timing, stop);
 seek.addEventListener("input", () => {
-  if (Number.isFinite(audio.duration)) audio.currentTime = Math.min(audio.duration, seek.valueAsNumber);
+  if (!Number.isFinite(audio.duration)) return;
+  const seconds = Math.min(audio.duration, seek.valueAsNumber);
+  seek.setAttribute("aria-valuetext", spokenTime(seconds) + " of " + spokenTime(audio.duration));
+  audio.currentTime = seconds;
 });
 function updatePlayback() {
   if (!active) return;
   const row = rows.get(active);
   if (!row) return;
   const action = audio.paused ? "Resume" : "Pause";
-  row.preview.textContent = action;
-  row.preview.setAttribute("aria-label", action + " " + row.name);
+  if (row.label.textContent !== action) {
+    row.label.textContent = action;
+    row.preview.dataset.glyph = audio.paused ? "play" : "pause";
+    row.preview.setAttribute("aria-label", action + " " + row.name);
+  }
   const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
   seek.disabled = !duration;
   seek.max = duration;
   seek.value = Math.floor(audio.currentTime || 0);
   timing.textContent = duration ? clock(audio.currentTime) + " / " + clock(duration) : "Loading audio…";
-  seek.setAttribute("aria-valuetext", clock(audio.currentTime) + " of " + clock(duration));
+  seek.setAttribute("aria-valuetext", spokenTime(audio.currentTime) + " of " + spokenTime(duration));
 }
 function stopPlaying(focus = false) {
   const row = rows.get(active);
@@ -187,7 +204,8 @@ function stopPlaying(focus = false) {
   transport.hidden = true;
   if (row) {
     delete row.li.dataset.active;
-    row.preview.textContent = "Play";
+    row.label.textContent = "Play";
+    row.preview.dataset.glyph = "play";
     row.preview.setAttribute("aria-label", "Play " + row.name);
     if (focus) row.preview.focus();
   }
@@ -268,11 +286,22 @@ function makeRow(file) {
     preview.setAttribute("aria-label", preview.textContent + " " + file.name);
     actions.append(preview);
   }
+  let label;
+  if (isAudio) {
+    for (const [control, kind] of [[preview, "play"], [download, "download"]]) {
+      const icon = el("span", "", "pixel-icon");
+      icon.setAttribute("aria-hidden", "true");
+      const caption = el("span", control.textContent);
+      control.replaceChildren(icon, caption);
+      control.dataset.acFace = kind;
+      if (kind === "play") label = caption;
+    }
+  }
   actions.append(download);
   detail.append(title, el("span", size(file.bytes), "details"));
   info.append(icon, detail);
   li.append(info, actions);
-  return { li, preview, actions, name: file.name };
+  return { li, preview, label, actions, name: file.name };
 }
 
 function removal(file) {
@@ -375,6 +404,7 @@ if (root) {
       if (event.key !== "Escape") event.stopPropagation();
     });
   }
+  const detachLayout = attachNativeControlLayout(root);
   const lifetime = new AbortController();
   for (const type of ["dragover", "dragleave", "drop"]) {
     window.addEventListener(type, event => {
@@ -387,7 +417,7 @@ if (root) {
   window.addEventListener("beforeunload", event => {
     if (uploading) event.preventDefault();
   }, { signal: lifetime.signal });
-  window.acCONTENT_EVENTS?.push(() => { lifetime.abort(); audio.pause(); });
+  window.acCONTENT_EVENTS?.push(() => { detachLayout(); lifetime.abort(); audio.pause(); });
   root.focus({ preventScroll: true });
   load();
 }

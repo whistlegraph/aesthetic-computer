@@ -71,3 +71,16 @@ body:has(#sack), #content:has(#sack) { touch-action: auto; }
 
 body:has(#sack) :is(#llm-context, #software-keyboard-input-form) { display: none; }
 #sack-status:empty, #sack-error:empty { margin: 0; }
+
+#sack .pixel-icon { display: inline-block; flex: none; width: 1rem; margin-inline-end: .4rem; }
+#sack [data-ac-face=play] .pixel-icon::before { content: "▶"; }
+#sack [data-glyph=pause] .pixel-icon::before { content: "Ⅱ"; }
+#sack [data-ac-face=download] .pixel-icon::before { content: "↓"; }
+#sack .file-title, #sack [data-ac-face] { font-family: YWFTProcessing-Regular, ui-monospace, monospace; }
+
+@media (forced-colors: none) {
+  #sack[data-ac-painted], #sack[data-ac-painted] .file[data-active] { background: transparent; }
+  #sack[data-ac-painted] [data-ac-face] { background: transparent; border-color: transparent; border-radius: 0; }
+  #sack[data-ac-painted] [data-ac-face] .pixel-icon::before { visibility: hidden; }
+  #sack[data-ac-painted] input[data-ac-face=seek] { opacity: 0; }
+}

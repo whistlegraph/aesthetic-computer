@@ -1,4 +1,5 @@
 // npm run test:sack:accessibility — real AC boot, synthetic files and account.
+import { PNG } from "pngjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -26,6 +27,16 @@ async function audit(page, state) {
   });
   assert.deepEqual(violations, [], state + ": " + JSON.stringify(violations));
   console.log("Passed axe checks — " + state);
+}
+
+// AC can composite through WebGL. Sample the displayed face at the native hit target.
+async function checkPlayFace(page) {
+  const play = page.locator('#sack[data-ac-painted] [data-ac-face="play"]').first();
+  await play.waitFor({ timeout: 12000 });
+  const image = PNG.sync.read(await play.screenshot());
+  const offset = 4 * (8 * image.width + image.width - 6);
+  assert.deepEqual([...image.data.subarray(offset, offset + 3)], [163, 237, 175]);
+  assert.equal(await play.evaluate(n => getComputedStyle(n).backgroundColor), "rgba(0, 0, 0, 0)");
 }
 
 let server, browser;
@@ -72,6 +83,7 @@ try {
   await page.goto(base + "/sack~ax1", { waitUntil: "domcontentloaded" });
   const upload = page.getByRole("button", { name: "Upload files" });
   await upload.waitFor({ timeout: 35000 });
+  await checkPlayFace(page);
   await audit(page, "owner");
   const play = page.getByRole("button", { name: "Play Studio master.wav" });
   // Start at the landmark and reach the file through the page's native tab order.
@@ -89,7 +101,17 @@ try {
   await page.keyboard.press("Home"); await page.keyboard.press("ArrowRight");
   assert.ok(Number(await seek.inputValue()) >= 1, "seek responds to the keyboard");
   assert.ok(await seek.evaluate(n => n === document.activeElement), "playback updates preserve focus");
+  assert.match(await seek.getAttribute("aria-valuetext"), /1 second of 4 seconds/);
+  const rail = await seek.boundingBox();
+  await seek.click({ position: { x: rail.width * 0.75, y: rail.height / 2 } });
+  assert.ok(Number(await seek.inputValue()) >= 2, "the painted rail accepts a pointer seek");
   await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole("button", { name: "Resume Studio master.wav" }).scrollIntoViewIfNeeded();
+  await checkPlayFace(page);
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.ok(await seek.evaluate(n => getComputedStyle(n).opacity === "1"), "system colors show the native slider");
+  await page.emulateMedia({ forcedColors: "none" });
+  await checkPlayFace(page);
   await audit(page, "320px, paused player");
   const main = page.getByRole("main");
   assert.ok(await main.evaluate(n => n.scrollWidth <= n.clientWidth), "no horizontal scroll");

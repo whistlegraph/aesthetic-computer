@@ -1,5 +1,8 @@
-// Sack's file controls live in the DOM so the browser can expose their names,
-// focus order, and state to assistive technology.
+import { paintPixelControls } from "../lib/ui/pixel-controls.mjs";
+
+export const nohud = true; // Sack supplies its own link back to the AC prompt.
+let layout, painted, acknowledged;
+
 export function meta({ params }) {
   return {
     title: params[0] ? `sack ${params[0]} - aesthetic.computer` : "sack - aesthetic.computer",
@@ -8,6 +11,7 @@ export function meta({ params }) {
 }
 
 export function boot({ params, dom: { html } }) {
+  layout = painted = acknowledged = undefined;
   const code = /^[a-z0-9]{1,12}$/i.test(params[0] || "") ? params[0] : "";
   html`
     <link rel="stylesheet" href="/aesthetic.computer/sack/style.css">
@@ -46,12 +50,29 @@ export function boot({ params, dom: { html } }) {
   `;
 }
 
-export function paint({ wipe }) { wipe(25, 24, 30); }
+export function paint(api) {
+  api.wipe(25, 24, 30);
+  if (layout && layout.width === api.screen.width && layout.height === api.screen.height) {
+    paintPixelControls(api, layout.controls);
+    painted = layout.revision;
+  }
+  return false;
+}
 
-export function act({ event, net, hud, jump, store }) {
+export function sim({ signal }) {
+  if (painted !== acknowledged) {
+    acknowledged = painted;
+    signal({ type: "native-controls:painted", content: painted });
+  }
+}
+
+export function act({ event, net, hud, jump, store, needsPaint }) {
   if (!event.is("signal")) return;
   for (const message of event.signal) {
-    if (message.type === "sack:created") {
+    if (message.type === "native-controls:layout") {
+      layout = message;
+      needsPaint();
+    } else if (message.type === "sack:created") {
       net.rewrite("sack~" + message.code);
       hud.label("sack " + message.code, "white");
     } else if (message.type === "sack:login") {
