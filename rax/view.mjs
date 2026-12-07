@@ -3845,9 +3845,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(padSaid && input === 'pad' ? (() => { const art = padArt(padSaid.id, padSaid.layout, held.pad || []), b = padSaid.battery; return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
-        { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 4 },
-        // 🚦 What is drawing, as a light (2026-12-06, @jeffrey: "can our profile always report our stack … what renderer we used in sort of red light / green light way"): green the GPU's own path, amber WebGL, red the canvas.
-        { t: backend === 'webgpu' ? 'wgpu' : backend === 'webgl2' ? 'wgl2' : '2d', c: backend === 'webgpu' ? 0x5ee08a : backend === 'webgl2' ? 0xffc04d : 0xff5a4d, gap: 5 },
+        { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
         ...(ping ? [{ link: topConnection, w: 12, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
         ...clockTime,
@@ -7864,9 +7862,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // The head: the pace, and the last frames beside it, a column each, the line across at 60 a second.
         const pace = fps ? String(fps) : '--', paceW = smallWidth(pace);
         text(pace, PAD, 1, frameChart.ink);
+        // 🚦 What is drawing, as a light, in the profiler only (2026-12-06, @jeffrey: "what renderer we used in sort of red light / green light way … it should say wgpu … only necessary in the profiler"): green the GPU's own path, amber WebGL, red the canvas.
+        const stack = backend === 'webgpu' ? 'wgpu' : backend === 'webgl2' ? 'wgl2' : '2d', stackW = smallWidth(stack) + 3;
+        text(stack, PAD + paceW + 3, 1, backend === 'webgpu' ? 0x5ee08a : backend === 'webgl2' ? 0xffc04d : 0xff5a4d);
         const gone = groups.length - shown.length, more = gone ? '+' + gone : '', moreW = more ? smallWidth(more) + 2 : 0; // (groups left out for want of room, counted)
         if (more) text(more, width - PAD - moreW + 2, 1, DIM);
-        const gx = PAD + paceW + 3, gw = width - PAD - moreW - gx, gh = 7;
+        const gx = PAD + paceW + 3 + stackW, gw = width - PAD - moreW - gx, gh = 7;
         if (spark && gw >= 6) {
           const high = ms => Math.min(gh, Math.max(1, Math.round(ms / 33.4 * 4)));
           box(gx, 1, gw, gh, WELL, 4);

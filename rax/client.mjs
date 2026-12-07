@@ -6594,7 +6594,8 @@ function step(now, xr) {
     // (A look given by hand, mouse or finger, shows as a turn the follow did not make.)
     if (moving || (followLook && (Math.abs(yaw - followLook.yaw) > 0.01 || Math.abs(pitch - followLook.pitch) > 0.01))) flownAt = now;
     followLook = null;
-    following = !addressVisit && !!selfMember?.canTakeBody && !dock && !lockOn && !nearing && !query.has('film') && !held && !warp && now - flownAt > FOLLOW_AFTER_MS;
+    // 🚫 A drone left alone no longer goes after its own handle's body (2026-12-06, @jeffrey: "lets not have the drone auto follow the player … players shouldn't have drones following them all the time"). ?follow asks for it.
+    following = query.has('follow') && !addressVisit && !!selfMember?.canTakeBody && !dock && !lockOn && !nearing && !query.has('film') && !held && !warp && now - flownAt > FOLLOW_AFTER_MS;
     // The room is told, so the drone is brought along when the body goes to another room (server.mjs `follow`).
     const followSeat = following ? ownBodySeat() : -1;
     const followed = followSeat >= 0 ? shownBody(followSeat, playback.tick ?? snapshot.tick, now).p : null;
