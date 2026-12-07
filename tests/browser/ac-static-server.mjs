@@ -26,9 +26,9 @@ const types = {
 };
 
 const shell = `<!doctype html>
-<html><head>
+<html lang="en"><head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="stylesheet" href="/aesthetic.computer/style.css">
   <script type="module" src="/aesthetic.computer/boot.mjs"></script>
 </head><body>
@@ -36,7 +36,7 @@ const shell = `<!doctype html>
   <div id="console" class="hidden">booting...</div>
 </body></html>`;
 
-http.createServer((request, response) => {
+const server = http.createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
   const isNoPaintArchiveAsset = pathname.startsWith("/nopaint.art/");
   const assetPath = pathname.startsWith("/aesthetic.computer/")
@@ -61,5 +61,5 @@ http.createServer((request, response) => {
   });
   createReadStream(file).pipe(response);
 }).listen(port, "127.0.0.1", () => {
-  console.log(`AC browser-test server: http://localhost:${port}`);
+  console.log(`AC browser-test server: http://localhost:${server.address().port}`);
 });

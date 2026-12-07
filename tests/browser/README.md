@@ -109,3 +109,21 @@ server running this branch to get the full validation.
 - `prompt-search.test.mjs` — scenarios: boot, sigil `$`, universal bare-word
   search (color-typed), Enter-discipline + Tab-complete, rolodex drag,
   UNITICKER deprecation.
+
+## Sack accessibility
+
+Run `npm run test:sack:accessibility` with Chrome installed, or set
+`AC_BROWSER_EXECUTABLE` to a Chromium executable. The command starts the local
+AC runtime, loads a synthetic WAV and Sack account, and runs axe's WCAG A/AA
+rules through 2.2 against the whole page. It checks the owner, visitor,
+missing-sack, and narrow-screen player states. Keyboard checks cover reaching
+Play, pausing, seeking, stopping, opening the file chooser, canceling removal,
+and preserving focus.
+
+For a manual check, use VoiceOver with Safari or NVDA with Firefox. Navigate by
+heading to Files, play a named track, adjust its slider, and stop. Check that the
+track name, playback action and seek value are announced, focus returns to Play,
+and time updates do not interrupt reading. Check touch targets and pinch zoom
+on a phone, and check reflow at 400% browser zoom. Automated results cover only
+the rules the tool can evaluate. Uploaded media needs its own review for
+captions, transcripts or other alternatives where applicable.

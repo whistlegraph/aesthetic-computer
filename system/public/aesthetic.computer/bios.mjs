@@ -4969,7 +4969,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // Keyboard listener for density controls (capture phase to intercept early)
   window.addEventListener("keydown", (e) => {
     const isMeta = e.metaKey || e.ctrlKey;
-    if (!isMeta) return;
+    if (!isMeta || e.target?.closest?.("[data-native-controls]")) return;
     
     // Cmd/Ctrl + Plus/Equal (increase density)
     if (e.key === "=" || e.key === "+") {
@@ -15391,6 +15391,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         }
         input.style.position = "absolute";
         input.id = "software-keyboard-input";
+        input.setAttribute("aria-label", "Aesthetic Computer keyboard input");
         input.autocapitalize = "none";
         // input.autofocus = true;
         // input.type = "text";

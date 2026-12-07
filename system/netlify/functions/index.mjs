@@ -976,7 +976,7 @@ async function fun(event, context) {
 
   const body = html`
     <!doctype html>
-    <html>
+    <html lang="en">
       <head>
         <meta charset="utf-8" />
         <title>${title}</title>
@@ -996,7 +996,7 @@ async function fun(event, context) {
         <meta name="apple-mobile-web-app-status-bar-style" content="black" />
         <meta
           name="viewport"
-          content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+          content="width=device-width, initial-scale=1.0"
         />
         ${canonical ? html`<link rel="canonical" href="${encode(canonical)}" />
         <meta property="og:url" content="${encode(canonical)}" />` : ""}

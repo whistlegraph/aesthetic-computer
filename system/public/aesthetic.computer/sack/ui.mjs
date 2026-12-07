@@ -1,43 +1,15 @@
-// Sack UI, 2026.11.18
-// The main-thread half of the `sack` piece. It draws nothing: the piece paints
-// the whole screen from the state signalled here. This half does what only the
-// main thread can — open a file dialog, catch a drop, send files to storage in
-// parts, play audio, start a download — and talks to /api/sack.
-//
-//   piece → here   sack:zone { zone, width }   where the drop zone is drawn
-//                  sack:get { url }  sack:copy  sack:play { id }
-//                  sack:pause  sack:seek { part }   the playing file
-//                  sack:remove { id }  sack:delete
-//   here → piece   { type: "sack:state", code, sack, mine, yours, uploads,
-//                    note, over, playing, time, duration, paused, loaded,
-//                    missing, gone, origin, seq }
-
+// Main-thread controls for the Sack piece. All remote filenames are inserted as text.
 const API = "/api/sack";
 const PARALLEL = 3; // parts in flight per file
 const TRIES = 4; // per part
 
 const root = document.querySelector("#sack");
-const state = { code: root?.dataset.code || "", sack: null, mine: null, uploads: [], note: "",
-  over: false, playing: null, time: 0, duration: 0, paused: false, loaded: false, missing: false, gone: false };
-let authToken, seq = 0, queued = false;
-
-// Tell the piece, at most once a frame.
-function push() {
-  if (queued) return;
-  queued = true;
-  requestAnimationFrame(() => {
-    queued = false;
-    if (!root.isConnected) return;
-    window.signal({
-      type: "sack:state", seq: seq++, origin: location.origin,
-      code: state.code, sack: state.sack, mine: state.mine, yours: yours(),
-      uploads: state.uploads.map(({ name, file, sent, status, error }) => ({ name, bytes: file.size, sent, status, error })),
-      note: state.note, over: state.over, playing: state.playing,
-      time: state.time, duration: state.duration, paused: state.paused,
-      loaded: state.loaded, missing: state.missing, gone: state.gone,
-    });
-  });
-}
+const state = { code: root?.dataset.code || "", sack: null, mine: null, uploads: [] };
+let authToken;
+const get = id => root.querySelector("#sack-" + id);
+const say = text => { get("status").textContent = text; };
+const report = error => { get("error").textContent = error.message || String(error); };
+let uploading = false;
 
 async function token() {
   if (authToken) return authToken;
@@ -59,8 +31,6 @@ async function api(method, { query = "", body } = {}) {
 }
 
 const yours = () => !!(state.sack && state.mine && state.sack.handle === state.mine.handle);
-const say = (text) => { state.note = text; push(); };
-
 export function size(n) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let u = 0;
@@ -82,7 +52,7 @@ function putPart(url, blob, onProgress) {
 
 async function sendFile(upload, partBytes) {
   const sent = new Array(upload.parts.length).fill(0);
-  const tick = () => { upload.sent = sent.reduce((a, b) => a + b, 0); push(); };
+  const tick = () => { upload.sent = sent.reduce((a, b) => a + b, 0); showTransfers(); };
   let next = 0;
   const lane = async () => {
     while (next < upload.parts.length) {
@@ -105,6 +75,16 @@ async function sendFile(upload, partBytes) {
 }
 
 async function drop(fileList) {
+  if (uploading) return;
+  uploading = true;
+  setUploadAvailable();
+  get("error").textContent = "";
+  try { await uploadFiles(fileList); }
+  catch (error) { report(error); }
+  finally { uploading = false; setUploadAvailable(); }
+}
+
+async function uploadFiles(fileList) {
   const files = [...fileList].filter((file) => file.size > 0);
   if (!files.length) return;
   if (!(await token())) return say("log in to keep a sack");
@@ -120,125 +100,294 @@ async function drop(fileList) {
     return say(error.status === 413 && d
       ? `not enough space: you use ${size(d.used)} of ${size(d.limit)} and this drop is ${size(d.adding)}` : error.message);
   }
+  if (begun.code !== state.code) window.signal({ type: "sack:created", code: begun.code });
   state.code = begun.code;
   const batch = begun.uploads.map((upload, i) => ({ ...upload, file: files[i], sent: 0, status: "waiting" }));
   state.uploads.push(...batch);
-  push();
+  showTransfers();
   for (const upload of batch) {
-    upload.status = "sending"; push();
+    upload.status = "sending"; showTransfers();
     try {
       await sendFile(upload, begun.partBytes);
-      upload.status = "saving"; push();
+      upload.status = "saving"; showTransfers();
       const done = await api("POST", { body: { action: "commit", code: begun.code, ids: [upload.id] } });
       if (done.failed.includes(upload.id)) throw new Error("storage did not keep it");
       state.sack = done.sack;
+      renderSack();
       state.uploads = state.uploads.filter((each) => each !== upload);
     } catch (error) {
       upload.status = "failed"; upload.error = error.message;
+      report(new Error(`Upload failed for ${upload.name}: ${error.message}`));
     }
-    push();
+    showTransfers();
   }
   await load();
+  const kept = batch.filter(up => !state.uploads.includes(up)).length;
+  if (kept) say(`${kept} file${kept === 1 ? "" : "s"} uploaded.`);
+}
+
+const audio = new Audio();
+let active = null;
+const rows = new Map();
+const transferRows = new Map();
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+function button(label, cls, run) {
+  const b = el("button", label, cls);
+  b.type = "button";
+  b.addEventListener("click", run);
+  return b;
+}
+function link(label, href, cls) {
+  const a = el("a", label, cls);
+  a.href = href;
+  return a;
+}
+function clock(seconds) {
+  const whole = Math.floor(seconds || 0);
+  return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+}
+
+const transport = el("div", undefined, "transport");
+transport.hidden = true;
+const seek = el("input");
+seek.type = "range";
+seek.min = 0;
+seek.step = 1;
+const timing = el("span", "", "clock");
+const stop = button("Stop", "", () => stopPlaying(true));
+transport.append(seek, timing, stop);
+seek.addEventListener("input", () => {
+  if (Number.isFinite(audio.duration)) audio.currentTime = Math.min(audio.duration, seek.valueAsNumber);
+});
+function updatePlayback() {
+  if (!active) return;
+  const row = rows.get(active);
+  if (!row) return;
+  const action = audio.paused ? "Resume" : "Pause";
+  row.preview.textContent = action;
+  row.preview.setAttribute("aria-label", action + " " + row.name);
+  const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+  seek.disabled = !duration;
+  seek.max = duration;
+  seek.value = Math.floor(audio.currentTime || 0);
+  timing.textContent = duration ? clock(audio.currentTime) + " / " + clock(duration) : "Loading audio…";
+  seek.setAttribute("aria-valuetext", clock(audio.currentTime) + " of " + clock(duration));
+}
+function stopPlaying(focus = false) {
+  const row = rows.get(active);
+  active = null;
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+  transport.hidden = true;
+  if (row) {
+    delete row.li.dataset.active;
+    row.preview.textContent = "Play";
+    row.preview.setAttribute("aria-label", "Play " + row.name);
+    if (focus) row.preview.focus();
+  }
+}
+async function play(file) {
+  if (active === file.id && !audio.paused) return audio.pause();
+  if (active !== file.id) {
+    if (active) stopPlaying();
+    active = file.id;
+    const row = rows.get(active);
+    row.li.dataset.active = "";
+    row.li.append(transport);
+    transport.hidden = false;
+    seek.setAttribute("aria-label", "Seek in " + file.name);
+    stop.setAttribute("aria-label", "Stop " + file.name);
+    audio.src = file.inline;
+  }
+  get("error").textContent = "";
+  try { await audio.play(); }
+  catch (error) {
+    if (active !== file.id || error.name === "AbortError") return;
+    stopPlaying(transport.contains(document.activeElement));
+    report(new Error("Could not play " + file.name + ". " + error.message));
+  }
+}
+for (const event of ["play", "pause", "timeupdate", "durationchange", "seeked"]) audio.addEventListener(event, updatePlayback);
+audio.addEventListener("ended", () => stopPlaying(transport.contains(document.activeElement)));
+audio.addEventListener("error", () => {
+  if (!active || !audio.error) return;
+  const name = rows.get(active)?.name;
+  stopPlaying(transport.contains(document.activeElement));
+  report(new Error(`Could not play ${name}. You can still download the file.`));
+});
+
+function showTransfers() {
+  const list = get("transfers");
+  for (const upload of state.uploads) {
+    let row = transferRows.get(upload.id);
+    if (!row) {
+      const li = el("li"), label = el("span"), progress = el("progress");
+      progress.max = upload.file.size;
+      progress.setAttribute("aria-label", "Uploading " + upload.name);
+      li.append(label, progress);
+      list.append(li);
+      row = { li, label, progress };
+      transferRows.set(upload.id, row);
+    }
+    row.label.textContent = upload.name + " · " + (upload.error || upload.status);
+    row.progress.value = upload.sent;
+  }
+  for (const [id, row] of transferRows) {
+    if (!state.uploads.some(up => up.id === id)) { row.li.remove(); transferRows.delete(id); }
+  }
+}
+function setUploadAvailable() {
+  const zone = get("upload");
+  zone.hidden = !state.mine || (!!state.code && !yours());
+  zone.querySelector("button").setAttribute("aria-disabled", String(uploading));
+  get("drop-hint").textContent = state.mine ? `or drop files here · ${size(state.mine.fileLimit)} per file` : "";
+}
+
+function makeRow(file) {
+  const li = el("li", undefined, "file");
+  const info = el("div", undefined, "file-info");
+  const isAudio = file.inline && file.type.startsWith("audio/");
+  const icon = el("span", isAudio ? "♫" : "▤", "file-icon");
+  icon.setAttribute("aria-hidden", "true");
+  const detail = el("div"), actions = el("div", undefined, "file-actions");
+  const download = link("Download", file.download, "button download");
+  download.setAttribute("aria-label", "Download " + file.name);
+  const preview = isAudio ? button("Play", "play", () => play(file))
+    : file.inline ? link("Preview", file.inline, "button play") : null;
+  // The filename also activates the primary action. There is one tab stop per action.
+  const title = isAudio ? el("label", file.name, "file-title") : link(file.name, file.inline || file.download, "file-title");
+  if (isAudio) { preview.id = "play-" + file.id; title.htmlFor = preview.id; }
+  else title.tabIndex = -1; // The adjacent Preview or Download link has the same destination.
+  if (preview) {
+    preview.setAttribute("aria-label", preview.textContent + " " + file.name);
+    actions.append(preview);
+  }
+  actions.append(download);
+  detail.append(title, el("span", size(file.bytes), "details"));
+  info.append(icon, detail);
+  li.append(info, actions);
+  return { li, preview, actions, name: file.name };
+}
+
+function removal(file) {
+  const name = file?.name || state.sack.name;
+  const label = file ? "Remove" : "Delete sack";
+  const b = button(label, "danger", async () => {
+    if (!window.confirm(file ? `Remove “${name}” from this sack?` : `Delete “${name}” and all its files?`)) return;
+    b.disabled = true;
+    try {
+      await api("DELETE", { query: "?code=" + encodeURIComponent(state.code) + (file ? "&file=" + encodeURIComponent(file.id) : "") });
+      if (!file) { location.assign("/sack"); return; }
+      if (active === file.id) stopPlaying();
+      await load();
+      get("title").focus();
+      say("Removed " + name + ".");
+    } catch (error) { report(error); b.disabled = false; }
+  });
+  b.setAttribute("aria-label", label + " " + name);
+  return b;
+}
+function renderSack() {
+  const sack = state.sack;
+  if (!sack) return;
+  const list = get("files").querySelector("ul");
+  get("files").hidden = false;
+  get("title").textContent = sack.name;
+  document.title = sack.name + " · Sack · Aesthetic Computer";
+  const meta = get("meta");
+  meta.replaceChildren();
+  if (sack.handle) meta.append(link(sack.handle, "/" + sack.handle), " · ");
+  meta.append(`${sack.files.length} file${sack.files.length === 1 ? "" : "s"} · ${size(sack.bytes)}`);
+  const tools = get("tools");
+  if (!tools.querySelector(".share")) {
+    tools.replaceChildren(button("Copy link", "share", async () => {
+      const url = location.origin + "/sack~" + state.code;
+      try { await navigator.clipboard.writeText(url); say("Sack link copied."); }
+      catch { say(url); }
+    }));
+  }
+  if (sack.files.length && !tools.querySelector(".download")) tools.prepend(link("Download ZIP", sack.zip, "button download"));
+  if (!sack.files.length) tools.querySelector(".download")?.remove();
+  for (const file of sack.files) {
+    let row = rows.get(file.id);
+    if (!row) { row = makeRow(file); rows.set(file.id, row); list.append(row.li); }
+    if (yours() && !row.actions.querySelector(".danger")) row.actions.append(removal(file));
+    else if (!yours()) row.actions.querySelector(".danger")?.remove();
+  }
+  for (const [id, row] of rows) if (!sack.files.some(f => f.id === id)) {
+    if (active === id) stopPlaying();
+    row.li.remove(); rows.delete(id);
+  }
+  if (yours() && !get("manage").firstChild) get("manage").append(removal());
+  if (!yours()) get("manage").replaceChildren();
+  setUploadAvailable();
 }
 
 async function load() {
-  const [sack, mine] = await Promise.all([
-    state.code ? api("GET", { query: `?code=${encodeURIComponent(state.code)}` }).then((d) => d.sack)
-      .catch((error) => { state.missing = error.status === 404; if (!state.missing) state.note = error.message; return null; }) : null,
-    token().then((auth) => auth ? api("GET").catch(() => null) : null),
-  ]);
-  if (sack || !state.code) state.sack = sack;
-  state.mine = mine;
-  state.loaded = true;
-  push();
+  try {
+    const [sack, mine] = await Promise.all([
+      state.code ? api("GET", { query: "?code=" + encodeURIComponent(state.code) }) : null,
+      token().then(auth => auth ? api("GET").catch(error => { report(error); return null; }) : null),
+    ]);
+    if (!root.isConnected) return;
+    state.sack = sack?.sack; state.mine = mine;
+    if (state.sack) renderSack();
+    else {
+      get("title").textContent = mine ? "Your sacks" : "Sack";
+      get("meta").textContent = "Upload files and share them with one link.";
+      get("tools").replaceChildren();
+      if (!mine) get("tools").append(button("Log in to upload", "upload", () => window.signal({ type: "sack:login" })));
+    }
+    setUploadAvailable();
+    const storage = get("storage");
+    storage.hidden = !mine;
+    if (mine) {
+      storage.querySelector("p").textContent = `${mine.handle} · ${size(mine.used)} of ${size(mine.limit)} used`;
+      const meter = storage.querySelector("meter");
+      meter.max = mine.limit; meter.value = mine.used;
+      const list = storage.querySelector("ul");
+      list.replaceChildren();
+      if (!state.code || yours()) for (const item of mine.sacks.filter(item => item.files && item.code !== state.code)) {
+        const li = el("li"); li.append(link(item.name, "/sack~" + item.code), ` · ${size(item.bytes)}`); list.append(li);
+      }
+    }
+    say("");
+  } catch (error) {
+    say("");
+    get("title").textContent = error.status === 404 ? "Sack not found" : "Could not open Sack";
+    report(error);
+  }
 }
 
-// ── Mount ───────────────────────────────────────────────────────────────────
 if (root) {
-  // The only element: an invisible file picker the piece keeps over its zone.
-  const style = document.createElement("style");
-  style.textContent = `#content { pointer-events: none; }
-    #sack label { position: absolute; display: none; pointer-events: auto; cursor: pointer; opacity: 0; }`;
-  const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, hidden: true });
-  input.addEventListener("change", () => { drop(input.files); input.value = ""; });
-  const picker = document.createElement("label");
-  picker.append(input);
-  const audio = new Audio();
-  audio.addEventListener("ended", () => { state.playing = null; push(); });
-  // Where the playing file is, for the piece's bar.
-  const tell = () => {
-    state.time = audio.currentTime || 0;
-    state.duration = Number.isFinite(audio.duration) ? audio.duration : 0;
-    state.paused = audio.paused;
-    push();
-  };
-  for (const type of ["timeupdate", "durationchange", "pause", "play", "seeked"]) audio.addEventListener(type, tell);
-  root.append(style, picker);
-
-  // Canvas pixels to page pixels: the content frame covers the canvas.
-  window.when("sack:zone", ({ zone, width }) => {
-    if (!zone) return void (picker.style.display = "none");
-    const k = root.parentElement.clientWidth / width;
-    Object.assign(picker.style, { display: "block", left: zone.x * k + "px", top: zone.y * k + "px",
-      width: zone.w * k + "px", height: zone.h * k + "px" });
-  });
-  window.when("sack:get", ({ url }) => { location.href = url; }); // an attachment: the page stays
-  window.when("sack:copy", async () => {
-    const url = `${location.origin}/sack~${state.code}`;
-    try { await navigator.clipboard.writeText(url); } catch { say(url); }
-  });
-  window.when("sack:play", async ({ id }) => {
-    const file = state.sack?.files.find((each) => each.id === id);
-    audio.pause();
-    if (!file || state.playing === id) { state.playing = null; return push(); }
-    state.note = "";
-    state.playing = id;
-    audio.src = file.inline;
-    push();
-    try { await audio.play(); }
-    catch (error) {
-      if (state.playing !== id || error.name === "AbortError") return;
-      state.playing = null;
-      say(`Could not play ${file.name}: ${error.message}`);
-    }
-  });
-  window.when("sack:pause", () => {
-    if (state.playing === null) return;
-    if (audio.paused) audio.play().catch(() => {}); else audio.pause();
-  });
-  window.when("sack:seek", ({ part }) => {
-    if (state.playing === null || !Number.isFinite(audio.duration)) return;
-    audio.currentTime = Math.max(0, Math.min(1, part)) * audio.duration;
-    tell();
-  });
-  window.when("sack:remove", async ({ id }) => {
-    try { state.sack = (await api("DELETE", { query: `?code=${state.code}&file=${id}` })).sack; await load(); }
-    catch (error) { say(error.message); }
-  });
-  window.when("sack:delete", async () => {
-    try { await api("DELETE", { query: `?code=${state.code}` }); audio.pause(); state.gone = true; push(); }
-    catch (error) { say(error.message); }
-  });
-
-  // Catch every drop on the page before the runtime's own handler, which
-  // would decode a dropped .wav into memory.
-  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-  const listen = (type, fn) => {
-    const handler = (e) => {
-      if (!root.isConnected) { audio.pause(); return window.removeEventListener(type, handler, true); }
-      if (!hasFiles(e)) return;
-      e.preventDefault(); e.stopPropagation();
-      fn(e);
-    };
-    window.addEventListener(type, handler, true);
-  };
-  const setOver = (on) => { if (state.over !== on) { state.over = on; push(); } };
-  listen("dragover", (e) => { e.dataTransfer.dropEffect = "copy"; setOver(true); });
-  listen("dragleave", () => setOver(false));
-  listen("drop", (e) => { setOver(false); drop(e.dataTransfer.files); });
-  window.addEventListener("beforeunload", (e) => {
-    if (root.isConnected && state.uploads.some((upload) => ["waiting", "sending", "saving"].includes(upload.status))) e.preventDefault();
-  });
-  push();
+  const input = get("upload").querySelector("input");
+  get("upload").querySelector("button").addEventListener("click", () => { if (!uploading) input.click(); });
+  input.addEventListener("change", () => { drop([...input.files]); input.value = ""; });
+  // Keep native typing, tabbing, scrolling and gestures inside the HTML interface.
+  for (const type of ["keydown","keyup","keypress","pointerdown","pointerup","pointermove","mousedown","mouseup","touchstart","touchend","wheel","click","dblclick"]) {
+    root.addEventListener(type, event => {
+      if (event.key !== "Escape") event.stopPropagation();
+    });
+  }
+  const lifetime = new AbortController();
+  for (const type of ["dragover", "dragleave", "drop"]) {
+    window.addEventListener(type, event => {
+      if (![...event.dataTransfer.types].includes("Files")) return;
+      event.stopImmediatePropagation(); event.preventDefault();
+      root.toggleAttribute("data-over", type === "dragover");
+      if (type === "drop") drop([...event.dataTransfer.files]);
+    }, { capture: true, signal: lifetime.signal });
+  }
+  window.addEventListener("beforeunload", event => {
+    if (uploading) event.preventDefault();
+  }, { signal: lifetime.signal });
+  window.acCONTENT_EVENTS?.push(() => { lifetime.abort(); audio.pause(); });
+  root.focus({ preventScroll: true });
   load();
 }
