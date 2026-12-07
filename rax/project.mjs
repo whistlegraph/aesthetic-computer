@@ -8,7 +8,6 @@ import { skinOf, SKIN_FLOATS, SMOOTH_SURFACE } from './skin.mjs';
 const SCREENS = new WeakSet();
 export const screen = (made) => (SCREENS.add(made), made);
 const isScreen = (made) => SCREENS.has(made);
-const BOXES = new WeakMap(); // 🧱 a resident shape's box, in its own metres
 const WORN = new WeakMap(); // 🧱 a skin's own texture keys, and the layers they stood on when last asked
 const BOW = 0.006; // how far a straight edge may cut under the ball's round, in the picture (about a pixel and a half)
 // 🧻 What lies flat on the land (the grass, a path a few millimetres over it,
@@ -599,8 +598,8 @@ export class Projector {
     }
   }
   // 📏 (For a shape the card draws, the nearest of its box's corners stands for its faces in `nearest`, which shares out the next frame's depth: emit.)
-  nearestOf(vertices, m) {
-    let box = BOXES.get(vertices);
+  nearestOf(vertices, m, record) {
+    let box = record.box; // (kept on the shape's own record on the card, not looked up by the shape each time: 2026-12-06)
     if (!box) {
       box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       for (let i = 0; i < vertices.length; i += 6) for (let k = 0; k < 3; k++) {
@@ -608,7 +607,7 @@ export class Projector {
         if (v < box[k]) box[k] = v;
         if (v > box[k + 3]) box[k + 3] = v;
       }
-      BOXES.set(vertices, box);
+      record.box = box;
     }
     let least = Infinity, far = false;
     for (let c = 0; c < 8; c++) {
@@ -687,7 +686,7 @@ export class Projector {
     if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
         this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
         this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this, skin, skin ? this.worn(skin) : null)) {
-      this.nearestOf(vertices, m);
+      this.nearestOf(vertices, m, this.resident.last);
       this.lift = 0;
       return;
     }

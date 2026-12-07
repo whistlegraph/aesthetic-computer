@@ -526,12 +526,72 @@ function drawIdentityIcon(rect,kind,x,top,unit) {
 const shadowInk = (label) =>
   Array.from({ length: label.length + 1 }, () => ({ r: 24, g: 24, b: 24 }));
 
+// ✂️ The portrait's cut, out here by itself so the engine compiles it fully (inside the frame's one long function it ran slowly: a function that long is never optimised, 2026-12-06). The faces of `tris` from `first` to `end` (eighteen numbers a face) are cut to the square, put in the portrait's place and added to `scene`.
+const clipA = new Float64Array(64), clipB = new Float64Array(64); // (a triangle and the most corners four cuts can give it, kept and used again)
+function cutPortrait(tris, first, end, scene, cx, cy, sx, sy, depthBase, redden, grey, pixX, pixY) {
+  const v = scene.vertices, tinted = redden || grey;
+  for (let k = first; k < end; k += 18) {
+    const x0 = tris[k], y0 = tris[k + 1], x1 = tris[k + 6], y1 = tris[k + 7], x2 = tris[k + 12], y2 = tris[k + 13];
+    if ((x0 > 1 && x1 > 1 && x2 > 1) || (x0 < -1 && x1 < -1 && x2 < -1) || (y0 > 1 && y1 > 1 && y2 > 1) || (y0 < -1 && y1 < -1 && y2 < -1)) continue;
+    let src = tris, from = k, n = 3;
+    if (!(x0 >= -1 && x0 <= 1 && x1 >= -1 && x1 <= 1 && x2 >= -1 && x2 <= 1 && y0 >= -1 && y0 <= 1 && y1 >= -1 && y1 <= 1 && y2 >= -1 && y2 <= 1)) {
+      let a = clipA, b = clipB;
+      for (let c = 0; c < 18; c++) a[c] = tris[k + c];
+      for (let e = 0; e < 4 && n >= 3; e++) {
+        const axis = e >> 1, side = e & 1 ? 1 : -1;
+        let m = 0;
+        for (let i = 0; i < n; i++) {
+          const ai = i * 6, bi = ((i + 1) % n) * 6, av = a[ai + axis], bv = a[bi + axis];
+          const ina = av * side <= 1, inb = bv * side <= 1;
+          if (ina) { for (let c = 0; c < 6; c++) b[m * 6 + c] = a[ai + c]; m++; }
+          if (ina !== inb) {
+            const t = (side - av) / (bv - av);
+            for (let c = 0; c < 6; c++) b[m * 6 + c] = a[ai + c] + (a[bi + c] - a[ai + c]) * t;
+            m++;
+          }
+        }
+        const swap = a; a = b; b = swap; n = m;
+      }
+      if (n < 3) continue;
+      src = a; from = 0;
+    }
+    const depth = depthBase;
+    for (let i = 1; i + 1 < n; i++) {
+      if (scene.triangleCount >= scene.maxTriangles) break;
+      // 🔬 A face that lies between the picture's pixels is left out: the card would draw nothing for it (a face is drawn where it covers a pixel's centre), and of the room behind a head, in a picture the size of a thumb, most are such (2026-12-06, measured in a split on jastow: 6 to 10 thousand faces a view each frame for the portrait, of 15 thousand in all, sent to the card to draw a few hundred pixels).
+      const ob = from + i * 6, oc = ob + 6;
+      const ax = src[from], bx = src[ob], qx = src[oc], ay = src[from + 1], by = src[ob + 1], qy = src[oc + 1];
+      const loX = (cx + (ax < bx ? (ax < qx ? ax : qx) : (bx < qx ? bx : qx)) * sx) * pixX + pixX - 0.52, hiX = (cx + (ax > bx ? (ax > qx ? ax : qx) : (bx > qx ? bx : qx)) * sx) * pixX + pixX - 0.48;
+      if (Math.ceil(loX) > Math.floor(hiX)) continue;
+      const loY = (cy + (ay < by ? (ay < qy ? ay : qy) : (by < qy ? by : qy)) * sy) * pixY + pixY - 0.52, hiY = (cy + (ay > by ? (ay > qy ? ay : qy) : (by > qy ? by : qy)) * sy) * pixY + pixY - 0.48;
+      if (Math.ceil(loY) > Math.floor(hiY)) continue;
+      let at = scene.triangleCount++ * 18;
+      for (let j = 0; j < 3; j++) {
+        const o = from + (j === 0 ? 0 : i + j - 1) * 6, p3 = src[o + 3], p4 = src[o + 4], p5 = src[o + 5];
+        v[at++] = cx + src[o] * sx;
+        v[at++] = cy + src[o + 1] * sy;
+        v[at++] = depth + src[o + 2] * 0.0005;
+        if (tinted) {
+          const l = (p3 + p4 + p5) / 3, r = p3 + (l - p3) * grey, g = p4 + (l - p4) * grey, bl = p5 + (l - p5) * grey;
+          v[at++] = r + (1 - r) * redden;
+          v[at++] = g * (1 - redden * 0.7);
+          v[at++] = bl * (1 - redden * 0.7);
+        } else {
+          v[at++] = p3;
+          v[at++] = p4;
+          v[at++] = p5;
+        }
+      }
+    }
+  }
+}
+
 export async function createView(canvas, onSubmit, onRainHits) {
   let host, backend;
   let lost = false;
   // 🧊 The card's side of a frame (stalls.mjs): hand-off to finished, the
   // slowest since the client last read it, and how many are still out.
-  const gpu = { max: 0, queued: 0 };
+  const gpu = { max: 0, queued: 0, tick: 0 };
   const options = {
     maxTriangles: 98304, // (the lens halves long edges: a frame takes more triangles than its shapes have)
     shadows: true, // 🌑 the sun's shadows, as stencil volumes (shadow.mjs)
@@ -707,7 +767,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const facecam = new Projector(host.scene);
   let camRoom = null; // (the portrait's room, as last cut to its square: { at, lay, data })
   let camTris = null, camWhole = null, camWholeData = null; // (the whole portrait as last drawn, in a split: { at, lay, data })
-  const camClipA = new Float64Array(64), camClipB = new Float64Array(64); // (the portrait's cut: a triangle and the most corners four cuts can give it, kept)
   let camYaw = null, camAt0 = 0; // 📷 (the face cam's own heading, which comes round after the head's: face cam below)
   // A small studio: a floor marked only by faint dots every two metres, four
   // plain walls and a low ceiling, all at the world's edges.
@@ -9474,56 +9533,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         for (const [x, y] of three) { v[at++] = cx + x * sx; v[at++] = cy + y * sy; v[at++] = 0.00100005 - (projector.under || 0); v[at++] = sky[0] * (1 - grey * 0.5); v[at++] = sky[1] * (1 - grey * 0.5); v[at++] = sky[2] * (1 - grey * 0.5); }
       }
       // ⏱️ Cut with no garbage (2026-12-06, on the FF1 in split screen this loop was a quarter of the main thread: three arrays made for every triangle, and more for every edge it was cut on). A triangle wholly off one side is left out at once, one wholly in the square goes over as it is, and only one that crosses an edge is cut, in two kept buffers.
-      const under = projector.under || 0, tinted = redden || grey, room18 = roomEnd * 18;
-      for (let k = 0; k < tris.length; k += 18) {
-        if (k === room18) keepRoom();
-        const x0 = tris[k], y0 = tris[k + 1], x1 = tris[k + 6], y1 = tris[k + 7], x2 = tris[k + 12], y2 = tris[k + 13];
-        if ((x0 > 1 && x1 > 1 && x2 > 1) || (x0 < -1 && x1 < -1 && x2 < -1) || (y0 > 1 && y1 > 1 && y2 > 1) || (y0 < -1 && y1 < -1 && y2 < -1)) continue;
-        let src = tris, from = k, n = 3;
-        if (!(x0 >= -1 && x0 <= 1 && x1 >= -1 && x1 <= 1 && x2 >= -1 && x2 <= 1 && y0 >= -1 && y0 <= 1 && y1 >= -1 && y1 <= 1 && y2 >= -1 && y2 <= 1)) {
-          let a = camClipA, b = camClipB;
-          for (let c = 0; c < 18; c++) a[c] = tris[k + c];
-          for (let e = 0; e < 4 && n >= 3; e++) {
-            const axis = e >> 1, side = e & 1 ? 1 : -1;
-            let m = 0;
-            for (let i = 0; i < n; i++) {
-              const ai = i * 6, bi = ((i + 1) % n) * 6, av = a[ai + axis], bv = a[bi + axis];
-              const ina = av * side <= 1, inb = bv * side <= 1;
-              if (ina) { for (let c = 0; c < 6; c++) b[m * 6 + c] = a[ai + c]; m++; }
-              if (ina !== inb) {
-                const t = (side - av) / (bv - av);
-                for (let c = 0; c < 6; c++) b[m * 6 + c] = a[ai + c] + (a[bi + c] - a[ai + c]) * t;
-                m++;
-              }
-            }
-            const swap = a; a = b; b = swap; n = m;
-          }
-          if (n < 3) continue;
-          src = a; from = 0;
-        }
-        const depth = (k < room18 ? 0.0005 : 0) - under;
-        for (let i = 1; i + 1 < n; i++) {
-          if (host.scene.triangleCount >= host.scene.maxTriangles) break;
-          let at = host.scene.triangleCount++ * 18;
-          for (let j = 0; j < 3; j++) {
-            const o = from + (j === 0 ? 0 : i + j - 1) * 6, p3 = src[o + 3], p4 = src[o + 4], p5 = src[o + 5];
-            v[at++] = cx + src[o] * sx;
-            v[at++] = cy + src[o + 1] * sy;
-            v[at++] = depth + src[o + 2] * 0.0005;
-            if (tinted) {
-              const l = (p3 + p4 + p5) / 3, r = p3 + (l - p3) * grey, g = p4 + (l - p4) * grey, bl = p5 + (l - p5) * grey;
-              v[at++] = r + (1 - r) * redden;
-              v[at++] = g * (1 - redden * 0.7);
-              v[at++] = bl * (1 - redden * 0.7);
-            } else {
-              v[at++] = p3;
-              v[at++] = p4;
-              v[at++] = p5;
-            }
-          }
-        }
-      }
-      if (roomEnd * 18 >= tris.length) keepRoom();
+      const under = projector.under || 0, room18 = Math.min(roomEnd * 18, tris.length), pixX = host.canvas.width / 2, pixY = host.canvas.height / 2;
+      cutPortrait(tris, 0, room18, host.scene, cx, cy, sx, sy, 0.0005 - under, redden, grey, pixX, pixY); // (the room first, a little behind)
+      keepRoom();
+      cutPortrait(tris, room18, tris.length, host.scene, cx, cy, sx, sy, -under, redden, grey, pixX, pixY);
       if (seats && !redden && !grey) {
         // (Kept in one buffer that only grows: a fresh copy each time was itself a tenth of the portrait's cost.)
         const from = start * 18, length = host.scene.triangleCount * 18 - from;
@@ -10473,7 +10486,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     publishWrist(shareWrist,seat,now,worldTime);
     metalNow = null;
     roofLayer = -1; stoneLayer=-1;
-    if (!xr && host.device && gpu.queued < 64) {
+    // ⏱️ (One frame in six is timed on the card, not every one: asking the card when each frame was done was itself a sixteenth of the main thread with four views, 2026-12-06. `gpu.max` is the longest of those asked about.)
+    if (!xr && host.device && gpu.queued < 64 && gpu.tick++ % 6 === 0) {
       const handed = performance.now();
       gpu.queued++;
       const done = () => {

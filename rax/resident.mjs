@@ -87,7 +87,7 @@ export class Resident {
       this.kept.set(shape, k);
       return false;
     }
-    if (k.print !== print || (k.skin || null) !== skin) { this.drop(k); k.print = print; k.skin = skin; k.since = this.frameNo; return false; } // (another skin on the same shape is a change too)
+    if (k.print !== print || (k.skin || null) !== skin) { this.drop(k); k.print = print; k.skin = skin; k.since = this.frameNo; k.box = null; return false; } // (another skin on the same shape is a change too)
     if (this.frameNo - k.since < RESIDENT_STILL) return false;
     if (!k.buffer && !this.upload(shape, k, skin, worn)) return false;
     k.used = this.frameNo;
@@ -104,6 +104,7 @@ export class Resident {
     const stretch = p.card ? p.stretch || 1 : 1;
     v[at + 16] = p.sx * stretch; v[at + 17] = p.sy * stretch; v[at + 18] = p.shiftX || 0; v[at + 19] = p.shiftY || 0;
     this.draws.push(k);
+    this.last = k; // (the record of the shape just taken: project.mjs keeps its box there)
     this.count++;
     this.faces += k.tris;
     return true;
