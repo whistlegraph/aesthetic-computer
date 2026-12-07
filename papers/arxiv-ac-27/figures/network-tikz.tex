@@ -1,0 +1,37 @@
+% What the products share. Two columns wide.
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  prod/.style={draw=acdark, rounded corners=3pt, line width=0.5pt, inner sep=3pt,
+    minimum width=2.4cm, minimum height=0.95cm, align=center, fill=white},
+  band/.style={draw=acdark, rounded corners=3pt, line width=0.6pt, inner sep=4pt,
+    minimum height=0.8cm, align=center},
+  lab/.style={font=\sffamily\scriptsize\bfseries, text=acgray, anchor=east}]
+  % served products
+  \foreach \i/\t/\s in {0/prompt and pieces/the '26 runtime, 1/KidLisp/{lab, keeps, playlists},
+      2/rax/the shared world, 3/Laklok/the conversation, 4/Note Paint/painting with a model,
+      5/oskiewar/the web build} {
+    \node[prod, fill=acpink!10] (s\i) at (\i*2.62,0) {\textbf{\t}\\[-1pt]{\scriptsize \s}};
+  }
+  \node[lab] at (-1.45,0) {SERVED};
+  % shared bands
+  \node[band, fill=acpart, minimum width=15.5cm] (h) at (6.55,-1.4)
+    {\textbf{one handle} \quad\textperiodcentered\quad \textbf{one prompt}};
+  \node[lab] at (-1.45,-1.4) {SHARED};
+  \node[band, fill=acheld, minimum width=15.5cm] (l) at (6.55,-2.4)
+    {\textbf{lith} serves the pages for 56 hostnames \quad\textperiodcentered\quad six older machines carry sessions, data, builds, moderation and identity};
+  \node[lab] at (-1.45,-2.4) {SERVERS};
+  % device products
+  \foreach \i/\t/\s in {0/AC Native OS/boots from USB, 1/Menu Band/Mac menu bar,
+      2/AC for iOS and Mac/the runtime in a shell, 3/Aesel/terminal and app,
+      4/oskiewar shells/{iOS, Mac, Steam, Xbox}, 5/pop/the records} {
+    \node[prod, fill=acgone!60] (d\i) at (\i*2.62,-4.0) {\textbf{\t}\\[-1pt]{\scriptsize \s}};
+  }
+  \node[lab] at (-1.45,-4.0) {ON A DEVICE};
+  \node[band, fill=actablecream, minimum width=15.5cm] (r) at (6.55,-5.4)
+    {\textbf{one repository} \quad\textperiodcentered\quad \textbf{one score} \quad\textperiodcentered\quad \textbf{one byline}};
+  \node[lab] at (-1.45,-5.4) {SOURCE};
+  \foreach \i in {0,...,5} {
+    \draw[acdark, line width=0.5pt] (s\i.south) -- (s\i.south |- h.north);
+    \draw[acdark, line width=0.5pt] (d\i.south) -- (d\i.south |- r.north);
+  }
+\end{tikzpicture}

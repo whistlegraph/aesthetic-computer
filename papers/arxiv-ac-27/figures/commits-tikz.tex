@@ -1,0 +1,22 @@
+% Commits per month in 2026, split into authored commits and the oven's
+% automatic paper builds. Data: git log at 3e43c5208a, author dates.
+% One unit of height is 1,000 commits.
+\begin{tikzpicture}[x=0.62cm, y=0.001cm, font=\sffamily\scriptsize]
+  \foreach \v in {1000,2000,3000} {
+    \draw[acgray!35, line width=0.3pt] (0.4,\v) -- (12.75,\v);
+    \node[anchor=east, text=acgray] at (0.4,\v) {\v};
+  }
+  \draw[acdark, line width=0.5pt] (0.4,0) -- (12.75,0);
+  % month / authored / oven
+  \foreach \m/\a/\o/\l in {1/1080/0/J, 2/975/0/F, 3/1580/239/M, 4/976/2627/A,
+      5/476/3013/M, 6/465/0/J, 7/999/0/J, 8/1044/0/A, 9/1297/0/S,
+      10/1211/5/O, 11/1380/27/N, 12/204/0/D} {
+    \fill[acpink!75] (\m-0.27,0) rectangle (\m+0.27,\a);
+    \fill[acgray!35] (\m-0.27,\a) rectangle (\m+0.27,\a+\o);
+    \node[anchor=north, text=acdark] at (\m,-60) {\l};
+  }
+  \fill[acpink!75] (7.2,3350) rectangle (7.55,3550);
+  \node[anchor=west, text=acdark] at (7.6,3450) {written by hand or agent};
+  \fill[acgray!35] (7.2,2950) rectangle (7.55,3150);
+  \node[anchor=west, text=acdark] at (7.6,3050) {oven paper builds};
+\end{tikzpicture}

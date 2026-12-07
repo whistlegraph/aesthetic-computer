@@ -1,0 +1,490 @@
+% !TEX program = xelatex
+\documentclass[10pt,letterpaper,twocolumn]{article}
+
+% === GEOMETRY ===
+\usepackage[top=0.75in, bottom=0.75in, left=0.75in, right=0.75in, footskip=12pt]{geometry}
+
+% === FONTS ===
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Latin Modern Roman}[
+  Extension=.otf,
+  UprightFont=lmroman10-regular,
+  BoldFont=lmroman10-bold,
+  ItalicFont=lmroman10-italic,
+  BoldItalicFont=lmroman10-bolditalic,
+]
+\setsansfont{Latin Modern Sans}[
+  Extension=.otf,
+  UprightFont=lmsans10-regular,
+  BoldFont=lmsans10-bold,
+  ItalicFont=lmsans10-oblique,
+  BoldItalicFont=lmsans10-boldoblique,
+]
+\setmonofont{Latin Modern Mono}[
+  Extension=.otf,
+  UprightFont=lmmono10-regular,
+  ItalicFont=lmmono10-italic,
+  Scale=0.85,
+]
+% YWFT Processing is used in one place: the title.
+\newfontfamily\acbold{ywft-processing-bold}[
+  Path=../../system/public/type/webfonts/,
+  Extension=.ttf
+]
+
+% === PACKAGES ===
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{graphicx}
+\graphicspath{{./}{figures/}}
+\usepackage{ragged2e}
+\usepackage{microtype}
+\usepackage[font=footnotesize]{caption}
+\usepackage{natbib}
+\usepackage{balance}
+\usepackage{tikz}
+\usetikzlibrary{calc, positioning, arrows.meta}
+
+% === COLORS (AC palette) ===
+\definecolor{acpink}{RGB}{180,72,135}
+\definecolor{acpurple}{RGB}{120,80,180}
+\definecolor{acdark}{RGB}{64,56,74}
+\definecolor{acgray}{RGB}{119,119,119}
+
+% House table and source bundle live one directory up.
+\makeatletter\def\input@path{{../}}\makeatother
+\usepackage{ac-paper-table}
+\usepackage{ac-source-bundle}
+\usepackage{ac-paper-badges}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{Q}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+% Table colour carries meaning: teal for what held, pink for what did not,
+% gold for what held in part.
+\definecolor{acheld}{RGB}{214,238,228}
+\definecolor{acgone}{RGB}{251,223,233}
+\definecolor{acpart}{RGB}{250,238,204}
+\newcommand{\held}{\cellcolor{acheld}}
+\newcommand{\gone}{\cellcolor{acgone}}
+\newcommand{\partly}{\cellcolor{acpart}}
+
+% === HYPERREF ===
+\hypersetup{
+  colorlinks=true,
+  linkcolor=acpurple,
+  urlcolor=acpurple,
+  citecolor=acpurple,
+  pdfauthor={@jeffrey},
+  pdftitle={Aesthetic Computer '27: A Runtime and the Network Around It},
+}
+
+% === SECTION FORMATTING ===
+\titleformat{\section}
+  {\normalfont\bfseries\normalsize\raggedright\uppercase}
+  {\thesection.}
+  {0.5em}
+  {}
+\titlespacing{\section}{0pt}{1.2em}{0.3em}
+\titleformat{\subsection}
+  {\normalfont\bfseries\small}
+  {\thesubsection}
+  {0.5em}
+  {}
+\titlespacing{\subsection}{0pt}{0.8em}{0.2em}
+
+% === HEADER/FOOTER ===
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[C]{\footnotesize\thepage}
+
+% === CUSTOM COMMANDS ===
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{Aesthetic{\acdot}Computer}
+\newcommand{\cw}[1]{\texttt{#1}}     % a word as it stands in code or at the prompt
+
+\InputIfFileExists{version}{}{%
+  \providecommand{\paperhash}{dev}\providecommand{\paperrev}{?}}
+
+\setlist[itemize]{nosep, leftmargin=1.2em, itemsep=0.1em}
+\setlist[enumerate]{nosep, leftmargin=1.2em}
+
+\setlength{\columnsep}{1.8em}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0.3em}
+\raggedbottom
+\setlength{\bibsep}{0.25em}
+\tolerance=800
+\emergencystretch=1em
+\hyphenpenalty=50
+
+\begin{document}
+
+\twocolumn[{%
+\begin{center}
+{\acbold\fontsize{26pt}{30pt}\selectfont\color{acdark} Aesthetic Computer '27}\par
+\vspace{0.3em}
+\includegraphics[width=0.46\textwidth]{figures/cover}\par
+\vspace{0.2em}
+{\itshape\fontsize{14pt}{17pt}\selectfont\color{acpink} A Runtime and the Network Around It}\par
+\vspace{0.6em}
+{\small\color{acgray} \jeffrey{} \,\textperiodcentered\, \ac{} \,\textperiodcentered\, ORCID \href{https://orcid.org/0009-0007-4460-4913}{0009-0007-4460-4913} \,\textperiodcentered\, draft of December~6, 2026}\par
+\vspace{0.55em}
+{\color{acpink}\rule{\textwidth}{1.2pt}}
+\vspace{0.5em}
+\end{center}
+
+\begin{center}
+{\small\color{acpink}\textbf{[ working draft --- figures are of December 6 and will be frozen again on December 31 ]}}
+\end{center}
+\vspace{0.2em}
+
+\begin{quote}
+\small\noindent\textbf{Abstract.}
+In March 2026 I described \ac{} as a mobile-first runtime: a prompt in a browser, a namespace of small programs called pieces, and a social layer around them~\citep{scudder2026ac}. That paper described the centre and left out what already stood around it. In March AC was already running six servers of its own for sessions, data, builds, moderation and identity; it already had an operating system that boots a laptop from a USB stick; and its instruments already answered at their own domains. This paper describes the whole thing as it stands in December, and what the year added to it. The website and its functions, the last part still on a managed platform, moved to a seventh machine in late March. Then came products that are not pieces: a piano in the Mac menu bar, a shelf of songs, a fighting game on five shells, a coding harness, and a shared 3D world under the prompt. The repository went from 11,045 commits to 26,509, of which 5,911 were written by a build machine and should not be counted as work. Built-in pieces went from 354 to 572. In the thirty days to December~7 the network took 17,580 human page visits across twenty sites, and more than half of the human page loads came from Denmark, to a chat room. The runtime is still the centre. It was never the whole.
+\end{quote}
+\vspace{0.5em}
+}]
+
+% ============ 1 ============
+\section{What Changed}
+
+The '26 paper had one subject. It described a runtime that runs in a browser, a text prompt that is its only front door, and a piece model of five functions: \cw{boot}, \cw{paint}, \cw{act}, \cw{sim}, \cw{leave}~\citep{scudder2026ac}. Everything in it could be reached by typing a word into one page.
+
+That was never the whole of AC, and I knew it when I wrote it. The session server has been in the repository since December 2022. By March 2026 there were six machines: one for sessions, one for the database, one for builds, one for help, one for moderation, and one for identity on the AT Protocol. The operating system had its first commit on March~4 and its own paper that month~\citep{scudder2026os}. \cw{notepat.com} and \cw{kidlisp.com} already existed. '26 mentions the session server and the build machine in passing and says nothing of the rest.
+
+Then the year added to it. On March~28 the website and its functions left Netlify for a machine beside the other six. In April a menu bar app started. In May the first songs came out of the instruments. By August there was a fighting game with its own engine, and by November a shared world sat under the prompt and took more commits in one month than any other part of the project.
+
+So this paper cannot be a second edition. It widens the frame to what was already there, and then reports the year. It does four things.
+
+\begin{itemize}
+  \item \textbf{It checks the '26 claims} against the repository and the database as they stand in December (Section~\ref{sec:held}).
+  \item \textbf{It describes what was added}, with the first commit and the size of each part (Sections~\ref{sec:year} and~\ref{sec:parts}).
+  \item \textbf{It says what the parts share}, which is less than I would like and more than nothing (Section~\ref{sec:network}).
+  \item \textbf{It reports who came} in one measured month, including the parts that are small (Section~\ref{sec:evidence}).
+\end{itemize}
+
+Every count below was taken from the repository at commit \cw{3e43c5208a} (December~5, 2026), from the project's own metrics endpoint on December~7, or from its first-party visit telemetry for November~7 to December~7. Section~\ref{sec:limits} says what those instruments cannot see.
+
+% ============ 2 ============
+\section{Context}
+\label{sec:context}
+
+\ac{} began from the sketchbook tradition: Processing~\citep{reas2007processing}, p5.js~\citep{mccarthy2015p5js} and Scratch~\citep{resnick2009scratch}, with Glitch~\citep{glitch2017} as the model for publishing in one step. The '26 paper placed it there and argued for a prompt in place of an editor.
+
+The year's additions belong to two other traditions as well. One is the fantasy console and the dedicated instrument: PICO-8~\citep{lexaloffle2015pico8} fixes a small machine so that programs for it stay small, and norns~\citep{monome2018norns} turns a single-board computer into a thing you play and do not administer. AC Native OS and Menu Band are in that line. The other is live-coded music, where Sonic Pi~\citep{aaron2016sonic}, Hydra~\citep{hydra2019} and Strudel~\citep{roos2023strudel} treat the running program as the performance.
+
+Most of the argument about where AC sits has already been made in companion papers, and I will not repeat it. The operating system has its own paper~\citep{scudder2026os} and a latency study~\citep{scudder2026latency}. The piece was redefined in August as a four-part contract and not a single file~\citep{scudder2026pieces}. A July platform report audited the stack layer by layer~\citep{scudder2026stack}. The March network audit is the baseline for every adoption figure here~\citep{scudder2026audit}. KidLisp has its own paper~\citep{scudder2026kidlisp}. This paper is the yearly summary that sits over them.
+
+% ============ 3 ============
+\section{What '26 Claimed, and What Held}
+\label{sec:held}
+
+Table~\ref{tab:growth} puts the March figures beside December's. The method is the same for both columns except where the notes say otherwise.
+
+\begin{table}[t]
+\centering
+\begin{actable}{Y|R{0.2\linewidth}|R{0.2\linewidth}}
+\acth{Measure} & \acth{'26} & \acth{'27} \\ \hline
+Commits, all & 11,045 & 26,509 \\ \hline
+Commits, not counting the oven & 11,045 & 20,598 \\ \hline
+Built-in pieces & 354 & 572 \\ \hline
+\quad JavaScript & 336 & 545 \\ \hline
+\quad KidLisp & 18 & 27 \\ \hline
+User-published pieces & 265 & 295 \\ \hline
+Server function files & 78 & 224 \\ \hline
+Core runtime, lines & 63,309 & 73,861 \\ \hline
+Registered handles & 2,801 & 3,289 \\ \hline
+Paintings & 4,404 & 6,011 \\ \hline
+KidLisp programs & 16,244 & 19,419 \\ \hline
+Chat messages, main room & 18,020 & 19,395
+\end{actable}
+\caption{The '26 paper's figures (March 2026) beside the same counts in December. Repository rows are from commit \texttt{3e43c5208a}; database rows are from \texttt{/api/metrics} on December~7. Core runtime is the sum of \texttt{boot}, \texttt{bios}, \texttt{disk}, \texttt{kidlisp} and \texttt{prompt}. The oven made 239 of its commits before April, after the '26 count was taken.}
+\label{tab:growth}
+\end{table}
+
+Three of the '26 claims need correcting.
+
+\textbf{The host.} '26 described custom domains as Netlify edge functions. Netlify was the one managed platform in a stack that otherwise ran on AC's own machines, and it is gone. Section~\ref{sec:lith} describes what replaced it.
+
+\textbf{The licence.} '26 said AC is open source under the ISC licence. In September I read the repository against Stallman's map and found that the manifests declared ISC while no licence text was tracked anywhere in the tree~\citep{scudder2026free}. A paper found a hole in the project. The file landed twelve days later, on September~27. The claim is true now. It was not quite true when I first made it.
+
+\textbf{The address.} '26 gave a GitHub address for the source. The canonical repository is now on a Tangled knot I host, with GitHub as a mirror. Two metadata files in the tree, \cw{CITATION.cff} and \cw{codemeta.json}, still carry the old address.
+
+The rest held. The prompt is still the front door: it took 4,636 of the 9,245 landings on \cw{aesthetic.computer} in the measured month. The piece model is unchanged. KidLisp still has 118 built-ins and its evaluator grew by 7\%. What '26 got wrong was not a fact. It was the frame. It described the centre and called it the whole.
+
+% ============ 4 ============
+\section{The Year in Commits}
+\label{sec:year}
+
+\begin{figure}[t]
+\centering
+\input{figures/commits-tikz}
+\caption{Commits per month in 2026 by author date. Grey is the oven: a build machine that committed rebuilt PDFs back to the repository. Pink is everything else.}
+\label{fig:commits}
+\end{figure}
+
+The repository holds 17,598 commits dated 2026. The three years before it hold 2,719, 2,850 and 3,280. That looks like a fivefold year and it is not one.
+
+Figure~\ref{fig:commits} shows why. In April and May a build machine I call the oven rebuilt every paper after every change and committed the PDFs back. It made 2,627 commits in April and 3,013 in May. The commits stop at the end of May. Across the year the oven wrote 5,911 commits, and none of them is a decision anyone made.
+
+Without them the year is 11,687 commits. That is still three and a half times 2025. The busiest months were March (1,580) and November (1,380), not April.
+
+The other thing the count hides is who typed. Of the 17,598 commits, 4,872 carry a trailer naming a Claude model as co-author. That is 42\% of the commits the oven did not write, and it is a floor: other agents worked in the tree without leaving a trailer, and I cannot count them. I directed the work. I did not type most of it. Section~\ref{sec:method} says how that is organized.
+
+% ============ 5 ============
+\begin{figure*}[p]
+\centering
+\begin{tabularx}{\textwidth}{@{}Y@{\hspace{1.4em}}Y@{\hspace{1.4em}}Y@{\hspace{1.4em}}Y@{}}
+\sitecard{aesthetic.computer}{The prompt, the pieces and KidLisp.\sitehow{The runtime itself: boot, bios, disk and the pieces.}}{\acold}{20,301 visits \textperiodcentered\ 2,490 changes} &
+\sitecard{sotce.net}{Sotce's writing, diary pages and community.\sitehow{One server function renders every page.}}{\acold}{3,992 visits \textperiodcentered\ 93 changes} &
+\sitecard{nopaint.art}{Paint by accepting or refusing a proposed move.\sitehow{A static app in its own folder.}}{\acnew}{joined Jul 19 \textperiodcentered\ 3,615 visits \textperiodcentered\ 40 changes} &
+\sitecard{laklok.com}{The community conversation, at its own address.\sitehow{One piece, \cw{laer-klokken}, under a second name.}}{\acnew}{opened Oct 1 \textperiodcentered\ 2,561 visits \textperiodcentered\ 17 changes}\\[1.1em]
+\sitecard{whistlegraph.org}{An index of drawing, singing and graphic scores.\sitehow{Static pages and JSON in its own folder.}}{\acnew}{opened Jul 7 \textperiodcentered\ 1,487 visits \textperiodcentered\ 185 changes} &
+\sitecard{notepaint.art}{Write what should change, press Paint, keep it or say no.\sitehow{A folder inside No Paint that calls a model.}}{\acnew}{opened Oct 18 \textperiodcentered\ 623 visits \textperiodcentered\ 8 changes} &
+\sitecard{oskiewar.com}{A free one-on-one fighting game for the browser.\sitehow{The web build of the game, shipped on its own.}}{\acnew}{opened Aug 5 \textperiodcentered\ 384 visits \textperiodcentered\ 649 changes} &
+\sitecard{jas.life}{My portfolio and CV.\sitehow{A static folder.}}{\acold}{375 visits \textperiodcentered\ 10 changes}\\[1.1em]
+\sitecard{papers.aesthetic.computer}{The paper mill's public index.\sitehow{PDFs built from LaTeX by the mill.}}{\acold}{362 visits \textperiodcentered\ 468 changes} &
+\sitecard{mime.ac}{Creative works by file type, one work to a screen.\sitehow{A static shell over a list of works.}}{\acnew}{opened Sep 15 \textperiodcentered\ 255 visits \textperiodcentered\ 67 changes} &
+\sitecard{aesel.app}{The harness for making and publishing pieces.\sitehow{A page plus the packed harness to download.}}{\acnew}{opened Sep 16 \textperiodcentered\ 241 visits \textperiodcentered\ 248 changes} &
+\sitecard{notepat.com}{The touch and keyboard instrument.\sitehow{The \cw{notepat} piece under a second name.}}{\acold}{135 visits \textperiodcentered\ 175 changes}\\[1.1em]
+\sitecard{justanothersystem.org}{My stretched painting gallery.\sitehow{A static folder.}}{\acold}{93 visits \textperiodcentered\ 54 changes} &
+\sitecard{prompt.ac}{A short way to type the prompt's address.\sitehow{A shortcut: it forwards to the main site.}}{\acold}{83 visits \textperiodcentered\ 19 changes} &
+\sitecard{kidlisp.com}{The language, its lab, lessons and playlists.\sitehow{A static site around the shared evaluator.}}{\acold}{74 visits \textperiodcentered\ 660 changes} &
+\sitecard{quiltnet.org}{A catalog of handmade quilts.\sitehow{A static folder.}}{\acnew}{opened May 15 \textperiodcentered\ 21 visits \textperiodcentered\ 6 changes}\\[1.1em]
+\sitecard{rax.ac}{The shared world at its own address.\sitehow{Its own server process behind the web server.}}{\acnew}{opened Nov 27 \textperiodcentered\ 536 changes} &
+\sitecard{choir.ac}{An iPhone community for comments on culture.\sitehow{A page for the app; the app is Swift.}}{\acnew}{opened Oct 12 \textperiodcentered\ 69 changes} &
+\sitecard{menuband.app}{The menu bar piano's front door.\sitehow{Forwards to the Mac App Store; the app is Swift.}}{\acnew}{opened Jul 5 \textperiodcentered\ 7 visits \textperiodcentered\ 587 changes} &
+\sitecard{tv.whistlegraph.org}{A viewer for the whistlegraph archive.\sitehow{Served from the \cw{whistlegraph.org} folder.}}{\acnew}{opened Aug 16}
+\end{tabularx}
+\caption{Twenty addresses of the network, each with the mark its own site serves. \acnew{} marks a host that first appears in the web server's host list after April~1, 2026; \acold{} marks one that was already answering in March. Some new hosts are older projects brought home: No Paint dates from 2020, and Whistlegraph is the practice AC grew out of. The grey line says how the site is made. Visit counts are human page visits from September~23 to December~6. Changes are commits in 2026 to the site's own source, the build machine's left out; an app's count is for the app, not its web page. \cw{rax.ac}, \cw{choir.ac} and \cw{tv.whistlegraph.org} are not counted separately by the visit tracker.}
+\label{fig:sites}
+\end{figure*}
+
+\section{What Was Added}
+\label{sec:parts}
+
+Table~\ref{tab:parts} lists the new parts in the order they started. The paragraphs after it say what each one is.
+
+\begin{table*}[t]
+\centering
+\begin{actable}{Q{0.13\textwidth}|Q{0.1\textwidth}|R{0.07\textwidth}|Y|Y}
+\acth{Part} & \acth{First commit} & \acth{Commits} & \acth{What it is} & \acth{One size fact} \\ \hline
+AC Native OS & Mar 4 & 1,089 & A Linux kernel and one binary that boot a laptop from USB straight into pieces. & 44,721 lines of C, up from 11,943 in March. \\ \hline
+lith & Mar 28 & 408 & The web server: Express behind Caddy, on a seventh machine beside the six AC already ran. & 56 hostnames in one Caddyfile of 2,081 lines. \\ \hline
+slab & Apr 17 & 1,126 & The Mac tooling that runs many agent sessions across several machines. & 111 commands and tool servers in \texttt{slab/bin}. \\ \hline
+Menu Band & Apr 27 & 552 & A piano in the Mac menu bar, in the line of \texttt{notepat}. & 81,247 lines of Swift; on the Mac App Store since July~12. \\ \hline
+pop & May 4 & 650 & Songs made from AC's own instruments, released under the name Aesthetic Dot Computer. & 15 entries marked released in the ledger. \\ \hline
+oskiewar & Jul 19 & 649 & A free one-on-one fighting game with rollback netcode. & One 36,627-line JavaScript source on five shells. \\ \hline
+Aesel & Sep 11 & 349 & A coding harness, in a terminal and a native app, for making and publishing pieces. & Version 0.8.67; sign-in with an AC handle is required. \\ \hline
+rax & Nov 2 & 698 & A shared 3D world under the prompt, with a server that decides what happened. & 103 test files; up to 16 people in a room.
+\end{actable}
+\caption{The parts added since the '26 paper, from the repository at commit \texttt{3e43c5208a}. Commits are those touching the part's directory. Aesel includes its first three weeks as \texttt{easel/}; rax includes its first two as \texttt{duel/}. AC Native OS and lith began in March; the '26 paper does not describe either.}
+\label{tab:parts}
+\end{table*}
+
+\subsection{lith}
+\label{sec:lith}
+
+lith is not AC's first server. It is the seventh. The plan that created it, dated March~28, lists six machines already running at one provider: sessions, the database, the oven, help, moderation and the AT Protocol server. What still lived elsewhere was the website itself and its server functions, on Netlify. lith is the machine those moved to.
+
+It is an Express server behind Caddy. It serves the main site, every server function and every custom domain from the same tree. The DNS records were audited on March~30, after the move.
+
+The function handlers still live in a directory named for Netlify. I left the name. lith reads each file and mounts it as a route, so the handlers moved without being rewritten. There were 125 of them in the plan and there are 224 now.
+
+With the site on a machine I administer, a deploy became something I could check. A command called \cw{ac-deploy} ships the main branch and then fetches the commit reference the server reports, and fails if the two differ. It refuses to run for anyone but me. A deploy that cannot prove what it shipped does not count as one.
+
+\subsection{AC Native OS}
+
+The operating system is the largest step away from the browser. A laptop boots from a USB stick into a Linux kernel built as its own EFI program, with the whole userspace packed inside it, and lands in a piece at sixty frames a second. There is no desktop. The owner's handle lives on the boot partition~\citep{scudder2026os}.
+
+Its C source grew from 11,943 lines in March to 44,721. Releases are built on the oven and fetched by the laptops over the air. On September~24 six of these laptops played a thirteen-minute score together in Los Angeles, 10,739 events, and all six finished~\citep{scudder2026plork}.
+
+The image carries sixty pieces of its own, 55 in JavaScript and 5 in KidLisp. So the piece model crossed over. What runs it did not: under those pieces is C, not a browser.
+
+\subsection{Menu Band and slab}
+
+Menu Band is a piano that lives in the Mac menu bar. It is not a piece and does not run the runtime. It is Swift, 81,247 lines of it, and it puts an instrument in the line of \cw{notepat} in a place where a musician already is. It went on the Mac App Store on July~12.
+
+slab is the other half of the Mac work and it is for me. It runs many coding-agent sessions at once across several machines, gives each a colour and a title, and holds the tool servers the agents call. It is the workshop. Section~\ref{sec:method} returns to it.
+
+\subsection{pop}
+
+pop is a music lane. The rule is that the sound comes from AC's own instruments: the \cw{notepat} sample bank, sine bells, the chord and beat pieces. The one outside component is a synthesized singing voice. The ledger marks fifteen entries as released and four more as submitted.
+
+\subsection{oskiewar}
+
+oskiewar is a fighting game for two people. It is the first AC product that is not built on the piece runtime and does not want to be. One JavaScript source runs in the browser, inside an iOS web view, natively on the Mac through JavaScriptCore, on Steam inside Electron, and on an Xbox through a QuickJS host.
+
+It taught me the release problem again from the other side. A game on five shells is five chances to ship different bytes. The release command stamps a build number, pushes the web build to lith, checks the bytes that production serves against the source hash, and reports each channel in a table. A console that is switched off is reported as offline and not as failed.
+
+\subsection{Aesel}
+
+Aesel is a coding harness. In a terminal it is a text interface, and on the Mac and iPhone it is a native app. It writes pieces and publishes them, and it will not start without an AC login. It also draws the small KidLisp sketches that the prompt shows a visitor.
+
+It is where the money in the network is spent. Model calls are paid for in a unit called a Braincell, priced at 200,000 to the dollar. Section~\ref{sec:evidence} gives the month's ledger.
+
+\subsection{rax}
+
+rax is a shared 3D world that sits under the prompt page. It opens from the page where you type. It began on November~2 as \cw{duel}, was \cw{dool} for two weeks, and took its present name on November~18. In November it took 348 commits under its own name and 127 under the old one.
+
+A Node process decides what happened, sixty times a second. Each browser predicts its own movement and replays when the server disagrees. It draws with WebGPU, falls back to WebGL2, and falls back again to a plain canvas. A second host in New Jersey has run one room since November~25, so one world now spans two machines. I have written separately about what to call the things people do there~\citep{scudder2026naming}.
+
+% ============ 6 ============
+\section{What the Parts Share}
+\label{sec:network}
+
+\begin{figure*}[t]
+\centering
+\input{figures/network-tikz}
+\caption{The network in December 2026. The top row is served to a browser. The lower row runs on a device the person owns. Most of the served products sign in with the same handle, and all of both rows are built from one repository under one score.}
+\label{fig:network}
+\end{figure*}
+
+The July report argued that the stack holds together around one contract, the piece lifecycle~\citep{scudder2026stack}. That was right in July. It does not cover Menu Band, oskiewar or rax, none of which is a piece.
+
+Figure~\ref{fig:network} shows what I can defend instead. The parts share four things, and three of them are older than this year.
+
+\textbf{A small fleet.} lith serves the pages and the functions for every domain. Sessions, the database, builds, moderation and identity each stay on a machine of their own, as they were before March, and rax has a satellite in New Jersey. The public directory of the network lists 44 properties, from \cw{kidlisp.com} to a page that shows what the infrastructure costs.
+
+Figure~\ref{fig:sites} shows twenty of them. Twelve did not answer in March. A broadside from September lists every address the network learned in one thirty-day window, nineteen routes and five new hosts, and is the model for how a site is drawn here~\citep{scudder2026urls}.
+
+
+\textbf{A handle.} One \cw{@handle} signs a person in to the prompt, to Aesel, to rax and to the painting studio. The operating system keeps it on the boot partition.
+
+The handle is federated in two directions. Inward, \cw{aesthetic.computer} and \cw{sotce.net} keep separate sign-in tenants and share one namespace of handles. When an account on one tenant has no handle, the server looks for the same verified email on the sister tenant and answers with that person's handle. A reader who signs in at \cw{sotce.net} is the same \cw{@handle} at the prompt and in the chat.
+
+Outward, the handle is also a name on the AT Protocol, the network Bluesky runs on. AC runs its own personal data server at \cw{at.aesthetic.computer}. When an account verifies its email the server makes it a repository there, with a permanent identifier and a name of the form \cw{handle.at.aesthetic.computer}. A handle changed at the prompt is changed there too. On December~7 the server listed 4,203 repositories, more than there are handles, because an account gets one before it picks a name. Paintings, moods, KidLisp programs, pieces, tapes and news are copied into them as records, under nine schemas named \cw{computer.aesthetic.*}.
+
+Neither direction is finished. Nobody signs in through the AT Protocol yet: the identity is present and synced, and the front door is still the older sign-in. A March paper sets out four steps from here to there, the first being to accept an AT Protocol sign-in beside the present one~\citep{scudder2026identity}. What the shared handle does for the rooms that use it is the subject of Section~\ref{sec:rooms}.
+
+\textbf{A prompt.} The typed word is still how most things are reached. rax is under it. The chat is beside it. A booklet now lists 76 words to type, each tested in a browser: 65 did what the booklet says~\citep{scudder2026spells}.
+
+\textbf{A source.} One repository holds all of it, with one file at the root, \cw{SCORE.md}, that says how work in it is done.
+
+What they do not share is a runtime. That is the honest change from '26. The piece is still the unit I would hand a stranger. It is one of several units now.
+
+% ============ 7 ============
+\section{Who Came}
+\label{sec:evidence}
+
+\subsection{Standing totals}
+
+Table~\ref{tab:growth} gives the totals. Since March, 488 handles were registered, 1,607 paintings were saved and 3,175 KidLisp programs were stored. User-published pieces rose by 30, from 265 to 295. That last number is the one '26 cared most about, and it is the slowest.
+
+\subsection{Eleven weeks}
+
+The daily visit rollup starts on September~23, so I have eleven weeks and two whole months, not a year. Table~\ref{tab:sites} gives them by site.
+
+\begin{table}[t]
+\centering
+\begin{actable}{Y|R{0.12\linewidth}|R{0.12\linewidth}|R{0.12\linewidth}}
+\acth{Site} & \acth{Oct} & \acth{Nov} & \acth{All} \\ \hline
+\sitemark{aesthetic.computer}\hspace{0.25em}{\ttfamily\footnotesize aesthetic.computer} & 6,296 & 10,127 & 20,301 \\ \hline
+\sitemark{sotce.net}\hspace{0.25em}{\ttfamily\footnotesize sotce.net} & 1,904 & 1,561 & 3,992 \\ \hline
+\sitemark{nopaint.art}\hspace{0.25em}{\ttfamily\footnotesize nopaint.art} & 864 & 2,313 & 3,615 \\ \hline
+\sitemark{laklok.com}\hspace{0.25em}{\ttfamily\footnotesize laklok.com} & 610 & 1,509 & 2,561 \\ \hline
+\sitemark{whistlegraph.org}\hspace{0.25em}{\ttfamily\footnotesize whistlegraph.org} & 456 & 755 & 1,487 \\ \hline
+\sitemark{notepaint.art}\hspace{0.25em}{\ttfamily\footnotesize notepaint.art} & 357 & 260 & 623 \\ \hline
+\sitemark{oskiewar.com}\hspace{0.25em}{\ttfamily\footnotesize oskiewar.com} & 225 & 89 & 384 \\ \hline
+\sitemark{jas.life}\hspace{0.25em}{\ttfamily\footnotesize jas.life} & 78 & 238 & 375 \\ \hline
+\sitemark{papers.aesthetic.computer}\hspace{0.25em}{\ttfamily\scriptsize papers.aesthetic.computer} & 85 & 157 & 362 \\ \hline
+\sitemark{mime.ac}\hspace{0.25em}{\ttfamily\footnotesize mime.ac} & 122 & 110 & 255 \\ \hline
+\sitemark{aesel.app}\hspace{0.25em}{\ttfamily\footnotesize aesel.app} & 32 & 179 & 241 \\ \hline
+\sitemark{notepat.com}\hspace{0.25em}{\ttfamily\footnotesize notepat.com} & 15 & 108 & 135 \\ \hline
+ten smaller sites & 167 & 151 & 383 \\ \hline
+\held All twenty-two & \held 11,211 & \held 17,557 & \held 34,714
+\end{actable}
+\caption{Human page visits by site, from the network's own daily rollup. ``All'' is September~23 to December~6. A visit is a page view, not a person. Client sites served by the same machine are left out.}
+\label{tab:sites}
+\end{table}
+
+\textbf{It grew.} October took 11,211 human visits and November 17,557, a rise of 57\%. The week of September~28 took 2,070 and the week of November~23 took 4,970. Every one of the five largest sites but one rose from October to November; \cw{sotce.net} fell.
+
+The rest of this section uses the thirty days from November~7 to December~7, where the reports are most detailed. That window took 17,580 human visits.
+
+\textbf{More machines than people.} In that window automated visits outnumber human ones, 21,051 to 17,580. Of the automated page loads that ran the runtime, 13,755 of 20,111 were one company's crawler. Another 2,965 loads came from ordinary-looking browsers whose clocks did not match their countries: 2,592 of them were set to Shanghai time while arriving from Pakistan, Argentina, Brazil and elsewhere. A site that publishes a URL for every program is a good meal for a crawler.
+
+\textbf{The audience is Danish.} Of 11,138 human page loads, 5,908 came from Denmark and 3,024 from the United States. Danish is the most common browser language. The second most visited piece after the prompt is \cw{laer-klokken}, a chat room, with 2,382 landings, and 2,206 of those were signed in. The conversation has had its own address, \site{laklok.com}, since October~1, and it more than doubled from October to November.
+
+I did not plan this. '26 imagined people publishing programs. What a group of people in Denmark did was move in. They sign in every day, often on phones, and they talk. In the month, 131 handles were active and signed-in page loads outnumbered anonymous ones, 7,624 to 3,514. That is not what a creative coding site usually looks like. It looks like a small town.
+
+\textbf{rax is used by a few.} The world took 1,358 measured connections, 876 with any input. Those came from 31 guest profiles and 11 signed-in handles. It took about a third of November's commits and it has forty-two visitors I can count.
+
+\textbf{Search barely sends anyone.} Google sent 131 clicks to \cw{aesthetic.computer} in thirty days, on 3,495 impressions. Thirty-one were for the project's name. Thirteen were for one piece.
+
+\textbf{The phone app is alive.} AC for iOS had 40 active installs and 1,109 opens. Version 1.4 is in Apple's review queue for both iPhone and Mac, and that queue is the subject of its own paper~\citep{scudder2026ios}.
+
+\subsection{Rooms}
+\label{sec:rooms}
+
+Four rooms share the handle. The main chat at the prompt has 19,395 messages since 2024. The Danish room, \site{laklok.com}, has 40,611 since it opened in May 2025: twice as many, in a little over half the time. \site{sotce.net} keeps a room of its own beside the writing, and choir, an iPhone app for comments on culture, opened in October.
+
+I have closed the main chat for now. It is an experiment: to make room for the Danish room to grow, and to see how that community changes when it is the open room on the network. Its people already wander. In the thirty days to December~7, 48 of the 87 handles in it opened something outside the chat: the radio, a painting tool, \cw{notepat}, or a program another member published.
+
+\site{sotce.net} works the handle its own way. It is a network of its own, with its own sign-in and its own strategy for the federated handle, and its 27 signed-in readers in the month stayed in their room. A door from one host's room into another's is the next thing to build.
+
+Rooms are older than AC. In 2020 I ran a Discord for No Paint, the painting app that came before it, and it reached about 5,000 members during Covid. Two TikToks posted in June 2020 sent most of them, one with 2.9 million views and one with 1.0 million. That is the pattern I know: when a piece of software is ready for a general audience, a video about it brings one. From June to August 2026 a short project reposting archive reels on the Whistlegraph Instagram drew 24.8 million views across 83 reels. In 2027 I mean to point that audience at the software.
+
+\subsection{Money}
+
+The one recurring income on the network is \site{sotce.net}. On December~7 it had 119 paying subscribers. It is run with the writer Sotce, and its price and split are left out here. The rest is small, and I would sooner print it than leave it out.
+
+Sales of tokens on Tezos brought in 79.15~tez in the month, worth \$15.60, across 28 payments. Nobody bought Braincells by card, through Apple or with tez: every purchase channel reads zero. The Braincells that were spent came from staff grants, not from sales. By list price the month's spend was \$159 through Aesel, \$6 through the painting studio and \$4 through the prompt, and one handle, mine, accounts for most of it.
+
+So the model economy works as plumbing and has no customers. The March paper on who pays for creative tools found a median of eight years between a tool's creation and its first sustainable funding~\citep{scudder2026sustainability}. AC is in year five.
+
+% ============ 8 ============
+\section{How the Work Is Done}
+\label{sec:method}
+
+A year of this size was not typed by one person, and the repository says so (Section~\ref{sec:year}). What makes that workable is a set of plain documents at the root of the tree that agents read before they touch anything.
+
+\cw{SCORE.md} came first, in February. It says what the project is and how to work in it. \cw{HAND.md} followed in June and governs how code reads: leaves stay small, and the core libraries are an instrument that has to stay knowable. \cw{SCREEN.md} arrived in September and says where a piece may draw. \cw{STE.md}, in November, is a subset of Simplified Technical English for procedures.
+
+They are short: 169, 102, 52 and 132 lines. Their job is to make a hundred sessions behave like one author. They do not fully succeed. Two sessions still reach for the same file. The commit log has entries that exist only to undo an entry before them.
+
+The paper mill is part of the same method. The public index lists 92 papers. I write them because a claim that has to survive being written down for a stranger gets checked, and Section~\ref{sec:held} has an example: the licence file exists because a paper went looking for it.
+
+% ============ 9 ============
+\section{Limits and Privacy}
+\label{sec:limits}
+
+\textbf{Eleven weeks is not a year.} The visit rollup starts on September~23 and the detailed reports reach back about five weeks. Boot telemetry in the database goes back further; I did not query it for this draft. I cannot say whether the Danish room was this busy in June.
+
+\textbf{Visits are not people.} A visit is a page view and a boot is a page load. Someone who opens the chat forty times a day is forty boots. The 131 active handles is the nearest thing to a head count, and signing in is not proof of a human.
+
+\textbf{The instruments disagree.} The visit tracker and the boot telemetry count automated traffic differently and must not be added. The 30-day report itself failed on five sections the first time I ran it; I pulled those separately a minute later, so their windows differ from the rest by about two minutes.
+
+\textbf{The chat count is partial.} The chat total in Table~\ref{tab:growth} counts the main room only. The Danish room and the room on \cw{sotce.net} are stored separately; the endpoint has counted them since December~6, and Section~\ref{sec:rooms} uses those counts.
+
+\textbf{Some figures are remembered.} The Discord's 5,000 members is my recollection; I have not re-counted it for this paper. The TikTok and Instagram views come from the Whistlegraph post index and the Instagram API snapshot of September~2.
+
+\textbf{Some of this is private.} oskiewar's site, the mime products and choir are kept out of the public tree. I have described them only from public pages and from the tracked code beside them.
+
+\textbf{Commit counts flatter.} They measure activity. The oven shows how badly: a third of the year's commits were a machine saving its own output. Lines of code have the same fault.
+
+\textbf{What is not collected.} AC stores no age, gender or location for an account. Country and language here come from the request, in aggregate. This paper names no handle but mine and quotes no message.
+
+% ============ 10 ============
+\section{Conclusion}
+
+A year ago I wrote that \ac{} is a runtime. It was already more than that, and the year made the gap too wide to leave. It is a small network with a runtime at the centre: a handful of servers, one handle, one prompt, one repository, and around them an operating system, a piano, a world, a game, a harness and a shelf of records.
+
+The numbers say two things that pull against each other. The building got faster by a factor I did not expect and cannot fully credit to myself. The audience did not. It grew by a few hundred handles, and its liveliest corner is a chat room I did not design as the main event.
+
+I think the chat room is the finding. Everything else in this paper is something I made. That is something that happened. People came for a place to talk and stayed, and the pieces, the world and the instruments are now the rooms off that hall.
+
+The work for '27 is to make the two halves meet: to get the people who are already here into the things that were built this year, and to find out what they build when they get there.
+
+\bibliographystyle{plainnat}
+{\footnotesize\bibliography{references}}
+
+\end{document}

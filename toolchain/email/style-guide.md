@@ -13,6 +13,10 @@ append_signature_if_missing: true
   in the handle's per-character colours and links it to the AC profile; the
   plain-text part carries the bare handle
 - never type the sign-off into the body; the tool appends it
+- write the product name as Aesthetic.Computer, with the period, never
+  "Aesthetic Computer"; the company is Aesthetic, Inc. (in outreach copy
+  Sotce Net is Sotce.Net too). Leave someone else's subject line as they
+  wrote it when replying
 
 ## Overrides
 
