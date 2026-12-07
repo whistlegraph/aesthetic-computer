@@ -407,6 +407,7 @@ function describeSack(item) {
   }
   if (!get("files").hidden) text(get("files-title"), "heading");
   for (const row of rows.values()) {
+    const start = lines.length;
     line({ ...item(row.li.querySelector(".file-title"), "file"), playing: row.li.hasAttribute("data-active") });
     text(row.li.querySelector(".details"), "muted");
     line(...Array.from(row.actions.children, action));
@@ -414,6 +415,7 @@ function describeSack(item) {
       line({ ...item(seek, "seek", ""), fraction: +seek.max ? seek.valueAsNumber / Number(seek.max) : 0 });
       line(item(timing, "muted"), action(stop));
     }
+    lines[start][0].rowCount = lines.length - start;
   }
   if (!get("storage").hidden) {
     text(get("storage-title"), "heading"); text(get("storage").querySelector("p"), "muted");

@@ -30,11 +30,11 @@ export function boot({ params, dom }) {
   const code = /^[a-z0-9]{1,12}$/i.test(params[0] || "") ? params[0] : "";
   html`
     <link rel="stylesheet" href="/aesthetic.computer/sack/style.css">
+    <a class="sack-corner-link" href="/prompt">Return to AC prompt</a>
     <main id="sack" lang="en" data-native-controls tabindex="-1" data-code="${code}" aria-labelledby="sack-title">
       <div class="sack-wrap">
         <nav aria-label="Sack navigation">
           <a class="sack-brand" href="/sack">Sack</a>
-          <a href="/prompt">AC prompt</a>
         </nav>
         <header>
           <h1 id="sack-title" tabindex="-1">Sack</h1>

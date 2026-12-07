@@ -2,6 +2,16 @@ body:has(#sack), #content:has(#sack) { touch-action: auto; }
 #content:has(#sack) { z-index: 15; pointer-events: none; }
 body:has(#sack) :is(#llm-context, #software-keyboard-input-form) { display: none; }
 
+/* Keyboard access to the runtime's painted top-left label. Pointer gestures
+   pass through to the runtime, including its drag-to-share interaction. */
+.sack-corner-link {
+  position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none;
+  opacity: 0; padding: 4px 8px; font: 1rem monospace;
+}
+.sack-corner-link:focus-visible {
+  opacity: 1; color: CanvasText; background: Canvas; outline: 2px solid Highlight; outline-offset: -2px;
+}
+
 /* The AC framebuffer is the visible interface. Opacity keeps native elements
    in the accessibility tree and at their painted pointer and scroll targets. */
 #sack {

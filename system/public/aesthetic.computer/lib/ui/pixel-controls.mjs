@@ -29,10 +29,11 @@ function wrap(value, width, measure) {
 export function layoutPixelControls({ text, screen }, doc) {
   const width = Math.min(screen.width, doc.width);
   const pad = Math.max(8, Math.min(16, Math.floor(width / 18)));
-  const column = Math.max(1, Math.min(440, width - 2 * pad));
-  const left = Math.floor((width - column) / 2), right = left + column;
+  const left = pad, column = Math.max(1, width - 2 * pad);
   const scale = Math.max(1, Math.round(doc.em / 9));
-  const boxes = [];
+  const gap = 10;
+  const columns = Math.max(1, Math.floor((column + gap) / (260 * scale + gap)));
+  const cards = [], boxes = [];
   function measureBox(entry, availableWidth) {
     const { kind } = entry;
     const button = buttonKinds.has(kind), bar = kind === "seek" || kind === "meter";
@@ -49,17 +50,16 @@ export function layoutPixelControls({ text, screen }, doc) {
     const h = Math.max(interactive ? doc.target : 1, bar ? 6 : lines.length * lineH + (button ? 4 : 0));
     return { ...entry, w, h, lines, size, lineH, glyph, inset };
   }
-  function rowAt(entries, startY) {
+  function rowAt(entries, startY, left, width) {
     let x = left, y = startY, height = 0, start = boxes.length;
     const align = () => {
       for (let i = start; i < boxes.length; i++) boxes[i].y = y + Math.floor((height - boxes[i].h) / 2);
     };
     for (const entry of entries) {
-      const box = measureBox(entry, column);
-      if (x > left && x + box.w > right) {
+      const box = measureBox(entry, width);
+      if (x > left && x + box.w > left + width) {
         align(); x = left; y += height + 4; height = 0; start = boxes.length;
       }
-      if (entry.kind === "nav" && x > left && entry === entries.at(-1)) x = right - box.w;
       boxes.push({ ...box, x, y });
       x += box.w + 5; height = Math.max(height, box.h);
     }
@@ -67,30 +67,68 @@ export function layoutPixelControls({ text, screen }, doc) {
     return y + height;
   }
 
-  let y = pad;
-  for (let i = 0; i < doc.lines.length; i++) {
-    const row = doc.lines[i], first = row[0].kind;
-    if (first === "file" || first === "heading" || first === "title") y += first === "file" ? 6 : 9;
-    // A file's name and byte count share the row with its actions when both fit.
-    if (first === "file" && doc.lines[i + 1]?.[0].kind === "muted" && doc.lines[i + 2]?.every(e => buttonKinds.has(e.kind))) {
-      const actions = doc.lines[i + 2].map(e => measureBox(e, column));
-      const actionWidth = actions.reduce((w, box) => w + box.w, 0) + 5 * (actions.length - 1);
-      const nameWidth = column - actionWidth - 12;
-      if (nameWidth >= Math.max(110 * scale, column * 0.37)) {
-        const file = measureBox(row[0], nameWidth), details = measureBox(doc.lines[i + 1][0], nameWidth);
-        boxes.push({ ...file, x: left, y }, { ...details, x: left, y: y + file.h });
-        const height = Math.max(file.h + details.h, ...actions.map(box => box.h));
-        let x = right - actionWidth;
-        for (const box of actions) {
-          boxes.push({ ...box, x, y: y + Math.floor((height - box.h) / 2) });
-          x += box.w + 5;
-        }
-        y += height + 5; i += 2; continue;
+  function fileListItem(lines, y) {
+    const [name, detail, actions] = lines;
+    const buttons = actions.map(entry => measureBox(entry, column));
+    const actionWidth = buttons.reduce((w, box) => w + box.w, 0) + 5 * (buttons.length - 1);
+    const nameWidth = column - actionWidth - 12;
+    if (nameWidth >= Math.max(110 * scale, column * 0.37)) {
+      const file = measureBox(name[0], nameWidth), info = measureBox(detail[0], nameWidth);
+      boxes.push({ ...file, x: left, y }, { ...info, x: left, y: y + file.h });
+      const height = Math.max(file.h + info.h, ...buttons.map(box => box.h));
+      let x = left + column - actionWidth;
+      for (const box of buttons) {
+        boxes.push({ ...box, x, y: y + Math.floor((height - box.h) / 2) });
+        x += box.w + 5;
       }
+      y += height + 5;
+      lines = lines.slice(3);
     }
-    y = rowAt(row, y) + (first === "muted" ? 2 : 4);
+    for (const row of lines) y = rowAt(row, y, left, column) + (row[0].kind === "muted" ? 2 : 4);
+    return y;
   }
-  return { boxes, height: y + pad, left, column };
+
+  function fileGridRow(files, y) {
+    const inset = 8, span = (column + gap) / columns;
+    let actionsY = y;
+    const tiles = files.map(([name, detail], index) => {
+      const x = left + Math.floor(index * span);
+      const w = left + Math.floor((index + 1) * span) - gap - x;
+      const innerWidth = w - 2 * inset;
+      const detailsY = rowAt(name, y + inset, x + inset, innerWidth);
+      actionsY = Math.max(actionsY, rowAt(detail, detailsY, x + inset, innerWidth) + 5);
+      return { x, y, w, playing: name[0].playing };
+    });
+    let bottom = actionsY;
+    for (const [index, tile] of tiles.entries()) {
+      let nextY = actionsY;
+      for (const row of files[index].slice(2)) {
+        nextY = rowAt(row, nextY, tile.x + inset, tile.w - 2 * inset) + 4;
+      }
+      bottom = Math.max(bottom, nextY);
+    }
+    for (const tile of tiles) cards.push({ ...tile, h: bottom - y + inset - 4 });
+    return bottom + inset - 4 + gap;
+  }
+
+  let y = pad;
+  for (let i = 0; i < doc.lines.length;) {
+    const row = doc.lines[i], first = row[0];
+    if (first.kind === "file" && first.rowCount) {
+      const files = [];
+      while (files.length < columns && doc.lines[i]?.[0].rowCount) {
+        const count = doc.lines[i][0].rowCount;
+        files.push(doc.lines.slice(i, i + count));
+        i += count;
+      }
+      y = columns === 1 ? fileListItem(files[0], y + 6) : fileGridRow(files, y + 2);
+    } else {
+      if (first.kind === "heading" || first.kind === "title") y += 9;
+      y = rowAt(row, y, left, Math.min(column, 600 * scale)) + (first.kind === "muted" ? 2 : 4);
+      i++;
+    }
+  }
+  return { boxes, cards, height: y + pad, left, column };
 }
 
 export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, palette = pixelControlColors, topInset = 0) {
@@ -108,6 +146,12 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
   if (!system && palette.stripe) {
     ink(...palette.stripe).box(edge - 2, 0, 1, screen.height).box(edge + layout.column + 11, 0, 1, screen.height);
   }
+  for (const card of layout.cards) {
+    const y = topInset + card.y - view.scroll;
+    if (y + card.h < topInset || y >= screen.height) continue;
+    ink(...(system?.[1] || palette.rule)).box(card.x, y, card.w, card.h, "outline");
+    if (card.playing) ink(...(system?.[2] || colors.play)).box(card.x, y, 2, card.h);
+  }
   for (const box of layout.boxes) {
     const { x, w, h, kind, key, lines, size, lineH, glyph, inset } = box;
     const y = topInset + box.y - view.scroll;
@@ -115,7 +159,7 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
     const button = buttonKinds.has(kind);
     const accent = system?.[1] || colors[kind] || fg;
     let color = fg;
-    if (kind === "file") {
+    if (kind === "file" && !layout.cards.length) {
       ink(...(system?.[1] || palette.rule)).box(layout.left, y - 4, layout.column, 1);
       if (box.playing) ink(...(system?.[1] || colors.play)).box(x - 4, y, 2, h);
     }

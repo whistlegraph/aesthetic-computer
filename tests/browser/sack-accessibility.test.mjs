@@ -97,6 +97,29 @@ async function measureLargeSack(page) {
   await page.goto(new URL("/sack~large", page.url()).href, { waitUntil: "domcontentloaded" });
   await page.getByRole("link", { name: "Download Take 0256.wav" }).waitFor({ timeout: 45000 });
   const readyMs = Math.round(performance.now() - started);
+  const titles = page.locator(".file-title");
+  const second = page.getByRole("button", { name: "Play Take 0002.wav" });
+  await page.waitForFunction(() => {
+    const [a, b] = document.querySelectorAll(".file-title");
+    return a.offsetWidth > 0 && b.offsetLeft > a.offsetLeft && a.offsetTop === b.offsetTop;
+  });
+  const firstBox = await titles.first().boundingBox(), secondBox = await titles.nth(1).boundingBox();
+  assert.ok(firstBox.x < 80 && firstBox.x + firstBox.width < secondBox.x, "wide files start at the left and have a gutter");
+  await page.getByRole("link", { name: "Download Take 0001.wav" }).focus();
+  await page.keyboard.press("Tab");
+  assert.ok(await second.evaluate(n => n === document.activeElement), "Tab follows file order across columns");
+  await checkPaintedFocus(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.waitForFunction(() => {
+    const [a, b] = document.querySelectorAll(".file-title");
+    return a.offsetLeft === b.offsetLeft && b.offsetTop > a.offsetTop;
+  });
+  assert.ok(await second.evaluate(n => n === document.activeElement), "reflow preserves file focus");
+  await page.setViewportSize({ width: 1920, height: 960 });
+  await page.waitForFunction(() => {
+    const [a, b] = document.querySelectorAll(".file-title");
+    return b.offsetLeft > a.offsetLeft;
+  });
   const metrics = await page.evaluate(async () => {
     const root = document.querySelector("#sack");
     const frames = [], longTasks = [];
@@ -199,13 +222,14 @@ try {
       Boolean(window.acReleaseMeter) === (value === "1"), expected, { timeout: 6000 });
     assert.ok(await upload.evaluate(n => n === document.activeElement), "the runtime shortcut preserves native focus");
   }
+  assert.equal(await page.locator("#sack nav a[href='/prompt']").count(), 0);
   const headingHeight = await page.locator("h1").evaluate(n => n.offsetHeight);
   const zoomText = await page.addStyleTag({ content: ":root { font-size: 200% !important }" });
   await page.waitForFunction(before => document.querySelector("h1").offsetHeight >= 2 * before, headingHeight);
   await zoomText.evaluate(n => n.remove());
   await page.waitForFunction(before => document.querySelector("h1").offsetHeight === before, headingHeight);
   await audit(page, "owner");
-  const nav = ["Sack", "AC prompt", "@fixture", "Download ZIP", "Copy link"];
+  const nav = ["Sack", "@fixture", "Download ZIP", "Copy link"];
   const actions = ["Download Studio master.wav", "Remove Studio master.wav"];
   await checkTabOrder(page, [...nav, "Upload files", "Play Studio master.wav", ...actions, "Delete sack Studio masters"]);
   const play = page.getByRole("button", { name: "Play Studio master.wav" });
@@ -272,10 +296,17 @@ try {
   await page.getByRole("heading", { name: "Sack not found" }).waitFor();
   assert.match(await page.getByRole("alert").innerText(), /No such sack/);
   await audit(page, "missing sack");
-  await checkTabOrder(page, ["Sack", "AC prompt"]);
+  await checkTabOrder(page, ["Sack"]);
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await page.getByRole("link", { name: "Return to AC prompt" }).evaluate(n => n === document.activeElement));
+  await page.keyboard.press("Enter");
+  await page.waitForURL(url => url.pathname === "/prompt");
   if (process.argv.includes("--performance")) {
-    await page.setViewportSize({ width: 1100, height: 760 });
+    await page.setViewportSize({ width: 1920, height: 960 });
     await measureLargeSack(page);
+  } else {
+    await page.goto(base + "/sack~missing", { waitUntil: "domcontentloaded" });
+    await page.locator("#sack[data-ac-painted]").waitFor();
   }
   // Tap the actual AC corner label with a scrolled, native-control piece mounted.
   const corner = await page.locator("canvas[data-ac-visit-canvas]").evaluate(canvas => {
