@@ -9,6 +9,8 @@ import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera } from './skateboard.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
+import { sightFrame, heardBodies } from './sound-sight.mjs';
+import { padCommand, setPadColour } from './pad-colour.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
 import { pickupAvailable, platformTopRay, schemeScreenRow, schemeSwitchFor, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
@@ -37,7 +39,7 @@ import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
-import { reconcile, interpolate, tapeFrame, sampleBalloons } from './net.mjs';
+import { reconcile, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive } from './net.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { hopFoot, projectHop } from './hop-preview.mjs';
@@ -71,7 +73,7 @@ import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud } from './phones.mjs';
 import { ReleaseFollower } from './release-follow.mjs';
-import { createPairDesk, ff1Player, secondPlayer, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
+import { createPairDesk, ff1Player, secondPlayer, localSeat, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
 // was fetched before the room could start at all, about 0.4 s of the way in
@@ -989,6 +991,7 @@ const chat = new Prompt();
 const CHAT_MAX = 140, CHAT_SHOWN_MS = 14000;
 let chatLog = []; // { at, handle, name, colors, text }
 const SEAT_NOTICE_MS = 12000; let seatIdleAt = null, seatIdleForced = false; // 🪑 when the room last let this screen's idle seat go
+let seatActiveAt = null; // 🪑 the wall time of the last thing sent that the room counts as a hand on this seat (net.mjs SEAT_IDLE_MS): the FF1's countdown runs to the room's own moment (2026-12-06, @jeffrey: "it should follow the server idle rules")
 // 💬 partition-chat (partition-chat.mjs): in a partition with a chat, AC's room is heard in this buffer, and this page's own lines are said there too, as its own handle.
 const partChat = partitionChat({ token: () => (accountExpected() ? accountToken() : null),
   heard: (line) => { chatLog = [...chatLog, { at: performance.now(), handle: line.handle, name: line.name, colors: null, seat: -1, text: line.text.slice(0, CHAT_MAX) }].slice(-8); sfx.ringMove(8); } });
@@ -1087,6 +1090,12 @@ function joinFlight(now) {
   if (fade >= 1) flightStarted = null;
   return rise * (1 - fade);
 }
+// 🛬 A split screen starts as one thing (2026-12-06, @jeffrey: "when split screen starts can the animation / initialization be uniform / not like one then the other"): the view already there flies in again beside the new one, and both land on the new one's first picture (pair-desk.mjs `splitFlight`).
+function arrivalFlight(now) {
+  const own = joinFlight(now);
+  if (secondPlayer && (flightLanded !== null || (flightStarted === null && connection.lastSnapshot !== null))) splitLanded();
+  return Math.max(own, splitFlight());
+}
 let statsShown = false;
 const chartKey = 'ac:fps-hud';
 const debugLifetime = 60000;
@@ -1155,8 +1164,27 @@ let parked = false; // The client closed the room's socket itself (back on the c
 let stale = null, outageLook = (() => { try { const was = JSON.parse(sessionStorage.getItem('rax-look') || 'null'); return was && [was.yaw, was.pitch, was.at].every(Number.isFinite) ? was : null; } catch { return null; } })();
 function keepLook() {
   if (seat < 0 || !player) return;
-  outageLook = { room, yaw, pitch, at: Date.now() };
+  outageLook = { room, yaw, pitch, at: Date.now(), wrist: wristOut && !replay?.held ? { tab: wristTab, page: wristPage, x: wristCursor.x, y: wristCursor.y, zoom: wristMagnification, wheel: wheelZoom } : null };
   try { sessionStorage.setItem('rax-look', JSON.stringify(outageLook)); } catch {}
+}
+// ⌚ And the wrist with it (2026-12-06, @jeffrey: "if rax reboots when ur radio is on screen it should keep that view and mouse position etc"): up on its radio when the room went, it is up again for the body set down after, on the tab and page it was on, its pointer where it was on the face and its lens as close. (A tape being watched is not kept: the tape went with the room.) `outageLook.wrist`, kept with the look, so a release's reload has it too; a page going away mid-outage says where the pointer got to.
+function raiseKeptWrist(kept) {
+  if (!kept || wristXr || dock) return;
+  wristOut = true; wristEntry = null;
+  wristTab = ['radio', 'scores', 'history', ...(debugClock ? ['time'] : [])].includes(kept.tab) ? kept.tab : 'radio';
+  wristPage = Number.isInteger(kept.page) && kept.page >= 0 ? kept.page : 0;
+  if (wristTab === 'scores') askScores();
+  wristCursor = { x: clamp(Number(kept.x) || 0, -1, 1), y: clamp(Number(kept.y) || 0, -1, 1) }; wristCursorFor = true;
+  wristMagnification = clamp(Number(kept.zoom) || 1, 1, MAX_FOCUS_ZOOM); wheelZoom = clamp(Number(kept.wheel) || 0, 0, 1); readingLastFrame = true; // (focusStep: no new reading, so nothing to put back to 1)
+  skizzBackAt = performance.now();
+}
+addEventListener('pagehide', () => { if (outageLook) keepLook(); });
+// 📺 The wrist's own face loses its signal with the room (2026-12-06, @jeffrey: "ur radio screen should skizz out on connection / reload"; wrist.mjs wristSkizz, drawn by the view on the face's pixels): hardest as the socket goes and as the room answers again, a steady break-up between that grows with the quiet (`lost`, lostOf's), clean a second after the welcome.
+let skizzCutAt = -Infinity, skizzBackAt = -Infinity, skizzNow = 0;
+function skizzOf(now, lost) {
+  const burst = (at, ms) => Math.max(0, 1 - (now - at) / ms) ** 1.5;
+  const waking = !lost && outageLook?.wrist && Date.now() - outageLook.at < 8000; // (the room has answered and the body is not yet set down)
+  return Math.min(1, Math.max(lost > 0 ? .3 + .5 * lost : 0, waking ? .7 : 0, burst(skizzCutAt, 700), burst(skizzBackAt, 1000)));
 }
 let lastSeat = -1; // The seat held last time, for the next flight in.
 let cornerScale = 1, shownCornerScale = 1; // The curtain crosshair's breadth, which the room follows.
@@ -2343,6 +2371,7 @@ if (raxDebug) window.raxSfx = sfx; // (?debug: the sounds, for a test to stop th
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (raxDebug) window.raxSound = () => soundsHere; // (?debug: is this the window that sounds)
 if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
+if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
 if (query.has('debug'))
   window.raxDebug = () => ({
     gyro: gyro.status(),
@@ -2361,7 +2390,7 @@ if (query.has('debug'))
     floorAim,
     corrections: { ...corrections },
     wristBounds: view.wristBounds(), wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
-    simulationRate, hop, wristOpen: deckOut(), wristTab, wristPoint: wristCursor, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
+    simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
     focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
@@ -2376,6 +2405,7 @@ if (query.has('debug'))
     inside: (() => { const p = keyPanel(); return p ? { id: p.id, keys: [...pieceKeys.keys()], ink: p.pixels.reduce((sum, v, i) => (sum + v * ((i % 251) + 1)) % 1000003, 0) } : null; })(), // ⌨️ the piece that has the keyboard, the keys it holds, and a sum of its picture
     whirr: { ...whirr, gains: sfx.servos ? sfx.servos.map((s) => s.out.gain.value) : null }, // (the servos' rates asked for, and how loud each stands)
     eye: seat < 0 ? { x: freecam.x, y: freecam.y, z: freecam.z } : null,
+    myEye, lookers: [...drones.values()].filter((d) => performance.now() - d.at < 1500).map((d) => ({ id: d.id, name: d.name, room: d.room })), // (the drones drawn of others: test/ghost-drone-browser.mjs)
     notepatVoices: notepatScreen.voices,
     panels: panels.list.filter((p) => !p.hidden).map((p) => p.id),
     cursorAim, sight: freeSight(),
@@ -2740,21 +2770,26 @@ function connect(adopt = null) {
     }
     if (data.type === 'seat-idle') {
       seatIdleAt = performance.now(); // (said on its own plate at the foot of the screen: view.mjs seatNotice)
+      if (ff1Player) (tvWindow().raxSeatLetGo ??= {})[localSeat] = true; // (🪑 and its half of a split screen closes: pair-desk.mjs)
     }
     if (data.type === 'welcome' && stale) {
       // 🧊 The room is back: what was held of it goes. (Signing in again the page looks on for a moment first: from the eye the body had.)
       if (stale === room) {
         if (data.seat < 0 && seat >= 0 && player && !held) { freecam = { x: player.x, y: player.y, z: player.z, yaw, pitch }; eyeCarried = true; }
         objects = []; members = []; selfMember = null;
+        keepLook(); // (⌚ where the wrist's pointer got to while the room was gone)
         dropPicture();
+        if (data.seat >= 0) raiseKeptWrist(outageLook?.wrist); // ⌚ (seated at once: up already when the body is set down)
       }
-      stale = null;
+      stale = null; skizzBackAt = messageAt;
     }
     if (data.type === 'welcome' || data.type === 'role') {
       lastStamp = undefined;
       if (!appTold) { appTold = true; tellApp('boot:ready'); } // 🍎 in the room: the native app stops watching the load
       if (data.eye) {if (data.eye!==myEye) ownLostFans=0;myEye=data.eye;}
       const old = player;
+      if (data.seat < 0) seatActiveAt = null;
+      else if (data.type === 'welcome' || data.seat !== seat || seatActiveAt === null) seatActiveAt = Date.now(); // (🪑 a seat newly given starts its time afresh, as room.mjs `assign` has it)
       seat = data.seat;
       seatControlPending = false;
       if (seat >= 0) {
@@ -3342,7 +3377,7 @@ function connect(adopt = null) {
     logNet(`socket closed ${e.code}${e.reason ? ' ' + e.reason : ''}${e.wasClean ? '' : ' (not clean)'}`, { bad: true });
     // Rejoin as soon as the room answers. The release poll handles changed pages independently.
     watchHealth();
-    if (locked()) document.exitPointerLock();
+    if (locked() && !(snapshot && wristOut)) document.exitPointerLock(); // (⌚ reading the wrist, the mouse stays its pointer through the outage: let go, the lock's end would read as Escape and put it away)
     notice = e.reason || 'DISCONNECTED — CLICK TO REJOIN';
     heardRoom = null;
     prompt.busy = false;
@@ -3354,7 +3389,7 @@ function connect(adopt = null) {
     pending = [];
     // 🧊 The room as last seen stays up, and the body in it, for the breakdown to play over (`stale`).
     keepLook();
-    if (snapshot) { stale = room; return; }
+    if (snapshot) { stale = room; skizzCutAt = performance.now(); return; }
     objects = [];
     members = [];
     selfMember = null;
@@ -3552,6 +3587,8 @@ function goalGunCode() {
   return code ? `$${code}` : 'gun';
 }
 function submitPrompt(gesture = true) {
+  // 🎨 `pad blue`, `pad robot white`, `pad off`: the colour of the pad in this view's hand, said once and kept (pad-colour.mjs; 2026-12-06, @jeffrey: a pad does not say its own).
+  { const colour = controller.id ? padCommand(prompt.text) : null; if (colour) { setPadColour({ id: controller.id, index: controller.index }, colour.said); prompt.text = ''; sfx.ringPick(3); return true; } }
   if (ff1Player && prompt.text.trim().toLowerCase() === 'forget tv') {
     const grant = localStorage.getItem('rax:tv-grant');
     if (grant && ws?.readyState === WebSocket.OPEN && ['rax.ac', 'aesthetic.computer'].includes(new URL(ws.url).hostname)) {
@@ -5120,9 +5157,13 @@ async function saveReelTape(tape) {
 // 💬 RAX RADIO's DJ lines, as subtitles (server.mjs listenToCaptions): followed only while that station is heard, from the tower or the wrist, each line shown from when the audio it came beside plays.
 // 🇩🇰 r8Dio's talk comes the same way, in English (server.mjs translateSlice), about twelve seconds behind the voice.
 const captionedStations = { ac: 'rax-radio', r8dio: 'r8dio' };
-let captionSource = null, captionCues = [], captionFor = null;
+// They are followed only while the radio face can be read: the wrist raised on its radio tab and the idle camera not filming (2026-12-06, @jeffrey: "pause the
+// caption rendering when screen is not readable"), and for eight seconds after, so a glance away does not start them over. r8Dio is translated only while followed.
+let captionSource = null, captionCues = [], captionFor = null, captionReadAt = -Infinity, idleFilming = false;
 function tendCaptions() {
-  const heard = captionedStations[radioPreview(sfx.radios, radioChannel, towerChannel)?.channel?.id] || null;
+  const now = performance.now();
+  if (deckOut() && wristTab === 'radio' && !idleFilming) captionReadAt = now;
+  const heard = now - captionReadAt < 8000 ? captionedStations[radioPreview(sfx.radios, radioChannel, towerChannel)?.channel?.id] || null : null;
   if (heard !== captionFor && captionSource) {
     captionSource.close();
     captionSource = null;
@@ -5579,7 +5620,8 @@ const keepDrone = (on) => { droneWanted = on; try { on ? localStorage.setItem('r
 let localIdleBody = false;
 if (ff1Player && !secondPlayer) {
   window.addEventListener('rax-local-idle', () => {
-    if (seat >= 0) { localIdleBody = true; send({type:'take-drone'}); }
+    localIdleBody = true; // (🪑 the room has let the seat go by now, or does as this is heard: A takes the body again either way)
+    if (seat >= 0) send({type:'take-drone'});
   });
   window.addEventListener('rax-local-return', () => {
     if (localIdleBody) { localIdleBody = false; takeBody(); }
@@ -5821,7 +5863,7 @@ function applyPrediction() {
     fastKickHeld = false;
 
   }
-  predictedTrampoline = data.trampoline ? new Trampoline(data.trampoline, trampolineGeometry(data.stageScheme)) : null;
+  predictedTrampoline = data.trampoline ? new Trampoline(data.trampoline, trampolineGeometry(data.stageScheme, BARE_STAGE)) : null;
   const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
@@ -5841,6 +5883,7 @@ function applyPrediction() {
   const woke = changedLife && !carried && lastBody?.room === room && Math.hypot(own.x - lastBody.x, own.z - lastBody.z) < 1.5;
   const back = changedLife && !carried && outageLook?.room === room && Date.now() - outageLook.at < 10 * 60000 ? outageLook : null; // 🧊 (set down again after an outage, wherever the room puts it: looking where it looked)
   if (changedLife && outageLook) { outageLook = null; try { sessionStorage.removeItem('rax-look'); } catch {} }
+  if (back?.wrist && own.alive && !own.bike) raiseKeptWrist(back.wrist); // ⌚ (and its wrist up as it was)
   if (changedLife && own.skyEntry) {
     if (lockOn) selectTarget(null);
     yaw = own.yaw;
@@ -6034,7 +6077,7 @@ function step(now, xr) {
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!(focusObject?.panel || focusObject?.screen), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
     item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike,
-    cameraStick: gamepad.zoomHeld && bodyCameraControls(), fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
+    cameraStick: false, fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
     vehicle: vehicleAction(), signedIn: !!selfMember?.handle, canTake: !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
   const heldPadControls = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D^', 'Dv', 'D<', 'D>']
@@ -6045,7 +6088,9 @@ function step(now, xr) {
   if (seatControlPending && seat >= 0 && now - lastSeatReport >= 1000 && send({type:'seat-active'})) {
     seatControlPending = false;
     lastSeatReport = now;
+    seatActiveAt = Date.now();
   }
+  if (ff1Player) (tvWindow().raxSeatActive ??= {})[localSeat] = seat >= 0 ? seatActiveAt : null;
   // 🔀 With the wrist up (LB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
   if (deckOut() && !xr) { const { fwd, right, lookX, lookY } = gamepad; Object.assign(gamepad, { fwd: -(lookY || 0), right: lookX || 0, lookX: right || 0, lookY: -(fwd || 0) }); }
   holdMeter = null; holdBusy = false; throwHint = null;
@@ -6167,7 +6212,9 @@ function step(now, xr) {
     else { view.density?.(step); sfx.shutter?.(step); }
   }
   // VIEW (back) fills the screen with the room, and gives it back.
-  if (gamepad.swap) fullScreen();
+  // 📏 View tapped behind a body steps the camera's distance (2026-12-06: L3 was that, and is the jump now); anywhere else it fills the screen, as it did.
+  if (gamepad.swap && seat >= 0 && third && player?.alive && !dock && !wristControls() && !typing()) { boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0]; keepBoom(); }
+  else if (gamepad.swap) fullScreen();
   // 🧰 Start and Select held together show and hide the debugging layer, as ` does (the right stick alone is nothing: controller.mjs): the frame meter, where you stand in metres, the hitboxes (hitboxes.mjs), and the fences on the lines between rooms.
   if (debugStep < 0) debugLabel = statsShown ? 'hide debug' : 'show debug';
   // 🖥️ A + B + X + Y held is full screen (controller.mjs), on the same meter and clicks.
@@ -6478,7 +6525,7 @@ function step(now, xr) {
     gamepad.prompt = false;
   }
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
-  const cameraStick = gamepad.zoomHeld && bodyCameraControls() && !screenHasControls;
+  const cameraStick = false; // (🦘 the left stick held in no longer moves the camera: 2026-12-06, @jeffrey: "we need to remove L3 as camera distance function now too". It is the jump. The wheel, a pinch and Y are the camera's.)
   if (!prompt.open) {
     const dragScale = touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25;
     yaw = (yaw - pad.dx * dragScale + 360) % 360;
@@ -6536,10 +6583,6 @@ function step(now, xr) {
       if (!player?.trampolineBeat) sfx.jump();
     }
     if (gamepad.zoomRelease && (now - l3DownAt >= 500 || !bodyCameraControls() || screenHasControls)) {
-      if (bodyCameraControls() && !screenHasControls && third && !boomSticked) {
-        boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0];
-        keepBoom();
-      }
       boomSticked = false;
     }
   }
@@ -7050,6 +7093,7 @@ function step(now, xr) {
     for (let i = 0; i < due.length; i += 12) {
       const part = due.slice(i, i + 12);
       if (!send({ type: 'input', commands: part })) break;
+      if (part.some(c => commandActive(wireCommand(c)))) seatActiveAt = Date.now();
       sentSeq = part.at(-1).seq;
     }
   }
@@ -7239,6 +7283,8 @@ function step(now, xr) {
   const displayed = presentation.sample(debt / DT, elapsed);
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
+  // 👂 A drone with its lens held sees where the sounds are (sound-sight.mjs): asked for here, before each sound below is set, so each can say its place.
+  if (sightFrame(seat < 0 && connected && sheetOpen && focusZoom > 1.05 && !dock && !replay, i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || null; })) heardBodies(snapshot?.players, seat);
   // 🛹 Every ridden skateboard in the room rolls on its four wheels where it is (skate-sfx.mjs); your own as predicted.
   if (connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut()) {
     const riders = snapshot?.players || [];
@@ -7457,6 +7503,7 @@ function step(now, xr) {
   filmPlayers = shownPlayers;
   filmRide = rideNow;
   const idleShot = seat >= 0 ? idlePlayerCamera(now, displayed || player) : (idleEntry = null);
+  idleFilming = !!idleShot;
   const droneTour = seat < 0 && touring && sheetOpen && !film && !held;
   const fadeStep = Math.min(0.1, elapsed) / (droneTour ? 4 : 0.85);
   droneIdleWeight = droneTour ? Math.min(1, droneIdleWeight + fadeStep) : Math.max(0, droneIdleWeight - fadeStep);
@@ -7482,7 +7529,7 @@ function step(now, xr) {
     startWarp(null, true);
   }
   const warpStrength = stepWarp(now);
-  const flight = Math.max(joinFlight(now), now >= timeWarpAt && now < timeWarpAt + 400 ? 0.3 * Math.sin(Math.PI * (now - timeWarpAt) / 400) : 0);
+  const flight = Math.max(arrivalFlight(now), now >= timeWarpAt && now < timeWarpAt + 400 ? 0.3 * Math.sin(Math.PI * (now - timeWarpAt) / 400) : 0);
   const body = held || (seat >= 0 ? player : null);
   const here = body ? displayed || body : freecam;
   const roomCube = cubeFromKey(room);
@@ -7505,6 +7552,7 @@ function step(now, xr) {
   matSoundPhase=soundMat(matSoundPhase, contact, seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampolineBeat : null, sfx);
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   view.render({
+    frameAt: now,
     fullscreenInsets, matPhase,
     reveal: deathView?.reveal || null, deathRise: deathShow && showPhase(deathShow, now) === 'watch' ? { left: riseLeft(deathShow, now), of: SHOW.watch } : null, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
     filmSample: sample,
@@ -7529,6 +7577,7 @@ function step(now, xr) {
     courtyard: sky,
     drones: shownDrones,
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
+    onDevice: (out) => sfx.device(out), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
@@ -7587,7 +7636,7 @@ function step(now, xr) {
     controller: controller.id,
     padLayout: controller.layout,
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
-    padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
+    padSaid: controller.id ? { battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
     agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
@@ -7747,7 +7796,7 @@ function step(now, xr) {
     connected: !down, // connecting counts; a dead or long-silent socket shows the log
     offline: sheetOpen && down,
     decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
-    silence: lostOf(now),
+    silence: lostOf(now), wristSkizz: (skizzNow = skizzOf(now, lostOf(now))), wristHeld: wristOut && down && stale === room && sheetOpen && sheetShown && !xr && !film && !idleShot, // (⌚ `bare` hides the wrist with the panels; not one that was up when the room went)
     asleep,
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
@@ -7793,6 +7842,7 @@ function step(now, xr) {
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   });
+  if (raxDebug && window.raxCamLog) { const e = view.aimOrigin(), f = view.aimForward(); window.raxCamLog.push([now, displayed?.x, displayed?.y, displayed?.z, e?.x, e?.y, e?.z, f?.x, f?.y, f?.z, corrections.count, performance.now()]); } // (?debug: the body drawn and the camera's eye, frame by frame: test/camera-smooth-browser.mjs)
   if (!holdBusy) holdStep = -1;
   if (sample) {
     const eye = view.aimOrigin(), ray = view.aimForward();

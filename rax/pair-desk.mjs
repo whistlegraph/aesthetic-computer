@@ -1,4 +1,5 @@
 import { Controller, padName } from './controller.mjs';
+import { seatIdleSeconds } from './net.mjs';
 
 // 📱 The tab's side of a pairing (pairing.mjs): while it looks on with nobody
 // signed in it keeps one live code from its socket, asked for again before
@@ -75,14 +76,16 @@ function activePads(pads, now) {
     if (axes.some(v => Math.abs(v) > .20) || p.buttons.some(b => b.pressed || b.value > .25)) state.at = now;
   }
   let active = present.filter(p => !padActivity.get(p.index).idle).length;
+  // 🪑 A view is let go by the room's rule, not one kept here (2026-12-06, @jeffrey: "the 'move your stick to stay' is weird / it should follow the server idle rules"). Each view says when it last sent the room a sign of a hand (client.mjs `seatActiveAt`), and the seconds shown count to the room's own moment (net.mjs `seatIdleSeconds`); a view with no body has no countdown, as the room has no rule for it. The half closes when the room says the seat is gone ('seat-idle'), and A opens it again. (Before: thirty seconds of a still pad, counted here, with two pads up; the room knew nothing of it and kept its own three minutes.)
+  const wall = Date.now();
   // Keep the most recently used view if both pads have been put down.
   for (const p of present.slice().sort((a,b) => padActivity.get(a.index).at - padActivity.get(b.index).at || slots.indexOf(b.index) - slots.indexOf(a.index))) {
     const state = padActivity.get(p.index), seat = slots.indexOf(p.index);
     if (seat < 0 || state.idle) continue;
-    if (active < 2) state.at = now;
-    const left = Math.ceil((state.at + 30000 - now) / 1000);
-    warnings[seat] = left <= 10 && left > 0 ? left : 0;
-    if (left <= 0 && active > 1) { state.idle = true; active--; }
+    warnings[seat] = seatIdleSeconds(window.raxSeatActive?.[seat], wall);
+    if (!window.raxSeatLetGo?.[seat]) continue;
+    window.raxSeatLetGo[seat] = false;
+    if (active > 1) { state.idle = true; active--; }
   }
   return present.filter(p => !padActivity.get(p.index).idle).map(p => p.index);
 }
@@ -92,6 +95,20 @@ if (ff1Player && !secondPlayer) {
   } catch {}
 }
 export const tvWindow = () => secondPlayer ? window.parent : window;
+// 🛬 A split screen starts as one thing (2026-12-06, @jeffrey: "when split screen starts can the animation / initialization be uniform / not like one then the other"). The view already there used to carry on, half as wide, while the new one flew in beside it. Now every view flies from the moment the new half is made (`updateSplit`), holds until the new one has its first picture of the room (client.mjs `arrivalFlight` says so here), and all land together on one clock: the wall's, since each frame's own starts when it loads.
+const SPLIT_HOLD_MS = 6000; // (a new half that never lands does not keep the others flying)
+const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+export function splitFlightAt(arrival, wall) {
+  if (!arrival) return 0;
+  const rise = smooth((wall - arrival.at) / 230);
+  if (!arrival.landed && wall - arrival.at < SPLIT_HOLD_MS) return rise;
+  return rise * (1 - smooth((wall - Math.max(arrival.landed || arrival.at + SPLIT_HOLD_MS, arrival.at + 230)) / 420));
+}
+export const splitFlight = () => ff1Player ? splitFlightAt(tvWindow().raxSplitArrival, Date.now()) : 0;
+export function splitLanded() {
+  const arrival = tvWindow().raxSplitArrival;
+  if (arrival && !arrival.landed && arrival.seat === localSeat) arrival.landed = Date.now();
+}
 export const splitActive = () => secondPlayer || frames.some(Boolean);
 export function splitSeats() {
   if (!ff1Player || (tvWindow().raxLocalSlots?.length || 0) < 2) return null;
@@ -133,6 +150,8 @@ export function updateSplit(pads, room, now = performance.now()) {
     if (was[s] !== slots[s]) {
       if (window.raxHudSeats) window.raxHudSeats[s] = null;
       if (window.raxIdleSeconds) window.raxIdleSeconds[s] = 0;
+      if (window.raxSeatActive) window.raxSeatActive[s] = null;
+      if (window.raxSeatLetGo) window.raxSeatLetGo[s] = false;
       const idle = !!padActivity.get(was[s])?.idle;
       if (s === 0 && idle) window.dispatchEvent(new Event('rax-local-idle'));
       if (s === 0 && slots[s] !== null) window.dispatchEvent(new Event('rax-local-return'));
@@ -155,6 +174,7 @@ export function updateSplit(pads, room, now = performance.now()) {
       const url = new URL(location.href); url.searchParams.delete('embed');
       if (room) url.pathname = url.pathname.replace(/(?:~[^/]*)?$/, '~' + encodeURIComponent(room));
       frame.src = url.href; document.body.append(frame);
+      window.raxSplitArrival = { seat: s, at: Date.now(), landed: 0 }; // 🛬 (every view flies in with it: `splitFlight`)
     }
     if (frame) frame.dataset.raxSecondPad = String(slots[s]);
     const el = frame || document.getElementById('game'), pos = shown.indexOf(s);

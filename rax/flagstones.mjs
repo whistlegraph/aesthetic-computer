@@ -140,3 +140,36 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone = 0
   }
   return triangles;
 }
+
+// 🤸 The same stones with a round hole cut in them (the bowl's sunk mat, trampoline.mjs BOWL_TRAMPOLINE): what of each triangle is outside the circle (x, z, r), its colours and its texture carried across the cut. The circle is `sides` straight cuts, as the mat's pad is drawn.
+export function holed(triangles, x, z, r, sides = 40) {
+  const cuts = Array.from({ length: sides }, (_, i) => { const a = (i + .5) * 2 * Math.PI / sides; return [Math.sin(a), Math.cos(a), r * Math.cos(Math.PI / sides)]; });
+  const mix = (p, q, t) => p.map((v, i) => v + (q[i] - v) * t);
+  // (a corner here is [x, y, z, r, g, b, u, v]; `keep` is the side of the cut kept, 1 outside it)
+  const split = (poly, [nx, nz, d], keep) => {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const dp = keep * ((p[0] - x) * nx + (p[2] - z) * nz - d), dq = keep * ((q[0] - x) * nx + (q[2] - z) * nz - d);
+      if (dp >= 0) out.push(p);
+      if ((dp < 0) !== (dq < 0)) out.push(mix(p, q, dp / (dp - dq)));
+    }
+    return out;
+  };
+  const made = [];
+  for (const stone of triangles) {
+    const [a, b, c, colors, uv] = stone;
+    if ([a, b, c].every((p) => Math.hypot(p[0] - x, p[2] - z) >= r + 3)) { made.push(stone); continue; } // (far from the hole)
+    let rest = [a, b, c].map((p, i) => [...p, colors[i] >> 16 & 255, colors[i] >> 8 & 255, colors[i] & 255, ...uv[i]]);
+    for (const cut of cuts) {
+      const outside = split(rest, cut, 1);
+      for (let i = 2; i < outside.length; i++) {
+        const fan = [outside[0], outside[i - 1], outside[i]];
+        made.push([...fan.map((p) => p.slice(0, 3)), fan.map((p) => Math.round(p[3]) << 16 | Math.round(p[4]) << 8 | Math.round(p[5])), fan.map((p) => p.slice(6))]);
+      }
+      rest = split(rest, cut, -1);
+      if (rest.length < 3) break;
+    }
+  }
+  return made;
+}

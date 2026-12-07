@@ -15,6 +15,7 @@ const note = (step, root = 392) =>
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
 import { PHONES } from './phones.mjs';
+import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
 
 // MenuBandAmbientAir puts Deep at 0.15 and Warm at 0.45 on its logarithmic cutoff dial.
@@ -1002,6 +1003,7 @@ export class Sfx {
         existing.volume = volume;
       }
       existing.pan.setPosition(at.x, at.y, at.z);
+      if (sightOpen()) heard('radio:' + speaker, 'radio', at, existing.playing ? .5 + .5 * volume : .2, { word: channel.label ? 'radio ' + channel.label : '', can: true }); // 👂
       return;
     }
     this.radioRetry ||= new Map();
@@ -1013,7 +1015,7 @@ export class Sfx {
     // Duplicate mono broadcasts into L/R while retaining native stereo for the wrist scope.
     level.channelCount = 2; level.channelCountMode = 'explicit';
     level.gain.value = gain;
-    pan.connect(this.pulseMusic);
+    pan.connect(sightBus(a, 'radio:' + speaker, this.pulseMusic)); // 👂 (its own gain: sound-sight.mjs)
     const radio = { channel, pan, level, volume, abort: new AbortController(), sources: new Set(), playing: false };
     if (speaker === 'wrist') this.wire(radio); // 🎧 (to the watch, or with headphones on straight to the ears)
     else level.connect(pan);
@@ -1051,6 +1053,7 @@ export class Sfx {
     const a = this.audio;
     if (!at) return this.output;
     if (!validPoint(at)) return (this.silent ||= a.createGain());
+    if (sightOpen()) heard(null, 'sound', at, .6); // 👂 (every one-shot with a place comes through here)
     if (!a.createPanner) return this.output;
     // A source inside the listener has no binaural direction.
     const L = a.listener, lx = L.positionX ? L.positionX.value : NaN, ly = L.positionY ? L.positionY.value : NaN, lz = L.positionZ ? L.positionZ.value : NaN;
@@ -1108,6 +1111,20 @@ export class Sfx {
   sleeve(lowering = false) {
     this.noise(0.14, { from: lowering ? 1300 : 560, to: lowering ? 460 : 1500, volume: 0.016 });
     this.noise(0.09, { at: 0.07, from: 900, to: 380, volume: 0.009 });
+  }
+  // 🛸 The wrist's screen leaving the forearm to be the camera, and coming back on to it (device.mjs; 2026-12-06, @jeffrey: "going into third person releases the drone"): small rotors spun up; spun down, and a click as it seats. (Every number here is a constant but the tape's speed, which is looked at first.)
+  device(out = true) {
+    const slow = this.rate || 1;
+    if (!(Number.isFinite(slow) && slow > 0)) return;
+    if (out) {
+      this.voice(240, 0.26, { type: 'sawtooth', slide: 2.6, volume: 0.011 });
+      this.noise(0.24, { from: 700, to: 3200, volume: 0.012 });
+    } else {
+      this.voice(620, 0.24, { type: 'sawtooth', slide: 0.4, volume: 0.01 });
+      this.noise(0.2, { from: 2800, to: 600, volume: 0.01 });
+      this.voice(1900, 0.03, { type: 'square', at: 0.3, slide: 0.6, volume: 0.012 });
+      this.noise(0.018, { at: 0.3, from: 3600, to: 1400, volume: 0.028 });
+    }
   }
   noise(duration, { volume = 0.03, at = 0, from = 1800, to = 300, place = null } = {}) {
     if (!this.ready) return;
@@ -1557,6 +1574,7 @@ export class Sfx {
   // (`dyn`: how this page's own trigger was pulled, { speed, press }: the report's attack, level and tail go by it. smash-sfx.mjs shot.)
   shot(arp = null, scatter = false, at = null, dyn = null, rail = false) {
     this.duckEnvironment();
+    if (sightOpen()) heard(null, 'shot', at, 1); // 👂
     const soft = dyn ? 0.45 + 0.55 * Math.max(0, Math.min(1, dyn.speed ?? 1)) : 1; // (the chip note over it is quieter for a slow pull too)
     // ⚡ The railgun's own (2026-12-03, @jeffrey: "has custom sound effect"): a hard electric crack, a square zap falling an octave and more, the coil's body under it,
     // a low thump in the chest, and a thin high ring that hangs in the air after the beam is gone.
@@ -1965,7 +1983,10 @@ export class SpatialTones {
         this.voices.set(s.key, v);
       }
       // Square and saw are loud for their amplitude; even them out.
-      const level = hold(s.gain(time, beat), [0, 4]) * (s.wave === 'sine' || s.wave === 'triangle' ? 0.25 : 0.1);
+      // 👂 (A held tone has its gain here: the aimed-at one up, the rest down. A looking drone's rotor tone is the drone itself, marked once.)
+      const sightId = s.key.replace(/^rotor:/, 'eye:'), raw = hold(s.gain(time, beat), [0, 4]);
+      if (sightOpen()) heard(sightId, s.key.startsWith('rotor:') ? 'drone' : 'enemy', s, Math.min(1, raw / 2), { word: s.kind && s.kind !== 'head' ? String(s.kind).replace(/-/g, ' ') : '', can: true });
+      const level = raw * sightMix(sightId) * (s.wave === 'sine' || s.wave === 'triangle' ? 0.25 : 0.1);
       // Short time constants so strikes and steps land crisply on the beat.
       glide(v.gain.gain, level, 0.008, 0.0005);
       glide(v.osc.frequency, hold(s.frequency(time, beat), [20, 4000], 220), 0.004, 0.25);

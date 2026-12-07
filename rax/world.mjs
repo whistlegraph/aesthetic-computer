@@ -2,7 +2,7 @@ import { TRAINING } from './drone-training.mjs';
 import { flippingGun, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
-import { TOWER_TRAMPOLINE, trampolineContact } from './trampoline.mjs';
+import { TOWER_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
@@ -625,7 +625,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     fixed = fixed.filter((b) => !b.slab && (!b.walk ||
       (b.xMax >= player.x - reach && b.xMin <= player.x + reach && b.zMax >= player.z - reach && b.zMin <= player.z + reach)));
   }
-  const roofAt = p => slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
+  // 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): to a body on foot the floor under it is a pit, so the cloth is what the feet meet. A wheel, a bike and a body dropped in from the sky find the court's own floor there.
+  const pit = trampoline?.geometry.pit && !player.skyEntry ? trampoline.geometry : null;
+  const inPit = p => !!pit && !riding && Math.hypot(p.x - pit.x, p.z - pit.z) < pit.half;
+  const roofAt = p => inPit(p) ? -pit.pit : slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
   const groundAt = p => poolRoom ? POOL.bottom : slab && !onSlab(slab, p.x, p.z) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
   const boxes = objectBoxes(objects, time),
@@ -724,7 +727,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   let dome = null;
   if (player.onGround) for (const b of hung) { const top = topOf(b, player.x, player.z); if (top !== null && Math.abs(feet - top) < 0.06) dome = top; }
   const floorHere = groundAt(player);
-  const grounded = player.onGround && (!!player.trampoline || (feet < floorHere + .02 && (!slab?.round || feet >= slab.yMin)) || !!support || dome !== null);
+  // (🤸 a body put down on the sunk mat, arriving in the middle, stands on its cloth before the cloth has met it)
+  const onMat = inPit(player) && Math.abs(feet - trampolineHeight(trampoline, player.x, player.z)) < .015;
+  const grounded = player.onGround && (!!player.trampoline || onMat || (feet < floorHere + .02 && (!slab?.round || feet >= slab.yMin)) || !!support || dome !== null);
   const step = (grounded || afloat) && !(cmd.buttons & 1) ? 0.32 : 0.001;
   const sitting = !player.prone && !player.layout && !flat && !afloat && grounded && !(cmd.buttons & 1) &&
     !cmd.fwd && !cmd.right && (player.sitting || (cmd.sit && (cmd.buttons & 2)));
@@ -768,7 +773,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (sitting) next.sitting = true;
   else if (next.sitting) delete next.sitting;
   if (next.climbYaw !== undefined) delete next.climbYaw;
-  if (slab?.shaftInset && !grounded && !flat && !afloat)
+  if (slab?.shaftInset && !grounded && !flat && !afloat && !inPit(player)) // (🤸 feet under the court in the mat's pit are not beside the tower's wall)
     climbFacade(slab, player, next, cmd, feet);
   if (STEP_GRIP && !afloat) next.stride = strode(player, next);
   if (player.shut > 0) next.shut = player.shut - 1;
@@ -789,7 +794,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const nextFeet = next.y - eyeHeightOf(next);
   let floor = groundAt(next);
   // (Off a platform's edge the top is ground only to a body that was above it: one fallen past is not lifted back.)
-  if (slab && (slab.round || floor === 0) && feet < -0.32) floor = ABYSS;
+  if (slab && (slab.round || floor === 0) && feet < -0.32 && !inPit(next)) floor = ABYSS;
   for (const b of boxes) {
     if (!under(b, next)) continue;
     if (b.yMax <= feet + step && (nextFeet <= b.yMax || (grounded && nextFeet <= b.yMax + step)))
@@ -849,7 +854,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.y = player.y + (player.vy - CFG.gravity * DT) * DT;
     next.vy = player.vy - CFG.gravity * DT; next.onGround = false;
   }
-  if (trampoline && !wheel) trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT, Math.round(time*HZ));
+  if (trampoline && !wheel && !(player.skyEntry && trampoline.geometry.flush)) trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT, Math.round(time*HZ));
   if (next.skyEntry && next.onGround) delete next.skyEntry;
   if (footwork && !grounded && next.onGround && !next.trampoline && !poolRoom && !player.skyEntry && !player.balloon) {
     const mph = Math.max(0, -player.vy + cfg.gravity * DT) * 2.236936292;

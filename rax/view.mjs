@@ -1,4 +1,5 @@
 import {drawDrone} from "./spectator-models.mjs";
+import { DEVICE, deviceTarget, deviceStep, deviceCamera, deviceFlight, drawDeviceRotors } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -10,7 +11,7 @@ import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-mod
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
-import { flagstones } from './flagstones.mjs';
+import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -21,8 +22,8 @@ import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
-import { TRAMPOLINE, trampolineGeometry } from './trampoline.mjs';
-import { drawTrampoline, towerTrampolineMat, trampolineShadow } from './trampoline-props.mjs';
+import { TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry } from './trampoline.mjs';
+import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, trampolineShadow } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
@@ -124,9 +125,8 @@ export const LEGEND = {
     '[LS] move / [RS] look',
     '[A] jump / armed [LT] zoom',
     'empty: [RT] punch',
-    '[L3] sprint / [Y] ride or camera',
-    'behind: [L3] distance',
-    'hold [L3]: [RS] zoom / orbit',
+    '[A] or [L3] jump / [Y] ride or camera',
+    'behind: [VIEW] distance',
     'zoom in: eye, then gun sights',
     'hold [Y] drone',
     '[RT] use / hold [X] drop',
@@ -364,13 +364,15 @@ import {
   drawSpans,
   smallSpanWidth,
 } from './highlight.mjs';
-import { PROFILES, padName, readGamepads, padTransport } from './controller.mjs';
+import { PROFILES, padName, readGamepads, padLabel, PAD_LOW } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
+import { sightOpen, sightMarks } from './sound-sight.mjs';
+import { padColour, tintArt, markInk } from './pad-colour.mjs';
 import { countdownPixels } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
-import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
@@ -952,7 +954,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const rim = (k,r=W) => [Math.sin(k*2*Math.PI/sides)*r,Math.cos(k*2*Math.PI/sides)*r];
       // 🪨 The bare roof's floor: flagstones, a Voronoi cell each, no two alike and no gap between (flagstones.mjs; 2026-12-05, @jeffrey: "can we make the floor not marble … more plain … panels … voronoi style … no gap … no regularity so its like a stone wall").
       if (disc && BARE_STAGE) {
-        for (const [a, b, c, colors, uv] of flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT })) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
+        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT });
+        // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
+        for (const [a, b, c, colors, uv] of bowl ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
       }
       else if (disc) {
@@ -1544,6 +1548,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const wristSlab = model(({ box }) => box(0, 0, 0.022, WRIST.w + 0.014, WRIST.h + 0.014, 0.04, 0x1c1f28, 0x101218, 0x343946)), wristBand = model(({ box }) => box(0, 0, 0, 0.118, 0.124, 0.05, 0x23262f, 0x16181f, 0x2e323d));
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
+  // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
+  let deviceOut = 0, deviceAsked = 0;
+  const deviceWings = [], deviceWing = (unfold, frame) => (deviceWings[Math.round(unfold * 8) * 2 + (frame & 1)] ||= model((mesh) => drawDeviceRotors(mesh, Math.round(unfold * 8) / 8, frame)));
 
   let wornSpots = null, wornHitBox = null; // (👆 the worn watch's corners this frame, and the box a finger opens it in)
   // 📐 A pose (wrist.mjs's shape) turned to face along `n`, its middle at `at`.
@@ -2603,6 +2610,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     paperLeft = 0, paperRight = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
+  const STRIP_DEBUG = new URLSearchParams(location.search).has('debug'); // (🎮 the FF1 strip's pads in full: maker, wire, charge)
   const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !new URLSearchParams(location.search).has('invite'); // (?invite: show it anyway, to look at) // 🏠 a rax being worked on, from this machine
   const orbitInset = 9; // Centre the subject inside the 32-pixel paper corner.
   const tablet = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -2829,7 +2837,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const volumeFloats = new Float32Array(Math.max(VOLUME_TRIANGLES, SLAB_TRIANGLES) * 18); // one box's solid at a time
   const SOLIDS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('volumes');
   // (?lens=0.3, ?planet=0: for looking at what each bend does to the picture.)
-  const TRY = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new Map(); const n = (k) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null); return { lens: n('lens'), planet: n('planet'), smear: n('smear'), radio: n('radio'), chroma: n('chroma') }; })();
+  const TRY = (() => { const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new Map(); const n = (k) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null); return { device: n('device'), lens: n('lens'), planet: n('planet'), smear: n('smear'), radio: n('radio'), chroma: n('chroma') }; })();
   const MOON_SHADE = [0.9, 0.91, 0.95]; // how dark the moon's shadows are, beside the sun's (shadow.mjs shadeFor)
   const SUN_AT = typeof location !== 'undefined' && new URLSearchParams(location.search).has('sun') ? Number(new URLSearchParams(location.search).get('sun')) : null; // (?sun=0.42: a fixed time of day to light by)
   let shadowReach = 45, reachCut = 0; // metres from the eye a box still casts now (SHADOW_SIGHT at the most), and the frame it was last drawn in
@@ -3224,6 +3232,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     share(tab,image);
   }
   let scoresMade = null; // 📋 the scores tab's list, and what it was made of (wrist.mjs scoreList)
+  // 📺 This body's own face with its signal going (wrist.mjs wristSkizz): on the face's pixels before they are a model, so it is the same on every renderer. Motion reduced, a thin static only.
+  let skizz = 0;
+  const skizzed = (pixels, cols, rows, now) => (skizz > 0 ? wristSkizz(pixels, cols, rows, skizz, now, !!reducedMotion?.matches) : pixels);
+  const skizzSig = (now) => (skizz > 0 ? `:skizz${Math.floor(now / (reducedMotion?.matches ? 250 : 33))}` : '');
   let wristShown = null, wristMenuShown = null, wristMenuTab = null; // (🧩 wristMenuShown: the menu's piece, while this body's wrist is up: wrist.mjs wristPiece)
   function wristFace(mine, out, far, zoom, now, frame) {
     if (frame) { const shared=remoteWrist(frame,far,zoom); if (shared) return shared; }
@@ -3234,19 +3246,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!kept) wristFaces.set(key, (kept = { cols: 0, at: -Infinity, sig: '' }));
     // 🧩 Up at the eye, this body's own face is the menu's piece, painted on the face's own grid (wrist.mjs wristPiece): made again when what it shows changes, as often as its tier steps.
     if (mine && wristMenuShown && detail.cols >= WRIST_MENU_COLS) {
-      if (!wristOpen && kept.cols === detail.cols && now - (kept.checked ?? -Infinity) < 100) return kept.model;
+      if (!wristOpen && !skizz && kept.cols === detail.cols && now - (kept.checked ?? -Infinity) < 100) return kept.model;
       kept.checked = wristOpen ? -Infinity : now;
-      const sig = `menu:${wristMenuShown.sig()}`;
+      const sig = `menu:${wristMenuShown.sig()}${skizzSig(now)}`;
       if (kept.model && kept.cols === detail.cols && (kept.sig === sig || now - kept.at < 1000 / (detail.hz || 20))) return kept.model;
       const { cols, rows, pixels } = (wristOpen && wristMenuShown.surface) || wristPiecePixels(wristMenuShown, detail.cols);
-      Object.assign(kept, { cols, at: now, sig, tab: wristMenuTab || 'replay', model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) });
+      Object.assign(kept, { cols, at: now, sig, tab: wristMenuTab || 'replay', model: gridModel(skizzed(pixels, cols, rows, now), cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) });
       return kept.model;
     }
-    const t = new Date(), sig = tape ? 'tape' : `${t.getHours()}:${t.getMinutes()}:${t.getSeconds()}:${out && blink}`;
+    const t = new Date(), sig = (tape ? 'tape' : `${t.getHours()}:${t.getMinutes()}:${t.getSeconds()}:${out && blink}`) + (mine ? skizzSig(now) : '');
     if (kept.model && kept.cols === detail.cols && kept.sig === sig && !(tape && detail.hz && now - kept.at >= 1000 / detail.hz)) return kept.model;
     const face = tape ? { ...tape, rec: blink } : { kind: 'clock', h: t.getHours(), m: t.getMinutes(), s: t.getSeconds(), colon: t.getSeconds() % 2 === 0, rec: out && blink };
     const { cols, rows, pixels } = wristPixels(detail.cols, face);
-    Object.assign(kept, { cols, at: now, sig, tab: tape ? 'replay' : 'clock', model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) });
+    Object.assign(kept, { cols, at: now, sig, tab: tape ? 'replay' : 'clock', model: gridModel(mine ? skizzed(pixels, cols, rows, now) : pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) });
     return kept.model;
   }
   let filmActors = null;
@@ -3567,6 +3579,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   });
   function render({
+    frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
     filmSample = null,
     xr = null, headset = false, headsetControls = null,
     players = [],
@@ -3682,7 +3695,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, sheetCursor = null,
+    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, seatNotice = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -3722,6 +3735,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     asleep = false, flight: hyperspace = 0, warpStrength = 0,
     decay = 0, // 📉 0 to 1: the server is gone and the picture is coming apart into blocks and bits
     silence = 0, // 📉 0 to 1: no word from the server, and the card's picture breaks by its depth (lens-host.mjs `lost`)
+    wristSkizz: skizzNow = 0, // 📺 0 to 1: this body's wrist face losing its signal (client.mjs skizzOf)
+    wristHeld = false, // ⌚ the wrist was up when the room went: it stays up over the bare picture of an outage
     radio = null,
     wire = null, // 📟 { text, color }: one line of the connection's story, top left, while the room is still up (the server quiet, or just back on new code; a pad's name is not said here but bottom right, padSaid)
     offline = false, // The sheet is open and the connection is down: the log panel, nothing else.
@@ -3745,7 +3760,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
-    wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && !bare);
+    wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
+    skizz = skizzNow;
     const reading = wristOpen || !!(docked && !xr && !bare);
     if (reading !== readingDisplay) { readingDisplay = reading; resize(); }
     setPadLayout(padLayout, held.analog);
@@ -3846,7 +3862,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const line = [
         ...(text ? [{ badge: text, hash: hostUpdate?.hash || version, commit: phase ? null : commit, w: badgeWidth(text), gap: 6 }] : []),
         // 🎮 The pad in the hand and its charge, up here with the machine's own (2026-12-03, @jeffrey: "the xbox controller icon and percentage should be in top bar").
-        ...(padSaid && input === 'pad' ? (() => { const art = padArt(padSaid.id, padSaid.layout, held.pad || []), b = padSaid.battery; return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
+        ...(padSaid && input === 'pad' && !seats ? (() => { const art = tintArt(padArt(padSaid.id, padSaid.layout, held.pad || []), padColour(padSaid)), b = padSaid.battery; /* 🎨 (in the shell colour its player chose: pad-colour.mjs) */ return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
         { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
@@ -3870,33 +3886,37 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const pads = readGamepads(navigator);
       const parts = slots.map(seat => {
         const index = preferredPad(seat), pad = pads.find(p => p?.index === index);
-        const name = padName(pad?.id).slice(0, 22), transport = padTransport(pad?.id);
         const level = window.raxPadLevels?.[index];
-        const t = ['P' + (seat + 1), name, transport, Number.isFinite(level) && level + '%'].filter(Boolean).join(' ');
-        return { icon: true, t, c: PAPER };
+        // 🎮 Short (2026-12-06, @jeffrey: "the controller p1 xbox bluetooth p2 xbox bluetooth things are weird / too long / esp on split screen"): P1 and P2 beside the small pad when the screen is split, and with one view the pad and its charge, which the clock's line already draws once a pad is in the hand (so nothing is written here then). Its maker is still said to a reader of the page, and ?debug writes maker, wire and charge as before (controller.mjs `padLabel`).
+        const t = padLabel(seat, { split: slots.length > 1, level, id: pad?.id, debug: STRIP_DEBUG });
+        const inClock = slots.length === 1 && padSaid && input === 'pad' && !STRIP_DEBUG;
+        return { icon: !inClock, t: inClock ? '' : t, say: 'P' + (seat + 1) + ' ' + padName(pad?.id).slice(0, 22), ink: markInk(padColour({ id: pad?.id, index })), c: Number.isFinite(level) && level <= PAD_LOW ? 0xff6b6b : markInk(padColour({ id: pad?.id, index }), PAPER) }; // 🎨 (the small pad and its P1 / P2 in the colour chosen for that pad: pad-colour.mjs)
       });
       if (!slots.length) {
         const policy = document.permissionsPolicy || document.featurePolicy;
         const blocked = !navigator.getGamepads || policy?.allowsFeature('gamepad') === false;
         parts.push({ t: blocked ? 'Gamepad input unavailable' : 'connect a pad to join', c: PAPER });
       } else if (slots.length < 3) {
-        parts.push({ t: 'connect pad to splitscreen', c: THEME.dim });
+        // (Written with one view only: beside two it ran over the second view's own corner. Still said to a reader of the page.)
+        parts.push({ t: slots.length > 1 ? '' : 'connect pad to splitscreen', say: 'connect pad to splitscreen', c: THEME.dim });
       }
-      const label = parts.map(p => p.t).join('  ');
+      const label = parts.map(p => p.say || p.t).join('  ');
       const right = statusWidth - tvHud.safeX;
       const pen = Math.max(2, right - clockFace.wide);
-      const labelWidth = parts.reduce((w, p) => w + smallWidth(p.t) + (p.icon ? 11 : 0), (parts.length - 1) * 5);
+      const shown = parts.filter(p => p.icon || p.t);
+      const labelWidth = shown.reduce((w, p) => w + smallWidth(p.t) + (p.icon ? (p.t ? 11 : 9) : 0), (shown.length - 1) * 5);
       const ownRow = pen - 10 - labelWidth < 6;
       const end = ownRow ? right : pen - 10;
       const clockTop = -tvHud.safeY, labelTop = clockTop - 3 - (ownRow ? badgeHeight + 2 : 0);
       const rects = [];
       model(painter => {
         let at = Math.max(6, end - labelWidth);
-        for (const {t, c, icon} of parts) {
+        for (const {t, c, icon, ink} of shown) {
           if (icon) {
-            drawSymbol(flip(painter.rect), 'pad', at, labelTop + 2, 1, 0x79dfc4, true);
-            at += 11;
+            drawSymbol(flip(painter.rect), 'pad', at, labelTop + 2, 1, ink ?? 0x79dfc4, true);
+            at += t ? 11 : 9;
           }
+          if (!t) { at += 5; continue; }
           const middle = at + smallWidth(t) / 2;
           painter.small(t, middle + 1, labelTop - 1, .000002, 1, INK, 5, end + 2);
           painter.small(t, middle, labelTop, 0, 1, c, 4, end + 1);
@@ -4105,8 +4125,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let shotTarget = null, flightDirection = null, slideBank = 0;
     objectHintSpans = null;
     let through = false; // The third-person camera, looking through what hides you.
-    camDt = Math.max(0, Math.min(0.1, (now - (camAt || now)) / 1000)); camAt = now;
+    // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
+    const camNow = frameAt ?? now;
+    camDt = Math.max(0, Math.min(0.1, (camNow - (camAt || camNow)) / 1000)); camAt = camNow;
     if (!me) chalkEyeBend = 0;
+    // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
+    const deviceFlies = !!me && seat >= 0 && !xr && !me.bike;
+    const deviceGoal = deviceFlies ? deviceTarget({ third, wrist: deckIn || wristPreview > 0 }) : 0;
+    if (deviceGoal !== deviceAsked) { deviceAsked = deviceGoal; if (deviceFlies && !replaying) onDevice?.(!!deviceGoal); }
+    deviceOut = deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
+    const deviceCam = deviceFlies ? deviceCamera(deviceOut) : 1;
+    if (deviceOut > DEVICE.bare) third = true;
     if (me) {
       // 🤸 (Hopping in to a bike, the eye goes with the body: bike.mjs hopAt. The sightline is still the seat's.)
       const hopping = me.bike ? hopAt(bikes.find((b) => b[5] === seat), me) : null;
@@ -4145,8 +4174,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const CAM_TRAIL = 3;
         if (!camFrom?.body || Math.hypot(camFrom.body.x - origin.x, camFrom.body.y - origin.y, camFrom.body.z - origin.z) > 8) camFrom = { ...origin };
         else {
-          const k = 1 - Math.exp(-camDt * 11);
-          for (const a of ['x', 'y', 'z']) camFrom[a] += (origin[a] - camFrom[a]) * k;
+          // (It trails by the body's speed over eleven whatever the frame took: the body is followed along the step it made in the frame, not from where it ended. Followed from the end, a run trailed 0.83 m at sixty frames a second and 0.68 m over a frame three times as long, so each slow frame pulled the camera 5 cm up on the body. 2026-12-06.)
+          const fade = Math.exp(-camDt * 11), led = camDt > 1e-6 ? (1 - fade) / (camDt * 11) : 1;
+          for (const a of ['x', 'y', 'z']) camFrom[a] = origin[a] - (origin[a] - camFrom.body[a]) * led + (camFrom[a] - camFrom.body[a]) * fade;
           const trail = Math.hypot(camFrom.x - origin.x, camFrom.y - origin.y, camFrom.z - origin.z);
           if (trail > CAM_TRAIL) for (const a of ['x', 'y', 'z']) camFrom[a] = origin[a] + (camFrom[a] - origin[a]) * (CAM_TRAIL / trail);
         }
@@ -4197,6 +4227,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (hit) eye = along(chest,toward,Math.max(0,hit.t-.16));
           }
         }
+        // 🛸 (The camera is the device: its way out of the head and back in is the device's own flight, by the one number.)
+        if (deviceCam < 1) for (const k of ['x', 'y', 'z']) eye[k] = origin[k] + (eye[k] - origin[k]) * deviceCam;
         through = true;
       }
       // Keep the camera on the player's sightline through open block edges.
@@ -4247,7 +4279,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 🎠 Swung round the body, the camera looks at the body, not along its sightline.
       if (third && boomOrbit) {
-        const w = Math.min(1, Math.abs(boomOrbit) / 45);
+        const w = Math.min(1, Math.abs(boomOrbit) / 45) * deviceCam; // (🛸 in the head there is no body to look at)
         for (const k of ['x', 'y', 'z']) aim[k] += (origin[k] - aim[k]) * w;
       }
       if (third && !xr && me.landingDeath && !me.alive) {
@@ -4398,7 +4430,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
     const deathReading=!!(deckIn && replayHeld && !replayWhole && me && !xr && !bare);
     deathWristRise=Math.max(0,Math.min(1,deathWristRise+(deathReading?1:-1)*Math.min(.10,camDt || .016)*(deathReading?.88:1.7)));
-    const wristTarget = (me?.alive && wristSeen || deathReading) && !xr && !bare && orbit <= 0 ? (deckIn ? 1 : wristPreview) : 0;
+    const wristTarget = (me?.alive && wristSeen || deathReading) && !xr && (!bare || wristHeld) && orbit <= 0 && deviceOut < DEVICE.dockFirst ? (deckIn ? 1 : wristPreview) : 0; // (🛸 the device docks, then the arm comes up)
     const wristStep = (camDt || 0.016) * (wristTarget < wristIn ? 2.2 : deathReading ? .88 : 4.5);
     wristIn += Math.max(-wristStep, Math.min(wristStep, wristTarget - wristIn));
     if (wristIn < 0.003) wristIn = 0;
@@ -5090,6 +5122,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
     // 🪨 The bare roof (world.mjs BARE_STAGE): nothing of the stage is drawn on it, only the disc.
+    if (roomKey === STAGE && BARE_STAGE) draw(bowlTrampolineMat(trampoline ?? []),0,0,0,0,0,1,0,false); // 🤸 (the mat sunk in the bowl's court)
     if (!(roomKey === STAGE && BARE_STAGE) && towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
     } else if (!(roomKey === STAGE && BARE_STAGE) && practice && trampoline != null) {
@@ -5945,7 +5978,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
         fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
-        const headed = i === seat && !far && wristIn > 0 && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
+        const headed = i === seat && !far && (wristIn > 0 || deviceCam < 1) && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
         if (!whole && !headed && !writing && !xr && !wristIn && p.pitch < -48 && !replaying && nearZoom < 1.1) {
           const visible = Math.min(1, (-p.pitch - 48) / 30), depth = 0.21;
           const drop = depth * (1.43 - 0.43 * visible) / projector.sy;
@@ -6163,9 +6196,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const pose = raised ? mixPose(worn, poseAt(raised.center, normal), lockK) : worn;
             pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
-            bone(wristBand, worn.on, elbow);
+            // 🛸 With the device out this body's forearm is bare, here and in a tape of it; the device itself is drawn on its way, and not once it is behind the lens.
+            const away = !far && i === seat && deviceOut > DEVICE.bare;
+            if (!away) bone(wristBand, worn.on, elbow);
             // 🎧 The cord from the left cup's jack down into the watch, sagging. (Through its own eye, not the bit by the eye.)
-            if (p.phones) {
+            if (p.phones && !away) {
               const lift = JACK[1], lean = [ahead.x * Math.sin(headLean) + right.x * Math.sin(headTilt), ahead.z * Math.sin(headLean) + right.z * Math.sin(headTilt)];
               const jack = [hx - right.x * JACK[0] + ahead.x * JACK[2] + lean[0] * lift, hb + lift * Math.cos(headLean) * Math.cos(headTilt), hz - right.z * JACK[0] + ahead.z * JACK[2] + lean[1] * lift];
               const cord = cordPoints(jack, worn.on, 8, 0.05 * Math.sin(now / 420 + i));
@@ -6176,7 +6211,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
               }
             }
             const mine = !far && i === seat && !replaying;
-            drawWatch(pose, mine, !far && decks.includes(i), i, !mine && !far && !replaying && wristFrames?.get(i));
+            const fly = mine && deviceOut > 0 ? deviceFlight(pose, projector.eye, projector.forward, deviceOut, [-right.x, 0, -right.z]) : null;
+            if (fly && !fly.hidden) {
+              const air = { ...poseAt(fly.at, fly.n), scale: pose.scale };
+              drawWatch(air, true, false);
+              if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
+            } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, !mine && !far && !replaying && wristFrames?.get(i));
             if (mine && me) wristSeen = { ...worn, seat, from: { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }; // (the arm's own wrist: the eye's way in goes by it)
             // 👆 Where your own watch is on the glass while it is worn, for a finger to tap it open (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person"): the face's corners, in the picture's -1..1.
             if (mine && !raised) { const c = wristCorners(pose).map(point => projector.project(...point, EYE_NEAR)); wornSpots = c.every(Boolean) ? c : null; }
@@ -7619,7 +7659,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     function layoutJoinPatch(W,H) {
       const login = showPair && joinCode(pair.url, ErrorCorrectLevel.L);
-      if (login || (self && !scheme && !SERVED_HERE)) { // (🏠 never the invite on a rax served from this machine: 2026-12-04, @jeffrey)
+      // 🎮 (And no invite to one signed in once a second pad's view is up beside it, 2026-12-06, @jeffrey: "once another player is in we can hide the top right rax.ac qr for logged in users". A view not signed in keeps its own code to sign in by.)
+      if (login || (self && !scheme && !SERVED_HERE && !seats)) { // (🏠 never the invite on a rax served from this machine: 2026-12-04, @jeffrey)
         const matrix = login || inviteCode;
         const unit = hud.unit;
         const metrics = joinPatchQr(matrix, unit);
@@ -8514,6 +8555,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(mesh, W, H);
     }
+    // 👂 And in that scan, where the sounds are (sound-sight.mjs; 2026-12-06, @jeffrey: "highlight sound sources / color them and when we are mousing over we can intensify them"): a ring at each, through walls, as wide as it is loud and in its kind's colour with its word under it; the one nearest the aim (the pointer where there is one, else the middle) is white-ringed and named, and louder in the mix.
+    if (scanning && sightOpen()) {
+      const u = hud.unit, aim = freeCursor && cursor ? { x: cursor.x * W / canvas.clientWidth - W / 2, y: H / 2 - cursor.y * H / canvas.clientHeight } : { x: 0, y: 0 };
+      const marks = sightMarks((x, y, z) => projector.project(x, y, z), W, H, u, aim, hudPack.taken);
+      if (marks.length) projector.overlay(model(({ rect: worldRect, small }) => {
+        const rect = flip(worldRect);
+        const ring = (cx, cy, r, ink) => {
+          const n = Math.max(8, Math.round(4.4 * r / u));
+          for (let i = 0; i < n; i++) {
+            const a = i / n * Math.PI * 2, x = Math.round(cx + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r);
+            rect(x + u, y - u, 0.000002, u, u, INK); rect(x, y, 0, u, u, ink);
+          }
+        };
+        for (const m of marks) {
+          const beat = Math.round(u * 2 * m.level * (.5 + .5 * Math.sin(now / 110 + m.x)));
+          ring(m.x, m.y, m.r + beat, m.ink);
+          if (m.hot) { ring(m.x, m.y, m.r + beat + 3 * u, 0xffffff); rect(m.x - u, m.y - u, 0, 2 * u, 2 * u, 0xffffff); }
+          const word = m.hot ? m.name : m.tag, y = m.y - m.r - (m.hot ? 9 : 6) * u - beat;
+          small(word, m.x + u, y - u, 0.000002, u, INK); small(word, m.x, y, 0, u, m.hot ? 0xffffff : m.ink);
+        }
+      }), W, H);
+    }
     if (bikeLock && me?.alive && !bare && !radial && !replaying && wristIn < 0.3) {
       const d = [bikeLock.x - eye.x, bikeLock.y - eye.y, bikeLock.z - eye.z];
       const dot = axis => d[0]*axis[0] + d[1]*axis[1] + d[2]*axis[2];
@@ -9338,7 +9401,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         cy = (2 * y0 + S) / H;
       const tris = v.slice(start * 18, host.scene.triangleCount * 18);
       host.scene.triangleCount = start;
-      const edges = [[0, -1], [0, 1], [1, -1], [1, 1]];
       if (kept) {
         const n = Math.min(kept.data.length / 18, host.scene.maxTriangles - host.scene.triangleCount);
         v.set(kept.data.subarray(0, n * 18), host.scene.triangleCount * 18);

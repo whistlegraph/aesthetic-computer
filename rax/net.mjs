@@ -46,6 +46,16 @@ export function command(raw) {
   };
 }
 
+// 🪑 The idle seat's rule, kept once for the room and the page (2026-12-06, @jeffrey: "the 'move your stick to stay' is weird / it should follow the server idle rules"). The room lets a seat go SEAT_IDLE_MS after the last sign of a hand on it (room.mjs `expireIdleSeats`): a command that does something (match.mjs `input`), or the page's word that a control is held ('seat-active'). The page keeps the time of the last such thing it sent and counts the last SEAT_WARN_MS down to that same moment (client.mjs `seatActiveAt`, pair-desk.mjs). The FF1 had a rule of its own before: thirty seconds of a still pad.
+export const SEAT_IDLE_MS = 180000, SEAT_WARN_MS = 10000;
+export const commandActive = c => !!(c && (c.fwd || c.right || c.buttons || c.fire || c.use || c.drop || c.punch || c.kick || c.bike));
+// The whole seconds left to show, or 0: outside the warning, and with no seat (`lastAt` is not a number).
+export function seatIdleSeconds(lastAt, now) {
+  if (!Number.isFinite(lastAt)) return 0;
+  const left = Math.ceil((lastAt + SEAT_IDLE_MS - now) / 1000);
+  return left > 0 && left <= SEAT_WARN_MS / 1000 ? left : 0;
+}
+
 export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = []) {
   const remaining = pending.filter((c) => c.seq > ack);
   return {

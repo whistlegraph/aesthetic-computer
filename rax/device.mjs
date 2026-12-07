@@ -1,0 +1,81 @@
+// 🛸 The device: the screen on the wrist and the camera behind the body are one
+// thing (2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE
+// SAME OBJECT / and going into third person releases the drone and so the
+// drone / 3rd person camera are personified / actualized"). It has two places:
+// docked on the left forearm (wrist.mjs), and out in the air where the
+// third-person camera is. `out` is how far it has gone, 0 docked to 1 out, and
+// the camera's own way out of the head goes by the same number (view.mjs), so
+// the two are one motion. Step 1 is this page's own picture only: nothing of
+// it is on the wire.
+import { WRIST } from './wrist.mjs';
+
+// `rate`: how fast `out` closes on where it is going, per second (within a
+// hundredth in 0.42 s); `wristRate` when the wrist is asked for, so the arm is
+// not kept waiting; `dockFirst`: the arm starts up once `out` is under this;
+// `bare`: past this the forearm has no band on it; `lens`: nearer the eye than
+// this (metres) it is behind the lens and not drawn.
+export const DEVICE = { rate: 11, wristRate: 16, dockFirst: 0.35, bare: 0.05, lens: 0.22, snap: 0.01 };
+
+// Out when the picture is from behind the body (asked for, or forced: a board,
+// the sit after a respawn, down, a scheme's camera). Docked through the body's
+// own eye, while the wrist is being raised or read, in a headset and on a bike.
+export const deviceTarget = ({ third = false, wrist = false, xr = false, bike = false } = {}) => (third && !wrist && !xr && !bike ? 1 : 0);
+
+// One frame of the way there, by the time passed and not by the frame. `still`
+// (motion reduced): it is there at once.
+export function deviceStep(out, target, dt, { rate = DEVICE.rate, still = false } = {}) {
+  if (still || !Number.isFinite(out) || !Number.isFinite(dt)) return target;
+  const next = target + (out - target) * Math.exp(-Math.max(0, dt) * rate);
+  return Math.abs(next - target) < DEVICE.snap ? target : next;
+}
+
+// How far along its flight the device is for a given `out`: behind the camera
+// on the way out (it is seen leaving the arm and catching the lens up), ahead
+// of it on the way in (it lands as the camera arrives).
+export const deviceAlong = (out) => { const k = Math.max(0, Math.min(1, out)); return k * k; };
+// How far out of the head the camera is for a given `out`. It is in the head by
+// `bare`, where the picture becomes the body's own eye again: the last of the
+// way, an eye easing to rest inside a head, is not looked at.
+export const deviceCamera = (out) => Math.max(0, Math.min(1, (out - DEVICE.bare) / (1 - DEVICE.bare)));
+// Its rotors are open by a quarter of the way out and fold over the last quarter in.
+export const deviceUnfold = (along) => Math.max(0, Math.min(1, along * 4));
+
+const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+
+// Where the device is and which way its face looks. `docked`: the worn pose
+// ({ x, y, z, n }); `eye`, `forward`: the camera's place and the way it looks;
+// `left`: the body's left, level. Out, its face looks back at the lens (the
+// camera is on its underside, where it lay against the arm). Between, it
+// arcs up and out past the body's left side, not through the trunk.
+export function deviceFlight(docked, eye, forward, out, left = [0, 0, 0]) {
+  const s = deviceAlong(out), from = [docked.x, docked.y, docked.z], to = [eye.x, eye.y, eye.z];
+  const far = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+  const bow = Math.sin(Math.PI * s) * Math.min(1, far / 2), arc = [left[0] * 0.3, 0.25, left[2] * 0.3];
+  const at = from.map((v, k) => v + (to[k] - v) * s + arc[k] * bow);
+  const n = unit(docked.n.map((v, k) => v + (-forward[k] - v) * s));
+  const near = Math.hypot(to[0] - at[0], to[1] - at[1], to[2] - at[2]);
+  return { at, n, along: s, unfold: deviceUnfold(s), hidden: s >= 1 || (s > 0.5 && near < DEVICE.lens) }; // (near the arm it is never hidden: a wrist brought up to be read is as close to the eye as that)
+}
+
+// Its rotors, in the wrist slab's own space (the face at z = 0 looking along
+// -z): an arm out from each corner, a hub, and a thin cross turned an eighth
+// between the two frames, as a looking-on drone's is (spectator-models.mjs).
+// `unfold` 0 to 1; a small eye stands up from its top edge.
+export function drawDeviceRotors({ box, quad }, unfold, frame = 0) {
+  const u = Math.max(0, Math.min(1, unfold));
+  if (!u) return;
+  const arm = 0x4a4f63, blade = frame & 1 ? 0xcfd6ea : 0x9aa3bd, deep = 0.022;
+  const cx = WRIST.w / 2 + 0.007, cy = WRIST.h / 2 + 0.007, reach = 0.05 * u, R = 0.045 * u, w = 0.008;
+  box(0, cy + 0.006 * u, deep, 0.024, 0.012 * u, 0.02, 0x65d9ff);
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const x = sx * (cx + reach), y = sy * (cy + reach);
+    box(sx * (cx + reach / 2), sy * (cy + reach / 2), deep, 0.012 + reach, 0.012, 0.012, arm, arm, arm);
+    box(x, y, deep, 0.02, 0.02, 0.026, arm, arm, arm);
+    const a = frame & 1 ? Math.PI / 4 : 0, z = 0.004;
+    for (const t of [a, a + Math.PI / 2]) {
+      const c = Math.cos(t), s = Math.sin(t), p = (i, j) => [x + c * i - s * j, y + s * i + c * j, z];
+      quad(p(-R, -w), p(R, -w), p(R, w), p(-R, w), blade);
+      quad(p(-R, w), p(R, w), p(R, -w), p(-R, -w), blade);
+    }
+  }
+}

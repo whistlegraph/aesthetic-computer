@@ -3,7 +3,7 @@ import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon }
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
-import { Trampoline, TOWER_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
+import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { POOL } from './basement.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
@@ -32,7 +32,7 @@ import {
  HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE } from './world.mjs';
 import { airAt } from './air.mjs';
 import { CLEAN_PAD, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
-import { command } from './net.mjs';
+import { command, commandActive } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -516,7 +516,7 @@ export class Match {
     if (mode !== TRAINING) this.training = null;
     const towerMat = mode === 'tower-trampoline';
     if (this.waves) this.clearWaveState();
-    this.trampoline = mode === 'flying-heads' || BARE_STAGE ? null : new Trampoline([],trampolineGeometry(mode));
+    this.trampoline = mode === 'flying-heads' ? null : new Trampoline([],trampolineGeometry(mode,BARE_STAGE)); // 🤸 (on the bare roof it is the mat sunk in the bowl's court: trampoline.mjs BOWL_TRAMPOLINE)
     this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
     if (mode !== 'practice' && mode !== TRAINING) this.bikes = this.bikes.filter(b => !isRideBoard(b));
@@ -537,7 +537,7 @@ export class Match {
         else this.liftOntoMat(s.player);
       }
     }
-    this.balloons = mode === 'practice' && !BARE_STAGE ? new BalloonDispenser() : null; // 🪨 (no trampoline or balloons on the bare roof)
+    this.balloons = mode === 'practice' && !BARE_STAGE ? new BalloonDispenser() : null; // 🪨 (no balloons on the bare roof)
     if (towerMat) this.setObjects(this.tapeObjects || []);
     this.nadeEffects = [];
     this.bullets = this.bullets.filter(b => this.inOffice(b));
@@ -1542,7 +1542,7 @@ export class Match {
         s.queue.some((q) => q.seq === c.seq)
       )
         continue;
-      if (c.fwd || c.right || c.buttons || c.fire || c.use || c.drop || c.punch || c.kick || c.bike) active = true;
+      if (commandActive(c)) active = true;
       s.queue.push(c);
     }
     s.queue.sort((a, b) => a.seq - b.seq);
@@ -2377,9 +2377,11 @@ export class Match {
       }
     }
     const towerMat = this.stageScheme === 'tower-trampoline';
-    if (!towerMat && !this.rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
+    const bowlMat = this.trampoline?.geometry === BOWL_TRAMPOLINE && this.trampoline.active; // 🤸 (the bowl's mat is kept only while it moves: at rest it is made again as it was)
+    if (!towerMat && !bowlMat && !this.rockets.length && !this.bullets.length && !loose.length && !chalk && !chalkStock.length) return null;
     return {
       ...(towerMat ? {stageScheme:this.stageScheme,trampoline:this.trampoline.snapshot()} : {}),
+      ...(bowlMat ? {trampoline:this.trampoline.snapshot()} : {}),
       ...(chalk ? { chalk } : {}),
       ...(chalkStock.length ? {chalkStock} : {}),
       rockets: this.rockets.map((r) => ({ x: r.x, y: r.y, z: r.z, dir: { ...r.dir }, age: this.tick - r.born })),
@@ -2393,7 +2395,7 @@ export class Match {
     if (this.stageScheme && kept?.stageScheme === 'tower-trampoline') {
       this.setStageScheme(kept.stageScheme);
       if (Array.isArray(kept.trampoline) && !BARE_STAGE) this.trampoline = new Trampoline(kept.trampoline,TOWER_TRAMPOLINE);
-    }
+    } else if (Array.isArray(kept?.trampoline) && this.trampoline?.geometry === BOWL_TRAMPOLINE) this.trampoline = new Trampoline(kept.trampoline,BOWL_TRAMPOLINE);
     const real = (o, keys) => !!o && keys.every((k) => Number.isFinite(o[k]));
     // A legacy stick could change pigment. Keep its remaining length and loose
     // pose with the stick of that pigment, leaving the other six at full stock.

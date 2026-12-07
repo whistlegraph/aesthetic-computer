@@ -9,6 +9,7 @@
 // spins; the deck hums low under them, louder with the rider's weight down on it.
 import { skateWheelSpots } from './skateboard-model.mjs';
 import { SKATE } from './skateboard.mjs';
+import { heard, sightBus, sightDrop, sightOpen } from './sound-sight.mjs';
 
 // [band's pitch, its sharpness, the grain's speed, the bearing's pitch]: front left, front right, back left, back right.
 const WHEELS = [[1, 1.3, 1, 1], [1.13, 1.9, 1.06, 1.045], [.9, 1.1, .94, .96], [1.21, 2.3, 1.11, 1.09]];
@@ -30,8 +31,8 @@ function bufferOf(a) {
   return noise;
 }
 
-function boardVoice(sfx) {
-  const a = sfx.audio, out = sfx.environmentOutput(), buffer = bufferOf(a);
+function boardVoice(sfx, key) {
+  const a = sfx.audio, out = sightBus(a, 'board:' + key, sfx.environmentOutput()), buffer = bufferOf(a); // 👂 (the whole board through one gain: sound-sight.mjs)
   const wheels = [];
   for (let k = 0; k < 4; k++) {
     const src = a.createBufferSource(), band = a.createBiquadFilter(), gain = a.createGain(), pan = a.createPanner();
@@ -68,7 +69,7 @@ export function skateRoll(sfx, key, p, ground) {
   if (![p.x, p.z, p.yaw, ground].every(Number.isFinite)) return; // (off the edge, nothing under it: no wheel sounds)
   const a = sfx.audio, t = a.currentTime, ride = p.monowheel;
   let b = boards.get(key);
-  if (!b) boards.set(key, b = boardVoice(sfx));
+  if (!b) boards.set(key, b = boardVoice(sfx, key));
   b.asked = true;
   const heading = p.yaw * Math.PI / 180, slope = ride.slope || 0;
   skateWheelSpots(b.spots, p.x, ground, p.z, heading, slope, ride);
@@ -91,6 +92,7 @@ export function skateRoll(sfx, key, p, ground) {
   set(b.deck.pan.positionX, mid.x, t); set(b.deck.pan.positionY, mid.y, t); set(b.deck.pan.positionZ, mid.z, t);
   set(b.deck.band.frequency, 105 + 3 * Math.min(v, 30) + (ride.crouched ? -18 : 0), t, .1);
   set(b.deck.gain.gain, contact * Math.min(1, v / 8) * (ride.crouched ? .1 : .06) * (1 + Math.abs(lean) * .5), t, contact ? .06 : .02);
+  if (sightOpen()) heard('board:' + key, 'board', mid, contact * Math.min(1, v / 8), { owner: key, can: true }); // 👂
   const at = b.spots[0];
   if (p.onGround && !b.ground) {
     // Down: the trucks clack, the nose's a beat after the tail's on a level landing.
@@ -126,6 +128,6 @@ export function skateRollEnd(sfx) {
     d.gain.gain.setTargetAtTime(0, t, .03);
     d.src.stop(t + .2);
     d.src.onended = () => { d.src.disconnect(); d.band.disconnect(); d.gain.disconnect(); d.pan.disconnect(); };
-    boards.delete(key);
+    boards.delete(key); sightDrop('board:' + key);
   }
 }

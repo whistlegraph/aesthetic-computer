@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Match } from './match.mjs';
 import { MAX_PLAYERS } from './world.mjs';
+import { SEAT_IDLE_MS } from './net.mjs'; // 🪑 (the page counts down to the same moment)
 
 // Connections are not people. Duplicate verified handles share one player slot,
 // held by the newest of them.
 export const microphoneAllowed = r => !!(r.ready && r.signedIn && r.micAccount && r.micAccount === r.accountId && r.handle?.toLowerCase() === 'jeffrey');
-
-const SEAT_IDLE_MS = 180000;
 
 export class Room {
   // `guests`: seat a session with no handle too. The server turns it off, so

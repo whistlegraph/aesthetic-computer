@@ -2,6 +2,7 @@ import { model, smallWidth, tint } from './paint.mjs';
 import {
   TRAMPOLINE,
   TOWER_TRAMPOLINE,
+  BOWL_TRAMPOLINE,
   TRAMPOLINE_TIMING,
   TRAMPOLINE_STEPS,
   TRAMPOLINE_POSTS,
@@ -184,6 +185,33 @@ export function towerTrampolineMat(state = []) {
   });
   towerKey=key;
   return towerMesh;
+}
+// 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): the cloth, the dark of its springs over the pit, and a thin pad round it level with the court's stone (view.mjs leaves the floor open there: flagstones.mjs holed). Nothing stands over the floor, so a wheel is drawn rolling straight across.
+let bowlMesh, bowlKey;
+export function bowlTrampolineMat(state = []) {
+  const g = BOWL_TRAMPOLINE, cloth = g.half - .09, pad = g.half + g.ring;
+  const packed = state.heights ? state.snapshot() : state;
+  const key = packed.filter((_,i) => !(i % 2)).map((h) => Math.round(h * 500)).join(',');
+  if (bowlMesh && key === bowlKey) return bowlMesh;
+  const sectors = 40, rings = 6;
+  const at = (i,r,y) => { const a = 2*Math.PI*i/sectors, x = g.x + r*Math.sin(a), z = g.z + r*Math.cos(a); return [x, y ?? trampolineHeight(state,x,z,g), z]; };
+  const nodes = Array.from({length:rings+1}, (_,ring) => Array.from({length:sectors}, (_,i) => at(i, ring*cloth/rings)));
+  bowlMesh = model(({tri,quad}) => {
+    for (let i=0; i<sectors; i++) {
+      const j = (i+1)%sectors;
+      for (let n=1; n<=rings; n++) {
+        const a=nodes[n-1][i], b=nodes[n][i], c=nodes[n][j], d=nodes[n-1][j];
+        const color = tint(n === 1 ? 0x7dbdb3 : (n+(i>>1))%2 ? 0x2c3f49 : 0x384f58, Math.max(.65, Math.min(1.3, 1 + .9*(b[1]-a[1]))));
+        if (n === 1) tri(a,b,c,color);
+        else quad(a,b,c,d,color);
+      }
+      const rim = [at(i,g.half,0), at(j,g.half,0)], edge = [at(i,pad,0), at(j,pad,0)];
+      quad(nodes[rings][i],rim[0],rim[1],nodes[rings][j], i%2 ? 0x0b0e11 : 0x59676d);
+      quad(rim[0],edge[0],edge[1],rim[1], i%5 ? 0xc9744c : 0xffbd77);
+    }
+  });
+  bowlKey = key;
+  return bowlMesh;
 }
 export function drawTrampoline(draw, state) {
   draw(chassis, x, 0, z);

@@ -2,7 +2,9 @@
 // spring and shares tension with its four neighbours. Distance is in metres.
 export const TRAMPOLINE = Object.freeze({ x: 3.6, z: 3.6, half: 2.7, height: 2.55, size: 7 });
 export const TOWER_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 14, height: 2.55, size: 7, round: true });
-export const trampolineGeometry = mode => mode === 'tower-trampoline' ? TOWER_TRAMPOLINE : TRAMPOLINE;
+// 🤸 The bowl's mat (2026-12-06, @jeffrey: "lets put a trampoline in center of bowl right now … it should be built into the bowl so you can skate over it"): sunk in the middle of the court, its rest surface the court's own floor. `flush`: nothing fits under it. `pit`: how far down the floor is under it, to a body on foot (world.mjs move; a wheel rolls over the court as if no mat were there). `ring`: the width of the pad drawn round it, level with the stone. `dip`: how far the cloth can go down, short of the pit's floor.
+export const BOWL_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 1.8, height: 0, size: 7, round: true, flush: true, pit: 0.44, ring: 0.14, dip: 0.4 });
+export const trampolineGeometry = (mode, bare) => bare ? BOWL_TRAMPOLINE : mode === 'tower-trampoline' ? TOWER_TRAMPOLINE : TRAMPOLINE;
 const { x: cx, z: cz, half, height, size } = TRAMPOLINE;
 // Fixed simulation ticks since the feet first loaded the bed.
 export const TRAMPOLINE_TIMING = Object.freeze({ release: 16 });
@@ -130,10 +132,11 @@ export class Trampoline {
       }
     this.forces.fill(0);
     let moving = false;
+    const low = -(this.geometry.dip ?? 0.78);
     for (let k = 0; k < h.length; k++) {
       h[k] += v[k] * dt;
-      if (h[k] < -0.78 || h[k] > 0.42) {
-        h[k] = clamp(h[k], -0.78, 0.42);
+      if (h[k] < low || h[k] > 0.42) {
+        h[k] = clamp(h[k], low, 0.42);
         v[k] *= -0.2;
       }
       if (Math.abs(h[k]) > 0.00045 || Math.abs(v[k]) > 0.004) moving = true;
@@ -176,7 +179,8 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   const held = cmd.noInput ? !!(prior?.held ?? last?.held) : !!(cmd.buttons & 1);
   const stepOn = prev.onGround && radiusAt(bed.geometry, prev.x, prev.z) >= bed.geometry.half && feet >= top - 0.29 && feet <= top + 0.03;
   const stood = prev.onGround && Math.abs(feet - top) < 0.015;
-  if (!prior && !stepOn && !stood && (prev.vy > 0 || feet < top - 0.08 || next.y - eye > top + 0.012)) {
+  // (Under a sunk mat there is nowhere to be: a body found below its cloth is on it.)
+  if (!prior && !stepOn && !stood && (prev.vy > 0 || (feet < top - 0.08 && !bed.geometry.flush) || next.y - eye > top + 0.012)) {
     // Beneath the bed a whole upright body fits. A rising head can lift the
     // fabric, but cannot pass through it or acquire a rider contact from below.
     const underside = top - 0.04,
@@ -207,7 +211,8 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   const bouncing = impact > 3;
   const origin = prior?.origin ?? (bouncing || held ? roomTick : null);
   const ticks = origin == null ? 0 : (prior?.ticks || 0) + 1;
-  const crouch = !!(cmd.buttons & 2);
+  // (A body sat on the sunk mat, as it arrives in the middle of the bowl, winds nothing up: standing is not a launch.)
+  const crouch = !!(cmd.buttons & 2) && !(bed.geometry.flush && next.sitting);
   const charge = clamp((prior?.charge || 0) + (crouch ? dt * 2 : 0), 0, 1);
   const spring = clamp(1 - radiusAt(bed.geometry, next.x, next.z) / bed.geometry.half, 0, 1);
   const pump = !bouncing && !held && !cmd.noInput && !crouch && charge > 0.12;

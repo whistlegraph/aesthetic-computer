@@ -194,7 +194,7 @@ const assets = new Map([
     'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
     'unifont', // 🔤 GNU Unifont's ASCII as pixels, for the $labels on things that come near (bin/unifont-font.mjs)
     'orbits', // 🪐 the planets going round (view.mjs's sky)
-    'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'drone-sfx', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
+    'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'device', 'drone-sfx', 'sound-sight', 'pad-colour', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
@@ -2162,8 +2162,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       pingAt = performance.now();
       ws.ping(String(pingAt));
     };
+    let proven = true;
+    member.prove = () => {
+      if (!proven) return;
+      proven = false;
+      ws.ping('prove');
+      setTimeout(() => { if (!proven) ws.terminate(); }, 1500).unref?.();
+    };
     ws.on('pong', payload => {
-      alive = true;
+      alive = proven = true;
       if (!pingAt || payload.toString() !== String(pingAt)) return;
       const sample = Math.max(0, performance.now() - pingAt);
       pingAt = 0;
@@ -2328,6 +2335,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'identity' && !owner && !identifying) {
         identifying = true;
         member.ff1 = data.surface === 'ff1';
+        // 👻 An FF1's page is nobody's drone until it has been judged (2026-12-06, @jeffrey: "sometimes when we rejoin rooms like a guest drone is there maybe its a broken thing or like a ghost"). Each time it joins, a TV looks on signed out for a moment before its kept sign-in is taken up (`resume-tv`), and its unseen second page looks on until it is sent away (shadowFF1): both were told to the room as a guest's drone, where the body was about to stand. Its eye is told once that time is over, or at once with a handle.
+        if (member.ff1) member.settling = Date.now() + 4500;
         member.ff1Where = typeof data.where === 'string' ? data.where.slice(0, 16) : null; member.ip = ws.ip; setTimeout(shadowFF1, 4000); // (📺 after an account, if one comes, has had time to settle) // (🔎 which of an FF1's pages: its top one, a second pad's, or framed)
         member.linkId ||= randomUUID();
         worldIdentity(ws, data.token)
@@ -2335,6 +2344,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             owner = identity.owner;
             if (ws.readyState === WebSocket.OPEN && room.sessions.has(ws)) {
               member.owner = owner;
+              // 👻 The same browser is here on an older wire too: that one is asked at once whether anyone is still on it, and is closed in a second and a half if not (a page that dropped off the network and came back stood beside its own last drone for four seconds).
+              for (const other of connections) if (other !== member && other.owner === owner) other.prove?.();
               member.droneName = identity.droneName;
               if (!member.handle && barredDrones.has(String(identity.droneName || '').toLowerCase())) { send(ws, { type: 'kicked' }); ws.close(4003, 'kicked'); return; }
               member.homeToken = identity.token;
@@ -2980,7 +2991,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const people = [], eyes = [];
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
-        if (m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && m.look.at > fresh)
+        if (m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && m.look.at > fresh && (m.handle || !(m.settling > Date.now()))) // (👻 an FF1's page not yet judged is not told)
           eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null, m.look.pitch || 0, key,m.lostFans || 0, (m.following || m.selfFlown) && m.handle ? 1 : 0]); // (🚁 a handle's drone by its own name, and whose; and its flag; and whether it follows its own body, which that body's screen does not draw)
       if (!at) {
         // Standalone game rooms share local drones without joining the world lattice.
@@ -3076,7 +3087,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const [key, room] of rooms) {
         if (key === STAGE && room.match.waves && store.combatSlots?.length !== room.match.count) syncStageLoadout(room.match);
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
-        room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000)
+        room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000 && (m.handle || !(m.settling > Date.now())))
           .map((m) => ({ eye:m.eye, ownerSeat:room.trainerSeat(m),name:m.droneName,x:m.look.x,y:m.look.y,z:m.look.z,yaw:m.look.yaw,lostFans:m.lostFans || 0 }));
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
         if (room.match.balloons) {

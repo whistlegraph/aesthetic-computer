@@ -76,7 +76,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | RT | 7 | rt | analog | Punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Tap: full screen. Hold: the D-pad changes the density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |
-| L3 | 10 | zoomRelease | release | Tap in first person to latch sprint, or in third person to step camera distance. Hold and move the right stick to zoom. |
+| L3 | 10 | zoomClick | press | Jump, as A. It no longer latches the sprint, steps the camera distance, or zooms and orbits with the right stick (2026-12-06). |
 | R3 | 11 | none | none | Nothing. Reserved (section 11). |
 | DUP | 12 | dup | press | Opens Train in drone mode over the bowl. |
 | DDOWN | 13 | ddown | press | Nothing. Reserved (section 11). |

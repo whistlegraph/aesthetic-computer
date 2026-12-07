@@ -8,6 +8,7 @@
 // Its voice: a small formant synth (a buzz through three resonances, noise for the
 // consonants, a chirp between words), drawn once a line into a buffer and played through
 // the same panner. No network and no recordings: `LINES` below is all it can say.
+import { heard, sightBus, sightDrop, sightOpen } from './sound-sight.mjs';
 
 // What it says: [the words, how they sound]. Sounds are ARPAbet, a `|` between words.
 export const LINES = {
@@ -242,7 +243,7 @@ function droneVoice(sfx, key, kind) {
   flutter.frequency.value = 19;
   flutter.connect(depth).connect(gain.gain); // (the blades' beat, in its loudness)
   flutter.start(t);
-  pan.connect(sfx.environmentOutput());
+  pan.connect(sightBus(a, key, sfx.environmentOutput())); // 👂 (hum and voice through one gain: sound-sight.mjs)
   return { key, kind, seed, pan, low, gain, band, wash, air, rotors, flutter, depth, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, away: 0, d: Infinity, movedAt: 0, seenAt: 0, fans: 0 };
 }
 
@@ -251,7 +252,7 @@ function letGo(sfx, v) {
   for (const g of [v.gain.gain, v.wash.gain, v.depth.gain]) g.setTargetAtTime(0, t, .04);
   for (const src of [...v.rotors, v.flutter, v.air]) src.stop(t + .3);
   v.air.onended = () => { for (const node of [v.pan, v.low, v.gain, v.band, v.wash, v.depth]) node.disconnect(); };
-  voices.delete(v.key);
+  voices.delete(v.key); sightDrop(v.key);
   if (told.size > 64) told.clear();
   told.set(v.key, { state: v.state, saidAt: v.saidAt });
 }
@@ -351,6 +352,7 @@ export function droneSound(sfx, scene) {
     set(v.wash.gain, h.wash, t, .1); set(v.band.frequency, h.washAt, t, .12);
     const line = nextLine(v, droneState(d.kind, d, run, result), now, talkUntil);
     if (line && d.d < SPEAKS_WITHIN) say(sfx, v, line, now);
+    if (sightOpen()) heard(d.key, 'drone', d, now < (v.talkUntil || 0) ? 1 : Math.min(1, .2 + h.gain * 5), { word: now < (v.talkUntil || 0) ? 'drone speaking' : '', can: true }); // 👂
   }
   // One no longer voiced: out of earshot or past the six, it is let go; gone from the room, it stays a moment where it was, silent but for a last line.
   for (const v of [...voices.values()]) {

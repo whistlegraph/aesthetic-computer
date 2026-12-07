@@ -380,6 +380,36 @@ export function wristPiecePixels(piece, cols) {
   piece.paint({ ...g, screen: g.screen });
   return { cols, rows, pixels: g.screen.pixels };
 }
+// 📺 A face losing its signal (2026-12-06, @jeffrey: "ur radio screen should skizz out on connection / reload"): bands of rows torn sideways, the picture rolled up its own height, rows dropped to dark, a dark bar going down it, red pulled off to one side, and static. `amount` 0 to 1; it is another one thirty times a second. `mild` (motion reduced): the static alone, thin, four times a second. → new pixels; the ones given are left as they were (a piece's own surface is painted once and shown many times). The static is dashes, not single pixels: the view makes a face of runs of one colour (gridModel), and a face of specks is a hundred thousand of them.
+export function wristSkizz(pixels, cols, rows, amount, now, mild = false) {
+  const a = Math.max(0, Math.min(1, amount)), out = new Uint8ClampedArray(pixels.length), frame = Math.floor(now / (mild ? 250 : 33));
+  const hash = (n, m = 0) => { let h = (Math.imul(n | 0, 374761393) + Math.imul(m | 0, 668265263) + Math.imul(frame, 2246822519)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  if (mild) out.set(pixels);
+  else {
+    const band = Math.max(2, Math.round(rows / 14)), roll = hash(1) < a * .45 ? Math.floor(hash(2) * rows * a * .6) : 0;
+    const bar = ((frame * 33 / 800) % 1) * 1.3 - .15, split = Math.round(cols * .02 * a);
+    for (let j = 0; j < rows; j++) {
+      const b = Math.floor(j / band), from = (j + roll) % rows, at = j * cols * 4;
+      if (hash(b * 3 + (j % band > band / 2), 3) < a * .16) { for (let i = 0; i < cols; i++) { out[at + i * 4] = 6; out[at + i * 4 + 1] = 8; out[at + i * 4 + 2] = 14; out[at + i * 4 + 3] = 255; } continue; }
+      const tear = hash(b, 4) < a * .7 ? Math.round((hash(b, 5) - .5) * cols * .5 * a) : 0;
+      const dim = Math.abs(j / rows - bar) < .07 ? 1 - .65 * a : 1;
+      for (let i = 0; i < cols; i++) {
+        const x = ((i + tear) % cols + cols) % cols, k = (from * cols + x) * 4, r = (from * cols + ((x + split) % cols)) * 4, o = at + i * 4;
+        out[o] = pixels[r] * dim; out[o + 1] = pixels[k + 1] * dim; out[o + 2] = pixels[k + 2] * dim; out[o + 3] = 255;
+      }
+    }
+  }
+  const unit = Math.max(1, Math.round(cols / 128)), dashes = Math.round(a * (mild ? 40 : 260));
+  for (let n = 0; n < dashes; n++) {
+    const i0 = Math.floor(hash(n, 6) * cols), j0 = Math.floor(hash(n, 7) * rows), long = unit * (1 + Math.floor(hash(n, 8) * 6)), v = mild ? 120 : 40 + hash(n, 9) * 215;
+    for (let j = j0; j < Math.min(rows, j0 + unit); j++) for (let i = i0; i < Math.min(cols, i0 + long); i++) {
+      const o = (j * cols + i) * 4;
+      if (mild) { out[o] = (out[o] + v) >> 1; out[o + 1] = (out[o + 1] + v) >> 1; out[o + 2] = (out[o + 2] + v) >> 1; }
+      else out[o] = out[o + 1] = out[o + 2] = v;
+    }
+  }
+  return out;
+}
 // Where the eye stands to read it: straight out from the face.
 export const wristEye = (pose, far = WRIST.eye) => ({ x: pose.x + pose.n[0] * far, y: pose.y + pose.n[1] * far, z: pose.z + pose.n[2] * far });
 // How many times the lens must close, from WRIST.eye off, for the face to

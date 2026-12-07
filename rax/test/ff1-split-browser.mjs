@@ -226,18 +226,14 @@ async function idleSeats(page) {
         localStorage.setItem(prefix + 'rax:tv-grant', grant);
       }
     }, { origin: url.origin, profiles });
-    // Drive only the split controller's clock. The game, sockets and rendering keep real time.
-    await page.route(u => u.origin === url.origin && u.pathname === '/pair-desk.mjs' && !u.searchParams.has('test-clock'), route => route.fulfill({
-      contentType: 'application/javascript',
-      body: `export * from './pair-desk.mjs?test-clock';
-        import { updateSplit as poll } from './pair-desk.mjs?test-clock';
-        export const updateSplit = (pads, room) => {
-          const now = window.splitNow ?? 0;
-          poll(pads, room, now);
-          window.splitPolled = now;
-        };`,
-    }));
-    await page.goto(url.href);
+    // 🪑 The room's own rule lets a seat go (net.mjs SEAT_IDLE_MS): the test sets back the room's
+    // record of the seat's last input and, by ?debug, the page's own copy of it, as if the time had gone.
+    const quiet = async (frame, handle, ms) => {
+      for (const room of home.rooms.values()) for (const r of room.sessions.values())
+        if (r.handle === handle && r.seat >= 0) r.lastSeatInputAt = Date.now() - ms;
+      await frame.evaluate(ms => window.raxSeatQuiet(ms), ms);
+    };
+    await page.goto(url.href + '&debug');
     await page.waitForFunction(() => window.rax?.state().you.handle === 'idle_one' && window.rax.state().you.seated);
     await page.evaluate(() => { window.pads[0] = window.testPad(0); });
     const pane = page.locator('iframe[data-rax-second-pad="0"]');
@@ -245,30 +241,23 @@ async function idleSeats(page) {
     const second = page.frames().find(f => f.parentFrame());
     await second.waitForFunction(() => window.rax?.state().you.handle === 'idle_two' && window.rax.state().you.seated);
     const warning = second.getByRole('status').filter({hasText: 'Move your stick to stay'});
-    await page.evaluate(async () => {
-      window.pads[1].axes[2] = 0.7;
-      // A drifting stick can settle away from hardware zero. An unused fifth axis
-      // can stay at its endpoint even on a controller that nobody is touching.
-      window.pads[0].axes = [0.24, -0.06, -0.08, 0.06, -1];
-      window.pads[0].buttons[6].value = 0.08;
-      const { updateSplit } = await import('./pair-desk.mjs');
-      for (let sample = 0; sample < 100; sample++) updateSplit(window.pads, window.rax.state().room);
-      window.splitNow = 20000;
-    });
-    await warning.filter({hasText: 'Move your stick to stay · 10s'}).waitFor();
-    await page.evaluate(() => { window.splitNow = 29000; });
-    await warning.filter({hasText: 'Move your stick to stay · 1s'}).waitFor();
+    // A still pad is not warned at thirty seconds, as the FF1's own rule had it: only in the room's last ten.
+    await quiet(second, 'idle_two', 60000);
+    await page.waitForFunction(() => window.raxSeatActive?.[1] && window.raxIdleSeconds[1] === 0);
+    assert.equal(await warning.count(), 0);
+    await quiet(second, 'idle_two', 170500);
+    await warning.filter({hasText: /Move your stick to stay · (10|9|8)s/}).waitFor();
+    // The stick is the room's sign of a hand: the countdown goes, and the room has its time afresh.
     await page.evaluate(() => { window.pads[0].axes[0] = 0.7; });
     await warning.waitFor({ state: 'hidden' });
-    await page.evaluate(() => { window.pads[0].axes[0] = 0.235; window.splitNow = 59000; });
+    await page.evaluate(() => { window.pads[0].axes[0] = 0; });
+    const fresh = () => [...home.rooms.values()].flatMap(room => [...room.sessions.values()]).find(r => r.handle === 'idle_two' && r.seat >= 0);
+    assert.ok(Date.now() - fresh().lastSeatInputAt < 5000);
+    // The room lets the seat go, and its half closes then.
+    await quiet(second, 'idle_two', 181000);
     await pane.waitFor({ state: 'detached' });
     assert.equal(await page.locator('#game').evaluate(c => c.clientWidth), await page.evaluate(() => innerWidth));
-    await page.evaluate(() => {
-      window.pads[1].axes[2] = 0.06;
-      window.pads[0].buttons[1].pressed = true;
-      window.splitNow = 240000;
-    });
-    await page.waitForFunction(() => window.splitPolled === 240000 && window.raxIdleSeconds[0] === 0 && window.rax.state().you.seated);
+    await page.waitForFunction(() => window.raxIdleSeconds[0] === 0 && window.rax.state().you.seated);
     assert.deepEqual(await page.evaluate(() => window.raxLocalSlots), [0]);
     await page.evaluate(() => { window.pads[0].buttons[0] = { pressed: true, value: 1 }; });
     await pane.waitFor();
@@ -277,7 +266,7 @@ async function idleSeats(page) {
     assert.deepEqual(await page.evaluate(() => window.raxLocalSlots), [0, 1]);
     assert.equal(await page.evaluate(() => localStorage.getItem('rax:player2:rax-owner')), profiles[1].token);
     // The primary client keeps the display alive when its own player leaves.
-    await page.evaluate(() => { window.splitNow = 270000; });
+    await quiet(page, 'idle_one', 181000);
     await page.waitForFunction(() => !window.rax.state().you.seated && window.raxLocalSlots.join() === '1');
     assert.equal(await rejoined.locator('#game').evaluate(c => c.clientWidth), await page.evaluate(() => innerWidth));
     await page.evaluate(() => { window.pads[1].buttons[0] = { pressed: true, value: 1 }; });

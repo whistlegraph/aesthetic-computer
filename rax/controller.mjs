@@ -56,6 +56,14 @@ export function padName(id = '', layout = padLayout(id)) {
   if (layout !== 'standard') return `${said || make || 'pad'}: no sticks, the d-pad moves`;
   return /8bitdo/i.test(said) ? said : make || said || 'controller';
 }
+// 🎮 What the FF1's top strip writes beside a pad's small picture (2026-12-06, @jeffrey: "the controller p1 xbox bluetooth p2 xbox bluetooth things are weird / too long / esp on split screen"). With two or more views, whose pad it is: P1, P2. With one, its charge, where known. A charge of a fifth or less is said in every case. The maker and the wire ("Xbox Bluetooth") are for ?debug, which writes the lot as before.
+export const PAD_LOW = 20;
+export function padLabel(seat, { split = false, level = null, id = '', debug = false } = {}) {
+  const who = 'P' + (seat + 1), charge = Number.isFinite(level) ? level + '%' : '';
+  if (debug) return [who, padName(id).slice(0, 22), padTransport(id), charge].filter(Boolean).join(' ');
+  if (split) return charge && level <= PAD_LOW ? who + ' ' + charge : who;
+  return charge;
+}
 // A hint is written for the standard pad and said in a stickless pad's own buttons; what it has no button for is not said.
 export function padHint(line, layout = 'm30') {
   const p = PROFILES[layout];
