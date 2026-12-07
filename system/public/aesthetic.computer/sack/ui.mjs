@@ -434,7 +434,8 @@ if (root) {
   // Keep native typing, tabbing, scrolling and gestures inside the HTML interface.
   for (const type of ["keydown","keyup","keypress","pointerdown","pointerup","pointermove","mousedown","mouseup","touchstart","touchend","wheel","click","dblclick"]) {
     root.addEventListener(type, event => {
-      if (event.key !== "Escape") event.stopPropagation();
+      if (event.key === "Escape" || (event.key === "`" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing)) return;
+      event.stopPropagation();
     });
   }
   const detachLayout = attachNativeControlLayout(root, describeSack);

@@ -1,11 +1,11 @@
 body:has(#sack), #content:has(#sack) { touch-action: auto; }
-#content:has(#sack) { z-index: 15; }
+#content:has(#sack) { z-index: 15; pointer-events: none; }
 body:has(#sack) :is(#llm-context, #software-keyboard-input-form) { display: none; }
 
 /* The AC framebuffer is the visible interface. Opacity keeps native elements
    in the accessibility tree and at their painted pointer and scroll targets. */
 #sack {
-  position: absolute; inset: 0; outline: none; overflow: auto; overscroll-behavior: contain; scroll-padding: 8px;
+  position: absolute; inset: 0; pointer-events: auto; outline: none; overflow: auto; overscroll-behavior: contain; scroll-padding: 8px;
   touch-action: auto; opacity: 0; scrollbar-width: none; cursor: auto;
 }
 #sack::-webkit-scrollbar { display: none; }

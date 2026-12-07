@@ -177,13 +177,28 @@ try {
     if (url.searchParams.get("code") === "missing") return route.fulfill({ status: 404, json: { error: "No such sack." } });
     return route.fulfill({ json: url.searchParams.has("code") ? { sack } : owner ? mine : { ...mine, handle: "@visitor" } });
   });
-  await ctx.route("**/test-audio.wav", r => r.fulfill({ body: wav, contentType: "audio/wav" }));
+  await ctx.route("**/test-audio.wav", route => {
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range || "");
+    const headers = { "Accept-Ranges": "bytes" };
+    if (!range) return route.fulfill({ headers, body: wav, contentType: "audio/wav" });
+    const start = Number(range[1]), end = Math.min(Number(range[2] || wav.length - 1), wav.length - 1);
+    if (start > end) return route.fulfill({ status: 416, headers: { "Content-Range": "bytes */" + wav.length } });
+    headers["Content-Range"] = `bytes ${start}-${end}/${wav.length}`;
+    return route.fulfill({ status: 206, headers, body: wav.subarray(start, end + 1), contentType: "audio/wav" });
+  });
   await ctx.route("**/test-upload", r => r.fulfill({ status: 200, body: "" }));
   const page = await ctx.newPage();
   await page.goto(base + "/sack~ax1", { waitUntil: "domcontentloaded" });
   const upload = page.getByRole("button", { name: "Upload files" });
   await upload.waitFor({ timeout: 35000 });
   await checkCanvas(page);
+  await upload.focus();
+  for (const expected of ["1", "0"]) {
+    await page.keyboard.press("Backquote");
+    await page.waitForFunction(value => localStorage.getItem("ac:fps-hud") === value &&
+      Boolean(window.acReleaseMeter) === (value === "1"), expected, { timeout: 6000 });
+    assert.ok(await upload.evaluate(n => n === document.activeElement), "the runtime shortcut preserves native focus");
+  }
   const headingHeight = await page.locator("h1").evaluate(n => n.offsetHeight);
   const zoomText = await page.addStyleTag({ content: ":root { font-size: 200% !important }" });
   await page.waitForFunction(before => document.querySelector("h1").offsetHeight >= 2 * before, headingHeight);
@@ -205,6 +220,7 @@ try {
   await page.keyboard.press("Space");
   await page.getByRole("button", { name: "Resume Studio master.wav" }).waitFor();
   const seek = page.getByRole("slider", { name: "Seek in Studio master.wav" });
+  await page.waitForFunction(() => document.querySelector(".transport input:enabled")?.max === "4");
   await seek.focus();
   await page.keyboard.press("Home"); await page.keyboard.press("ArrowRight");
   assert.ok(Number(await seek.inputValue()) >= 1, "seek responds to the keyboard");
@@ -261,6 +277,14 @@ try {
     await page.setViewportSize({ width: 1100, height: 760 });
     await measureLargeSack(page);
   }
+  // Tap the actual AC corner label with a scrolled, native-control piece mounted.
+  const corner = await page.locator("canvas[data-ac-visit-canvas]").evaluate(canvas => {
+    const rect = canvas.getBoundingClientRect(), scale = rect.width / canvas.width;
+    return { x: rect.left + 11 * scale, y: rect.top + 10 * scale };
+  });
+  assert.ok(await page.evaluate(({x,y}) => !document.elementFromPoint(x, y)?.closest("#sack"), corner));
+  await page.mouse.click(corner.x, corner.y);
+  await page.waitForURL(url => url.pathname === "/" || url.pathname === "/prompt", { timeout: 12000 });
 } finally {
   await browser?.close();
   server?.kill();

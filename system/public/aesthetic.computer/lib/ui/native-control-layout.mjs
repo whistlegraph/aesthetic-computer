@@ -53,6 +53,7 @@ export function attachNativeControlLayout(root, describe) {
   window.when("dom:place-controls", layout => {
     if (!root.isConnected || layout.revision !== revision) return;
     const scale = canvas.getBoundingClientRect().width / canvas.width;
+    root.style.top = (layout.top || 0) * scale + "px";
     page.style.height = layout.height * scale + "px";
     for (const { key, x, y, w, h, size, lineH, textX, textY } of layout.boxes) {
       const n = nodes.get(key);

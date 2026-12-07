@@ -93,14 +93,14 @@ export function layoutPixelControls({ text, screen }, doc) {
   return { boxes, height: y + pad, left, column };
 }
 
-export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, palette = pixelControlColors) {
+export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, palette = pixelControlColors, topInset = 0) {
   const colors = palette;
   const system = doc?.colors;
   const bg = system?.[0] || palette.bg, fg = system?.[1] || colors.text;
   const focus = system?.[2] || colors.focus;
   wipe(...(system?.[0] || palette.ground || bg));
   if (!layout) {
-    ink(...fg).write("Loading...", { x: 8, y: 22 });
+    ink(...fg).write("Loading...", { x: 8, y: Math.max(22, topInset) });
     return;
   }
   const edge = layout.left - 5;
@@ -110,8 +110,8 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
   }
   for (const box of layout.boxes) {
     const { x, w, h, kind, key, lines, size, lineH, glyph, inset } = box;
-    const y = box.y - view.scroll;
-    if (y + h + 4 < 0 || y - 4 >= screen.height) continue;
+    const y = topInset + box.y - view.scroll;
+    if (y + h + 4 < topInset || y - 4 >= screen.height) continue;
     const button = buttonKinds.has(kind);
     const accent = system?.[1] || colors[kind] || fg;
     let color = fg;
@@ -155,9 +155,11 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
     if (key === view.hover && key !== view.focus && button) ink(...accent).box(x + 2, y + h + 1, w - 4, 1);
     if (key === view.focus) ink(...focus).box(x - 2, y - 2, w + 4, h + 4, "outline");
   }
-  if (layout.height > screen.height) {
-    const h = Math.max(4, Math.floor(screen.height * screen.height / layout.height));
-    const top = Math.round((screen.height - h) * view.scroll / (layout.height - screen.height));
+  if (topInset) ink(...(system?.[0] || palette.ground || bg)).box(0, 0, screen.width, topInset);
+  const visibleHeight = screen.height - topInset;
+  if (layout.height > visibleHeight) {
+    const h = Math.max(4, Math.floor(visibleHeight * visibleHeight / layout.height));
+    const top = topInset + Math.round((visibleHeight - h) * view.scroll / (layout.height - visibleHeight));
     ink(...(system?.[1] || colors.muted)).box(screen.width - 2, top, 2, h);
   }
 }

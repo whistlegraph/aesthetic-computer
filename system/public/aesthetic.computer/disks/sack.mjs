@@ -2,7 +2,7 @@ import { LAK_THEMES, temaTick } from "./common/laklok-tema.mjs";
 import { mix } from "../lib/sky-paper.mjs";
 import { layoutPixelControls, paintPixelDocument, pixelControlColors } from "../lib/ui/pixel-controls.mjs";
 
-export const nohud = true; // Sack supplies its own link back to the AC prompt.
+const hudHeight = 22; // AC owns the corner label and its pointer gestures here.
 let doc, layout, pending, place, palette;
 export function sackPalette(tema) {
   return {
@@ -66,13 +66,15 @@ export function boot({ params, dom }) {
 }
 
 export function paint(api) {
-  if (doc && !layout) {
+  const top = Math.max(0, Math.min(api.screen.height - 1, hudHeight + (api.display?.safeTop || 0)));
+  if (doc && (!layout || layout.top !== top)) {
     layout = layoutPixelControls(api, doc);
-    pending = { revision: doc.revision, height: layout.height,
+    layout.top = top;
+    pending = { revision: doc.revision, height: layout.height, top,
       boxes: layout.boxes.map(({ key, x, y, w, h, size, lineH, inset, glyph, lines }) =>
         ({ key, x, y, w, h, size, lineH, textX: inset + glyph, textY: Math.max(0, Math.floor((h - lines.length * lineH) / 2)) })) };
   }
-  paintPixelDocument(api, layout, doc, view, palette);
+  paintPixelDocument(api, layout, doc, view, palette, top);
   return false;
 }
 
@@ -87,7 +89,7 @@ export function sim({ signal, needsPaint }) {
   pending = undefined;
 }
 
-export function act({ event, net, jump, store, needsPaint }) {
+export function act({ event, hud, net, jump, store, needsPaint }) {
   if (event.is("reframed")) { layout = undefined; needsPaint(); }
   if (!event.is("signal")) return;
   for (const message of event.signal) {
@@ -99,6 +101,7 @@ export function act({ event, net, jump, store, needsPaint }) {
       view = message;
       needsPaint();
     } else if (message.type === "sack:created") {
+      hud.label("sack " + message.code);
       net.rewrite("sack~" + message.code);
     } else if (message.type === "sack:login") {
       store["prompt:splash"] = true;
