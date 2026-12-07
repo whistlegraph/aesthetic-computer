@@ -7214,7 +7214,7 @@ function step(now, xr) {
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
   if (movingBody && connected && !down && sheetOpen && !document.hidden && document.hasFocus() &&
       !typing() && !radial.open && !dock && !nearing && !touring && !warp && !held && !joining()) {
-    sfx.boardRev(!deckOut() && !replay && seat >= 0 ? movingBody.monowheel : null, movingBody.onGround);
+    sfx.boardRev(!deckOut() && !replay && seat >= 0 && movingBody.monowheel?.type !== 'skateboard' ? movingBody.monowheel : null, movingBody.onGround); // (🛹 a skateboard has no motor to rev: a crouch on it was sounding the monowheel's engine, 2026-12-06, @jeffrey: "why does crouching on skateboard make a weird sound")
     const flyingInput = gamepad.fwd || gamepad.right || pad.fwd || pad.right ||
       ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(key => keys.has(key));
     const speed = seat < 0 ? (flyingInput ? Math.hypot(movingBody.vx, movingBody.vy, movingBody.vz) : 0)

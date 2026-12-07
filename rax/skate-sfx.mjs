@@ -3,9 +3,15 @@
 // rises with how fast that wheel turns, silent off the ground; a clack per
 // truck as it lands, a scuff as the foot pushes, a pop as the tail snaps.
 // One noise buffer for every wheel; four sources, filters and panners a board.
+// 🎚️ Each wheel is its own wheel and the deck is its own thing (2026-12-06, @jeffrey:
+// "can we make each skatewheel and board its own sound"): every wheel has its own
+// band, its own stretch of grain and a bearing that sings at its own pitch as it
+// spins; the deck hums low under them, louder with the rider's weight down on it.
 import { skateWheelSpots } from './skateboard-model.mjs';
 import { SKATE } from './skateboard.mjs';
 
+// [band's pitch, its sharpness, the grain's speed, the bearing's pitch]: front left, front right, back left, back right.
+const WHEELS = [[1, 1.3, 1, 1], [1.13, 1.9, 1.06, 1.045], [.9, 1.1, .94, .96], [1.21, 2.3, 1.11, 1.09]];
 const boards = new Map(); // key → { wheels, spots, ground, stroke, flip, bail, asked }
 let noise = null;
 
@@ -35,9 +41,22 @@ function boardVoice(sfx) {
     Object.assign(pan, { panningModel: 'equalpower', distanceModel: 'inverse', refDistance: 1.5, maxDistance: 50, rolloffFactor: 1.3 });
     src.connect(band).connect(gain).connect(pan).connect(out);
     src.start(a.currentTime, (k * .53) % 2); // (each its own stretch of the noise, so four wheels are not one)
-    wheels.push({ src, band, gain, pan });
+    // (Its bearing: a thin tone through the wheel's own place in the room.)
+    const ring = a.createOscillator(), ringGain = a.createGain();
+    ring.type = 'triangle'; ring.frequency.value = 60; ringGain.gain.value = 0;
+    ring.connect(ringGain).connect(pan);
+    ring.start(a.currentTime);
+    wheels.push({ src, band, gain, pan, ring, ringGain });
   }
-  return { wheels, spots: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0 })), ground: true, stroke: 0, flip: 0, bail: 0, asked: false };
+  // (The deck: the same grain, low and through a wooden resonance, where the board's middle is.)
+  const deck = { src: a.createBufferSource(), band: a.createBiquadFilter(), gain: a.createGain(), pan: a.createPanner() };
+  deck.src.buffer = buffer; deck.src.loop = true; deck.src.playbackRate.value = .5;
+  deck.band.type = 'bandpass'; deck.band.Q.value = 4; deck.band.frequency.value = 115;
+  deck.gain.gain.value = 0;
+  Object.assign(deck.pan, { panningModel: 'equalpower', distanceModel: 'inverse', refDistance: 1.5, maxDistance: 50, rolloffFactor: 1.3 });
+  deck.src.connect(deck.band).connect(deck.gain).connect(deck.pan).connect(out);
+  deck.src.start(a.currentTime, 1.31);
+  return { wheels, deck, spots: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0 })), ground: true, stroke: 0, flip: 0, bail: 0, asked: false };
 }
 
 // (Only a finite value is ever set: a board falling off the roof has no ground under it, and one NaN here threw in the frame and stopped rax drawing, 2026-12-05.)
@@ -59,10 +78,19 @@ export function skateRoll(sfx, key, p, ground) {
     // The outside wheels of a carve go faster than the inside ones, and bear more.
     const turn = v * (1 + side * lean * .18), load = 1 + side * lean * .35;
     set(w.pan.positionX, s.x, t); set(w.pan.positionY, s.y, t); set(w.pan.positionZ, s.z, t);
-    set(w.band.frequency, 160 + 75 * turn, t, .06);
-    set(w.src.playbackRate, .75 + .04 * Math.min(turn, 15), t, .08);
+    const [tone, sharp, grain, sing] = WHEELS[k];
+    set(w.band.frequency, (160 + 75 * Math.min(turn, 30)) * tone, t, .06);
+    set(w.band.Q, sharp, t, .2);
+    set(w.src.playbackRate, (.75 + .04 * Math.min(turn, 15)) * grain, t, .08);
     set(w.gain.gain, contact * Math.min(1, turn / 5) ** .8 * .07 * Math.max(0, load), t, contact ? .05 : .012);
+    // (The bearing turns with the wheel, on the ground or in the air: it winds down slowly after a pop.)
+    set(w.ring.frequency, Math.min(2400, 55 + turn / (2 * Math.PI * SKATE.wheel) * 7 * sing), t, contact ? .05 : .5);
+    set(w.ringGain.gain, Math.min(1, turn / 12) * .006, t, .1);
   }
+  const mid = { x: (b.spots[0].x + b.spots[3].x) / 2, y: (b.spots[0].y + b.spots[3].y) / 2, z: (b.spots[0].z + b.spots[3].z) / 2 };
+  set(b.deck.pan.positionX, mid.x, t); set(b.deck.pan.positionY, mid.y, t); set(b.deck.pan.positionZ, mid.z, t);
+  set(b.deck.band.frequency, 105 + 3 * Math.min(v, 30) + (ride.crouched ? -18 : 0), t, .1);
+  set(b.deck.gain.gain, contact * Math.min(1, v / 8) * (ride.crouched ? .1 : .06) * (1 + Math.abs(lean) * .5), t, contact ? .06 : .02);
   const at = b.spots[0];
   if (p.onGround && !b.ground) {
     // Down: the trucks clack, the nose's a beat after the tail's on a level landing.
@@ -90,9 +118,14 @@ export function skateRollEnd(sfx) {
     if (b.asked) { b.asked = false; continue; }
     for (const w of b.wheels) {
       w.gain.gain.setTargetAtTime(0, t, .03);
-      w.src.stop(t + .2);
-      w.src.onended = () => { w.src.disconnect(); w.band.disconnect(); w.gain.disconnect(); w.pan.disconnect(); };
+      w.ringGain.gain.setTargetAtTime(0, t, .03);
+      w.src.stop(t + .2); w.ring.stop(t + .2);
+      w.src.onended = () => { w.src.disconnect(); w.band.disconnect(); w.gain.disconnect(); w.ring.disconnect(); w.ringGain.disconnect(); w.pan.disconnect(); };
     }
+    const d = b.deck;
+    d.gain.gain.setTargetAtTime(0, t, .03);
+    d.src.stop(t + .2);
+    d.src.onended = () => { d.src.disconnect(); d.band.disconnect(); d.gain.disconnect(); d.pan.disconnect(); };
     boards.delete(key);
   }
 }
