@@ -5402,6 +5402,8 @@ function deathTick(now) {
 }
 function openDeathWrist(event,data) {
   wristOut = false; wristEntry = null;
+  // 🚫 No replay of a death (2026-12-06, @jeffrey: "can we not have replay anymore"): the body is down a moment, then drops from the sky at its spawn (match.mjs deathWatched). ?deathreplay brings the watching back.
+  if (!query.has('deathreplay')) { send({ type: 'linger' }); send({ type: 'rise' }); return; }
   replay = { at: performance.now(), tick: event.tick, impact: data.players[seat], life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.filter(frame => frame.players[seat]?.life === data.players[seat]?.life), full: false };
   replay.held = true;
   replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON);
