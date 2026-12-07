@@ -1438,7 +1438,7 @@ export class Match {
   parkBikes() {
     if (this.stageScheme === 'practice' || this.stageScheme === TRAINING) {
       // 🪨 (On the bare roof one skateboard waits, a couple of steps off where the first body arrives: 2026-12-05, @jeffrey: "lets put a skateboard on it". It lay at 2.2, 1.6, a couple of steps off the middle while that was the arrival; world.mjs BOWL_SPAWN put a seat a metre from it. Here it is in the first body's view, beside the mat, and past the reach (bike.mjs BOARD) of the first three to arrive, so none of them is asked to ride it before a step is taken.)
-      const bays = BARE_STAGE ? [{ id: 'skateboard-1', x: 2.2, z: -1.2, yaw: 0 }] : WHEEL_BAYS;
+      const bays = BARE_STAGE ? [{ id: 'skateboard-1', x: 2.2, z: -1.2, yaw: 0 }, { id: 'monowheel-1', x: 3.7, z: -1.2, yaw: 0 }] : WHEEL_BAYS; // (🛞 and a monowheel a step and a half past the board, on the court clear of the mat: 2026-12-06, @jeffrey: "in the pool by skateboard")
       for (const {id, ...at} of bays) {
         if (this.bikes.some(b => b.id === id)) continue;
         const home = {...at, y:CFG.eyeHeight};
