@@ -9282,6 +9282,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const skyBack = host.scene.triangleCount === skyFrom;
       if (roomParts.length) for (const part of roomParts) fd(...part);
       else fd(arena);
+      const roomEnd = host.scene.triangleCount - start; // (the room's triangles come first: they are laid behind the body's, so a wall between this camera and the head never covers the face)
       // (Not the KidLisp walls: a billboard forty metres off is thousands of faces, and every one of them was turned, cut to the cam's little square and thrown away, each frame, to be a few pixels behind a head.)
       for (const o of objects)
         if (!o.item && o.geometry.format === OBJECT_FORMAT) fd(sourceFrame(o.geometry, worldTime).vertices, o.x, 0, o.z);
@@ -9332,7 +9333,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           for (const p of [poly[0], poly[i], poly[i + 1]]) {
             v[at++] = cx + p[0] * sx;
             v[at++] = cy + p[1] * sy;
-            v[at++] = p[2] * 0.001 - (projector.under || 0);
+            v[at++] = (k < roomEnd * 18 ? 0.0005 : 0) + p[2] * 0.0005 - (projector.under || 0);
             if (redden || grey) {
               const l = (p[3] + p[4] + p[5]) / 3, r = p[3] + (l - p[3]) * grey, g = p[4] + (l - p[4]) * grey, bl = p[5] + (l - p[5]) * grey;
               v[at++] = r + (1 - r) * redden;
