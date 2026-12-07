@@ -9095,7 +9095,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
-    const schemeText = schemeType(pixelScale,host.canvas.width/layoutWidth);
+    const schemeText = schemeType(hud.unit); // (the HUD's own pixel and small type: it was a screen pixel, whatever the density, 2026-12-06)
     if (trainingMenu?.open && !xr) {
       const u=schemeText.unit, m=trainingMenu;
       const line=schemeSetupLine(m,self?.signedIn,W-2*hud.safeX,u,input==='touch',schemeText.font);

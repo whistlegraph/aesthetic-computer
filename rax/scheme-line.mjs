@@ -1,6 +1,6 @@
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { THEME } from './highlight.mjs';
-import { glyphs, HEIGHT, compactGlyphs, COMPACT_HEIGHT } from './ywft-hud.mjs';
+import { glyphs } from './chunky-font.mjs';
 import { HZ } from './world.mjs';
 
 // Pixel emoji share the HUD's grid on the FF1 and in browsers.
@@ -94,20 +94,27 @@ export function schemeSetupLine(menu,signedIn,width,unit,touch=false,font=regula
   return {spans,fields,unit,font,width:pen+unit,height:(font.height+3)*unit};
 }
 
-// Keep the native YWFT advances and batch each horizontal stroke into one rectangle.
-const strokesFor = glyphs => Object.fromEntries(Object.entries(glyphs).map(([ch,[advance,left,rows]])=>{
-  const strokes=rows.flatMap((row,y)=>Array.from(row.matchAll(/([#:+])\1*/g),m=>[left+m.index,y,m[0].length,m[1]]));
+// 🔡 The line is set in the HUD's own small type (MatrixChunky8, paint.mjs `small`) on the HUD's own pixel, as the keys and words beside it are
+// (2026-12-06, @jeffrey: "the 'training' display on drone pixels come out way too small and scaled / can we fix that ui there?").
+// It was YWFT Processing Bold at one screen pixel a font pixel, whatever the density: smaller than everything round it, and on a TV's
+// coarse grid an 8 px shrink of it in three greys that could not be read. Each row's run of ink is one rectangle, eight rows to the cell.
+const HEIGHT = 8;
+const regular = {height:HEIGHT,letters:Object.fromEntries(Object.entries(glyphs).map(([ch,[width,height,left,lift,advance,rows]])=>{
+  const strokes=rows.flatMap((bits,row)=>{
+    const runs=[];
+    for (let col=0;col<width;) {
+      if (!(bits & (0x80>>col))) { col++; continue; }
+      const start=col++;
+      while (col<width && (bits & (0x80>>col))) col++;
+      runs.push([left+start,row+HEIGHT-height-lift,col-start]);
+    }
+    return runs;
+  });
   return [ch,{advance,strokes}];
-}));
-const regular = {letters:strokesFor(glyphs),height:HEIGHT};
-const compactType = {letters:strokesFor(compactGlyphs),height:COMPACT_HEIGHT};
+}))};
 
-export function schemeType(pixelScale, pixelsPerCell) {
-  // At a coarse resolution the small native bitmap still has one sample per stroke.
-  const compact = pixelsPerCell / pixelScale < .75;
-  const unit = compact ? Math.max(1/pixelsPerCell,2/pixelScale) : 1/pixelScale;
-  return {unit,font:compact ? compactType : regular};
-}
+// The HUD's pixel and type for the line (view.mjs hands it `hud.unit`).
+export const schemeType = unit => ({unit,font:regular});
 function lineWidth(spans,{letters}) {
   let width=0;
   for (const span of spans) {
@@ -115,10 +122,6 @@ function lineWidth(spans,{letters}) {
     else for (const ch of span.text) width+=(letters[ch] || letters['?']).advance;
   }
   return width+1; // The shadow extends a pixel beyond the ink.
-}
-function shade(ink,shadow,amount) {
-  const channel = shift => Math.round(((ink>>>shift)&255)*amount+((shadow>>>shift)&255)*(1-amount));
-  return (channel(16)<<16) | (channel(8)<<8) | channel(0);
 }
 export function drawSchemeLine(rect,line,left,top,shadow) {
   const u=line.unit, {letters}=line.font;
@@ -130,14 +133,13 @@ export function drawSchemeLine(rect,line,left,top,shadow) {
   for (const span of line.spans) {
     if (span.art) {
       span.art.rows.forEach((row,y)=>Array.from(row).forEach((pixel,x)=>{
-        if (pixel!==' ') stroke(x,y+2,1,span.art.ink[pixel]);
+        if (pixel!==' ') stroke(x,y,1,span.art.ink[pixel]);
       }));
       pen+=(span.art.rows[0].length+2)*u;
     } else {
-      const ink = {'#':span.color, '+':shade(span.color,shadow,2/3), ':':shade(span.color,shadow,1/3)};
       for (const ch of span.text) {
         const glyph=letters[ch] || letters['?'];
-        for (const [x,y,w,coverage] of glyph.strokes) stroke(x,y,w,ink[coverage]);
+        for (const [x,y,w] of glyph.strokes) stroke(x,y,w,span.color);
         pen+=glyph.advance*u;
       }
     }
