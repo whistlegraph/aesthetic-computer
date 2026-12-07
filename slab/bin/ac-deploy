@@ -520,13 +520,17 @@ async function releaseRax(sha) {
 // Packed on lith from a `git archive` of aesel/ at the commit, never from the
 // served checkout, so lith's tree and every other site stay where they are.
 // aesel/web's node_modules are kept per lockfile hash and reused.
+// The pack also bundles AC OS's aesel and rax pieces (aesel/bin/build-tui.mjs,
+// since 480ed30832), which import fedac/native/lib and a few rax/ modules, so
+// those come out of the archive too; leaving them out failed every release
+// from then on with esbuild's "Could not resolve".
 function releaseAesel(sha) {
   const host = process.env.LITH_HOST || "lith.aesthetic.computer";
   const script = `set -euo pipefail
 SHA=${sha}; R=/tmp/aesel-release-$SHA; PUB=/opt/ac/system/public; KEEP=/opt/ac-aesel-release
 cd /opt/ac && { git cat-file -e "$SHA^{commit}" 2>/dev/null || timeout 25 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=8 fetch -q origin main || { sleep 2; timeout 25 git fetch -q origin main; }; } && git cat-file -e "$SHA^{commit}"
 rm -rf "$R" && mkdir -p "$R/system/public" "$KEEP"
-git archive "$SHA" aesel | tar -x -C "$R"
+git archive "$SHA" aesel fedac/native/pieces fedac/native/lib rax | tar -x -C "$R"
 LOCK=$(git show "$SHA:aesel/web/package-lock.json" | sha256sum | cut -c1-16)
 # Named node_modules inside a per-lockfile folder: esbuild finds its native
 # binary by walking up to a directory called exactly that.
