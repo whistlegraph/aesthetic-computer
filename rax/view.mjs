@@ -1,6 +1,6 @@
 import {drawDrone} from "./spectator-models.mjs";
 import {damagedFlight} from './drone-parts.mjs';
-import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, drawSchemeLine } from './scheme-line.mjs';
+import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
@@ -9157,6 +9157,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(model(({rect})=>drawSchemeLine(flip(rect),line,box.x-W/2,H/2-box.y,INK)),W,H);
     } else headlineKey=null;
+    // 🔢 While a scheme runs, its count stands large in the top left and its clock in the top right (scheme-line.mjs schemeCorners).
+    if (activeDrill && !trainingMenu?.open && !xr && !replaying && !prompt?.open && !bare) {
+      const big = hud.unit * (W / hud.unit < 300 ? 2 : 3);
+      const { count, clock } = schemeCorners(training, trainingTick - training.startedAt, big, trainingPulse && !reducedMotion?.matches, schemeText.font);
+      hudPack.claim('corner-label', { x: 0, y: 0, w: Math.min(W / 2, 140 * hud.unit), h: hud.safeY + 11 * hud.unit }); // (the piece's own label and its hint stand there, outside the pack)
+      for (const [id, corner, line] of [['scheme-count', 'tl', count], ['scheme-clock', 'tr', clock]]) {
+        const box = hudPack.reserve(id, corner, line.width, line.height);
+        if (box) projector.overlay(model(({ rect }) => drawSchemeLine(flip(rect), line, box.x - W / 2, H / 2 - box.y, INK)), W, H);
+      }
+    }
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
       const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' auto-track', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
       // (Its room is the key's own height and its shadow, and it is drawn at the top of it: it was drawn eight rows down in a room ten tall, so the key hung out under what it had asked for and whatever was placed next lay over it. 2026-12-05, @jeffrey: "should also fit within its proper region".)

@@ -123,6 +123,16 @@ function lineWidth(spans,{letters}) {
   }
   return width+1; // The shadow extends a pixel beyond the ink.
 }
+// 🔢 The count and the clock of a running scheme, large, for the top corners (2026-12-06, @jeffrey: "it should keep a clear score / kill count maybe larger stuff when running a scheme … more in top left and top right").
+export function schemeCorners(run, elapsedTicks, unit, pulse = false, font = regular) {
+  const seconds = Math.max(0, Math.floor((elapsedTicks || 0) / HZ));
+  const timer = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  const line = spans => ({ spans, unit, font, width: lineWidth(spans, font) * unit, height: (font.height + 1) * unit });
+  return {
+    count: line([{ art: { rows: icons.drone, ink: { x: 0xff9993, o: 0x504b64 } } }, { text: run.kills + '/' + run.goal, color: pulse ? 0xffffff : THEME.number }]),
+    clock: line([{ text: timer, color: THEME.head }]),
+  };
+}
 export function drawSchemeLine(rect,line,left,top,shadow) {
   const u=line.unit, {letters}=line.font;
   let pen=left;
