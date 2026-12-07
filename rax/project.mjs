@@ -31,6 +31,31 @@ const SIZED = 8e-4; // twice the area in the picture over which a shape counts a
 const ATTR = 5, POOL = 65536;
 export const SKY_SCALE = .97 * FAR / 2350;
 export const LOOK_FOV = 85, LOOK_LENS = 0.8;
+// 🧩 A large still shape's pieces: for each CHUNK faces in a row, the ball round them (x, y, z, radius, in the shape's own metres). Made once the shape has been drawn three times with the same numbers (a sample of them, as resident.mjs reads one), and made again when they change.
+const CHUNK = 32, PIECES = new WeakMap();
+function piecesOf(v) {
+  const n = v.length, step = Math.max(1, Math.floor(n / 61));
+  let print = n | 0;
+  for (let i = 0; i < n; i += step) print = Math.imul(print ^ (v[i] * 4096) | 0, 16777619);
+  let rec = PIECES.get(v);
+  if (!rec) { PIECES.set(v, rec = { print, still: 0, balls: null }); return null; }
+  if (rec.print !== print) { rec.print = print; rec.still = 0; rec.balls = null; return null; }
+  if (rec.balls) return rec.balls;
+  if (++rec.still < 3) return null;
+  const count = Math.ceil(n / (CHUNK * 18)), balls = rec.balls = new Float32Array(count * 4);
+  for (let c = 0; c < count; c++) {
+    const from = c * CHUNK * 18, to = Math.min(n, from + CHUNK * 18);
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = from; i < to; i += 6) {
+      const x = v[i], y = v[i + 1], z = v[i + 2];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+    }
+    balls[c * 4] = (x0 + x1) / 2; balls[c * 4 + 1] = (y0 + y1) / 2; balls[c * 4 + 2] = (z0 + z1) / 2;
+    balls[c * 4 + 3] = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 * 1.001;
+  }
+  return balls;
+}
+
 export class Projector {
   constructor(scene) {
     this.scene = scene;
@@ -685,8 +710,9 @@ export class Projector {
     const dressed = skin && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS;
     if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
         this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
-        this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this, skin, skin ? this.worn(skin) : null)) {
-      this.nearestOf(vertices, m, this.resident.last);
+        !(this.skyLayer && skin) &&
+        this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this, skin, skin ? this.worn(skin) : null, this.skyLayer || 0)) {
+      if (!this.skyLayer) this.nearestOf(vertices, m, this.resident.last); // (a sky's layer has a depth of its own and shares out no one's)
       this.lift = 0;
       return;
     }
@@ -694,7 +720,21 @@ export class Projector {
     const scaleX = this.sx * stretch, scaleY = this.sy * stretch;
     const shiftX = this.shiftX || 0, shiftY = this.shiftY || 0;
     this.layer = -1;
+    // 🧩 A large shape that stays as it is is asked about a piece at a time (CHUNK faces, in the order they were made): a piece whose ball is outside the view is passed over without turning its corners. The portrait's long lens sees a sliver of the arena, and turned all of it ten times a second (2026-12-06: as much work as the main view's own).
+    const pieces = flat && !whole && !this.warpStrength && vertices.length >= CHUNK * 18 * 8 ? piecesOf(vertices) : null;
+    const pr = pieces ? Math.abs(scale) : 0;
     for (let i = 0; i < vertices.length; i += 18) {
+      if (pieces && i % (CHUNK * 18) === 0) {
+        const c = (i / (CHUNK * 18)) * 4, px = pieces[c], py = pieces[c + 1], pz = pieces[c + 2], rr = pieces[c + 3] * pr;
+        const vz = px * m[8] + py * m[9] + pz * m[10] + m[11];
+        let out = vz + rr < near;
+        if (!out) {
+          const vx = (px * m[0] + py * m[1] + pz * m[2] + m[3]) * scaleX + shiftX * vz, vy = (px * m[4] + py * m[5] + pz * m[6] + m[7]) * scaleY + shiftY * vz;
+          const dx = Math.abs(vx) - vz, dy = Math.abs(vy) - vz, nx = 1 - (vx < 0 ? -shiftX : shiftX), ny = 1 - (vy < 0 ? -shiftY : shiftY);
+          out = (dx > 0 && dx * dx > rr * rr * (scaleX * scaleX + nx * nx)) || (dy > 0 && dy * dy > rr * rr * (scaleY * scaleY + ny * ny)); // (unseen's own test, a piece at a time)
+        }
+        if (out) { i += CHUNK * 18 - 18; continue; }
+      }
       for (let j = 0; j < 3; j++) {
         const k = i + j * 6, lx = vertices[k], ly = vertices[k + 1], lz = vertices[k + 2];
         a[j * 3] = lx * m[0] + ly * m[1] + lz * m[2] + m[3];

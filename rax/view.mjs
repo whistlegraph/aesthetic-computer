@@ -4765,15 +4765,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Keep sky layers at successive far-depth values. At this distance the
       // flat dome cuts through the lights and depth precision can erase the glow.
       const layers = roomSky = skyDome(skyStep);
-      const keeping = projector.resident;
-      projector.resident = null; // (the sky's depths are written over after it is drawn: it stays in the page)
+      // 🌌 (The sky's layers go to the card with the rest that stays still, each at its own far depth: `skyLayer`. They were kept in the page for that depth's sake, 1,600 faces a view turned every frame: 2026-12-06. In a headset, and where the card keeps nothing, they are drawn here and their depths written over, as before.)
       for (let i = 0; i < layers.length; i++) {
         const first = host.scene.triangleCount;
+        projector.skyLayer = xr ? 0 : i + 1;
         draw(layers[i], eye.x, eye.y, eye.z, 0, 0, SKY_SCALE);
+        projector.skyLayer = 0;
         const depth = xr ? -(i + 1) : 1 - (i + 1) / 0x400000;
         for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = depth;
       }
-      projector.resident = keeping;
       projector.bends = true;
     }
     if (cloudStage && today && orbit < 1 && !xr?.mixed) {

@@ -78,7 +78,8 @@ export class Resident {
   }
   // A shape to draw, turned to the eye by `m` (project.mjs modelToView: three rows of four). False: draw it in the page this time.
   // `skin` and `worn` (project.mjs `worn`): the shape's textures, and the layers they stand on now.
-  add(shape, m, lift, blue, p, skin = null, worn = null) {
+  // `sky`: 1 and up for a layer of the sky, which is drawn at a depth of its own at the far end (view.mjs), not at its corners'.
+  add(shape, m, lift, blue, p, skin = null, worn = null, sky = 0) {
     if (!this.frameLayout || shape.length < RESIDENT_LEAST * 18) return false;
     let k = this.kept.get(shape);
     const print = skin ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark : fingerprint(shape);
@@ -100,7 +101,7 @@ export class Resident {
     }
     const v = this.instances;
     for (let i = 0; i < 12; i++) v[at + i] = m[i];
-    v[at + 12] = lift; v[at + 13] = blue; v[at + 14] = k.skinned ? 1 : 0; v[at + 15] = k.tris; // (a skin begins after the shape's last face)
+    v[at + 12] = lift; v[at + 13] = blue; v[at + 14] = sky ? -sky : k.skinned ? 1 : 0; v[at + 15] = k.tris; // (a skin begins after the shape's last face)
     const stretch = p.card ? p.stretch || 1 : 1;
     v[at + 16] = p.sx * stretch; v[at + 17] = p.sy * stretch; v[at + 18] = p.shiftX || 0; v[at + 19] = p.shiftY || 0;
     this.draws.push(k);
@@ -298,7 +299,8 @@ fn residentDepth(z: f32) -> f32 {
       mine = mine + vec2f(-e.y * d * px, e.x * d * py);
     }
   }
-  let depth = residentDepth(z[corner]);
+  var depth = residentDepth(z[corner]);
+  if (inst.marks.z < -.5) { depth = 1. + inst.marks.z / 4194304.; } // (🌌 a layer of the sky: 1 - layer / 0x400000, as the page writes it)
   let colour = qc[ids[corner]];
   out.position = vec4f((mine - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
   // 🖼️ A textured face's blue is lifted by 8 and its place on the texture goes over its distance (project.mjs emit): u/z, v/z, 1/z, layer.
