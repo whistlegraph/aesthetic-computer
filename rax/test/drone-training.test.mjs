@@ -35,7 +35,7 @@ test('pickup is safe and starting a configured scheme presents the weapon before
   const {m,s,seat}=bowl();
   assert.equal(m.gunSafe,true);
   assert.equal(m.stageScheme,'practice');
-  assert.equal(m.snapshot().friendlyDrones.length,1);
+  assert.equal(m.snapshot().practiceDrone,undefined);
   assert(!m.startTraining(seat,{goal:0},'Indigo'));
   const seen=new Set();
   assert(m.startTraining(seat,{weapon:'Shotgun',goal:2},'Indigo'));
@@ -63,13 +63,15 @@ test('pickup is safe and starting a configured scheme presents the weapon before
   assert.equal(s.trainingResult.name,'Indigo');
   assert.equal(s.trainingResult.result,'won');
   assert.deepEqual(m.snapshot().stowedDrones,[seat]);
-  assert(!m.snapshot().friendlyDrones.some(row=>row[0]==='friendly-'+seat));
+  assert.equal(m.snapshot().practiceDrone,undefined);
+  assert.equal(m.snapshot().friendlyDrones,undefined);
   assert.equal(m.gunSafe,true);
 });
 
-test('only a real thrown weapon hit on your friendly drone starts the one-hit scheme', () => {
+test('only a real thrown weapon hit on your piloted drone starts the one-hit scheme', () => {
   const {m,s,seat,gun}=bowl();
-  m.trainerNameOf=()=> 'Cobalt';
+  const pilot = {...m.trainerSpot(s.player,3.2,70), eye:'pilot', ownerSeat:seat, name:'Cobalt', yaw:0};
+  m.watchers = [pilot];
   function toss(sight) {
     gun.holder=seat;
     m.useItem(s,{use:true,drop:true,sight});
@@ -81,11 +83,11 @@ test('only a real thrown weapon hit on your friendly drone starts the one-hit sc
   m.trainingDenied=owner=>{assert.equal(owner,seat);denials++;};
   delete m.mayTrain;
   assert.equal(m.startTraining(seat,{goal:3},'Cobalt'), false);
-  toss(s.friendlyDrone);
+  toss(pilot);
   assert.equal(m.training,null);assert(m.gunSafe);
   assert.equal(denials,1);
   m.mayTrain = () => true;
-  toss(s.friendlyDrone);
+  toss(pilot);
   assert.equal(m.training.name,'Cobalt');
   assert.equal(m.training.kills,1);assert(m.training.oneHit);
   assert(!m.gunSafe);
@@ -193,36 +195,23 @@ test('individual scheme fans disappear, weaken flight, and the fourth loss count
   assert(damaged.z<healthy.z && damaged.y<healthy.y && damaged.x!==healthy.x);
 });
 
-test('the same side drone flies through a sprint, turn and jump and settles beside the player', () => {
-  const {m,s}=bowl(), p=s.player, drone=s.friendlyDrone;
-  let maxStep=0;
-  const step=()=>{
-    const {x,y,z}=drone;
-    m.tick++;
-    m.stepPracticeDrone();
-    assert.equal(s.friendlyDrone,drone);
-    maxStep=Math.max(maxStep,Math.hypot(drone.x-x,drone.y-y,drone.z-z));
-  };
-  for(let i=0;i<2*HZ;i++) {
-    const outbound=i<HZ;
-    p.z+=(outbound?10:-10)/HZ;
-    p.yaw=outbound?0:180;
-    p.y=1.7+4*Math.sin(Math.PI*i/(2*HZ));
-    step();
+test('free skate has no companion at spawn or after the player moves', () => {
+  const {m,s,seat}=bowl();
+  for (const z of [0, 8]) {
+    s.player.z=z;
+    advance(m,HZ);
+    const snap=m.snapshot();
+    assert.equal(snap.friendlyDrones,undefined);
+    assert.equal(snap.practiceDrone,undefined);
+    assert.equal(m.headTarget('friendly-'+seat),undefined);
   }
-  p.y=1.7;
-  for(let i=0;i<2*HZ;i++) step();
-  assert(maxStep>0 && maxStep<=16/HZ+1e-8);
-  const to=m.trainerSpot(p,3.2,70);
-  assert(Math.hypot(drone.x-to.x,drone.y-to.y,drone.z-to.z)<.05);
-  assert.equal(m.snapshot().friendlyDrones.length,1);
 });
 
-test('a piloted drone replaces its side companion and a stranger remains independent', () => {
+test('piloted drones remain independent in free skate', () => {
   const {m,seat}=bowl(), gun=m.items.get(TRAINING_GUN);
   const watcher={eye:'pilot',x:5,y:3,z:5,yaw:0,ownerSeat:seat};
   m.watchers=[watcher,{eye:'other',x:9,y:3,z:8,ownerSeat:null}];
-  assert.deepEqual(m.snapshot().friendlyDrones,[]);
+  assert.equal(m.snapshot().friendlyDrones,undefined);
   m.railShot({x:5.24,y:4,z:5.24},{x:0,y:-1,z:0},seat,gun.id);
   assert.equal(watcher.lostFans,4);
   assert.equal(m.watchers.length,2);
