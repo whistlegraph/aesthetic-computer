@@ -5,6 +5,20 @@ Append a new section on top for each App Store build.
 
 ---
 
+## 1.4 (8) — submitted December 6, 2026
+
+Build 8 replaced build 7 in the iOS App Review queue. App Store Connect reported
+`WAITING_FOR_REVIEW` at 19:38 Pacific, with automatic release after approval.
+
+The canvas fills the iPhone display. The prompt, fairy, version badge and Rax
+corner handle use the device's safe-area insets. Rax shows whole-unit coordinates
+in portrait. Press and hold to fly the drone forward and drag to look.
+
+Checked the layout and gesture on an iPhone 14 Pro Max. Verified the web changes
+in production and the distribution signatures on the app and both extensions.
+
+---
+
 ## 1.4 (7) — in progress, 2026-11-18
 
 Not uploaded. Built unsigned on neo (`xcodebuild -scheme aesthetic.computer
