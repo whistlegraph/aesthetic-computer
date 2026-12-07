@@ -110,7 +110,7 @@ ipcRenderer.on('ac:dropped-file', (_event, payload) => {
         id: p.id,
         connected: p.connected,
         timestamp: p.timestamp,
-        mapping: p.mapping || 'standard',
+        mapping: p.mapping ?? '',
         axes: p.axes || [],
         buttons: (p.buttons || []).map((b) => ({
           pressed: !!b.pressed,

@@ -824,9 +824,22 @@
       }
     });
 
+    // A controller launch can leave keyboard focus on the pane's empty body.
+    // Rax accepts pad input once the game itself owns focus.
+    function focusRaxOnArrival() {
+      if (!webviewReady || showingTerminal || loginOverlay || !document.hasFocus() ||
+          document.activeElement !== document.body) return;
+      const url = new URL(webviewEl.getURL());
+      if (url.origin === 'https://rax.ac' ||
+          (url.origin === 'https://aesthetic.computer' && /^\/rax(?:\/|$)/.test(url.pathname))) {
+        webviewEl.focus();
+      }
+    }
+    window.addEventListener('focus', focusRaxOnArrival);
     webviewEl.addEventListener('dom-ready', () => {
       console.log('[volume] dom-ready - syncing volume')
       webviewReady = true;
+      focusRaxOnArrival();
       // 🎮 Grant the guest renderer sticky user activation so its own
       // navigator.getGamepads() returns real pads. Chromium gates the
       // Gamepad API behind sticky activation; without this, pads are
