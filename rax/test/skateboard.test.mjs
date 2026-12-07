@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CFG, move, spawn, STAGE_HALF, slabOf } from '../world.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
-import { SKATE, landingCameraYaw } from '../skateboard.mjs';
+import { SKATE, landingCameraYaw, skateCamera, skateLand } from '../skateboard.mjs';
 import { command } from '../net.mjs';
 import { trickHints } from '../trick-hud.mjs';
 import { skateParts, poseSkateboard } from '../skateboard-model.mjs';
@@ -50,7 +50,7 @@ test('the stick tilts the board: across it leans and carves, tighter when slow; 
   };
   const slow = turned(1), fast = turned(4);
   assert.ok(slow.turn > 0 && fast.turn > 0, 'leaning left turns it left');
-  assert.ok(slow.turn > fast.turn * 1.5, `the slower carve is tighter (${slow.turn} vs ${fast.turn})`);
+  assert.ok(slow.turn > fast.turn * 1.3, `the slower carve is tighter (${slow.turn} vs ${fast.turn})`);
   assert.ok(fast.lean < -.2, 'the deck leans into the carve');
   let q = run(mount(0, 0, 90), 120, (i) => ({ push: i % 30 === 0, yaw: 90 }));
   const before = q.monowheel.speed;
@@ -170,4 +170,31 @@ test('the air camera follows the landing tangent, takes a short arc, and holds o
   assert.equal(landingCameraYaw(rider, 72, .05), 72);
   rider.vz = 5;
   assert.ok(landingCameraYaw(rider, 355, .05) > 355);
+});
+
+test('the stick flicked up from the middle kicks each time, with no top but a kick that fades; kicked as fast as a foot can it holds near 80 mph', () => {
+  const flicks = (ticks, every) => run(mount(), ticks, (i) => ({ fwd: i % every < every / 2 ? 1 : 0, yaw: 0 })).monowheel.speed;
+  const held = run(mount(), 240, { fwd: 1, yaw: 0 }).monowheel.speed;
+  const some = flicks(240, 16);
+  assert.ok(some > held + 3, `flicking gains on holding (${some} against ${held})`);
+  const flat = run(mount(0, 0, 0, [], 5000), 60 * 30, (i) => ({ push: i % 8 === 0, yaw: 0 }), [], 5000).monowheel.speed * 2.236936292;
+  assert.ok(flat > 70 && flat < 95, `a long flat run of fast kicks is highway speed (${flat} mph)`);
+});
+
+test('the camera comes round behind the way the board goes, holds on the way up a pipe and turns to the landing on the way down', () => {
+  const rolling = { x: 0, z: 0, vx: 6, vz: 0, vy: 0, onGround: true, monowheel: { speed: 6, slope: 0 } };
+  let cam = { yaw: 0, pitch: 0 };
+  for (let i = 0; i < 120; i++) cam = skateCamera(rolling, cam.yaw, cam.pitch, 1 / 60);
+  assert.ok(Math.abs(cam.yaw - 90) < 3 && cam.pitch < -5, `behind the travel, looking a little down (${cam.yaw}, ${cam.pitch})`);
+  const air = { x: 0, z: 10, vx: 0, vz: 0, vy: 5, onGround: false, monowheel: { pipe: { out: 5, along: 0 } } };
+  assert.equal(skateCamera(air, 0, 0, .05).yaw, 0, 'held while rising');
+  assert.ok(skateCamera(air, 0, 0, .05).pitch > 0, 'and looks up after the rider');
+  assert.ok(skateCamera({ ...air, vy: -5 }, 170, 0, .05).yaw > 170, 'turns to the landing while falling');
+});
+
+test('a bailed trick at speed is a hard landing for the room to count', () => {
+  const before = { vx: 20, vy: -3, vz: 0, onGround: false };
+  const next = { vx: 20, vz: 0, onGround: true, monowheel: { type: 'skateboard', speed: 20, flip: .4, flips: 0, trick: 'left' } };
+  skateLand(before, next);
+  assert.ok(next.landingHit?.mph > 40 && next.monowheel.bail > 0);
 });

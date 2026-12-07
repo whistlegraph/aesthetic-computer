@@ -6,7 +6,7 @@ import { BowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
-import { landingCameraYaw } from './skateboard.mjs';
+import { skateCamera } from './skateboard.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
@@ -1654,7 +1654,7 @@ function fullScreen() {
 // null when free. The d-pad moves the lock around you.
 let keyboardLockEnabled = false, waitForCapsOff = false;
 // 🎮 RB as caps lock (2026-12-02, @jeffrey: "the rb button on controller is the same functionality as capslock … auto locks lets you switch targets"): tapped, it turns auto-lock on or off for the pad.
-let padLockMode = false;
+let padLockMode = false, lockFought = false; // (lockFought: this lock mode has been on an enemy)
 try { padLockMode = localStorage.getItem('rax:pad-lock') === 'on'; } catch {}
 const autoLocking = () => (keyboardLockEnabled && !padRemembered && pointerSource !== 'touch') || (padLockMode && padRemembered);
 try { keyboardLockEnabled = localStorage.getItem('rax:caps-lock') === 'on'; } catch {}
@@ -4812,7 +4812,7 @@ function stickCameraZoom(axis, dt, at, gun) {
   }
 }
 // 🎠 …and left and right swing the camera round the body, which keeps facing where it faced: a free look. Let go of L3 and the camera comes back behind.
-let skateOrbitX = 0, skateOrbitY = 0, manualOrbitUntil = 0, landingFollowUntil = 0;
+let skateOrbitX = 0, skateOrbitY = 0, manualOrbitUntil = 0, landingFollowUntil = 0, skatePush = false;
 let boomOrbit = 0; // degrees round the body from straight behind
 const keepBoom = () => {
   clearTimeout(boomSaveTimer);
@@ -6438,7 +6438,8 @@ function step(now, xr) {
     if (gamepad.prompt && mine) { if (!keyboardXTap && controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
   }
   if (gamepad.prompt && seat >= 0 && !prompt.open && !chalkMode) {
-    if (!skating() && !canPunch) paintSquare();
+    if (skating()) skatePush = true; // 🛹 (X on the board is a kick: skateboard.mjs `cmd.push`)
+    else if (!canPunch) paintSquare();
     gamepad.prompt = false;
   }
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
@@ -6488,9 +6489,9 @@ function step(now, xr) {
     yaw = (yaw - turnX * 130 * arrowDt + 360) % 360;
     pitch = clamp(pitch - turnY * 90 * arrowDt, -85, 85);
     if (player?.monowheel?.type === 'skateboard' && player.alive && third && !xr && !dock && !lockOn && !deckOut() && !radial.open && !replay && !lockGlide && !reducedMotion.matches) {
-      if (gamepad.lookX || gamepad.lookY || pad.dx || pad.dy || turnX || turnY || cameraStick) manualOrbitUntil = now + 900;
-      if (!player.onGround) landingFollowUntil = now + 450;
-      if (now < landingFollowUntil && now > manualOrbitUntil) yaw = landingCameraYaw(player, yaw, Math.min(.1, elapsed));
+      // 🎥 The camera follows the board (skateboard.mjs skateCamera); a look given by hand is kept for a moment, then it comes round behind again.
+      if (gamepad.lookX || gamepad.lookY || pad.dx || pad.dy || turnX || turnY || cameraStick) manualOrbitUntil = now + 1400;
+      if (now > manualOrbitUntil) { const cam = skateCamera(player, yaw, pitch, Math.min(.1, elapsed)); yaw = cam.yaw; pitch = clamp(cam.pitch, -76, 70); }
     }
     if (seat >= 0 && gamepad.jump && !dock && !radial.open) {
       queueJump();
@@ -6593,7 +6594,6 @@ function step(now, xr) {
     followLook = null;
     following = !addressVisit && !!selfMember?.canTakeBody && !dock && !lockOn && !nearing && !query.has('film') && !held && !warp && now - flownAt > FOLLOW_AFTER_MS;
     // The room is told, so the drone is brought along when the body goes to another room (server.mjs `follow`).
-    if (followSaid?.ws !== ws || followSaid.on !== following) { followSaid = { ws, on: following }; send({ type: 'follow', on: following }); }
     const followSeat = following ? ownBodySeat() : -1;
     const followed = followSeat >= 0 ? shownBody(followSeat, playback.tick ?? snapshot.tick, now).p : null;
     if (!followed?.alive) followFlight = null;
@@ -6601,6 +6601,9 @@ function step(now, xr) {
     const idle = handsOff && !following && now - inputAt > IDLE_MS;
     const homeIdle = room === HOME_ROOM && myEye && handsOff && !deckOut() && !trainingMenu.open &&
       !followed?.alive && !ownLostFans && now - inputAt > FOLLOW_AFTER_MS;
+    // (🪞 … and whether it flies itself at all, following or idle: a drone nobody is flying is not drawn on the screen its own handle walks on. 2026-12-06, @jeffrey: "my drone shouldnt be always following me".)
+    const auto = following || idle || homeIdle || !!flown;
+    if (followSaid?.ws !== ws || followSaid.on !== following || followSaid.auto !== auto) { followSaid = { ws, on: following, auto }; send({ type: 'follow', on: following, auto }); }
     let formation = false;
     if ((idle && selfMember && !selfMember.handle) || homeIdle) {
       const inPlay = balls.filter(b => simNow - b.at < 4000 && Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0) > 0.3);
@@ -6888,6 +6891,7 @@ function step(now, xr) {
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
       ...((useQueued || continuingFire || (dropQueued && gunHeld)) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
       drop: dropQueued,
+      ...(skatePush ? { push: true } : {}),
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
         if (at) {
@@ -6937,7 +6941,7 @@ function step(now, xr) {
     }
     if (nadeGrip) nadeGrip.released = false;
     punchQueued = 0;
-    jumpQueued = useQueued = dropQueued = throwQueued = bikeQueued = flipQueued = false;
+    jumpQueued = useQueued = dropQueued = throwQueued = bikeQueued = flipQueued = skatePush = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
@@ -7148,6 +7152,15 @@ function step(now, xr) {
         connected && !document.hidden && (seat < 0 || player?.alive) && !down && !replay && !watchingDeath() && !typing() && !deckOut() && !radial.open &&
         !chalkMode && !dock && (!lockOn || lockOn.keyboard || lockOn.fell || combatLockPending())) {
       const nearest = nearestSelectable(), current = lockOn && autoLockDistance(lockOn.id);
+      // 🔓 Lock mode that was on an enemy lets go of itself when the last of them is gone, and does not go on to the things standing round (2026-12-06, @jeffrey: "when a scheme ends if ur in lock mode and all enemies go away lock mode should quit rather than hopping to local objects"). Caps Lock or RB turns it on again.
+      if (lockOn && lockThreat(lockOn.id)) lockFought = true;
+      if (lockFought && !combatLockPending() && !(nearest && lockThreat(nearest.id)) && !(lockOn && lockThreat(lockOn.id) && aimTargets.has(lockOn.id))) {
+        lockFought = false;
+        if (padLockMode && padRemembered) { padLockMode = false; try { localStorage.setItem('rax:pad-lock', 'off'); } catch {} }
+        else { keyboardLockEnabled = false; waitForCapsOff = true; try { localStorage.setItem('rax:caps-lock', 'off'); } catch {} } // (the key's own light may stay on: it counts again once it has been turned off and on)
+        sfx.capsLock(false);
+        selectTarget(null);
+      } else {
       const hostileWins = nearest && lockThreat(nearest.id) && !lockThreat(lockOn?.id);
       const nowFriendly = lockOn && isSchemeDrone(aimTargets.get(lockOn.id)?.kind) && !enemyTarget(lockOn.id);
       if (!nearest && lockOn) selectTarget(null);
@@ -7156,6 +7169,7 @@ function step(now, xr) {
         const was = !!lockOn;
         selectTarget(nearest.id, true, padRemembered, true);
         if (was) sfx.ringMove(0); else sfx.ringOpen();
+      }
       }
     }
     if (dock || lockOn) {

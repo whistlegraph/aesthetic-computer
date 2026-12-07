@@ -2135,6 +2135,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🪞 A drone that follows its own body (or has been taken back by hand).
       if (data?.type === 'follow') {
         member.following = data.on === true;
+        member.selfFlown = data.auto === true; // (flying itself: following, on its tour, or idle)
         if (!member.following || !member.ready || member.seat >= 0 || !member.handle) return;
         const other = room.counterpart(member.handle, member, true);
         const body = other && other.room !== room && other.room.match.seats[other.seat]?.player;
@@ -2844,7 +2845,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
         if (m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && m.look.at > fresh)
-          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null, m.look.pitch || 0, key,m.lostFans || 0, m.following && m.handle ? 1 : 0]); // (🚁 a handle's drone by its own name, and whose; and its flag; and whether it follows its own body, which that body's screen does not draw)
+          eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null, m.look.pitch || 0, key,m.lostFans || 0, (m.following || m.selfFlown) && m.handle ? 1 : 0]); // (🚁 a handle's drone by its own name, and whose; and its flag; and whether it follows its own body, which that body's screen does not draw)
       if (!at) {
         // Standalone game rooms share local drones without joining the world lattice.
         if (eyes.length || room.beyondSeen) {

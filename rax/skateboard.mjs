@@ -14,10 +14,14 @@ export const SKATE = {
   cruiseSpeed: 7, // m/s on flat ground while holding forward
   cruiseCadence: .56, // seconds between automatic foot pushes
   kick: 2.4, // m/s a push adds
-  pushTop: 15, // a push adds nothing past this; a bank can take it further
-  fade: .55, // a push past half of pushTop adds this much less, down to it at the top
+  // 🚀 No top to pushing (2026-12-06, @jeffrey: "you can get up to 60 or 80 or even uncapped mph on a skateboard / but wiping out can be deathly / gibby"): each push adds less the faster it goes (kick × ease / (ease + speed)), and the friction grows with speed, so a steady four kicks a second holds about 60 mph and mashing about 85; a bank adds to that. `top` is only where the sum stops.
+  ease: 6, // m/s: at this speed a push adds half a kick
+  top: 45, // m/s (100 mph): the most the board is ever taken to go
   roll: .1, // m/s² rolling resistance
-  drag: .1, // per second, the rest of the friction
+  drag: .06, // per second, the rest of the friction
+  flickOut: .7, flickIn: .35, // the stick up past flickOut, from under flickIn, is a kick (2026-12-06, @jeffrey: "if you keep pushing stick up from neutral then up on board it should keep kicking")
+  // 💥 A wipe-out at speed hurts (landing.mjs landingDamage, head level): from about 28 mph, and past the fifties it is the end.
+  slam: 8, // m/s lost against a wall in one step: a slam
   carveG: 21, // m/s² sideways the wheels hold: the turn's radius goes with speed
   kickturn: 265, // °/s, slow or stopped: a pivot on the back wheels
   airTurn: 175, // °/s in the air
@@ -29,7 +33,7 @@ export const SKATE = {
   clean: .8, // a flip this far round at touchdown is landed
   bail: .6, // seconds without a push after a bad landing
 };
-const TOP = wheelMotion.runSpeed, rad = Math.PI / 180;
+const TOP = SKATE.top, rad = Math.PI / 180, MPH = 2.236936292;
 const wrap = a => ((a % 360) + 540) % 360 - 180;
 
 // 🎛️ The stick tilts the board (2026-12-05, @jeffrey: "left stick could be tilt",
@@ -60,6 +64,8 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   // (A wall stops it; the step's velocity lags a push by a tick or two, so the push is let through.)
   const cap = p.onGround ? groundSpeed + SKATE.kick + .6 : Infinity;
   let speed = Math.sign(old.speed || 0) * Math.min(Math.abs(old.speed || 0), cap);
+  // 💥 Stopped dead by a wall: what was lost in the one step is what the rider takes (world.mjs hands it to the room as a landing).
+  const lost = Math.abs(old.speed || 0) - Math.abs(speed), slam = p.onGround && !pipe && lost > SKATE.slam ? Math.abs(old.speed) * MPH : 0;
   const way = speed < -.5 ? -1 : 1;
   // Keep explicit push commands from older clients compatible with held-forward strokes.
   const bail = Math.max(0, (old.bail || 0) - dt);
@@ -68,7 +74,10 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   let cadence = Math.max(0, (old.cadence || 0) - dt);
   const cruisePush = footing && !stroke && !cadence && fwd > .48 &&
     Math.abs(grade) <= .18 && Math.abs(speed) < SKATE.cruiseSpeed && !cmd.duck;
-  if (cruisePush || cmd.push) {
+  // 🕹️ The stick flicked up from the middle is a kick, each time.
+  const up = fwd >= SKATE.flickOut ? true : fwd < SKATE.flickIn ? false : !!old.up;
+  const flickPush = up && !old.up && !cmd.duck && p.onGround && Math.abs(grade) <= .18;
+  if (cruisePush || cmd.push || flickPush) {
     if (footing) cadence = SKATE.cruiseCadence;
     if ((!stroke || stroke > SKATE.kickAt) && footing) stroke = 1e-3; // (past its kick, a tap starts the next stroke now)
     else if (stroke) queued = true;
@@ -76,9 +85,9 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
   if (stroke) {
     const before = stroke;
     stroke += dt / SKATE.stroke;
-    const v0 = Math.abs(speed), top = SKATE.pushTop;
+    const v0 = Math.abs(speed), top = SKATE.top;
     if (before < SKATE.kickAt && stroke >= SKATE.kickAt && footing && v0 < top)
-      speed += way * Math.min(SKATE.kick * (1 - SKATE.fade * Math.max(0, v0 / top - .5) * 2), top - v0);
+      speed += way * Math.min(SKATE.kick * SKATE.ease / (SKATE.ease + v0), top - v0);
     if (stroke >= 1) { stroke = queued && footing ? 1e-3 : 0; queued = false; }
   }
   let braking = false;
@@ -120,6 +129,8 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
       ...(jumpHeld ? { jumpHeld: true } : {}),
       ...(cmd.duck ? { crouched: true } : {}),
       ...(out ? { out: true } : {}),
+      ...(up ? { up: true } : {}),
+      ...(slam ? { slam, bail: SKATE.bail } : {}),
       ...(braking ? { braking: true } : {}),
       speed,
       lean,
@@ -131,7 +142,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0) {
       ...(stroke ? { stroke } : {}),
       ...(queued ? { queued: true } : {}),
       ...(flip ? { flip, flips, flipSeq, trick } : {}),
-      ...(bail ? { bail } : {}),
+      ...(bail && !slam ? { bail } : {}),
     },
     cmd: {
       ...cmd,
@@ -178,6 +189,29 @@ export function landingCameraYaw(player, yaw, dt) {
   return (yaw + Math.sign(delta) * step + 360) % 360;
 }
 
+// 🎥 The camera rides behind the board, as a skating game's does (2026-12-06, @jeffrey: "better camera angling … the camera is supposed to like follow the player … and see how pipes work"):
+//   rolling    it swings round behind the way the board is going (not the way the deck points: fakie, it is still behind the travel), quicker the faster it goes, and tips with the hill;
+//   going up   a wall or out over the coping it holds where it is, inside the bowl, and looks up after the rider;
+//   coming down  it turns to the landing's line, so it is behind the board again as the wheels touch.
+// `yaw` and `pitch` are the camera's, in degrees; returns the next ones.
+export function skateCamera(player, yaw, pitch, dt) {
+  const ride = player.monowheel, pipe = ride?.pipe, vx = player.vx || 0, vz = player.vz || 0, flat = Math.hypot(vx, vz);
+  const turnTo = (target, quick, most) => {
+    const delta = wrap(target - yaw);
+    return (yaw + Math.sign(delta) * Math.min(Math.abs(delta) * (1 - Math.exp(-quick * dt)), most * dt) + 360) % 360;
+  };
+  const tipTo = (target, quick) => pitch + (target - pitch) * (1 - Math.exp(-quick * dt));
+  if (!player.onGround) {
+    const rising = (player.vy || 0) > 0;
+    if (pipe) return { yaw: rising ? yaw : turnTo(bowlLandingYaw(player, pipe), 5, 195), pitch: tipTo(rising ? 24 : 4, rising ? 3 : 4) };
+    return { yaw: flat > .8 ? turnTo(Math.atan2(vx, vz) / rad, 3, 160) : yaw, pitch: tipTo(-6, 3) };
+  }
+  const steep = Math.abs(ride?.slope || 0) > .5; // (on the wall: its line is nearly straight up, and round it the bearing swings wildly)
+  const climb = Math.max(-18, Math.min(18, (ride?.slope || 0) / rad * .4 * Math.sign(ride?.speed || 1)));
+  if (flat < .8 || steep) return { yaw, pitch: tipTo(-10 + climb, 3) };
+  return { yaw: turnTo(Math.atan2(vx, vz) / rad, 2.2 + Math.min(4, flat / 4), 240), pitch: tipTo(-10 + climb, 3) };
+}
+
 // Touchdown, after the step: a flip all but round is landed (and named, for
 // the trick read-out); one caught half way is a bail, most of the speed lost.
 export function skateLand(before, next) {
@@ -188,6 +222,9 @@ export function skateLand(before, next) {
     const name = TRICKS[ride.trick || 'left'].name;
     next.bikeAward = { name: done > 1 ? done + 'x ' + name : name, seq: ride.flipSeq ?? 0 };
   } else {
+    // 💥 Caught half way round: a bail, and at speed a hard one (the room takes it as a landing on the shoulder).
+    const mph = Math.hypot(before.vx || 0, before.vy || 0, before.vz || 0) * MPH;
+    if (mph > 12) next.landingHit = { mph, up: 0 };
     ride.speed *= .3;
     ride.bail = SKATE.bail;
     next.vx *= .3;
