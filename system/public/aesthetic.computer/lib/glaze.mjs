@@ -304,6 +304,16 @@ export function frame(w, h, rect, nativeWidth, nativeHeight, wrapper) {
     pw = Math.round(pw * k);
     ph = Math.round(ph * k);
   }
+  // 🔬 Never coarser than the picture it glazes (2026-12-06, @jeffrey: at 1:1
+  // pixels "the buttons text is actually readable with our shader? it feels
+  // like its not"). On a window wider than the cap at density 1 the picture
+  // had more pixels than the glaze (2368 against 1920 on jastow), so letters'
+  // one-pixel strokes fell between glaze pixels and were dropped or smeared.
+  // There the glaze takes the picture's own size: one glaze pixel a picture pixel.
+  if (pw < w || ph < h) {
+    pw = Math.min(nativeWidth, w);
+    ph = Math.min(nativeHeight, h);
+  }
   postWidth = Math.max(1, pw);
   postHeight = Math.max(1, ph);
   fullPromptSize = [canvas.width, canvas.height, postWidth, postHeight];

@@ -52,7 +52,9 @@ export async function createPromptGlaze(onFailure) {
   function resize(w, h, rect, nativeWidth, nativeHeight, wrapper) {
     // Match the WebGL light pass budget, including on high-density displays.
     const scale = Math.min(1, 1920 / Math.max(1, nativeWidth, nativeHeight));
-    const width = Math.max(1, Math.round(nativeWidth * scale)), height = Math.max(1, Math.round(nativeHeight * scale));
+    let width = Math.max(1, Math.round(nativeWidth * scale)), height = Math.max(1, Math.round(nativeHeight * scale));
+    // 🔬 Never coarser than the picture it glazes (lib/glaze.mjs has the same rule, 2026-12-06): past the cap at 1:1 pixels the letters' one-pixel strokes fell between glaze pixels.
+    if (width < w || height < h) { width = Math.max(1, Math.min(nativeWidth, w)); height = Math.max(1, Math.min(nativeHeight, h)); }
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     canvas.style.width = rect.width + "px";
