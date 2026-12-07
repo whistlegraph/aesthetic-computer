@@ -5841,6 +5841,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       reel: reelMode,
       reelHosted,
       bootId: window.acBOOT_ID || null,
+      pieceFactory: (() => { try { return localStorage.getItem("ac-piece-factory") !== "off"; } catch { return true; } })(), // 🏭 (lib/piece-factory.mjs)
       pixelRatio: window.devicePixelRatio, // For the worker's `hd()` layer.
       // The shell may have fetched the piece's source already
       // (window.acPIECE_SOURCE); ride it down so the worker skips its own

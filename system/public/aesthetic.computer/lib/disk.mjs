@@ -9048,10 +9048,10 @@ async function load(
         });
 
         sourceCode = updatedCode;
-        // 🏭 Prototype (off unless `globalThis.acPieceFactory` is set): run the
-        // piece's body as a function compiled once per source, so a visit
-        // leaves nothing the browser must keep. See lib/piece-factory.mjs.
-        loadedModule = globalThis.acPieceFactory === true ? await pieceFromFactory(updatedCode) : null;
+        // 🏭 Run the piece's body as a function compiled once per source, so a
+        // visit leaves nothing the browser must keep. See lib/piece-factory.mjs.
+        // (Off with `localStorage["ac-piece-factory"] = "off"` and a reload.)
+        loadedModule = globalThis.acPieceFactory !== false ? await pieceFromFactory(updatedCode) : null;
         // Retry dynamic import on network failures (sub-dependency fetches can fail on bad connections)
         if (!loadedModule) {
           const maxImportAttempts = 3;
@@ -11346,6 +11346,7 @@ async function makeFrame({ data: { type, content } }) {
     ROOT_PIECE = content.rootPiece;
     hdPixelRatio = content.pixelRatio || 1; // 🖼️ For the hd() layer's scale.
     if (content.bootId && typeof self !== "undefined") self.acBOOT_ID = content.bootId;
+    if (content.pieceFactory === false) globalThis.acPieceFactory = false; // 🏭 The way out, if a piece misbehaves under the factory.
     // 🎁 Piece source the shell fetched at parse time: seed the piece-code
     // cache so load() takes its "Using cached code" path and never fetches.
     if (content.pieceSource?.slug && typeof content.pieceSource.code === "string") {

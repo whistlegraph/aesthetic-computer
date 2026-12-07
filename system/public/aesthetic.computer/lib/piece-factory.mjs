@@ -10,6 +10,9 @@
 // variables (the state a piece author writes and expects to start fresh) and
 // the old set is ordinary garbage once the piece is left.
 //
+// On for every piece since 2026.12.06; `localStorage["ac-piece-factory"] = "off"`
+// and a reload loads pieces the old way.
+//
 // A piece is written exactly as before. Anything this cannot rewrite with
 // certainty (see `factorySource`) returns null and loads the old way.
 
