@@ -73,6 +73,14 @@ async function computeMetrics() {
   const chatMessages = await database.db
     .collection("chat-system")
     .countDocuments();
+  // The other two rooms. Laklok (laer-klokken) is the busiest room on the
+  // network and was not counted until December 2026.
+  const chatClockMessages = await database.db
+    .collection("chat-clock")
+    .countDocuments();
+  const chatSotceMessages = await database.db
+    .collection("chat-sotce")
+    .countDocuments();
   const tickets = await database.db.collection("tickets").countDocuments();
   const kidlisp = await database.db.collection("kidlisp").countDocuments();
   const pages = database.db.collection("sotce-pages");
@@ -116,6 +124,8 @@ async function computeMetrics() {
     moods,
     kidlisp,
     chatMessages,
+    chatClockMessages,
+    chatSotceMessages,
     logs,
     printsOrdered,
     tickets,
