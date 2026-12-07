@@ -34,8 +34,7 @@ async function checkCanvas(page) {
   const play = page.getByRole("button", { name: /^(Play|Resume) Studio master/ });
   await page.locator("#sack[data-ac-painted]").waitFor();
   await play.scrollIntoViewIfNeeded();
-  const root = page.locator("#sack");
-  assert.equal(await root.evaluate(n => getComputedStyle(n).opacity), "0");
+  assert.equal(await play.evaluate(n => getComputedStyle(n).color), "rgba(0, 0, 0, 0)");
   const pos = await play.boundingBox();
   const title = await page.locator(".file-title").first().boundingBox();
   const containsInk = async (rect, rgb) => {
@@ -52,6 +51,87 @@ async function checkCanvas(page) {
   assert.ok(await containsInk(pos, [163,237,175]), "AC draws the Play button at its native target");
   if (title.y >= 0 && title.y + title.height <= page.viewportSize().height)
     assert.ok(await containsInk(title, [255,244,222]), "AC paints the actual filename");
+}
+
+// Only the canvas paints the white keyboard outline. Sample just outside the
+// native target so a matching label or the previous button cannot pass.
+async function checkPaintedFocus(page) {
+  const viewport = page.viewportSize();
+  const until = performance.now() + 3000;
+  while (performance.now() < until) {
+    const b = await page.locator("#sack :focus").boundingBox();
+    if (!b) break;
+    const x = Math.max(0, Math.floor(b.x) - 9), y = Math.max(0, Math.floor(b.y + b.height / 2) - 2);
+    if (y < viewport.height - 4 && b.x - x >= 2) {
+      const shot = PNG.sync.read(await page.screenshot({ clip: { x, y, width: Math.ceil(b.x - x), height: 4 } }));
+      for (let i = 0; i < shot.data.length; i += 4) {
+        if (shot.data[i] === 255 && shot.data[i + 1] === 255 && shot.data[i + 2] === 255) return;
+      }
+    }
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  const active = page.locator("#sack :focus");
+  throw new Error("Missing painted keyboard focus for " + (await active.getAttribute("aria-label") || await active.innerText()) +
+    " at " + JSON.stringify(await active.boundingBox()));
+}
+
+async function checkTabOrder(page, names) {
+  await page.getByRole("main").focus();
+  async function step(key, expected) {
+    await page.keyboard.press(key);
+    const active = await page.evaluate(() => {
+      const node = document.activeElement, box = node.getBoundingClientRect();
+      return { name: node.getAttribute("aria-label") || node.textContent,
+        visible: node.matches(":focus-visible") && box.bottom > 0 && box.top < innerHeight };
+    });
+    assert.deepEqual(active, { name: expected, visible: true }, key + " to " + expected);
+    await checkPaintedFocus(page);
+  }
+  for (const name of names) await step("Tab", name);
+  for (const name of names.slice(0, -1).reverse()) await step("Shift+Tab", name);
+  console.log("Tab and Shift+Tab reached " + names.length + " named controls in order");
+}
+
+async function measureLargeSack(page) {
+  const started = performance.now();
+  await page.goto(new URL("/sack~large", page.url()).href, { waitUntil: "domcontentloaded" });
+  await page.getByRole("link", { name: "Download Take 0256.wav" }).waitFor({ timeout: 45000 });
+  const readyMs = Math.round(performance.now() - started);
+  const metrics = await page.evaluate(async () => {
+    const root = document.querySelector("#sack");
+    const frames = [], longTasks = [];
+    const observer = new PerformanceObserver(list => longTasks.push(...list.getEntries().map(e => e.duration)));
+    observer.observe({ type: "longtask" });
+    const next = () => new Promise(resolve => requestAnimationFrame(resolve));
+    let previous = await next();
+    for (let i = 1; i <= 120; i++) {
+      root.scrollTop = (root.scrollHeight - root.clientHeight) * i / 120;
+      const now = await next();
+      frames.push(now - previous); previous = now;
+    }
+    observer.disconnect();
+    frames.sort((a, b) => a - b);
+    return { medianFrameMs: +frames[59].toFixed(1), p95FrameMs: +frames[113].toFixed(1),
+      elapsedMs: Math.round(frames.reduce((a, b) => a + b)), longTasks: longTasks.length,
+      longestTaskMs: Math.round(Math.max(0, ...longTasks)) };
+  });
+  const last = page.getByRole("button", { name: "Play Take 0256.wav" });
+  await last.focus();
+  const focusAt = performance.now();
+  await page.keyboard.press("Tab");
+  await checkPaintedFocus(page);
+  const focusObservedMs = Math.round(performance.now() - focusAt);
+  assert.ok(await page.getByRole("link", { name: "Download Take 0256.wav" }).evaluate(n => n === document.activeElement));
+  // Exercise the browser's own text finder against a real offscreen label.
+  const found = await page.evaluate(() => {
+    const root = document.querySelector("#sack");
+    root.scrollTop = 0; getSelection().removeAllRanges();
+    const found = window.find("Take 0255.wav", false, false, true);
+    return { found, text: getSelection().toString(), scroll: root.scrollTop };
+  });
+  assert.equal(found.text, "Take 0255.wav");
+  assert.ok(found.found, "the browser can search offscreen AC filenames");
+  console.log("256-file performance " + JSON.stringify({ readyMs, focusObservedMs, ...metrics }));
 }
 
 let server, browser;
@@ -89,6 +169,11 @@ try {
       return route.fulfill({ json: { sack, failed: [] } });
     }
     assert.equal(route.request().method(), "GET", "Cancel must never issue a DELETE");
+    if (url.searchParams.get("code") === "large") return route.fulfill({ json: { sack: {
+      ...sack, name: "Full session", files: Array.from({ length: 256 }, (_, i) => ({
+        ...file, id: "take-" + i, name: "Take " + String(i + 1).padStart(4, "0") + ".wav",
+      })),
+    } } });
     if (url.searchParams.get("code") === "missing") return route.fulfill({ status: 404, json: { error: "No such sack." } });
     return route.fulfill({ json: url.searchParams.has("code") ? { sack } : owner ? mine : { ...mine, handle: "@visitor" } });
   });
@@ -105,6 +190,9 @@ try {
   await zoomText.evaluate(n => n.remove());
   await page.waitForFunction(before => document.querySelector("h1").offsetHeight === before, headingHeight);
   await audit(page, "owner");
+  const nav = ["Sack", "AC prompt", "@fixture", "Download ZIP", "Copy link"];
+  const actions = ["Download Studio master.wav", "Remove Studio master.wav"];
+  await checkTabOrder(page, [...nav, "Upload files", "Play Studio master.wav", ...actions, "Delete sack Studio masters"]);
   const play = page.getByRole("button", { name: "Play Studio master.wav" });
   // Start at the landmark and reach the file through the page's native tab order.
   await page.getByRole("main").focus();
@@ -136,10 +224,12 @@ try {
   await checkCanvas(page);
   await page.emulateMedia({ forcedColors: "active" });
   await page.waitForFunction(() => matchMedia("(forced-colors: active)").matches);
-  assert.equal(await page.locator("#sack").evaluate(n => getComputedStyle(n).opacity), "0", "AC owns high-contrast drawing too");
+  assert.equal(await page.locator(".file-actions button.play").first().evaluate(n => getComputedStyle(n).color), "rgba(0, 0, 0, 0)", "AC owns high-contrast drawing too");
   await page.emulateMedia({ forcedColors: "none" });
   await checkCanvas(page);
   await audit(page, "320px, paused player");
+  await checkTabOrder(page, [...nav, "Upload files", "Resume Studio master.wav", ...actions,
+    "Seek in Studio master.wav", "Stop Studio master.wav", "Delete sack Studio masters"]);
   const main = page.getByRole("main");
   assert.ok(await main.evaluate(n => n.scrollWidth <= n.clientWidth), "no horizontal scroll");
   const small = await main.locator("button:visible, .button:visible").evaluateAll(nodes =>
@@ -161,10 +251,16 @@ try {
   await play.waitFor();
   assert.equal(await upload.count(), 0);
   await audit(page, "visitor");
+  await checkTabOrder(page, [...nav, "Play Studio master.wav", "Download Studio master.wav", "Download notes.txt"]);
   await page.goto(base + "/sack~missing", { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Sack not found" }).waitFor();
   assert.match(await page.getByRole("alert").innerText(), /No such sack/);
   await audit(page, "missing sack");
+  await checkTabOrder(page, ["Sack", "AC prompt"]);
+  if (process.argv.includes("--performance")) {
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await measureLargeSack(page);
+  }
 } finally {
   await browser?.close();
   server?.kill();

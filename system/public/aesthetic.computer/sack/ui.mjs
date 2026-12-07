@@ -407,7 +407,7 @@ function describeSack(item) {
   }
   if (!get("files").hidden) text(get("files-title"), "heading");
   for (const row of rows.values()) {
-    text(row.li.querySelector(".file-title"), "file");
+    line({ ...item(row.li.querySelector(".file-title"), "file"), playing: row.li.hasAttribute("data-active") });
     text(row.li.querySelector(".details"), "muted");
     line(...Array.from(row.actions.children, action));
     if (row.li.contains(transport) && !transport.hidden) {

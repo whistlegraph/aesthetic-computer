@@ -1,7 +1,17 @@
-import { layoutPixelControls, paintPixelDocument } from "../lib/ui/pixel-controls.mjs";
+import { LAK_THEMES, temaTick } from "./common/laklok-tema.mjs";
+import { mix } from "../lib/sky-paper.mjs";
+import { layoutPixelControls, paintPixelDocument, pixelControlColors } from "../lib/ui/pixel-controls.mjs";
 
 export const nohud = true; // Sack supplies its own link back to the AC prompt.
-let doc, layout, pending, place;
+let doc, layout, pending, place, palette;
+export function sackPalette(tema) {
+  return {
+    ...pixelControlColors,
+    ground: tema.bg, stripe: tema.stripeB,
+    bg: mix(tema.stripeA, [30, 19, 25], 0.52),
+    rule: mix(tema.stripeB, [255, 219, 170], 0.42),
+  };
+}
 let view = { scroll: 0, focus: 0 };
 
 export function meta({ params }) {
@@ -14,6 +24,7 @@ export function meta({ params }) {
 export function boot({ params, dom }) {
   const { html } = dom;
   place = dom.placeControls;
+  palette = sackPalette(LAK_THEMES.himmel);
   doc = layout = pending = undefined;
   view = { scroll: 0, focus: 0 };
   const code = /^[a-z0-9]{1,12}$/i.test(params[0] || "") ? params[0] : "";
@@ -58,13 +69,18 @@ export function paint(api) {
   if (doc && !layout) {
     layout = layoutPixelControls(api, doc);
     pending = { revision: doc.revision, height: layout.height,
-      boxes: layout.boxes.map(({ key, x, y, w, h }) => ({ key, x, y, w, h })) };
+      boxes: layout.boxes.map(({ key, x, y, w, h, size, lineH, inset, glyph, lines }) =>
+        ({ key, x, y, w, h, size, lineH, textX: inset + glyph, textY: Math.max(0, Math.floor((h - lines.length * lineH) / 2)) })) };
   }
-  paintPixelDocument(api, layout, doc, view);
+  paintPixelDocument(api, layout, doc, view, palette);
   return false;
 }
 
-export function sim({ signal }) {
+export function sim({ signal, needsPaint }) {
+  if (temaTick("himmel", needsPaint)) {
+    palette = sackPalette(LAK_THEMES.himmel);
+    needsPaint();
+  }
   if (!pending) return;
   if (place) place(pending);
   else signal({ type: "dom:place-controls", content: pending }); // Older cached runtime.

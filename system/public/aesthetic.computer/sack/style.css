@@ -5,7 +5,7 @@ body:has(#sack) :is(#llm-context, #software-keyboard-input-form) { display: none
 /* The AC framebuffer is the visible interface. Opacity keeps native elements
    in the accessibility tree and at their painted pointer and scroll targets. */
 #sack {
-  position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain;
+  position: absolute; inset: 0; outline: none; overflow: auto; overscroll-behavior: contain; scroll-padding: 8px;
   touch-action: auto; opacity: 0; scrollbar-width: none; cursor: auto;
 }
 #sack::-webkit-scrollbar { display: none; }
@@ -18,3 +18,17 @@ body:has(#sack) :is(#llm-context, #software-keyboard-input-form) { display: none
   position: absolute; top: 0; left: 0; width: 0; height: 0;
 }
 #sack #sack-meta:has(> *) { position: static; width: auto; height: auto; overflow: visible; }
+
+/* Browser Find may paint its own match over the AC glyphs. A transparent
+   text color keeps the native highlight visible where subtree opacity would
+   flatten it. All ordinary text, chrome and focus are still painted by AC. */
+#sack[data-ac-painted] { opacity: 1; }
+#sack .sack-wrap, #sack .sack-wrap * {
+  color: transparent; background: transparent; outline: none; box-shadow: none;
+  text-shadow: none; text-decoration: none; appearance: none; forced-color-adjust: none;
+  font-family: monospace; font-weight: normal; text-align: start; white-space: normal;
+  overflow-wrap: anywhere; user-select: text;
+}
+#sack :is(input, meter, progress) { opacity: 0; }
+#sack input[type=range] { appearance: auto; }
+#sack ::search-text:current { color: #19181e; background-color: #ffcf72; }

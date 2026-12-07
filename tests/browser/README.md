@@ -134,5 +134,18 @@ samples both the filename and the Play button with the native layer transparent.
 It checks pointer seeking, keyboard input, forced colors and the duration
 exposed in Chrome's accessibility tree.
 
+Tab and Shift+Tab traverse every action in each fixture. Screenshots check that
+AC painted the focus outline at the currently focused target. Run
+`npm run test:sack:accessibility -- --performance` to time opening a 256-file
+sack, scrolling it for 120 browser frames, and tabbing to its last download.
+Output includes median and p95 browser frame intervals, main-thread long tasks,
+and time to observe the new painted focus. Focus timing includes screenshot
+capture. Browser frame intervals measure opportunities to present a frame.
+
+`node --test tests/sack-theme.test.mjs` checks the Copenhagen theme across
+a full day with clear and overcast skies. For native Find, open a long sack,
+press Command-F or Ctrl-F and enter an offscreen filename. The system Find box
+should count matches, scroll the piece and highlight the matching characters.
+
 Run `node tests/browser/website-link-navigation.test.mjs` to exercise a confirmed
 external link through the AC runtime in Chrome and check the tab count and Back.
