@@ -191,10 +191,16 @@ if (root) {
     const file = state.sack?.files.find((each) => each.id === id);
     audio.pause();
     if (!file || state.playing === id) { state.playing = null; return push(); }
+    state.note = "";
+    state.playing = id;
     audio.src = file.inline;
-    try { await audio.play(); state.playing = id; }
-    catch { state.playing = null; location.href = file.download; } // no autoplay here: download instead
     push();
+    try { await audio.play(); }
+    catch (error) {
+      if (state.playing !== id || error.name === "AbortError") return;
+      state.playing = null;
+      say(`Could not play ${file.name}: ${error.message}`);
+    }
   });
   window.when("sack:pause", () => {
     if (state.playing === null) return;

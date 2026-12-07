@@ -132,14 +132,22 @@ export function paint({ wipe, ink, screen, text, pen, hud, net }) {
         const playing = state.playing === file.id;
         const name = fit(text, file.name, colW);
         ink(over(X, y, colW, 11) ? 255 : PALE).write(name, { x: X, y });
-        hit(X, y - 1, colW, 12, () => signal({ type: "sack:get", content: { url: file.download } }));
+        const audio = file.inline && file.type.startsWith("audio/");
+        const download = () => signal({ type: "sack:get", content: { url: file.download } });
+        const preview = (jump) => {
+          if (audio) signal({ type: playing ? "sack:pause" : "sack:play", content: { id: file.id } });
+          else if (file.inline) jump("out:" + new URL(file.inline, state.origin).href);
+          else download();
+        };
+        hit(X, y - 1, colW, 10, preview);
         let wx = X;
         small(bytes(file.bytes), wx, y + 12); wx += text.width(bytes(file.bytes), SMALL) + 8;
-        if (file.inline && /^audio\//.test(file.type)) {
+        if (audio) {
           wx += word("p" + file.id, playing ? "stop" : "play", wx, y + 12, () => signal({ type: "sack:play", content: { id: file.id } }));
           if (playing) wx += word("z" + file.id, state.paused ? "resume" : "pause", wx, y + 12, () => signal({ type: "sack:pause", content: {} }));
         } else if (file.inline)
-          wx += word("v" + file.id, "view", wx, y + 12, (jump) => jump("out:" + new URL(file.inline, state.origin).href));
+          wx += word("v" + file.id, "view", wx, y + 12, preview);
+        if (file.inline) wx += word("d" + file.id, "download", wx, y + 12, download);
         if (state.yours)
           word("r" + file.id, "remove", wx, y + 12, () => signal({ type: "sack:remove", content: { id: file.id } }), true);
         if (playing) {

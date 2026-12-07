@@ -13,6 +13,7 @@ import * as Decay from "./lib/decay.mjs";
 // 📦 All Imports
 import * as Loop from "./lib/loop.mjs";
 import * as perf from "./lib/perf.mjs";
+import { projectPixelFrame } from "./lib/pixel-frame.mjs";
 import { Pen } from "./lib/pen.mjs";
 import { Box } from "./lib/geo.mjs";
 import { Keyboard } from "./lib/keyboard.mjs";
@@ -2213,42 +2214,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // that buffer projects into. A piece with a fixed resolution keeps its
   // buffer and only the box moves.
   function project(gap) {
-    const gapSize = gap * window.devicePixelRatio;
-    if (fixedWidth === undefined || fixedHeight === undefined) {
-      // Automatically set and frame a reasonable resolution.
-      // Or pull from density.
-      let ratio = density || window.devicePixelRatio;
-      if (!density && window.devicePixelRatio === 1) ratio = 3; // Always force a screen density of 3 on non-retina displays.
-      const width =
-        floor(window.innerWidth / ratio) - floor(gapSize / ratio);
-      let height =
-        floor(window.innerHeight / ratio) - floor(gapSize / ratio);
-      if (TikTok) height -= gap * 3;
-      return {
-        width,
-        height,
-        subdivisions: ratio,
-        projectedWidth: round(width * density),
-        projectedHeight: round(height * density),
-      };
-    }
-    const scale = min(
-      window.innerWidth / fixedWidth,
-      window.innerHeight / fixedHeight,
-    );
-    return {
-      width: fixedWidth,
-      height: fixedHeight,
-      subdivisions: 1,
-      projectedWidth: round(fixedWidth * scale - gapSize),
-      projectedHeight: round(fixedHeight * scale - gapSize),
-    };
+    return projectPixelFrame(window.innerWidth, window.innerHeight, window.devicePixelRatio,
+      density, gap, fixedWidth, fixedHeight, TikTok ? gap * 3 : 0);
   }
 
-  // Lay the wrapper and every canvas in it over a CSS box of this size. The
-  // resize listener calls this the moment the window moves, so the pixels
-  // already on screen stretch over the new window instead of sitting in the
-  // old box until the next buffer is painted.
+  // All layers share one scale and an origin on the physical pixel grid.
   function place(gap, boxWidth, boxHeight) {
     const layers = [
       canvas,
@@ -2261,23 +2231,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       recordingUICan,
       uiCanvas,
     ];
-    // In nogap mode, fill the entire viewport to avoid subpixel gaps.
-    // A fixed resolution still letterboxes, centered, instead of stretching.
     const full = gap === 0 && fixedWidth === undefined;
-    wrapper.style.top = full
-      ? "0"
-      : TikTok
-        ? `${8 * 1.5}px`
-        : (window.innerHeight - boxHeight) / 2 + "px";
-    wrapper.style.left = full ? "0" : (window.innerWidth - boxWidth) / 2 + "px";
-    // Every layer is exactly the projected box, also full-bleed: 100% stretched
-    // the buffer by the leftover fraction of a pixel (a 487 px window over 324
-    // rows at density 1.5 is 3.006 device pixels a row, so now and then a row
-    // is one thicker: type looked off). What is left over, under one pixel, is
-    // the backdrop at the right and bottom edge. (2026-12-05, @jeffrey: "our
-    // default dpi ... is not perfect pixel scale ... so its like off looking")
-    wrapper.style.width = full ? "100%" : boxWidth + "px";
-    wrapper.style.height = full ? "100%" : boxHeight + "px";
+    const dpr = window.devicePixelRatio;
+    const align = css => Math.round(css * dpr) / dpr;
+    wrapper.style.top = (full ? 0 : align(TikTok ? 12 : (window.innerHeight - boxHeight) / 2)) + "px";
+    wrapper.style.left = (full ? 0 : align((window.innerWidth - boxWidth) / 2)) + "px";
+    wrapper.style.width = boxWidth + "px";
+    wrapper.style.height = boxHeight + "px";
     for (const layer of layers) {
       layer.style.width = boxWidth + "px";
       layer.style.height = boxHeight + "px";
@@ -2331,10 +2291,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       freezeFrameCan.width = lit?.width || imageData.width;
       freezeFrameCan.height = lit?.height || imageData.height;
       
-      // Position freeze frame to cover entire wrapper area
-      // Using 100% ensures it covers regardless of canvas scaling/positioning
-      freezeFrameCan.style.width = "100%";
-      freezeFrameCan.style.height = "100%";
+      // Keep the captured grid at its original scale during the resize.
+      freezeFrameCan.style.width = canvas.style.width;
+      freezeFrameCan.style.height = canvas.style.height;
       freezeFrameCan.style.left = "0";
       freezeFrameCan.style.top = "0";
       freezeFrameCan.style.imageRendering = "pixelated";
@@ -2652,8 +2611,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     glazeComposite.height = canvas.height;
     glazeCompositeCtx.drawImage(tempCanvas, 0, 0);
 
-    uiCanvas.width = projectedWidth * window.devicePixelRatio;
-    uiCanvas.height = projectedHeight * window.devicePixelRatio;
+    uiCanvas.width = round(projectedWidth * window.devicePixelRatio);
+    uiCanvas.height = round(projectedHeight * window.devicePixelRatio);
 
     // Reset UI scaling state when canvas size changes
     uiContextScaled = false;
@@ -2840,9 +2799,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
       let lastWidth = window.innerWidth;
       let lastHeight = window.innerHeight;
-
-      window.addEventListener("resize", (e) => {
+      let lastDpr = window.devicePixelRatio;
+      function resizeFrame() {
         if (
+          lastDpr === window.devicePixelRatio &&
           lastWidth === window.innerWidth &&
           lastHeight === window.innerHeight
         ) {
@@ -2856,6 +2816,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // keyboard sliding away matches it and nothing reframes either way.
         if (
           lastWidth === window.innerWidth &&
+          lastDpr === window.devicePixelRatio &&
           window.innerHeight < lastHeight &&
           document.activeElement?.id === "software-keyboard-input" &&
           currentPiece?.endsWith("/disks/prompt")
@@ -2866,6 +2827,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
         lastWidth = window.innerWidth;
         lastHeight = window.innerHeight;
+        lastDpr = window.devicePixelRatio;
 
         // Check to see if we are in "native-cursor" mode and hide
         // #aesthetic.computer for the resize if we aren't.
@@ -2922,8 +2884,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
           
           // Position freeze frame
-          freezeFrameCan.style.width = "100%";
-          freezeFrameCan.style.height = "100%";
+          freezeFrameCan.style.width = canvas.style.width;
+          freezeFrameCan.style.height = canvas.style.height;
           freezeFrameCan.style.left = "0";
           freezeFrameCan.style.top = "0";
           freezeFrameCan.style.imageRendering = "pixelated";
@@ -2955,14 +2917,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         }
         needsReframe = true; // This makes zooming work / not work.
         curReframeDelay = REFRAME_DELAY;
-        // The box follows the window in this same tick; the buffer follows
-        // a frame or two later, under the freeze frame.
-        if (imageData) {
-          const gap = lastGap ?? startGap;
-          const fit = project(gap);
-          place(gap, fit.projectedWidth, fit.projectedHeight);
-        }
-      });
+      }
+      window.addEventListener("resize", resizeFrame);
+      // Moving between monitors can change DPR without resizing the CSS viewport.
+      function watchPixelRatio() {
+        matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", () => {
+          watchPixelRatio();
+          resizeFrame();
+        }, { once: true });
+      }
+      watchPixelRatio();
 
       // Prevent canvas touchstart events from triggering magnifying glass on
       // iOS Safari, unless a link is pressed.
@@ -4932,9 +4896,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // Reset to default
       newDensity = DENSITY_DEFAULT;
     } else {
-      newDensity = current + (direction * DENSITY_STEP);
-      newDensity = Math.max(DENSITY_MIN, Math.min(DENSITY_MAX, newDensity));
-      newDensity = Math.round(newDensity * 2) / 2; // Round to nearest 0.5
+      const dpr = window.devicePixelRatio;
+      const currentStep = Math.max(1, Math.round(current * dpr));
+      const increment = Math.max(1, Math.round(DENSITY_STEP * dpr));
+      newDensity = Math.max(DENSITY_MIN, Math.min(DENSITY_MAX, (currentStep + direction * increment) / dpr));
     }
     
     if (newDensity === current) return;
