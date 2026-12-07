@@ -1,0 +1,33 @@
+:root{color-scheme:light dark;--ink:#231c2a;--paper:#f7f1e8;--pink:#ff6b9d;--deep:#b8336a;--line:#d9cfc3;--soft:#efe6da;font-family:system-ui,-apple-system,sans-serif;background:var(--paper);color:var(--ink)}
+@media(prefers-color-scheme:dark){:root{--ink:#f7f1e8;--paper:#19141f;--deep:#ff8fb5;--line:#3d3247;--soft:#261e2e}}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:520px;margin:0 auto;padding:28px 20px 64px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.mark img{display:block;border-radius:6px;image-rendering:pixelated}
+h1{font-size:24px;line-height:1.2;margin:0}
+h1 a{color:var(--deep);text-decoration:none}
+h2{font-size:20px;margin:24px 0 8px}
+h3{font-size:15px;margin:20px 0 8px;font-weight:650}
+p{line-height:1.5}
+a{color:var(--deep)}
+button{font:inherit;cursor:pointer;color:inherit}
+.type{display:block;width:100%;text-align:left;padding:16px 18px;margin:0 0 12px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
+.type b{display:block;font-size:18px}
+.type span{opacity:.75}
+.type:hover,.type:focus-visible{border-color:var(--pink)}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.slot{padding:10px 0;border:1px solid var(--pink);border-radius:10px;background:transparent;color:var(--deep);font-weight:600;font-variant-numeric:tabular-nums}
+.slot:hover,.slot:focus-visible{background:var(--pink);color:#fff}
+label{display:block;margin:14px 0;font-weight:600}
+input,textarea{display:block;width:100%;margin-top:6px;font:inherit;font-weight:400;font-size:17px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+input:focus,textarea:focus{outline:2px solid var(--pink);outline-offset:1px}
+#book{display:block;width:100%;margin:18px 0 8px;padding:15px;border:0;border-radius:14px;background:var(--pink);color:#fff;font-weight:700;font-size:18px}
+#book:disabled{opacity:.6;cursor:wait}
+.quiet{display:block;margin:12px 0;padding:8px 0;border:0;background:none;color:var(--deep);text-decoration:underline}
+.small{font-size:14px;font-weight:400;opacity:.75}
+.trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+#status:empty{display:none}
+#status{padding:12px 14px;border-radius:10px;background:var(--soft)}
+#meet{font-weight:650;font-size:18px}
+[hidden]{display:none!important}

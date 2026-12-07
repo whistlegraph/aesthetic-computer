@@ -1485,6 +1485,11 @@ app.all("/docs", directFn("docs"));
 app.all("/docs.json", directFn("docs"));
 app.all("/docs/*rest", directFn("docs"));
 app.all("/amail", directFn("amail-web"));
+// 📅 dates: the booking page at /dates, /dates~hi and /dates/hi (API: /api/dates).
+app.get(/^\/dates(?:(?:~|%7e)[^/.]*|\/[a-z0-9-]*)?\/?$/i, (_req, res) => {
+  res.set("Cache-Control", "no-cache");
+  res.sendFile(join(PUBLIC, "dates", "index.html"));
+});
 app.all("/pop", directFn("pop"));
 app.all("/pop/*rest", directFn("pop"));
 app.all("/api-docs", directFn("api-docs"));

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>dates · aesthetic.computer</title>
+<meta name="description" content="Book a time with @jeffrey.">
+<meta property="og:title" content="dates · aesthetic.computer">
+<meta property="og:description" content="Book a time with @jeffrey.">
+<meta property="og:image" content="https://aesthetic.computer/favicons/aesthetic.computer.png">
+<link rel="icon" href="/favicons/aesthetic.computer.png">
+<link rel="stylesheet" href="/dates/page.css">
+<main>
+  <header>
+    <a class="mark" href="/"><img src="/favicons/aesthetic.computer.png" alt="aesthetic.computer" width="28" height="28"></a>
+    <h1>Book a time with <a href="/@jeffrey">@jeffrey</a></h1>
+  </header>
+
+  <section id="types" aria-label="Meeting types"></section>
+
+  <section id="times" hidden>
+    <h2 id="type-title"></h2>
+    <div id="days"></div>
+    <button type="button" id="more" class="quiet" hidden>Later dates</button>
+    <p id="zone" class="small"></p>
+    <button type="button" id="other" class="quiet" hidden>Other kinds of meeting</button>
+  </section>
+
+  <form id="details" hidden novalidate>
+    <h2 id="pick-title"></h2>
+    <p id="pick-when"></p>
+    <label>Name <input id="name" name="name" autocomplete="name" maxlength="80" required></label>
+    <label>Email <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required></label>
+    <label>Anything to share first? <span class="small">(optional)</span>
+      <textarea id="note" name="note" rows="4" maxlength="1000"></textarea></label>
+    <label class="trap" aria-hidden="true">Website <input id="website" name="website" tabindex="-1" autocomplete="off"></label>
+    <button type="submit" id="book">Book</button>
+    <button type="button" id="back" class="quiet">Pick another time</button>
+  </form>
+
+  <section id="done" hidden>
+    <h2>Booked</h2>
+    <p id="done-when"></p>
+    <p id="done-note"></p>
+    <p><a id="meet" hidden target="_blank" rel="noopener noreferrer">Join with Google Meet</a></p>
+  </section>
+
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script type="module" src="/dates/page.mjs"></script>
+</html>
