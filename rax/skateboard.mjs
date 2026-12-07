@@ -191,8 +191,8 @@ export function landingCameraYaw(player, yaw, dt) {
 
 // 🎥 The camera rides behind the board, as a skating game's does (2026-12-06, @jeffrey: "better camera angling … the camera is supposed to like follow the player … and see how pipes work"):
 //   rolling    it swings round behind the way the board is going (not the way the deck points: fakie, it is still behind the travel), quicker the faster it goes, and tips with the hill;
-//   going up   a wall or out over the coping it holds where it is, inside the bowl, and looks up after the rider;
-//   coming down  it turns to the landing's line, so it is behind the board again as the wheels touch.
+//   going up   a wall or out over the coping it comes round behind the rider, inside the bowl, and looks up after them;
+//   coming down  it goes round to the landing's line, so it is behind the board again as the wheels touch.
 // `yaw` and `pitch` are the camera's, in degrees; returns the next ones.
 export function skateCamera(player, yaw, pitch, dt) {
   const ride = player.monowheel, pipe = ride?.pipe, vx = player.vx || 0, vz = player.vz || 0, flat = Math.hypot(vx, vz);
@@ -201,15 +201,18 @@ export function skateCamera(player, yaw, pitch, dt) {
     return (yaw + Math.sign(delta) * Math.min(Math.abs(delta) * (1 - Math.exp(-quick * dt)), most * dt) + 360) % 360;
   };
   const tipTo = (target, quick) => pitch + (target - pitch) * (1 - Math.exp(-quick * dt));
+  // (Out from the bowl's middle, which is behind a rider going up its wall; and back in, behind one coming down.)
+  const out = Math.atan2(player.x, player.z) / rad, rising = (player.vy || 0) > 0;
   if (!player.onGround) {
-    const rising = (player.vy || 0) > 0;
-    if (pipe) return { yaw: rising ? yaw : turnTo(bowlLandingYaw(player, pipe), 5, 195), pitch: tipTo(rising ? 24 : 4, rising ? 3 : 4) };
+    // 🔄 In a pipe's air it goes round: behind the rider on the way up (looking out and up after them), then round to behind the landing's line on the way down, quickly, so the wall is ahead as the wheels touch (2026-12-06, @jeffrey: "the halfpipe camera needs to go around and look from behind").
+    if (pipe) return { yaw: turnTo(rising ? out : bowlLandingYaw(player, pipe), rising ? 5 : 8, rising ? 200 : 300), pitch: tipTo(rising ? 24 : 2, 4) };
     return { yaw: flat > .8 ? turnTo(Math.atan2(vx, vz) / rad, 3, 160) : yaw, pitch: tipTo(-6, 3) };
   }
-  const steep = Math.abs(ride?.slope || 0) > .5; // (on the wall: its line is nearly straight up, and round it the bearing swings wildly)
+  const steep = Math.abs(ride?.slope || 0) > .5; // (on the wall: its line is nearly straight up, so the bearing is taken from the bowl)
   const climb = Math.max(-18, Math.min(18, (ride?.slope || 0) / rad * .4 * Math.sign(ride?.speed || 1)));
-  if (flat < .8 || steep) return { yaw, pitch: tipTo(-10 + climb, 3) };
-  return { yaw: turnTo(Math.atan2(vx, vz) / rad, 2.2 + Math.min(4, flat / 4), 240), pitch: tipTo(-10 + climb, 3) };
+  if (flat >= .8) return { yaw: turnTo(Math.atan2(vx, vz) / rad, 2.2 + Math.min(4, flat / 4), 240), pitch: tipTo(-10 + climb, 3) };
+  if (steep && Math.abs(player.vy || 0) > 1) return { yaw: turnTo(rising ? out : out + 180, 5, 240), pitch: tipTo(rising ? 14 : -14, 3) };
+  return { yaw, pitch: tipTo(-10 + climb, 3) };
 }
 
 // Touchdown, after the step: a flip all but round is landed (and named, for

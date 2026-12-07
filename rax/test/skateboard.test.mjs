@@ -187,7 +187,8 @@ test('the camera comes round behind the way the board goes, holds on the way up 
   for (let i = 0; i < 120; i++) cam = skateCamera(rolling, cam.yaw, cam.pitch, 1 / 60);
   assert.ok(Math.abs(cam.yaw - 90) < 3 && cam.pitch < -5, `behind the travel, looking a little down (${cam.yaw}, ${cam.pitch})`);
   const air = { x: 0, z: 10, vx: 0, vz: 0, vy: 5, onGround: false, monowheel: { pipe: { out: 5, along: 0 } } };
-  assert.equal(skateCamera(air, 0, 0, .05).yaw, 0, 'held while rising');
+  assert.equal(skateCamera(air, 0, 0, .05).yaw, 0, 'behind the rider while rising: looking out from the bowl');
+  assert.ok(skateCamera(air, 90, 0, .05).yaw < 90, 'and comes round to there from the side');
   assert.ok(skateCamera(air, 0, 0, .05).pitch > 0, 'and looks up after the rider');
   assert.ok(skateCamera({ ...air, vy: -5 }, 170, 0, .05).yaw > 170, 'turns to the landing while falling');
 });
