@@ -41,6 +41,7 @@ test("Illy and Exa use the selected vault without a provider request", t => {
   const illy = JSON.parse(rpc("plugins/illy/scripts/illy-mcp.mjs", "illy_backends", f.env));
   assert.equal(illy.openai.available, true);
   assert.equal(illy.fal.available, true);
+  assert.equal(illy.fuser.available, false);
   assert.equal(JSON.parse(rpc("toolchain/mcp/ac-web-search/server.mjs", "ac_web_search_status", f.env)).authentication, "api-key");
 });
 

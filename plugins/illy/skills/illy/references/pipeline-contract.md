@@ -52,6 +52,15 @@ resolved beats, contacts, invariants, and the full contracted prompt.
 
 Provider models live in `config/providers.json`. Each declares supported `modes`. fal models also declare request-field mappings and an output URL path because fal endpoints are heterogeneous.
 
+Fuser is a node canvas rather than an image endpoint, so its adapter makes one
+new canvas holding one generator node and runs it once. Its models are node
+type keys; each declares the input ids the prompt and size go to and a
+`maxCredits` cap (`ILLY_FUSER_MAX_CREDITS` overrides it), above which Fuser
+refuses the run before charging. Provenance records the canvas id, the run id
+and the credits charged. It is generate-only until its reference inputs are
+declared, and it needs `FUSER_API_KEY` (vault `fuser.env`); the hosted Fuser
+MCP's sign-in is a separate credential the adapter cannot use.
+
 Credential resolution is environment first, then `aesthetic-computer-vault/.devcontainer/envs/devcontainer.env`, matching existing `/marketing` and `/pop` scripts. Never return secret values from an MCP tool.
 
 Every successful render writes `<output>.illy.json` with the prompt hash,

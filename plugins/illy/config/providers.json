@@ -353,6 +353,23 @@
           "maxReferences": 4
         }
       }
+    },
+    "fuser": {
+      "label": "Fuser",
+      "credential": "FUSER_API_KEY",
+      "models": {
+        "OpenAIGPTImageNode": {
+          "modes": [
+            "generate"
+          ],
+          "maxReferences": 0,
+          "input": {
+            "prompt": "prompt",
+            "size": "aspect_ratio"
+          },
+          "maxCredits": 50
+        }
+      }
     }
   }
 }

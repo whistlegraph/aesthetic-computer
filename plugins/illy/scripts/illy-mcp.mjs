@@ -3,7 +3,7 @@
 // Node builtins only; JSON-RPC/MCP over newline-delimited stdio.
 
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync,
   renameSync, statSync, unlinkSync, writeFileSync,
@@ -30,7 +30,7 @@ function envValue(name, account = "default") {
     if (!suffix) throw new Error(`unknown OpenAI account: ${account} (try default, ${Object.keys(OPENAI_ACCOUNTS).join(", ")})`);
     return resolveCredentials(`openai:${account}`).values?.[`OPENAI_API_KEY_${suffix}`] || null;
   }
-  const service = { OPENAI_API_KEY: "openai", FAL_KEY: "fal", OPENROUTER_API_KEY: "openrouter" }[name];
+  const service = { OPENAI_API_KEY: "openai", FAL_KEY: "fal", OPENROUTER_API_KEY: "openrouter", FUSER_API_KEY: "fuser" }[name];
   return service ? resolveCredentials(service).values?.[name] || null : null;
 }
 
@@ -279,7 +279,68 @@ async function openrouterGenerate(plan, destination) {
   return { requestId: result.id || null, usage: result.usage || null };
 }
 
-const ADAPTERS = { openai: openaiGenerate, fal: falGenerate, openrouter: openrouterGenerate };
+// One call to the Fuser API: the tool name is the path, the key is a header.
+// A refusal (no credits, plan, staff-only preview) comes back as its own words.
+async function fuserCall(tool, args, method = "POST") {
+  const query = method === "GET" ? `?${new URLSearchParams(args)}` : "";
+  const res = await fetchRetry(`https://api.fuser.studio/v1/${tool}${query}`, {
+    method, headers: { "x-api-key": envValue("FUSER_API_KEY"), "Content-Type": "application/json" },
+    ...(method === "GET" ? {} : { body: JSON.stringify(args) }), signal: AbortSignal.timeout(120000),
+  });
+  if (!res.ok) throw new Error(`Fuser ${tool} ${res.status}: ${(await res.text()).slice(0, 600)}`);
+  return res.json();
+}
+
+// The first media link anywhere in a node's outputs, whatever shape they take.
+function firstUrl(value) {
+  if (typeof value === "string") return /^https?:\/\//.test(value) ? value : null;
+  if (value && typeof value === "object") for (const inner of Object.values(value)) { const url = firstUrl(inner); if (url) return url; }
+  return null;
+}
+
+// Fuser is a node canvas, so one illy is one new canvas holding one generator
+// node, run once. The canvas and run ids are kept beside the output until the
+// image is down, with the idempotency keys that made them, so a retry after a
+// dropped connection picks the same run up and is not charged twice.
+async function fuserGenerate(plan, destination) {
+  const model = PROVIDERS.fuser.models[plan.model];
+  const fields = model.input || {};
+  const queuePath = `${plan.output}.queue.json`;
+  const save = (state) => { writeFileSync(queuePath, JSON.stringify(state, null, 2)); return state; };
+  let queued = existsSync(queuePath) ? JSON.parse(readFileSync(queuePath, "utf8")) : null;
+  if (queued?.promptHash !== plan.promptHash) queued = save({ promptHash: plan.promptHash, key: randomUUID() });
+  if (!queued.canvasId) {
+    const inputs = [{ id: fields.prompt || "prompt", value: plan.prompt }];
+    if (fields.size) inputs.push({ id: fields.size, value: plan.size });
+    const edit = await fuserCall("canvas_edit", {
+      newCanvas: { name: `illy: ${basename(plan.output, extname(plan.output))}` }, idempotencyKey: `${queued.key}-edit`,
+      diff: { nodes: [{ ref: "image", type: plan.model, label: "illy", inputs }], edges: [] },
+    });
+    if (!edit.canvasId) throw new Error(`Fuser canvas_edit returned no canvas: ${JSON.stringify(edit).slice(0, 400)}`);
+    queued = save({ ...queued, canvasId: edit.canvasId });
+  }
+  if (!queued.runId) {
+    const maxCredits = Number(process.env.ILLY_FUSER_MAX_CREDITS) || model.maxCredits || 50;
+    const start = await fuserCall("run_start", { canvasId: queued.canvasId, maxCredits, idempotencyKey: `${queued.key}-run` });
+    if (!start.runId) throw new Error(`Fuser refused the run (cap ${maxCredits} credits): ${JSON.stringify(start).slice(0, 600)}`);
+    queued = save({ ...queued, runId: start.runId });
+  }
+  let run = { status: "running" };
+  while (run.status === "running") run = await fuserCall("run_get", { canvasId: queued.canvasId, runId: queued.runId, waitSeconds: 10 }, "GET");
+  if (run.status !== "completed") {
+    unlinkSync(queuePath);
+    throw new Error(`Fuser run ${run.status}: ${JSON.stringify(run).slice(0, 600)}`);
+  }
+  const url = firstUrl((run.nodes || []).map((node) => node.outputs));
+  if (!url) throw new Error(`Fuser run finished with no image link: ${JSON.stringify(run.nodes).slice(0, 600)}`);
+  const image = await fetch(url);
+  if (!image.ok) throw new Error(`Fuser image download ${image.status}`);
+  writeFileSync(destination, Buffer.from(await image.arrayBuffer()));
+  unlinkSync(queuePath);
+  return { requestId: queued.runId, canvasId: queued.canvasId, chargedCredits: run.chargedCredits ?? null };
+}
+
+const ADAPTERS = { openai: openaiGenerate, fal: falGenerate, openrouter: openrouterGenerate, fuser: fuserGenerate };
 
 // Deterministic post stage: cover-crop the render to the pipeline's frame
 // (e.g. 1080x1350 for an Instagram 4:5 post) beside the master.
@@ -435,7 +496,7 @@ const commonProperties = {
   pipelineFile: { type: "string", description: "Optional JSON file containing {pipeline:{...}} or {pipelines:{name:{...}}}." }, targetDir: { type: "string" },
   prompt: { type: "string" }, promptFile: { type: "string" }, references: { type: "array", items: { type: "string" } },
   contracts: { type: "array", items: { type: "string" }, description: `Additional prompt contracts: ${Object.keys(CONTRACTS).join(", ")}. Pipeline contracts always apply.` },
-  provider: { type: "string", description: "auto, openai, fal, or openrouter" },
+  provider: { type: "string", description: "auto, openai, fal, openrouter, or fuser" },
   account: { type: "string", description: `OpenAI billing account: default or ${Object.keys(OPENAI_ACCOUNTS).join(", ")}. Defaults to ILLY_OPENAI_ACCOUNT, else default.` },
   model: { type: "string" }, output: { type: "string" },
   slug: { type: "string" }, variant: { type: "string" }, size: { type: "string" }, quality: { type: "string" }, force: { type: "boolean" },
@@ -446,7 +507,7 @@ const TOOLS = [
   { name: "illy_pipelines", description: "List the marketing/pop illy pipeline presets and their stages.", inputSchema: { type: "object", properties: {} } },
   { name: "illy_contracts", description: "List shared prompt contracts enforced by Illy pipelines, including physical and extreme motion-ready requirements.", inputSchema: { type: "object", properties: {} } },
   { name: "illy_plan", description: "Resolve an illy request into a non-billing execution plan: creative prompt, applied contracts, effective prompt, refs, provider/model, stages, and output.", inputSchema: { type: "object", properties: commonProperties } },
-  { name: "illy_generate", description: "Run a paid OpenAI, fal.ai, or OpenRouter illy pipeline. Existing outputs are cached unless force=true; successful rerolls archive the prior take and write provenance.", inputSchema: { type: "object", properties: commonProperties } },
+  { name: "illy_generate", description: "Run a paid OpenAI, fal.ai, OpenRouter, or Fuser illy pipeline. Existing outputs are cached unless force=true; successful rerolls archive the prior take and write provenance.", inputSchema: { type: "object", properties: commonProperties } },
   { name: "illy_check", description: "Prepare the baseline inference check for a render: returns the image, four enlarged quadrant crops, the prompt it must satisfy and the three passes (inventory, orientation and facing, bodies and contact). Read-only apart from temp crops; never certifies a pass. Every illy_generate output is unverified until illy_verdict records all three.", inputSchema: { type: "object", properties: { output: { type: "string" }, prompt: { type: "string", description: "Only needed when the render has no prompt file on record." } }, required: ["output"] } },
   { name: "illy_verdict", description: "Record the three inspection verdicts for a render after illy_check, bound to the image's SHA-256 in its .illy.json. Each pass needs verdict pass|fail and notes naming what was inspected. Any fail marks the render failed.", inputSchema: { type: "object", properties: { output: { type: "string" }, reviewer: { type: "string" }, passes: { type: "object", description: `Keys: ${Object.keys(CHECKS).join(", ")}; each {verdict, notes}.` } }, required: ["output", "passes"] } },
   { name: "illy_record", description: "Write illy provenance for an image generated outside the MCP, including a Codex built-in image-tool render.", inputSchema: { type: "object", properties: { output: { type: "string" }, prompt: { type: "string" }, pipeline: { type: "string" }, provider: { type: "string" }, model: { type: "string" }, promptFile: { type: "string" }, references: { type: "array", items: { type: "string" } }, contracts: { type: "array", items: { type: "string" } }, size: { type: "string" }, quality: { type: "string" }, note: { type: "string" } }, required: ["output", "prompt"] } },
@@ -471,7 +532,7 @@ async function callTool(name, args = {}) {
 async function handle(message) {
   const { id, method, params } = message;
   try {
-    if (method === "initialize") return { jsonrpc: "2.0", id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "illy", version: "0.3.0" } } };
+    if (method === "initialize") return { jsonrpc: "2.0", id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "illy", version: "0.4.0" } } };
     if (method === "initialized" || method === "notifications/initialized") return null;
     if (method === "ping") return { jsonrpc: "2.0", id, result: {} };
     if (method === "tools/list") return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
