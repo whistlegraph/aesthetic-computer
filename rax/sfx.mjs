@@ -1451,6 +1451,12 @@ export class Sfx {
     this.voice(140, 0.3, { slide: 5, volume: 0.03, type: 'square', at: 0.35 });
   }
   // 🐇 The jump's hop, as it is pressed (2026-11-29, @jeffrey: "maybe we should have a jump hop"): a springy sine that leaps up a little over an octave and is gone in a sixth of a second, with a soft click of the push off. It was a square blip, near silent.
+  // 🧎 A crouch: cloth and knees, a short low brush down; standing again is the same brush going up, quieter.
+  crouch(down = true) {
+    if (!this.ready) return;
+    this.noise(down ? .09 : .07, { volume: down ? .03 : .02, from: down ? 900 : 260, to: down ? 220 : 800 });
+    this.voice(down ? 120 : 90, .07, { volume: .02, type: 'sine', slide: down ? .6 : 1.5 });
+  }
   jump() {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = 190 * (0.96 + Math.random() * 0.08);

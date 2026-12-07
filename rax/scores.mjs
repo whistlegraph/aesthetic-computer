@@ -1,0 +1,132 @@
+// 📋 Scores
+// Everyone who has been in rax, with their kills and deaths, kept across rooms
+// and restarts (2026-12-06, @jeffrey: "why doesnt scores show all users who
+// have been in rax"). The wrist's scores were the bodies seated in one room,
+// counted on their seats (match.mjs), so a person was gone from the list when
+// they stood up and every count was gone when the process ended. Nothing else
+// kept kills at all: deaths.mjs keeps a handle's deaths in the database, one
+// at a time, and walks.mjs keeps who came for `keepDays` only.
+//
+// One file, <state>/scores.json, written whole and swapped in:
+//   { v: 1, backfilled, people: { <key>: { name, k, d, at } } }
+// A key is a handle in lower case, or `~` and a guest's drone name (no handle
+// holds a `~`). `name` is as shown: `@handle` or the drone's name. `at` is
+// when they were last here. Someone who has only walked about has k 0 and d 0.
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const HANDLE = /^[a-z0-9._-]{1,64}$/i, GUEST = /^[a-z0-9-]{1,48}$/i;
+// Who a room's member is here: `{ handle }`, or a guest by its drone's `name`.
+const keyOf = (who) => (who?.handle && HANDLE.test(who.handle) ? who.handle.toLowerCase()
+  : !who?.handle && who?.name && GUEST.test(who.name) ? '~' + who.name.toLowerCase() : null);
+
+export class ScoreStore {
+  constructor(directory, { now = Date.now, saveMs = 10000 } = {}) {
+    this.directory = directory;
+    this.now = now;
+    this.people = {};
+    this.backfilled = 0;
+    this.revision = 0;
+    this.saved = 0;
+    this.queue = Promise.resolve();
+    this.seats = new WeakMap(); // a match's seat → [kills, deaths] already counted from it
+    this.looked = new WeakMap(); // a room → when its screens were last seen
+    this.timer = directory ? setInterval(() => void this.save(), saveMs) : null;
+    this.timer?.unref();
+  }
+  async load() {
+    if (!this.directory) return;
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    try {
+      const data = JSON.parse(await readFile(join(this.directory, 'scores.json'), 'utf8'));
+      for (const [key, p] of Object.entries(data?.people || {}))
+        if (typeof p?.name === 'string') this.people[key] = { name: p.name, k: Math.max(0, p.k | 0), d: Math.max(0, p.d | 0), at: Number(p.at) || 0 };
+      this.backfilled = Number(data?.backfilled) || 0;
+    } catch (e) {
+      if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; // (a torn file starts again from the history)
+    }
+  }
+  person(who) {
+    const key = keyOf(who);
+    if (!key) return null;
+    const name = who.handle ? '@' + who.handle : who.name;
+    return (this.people[key] ||= (this.revision++, { name, k: 0, d: 0, at: 0 }));
+  }
+  // They are here, or were at `at`. A minute is fine enough for "most recent".
+  seen(who, at = this.now()) {
+    const p = this.person(who);
+    if (p && (!p.at || at - p.at >= 60000)) { p.at = at; this.revision++; }
+    return p;
+  }
+  count(who, kills = 0, deaths = 0, at = this.now()) {
+    const p = this.person(who);
+    if (!p || !(kills > 0 || deaths > 0)) return p;
+    p.k += Math.max(0, kills); p.d += Math.max(0, deaths); p.at = Math.max(p.at, at);
+    this.revision++;
+    return p;
+  }
+  // The database's own count of a handle's deaths (deaths.mjs): never fewer than that here.
+  deathsKnown(handle, total) {
+    const p = this.person({ handle });
+    if (p && total > p.d) { p.d = total; this.revision++; }
+  }
+  // Once a tick for a room: what each seat has gained since it was last read is its member's.
+  // A seat is a new object each time someone sits (match.mjs join), so a count is never taken twice.
+  // Once a second, everyone with a screen on the room is seen, seated or looking on from a drone.
+  tally(room, at = this.now()) {
+    for (const [seat, s] of room.match.seats.entries()) {
+      const who = s && room.members?.[seat];
+      if (!who) continue;
+      const was = this.seats.get(s), k = s.kills || 0, d = s.deaths || 0;
+      if (was && was[0] === k && was[1] === d) continue;
+      this.seats.set(s, [k, d]);
+      this.count(who, k - (was?.[0] || 0), d - (was?.[1] || 0), at);
+      this.seen(who, at);
+    }
+    if (at - (this.looked.get(room) || 0) < 1000) return;
+    this.looked.set(room, at);
+    for (const m of room.sessions?.values() || []) if (m.ready) this.seen({ handle: m.handle, name: m.droneName }, at);
+  }
+  // Everyone, for the wire: [name, kills, deaths, last here], most kills first, then whoever was here last.
+  rows(limit = 2000) {
+    return Object.values(this.people).sort((a, b) => b.k - a.k || b.at - a.at || (a.name < b.name ? -1 : 1))
+      .slice(0, limit).map((p) => [p.name, p.k, p.d, p.at]);
+  }
+  // 🕰️ Who came before this was kept, once: every handle the geography holds
+  // (a home, or where its avatar rests) and everyone the walks still index.
+  async backfill({ geography = null, walks = null } = {}) {
+    if (this.backfilled) return 0;
+    const before = Object.keys(this.people).length;
+    for (const [handle, h] of Object.entries(geography?.homes || {})) this.seen({ handle }, Number(h?.at) || 1);
+    for (const [handle, r] of Object.entries(geography?.rests || {})) this.seen({ handle }, Number(r?.at) || 1);
+    const days = walks ? (await readdir(walks).catch(() => [])).filter((n) => /^\d{4}-\d\d-\d\d\.jsonl$/.test(n)).sort() : [];
+    for (const name of days) {
+      const text = await readFile(join(walks, name), 'utf8').catch(() => '');
+      for (const line of text.split('\n')) {
+        if (!line.includes('"who"')) continue;
+        let row;
+        try { row = JSON.parse(line); } catch { continue; }
+        if (row?.e === 'who' && (row.handle || row.drone)) this.seen(row.handle ? { handle: row.handle } : { name: row.drone }, Number(row.t) || 1);
+      }
+    }
+    this.backfilled = this.now();
+    this.revision++;
+    await this.save();
+    return Object.keys(this.people).length - before;
+  }
+  save() {
+    if (!this.directory || this.saved === this.revision) return this.queue;
+    this.queue = this.queue.then(async () => {
+      if (this.saved === this.revision) return;
+      const revision = this.revision, path = join(this.directory, 'scores.json');
+      await writeFile(path + '.tmp', JSON.stringify({ v: 1, backfilled: this.backfilled, people: this.people }), { mode: 0o600 });
+      await rename(path + '.tmp', path);
+      this.saved = revision;
+    }).catch(() => {}); // A full disk loses a count, never the room.
+    return this.queue;
+  }
+  async close() {
+    clearInterval(this.timer);
+    await this.save();
+  }
+}

@@ -268,6 +268,7 @@ uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focu
 uniform vec2 blur;
 uniform float qualityLevel;
 uniform float flight; // 🌀 the warp, 0 to 1
+uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it may move
 uniform vec4 screenBounds, glassBounds;
 uniform vec2 radio;
 uniform vec4 radioSource, radioProject;
@@ -530,6 +531,27 @@ void main() {
                + .35 * sin(k * 7. - time * 3.1 + warbleBass.y * 5.);
     bend += way * vec2(1., -1.) * w.w * fade * wave * (1. + 1.6 * warbleBass.x) * 6. * unit;
   }
+  // 📉 No word from the server (2026-12-06, @jeffrey: "we should see visual spatial glitching on a post process shader using the depth of the scene / like pixels falling out / freaking out"): the picture breaks by its depth. Everything in one slab of distance goes together: the slab slides sideways for a beat, columns of it let go and fall, and blocks of it drop out to black or to the sky; some slabs are weaker than others, and more of each goes the longer the silence (lost.x, 0 to 1). lost.y is 0 where motion is to be reduced: then nothing moves, and only the blocks that are out are out.
+  float lostOut = 0.;
+  vec3 lostInk = vec3(0.);
+  if (lost.x > 0.) {
+    float s = lost.x, beat = floor(time * 9.) * lost.y;
+    float slab = floor(log2(max(nearness(within ? sharpAt : farAt, within), .00002)) * 2.);
+    float weak = hash(vec2(slab, 1.));
+    vec2 cell = floor(pos / ((3. + 3. * floor(3. * hash(vec2(slab, 5.)))) * max(unit, 1.))); // (each slab in its own size of block: 3, 6 or 9 pixels)
+    if (hash(vec2(slab, floor(beat / 2.) + 3.)) < s * .55) bend.x += (hash(vec2(slab + 7., beat)) - .5) * 70. * s * unit * lost.y;
+    float column = hash(vec2(cell.x, slab + 11.));
+    if (column < s * (.15 + .5 * weak) && lost.y > 0.) {
+      float fall = fract(time * (.3 + 2.2 * column / max(s, .01)) + hash(vec2(cell.x, 9.)));
+      bend.y -= fall * fall * 160. * s * unit;
+      lostOut = fall * fall;
+      lostInk = haze;
+    }
+    if (hash(cell + vec2(slab * 3.1, floor(beat / 3.))) < s * (.04 + .34 * weak)) {
+      lostOut = 1.;
+      lostInk = hash(cell.yx + slab) < .5 ? vec3(0.) : haze;
+    }
+  }
   vec2 farBent = farAt + bend * farWidth;
   vec2 sharpBent = sharpAt + bend * farWidth / max(fovea, .0001);
   float light = lit(within, within ? sharpBent : farBent);
@@ -579,6 +601,7 @@ void main() {
     float edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(at));
     rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, idle);
   }
+  if (lostOut > 0.) rgb = mix(rgb, lostInk, lostOut);
   if (flight > 0.) {
     vec2 ray = at * vec2(sy / sx, 1.);
     rgb = mix(rgb, hyperspace(ray, time, flight), smoothstep(0., .92, flight));
@@ -673,7 +696,7 @@ export class LensScene3DGL {
     }
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -942,6 +965,7 @@ export class LensScene3DGL {
     gl.uniform1f(u.pivot, l.pivot || 0); gl.uniform1f(u.reach, l.reach > 0 ? l.reach * this.canvas.width : 1e4); gl.uniform1f(u.unit, (l.unit || 1 / 320) * this.canvas.width);
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
+    gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);
     gl.uniform4fv(u.screenBounds, l.screenBounds || [-1, -1, 1, 1]);

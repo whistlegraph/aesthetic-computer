@@ -262,7 +262,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32 }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, lost: vec2f }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -549,6 +549,28 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let way = select(d / r, normalize(d / r * smoothstep(0., .25, k) + swirl * (1. - smoothstep(0., .25, k)) + vec2f(1e-4)), solid);
     bend += way * vec2f(1., -1.) * w.w * fade * wave * (1. + 1.6 * u.warbleBass.x) * 6. * u.unit;
   }
+  // 📉 No word from the server (2026-12-06, @jeffrey: "we should see visual spatial glitching on a post process shader using the depth of the scene / like pixels falling out / freaking out"): the picture breaks by its depth. Everything in one slab of distance goes together: the slab slides sideways for a beat, columns of it let go and fall, and blocks of it drop out to black or to the sky; some slabs are weaker than others, and more of each goes the longer the silence (lost.x, 0 to 1). lost.y is 0 where motion is to be reduced: then nothing moves, and only the blocks that are out are out.
+  var lostOut = 0.;
+  var lostInk = vec3f(0.);
+  if (u.lost.x > 0.) {
+    let s = u.lost.x;
+    let beat = floor(u.time * 9.) * u.lost.y;
+    let slab = floor(log2(max(nearness(select(farAt, sharpAt, within), within), .00002)) * 2.);
+    let weak = hash(vec2f(slab, 1.));
+    let cell = floor(in.position.xy / ((3. + 3. * floor(3. * hash(vec2f(slab, 5.)))) * max(u.unit, 1.))); // (each slab in its own size of block: 3, 6 or 9 pixels)
+    if (hash(vec2f(slab, floor(beat / 2.) + 3.)) < s * .55) { bend.x += (hash(vec2f(slab + 7., beat)) - .5) * 70. * s * u.unit * u.lost.y; }
+    let column = hash(vec2f(cell.x, slab + 11.));
+    if (column < s * (.15 + .5 * weak) && u.lost.y > 0.) {
+      let fall = fract(u.time * (.3 + 2.2 * column / max(s, .01)) + hash(vec2f(cell.x, 9.)));
+      bend.y -= fall * fall * 160. * s * u.unit;
+      lostOut = fall * fall;
+      lostInk = u.haze;
+    }
+    if (hash(cell + vec2f(slab * 3.1, floor(beat / 3.))) < s * (.04 + .34 * weak)) {
+      lostOut = 1.;
+      lostInk = select(u.haze, vec3f(0.), hash(cell.yx + slab) < .5);
+    }
+  }
   let farBent = farAt + bend * farWidth;
   let sharpBent = sharpAt + bend * farWidth / max(u.fovea, .0001);
   let light = select(lit(picture, farBent), lit(middle, sharpBent), within);
@@ -611,6 +633,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(in.at));
     rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, u.idle);
   }
+  if (lostOut > 0.) { rgb = mix(rgb, lostInk, lostOut); }
   if (u.flight > 0.) {
     let ray = in.at * vec2f(u.sy / u.sx, 1.);
     rgb = mix(rgb, hyperspace(ray, u.time, u.flight), smoothstep(0., .92, u.flight));
@@ -980,7 +1003,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
-      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width)]));
+      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), 0, l.lost?.[0] || 0, l.lost?.[1] || 0])); // 📉 (lost: no word from the server; the nought before it is the struct's own gap)
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];

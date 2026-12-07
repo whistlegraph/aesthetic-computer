@@ -6,7 +6,7 @@ import { TOWER_TRAMPOLINE, trampolineContact } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
-import { skateDrive, skateLand, advanceBowl, SKATE } from './skateboard.mjs';
+import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
@@ -703,7 +703,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (wheel) {
     const grade = wheelGrade(player.x,player.z,player.yaw,slab?.round);
-    const drive = (player.monowheel.type === 'skateboard' ? skateDrive : wheelDrive)(player, cmd, DT, grade, slab?.round);
+    const drive = (player.monowheel.type === 'skateboard' ? skateDrive : wheelDrive)(player, cmd, DT, grade, slab?.round, feet);
     if (player.monowheel.type !== 'skateboard' && player.monowheel.pipe?.air && !drive.state.pipe) {
       const f = direction(player.yaw);
       player = {...player, vx:f.x*player.monowheel.speed, vz:f.z*player.monowheel.speed};
@@ -733,7 +733,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const railed = fixed.some((b) => b.walk === 'rail');
   const cfg = {
     ...CFG,
-    ...(wheel ? {...wheelMotion, ...(player.monowheel.type === 'skateboard' ? {runSpeed: SKATE.top, walkSpeed: SKATE.top} : {}), jumpVelocity: wheelMotion.jumpVelocity + (player.monowheel.crouched && player.monowheel.type === 'skateboard' ? SKATE.pop : 0) + Math.max(-1.5, Math.min(4.5, Math.tan(player.monowheel.slope)*player.monowheel.speed*.7)), hVelDecay: player.onGround ? .55 : .997} : {}),
+    ...(wheel ? {...wheelMotion, ...(player.monowheel.type === 'skateboard' ? {runSpeed: SKATE.top, walkSpeed: SKATE.top} : {}), jumpVelocity: wheelMotion.jumpVelocity + (player.monowheel.type === 'skateboard' ? skatePop(player.monowheel) : Math.max(-1.5, Math.min(4.5, Math.tan(player.monowheel.slope)*player.monowheel.speed*.7))), hVelDecay: player.onGround ? .55 : .997} : {}),
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
     groundY: support?.yMax ?? dome ?? (slab?.shaftInset && feet < 0 ? ABYSS : floorHere),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
@@ -752,12 +752,19 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   posture(body, cmd, footwork && !body.balloon && !body.skyEntry && !body.trampoline, headroom, cfg);
   const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
   if (!footwork) clearFootwork(body);
-  const next = pmove(
-    body,
-    { ...cmd, buttons, right: -(cmd.right || 0), dt: DT },
-    STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg,
-  );
-  if (railed) railStop(player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
+  // 🛹 A skateboard's step is taken in parts when it is long (skateboard.mjs skateSteps), each met by the walls and the rail, so at any speed nothing is passed through; and what a wall takes from it is counted (skateWall).
+  const skating = wheel && player.monowheel.type === 'skateboard', parts = skating ? skateSteps(player) : 1;
+  const stepCfg = STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg;
+  let next = body, struck = 0;
+  for (let part = 0; part < parts; part++) {
+    const from = next, stepCmd = { ...cmd, buttons, right: -(cmd.right || 0), dt: DT / parts };
+    next = pmove(from, stepCmd, stepCfg);
+    if (railed) railStop(parts > 1 ? from : player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
+    if (!skating) continue;
+    const took = skateWall(next, pmove(from, stepCmd, { ...stepCfg, obstacles: null }));
+    if (took) { struck += took; cmd = { ...cmd, yaw: next.yaw, fwd: cmd.fwd * (next.monowheel.speed / (from.monowheel.speed || 1)) }; }
+  }
+  if (struck) player = { ...player, monowheel: next.monowheel };
   if (sitting) next.sitting = true;
   else if (next.sitting) delete next.sitting;
   if (next.climbYaw !== undefined) delete next.climbYaw;
@@ -858,9 +865,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     const skate = player.monowheel.type === 'skateboard';
     next.monowheel = {...player.monowheel, roll: (player.monowheel.roll + distance / (skate ? SKATE.wheel : WHEEL_RADIUS)) % (Math.PI * 2)};
     if (next.monowheel?.type === 'skateboard') advanceBowl(player,next,slab?.round); else advancePipe(player,next,slab?.round);
-    if (skate) skateLand(player, next);
-    // 💥 A slam into a wall on the board (skateboard.mjs): the room takes it as a landing.
-    if (skate && next.monowheel.slam) { next.landingHit = { mph: next.monowheel.slam, up: 0 }; delete next.monowheel.slam; }
+    if (skate) skateLand(player, next, slab?.round && Math.abs(next.y - eyeHeightOf(next) - roofAt(next)) < .05 ? slab.round : 0); // (the bank's slope only where it is the bank that is landed on)
+    // 💥 A slam into a wall on the board (skateboard.mjs skateWall): the room takes what the wall took as a landing.
+    if (skate && struck * 2.236936292 > 12 && !(next.landingHit?.mph > struck * 2.236936292)) next.landingHit = { mph: struck * 2.236936292, up: 0 };
   }
   if (freeWalk) {
     const moving = cmd.fwd || cmd.right;

@@ -38,6 +38,7 @@ import { createDiagnostics } from './diagnostics.mjs';
 import { framePaceRow, stallRow } from './stalls.mjs';
 import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
+import { ScoreStore } from './scores.mjs';
 import { createTapes } from './tapes.mjs';
 import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
@@ -193,7 +194,7 @@ const assets = new Map([
     'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)
     'unifont', // 🔤 GNU Unifont's ASCII as pixels, for the $labels on things that come near (bin/unifont-font.mjs)
     'orbits', // 🪐 the planets going round (view.mjs's sky)
-    'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
+    'bike', 'bike-decor', 'monowheel', 'skateboard', 'skateboard-model', 'skate-sfx', 'drone-sfx', 'board-models', 'trampoline', 'trampoline-clock', 'trampoline-props', 'handle-style', // 🛵 the cabin bike, and its rider's paintings and colours
     'skin', 'textures', 'texture-loaders', 'texture-demo', // 🖼️ textures: models' skins, their sources, the cube
     'smash', 'smash-sfx', // 💥 what breaks, lands and goes off, and its sound (sfx.mjs fetches it)
     'symbols', // ✳️ rax's own small marks (view.mjs draws them)
@@ -520,6 +521,8 @@ export function createRaxServer({
     for (const at of [...awaySince.keys()]) { const [roomKey, key] = at.split('\n'); if (!rooms.get(roomKey)?.parked.has(key)) awaySince.delete(at); }
   }
   const walks = createWalks({ directory: stateDir && resolve(stateDir, 'walks') });
+  // 📋 Everyone who has been here, with their kills and deaths (scores.mjs), for the wrist's scores (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax").
+  const scores = new ScoreStore(stateDir);
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
   const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
   void tapes.ready();
@@ -527,8 +530,11 @@ export function createRaxServer({
   const store = new ObjectStore(stateDir),
     geography = new GeographyStore(stateDir), // 🗺️ who lives where (GEOGRAPHY.md)
     tower = new TowerStore(stateDir), // 🏢 who holds which floor (tower.mjs)
-    loaded = Promise.all([Promise.all([paintStore.load(),platformStore.load()]), store.load(), geography.load(), tower.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
+    loaded = Promise.all([Promise.all([paintStore.load(),platformStore.load()]), store.load(), geography.load(), tower.load(), scores.load(), readFile(resolve(here, '../system/public/.commit-ref'), 'utf8')
       .then((r) => { diagnostics.setRevision(r.trim()); stallRevision = r.trim().slice(0, 10); }).catch(() => {})]);
+  // 📋 Who came before the scores were kept, once: the handles the geography holds and everyone the walks still index.
+  void loaded.then(() => scores.backfill({ geography: geography.geography, walks: stateDir && resolve(stateDir, 'walks') }))
+    .catch((e) => console.warn('[rax] the scores were not filled from the walks', e?.message));
   // 👹 The stage is cleared, once (2026-11-27): what was built on home, its standing screens and its floor's paint are taken out, each kept as the store keeps what is cleared (the builds among what was removed, the paint and screens under `cleared`), so all of it can be put back. After this the room is built in as before.
   void loaded.then(() => {
     if (store.data.stageCleared || process.env.NODE_TEST_CONTEXT) return;
@@ -1932,7 +1938,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // Kept in memory only, to read this player's braincells.
       member.token = paired ? null : token;
       void refreshBraincells(ws, member);
-      void deaths?.read(handle).then((total) => { if (total !== null) send(ws, { type: 'deaths', deaths: total }); });
+      void deaths?.read(handle).then((total) => { if (total !== null) { scores.deathsKnown(handle, total); send(ws, { type: 'deaths', deaths: total }); } });
       // (🪞 A newer screen comes to where the handle's body stands. Not out of a
       // room asked for by name or a game's arena, though: nobody arrives there
       // except by asking, so the body comes to it instead — assign() below
@@ -2594,6 +2600,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           builders.broadcast(key);
         });
       // Everything this handle has made that can stand in the space.
+      // 📋 The scores tab asks who has been here (scores.mjs): everyone, most kills first. No more than once a second to a screen.
+      if (data?.type === 'scores' && member.ready && !(Date.now() - member.scoresAt < 1000)) {
+        member.scoresAt = Date.now();
+        send(ws, { type: 'scores', rows: scores.rows() });
+      }
       if (data?.type === 'handle-history') {
         // Asked before the account check finished: answered once it does.
         if (member.handle) void sendHandleHistory(ws, member.handle);
@@ -2958,6 +2969,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             (wasFinished && room.match.phase === 'countdown')) roundResetAt = Date.now();
         if (horde && room.match.zombieKills.length) for (const id of room.match.zombieKills.splice(0)) horde.kill(id);
         walks.tick(key, room);
+        scores.tally(room);
         if (!oneRoom && (key === GROUND || key === BASEMENT)) for (const m of room.sessions.values()) m.crossStairs?.();
         if (aloft(key)) for (const m of room.sessions.values()) m.crossWindow?.();
         for (const m of room.sessions.values())
@@ -3000,6 +3012,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           if (!handle) continue;
           void deaths.count(handle, fell ? 'fell' : attacker === seat ? 'self' : attacker >= 0 ? 'shot' : 'other').then((total) => {
             if (total === null) return;
+            scores.deathsKnown(handle, total);
             for (const m of connections) if (m.handle?.toLowerCase() === handle.toLowerCase()) send(m.ws, { type: 'deaths', deaths: total });
           });
         }
@@ -3045,6 +3058,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     tower,
     builders,
     walks,
+    scores,
     pairing,
     ready,
     async close() {
@@ -3068,6 +3082,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       await geography.queue;
       await tower.queue;
       await walks.close();
+      await scores.close();
       await tapes.close();
       await keepBall();
       await notepat.close();

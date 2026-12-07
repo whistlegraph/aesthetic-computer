@@ -102,6 +102,22 @@ export function wristMenu(items) {
 // Which of them the pointer is on, or null.
 export const wristHit = (buttons, at) => (at && buttons.find((b) => at.x >= b.x0 && at.x <= b.x1 && at.y >= b.y0 && at.y <= b.y1)) || null;
 
+// 📋 The scores tab's list (view.mjs): everyone the server keeps (scores.mjs), and whoever is
+// seated in this room now, whether or not the server has said so yet. `kept`:
+// its rows() as they came; `here`: [{ name, k, d, color, own }], the room's own.
+// Someone here is drawn in their seat's colour, and their counts are never
+// fewer than what this room has seen of them.
+export function scoreList(kept, here = []) {
+  const byName = new Map(), rows = [];
+  for (const [name, k, d, at] of kept || []) if (typeof name === 'string') byName.set(name.toLowerCase(), { name, k: k | 0, d: d | 0, at: Number(at) || 0 });
+  for (const h of here) {
+    const p = byName.get(h.name.toLowerCase());
+    const row = { name: h.name, k: Math.max(p?.k || 0, h.k), d: Math.max(p?.d || 0, h.d), at: Infinity, color: h.color, own: h.own };
+    if (h.name === 'guest') rows.push(row); // (a guest with no name is only ever the room's own row)
+    else byName.set(h.name.toLowerCase(), row);
+  }
+  return [...byName.values(), ...rows].sort((a, b) => b.k - a.k || b.at - a.at || a.d - b.d);
+}
 // 🧩 The wrist's menu is a piece of its own (2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus … it's like we have menu system there"). It is shaped as an AC piece is (panel.mjs): `boot`, `paint({ wipe, ink, write, box, screen, text })` and `act({ event, screen })`, and it is painted on the face's own grid of pixels, so the menu is part of the screen on the arm and is seen in the room with it, not laid over the picture. The page says what it is to show (`set`: the tabs, the open one, and the scores and the time) and hears what is pressed (`press(id)`); what a press does is the page's (client.mjs). Its pointer is AC's: `move`, `touch` and `lift` at a pixel of the grid named by `screen`, which may be any size, since everything in it is placed by its share of the face (wristMenu's).
 // The coarsest grid the menu is painted on: on a coarser one, the wrist not yet up to the eye, the face is the plain one (the time, or the tape's map).
 export const WRIST_MENU_COLS = 128;
@@ -184,15 +200,20 @@ function trackText(value) {
 }
 export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
   // `items`: [{ id, label }]; `tab`: the open one's id; `scores`: [{ name, k, d, color, own }] or null; `face`: the wrist's own picture (paintWrist's, for the replay tab's map); `time`: { h, m }.
-  let data = { items: [], tab: null, scores: null, face: null, time: null }, buttons = [], at = null, down = null, hovered = null;
+  // `scoresOf`: whose they are, the list's heading ('room', or 'rax' for everyone the server keeps); `scorePage`: which page of them is open (it goes round: past the last is the first).
+  let data = { items: [], tab: null, scores: null, face: null, time: null }, buttons = [], at = null, down = null, hovered = null, scoresSig = '';
   const share = (e, screen) => (e.x < 0 || e.y < 0 ? null : { x: (e.x / screen.width) * 2 - 1, y: 1 - (e.y / screen.height) * 2 });
   return {
-    set(next) { data = { ...data, ...next }; if (next.items || next.rows) buttons = [...wristMenu(data.items), ...(data.rows || [])]; return this; },
+    set(next) {
+      // (The list may be everyone who has been here: its word is made when the list is another one, not on every frame.)
+      if ('scores' in next && next.scores !== data.scores) scoresSig = (next.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';');
+      data = { ...data, ...next }; if (next.items || next.rows) buttons = [...wristMenu(data.items), ...(data.rows || [])]; return this;
+    },
     // The buttons as they are laid now, with the open one (`on`) and the one under the pointer (`over`).
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now)+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? (data.radioNow.loading ? 'loading' : data.radioNow.title || '') + '/' + (data.radioNow.artist || '') : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${(data.scores || []).map((r) => `${r.name}${r.k}/${r.d}`).join(';')}|${data.tab === 'scores' ? data.lifetimeDeaths ?? '' : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now)+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? (data.radioNow.loading ? 'loading' : data.radioNow.title || '') + '/' + (data.radioNow.artist || '') : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${scoresSig}|${data.tab === 'scores' ? `${data.lifetimeDeaths ?? ''}/${data.scoresOf || ''}/${data.scorePage || 0}` : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
@@ -204,19 +225,20 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
       if (data.time && !(data.tab === 'scores' && Number.isFinite(data.lifetimeDeaths)) && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
       const title = (label, color = 0xffe066) => words(color, label, 4, 3);
       if (data.tab === 'scores') {
-        // 📑 The room's kills and deaths, most kills first, this body's own line in white.
-        title('room');
-        let rowLimit = foot;
+        // 📑 Kills and deaths, most kills first, this body's own line in white. The list is everyone who has been in rax (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax"; it was the six best of the bodies seated in this room), so it is in pages: as many lines as the face holds, the page and how many there are beside the heading, and the tab pressed again turns to the next (client.mjs wristAction).
+        const heading = data.scoresOf || 'room';
+        let rowLimit = foot, lifetime = null, right = 0;
         if (Number.isFinite(data.lifetimeDeaths)) {
-          const lifetime = `lifetime deaths ${data.lifetimeDeaths}`;
-          const right = W - 4 - text.width(lifetime, size);
-          if (right >= 8 + text.width('room', size)) words(PALE, lifetime, right, 3);
-          else {
-            rowLimit -= lh;
-            words(PALE, lifetime, 4, rowLimit);
-          }
+          lifetime = `lifetime deaths ${data.lifetimeDeaths}`;
+          right = W - 4 - text.width(lifetime, size);
         }
-        const rows = data.scores || [], kx = Math.floor(W * 0.66), dx = Math.floor(W * 0.83);
+        const all = data.scores || [], held = () => Math.max(1, Math.floor((rowLimit - 3 - lh) / lh));
+        const paged = (n) => (all.length > n ? `${heading} ${'9'.repeat(String(Math.ceil(all.length / n)).length * 2 + 1)}` : heading); // (the heading at its widest: the count's digits twice and the stroke between)
+        if (lifetime && right < 8 + text.width(paged(held()), size)) { rowLimit -= lh; right = -1; }
+        const per = held(), pages = Math.max(1, Math.ceil(all.length / per)), page = ((data.scorePage | 0) % pages + pages) % pages;
+        title(pages > 1 ? `${heading} ${page + 1}/${pages}` : heading);
+        if (lifetime) words(PALE, lifetime, right < 0 ? 4 : right, right < 0 ? rowLimit : 3);
+        const rows = all.slice(page * per, page * per + per), kx = Math.floor(W * 0.66), dx = Math.floor(W * 0.83);
         if (!rows.length && 3 + 2 * lh <= rowLimit) ink(...rgbOf(0x8b90a0)).write('no scores yet', { x: 4, y: 3 + lh, size });
         rows.forEach((r, k) => {
           const y = 3 + (k + 1) * lh;

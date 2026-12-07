@@ -370,7 +370,7 @@ import { countdownPixels } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
-import { WRIST, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
@@ -3222,6 +3222,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     shareSig=sig; shareSent=now;
     share(tab,image);
   }
+  let scoresMade = null; // 📋 the scores tab's list, and what it was made of (wrist.mjs scoreList)
   let wristShown = null, wristMenuShown = null, wristMenuTab = null; // (🧩 wristMenuShown: the menu's piece, while this body's wrist is up: wrist.mjs wristPiece)
   function wristFace(mine, out, far, zoom, now, frame) {
     if (frame) { const shared=remoteWrist(frame,far,zoom); if (shared) return shared; }
@@ -3625,6 +3626,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lockCursor = null,
     screenCursor = null,
     wristTab = null, // 📑 the wrist's tab now: 'radio', 'replay' or 'scores' (client.mjs)
+    scoreRoster = null, scorePage = 0, // 📋 everyone who has been in rax, as the server keeps them (scores.mjs rows), and the page of them that is open
     wristPiece = null, // 🧩 the wrist's menu, a piece painted on its face (wrist.mjs wristPiece; client.mjs), while the wrist is up
     wristPressure = 0, wristPushHint = '',
     wristCursor = null, // 🖱️ the wrist's own pointer, -1 to 1 across its face as seen (client.mjs)
@@ -3718,6 +3720,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     connected = true,
     asleep = false, flight: hyperspace = 0, warpStrength = 0,
     decay = 0, // 📉 0 to 1: the server is gone and the picture is coming apart into blocks and bits
+    silence = 0, // 📉 0 to 1: no word from the server, and the card's picture breaks by its depth (lens-host.mjs `lost`)
     radio = null,
     wire = null, // 📟 { text, color }: one line of the connection's story, top left, while the room is still up (the server quiet, or just back on new code; a pad's name is not said here but bottom right, padSaid)
     offline = false, // The sheet is open and the connection is down: the log panel, nothing else.
@@ -4380,9 +4383,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (wristPiece && seat >= 0 && !xr) {
       const own = self?.handle?.toLowerCase() || null, t = new Date();
-      const scores = wristTab === 'scores' ? members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === own), k: board[m.seat][0], d: board[m.seat][1], color: seatColor(m.seat) })).sort((a, b) => b.k - a.k || a.d - b.d).slice(0, 6) : null;
+      // 📋 Everyone who has been in rax, not the six best seated here (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax"): the server's list with this room's bodies laid over it, made again only when either is another one.
+      let scores = null;
+      if (wristTab === 'scores') {
+        const here = members.filter((m) => m.seat >= 0 && board[m.seat]).map((m) => ({ name: m.handle ? `@${m.handle}` : m.name || 'guest', own: m.seat === seat || (!!m.handle && m.handle.toLowerCase() === own), k: board[m.seat][0], d: board[m.seat][1], color: seatColor(m.seat) }));
+        const sig = here.map((h) => `${h.name}/${h.k}/${h.d}/${h.color}/${h.own}`).join(';');
+        if (scoresMade?.kept !== scoreRoster || scoresMade.sig !== sig) scoresMade = { kept: scoreRoster, sig, rows: scoreList(scoreRoster, here) };
+        scores = scoresMade.rows;
+      }
       const playback = wristTape?.live ? `${wristTape.live.whole ? 'match' : 'replay'}  cam ${1 + (wristTape.live.pass || 0)}  ${Number((wristTape.live.rate ?? 1).toFixed(2))}x` : '';
-      wristMenuShown = wristPiece.set({ warningLights:wristAlerts?.lights || 0, playback, overlayCursor: !!wristCursor, scores, lifetimeDeaths: deaths, face: wristTape, time: { h: t.getHours(), m: t.getMinutes() } });
+      wristMenuShown = wristPiece.set({ warningLights:wristAlerts?.lights || 0, playback, overlayCursor: !!wristCursor, scores, scoresOf: scoreRoster ? 'rax' : 'room', scorePage, lifetimeDeaths: deaths, face: wristTape, time: { h: t.getHours(), m: t.getMinutes() } });
     } else wristMenuShown = null;
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
     const deathReading=!!(deckIn && replayHeld && !replayWhole && me && !xr && !bare);
@@ -4541,7 +4551,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }

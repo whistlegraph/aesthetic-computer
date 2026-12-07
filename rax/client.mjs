@@ -8,6 +8,7 @@ import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.m
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera } from './skateboard.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
+import { droneSound } from './drone-sfx.mjs';
 import { boardObject } from './board-models.mjs';
 import { nadePower, nadeArc } from './nade-throw.mjs';
 import { pickupAvailable, platformTopRay, schemeScreenRow, schemeSwitchFor, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM } from './stage-furniture.mjs';
@@ -465,6 +466,7 @@ const screenFingers = new Map(); // Browser pointer id → captured screen and p
 const matClock = new MatClock();
 let matSoundPhase = null;
 function queueJump() { jumpQueued = true; }
+let l3DownAt = 0; // 🦘 (when the left stick was last clicked in: a click jumps, a hold let go steps the camera)
 const agentLink = { room: null, socket: null, agents: 0, tryAt: 0 };
 function linkAgents(handle, now) {
   const room = String(handle || '').toLowerCase().replace(/^@/, '');
@@ -1064,6 +1066,14 @@ function decayOf(now) {
   downSince ??= now;
   return Math.min(1, (now - downSince) / 5000);
 }
+// 📉 And with no word from the server the card breaks the picture by its depth (lens-host.mjs `lost`; 2026-12-06, @jeffrey: "when there is no word from the server / we should see visual spatial glitching on a post process shader using the depth of the scene"): 0 to 1 over six seconds, from the wire's first quiet (0.4 s, as the 'no word' line counts it) through a closed socket to the room's next welcome, and off at once then.
+let lostSince = null;
+function lostOf(now) {
+  const quiet = sheetOpen && (down || stale === room || (ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held));
+  if (!quiet) { lostSince = null; return 0; }
+  lostSince ??= now;
+  return Math.min(1, (now - lostSince) / 6000) ** 1.3;
+}
 // Hold the flight through the first snapshot and any outstanding account check.
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let flightStarted = null, flightLanded = null;
@@ -1131,6 +1141,7 @@ async function pollRelease() {
       deployPhase = health.phase || 0;
       stageSince = deployPhase && Number.isFinite(health.stageAgeMs) ? performance.now() - health.stageAgeMs : null;
       if (release.target && release.canReload(await releaseJSON('./release-window'), sheetOpen && scheme()) && release.take()) {
+        keepLook();
         location.reload();
         return;
       }
@@ -1140,6 +1151,13 @@ async function pollRelease() {
 }
 void pollRelease();
 let parked = false; // The client closed the room's socket itself (back on the curtain).
+// 🧊 The picture is held through an outage (2026-12-06, @jeffrey: "when rax shuts down can my angle and such stay / like representationally so the image doesnt really change but it can go through its breakdown effects"). The socket closing under a body emptied the room at once and stood the eye at the seat's spawn, so the breakdown played over another picture. `stale`: the room whose last word is still drawn, from the close until that room's next welcome. `outageLook`: { room, yaw, pitch, at }, where the eye looked then, for the body set down after (kept for the tab, since a release loads the page again).
+let stale = null, outageLook = (() => { try { const was = JSON.parse(sessionStorage.getItem('rax-look') || 'null'); return was && [was.yaw, was.pitch, was.at].every(Number.isFinite) ? was : null; } catch { return null; } })();
+function keepLook() {
+  if (seat < 0 || !player) return;
+  outageLook = { room, yaw, pitch, at: Date.now() };
+  try { sessionStorage.setItem('rax-look', JSON.stringify(outageLook)); } catch {}
+}
 let lastSeat = -1; // The seat held last time, for the next flight in.
 let cornerScale = 1, shownCornerScale = 1; // The curtain crosshair's breadth, which the room follows.
 let connectAttempts = 0,
@@ -2410,7 +2428,7 @@ const agentSurface = createAgentSurface({
     const me = selfMember || members.find((m) => (seat >= 0 ? m.seat === seat : false)) || null;
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
     return {
-      room, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: ws?.readyState === WebSocket.OPEN && !!snapshot,
+      room, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       holding: seat >= 0 ? snapshot?.items?.find(item => item.holder === seat)?.id : null,
@@ -2631,30 +2649,32 @@ function tendWarm() {
   for (const to of [...warm.keys()]) if (!wanted.includes(to)) { const e = warm.get(to); warm.delete(to); e.socket.onclose = e.socket.onerror = e.socket.onmessage = null; try { e.socket.close(1000, 'walked away'); } catch {} }
   for (const to of wanted) warmUp(to);
 }
-// What was known of a room's match goes when the body leaves it: its
-// snapshots, its count of commands, what was predicted in it.
-function unseat(keepMotion = false) {
-  sfx.quiet();
+// 🧊 What is drawn of a room's match: its snapshots, the bodies eased between them, the tape. (Apart from `unseat`, so that an outage can keep it: `stale`.)
+function dropPicture(keepMotion = false) {
   replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
   history = [];
-  hop = null;
-  pending = [];
   player = null;
   snapshot = null;
   rounds.clear();
   view.clearGore?.();
-  prediction = null;
-  resetPrediction = false;
-  seq = sentSeq = 0;
-  eventId = 0;
-  if (!keepMotion) {
-    debt = 0;
-    presentation.reset(null);
-  }
+  if (!keepMotion) presentation.reset(null);
   playback.reset();
   remoteEase.reset();
   creatures.reset();
   bodies.reset();
+}
+// What was known of a room's match goes when the body leaves it: its
+// snapshots, its count of commands, what was predicted in it.
+function unseat(keepMotion = false, keepPicture = false) {
+  sfx.quiet();
+  hop = null;
+  pending = [];
+  prediction = null;
+  resetPrediction = false;
+  seq = sentSeq = 0;
+  eventId = 0;
+  if (!keepMotion) debt = 0;
+  if (!keepPicture) dropPicture(keepMotion);
   freecamPlaced = false;
   gate = null;
   authState = null; joinAt = performance.now();
@@ -2668,7 +2688,7 @@ function connect(adopt = null) {
   // ask the server to keep the seat for the handle (no guest name first).
   const account = accountExpected() ? accountToken() : null;
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(account && (droneWanted || addressVisit) ? { drone: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
-  unseat();
+  unseat(false, stale === room); // 🧊 (back after an outage: the last picture stays until the room's welcome)
   // Entering from the paper already has a camera flight into the roof.
   flightStarted = sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
   flightLanded = null;
@@ -2678,8 +2698,7 @@ function connect(adopt = null) {
   if (held?.walk) { connection.pending.clear(); connection.next = 0; }
   else {
     connection.reset(); matClock.reset(); matSoundPhase=null;
-    members = [];
-    selfMember = null;
+    if (stale !== room) { members = []; selfMember = null; }
   }
   connectAttempts++;
   logNet(adopt ? `stepping into room ${room} (its door was open)` : `connecting to room ${room} (try ${connectAttempts})`);
@@ -2721,6 +2740,15 @@ function connect(adopt = null) {
     }
     if (data.type === 'seat-idle') {
       seatIdleAt = performance.now(); // (said on its own plate at the foot of the screen: view.mjs seatNotice)
+    }
+    if (data.type === 'welcome' && stale) {
+      // 🧊 The room is back: what was held of it goes. (Signing in again the page looks on for a moment first: from the eye the body had.)
+      if (stale === room) {
+        if (data.seat < 0 && seat >= 0 && player && !held) { freecam = { x: player.x, y: player.y, z: player.z, yaw, pitch }; eyeCarried = true; }
+        objects = []; members = []; selfMember = null;
+        dropPicture();
+      }
+      stale = null;
     }
     if (data.type === 'welcome' || data.type === 'role') {
       lastStamp = undefined;
@@ -2850,7 +2878,7 @@ function connect(adopt = null) {
         // (How fast it goes, eased: what its lean is drawn from.)
         const vx = was ? (was.vx || 0) * 0.6 + ((x - was.x) / Math.max(0.03, (now - was.at) / 1000)) * 0.4 : 0;
         const vz = was ? (was.vz || 0) * 0.6 + ((z - was.z) / Math.max(0.03, (now - was.at) / 1000)) * 0.4 : 0;
-        eyes.set(id, { id, name, x, y, z, yaw, pitch, room: peerRoom, lostFans, vx, vz, country, from, at: now });
+        eyes.set(id, { id, name, x, y, z, yaw, pitch, room: peerRoom, lostFans, following, vx, vz, country, from, at: now });
       }
       drones = eyes;
       return;
@@ -2917,6 +2945,7 @@ function connect(adopt = null) {
     if (data.type === 'wrist-face' && data.room===room && Number.isInteger(data.seat)) wristFrames.set(data.seat,data);
     if (data.type === 'deck' && Number.isInteger(data.seat)) deckSeats.set(data.seat, performance.now());
     if (data.type === 'restart' && data.seconds > 0 && Number.isFinite(data.seconds)) restartAt = performance.now() + data.seconds * 1000;
+    if (data.type === 'scores' && Array.isArray(data.rows)) scoreRoster = data.rows; // 📋 everyone who has been in rax (scores.mjs)
     if (data.type === 'deaths' && Number.isFinite(data.deaths)) deathCount = data.deaths; // ☠️ this handle's deaths in rax, from the database (deaths.mjs)
     if (data.type === 'braincells' && Number.isFinite(data.remaining)) {
       braincells = data.remaining;
@@ -3319,24 +3348,17 @@ function connect(adopt = null) {
     prompt.busy = false;
     owner = null;
     builder = false;
-    objects = [];
     jobs = [];
-    members = [];
-    selfMember = null;
-    player = null;
-    snapshot = null;
-    rounds.clear();
-    view.clearGore?.();
     prediction = null;
     resetPrediction = false;
     pending = [];
-    replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
-    history = [];
-    presentation.reset(null);
-    playback.reset();
-    remoteEase.reset();
-    creatures.reset();
-    bodies.reset();
+    // 🧊 The room as last seen stays up, and the body in it, for the breakdown to play over (`stale`).
+    keepLook();
+    if (snapshot) { stale = room; return; }
+    objects = [];
+    members = [];
+    selfMember = null;
+    dropPicture();
   };
   socket.onerror = () => {
     if (socket === ws) logNet('socket error', { bad: true });
@@ -5065,6 +5087,9 @@ let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
 let wristTab = 'radio', wristPage = 0;
+// 📋 Everyone who has been in rax, as the server keeps them (scores.mjs): asked for when the scores tab opens, and again every few seconds while it is open.
+let scoreRoster = null, scoresAskedAt = -Infinity;
+const askScores = (now = performance.now()) => { if (now - scoresAskedAt >= 5000) { scoresAskedAt = now; send({ type: 'scores' }); } };
 const pendingDeaths = new Set();
 const reel = wristVideo(sfx);
 const watchingDeath = () => !!replay?.held && !replay.whole;
@@ -5244,7 +5269,8 @@ function wristAction(id) {
     radioChannel = radioChannel === station ? null : station;
     try { localStorage.setItem('rax:wrist-radio', radioChannel?.id || ''); } catch {}
   }
-  else if (id === 'radio' || id === 'scores' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
+  else if (id === 'scores') { wristPage = wristTab === 'scores' ? wristPage + 1 : 0; wristTab = 'scores'; askScores(); } // 📋 (pressed again: the next page of them, wrist.mjs)
+  else if (id === 'radio' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
   else if (debugClock && id.startsWith('rate:')) send({ type: 'debug-rate', rate: Number(id.slice(5)) });
   else if (id === 'history') { wristPage = 0; wristTab = 'history'; historyPending = !handleHistory.length; send({ type: 'handle-history' }); }
   else if (id === 'prev') wristPage = Math.max(0, wristPage - 1);
@@ -5809,11 +5835,14 @@ function applyPrediction() {
   resetPrediction = false;
   // 👀 A body set down where it was left looks where it was looking (the eye is this page's own; the server's word on facing is for a body it has put somewhere new).
   const woke = changedLife && !carried && lastBody?.room === room && Math.hypot(own.x - lastBody.x, own.z - lastBody.z) < 1.5;
+  const back = changedLife && !carried && outageLook?.room === room && Date.now() - outageLook.at < 10 * 60000 ? outageLook : null; // 🧊 (set down again after an outage, wherever the room puts it: looking where it looked)
+  if (changedLife && outageLook) { outageLook = null; try { sessionStorage.removeItem('rax-look'); } catch {} }
   if (changedLife && own.skyEntry) {
     if (lockOn) selectTarget(null);
     yaw = own.yaw;
     pitch = SKY_ENTRY_PITCH;
-  } else if (woke) { yaw = lastBody.yaw; pitch = lastBody.pitch; }
+  } else if (back) { yaw = back.yaw; pitch = back.pitch; }
+  else if (woke) { yaw = lastBody.yaw; pitch = lastBody.pitch; }
   else if (changedLife && !carried) { yaw = own.yaw; pitch = own.pitch; }
   if (player) lastBody = { room, x: player.x, y: player.y, z: player.z, yaw, pitch };
   diagnostics.max('reconcileMaxMs', performance.now() - began);
@@ -5983,7 +6012,7 @@ function step(now, xr) {
   }
   sampleAudience(pads, xr);
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
-  controller.latchable = bodyCameraControls() && !third && !player?.bike && !player?.monowheel && !flat() && !boomSticked;
+  controller.latchable = false; // (🦘 L3 is a jump now, below; the stick's rim is still the sprint)
   gamepad = controller.sample(down || xr || !sheetOpen ? [] : pads, padFocused);
   const keyboardX = !down && !xr && sheetOpen && !typing() && !chalkMode && keys.has('KeyX');
   const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
@@ -6495,11 +6524,14 @@ function step(now, xr) {
       if (gamepad.lookX || gamepad.lookY || pad.dx || pad.dy || turnX || turnY || cameraStick) manualOrbitUntil = now + 1400;
       if (now > manualOrbitUntil) { const cam = skateCamera(player, yaw, pitch, Math.min(.1, elapsed)); yaw = cam.yaw; pitch = clamp(cam.pitch, -76, 70); }
     }
-    if (seat >= 0 && gamepad.jump && !dock && !radial.open) {
+    // 🦘 The left stick clicked in is a jump too, the thumb never leaving the stick (2026-12-06, @jeffrey: "can we explore l3 thumbstick clicking in being jump / as opposed to the camera controls it is now"). The camera's step is that stick held in half a second and let go.
+    if (gamepad.zoomClick) l3DownAt = now;
+    const stickJump = gamepad.zoomClick && bodyCameraControls() && !screenHasControls;
+    if (seat >= 0 && (gamepad.jump || stickJump) && !dock && !radial.open) {
       queueJump();
       if (!player?.trampolineBeat) sfx.jump();
     }
-    if (gamepad.zoomRelease) {
+    if (gamepad.zoomRelease && (now - l3DownAt >= 500 || !bodyCameraControls() || screenHasControls)) {
       if (bodyCameraControls() && !screenHasControls && third && !boomSticked) {
         boomLength = BOOM_STEPS.find((d) => d > boomLength + 0.05) ?? BOOM_STEPS[0];
         keepBoom();
@@ -6579,7 +6611,8 @@ function step(now, xr) {
   last = now;
   if (seat >= 0 && (keys.size || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || pad.fwd || pad.right || pad.dx || pad.dy))
     activeSeconds += Math.min(0.1, elapsed);
-  const connected = ws?.readyState === WebSocket.OPEN && snapshot;
+  const connected = ws?.readyState === WebSocket.OPEN && snapshot && stale !== room;
+  const pictured = connected || (snapshot && stale === room); // 🧊 (an outage: the room as last seen is still drawn)
   if (readyBell && sfx.ready && connected && !secondPlayer) {
     readyBell = false;
     sfx.releaseCue(true);
@@ -6965,6 +6998,7 @@ function step(now, xr) {
       }
       const tookOff = before.onGround && !player.onGround && (c.buttons & 1) && player.vy > 0;
       if (player.alive && tookOff) kick.jump();
+      if (player.alive && !player.monowheel && !player.bike && !!player.duck !== !!before.duck) sfx.crouch(!!player.duck); // (knees down, knees up: 2026-12-06, @jeffrey: "and can we make sure jump has a sound too / and crouch")
       const speed = Math.hypot(player.vx, player.vz);
       if (player.alive && speed >= 9 && !fastKickHeld) { kick.speed(); fastKickHeld = true; }
       if (speed < 6.5 || !player.alive) fastKickHeld = false;
@@ -7210,6 +7244,8 @@ function step(now, xr) {
     }
   }
   skateRollEnd(sfx);
+  // 🚁 Every drone in the room hums where it is, and says what it is doing (drone-sfx.mjs).
+  try { droneSound(sfx, connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() ? { eyes: drones, heads: shownHeads, training: snapshot?.training, results: snapshot?.trainingResults, now } : null); } catch (error) { console.warn('🚁 drone sound', error); } // (a sound never stops the frame)
   // Sound the local player's motion. Docking has its own servos and the
   // unattended tour has its own flight path.
   const movingBody = seat < 0 ? freecam : player?.alive ? player : null;
@@ -7305,7 +7341,7 @@ function step(now, xr) {
   }
   replaySounds(replay?.held && !replay.whole ? again : null);
   const then = shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1);
-  const shownPlayers = connected ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
+  const shownPlayers = pictured ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
     if (shown !== null) return replayBody(i, shown); // 🎞️ (everyone as they were)
     if (i === seat) return interpolate(history, tick, i);
     const { p, guessed } = shownBody(i, tick, now);
@@ -7313,7 +7349,7 @@ function step(now, xr) {
   }) : [];
   // 🤖 Drones glide between the two snapshots around the playback tick.
   const shownDrones = (() => {
-    if (!connected || !snapshot.drones?.length) return [];
+    if (!pictured || !snapshot.drones?.length) return [];
     let a = history[0], b = history.at(-1);
     for (const snap of history) {
       if (snap.tick <= tick) a = snap;
@@ -7658,6 +7694,7 @@ function step(now, xr) {
     lockCursor: lockOn?.cursor,
     screenCursor: dock && !dock.id.startsWith('panel:') ? dock : null,
     wristTab: !replay?.held ? wristTab : null,
+    scoreRoster, scorePage: (deckOut() && wristTab === 'scores' && !replay?.held && askScores(), wristPage),
     wristCursor: (deckOut() !== wristCursorFor && (wristCursorFor = deckOut()) && (wristCursor = { x: 0, y: 0 }), deckOut() ? wristCursor : null),
     wristPressure: wristInput ? rt : 0,
     wristPushHint: wristInput && now < wristHintUntil && Math.floor((wristHintUntil - now) / 200) % 2 === 0
@@ -7706,6 +7743,7 @@ function step(now, xr) {
     connected: !down, // connecting counts; a dead or long-silent socket shows the log
     offline: sheetOpen && down,
     decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
+    silence: lostOf(now),
     asleep,
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
