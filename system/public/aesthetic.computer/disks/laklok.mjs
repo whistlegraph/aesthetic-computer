@@ -376,6 +376,10 @@ function sim($) {
 function leave() {
   commentCounts?.dispose();
   client.kill();
+  // A loaded module is never freed: do not keep the room's history with it.
+  // (Once the last frames of the switch have drawn.)
+  const gone = client;
+  setTimeout(() => (gone.system.messages.length = 0), 2000);
 }
 
 export { boot, paint, act, sim, leave };
