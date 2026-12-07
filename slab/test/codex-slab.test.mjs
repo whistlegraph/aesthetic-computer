@@ -45,6 +45,8 @@ test("SIGTERM reaches Codex while its terminal remains available", async () => {
   const transcript = join(root, "terminal.txt");
   await mkdir(bin, { recursive: true });
   await writeFile(join(bin, "codex"), `#!/bin/bash
+if [[ "$1" == "--help" ]]; then echo --no-daemon; exit 0; fi
+[[ "$1" == "--no-daemon" ]] || exit 2
 trap 'printf term > "$FAKE_CODEX_SIGNAL"; exit 0' TERM INT
 printf ready > "$FAKE_CODEX_READY"
 while :; do sleep 0.05; done

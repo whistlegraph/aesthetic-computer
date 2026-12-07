@@ -80,6 +80,29 @@ test("prox_list includes stale empty ledger snapshots", async () => {
   assert.match(text, /\(no prompt rocks match\)/);
 });
 
+test("prox_send uses the address the peer ledger was fetched from when its IP is blank", async () => {
+  const home = await mkdtemp(join(tmpdir(), "prox-peer-route-"));
+  const peers = join(home, ".config", "slab", "ledger", "peers");
+  await mkdir(peers, { recursive: true });
+  await writeFile(join(peers, "neo.json"), JSON.stringify({
+    host: "neo", ip: "", fetchedFrom: "100.64.0.2",
+    entries: [{ id: "test-peer", name: "peer" }],
+  }));
+  const mock = join(home, "fetch.mjs");
+  await writeFile(mock, `
+    import assert from "node:assert/strict";
+    globalThis.fetch = async (url, { body }) => {
+      assert.equal(url, "http://100.64.0.2:5252/send");
+      const message = JSON.parse(body);
+      assert.equal(message.to_id, "test-peer");
+      return Response.json({ ok: true, via: "file", id: message.id });
+    };
+  `);
+  const result = await callProx(home, "prox_send", { handle: "neo:peer", text: "ping" },
+    { NODE_OPTIONS: `--import="${mock}"` });
+  assert.match(result, /sent to neo:peer via remote/);
+});
+
 test("registry-only routes neither badge nor retrofit an ordinary session", async () => {
   const home = await mkdtemp(join(tmpdir(), "prox-mcp-test-"));
   const slabDir = join(home, ".config", "slab");

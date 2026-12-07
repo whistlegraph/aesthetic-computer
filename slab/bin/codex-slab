@@ -99,6 +99,11 @@ trap stop_agent INT TERM
 # browser surfaces at process startup; the proxy separately scopes its private
 # inbox to the named contact and session identity.
 codex_guard_args=()
+# A shared Codex server can inherit a different terminal's Slab inbox ID.
+# Keep tracked sessions on their own server on CLIs that support daemon mode.
+if [[ "$("$codex" --help </dev/null)" == *"--no-daemon"* ]]; then
+    codex_guard_args+=(--no-daemon)
+fi
 if [[ -n "${SLAB_LOOPBOY_EVENT:-}" && -z "${SLAB_LOOPBOY_CONTACT:-}" ]]; then
     codex_guard_args+=(
         -c 'mcp_servers.prox={url="http://127.0.0.1:7773/mcp", env_http_headers={"x-slab-prompt-session-id"="SLAB_PROMPT_SESSION_ID"}}'

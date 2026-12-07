@@ -110,7 +110,7 @@ async function allLedgers() {
   } catch {}
   for (const f of peerFiles) {
     const p = await readJson(join(PEERS_DIR, f));
-    if (p) out.push({ ...p, self: false });
+    if (p) out.push({ ...p, ip: p.ip || p.fetchedFrom, self: false });
   }
   return out;
 }
