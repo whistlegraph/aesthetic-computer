@@ -18344,6 +18344,13 @@ async function makeFrame({ data: { type, content } }) {
       );
     }
 
+    // 🧹 A closure made this frame can outlive it (a held synth voice, the
+    // pens a piece kept), and with it this scope. Let go of the frame's
+    // buffer so each of those does not pin a full screen of pixels;
+    // `screen.pixels` keeps the live one.
+    content.pixels = undefined;
+    pixels = undefined;
+
     // Wait 8 frames of the default piece before loading the initial piece.
     // And also make sure the session has been queried.
     // console.log(sessionStarted);
