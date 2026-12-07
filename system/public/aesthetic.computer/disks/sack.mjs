@@ -33,10 +33,8 @@ export function boot({ params, dom }) {
     <a class="sack-corner-link" href="/prompt">Return to AC prompt</a>
     <main id="sack" lang="en" data-native-controls tabindex="-1" data-code="${code}" aria-labelledby="sack-title">
       <div class="sack-wrap">
-        <nav aria-label="Sack navigation">
-          <a class="sack-brand" href="/sack">Sack</a>
-        </nav>
         <header>
+          <a class="sack-brand" href="/sack" aria-label="Sack home"></a>
           <h1 id="sack-title" tabindex="-1">Sack</h1>
           <p id="sack-meta"></p>
           <div class="actions" id="sack-tools"></div>
@@ -75,7 +73,7 @@ export function paint(api) {
         ({ key, x, y, w, h, size, lineH, textX: inset + glyph, textY: Math.max(0, Math.floor((h - lines.length * lineH) / 2)) })) };
   }
   paintPixelDocument(api, layout, doc, view, palette, top);
-  return false;
+  if (!api.hud.frameChartBounds()) return false;
 }
 
 export function sim({ signal, needsPaint }) {

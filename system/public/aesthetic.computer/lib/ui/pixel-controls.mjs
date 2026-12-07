@@ -7,6 +7,14 @@ export const pixelControlColors = {
   upload: [255, 206, 120], danger: [255, 181, 182], focus: [255, 255, 255],
 };
 
+// Folded cloth, a gold drawstring and two hanging cord ends.
+const pouch = [
+  "....cc..cc..c...", ".....ccsccscc...", "......ccsccc....", ".....gggggggg...",
+  "...gg..gggg..gg.", "...g..cccccc..g.", "..g..ccccsscc..g", "....cccccssscc..",
+  "...cccccccssscc.", "..ccccccccssscc.", "..ccsccccccsscc.", "..ccsccccccsscc.",
+  "..ccssccccssssc.", "...ccsssssssscc.", "....cccccccccc..", "......cccccc....",
+];
+
 function wrap(value, width, measure) {
   if (!value.includes("\n") && measure(value) <= width) return [value];
   const lines = [];
@@ -40,7 +48,7 @@ export function layoutPixelControls({ text, screen }, doc) {
     const size = scale * (kind === "title" ? 2 : 1);
     const measure = str => text.width(str) * size;
     const inset = button ? 5 * scale : 0;
-    const glyph = (kind === "play" || kind === "download") ? 9 * scale : kind === "nav" && entry.text === "Sack" ? 14 * scale : 0;
+    const glyph = (kind === "play" || kind === "download") ? 9 * scale : kind === "nav" ? 16 * scale : 0;
     const lines = wrap(entry.text, Math.max(1, availableWidth - 2 * inset - glyph), measure);
     const natural = Math.max(0, ...lines.map(measure)) + 2 * inset + glyph;
     const w = bar || kind === "file" || kind === "title" ? availableWidth :
@@ -56,7 +64,8 @@ export function layoutPixelControls({ text, screen }, doc) {
       for (let i = start; i < boxes.length; i++) boxes[i].y = y + Math.floor((height - boxes[i].h) / 2);
     };
     for (const entry of entries) {
-      const box = measureBox(entry, width);
+      const remaining = left + width - x;
+      const box = measureBox(entry, entry.kind === "title" && remaining >= 48 * scale ? remaining : width);
       if (x > left && x + box.w > left + width) {
         align(); x = left; y += height + 4; height = 0; start = boxes.length;
       }
@@ -174,7 +183,6 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
     } else {
       if (kind === "nav") {
         color = system?.[1] || colors.upload;
-        ink(...(system?.[1] || palette.rule)).box(layout.left, y + h + 2, layout.column, 1);
       } else if (button) {
         ink(...accent).box(x, y, w, h);
         const filled = kind === "play" || kind === "upload";
@@ -187,8 +195,17 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
       if (glyph) {
         const gx = x + inset, gy = y + Math.floor(h / 2) - 3;
         const icon = ink(...color);
-        if (kind === "nav") icon.box(gx, gy - 1, 5, 2).box(gx, gy + 1, 10, 6);
-        else if (kind === "download") icon.box(gx + 2, gy, 1, 4).box(gx + 1, gy + 3, 3, 1).box(gx + 2, gy + 4, 1, 1).box(gx, gy + 6, 5, 1);
+        if (kind === "nav") {
+          const dot = Math.max(1, Math.floor(glyph / 16));
+          const left = x + Math.floor((w - 16 * dot) / 2), top = y + Math.floor((h - 16 * dot) / 2);
+          const threads = { c: system?.[1] || colors.play, s: system?.[1] || colors.muted, g: system?.[2] || colors.upload };
+          for (const [row, pixels] of pouch.entries()) {
+            for (let col = 0; col < pixels.length; col++) {
+              const thread = threads[pixels[col]];
+              if (thread) ink(...thread).box(left + col * dot, top + row * dot, dot, dot);
+            }
+          }
+        } else if (kind === "download") icon.box(gx + 2, gy, 1, 4).box(gx + 1, gy + 3, 3, 1).box(gx + 2, gy + 4, 1, 1).box(gx, gy + 6, 5, 1);
         else if (box.text === "Pause") icon.box(gx, gy, 2, 6).box(gx + 3, gy, 2, 6);
         else icon.box(gx, gy, 1, 7).box(gx + 1, gy + 1, 1, 5).box(gx + 2, gy + 2, 1, 3).box(gx + 3, gy + 3, 1, 1);
       }

@@ -229,7 +229,7 @@ try {
   await zoomText.evaluate(n => n.remove());
   await page.waitForFunction(before => document.querySelector("h1").offsetHeight === before, headingHeight);
   await audit(page, "owner");
-  const nav = ["Sack", "@fixture", "Download ZIP", "Copy link"];
+  const nav = ["Sack home", "@fixture", "Download ZIP", "Copy link"];
   const actions = ["Download Studio master.wav", "Remove Studio master.wav"];
   await checkTabOrder(page, [...nav, "Upload files", "Play Studio master.wav", ...actions, "Delete sack Studio masters"]);
   const play = page.getByRole("button", { name: "Play Studio master.wav" });
@@ -296,7 +296,7 @@ try {
   await page.getByRole("heading", { name: "Sack not found" }).waitFor();
   assert.match(await page.getByRole("alert").innerText(), /No such sack/);
   await audit(page, "missing sack");
-  await checkTabOrder(page, ["Sack"]);
+  await checkTabOrder(page, ["Sack home"]);
   await page.keyboard.press("Shift+Tab");
   assert.ok(await page.getByRole("link", { name: "Return to AC prompt" }).evaluate(n => n === document.activeElement));
   await page.keyboard.press("Enter");

@@ -389,8 +389,7 @@ function describeSack(item) {
   };
   const action = node => item(node, node.classList.contains("danger") ? "danger" :
     ["play", "upload", "download", "share"].find(kind => node.classList.contains(kind)) || "button");
-  line(...Array.from(root.querySelectorAll("nav a"), n => item(n, "nav")));
-  text(get("title"), "title");
+  line(item(root.querySelector(".sack-brand"), "nav", ""), item(get("title"), "title"));
   const meta = get("meta");
   if (meta.children.length) line(...Array.from(meta.children, n => item(n, n.tagName === "A" ? "link" : "muted")));
   else text(meta, "muted");
