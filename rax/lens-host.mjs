@@ -860,13 +860,14 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       // 🧱 The resident shapes (resident.mjs): the world's own fragments, fed by corners the card works out. Built after the rest, and left out if it will not build: the page draws everything then, as before.
       if (globalThis.location && new URLSearchParams(location.search).get('resident') === '0') return;
       const residentModule = device.createShaderModule({ code: world + RESIDENT_VERTEX });
-      device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: residentModule, entryPoint: 'residentVertex' },
+      this.residentReady = device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: residentModule, entryPoint: 'residentVertex' },
         fragment: { module: residentModule, entryPoint: 'fragment', targets: [{ format, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }, { format: MASK }] }, primitive, depthStencil: depth })
         .then((pipe) => {
           this.residentPipe = pipe;
           this.resident = new Resident(device, this.scene);
           this.resident.useLayouts(pipe.getBindGroupLayout(1), pipe.getBindGroupLayout(2));
           this.bindWorldLayers();
+          return pipe;
         }, (error) => console.warn('🧱 resident shapes off:', error?.message || error));
     });
   }
@@ -916,6 +917,14 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     camera.scene = new this.scene.constructor({ maxTriangles: this.scene.maxTriangles });
     camera.scene.uvs = new Float32Array(this.scene.uvs.length);
     camera.allocateCamera();
+    // 🧱 Every view of a split keeps its still shapes on the card, as the first does (2026-12-06: measured on jastow with four views, the first spent 0.2 ms a frame on the world and each of the others 1.5, turning the same arena in the page). Each camera has its own keeper, for its own scene and its own page's shapes; the pipeline is the first view's.
+    this.residentReady?.then((pipe) => {
+      if (!pipe || camera.released) return;
+      camera.residentPipe = pipe;
+      camera.resident = new Resident(this.device, camera.scene);
+      camera.resident.useLayouts(pipe.getBindGroupLayout(1), pipe.getBindGroupLayout(2));
+      camera.bindWorldLayers();
+    });
     return camera;
   }
   replayTarget({mirror = false} = {}) {
@@ -1248,7 +1257,7 @@ export async function createSplitDisplay(layout, options) {
       const release = () => {
         if (cameras[index] !== camera) return;
         cameras[index] = null;
-        camera.image?.destroy(); camera.hud?.destroy(); host.depth?.destroy(); host.releaseCamera();
+        camera.image?.destroy(); camera.hud?.destroy(); host.depth?.destroy(); host.released = true; host.resident?.destroy(); host.resident = null; host.releaseCamera();
         compose(performance.now());
       };
       device.lost.then(info => { if (cameras[index] === camera && info.reason !== 'destroyed') onDeviceLost?.(); });

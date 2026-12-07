@@ -706,6 +706,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   projector.marks = true; // 📺 screens tagged for the lens's glaze (lens-host.mjs)
   const facecam = new Projector(host.scene);
   let camRoom = null; // (the portrait's room, as last cut to its square: { at, lay, data })
+  let camTris = null, camWhole = null, camWholeData = null; // (the whole portrait as last drawn, in a split: { at, lay, data })
   const camClipA = new Float64Array(64), camClipB = new Float64Array(64); // (the portrait's cut: a triangle and the most corners four cuts can give it, kept)
   let camYaw = null, camAt0 = 0; // 📷 (the face cam's own heading, which comes round after the head's: face cam below)
   // A small studio: a floor marked only by faint dots every two metres, four
@@ -9419,6 +9420,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // ⏱️ The room behind the head is turned and cut ten times a second and kept between (2026-12-06, on the FF1 in split screen it was a tenth of the whole frame's work, every frame, for a picture the size of a thumb); the body in front is drawn every frame.
       const lay = [S / W, S / H, (2 * (W / 2 + x0) + S) / W - 1, (2 * y0 + S) / H, projector.under || 0].join();
       const kept = !redden && !grey && camRoom && camRoom.lay === lay && now >= camRoom.at && now - camRoom.at < 100 ? camRoom : null;
+      // ⏱️ In a split the whole portrait, head and all, is drawn fifteen times a second and laid down again as it was between (2026-12-06: with four views it was a seventh of the main thread: the body's soft parts turned, cut to the square and scaled every frame in each view, for a picture the size of a thumb). A hit or a death is still drawn the frame it happens.
+      const whole = seats && !redden && !grey && camWhole && camWhole.lay === lay && now >= camWhole.at && now - camWhole.at < 66 ? camWhole : null;
+      portrait: {
+      if (whole) {
+        const n = Math.min(whole.data.length / 18, host.scene.maxTriangles - host.scene.triangleCount);
+        host.scene.vertices.set(whole.data.subarray(0, n * 18), host.scene.triangleCount * 18);
+        host.scene.triangleCount += n;
+        projector.markOverlay(start);
+        break portrait;
+      }
       let skyBack = false;
       if (!kept) {
         const skyFrom = host.scene.triangleCount;
@@ -9445,7 +9456,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         sy = S / H,
         cx = (2 * (W / 2 + x0) + S) / W - 1,
         cy = (2 * y0 + S) / H;
-      const tris = v.slice(start * 18, host.scene.triangleCount * 18);
+      const trisLength = (host.scene.triangleCount - start) * 18;
+      if (!camTris || camTris.length < trisLength) camTris = new v.constructor(trisLength + 18 * 512); // (one buffer that only grows, not a copy a frame)
+      camTris.set(v.subarray(start * 18, start * 18 + trisLength));
+      const tris = camTris.subarray(0, trisLength);
       host.scene.triangleCount = start;
       if (kept) {
         const n = Math.min(kept.data.length / 18, host.scene.maxTriangles - host.scene.triangleCount);
@@ -9510,7 +9524,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       if (roomEnd * 18 >= tris.length) keepRoom();
+      if (seats && !redden && !grey) {
+        // (Kept in one buffer that only grows: a fresh copy each time was itself a tenth of the portrait's cost.)
+        const from = start * 18, length = host.scene.triangleCount * 18 - from;
+        if (!camWholeData || camWholeData.length < length) camWholeData = new v.constructor(length + 18 * 512);
+        camWholeData.set(v.subarray(from, from + length));
+        camWhole = { at: now, lay, data: camWholeData.subarray(0, length) };
+      }
       projector.markOverlay(start);
+      }
     }
     // 👁️ Looking on there is no face: the connection and where the eye is, in
     // the world's metres, stand where the face's column would, bottom left.
