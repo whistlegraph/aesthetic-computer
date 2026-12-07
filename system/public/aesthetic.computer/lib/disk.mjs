@@ -10968,6 +10968,10 @@ async function load(
         !detectKidLispPiece({ currentPath, currentHUDTxt, currentText: sourceCode || slug, cleanText: currentHUDTxt })) {
       showHUDLabel();
     }
+    // 🧹 `currentCode` has the source from here on. This load's own copies go:
+    // a piece's `reload` closes over this scope, and a loaded module is never
+    // freed, so each visit kept its whole source text for good.
+    sourceCode = originalCode = undefined;
     previewEvidence.activate(previewIdentity);
 
     // 🧾 Begin piece-run telemetry (batched console capture → /api/piece-log)
