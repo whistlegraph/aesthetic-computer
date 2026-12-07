@@ -7,7 +7,6 @@ let doc, layout, pending, place, palette;
 export function sackPalette(tema) {
   return {
     ...pixelControlColors,
-    ground: tema.bg, stripe: tema.stripeB,
     bg: mix(tema.stripeA, [30, 19, 25], 0.52),
     rule: mix(tema.stripeB, [255, 219, 170], 0.42),
   };

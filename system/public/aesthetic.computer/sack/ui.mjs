@@ -266,6 +266,40 @@ function setUploadAvailable() {
   get("drop-hint").textContent = state.mine ? `or drop files here / ${size(state.mine.fileLimit)} per file` : "";
 }
 
+const previews = new Map();
+const previewLifetime = new AbortController();
+let fetchingPreviews = 0;
+async function loadVisiblePreviews() {
+  for (const [title, row] of previews) {
+    if (fetchingPreviews >= 2 || previewLifetime.signal.aborted) break;
+    if (!row.visible || !title.isConnected) continue;
+    previews.delete(title);
+    fetchingPreviews++;
+    try {
+      const response = await fetch(row.waveform, { signal: previewLifetime.signal });
+      if (response.ok) {
+        row.peaks = (await response.json()).peaks;
+        root.dispatchEvent(new Event("input"));
+      }
+    } catch { /* Playback remains available when the preview cannot load. */ }
+    finally { fetchingPreviews--; }
+  }
+}
+const sizedTitles = new ResizeObserver(entries => {
+  for (const entry of entries) {
+    if (entry.contentRect.width <= 0) continue;
+    sizedTitles.unobserve(entry.target);
+    visibleFiles.observe(entry.target);
+  }
+});
+const visibleFiles = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    const row = previews.get(entry.target);
+    if (row) row.visible = entry.isIntersecting && entry.boundingClientRect.width > 0;
+  }
+  loadVisiblePreviews();
+}, { root, threshold: [0, 0.01] });
+
 function makeRow(file) {
   const li = el("li", undefined, "file");
   const info = el("div", undefined, "file-info");
@@ -287,7 +321,13 @@ function makeRow(file) {
   detail.append(title, el("span", size(file.bytes), "details"));
   info.append(detail);
   li.append(info, actions);
-  return { li, preview, actions, name: file.name };
+  const row = { li, preview, actions, name: file.name, waveform: file.waveform };
+  if (Array.isArray(file.waveform)) row.peaks = file.waveform;
+  else if (file.waveform) {
+    previews.set(title, row);
+    sizedTitles.observe(title);
+  }
+  return row;
 }
 
 function removal(file) {
@@ -337,6 +377,10 @@ function renderSack() {
   }
   for (const [id, row] of rows) if (!sack.files.some(f => f.id === id)) {
     if (active === id) stopPlaying();
+    const title = row.li.querySelector(".file-title");
+    sizedTitles.unobserve(title);
+    visibleFiles.unobserve(title);
+    previews.delete(title);
     row.li.remove(); rows.delete(id);
   }
   if (yours() && !get("manage").firstChild) get("manage").append(removal());
@@ -407,7 +451,7 @@ function describeSack(item) {
   if (!get("files").hidden) text(get("files-title"), "heading");
   for (const row of rows.values()) {
     const start = lines.length;
-    line({ ...item(row.li.querySelector(".file-title"), "file"), playing: row.li.hasAttribute("data-active") });
+    line({ ...item(row.li.querySelector(".file-title"), "file"), waveform: !!row.waveform && row.peaks?.length !== 0, peaks: row.peaks, playing: row.li.hasAttribute("data-active") });
     text(row.li.querySelector(".details"), "muted");
     line(...Array.from(row.actions.children, action));
     if (row.li.contains(transport) && !transport.hidden) {
@@ -452,7 +496,7 @@ if (root) {
   window.addEventListener("beforeunload", event => {
     if (uploading) event.preventDefault();
   }, { signal: lifetime.signal });
-  window.acCONTENT_EVENTS?.push(() => { detachLayout(); lifetime.abort(); audio.pause(); });
+  window.acCONTENT_EVENTS?.push(() => { detachLayout(); lifetime.abort(); sizedTitles.disconnect(); visibleFiles.disconnect(); previewLifetime.abort(); audio.pause(); });
   root.focus({ preventScroll: true });
   load();
 }

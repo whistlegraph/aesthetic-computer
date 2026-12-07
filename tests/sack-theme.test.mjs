@@ -11,8 +11,7 @@ test("Sack follows Copenhagen's sky and its text and controls stay readable thro
       const now = Date.UTC(2026, 11, 7, 0, minute);
       const room = himmelTheme({ at: now, cloud, rise: 0.35, set: 0.65 }, now);
       const p = sackPalette(room);
-      assert.deepEqual(p.ground, room.bg);
-      grounds.add(p.ground.join(","));
+      grounds.add(p.bg.join(","));
       for (const key of ["text", "muted", "play", "download", "share", "upload", "danger", "focus"]) {
         assert.ok(contrast(p[key], p.bg) >= 4.5, key + " at minute " + minute);
       }

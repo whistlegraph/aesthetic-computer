@@ -18,6 +18,7 @@
 // every read is a presigned GET. Mongo: `sacks` { user, code, name, when,
 // updated, files: [{ id, name, type, bytes, key, done, at, uploadId? }], nuked? }
 
+import { sampleWaveform } from "../../backend/sack-waveform.mjs";
 import { randomBytes } from "node:crypto";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
@@ -83,6 +84,9 @@ function storage() {
       Bucket, Key,
       ResponseContentDisposition: `${inline ? "inline" : "attachment"}; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
     }), { expiresIn: READ_SECONDS }),
+    range: async (Key, first, last) => Buffer.from(await (await send(GetObjectCommand, {
+      Key, Range: `bytes=${first}-${last}`,
+    })).Body.transformToByteArray()),
     read: async (Key) => (await send(GetObjectCommand, { Key })).Body,
   };
 }
@@ -94,6 +98,7 @@ function present(sack, handle) {
   const link = `/api/sack?code=${encodeURIComponent(sack.code)}`;
   const files = (sack.files || []).filter((file) => file.done).map((file) => ({
     id: file.id, name: file.name, type: file.type, bytes: file.bytes,
+    ...(/\.wav$/i.test(file.name) ? { waveform: file.peaks ?? `${link}&file=${file.id}&waveform=1` } : {}),
     download: `${link}&file=${file.id}`,
     ...(showsInline(file.type) ? { inline: `${link}&file=${file.id}&inline=1` } : {}),
   }));
@@ -243,6 +248,13 @@ export function createHandler({
     if (params.file) {
       const file = done.find((each) => each.id === params.file);
       if (!file) return reply(404, { error: "No such file in this sack." });
+      if (params.waveform === "1" && /\.wav$/i.test(file.name)) {
+        if (file.peaks) return reply(200, { peaks: file.peaks });
+        const peaks = await sampleWaveform(file.bytes, (first, last) => store.range(file.key, first, last));
+        await db.collection(SACKS).updateOne({ _id: sack._id, "files.id": file.id },
+          { $set: { "files.$.peaks": peaks } });
+        return reply(200, { peaks });
+      }
       const inline = params.inline === "1" && showsInline(file.type);
       return { statusCode: 302, body: "", headers: { ...CORS, "Access-Control-Allow-Origin": "*",
         "Cache-Control": "no-store", Location: await store.readUrl(file.key, file.name, inline) } };

@@ -320,3 +320,21 @@ test("a 10 GB single master is readable as one ZIP64 archive entry", async () =>
     ].join("\n"), path]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("WAV previews sample the timeline with bounded range reads", async () => {
+  const { sampleWaveform } = await import("../system/backend/sack-waveform.mjs");
+  const frames = 800_000, wav = Buffer.alloc(44 + frames * 2);
+  wav.write("RIFF"); wav.writeUInt32LE(wav.length - 8, 4); wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+  wav.write("data", 36); wav.writeUInt32LE(frames * 2, 40);
+  for (let i = frames / 2; i < frames; i++) wav.writeInt16LE(-32768, 44 + i * 2);
+  let bytes = 0;
+  const peaks = await sampleWaveform(wav.length, (first, last) => {
+    bytes += last - first + 1;
+    return wav.subarray(first, last + 1);
+  });
+  assert.deepEqual(peaks, [...Array(32).fill(0), ...Array(32).fill(255)]);
+  assert.ok(bytes <= 131072);
+  assert.deepEqual(await sampleWaveform(64, () => Buffer.alloc(64)), []);
+});

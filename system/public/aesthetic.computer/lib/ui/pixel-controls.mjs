@@ -106,8 +106,10 @@ export function layoutPixelControls({ text, screen }, doc) {
       const innerWidth = w - 2 * inset;
       const detailsY = rowAt(name, y + inset, x + inset, innerWidth);
       actionsY = Math.max(actionsY, rowAt(detail, detailsY, x + inset, innerWidth) + 5);
-      return { x, y, w, playing: name[0].playing };
+      return { x, y, w, waveform: name[0].waveform, peaks: name[0].peaks, playing: name[0].playing };
     });
+    const waveY = actionsY;
+    if (tiles.some(tile => tile.waveform)) actionsY += 22;
     let bottom = actionsY;
     for (const [index, tile] of tiles.entries()) {
       let nextY = actionsY;
@@ -116,7 +118,7 @@ export function layoutPixelControls({ text, screen }, doc) {
       }
       bottom = Math.max(bottom, nextY);
     }
-    for (const tile of tiles) cards.push({ ...tile, h: bottom - y + inset - 4 });
+    for (const tile of tiles) cards.push({ ...tile, waveY, h: bottom - y + inset - 4 });
     return bottom + inset - 4 + gap;
   }
 
@@ -145,20 +147,25 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
   const system = doc?.colors;
   const bg = system?.[0] || palette.bg, fg = system?.[1] || colors.text;
   const focus = system?.[2] || colors.focus;
-  wipe(...(system?.[0] || palette.ground || bg));
+  wipe(...bg);
   if (!layout) {
     ink(...fg).write("Loading...", { x: 8, y: Math.max(22, topInset) });
     return;
-  }
-  const edge = layout.left - 5;
-  ink(...bg).box(edge, 0, layout.column + 10, screen.height);
-  if (!system && palette.stripe) {
-    ink(...palette.stripe).box(edge - 2, 0, 1, screen.height).box(edge + layout.column + 11, 0, 1, screen.height);
   }
   for (const card of layout.cards) {
     const y = topInset + card.y - view.scroll;
     if (y + card.h < topInset || y >= screen.height) continue;
     ink(...(system?.[1] || palette.rule)).box(card.x, y, card.w, card.h, "outline");
+    if (card.peaks?.length) {
+      const center = topInset + card.waveY - view.scroll + 9;
+      const width = card.w - 16, n = card.peaks.length;
+      const wave = ink(...(system?.[1] || colors.play));
+      for (let i = 0; i < n; i++) {
+        const x = Math.floor(i * width / n), next = Math.floor((i + 1) * width / n);
+        const half = Math.round(Math.sqrt(card.peaks[i] / 255) * 8);
+        wave.box(card.x + 8 + x, center - half, Math.max(1, next - x - 1), half * 2 + 1);
+      }
+    }
     if (card.playing) ink(...(system?.[2] || colors.play)).box(card.x, y, 2, card.h);
   }
   for (const box of layout.boxes) {
@@ -191,9 +198,9 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
       } else if (kind === "muted") color = system?.[1] || colors.muted;
       else if (kind === "error") color = system?.[1] || colors.danger;
       else if (kind === "link") color = system?.[1] || colors.download;
-      const ty = y + Math.max(0, Math.floor((h - lines.length * lineH) / 2));
+      const ty = y + Math.max(0, Math.floor((h - lines.length * lineH + (button ? 3 * size : 0)) / 2));
       if (glyph) {
-        const gx = x + inset, gy = y + Math.floor(h / 2) - 3;
+        const gx = x + inset, gy = y + Math.floor((h - 7) / 2);
         const icon = ink(...color);
         if (kind === "nav") {
           const dot = Math.max(1, Math.floor(glyph / 16));
@@ -216,7 +223,7 @@ export function paintPixelDocument({ ink, wipe, screen }, layout, doc, view, pal
     if (key === view.hover && key !== view.focus && button) ink(...accent).box(x + 2, y + h + 1, w - 4, 1);
     if (key === view.focus) ink(...focus).box(x - 2, y - 2, w + 4, h + 4, "outline");
   }
-  if (topInset) ink(...(system?.[0] || palette.ground || bg)).box(0, 0, screen.width, topInset);
+  if (topInset) ink(...bg).box(0, 0, screen.width, topInset);
   const visibleHeight = screen.height - topInset;
   if (layout.height > visibleHeight) {
     const h = Math.max(4, Math.floor(visibleHeight * visibleHeight / layout.height));
