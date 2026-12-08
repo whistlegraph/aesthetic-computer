@@ -80,6 +80,9 @@ static long N;
 
 // ── buses ──────────────────────────────────────────────────────────────
 static float *drumsL, *drumsR, *musicL, *musicR, *voxL, *voxR;
+// the bass has a bus of its own so STEMS_DIR can hand it over separately;
+// in the mix it rides the music bus's duck exactly as it always did
+static float *bassL, *bassR;
 static float *sideV, *sideB, *dlySend, *rvbSend;
 // @jeffrey: "could we have the vocals be deeper in the mix". 1.42 put her
 // right at the front of the speaker. Depth is not just a smaller number
@@ -163,6 +166,7 @@ static void emit(int bus, long i, double mono, double pan, const Spatial *sp,
     double a = (M_PI / 4) * (1 + pan), cl = cos(a), cr = sin(a);
     if (bus == 0) { drumsL[i] += mono * cl; drumsR[i] += mono * cr; }
     else if (bus == 2) { voxL[i] += mono * cl; voxR[i] += mono * cr; }
+    else if (bus == 3) { bassL[i] += mono * cl; bassR[i] += mono * cr; }
     else { musicL[i] += mono * cl; musicR[i] += mono * cr; }
     if (dly) dlySend[i] += mono * dly;
     if (rvb) rvbSend[i] += mono * rvb;
@@ -177,6 +181,7 @@ static void emit(int bus, long i, double mono, double pan, const Spatial *sp,
 #define BUS_DRUMS 0
 #define BUS_MUSIC 1
 #define BUS_VOX 2
+#define BUS_BASS 3
 
 // ── WAV IO (the fleet loader, cultremix.c's) ───────────────────────────
 static float *load_wav_mono(const char *path, long *out_n, int *out_sr) {
@@ -804,7 +809,7 @@ static void bass(double t, double st, double dur, double gain, double attack) {
         if (u > dur) env *= fmax(0, 1 - (u - dur) / 0.16);
         double s = sin(p1) + 0.48 * sin(p2) + 0.07 * sin(p3);
         lp += 0.42 * (s - lp);
-        emit(BUS_MUSIC, i0 + i, lp * 0.38 * env * gain * tail_fade(i, n), 0, NULL, 0, 0, 0);
+        emit(BUS_BASS, i0 + i, lp * 0.38 * env * gain * tail_fade(i, n), 0, NULL, 0, 0, 0);
     }
 }
 // pluck — the music box that plays only her notes: a detuned sine pair
@@ -1181,6 +1186,7 @@ int main(void) {
     drumsL = calloc(N, 4); drumsR = calloc(N, 4);
     musicL = calloc(N, 4); musicR = calloc(N, 4);
     voxL = calloc(N, 4); voxR = calloc(N, 4);
+    bassL = calloc(N, 4); bassR = calloc(N, 4);
     sideV = calloc(N, 4); sideB = calloc(N, 4);
     dlySend = calloc(N, 4); rvbSend = calloc(N, 4);
 
@@ -1690,8 +1696,8 @@ mixdown:
         sV += kSide * (sideV[i] - sV);
         sB += kSide * (sideB[i] - sB);
         double bed = envBed[i], vx = envVox[i] * VOXG;
-        double l = drumsL[i] * gD + (musicL[i] + sB) * bed * gM + (voxL[i] + sV) * vx * gV;
-        double r = drumsR[i] * gD + (musicR[i] - sB) * bed * gM + (voxR[i] - sV) * vx * gV;
+        double l = drumsL[i] * gD + (musicL[i] + bassL[i] + sB) * bed * gM + (voxL[i] + sV) * vx * gV;
+        double r = drumsR[i] * gD + (musicR[i] + bassR[i] - sB) * bed * gM + (voxR[i] - sV) * vx * gV;
         L[i] = (float)l; R[i] = (float)r;
     }
     double peak = 0;
@@ -1707,6 +1713,33 @@ mixdown:
     snprintf(outp, sizeof outp, "%s/out/%s", LANE,
              minimal ? "loner-kickvox-full.wav" : "loner-remix-v4-full.wav");
     write_wav_f32_stereo(outp, L, R, N);
+    // STEMS_DIR=<dir> also writes the four buses exactly as they sit in the
+    // mix (same duck, same trim; they sum to it): drums, bass, other (the
+    // music bus with the dub delay's return), vocals (with the room). These
+    // are the slots v4pid/run.sh used to fill by separating the old audio.
+    const char *stemsDir = getenv("STEMS_DIR");
+    if (stemsDir && *stemsDir && !minimal) {
+        float *sL = calloc(N, 4), *sR = calloc(N, 4);
+        static const char *NAMES[4] = { "drums", "bass", "other", "vocals" };
+        for (int k = 0; k < 4; k++) {
+            double sb = 0, sv = 0;
+            for (long i = 0; i < N; i++) {
+                sb += kSide * (sideB[i] - sb);
+                sv += kSide * (sideV[i] - sv);
+                double bed = envBed[i], vx = envVox[i] * VOXG, l = 0, r = 0;
+                if (k == 0) { l = drumsL[i]; r = drumsR[i]; }
+                if (k == 1) { l = bassL[i] * bed; r = bassR[i] * bed; }
+                if (k == 2) { l = (musicL[i] + sb) * bed; r = (musicR[i] - sb) * bed; }
+                if (k == 3) { l = (voxL[i] + sv) * vx; r = (voxR[i] - sv) * vx; }
+                sL[i] = (float)(l * trim); sR[i] = (float)(r * trim);
+            }
+            char sp[512];
+            snprintf(sp, sizeof sp, "%s/%s.wav", stemsDir, NAMES[k]);
+            write_wav_f32_stereo(sp, sL, sR, N);
+        }
+        free(sL); free(sR);
+        printf("  stems → %s/{drums,bass,other,vocals}.wav\n", stemsDir);
+    }
     printf("✓ %s\n  %.1f s scored · master with: bash %s/c/cut-v4.sh\n",
            outp, N / (double)SR, LANE);
     return 0;

@@ -28,6 +28,24 @@ mkdir -p "$S"
 DEST="${1:-pop/loner/out/lonerclub-v4pid-release.mp3}"
 PY="${PY:-python3}"
 
+# ENGINE=1 — v4pid from scratch. The C engine scores the same 48-bar form
+# (c/lonerremix.c: her sentence three times, the kit, bass, pads, the pluck on
+# her melody, bells, vibraphone) and hands over its four buses as the stems
+# the splice's separation used to provide — so nothing below reads old audio.
+# Use a fresh V4PID_WORK; the stamp is then spoken anew.
+if [ "${ENGINE:-0}" = "1" ]; then
+  echo "→ score from scratch (c/lonerremix → four stems)"
+  bash pop/loner/c/build.sh >/dev/null
+  mkdir -p "$S/engine" "$S/sep4/htdemucs/v4pid-trim" "$S/sep2/htdemucs/v4pid-trim"
+  STEMS_DIR="$S/engine" pop/loner/c/lonerremix | grep -E "bus peaks|stems"
+  for k in drums bass other vocals; do
+    d="$S/sep4/htdemucs/v4pid-trim"; [ "$k" = vocals ] && d="$S/sep2/htdemucs/v4pid-trim"
+    ffmpeg -y -v error -i "$S/engine/$k.wav" -af "atrim=0:94.2,afade=t=out:st=92.7:d=1.4" \
+      -ar 48000 -c:a pcm_s24le "$d/$k.wav"
+  done
+  SPLICE=0
+fi
+
 if [ "${SPLICE:-1}" = "1" ]; then
   echo "→ splice"
   ffmpeg -y -v error -i pop/loner/out/loner-remix-v4.mp3 -filter_complex \
