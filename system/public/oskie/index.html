@@ -480,6 +480,53 @@
         clip-path: inset(50%);
         white-space: nowrap;
       }
+      /* 🏷️ AC's corner label, over the game: the oskie piece frames this page
+         whole and hides its own, since nothing on AC's canvas shows over a
+         frame. A tap is still the way back to the prompt. */
+      #ac-label {
+        position: fixed;
+        z-index: 3;
+        top: 6px;
+        left: 8px;
+        font: 600 15px/1.2 "Berkeley Mono Variable", monospace;
+        color: #fff;
+        text-decoration: none;
+        text-shadow: 1px 1px 0 #000, 0 0 3px rgba(0, 0, 0, 0.7);
+      }
+      #ac-label .who {
+        color: #ffd166;
+      }
+      /* 🔑 Sign in from a phone, over the game while nobody is signed in. */
+      #sign-in {
+        position: fixed;
+        z-index: 3;
+        right: 16px;
+        bottom: 16px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        padding: 8px 12px 8px 8px;
+        border-radius: 8px;
+        background: rgba(10, 10, 24, 0.78);
+        color: #fff;
+        font: 600 13px/1.35 "Berkeley Mono Variable", monospace;
+        cursor: pointer;
+      }
+      #sign-in[hidden] {
+        display: none;
+      }
+      #sign-in canvas {
+        width: clamp(96px, 9vh, 180px);
+        height: clamp(96px, 9vh, 180px);
+        image-rendering: pixelated;
+        border-radius: 3px;
+      }
+      #sign-in b {
+        display: block;
+        color: #ffd166;
+        font-size: 15px;
+        letter-spacing: 0.12em;
+      }
       html[data-playing] #error:not([hidden]) {
         position: fixed;
         z-index: 2;
@@ -491,6 +538,10 @@
     </style>
   </head>
   <body>
+    <a id="ac-label" href="/prompt" target="_top" hidden></a>
+    <div id="sign-in" role="button" tabindex="0" aria-label="Sign in from your phone" hidden>
+      <canvas width="1" height="1"></canvas><span>scan to sign in<b></b></span>
+    </div>
     <header>
       <h1>
         <a
@@ -673,6 +724,8 @@
       import { validateGame, starterEngineGame } from "/oskie/format.mjs";
       import { sandboxDocument } from "/oskie/runtime.mjs";
       import { loadEngineSources, engineSandboxDocument } from "/oskie/engine-runtime.mjs";
+      import { createFightLogin, pollFightLogin } from "/aesthetic.computer/lib/fight/login.mjs";
+      import { qrcode } from "/aesthetic.computer/dep/@akamfoad/qr/qr.mjs";
       const $ = (id) => document.getElementById(id);
       let id = /\/oskie\/([a-f0-9]{32})\/?$/.exec(location.pathname)?.[1];
       const token = new URLSearchParams(location.hash.slice(1)).get("preview");
@@ -717,6 +770,7 @@
         iframe?.remove();
         iframe = null;
         health = "stopped";
+        $("sign-in").hidden = true;
         say("Stopped.");
       }
       async function play(value) {
@@ -798,7 +852,7 @@
           "load",
           () =>
             frameElement.contentWindow?.postMessage(
-              { type: "start", bundle: game, engineSources },
+              { type: "start", bundle: game, engineSources, account: shared(account) },
               "*",
               [channel.port2],
             ),
@@ -817,7 +871,102 @@
             }, 3000);
           }
         }, 5000);
+        showAccount();
       }
+      // 🔑 Who is playing. A screen with nobody signed in shows a QR: scanned on a
+      // phone signed in to AC (/api/device-pair, the fight piece's way), the
+      // screen is that handle's. The token stays on this page, kept as AC keeps
+      // a handed session (session-aesthetic); the game only ever gets the name.
+      const AUTH0_CLIENT = "LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt"; // AC's own sign-in, on this origin
+      let account = null, pairing = null, pairTimer = 0;
+      const shared = (a) => a ? { handle: a.handle, colors: a.colors } : null;
+      function storedWho() {
+        try {
+          const session = JSON.parse(atob(localStorage.getItem("session-aesthetic") || ""));
+          if (session?.account?.label) return { handle: session.account.label, sub: session.account.id };
+        } catch {}
+        // Signed in to AC itself: Auth0 keeps its user in this origin's storage.
+        try {
+          for (const key of Object.keys(localStorage))
+            if (key.startsWith(`@@auth0spajs@@::${AUTH0_CLIENT}::`) && key.includes("@@user@@")) {
+              const sub = JSON.parse(localStorage.getItem(key))?.decodedToken?.user?.sub;
+              if (sub) return { sub };
+            }
+        } catch {}
+        return null;
+      }
+      async function readProfile(who) {
+        let handle = who?.handle;
+        try {
+          if (!handle && who?.sub) {
+            const r = await fetch("/handle?for=" + encodeURIComponent(who.sub), { cache: "no-store" });
+            if (r.ok) handle = (await r.json())?.handle;
+          }
+        } catch {}
+        handle = String(handle || "").replace(/^@/, "");
+        if (!handle) return null;
+        let colors = [];
+        try {
+          const r = await fetch("/api/handle-colors?handle=" + encodeURIComponent(handle), { cache: "no-store" });
+          const read = r.ok ? (await r.json())?.colors : null;
+          if (Array.isArray(read)) colors = read;
+        } catch {}
+        return { handle: "@" + handle.toUpperCase(), name: "@" + handle, colors };
+      }
+      function showAccount() {
+        const text = new URLSearchParams(location.search).get("label");
+        if (text) {
+          $("ac-label").hidden = false;
+          $("ac-label").replaceChildren(text, ...(account ? [" ", Object.assign(document.createElement("span"), { className: "who", textContent: account.name })] : []));
+        }
+        port?.postMessage({ type: "account", account: shared(account) });
+        const playing = !!document.documentElement.dataset.playing;
+        if (account || !playing) { clearTimeout(pairTimer); pairing = null; $("sign-in").hidden = true; return; }
+        if (pairing?.code) $("sign-in").hidden = false;
+        else if (!pairing) startPairing();
+      }
+      async function startPairing() {
+        clearTimeout(pairTimer);
+        const mine = (pairing = {});
+        try {
+          const pair = await createFightLogin();
+          if (pairing !== mine) return;
+          pairing = pair;
+          const cells = qrcode(pair.loginUrl, { errorCorrectLevel: 1 }).modules;
+          const canvas = $("sign-in").querySelector("canvas"), n = cells.length + 4;
+          canvas.width = canvas.height = n;
+          const g = canvas.getContext("2d");
+          g.fillStyle = "#fff"; g.fillRect(0, 0, n, n); g.fillStyle = "#000";
+          cells.forEach((row, y) => row.forEach((on, x) => on && g.fillRect(x + 2, y + 2, 1, 1)));
+          $("sign-in").querySelector("b").textContent = pair.code;
+          $("sign-in").hidden = false;
+          pollPairing(pair);
+        } catch (error) {
+          if (pairing === mine) { pairing = null; pairTimer = setTimeout(showAccount, 15000); }
+        }
+      }
+      async function pollPairing(pair) {
+        if (pairing !== pair || account) return;
+        if (!document.documentElement.dataset.playing) { pairing = null; return; } // (left for the shelf: a new code next time)
+        let next = document.hidden ? 10000 : 3000;
+        try {
+          const result = await pollFightLogin(pair);
+          if (pairing !== pair) return;
+          if (result.status === "claimed") {
+            localStorage.setItem("session-aesthetic", btoa(JSON.stringify(result.session)));
+            pairing = null;
+            account = await readProfile({ handle: result.handle });
+            return showAccount();
+          }
+          if (result.status === "expired") return startPairing();
+        } catch (error) {
+          if (/\((404|410)\)/.test(error.message)) return startPairing(); // its ten minutes ran out
+          next = 10000;
+        }
+        pairTimer = setTimeout(() => pollPairing(pair), next);
+      }
+      $("sign-in").addEventListener("click", () => pairing?.loginUrl && open(pairing.loginUrl, "_blank", "noopener"));
+      readProfile(storedWho()).then((who) => { if (who && !account) { account = who; showAccount(); } });
       async function poll() {
         if (!id || loading || local) return;
         loading = true;

@@ -5,18 +5,20 @@
 // The page at /oskie/ plays the game (its sandbox, its sound, its pads), so
 // it is framed here whole. It finds the game by name itself: an example, a
 // published game's file name, or a game's 32-letter id.
-const LABEL_ROWS = 22; // the corner label's rows (SCREEN.md), left to the canvas
 
-export function boot({ params, screen, dom: { html } }) {
+export function boot({ params, hud, dom: { html } }) {
   const name = /^[a-z0-9-]{2,32}$/.test(params[0] || "") ? params[0] : "";
-  const src = name ? `/oskie/?game=${name}` : "/oskie/?browse=all";
-  // The frame begins under the label, and the layer it lies in lets a tap
-  // on the label through, so the way back is still there.
-  const top = `calc(100vw / ${screen.width} * ${LABEL_ROWS})`;
+  // The frame fills the screen and the label lies over the game: the page
+  // draws it (`label`), since nothing on AC's canvas shows over a frame, and
+  // a tap on it is still the way back to the prompt. (It began under a strip
+  // of its own, 2026-12-07, @jeffrey: "it should overlay on top".) The shelf
+  // wears its own label in its header.
+  hud.label();
+  const src = name ? `/oskie/?game=${name}&label=${encodeURIComponent("oskie " + name)}` : "/oskie/?browse=all";
   html`<style>
       #content { pointer-events: none; }
-      #content iframe { position: absolute; left: 0; top: ${top}; width: 100%;
-        height: calc(100% - ${top}); border: 0; pointer-events: auto; }
+      #content iframe { position: absolute; inset: 0; width: 100%; height: 100%;
+        border: 0; pointer-events: auto; }
     </style>
     <iframe title="${name || "oskie games"}" src="${src}"
       allow="autoplay; gamepad; fullscreen"></iframe>`;

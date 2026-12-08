@@ -31,6 +31,12 @@ export function engineBootstrap() {
     port = event.ports[0];
     try {
       const {bundle: game, engineSources} = event.data;
+      // 🔑 Who is playing: a handle and its colours, or nobody. The page holds
+      // the sign-in; only the name comes in here, never a token.
+      let account = event.data.account?.handle ? event.data.account : null;
+      const publishAccount = () => { globalThis.__oskiewarAccount = {ready: true, signedIn: !!account,
+        handle: account?.handle || "", colors: account?.colors || [], loginOffered: false}; };
+      publishAccount();
       const blob = text => URL.createObjectURL(new Blob([text], {type: "text/javascript"}));
       const sceneURL = blob(engineSources["scene3d.mjs"]);
       const rendererURL = blob(engineSources["scene3d-webgl.mjs"].replace('"./scene3d.mjs"', JSON.stringify(sceneURL)));
@@ -52,8 +58,12 @@ export function engineBootstrap() {
       const sfx = createOskiewarSfx();
       function resize() {
         view = {width: 1080 * innerWidth / Math.max(1, innerHeight), height: 1080};
-        canvas.width = Math.min(1920, Math.max(1, innerWidth));
-        canvas.height = Math.max(1, Math.round(canvas.width * innerHeight / Math.max(1, innerWidth)));
+        // The display's own pixels (a 1920 ceiling and CSS pixels drew a 2560
+        // screen soft), within a budget of about 2560 × 1600.
+        const css = Math.max(1, innerWidth) * Math.max(1, innerHeight);
+        const scale = Math.min(devicePixelRatio || 1, Math.sqrt(4096000 / css));
+        canvas.width = Math.max(1, Math.round(innerWidth * scale));
+        canvas.height = Math.max(1, Math.round(innerHeight * scale));
         surface.width = canvas.width; surface.height = canvas.height;
         backdrop.width = canvas.width; backdrop.height = canvas.height;
         textSurface.width = canvas.width; textSurface.height = canvas.height;
@@ -109,6 +119,13 @@ export function engineBootstrap() {
         if (raw) return {connected: true, down: raw.buttons.flatMap((b, i) => b.pressed ? [buttons[i]] : []), leftX: raw.axes[0] || 0, leftY: -(raw.axes[1] || 0), rightX: raw.axes[2] || 0, rightY: -(raw.axes[3] || 0)};
         return {connected: index === 0, down: index ? [] : [...globalThis.__oskiewarKeys].map(k => ({KeyW:"ArrowUp",KeyA:"ArrowLeft",KeyS:"ArrowDown",KeyD:"ArrowRight",KeyJ:"X",KeyK:"A",KeyI:"Y",Space:"B",Enter:"A",Escape:"Menu",Tab:"View"})[k] || k), leftX:0,leftY:0,rightX:0,rightY:0};
       };
+      // The pads really plugged in. The fight seats a second player on a pad
+      // whose index is inside this list (couch versus); an empty list kept
+      // every fight one player against the dummy.
+      const controllers = () => {
+        try { return [...navigator.getGamepads()].filter(Boolean).map(raw => ({index: raw.index, name: raw.id, connected: true})); }
+        catch { return []; }
+      };
       const rgb = (r = 255, g = r, b = r) => `rgb(${r},${g},${b})`;
       const box = (x,y,w,h,r,g,b) => {ctx.fillStyle=rgb(r,g,b);ctx.fillRect(x,y,w,h);};
       const write = (text,x,y,size=32,r,g,b) => {
@@ -122,9 +139,9 @@ export function engineBootstrap() {
       };
       const host = {
         runtime: () => ({monotonicUs: time * 1e6, unixMs: Date.now(), simCount: ticks, paintCount: paints, renderAlpha: 1}),
-        gamepad: pad, controllers: () => [], capabilities: () => ({platform:"web",inputFamily:"keyboard"}), telemetry:noOp,
+        gamepad: pad, controllers, capabilities: () => ({platform:"web",inputFamily:"keyboard"}), telemetry:noOp,
         gameSignal:sfx.signal, saveReplay:async()=>false, publishLive:noOp, analytics:noOp,
-        ac:()=>({fighters:[],player:{handle:game.manifest.author || "",colors:[],anonymous:true},moodHandle:"",mood:"",source:"oskie"}),
+        ac:()=>({fighters:[],player:account ? {handle:account.handle,colors:account.colors || [],anonymous:false} : {handle:"",colors:[],anonymous:true},moodHandle:"",mood:"",source:"oskie"}),
         drum:sfx.drum,
         synth:tone, oscillator:noOp, oscillatorStop:noOp, skateAudio:noOp,
         wipe:(r,g,b)=>box(0,0,view.width,1080,r,g,b), box,
@@ -164,10 +181,13 @@ export function engineBootstrap() {
         } catch (error) { report(error); }
       }
       port.onmessage = async ({data}) => {
+        if (data.type === "account") { account = data.account?.handle ? data.account : null; publishAccount(); return; }
         if (data.type !== "capture" || !running) return;
-        canvas.toBlob(async captured => {
-          if (captured && captured.size < 650000) port.postMessage({type:"frame",bytes:await captured.arrayBuffer()});
-        }, "image/png");
+        // (At most 1280 wide, so a sharp screen's frame still fits the preview's limit.)
+        const shrink = Math.min(1, 1280 / canvas.width), small = new OffscreenCanvas(Math.round(canvas.width * shrink), Math.round(canvas.height * shrink));
+        small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
+        const captured = await small.convertToBlob({type: "image/png"});
+        if (captured.size < 650000) port.postMessage({type:"frame",bytes:await captured.arrayBuffer()});
       };
       requestAnimationFrame(frame);
       port.postMessage({type:"ready"});
