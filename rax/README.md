@@ -187,7 +187,7 @@ victim, claim a hit, supply a position or choose their simulation delta.
 | Arrivals and departures | Never move or stop anyone already in the room; the score clears when one player is left |
 | Between rooms | The body keeps walking by its own commands; the next room runs them when it seats it |
 | Stalls | Prediction runs `HORIZON` commands ahead of the last acknowledgement, then waits |
-| Transport | WebSocket; bounded messages/queues, heartbeat and slow-consumer cutoff |
+| Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input and local-player reconciliation. |
 
 ### Local first
 
@@ -310,13 +310,19 @@ compares identical WebGPU/WebGL frames, checks depth occlusion after resize,
 and captures both cameras and portrait/wide layouts. Its local CPU submission
 timings exclude GPU completion and display latency; they are not a speedup claim.
 
+## Movement over UDP
+
+Set `RAX_RTC=1` on the Rax server to negotiate an unordered WebRTC data channel when a player takes a seat. Install the server dependency with `npm ci --prefix lith`. The host needs a reachable UDP port in 21000–21127 per peer. On a multihomed public server, set `RAX_RTC_BIND` to the assigned public IPv4 address to advertise only that interface. A host behind one-to-one NAT can advertise its public IP with `RAX_RTC_ADDRESS` and forward the same port range. The browser initiates ICE checks against the server. Networks that block UDP keep playing over WebSocket.
+
+Both paths carry sequence-numbered inputs. The UDP copy can arrive first and includes the preceding command when it fits. The server runs a continuous sequence under the same movement budget and drops duplicates. When the browser reports that the ordered snapshot is more than three ticks behind, the server sends fresh local movement state up to 20 times per second. Those optional corrections share a 24 KiB/s application payload budget per player, with a 7,000-byte burst allowance. Complete snapshots, other players’ presentation, events, inventory, and replay continue over WebSocket. Each seat change invalidates older UDP packets.
+
+Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playtest. `window.raxMovement()` in the Rax frame reports channel state, packets sent, and newer corrections accepted.
+
 ## Next playtest gates
 
 1. Tune movement, firing cadence, silhouettes and sightlines from actual 1v1
    sessions. Test high-refresh displays and real keyboard/mouse play.
-2. Add an unordered datagram transport through the existing session stack;
-   keep WebSocket control/fallback. TCP head-of-line blocking remains in this
-   scaffold. Measure at 30/80/150 ms RTT, jitter, burst loss and server stalls.
+2. Playtest both transports on real networks at 30/80/150 ms RTT, including jitter, burst loss, and a mid-match route change.
 3. Measure correction distance and hit fairness. Add clock synchronization,
    projectile interpolation/prediction. The remote playback clock smooths snapshot
    arrival jitter; it is not latency-calibrated.

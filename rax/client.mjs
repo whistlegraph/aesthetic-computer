@@ -49,6 +49,7 @@ import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { bodyBox, direction, rayBox, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
+import { movementChannel } from './movement-channel.mjs';
 import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
 import { wristVideo } from './reel-player.mjs';
@@ -883,6 +884,8 @@ if (!ONE_ROOM && !roamed && lastPlace && room !== lastPlace)
     setTimeout(() => {
       if (!roamed && room !== lastPlace && accountExpected()) travel(lastPlace, false);
     }, ms);
+let movement, movementEpoch = 0, predictionTick = -1;
+window.raxMovement = () => movement?.status() || { open: false, sent: 0, received: 0 };
 let ws,
   seat = -1,
   player,
@@ -2782,6 +2785,19 @@ function connect(adopt = null) {
   ws = adopt ? adopt.socket : new WebSocket(url);
   socketAt = performance.now();
   const socket = ws;
+  movement?.close();
+  movementEpoch = 0;
+  predictionTick = -1;
+  let requestedMovement = false;
+  const lane = movement = movementChannel(socket, state => {
+    if (socket !== ws || socket.readyState !== WebSocket.OPEN || !player || !snapshot || held || passage ||
+        seat < 0 || state.epoch !== movementEpoch || state.phase !== snapshot.phase ||
+        state.players?.[seat]?.life !== player.life || !Number.isSafeInteger(state.acks?.[seat]) ||
+        state.acks[seat] > seq || !Number.isSafeInteger(state.tick) || state.tick <= predictionTick) return false;
+    predictionTick = state.tick;
+    prediction = state;
+    return true;
+  });
   restartAt = 0;
   socket.onclose = socket.onerror = null;
   // The door was open: hear what the room said while it waited, then hand
@@ -2798,6 +2814,16 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     const messageAt = performance.now();
     const data = JSON.parse(e.data);
+    if (data.type === 'movement-offer') { void lane.offer(data.sdp); return; }
+    if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
+      movementEpoch = data.movementEpoch || 0;
+      predictionTick = -1;
+      prediction = null;
+      if (!requestedMovement && movementEpoch && data.seat >= 0 && typeof RTCPeerConnection === 'function') {
+        requestedMovement = true;
+        socket.send(JSON.stringify({ type: 'movement-open' }));
+      }
+    }
     if (data.type==='training-reply') {
       if (data.message==='Training started') {trainingMenu.open=false;trainingMenu.departAt=performance.now();}
       trainingMenu.note=data.message;
@@ -3219,7 +3245,8 @@ function connect(adopt = null) {
     // Socket callbacks only retain the newest authority. Replaying prediction
     // for every queued snapshot can starve input, rendering and even pongs.
     // (With a passage in hand the seat's first place is not ours: wait to be set down.)
-    if (own && !(passage && held)) {
+    if (own && !(passage && held) && data.tick >= predictionTick) {
+      if (movementEpoch) predictionTick = data.tick;
       if (prediction && diagnostics.enabled) diagnostics.values.snapshotsCoalesced++;
       resetPrediction ||= !!snapshot && predictsMovement(data.phase) !== predictsMovement(snapshot.phase);
       prediction = data;
@@ -3424,6 +3451,7 @@ function connect(adopt = null) {
     stalls.handled(data.type, performance.now() - messageAt);
   };
   socket.onclose = (e) => {
+    lane.close();
     if (socket !== ws) return;
     setMicIdentity(null);
     restartAt = 0;
@@ -7149,7 +7177,7 @@ function step(now, xr) {
     }
     if (predictsMovement(snapshot.phase) && !player.balloon) {
       const before = player;
-      const worldTick = snapshot.tick + pending.length;
+      const worldTick = Math.max(snapshot.tick, predictionTick) + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
       player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline));
       predictedTrampoline?.step(snapshot.players, 1/HZ, player);
@@ -7208,7 +7236,8 @@ function step(now, xr) {
     const due = pending.filter((c) => c.seq > sentSeq);
     for (let i = 0; i < due.length; i += 12) {
       const part = due.slice(i, i + 12);
-      if (!send({ type: 'input', commands: part })) break;
+      if (!send({ type: 'input', commands: part, ...(movementEpoch && { epoch: movementEpoch }) })) break;
+      if (movementEpoch) movement?.input(movementEpoch, room, part, snapshot?.tick);
       if (part.some(c => commandActive(wireCommand(c)))) seatActiveAt = Date.now();
       sentSeq = part.at(-1).seq;
     }

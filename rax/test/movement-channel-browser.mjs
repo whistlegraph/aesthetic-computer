@@ -1,0 +1,95 @@
+// Run against the real Rax page. Delay ordered movement in both directions and
+// drop/reorder data channel packets, then cut the data channel while walking.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chromium, webkit } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+const app = createRaxServer({ guests: true, movementRTC: true, listHandles: async () => [] });
+await app.ready;
+app.server.listen(0, '127.0.0.1');
+await once(app.server, 'listening');
+const delayMs = Number(process.env.RAX_TEST_ONE_WAY_MS || 150);
+const browser = process.env.RAX_TEST_WEBKIT ? await webkit.launch() : await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  const page = await browser.newPage({ viewport: { width: 540, height: 320 } });
+  page.on('pageerror', error => console.error(error.message));
+  await page.addInitScript(delayMs => {
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(...args) { super(...args); window.testPeer = this; }
+    };
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (text) {
+      if (typeof text !== 'string' || !text.includes('"type":"input"')) return send.call(this, text);
+      setTimeout(() => { if (this.readyState === 1) send.call(this, text); }, delayMs);
+    };
+    let n = 0;
+    const fast = RTCDataChannel.prototype.send;
+    RTCDataChannel.prototype.send = function (data) {
+      if (window.dropMovement || ++n % 7 === 0) return;
+      if (n % 5 === 0) return void setTimeout(() => { if (this.readyState === 'open') fast.call(this, data); }, 60);
+      fast.call(this, data);
+    };
+  }, delayMs);
+  await page.goto(`http://127.0.0.1:${app.server.address().port}/?debug`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.raxMovement?.().open && window.raxDebug?.().player, null, {timeout:20000});
+  const room = [...app.rooms.values()][0], [socket, seat] = [...room.clients][0];
+  const protocol = await page.evaluate(async () => {
+    const stats = await testPeer.getStats();
+    const pair = [...stats.values()].find(s => s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated);
+    return stats.get(pair?.localCandidateId)?.protocol;
+  });
+  assert.equal(protocol, 'udp');
+  let orderedSeq = room.match.seats[seat].queue.at(-1)?.seq ?? room.match.seats[seat].ack;
+  socket.on('message', raw => {
+    const packet = JSON.parse(raw);
+    if (packet.type === 'input') orderedSeq = Math.max(orderedSeq, packet.commands.at(-1).seq);
+  });
+  let withholdSnapshots = false;
+  const originalSend = socket.send.bind(socket);
+  socket.send = function (text, ...args) {
+    if (!text.startsWith('{"type":"snapshot"')) return originalSend(text, ...args);
+    if (withholdSnapshots) return;
+    setTimeout(() => { if (socket.readyState === 1) originalSend(text, ...args); }, delayMs);
+  };
+  const walk = async (seconds = 1.5) => {
+    const start = room.match.seats[seat].ack;
+    const stats = await page.evaluate(async seconds => {
+      const samples = [];
+      const timer = setInterval(() => samples.push(raxDebug().pending), 20);
+      try { await rax.move({ fwd: 1, seconds }); }
+      finally { clearInterval(timer); }
+      samples.sort((a,b)=>a-b);
+      return { pendingMedian: samples[samples.length>>1], pendingMax: samples.at(-1), ...raxMovement() };
+    }, seconds);
+    assert.ok(room.match.seats[seat].ack > start + 30);
+    return stats;
+  };
+  let maxLead = 0;
+  const observe = setInterval(() => { maxLead = Math.max(maxLead, room.match.seats[seat].ack - orderedSeq); }, 5);
+  let dual;
+  try { dual = await walk(); } finally { clearInterval(observe); }
+  assert.ok(maxLead > 0, 'a datagram advanced the server before the ordered copy arrived');
+  assert.ok(dual.sent);
+  if (delayMs >= 60) assert.ok(dual.received);
+  withholdSnapshots = true;
+  let stalled;
+  try { stalled = await walk(5); } finally { withholdSnapshots = false; }
+  assert.ok(stalled.received > dual.received && stalled.pendingMax < 60, 'local authority survived a five-second snapshot stall');
+  // A blackholed path can still look open. Both reliable copies must keep flowing.
+  const peer = socket.movementPeer, sendCorrection = peer.send;
+  peer.send = () => {};
+  await page.evaluate(() => { window.dropMovement = true; });
+  const silent = await walk();
+  assert.ok(silent.open && socket.readyState === 1);
+  peer.send = sendCorrection;
+  peer.close();
+  await page.waitForFunction(() => !raxMovement().open);
+  const afterClose = await page.evaluate(() => raxMovement().received);
+  const ordered = await walk();
+  assert.equal(ordered.received, afterClose);
+  if (delayMs >= 60) assert.ok(dual.pendingMedian < ordered.pendingMedian, JSON.stringify({dual,ordered}));
+  console.log(JSON.stringify({protocol, delayMs, maxLead, dual, stalled, silent, ordered}));
+} finally {
+  await browser.close();
+  await app.close();
+}

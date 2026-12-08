@@ -1,0 +1,54 @@
+// Server-authoritative WebRTC negotiated on the player's existing /play socket.
+export async function movementPeer({ offer, input, closed }) {
+  const { RTCPeerConnection } = await import('werift');
+  if (closed()) return;
+  const peer = new RTCPeerConnection({
+    iceLite: true, iceServers: [], iceUseDefaultStunServer: false, icePortRange: [21000, 21127], maxMessageSize: 8192,
+    ...(process.env.RAX_RTC_BIND && { iceInterfaceAddresses: { udp4: process.env.RAX_RTC_BIND }, iceUseIpv6: false }),
+    iceAdditionalHostAddresses: process.env.RAX_RTC_ADDRESS ? [process.env.RAX_RTC_ADDRESS] : [],
+  });
+  // Application payload budget for optional corrections, in bytes per second.
+  const rate = 24 * 1024, burst = 7000;
+  let credit = burst, budgetAt = performance.now();
+  let ended = false, answered = false;
+  const timeout = setTimeout(close, 12000);
+  timeout.unref?.();
+  function close() {
+    if (ended) return;
+    ended = true;
+    clearTimeout(timeout);
+    void peer.close().catch(() => {});
+  }
+  try {
+    const dc = peer.createDataChannel('rax-movement', { ordered: false, maxRetransmits: 0 });
+    dc.onopen = () => clearTimeout(timeout);
+    dc.onclose = close;
+    dc.onerror = close;
+    peer.connectionStateChange.subscribe(state => { if (state === 'failed') close(); });
+    dc.onmessage = ({ data }) => {
+      if (!ended && !closed() && typeof data === 'string' && data.length <= 1200) input(data);
+    };
+    await peer.setLocalDescription(await peer.createOffer());
+    if (ended || closed()) { close(); return; }
+    offer(peer.localDescription.sdp);
+    return {
+      answer(sdp) {
+        if (ended || answered || typeof sdp !== 'string' || sdp.length > 7000) return;
+        answered = true;
+        // ICE learns the browser's return address from its connectivity checks.
+        const passive = sdp.split(/\r?\n/).filter(line => !/^a=(candidate:|remote-candidates:)/i.test(line)).join('\r\n');
+        void peer.setRemoteDescription({ type: 'answer', sdp: passive }).catch(close);
+      },
+      ready: () => !ended && dc.readyState === 'open' && dc.bufferedAmount < 8192,
+      send(text) {
+        const bytes = Buffer.byteLength(text), now = performance.now();
+        credit = Math.min(burst, credit + (now - budgetAt) * rate / 1000);
+        budgetAt = now;
+        if (ended || bytes > credit) return;
+        credit -= bytes;
+        try { dc.send(text); } catch { close(); }
+      },
+      close,
+    };
+  } catch (error) { close(); throw error; }
+}

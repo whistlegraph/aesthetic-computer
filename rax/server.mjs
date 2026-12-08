@@ -1,4 +1,6 @@
 import { readFace } from './wrist-share.mjs';
+import { MovementInput } from './movement-input.mjs';
+import { movementPeer } from '../lith/rax-movement-peer.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
 import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE } from './world.mjs';
@@ -125,7 +127,7 @@ const assets = new Map([
     'presentation',
     'mic-meter',
     'hop-preview',
-    'net',
+    'net', 'movement-channel',
     'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-walk', 'pavilion', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
     'objects',
     'object-language',
@@ -290,6 +292,7 @@ export function createRaxServer({
   diagnosticsEnabled = process.env.RAX_DIAGNOSTICS === '1',
   diagnosticWrite,
   debugClock = false,
+  movementRTC = process.env.RAX_RTC === '1',
   devLogRooms = (process.env.RAX_DEV_LOG_ROOMS || 'studio').split(','),
   // 🪪 A body, a seat and a floor belong to a handle. Without one a visitor
   // flies over and looks (2026-11-17); RAX_GUESTS=1 seats anyone, for a
@@ -780,35 +783,55 @@ export function createRaxServer({
     for (const msg of room.match.takeChalk())
       for (const ws of room.clients.keys()) if (ws !== except) send(ws,msg);
   }
-  // A joining client catches up a few tiles at a time. Under backpressure
-  // send the newest tile contents when writable, without building a queue.
   const paintCursors = new WeakMap();
-  function sendPaint(ws, map, reset = false) {
-    if (!map) return;
-    const cursors=paintCursors.get(ws) || new Map();
+  const paintInFlight = new WeakMap();
+  function sendPaint(ws, map, cursors) {
+    if (!map) return false;
     let cursor = cursors.get(map);
-    if (!cursor || reset || cursor.epoch !== map.epoch) {
-      cursor = {tiles:new Map(), revision:-1, reset:true, epoch:map.epoch};
-      cursors.set(map,cursor);
-      paintCursors.set(ws,cursors);
+    if (!cursor || cursor.epoch !== map.epoch) {
+      cursor = { tiles: new Map(), revision: -1, scan: null, reset: true, epoch: map.epoch };
+      cursors.set(map, cursor);
     }
-    if (ws.bufferedAmount > 64*1024 || cursor.revision === map.revision) return;
+    if (!cursor.scan) {
+      if (cursor.revision === map.revision) return false;
+      cursor.scan = map.tiles.entries();
+      cursor.revision = map.revision;
+    }
     const rows = [];
-    for (const [id,tile] of map.tiles) {
+    let bytes = 0;
+    while (bytes < 2048 && rows.length < 8) {
+      const next = cursor.scan.next();
+      if (next.done) { cursor.scan = null; break; }
+      const [id, tile] = next.value;
       if (tile.rev === cursor.tiles.get(id)) continue;
-      rows.push(map.packet(id));
-      cursor.tiles.set(id,tile.rev);
-      if (rows.length === 8) break;
+      const row = map.packet(id);
+      rows.push(row);
+      bytes += row[2].length;
+      cursor.tiles.set(id, tile.rev);
     }
-    if (rows.length || cursor.reset) send(ws,{type:map.square?'platform-paint':'bowl-paint',reset:cursor.reset,tiles:rows});
+    if (!rows.length && !cursor.reset) return false;
+    send(ws, { type: map.square ? 'platform-paint' : 'bowl-paint', reset: cursor.reset, tiles: rows });
     cursor.reset = false;
-    if (rows.length < 8) cursor.revision = map.revision;
+    return true;
+  }
+  function sendRoomPaint(ws, match) {
+    if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 8192 || paintInFlight.has(ws)) return;
+    const cursors = paintCursors.get(ws);
+    if (!cursors) return;
+    const bowl = sendPaint(ws, match.bowlPaint, cursors);
+    const platform = sendPaint(ws, match.platformPaint, cursors);
+    if (bowl || platform) {
+      // A writable server socket can still have seconds of paint queued downstream.
+      // The browser answers this ping after the preceding batch reaches it.
+      const sentAt = performance.now();
+      paintInFlight.set(ws, sentAt);
+      ws.ping(`paint:${sentAt}`);
+    }
   }
   function sendChalk(ws, room) {
     // The full state already includes queued point operations.
     flushChalk(room, ws);
-    sendPaint(ws, room.match.bowlPaint, true);
-    sendPaint(ws, room.match.platformPaint, true);
+    paintCursors.set(ws, new Map());
     send(ws, {type:'chalk', strokes:room.match.chalk});
   }
   function sendWristFaces(ws, room) {
@@ -1549,6 +1572,11 @@ export function createRaxServer({
       ws.close(1013, 'Connection too slow');
       return;
     }
+    if (movementRTC && ['welcome', 'role', 'arrival'].includes(data.type)) {
+      ws.movementEpoch = (ws.movementEpoch || 0) + 1;
+      ws.movementSeen = undefined;
+      data = { ...data, movementEpoch: ws.movementEpoch };
+    }
     if (data.type === 'role' && data.seat < 0) notepat.release(ws);
     if (diagnostics.enabled && ws.diagnosticJobs &&
       ['objects', 'build-accepted', 'build-result'].includes(data.type)) {
@@ -2185,8 +2213,16 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       setTimeout(() => { if (!proven) ws.terminate(); }, 1500).unref?.();
     };
     ws.on('pong', payload => {
-      alive = proven = true;
-      if (!pingAt || payload.toString() !== String(pingAt)) return;
+      const echo = payload.toString(), paintAt = paintInFlight.get(ws);
+      alive = true;
+      if (echo.startsWith('paint:')) {
+        if (paintAt !== undefined && echo === `paint:${paintAt}`) paintInFlight.delete(ws);
+        return;
+      }
+      proven = true;
+      if (!pingAt || echo !== String(pingAt)) return;
+      // A peer may coalesce pongs. A later heartbeat also confirms delivery.
+      if (paintAt !== undefined && pingAt >= paintAt) paintInFlight.delete(ws);
       const sample = Math.max(0, performance.now() - pingAt);
       pingAt = 0;
       if (!link) link = { rtt: sample, jitter: 0 };
@@ -2202,15 +2238,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       alive = false;
       probe();
     }, 10000);
+    let movementInput, movementAsked = false, fastWindow = 0, fastCount = 0;
     ws.on('error', () => ws.terminate());
-    ws.on('message', (raw) => {
+    function receive(raw, fast = false) {
       const now = performance.now();
       if (now - windowAt >= 1000) {
         windowAt = now;
         messages = 0;
       }
       // (A link that held its messages back delivers seconds of them at once: that is not a flood.)
-      if (++messages > 600) {
+      if (fast) {
+        if (now - fastWindow >= 1000) { fastWindow = now; fastCount = 0; }
+        if (++fastCount > 120) return;
+      } else if (++messages > 600) {
         ws.close(1008, 'Input rate exceeded');
         return;
       }
@@ -2218,11 +2258,34 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       try {
         data = JSON.parse(raw.toString());
       } catch {
-        ws.close(1008, 'Invalid JSON');
+        if (!fast) ws.close(1008, 'Invalid JSON');
+        return;
+      }
+      if (fast) {
+        if (data?.type !== 'input' || data.in !== key || data.epoch !== ws.movementEpoch ||
+            !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
+        if (Number.isSafeInteger(data.seen) && data.seen >= 0 && data.seen <= room.match.tick)
+          ws.movementSeen = Math.max(ws.movementSeen ?? 0, data.seen);
+      } else if (data?.type === 'movement-open') {
+        if (!movementRTC || movementAsked || !member.ready || member.seat < 0) return;
+        movementAsked = true;
+        movementInput = new MovementInput();
+        void movementPeer({
+          offer: sdp => send(ws, { type: 'movement-offer', sdp }),
+          input: packet => receive(packet, true),
+          closed: () => ws.readyState !== WebSocket.OPEN,
+        }).then(peer => {
+          if (ws.readyState === WebSocket.OPEN) ws.movementPeer = peer;
+          else peer?.close();
+        }).catch(() => {}); // RTC is optional; /play continues.
+        return;
+      } else if (data?.type === 'movement-answer') {
+        ws.movementPeer?.answer(data.sdp);
         return;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
+      if (data?.type === 'input' && data.epoch !== undefined && data.epoch !== ws.movementEpoch) return;
       // 🎮 A pad touched, as it names itself: kept with the visit (walks.mjs).
       if (data?.type === 'reticle') {
         if (member.seat < 0 || room.clients.get(ws) !== member.seat || !member.ready ||
@@ -2850,12 +2913,16 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'seat-active' && member.seat >= 0) member.lastSeatInputAt = Date.now();
       if (data?.type === 'input' && member.seat >= 0) {
         if (passing && Array.isArray(data.commands) && data.commands.some((c) => c?.fwd || c?.right || c?.buttons)) passing = false;
-        if (room.match.input(member.seat, data.commands)) member.lastSeatInputAt = Date.now();
+        const active = movementInput ? movementInput.receive(room.match, member.seat, ws.movementEpoch, data.commands, fast)
+          : room.match.input(member.seat, data.commands);
+        if (active) member.lastSeatInputAt = Date.now();
       }
       if (data?.type === 'ping' && Number.isFinite(data.at))
         send(ws, { type: 'pong', at: data.at, tick:room.match.tick });
-    });
+    }
+    ws.on('message', raw => receive(raw));
     ws.on('close', (code) => {
+      ws.movementPeer?.close();
       if (room.match.training?.eye===member.eye && room.match.training) room.match.endTraining('interrupted');
       diagnostics.emit('connection.closed', { session: ws.diagnosticSession, closeCode: code });
       clearTimeout(accountHold);
@@ -3162,16 +3229,26 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (aloft(key)) for (const m of room.sessions.values()) m.crossWindow?.();
         for (const m of room.sessions.values())
           if (m.walk) { if (m.walk.until < Date.now()) m.walk = null; else m.walk.ask(); }
-        if (room.match.tick % 3 === 0) {
-          flushChalk(room);
-          if (room.match.bowlPaint) for (const ws of room.clients.keys()) { sendPaint(ws,room.match.bowlPaint); sendPaint(ws,room.match.platformPaint); }
-        }
+        if (room.match.tick % 3 === 0) flushChalk(room);
         if (room.match.bowlPaint && room.match.tick % (3*HZ) === 0)
           void Promise.all([paintStore.save(),platformStore.save()]).catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
         // Every tick (60 Hz): smaller gaps to interpolate across.
-        const snap = JSON.stringify(room.match.snapshot());
+        const state = room.match.snapshot();
+        const snap = JSON.stringify(state);
         tapes.frame(key, room.match, snap, room.members, room.tapeBalls);
-        for (const ws of room.clients.keys()) sendText(ws, snap);
+        for (const [ws, seat] of room.clients) {
+          sendText(ws, snap);
+          if (seat < 0 || state.tick % 3 || ws.movementSeen === undefined ||
+              state.tick - ws.movementSeen <= 3 || !ws.movementPeer?.ready()) continue;
+          // Only prediction authority takes the shortcut. Replay, room events,
+          // remote bodies and the full snapshot still consume the ordered stream.
+          const { tick, phase, players, acks, bikes, trampoline, stageScheme } = state;
+          ws.movementPeer.send(JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
+            players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
+            acks, bikes, trampoline, stageScheme }));
+        }
+        if (room.match.bowlPaint && room.match.tick % 3 === 0)
+          for (const ws of room.clients.keys()) sendRoomPaint(ws, room.match);
       }
       // 🏙️ Gibbed bodies queued for the roof go up now, outside the loop over rooms (relocate changes it).
       for (const room of [...rooms.values()])

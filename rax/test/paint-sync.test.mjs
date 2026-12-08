@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import WebSocket from 'ws';
+import { createRaxServer } from '../server.mjs';
+import { PROTOCOL, HOME_ROOM } from '../world.mjs';
+import { PAINT_TILE } from '../bowl-paint.mjs';
+
+async function until(check) {
+  const deadline = Date.now() + 5000;
+  while (!check()) {
+    assert.ok(Date.now() < deadline, 'timed out waiting for room state');
+    await delay(10);
+  }
+}
+
+test('movement acknowledgements and other clients keep up while a paint batch is in flight', async () => {
+  const app = createRaxServer({ guests: true, listHandles: async () => [] });
+  const sockets = [];
+  try {
+    await app.ready;
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    function connect(watch, holdPaint = false) {
+      const url = new URL(`ws://127.0.0.1:${app.server.address().port}/play`);
+      url.search = new URLSearchParams({ room: HOME_ROOM, protocol: PROTOCOL, watch: watch ? '1' : '0' });
+      const ws = new WebSocket(url, { autoPong: false });
+      sockets.push(ws);
+      const peer = { ws, holdPaint, receipts: 0, tiles: new Map(), resets: 0, tick: 0, ack: 0 };
+      ws.on('ping', data => {
+        if (data.toString().startsWith('paint:')) {
+          peer.receipts++;
+          if (peer.holdPaint) { peer.heldPing = data; return; }
+        }
+        ws.pong(data);
+      });
+      ws.on('message', raw => {
+        const msg = JSON.parse(raw);
+        if (msg.type === 'welcome' || msg.type === 'role') peer.seat = msg.seat;
+        if (msg.type === 'snapshot') {
+          peer.tick = msg.tick;
+          peer.ack = msg.acks[peer.seat];
+        }
+        if (msg.type === 'bowl-paint') {
+          if (msg.reset) { peer.tiles.clear(); peer.resets++; }
+          for (const [id, rev] of msg.tiles) peer.tiles.set(id, rev);
+        }
+      });
+      return peer;
+    }
+    const fast = connect(true);
+    await until(() => fast.tick > 0);
+    const map = app.rooms.get(HOME_ROOM).match.bowlPaint;
+    for (let x = 0; x < PAINT_TILE * 8; x++)
+      for (let y = 0; y < PAINT_TILE; y++) map.pixel(x, y, 0x334455, 255);
+    map.finish();
+
+    const player = connect(false, true);
+    await until(() => player.receipts && player.seat >= 0);
+    assert.equal(player.tiles.size, 1);
+    const tick = player.tick;
+    player.ws.send(JSON.stringify({ type: 'input', commands: [{ seq: 1, fwd: 1, right: 0, yaw: 0, pitch: 0 }] }));
+    await until(() => player.ack === 1 && player.tick >= tick + 6 && fast.tiles.size >= 8);
+    assert.equal(player.receipts, 1);
+    assert.equal(player.tiles.size, 1);
+
+    // An already sent tile changes while the rest of the map is still pending.
+    map.pixel(0, 0, 0xff00ff, 255);
+    map.finish();
+    const revision = map.tiles.get(0).rev;
+    player.holdPaint = false;
+    player.ws.pong(player.heldPing);
+    await until(() => player.tiles.size >= 8 && player.tiles.get(0) === revision);
+    assert.equal(player.resets, 1);
+    map.clear();
+    await until(() => player.resets === 2 && fast.resets === 2);
+    assert.equal(player.tiles.size, 0);
+  } finally {
+    for (const ws of sockets) ws.terminate();
+    await app.close();
+  }
+});
