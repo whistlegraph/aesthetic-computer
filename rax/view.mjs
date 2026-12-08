@@ -5812,6 +5812,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         b.owner ? { text: '@' + b.owner, color: THEME.key } : { text: 'open', color: THEME.string },
       ] });
     }
+    // 🤸 The mat in the middle of the bowl is named over it (2026-12-07, @jeffrey: "can we also label the tramp as origin tramp"): it lies at 0,0,0, the world's origin (trampoline.mjs BOWL_TRAMPOLINE).
+    if (BARE_STAGE && roomKey === STAGE) {
+      const at = { x: BOWL_TRAMPOLINE.x, y: 1.1, z: BOWL_TRAMPOLINE.z };
+      tags.push({ ...at, at, spans: [{ text: 'origin ', color: THEME.head }, { text: 'tramp', color: THEME.string }] });
+    }
     // Moving bodies cast from their current pose onto any surface below them.
     const castActor = (boxes, x, y, z, yaw, pitch = 0, scale = 1, roll = 0) => {
       if (!casting || !boxes || Math.hypot(x - eye.x, z - eye.z) > shadowReach * zoom) return;
