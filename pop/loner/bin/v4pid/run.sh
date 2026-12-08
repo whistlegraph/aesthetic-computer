@@ -42,6 +42,22 @@ if [ "${SPLICE:-1}" = "1" ]; then
   demucs -n htdemucs                    -o "$S/sep4" "$S/v4pid-trim.wav" 2>&1 | tail -1
 fi
 
+# A work dir refilled by restore.sh (the sacred v4 is gone) keeps the mirror's
+# exact stems and the master-derived drum bus and stamp; only the composed,
+# seeded layers that do not depend on the splice are rebuilt.
+if [ -f "$S/RESTORED" ]; then
+  [ "${SPLICE:-1}" = "1" ] && { echo "restored work dir — the splice source is gone; run with SPLICE=0 VOX=0"; exit 1; }
+  if [ "${STEMS:-1}" = "1" ]; then
+    echo "→ glass bowls (restored work dir: stems kept, drum bus + stamp from restore.sh)"
+    [ -x /tmp/bell ] || { bash pop/bell/c/build.sh >/dev/null && cp pop/bell/c/bell /tmp/bell; }
+    /tmp/bell --note "D#6" --material glass --geometry bowl --dur 9 --vel 0.26 --sr 48000 --out "$S/bowlD.wav" >/dev/null
+    $PY "$HERE/gen-fills.py"
+    echo "→ vocal-keyed club wub"
+    $PY "$HERE/gen-wub.py"
+  fi
+  STEMS=0; VOX=0
+fi
+
 if [ "${STEMS:-1}" = "1" ]; then
   echo "→ drums"
   $PY "$HERE/gen-drums.py"

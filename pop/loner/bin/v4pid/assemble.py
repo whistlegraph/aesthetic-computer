@@ -88,8 +88,16 @@ def add(x,env=None,gain=1.0):
     n=min(len(x),NT)
     if env is None: mix[:n]+=x[:n]*gain
     else: mix[:n]+=x[:n]*env[:n]*gain
-add(place(raw2(f"{S}/st-kick.raw"),0,0),envelope(ENVS["st-kick"]))
-add(place(raw2(f"{S}/st-hats.raw"),+20,0.1),envelope(ENVS["st-hats"])*BREATH*THIN_TOP)
+# A work dir refilled by restore.sh has no drum stem: v4's own drums survive
+# only inside the shipped master. Its separated drum bus already carries the
+# kick, the hats, the eager hand and the fills — placed, enveloped and gated —
+# so it stands in for all four layers and is added as it is, in stereo.
+RESTORED=os.path.exists(f"{S}/RESTORED")
+if RESTORED:
+    add(raw2(f"{S}/drumbus.raw"))
+else:
+    add(place(raw2(f"{S}/st-kick.raw"),0,0),envelope(ENVS["st-kick"]))
+    add(place(raw2(f"{S}/st-hats.raw"),+20,0.1),envelope(ENVS["st-hats"])*BREATH*THIN_TOP)
 add(place(wav2(f"{S}/sep4/htdemucs/v4pid-trim/bass.wav"),0,0),envelope(ENVS["bass"]))
 add(place(raw2(f"{S}/st-pluck.raw"),-25,0.15),envelope(ENVS["st-pluck"])*BREATH*THIN_TOP)
 add(place(raw2(f"{S}/st-pads.raw"),0,0.35),envelope(ENVS["st-pads"])*BREATH*THIN_PADS,0.95)
@@ -97,8 +105,9 @@ add(place(raw2(f"{S}/st-bells.raw"),+30,0.25),envelope(ENVS["st-bells"]))
 VOXENV=[(0,0.92),(DURATION,0.92)]
 add(wav2(f"{S}/vocalsFX.wav"),envelope(VOXENV),1.02)   # she stays center, forward
 add(place(raw2(f"{S}/st-piano.raw"),-15,0.20),BREATH*THIN_VERSE)
-add(place(raw2(f"{S}/st-swing.raw"),+12,0.05),BREATH*THIN_VERSE)
-add(place(raw2(f"{S}/st-fills.raw"),-8,0.05))
+if not RESTORED:
+    add(place(raw2(f"{S}/st-swing.raw"),+12,0.05),BREATH*THIN_VERSE)
+    add(place(raw2(f"{S}/st-fills.raw"),-8,0.05))
 add(raw2(f"{S}/stem-wub.raw"))
 add(place(raw2(f"{S}/stem-gongs.raw"),0,0.5))
 add(raw2(f"{S}/stem-stamp.raw"))
