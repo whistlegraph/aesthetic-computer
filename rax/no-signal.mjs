@@ -28,10 +28,10 @@ export function retryIn(tries, random = Math.random) {
 }
 
 // The line under the words: what is being looked for, how many times, for how long.
-export function signalLine({ host = 'rax.ac', tries = 0, seconds = 0, online = true } = {}) {
+export function signalLine({ tries = 0, seconds = 0, online = true } = {}) {
   if (!online) return 'offline, waiting for a network'; // (commas: the HUD's small face has no middle dot)
   const s = Math.max(0, Math.floor(seconds) || 0);
-  return `looking for ${host}${tries > 1 ? `, try ${tries}` : ''}${s >= 3 ? `, ${s < 100 ? s + ' s' : Math.floor(s / 60) + ' min'}` : ''}`;
+  return `searching for nearest Aesthetic.Computer server...${tries > 1 ? `, try ${tries}` : ''}${s >= 3 ? `, ${s < 100 ? s + ' s' : Math.floor(s / 60) + ' min'}` : ''}`;
 }
 
 export const GROUND = 0x06080e; // (the dark a wrist's face drops a row to: wrist.mjs wristSkizz)
@@ -52,8 +52,8 @@ export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, 
   const u = Math.max(1, unit), frame = Math.floor(now / (mild ? 250 : 33)), t = Math.max(0, now - since) / 1000;
   const rects = [], words = [];
   const rect = (x, y, w, h, c) => { if (w > 0 && h > 0) rects.push(Math.round(x), Math.round(y), Math.round(w), Math.round(h), c); };
-  const cell = Math.max(u, Math.floor(Math.min(W * 0.4 / MARK.w, H * 0.26 / MARK.h) / u) * u);
-  const mw = MARK.w * cell, mh = MARK.h * cell, mx = Math.round((W - mw) / 2 / u) * u, my = Math.round((H * 0.42 - mh / 2) / u) * u;
+  const cell = Math.max(u, Math.floor(Math.min(W * 0.55 / MARK.w, H * 0.30 / MARK.h) / u) * u);
+  const mw = MARK.w * cell, mh = MARK.h * cell, mx = Math.round((W - mw) / 2 / u) * u, my = Math.round((H * 0.36 - mh / 2) / u) * u;
   const going = cut === null ? 0 : Math.min(1, Math.max(0, cut));
   if (cut !== null) {
     if (mild) return { rects, words, key: 'cut' };
@@ -121,9 +121,33 @@ export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, 
     rect(x, y, long, u, tinted ? [0xe5322d, 0x2fbf3a, 0x3a5bff][n % 3] : (v << 16) | (v << 8) | Math.min(255, v + 12));
   }
   if (cut === null) {
-    const big = 2 * u, top = my + mh + 2.5 * cell, shake = !mild && hash(Math.floor(frame / 4), 9, 61) < 0.12 ? (Math.floor(hash(frame, 9, 62) * 5) - 2) * u : 0;
-    words.push({ text: 'no signal', x: W / 2 + shake, y: top, unit: big, color: THEME.text, small: false });
-    if (line) words.push({ text: line, x: W / 2, y: top + 8 * big + 6 * u, unit: u, color: THEME.dim, small: true });
+    const big = Math.min(3 * u, W / 58, H / 80);
+    let y = my + mh + cell;
+    const row = (tokens, size) => {
+      const length = tokens.reduce((sum, [text]) => sum + text.length, 0);
+      const scale = Math.min(size, W * 0.92 / (6 * length));
+      let left = (W - (6 * length - 1) * scale) / 2;
+      for (const [text, color] of tokens) {
+        words.push({ text, x: left + (6 * text.length - 1) * scale / 2, y, unit: scale, color, small: false });
+        left += 6 * text.length * scale;
+      }
+      y += 10 * scale;
+    };
+    row([['no signal', THEME.key]], big);
+    const size = Math.min(2 * u, H / 125);
+    if (line.startsWith('searching for nearest ')) {
+      const stats = line.split(', ').slice(1);
+      const pulse = mild || Math.floor(now / 650) % 2 === 0;
+      row([['searching', THEME.verb], [' for nearest', THEME.key]], size);
+      row([['Aesthetic', THEME.head], ['.', 0xff69b4], ['Computer', THEME.string], [' server', THEME.head],
+        ['...', stats.length || pulse ? THEME.verb : THEME.dim]], size);
+      if (stats.length) {
+        const tokens = stats.join('  ').split(/(\d+)/).filter(Boolean).map(text => [text, /^\d/.test(text) ? THEME.number : THEME.key]);
+        row([...tokens, [' _', pulse ? THEME.verb : THEME.dim]], size);
+      }
+    } else if (line) {
+      row(line.split(', ').map((text, i) => [i ? ', ' + text : text, i ? THEME.head : THEME.verb]), size);
+    }
   }
   return { rects, words, key: `${frame}:${W}:${H}:${u}:${cut === null ? line : 'c' + Math.round(going * 100)}` };
 }

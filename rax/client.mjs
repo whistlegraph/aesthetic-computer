@@ -7947,7 +7947,7 @@ function step(now, xr) {
     connected: !down, // connecting counts; a dead or long-silent socket shows the log
     offline: sheetOpen && down,
     // 📡 (the screen in place of the world; or, for a quarter of a second after, what is left of it over the first picture)
-    noSignal: signal.shown ? { since: signal.since, mild: reducedMotion.matches, hint: sheetShown, line: signalLine({ host: location.host, tries: connectAttempts - openedAfter + healthTries, seconds: (now - signal.since) / 1000, online: navigator.onLine !== false }) }
+    noSignal: signal.shown ? { since: signal.since, mild: reducedMotion.matches, hint: sheetShown, line: signalLine({ tries: connectAttempts - openedAfter + healthTries, seconds: (now - signal.since) / 1000, online: navigator.onLine !== false }) }
       : signalCut(signal, now) !== null && !reducedMotion.matches ? { cut: signalCut(signal, now) } : null,
     decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
     silence: lostOf(now), wristSkizz: (skizzNow = skizzOf(now, lostOf(now))), wristHeld: wristOut && down && stale === room && sheetOpen && sheetShown && !xr && !film && !idleShot, // (⌚ `bare` hides the wrist with the panels; not one that was up when the room went)

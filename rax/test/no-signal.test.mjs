@@ -57,9 +57,9 @@ test('the server is asked again as before for ten seconds, then less often, neve
 });
 
 test('the line says what is looked for, and offline when the browser is', () => {
-  assert.equal(signalLine({ host: 'rax.ac', tries: 1, seconds: 0.4 }), 'looking for rax.ac');
-  assert.equal(signalLine({ host: 'rax.ac', tries: 4, seconds: 12.9 }), 'looking for rax.ac, try 4, 12 s');
-  assert.equal(signalLine({ host: 'rax.ac', tries: 40, seconds: 190 }), 'looking for rax.ac, try 40, 3 min');
+  assert.equal(signalLine({ tries: 1, seconds: 0.4 }), 'searching for nearest Aesthetic.Computer server...');
+  assert.equal(signalLine({ tries: 4, seconds: 12.9 }), 'searching for nearest Aesthetic.Computer server..., try 4, 12 s');
+  assert.equal(signalLine({ tries: 40, seconds: 190 }), 'searching for nearest Aesthetic.Computer server..., try 40, 3 min');
   assert.equal(signalLine({ online: false, tries: 3, seconds: 9 }), 'offline, waiting for a network');
   assert.ok(!/NaN|undefined/.test(signalLine({ seconds: NaN, tries: undefined })));
 });
@@ -68,12 +68,12 @@ test('the screen is whole rectangles inside a television\'s budget, the same for
   for (const [W, H, unit] of [[640, 360, 1], [480, 300, 1], [1920, 1080, 3], [180, 320, 1]]) {
     let most = 0;
     for (let now = 0; now < 20000; now += 331) {
-      const f = noSignalFrame({ W, H, unit, now: 50000 + now, since: 50000, line: 'looking for rax.ac' });
+      const f = noSignalFrame({ W, H, unit, now: 50000 + now, since: 50000, line: 'searching for nearest Aesthetic.Computer server...' });
       assert.equal(f.rects.length % 5, 0);
       assert.ok(f.rects.every(Number.isFinite));
       most = Math.max(most, f.rects.length / 5);
-      assert.deepEqual(f.words.map((w) => w.text), ['no signal', 'looking for rax.ac']);
-      assert.deepEqual(noSignalFrame({ W, H, unit, now: 50000 + now, since: 50000, line: 'looking for rax.ac' }), f);
+      assert.deepEqual(f.words.map(w => w.text).join(' ').replace(/ +/g, ' '), 'no signal searching for nearest Aesthetic . Computer server ...');
+      assert.deepEqual(noSignalFrame({ W, H, unit, now: 50000 + now, since: 50000, line: 'searching for nearest Aesthetic.Computer server...' }), f);
     }
     assert.ok(most < 900, `${W}x${H}: ${most} rectangles`);
   }
