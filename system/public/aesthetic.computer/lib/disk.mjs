@@ -11101,6 +11101,8 @@ async function startGlobalVersionPoll() {
   };
 
   await fetchVersion();
+  // The tree of system/public this page booted from (null if unknown: then every deploy counts).
+  const bootClient = globalVersionInfo?.client || null;
 
   if (debug) {
     // Local dev: poll once a minute instead of long-polling.
@@ -11142,6 +11144,14 @@ async function startGlobalVersionPoll() {
         globalVersionInfo = { ...data, running: data.deployed };
         reportRollout();
         continue; // Establish a baseline after an unavailable initial lookup.
+      }
+      // 🌳 A deploy that leaves system/public alone (rax, papers, lith) serves
+      // this page byte for byte: follow its hash, but reload nobody for it.
+      if (bootClient && data.client === bootClient) {
+        globalVersionInfo = { ...data, running: globalVersionInfo.running };
+        reportRollout();
+        console.log("📦 Deployment", data.deployed, "leaves this page unchanged");
+        continue;
       }
       globalUpdateReady = true;
       globalVersionInfo = { ...data, running: globalVersionInfo.running };

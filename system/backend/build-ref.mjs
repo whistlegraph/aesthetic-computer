@@ -77,3 +77,26 @@ export function buildManifest(commit) {
   }
   return manifests.get(commit);
 }
+
+// commit → Promise<string|null>: the git tree of system/public at that commit,
+// which is every byte a page can load from us. Two commits with the same tree
+// serve the same page, so a deploy that leaves it alone (rax, papers, lith)
+// need not reload anyone. null where there is no checkout to ask.
+const trees = new Map();
+
+export function clientTree(commit) {
+  if (!trees.has(commit)) {
+    const pending = (async () => {
+      const root = repoRoot();
+      if (!root || !/^[0-9a-f]{7,40}$/.test(commit)) return null;
+      const { stdout } = await execFileAsync(
+        "git", ["-C", root, "rev-parse", "--short=12", `${commit}:system/public`],
+        { timeout: 5000 },
+      );
+      return stdout.trim() || null;
+    })().catch(() => null);
+    trees.set(commit, pending);
+    while (trees.size > 8) trees.delete(trees.keys().next().value);
+  }
+  return trees.get(commit);
+}

@@ -3,6 +3,7 @@
 
 import fs from "fs";
 import { commitInfo, deployPhase, deployStageAge, deployHistory, upcomingSubject } from "../../../lith/release-info.mjs";
+import { clientTree } from "../../backend/build-ref.mjs";
 import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
@@ -248,6 +249,8 @@ export default async (request) => {
 
   const phase = deployPhase();
   const commit = await commitInfo(repoRoot, deployedCommit);
+  // 🌳 What a page actually loads; a new deploy with the same tree is not an update to it.
+  const client = await clientTree(deployedCommit);
   try {
     const cacheKey = `${deployedCommit}:${pathFilter}`;
     let resolved;
@@ -268,6 +271,7 @@ export default async (request) => {
         deployed: deployedCommit.slice(0, 7),
         deploying: phase > 0, phase, commit,
         products: deployedProducts.slice(0, 7),
+        client,
         latest: latestCommit?.slice(0, 7),
         status,
         behindBy,
@@ -287,6 +291,7 @@ export default async (request) => {
         deployed: deployedCommit.slice(0, 7),
         deploying: phase > 0, phase, commit,
         products: deployedProducts.slice(0, 7),
+        client,
         status: "unknown",
         error: e.message,
       }),
