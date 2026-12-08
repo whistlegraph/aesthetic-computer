@@ -1120,6 +1120,11 @@ function createMenu() {
         { label: 'Bigger Pixels', accelerator: 'CmdOrCtrl+=', click: (_item, win) => stepPaneDensity(paneGuest(win), 1) },
         { label: 'Smaller Pixels', accelerator: 'CmdOrCtrl+-', click: (_item, win) => stepPaneDensity(paneGuest(win), -1) },
         { type: 'separator' },
+        // 🔄 Window accelerators, not global shortcuts: they act only while an
+        // AC window has focus, and a piece that takes the key keeps it.
+        { label: 'Flip Pane', accelerator: 'CmdOrCtrl+B', click: (_item, win) => flipPanes(win) },
+        { label: 'Flip All Panes', accelerator: 'CmdOrCtrl+F', click: () => flipPanes() },
+        { type: 'separator' },
         { role: 'togglefullscreen' },
         { type: 'separator' },
         {
@@ -2186,6 +2191,15 @@ function stepPaneDensity(guest, step) {
   guest.executeJavaScript(`window.acChangeDensity?.(${step})`).catch(() => {});
 }
 
+// 🔄 Turn one pane (or every pane) over to its back.
+function flipPanes(win) {
+  for (const entry of windows.values()) {
+    const w = entry?.window;
+    if (entry?.mode !== 'ac-pane' || !w || w.isDestroyed()) continue;
+    if (!win || w === win) w.webContents.send('toggle-flip');
+  }
+}
+
 async function openAcPaneWindowInternal(options = {}) {
   const { sourceWindow = null, index = 0 } = options;
   
@@ -2261,35 +2275,10 @@ async function openAcPaneWindowInternal(options = {}) {
     focusedWindowId = windowId;
   });
   
-  // Register Cmd+F to flip ALL windows, Cmd+B to flip focused window only
-  const flipAllShortcut = process.platform === 'darwin' ? 'CommandOrControl+F' : 'Ctrl+F';
-  const flipOneShortcut = process.platform === 'darwin' ? 'CommandOrControl+B' : 'Ctrl+B';
-  globalShortcut.register(flipAllShortcut, () => {
-    for (const entry of windows.values()) {
-      const w = entry.window || entry;
-      if (w && !w.isDestroyed()) {
-        w.webContents.send('toggle-flip');
-      }
-    }
-  });
-  globalShortcut.register(flipOneShortcut, () => {
-    if (focusedWindowId && windows.has(focusedWindowId)) {
-      const w = windows.get(focusedWindowId).window;
-      if (w && !w.isDestroyed()) {
-        w.webContents.send('toggle-flip');
-      }
-    }
-  });
-  
   win.on('closed', () => {
     windows.delete(windowId);
     if (focusedWindowId === windowId) {
       focusedWindowId = null;
-    }
-    // Only unregister global shortcuts when the last window closes
-    if (windows.size === 0) {
-      globalShortcut.unregister(flipAllShortcut);
-      globalShortcut.unregister(flipOneShortcut);
     }
     if (ptyProcessFor3D) {
       ptyProcessFor3D.kill();
