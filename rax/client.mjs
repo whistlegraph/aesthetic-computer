@@ -946,6 +946,7 @@ let away = false; // Another piece has the host's stage: nobody can see the room
 // the work. Without it, 60 as before.
 const LCD = (() => { try { return window.parent !== window && window.parent.acLcd === true; } catch { return false; } })();
 const BACKGROUND_FPS = LCD ? 12 : 60; // The room's top rate behind a background window's paper.
+const UNDERLAY_FPS = 72; // ...and behind a focused window's paper (see the frame's `paced`).
 const lcd = LCD ? (() => {
   const show = document.createElement('canvas'); // the outgoing frame, fading away
   const saved = document.createElement('canvas'); // the frame on screen, kept for the next fade
@@ -6054,15 +6055,18 @@ function frame(now, xr) {
     backend: canvas.raxStats?.backend, qualityLevel: canvas.raxStats?.qualityLevel, agent: AGENT, hosted,
   });
   if (away && !sheetOpen) return; // Unseen under another piece: no step, no draw.
-  // With the host window in the background and the paper down, the room
-  // still turns smoothly but draws at most 60 times a second, half the work
-  // on a 120 Hz display (2026-11-08).
-  const paced = resting && !sheetOpen;
+  // With the paper down, the room still turns smoothly but draws on whole
+  // display frames at most UNDERLAY_FPS times a second (every other frame at
+  // 144 Hz), and BACKGROUND_FPS behind a background window, half the work on
+  // a 120 Hz display (2026-11-08). A focused prompt on jastow's 144 Hz
+  // screens drew the world at full rate, most of a core a window (2026-12-08).
+  const paced = !sheetOpen;
   if (paced) {
-    if (now - lastBackgroundFrameAt < 1000 / BACKGROUND_FPS - 2) return;
+    if (now - lastBackgroundFrameAt < 1000 / (resting ? BACKGROUND_FPS : UNDERLAY_FPS) - 2) return;
     lastBackgroundFrameAt = now;
   }
-  if (!paced) lcd?.off();
+  const fading = paced && resting; // ?lcd fades only behind a background window.
+  if (!fading) lcd?.off();
   // Full rate for a beat after the paper is back, so the return never stutters.
   // (The corner world runs at full rate: stepping it at 20 fps made the
   // turning room's edges flicker, 2026-11-03.)
@@ -6078,7 +6082,7 @@ function frame(now, xr) {
     if (diagnostics.enabled) diagnostics.values.frameErrors++;
     if (frames.failed(error)) console.error('rax frame', error);
   }
-  if (paced) lcd?.frame();
+  if (fading) lcd?.frame();
   // 🥀 Under the prompt, say about once a second that the room drew: the
   // host's page wears away when nothing on it draws (lib/decay.mjs).
   if (hosted && now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
