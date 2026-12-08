@@ -1095,24 +1095,6 @@
       }
     });
     
-    // ========== Zoom Handling ==========
-    let frontZoom = 1.0;
-
-    ipcRenderer.on('zoom-in', () => {
-      frontZoom = Math.min(frontZoom + 0.1, 3.0);
-      webviewEl.setZoomFactor(frontZoom);
-    });
-
-    ipcRenderer.on('zoom-out', () => {
-      frontZoom = Math.max(frontZoom - 0.1, 0.3);
-      webviewEl.setZoomFactor(frontZoom);
-    });
-
-    ipcRenderer.on('zoom-reset', () => {
-      frontZoom = 1.0;
-      webviewEl.setZoomFactor(frontZoom);
-    });
-    
 
     // ========== Toggle Logic ==========
     let rotationAngle = 0; // Track cumulative rotation

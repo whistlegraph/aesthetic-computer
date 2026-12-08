@@ -1113,9 +1113,12 @@ function createMenu() {
         },
         { role: 'forceReload' },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        // 🔍 Density, not page zoom: see stepPaneDensity. A focused AC page
+        // takes these keys itself (bios), so the accelerator only fires when
+        // the pane's chrome has focus.
+        { label: 'Reset View', accelerator: 'CmdOrCtrl+0', click: (_item, win) => stepPaneDensity(paneGuest(win), 0) },
+        { label: 'Bigger Pixels', accelerator: 'CmdOrCtrl+=', click: (_item, win) => stepPaneDensity(paneGuest(win), 1) },
+        { label: 'Smaller Pixels', accelerator: 'CmdOrCtrl+-', click: (_item, win) => stepPaneDensity(paneGuest(win), -1) },
         { type: 'separator' },
         { role: 'togglefullscreen' },
         { type: 'separator' },
@@ -2163,6 +2166,26 @@ function getOffsetWindowPosition(sourceWindow, index = 0) {
   return { x: Math.max(0, x), y: Math.max(0, y) };
 }
 
+// 🔍 A pane's ⌘/Ctrl + and − step AC's density (the size of its pixels) and
+// ⌘/Ctrl 0 resets the view. bios handles the keys inside the page; these
+// serve the View menu and a pane whose chrome has focus. Chromium's page zoom
+// never applies to a pane: it showed the canvas at a fractional
+// devicePixelRatio (soft, and slower), and Chromium kept it per host across
+// launches, so a guest drops any zoom it loads with.
+function paneGuest(win) {
+  if (!win || win.isDestroyed()) return null;
+  const hostId = win.webContents.id;
+  return require('electron').webContents.getAllWebContents().find(
+    (contents) => contents.getType() === 'webview' && contents.hostWebContents?.id === hostId
+  ) || null;
+}
+
+function stepPaneDensity(guest, step) {
+  if (!guest || guest.isDestroyed()) return;
+  if (guest.getZoomFactor() !== 1) guest.setZoomFactor(1);
+  guest.executeJavaScript(`window.acChangeDensity?.(${step})`).catch(() => {});
+}
+
 async function openAcPaneWindowInternal(options = {}) {
   const { sourceWindow = null, index = 0 } = options;
   
@@ -2267,10 +2290,6 @@ async function openAcPaneWindowInternal(options = {}) {
     if (windows.size === 0) {
       globalShortcut.unregister(flipAllShortcut);
       globalShortcut.unregister(flipOneShortcut);
-      globalShortcut.unregister('CommandOrControl+Plus');
-      globalShortcut.unregister('CommandOrControl+=');
-      globalShortcut.unregister('CommandOrControl+-');
-      globalShortcut.unregister('CommandOrControl+0');
     }
     if (ptyProcessFor3D) {
       ptyProcessFor3D.kill();
@@ -2327,28 +2346,6 @@ async function openAcPaneWindowInternal(options = {}) {
       } catch (err) {
         console.warn('[main] Flip PTY resize failed:', err.message);
       }
-    }
-  });
-  
-  // Register zoom shortcuts for flip view
-  globalShortcut.register('CommandOrControl+Plus', () => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('zoom-in');
-    }
-  });
-  globalShortcut.register('CommandOrControl+=', () => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('zoom-in');
-    }
-  });
-  globalShortcut.register('CommandOrControl+-', () => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('zoom-out');
-    }
-  });
-  globalShortcut.register('CommandOrControl+0', () => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('zoom-reset');
     }
   });
   
@@ -3586,6 +3583,11 @@ app.whenReady().then(async () => {
 app.on('web-contents-created', (event, contents) => {
   // Only handle webviews
   if (contents.getType() === 'webview') {
+    // 🔍 No page zoom in a guest (see stepPaneDensity).
+    contents.on('dom-ready', () => {
+      if (!contents.isDestroyed() && contents.getZoomFactor() !== 1) contents.setZoomFactor(1);
+    });
+
     // 🪵 Expose the production webview's console — the pad/piece runs inside this
     // nested <webview>, which Electron does NOT surface as its own CDP target, so
     // its console is otherwise invisible to any external probe. Forward every
