@@ -379,6 +379,7 @@ import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
+import { DIVE_ROOM, paintDive } from './dive.mjs'; // 🤿 the cliff over deep water
 import { PARTITIONS, partition } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
 import { Gore } from './gore.mjs';
@@ -1185,6 +1186,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
   let laklokBelfry = null; // 🔔
+  let diveCliff = null; // 🤿
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
@@ -4963,14 +4965,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (Behind the prompt's curtain the room is a small thing in a corner: only the roof is drawn there. The tower under it and the street, four hundred metres of them, ran out over the whole prompt.)
       const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF;
       const kind = `${half}:${bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
-      if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
-      draw(arenas.get(kind));
+      const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
+      if (cliff) draw(diveCliff ||= model(paintDive));
+      else {
+        if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
+        draw(arenas.get(kind));
+      }
       if (roomKey === LAKLOK) draw(laklokBelfry ||= model(paintLaklok)); // 🔔 (laklok.mjs: the belfry on the roof, one still model)
       // 🧭 What stands in the lattice beside this room (partitions.mjs): from home, each partition's tower where its cube is; from a partition, home's roof and tower where the origin is. Still things, to fly to.
       if (!scheme && !(orbit > 0.02)) {
         const far = (W, bowl, part) => { const k = `${W}:${bowl ? 'bowl' : 'open'}:tower`; if (!arenas.has(k)) arenas.set(k, buildArena(PALETTES[paletteName], W, false, true, bowl)); if (bowl && BARE_STAGE) return [arenas.get(k)]; /* (🪨 the bare roof is a disc in the clouds: no tower under it) */ const c = `${W}:${paletteName}:shaftFar`; if (!arenas.has(c)) arenas.set(c, buildCity(PALETTES[paletteName], W, 'shaftFar')); return [arenas.get(k), arenas.get(c)]; };
         if (roomKey === STAGE) for (const part of PARTITIONS) {
           const m = cubeMiddle(part.cube);
+          if (part.key === DIVE_ROOM) { draw(diveCliff ||= model(paintDive), m.x, m.y, m.z); continue; }
           for (const made of far(WORLD, false)) draw(made, m.x, m.y, m.z);
           if (part.key === LAKLOK) draw(laklokBelfry ||= model(paintLaklok), m.x, m.y, m.z);
         } else if (partition(roomKey)) {
@@ -4981,7 +4988,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
       const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
       // 🪨 (The bare roof is a disc in the clouds and nothing more: no tower under it, no lab, no street. 2026-12-05, @jeffrey: "lots of space under building too … still detritus like leftover from the skyscraper".)
-      const bareDisc = roomKey === STAGE && BARE_STAGE;
+      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff;
       if (!bareDisc && roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
       if (!bareDisc && !scheme && !(orbit > 0.02)) {
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)

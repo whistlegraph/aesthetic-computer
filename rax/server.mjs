@@ -45,6 +45,7 @@ import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUILD_MS } from './net.mjs';
 import { schemeFor } from './schemes.mjs';
 import { LAKLOK, laklokSpawn } from './laklok.mjs';
+import { DIVE_ROOM, diveSpawn } from './dive.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
@@ -187,6 +188,7 @@ const assets = new Map([
     'ac-window', // 🪟 whole AC pages on world panels
     'partitions', 'partition-chat', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
     'laklok', // 🔔 laklok, the top of the clock tower: its measurements and drawing
+    'dive', // 🤿 the cliff over deep water: its measurements and drawing
     'solids',
     'sky',
     'sky-dome',
@@ -1769,6 +1771,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       else if (hasCar(key)) rooms.get(key).match.spawnAt = (seat) => seat === 0 ? { x: 0, z: -5, yaw: 0 }
         : { x: (seat % 2 ? -1 : 1) * 1.5 * Math.ceil((seat % 8 || 8) / 2), z: seat < 9 ? -6.3 : -7.2, yaw: 0 };
       if (key === LAKLOK) rooms.get(key).match.spawnAt = laklokSpawn; // 🔔 (facing its screens)
+      if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
       return rooms.get(key);
     };

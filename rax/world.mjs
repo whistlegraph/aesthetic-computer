@@ -10,7 +10,7 @@ import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotio
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
-import { BASEMENT, SEA_HALF, POOL, floatInPool } from './basement.mjs';
+import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
@@ -19,6 +19,7 @@ import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
 import { partitionKey } from './partitions.mjs';
 import { LAKLOK, laklokBoxes } from './laklok.mjs';
+import { DIVE_ROOM, diveBoxes } from './dive.mjs';
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
 
 export const HZ = 60;
@@ -379,6 +380,7 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
     if (!frames.has(decks)) frames.set(decks,[...base, ...decks]);
     return frames.get(decks);
   }
+  if (room === DIVE_ROOM) return diveBoxes(); // 🤿 (the cliff over the basin: its ledge, face, walls, steps and water, and no block)
   if (room === LAKLOK) return (laklokRoof ||= [slabOf(half), ...laklokBoxes()]); // 🔔 (the clock tower's top: its deck is the block, and its belfry stands on it)
   if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
   if (!roofs.has(half)) {
@@ -640,7 +642,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // its solids, not boxes: a bike is kept out of them, their tops are ground.
   const hung = fixed.some((b) => b.ball) ? fixed.filter((b) => b.ball) : NO_HUNG;
   if (hung.length) fixed = fixed.filter((b) => !b.ball);
-  const poolRoom = fixed.includes(POOL);
+  // 🌊 Water among the room's solids (the inner sea's POOL, or the cliff's basin: dive.mjs): a body in it swims.
+  const water = fixed.find((b) => b.water) || null, poolRoom = !!water;
   // 🧱 A platform's block: the only ground there is, with nothing round it.
   const slab = fixed.find((b) => b.slab) || null;
   if (slab?.towerOffice) {
@@ -659,7 +662,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const pit = trampoline?.geometry.pit && !player.skyEntry ? trampoline.geometry : null;
   const inPit = p => !!pit && !riding && Math.hypot(p.x - pit.x, p.z - pit.z) < pit.half;
   const roofAt = p => inPit(p) ? -pit.pit : slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
-  const groundAt = p => poolRoom ? POOL.bottom : slab && !onSlab(slab, p.x, p.z) ? ABYSS : roofAt(p);
+  const groundAt = p => poolRoom ? water.bottom : slab && !onSlab(slab, p.x, p.z) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
   const boxes = objectBoxes(objects, time),
     feet = player.y - eyeHeightOf(player);
@@ -935,7 +938,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.pitch = 0;
     next.freeWalk = true;
   }
-  if (poolRoom) floatInPool(player, next, cmd, DT);
+  if (poolRoom) floatInPool(player, next, cmd, DT, water);
   else if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; }
   if (flat) {
     next.z = next.vz = 0;

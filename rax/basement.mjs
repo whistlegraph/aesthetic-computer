@@ -61,13 +61,14 @@ export const windowFrame = [
 ];
 export const cellarFixtures = [deck, ...seaStairs, ...treads, ...cellarWalls, ...ceiling, ...scaffold, ...windowFrame, POOL];
 
-const abovePool = p => p.y > POOL.level + 1.75 || (p.onGround && p.y > POOL.level + 0.5);
+const abovePool = (p, water = POOL) => p.y > water.level + 1.75 || (p.onGround && p.y > water.level + 0.5);
 export const canUseBoat = p => !!p && !abovePool(p) &&
   (p.boat || berths.some(b => Math.hypot(p.x - b.x, p.z - b.z) < 0.86));
 
-export function floatInPool(previous, next, cmd, dt) {
+// (`water` is the room's: the inner sea's by default, or another's, as the cliff's basin: dive.mjs.)
+export function floatInPool(previous, next, cmd, dt, water = POOL) {
   const pressed = !!(cmd.buttons & 1);
-  if (abovePool(next)) {
+  if (abovePool(next, water)) {
     next.boat = false; next.swimming = false; next.poolJump = pressed;
     return;
   }
@@ -78,7 +79,7 @@ export function floatInPool(previous, next, cmd, dt) {
   next.poolJump = pressed;
   const diving = (cmd.buttons & 2) || (cmd.fwd > 0.1 && cmd.pitch < -25);
   const afloat = boat ? 1.42 : diving ? -0.42 : 0.48;
-  const target = POOL.level + afloat;
+  const target = water.level + afloat;
   next.y = previous.y + (target - previous.y) * (1 - Math.exp(-dt * 10));
   next.vy = (next.y - previous.y) / dt;
   next.onGround = false;

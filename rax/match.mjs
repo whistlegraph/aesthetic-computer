@@ -4,7 +4,6 @@ import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
-import { POOL } from './basement.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
@@ -1644,7 +1643,7 @@ export class Match {
         if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
         // 🛵 B, on foot: only beside a free bike, and it is that bike that is got in to. Riding: the bike is left where it is.
         let board = null;
-        if (input.bike && !p.bike && !this.walls.includes(POOL)) {
+        if (input.bike && !p.bike && !this.walls.some((b) => b.water)) {
           board = boardable(this.bikes.filter(k => !k.owner || this.mayBoard?.(p.seat, k.owner)), p);
           if (!board) input = { ...input, bike: false };
         }

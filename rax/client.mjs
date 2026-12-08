@@ -87,6 +87,7 @@ import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wris
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
+import { DIVE_ROOM } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { ballAt, DISPENSER_WALL } from './ball.mjs';
@@ -1587,8 +1588,8 @@ function watchDroneDeath(point, now, impact) {
 function droneObstacles() {
   const slab = platformSlab(), time = (snapshot?.tick || 0) / HZ;
   const boxes = [...fixedBoxes(), ...objectBoxes(solids(), time)];
-  if (slab) boxes.push(...cityBoxes(half()));
-  else boxes.push(...wallsOf(half()).filter((_,i) => !openEdges()?.includes(SIDES[i])));
+  if (slab && room !== DIVE_ROOM) boxes.push(...cityBoxes(half())); // (🤿 no tower under the cliff: its basin is where the tower would be)
+  else if (!slab) boxes.push(...wallsOf(half()).filter((_,i) => !openEdges()?.includes(SIDES[i])));
   return boxes;
 }
 function droneHit(from, to) {

@@ -21,6 +21,8 @@ export const PARTITIONS = Object.freeze([
   // 🔔 The top of the clock tower (laklok.mjs): the first cube of the neighbourhood east of the origin's.
   // (💬 its chat is AC's `laer-klokken` room: partition-chat.mjs)
   { name: 'laklok', words: ['laklok', 'laer-klokken', 'klokken'], cube: cube(4, 0, 0), chat: Object.freeze({ room: 'laer-klokken', host: 'chat-clock.aesthetic.computer' }) },
+  // 🤿 A cliff over deep water, to leap from (dive.mjs): the first cube of the neighbourhood west of the origin's.
+  { name: 'dive', words: ['dive', 'cliff', 'cliffdive'], cube: cube(-4, 0, 0) },
 ].map((p) => Object.freeze({ ...p, key: key(p.cube), address: word(p.cube) })));
 
 // The partition a room's key or one of its words names, or null.

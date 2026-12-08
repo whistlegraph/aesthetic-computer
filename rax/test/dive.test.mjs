@@ -1,0 +1,42 @@
+// 🤿 Dive (dive.mjs): a partition west of the origin's neighbourhood, a cliff
+// over deep water. A body leaps off the ledge, lands in the water alive, swims
+// to the steps and climbs back to the ledge.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, move, roofBoxes, halfOf, placeFor, worldPlace } from '../world.mjs';
+import { fromWord, key } from '../lattice.mjs';
+import { clearOfOrigin, partition } from '../partitions.mjs';
+import { DIVE_ROOM, DIVE_WORDS, DIVE_WATER, diveSpawn, diveBoxes, paintDive } from '../dive.mjs';
+
+test('dive is a partition of its own, by its numbers and its words, clear of the origin', () => {
+  assert.equal(DIVE_ROOM, 'c0xm4y0z0');
+  assert.equal(worldPlace(DIVE_ROOM), false);
+  for (const one of [true, false]) {
+    assert.equal(placeFor(key(fromWord('-4,0,0')), one), DIVE_ROOM);
+    for (const w of DIVE_WORDS) assert.equal(placeFor(w, one), DIVE_ROOM, w);
+  }
+  assert.ok(clearOfOrigin(partition('dive').cube));
+  assert.ok(roofBoxes(halfOf(DIVE_ROOM), DIVE_ROOM).includes(DIVE_WATER), 'its water is among its solids');
+});
+
+test('a body leaps off the ledge, lands in the water alive, swims to the steps and climbs back up', () => {
+  const half = halfOf(DIVE_ROOM), fixed = roofBoxes(half, DIVE_ROOM);
+  const step = (p, yaw, fwd = 0, buttons = 0) => move(p, { yaw, pitch: 0, fwd, right: 0, buttons }, [], 0, fixed, false, null, half);
+  let p = { ...spawn(0, 1, half), ...diveSpawn(0) };
+  for (let i = 0; i < 20; i++) p = step(p);
+  assert.ok(p.onGround && Math.abs(p.y - 1.7) < 0.01, 'stands on the ledge');
+  let t = 0;
+  for (; t < 400 && !p.swimming; t++) p = step(p, 0, 1, t === 25 ? 1 : 0);
+  assert.ok(p.swimming && p.alive && !p.landingHit, 'in the water, unhurt: ' + JSON.stringify(p));
+  for (let i = 0; i < 60; i++) p = step(p);
+  assert.ok(Math.abs(p.y - DIVE_WATER.level - 0.48) < 0.1, 'afloat');
+  for (let i = 0; i < 900 && Math.hypot(7.3 - p.x, 7.6 - p.z) > 0.15; i++) p = step(p, Math.atan2(7.3 - p.x, 7.6 - p.z) * 180 / Math.PI, 1);
+  for (let i = 0; i < 900; i++) p = step(p, 180, 1);
+  assert.ok(!p.swimming && p.onGround && Math.abs(p.y - 1.7) < 0.01 && p.z < -4, 'back on the ledge: ' + JSON.stringify(p));
+});
+
+test('the cliff draws', () => {
+  let boxes = 0, quads = 0;
+  paintDive({ box: () => boxes++, quad: () => quads++ });
+  assert.ok(boxes > diveBoxes().length - 1 && quads > 30);
+});
