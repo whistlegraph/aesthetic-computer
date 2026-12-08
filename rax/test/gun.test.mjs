@@ -6,7 +6,8 @@ import { cube, shotContact, shotDirection, shotPixel } from '../hitboxes.mjs';
 import { Rounds, ROUND_SPEED } from '../rounds.mjs';
 import { Projector } from '../project.mjs';
 import { BalloonDispenser } from '../balloons.mjs';
-import { rackFor } from '../armory.mjs';
+import { houseSmg, rackFor } from '../armory.mjs';
+import { MovementInput } from '../movement-input.mjs';
 
 // One body alone in a room (waiting), holding a gun: house or its own.
 const armed = (house = true) => {
@@ -133,6 +134,37 @@ test('an SMG fires for as long as its trigger is held, each round a step further
   assert.ok(m.held(seat), 'still in hand');
   hold();
   assert.equal(shots().at(-1).arp, 0, 'let go and pulled again, the run starts over');
+});
+
+test('two strafing SMGs fire on the same ticks when both lanes carry the trigger', () => {
+  const match = new Match();
+  match.nearOpponent = true;
+  const seats = [match.join(), match.join()];
+  match.phase = 'playing';
+  const guns = seats.map(seat => houseSmg({ id: 'smg-' + seat, x: seat ? -2 : 2, z: seat ? 4 : -4 }));
+  match.setObjects(guns);
+  for (const seat of seats) Object.assign(match.seats[seat].player, { x: guns[seat].x, z: guns[seat].z });
+  for (let i = 0; i < 16; i++) match.step();
+  const initialAmmo = seats.map(seat => match.held(seat).ammo);
+  const lanes = seats.map(() => new MovementInput());
+  const shots = seats.map(() => []);
+  for (let seq = 1; seq <= 36; seq++) {
+    for (const seat of seq % 2 ? seats : [...seats].reverse()) {
+      const command = { seq, right: 0.8, fwd: 0, yaw: seat ? 180 : 0, pitch: 12,
+        use: true, repeatUse: seq > 1, buttons: 0 };
+      const udpFirst = (seat + seq) % 2 === 0;
+      lanes[seat].receive(match, seat, 1, [command], udpFirst);
+      lanes[seat].receive(match, seat, 1, [command], !udpFirst);
+    }
+    match.step();
+    for (const event of match.events) {
+      if (event.tick === match.tick && event.type === 'shot') shots[event.seat].push(match.tick);
+    }
+  }
+  assert.ok(match.seats[0].player.x < match.seats[1].player.x, 'players crossed while firing');
+  assert.ok(shots[0].length >= 6, 'both bursts lasted several firing intervals');
+  assert.deepEqual(shots[0], shots[1], 'neither seat loses a same-tick shot');
+  for (const seat of seats) assert.equal(initialAmmo[seat] - match.held(seat).ammo, shots[seat].length);
 });
 
 test('wave safety consumes no round until an enemy materializes and returns on the last kill', () => {

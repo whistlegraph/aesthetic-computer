@@ -48,7 +48,6 @@ import { ROUND_SPEED, PICKUP, bodyRay, NECK, biteY, biteReach, biteWindupMs, gun
 // newest commands again so a dropped message costs nothing; the queue holds
 // what a burst can bring; the grace is how long a silent player is held
 // still and owed their time before the body runs on without them.
-// (INPUT_SLACK: how many may wait once the budget is spent.)
 // 🔫 Rounds in a gun. The last one fired, it is dropped and breaks.
 export const CLIP = 12;
 // 🔫 A shotgun: the shot in one pull, how wide it is thrown (radians, either side of the aim), its shells, and the time before the next.
@@ -56,10 +55,13 @@ export const SCATTER = 7, SCATTER_SPREAD = 0.075, SCATTER_CLIP = 6, SCATTER_SECO
 export const RAIL_CLIP = 4, RAIL_SECONDS = 1.2, RAIL_RANGE = 64;
 const clipOf = (it) => (it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
+const AUTO_TICKS = Math.round(HZ * AUTO_SECONDS);
+// At most half a second of confirmed fire can wait for its normal world tick.
+const AUTO_PENDING = Math.floor(HZ * 0.5 / AUTO_TICKS);
 export const STAINS = 240; // 🩸 the most stains and marks a floor keeps
 // 👹 A flying head: its size, its speed (and the fastest a late wave flies), how near it must come to bite, how far outside the room it comes from, the seconds between two of a wave and between waves, how many the first wave has less one, and how long a bitten body lies before it stands again.
 export const HEAD = { r: ENEMIES.head.r, speed: 3.2, fastest: 7, bite: biteReach({}), from: 14, gap: 0.9, rest: 4, first: 1, down: 5, hp: 3, knock: 4, spring: 0.6 }; // (hp, knock, spring: the knocks a head can take, how hard it must meet a thing for one to count (m/s), and how much of that speed it comes back off with)
-export const INPUT_BATCH = 12, INPUT_QUEUE = HORIZON, INPUT_GRACE = HORIZON, INPUT_SLACK = 3;
+export const INPUT_BATCH = 12, INPUT_QUEUE = HORIZON, INPUT_GRACE = HORIZON;
 // 🩸 Where on a body a round struck (gore.mjs takes it apart there): the
 // head, an arm or leg by side, or the torso. Heights from the feet, as the
 // body is drawn (view.mjs fighters): legs to 0.68, shoulders at 1.27, the
@@ -428,6 +430,8 @@ export class Match {
 
   release(it, p, speed, lift, f = direction(p.yaw, p.pitch)) {
     const h = this.hand(p);
+    const seat = this.seats[p.seat];
+    if (seat?.autoFire?.gun === it) delete seat.autoFire;
     Object.assign(it, {
       holder: -1,
       x: h.x, y: Math.max(0.05, h.y), z: h.z,
@@ -613,38 +617,13 @@ export class Match {
       return;
     }
     if (it.kind === 'shoot' && this.gunSafeFor(p.seat) && !this.officeFighting(p)) return this.safetyClick(s);
+    if (it.kind === 'shoot' && it.auto && !it.rail && !it.scatter) {
+      if (this.phase === 'playing' || this.phase === 'waiting') this.confirmAutoShot(s, it, c);
+      return;
+    }
     if (this.tick < it.ready) return;
-    const f = direction(p.yaw, p.pitch);
     if (it.kind === 'shoot') {
-      it.ready = this.tick + Math.round(HZ * (it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
-      // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
-      if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
-      const h = muzzleAt(p, it.muzzle, c.sight); // (out of the barrel's end, where the model shows its hole)
-      // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
-      const g = (c.lock && this.lockAim(c.lock, p, f, h, it.rail ? Infinity : ROUND_SPEED)) || sightDirection(c.sight, h) || this.aimFrom(p, f, h);
-      if (it.rail) {
-        const end = this.railShot(h, g, p.seat, it.id);
-        this.emit('shot', { seat: p.seat, at: h, beam: end });
-        it.ammo--;
-        if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
-        return;
-      }
-      // Visible, dodgeable rounds; at most 24 in the air.
-      // (A shotgun throws SCATTER of them at once: the first where the aim is, the rest round it, each a little off across and up or down.)
-      const tally = { n: 0 }; // 🔥 (the kills this pull makes: streak)
-      for (let n = 0; n < (it.scatter ? SCATTER : 1); n++) {
-        let d = g;
-        if (n) {
-          const yaw = Math.atan2(g.x, g.z) + (this.random() * 2 - 1) * SCATTER_SPREAD, pitch = Math.asin(Math.max(-1, Math.min(1, g.y))) + (this.random() * 2 - 1) * SCATTER_SPREAD * 0.7;
-          d = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
-        }
-        this.bullets.push({ ...h, vx: d.x * ROUND_SPEED, vy: d.y * ROUND_SPEED, vz: d.z * ROUND_SPEED, owner: p.seat, born: this.tick,
-          safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally, weaponId:it.id });
-      }
-      while (this.bullets.length > 36) this.bullets.shift();
-      this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
-      it.ammo--;
-      if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
+      this.fireGun(p, it, c);
     } else if (it.kind === 'throw') {
       this.release(it, p, 17, 3.5);
       it.thrownBy = p.seat;
@@ -661,6 +640,7 @@ export class Match {
       this.emit('throw', { seat: p.seat, item: it.id });
     } else {
       // Poke: whoever is in front, within reach, takes it.
+      const f = direction(p.yaw, p.pitch);
       it.ready = this.tick + Math.round(HZ * 0.45);
       this.emit('poke', { seat: p.seat });
       for (const o of this.seats.filter(Boolean)) {
@@ -706,6 +686,73 @@ export class Match {
     }
     return lockDirection(target, eye, facing, muzzle, speed, kind === 'balloon' || kind === 'head' || kind === 'soldier');
   }
+  confirmAutoShot(s, gun, c) {
+    let burst = s.autoFire;
+    if (burst?.gun !== gun || burst.life !== s.player.life) {
+      if (this.tick < gun.ready) return;
+      burst = s.autoFire = { gun, life: s.player.life, nextMove: 0, pending: [] };
+    }
+    // Count only steps the server actually ran. Duplicate packets and client
+    // sequence jumps grant no trigger time. A fresh pull may follow an idle gun.
+    const move = s.moves || 0;
+    if (move < burst.nextMove && (c.repeatUse || burst.pending.length || this.tick < gun.ready)) return;
+    burst.nextMove = move + AUTO_TICKS;
+    if (!burst.pending.length && this.tick >= gun.ready) return this.fireGun(s.player, gun, c);
+    if (burst.pending.length < Math.min(gun.ammo, AUTO_PENDING)) {
+      burst.pending.push({ yaw: s.player.yaw, pitch: s.player.pitch, sight: c.sight, lock: c.lock });
+    }
+  }
+
+  stepAutoFire(s) {
+    const burst = s.autoFire;
+    const p = s.player, gun = burst.gun;
+    if (!p.alive || p.life !== burst.life || gun.holder !== p.seat || gun.justGrabbed ||
+        this.items.get(gun.id) !== gun || !gun.auto || !gun.ammo ||
+        (this.phase !== 'playing' && this.phase !== 'waiting') ||
+        (this.gunSafeFor(p.seat) && !this.officeFighting(p))) {
+      delete s.autoFire;
+      return;
+    }
+    if (this.tick < gun.ready) return;
+    // Keep the authorized aim. The round leaves the live body and collides in
+    // the current world, exactly once, at the same cadence as a steady link.
+    const aim = burst.pending.shift();
+    this.fireGun({ ...p, yaw: aim.yaw, pitch: aim.pitch }, gun, aim);
+  }
+
+  fireGun(p, it, c) {
+    const f = direction(p.yaw, p.pitch);
+    it.ready = this.tick + Math.round(HZ * (it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
+    // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
+    if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
+    const h = muzzleAt(p, it.muzzle, c.sight); // (out of the barrel's end, where the model shows its hole)
+    // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
+    const g = (c.lock && this.lockAim(c.lock, p, f, h, it.rail ? Infinity : ROUND_SPEED)) || sightDirection(c.sight, h) || this.aimFrom(p, f, h);
+    if (it.rail) {
+      const end = this.railShot(h, g, p.seat, it.id);
+      this.emit('shot', { seat: p.seat, at: h, beam: end });
+      it.ammo--;
+      if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
+      return;
+    }
+    // Visible, dodgeable rounds; at most 24 in the air.
+    // (A shotgun throws SCATTER of them at once: the first where the aim is, the rest round it, each a little off across and up or down.)
+    const tally = { n: 0 }; // 🔥 (the kills this pull makes: streak)
+    for (let n = 0; n < (it.scatter ? SCATTER : 1); n++) {
+      let d = g;
+      if (n) {
+        const yaw = Math.atan2(g.x, g.z) + (this.random() * 2 - 1) * SCATTER_SPREAD, pitch = Math.asin(Math.max(-1, Math.min(1, g.y))) + (this.random() * 2 - 1) * SCATTER_SPREAD * 0.7;
+        d = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
+      }
+      this.bullets.push({ ...h, vx: d.x * ROUND_SPEED, vy: d.y * ROUND_SPEED, vz: d.z * ROUND_SPEED, owner: p.seat, born: this.tick,
+        safeUntil: this.tick + Math.round(HZ * 0.25), bounces: 0, id: ++this.eventId, tally, weaponId:it.id });
+    }
+    while (this.bullets.length > 36) this.bullets.shift();
+    this.emit('shot', { seat: p.seat, at: h, ...(this.balloons ? { rack: true } : {}), ...(it.auto ? { arp: it.run } : {}), ...(it.scatter ? { scatter: 1 } : {}) });
+    it.ammo--;
+    if (!it.ammo && this.training?.seat===p.seat && this.training.weapon===trainingWeapon(it)) this.training.emptyAt=this.tick;
+  }
+
   aimFrom(p, f, h) {
     if (this.balloons) {
       let nearest = Infinity;
@@ -1536,6 +1583,7 @@ export class Match {
       s.ack = Math.max(s.ack, ...s.queue.map((c) => c.seq));
       s.queue = [];
       s.last = {};
+      delete s.autoFire;
     }
   }
 
@@ -1607,10 +1655,9 @@ export class Match {
         commands = [null];
       }
       // A few left over (clocks differ a little): run them off slowly, a
-      // twentieth faster than real time. More than a few is time the body
-      // already lived through without them: dropped, never run.
+      // twentieth faster than real time. INPUT_QUEUE bounds the backlog.
+      // Only acknowledge an input after running it, including a clumped first packet.
       if (s.queue.length) s.budget = Math.min(INPUT_GRACE + 1, s.budget + 0.05);
-      while (s.queue.length > INPUT_SLACK) s.ack = s.queue.shift().seq;
       let p = s.player;
       if (!p.alive && (this.phase === 'playing' || this.phase === 'waiting') && this.tick >= p.respawnAt && !(s.lingerUntil > this.tick)) {
         s.lingerUntil = 0;
@@ -1751,6 +1798,7 @@ export class Match {
         fire ||= !!c?.fire;
       }
       s.player = p;
+      if (s.autoFire?.pending.length) this.stepAutoFire(s);
       if (
         fire &&
         p.alive &&
