@@ -80,7 +80,7 @@ import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf } from './gait.mjs';
+import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
@@ -1868,6 +1868,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hull(0, 1.02, 0, 0.42, 0.62, 0.26);
     });
     fl.map = Int32Array.from(ids);
+    fl.made.posed = true; // (🎞️ written over each frame: a recorder weighs it again every draw, export/recorder.mjs)
     wearAll(fl.made, MATERIAL.cloth, 0.5);
     if (fleshes.size >= 48) fleshes.delete(fleshes.keys().next().value); // (people beyond the room come and go)
     fleshes.set(key, fl);
@@ -3439,17 +3440,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const sliding = rig.slide > 0 ? standOf(rig, p, p.y - CFG.eyeHeight, now, i, false, p.y - eyeHeightOf(p)) : null;
     const base = sliding?.base ?? p.y - CFG.eyeHeight;
     fd(f.torso, p.x, base, p.z, yaw, rig.lean, 1, rig.tilt);
-    fd(f.head, p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
-    fd(eyeFor(p, i, now, null), p.x, base, p.z, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+    const head = headOnNeck(p.x, base, p.z, { yaw, lean: rig.lean, tilt: rig.tilt }, { yaw, lean: rig.lean * 0.55, tilt: rig.tilt * 0.6 }); // 🦒 (on the neck: gait.mjs headOnNeck)
+    fd(f.head, ...head, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+    fd(eyeFor(p, i, now, null), ...head, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
     const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; fd(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
     for (const side of [-1, 1]) {
       const turn = rig.phase + (side === 1 ? Math.PI : 0), swing = Math.sin(turn) * rig.amp * (rig.back ? -1 : 1), lift = rig.ground === false ? 0.2 : Math.max(0, Math.cos(turn)) * rig.amp * 0.17;
-      const hip = [p.x + right.x * 0.125 * side, base + 0.74, p.z + right.z * 0.125 * side], foot = [hip[0] + ahead.x * swing * 0.36, base + 0.075 + lift, hip[2] + ahead.z * swing * 0.36];
+      const hip = turnedPoint([-0.125 * side, 0.74, 0], yaw, rig.lean, rig.tilt).map((v, k) => v + [p.x, base, p.z][k]), foot = [hip[0] + ahead.x * swing * 0.36, base + 0.075 + lift, hip[2] + ahead.z * swing * 0.36]; // (the hip and the shoulder where the leaned trunk has them, as the whole body's are)
       const leg = sliding?.legs[side === 1 ? 1 : 0];
       const [knee, ankle] = leg ? [leg.knee, leg.ankle] : jointOf(hip, foot, LEG[0], LEG[1], [ahead.x, 0.25, ahead.z]);
       bone(f.thigh, leg?.hip || hip, knee); bone(f.shin, knee, ankle);
       fd(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], leg?.yaw ?? yaw, Math.min(0.9, (leg?.lift ?? lift) * 3.2));
-      const S = [p.x + right.x * 0.27 * side, base + 1.27, p.z + right.z * 0.27 * side], hang = ARM[0] + ARM[1] - 0.05, pitch = -0.3 - swing * 0.6;
+      const S = turnedPoint([-0.27 * side, 1.27, 0], yaw, rig.lean, rig.tilt).map((v, k) => v + [p.x, base, p.z][k]), hang = ARM[0] + ARM[1] - 0.05, pitch = -0.3 - swing * 0.6;
       const to = [S[0] - Math.sin(yaw) * Math.sin(pitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(pitch) * hang, S[2] - Math.cos(yaw) * Math.sin(pitch) * hang + right.z * 0.04 * side];
       const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side]);
       bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
@@ -6133,11 +6135,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const headLean = writing ? rig.lean : rig.lean * .55, headTilt = writing ? rig.tilt : rig.tilt * .6;
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
-        const hx = p.x + (warp?.x || 0), hb = base + (warp?.y || 0), hz = p.z + (warp?.z || 0);
         // Hips stay across the deck. Look over the leading shoulder into the landing.
         const headYaw = skating ? deckYaw + headLead * Math.PI / 180 : trunkYaw;
+        // 🦒 The head turns about the top of the neck, not about the feet (gait.mjs headOnNeck): leaned less than the trunk, it stays on it.
+        const [nx, nb, nz] = headOnNeck(p.x, base, p.z, { yaw: trunkYaw, lean: rig.lean, tilt: rig.tilt }, { yaw: headYaw, lean: headLean, tilt: headTilt });
+        const hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
         if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt, false);
-        castActor(boxesOf(f.head), p.x, base, p.z, headYaw, headLean, 1, headTilt);
+        castActor(boxesOf(f.head), nx, nb, nz, headYaw, headLean, 1, headTilt);
         castActor(boxesOf(f.torso), p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
         if (p.wings !== undefined && !p.bike) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);

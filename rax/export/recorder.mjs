@@ -68,7 +68,8 @@ export function installRecorder(send, { every = 1 } = {}) {
     // all black.)
     const scratch = v.buffer && v.byteLength !== v.buffer.byteLength && !ids.has(v) && allBlack(v);
     if (on && current && this === main && this.bends !== false && !scratch) {
-      let id = ids.get(v);
+      // 🧸 (A model posed in place each frame, a body's one skin (view.mjs fleshFor), is the same array with new corners: it is weighed again every draw, or a take keeps its first pose for good and the hands, head and shoes drawn on it each frame float off it.)
+      let id = v.posed ? undefined : ids.get(v);
       if (id === undefined) {
         const h = hashOf(v);
         id = byHash.get(h);
@@ -77,7 +78,7 @@ export function installRecorder(send, { every = 1 } = {}) {
           byHash.set(h, id);
           fresh.push({ id, floats: b64(v instanceof Float32Array ? v : new Float32Array(v)) });
         }
-        ids.set(v, id);
+        if (!v.posed) ids.set(v, id);
       }
       current.draws.push([id, x, y, z, yaw, pitch, scale, roll]);
     }

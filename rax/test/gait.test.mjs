@@ -245,3 +245,16 @@ test('a neutral airborne tuck visibly draws both ankles up and forward and relea
     assert.ok(Math.abs(released.legs[i].ankle[1]-open.legs[i].ankle[1])<.01);
   }
 });
+
+// 🦒 The head stays on the neck however the trunk leans, rolls and turns and however much less the head does (gait.mjs headOnNeck): its NECK point is drawn on the trunk's.
+test('the head turns about the top of the neck, not the feet', async () => {
+  const { headOnNeck, turnedPoint, NECK } = await import('../gait.mjs');
+  for (const [lean, tilt, yaw, headYaw] of [[0.35, 0, 0.4, 0.4], [-0.2, 0.25, 2.1, 2.1], [0.5, -0.3, -1, -0.6], [3.0, 0.1, 0, 0]]) {
+    const at = [1.5, 0.2, -3], trunk = { yaw, lean, tilt }, head = { yaw: headYaw, lean: lean * 0.55, tilt: tilt * 0.6 };
+    const o = headOnNeck(...at, trunk, head);
+    const n = turnedPoint([0, NECK, 0], yaw, lean, tilt), h = turnedPoint([0, NECK, 0], headYaw, head.lean, head.tilt);
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(at[k] + n[k] - (o[k] + h[k])) < 1e-9, `neck apart at lean ${lean}`);
+    // (Turned about the feet as it was, the two would be a run's hand's breadth apart.)
+    if (lean === 0.35) assert.ok(Math.hypot(n[0] - h[0], n[1] - h[1], n[2] - h[2]) > 0.1);
+  }
+});

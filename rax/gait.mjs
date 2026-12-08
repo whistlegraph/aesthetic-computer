@@ -35,6 +35,19 @@ export const jointOf = (s, g, l1, l2, pole) => {
   return [[s[0] + n[0] * mid + (q[0] / ql) * out, s[1] + n[1] * mid + (q[1] / ql) * out, s[2] + n[2] * mid + (q[2] / ql) * out], [s[0] + n[0] * far, s[1] + n[1] * far, s[2] + n[2] * far]];
 };
 
+// 🧍 A point of a part drawn from where its body stands, turned as project.mjs draw turns a model: its roll, then its pitch, then its yaw.
+export const turnedPoint = ([x, y, z], yaw, pitch = 0, roll = 0) => {
+  const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const rx = x * cr - y * sr, ry = x * sr + y * cr, py = ry * cp - z * sp, pz = ry * sp + z * cp;
+  return [rx * cy + pz * sy, py, -rx * sy + pz * cy];
+};
+// 🦒 The neck (2026-12-08, @jeffrey: a gap at the neck close up): the head leans and rolls less than the trunk, and both are drawn turned about the feet, so the head was turned about the feet too and its foot left the top of the neck by a hand's breadth at a run's lean (0.62 m × the lean). The head turns about the neck instead: this is where to draw it (the place its own feet would be) so that its NECK point is on the trunk's. `trunk` and `head` are { yaw, lean, tilt }, as each is drawn.
+export const NECK = 1.36;
+export const headOnNeck = (x, y, z, trunk, head) => {
+  const n = turnedPoint([0, NECK, 0], trunk.yaw, trunk.lean, trunk.tilt), h = turnedPoint([0, NECK, 0], head.yaw, head.lean, head.tilt);
+  return [x + n[0] - h[0], y + n[1] - h[1], z + n[2] - h[2]];
+};
+
 // 🕺 A body's rig: what it is doing, read from where it is drawn each frame and kept from frame to frame (view.mjs keeps one a body).
 //   hips    the legs turn to the way it is going, not the way it looks: sideways under a strafe, and backwards they step back
 //   lean    the trunk leans into speeding up and into a run, back when it stops, and rolls into a turn or a strafe; each on a spring that overshoots a little and settles, so it sways
