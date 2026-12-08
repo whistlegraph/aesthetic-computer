@@ -26,6 +26,8 @@ function limiter(max, windowMs, now) {
 
 export const PAIR_LIMITS = {
   ttl: 120000,
+  // 📱 A code a phone has scanned lives this long from the scan, the time to sign in on hi.aesthetic.computer while the screen shows its code big (view.mjs). Then it goes, and the screen shows a new QR to scan (2026-12-07, @jeffrey: "a 180 second timeout … before it goes away and user has to retry"). It was the QR's own two minutes, counted from when the QR came up: a scan late in them left seconds to sign in.
+  scanned: 180000,
   live: 2, // codes a socket holds at once: the one shown and the one before it
   createPerSocket: [12, 600000],
   createPerIp: [40, 600000],
@@ -149,6 +151,7 @@ export function createPairing({ verify, handleOf = (a) => a?.handle || null, now
       if (!entry.device) {
         // Only one pending grant per screen, including across QR rotations.
         for (const [other, e] of codes) if (other !== code && e.socket === entry.socket) discard(other);
+        entry.until = Math.max(entry.until, now() + L.scanned);
         entry.controller = new AbortController();
         const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(Math.max(1, entry.until - now()))]);
         entry.device = (async () => {

@@ -55,6 +55,7 @@ for (const disconnect of [false, true]) {
     assert.equal(starts, 1);
     assert.equal(shown.length, 1);
     assert.deepEqual(Object.keys(shown[0]).sort(), ['address', 'code', 'number', 'ttl', 'userCode']);
+    assert.ok(shown[0].ttl > 170000 && shown[0].ttl <= 180000, 'a scanned code lives three minutes from the scan');
     assert.equal((await pairing.create(ws, 'screen', approve)).userCode, grant.user_code);
     assert.deepEqual(seated, []);
     if (disconnect) pairing.drop(ws);

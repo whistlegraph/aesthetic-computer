@@ -7793,7 +7793,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const metrics = joinPatchQr(matrix, unit);
         const caption = login ? (pair.address ? 'rax.ac/' + pair.address : pair.number) : 'rax.ac';
         const addressRow = login && pair.address ? '/' + pair.address : '';
-        const check = login && (pair.userCode || (pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null));
+        const check = login && !pair.userCode && ((pair.checking ? pair.number : null) || (pair.needsHandle ? 'claim @handle' : null)); // (a scanned code's letters are shown big in the middle, not here: `pair.userCode` below)
         const brand = (!login || pair.address) && joinBrand;
         const firstRowH = brand ? brand.h + 1 : 10;
         const checkRow = check && check !== caption && (!addressRow || check !== pair.address) ? check : null;
@@ -8393,6 +8393,50 @@ export async function createView(canvas, onSubmit, onRainHits) {
         drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: INK });
         drawSpans(pen, under, cx, top - 16 * unit, unit, { shadow: INK, tiny: true });
       }), W, H, false, see);
+    }
+    // 📱 A scanned code, big in the middle of the picture (2026-12-07, @jeffrey: "when these codes are entered / read by rax we have a larger overlay … that doesnt add onto the sub qr code label … but shows on screen large … with a 180 second timeout … before it goes away and user has to retry to pair there"). The phone's sign-in page (hi.aesthetic.computer/activate) opens with the same eight letters in its box, and these are what they are checked against from across the room. They were one more line in the small label under the QR. They stay as long as the room keeps the scan (pairing.mjs PAIR_LIMITS.scanned, three minutes), the time left counting down under them, and go with it: the QR comes back new, to scan again. In the QR's own frame and plate, so the two read as one thing.
+    if (showPair && pair.userCode && !(seatNotice && seatNotice.out < 1)) {
+      const { unit } = hud, pad = 10 * unit, day = paletteName === 'day';
+      const letters = pair.userCode.includes('-') ? pair.userCode : pair.userCode.slice(0, 4) + ' ' + pair.userCode.slice(4); // (two fours, as the eye takes them)
+      const secs = Math.max(0, Math.ceil((pair.until - performance.now()) / 1000));
+      const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
+      const plate = day ? [0xf6eeff, 0xf6eeff, 0xe6d9f8, 0xe6d9f8] : [0x2b1040, 0x2b1040, 0x170a24, 0x170a24];
+      const letterShadow = day ? 0xcdbbe6 : INK;
+      const title = [{ text: 'sign in code', color: day ? 0x9a6a00 : 0xffdb99 }];
+      const under = [{ text: 'same on your phone? tap continue   ', color: day ? 0x5a4a6e : THEME.dim }, { text: Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'), color: day ? 0x9a6a00 : 0xffd866 }];
+      const ink = smallWidth(letters), gaps = letters.length - 1, textW = Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit));
+      // (As big as a whole unit step lets it be: six times the HUD's own letters at most, within six tenths of the picture's width and half its height. A capital stands seven rows, the first a row over the pen's line.)
+      const k = Math.max(1, Math.min(6, Math.floor((W * 0.6) / ((ink + gaps / 2) * unit)), Math.floor((H * 0.5 - 37 * unit) / (7 * unit))));
+      const big = k * unit, track = Math.floor(k / 2) * unit, wide = ink * big + gaps * track; // (half a big pixel more between letters: a whole one ran them together)
+      const bigTop = 18 * unit, underTop = bigTop + 7 * big + 6 * unit;
+      const w = Math.ceil(Math.max(textW, wide) / unit) * unit + 2 * pad, h = underTop + 13 * unit;
+      const at = { x: Math.round((W - w) / 2 / unit) * unit, y: Math.max(hud.safeY, Math.round((H * 0.38 - h / 2) / unit) * unit), w, h }; // (over the middle, clear of a body standing there)
+      hudPack.claim('pair-code', at);
+      const left = at.x - W / 2, top = H / 2 - at.y, bottom = top - h, cx = left + w / 2;
+      projector.overlay(model(({ quad }) => {
+        const x0 = -left - unit, x1 = -(left + w) + unit, z = .000004;
+        quad([x1, bottom + unit, z], [x0, bottom + unit, z], [x0, top - unit, z], [x1, top - unit, z], plate);
+      }), W, H);
+      projector.overlay(model(({ rect: worldRect, text, small }) => {
+        const paint = flip(worldRect), pen = { rect: paint, text, small };
+        // (The frame of the QR: each side its own colour, no pixel at the corners, and the side's colour a pixel in at each.)
+        paint(left, bottom + unit, .000003, unit, h - 2 * unit, sideL);
+        paint(left + w - unit, bottom + unit, .000003, unit, h - 2 * unit, sideR);
+        paint(left + unit, bottom, .000003, w - 2 * unit, unit, sideUnder);
+        paint(left + unit, top - unit, .000003, w - 2 * unit, unit, sideOver);
+        for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]])
+          paint(left + unit + x * (w - 3 * unit), top - 2 * unit - y * (h - 3 * unit), .000001, unit, unit, x ? sideR : sideL);
+        drawSpans(pen, title, cx, top - 5 * unit, unit, { shadow: letterShadow });
+        // (The first four in the frame's mint, the last four in its pink, each over its shadow a pixel down and across, as the HUD's small letters are.)
+        let x = cx - wide / 2;
+        [...letters].forEach((ch, i) => {
+          const gw = smallWidth(ch) * big, color = i < letters.length / 2 ? sideL : sideR;
+          small(ch, x + gw / 2 + unit, top - bigTop - big - unit, .000002, big, letterShadow);
+          small(ch, x + gw / 2, top - bigTop - big, 0, big, color);
+          x += gw + big + track;
+        });
+        drawSpans(pen, under, cx, top - underTop, unit, { shadow: letterShadow, tiny: true });
+      }), W, H);
     }
     // Brief optical streak across the shooter's own view of the muzzle.
     if (muzzleGlint) {
