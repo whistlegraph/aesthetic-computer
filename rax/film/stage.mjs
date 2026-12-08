@@ -4,6 +4,7 @@
 // frame with titles and captions, and records it.
 import { pose } from './camera.mjs';
 import { glyphRows } from '../handle-font.mjs';
+import { paintOverlay } from './overlay.mjs';
 
 // AC's font_1 on a 2D canvas: 6 columns, 10 rows, one square per pixel.
 function write(ctx, string, cx, top, unit, color) {
@@ -111,8 +112,13 @@ export function stage({ canvas, world, travel, weather }) {
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, W, H);
       try { ctx.drawImage(canvas, (W - w) / 2, (H - h) / 2, w, h); } catch {}
-      const black = fadeNow(now);
-      if (black > 0) { ctx.fillStyle = `rgba(0,0,0,${black})`; ctx.fillRect(0, 0, W, H); }
+      // The fade, a title card and a caption (overlay.mjs), as this frame shows them: kept for the recorder too, so a bake lays the same words over the same frame.
+      if (card && (now - card.at) / 1000 >= card.seconds) card = null;
+      if (caption?.seconds && (now - caption.at) / 1000 >= caption.seconds) caption = null;
+      const over = { fade: fadeNow(now), caption: caption?.text || null,
+        card: card && { title: card.title, sub: card.sub, alpha: Math.max(0, Math.min(1, (now - card.at) / 250, (card.seconds * 1000 - (now - card.at)) / 250)) } };
+      globalThis.raxFilmOverlay = over;
+      paintOverlay((x, y, w, h, [r, g, b], a = 1) => { ctx.fillStyle = `rgba(${r},${g},${b},${a})`; ctx.fillRect(x, y, w, h); }, W, H, over);
       // The elevator's own readout while the camera rides: the floor passing now.
       const riding = world().ride;
       if (riding) {
@@ -126,29 +132,6 @@ export function stage({ canvas, world, travel, weather }) {
         shadowed(ctx, digits, W / 2, 14 * u, u * 6, run < 1 ? '#f4f1ea' : '#ff3296');
         if (counter.label) shadowed(ctx, run < 1 ? (counter.to > counter.from ? 'going up' : 'going down') : counter.label, W / 2, 80 * u, u * 2, '#c9cedb');
         if (t > counter.seconds + (counter.hold ?? 1.5)) counter = null;
-      }
-      // A title card: large words in the middle, a line under them.
-      if (card) {
-        const t = (now - card.at) / 1000, a = Math.min(1, t / 0.25, (card.seconds - t) / 0.25);
-        if (t >= card.seconds) card = null;
-        else {
-          ctx.globalAlpha = Math.max(0, a);
-          const size = Math.min(u * 8, Math.floor((W * 0.8) / (card.title.length * 6)));
-          shadowed(ctx, card.title, W / 2, H / 2 - size * 8, size, '#ff3296');
-          if (card.sub) shadowed(ctx, card.sub, W / 2, H / 2 + size * 5, u * 2, '#f4f1ea');
-          ctx.globalAlpha = 1;
-        }
-      }
-      // A caption: one line along the bottom.
-      if (caption) {
-        const t = (now - caption.at) / 1000;
-        if (caption.seconds && t >= caption.seconds) caption = null;
-        else {
-          const size = u * 2, width = (caption.text.length * 6 + 4) * size;
-          ctx.fillStyle = 'rgba(11,13,18,0.72)';
-          ctx.fillRect((W - width) / 2, H - 34 * u, width, 14 * size / 2 + 6 * u);
-          write(ctx, caption.text, W / 2, H - 30 * u, size, '#f4f1ea');
-        }
       }
     },
   };

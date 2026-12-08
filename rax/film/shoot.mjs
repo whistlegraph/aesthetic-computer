@@ -23,7 +23,7 @@ import { Actor } from './actor.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PAGE_MODULES = ['stage.mjs', 'camera.mjs'];
+const PAGE_MODULES = ['stage.mjs', 'camera.mjs', 'overlay.mjs'];
 
 // A film's own rax, with the routes the camera page needs.
 export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}) {
@@ -244,7 +244,7 @@ async function cameraPage(url, { size = [1280, 720], cache = null, record = null
   return browser;
 }
 
-export async function shoot(name, { open = false, chrome = false, cache = null, record = false, port = 8798, log = console.log } = {}) {
+export async function shoot(name, { open = false, chrome = false, cache = null, record = false, capture = null, port = 8798, log = console.log } = {}) {
   const film = (await import(`./films/${name}.mjs`)).default;
   const set = await studio(film, { port });
   set.take = `${film.name}-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`;
@@ -255,7 +255,8 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
     log(`camera page → ${url}`);
     // A window of its own, so the page is in front and drawing.
     if (open) spawn('open', ['-na', 'Google Chrome', '--args', '--new-window', url], { stdio: 'ignore', detached: true }).unref();
-    if (chrome) d.browser = await cameraPage(url, { size: film.size, hour: film.hour ?? null, cache, log, record: record ? join(set.out, `${set.take}.raxrec`) : null });
+    // (`capture`: the camera page smaller than the film, so a machine with no GPU draws it faster and records more frames a second; a bake draws them again at the film's size.)
+    if (chrome) d.browser = await cameraPage(url, { size: capture || film.size, hour: film.hour ?? null, cache, log, record: record ? join(set.out, `${set.take}.raxrec`) : null });
     // 🎞️ Record from the roll to the wrap, as the picture is.
     if (d.browser?.record) { const roll = d.roll; d.roll = async () => { await roll(); await d.browser.record.start(); }; }
     const end = Date.now() + 120000;
@@ -292,10 +293,11 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [name, ...flags] = process.argv.slice(2);
-  if (!name) { console.error('usage: shoot.mjs <film> [--open | --chrome [--cache dir] [--record]] [--port n]'); process.exit(2); }
+  if (!name) { console.error('usage: shoot.mjs <film> [--open | --chrome [--cache dir] [--record [--capture 480x270]]] [--port n]'); process.exit(2); }
+  const capture = flags.includes('--capture') ? flags[flags.indexOf('--capture') + 1].split('x').map(Number) : null;
   const port = flags.includes('--port') ? Number(flags[flags.indexOf('--port') + 1]) : 8798;
   const cache = flags.includes('--cache') ? resolve(flags[flags.indexOf('--cache') + 1]) : null;
-  shoot(name, { open: flags.includes('--open'), chrome: flags.includes('--chrome'), record: flags.includes('--record'), cache, port }).then(() => process.exit(0), (error) => {
+  shoot(name, { open: flags.includes('--open'), chrome: flags.includes('--chrome'), record: flags.includes('--record'), capture, cache, port }).then(() => process.exit(0), (error) => {
     console.error(`cut: ${error.message}`);
     process.exit(1);
   });

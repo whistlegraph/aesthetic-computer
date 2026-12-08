@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { CanvasScene } from './scene-canvas.mjs';
 import { Projector } from './project.mjs';
+import { paintOverlay, pixelRect } from './film/overlay.mjs';
 
 const rgb = (c) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
 
@@ -86,6 +87,7 @@ export async function bakeTake(take, { fps = 30, size = [1280, 720], out = take.
   try {
     for (let i = 0; i < order.length; i++) {
       render(frames[order[i]], mesh);
+      if (frames[order[i]].overlay) paintOverlay(pixelRect(canvas.pixels, width, height), width, height, frames[order[i]].overlay); // (🎬 the fade, card and caption the page laid over it: film/overlay.mjs)
       await new Promise((resolve, reject) => ff.stdin.write(canvas.pixels, (err) => (err ? reject(err) : resolve())));
       if (i % (fps * 2) === 0) log(`baking ${i + 1}/${order.length} (from recorded frame ${order[i] + 1}/${frames.length})`);
     }

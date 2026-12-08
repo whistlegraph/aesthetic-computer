@@ -39,6 +39,8 @@ export function installRecorder(send, { every = 1 } = {}) {
   const ids = new WeakMap(), byHash = new Map();
   let main = null, on = false, n = 0, current = null, models = 0, fresh = [];
   const close = () => {
+    // (🎬 What the film's page laid over this frame, film/overlay.mjs: the stage composes it after the world is drawn, so it is read as the frame closes.)
+    if (current && globalThis.raxFilmOverlay) current.overlay = globalThis.raxFilmOverlay;
     if (current && (n - 1) % every === 0) send({ ...current, fresh });
     current = null; fresh = [];
   };
