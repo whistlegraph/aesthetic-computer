@@ -282,7 +282,7 @@ Options go first, for example `\begin{actable}[colback=acsoftplum]{l|X|r}`. Firs
 
 ## Formats
 
-- **Presentation slides** carry one claim per page. After typesetting, try [slide-dressing](slides/slide-dressing.md) on a single rendered slide when an illustration can explain the claim.
+- **Presentation slides** carry one claim per page. After typesetting, try [slide-dressing](slides/slide-dressing.md) on one complete rendered page before applying a visual treatment across the deck.
 - **arXiv**: Two-column academic layout with AC custom fonts, syntax-highlighted code, development history, adoption metrics. For preprint submission and sharing.
 - **Dossier**: arXiv-format twocolumn but with a vignette cover, AI-generated colored-pencil illustration as hero, QR top-right pointing to permalink, structured `data/` folder with raw CSVs alongside the `.tex`. Posture is fact-surfacing, not argumentative.
 - **Cards**: Single-sheet index-card layout reformatted from arXiv source. Designed for printing, passing hand to hand, pinning on walls.
