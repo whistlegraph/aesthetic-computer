@@ -59,11 +59,26 @@ export function validateGame(value) {
       ? { type: f.type, text: f.text }
       : { type: f.type, base64: f.base64 };
   }
-  const entry = m.entry || "game.mjs";
+  // 🥊 `inside`: scripts that run inside the engine, after it, with its own
+  // names in scope (GAME-SPEC.md "Inside the engine"). It is how
+  // oskiewar.oskie carries the fight; a game with them may have no module of
+  // its own (`entry: null`), and then nothing is drawn over them.
+  let inside = [];
+  if (m.inside !== undefined) {
+    if (m.runtime === "ac-game-1") fail("ac-game-1 has no engine to run inside");
+    if (!Array.isArray(m.inside) || m.inside.length < 1 || m.inside.length > 8)
+      fail("inside lists 1–8 files");
+    for (const path of m.inside)
+      if (typeof path !== "string" || !/\.js$/.test(path) || !Object.hasOwn(files, path) || typeof files[path].text !== "string")
+        fail("inside names bundled .js files");
+    inside = [...m.inside];
+  }
+  const entry = m.entry === null && inside.length ? null : m.entry || "game.mjs";
   if (
-    !/\.m?js$/.test(entry) ||
-    !Object.hasOwn(files, entry) ||
-    typeof files[entry].text !== "string"
+    entry !== null &&
+    (!/\.m?js$/.test(entry) ||
+      !Object.hasOwn(files, entry) ||
+      typeof files[entry].text !== "string")
   )
     fail("missing JavaScript entry");
   return {
@@ -76,6 +91,7 @@ export function validateGame(value) {
       runtime: m.runtime || "oskiewar-1",
       ...(Number.isInteger(m.engine) ? { engine: m.engine } : {}),
       entry,
+      ...(inside.length ? { inside } : {}),
       author: typeof m.author === "string" ? m.author.slice(0, 60) : "",
       description:
         typeof m.description === "string" ? m.description.slice(0, 280) : "",

@@ -1507,10 +1507,37 @@ app.get("/oskie/engine/:file", (req, res) => {
     res.set("Cache-Control", "no-cache");
     return res.sendFile(join(PUBLIC, "papers.aesthetic.computer", "foundry", "fonts", req.params.file));
   }
-  if (!["oskiewar.js", "scene3d.mjs", "scene3d-webgl.mjs", "oskiewar-sfx.mjs"].includes(req.params.file))
+  // (oskiewar-engine.js is what an own game runs on; oskiewar-fight.js is oskiewar on it; oskiewar.js, the two joined, for older players)
+  if (!["oskiewar-engine.js", "oskiewar-fight.js", "oskiewar.js", "scene3d.mjs", "scene3d-webgl.mjs", "oskiewar-sfx.mjs"].includes(req.params.file))
     return res.sendStatus(404);
   res.set("Cache-Control", "no-cache");
   res.sendFile(join(__dirname, "..", "xbox", "live", req.params.file));
+});
+// 🥊 oskiewar as one .oskie file: the installed fight, to run inside the engine
+// (GAME-SPEC.md "Inside the engine"), with no module drawn over it. Built from
+// the installed game, so it is always the build oskiewar.com runs.
+let oskiewarCartridge = null;
+app.get("/oskie/examples/oskiewar.oskie", (req, res) => {
+  try {
+    const path = join(__dirname, "..", "xbox", "live", "oskiewar-fight.js");
+    const enginePath = join(__dirname, "..", "xbox", "live", "oskiewar-engine.js");
+    // (the engine's mtime too: a release stamps its buildVersion there)
+    const mtimeMs = statSync(path).mtimeMs + ":" + statSync(enginePath).mtimeMs;
+    if (oskiewarCartridge?.mtimeMs !== mtimeMs) {
+      const fight = readFileSync(path, "utf8");
+      const engine = readFileSync(enginePath, "utf8");
+      const build = Number(/\bconst buildVersion = (\d+);/.exec(engine + fight)?.[1]) || undefined;
+      oskiewarCartridge = { mtimeMs, body: JSON.stringify({ format: "ac.oskiewar.game", version: 1,
+        manifest: { slug: "oskiewar", title: "oskiewar", author: "@jeffrey", description: "The fighting game the engine was made for.",
+          mode: "overlay", runtime: "oskiewar-1", ...(build ? { engine: build } : {}), entry: null, inside: ["oskiewar-fight.js"] },
+        files: { "oskiewar-fight.js": { type: "text/javascript", text: fight } } }) };
+    }
+    res.set({ "Content-Type": "application/vnd.aesthetic.oskie+json", "Cache-Control": "no-cache",
+      "Content-Disposition": 'inline; filename="oskiewar.oskie"' });
+    res.send(oskiewarCartridge.body);
+  } catch (error) {
+    res.sendStatus(error?.code === "ENOENT" ? 404 : 500);
+  }
 });
 app.get(["/oskie", "/oskie/", "/oskie/:id"], (req, res, next) => {
   if (req.params.id && !/^[a-f0-9]{32}$/.test(req.params.id)) return next();

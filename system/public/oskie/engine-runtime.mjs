@@ -1,13 +1,21 @@
 // Host the original Oskiewar engine in an opaque frame. Its implementation
 // stays in the private product; this adapter only supplies the browser host.
-const engineFiles = ["oskiewar.js", "scene3d.mjs", "scene3d-webgl.mjs", "oskiewar-sfx.mjs", "ComicRelief-Regular.woff2"];
-let sources;
-export async function loadEngineSources() {
-  return sources ||= Promise.all(engineFiles.map(async name => {
-    const response = await fetch("/oskie/engine/" + name, {credentials: "omit"});
-    if (!response.ok) throw Error("Could not load Oskiewar engine: " + name);
-    return [name, await (name.endsWith(".woff2") ? response.arrayBuffer() : response.text())];
-  })).then(Object.fromEntries).catch(error => { sources = undefined; throw error; });
+// An own game runs on the engine alone (oskiewar-engine.js). An overlay runs on
+// oskiewar's fight too (oskiewar-fight.js), unless it carries its own code for
+// inside the engine (`inside`), as oskiewar.oskie carries the fight.
+const engineFiles = ["oskiewar-engine.js", "scene3d.mjs", "scene3d-webgl.mjs", "oskiewar-sfx.mjs", "ComicRelief-Regular.woff2"];
+export const FIGHT_FILE = "oskiewar-fight.js";
+export const engineFilesFor = (manifest = {}) =>
+  manifest.mode === "overlay" && !manifest.inside?.length ? [...engineFiles, FIGHT_FILE] : engineFiles;
+const loaded = new Map();
+export async function loadEngineSources(manifest) {
+  return Object.fromEntries(await Promise.all(engineFilesFor(manifest).map(async name => {
+    if (!loaded.has(name)) loaded.set(name, fetch("/oskie/engine/" + name, {credentials: "omit"}).then(response => {
+      if (!response.ok) throw Error("Could not load Oskiewar engine: " + name);
+      return name.endsWith(".woff2") ? response.arrayBuffer() : response.text();
+    }).catch(error => { loaded.delete(name); throw error; }));
+    return [name, await loaded.get(name)];
+  })));
 }
 
 export function engineBootstrap() {
@@ -92,7 +100,7 @@ export function engineBootstrap() {
         const url = URL.createObjectURL(new Blob([body], {type: /\.m?js$/.test(path) ? "text/javascript" : file.type}));
         urls.set(path, url); pending.delete(path); return url;
       };
-      const mod = await import(fileURL(game.manifest.entry));
+      const mod = game.manifest.entry ? await import(fileURL(game.manifest.entry)) : null; // (none: oskiewar.oskie is all inside the engine)
       const noOp = () => {};
       const buttons = ["A", "B", "X", "Y", "LeftShoulder", "RightShoulder", "LeftTrigger", "RightTrigger", "View", "Menu", "LeftStick", "RightStick", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
       const pad = (index = 0) => {
@@ -124,10 +132,12 @@ export function engineBootstrap() {
         triangle:(x,y,x2,y2,x3,y3,r,g,b)=>{ctx.fillStyle=rgb(r,g,b);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineTo(x3,y3);ctx.fill();},
         triangle3d:(...values)=>renderer.triangle3d(...values),
         postEffects:undefined,frame:undefined,write,systemWrite:write,comicWrite:write,gameView:()=>view,
-        downstreamGame:{manifest:game.manifest,files:game.files,mod,asset:fileURL},
+        downstreamGame:mod ? {manifest:game.manifest,files:game.files,mod,asset:fileURL} : null,
       };
-      // Compile trusted engine source as a module; no eval / unsafe-eval.
-      const engineURL = blob(`export default function(host) { let {${Object.keys(host).join(",")}} = host;\n${engineSources["oskiewar.js"]}\nreturn {boot, sim, paint, fault:()=>downstreamFault || (clientError ? "Engine stopped" : "")};\n}`);
+      // The engine, then what runs inside it: the game's own `inside` files, or
+      // for an overlay oskiewar's fight. Compiled as a module; no eval / unsafe-eval.
+      const inside = game.manifest.inside?.length ? game.manifest.inside.map(path => game.files[path].text) : [engineSources["oskiewar-fight.js"] ?? ""];
+      const engineURL = blob(`export default function(host) { let {${Object.keys(host).join(",")}} = host;\n${engineSources["oskiewar-engine.js"]}\n${inside.join("\n")}\nreturn {boot, sim, paint, fault:()=>downstreamFault || (clientError ? "Engine stopped" : "")};\n}`);
       const piece = (await import(engineURL)).default(host);
       piece.boot();
       if (piece.fault()) throw Error(piece.fault());

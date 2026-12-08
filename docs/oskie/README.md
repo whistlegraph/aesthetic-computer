@@ -50,6 +50,11 @@ Artur’s Island Crisis helped turn Oskiewar into a kit for making other games.
 His workflow combined Claude Code, playable builds and requests that shaped
 the engine.
 
+- **December 7:** The engine and Oskiewar become two files. A game that
+  owns the frame loads the engine alone, 0.68 MB instead of 1.9 MB, and
+  Oskiewar itself is now a `.oskie` file that runs inside the engine:
+  [play it](https://aesthetic.computer/oskie/?example=oskiewar), or enter
+  `oskie oskiewar` at the prompt.
 - **November 6:** Aesthetic.Computer adds Claude and ChatGPT connections, verified AC
   handles, private revisions and browser preview feedback. `.oskie` remains
   the portable format; the player hosts the original engine’s 3D camera, figures and objects.

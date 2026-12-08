@@ -730,7 +730,7 @@
         $("game").hidden = false;
         $("error").hidden = true;
         const starting = generation;
-        const engineSources = game.manifest.runtime === "oskiewar-1" ? await loadEngineSources() : undefined;
+        const engineSources = game.manifest.runtime === "oskiewar-1" ? await loadEngineSources(game.manifest) : undefined;
         if (starting !== generation) return;
         $("title").textContent = game.manifest.title;
         $("identity").textContent = game.manifest.author || "";
@@ -929,6 +929,7 @@
         }
         $("catalog-more").onclick = load; $("catalog-retry").onclick = load;
         if (collection === "examples") {
+          card({title: "oskiewar", author: "@jeffrey", description: "The fighting game the engine was made for, as one .oskie file.", example: "oskiewar", download: "/oskie/examples/oskiewar.oskie"});
           card({title: "Island Crisis", author: "Artur Matveichenkov", description: "A 3D rail shooter through a hallway, hangar and island.", example: "island-crisis", download: "/oskie/examples/island-crisis-engine-455.oskie"});
           card({title: "Monowheel garden", author: "Aesthetic.Computer", description: "Roll around the garden and collect glowing beacons.", example: "monowheel-garden"});
           $("catalog-status").textContent = tally();
@@ -937,7 +938,7 @@
       // 🕹️ A game by its name (`?game=letter-thief`, which is what the `oskie`
       // piece asks for): an example, or else the published game whose file is
       // `<name>.oskie`. Two published under one name: the first the catalog lists.
-      const EXAMPLES = ["island-crisis", "monowheel-garden"];
+      const EXAMPLES = ["oskiewar", "island-crisis", "monowheel-garden"];
       async function named(name) {
         const missing = "Game not found. Choose a game from the gallery.";
         if (/^[a-f0-9]{32}$/.test(name)) return name;
@@ -963,7 +964,12 @@
       }
       if (example !== null) {
         try {
-          if (example === "island-crisis") {
+          if (example === "oskiewar") {
+            // 🥊 oskiewar itself, as one .oskie file: the fight, run inside the engine (lith builds it from the installed game).
+            const response = await fetch("/oskie/examples/oskiewar.oskie", {cache: "no-store", credentials: "omit"});
+            if (!response.ok) throw Error("Could not load oskiewar.");
+            await play({bundle: await response.json(), revision: "example-oskiewar"});
+          } else if (example === "island-crisis") {
             const response = await fetch("/oskie/examples/island-crisis-engine-455.oskie");
             if (!response.ok) throw Error("Could not load Island Crisis.");
             await play({bundle: await response.json(), revision: "example-island-crisis"});
