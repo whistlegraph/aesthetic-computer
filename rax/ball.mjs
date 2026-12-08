@@ -92,10 +92,11 @@ function meet(origin, dir, max, boxes) {
 // edge and how far down (the ball rolls off the slab and falls there).
 export function createBall({ neighbours, boxes = () => [], bodies = () => [], below = () => null, start = BALL } = {}) {
   const ball = { room: start.room, x: start.x, y: BALL.r, z: start.z, vx: 0, vy: 0, vz: 0, crossings: 0 };
+  let kicked = false;
   const still = () => ball.y <= BALL.r + 0.001 && !ball.vx && !ball.vy && !ball.vz;
   // A body meets the ball as a wall that moves: the ball leaves with the
   // body's speed and half as much again, and a little of it goes up.
-  const kick = (p, dx, dz) => {
+  const kick = (p, dx, dz, intermediate = false) => {
     const bx = p.x + dx, bz = p.z + dz, feet = p.y - CFG.eyeHeight;
     if (ball.y - BALL.r > feet + 1.2 || ball.y + BALL.r < feet) return;
     let nx = ball.x - bx, nz = ball.z - bz;
@@ -104,22 +105,38 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
     const pace = Math.hypot(p.vx || 0, p.vz || 0);
     if (d < 1e-4) { nx = pace ? p.vx / pace : 1; nz = pace ? p.vz / pace : 0; } else { nx /= d; nz /= d; }
     const closing = ((p.vx || 0) - ball.vx) * nx + ((p.vz || 0) - ball.vz) * nz;
+    if (intermediate && closing <= 0) return;
     ball.x = bx + nx * REACH;
     ball.z = bz + nz * REACH;
     if (closing <= 0) return;
     ball.vx += nx * closing * KICK;
     ball.vz += nz * closing * KICK;
     ball.vy = Math.max(ball.vy, Math.min(6, closing * LOFT));
+    kicked = true;
+    return true;
+  };
+  const contact = (p, dx, dz) => {
+    // One impulse per runner and ball per world tick. Check only positions
+    // the server simulated, so teleporting across a ball cannot kick it.
+    if (p.kickSteps) {
+      for (let i = 0; i < p.kickSteps.length - 1; i++) {
+        const step = p.kickSteps[i];
+        if (step.life === p.life && kick(step, dx, dz, true)) return;
+      }
+    }
+    kick(p, dx, dz);
   };
   return {
     ball,
     still,
+    get kicked() { return kicked; },
     // One tick of the world's clock. True when the ball is somewhere new.
     step() {
+      kicked = false;
       const near = neighbours(ball.room) || {};
-      for (const p of bodies(ball.room)) kick(p, 0, 0);
+      for (const p of bodies(ball.room)) contact(p, 0, 0);
       for (const [side, axis, sign] of SIDES)
-        if (near[side]) for (const p of bodies(near[side])) kick(p, axis === 'x' ? sign * SPAN : 0, axis === 'z' ? sign * SPAN : 0);
+        if (near[side]) for (const p of bodies(near[side])) contact(p, axis === 'x' ? sign * SPAN : 0, axis === 'z' ? sign * SPAN : 0);
       // 🛗 In the car while it runs: the door is shut on it too, and it is
       // somewhere new every tick though it lies still on the car's floor.
       const riding = ball.ride;
@@ -183,6 +200,23 @@ export function carry(ball, span, seconds) {
 }
 // How far the car a ball rides in still is from its floor (0 when it is not riding).
 export const liftOf = (ball) => (ball.ride ? ball.ride.span * (1 - rideEase(ball.ride.ran / ball.ride.ticks)) : 0);
+
+// Both transports carry the world's tick. A later reliable sample can arrive
+// well after an earlier datagram; keep the elapsed simulation time between them.
+export class BallClock {
+  tick = -1;
+  at = 0;
+
+  sample(tick, now) {
+    if (!Number.isSafeInteger(tick)) return now; // older ordered-only server
+    if (tick <= this.tick) return null;
+    const elapsed = (tick - this.tick) * DT * 1000;
+    // Allow the clock to drift back toward arrival time, and bound extrapolation.
+    this.at = this.tick < 0 ? now : Math.min(now, Math.max(now - 200, this.at + elapsed * 1.01));
+    this.tick = tick;
+    return this.at;
+  }
+}
 
 // The ball a moment after it was last heard of (the page, between words
 // from the server): on its way, falling, never under the ground. `g` is the

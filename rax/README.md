@@ -187,7 +187,7 @@ victim, claim a hit, supply a position or choose their simulation delta.
 | Arrivals and departures | Never move or stop anyone already in the room; the score clears when one player is left |
 | Between rooms | The body keeps walking by its own commands; the next room runs them when it seats it |
 | Stalls | Prediction runs `HORIZON` commands ahead of the last acknowledgement, then waits |
-| Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input and local-player reconciliation. |
+| Transport | Ordered WebSocket for the full game stream. Optional unordered WebRTC/UDP for movement input, local-player reconciliation, and confirmed ball kicks and stops. Ball updates carry a world tick so late copies cannot rewind playback. |
 
 ### Local first
 

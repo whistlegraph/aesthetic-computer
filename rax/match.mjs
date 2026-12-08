@@ -396,6 +396,16 @@ export class Match {
     Object.assign(out, rest, { x: out.home.x, y: (out.shelf || 0) - 1, z: out.home.z, rackAt: this.tick + wait, awayUntil: wait ? this.tick + wait : 0, ammo: clipOf(out) });
   }
 
+  ballBodies() {
+    return this.seats.filter(s => s?.player.alive).map(s => {
+      const p = s.player, steps = s.ballSteps;
+      const end = steps?.at(-1);
+      // A room change or a respawn can replace the body between the two clocks.
+      if (!end || end.life !== p.life || end.x !== p.x || end.y !== p.y || end.z !== p.z) return p;
+      return { ...p, kickSteps: steps };
+    });
+  }
+
   held(seat) {
     for (const it of this.items.values()) if (it.holder === seat) return it;
     return null;
@@ -1680,6 +1690,9 @@ export class Match {
       }
       p.cooldown = Math.max(0, p.cooldown - 1);
       let fire = false;
+      // The football runs once per world tick. Keep the actual foot positions
+      // when the movement budget replays several commands before it can look.
+      s.ballSteps = commands.length > 1 ? [] : null;
       for (const c of commands) {
         if (c) {
           s.ack = c.seq;
@@ -1795,6 +1808,8 @@ export class Match {
           if (point) this.addChalk(p.seat, point, stick?.kind === 'chalk' ? stick : null);
           this.chalking[p.seat] = !!point;
         }
+        if (s.ballSteps && p.alive)
+          s.ballSteps.push({ x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, life: p.life });
         fire ||= !!c?.fire;
       }
       s.player = p;

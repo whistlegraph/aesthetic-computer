@@ -91,7 +91,7 @@ import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock towe
 import { DIVE_ROOM } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
-import { ballAt, DISPENSER_WALL } from './ball.mjs';
+import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
 const rounds = new Rounds(); // 🔫 Rounds in flight, flown on between snapshots and fired at once (rounds.mjs).
@@ -2788,8 +2788,20 @@ function connect(adopt = null) {
   movement?.close();
   movementEpoch = 0;
   predictionTick = -1;
+  let ballClock = new BallClock();
+  function receiveBalls(data) {
+    const at = ballClock.sample(data.tick, simulationTime(performance.now()));
+    if (at === null) return;
+    balls = data.type === 'balls-away' ? [] : [data, ...(data.others || [])].map(b => ({ ...b, at }));
+  }
   let requestedMovement = false;
   const lane = movement = movementChannel(socket, state => {
+    if (state.ball) {
+      if (socket === ws && socket.readyState === WebSocket.OPEN && state.epoch === movementEpoch &&
+          state.room === room && state.ball.type === 'ball' && Number.isSafeInteger(state.ball.tick))
+        receiveBalls(state.ball);
+      return false; // the movement diagnostic counts player corrections
+    }
     if (socket !== ws || socket.readyState !== WebSocket.OPEN || !player || !snapshot || held || passage ||
         seat < 0 || state.epoch !== movementEpoch || state.phase !== snapshot.phase ||
         state.players?.[seat]?.life !== player.life || !Number.isSafeInteger(state.acks?.[seat]) ||
@@ -2817,6 +2829,7 @@ function connect(adopt = null) {
     if (data.type === 'movement-offer') { void lane.offer(data.sdp); return; }
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
       movementEpoch = data.movementEpoch || 0;
+      ballClock = new BallClock();
       predictionTick = -1;
       prediction = null;
       if (!requestedMovement && movementEpoch && data.seat >= 0 && typeof RTCPeerConnection === 'function') {
@@ -2945,10 +2958,8 @@ function connect(adopt = null) {
         else if (account) send({ type: 'account-none' }); // Nobody after all: seat the guest now.
       })();
     }
-    if (data.type === 'balls-away') { balls = []; return; }
-    if (data.type === 'ball') {
-      const at = simulationTime(performance.now());
-      balls = [data, ...(data.others || [])].map(b => ({ ...b, at }));
+    if (data.type === 'ball' || data.type === 'balls-away') {
+      receiveBalls(data);
       return;
     }
     // 👥 Someone else's hand on a kiosk: its piece hears their pointer, numbered by their seat.

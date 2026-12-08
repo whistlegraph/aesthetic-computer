@@ -146,7 +146,8 @@ async function player() {
     count = 0,
     lastTick = -1,
     newest = -1,
-    stale = 0;
+    stale = 0,
+    longestFreshGap = null;
   const orderedPackets = new Map(),
     udpPackets = new Map();
   const latestAt = {},
@@ -174,6 +175,11 @@ async function player() {
         count++;
       }
       if (p.tick > newest) {
+        if (newest >= 0) {
+          const ms = Math.round(now - latestAt.either);
+          if (!longestFreshGap || ms > longestFreshGap.ms)
+            longestFreshGap = { ms, fromTick: newest, toTick: p.tick, via: fast ? 'udp' : 'ordered' };
+        }
         newest = p.tick;
         record('either', now);
       } else if (fast && p.tick < newest) stale++;
@@ -192,7 +198,7 @@ async function player() {
     const c = command(seq, seat);
     backup.push(c);
     // Stall both uplinks for seat zero for 400 ms, then deliver its ordered backlog.
-    if (seat === 0 && seq >= 46 && seq < 70) continue;
+    if (seat === 0 && seq >= 2 && seq < 26) continue; // includes first contact with the ball
     while (backup.length) lane.ordered({ t: 'backup', commands: backup.splice(0, 12) });
     // Drop every seventh UDP copy and delay every fifth.
     if (seq % 7) {
@@ -213,6 +219,7 @@ async function player() {
     count,
     udpCount: udpPackets.size,
     staleUdp: stale,
+    longestFreshGap,
     gapMs: Object.fromEntries(Object.entries(gaps).map(([k, v]) => [k, gapStats(v)])),
   };
   lane.ordered({ t: 'verified', ...report });
@@ -240,7 +247,7 @@ async function authority() {
   const ball = createBall({
     start: { room: 'probe', x: 0.9, z: -4 },
     neighbours: () => ({}),
-    bodies: () => m.seats.filter(Boolean).map((s) => s.player),
+    bodies: () => m.ballBodies(),
   });
   const seats = guns.map(() => ({
     input: new MovementInput(),
@@ -277,6 +284,7 @@ async function authority() {
   let count = 0,
     crossed = false,
     maxBallSpeed = 0,
+    firstKickAck = null,
     thrown = 0,
     concurrent = false,
     movingRounds = false;
@@ -289,6 +297,7 @@ async function authority() {
     await sleep(Math.max(0, start + (frame * 1000) / 60 - Date.now()));
     m.step();
     ball.step();
+    if (ball.kicked && firstKickAck === null) firstKickAck = m.seats[0].ack;
     for (const e of m.events.filter((e) => e.tick === m.tick)) {
       if (e.type === 'shot') {
         seats[e.seat].shots.push(m.tick);
@@ -351,6 +360,7 @@ async function authority() {
       concurrent,
       movingRounds,
       maxBallSpeed,
+      firstKickAck,
       thrown,
       udpReceived: seats.map((s) => s.udp),
       udpAdvanced: seats.map((s) => s.early),
@@ -365,6 +375,7 @@ async function authority() {
     assert.ok(shots[i].every((at, n) => !n || at - shots[i][n-1] >= shotInterval), 'SMG fire rate');
     assert.equal(AUTO_CLIP - m.items.get(guns[i].id).ammo, shots[i].length);
   }
+  assert.ok(firstKickAck >= 2, 'contact was recovered after the uplink stall');
   assert.equal(thrown, 2);
   assert.ok(strafingFire.every((n) => n > 0));
 }

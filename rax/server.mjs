@@ -2973,7 +2973,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   const dispenser = createDispenser({
     neighbours: (key) => neighboursOf(key),
     boxes: (key) => [...wallsFor(key), ...objectBoxes(store.objects(key).filter((o) => !o.item), Date.now() / 1000)],
-    bodies: (key) => keptAt(key) ? farBodies(key) : (rooms.get(key)?.match.seats || []).filter((s) => s?.player?.alive).map((s) => s.player), // (🌐 a block kept elsewhere: who stands there, as the link says)
+    bodies: (key) => keptAt(key) ? farBodies(key) : (rooms.get(key)?.match.ballBodies() || []), // (🌐 a block kept elsewhere: who stands there, as the link says)
     below: (key) => { const floor = tower.tower.forRoom(key); return floor ? { room: GROUND, dy: altitude(floor.number) } : key === ROOF && tower.tower.top ? { room: GROUND, dy: roofOf(tower.tower.top) } : null; },
   });
   const ball = dispenser.balls[0]; // first ball for readers of the original map format
@@ -3005,7 +3005,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (i) dispenser.balls.push(sim);
     }
   } catch {} // none kept yet: it starts in the courtyard
-  let ballTick = 0;
+  let ballTick = 0, ballSequence = 0;
   // ✈️ What was in the air in a room that emptied, or when the server last
   // stopped (match.mjs flight): taken up when the room is next made.
   const flightFile = stateDir && resolve(stateDir, 'flight.json');
@@ -3028,10 +3028,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   };
   const seeingBalls = new WeakSet();
   const tellBall = (moved) => {
-    if (ballRolling && !moved) keepBall(); // come to rest
+    const stopped = ballRolling && !moved;
+    const tick = ++ballSequence;
+    if (stopped) keepBall(); // come to rest
     else if (moved && Date.now() - ballKeptAt > 5000) keepBall();
     ballRolling = moved;
-    if (!moved && ++ballTick % 30) return; // at rest: twice a second, for whoever just came
+    if (!moved && ++ballTick % 30 && !stopped) return; // at rest: twice a second, for whoever just came
     const positions = satellite
       ? (Date.now() - farBallsHeard.at < 1500 ? farBallsHeard.balls : []).map((b, id) => ({ b, id: b.id ?? id, at: cellOf(b.room) }))
       : dispenser.balls.map(({ ball: b }, id) => ({ b, id, at: cellOf(b.room) }));
@@ -3040,25 +3042,35 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const here = cellOf(key);
       if (!here || !room.clients.size) continue;
       const visible = [];
+      let kicked = false;
       for (const { b, id, at } of positions) {
         if (!at || overlaid(at, here)) continue;
         const bi = wrap(at.i - here.i), bj = wrap(at.j - here.j);
         if (Math.abs(bi) > 2 || Math.abs(bj) > 2) continue;
         // `g`: the ground it lies on, here (another floor's, or the car's while it runs: `lift` is the car's share).
+        if (!satellite && dispenser.balls[id]?.kicked) kicked = true;
         const lift = liftOf(b), g = at.h - here.h + lift;
         visible.push({ id, x: r(b.x + bi * SPAN), y: r(b.y + g), z: r(b.z + bj * SPAN),
           vx: r(b.vx), vy: r(b.vy), vz: r(b.vz), ...(g ? { g: r(g) } : {}), ...(b.ride ? { lift: r(lift) } : {}) });
       }
       room.tapeBalls = visible;
       if (!visible.length) {
-        if (seeingBalls.delete(room)) for (const ws of room.clients.keys()) send(ws, { type: 'balls-away' });
+        if (seeingBalls.delete(room)) for (const ws of room.clients.keys()) send(ws, { type: 'balls-away', tick });
         continue;
       }
       seeingBalls.add(room);
       // Older clients draw the first ball. New clients draw all visible slots.
       const [first, ...others] = visible;
-      const word = JSON.stringify({ type: 'ball', ...first, ...(others.length ? { others } : {}) });
-      for (const ws of room.clients.keys()) sendText(ws, word);
+      const state = { type: 'ball', tick, ...first, ...(others.length ? { others } : {}) };
+      const word = JSON.stringify(state);
+      const early = (kicked || stopped) && tick - (room.lastFastBall ?? -Infinity) >= 3;
+      if (early) room.lastFastBall = tick;
+      for (const ws of room.clients.keys()) {
+        sendText(ws, word);
+        if (!early || !ws.movementPeer?.ready()) continue;
+        const packet = JSON.stringify({ ball: state, epoch: ws.movementEpoch, room: key });
+        if (Buffer.byteLength(packet) <= 1200) ws.movementPeer.send(packet);
+      }
     }
   };
   // 🧟 The horde walks the whole lap on the world's clock (horde.mjs); a block kept on another host is a wall to it.

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
-import { createBall, createDispenser, MAX_BALLS, BALL, ballAt, carry, liftOf } from '../ball.mjs';
+import { createBall, createDispenser, MAX_BALLS, BALL, BallClock, ballAt, carry, liftOf } from '../ball.mjs';
 import { Actor } from '../film/actor.mjs';
 import { CAR, CAR_Z, altitude } from '../elevator.mjs';
 import { createRaxServer } from '../server.mjs';
@@ -77,6 +77,54 @@ test('a runner kicks it ahead of them, and one standing in the next block stops 
   for (let i = 0; i < 240; i++) step();
   // The keeper stands at world x 8.4: the ball met them from a's side of the seam.
   assert.ok(world(ball) < 8.4 - 0.4, `turned back by a body in the next room (${world(ball)})`);
+});
+
+test('a 400 ms input burst kicks a ball on the same step of the run as steady delivery', () => {
+  function run(late) {
+    const match = new Match(), seat = match.join(), runner = match.seats[seat];
+    Object.assign(runner.player, { x: 0, z: -2, yaw: 0 });
+    const sim = createBall({ start: {room: 'a', x: 0, z: 0}, neighbours: () => ({}),
+      bodies: () => match.ballBodies() });
+    const pending = [];
+    let first = null;
+    for (let seq = 1; seq <= 40; seq++) {
+      pending.push({ seq, fwd: seq <= 30 ? 1 : 0, right: 0, yaw: 0, pitch: 0, buttons: 0 });
+      if (!late || seq < 7 || seq >= 31)
+        while (pending.length) match.input(seat, pending.splice(0, 12));
+      match.step();
+      sim.step();
+      if (!first && sim.ball.vz) first = { tick: seq, speed: sim.ball.vz, z: sim.ball.z };
+    }
+    assert.equal(runner.ack, 40);
+    return first;
+  }
+  const steady = run(false), delayed = run(true);
+  assert.ok(steady && delayed, 'both deliveries kick the ball');
+  assert.equal(delayed.tick, 31, 'first tick after the connection recovers');
+  assert.deepEqual([delayed.speed, delayed.z], [steady.speed, steady.z]);
+});
+
+test('a kick datagram survives late ordered updates without restarting the ball clock', () => {
+  const clock = new BallClock();
+  assert.equal(clock.sample(60, 1000), 1000);
+  assert.equal(clock.sample(59, 1198), null);
+  assert.equal(clock.sample(60, 1200), null);
+  const t = clock.sample(61, 1217);
+  assert.ok(t >= 1016 && t < 1018, 'one world tick after the kick, despite the ordered delay');
+  assert.ok(clock.sample(62, 2000) >= 1800, 'a long stall bounds the extrapolation');
+  assert.equal(new BallClock().sample(undefined, 43), 43, 'previous protocol');
+});
+
+test('replay contacts honor floor, life, and a gap between two simulated positions', () => {
+  const foot = { x: 0, z: 0, vx: 0, vz: 9, y: CFG.eyeHeight, life: 1 };
+  const end = { ...foot, z: 2 };
+  for (const earlier of [{...foot, z:-2}, {...foot, z:-0.2, life:0}, {...foot, z:-0.2, y:6}]) {
+    const sim = createBall({ start: { room:'a', x:0, z:0 }, neighbours: () => ({}),
+      bodies: () => [{ ...end, kickSteps: [earlier, end] }] });
+    sim.step();
+    assert.equal(sim.kicked, false);
+    assert.equal(sim.ball.vz, 0);
+  }
 });
 
 test('between words from the server the page carries the ball on', () => {
