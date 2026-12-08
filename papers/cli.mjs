@@ -116,6 +116,11 @@ const PAPER_MAP = {
     siteName: "oskie-unreal-26-arxiv",
     title: "Oskie Files in Unreal Engine",
   },
+  "oskie-rax-2026-12": {
+    base: "oskie-rax",
+    siteName: "oskie-and-rax-26-report",
+    title: "oskie and rax, after the split",
+  },
   "arxiv-harness-factory": {
     base: "harness-factory",
     siteName: "pick-the-type-first-26-arxiv",
@@ -612,6 +617,7 @@ const CATEGORIES = [
       "arxiv-notepat",
       "arxiv-oskiewar",
       "arxiv-oskie-unreal",
+      "oskie-rax-2026-12",
       "arxiv-relay-rollback",
       "arxiv-oskiewar-store",
       "arxiv-oskiewar-reels",

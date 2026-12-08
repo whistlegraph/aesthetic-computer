@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "paper": "oskie and rax, after the split",
+  "pdf": "oskie-rax.pdf",
+  "expectedFigures": 0,
+  "expectedDiagrams": 1,
+  "visualInference": true,
+  "pdfSha256": "2faababb592803a195f211e9a109d1c126ea67699b16ec78fe7fae3530c3b116",
+  "reviewedAt": "2026-12-08T01:10:00Z",
+  "reviewer": {
+    "kind": "visual-inference",
+    "agent": "Claude"
+  },
+  "brand": {
+    "canonicalName": "Aesthetic.Computer",
+    "dotColor": "#B44887",
+    "design": "pass",
+    "checks": {
+      "period": "pass",
+      "dotColor": "pass"
+    },
+    "notes": "Inspected at 900 dpi: the kicker's AESTHETIC.COMPUTER (Latin Modern Mono, set through \\acdot) and the papers card's Aesthetic.Computer (YWFT) both carry the period in #B44887."
+  },
+  "figures": [],
+  "diagrams": [
+    {
+      "id": "what-each-game-loads",
+      "page": 1,
+      "crop": [
+        0.06,
+        0.535,
+        0.42,
+        0.155
+      ],
+      "design": "pass",
+      "checks": {
+        "tangents": "pass",
+        "type": "pass",
+        "balance": "pass",
+        "spaceUse": "pass",
+        "hierarchy": "pass",
+        "edgeRouting": "pass"
+      },
+      "notes": "Two file boxes head two dot columns, purple for the engine and pink for the fight; four rows name what each kind of game loads, and the one hollow dot carries the point (a game that owns the frame leaves the fight behind). Labels clear the dots; rules stop inside the column; caption sits directly beneath and names both files."
+    }
+  ],
+  "notes": "One US Letter page in the broadside recipe: masthead with papers card top right, @jeffrey light chip and three site marks; two balanced columns (left ends within a line of the right); house table at 7.5 pt ragged; source-bundle tail on page 1. Facts checked against the vault (wc of engine and fight), rax/README.md (60 Hz snapshots, ~laklok, the shared scene contract, block font and object Lisp, no copied private code) and rax/skateboard.mjs. Inspected at 150 dpi full page and 600 to 900 dpi crops."
+}

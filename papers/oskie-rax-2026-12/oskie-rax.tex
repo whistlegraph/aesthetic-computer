@@ -1,0 +1,159 @@
+% !TEX program = xelatex
+% oskie and rax, after the split — a one pager. What shipped on 2026-12-07,
+% what each surface offers now, and where the two meet.
+% Built from the git record of the core repo and the private vault, and from
+% rax/README.md, rax/partitions.mjs, rax/schemes.mjs, xbox/GAME-SPEC.md and
+% system/public/oskie/. Layout follows the broadside recipe
+% (papers/new-urls-fall-2026/) on a letter sheet, with the badges of 2026-12-07.
+\documentclass[10pt]{article}
+\usepackage[letterpaper,top=0.5in,bottom=0.45in,left=0.55in,right=0.55in]{geometry}
+\usepackage{fontspec}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{ragged2e}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,urlcolor=acblue,linkcolor=acdark,pdftitle={oskie and rax, after the split},pdfauthor={@jeffrey}}
+
+% Latin Modern by OTF filename: xelatex on macOS cannot resolve the family by
+% name and silently falls back to nullfont (papers/SCORE.md, cards lane).
+\setmainfont{lmsans10-regular.otf}[
+  BoldFont=lmsans10-bold.otf,
+  ItalicFont=lmsans10-oblique.otf,
+  BoldItalicFont=lmsans10-boldoblique.otf,
+]
+\setmonofont{lmmonolt10-regular.otf}[Scale=0.92,
+  BoldFont=lmmonolt10-bold.otf,
+  ItalicFont=lmmonolt10-oblique.otf,
+]
+% The YWFT display face: masthead only. Its punctuation is broken, so every
+% dash, dot or slash inside a display string comes from the main font.
+\newfontfamily\acbold{ywft-processing-bold}[Path=../../system/public/type/webfonts/,Extension=.ttf]
+\newcommand{\spaced}[1]{{\addfontfeature{LetterSpace=8}#1}}
+\newcommand{\dsep}{{\normalfont\;\textperiodcentered\;}}
+
+\definecolor{acpink}{HTML}{B44887}
+\definecolor{acpurple}{HTML}{7850B4}
+\definecolor{acblue}{HTML}{1559A6}
+\definecolor{acdark}{HTML}{312B38}
+\definecolor{acgray}{HTML}{66636A}
+\definecolor{acpale}{HTML}{F4F1F5}
+\definecolor{acrule}{HTML}{DCD6DF}
+\definecolor{acgreen}{HTML}{2D7650}
+\definecolor{acorange}{HTML}{A85D24}
+\newcommand{\acdot}{{\color{acpink}.}}
+\newcommand{\ac}{Aesthetic{\acdot}Computer}
+
+\makeatletter\def\input@path{{../}}\makeatother
+\usepackage{ac-paper-table}
+\usepackage{ac-paper-badges}
+\usepackage{ac-source-bundle}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\hyphenpenalty=10000\exhyphenpenalty=10000
+
+% ── the vocabulary of the sheet ─────────────────────────────────────────
+\newcommand{\hd}[1]{\par\vspace{0.15em}{\color{acdark}\rule{\linewidth}{1.4pt}}\par\vspace{0.28em}%
+  {\ttfamily\fontsize{8pt}{9.4pt}\selectfont\color{acpink}\spaced{#1}\par}\vspace{0.3em}}
+% \shipped{what}{commit}{pill}{body}
+\newcommand{\shipped}[4]{%
+  \par\nointerlineskip{\color{acrule}\hrule height 0.5pt}\vspace{0.34em}%
+  {\fontsize{8.8pt}{10.4pt}\selectfont{\bfseries\color{acdark}#1}\hfill{\ttfamily\fontsize{7pt}{8pt}\selectfont\color{acgray}#2}\ #3}\par\vspace{0.14em}%
+  {\fontsize{8.4pt}{10.2pt}\selectfont\color{acdark}\RaggedRight#4\par}\vspace{0.4em}}
+\newcommand{\tx}[1]{{\ttfamily\fontsize{7.9pt}{9pt}\selectfont #1}}
+\newcommand{\bodytext}{\fontsize{8.4pt}{10.2pt}\selectfont\color{acdark}\RaggedRight}
+\newcommand{\figcap}[1]{\par\vspace{0.25em}{\fontsize{7.4pt}{8.8pt}\selectfont\color{acgray}\RaggedRight#1\par}}
+
+\begin{document}
+
+% ═══════════════════════════════════════ masthead
+\paperspromocorner
+{\ttfamily\fontsize{7.8pt}{9.4pt}\selectfont\color{acpink}\spaced{ONE PAGER\dsep AESTHETIC\acdot COMPUTER\dsep DECEMBER 7, 2026}\par}
+\vspace{0.25em}
+{\acbold\fontsize{30pt}{30pt}\selectfont\color{acdark}oskie and rax\ \ {\color{acpink}after the split}\par}
+\vspace{0.4em}
+\begin{minipage}[t]{0.74\linewidth}\vspace{0pt}
+{\fontsize{10.2pt}{12.4pt}\selectfont\color{acpurple}\RaggedRight
+In one night oskiewar became an engine and a fight, the fighting game became a \tx{.oskie} file of its own, and a screen learned to sign in from a phone. This sheet records what shipped, what each surface offers now, and where oskie and rax meet.\par}
+\vspace{0.4em}
+{\fontsize{8pt}{9.6pt}\selectfont\color{acgray}\jeffrey{}\ \textperiodcentered\ \site{aesthetic.computer}\ \ \site{rax.ac}\ \ \site{oskiewar.com}\ \textperiodcentered\ compiled from the git record\par}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.22\linewidth}\vspace{0.6em}
+\renewcommand{\arraystretch}{0.9}
+\begin{tabular}{@{}r@{\hspace{0.6em}}r@{}}
+{\bfseries\fontsize{19pt}{19pt}\selectfont\color{acdark}0.68} & {\bfseries\fontsize{19pt}{19pt}\selectfont\color{acpink}464}\\
+{\ttfamily\fontsize{5.8pt}{7pt}\selectfont\color{acgray}MB OF ENGINE} & {\ttfamily\fontsize{5.8pt}{7pt}\selectfont\color{acgray}OSKIEWAR BUILD}
+\end{tabular}
+\end{minipage}\par
+\vspace{0.35em}
+{\color{acdark}\rule{\linewidth}{2.6pt}}\par
+\vspace{0.1em}
+
+% ═══════════════════════════════════════ two columns
+\begin{minipage}[t]{0.485\linewidth}\vspace{0pt}
+\hd{WHAT SHIPPED}
+\shipped{rax: the pavilion}{63383fde1c}{\aclive}{A white disc at z $-32$ holds the mirror and is reached with the wings. \textit{origin tramp} is printed on the bowl's cloth, and its spring rides longer.}
+\shipped{oskiewar in two files}{vault d1ad62b1}{\aclive}{\tx{oskiewar-engine.js}, 12,311 lines and 0.68 MB, is the platform: input, the frame, text, sound, the deterministic sim, the camera, the 3D world, objects and figures. \tx{oskiewar-fight.js}, 24,337 lines and 1.23 MB, is the fighting game. \tx{oskiewar.js} is now their join; oskiewar.com and the native shells load it unchanged, and the release stamps the build into the engine.}
+\shipped{oskiewar as a .oskie}{b9af31bedb}{\acnew}{A game may carry \tx{inside} code that runs within the engine, with \mbox{\tx{entry:\,null}}. lith builds \tx{oskiewar.oskie} from the installed fight, so \tx{oskie oskiewar} at the prompt plays the build oskiewar.com runs. A game that owns the frame downloads the engine alone.}
+\shipped{a screen that signs in}{0fa9b20400}{\acnew}{A QR over the game signs a screen in from a phone through \tx{/api/device-pair}. The game receives the handle and its colours; the token stays on the page. The label lies over the game, the canvas draws the screen's own pixels up to about 2560\,$\times$\,1600, and a second pad seats player two.}
+
+\par\vspace{0.2em}\noindent
+\begin{tikzpicture}[font=\fontsize{7pt}{8.2pt}\selectfont,
+  file/.style={draw, line width=0.6pt, rounded corners=2.5pt, inner xsep=2pt, inner ysep=2.2pt, text=acdark, text width=0.56in, align=center},
+  row/.style={anchor=west, inner sep=0pt, text=acdark},
+  on/.style={circle, inner sep=0pt, minimum size=5.4pt},
+  off/.style={circle, inner sep=0pt, minimum size=5.4pt, draw=acgray!70, line width=0.6pt, fill=white}]
+\def\ex{2.5in}\def\fx{3.18in}
+\node[file, fill=acpurple!10, draw=acpurple!50] (e) at (\ex,0) {\textbf{engine}\\{\color{acgray}0.68\,MB}};
+\node[file, fill=acpink!10, draw=acpink!50] (f) at (\fx,0) {\textbf{fight}\\{\color{acgray}1.23\,MB}};
+\draw[acpurple, line width=1pt] (e.south) -- (\ex,-0.98in);
+\draw[acpink, line width=1pt] (f.south) -- (\fx,-0.98in);
+\foreach \y/\t/\n in {-0.32in/own game/+ its module, -0.52in/overlay/+ its module, -0.72in/oskiewar.oskie/fight carried \texttt{inside}, -0.92in/{oskiewar.com, shells}/{the join, \texttt{oskiewar.js}}} {
+  \node[row] at (0,\y) {\textbf{\t}\ \ {\color{acgray}\n}};
+  \draw[acrule, line width=0.4pt] (0,\y-0.1in) -- (\fx+0.3in,\y-0.1in);
+  \node[on, fill=acpurple] at (\ex,\y) {};
+}
+\node[off] at (\fx,-0.32in) {};
+\foreach \y in {-0.52in,-0.72in,-0.92in} \node[on, fill=acpink] at (\fx,\y) {};
+\end{tikzpicture}
+\figcap{\textbf{Figure 1.} What each kind of game downloads since the split: \tx{oskiewar-engine.js}, the platform, and \tx{oskiewar-fight.js}, the game. The hollow dot is the fight that a game owning the frame leaves behind.}
+
+\hd{HOW IT WAS CHECKED}
+{\bodytext Six games that own the frame drew the same draw calls, frame for frame, on the old file, the engine alone and the join, for up to 900 frames each. The oskiewar suite fails no test that passed before the split; one test that read the source as text was narrowed to the code it meant. In Chrome on a test machine, each mode played and fetched only the files that mode needs. Production serves bytes that match the source.\par}
+
+\hd{PENDING}
+{\bodytext oskiewar's iOS, macOS, Steam and Xbox channels still wait for their release. Plain \tx{ac-game-1} games still draw at most 1280 pixels wide.\par}
+\end{minipage}%
+\hfill{\color{acrule}\vrule width 0.8pt}\hfill
+\begin{minipage}[t]{0.485\linewidth}\vspace{0pt}
+\hd{THE TWO SURFACES}
+\begin{actable}[fontupper=\sffamily\fontsize{7.5pt}{8.9pt}\selectfont, before skip=0.2em, after skip=0.3em]{>{\bfseries\RaggedRight\arraybackslash}p{0.5in}|>{\RaggedRight\arraybackslash}X|>{\RaggedRight\arraybackslash}X}
+  & \acth{oskie} & \acth{rax} \\ \hline
+Address & \tx{aesthetic.computer/\allowbreak oskie\textasciitilde name}; the shelf at \tx{/oskie/} & \tx{rax.ac}; a partition by word, \tx{rax.ac/\allowbreak\textasciitilde laklok} \\ \hline
+Unit & a \tx{.oskie} file: a manifest and its files & a room; a partition is a cube of the lattice with its own room \\ \hline
+Runs in & a sandboxed frame in the page, with no network & one server authority per room, sending full snapshots 60 times a second \\ \hline
+Rules & the game's module, or code inside the engine & a scheme: goals, enemies and rules; botbop keeps bodies on a plane \\ \hline
+Bodies & two fighters on pads and keys & avatars, drones and built objects \\ \hline
+Sign-in & AC device pairing; the game sees a handle and colours & rax pairing over the room's socket; the screen holds a handle
+\end{actable}
+\figcap{\textbf{Table 1.} oskie and rax as they stand on December 7, 2026. Both QR sign-ins hand a screen a handle and keep the phone's token away from it.}
+
+\hd{WHERE THEY MEET}
+{\bodytext rax draws through oskiewar's shared scene contract (\tx{xbox/live/scene3d.mjs}), sets its words in oskiewar's 5\,$\times$\,7 block font, and admits objects written in oskiewar's object Lisp, compiled by its compiler and stored as \tx{oskiewar-object-v1}. rax's skateboard rides as oskiewar's boards do. The fight stays out: rax holds no copy of oskiewar's private code, and oskiewar's rollback suits two seats on one engine, where rax keeps one authority per room. A bridge would carry the fight's rules as data.\par}
+
+\hd{STILL ON PAPER}
+{\bodytext
+\textbf{OSKIE as a written scheme.} One reading of the name is \textit{Open Scheme Keyed Into Embodiments}: a \tx{.oskie} as the portable form of a rax scheme, its rules keyed into the bodies that play it. The letters also name the file's parts, in reading order: Object, Scheme, Keys, Inside, Engine.\par\vspace{0.35em}
+\textbf{A stage by the bowl.} East of the bowl, joined to the walk by a bridge so a walker finds it. rax's server would run the fight as the room's authority, hold two bodies to a plane, and put the fighter's moves, hits and knockouts onto the avatars. Everyone else watches in 3D.\par\vspace{0.35em}
+\textbf{One persistent world.} First, home sees into a partition and finds it solid. Then bodies cross between rooms with the walker handover rax already has. Then each handle keeps its place and its things.\par}
+
+\end{minipage}\par
+
+\end{document}
