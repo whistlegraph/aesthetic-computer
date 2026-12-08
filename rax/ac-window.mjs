@@ -21,7 +21,7 @@
 // last picture it had. A frame is taken down when its room is left, when
 // another window wakes, or when nobody has been near it for REST_MS.
 import { HOME_ROOM } from './world.mjs';
-import { WALK } from './bowl-walk.mjs';
+import { PAVILION, PLINTH, SCREEN, SCREEN_Y } from './pavilion.mjs';
 
 const FACE ={ w: 3.2, h: 2, cols: 320, rows: 200 };
 // 🗺️ The windows there are: the piece as typed at AC's prompt, the rooms it
@@ -96,17 +96,17 @@ const isRax = (path) => /^\/(rax|botbop)([/~?]|$)/.test(path);
 // that one the one before: a level further in is one take older, and the
 // levels go on until one is smaller than a pixel. It is a picture, not a
 // second world: nothing is run twice and nobody is told.
-// It stands on a plinth on the walkway outside the origin bowl's lip
-// (bowl-walk.mjs WALK), south of the middle, facing the court ("we can put
-// it onto a pedestal … outside origin"). It is everyone's ("for everyne
-// please"); `?droste=0` leaves it out, to measure a page without it.
+// It stands on a plinth on the pavilion, the white disc south of the origin
+// bowl (pavilion.mjs), facing the court ("we can put it onto a pedestal …
+// outside origin", then "the pavialian shoudl be furhter … larger"). It is
+// everyone's ("for everyne please"); `?droste=0` leaves it out, to measure a
+// page without it.
 export const DROSTE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('droste') !== '0';
-const MIRROR_FACE = { w: 3.2, h: 2, cols: 128, rows: 80 }; // (coarser than a page's: a picture of the world has many colours, and each run of one is a face to draw)
-const PLINTH = { w: 1.4, h: 1.1, deep: 0.8, ink: [42, 45, 58] }; // (its ink is the slab's own: view.mjs draws a panel on a slab of 0x2a2d3a)
-const MIRROR_AT = 15.3; // metres south of the middle: the plinth's back is against the walkway's rail (WALK.railAt)
+const MIRROR_FACE = { w: SCREEN.w, h: SCREEN.h, cols: 128, rows: 80 }; // (coarser than a page's: a picture of the world has many colours, and each run of one is a face to draw)
+const PLINTH_INK = [42, 45, 58]; // (the slab's own: view.mjs draws a panel on a slab of 0x2a2d3a)
 export const MIRROR = Object.freeze({ id: 'ac-mirror', piece: 'rax', mirror: true, rooms: [HOME_ROOM],
-  x: 0, y: WALK.y + PLINTH.h + MIRROR_FACE.h / 2 + 0.04, z: -MIRROR_AT, yaw: 180, ...MIRROR_FACE });
-const MIRROR_MS = { inside: 33, near: 66, far: 200 }, MIRROR_SEEN = 48; // (taken oftener the nearer it is, and not at all from farther than this)
+  x: PAVILION.x, y: SCREEN_Y, z: SCREEN.z, yaw: 180, ...MIRROR_FACE });
+const MIRROR_MS = { inside: 33, near: 66, far: 200 }, MIRROR_SEEN = 64; // (taken oftener the nearer it is, and not at all from farther than this: across the bowl)
 const SHADES = 6; // levels of each of red, green and blue: a picture of fewer colours is fewer faces
 // 🎨 The mirror's frame: the rax.ac label's four colours by night, a side each (view.mjs: mint left, pink right, violet under, gold over), its corners off. It is taken again with the rest of the picture, so each level in has its own, inside the last: borders on borders.
 const RIM = 2, SIDES = { left: [77, 240, 192], right: [255, 95, 180], under: [143, 107, 255], over: [255, 216, 102] };
@@ -123,7 +123,7 @@ function createMirror(def) {
   shot.imageSmoothingQuality = 'high'; // (each pixel the mean of the many it stands for: the world's grain and the rain, sampled, came over as specks of every colour)
   let taken = null, fresh = false, shotAt = -Infinity, inside = false;
   const piece = {
-    boot(g) { g.wipe(...PLINTH.ink); },
+    boot(g) { g.wipe(...PLINTH_INK); },
     paint(g) {
       if (!fresh) return;
       g.screen.pixels.set(taken);
@@ -311,8 +311,8 @@ export function acWindows(panels, { leave = () => {} } = {}) {
     win.panel.hidden = true;
     win.nearAt = -Infinity;
     // 🗿 (the mirror's plinth: a panel of one ink on a deep slab, under the screen, its face in the screen's plane)
-    if (def.mirror) win.plinth = panels.mount({ id: `${def.id}-plinth`, piece: { boot: (g) => g.wipe(...PLINTH.ink) },
-      x: def.x, y: WALK.y + PLINTH.h / 2, z: def.z, yaw: def.yaw, w: PLINTH.w, h: PLINTH.h, cols: 2, rows: 2, deep: PLINTH.deep });
+    if (def.mirror) win.plinth = panels.mount({ id: `${def.id}-plinth`, piece: { boot: (g) => g.wipe(...PLINTH_INK) },
+      x: def.x, y: PAVILION.y + PLINTH.h / 2, z: def.z, yaw: def.yaw, w: PLINTH.w, h: PLINTH.h, cols: 2, rows: 2, deep: PLINTH.deep });
     if (win.plinth) win.plinth.hidden = true;
     return win;
   });

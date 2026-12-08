@@ -8,6 +8,7 @@ import {
   TRAMPOLINE_POSTS,
   trampolineHeight,
 } from './trampoline.mjs';
+import { glyphs, ascent } from './chunky-font.mjs';
 
 const { x, z, half, height, size } = TRAMPOLINE;
 const rim = half + 0.22;
@@ -186,6 +187,34 @@ export function towerTrampolineMat(state = []) {
   towerKey=key;
   return towerMesh;
 }
+// 🔤 The bowl mat's name, stamped on its cloth (2026-12-07, @jeffrey: "can
+// the origin tramp be on the tramp itself … the texture … an dso it bounces
+// iwrht the bounce"; it lies at 0,0,0, the world's origin). Twice round a
+// band of the cloth in the chunky face's pixels, the tops of the letters in
+// toward the middle, so it reads the right way up from anywhere round the
+// mat, and the first "origin" faces the south. Each pixel is a quad whose
+// corners are put on the cloth where they are (bowlTrampolineMat), a hair
+// over it, so the words go down and up with it.
+const MAT_NAME = 'origin tramp + ', MAT_LIFT = 0.012;
+const MAT_LETTERS = (() => {
+  const g = BOWL_TRAMPOLINE, turn = Math.PI * 2, text = MAT_NAME.repeat(2), face = (ch) => glyphs[ch] || glyphs['?'];
+  const wide = [...text].reduce((w, ch) => w + face(ch)[4], 0), da = turn / wide;
+  const outer = (g.half - .09) * .9, s = (outer - ascent * .07 / 2) * da, inner = outer - ascent * s; // (a pixel as tall as it is wide, halfway up the letters)
+  const name = [...'origin tramp'].reduce((w, ch) => w + face(ch)[4], 0);
+  const list = [];
+  let at = Math.PI - (name / 2) * da;
+  for (const ch of text) {
+    const [w, h, xoff, yoff, advance, rows] = face(ch), ink = ch === '+' ? 0xff5fb4 : 0xf4ead2;
+    for (let r = 0; r < h; r++)
+      for (let c = 0; c < w; c++) {
+        if (!(rows[r] & (128 >> c))) continue;
+        const a0 = at + (xoff + c) * da, r0 = inner + (ascent - yoff - h + r) * s;
+        list.push([a0, a0 + da, r0, r0 + s, ink]);
+      }
+    at += advance * da;
+  }
+  return list;
+})();
 // 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): the cloth, the dark of its springs over the pit, and a thin pad round it level with the court's stone (view.mjs leaves the floor open there: flagstones.mjs holed). Nothing stands over the floor, so a wheel is drawn rolling straight across.
 let bowlMesh, bowlKey;
 export function bowlTrampolineMat(state = []) {
@@ -209,6 +238,8 @@ export function bowlTrampolineMat(state = []) {
       quad(nodes[rings][i],rim[0],rim[1],nodes[rings][j], i%2 ? 0x0b0e11 : 0x59676d);
       quad(rim[0],edge[0],edge[1],rim[1], i%5 ? 0xc9744c : 0xffbd77);
     }
+    const on = (a, r) => { const x = g.x + r*Math.sin(a), z = g.z + r*Math.cos(a); return [x, trampolineHeight(state,x,z,g) + MAT_LIFT, z]; };
+    for (const [a0, a1, r0, r1, ink] of MAT_LETTERS) quad(on(a0,r0), on(a0,r1), on(a1,r1), on(a1,r0), ink); // 🔤
   });
   bowlKey = key;
   return bowlMesh;

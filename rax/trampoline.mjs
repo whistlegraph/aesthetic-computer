@@ -3,7 +3,9 @@
 export const TRAMPOLINE = Object.freeze({ x: 3.6, z: 3.6, half: 2.7, height: 2.55, size: 7 });
 export const TOWER_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 14, height: 2.55, size: 7, round: true });
 // 🤸 The bowl's mat (2026-12-06, @jeffrey: "lets put a trampoline in center of bowl right now … it should be built into the bowl so you can skate over it"): sunk in the middle of the court, its rest surface the court's own floor. `flush`: nothing fits under it. `pit`: how far down the floor is under it, to a body on foot (world.mjs move; a wheel rolls over the court as if no mat were there). `ring`: the width of the pad drawn round it, level with the stone. `dip`: how far the cloth can go down, short of the pit's floor.
-export const BOWL_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 1.8, height: 0, size: 7, round: true, flush: true, pit: 0.44, ring: 0.14, dip: 0.4 });
+export const BOWL_TRAMPOLINE = Object.freeze({ x: 0, z: 0, half: 1.8, height: 0, size: 7, round: true, flush: true, pit: 0.44, ring: 0.14, dip: 0.42,
+  // 🌀 Its spring (2026-12-07, @jeffrey: "can we improve the spring on the tamp … longer springiness … more dynmaic wooomp"): softer and less damped than a mat's (Trampoline.step: `tension` between nodes, `stiffness` back to rest, `damping`), a landing that throws the cloth harder (`thump`), and a body that rides it down for longer before it goes (`release` ticks, where a mat's is TRAMPOLINE_TIMING's).
+  tension: 72, stiffness: 46, damping: 2.2, thump: 1.5, release: 24 });
 export const trampolineGeometry = (mode, bare) => bare ? BOWL_TRAMPOLINE : mode === 'tower-trampoline' ? TOWER_TRAMPOLINE : TRAMPOLINE;
 const { x: cx, z: cz, half, height, size } = TRAMPOLINE;
 // Fixed simulation ticks since the feet first loaded the bed.
@@ -124,11 +126,12 @@ export class Trampoline {
     if (!this.active) return;
     const h = this.heights,
       v = this.velocities;
+    const { tension = 98, stiffness = 85, damping = 3.8 } = this.geometry;
     for (let j = 1; j < size - 1; j++)
       for (let i = 1; i < size - 1; i++) {
         const k = j * size + i;
         const lap = h[k - 1] + h[k + 1] + h[k - size] + h[k + size] - 4 * h[k];
-        v[k] += dt * (98 * lap - 85 * h[k] - 3.8 * v[k] + this.forces[k]);
+        v[k] += dt * (tension * lap - stiffness * h[k] - damping * v[k] + this.forces[k]);
       }
     this.forces.fill(0);
     let moving = false;
@@ -206,7 +209,7 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   let impact = prior?.impact || 0;
   if (!prior) {
     impact = clamp(-Math.min(prev.vy, next.vy), 0, 42);
-    if (impact > 0) bed.press(next.x, next.z, -Math.min(8, impact * 0.42) / dt);
+    if (impact > 0) bed.press(next.x, next.z, -Math.min(8, impact * 0.42) * (bed.geometry.thump ?? 1) / dt);
   }
   const bouncing = impact > 3;
   const origin = prior?.origin ?? (bouncing || held ? roomTick : null);
@@ -221,9 +224,10 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   // 🎯 The bed releases itself, and how much it gives back is where you landed: the nearer the middle, the higher (`aim`, 1 within the inner sixth or so, nothing at the rim). No button is held through a bounce, so a run of bounces is about turning in the air and coming down in the middle (2026-12-04, @jeffrey: "instead of holding a its closest to center and it automatically bounces u higher … then it becomes about flipping and landing"). Held, A only starts a bounce from standing.
   const pushTicks = held ? (prior?.pushTicks || 0) + 1 : 0;
   const aim = clamp((spring - 0.25) / 0.6, 0, 1);
+  const release = bouncing ? bed.geometry.release ?? timing.release : timing.release; // (how long the cloth carries a landing body down; a jump from standing still winds up in a mat's own time)
   const load = bouncing ? aim * aim * (3 - 2 * aim) : Math.min(1, pushTicks / (timing.release - 2));
   next.y = top + eye;
-  if (ticks >= timing.release || pump || sharedLift) {
+  if (ticks >= release || pump || sharedLift) {
     const result = pump ? 'charged' : load >= 0.85 ? 'good' : load > 0 ? 'partial' : 'miss';
     const streak = result === 'good' ? (last?.streak || 0) + 1 : 0;
     const passive = releaseSpeed(impact, spring, charge, 'miss', 0);
@@ -240,6 +244,6 @@ export function trampolineContact(bed, prev, next, cmd, oldEye, eye, dt, roomTic
   next.vy = 0;
   next.onGround = true;
   next.trampoline = {impact: bouncing ? impact : 0, ticks, charge, top, held, origin, pushTicks};
-  next.trampolineBeat = {phase: origin == null ? 'ready' : 'compress', progress: ticks / timing.release, load,
+  next.trampolineBeat = {phase: origin == null ? 'ready' : 'compress', progress: ticks / release, load,
     result: last?.result || null, streak: last?.streak || 0, launch: last?.launch || 0};
 }

@@ -13,6 +13,7 @@ import { mirrorCamera } from './marble-mirror.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
+import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl, the mirror's
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -1019,6 +1020,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         for (const [a, b, c, colors, uv] of bowl ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
+        if (bowl) drawPavilion({ quad, tri }, { tint }); // ⚪ (the pavilion out in the clouds to the south: pavilion.mjs)
       }
       else if (disc) {
         const rings = bowl ? [...new Set([0,...bowlRings(W),W])].sort((a,b)=>a-b) : [0,W];
@@ -5811,11 +5813,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         { text: 'bay ', color: THEME.head }, { text: String(b.k + 1) + '  ', color: THEME.number },
         b.owner ? { text: '@' + b.owner, color: THEME.key } : { text: 'open', color: THEME.string },
       ] });
-    }
-    // 🤸 The mat in the middle of the bowl is named over it (2026-12-07, @jeffrey: "can we also label the tramp as origin tramp"): it lies at 0,0,0, the world's origin (trampoline.mjs BOWL_TRAMPOLINE).
-    if (BARE_STAGE && roomKey === STAGE) {
-      const at = { x: BOWL_TRAMPOLINE.x, y: 1.1, z: BOWL_TRAMPOLINE.z };
-      tags.push({ ...at, at, spans: [{ text: 'origin ', color: THEME.head }, { text: 'tramp', color: THEME.string }] });
     }
     // Moving bodies cast from their current pose onto any surface below them.
     const castActor = (boxes, x, y, z, yaw, pitch = 0, scale = 1, roll = 0) => {
