@@ -26,14 +26,14 @@
 //   look {uid}                   one placed thing on this layout: place, size, text, box on the page
 //   write {uid, text, visible, x, y, width, height, fit}   set a sprite font
 //   create {like | type, layer, x, y, width, height, text, under}   a new sprite font or sprite, drawn like another; under: a UID to sit just behind
-//   code {code}                  the #code Save should show, as prompt.ac/#code (null: a classic code)
+//   code {code}                  the #code Save should show, as aesthetic.computer/#code (null: a classic code)
 //   settings                     the tuning's settings for AI turns
 //   texts                        every text on this layout: UID, type, words, place
 //   stage                        every placed thing on this layout, back to front, with its box
 //   place {uid, x, y, width, height, visible, under}   move, size, show or hide any placed thing; under: a UID to sit just behind
 //   tint {uid, color, opacity}   tint a placed thing, or set how solid it is
 //   pointer {as}                 the cursor: "hand", "arrow", or null to leave it to the game
-//   address                      the prompt.ac/# beside Save's code: where it is, how much ink
+//   address                      the aesthetic.computer/# beside Save's code: where it is, how much ink
 //   force {name}                 make the next proposal this brush, once
 //   pixels {object, data}        read a canvas: hash and ink count, bytes if data is true
 //   load {object, width, height, data}   write RGBA bytes into a canvas
@@ -344,7 +344,7 @@ runOnStartup(async (runtime) => {
       }
       return { layout: where(), texts: found };
     },
-    // The prompt.ac/# drawn beside Save's code, if it is up: where, and its pixels.
+    // The aesthetic.computer/# drawn beside Save's code, if it is up: where, and its pixels.
     async address() {
       const made = mark && !mark.making ? runtime.getInstanceByUid(mark.uid) : null;
       if (!made) return { shown: false };
@@ -403,22 +403,27 @@ runOnStartup(async (runtime) => {
   classic.onTurn = (turn) => say({ event: "ai", id: turn.id, note: turn.note, strength: turn.strength, model: turn.model, provider: turn.provider, line: turn.line, settings: classic.tuning.ai || {} });
   // Save writes the code at the right end of the pause bar, a colour to each
   // letter. An AC painting's code is a #code and has an address, so the line
-  // reads prompt.ac/#code. The game's font cannot say that: its # is a carrot
-  // and it has no letters small enough. So the address and the # are pixels,
-  // put on a small canvas of the game's that sits against the code's left
-  // edge: prompt.ac/ three pixels wide a letter, then a # as tall as the code.
-  // A long code that leaves the address no room gets the # alone.
+  // reads aesthetic.computer/#code. The game's font cannot say that: its # is
+  // a carrot and it has no letters small enough. So the address and the # are
+  // pixels, put on a small canvas of the game's that sits against the code's
+  // left edge: aesthetic.computer/ three pixels wide a letter (m five, i and .
+  // one), then a # as tall as the code. A code that leaves the address no room
+  // gets the # alone. On this bar that is every code: the address and its #
+  // are 81 pixels wide, and the time ends 83 pixels from the bar's right end,
+  // less 8 for each letter of the code.
   const CODE_LINE = 718, CODE_LEFT = 172; // the line's UID in the Construct source; where the date and time end
-  const SMALL = { p: ["000", "110", "101", "110", "100"], r: ["000", "101", "110", "100", "100"], o: ["000", "010", "101", "101", "010"],
-    m: ["00000", "11010", "10101", "10101", "10101"], t: ["010", "111", "010", "010", "011"], ".": ["0", "0", "0", "0", "1"],
-    a: ["000", "110", "011", "101", "111"], c: ["000", "011", "100", "100", "011"], "/": ["001", "001", "010", "100", "100"] };
+  const SMALL = { a: ["000", "110", "011", "101", "111"], c: ["000", "011", "100", "100", "011"], e: ["000", "010", "111", "100", "011"],
+    h: ["100", "100", "110", "101", "101"], i: ["1", "0", "1", "1", "1"], m: ["00000", "11010", "10101", "10101", "10101"],
+    o: ["000", "010", "101", "101", "010"], p: ["000", "110", "101", "110", "100"], r: ["000", "101", "110", "100", "100"],
+    s: ["000", "011", "100", "001", "110"], t: ["010", "111", "010", "010", "011"], u: ["000", "101", "101", "101", "011"],
+    ".": ["0", "0", "0", "0", "1"], "/": ["001", "001", "010", "100", "100"] };
   const HASH = ["01010", "01010", "11111", "01010", "11111", "01010", "01010"];
   const plain = (text) => String(text).replace(/\[[^\]]*\]/g, "");
   // The mark's pixels, one layout pixel each: [x, y, grey].
   function markPixels(withSite) {
     const dots = [];
     let x = 0;
-    if (withSite) { for (const letter of "prompt.ac/") { SMALL[letter].forEach((row, y) => [...row].forEach((on, i) => { if (on === "1") dots.push([x + i, y + 2, 154]); })); x += SMALL[letter][0].length + 1; } x += 1; }
+    if (withSite) { for (const letter of "aesthetic.computer/") { SMALL[letter].forEach((row, y) => [...row].forEach((on, i) => { if (on === "1") dots.push([x + i, y + 2, 154]); })); x += SMALL[letter][0].length + 1; } x += 1; }
     HASH.forEach((row, y) => [...row].forEach((on, i) => { if (on === "1") dots.push([x + i, y, 255]); }));
     return { dots, width: x + HASH[0].length + 1 };
   }

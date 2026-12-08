@@ -378,10 +378,12 @@ try {
   const asked = saves.find((s) => s.path === "/get-code"), sentUp = saves.find((s) => s.path === "/upload-painting");
   check("Save asks the save server for this painting's #code", asked?.as === "t3st", JSON.stringify(asked));
   check("the game takes the #code as its code and saves under it", (await game.ask("state")).code === "t3st" && (sentUp?.body || "").startsWith("code=t3st&painting="), `${(await game.ask("state")).code}; ${sentUp?.body?.slice(0, 24)}`);
-  // The code is written as an address: prompt.ac/ small, a # (the game's font
-  // has none), then the code in the game's own letters.
+  // The code is written as an address: aesthetic.computer/ small, a # (the
+  // game's font has none), then the code in the game's own letters. The
+  // address and its # take 81 pixels and the bar has 51 beside a four-letter
+  // code, so here the # stands alone: 6 pixels wide, its 20 dots the only ink.
   const codeLine = await game.ask("look", { uid: 718 }), mark = await game.ask("address");
-  check("Save shows the code as prompt.ac/#code", mark.shown && mark.code === "t3st" && mark.ink > 60 && mark.layer === codeLine.layer && Math.round(mark.x + mark.width) === Math.round(codeLine.x + codeLine.width - 4 * 8)
+  check("Save shows the code as #code (aesthetic.computer/ has no room beside it)", mark.shown && mark.code === "t3st" && mark.width === 6 && mark.ink >= 20 && mark.layer === codeLine.layer && Math.round(mark.x + mark.width) === Math.round(codeLine.x + codeLine.width - 4 * 8)
     && codeLine.text.replace(/\[[^\]]*\]/g, "") === "t3st" && codeLine.shown, `${mark.width} x ${mark.height} at ${mark.x},${mark.y}, ${mark.ink} pixels of ink`);
   await game.page.screenshot({ path: join(OUT, "saved.png") });
   check("pressing Save sends the latest steps to AC at once", calls.filter((c) => c.action === "save").length >= savesBefore && (await game.steps()).saved === (await game.steps()).version);
