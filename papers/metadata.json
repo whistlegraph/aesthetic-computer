@@ -126,8 +126,8 @@
   },
   "arxiv-whistlegraph": {
     "created": "2026-03-21",
-    "revisions": 5686,
-    "updated": "2026-12-07T21:28:45.583Z"
+    "revisions": 5687,
+    "updated": "2026-12-08T07:43:24.865Z"
   },
   "arxiv-plork": {
     "created": "2026-03-21",
@@ -403,5 +403,10 @@
     "created": "2026-11-29",
     "revisions": 1,
     "updated": "2026-11-29T20:01:03.213Z"
+  },
+  "oskie-rax-2026-12": {
+    "created": "2026-12-08",
+    "revisions": 1,
+    "updated": "2026-12-08T07:43:24.865Z"
   }
 }
