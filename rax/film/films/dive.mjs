@@ -45,13 +45,13 @@ export default {
     caption('kip: front flip');
     const kip = leap(crew.kip, { flip: 1 });
     await wait(0.7);
-    camera.shot({ kind: 'still', at: [-1.2, 0.6, LIP - 0.6], look: 'kip', smooth: 8 }); // (standing at the edge, watching them go down)
+    camera.shot({ kind: 'still', at: [-2.4, 1.4, LIP + 0.8], look: 'kip', smooth: 8 }); // (a drone just out past the lip, watching them go down)
     await kip;
     await wait(1.4);
     // Nova: from down at the water, looking up at the lip, a backflip.
     caption('nova: backflip');
     camera.shot({ kind: 'still', at: [-3.5, -13.6, 5.5], look: [0.4, -1, LIP], zoom: 1.1 });
-    await crew.nova.walkTo(0.4, -5.6, { pace: 0.6 });
+    await crew.nova.walkTo(0.4, -5.6, { pace: 0.6 }).catch(() => {}); // (a step nearer the edge; a take never stops for it)
     await wait(0.4);
     camera.shot({ kind: 'still', at: [-3.5, -13.6, 5.5], look: 'nova', smooth: 5, zoom: 1.1 });
     await leap(crew.nova, { flip: -1 });

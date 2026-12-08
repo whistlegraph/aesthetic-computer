@@ -24,6 +24,7 @@ import { startPapersBuild, getPapersBuild, getPapersBuildsSummary, cancelPapersB
 import { startPoller as startPapersGitPoller, getPollerStatus as getPapersPollerStatus } from './papers-git-poller.mjs';
 import { startPoller as startSourceGitPoller, getPollerStatus as getSourcePollerStatus } from './source-git-poller.mjs';
 import { startPaperCrunch, getPaperCrunch, getPaperCrunchesSummary, getPaperCrunchPdf, cancelPaperCrunch, CRUNCH_LIMITS } from './paper-crunch.mjs';
+import { startRaxFilmBake, getRaxFilmBake, getRaxFilmBakes, getRaxFilmMp4, cancelRaxFilmBake, FILM_LIMITS } from './rax-film.mjs';
 import { startRecapBuild, getRecapBuild, getRecapBuildsSummary, cancelRecapBuild, getRecapMp4Path } from './recap-builder.mjs';
 const oskiewarReels = fs.existsSync(new URL('./oskiewar-reel-builder.mjs', import.meta.url))
   ? await import('./oskiewar-reel-builder.mjs') : null;
@@ -4091,6 +4092,39 @@ app.post('/paper-crunch/:jobId/cancel', requireOSBuildAdmin, (req, res) => {
   if (!result.ok) return res.status(400).json(result);
   addServerLog('info', '🛑', `Paper crunch cancel requested: ${req.params.jobId}`);
   return res.json(result);
+});
+
+// ── Rax Film Bakes ─────────────────────────────────────────────────────────
+// A take from `rax/film/shoot.mjs --record` (a .raxrec, gzipped tar) drawn
+// again frame by frame at a steady rate, back as an mp4 (rax-film.mjs).
+// Client: `node rax/film/oven-bake.mjs <take.raxrec>`. Takes are private
+// footage: every route takes the admin key. Auth: OS_BUILD_ADMIN_KEY.
+app.post('/rax-film', requireOSBuildAdmin, express.raw({ type: '*/*', limit: FILM_LIMITS.MAX_BUNDLE_BYTES }), async (req, res) => {
+  try {
+    const job = await startRaxFilmBake(req.body, { name: req.get('x-film-name'), fps: req.get('x-film-fps'), size: req.get('x-film-size') });
+    addServerLog('info', '🎞️', `Rax film bake started: ${job.id} (${job.name})`);
+    return res.status(202).json({ ...job, jobId: job.id });
+  } catch (err) {
+    if (err.code === 'FILM_BUSY') return res.status(409).json({ error: err.message, activeJobId: err.activeJobId });
+    if (err.code === 'FILM_BAD_TAKE') return res.status(400).json({ error: err.message });
+    return res.status(500).json({ error: err.message });
+  }
+});
+app.get('/rax-film', requireOSBuildAdmin, (req, res) => res.json({ ...getRaxFilmBakes(), limits: FILM_LIMITS }));
+app.get('/rax-film/:jobId', requireOSBuildAdmin, (req, res) => {
+  const job = getRaxFilmBake(req.params.jobId, { logs: req.query.logs === '1' });
+  return job ? res.json(job) : res.status(404).json({ error: 'Job not found' });
+});
+app.get('/rax-film/:jobId/mp4', requireOSBuildAdmin, (req, res) => {
+  const mp4 = getRaxFilmMp4(req.params.jobId);
+  if (!mp4) return res.status(404).json({ error: 'No mp4 for that bake (unfinished, failed, or reaped)' });
+  res.setHeader('Content-Type', 'video/mp4');
+  res.setHeader('Content-Disposition', `attachment; filename="${mp4.name}"`);
+  res.sendFile(mp4.path);
+});
+app.post('/rax-film/:jobId/cancel', requireOSBuildAdmin, (req, res) => {
+  const result = cancelRaxFilmBake(req.params.jobId);
+  return result.ok ? res.json(result) : res.status(400).json(result);
 });
 
 // ── Recap Builds ───────────────────────────────────────────────────────────
