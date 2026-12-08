@@ -26,12 +26,13 @@ test('a body leaps off the ledge, lands in the water alive, swims to the steps a
   for (let i = 0; i < 20; i++) p = step(p);
   assert.ok(p.onGround && Math.abs(p.y - 1.7) < 0.01, 'stands on the ledge');
   let t = 0;
-  for (; t < 400 && !p.swimming; t++) p = step(p, 0, 1, t === 25 ? 1 : 0);
+  for (; t < 600 && !p.swimming; t++) p = step(p, 0, 1, t === 25 ? 1 : 0);
   assert.ok(p.swimming && p.alive && !p.landingHit, 'in the water, unhurt: ' + JSON.stringify(p));
   for (let i = 0; i < 60; i++) p = step(p);
   assert.ok(Math.abs(p.y - DIVE_WATER.level - 0.48) < 0.1, 'afloat');
-  for (let i = 0; i < 900 && Math.hypot(7.3 - p.x, 7.6 - p.z) > 0.15; i++) p = step(p, Math.atan2(7.3 - p.x, 7.6 - p.z) * 180 / Math.PI, 1);
-  for (let i = 0; i < 900; i++) p = step(p, 180, 1);
+  // (The foot of the stair is under the ledge at the west end; it climbs east, back west beside it, east again, and on to the ledge.)
+  const to = ([x, z], ticks = 3000) => { for (let i = 0; i < ticks && Math.hypot(x - p.x, z - p.z) > 0.15; i++) p = step(p, Math.atan2(x - p.x, z - p.z) * 180 / Math.PI, 1); };
+  for (const point of [[-6, -1.5], [-6, -3.35], [7.35, -3.35], [7.35, -2.05], [-7.35, -2.05], [-7.35, -3.35], [7.35, -3.35], [7.35, -5.5]]) to(point);
   assert.ok(!p.swimming && p.onGround && Math.abs(p.y - 1.7) < 0.01 && p.z < -4, 'back on the ledge: ' + JSON.stringify(p));
 });
 

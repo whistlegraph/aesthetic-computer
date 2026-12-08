@@ -2187,6 +2187,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const flameChips = [0xfff1ae, 0xff992b, 0xf44825].map(c => model(({ box }) => box(0, 0, 0, 0.07, 0.13, 0.07, c, c, c)));
   const DRONE_PUFF = [0xd0d4e0, 0x8b90a0, 0xffffff, 0x69bfff].map((c) => model(({ box }) => box(0, 0, 0, 0.09, 0.09, 0.09, c, c, c)));
   let dronesWere = new Map();
+  // 💦 Into the water: a body that goes from falling to swimming throws up a splash, a column and a ring of spray as big as the fall was fast (@jeffrey 2026-12-08: "when splashing we should have water splash!").
+  const SPRAY = [0xffffff, 0xd8f1f4, 0x9fd3dc, 0x5fa8b6].map((c) => model(({ box }) => box(0, 0, 0, 0.16, 0.16, 0.16, c, c, c)));
+  const swimmingWas = new Map();
+  function splash(x, y, z, speed) {
+    const born = performance.now(), hard = Math.min(1, Math.max(0.25, speed / 25)), count = Math.round(30 + 90 * hard);
+    for (let i = 0; i < count && sparkles.length < 400; i++) {
+      const a = Math.random() * Math.PI * 2, column = i % 3 === 0, out = column ? Math.random() * 0.6 : 1.5 + Math.random() * 2.5 * hard;
+      sparkles.push({ x: x + Math.cos(a) * 0.3, y, z: z + Math.sin(a) * 0.3, vx: Math.cos(a) * out, vz: Math.sin(a) * out,
+        vy: (column ? 7 + Math.random() * 7 : 2.5 + Math.random() * 4) * hard + 1, fall: 9.8, flat: true,
+        spin: 0, born, life: 900 + Math.random() * 900 * hard, model: SPRAY[i % SPRAY.length] });
+    }
+  }
   function burstColor(x, y, z, count, models) {
     const born = performance.now();
     for (let i = 0; i < count && sparkles.length < 400; i++) {
@@ -3842,6 +3854,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
     revealing = reveal;
+    for (const p of players) {
+      if (!p) continue;
+      const key = p.seat ?? p.handle ?? p.id;
+      // (The fall's speed is measured from where the body was drawn last, since one seen over the network carries no velocity and in the water it is damped at once.)
+      const was = swimmingWas.get(key), at = performance.now();
+      const fell = was ? Math.max(was.fell, (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000)) : 0;
+      if (p.swimming && was && !was.swimming && fell > 2) splash(p.x, p.y - 0.5, p.z, fell);
+      swimmingWas.set(key, { swimming: !!p.swimming, y: p.y, at, fell: p.swimming ? 0 : Math.max(0, (was ? (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000) : 0)) });
+    }
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
@@ -6473,12 +6494,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         sparkles.splice(i, 1);
         continue;
       }
-      // Up and outward, curling as they rise, shrinking to nothing.
-      const curl = s.spin * t;
+      // Up and outward, curling as they rise, shrinking to nothing (spray: straight up and down again, under gravity).
+      const curl = s.flat ? 0 : s.spin * t;
       draw(
         s.model,
         s.x + (s.vx * Math.cos(curl) - s.vz * Math.sin(curl)) * t,
-        s.y + s.vy * t - 1.2 * t * t,
+        s.y + s.vy * t - (s.fall ? s.fall / 2 : 1.2) * t * t,
         s.z + (s.vx * Math.sin(curl) + s.vz * Math.cos(curl)) * t,
         curl,
         curl,

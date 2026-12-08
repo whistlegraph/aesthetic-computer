@@ -50,8 +50,9 @@ export default {
     await wait(0.9);
     kip.tuck(false);
     kip.control.fwd = 0;
-    nova.face([0, 4]); rue.face([0, 4]);
-    await wait(1.4);
+    nova.face([0, 8]); rue.face([0, 8]);
+    for (let i = 0; i < 360 && !kip.me?.swimming; i++) await wait(1 / 60); // (forty metres: about three seconds in the air)
+    await wait(0.5);
     // 4. In the water: the drone settles low over it, the crew at the top losing it.
     camera.shot({ kind: 'follow', who: 'kip', back: 3.6, up: 1.8, side: -1.4, zoom: 1, smooth: 1.2 });
     await say('rue: LETS GOOOOO', 1.6);
