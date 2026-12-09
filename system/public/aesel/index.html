@@ -27,21 +27,26 @@ thead th{background:var(--shade);font-size:13px}
 td{font-size:14px}
 .wide{overflow-x:auto}.t-pink{background:var(--pink-wash)}
 .nw .mime{display:table;margin:2px 0;white-space:nowrap}
-.install-options{clear:none}
-.art{float:right;width:220px;margin:0 0 6px 14px;text-align:center}
-.art img{display:block;width:100%;height:auto;border:1px solid var(--rule)}
+.lead{display:grid;grid-template-columns:minmax(0,1fr) 200px;column-gap:14px;margin-top:22px}
+.lead h2.web-ribbon{margin-top:0}
+.install{display:flex;flex-direction:column}.install-options{flex:1}
+.then{grid-area:2/1}
+/* the picture spans the Install ribbon and panel; its caption sits beside "Then type a." */
+.art{grid-area:1/2/3/3;display:grid;grid-template-rows:subgrid;margin:0}
+.art img{box-sizing:border-box;height:100%;object-fit:cover}
 footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(--rule)}
 .dot{color:var(--accent)}
-@media(max-width:600px){body{font-size:14px;padding:8px 10px 24px}h1{font-size:48px}.art{width:150px}.makes thead{display:none}.makes tr,.makes th,.makes td{display:block;border:0}.makes tr{border-top:1px solid var(--edge);padding:6px 4px}.makes tr:first-child{border-top:0}.makes th,.makes td{padding:2px 4px}
+@media(max-width:600px){body{font-size:14px;padding:8px 10px 24px}h1{font-size:48px}.lead{grid-template-columns:minmax(0,1fr)}.then{grid-area:auto}.art{grid-area:auto;display:block;width:min(260px,72%);margin:14px auto 0}.art img{height:auto}.makes thead{display:none}.makes tr,.makes th,.makes td{display:block;border:0}.makes tr{border-top:1px solid var(--edge);padding:6px 4px}.makes tr:first-child{border-top:0}.makes th,.makes td{padding:2px 4px}
 .makes .nw .mime{display:inline-block;margin:2px 4px 2px 0}}
 </style>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261021-aesel" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
-<figure class="art" data-mime-slides><img id="art" src="/mime/javascript.webp" width="720" height="720" alt="Aesel the donkey in red glasses and a pink bandana at an easel, cabled to a small server tower on the horizon. He reaches on three legs and holds a magic wand with a yellow star tip; the canvas shows a pink field with a large yellow circle, white dots and an arrow cursor."><figcaption id="art-mime"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code><span class="byline">A little world that follows your cursor.</span></figcaption></figure>
 <h1 aria-label="Aesel">Ae5el</h1>
 <p><b>Easily make and share new media.</b></p>
 
+<div class="lead">
+<section class="install">
 <h2 class="web-ribbon" id="install">Install</h2>
 <div class="web-panel install-options">
   <div class="install-row">
@@ -57,7 +62,10 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
     <div>Type <code class="inline">aesel</code>.</div>
   </div>
 </div>
-<p>Then type <code>a</code>.</p>
+</section>
+<p class="then">Then type <code>a</code>.</p>
+<figure class="art" data-mime-slides><img id="art" src="/mime/javascript.webp" width="720" height="720" alt="Aesel the donkey in red glasses and a pink bandana at an easel, cabled to a small server tower on the horizon. He reaches on three legs and holds a magic wand with a yellow star tip; the canvas shows a pink field with a large yellow circle, white dots and an arrow cursor."><figcaption id="art-mime"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code><span class="byline">A little world that follows your cursor.</span></figcaption></figure>
+</div>
 
 
 <h2 class="web-ribbon" id="mimes">What it makes</h2>
