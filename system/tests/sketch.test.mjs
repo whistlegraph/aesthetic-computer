@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { safe, musical, tuned, wordTune } from "../netlify/functions/sketch-lib.mjs";
+import { safe, musical, tuned, wordTune, lineFault } from "../netlify/functions/sketch-lib.mjs";
 
 test("a drawing without a tune gets the word's own, quoted and quiet", () => {
   const out = tuned("snake", "(wipe blue)\n(circle w/2 h/2 10)");
@@ -26,6 +26,19 @@ test("tunes that reach outside the drawing are unsafe", () => {
   assert.equal(safe("(0.5s (pluck c4))\n(melody \"ceg\")"), true);
   assert.equal(safe("(mic)\n(melody \"ceg\")"), false);
   assert.equal(musical("(clock)"), false);
+});
+
+test("a line that would not run says why, so the model can mend just that line", () => {
+  assert.match(lineFault("(box 0 h/2+(sin f) w h)"), /operator sits right against a paren/);
+  assert.match(lineFault("(circle w/2 h/2 0.4*u)"), /number comes before its operator/);
+  assert.match(lineFault("(circle w/2 h/2 -0.4*u)"), /number comes before its operator/);
+  assert.equal(lineFault("(circle w/2-u*0.07 h/2+u*0.1-frame%8 u*0.4)"), null);
+  assert.equal(lineFault("(circle w/2 h/2 (sin frame*0.1)*u*0.05)"), null);
+  assert.equal(lineFault('(melody "{triangle:0.4} 5c e g .cdefgab+c")'), null);
+  assert.equal(lineFault("(2s... red blue)"), null);
+  assert.equal(lineFault("(0.5s (wipe (... red yellow blue)))"), null);
+  assert.match(lineFault("(ink rgb(1, 2, 3))"), /rgb/);
+  assert.equal(safe("(wipe blue)\n(repeat 3 i"), false, "a whole program must still balance");
 });
 
 const drain = async (stream) => {

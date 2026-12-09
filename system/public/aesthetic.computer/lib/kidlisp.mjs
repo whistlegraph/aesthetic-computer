@@ -969,6 +969,26 @@ function processArgStringTypes(args) {
 // Words that mean "no background" in a `write` bg slot.
 const NO_BACKGROUND_WORDS = new Set(["nil", "false", "transparent", "clear"]);
 
+// Infix inside one token: `w/2-u*0.07` is (- (/ w 2) (* u 0.07)). Any number
+// of operands; * / % bind tighter than + -, and each binds left to right.
+const MATH_OPERAND = String.raw`(?:\d+(?:\.\d+)?|\w+)`;
+const MATH_CHAIN = new RegExp(`^${MATH_OPERAND}(?:\\s*[+\\-*/%]\\s*${MATH_OPERAND})+$`);
+// What may follow a paren group, as in `(sin f)*u*0.05`. A leading `-` only
+// with a number: `(sin f) -frame` is two arguments, not a subtraction.
+const MATH_SUFFIX = new RegExp(`^(?:[+*/%]\\s*${MATH_OPERAND}(?:\\s*[+\\-*/%]\\s*${MATH_OPERAND})*|-\\d+(?:\\.\\d+)?)$`);
+const mathTokens = (s) => s.match(/\d+(?:\.\d+)?|\w+|[+\-*/%]/g)
+  .map((t) => (/^\d+(?:\.\d+)?$/.test(t) ? parseFloat(t) : t));
+// [a, op, b, op, c, ...] → a prefix tree.
+function infixTree(items) {
+  const tight = (op) => op === "*" || op === "/" || op === "%";
+  const terms = [items[0]], loose = [];
+  for (let i = 1; i < items.length; i += 2) {
+    if (tight(items[i])) terms.push([items[i], terms.pop(), items[i + 1]]);
+    else loose.push(items[i]), terms.push(items[i + 1]);
+  }
+  return loose.reduce((left, op, i) => [op, left, terms[i + 1]], terms[0]);
+}
+
 function unquoteString(str) {
   // Handle both double quotes and single quotes
   if ((str.startsWith('"') && str.endsWith('"')) ||
@@ -3121,63 +3141,20 @@ class KidLisp {
         return [op, tokens, rightValue];
       }
 
-      // Check for chained math expressions like "width/5.67666*0.828" or
-      // "w-S*2". Operands may be variables (e.g. a def'd "S") or numbers, and
-      // we honor operator precedence: * / % bind tighter than + -.
-      const chainedMatch = expr.match(
-        /^(\w+)\s*([+\-*/%])\s*(\w+|\d+(?:\.\d+)?)\s*([+\-*/%])\s*(\w+|\d+(?:\.\d+)?)$/,
-      );
-      if (chainedMatch) {
-        const [, a, op1, b, op2, c] = chainedMatch;
-        const conv = (t) => (/^\d+(?:\.\d+)?$/.test(t) ? parseFloat(t) : t);
-        const A = conv(a), B = conv(b), C = conv(c);
-        const mulDiv = (op) => op === "*" || op === "/" || op === "%";
-        // + - followed by * / %  →  A op1 (B op2 C), e.g. w - (S*2)
-        if (!mulDiv(op1) && mulDiv(op2)) {
-          return [op1, A, [op2, B, C]];
-        }
-        // Otherwise left-associative: (A op1 B) op2 C
-        return [op2, [op1, A, B], C];
-      }
-
-      // Check for simple infix math expressions
-      const infixMatch = expr.match(
-        /^(\w+)\s*([+\-*/%])\s*(\w+|\d+(?:\.\d+)?)$/,
-      );
-      if (infixMatch) {
-        const [, left, op, right] = infixMatch;
-
-        // Convert right operand to number if it's numeric
-        const rightValue = /^\d+(?:\.\d+)?$/.test(right)
-          ? parseFloat(right)
-          : right;
-
-        // Return the expanded prefix expression - left should stay as unquoted identifier
-        const result = [op, left, rightValue];
-        return result;
-      }
+      // Infix in one token, `i*2`, `w-S*2` or `w/2-u*0.07` (see infixTree).
+      if (MATH_CHAIN.test(expr)) return infixTree(mathTokens(expr));
     } else if (Array.isArray(expr)) {
-      // Handle adjacent array elements that might form fast math expressions
-      // Look for patterns like [expression, "/10"] or [expression, "*2"]
+      // A paren group followed by math, `(min w h)*0.4` or `(sin f)*u*0.05`,
+      // arrives as [group, "*0.4"]: put it back together.
       const expanded = [];
       for (let i = 0; i < expr.length; i++) {
         const current = expr[i];
         const next = expr[i + 1];
 
-        // Check if current is an array/expression and next is a math operation string
-        if (Array.isArray(current) && typeof next === "string") {
-          const mathMatch = next.match(/^([+\-*/%])(\d+(?:\.\d+)?)$/);
-          if (mathMatch) {
-            const [, op, num] = mathMatch;
-            // Combine them into a proper math expression
-            expanded.push([
-              op,
-              this.expandFastMathMacros(current),
-              parseFloat(num),
-            ]);
-            i++; // Skip the next element since we consumed it
-            continue;
-          }
+        if (Array.isArray(current) && typeof next === "string" && MATH_SUFFIX.test(next)) {
+          expanded.push(infixTree([this.expandFastMathMacros(current), ...mathTokens(next)]));
+          i++; // Skip the next element since we consumed it
+          continue;
         }
 
         // Otherwise, recursively expand the current element
@@ -8362,6 +8339,9 @@ class KidLisp {
       h: (api) => { // Abbreviation for height
         return api.screen.height;
       },
+      // The unit: the screen's shorter side, read every frame, so `u*0.4`
+      // fits any screen and follows a resize (a def'd size would not).
+      u: (api) => Math.min(api.screen.width, api.screen.height),
       frame: (api) => {
         return api.paintCount || 0;
       },
@@ -8806,7 +8786,7 @@ class KidLisp {
           // Only a pure form (arithmetic over values) may be hoisted: anything
           // that draws, spawns, defines, plays or calls a piece function runs
           // every turn of the loop, whether or not it names the iterator.
-          const PURE = new Set(["+", "-", "*", "/", "%", "mod", "mul", "max", "min", "sin", "cos", "tan", "abs", "sqrt", "floor", "ceil", "round", "exp", "pow", "sign", "atan2", "hypot", "clamp", "width", "height", "w", "h", "frame", "f", "penx", "peny", "down", ">", "<", "=", ">=", "<=", "not"]);
+          const PURE = new Set(["+", "-", "*", "/", "%", "mod", "mul", "max", "min", "sin", "cos", "tan", "abs", "sqrt", "floor", "ceil", "round", "exp", "pow", "sign", "atan2", "hypot", "clamp", "width", "height", "w", "h", "u", "frame", "f", "penx", "peny", "down", ">", "<", "=", ">=", "<=", "not"]);
           const definedInBody = [];
           const collectDefs = (form) => { if (!Array.isArray(form)) return; if ((form[0] === "def" || form[0] === "now") && typeof form[1] === "string") definedInBody.push(form[1]); form.forEach(collectDefs); };
           expressions.forEach(collectDefs);

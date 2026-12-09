@@ -112,7 +112,7 @@ const COMPARE = {
   ">": (a, b) => a > b, "<": (a, b) => a < b, "=": (a, b) => a === b || (typeof a === "number" && typeof b === "number" && a === b),
 };
 // Zero-argument words the interpreter answers from the api.
-const SCREEN = { width: (api) => api.screen?.width ?? 0, w: (api) => api.screen?.width ?? 0, height: (api) => api.screen?.height ?? 0, h: (api) => api.screen?.height ?? 0, frame: (api) => api.paintCount || 0, f: (api) => api.paintCount || 0 };
+const SCREEN = { width: (api) => api.screen?.width ?? 0, w: (api) => api.screen?.width ?? 0, height: (api) => api.screen?.height ?? 0, h: (api) => api.screen?.height ?? 0, u: (api) => Math.min(api.screen?.width ?? 0, api.screen?.height ?? 0), frame: (api) => api.paintCount || 0, f: (api) => api.paintCount || 0 };
 // Top-level forms that keep their own state or clock: the interpreter runs them as it always has.
 const DELEGATE_TOP = new Set(["mesh", "tap", "draw", "lift", "once", "melody", "clock", "later", "jump", "hop", "delay", "trans", "net", "source", "choose", "?", "bake", "embed", "fps", "resolution", "die", "mic", "speaker", "overtone", "amplitude"]);
 // Forms that take their arguments raw and evaluate what they need themselves; usable inside functions.
@@ -167,7 +167,7 @@ export function compileProgram(ast, lisp) {
       if (/^".*"$/s.test(expr)) { const v = expr.slice(1, -1); return () => v; }
       const i = slotFor(sc, expr);
       if (i >= 0) { const r = (f) => f[i]; r.slot = i; return r; }
-      if (SCREEN[expr]) { const fn = SCREEN[expr]; return (f, api) => fn(api); }
+      if (SCREEN[expr] && !globalNames.has(expr)) { const fn = SCREEN[expr]; return (f, api) => fn(api); } // a def (say of `u`) wins, as on the interpreter
       // A global the program defines reads straight from the shared store.
       if (globalNames.has(expr)) return () => g[expr];
       // Otherwise a word the interpreter would answer (a note, a color), or the word itself.

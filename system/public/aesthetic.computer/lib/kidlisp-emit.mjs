@@ -21,7 +21,7 @@ import { CompileError, kernelBackend, runKernelOverPool, runKernelOnGPU } from "
 
 const ARITH_NAMES = new Set(["+", "-", "*", "/", "%", "mod", "mul", "max", "min", "sin", "cos", "tan", "abs", "sqrt", "floor", "ceil", "round", "exp", "pow", "sign", "atan2", "hypot", "clamp"]);
 const COMPARE_NAMES = { ">": ">", "<": "<", "=": "===" };
-const SCREEN = { width: "(api.screen?.width ?? 0)", w: "(api.screen?.width ?? 0)", height: "(api.screen?.height ?? 0)", h: "(api.screen?.height ?? 0)", frame: "(api.paintCount || 0)", f: "(api.paintCount || 0)" };
+const SCREEN = { width: "(api.screen?.width ?? 0)", w: "(api.screen?.width ?? 0)", height: "(api.screen?.height ?? 0)", h: "(api.screen?.height ?? 0)", u: "Math.min(api.screen?.width ?? 0, api.screen?.height ?? 0)", frame: "(api.paintCount || 0)", f: "(api.paintCount || 0)" };
 const DELEGATE_TOP = new Set(["mesh", "tap", "draw", "lift", "once", "melody", "clock", "later", "jump", "hop", "delay", "trans", "net", "source", "choose", "?", "bake", "embed", "fps", "resolution", "die", "mic", "speaker", "overtone", "amplitude"]);
 const RAW_ANYWHERE = new Set(["hum", "tune", "hush", "pluck", "bell", "sub", "flute", "hat", "voice"]);
 const GPU_HEADS = new Set(["wipe", "ink", "line", "box", "circle", "oval", "tri", "shape", "write", "plot", "point", "camera", "place", "light"]);
@@ -76,7 +76,7 @@ export function emitProgram(ast, lisp) {
       if (/^".*"$/s.test(expr)) return { code: lit(expr.slice(1, -1)) };
       const i = slotFor(sc, expr);
       if (i >= 0) return { code: local(sc, i), slot: i };
-      if (SCREEN[expr]) return { code: SCREEN[expr], numeric: true };
+      if (SCREEN[expr] && !globalNames.has(expr)) return { code: SCREEN[expr], numeric: true }; // a def (say of `u`) wins, as on the interpreter
       if (globalNames.has(expr)) return { code: "g" + prop(expr) };
       return { code: `word(${lit(expr)})` };
     }
