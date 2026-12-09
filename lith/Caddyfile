@@ -2038,6 +2038,19 @@ aesel.app {
     header X-Content-Type-Options nosniff
     header Referrer-Policy strict-origin-when-cross-origin
     header /install.ps1 Content-Type "text/plain; charset=utf-8"
+    # The home page is also the Mac/Linux installer (curl -fsSL https://aesel.app | sh,
+    # see aesel/bin/site-installer.mjs). PowerShell cannot read a page that way, so
+    # `irm https://aesel.app | iex` is answered by User-Agent with the Windows one.
+    header / Vary User-Agent
+    @powershell {
+        path /
+        header_regexp User-Agent (?i)powershell
+    }
+    handle @powershell {
+        header Content-Type "text/plain; charset=utf-8"
+        rewrite * /install.ps1
+        file_server
+    }
     redir /about / 301
     redir /about/ / 301
     redir /dash /dash/ 308

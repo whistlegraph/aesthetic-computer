@@ -1,8 +1,11 @@
 #!/bin/sh
 # Aesel — the Aesthetic Computer terminal editor.
 #
-#   curl -fsSL https://aesthetic.computer/aesel.sh | sh
+#   curl -fsSL https://aesel.app | sh
 #
+# aesel.app's home page carries this same script at its top, in an HTML
+# comment (aesel/bin/site-installer.mjs puts it there); on its own it is
+# https://aesthetic.computer/aesel.sh.
 # (aesthetic.computer/easel.sh is this same script under the name it had first; the
 # only difference is that it fetches easel.tar.gz, the same bytes as
 # aesel.tar.gz under the old name.)
@@ -15,8 +18,12 @@
 #      ~/.local/share/aesel/app
 #   3. links `aesel`, `aes`, `ac` and `easel` into ~/.local/bin, and `a` too
 #      when nothing else on this machine answers to `a`
-#   4. offers to add ~/.local/bin to your PATH, and says how if you decline
+#   4. if ~/.local/bin is not on your PATH, says how to add it in your shell
+#      (fish, zsh, bash or another); it edits no profile itself
 #   5. names the command to run: `aesel` (the others are the same program)
+#   6. tells aesthetic.computer each step it reaches, so an install that fails
+#      is one we can see and fix (see `report` below for exactly what is sent;
+#      AESEL_NO_REPORT=1 or DO_NOT_TRACK=1 sends nothing)
 #
 # It writes nothing outside your home folder, asks for no privileges, and runs
 # no `sudo`. If you would rather not pipe a script into a shell — a reasonable
@@ -25,7 +32,10 @@
 #
 # POSIX sh on purpose: this has to run under dash, ash, and busybox, not only
 # bash, and a login shell on a stripped container is the least forgiving place
-# an install can land.
+# an install can land. Piped to bash it runs as is; piped to zsh it first asks
+# zsh to behave like sh (zsh otherwise stops on a pattern that matches no
+# file). fish cannot read it, but `curl … | sh` typed in fish works.
+[ -n "${ZSH_VERSION-}" ] && emulate sh
 
 set -eu
 
@@ -40,7 +50,37 @@ TARBALL=easel.tar.gz
 MIN_NODE=22
 
 say() { printf '%s\n' "$*"; }
-die() { printf '\n  %s\n\n' "$*" >&2; exit 1; }
+die() { report fail false "$*"; printf '\n  %s\n\n' "$*" >&2; exit 1; }
+
+# --- report ----------------------------------------------------------------
+# Each step this reaches goes to aesthetic.computer/api/aesel-install, sent in
+# the background so it never slows or fails the install: the step, whether it
+# worked, a short detail (the message, when it fails), seconds so far, and the
+# machine's broad shape — OS, processor, the name of your shell, how Node was
+# found, whether `a` was free — under a random id for this one run. No account,
+# host or user name goes with it, your home folder is written as ~, and
+# anything but plain letters, digits and punctuation is dropped. Kept 35 days.
+REPORT=1
+[ -z "${AESEL_NO_REPORT:-}" ] || [ "${AESEL_NO_REPORT:-}" = 0 ] || REPORT=0
+[ -z "${DO_NOT_TRACK:-}" ] || [ "${DO_NOT_TRACK:-}" = 0 ] || REPORT=0
+case "$SITE" in https://*) ;; *) REPORT=0 ;; esac
+plain() { printf '%s' "$1" | sed "s|$HOME|~|g" | tr -cd 'A-Za-z0-9 ._:/~+@,()=-' | cut -c1-200; }
+RUN=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -cd '0-9a-f')
+[ ${#RUN} -ge 8 ] || RUN="t$(date +%s)p$$"
+STARTED=$(date +%s)
+OS_NAME=$(plain "$(uname -s 2>/dev/null)")
+ARCH_NAME=$(plain "$(uname -m 2>/dev/null)")
+SHELL_NAME=$(plain "${SHELL##*/}")
+VIA="${AESEL_VIA:-script}"
+report() {
+  [ "$REPORT" = 1 ] || return 0
+  r_body="{\"run\":\"$RUN\",\"step\":\"$1\",\"ok\":$2,\"detail\":\"$(plain "${3:-}")\",\"at\":$((($(date +%s) - STARTED) * 1000)),\"version\":\"$(plain "${VERSION:-}")\",\"os\":\"$OS_NAME\",\"arch\":\"$ARCH_NAME\",\"shell\":\"$SHELL_NAME\",\"node\":\"$(plain "${NODE_HOW:-}")\",\"shortcut\":\"${SHORTCUT:-}\",\"via\":\"$(plain "$VIA")\"}"
+  if command -v curl >/dev/null 2>&1; then
+    (curl -fsS -m 5 -o /dev/null -H 'Content-Type: application/json' --data "$r_body" "$SITE/api/aesel-install" >/dev/null 2>&1 &) || :
+  elif command -v wget >/dev/null 2>&1; then
+    (wget -q -T 5 -O /dev/null --header='Content-Type: application/json' --post-data="$r_body" "$SITE/api/aesel-install" >/dev/null 2>&1 &) || :
+  fi
+}
 
 say ""
 say "  Aesel — the Aesthetic Computer terminal editor"
@@ -67,14 +107,17 @@ fi
 TMP=$(mktemp -d 2>/dev/null || mktemp -d -t aesel)
 # Leave nothing behind on any exit path, including a failed download.
 trap 'rm -rf "$TMP"' EXIT INT TERM
+report start true
 
 node_major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
 
 NODE=""
 if command -v node >/dev/null 2>&1 && [ "$(node_major node)" -ge "$MIN_NODE" ] 2>/dev/null; then
   NODE=$(command -v node)
+  NODE_HOW=path
 elif [ -x "$NODE_HOME/bin/node" ] && [ "$(node_major "$NODE_HOME/bin/node")" -ge "$MIN_NODE" ] 2>/dev/null; then
   NODE="$NODE_HOME/bin/node"
+  NODE_HOW=kept
 else
   case "$(uname -s)" in
     Darwin) os=darwin ;;
@@ -110,13 +153,17 @@ else
   mv "$TMP/node" "$NODE_HOME"
   rm -rf "$NODE_HOME.old"
   NODE="$NODE_HOME/bin/node"
+  NODE_HOW=fetched
 fi
+NODE_HOW="$NODE_HOW $("$NODE" -v 2>/dev/null || echo '?')"
+report node true
 say "  node $("$NODE" -v)  ($NODE)"
 
 # --- fetch -----------------------------------------------------------------
 say "  downloading…"
 fetch "$SITE/$TARBALL" "$TMP/aesel.tar.gz" \
   || die "Could not download $SITE/$TARBALL"
+report download true
 
 # --- install ---------------------------------------------------------------
 # Unpack beside the target and swap, so an interrupted install cannot leave a
@@ -124,6 +171,7 @@ fetch "$SITE/$TARBALL" "$TMP/aesel.tar.gz" \
 mkdir -p "$TMP/unpack"
 tar -xzf "$TMP/aesel.tar.gz" -C "$TMP/unpack" || die "Could not unpack the download."
 [ -f "$TMP/unpack/bin/easel" ] || die "That download does not look like Aesel."
+report unpack true
 
 # `aesel` is the command. `a` is a shortcut, taken only when nothing else here
 # answers to it: a file in the bin folder that is not Aesel's, another `a` on
@@ -149,6 +197,7 @@ a_holder() {
 
 mkdir -p "$(dirname "$PREFIX")" "$BIN"
 A_HOLDER=$(a_holder "$BIN")
+if [ -n "$A_HOLDER" ]; then SHORTCUT=taken; elif [ -L "$BIN/a" ]; then SHORTCUT=kept; else SHORTCUT=free; fi
 rm -rf "$PREFIX.old"
 [ -d "$PREFIX" ] && mv "$PREFIX" "$PREFIX.old"
 mv "$TMP/unpack" "$PREFIX"
@@ -172,6 +221,7 @@ ln -sfn "$PREFIX/bin/aes" "$BIN/aes"
 ln -sfn "$PREFIX/bin/easel" "$BIN/ac"
 
 VERSION=$("$NODE" -p "require('$PREFIX/package.json').version" 2>/dev/null || echo "?")
+report links true
 say "  installed Aesel $VERSION to $PREFIX"
 
 # --- path ------------------------------------------------------------------
@@ -182,13 +232,22 @@ case ":$PATH:" in
   *) ON_PATH=0 ;;
 esac
 
+# The line differs by shell: fish keeps its own PATH, and macOS opens login
+# shells, which read ~/.zprofile and ~/.bash_profile rather than the rc files.
 if [ "$ON_PATH" = "0" ]; then
   say ""
-  say "  $BIN is not on your PATH. Add this to your shell profile:"
+  say "  $BIN is not on your PATH. To add it in ${SHELL_NAME:-your shell}, run:"
   say ""
-  say "      export PATH=\"\$HOME/.local/bin:\$PATH\""
+  case "$SHELL_NAME" in
+    fish) say "      fish_add_path $BIN" ;;
+    zsh) say "      echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.zprofile" ;;
+    bash)
+      if [ "$(uname -s)" = Darwin ]; then say "      echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.bash_profile"
+      else say "      echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.bashrc"; fi ;;
+    *) say "      export PATH=\"$BIN:\$PATH\"    (and the same line in your shell's profile)" ;;
+  esac
   say ""
-  say "  …or run Aesel by its full path: $BIN/aesel"
+  say "  then open a new terminal — or run Aesel by its full path: $BIN/aesel"
 fi
 
 # `aesel` is the name to give (macOS ships an `ac` of its own, login
@@ -208,3 +267,4 @@ elif [ -L "$BIN/a" ]; then
   say "  \`a\` is a shortcut for it."
 fi
 say ""
+report done true

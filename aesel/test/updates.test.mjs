@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { applyUpdate, checkForUpdate, currentVersion, fetchManifest, installed, isNewer } from "../src/updates.mjs";
+import { build } from "../bin/site-installer.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const put = (file, text = "x") => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
@@ -163,6 +164,25 @@ test("the installer is the same script under both names and keeps what it finds"
   assert.ok(existsSync(join(other, ".local/bin/aesel")), "aesel installed");
   assert.match(said, /`a` is already taken here \(.*shadow\/a\), so Aesel left it alone/);
   assert.match(said, /`aes` is the short name/);
+});
+
+test("aesel.app's page is the installer too, under sh, bash and zsh", (t) => {
+  const page = readFileSync(join(REPO, "system/public/aesel/index.html"), "utf8");
+  const script = readFileSync(join(REPO, "system/public/aesel.sh"), "utf8");
+  assert.equal(page, build(script, page), "the page's installer is stale: node aesel/bin/site-installer.mjs");
+  assert.match(page, /^<!--\n/);
+  const r = release(t, "1.2.3");
+  writeFileSync(join(r.dir, "aesel.tar.gz"), r.bytes);
+  const clean = `${dirname(process.execPath)}:/usr/bin:/bin`;
+  for (const shell of ["sh", "bash", "zsh"]) {
+    if (!["/bin", "/usr/bin"].some((dir) => existsSync(join(dir, shell)))) continue;
+    const home = join(r.dir, `home-${shell}`);
+    // file:// keeps the run from reporting anywhere.
+    const said = execFileSync(shell, [], { input: page, env: { PATH: clean, HOME: home, SHELL: `/bin/${shell}`, AESEL_SITE: `file://${r.dir}` }, encoding: "utf8" });
+    assert.ok(existsSync(join(home, ".local/bin/aesel")), `${shell} linked aesel`);
+    assert.equal(readFileSync(join(home, ".local/share/aesel/app/src/tui.mjs"), "utf8"), "// new", `${shell} unpacked`);
+    assert.match(said, /Run .*aesel {2}to start/, shell);
+  }
 });
 
 test("an update reports its progress as the download lands, then unpacks and swaps", async (t) => {
