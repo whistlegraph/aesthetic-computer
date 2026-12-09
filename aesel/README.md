@@ -110,7 +110,7 @@ Compare both hosts with `python3 aesel/bin/bench-runtimes.py --entry launch --la
 Three bridges can drive a session:
 
 ```sh
-a                                   # AC hosted (the default), using your handle's budget
+a                                   # AC hosted (the default), on your @handle's daily allowance
 a --backend claude                  # claude, on claude-opus-5
 a --backend codex                   # codex app-server
 a --model claude-opus-5             # a different model on the same bridge

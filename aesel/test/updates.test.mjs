@@ -163,8 +163,8 @@ test("the installer is the same script under both names and keeps what it finds"
   const other = join(r.dir, "other-home"), said = told(`${shadow}:${clean}`, other);
   assert.ok(existsSync(join(other, ".local/bin/a")) === false, "a left alone");
   assert.ok(existsSync(join(other, ".local/bin/aesel")), "aesel installed");
-  assert.match(said, /`a` is already taken here \(.*shadow\/a\), so Aesel left it alone/);
-  assert.match(said, /commands +aesel . aes {2}/);
+  assert.match(said, /`a` is taken here \(.*shadow\/a\), so Aesel left it alone/);
+  assert.match(said, /commands +aesel aes {2,}/);
 });
 
 test("the installer draws the letterhead donkey, cell for cell", () => {

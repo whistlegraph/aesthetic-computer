@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { MASCOT_HEIGHT, MASCOT_ROW_WIDTH, TILE, TILE_INKS, mascotAt, mascotRow } from "./mascot.mjs";
+import { INKS, MASTHEAD } from "./masthead.mjs";
 import { rowSpan } from "./selection.mjs";
 import { handleCharacterColors, characterColors } from "./handle-colors.mjs";
 import { aboutMap } from "./about.mjs";
@@ -1050,11 +1051,23 @@ function newspaperRows(source, width, room, useColor) {
 // Entries that end the fresh thread: anything said by either side.
 function scoreEnds(entry) { return entry.kind === "user" || entry.kind === "assistant"; }
 
+// The masthead (masthead.mjs: aesel.app's name and slogan) in its own inks,
+// made readable on whatever ground the page has.
+function mastheadInk(name) {
+  const rgb = INKS[name] || palette.text;
+  return followsSlab ? pageInk(rgb) : exact(readableRGB(rgb, palette.background, {truecolor}));
+}
+
 function introRows(state, width, useColor) {
+  const { title, sup, slogan, ink } = state.masthead || MASTHEAD;
+  const room = Math.max(8, width - TILE[0].length - 3);
+  const name = useColor ? `${mastheadInk(ink.title)}\x1b[1m${title}\x1b[22m${mastheadInk(ink.sup)}${sup}${color.reset}${color.ground}` : `${title}${sup}`;
   const facts = [
-    { name: "aesel", text: paint(useColor, "bold text", "Aesel") + (state.aeselVersion ? paint(useColor, "muted", ` v${state.aeselVersion}`) : "") },
+    { name: "aesel", text: name + (state.aeselVersion ? paint(useColor, "muted", ` v${state.aeselVersion}`) : "") },
+    // The slogan's asterisk is a place to click: it opens the fine print.
+    { name: (state.masthead || MASTHEAD).asterisk ? "asterisk" : "aesel", text: paint(useColor, "text", clipText(slogan, room)) },
     { name: "model", text: paint(useColor, "soft", state.modelLabel || state.model || state.providerSettings?.model || "") },
-    { name: "workspace", text: paint(useColor, "muted", clipText(tildePath(state.workspace || ""), Math.max(8, width - TILE[0].length - 3))) },
+    { name: "workspace", text: paint(useColor, "muted", clipText(tildePath(state.workspace || ""), room)) },
   ];
   const tileWidth = TILE[0].length / 2;
   const rows = [];

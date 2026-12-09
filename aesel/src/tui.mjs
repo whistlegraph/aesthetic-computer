@@ -70,6 +70,7 @@ import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
 import { DraftBroadcast } from "./draft-broadcast.mjs";
 import { applyUpdate, checkForUpdate, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
+import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
 import { publishPiece, publishedCommand } from "./publish.mjs";
 import { printer, printerOutput } from "./printer.mjs";
 import { syncPictureWip, pictureWipAddress } from "./picture-wip.mjs";
@@ -136,6 +137,9 @@ function workspaceLabel(directory) {
 }
 
 const session = new ACSession();
+// aesel.app's masthead, fetched while the account is checked; the door and the
+// letterhead draw whichever copy is newest when they draw (masthead.mjs).
+void refreshMasthead();
 try {
   if (!await requireAccountEntry(session)) process.exit(0);
 } catch (error) { process.stderr.write(error.message + "\n"); process.exit(1); }
@@ -341,6 +345,7 @@ const scoreFile = (() => {
 const scoreText = process.env.AESEL_SCORE === "page" ? scoreFile.text : "";
 const state = {
   aeselVersion,
+  masthead: currentMasthead(),
   score: scoreText,
   scorePath: scoreFile.path,
   scoreSource: scoreFile.text,
@@ -418,6 +423,11 @@ const state = {
   ],
 };
 markStartup('state');
+// The site's masthead, if it lands after the first frame: the letterhead
+// redraws in it.
+void refreshMasthead().then(masthead => {
+  if (masthead && !sameMasthead(masthead, state.masthead)) { state.masthead = masthead; redraw(); }
+});
 
 if (desktopRestored) Object.assign(state, desktopRestored.ui, { medium: currentArtifact?.kind || "piece" });
 if(pro)setAppearance(state.tray);
@@ -3553,6 +3563,7 @@ function openProfile() {
 // opens the profile.
 const AESEL_HOME = "https://aesthetic.computer/aesel";
 function openAeselHome() { openOutside(AESEL_HOME, "aesel home"); }
+function openAsterisk() { if (state.masthead?.asterisk) openOutside(state.masthead.asterisk, "the fine print"); }
 function openWorkspace() { openOutside(state.workspace || cwd, "the folder"); }
 
 function scrollAbout(delta) {
@@ -3801,7 +3812,7 @@ function decodeKeys(buffer) {
         // anchors, a drag stretches, the release copies. The bottom line keeps
         // its clicks; a wheel keeps its scroll.
         // A press on the letterhead is a click on it, not the start of a selection.
-        const onLetterhead = ["aesel", "model", "workspace"].includes(headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y));
+        const onLetterhead = ["aesel", "asterisk", "model", "workspace"].includes(headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y));
         if (pro && !state.dropdown && !state.settings && !state.about && !onLetterhead) {
           const transcriptRows = (process.stdout.rows || 24) - ((state.layout?.bottom || ["gap", "bar", "gap", "status"]).length);
           if (mouse.press && mouse.y <= transcriptRows) {
@@ -3838,6 +3849,7 @@ function decodeKeys(buffer) {
         if (mouse.click && action === "profile") openProfile();
         if (mouse.click && action === "printer" && state.canPrinter) commandPrinter();
         if (mouse.click && action === "aesel") openAeselHome();
+        if (mouse.click && action === "asterisk") openAsterisk();
         if (mouse.click && action === "workspace") openWorkspace();
         if (mouse.click && action === "update") { void submitInput("/update"); return; }
         if (mouse.click && (action === "model" || action === "provider")) { if (pro) openDropdown(); else openSettings(); }
