@@ -21,6 +21,10 @@
 <style>
 body{margin:0 auto;padding:12px 16px 32px;max-width:900px}
 h1{font:normal 64px/1 Pixel,monospace;color:var(--rule);margin:0}
+h1 sup{font-size:.34em;line-height:0;vertical-align:.95em;margin-left:3px;color:var(--muted)}
+.privacy dl{display:grid;grid-template-columns:7em minmax(0,1fr);gap:7px 12px;margin:8px 0}
+.privacy dt{font-weight:bold}
+.privacy dd{margin:0}
 h2.web-ribbon{margin:22px 0 6px;overflow:hidden}
 h2.web-ribbon,section{scroll-margin-top:8px}
 p{margin:6px 0}
@@ -55,13 +59,13 @@ td{font-size:14px}
 .prose h3{font-size:15px;margin:14px 0 4px}
 footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(--rule)}
 .dot{color:var(--accent)}
-@media(max-width:600px){body{font-size:14px;padding:8px 10px 24px}h1{font-size:48px}.lead{grid-template-columns:minmax(0,1fr)}.then{grid-area:auto}.art{grid-area:auto;display:block;width:min(260px,72%);margin:14px auto 0}.art img{height:auto}.makes thead{display:none}.makes tr,.makes th,.makes td{display:block;border:0}.makes tr{border-top:1px solid var(--edge);padding:6px 4px}.makes tr:first-child{border-top:0}.makes th,.makes td{padding:2px 4px}
+@media(max-width:600px){body{font-size:14px;padding:8px 10px 24px}h1{font-size:48px}.privacy dl{grid-template-columns:minmax(0,1fr);gap:2px}.privacy dd{margin-bottom:6px}.lead{grid-template-columns:minmax(0,1fr)}.then{grid-area:auto}.art{grid-area:auto;display:block;width:min(260px,72%);margin:14px auto 0}.art img{height:auto}.makes thead{display:none}.makes tr,.makes th,.makes td{display:block;border:0}.makes tr{border-top:1px solid var(--edge);padding:6px 4px}.makes tr:first-child{border-top:0}.makes th,.makes td{padding:2px 4px}
 .makes .nw .mime{display:inline-block;margin:3px 6px 4px 0}.changes li{grid-template-columns:minmax(0,1fr) auto}.changes li span{grid-column:1/-1;grid-row:2}}
 </style>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261021-aesel" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
-<h1 aria-label="Aesel">Ae5el</h1>
+<h1 aria-label="Aesel TUI">Ae5el<sup>-TUI</sup></h1>
 <p><b>Easily make and share new media.</b></p>
 
 <div class="lead">
@@ -201,25 +205,17 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 </div>
 
 <h2 class="web-ribbon" id="privacy">Privacy</h2>
-<div class="prose">
-<p>Aesel is made by Aesthetic<span class="dot">.</span>Computer. Contact <a href="mailto:mail@aesthetic.computer">mail@aesthetic.computer</a> about your data.</p>
-<h3>Account and projects</h3>
-<p>Sign-in uses your Aesthetic<span class="dot">.</span>Computer account, including your email address, user ID, and handle. Projects and conversation history are saved on your device. Windows sign-in opens your browser; saved credentials are encrypted for your Windows user account. Uninstalling the Windows app retains notebooks and credentials; sign out first or remove its local app-data folder to erase them. Aesel sends project content to the services needed to generate, preview, share, or publish your work.</p>
-<h3>AI services</h3>
-<p>Your prompts, relevant conversation history, source code, and tool results are sent to your selected AI provider to answer requests. Hosted text generation uses OpenRouter and the selected model provider. Hosted image generation sends prompts and any supplied reference image to OpenAI. If you connect your own provider, that provider receives the context needed for your requests. These services process data under their own privacy policies.</p>
-<p><a href="https://openrouter.ai/privacy">OpenRouter privacy</a> · <a href="https://openai.com/policies/privacy-policy/">OpenAI privacy</a> · <a href="https://www.anthropic.com/legal/privacy">Anthropic privacy</a></p>
-<h3>Conversations</h3>
-<p>Native and browser notebooks stay in local app or browser storage. Hosted inference sends conversation context to AC and its inference provider. These clients do not upload a separate transcript journal.</p>
-<p>Non-private terminal sessions ask for agreement to share their transcript with authorized AC staff. Uploaded transcripts remain until deletion. Use <code>/transcript delete</code> in the terminal to delete that uploaded copy. Future messages may be uploaded under the accepted policy. Private terminal mode omits this journal; inference and account verification still use the network.</p>
-<h3>Live and published work</h3>
-<p>Aesel creates live preview links so people with the link or QR code can watch an artifact develop. Treat shared previews as public. Published pieces and media are accessible on Aesthetic<span class="dot">.</span>Computer and may be federated through its AT Protocol service. Deleting a transcript does not remove published artwork.</p>
-<h3>Website measurement</h3>
-<p>Our website counts page visits, visible time, interactions, referring website hostnames, and reviewed actions: Mac or Windows download clicks, completed browser sign-in, a changed piece successfully published after a request, and source export requests. It records only reviewed public route names and campaign labels (Instagram reel, TIAT QR, Menu Band), never full URLs, query strings, prompts, artwork, form values or keystrokes. Download and export requests do not prove a file was saved.</p>
-<p>Signed-in browser activity is recorded separately using a server-verified AC account and may appear by @handle in private reports. Anonymous visit IDs are not joined to accounts. Both records expire after 35 days and respect Do Not Track, Global Privacy Control and our tracking opt-out. No tracking cookies or persistent visitor IDs are added. See <a href="https://aesthetic.computer/network-privacy.html">network measurement privacy</a>.</p>
-<h3>Operations and deletion</h3>
-<p>AC services process usage, errors, and network request information to operate the service, enforce generation limits, and diagnose failures. We do not sell your data. To delete your AC account, enter <code>delete-erase-and-forget-me</code> on Aesthetic<span class="dot">.</span>Computer. You can also contact us for help with deletion.</p>
-<p>See the <a href="https://aesthetic.computer/privacy-policy.html">Aesthetic<span class="dot">.</span>Computer privacy policy</a> for the wider service.</p>
-<p>Updated October 21, 2026.</p>
+<div class="prose privacy">
+<p>Aesel is made by Aesthetic<span class="dot">.</span>Computer. Ask about your data at <a href="mailto:mail@aesthetic.computer">mail@aesthetic.computer</a>.</p>
+<dl>
+<dt>Account</dt><dd>Sign-in uses your Aesthetic<span class="dot">.</span>Computer account: email, user ID and handle. Projects and history stay on your device. Windows encrypts saved credentials for your user and keeps them after uninstall; sign out, or remove the app-data folder, to erase them.</dd>
+<dt>AI</dt><dd>Prompts, relevant history, source code and tool results go to the AI provider you pick: hosted text through AC to OpenRouter and the model&rsquo;s maker, hosted pictures (with any reference image) to OpenAI, or a provider you connect. Their policies: <a href="https://openrouter.ai/privacy">OpenRouter</a> · <a href="https://openai.com/policies/privacy-policy/">OpenAI</a> · <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>.</dd>
+<dt>Transcripts</dt><dd>Native and browser notebooks stay local. A terminal session that is not private asks first, then shares its transcript with authorized AC staff until you run <code>/transcript delete</code>. Private mode keeps no journal; inference and sign-in still use the network.</dd>
+<dt>Sharing</dt><dd>Preview links and QR codes are public to anyone who has them. Published work is public on Aesthetic<span class="dot">.</span>Computer, may federate over its AT Protocol service, and stays when a transcript is deleted.</dd>
+<dt>Website</dt><dd>Counts visits, visible time, interactions, referring hostnames and a few reviewed actions (downloads, sign-in, publishing, source export) by route name and campaign label; never full URLs, query strings, prompts, artwork, form values or keystrokes. Signed-in activity is kept apart and may appear by @handle in private reports; anonymous IDs are never joined to accounts. Both expire in 35 days, honor Do Not Track, Global Privacy Control and our opt-out, and use no tracking cookies or persistent IDs. <a href="https://aesthetic.computer/network-privacy.html">More</a>.</dd>
+<dt>Operations</dt><dd>Usage, error and request data run the service, enforce limits and diagnose failures. We do not sell your data. Erase your account by entering <code>delete-erase-and-forget-me</code> on Aesthetic<span class="dot">.</span>Computer, or ask us.</dd>
+</dl>
+<p class="fine">See the <a href="https://aesthetic.computer/privacy-policy.html">Aesthetic<span class="dot">.</span>Computer privacy policy</a> for the wider service. Updated October 21, 2026.</p>
 </div>
 
 <footer><a href="#examples">Examples</a> · <a href="#changes">Changes</a> · <a href="#your-dash">Your dash</a> · <a href="#bts">Behind the scenes</a> · <a href="#support">Support</a> · <a href="#privacy">Privacy</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
