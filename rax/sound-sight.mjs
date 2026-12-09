@@ -79,6 +79,9 @@ export function sightName(s) {
   return [owner, s.word || KINDS[s.kind][2]].filter(Boolean).join(": ");
 }
 
+// A source's own beat, the same every frame (from its id, not from where it is on the screen, which moves as the lens zooms).
+const phaseOf = (id) => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) | 0; return ((h >>> 0) % 6283) / 1000; };
+
 // The one nearest the aim, of marks { id, x, y } in screen pixels, within `reach` of it: its id, or null.
 export function pickSource(marks, aim = { x: 0, y: 0 }, reach = Infinity) {
   let best = null, least = reach;
@@ -97,10 +100,11 @@ export function sightMarks(project, W, H, unit = 1, aim = { x: 0, y: 0 }, taken 
   for (const s of sources.values()) {
     const at = project(s.x, s.y, s.z);
     if (!at || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) continue;
-    const x = Math.round(at.x * W / 2), y = Math.round(at.y * H / 2), px = W / 2 + x, py = H / 2 - y;
+    // (Not rounded to the HUD's pixels: a mark goes where its source is, smoothly, as the lens zooms and turns.)
+    const x = at.x * W / 2, y = at.y * H / 2, px = W / 2 + x, py = H / 2 - y;
     if (taken.some(r => r.w && r.h && px >= r.x && py >= r.y && px < r.x + r.w && py < r.y + r.h)) continue;
     const [ink, tag] = KINDS[s.kind];
-    marks.push({ id: s.id, x, y, r: Math.round((3 + 6 * s.level) * unit), ink, tag, level: s.level, can: s.can, name: '', hot: false });
+    marks.push({ id: s.id, x, y, r: (3 + 6 * s.level) * unit, ink, tag, level: s.level, can: s.can, name: '', hot: false, phase: phaseOf(s.id) });
   }
   hover = pickSource(marks, aim, Math.max(24 * unit, Math.min(W, H) * .14));
   const hot = marks.find(m => m.id === hover);

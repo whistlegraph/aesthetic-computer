@@ -374,7 +374,7 @@ import {
 } from './highlight.mjs';
 import { PROFILES, padName, readGamepads, padLabel, PAD_LOW } from './controller.mjs';
 import { padArt } from './pad-art.mjs';
-import { sightOpen, sightMarks } from './sound-sight.mjs';
+import { sightOpen, sightMarks, sightSources, sightHover, sightName, KINDS as SIGHT_KINDS } from './sound-sight.mjs';
 import { padColour, tintArt, markInk } from './pad-colour.mjs';
 import { countdownPixels } from './shout.mjs';
 
@@ -3292,6 +3292,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   // 🪁 Each device's line as it swings (device.mjs tetherStep), by whose it is: 'own' or the seat. A line not drawn for a moment starts afresh.
   const tethers = new Map();
+  const sightRadii = new Map(); // 👂 each sound source's ring, its size eased (the scan below)
   let ownDeviceAt = null; // (this page's device out in the air this frame: { x, y, z, at })
   function drawDeviceLine(key, wrist, flight, eye, right, floor) {
     const end = flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09)), at = performance.now();
@@ -5733,13 +5734,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if(vehicle && (!vehicle.id.startsWith('bike-@') || seat<0 || vehicle.id.slice(6)===self?.handle?.toLowerCase()))
         codeTags.push({...vehicle,y:vehicle.box.yMax,weapon:true,compact:true});
     }
+    // 👂 While a drone holds its lens (the scan, below), each sound source is named over it as a $label is (2026-12-09, @jeffrey: "with the labels working like how $ labels work"): in a face for how near it is, faded at the eye, kept clear of the HUD, the crosshair and each other; the one aimed at by whose it is and what, in white, the rest by their one word in their ring's colour.
+    if (scanner && !bare && !xr && !radial && !replaying && sightOpen()) {
+      const hot = sightHover(), darker = (c) => [16, 8, 0].reduce((o, sh) => o | (Math.round(((c >> sh) & 255) * .62) << sh), 0);
+      for (const src of sightSources()) {
+        const [ink, tag] = SIGHT_KINDS[src.kind] || SIGHT_KINDS.sound, aimed = src.id === hot;
+        codeTags.push({ id: 'sound:' + src.id, x: src.x, y: src.y + .3, z: src.z, label: [[aimed ? sightName(src) : tag, aimed ? 0xffffff : ink, aimed ? 0xd0d4e0 : darker(ink)]], reach: 40, above: 11 });
+      }
+    }
     if (codeTags.length) {
       // 🔤 Each $label in a face for how near it is (2026-12-03, @jeffrey: "tiny matrix chunky font and can increase in font as getting closer to normal then gnu unifont before dithering closer to the view frustum"): MatrixChunky8 far, the HUD's own letters between, GNU Unifont near (unifont.mjs), and nearer still it drops out by an ordered dither, a pixel at a time. A label changes face a tenth past where it would, so one on the line holds still.
       // 🩹 Under an enemy's label, its hits left (2026-12-03, @jeffrey: "show hitbars on enemies"): a boss's always, an elite's once it has been hit (at full health its label says enough).
       const e = projector.eye, { unit } = hud, tags = [], u = unit;
       const seen = new Map();
       for (const t of codeTags) {
-        const far = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z), reach = t.weapon ? 14 : 32;
+        const far = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z), reach = t.reach ?? (t.weapon ? 14 : 32);
         if (far > reach || far < .6) continue;
         const s = projector.project(t.x, t.y, t.z);
         if (!s || Math.abs(s.x) > 1.05 || Math.abs(s.y) > 1.05) continue;
@@ -5751,16 +5760,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const level = Math.round(fade * 16);
         if (!level) continue;
         const dim = far > reach * .6 ? 1 : 0; // (far ones in the darker pair)
-        const spans = !t.code ? [] : t.weapon
+        const spans = t.label ? t.label.map(([text, bright, dark]) => ({ text, color: dim ? dark : bright })) : !t.code ? [] : t.weapon
           ? [{ text: '$', color: [0xffd485, 0xb08a3e][dim] }, { text: t.code, color: [0xfff3b0, 0xc9b26a][dim] }]
           : [{ text: '$', color: [0xff6b6b, 0xa84444][dim] }, { text: t.code, color: [0xffb0b0, 0xc06a6a][dim] }];
-        const line = face === 2 && t.code ? unifontLine('$' + t.code) : null;
-        const w = !t.code ? 0 : face === 0 ? Math.ceil(smallSpanWidth(spans, u)) : face === 1 ? Math.ceil(spanWidthOf(spans, u)) : line.width * u;
+        const words = spans.map((sp) => sp.text).join(''); // (what the label says: a $code, or a sound's name)
+        const line = face === 2 && words ? unifontLine(words) : null;
+        const w = !words ? 0 : face === 0 ? Math.ceil(smallSpanWidth(spans, u)) : face === 1 ? Math.ceil(spanWidthOf(spans, u)) : line.width * u;
         // (Where the letters stand, as `y` in each face's own terms, and the box they fill, top and foot, in screen units up from the middle: an enemy's grow up from the foot, a gun's down from the top.)
         const sx = Math.round((s.x * layoutWidth) / 2), sy = Math.round((s.y * layoutHeight) / 2);
-        let y = sy + (t.weapon ? -12 : 8) * u;
+        let y = sy + (t.above ?? (t.weapon ? -12 : 8)) * u;
         if (face === 2) y += (t.weapon ? 3 : 6) * u;
-        let top = !t.code ? sy : face === 2 ? y : y + u, foot = !t.code ? sy : face === 2 ? y - 15 * u : y - 8 * u;
+        let top = !words ? sy : face === 2 ? y : y + u, foot = !words ? sy : face === 2 ? y - 15 * u : y - 8 * u;
         let bar = null;
         if (t.hits && (t.hits.boss || t.hits.left < t.hits.most)) {
           const { left, most } = t.hits, segs = most <= 12, bw = segs ? most * 4 - 1 : 24;
@@ -5769,7 +5779,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (t.id) hitFlash.set(t.id, { left, at, seen: now });
           bar = { w: (bw + 2) * u, left, most, segs, bw, flash: now - at < 150 };
         }
-        if (bar) bar.top = t.code ? foot - 2 * u : sy;
+        if (bar) bar.top = words ? foot - 2 * u : sy;
         const wide = Math.max(w, bar ? bar.w : 0), low = bar ? bar.top - 4 * u : foot;
         tags.push({ far, sx, sy, y, top, low, wide, spans, line, face, level, bar, weapon: t.weapon });
       }
@@ -5807,7 +5817,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           };
           if (t.line) {
             let pen = t.sx - Math.round(t.line.width / 2) * u, i = 0;
-            const inks = [t.spans[0].color, ...Array.from(t.spans[1]?.text || '', () => t.spans[1].color)];
+            const inks = t.spans.flatMap((sp) => Array.from(sp.text, () => sp.color)); // (a letter's colour: its span's)
             for (const pixels of t.line.letters) {
               const ink = inks[i++] ?? inks[inks.length - 1];
               for (const [x, y] of pixels) {
@@ -8848,23 +8858,46 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (scanning && sightOpen()) {
       const u = hud.unit, aim = freeCursor && cursor ? { x: cursor.x * W / canvas.clientWidth - W / 2, y: H / 2 - cursor.y * H / canvas.clientHeight } : { x: 0, y: 0 };
       const marks = sightMarks((x, y, z) => projector.project(x, y, z), W, H, u, aim, hudPack.taken);
-      if (marks.length) projector.overlay(model(({ rect: worldRect, small }) => {
-        const rect = flip(worldRect);
-        const ring = (cx, cy, r, ink) => {
-          const n = Math.max(8, Math.round(4.4 * r / u));
+      // (2026-12-09, @jeffrey: "when the drone zooms in on rax the circles are skippy / dont animate smoothly / i dislike the way those highlights of objects are broken down / can it be more like colored highlights / with the labels working like how $ labels work".) Each source is a glow in its kind's colour, see-through, under a whole ring: neither stepped to the HUD's pixels nor dotted, its size eased and its beat its own, so it slides and swells as the lens zooms. Its name is a label over it, as the $labels are (codeTags, above).
+      const t = now / 1000, ease = 1 - Math.exp(-12 * Math.min(.1, camDt || 1 / 60)), live = new Set();
+      for (const m of marks) {
+        const was = sightRadii.get(m.id);
+        m.r = was === undefined ? m.r : was + (m.r - was) * ease;
+        sightRadii.set(m.id, m.r); live.add(m.id);
+        m.beat = u * 1.6 * m.level * (.5 + .5 * Math.sin(t * 5.7 + m.phase));
+      }
+      for (const id of sightRadii.keys()) if (!live.has(id)) sightRadii.delete(id);
+      if (marks.length) {
+        const disc = (tri, cx, cy, r, ink, z) => {
+          const n = Math.max(16, Math.min(48, Math.round(r / u * 2.5)));
           for (let i = 0; i < n; i++) {
-            const a = i / n * Math.PI * 2, x = Math.round(cx + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r);
-            rect(x + u, y - u, 0.000002, u, u, INK); rect(x, y, 0, u, u, ink);
+            const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2;
+            const p = [-cx, cy, z], q = [-(cx + Math.cos(a0) * r), cy + Math.sin(a0) * r, z], w = [-(cx + Math.cos(a1) * r), cy + Math.sin(a1) * r, z];
+            tri(p, q, w, ink); // (one way round: nothing is culled, and twice would double the glow)
           }
         };
-        for (const m of marks) {
-          const beat = Math.round(u * 2 * m.level * (.5 + .5 * Math.sin(now / 110 + m.x)));
-          ring(m.x, m.y, m.r + beat, m.ink);
-          if (m.hot) { ring(m.x, m.y, m.r + beat + 3 * u, 0xffffff); rect(m.x - u, m.y - u, 0, 2 * u, 2 * u, 0xffffff); }
-          const word = m.hot ? m.name : m.tag, y = m.y - m.r - (m.hot ? 9 : 6) * u - beat;
-          small(word, m.x + u, y - u, 0.000002, u, INK); small(word, m.x, y, 0, u, m.hot ? 0xffffff : m.ink);
+        const ring = (quad, cx, cy, r, width, ink, z) => {
+          const n = Math.max(20, Math.min(64, Math.round(r / u * 3))), r0 = r - width / 2, r1 = r + width / 2;
+          for (let i = 0; i < n; i++) {
+            const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+            const A = [-(cx + c0 * r1), cy + s0 * r1, z], B = [-(cx + c1 * r1), cy + s1 * r1, z], C = [-(cx + c1 * r0), cy + s1 * r0, z], D = [-(cx + c0 * r0), cy + s0 * r0, z];
+            quad(A, B, C, D, ink);
+          }
+        };
+        // The glow: the hot one brighter.
+        for (const hot of [false, true]) {
+          const some = marks.filter((m) => !!m.hot === hot);
+          if (some.length) projector.overlay(model(({ tri }) => { for (const m of some) disc(tri, m.x, m.y, m.r + m.beat, m.ink, .000003); }), W, H, true, hot ? .5 : .3);
         }
-      }), W, H);
+        projector.overlay(model(({ quad }) => {
+          for (const m of marks) {
+            const r = m.r + m.beat;
+            ring(quad, m.x + u, m.y - u, r, u, INK, .000002);
+            ring(quad, m.x, m.y, r, u, m.ink, 0);
+            if (m.hot) { ring(quad, m.x + u, m.y - u, r + 3 * u, u, INK, .000002); ring(quad, m.x, m.y, r + 3 * u, u, 0xffffff, 0); }
+          }
+        }), W, H);
+      }
     }
     if (bikeLock && me?.alive && !bare && !radial && !replaying && wristIn < 0.3) {
       const d = [bikeLock.x - eye.x, bikeLock.y - eye.y, bikeLock.z - eye.z];
