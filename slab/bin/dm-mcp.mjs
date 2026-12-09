@@ -84,8 +84,52 @@ const HOST = hostname().split(".")[0].toLowerCase();
 const LOCAL = new Set(["", "local", "this", HOST, undefined, null]);
 const isLocal = (machine) => LOCAL.has(typeof machine === "string" ? machine.toLowerCase() : machine);
 
+// ONE Signal device for every machine: the gate's (slab/nccd/gate). With
+// ~/.config/slab/signal.json {"gate": {"ssh": "jas@jasellite.aesthetic.computer",
+// "name": "jasellite", "hostKeyAlias": "jasellite"}}, signal-cli calls that name
+// no machine (or name the gate) run there, through the gate's signal-cli daemon
+// (gate/signal-cli.mjs), so this machine needs no Signal link of its own — Signal
+// allows only five linked devices. A file sent goes over first, and is removed after.
+const SIGNAL_JSON = join(homedir(), ".config", "slab", "signal.json");
+function signalGate() {
+  try {
+    const g = JSON.parse(readFileSync(SIGNAL_JSON, "utf8")).gate;
+    return g?.ssh ? g : null;
+  } catch {
+    return null;
+  }
+}
+function gateSsh(gate) {
+  const opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"];
+  if (gate.hostKeyAlias) opts.push("-o", `HostKeyAlias=${gate.hostKeyAlias}`);
+  return [...opts, gate.ssh];
+}
+async function runOnGate(gate, args, opts) {
+  args = [...args];
+  const staged = [];
+  const at = args.indexOf("--attachment");
+  if (at >= 0) {
+    for (let i = at + 1; i < args.length; i++) {
+      const local = args[i];
+      const name = `${createHash("sha256").update(local + Date.now() + Math.random()).digest("hex").slice(0, 12)}-${local.split("/").pop().replace(/[^\w.-]/g, "_")}`;
+      const remote = `.cache/dm-send/${name}`;
+      await run("ssh", [...gateSsh(gate), `umask 077; mkdir -p .cache/dm-send && cat > ${shq(remote)}`], { input: readFileSync(local), timeoutMs: 120000 });
+      staged.push(remote);
+      args[i] = remote; // relative to the gate's home; its signal-cli.mjs resolves it
+    }
+  }
+  try {
+    const script = `exec node ~/.local/lib/nccd-gate/signal-cli.mjs ${args.map(shq).join(" ")}\n`;
+    return await run("ssh", [...gateSsh(gate), "bash -s"], { ...opts, input: script });
+  } finally {
+    if (staged.length) run("ssh", [...gateSsh(gate), `rm -f ${staged.map(shq).join(" ")}`]).catch(() => {});
+  }
+}
+
 // Run a signal-cli invocation, locally or over ssh for a remote machine.
 function runSignalCli(args, machine, opts) {
+  const gate = signalGate();
+  if (gate && (isLocal(machine) || machine === gate.name)) return runOnGate(gate, args, opts);
   if (isLocal(machine)) return run("signal-cli", args, opts);
   // quote each arg for the remote shell; signal-cli is on PATH on linked machines
   const remote = ["signal-cli", ...args].map((a) => `'${String(a).replace(/'/g, "'\\''")}'`).join(" ");

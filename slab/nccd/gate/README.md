@@ -30,7 +30,7 @@ On the gate's computer, with a linked signal-cli account:
 
 ```
 mkdir -p ~/.local/lib/nccd-gate ~/.config/nccd-gate
-cp gate.mjs ~/.local/lib/nccd-gate/
+cp gate.mjs signal-cli.mjs ~/.local/lib/nccd-gate/
 cp nccd-gate.service ~/.config/systemd/user/
 # ~/.config/nccd-gate/config.json (chmod 600):
 #   {"account": "+1…", "allow": ["auth0|<your aesthetic.computer sub>"]}
@@ -43,8 +43,17 @@ Optional keys: `match` (the club's group-name patterns, NCCd's defaults),
 In NCCd's config (`~/.config/ncc-circles/config.json`), `"gate":
 "https://<host>/nccd"` shows the button on the login page.
 
-Other programs on the gate's computer use the account through the daemon:
-`signal-cli --dbus -a +1… send …`. A plain call waits on signal-cli's lock.
+While the gate runs, a plain `signal-cli` call waits on the account's lock.
+Other programs use `signal-cli.mjs` (installed beside `gate.mjs`): the same
+arguments for `listAccounts`, `listContacts`, `listGroups` and `send`, sent to
+the daemon's socket, with signal-cli's own output. It refuses everything else.
+Every command reaches the whole account, not only the club, so it is for
+programs of the person who owns it, on the gate's computer or over ssh.
+
+`slab/bin/dm-mcp.mjs` sends through it when `~/.config/slab/signal.json` has
+`"gate": {"ssh": "jas@<host>", "name": "<host>", "hostKeyAlias": "<host>"}`,
+so the computers it runs on need no Signal link of their own either. A file it
+sends goes to the gate first (`~/.cache/dm-send/`) and is removed after.
 
 ## What it keeps
 

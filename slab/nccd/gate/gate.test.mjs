@@ -194,3 +194,26 @@ test("a login is asked of aesthetic.computer once, then kept", async () => {
   assert.equal(gate.fetch.count(), 1);
   assert.equal(await gate.allowed("Basic x"), false);
 });
+
+// ─── signal-cli.mjs: other tools' signal-cli calls, through the daemon ──────
+import { contactLine, parse, sendParams } from "./signal-cli.mjs";
+
+test("the stand-in signal-cli reads the calls dm makes, and nothing else", () => {
+  assert.equal(parse(["listAccounts"]).command, "listAccounts");
+  assert.deepEqual(parse(["-a", "+1555", "--output=json", "listGroups"]), { json: true, recipients: [], attachments: [], command: "listGroups" });
+  const s = parse(["-a", "+1555", "send", "-m", "hi", "--group-id", "g=", "--attachment", "/tmp/a.png", "/tmp/b.pdf"]);
+  assert.deepEqual(sendParams(s), { message: "hi", groupId: "g=", attachments: ["/tmp/a.png", "/tmp/b.pdf"] });
+  assert.equal(sendParams(parse(["send", "-g", "g=", "--attachment", "x/y.png"])).attachments[0], join(process.cwd(), "x/y.png"));
+  const d = parse(["-a", "+1555", "send", "-m", "yo", "--edit-timestamp", "1700000000000", "abcd-uuid"]);
+  assert.deepEqual(sendParams(d), { message: "yo", editTimestamp: 1700000000000, recipient: ["abcd-uuid"] });
+  for (const bad of [["updateAccount"], ["-a", "+1", "unregister"], ["-a", "+1", "send", "--note-to-self", "-m", "x"], ["removeDevice", "-d", "3"], []]) {
+    assert.throws(() => parse(bad));
+  }
+  assert.throws(() => sendParams(parse(["send", "-m", "nobody"])));
+});
+
+test("a contact prints as signal-cli prints it", () => {
+  const line = contactLine({ number: "+1555", uuid: "0000-aci", name: "Ada L", profile: { givenName: "Ada", familyName: "Lovelace" }, username: "ada.01" });
+  assert.equal(line, "Number: +1555 ACI: 0000-aci Name: Ada L Profile name: Ada Lovelace Username: ada.01");
+  assert.match(line, /ACI:\s*([0-9a-f-]+)/);
+});
