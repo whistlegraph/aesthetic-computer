@@ -32,7 +32,13 @@ Launch/      main.swift: the release executable's one line, nccdRun()
 Dev/         host.swift: the development host (dlopen, nccd_boot, nccd_teardown)
 Resources/   Info.plist (the version lives here), AppIcon.icns
 build.sh  dev.sh  dist.sh  release.sh  make-icon.swift
+engine/      the Signal engine (Rust, on libsignal); the Linux app links it
+linux/       NCCd for Linux: GTK 4 + libadwaita, its own map in linux/README.md
 ```
+
+The Linux app is a second app on the same files: the same config, the same
+sealed log format and the same two keys (in the Secret Service there, not the
+Keychain). A change to what is kept, or how, is made in both.
 
 ## Parts
 

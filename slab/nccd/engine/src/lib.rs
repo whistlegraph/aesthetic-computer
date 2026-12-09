@@ -430,8 +430,19 @@ fn write_private(path: &Path, bytes: &[u8]) {
     }
 }
 
+// O_NOFOLLOW has a different number on each system. On Linux, macOS's number
+// (0x0100) is O_NOCTTY, which would let a file be written through a link.
+#[cfg(target_os = "macos")]
 const fn libc_nofollow() -> i32 {
-    0x0100 // O_NOFOLLOW on macOS
+    0x0100
+}
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "riscv64")))]
+const fn libc_nofollow() -> i32 {
+    0o400000
+}
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const fn libc_nofollow() -> i32 {
+    0o100000
 }
 
 async fn on_request(manager: &mut Engine, state: &mut State, line: &str) {
@@ -541,5 +552,32 @@ async fn answer(manager: &mut Engine, state: &mut State, r: &Request) -> Result<
         }
 
         _ => Err("the engine has no such method".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_private;
+
+    // Rule 4: a file is never written through a link someone left at its name.
+    #[test]
+    fn never_writes_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("elsewhere");
+        let name = dir.path().join("picture.png");
+        std::os::unix::fs::symlink(&target, &name).unwrap();
+        write_private(&name, b"bytes");
+        assert!(!target.exists(), "the file was written through the link");
+    }
+
+    // A new file is the owner's alone.
+    #[test]
+    fn writes_a_private_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let name = dir.path().join("file.bin");
+        write_private(&name, b"bytes");
+        assert_eq!(std::fs::read(&name).unwrap(), b"bytes");
+        assert_eq!(std::fs::metadata(&name).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

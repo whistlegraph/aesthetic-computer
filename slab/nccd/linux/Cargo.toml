@@ -1,0 +1,40 @@
+# nccd (Linux) — NCCd for Linux: the NELA Computer Club's circles, chat and wiki.
+#
+# A GTK 4 + libadwaita app on the same Signal engine as the Mac app (../engine),
+# linked in as a Rust crate. See README.md.
+[package]
+name = "nccd"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "NCCd for Linux: the NELA Computer Club's circles, chat and wiki in one window"
+
+[dependencies]
+nccd-engine = { path = "../engine" }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+webkit = { package = "webkit6", version = "0.6" }
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
+tokio = { version = "1.48", features = ["rt", "macros", "time"] }
+async-channel = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+aes-gcm = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+qrcode = { version = "0.14", default-features = false }
+ureq = "3"
+
+# The patch the engine (and presage's own workspace) builds with.
+[patch.crates-io]
+libsqlite3-sys = { version = "0.36.0", git = "https://github.com/whisperfish/rusqlite", rev = '2a42b3354c9194700d08aa070f70a131a470e7dc' }
+
+# unoptimized ML-KEM can stack-overflow when decrypting PQXDH prekey messages
+[profile.dev.package.libcrux-ml-kem]
+opt-level = 3
+
+[profile.release]
+# The engine turns a fault on its thread into an "exit" event: it needs unwinding.
+panic = "unwind"

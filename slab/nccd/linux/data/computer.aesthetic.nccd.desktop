@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=NCCd
+GenericName=Club chat
+Comment=The NELA Computer Club's circles, chat and wiki in one window
+Exec=nccd
+Icon=computer.aesthetic.nccd
+Terminal=false
+Categories=Network;Chat;InstantMessaging;GTK;
+Keywords=Signal;NELA;club;circles;wiki;donut;
+StartupNotify=true
+StartupWMClass=computer.aesthetic.nccd

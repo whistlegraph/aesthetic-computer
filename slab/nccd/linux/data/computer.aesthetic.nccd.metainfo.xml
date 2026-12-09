@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>computer.aesthetic.nccd</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>NCCd</name>
+  <summary>The NELA Computer Club's circles, chat and wiki in one window</summary>
+  <description>
+    <p>NCCd shows the NELA Computer Club's Signal chats and circles, the club wiki and the club's code in one window. The d is for donut.</p>
+    <p>It is a Signal linked device, as Signal Desktop is: link it with a QR code from Signal on your phone. Messages stay end-to-end encrypted, and the chat log on this computer is sealed with a key in your keyring.</p>
+  </description>
+  <launchable type="desktop-id">computer.aesthetic.nccd.desktop</launchable>
+  <url type="homepage">https://nccd.nela.computer</url>
+  <developer id="computer.aesthetic">
+    <name>Aesthetic Computer</name>
+  </developer>
+  <releases>
+    <release version="0.1.0" date="2026-12-09"/>
+  </releases>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+</component>
