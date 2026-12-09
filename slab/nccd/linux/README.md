@@ -30,14 +30,22 @@ If your Signal is already linked on a computer that runs the gate
 computer too. Add the gate to `~/.config/ncc-circles/config.json`:
 
 ```
-"gate": "https://jasellite.aesthetic.computer/nccd"
+"gate": "https://jasellite.aesthetic.computer/nccd",
+"gateOwner": "@jeffrey"
 ```
 
-The login page then has one more button: **Or use your Signal on jasellite:
-sign in with aesthetic.computer**. Your browser signs in, NCCd keeps the login
-in the keyring, and the chats come from the gate. Only the club's groups pass
-through it, and only the person the gate allows can sign in. The menu's
-**Unlink Signal…** signs this computer out of the gate; the gate stays linked.
+The login page then has one more, small line under the two logins:
+**@jeffrey only: Signal and NCC through jasellite, with an aesthetic.computer
+login**. A gate is one person's, and only the person it allows can sign in;
+`gateOwner` says whose it is. Your browser signs in, NCCd keeps the login in
+the keyring, and the chats come from the gate. Only the club's groups pass
+through it.
+
+If the gate keeps your club login too, it signs you in to the club's Authentik
+and hands this window the sessions of the wiki, Authentik and the code, so
+NCC's login page never shows here. The menu's **Unlink Signal…** signs this
+computer out of the gate and takes those sessions out of its web storage; the
+gate stays linked.
 
 When a new version is out, the rail says "Update to …". Press it: NCCd
 downloads the package, checks its size and sha256 against the manifest, and

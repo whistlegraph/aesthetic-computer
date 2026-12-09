@@ -212,6 +212,17 @@ fn fetch(agent: &ureq::Agent, url: &str, session: &Session, body: Option<&Value>
     unreachable!()
 }
 
+// The owner's club login, if the gate keeps one (../gate/nela.mjs): {cookies,
+// hosts} for the wiki, Authentik and the forge. None when it keeps none.
+pub fn nela(base: &str, session: &Session, fresh: bool) -> Result<Option<Value>, String> {
+    let url = format!("{}/nela{}", base.trim_end_matches('/'), if fresh { "?fresh=1" } else { "" });
+    match fetch(&agent(90), &url, session, None) {
+        Ok(v) => Ok(Some(v)),
+        Err(Fail::Net(e)) if e == "the gate answered 404" => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 fn event(method: &str, params: Value) -> String {
     json!({ "jsonrpc": "2.0", "method": method, "params": params }).to_string()
 }

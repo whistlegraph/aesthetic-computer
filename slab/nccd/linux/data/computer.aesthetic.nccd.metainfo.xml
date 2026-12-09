@@ -15,6 +15,9 @@
     <name>Aesthetic Computer</name>
   </developer>
   <releases>
+    <release version="0.2.1" date="2026-12-09">
+      <description><p>The gate also signs you in to the club's wiki and code, if it keeps your club login. The gate's option on the login page is a small line that says whose the gate is.</p></description>
+    </release>
     <release version="0.2.0" date="2026-12-09">
       <description><p>Your Signal on another computer: with a gate set in the config, sign in with aesthetic.computer instead of linking this computer.</p></description>
     </release>

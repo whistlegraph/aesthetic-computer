@@ -10,6 +10,7 @@
 // `refresh()` (ui.rs) is the one place the sheet is decided.
 
 use adw::prelude::*;
+use webkit::prelude::*;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -110,6 +111,7 @@ pub struct App {
     pub signal_small: gtk::Label,
     pub gate_btn: gtk::Button,
     pub signing_in: RefCell<Option<Arc<AtomicBool>>>, // set to stop a sign-in that waits on the browser
+    pub club_cookies: RefCell<Vec<webkit::soup::Cookie>>, // the club login a gate gave this window
     pub link_panel: gtk::Box,
     pub qr: gtk::Picture,
     pub link_status: gtk::Label,
@@ -814,7 +816,9 @@ impl App {
 
     fn start_gate(self: &Rc<Self>, gate: &str, session: aclogin::Session) {
         self.engine.stop();
-        match self.engine.start_remote(gate, Arc::new(session), paths::attachments_dir()) {
+        let session = Arc::new(session);
+        self.club_login(gate.to_string(), session.clone(), false);
+        match self.engine.start_remote(gate, session, paths::attachments_dir()) {
             Ok(rx) => {
                 let app = self.clone();
                 glib::spawn_future_local(async move {
@@ -827,6 +831,71 @@ impl App {
             }
             Err(e) => self.set_status(&e),
         }
+    }
+
+    // The club's wiki and code, signed in by the gate as its owner
+    // (../gate/nela.mjs): its cookies go into this window's web session, so
+    // the club's login page never shows here.
+    fn club_login(self: &Rc<Self>, gate: String, session: Arc<aclogin::Session>, fresh: bool) {
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = tx.send_blocking(crate::engine::nela(&gate, &session, fresh));
+        });
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            match rx.recv().await {
+                Ok(Ok(Some(v))) => app.take_club_login(&v),
+                Ok(Ok(None)) | Err(_) => {}
+                Ok(Err(e)) => eprintln!("nccd: the club's login through {}: {e}", app.gate_name()),
+            }
+        });
+    }
+
+    fn take_club_login(self: &Rc<Self>, v: &Value) {
+        let Some(manager) = self.wiki.network_session().and_then(|s| s.cookie_manager()) else { return };
+        let mut kept = Vec::new();
+        for c in v["cookies"].as_array().into_iter().flatten() {
+            let (Some(name), Some(value), Some(domain)) = (c["name"].as_str(), c["value"].as_str(), c["domain"].as_str()) else {
+                continue;
+            };
+            // a leading dot makes it the domain's and its subdomains' (Domain=); none, the host's alone
+            let domain = if c["hostOnly"].as_bool().unwrap_or(true) { domain.to_string() } else { format!(".{domain}") };
+            let mut cookie = webkit::soup::Cookie::new(name, value, &domain, c["path"].as_str().unwrap_or("/"), -1);
+            if let Some(t) = c["expires"].as_i64() {
+                if let Ok(d) = glib::DateTime::from_unix_utc(t) {
+                    cookie.set_expires(&d);
+                }
+            }
+            cookie.set_secure(c["secure"].as_bool().unwrap_or(false));
+            cookie.set_http_only(c["httpOnly"].as_bool().unwrap_or(false));
+            match c["sameSite"].as_str().map(str::to_ascii_lowercase).as_deref() {
+                Some("strict") => cookie.set_same_site_policy(webkit::soup::SameSitePolicy::Strict),
+                Some("lax") => cookie.set_same_site_policy(webkit::soup::SameSitePolicy::Lax),
+                Some("none") => cookie.set_same_site_policy(webkit::soup::SameSitePolicy::None),
+                _ => {}
+            }
+            kept.push(cookie);
+        }
+        if kept.is_empty() {
+            return;
+        }
+        let left = Rc::new(Cell::new(kept.len()));
+        for cookie in &kept {
+            let (app, left) = (self.clone(), left.clone());
+            manager.add_cookie(cookie, gio::Cancellable::NONE, move |_| {
+                left.set(left.get() - 1);
+                if left.get() == 0 {
+                    // a pane that showed the club's login page shows it signed in
+                    if app.wiki_loaded.get() {
+                        app.wiki.reload();
+                    }
+                    if app.code_loaded.get() {
+                        app.code.reload();
+                    }
+                }
+            });
+        }
+        *self.club_cookies.borrow_mut() = kept;
     }
 
     // The login page's button: sign in with aesthetic.computer in the browser.
@@ -872,7 +941,7 @@ impl App {
         let name = self.gate_name();
         let dialog = adw::AlertDialog::new(
             Some(&format!("Sign out of {name}?")),
-            Some(&format!("This computer stops using your Signal through {name}. {name} stays linked; the chats this computer kept stay sealed in its log.")),
+            Some(&format!("This computer stops using your Signal and the club's login through {name}. {name} stays linked; the chats this computer kept stay sealed in its log.")),
         );
         dialog.add_responses(&[("cancel", "Cancel"), ("out", "Sign out")]);
         dialog.set_response_appearance("out", adw::ResponseAppearance::Destructive);
@@ -891,6 +960,12 @@ impl App {
     // Stop using the gate, and forget its login.
     fn leave_gate(self: &Rc<Self>) {
         self.engine.stop();
+        let given = std::mem::take(&mut *self.club_cookies.borrow_mut());
+        if let Some(manager) = self.wiki.network_session().and_then(|s| s.cookie_manager()) {
+            for cookie in &given {
+                manager.delete_cookie(cookie, gio::Cancellable::NONE, |_| {});
+            }
+        }
         std::thread::spawn(aclogin::forget);
         let _ = std::fs::remove_file(paths::gate_file());
         let _ = std::fs::remove_file(paths::account_file());

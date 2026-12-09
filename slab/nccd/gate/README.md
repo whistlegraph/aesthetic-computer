@@ -55,6 +55,18 @@ programs of the person who owns it, on the gate's computer or over ssh.
 so the computers it runs on need no Signal link of their own either. A file it
 sends goes to the gate first (`~/.cache/dm-send/`) and is removed after.
 
+## The club's login
+
+With `~/.config/nccd-gate/nela.json` (chmod 600) holding the owner's club login,
+`{"user": "jeffrey", "password": "…"}`, the gate also signs its owner in to the
+club: `nela.mjs` walks the wiki's `/auth/oidc` through Authentik's flow
+executor, then the forge's `/user/oauth2/authentik`, as a browser would, and
+`GET /nela` hands a signed-in window the cookies of the wiki, Authentik and the
+forge. It keeps one Authentik session in memory, so the password is only sent
+again when that session has ended; it renews the cookies when they are 12 hours
+old. A stage it cannot answer (a second factor, a captcha) stops it. Config keys
+`wiki` and `forge` change the addresses; `"forge": null` leaves the forge out.
+
 ## What it keeps
 
 The club's messages of the last 14 days, in `~/.local/share/nccd-gate/`,

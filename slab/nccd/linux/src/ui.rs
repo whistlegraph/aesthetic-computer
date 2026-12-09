@@ -253,13 +253,15 @@ pub fn build(gapp: &adw::Application, demo: bool) -> Rc<App> {
     login.set_margin_start(24);
     login.set_margin_end(24);
     login.append(&gates);
-    // Signal through a gate (config "gate"): an aesthetic.computer login instead of a link of this computer's own.
+    login.append(&label("The two logins are separate. Neither is required.", &["faint"]));
+    // Signal and the club's login through a gate (config "gate"), for the gate's
+    // owner only: an aesthetic.computer login instead of a link of this computer's own.
     let gate_btn = gtk::Button::new();
     gate_btn.add_css_class("gate-alt");
+    gate_btn.add_css_class("flat");
     gate_btn.set_halign(gtk::Align::Start);
     gate_btn.set_visible(false);
     login.append(&gate_btn);
-    login.append(&label("The two logins are separate. Neither is required.", &["faint"]));
     login.append(&link_panel);
     let login_scroll = gtk::ScrolledWindow::new();
     login_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
@@ -316,6 +318,7 @@ pub fn build(gapp: &adw::Application, demo: bool) -> Rc<App> {
         signal_small,
         gate_btn: gate_btn.clone(),
         signing_in: RefCell::new(None),
+        club_cookies: RefCell::new(Vec::new()),
         link_panel,
         qr,
         link_status,
@@ -552,7 +555,8 @@ impl App {
         });
         let gate = self.conf.borrow().gate();
         self.gate_btn.set_visible(gate.is_some() && me.is_none() && !gated);
-        self.gate_btn.set_label(&format!("Or use your Signal on {}: sign in with aesthetic.computer", self.gate_name()));
+        let owner = self.conf.borrow().gate_owner().unwrap_or_else(|| "Its owner".into());
+        self.gate_btn.set_label(&format!("{owner} only: Signal and NCC through {}, with an aesthetic.computer login", self.gate_name()));
         self.update_badges();
     }
 

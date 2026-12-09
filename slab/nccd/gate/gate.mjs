@@ -17,6 +17,9 @@
 //   POST /rpc {id, method, params}   a JSON-RPC reply. version, setGroups,
 //                                    listGroups, listContacts, send, requestContacts
 //   GET  /attachment/<id>            a picture or file of a club message
+//   GET  /nela[?fresh=1]             the owner's club login: {cookies, hosts} for the
+//                                    wiki, Authentik and the forge (nela.mjs), if
+//                                    ~/.config/nccd-gate/nela.json has {user, password}
 //
 // The events are the engine's (signal-cli's) own lines, so NCCd reads them as
 // it reads its own engine. The club's messages of the last keepDays are kept
@@ -28,9 +31,10 @@
 //   {"account": "+1…", "allow": ["auth0|…"], "match": ["nela computer club", …],
 //    "groups": ["<extra group id>"], "port": 7841, "keepDays": 14}
 //
-// Other programs on this computer reach the same account through the daemon:
-// `signal-cli --dbus -a +1… send …` (a plain `signal-cli` call would wait on the lock).
+// Other programs on this computer reach the same account through the daemon
+// with signal-cli.mjs (a plain `signal-cli` call would wait on the lock).
 
+import { Nela } from "./nela.mjs";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { connect } from "node:net";
@@ -348,7 +352,7 @@ function page(entries, seq) {
 
 // ─── HTTP ───────────────────────────────────────────────────────────────────
 
-export function handler(gate, { attachments }) {
+export function handler(gate, { attachments, nela = null }) {
   return async (req, res) => {
     const send = (status, body, type = "application/json") => {
       res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
@@ -362,7 +366,7 @@ export function handler(gate, { attachments }) {
     const url = new URL(req.url, "http://gate");
     try {
       if (req.method === "GET" && url.pathname === "/hello") {
-        return send(200, { uuid: gate.me.uuid, number: gate.me.number, version: VERSION });
+        return send(200, { uuid: gate.me.uuid, number: gate.me.number, version: VERSION, nela: Boolean(nela) });
       }
       if (req.method === "GET" && url.pathname === "/events") {
         const after = Math.max(0, Number(url.searchParams.get("after")) || 0);
@@ -384,6 +388,15 @@ export function handler(gate, { attachments }) {
           return send(400, { error: "not JSON" });
         }
         return send(200, await gate.rpc(body));
+      }
+      if (req.method === "GET" && url.pathname === "/nela") {
+        if (!nela) return send(404, { error: "this gate keeps no club login" });
+        try {
+          const { cookies, hosts } = await nela.session({ fresh: url.searchParams.get("fresh") === "1" });
+          return send(200, { cookies, hosts });
+        } catch (e) {
+          return send(502, { error: e.message });
+        }
       }
       const file = /^\/attachment\/([\w.-]+)$/.exec(url.pathname)?.[1];
       if (req.method === "GET" && file) {
@@ -505,8 +518,18 @@ async function main() {
   setInterval(() => gate.refreshGroups().catch((e) => console.error("gate: listGroups:", e.message)), 5 * 60_000);
   setInterval(() => buffer.prune(), 60 * 60_000);
 
+  const nelaLogin = join(HOME, ".config/nccd-gate/nela.json");
+  const nela = existsSync(nelaLogin)
+    ? new Nela({
+        login: JSON.parse(readFileSync(nelaLogin, "utf8")),
+        wiki: conf.wiki || "https://wiki.nela.computer",
+        forge: conf.forge === undefined ? "https://git.nela.computer" : conf.forge,
+        log: (l) => /^(the forge|flow)/.test(l) && console.error(`gate: club login: ${l}`),
+      })
+    : null;
+
   const port = conf.port || 7841;
-  createServer(handler(gate, { attachments: join(signalData, "attachments") })).listen(port, "127.0.0.1", () => {
+  createServer(handler(gate, { attachments: join(signalData, "attachments"), nela })).listen(port, "127.0.0.1", () => {
     console.log(`gate: ${gate.club.size} club groups, ${buffer.entries.length} kept messages; listening on 127.0.0.1:${port}`);
   });
 }

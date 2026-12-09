@@ -177,7 +177,8 @@ test("HTTP: no token, the wrong person, and the right one", async () => {
     const r = await fetch(`http://127.0.0.1:${port}/hello`, { headers: header ? { authorization: header } : {} });
     assert.equal(r.status, status);
     if (status === 200) {
-      assert.deepEqual(await r.json(), { uuid: "me-uuid", number: "+15550000000", version: "nccd-gate 1" });
+      assert.deepEqual(await r.json(), { uuid: "me-uuid", number: "+15550000000", version: "nccd-gate 1", nela: false });
+      assert.equal((await fetch(`http://127.0.0.1:${port}/nela`, { headers: { authorization: header } })).status, 404);
       const f = await fetch(`http://127.0.0.1:${port}/attachment/..%2Fetc%2Fpasswd`, { headers: { authorization: header } });
       assert.equal(f.status, 404);
       const g = await fetch(`http://127.0.0.1:${port}/attachment/not-a-club-file`, { headers: { authorization: header } });
@@ -216,4 +217,126 @@ test("a contact prints as signal-cli prints it", () => {
   const line = contactLine({ number: "+1555", uuid: "0000-aci", name: "Ada L", profile: { givenName: "Ada", familyName: "Lovelace" }, username: "ada.01" });
   assert.equal(line, "Number: +1555 ACI: 0000-aci Name: Ada L Profile name: Ada Lovelace Username: ada.01");
   assert.match(line, /ACI:\s*([0-9a-f-]+)/);
+});
+
+// ─── nela.mjs: the owner's club login ───────────────────────────────────────
+import { Jar, Nela, answer, parseCookie, signIn } from "./nela.mjs";
+
+// A club with a wiki (Outline), Authentik and a forge (Forgejo), as far as a login walks.
+function fakeClub({ stages = ["ak-stage-identification"], password = "pw" } = {}) {
+  const seen = [];
+  let stage = 0;
+  let signedIn = false;
+  const res = (status, { location, cookies = [], json } = {}) => ({
+    status,
+    ok: status >= 200 && status < 300,
+    headers: { get: (h) => (h === "location" ? location ?? null : null), getSetCookie: () => cookies },
+    json: async () => json,
+    arrayBuffer: async () => new ArrayBuffer(0),
+  });
+  const f = async (url, init = {}) => {
+    const u = new URL(url);
+    const cookie = init.headers?.cookie || "";
+    seen.push(`${init.method || "GET"} ${u.hostname}${u.pathname}`);
+    if (u.hostname === "wiki.club" && u.pathname === "/auth/oidc") return res(302, { location: "https://auth.club/application/o/authorize/?client_id=wiki", cookies: ["state=s; Path=/; HttpOnly"] });
+    if (u.hostname === "git.club" && u.pathname === "/user/oauth2/authentik") return res(302, { location: "https://auth.club/application/o/authorize/?client_id=git", cookies: ["i_like_gitea=g1; Path=/; HttpOnly"] });
+    if (u.hostname === "auth.club" && u.pathname === "/application/o/authorize/") {
+      const back = u.searchParams.get("client_id") === "wiki" ? "https://wiki.club/auth/oidc.callback?code=c" : "https://git.club/user/oauth2/authentik/callback?code=c";
+      if (cookie.includes("authentik_session=ok")) return res(302, { location: back });
+      return res(302, { location: `/if/flow/default-authentication-flow/?next=${encodeURIComponent(u.pathname + u.search)}`, cookies: ["authentik_csrf=x; Path=/; Secure"] });
+    }
+    if (u.hostname === "auth.club" && u.pathname.startsWith("/api/v3/flows/executor/")) {
+      if (init.method === "POST") {
+        const body = JSON.parse(init.body);
+        assert.equal(init.headers["x-authentik-csrf"], "x");
+        if (body.component === "ak-stage-identification") assert.equal(body.uid_field, "jeffrey");
+        if ("password" in body && body.password !== password) return res(200, { json: { component: "ak-stage-password", response_errors: { password: [{ string: "Invalid password" }] } } });
+        stage++;
+        return res(302, { location: u.pathname + u.search });
+      }
+      if (stage < stages.length) return res(200, { json: { component: stages[stage], password_fields: true } });
+      signedIn = true;
+      return res(200, { json: { component: "xak-flow-redirect", to: "/application/o/authorize/?client_id=wiki" }, cookies: [] });
+    }
+    if (u.hostname === "wiki.club" && u.pathname === "/auth/oidc.callback") return res(302, { location: "/home", cookies: ["accessToken=w1; Path=/; Expires=Wed, 01 Jan 2099 00:00:00 GMT; Secure", "state=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT"] });
+    if (u.hostname === "git.club" && u.pathname === "/user/oauth2/authentik/callback") return res(302, { location: "/" });
+    if (u.pathname === "/home" || (u.hostname === "git.club" && u.pathname === "/")) return res(200);
+    return res(404);
+  };
+  // Authentik's session cookie appears once the flow is through.
+  const withSession = async (url, init) => {
+    const r = await f(url, init);
+    if (signedIn && new URL(url).hostname === "auth.club" && !r.headers.getSetCookie().length) {
+      const cookies = ["authentik_session=ok; Path=/; Expires=Wed, 01 Jan 2099 00:00:00 GMT; Secure; HttpOnly"];
+      return { ...r, headers: { ...r.headers, getSetCookie: () => cookies } };
+    }
+    return r;
+  };
+  withSession.seen = seen;
+  return withSession;
+}
+
+const club = { wiki: "https://wiki.club", forge: "https://git.club" };
+
+test("the gate signs the owner in to the wiki and the forge, and hands back only their cookies", async () => {
+  const fetchImpl = fakeClub();
+  const r = await signIn({ user: "jeffrey", password: "pw", fetchImpl, ...club });
+  assert.deepEqual(r.hosts.sort(), ["auth.club", "git.club", "wiki.club"]);
+  const names = r.cookies.map((c) => `${c.domain}:${c.name}`).sort();
+  assert.ok(names.includes("wiki.club:accessToken"));
+  assert.ok(names.includes("auth.club:authentik_session"));
+  assert.ok(names.includes("git.club:i_like_gitea"));
+  assert.ok(!names.includes("wiki.club:state"), "an expired cookie is dropped");
+  assert.equal(fetchImpl.seen.filter((l) => l.startsWith("POST")).length, 1, "the password is given once: the forge rides Authentik's session");
+});
+
+test("a wrong password, or a stage the gate cannot answer, stops the login", async () => {
+  await assert.rejects(signIn({ user: "jeffrey", password: "nope", fetchImpl: fakeClub(), ...club }), /Invalid password/);
+  await assert.rejects(
+    signIn({ user: "jeffrey", password: "pw", fetchImpl: fakeClub({ stages: ["ak-stage-identification", "ak-stage-authenticator-validate"] }), ...club }),
+    /ak-stage-authenticator-validate/,
+  );
+  assert.equal(answer({ component: "ak-stage-captcha" }, { user: "u", password: "p" }), null);
+});
+
+test("the club login is kept, and renewed only when it is old or refused", async () => {
+  let t = 1_000_000;
+  let signs = 0;
+  const nela = new Nela({ login: { user: "u", password: "p" }, now: () => t, signIn: async () => (signs++, { cookies: [{ name: "accessToken", expires: 4_000_000_000 }], hosts: ["wiki.club"] }) });
+  await Promise.all([nela.session(), nela.session()]);
+  assert.equal(signs, 1, "one sign-in at a time");
+  await nela.session({ fresh: true });
+  assert.equal(signs, 1, "a refusal within 10 minutes of signing in does not sign in again");
+  t += 11 * 60_000;
+  await nela.session({ fresh: true });
+  assert.equal(signs, 2);
+  t += 13 * 3600_000;
+  await nela.session();
+  assert.equal(signs, 3);
+});
+
+test("HTTP: /nela gives the club login only to the owner", async () => {
+  const { gate } = await makeGate();
+  const nela = { session: async () => ({ cookies: [{ name: "accessToken", value: "w1", domain: "wiki.club" }], hosts: ["wiki.club"] }) };
+  const server = createServer(handler(gate, { attachments: tmpdir(), nela }));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+  assert.equal((await fetch(`http://127.0.0.1:${port}/nela`)).status, 401);
+  const r = await fetch(`http://127.0.0.1:${port}/nela`, { headers: { authorization: "Bearer t" } });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).cookies[0].value, "w1");
+  assert.equal((await (await fetch(`http://127.0.0.1:${port}/hello`, { headers: { authorization: "Bearer t" } })).json()).nela, true);
+  server.close();
+});
+
+test("cookies parse as a browser reads them", () => {
+  const c = parseCookie("authentik_session=abc; Domain=.club; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax", new URL("https://auth.club/x"));
+  assert.equal(c.domain, "club");
+  assert.equal(c.hostOnly, false);
+  assert.equal(c.secure && c.httpOnly, true);
+  const jar = new Jar();
+  jar.take("https://auth.club/", { headers: { getSetCookie: () => ["a=1; Path=/", "b=2; Path=/api"] } });
+  assert.equal(jar.header("https://auth.club/"), "a=1");
+  assert.equal(jar.header("https://auth.club/api/v3"), "a=1; b=2");
+  assert.equal(jar.header("https://other.club/"), "");
 });

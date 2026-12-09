@@ -159,6 +159,11 @@ impl Config {
         self.other.get("gate")?.as_str().filter(|u| u.starts_with("https://")).map(|u| u.trim_end_matches('/').to_string())
     }
 
+    // Whose the gate is ("@jeffrey"), for the login page (config "gateOwner").
+    pub fn gate_owner(&self) -> Option<String> {
+        self.other.get("gateOwner")?.as_str().filter(|o| !o.trim().is_empty()).map(|o| o.trim().to_string())
+    }
+
     pub fn wiki(&self) -> String {
         self.wiki_url.clone().unwrap_or_else(|| "https://wiki.nela.computer".into()).trim_end_matches('/').to_string()
     }
