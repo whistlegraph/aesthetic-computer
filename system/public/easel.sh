@@ -85,6 +85,11 @@ report() {
 say ""
 say "  Aesel — the Aesthetic Computer terminal editor"
 say ""
+if [ "$REPORT" = 1 ]; then
+  say "  Reporting each step to aesthetic.computer, to catch failed installs"
+  say "  (AESEL_NO_REPORT=1 to skip)."
+  say ""
+fi
 
 # --- node ------------------------------------------------------------------
 # A Node new enough on PATH is used as is. Otherwise Aesel gets its own: the

@@ -96,6 +96,11 @@ report() {
 say ""
 say "  Aesel — the Aesthetic Computer terminal editor"
 say ""
+if [ "$REPORT" = 1 ]; then
+  say "  Reporting each step to aesthetic.computer, to catch failed installs"
+  say "  (AESEL_NO_REPORT=1 to skip)."
+  say ""
+fi
 
 # --- node ------------------------------------------------------------------
 # A Node new enough on PATH is used as is. Otherwise Aesel gets its own: the
@@ -495,7 +500,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <dt>AI</dt><dd>Prompts, relevant history, source code and tool results go to the AI provider you pick: hosted text through AC to OpenRouter and the model&rsquo;s maker, hosted pictures (with any reference image) to OpenAI, or a provider you connect. Their policies: <a href="https://openrouter.ai/privacy">OpenRouter</a> · <a href="https://openai.com/policies/privacy-policy/">OpenAI</a> · <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>.</dd>
 <dt>Transcripts</dt><dd>Native and browser notebooks stay local. A terminal session that is not private asks first, then shares its transcript with authorized AC staff until you run <code>/transcript delete</code>. Private mode keeps no journal; inference and sign-in still use the network.</dd>
 <dt>Sharing</dt><dd>Preview links and QR codes are public to anyone who has them. Published work is public on Aesthetic<span class="dot">.</span>Computer, may federate over its AT Protocol service, and stays when a transcript is deleted.</dd>
-<dt>Install</dt><dd>The Mac and Linux installer tells Aesthetic<span class="dot">.</span>Computer each step it reaches, so failed installs can be fixed: the step, whether it worked, the error if not, seconds taken, and your OS, processor, shell name, Node version and whether <code>a</code> was free, under a random ID for that one install. No account, IP address, host or user name is kept; your home folder is sent as <code>~</code>. Kept 35 days. <code>AESEL_NO_REPORT=1</code> or <code>DO_NOT_TRACK=1</code> sends nothing.</dd>
+<dt>Install</dt><dd>The terminal installers tell Aesthetic<span class="dot">.</span>Computer each step it reaches, so failed installs can be fixed: the step, whether it worked, the error if not, seconds taken, and your OS, processor, shell or PowerShell version, Node version and whether <code>a</code> was free, under a random ID for that one install. No account, IP address, host or user name is kept; your home folder is sent as <code>~</code>. Kept 35 days. <code>AESEL_NO_REPORT=1</code> or <code>DO_NOT_TRACK=1</code> sends nothing.</dd>
 <dt>Website</dt><dd>Counts visits, visible time, interactions, referring hostnames and a few reviewed actions (downloads, sign-in, publishing, source export) by route name and campaign label; never full URLs, query strings, prompts, artwork, form values or keystrokes. Signed-in activity is kept apart and may appear by @handle in private reports; anonymous IDs are never joined to accounts. Both expire in 35 days, honor Do Not Track, Global Privacy Control and our opt-out, and use no tracking cookies or persistent IDs. <a href="https://aesthetic.computer/network-privacy.html">More</a>.</dd>
 <dt>Operations</dt><dd>Usage, error and request data run the service, enforce limits and diagnose failures. We do not sell your data. Erase your account by entering <code>delete-erase-and-forget-me</code> on Aesthetic<span class="dot">.</span>Computer, or ask us.</dd>
 </dl>
