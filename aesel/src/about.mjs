@@ -1,6 +1,6 @@
 export function aboutMap() {
   return [
-    "aesel — easily make and share new media",
+    "aesel — make and host MIMEs easily, for free",
     "",
     "You → model → artifact → preview → export / share",
     "       │          │",

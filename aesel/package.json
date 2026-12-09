@@ -1,7 +1,7 @@
 {
   "name": "aesel",
-  "version": "0.8.71",
-  "description": "Easily make and share new media with Aesel.",
+  "version": "0.8.72",
+  "description": "Make and host MIMEs easily, for free, with Aesel.",
   "private": true,
   "type": "module",
   "scripts": {

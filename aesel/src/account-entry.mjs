@@ -28,7 +28,7 @@ export function gateLook({color = false, truecolor = false} = {}) {
     ink ? `${bg(under && TILE_INKS[under])}${fg(TILE_INKS[ink])}${glyph}` : `${bg(null)} `).join('') + off);
   return {
     letterhead(version) {
-      const side = ['', `${bold}${tone('purple', 'Ae5el')}${off}${faint('-TUI')}${version ? faint(`  v${version}`) : ''}`, 'Easily make and share new media.', '', ''];
+      const side = ['', `${bold}${tone('purple', 'Ae5el')}${off}${tone('pink', 'tui')}${version ? faint(`  v${version}`) : ''}`, 'Make and host MIMEs easily, for free!', '', ''];
       return `\n${donkey.map((row, i) => `  ${row}${side[i] ? `   ${side[i]}` : ''}`.trimEnd()).join('\n')}\n\n`;
     },
     // What stands between them and Aesel, and the one key that moves it.
