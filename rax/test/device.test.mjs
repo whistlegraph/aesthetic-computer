@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { DEVICE, deviceTarget, deviceStep, deviceCamera, deviceAlong, deviceUnfold, deviceFlight, drawDeviceRotors } from '../device.mjs';
+import { DEVICE, BEATS, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors } from '../device.mjs';
 
 test('the device is out behind the body and docked everywhere else', () => {
   assert.equal(deviceTarget({ third: true }), 1);
@@ -13,45 +13,79 @@ test('the device is out behind the body and docked everywhere else', () => {
   assert.equal(deviceTarget(), 0);
 });
 
-test('it goes by the time passed, arrives, and is there at once with motion reduced', () => {
+test('it goes by the time passed, at a steady pace, arrives, and is there at once with motion reduced', () => {
   const whole = deviceStep(0, 1, 0.1), halves = deviceStep(deviceStep(0, 1, 0.05), 1, 0.05);
   assert.ok(Math.abs(whole - halves) < 1e-9, 'one long frame is two short ones');
   let out = 0, t = 0;
   while (out < 1 && t < 2) { out = deviceStep(out, 1, 1 / 60); t += 1 / 60; }
   assert.equal(out, 1);
-  assert.ok(t > 0.7 && t < 0.85, `out in ${t.toFixed(2)} s`);
+  assert.ok(Math.abs(t - DEVICE.time) < 0.02, `out in ${t.toFixed(2)} s`);
   for (t = 0; out > 0 && t < 2; t += 1 / 60) out = deviceStep(out, 0, 1 / 60, { rate: DEVICE.wristRate });
   assert.equal(out, 0);
-  assert.ok(t > 0.4 && t < 0.5, `docked for the wrist in ${t.toFixed(2)} s`);
+  assert.ok(t > 0.5 && t < 0.6, `docked for the wrist in ${t.toFixed(2)} s`);
   assert.equal(deviceStep(0, 1, 1 / 60, { still: true }), 1);
   assert.equal(deviceStep(NaN, 1, 1 / 60), 1);
   assert.equal(deviceStep(0.5, 0, NaN), 0);
 });
 
-test('its flight starts on the arm, ends at the lens looking back at it, and bows past the body', () => {
-  const docked = { x: -0.3, y: 1.1, z: 0.2, n: [-1, 0, 0] }, eye = { x: 0.4, y: 2.2, z: -4 }, forward = [0, -0.2, 0.98], left = [-1, 0, 0];
-  const start = deviceFlight(docked, eye, forward, 0, left);
+test('its beats follow one another: the arm up, the lift off the band, the rise, the glide', () => {
+  const stretches = [BEATS.raise, BEATS.lift, BEATS.rise, BEATS.glide];
+  assert.equal(stretches[0][0], 0);
+  assert.equal(stretches.at(-1)[1], 1);
+  for (let k = 1; k < stretches.length; k++) assert.equal(stretches[k][0], stretches[k - 1][1], 'each beat starts where the last ends');
+  assert.equal(BEATS.raise[1], DEVICE.bare, 'the band is bare as it lifts');
+  assert.equal(BEATS.rise[0], DEVICE.eye, 'the picture leaves the eye as it rises');
+  assert.ok(BEATS.climb[0] === BEATS.rise[0] && BEATS.climb[1] < BEATS.rise[1], 'the device is up ahead of the picture');
+  for (const s of stretches) assert.ok(beat(s[0], s) === 0 && beat(s[1], s) === 1 && Math.abs(beat((s[0] + s[1]) / 2, s) - 0.5) < 1e-9);
+  assert.equal(deviceArm(0), 0);
+  assert.equal(deviceArm(BEATS.raise[1]), 1, 'up before it lifts off');
+  assert.equal(deviceArm(BEATS.lift[1]), 1, 'held through the lift');
+  assert.equal(deviceArm(BEATS.rise[1]), 0, 'down by the time the picture is over the head');
+  assert.deepEqual(deviceLens(DEVICE.eye), { rise: 0, glide: 0 }, 'in the eye until the rise');
+  assert.deepEqual(deviceLens(BEATS.glide[0]), { rise: 1, glide: 0 }, 'over the head, still, before the glide');
+  assert.deepEqual(deviceLens(1), { rise: 1, glide: 1 });
+  assert.equal(deviceUnfold(BEATS.lift[0]), 0);
+  assert.equal(deviceUnfold(BEATS.lift[1]), 1, 'its rotors open as it lifts');
+});
+
+test('its flight leaves the arm, climbs past the left of the head, meets the lens over it and glides out', () => {
+  const docked = { x: -0.2, y: 1.25, z: 0.3, n: [0, 0.6, -0.8] }, head = { x: 0, y: 1.6, z: 0 }, over = { x: 0, y: 1.6 + DEVICE.over, z: 0 };
+  const forward = [0, -0.34, 0.94], left = [-1, 0, 0], boom = { x: 0.6, y: 2.4, z: -2.6 };
+  const lensAt = (out) => { const { rise, glide } = deviceLens(out), from = ['x', 'y', 'z'].map((k) => head[k] + (over[k] - head[k]) * rise); return { x: from[0] + (boom.x - from[0]) * glide, y: from[1] + (boom.y - from[1]) * glide, z: from[2] + (boom.z - from[2]) * glide }; };
+  const at = (out) => deviceFlight(docked, lensAt(out), forward, out, left, null, over);
+  const start = at(DEVICE.bare);
   assert.deepEqual(start.at, [docked.x, docked.y, docked.z]);
   assert.deepEqual(start.n, docked.n);
-  assert.equal(start.hidden, false);
   assert.equal(start.unfold, 0);
-  const end = deviceFlight(docked, eye, forward, 1, left);
-  for (let k = 0; k < 3; k++) assert.ok(Math.abs(end.at[k] - [eye.x, eye.y, eye.z][k]) < 1e-9);
-  for (let k = 0; k < 3; k++) assert.ok(Math.abs(end.n[k] + forward[k] / Math.hypot(...forward)) < 1e-9, 'its face is to the lens');
-  assert.equal(end.hidden, true, 'behind the lens it is not drawn');
-  const mid = deviceFlight(docked, eye, forward, Math.SQRT1_2, left);
-  assert.ok(mid.at[0] < (docked.x + eye.x) / 2 && mid.at[1] > (docked.y + eye.y) / 2, 'up and out to the left of the straight line');
-  assert.equal(mid.unfold, 1);
-  for (let out = 0; out <= 1; out += 0.05) {
-    const f = deviceFlight(docked, eye, forward, out, left);
-    assert.ok(f.at.every(Number.isFinite) && Math.abs(Math.hypot(...f.n) - 1) < 1e-9);
-    assert.ok(f.hidden || Math.hypot(f.at[0] - eye.x, f.at[1] - eye.y, f.at[2] - eye.z) >= DEVICE.lens);
+  const lifted = at(BEATS.lift[1]);
+  assert.ok(lifted.at[1] > docked.y + 0.08 && !lifted.hidden && lifted.unfold === 1, 'off the band and open, in front of the eye');
+  assert.ok(lifted.n[1] > 0.99, 'level, as a thing that flies by rotors is');
+  for (let out = BEATS.rise[0]; out <= BEATS.climb[1]; out += 0.01) {
+    const f = at(out), x = f.at[0] - head.x, y = f.at[1] - head.y, z = f.at[2] - head.z;
+    assert.ok(Math.hypot(x, z) > 0.16 || y > 0.16, `never through the head (${out.toFixed(2)}: ${f.at.map((v) => v.toFixed(2))})`);
   }
-  assert.equal(deviceFlight({ ...docked, x: eye.x, y: eye.y - 0.1, z: eye.z }, eye, forward, 0.2, left).hidden, false, 'a wrist up at the eye is still drawn as it docks');
-  assert.ok(deviceAlong(0.5) < 0.5, 'it trails the camera out and leads it in');
-  assert.equal(deviceUnfold(0.25), 1);
-  assert.equal(deviceCamera(1), 1);
-  assert.equal(deviceCamera(DEVICE.bare), 0, 'the camera is in the head where the picture becomes the eye again');
+  const mid = at((BEATS.climb[0] + BEATS.climb[1]) / 2);
+  assert.ok(mid.at[0] < Math.min(docked.x, over.x) - 0.1, 'out past the left of the head');
+  const met = at(BEATS.rise[1]);
+  for (let k = 0; k < 3; k++) assert.ok(Math.abs(met.at[k] - [over.x, over.y, over.z][k]) < 1e-9, 'it is over the head as the picture gets there');
+  assert.equal(met.hidden, true, 'and is the lens');
+  const lensUp = lensAt(BEATS.climb[1]);
+  assert.ok(at(BEATS.climb[1]).at[1] > lensUp.y, 'up ahead of the picture, over it, so it leaves the top of the picture and the lens comes up under it');
+  const out = at(1);
+  assert.deepEqual(out.at, [boom.x, boom.y, boom.z]);
+  assert.equal(out.hidden, true, 'behind the lens it is not drawn');
+  for (let k = 0; k < 3; k++) assert.ok(Math.abs(out.n[k] + forward[k] / Math.hypot(...forward)) < 1e-9, 'its face is to the lens');
+  for (let o = DEVICE.bare; o <= 1; o += 0.02) {
+    const f = at(o);
+    assert.ok(f.at.every(Number.isFinite) && Math.abs(Math.hypot(...f.n) - 1) < 1e-9);
+  }
+  // Someone else's: it is never hidden, and goes from over that head to the place told, lifting a little on the way.
+  const told = { x: 0.6, y: 2.4, z: -2.6 }, face = [0, 1, 0];
+  const theirs = (o) => deviceFlight(docked, told, forward, o, left, face, over);
+  assert.ok([0.2, 0.4, 0.6, 0.8, 1].every((o) => !theirs(o).hidden));
+  assert.deepEqual(theirs(1).at, [told.x, told.y, told.z]);
+  const half = theirs((BEATS.glide[0] + BEATS.glide[1]) / 2);
+  assert.ok(half.at[1] > (over.y + told.y) / 2, 'lifting a little over the straight way');
 });
 
 test('its rotors are four crosses at the corners, and nothing folded', () => {
@@ -70,8 +104,9 @@ test('the page is served device.mjs, and the view and the sound know it', async 
   assert.match(await read('server.mjs'), /'device',/);
   const view = await read('view.mjs');
   assert.match(view, /from '\.\/device\.mjs'/);
-  assert.match(view, /if \(deviceOut > DEVICE\.bare\) third = true;/, 'the picture stays behind the body until the device has docked');
-  assert.match(view, /deviceOut < DEVICE\.dockFirst/, 'the arm waits for it');
+  assert.match(view, /if \(deviceFlies\) third = deviceOut > DEVICE\.eye;/, 'the picture is the eye until the device rises, and behind the body until it has come back down');
+  assert.match(view, /deviceOut < DEVICE\.bare \?/, 'the wrist is read once it is on the band');
+  assert.match(view, /deviceArm\(deviceOut\)/, 'the arm comes up for it');
   assert.match(await read('sfx.mjs'), /\n  device\(out = true\) \{/);
   assert.match(await read('client.mjs'), /onDevice: \(out\) => sfx\.device\(out\)/);
 });

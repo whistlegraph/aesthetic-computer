@@ -1,5 +1,5 @@
 import {drawDrone} from "./spectator-models.mjs";
-import { DEVICE, deviceTarget, deviceStep, deviceCamera, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
+import { DEVICE, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -4297,8 +4297,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const deviceGoal = deviceFlies ? deviceTarget({ third, wrist: deckIn || wristPreview > 0 }) : 0;
     if (deviceGoal !== deviceAsked) { deviceAsked = deviceGoal; if (deviceFlies && !replaying) onDevice?.(!!deviceGoal); }
     deviceOut = deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
-    const deviceCam = deviceFlies ? deviceCamera(deviceOut) : 1;
-    if (deviceOut > DEVICE.bare) third = true;
+    const lens = deviceFlies ? deviceLens(deviceOut) : { rise: 1, glide: 1 }, deviceCam = lens.glide;
+    let lensOver = null; // (🎬 where the picture meets the device over the head, device.mjs deviceOver: its flight climbs to the same place)
+    if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
     if (me) {
       // 🤸 (Hopping in to a bike, the eye goes with the body: bike.mjs hopAt. The sightline is still the seat's.)
       const hopping = me.bike ? hopAt(bikes.find((b) => b[5] === seat), me) : null;
@@ -4392,8 +4393,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (hit) eye = along(chest,toward,Math.max(0,hit.t-.16));
           }
         }
-        // 🛸 (The camera is the device: its way out of the head and back in is the device's own flight, by the one number.)
-        if (deviceCam < 1) for (const k of ['x', 'y', 'z']) eye[k] = origin[k] + (eye[k] - origin[k]) * deviceCam;
+        // 🛸 (The camera is the device: its way out of the head and back in is the device's own flight, by the one number. 🎬 It rises straight up out of the eye to over the head, where the device meets it, and glides from there to its place: never back through the skull, 2026-12-09.)
+        if (deviceCam < 1) {
+          const over = lensOver = deviceOver(origin, [dir.x, dir.z]);
+          for (const k of ['x', 'y', 'z']) { const from = origin[k] + (over[k] - origin[k]) * lens.rise; eye[k] = from + (eye[k] - from) * lens.glide; }
+        }
         through = true;
       }
       // Keep the camera on the player's sightline through open block edges.
@@ -4598,7 +4602,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (wristSeen && !replaying && (!me || seat !== wristSeen.seat || Math.hypot(me.x - wristSeen.from.x, me.y - wristSeen.from.y, me.z - wristSeen.from.z) > 1.5)) wristSeen = null;
     const deathReading=!!(deckIn && replayHeld && !replayWhole && me && !xr && !bare);
     deathWristRise=Math.max(0,Math.min(1,deathWristRise+(deathReading?1:-1)*Math.min(.10,camDt || .016)*(deathReading?.88:1.7)));
-    const wristTarget = (me?.alive && wristSeen || deathReading) && !xr && (!bare || wristHeld) && orbit <= 0 && deviceOut < DEVICE.dockFirst ? (deckIn ? 1 : wristPreview) : 0; // (🛸 the device docks, then the arm comes up)
+    const wristTarget = (me?.alive && wristSeen || deathReading) && !xr && (!bare || wristHeld) && orbit <= 0 && deviceOut < DEVICE.bare ? (deckIn ? 1 : wristPreview) : 0; // (🛸 the device docks, on an arm already up to catch it, and the arm stays up)
     const wristStep = (camDt || 0.016) * (wristTarget < wristIn ? 2.2 : deathReading ? .88 : 4.5);
     wristIn += Math.max(-wristStep, Math.min(wristStep, wristTarget - wristIn));
     if (wristIn < 0.003) wristIn = 0;
@@ -6144,7 +6148,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const eyeAt = [p.x, p.y, p.z]; // ⌚ (where this body's own eye is: its wrist's screen is turned to it)
         // (Looking down, the body goes further back still, up to twelve centimetres more at straight down, so the eye is never inside the top of its own chest and the near plane does not cut the shoulders open: 2026-11-30, @jeffrey: "when i look down the head still cuts off / clips".)
         const lookingDown = Math.max(0, Math.min(1, -(p.pitch || 0) / 80)), tuck = 0.12 * lookingDown * lookingDown;
-        if (!whole) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
+        // (🎬 As the picture rises out of the eye for the device, device.mjs BEATS, the body comes forward from where the eye's own picture has it to where it is seen from outside, under the lens and while the head is not drawn, not all at once as the picture leaves the eye.)
+        const setBack = !whole ? 1 : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
+        if (setBack) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = (EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight) * setBack, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight * setBack; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
         const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
@@ -6313,12 +6319,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
             up = Math.max(rig.raise, mine && !replaying ? wristIn : 0); up = up * up * (3 - 2 * up);
             const { to: read, pole: low } = readingArm({ x: p.x, z: p.z, base, eyeHeight: CFG.eyeHeight, ahead, right });
             for (let k = 0; k < 3; k++) { to[k] += (read[k] - to[k]) * up; pole[k] += (low[k] - pole[k]) * up; }
+            // 🎬 For the device (device.mjs BEATS) the watch is brought up as one looks at a watch, out along the line of sight and in the picture: up before it lifts off, down as it rises; up again to catch it, and down once it is on.
+            let launch = mine && !replaying ? deviceArm(deviceOut) : !far ? deviceArm(devicesSeen.get(i)?.out || 0) : 0;
+            if (launch > 0) {
+              launch = launch * launch * (3 - 2 * launch);
+              const seen = direction(p.lookYaw ?? p.yaw, p.lookPitch ?? p.pitch), look = mine ? projector.forward : [seen.x, seen.y, seen.z], reach = deviceReach(eyeAt, look, [-right.x, 0, -right.z], mine ? 0.13 : 0.26);
+              for (let k = 0; k < 3; k++) { to[k] += (reach.to[k] - to[k]) * launch; pole[k] += (reach.pole[k] - pole[k]) * launch; }
+              up = Math.max(up, launch);
+            }
           }
           // 🙌 Out of its own eye, a body's empty hands are held up where it sees them: low at the left and the right of the picture, the elbows down and out, riding its step a little (2026-11-29, @jeffrey: "if no gun is held then hands still appear … on left and right of screen … in fps pov"). They go where the eye looks, as a held thing does. The left one gives way to the wrist as that comes up.
           let ready = 0;
           if (!skating && !whole && !far && i === seat && !flail && !wall && !xr && me && me.alive !== false) {
             // 🖥️ (In at a screen they go down out of the picture, as the gun does, and come back up as the eye leaves it: 2026-11-30, @jeffrey: the arm was drawn over the screen.)
-            rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((docked ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (docked ? 14 : 7));
+            const lowered = docked || deviceOut > 0; // (🎬 and while the device goes out or comes back, device.mjs BEATS: down out of the picture before the picture leaves the eye, so it does not leave them hanging in it; back up once it is on the arm)
+            rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((lowered ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (lowered ? 14 : 7));
             ready *= 1 - up;
             // (Placed from the eye the picture is drawn through and the way it looks, which move every frame: from the body's own yaw and pitch, which come in steps, the hands jerked against a smooth picture.)
             const fw = projector.forward, rt = projector.right, at0 = projector.eye, step = Math.sin(rig.phase * 2 + (side === 1 ? 0 : 1.3)) * rig.amp * 0.014;
@@ -6409,7 +6424,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!away) bone(wristBand, worn.on, elbow);
             // 🎧 (The pair hear the watch over Bluetooth, phones.mjs phonesLink: no cord from the cup to the wrist.)
             const mine = !far && i === seat && !replaying;
-            const fly = mine && deviceOut > 0 ? deviceFlight(pose, projector.eye, projector.forward, deviceOut, [-right.x, 0, -right.z]) : null;
+            const fly = mine && deviceOut > DEVICE.bare ? deviceFlight(pose, projector.eye, projector.forward, deviceOut, [-right.x, 0, -right.z], null, lensOver || deviceOver(me, [projector.forward[0], projector.forward[2]])) : null;
             if (mine) ownDeviceAt = fly && deviceOut > DEVICE.bare ? { x: fly.at[0], y: fly.at[1], z: fly.at[2], at: performance.now() } : null;
             if (fly && deviceOut > DEVICE.bare) drawDeviceLine('own', worn.on, fly, eye, projector.right, floorY);
             if (fly && !fly.hidden) {
@@ -6417,8 +6432,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               drawWatch(air, true, false);
               if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
             } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, !mine && !far && !replaying && wristFrames?.get(i));
-            if (seen?.out > 0) {
-              const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f));
+            if (seen?.out > DEVICE.bare) {
+              const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f), deviceOver({ x: eyeAt[0], y: eyeAt[1], z: eyeAt[2] }, [direction(p.yaw).x, direction(p.yaw).z]));
               const air = { ...poseAt(g.at, g.n), scale: 1 + (DEVICE.seen - 1) * g.along };
               if (seen.out > DEVICE.bare) drawDeviceLine(i, worn.on, g, eye, [-seen.f[2], 0, seen.f[0]], floorY);
               if (away) drawWatch(air, false, false, i);

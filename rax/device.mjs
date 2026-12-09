@@ -15,17 +15,44 @@
 // else touches it: no body, no lock, no scheme, not its own body's rounds.
 import { WRIST } from './wrist.mjs';
 
-// `rate`: how fast `out` closes on where it is going, per second (within a
-// hundredth in 0.77 s); `wristRate` when the wrist is asked for, so the arm is
-// not kept waiting; `dockFirst`: the arm starts up once `out` is under this;
-// `bare`: past this the forearm has no band on it; `lens`: nearer the eye than
-// this (metres) it is behind the lens and not drawn.
+// 🎬 Its way out is told in beats, as a storyboard is (2026-12-09, @jeffrey:
+// "you should map it frame by frame … then we can come up with something more
+// realistic / without clipping etc / with visible steps like storyboarded").
+// Mapped frame by frame, the old way was one curve for everything: the camera
+// went straight back out of the eye through the skull, was at its place before
+// the device had left the arm, and the device then flew up from the hip into
+// the lens, its rotors filling the picture; coming back, the device landed
+// first and the camera came in alone through the back of the head, and the
+// hands were gone from the picture until it was in. Now `out` goes at a steady
+// pace (the whole way in `time` seconds at `rate`), and each beat has its own
+// stretch of it, starting and ending still:
+//   raise  the left forearm comes up across the chest, its screen to the eye;
+//   lift   the device lifts off the band, its rotors opening over the wrist;
+//   rise   it climbs past the left of the head to `over` metres above the eye
+//          (and `overAhead` in front of it), leaving the top of the picture,
+//          and the picture rises out of the eye to meet it there: the head is
+//          straight under the lens, out of the picture, never in front of it;
+//          as it rises the arm goes back down;
+//   glide  the picture is the device's own: from over the head it glides back
+//          to its place behind the shoulder, and the head and the body come up
+//          into the picture from under it as it goes.
+// The way in is the same beats backwards: it glides in over the head, the
+// picture drops into the eye, and the device comes down past the left of it
+// onto a forearm brought up to catch it, folds, and the arm goes down.
+// `wristRate`: the pace when the wrist is asked for, so the arm is not kept
+// waiting; `bare`: past this the forearm has no band on it (the device is
+// off); `eye`: up to this the picture is the body's own eye; `lens`: nearer
+// the lens than this (metres) it is behind it and not drawn.
 // Seen by others: `seen` times the watch's size once it is out (the slab is
 // 12 cm on the arm: 24 cm, and 64 cm across its rotors, reads from six
 // metres; at one and a half times it was a dozen pixels there), `follow` how fast its drawn place closes on the place last told,
 // per second, `reform` the last of its rebuilding (ms), when it is seen
 // growing back on the forearm.
-export const DEVICE = { rate: 6, wristRate: 10, dockFirst: 0.35, bare: 0.05, lens: 0.22, snap: 0.01, seen: 2, follow: 12, reform: 1200 };
+export const DEVICE = { rate: 6, wristRate: 10, time: 0.9, bare: 0.16, eye: 0.34, over: 0.55, overAhead: 0.1, lens: 0.22, seen: 2, follow: 12, reform: 1200 };
+export const BEATS = { raise: [0, 0.16], lift: [0.16, 0.34], rise: [0.34, 0.56], climb: [0.34, 0.48], glide: [0.56, 1] }; // (`climb`: the device's own rise, ahead of the picture's, so it is over the lens and out of the picture as the lens comes up under it)
+const span = (out, [from, to]) => Math.max(0, Math.min(1, (out - from) / (to - from)));
+// How far through a beat `out` is, 0 to 1, eased: still at both ends.
+export const beat = (out, stretch) => { const t = span(out, stretch); return t * t * (3 - 2 * t); };
 
 // Out when the picture is from behind the body (asked for, or forced: a board,
 // the sit after a respawn, down, a scheme's camera). Docked through the body's
@@ -35,42 +62,67 @@ export const deviceTarget = ({ third = false, wrist = false, xr = false, bike = 
 // 🎥 Whether the picture is from outside the body (2026-12-06, @jeffrey: "first person on vehicles should be the default / unless ur drones out"; shot down, "yeah on the board"). `chosen`: asked for (V, the wheel, a lock); it is the device let out, on foot and on a board alike, and with the device shot down (`down`) it is not to be had. Three views stay outside with no device: `dead` (a body does not see its own death from in it), `sit` (the moment sat down after a respawn) and `fixed` (a scheme's own camera).
 export const outsideView = ({ chosen = false, down = false, dead = false, sit = false, fixed = false } = {}) => (!!chosen && !down) || !!dead || !!sit || !!fixed;
 
-// One frame of the way there, by the time passed and not by the frame. `still`
-// (motion reduced): it is there at once.
+// One frame of the way there, by the time passed and not by the frame, at a
+// steady pace: the whole way in `time` seconds at the usual `rate` (a higher
+// rate is quicker). `still` (motion reduced): it is there at once.
 export function deviceStep(out, target, dt, { rate = DEVICE.rate, still = false } = {}) {
   if (still || !Number.isFinite(out) || !Number.isFinite(dt)) return target;
-  const next = target + (out - target) * Math.exp(-Math.max(0, dt) * rate);
-  return Math.abs(next - target) < DEVICE.snap ? target : next;
+  const step = (Math.max(0, dt) * rate) / DEVICE.rate / DEVICE.time;
+  return out < target ? Math.min(target, out + step) : Math.max(target, out - step);
 }
 
-// How far along its flight the device is for a given `out`: behind the camera
-// on the way out (it is seen leaving the arm and catching the lens up), ahead
-// of it on the way in (it lands as the camera arrives).
-export const deviceAlong = (out) => { const k = Math.max(0, Math.min(1, out)); return k * k; };
-// How far out of the head the camera is for a given `out`. It is in the head by
-// `bare`, where the picture becomes the body's own eye again: the last of the
-// way, an eye easing to rest inside a head, is not looked at.
-export const deviceCamera = (out) => Math.max(0, Math.min(1, (out - DEVICE.bare) / (1 - DEVICE.bare)));
-// Its rotors are open by a quarter of the way out and fold over the last quarter in.
-export const deviceUnfold = (along) => Math.max(0, Math.min(1, along * 4));
+// How far the left forearm is up for it, 0 hanging to 1 across the chest:
+// up over `raise`, held through `lift`, down again over `rise`. (Linear: the
+// arm eases it, view.mjs.)
+export const deviceArm = (out) => Math.min(span(out, BEATS.raise), 1 - span(out, BEATS.rise));
+// Where the picture is: `rise`, how far up out of the eye toward `over` (0 in
+// the eye); `glide`, how far from there to its place behind the body.
+export const deviceLens = (out) => ({ rise: beat(out, BEATS.rise), glide: beat(out, BEATS.glide) });
+// Where the picture meets it, over the head: `over` up from the eye and
+// `overAhead` in front of it, by the level way the body faces (`ahead`, x and z).
+export function deviceOver(eye, ahead) {
+  const l = Math.hypot(ahead[0], ahead[ahead.length - 1]) || 1, ax = ahead[0] / l, az = ahead[ahead.length - 1] / l;
+  return { x: eye.x + ax * DEVICE.overAhead, y: eye.y + DEVICE.over, z: eye.z + az * DEVICE.overAhead };
+}
+// Where the hand brings the watch up to for it, as one looks at a watch: out
+// along the line of sight from the eye (`eye`, `look` a unit vector), under it
+// and to the left (`left`, level), its face to the eye; and `pole`, the way the
+// elbow goes, out to the left and a little down, so the forearm comes across
+// the bottom of the picture with the hand to the right. In the picture from
+// the eye, and in reach of a shoulder 20 cm behind it. `low`: how far under
+// the line of sight; a body seen from outside holds it lower, at the chest,
+// and not over its own face.
+export function deviceReach(eye, look, left, low = 0.13) {
+  const lift = 1 - look[1] * look[1] || 1e-6, up = [-look[0] * look[1] / Math.sqrt(lift), Math.sqrt(lift), -look[2] * look[1] / Math.sqrt(lift)];
+  return { to: [0, 1, 2].map((k) => eye[k] + look[k] * 0.3 - up[k] * low + left[k] * 0.05), pole: [left[0] * 1.4 - look[0] * 0.3, -0.35, left[2] * 1.4 - look[2] * 0.3] };
+}
+// Its rotors open as it lifts off the band and fold as it comes down onto it.
+export const deviceUnfold = (out) => beat(out, BEATS.lift);
 
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
 // Where the device is and which way its face looks. `docked`: the worn pose
-// ({ x, y, z, n }); `eye`, `forward`: the camera's place and the way it looks;
-// `left`: the body's left, level. Out, its face looks back at the lens (the
-// camera is on its underside, where it lay against the arm). Between, it
-// arcs up and out past the body's left side, not through the trunk.
-// `face`: the way its face ends up looking, for who sees it from outside
-// (deviceHover); its own page has it look back at the lens.
-export function deviceFlight(docked, eye, forward, out, left = [0, 0, 0], face = null) {
-  const s = deviceAlong(out), from = [docked.x, docked.y, docked.z], to = [eye.x, eye.y, eye.z];
-  const far = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-  const bow = Math.sin(Math.PI * s) * Math.min(1, far / 2), arc = [left[0] * 0.43, 0.34, left[2] * 0.43];
-  const at = from.map((v, k) => v + (to[k] - v) * s + arc[k] * bow);
-  const n = unit(docked.n.map((v, k) => v + ((face ? face[k] : -forward[k]) - v) * s));
+// ({ x, y, z, n }); `lens`, `forward`: where it ends up (the camera, for its
+// own page; the place told, for anyone else's) and the way the camera looks;
+// `left`: the body's left, level; `over`: the place over the head where the
+// picture meets it (the eye and `over` metres up). It lifts off the band, up
+// and out along its face; climbs to `over`, bowed out past the left of the
+// head and not through the face; and from there glides to `lens`. `face`: the
+// way its face ends up looking, for who sees it from outside (deviceHover);
+// without it the page is its own, and past `over` it is the lens and hidden.
+export function deviceFlight(docked, lens, forward, out, left = [0, 0, 0], face = null, over = null) {
+  const from = [docked.x, docked.y, docked.z], to = [lens.x, lens.y, lens.z];
+  const top = over ? [over.x, over.y, over.z] : [from[0], Math.max(from[1], to[1]) + DEVICE.over, from[2]];
+  const lift = beat(out, BEATS.lift), climb = beat(out, BEATS.climb), glide = beat(out, BEATS.glide);
+  const hop = from.map((v, k) => v + (docked.n[k] * 0.05 + (k === 1 ? 0.1 : 0)) * lift);
+  const bow = Math.sin(Math.PI * climb) * 0.24;
+  const up = hop.map((v, k) => v + (top[k] - v) * climb + left[k] * bow);
+  const sway = Math.sin(Math.PI * glide) * Math.min(1, Math.hypot(to[0] - top[0], to[2] - top[2]) / 3) * 0.3; // (gliding out it lifts a little over the straight way, as a thing flown does)
+  const at = face ? up.map((v, k) => v + (to[k] - v) * glide + (k === 1 ? sway : 0)) : glide > 0 ? [...to] : up;
+  const level = [0, 1, 0], end = face || [-forward[0], -forward[1], -forward[2]];
+  const n = unit(docked.n.map((v, k) => v + (level[k] - v) * lift).map((v, k) => v + (end[k] - v) * glide));
   const near = Math.hypot(to[0] - at[0], to[1] - at[1], to[2] - at[2]);
-  return { at, n, along: s, unfold: deviceUnfold(s), hidden: s >= 1 || (s > 0.5 && near < DEVICE.lens) }; // (near the arm it is never hidden: a wrist brought up to be read is as close to the eye as that)
+  return { at, n, along: glide, unfold: deviceUnfold(out), hidden: !face && (out >= BEATS.glide[0] || (out > BEATS.rise[0] && near < DEVICE.lens)) };
 }
 
 // Hovering, seen from outside, it lies nearly flat as a quadcopter does: its
