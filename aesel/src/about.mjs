@@ -26,6 +26,7 @@ export function aboutMap() {
     "AC hosted spends your @handle's daily allowance of braincells (aesel.app/#allowance).",
     "Claude/Codex use your own CLI sign-in;",
     "open and openai use your own OpenRouter or OpenAI key.",
+    "No @handle? Those four need none: nothing is shared, and /publish posts anonymously.",
     "",
     "Esc returns · ↑/↓ scroll · /mouse off restores terminal selection",
   ];

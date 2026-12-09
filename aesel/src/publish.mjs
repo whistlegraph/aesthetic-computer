@@ -155,3 +155,26 @@ export async function publishPiece({
   }
   return { ...plan, handle, verified, registration, bytes: Buffer.byteLength(source) };
 }
+
+// With no account: the same piece, posted the way the web prompt posts an
+// anonymous one, through /api/store-piece. It answers at a short code,
+// aesthetic.computer/CODE, and the same source always gets the same code. It
+// is public and belongs to no one, so no one can take it down later; the TUI
+// says so and asks twice before calling this.
+export async function publishAnonymously({ file, cwd = process.cwd(), fetch = globalThis.fetch, site = SITE, source: snapshot }) {
+  const plan = planPublish({ file, slug: "", handle: "anonymous", cwd, site });
+  const source = snapshot ?? readFileSync(plan.path, "utf8");
+  if (plan.extension !== ".mjs") throw new Error("only a JavaScript piece (.mjs) can be posted without an account");
+  if (source.length > MAX_SOURCE_LENGTH) throw new Error(`source is ${source.length} characters; the limit is ${MAX_SOURCE_LENGTH}`);
+  if (!looksLikePiece(source, plan.extension)) throw new Error("this file does not export a piece (boot, paint, sim, act, or default)");
+  await validatePieceSource(source, plan.path);
+  const response = await fetch(`${site}/api/store-piece`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "User-Agent": USER_AGENT },
+    body: JSON.stringify({ source, name: plan.slug }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body.code) throw new Error(body.error || `posting failed (HTTP ${response.status})`);
+  return { code: body.code, url: body.url || `${site}/${body.code}`, path: plan.path, reused: Boolean(body.cached) };
+}

@@ -1100,7 +1100,15 @@ function letterheadAction(state, x, y) {
   return hit ? hit.name : "";
 }
 
-function walletPauseRows(width, height, elapsed, useColor) {
+// How long until the free allowance comes back: the next UTC midnight.
+export function allowanceReset(nowMs = Date.now()) {
+  const next = new Date(nowMs);
+  next.setUTCHours(24, 0, 0, 0);
+  const minutes = Math.max(1, Math.ceil((next.getTime() - nowMs) / 60000));
+  return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} m` : `${minutes} m`;
+}
+
+function walletPauseRows(width, height, elapsed, useColor, choices = [], nowMs = Date.now()) {
   const pulse = elapsed < 3600 && Math.floor(elapsed / 600) % 2 === 0;
   const spark = pulse ? "*" : ".";
   const art = [
@@ -1115,8 +1123,15 @@ function walletPauseRows(width, height, elapsed, useColor) {
     "            \\_)          ",
   ];
   const hint = width >= 44 ? "Waiting for a top-up  ·  Ctrl-C to stop" : "Waiting for top-up · Ctrl-C stop";
-  const brain = height >= art.length + 3 ? art : [" .--. .--. ", `( (${spark})|(${spark}) )`, " '--'|'--' ", "     \\_)   "];
-  const lines = [...(height >= brain.length + 2 ? brain : []), "OUT OF BRAINCELLS", hint];
+  // The ways on, numbered, as one left-aligned block; and when the free
+  // allowance comes back, which is the way on that costs nothing.
+  const reset = `Today's free allowance comes back in ${allowanceReset(nowMs)} (midnight UTC).`;
+  const ways = choices.map((label, i) => `${i + 1}  ${label}`);
+  const block = Math.max(0, ...ways.map(line => line.length));
+  const offered = ways.length && height >= ways.length + 6 ? ["", ...ways.map(line => line.padEnd(block)), ""] : [];
+  const words = [ "OUT OF BRAINCELLS", ...(width >= reset.length + 2 && height >= 4 ? [reset] : []), ...offered, hint];
+  const brain = height >= art.length + words.length + 1 ? art : [" .--. .--. ", `( (${spark})|(${spark}) )`, " '--'|'--' ", "     \\_)   "];
+  const lines = [...(height >= brain.length + words.length ? brain : []), ...words];
   const top = Math.max(0, Math.floor((height - lines.length) / 2));
   return Array.from({length:height}, (_, y) => {
     const line = lines[y - top] || "";
@@ -1269,7 +1284,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
 
   visible.push(...provisional, ...drawer);
   const walletAlert = state.walletPausedAt && !state.settings && !state.about && !state.approval && !state.dropdown;
-  const body = walletAlert ? walletPauseRows(width, transcriptRows, now - state.walletPausedAt, useColor) : visible.map((line, index) => {
+  const body = walletAlert ? walletPauseRows(width, transcriptRows, now - state.walletPausedAt, useColor, state.walletChoices, state.nowMs ?? Date.now()) : visible.map((line, index) => {
     const row = ` ${fit(line, contentWidth)}`;
     if (!qr) return row;
     const band = index - (transcriptRows - qr.height);

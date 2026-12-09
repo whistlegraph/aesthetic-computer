@@ -71,7 +71,8 @@ import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
 import { DraftBroadcast } from "./draft-broadcast.mjs";
 import { applyUpdate, checkForUpdate, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
 import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
-import { publishPiece, publishedCommand } from "./publish.mjs";
+import { findEngines } from "./local-engines.mjs";
+import { publishAnonymously, publishPiece, publishedCommand } from "./publish.mjs";
 import { printer, printerOutput } from "./printer.mjs";
 import { syncPictureWip, pictureWipAddress } from "./picture-wip.mjs";
 import { publishPicture, publishedPicture } from "./publish-picture.mjs";
@@ -140,9 +141,26 @@ const session = new ACSession();
 // aesel.app's masthead, fetched while the account is checked; the door and the
 // letterhead draw whichever copy is newest when they draw (masthead.mjs).
 void refreshMasthead();
+// Only AC hosted needs an @handle; Claude, Codex and the own-key engines run on
+// the person's own sign-in or key. So the door is for AC alone: an engine named
+// on the way in, or remembered from last time and still on this computer,
+// opens without it (signed in or not), and the door offers the engines it
+// finds here (local-engines.mjs) beside signing in.
+const ACCOUNTLESS = new Set(["claude", "codex", "open", "openai"]);
+const localEngines = process.env.AESEL_DESKTOP ? Promise.resolve([]) : findEngines().catch(() => []);
+const namedBackend = option("--backend") || process.env.AESEL_BACKEND || "";
+const wantedBackend = namedBackend || (process.env.AESEL_DESKTOP ? "" : (await readProviderPreferences())?.backend || "");
+let accountless = "";
 try {
-  if (!await requireAccountEntry(session)) process.exit(0);
+  const goesWithout = ACCOUNTLESS.has(wantedBackend) && (namedBackend || (await localEngines).some(engine => engine.id === wantedBackend));
+  const entry = goesWithout
+    ? await session.requireAccount().then(() => true, () => ({ backend: wantedBackend }))
+    : await requireAccountEntry(session, { engines: localEngines });
+  if (!entry) process.exit(0);
+  if (typeof entry === "object") accountless = entry.backend;
 } catch (error) { process.stderr.write(error.message + "\n"); process.exit(1); }
+let foundEngines = [];
+void localEngines.then(list => { foundEngines = list; });
 markStartup('account');
 const continuingId = flag("--continue-session") && option("--checkpoint") ? option("--session-id") : "";
 if (continuingId && !/^[a-f0-9-]{36}$/i.test(continuingId)) throw new Error("Invalid session ID");
@@ -156,10 +174,13 @@ if (!process.env.AESEL_DESKTOP) void session.token().then(token => reportDevice(
 process.once("exit", () => slabSession.close());
 let sharingAcknowledgment;
 // A private session never joins the required transcript sharing — nothing
-// leaves the machine — so it neither asks nor uploads.
-try { sharingAcknowledgment = profile.private ? null : await requireSharing({root:path.join(configDir(),'disclosures'),session}); }
+// leaves the machine — so it neither asks nor uploads. Nor does a session with
+// no account: sharing is kept under an account, and with none there would be
+// no one to keep it for and no way to delete it (delete-erase-and-forget-me).
+const sharesTranscripts = !profile.private && !accountless;
+try { sharingAcknowledgment = sharesTranscripts ? await requireSharing({root:path.join(configDir(),'disclosures'),session}) : null; }
 catch(error){process.stderr.write(error.message+'\n');process.exit(1);}
-if(!profile.private && !sharingAcknowledgment)process.exit(0);
+if(sharesTranscripts && !sharingAcknowledgment)process.exit(0);
 markStartup('sharing');
 const desktopSessionPath = process.env.AESEL_DESKTOP_SESSION || "";
 const localSessionPath = desktopSessionPath || option("--checkpoint") || path.join(workspaceDir(cwd),"session.json");
@@ -265,7 +286,7 @@ if (!genre) process.exit(130);
 let savedProvider=await readProviderPreferences();
 if(!savedProvider) { try { const previous=await readDesktopSession(localSessionPath,cwd);if(previous)savedProvider={backend:previous.backend,model:previous.model,effort:previous.effort||''}; }catch{} }
 const providerChoice=chooseProviderPreferences({restored:desktopRestored, saved:savedProvider,
- explicit:{backend:option('--backend')||process.env.AESEL_BACKEND||undefined,model:option('--model')||undefined,effort:option('--effort')||undefined},fallback:process.env.AESEL_DESKTOP?'ac':DEFAULT_BACKEND});
+ explicit:{backend:option('--backend')||process.env.AESEL_BACKEND||accountless||undefined,model:option('--model')||undefined,effort:option('--effort')||undefined},fallback:process.env.AESEL_DESKTOP?'ac':DEFAULT_BACKEND});
 let backend=backendFor(providerChoice.backend);
 let model=backend.id==='ac'?hostedModel(providerChoice.model||''):providerChoice.model??backend.defaultModel;
 // Newer is preferred. Unless a model was named on the way in, a pro session on
@@ -457,8 +478,10 @@ if (!profile.private) try {
     ...(desktopRestored?.transcriptId ? {id:desktopRestored.transcriptId}:{}),
     metadata:{medium:state.medium},version:currentVersion(),session});
   await transcriptJournal.init();
-  const status=await transcriptJournal.enableSharing({userSub:sharingAcknowledgment.owner,acknowledged:true,disclosureVersion:DISCLOSURE_VERSION});transcriptSharing=status.sharing;
-  if (!quiet) state.entries.push({id:'transcript-status',kind:'notice',text:`Transcript: ${status.label} · /sharing`});
+  if (sharingAcknowledgment) {
+    const status=await transcriptJournal.enableSharing({userSub:sharingAcknowledgment.owner,acknowledged:true,disclosureVersion:DISCLOSURE_VERSION});transcriptSharing=status.sharing;
+    if (!quiet) state.entries.push({id:'transcript-status',kind:'notice',text:`Transcript: ${status.label} · /sharing`});
+  } else if (!quiet) state.entries.push({id:'transcript-status',kind:'notice',text:'Transcript: on this computer only · no account, so nothing is shared'});
 } catch(error) {
   transcriptJournal=null;
   state.entries.push({id:'transcript-error',kind:'error',text:`Local transcript unavailable: ${error.message}`});
@@ -1338,11 +1361,34 @@ let walletWait = null;
 const walletOwner = () => session.read()?.user?.sub;
 let meterOwner = walletOwner();
 
+// Out of braincells, the pause offers the ways on: buy more, or go on with an
+// engine already on this computer (local-engines.mjs), which the person's own
+// sign-in or key pays for. Doing nothing waits for a top-up or for the
+// allowance to come back at midnight UTC. Each is a number, taken while
+// nothing is typed.
+const BRAINCELLS_PAGE = "https://aesthetic.computer/braincells/";
+function walletChoices() {
+  return [{ label: "buy more braincells", buy: true },
+    ...foundEngines.map(engine => ({ label: `go on with ${engine.name}, ${/key/.test(engine.how) ? "your key pays" : "your plan pays"}`, engine }))];
+}
+async function takeWalletChoice(choice) {
+  if (choice.buy) return openOutside(BRAINCELLS_PAGE, "the braincells page");
+  const next = backendFor(choice.engine.id);
+  const last = [...state.entries].reverse().find(entry => entry.kind === "user")?.text || "";
+  await engine.interrupt().catch(() => {});
+  for (let i = 0; i < 40 && state.busy; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  const result = await restartEngine("", next, next.defaultModel, "", { drain: false });
+  if (!result?.ok) return;
+  addEntry("notice", `On ${choice.engine.name} now, ${choice.engine.how}: no braincells spent.${last ? " Your last message goes again." : ""}`);
+  if (last) enqueueUserMessage(last); else redraw();
+}
+
 async function waitForBraincells({required, previousFunding, signal}) {
   signal.throwIfAborted();
   const owner = walletOwner();
   let baseline = previousFunding?.purchased ?? 0;
   let freeBaseline = previousFunding?.remaining ?? 0;
+  state.walletChoices = walletChoices().map(choice => choice.label);
   state.walletPausedAt = Date.now();
   state.status = "waiting for braincells";
   slabSession.awaitingInput(state.status);
@@ -2566,6 +2612,7 @@ async function commandPublish(argumentText) {
     addEntry("error", "Usage: /publish <file> [slug] — no piece has been touched yet.");
     return redraw();
   }
+  if (!session.signedIn) return publishWithoutAccount(file);
   manualPublishInFlight = true;
   const id = addEntry("publish", `Publishing ${path.basename(file)}…`);
   redraw();
@@ -2615,6 +2662,32 @@ function commandPrinter(argumentText = "") {
       : `Switch it on with ./${at}/${made.harness.name} --serve`}\nEdit ${at}/prompt.md to change what it prints.`);
   } catch (error) { addEntry("error", `Printer failed: ${errorText(error)}`); }
   return redraw();
+}
+
+// Signed out, /publish posts the piece the way the web prompt posts an
+// anonymous one: public at a short code, and owned by no account, so it cannot
+// be taken down later. The first /publish says so; a second, within a minute,
+// posts it.
+let anonymousPublishArmed = null;
+async function publishWithoutAccount(file) {
+  if (anonymousPublishArmed?.file !== file || Date.now() - anonymousPublishArmed.at > 60_000) {
+    anonymousPublishArmed = { file, at: Date.now() };
+    addEntry("notice", `Not signed in, so ${path.basename(file)} would be posted anonymously: public at aesthetic.computer/CODE, and with no account no one can take it down later. Type /publish again to post it, or /login to publish under your @handle.`);
+    return redraw();
+  }
+  anonymousPublishArmed = null;
+  manualPublishInFlight = true;
+  const id = addEntry("publish", `Posting ${path.basename(file)} anonymously…`);
+  redraw();
+  try {
+    const result = await publishAnonymously({ file, cwd });
+    updateEntry(id, "publish", `${result.url}${result.reused ? " · already posted, same code" : ""} · anonymous`);
+  } catch (error) {
+    updateEntry(id, "error", `Posting failed: ${errorText(error)}`);
+  } finally {
+    manualPublishInFlight = false;
+    redraw();
+  }
 }
 
 async function commandPublishPicture(argumentText) {
@@ -3397,7 +3470,7 @@ async function submitInput(submittedText, submittedMessages = null) {
   // A plain question about what Aesel makes has one answer; give it without a turn.
   if (fromEditor && asksMediaTypes(text)) { addEntry('user', text); addEntry('notice', mediaTypesText()); return redraw(); }
 
-  if(!profile.private && !pro && (!transcriptJournal || !transcriptSharing || session.read()?.user?.sub!==sharingAcknowledgment?.owner)){
+  if(sharesTranscripts && !pro && (!transcriptJournal || !transcriptSharing || session.read()?.user?.sub!==sharingAcknowledgment?.owner)){
     if(fromEditor){state.input=text;state.cursor=Array.from(text).length;}else state.queued.unshift(...(submittedMessages||[text]));
     addEntry('error','Required transcript sharing is unavailable. Sign back into the accepted account, or restart aesel to review the policy for another account.');return redraw();
   }
@@ -3642,6 +3715,11 @@ function handleKey(input) {
       // letter never lands half a word in the prompt. Control keys pass.
       if (playing.pad.key(input, playing.machine.frames) || (input.length === 1 && input >= " ")) return;
     }
+  }
+  // Out of braincells with nothing typed, a number takes one of the ways on.
+  if (state.walletPausedAt && !state.input && /^[1-9]$/.test(input)) {
+    const choice = walletChoices()[Number(input) - 1];
+    if (choice) return void takeWalletChoice(choice);
   }
   // A held selection: Enter with nothing typed copies it, Esc lets it go,
   // and any other key is the next thing, not part of it.
@@ -3965,7 +4043,9 @@ session.watch().on("change", () => {
     braincellsHeld = state.braincells = null;
   }
   braincellsAt = 0; void refreshBraincells();
-  if (!session.signedIn || !session.handle) { void finish(); return; }
+  // Signing out ends a signed-in session; one that runs without an account
+  // (an engine the person's own sign-in or key pays for) carries on.
+  if (!accountless && (!session.signedIn || !session.handle)) { void finish(); return; }
   refreshAccount(true);
   redraw();
 });

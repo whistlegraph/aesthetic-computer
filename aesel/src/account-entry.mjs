@@ -37,21 +37,29 @@ export function gateLook({color = false, truecolor = false} = {}) {
       const side = ['', `${bold}${tone(ink.title, title)}${off}${tone(ink.sup, sup)}${version ? faint(`  v${version}`) : ''}`, slogan, note && faint(note), ''];
       return `\n${donkey.map((row, i) => `  ${row}${side[i] ? `   ${side[i]}` : ''}`.trimEnd()).join('\n')}\n\n`;
     },
-    // What stands between them and Aesel, and the one key that moves it.
-    explain(state, error) {
+    // What stands between them and Aesel, and the keys that move it. With
+    // engines on this computer (local-engines.mjs) the choice is a table: the
+    // @handle and its allowance first, then each engine their own sign-in or
+    // key pays for, by number, none of which needs an account.
+    explain(state, error, engines = []) {
       if (state === 'handle') return `  ${tone('green', '✓')} Signed in. Last step: pick your @handle, your name on ${ac}.\n`
         + `    ${faint('Letters and digits, joined by single dots or underscores; 16 at most.')}\n\n`;
-      if (state === 'offline') return `  ${tone('red', '✗')} ${error.message}\n    ${faint('Signing in needs the network.')}\n\n`
-        + `  ${key('Enter')} try again    ${key('q')} quit\n`;
-      const lead = state === 'unverified' ? `  ${tone('red', '✗')} ${error.message}\n\n`
-        : `  Sign in with your ${ac} @handle to start.\n  ${faint('New here? The same page makes you one.')}\n\n`;
-      return `${lead}  ${key('Enter')} sign in, in your browser    ${key('q')} quit\n`;
+      const lead = state === 'offline' ? `  ${tone('red', '✗')} ${error.message}\n    ${faint('Signing in needs the network.')}\n\n`
+        : state === 'unverified' ? `  ${tone('red', '✗')} ${error.message}\n\n`
+        : `  Sign in with your ${ac} @handle to start${engines.length ? ', or use an engine already here' : ''}.\n  ${faint('New here? The same page makes you one.')}\n\n`;
+      const enter = state === 'offline' ? 'try again' : 'sign in, in your browser';
+      if (!engines.length) return `${lead}  ${key('Enter')} ${enter}    ${key('q')} quit\n`
+        + `  ${faint('Or bring your own engine: Claude Code, Codex, or an OPENROUTER_API_KEY.')}\n`;
+      const row = (name, plain, label, what) => `  ${key(name)}${' '.repeat(7 - name.length)}${label}${what ? ' '.repeat(Math.max(1, 20 - plain.length)) + faint(what) : ''}\n`;
+      return lead + row('Enter', 'Aesthetic.Computer', ac, state === 'offline' ? 'try again · a free daily allowance' : 'sign in · a free daily allowance')
+        + engines.map((engine, i) => row(String(i + 1), engine.name, engine.name, `${engine.how} · ${/key/.test(engine.how) ? 'your key pays' : 'your plan pays'}`)).join('')
+        + row('q', 'quit', 'quit', '');
     },
     prompt: state => state === 'handle' ? `  ${tone('pink', '@')}` : `  ${tone('pink', '›')} `,
     opening: url => `\n  Opening your browser to sign in. If it does not open, this link works anywhere:\n  ${faint(url)}\n  ${faint('Waiting for the browser…')}\n`,
     done: text => `  ${tone('green', '✓')} ${text}\n`,
     problem: text => `  ${tone('red', '✗')} ${text}\n`,
-    hint: state => `  ${faint(state === 'handle' ? 'Type the handle you want, or q to quit.' : 'Press Enter, or q to quit.')}\n`,
+    hint: (state, engines = []) => `  ${faint(state === 'handle' ? 'Type the handle you want, or q to quit.' : engines.length ? 'Press Enter, a number, or q to quit.' : 'Press Enter, or q to quit.')}\n`,
   };
 }
 
@@ -66,7 +74,11 @@ export function gateState(error) {
 // Finish account setup before constructing a workspace or starting any engine.
 // Offline is not signed out: an account that already holds a handle boots on
 // the cached one and is checked again when the network answers.
-export async function requireAccountEntry(session, {input=process.stdin, output=process.stdout, question, env=process.env, version, masthead}={}) {
+//
+// Resolves true when signed in with a handle, false to quit, or
+// {backend} when the person picked one of `engines` (local-engines.mjs, an
+// array or a promise of one) and goes on without an account.
+export async function requireAccountEntry(session, {input=process.stdin, output=process.stdout, question, env=process.env, version, masthead, engines=[]}={}) {
   let terminal;
   const ask = question || (async prompt => {
     terminal ||= createInterface({input,output});
@@ -75,6 +87,7 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
   });
   const look = gateLook({color: !!output.isTTY && !env.NO_COLOR && env.TERM !== 'dumb', truecolor: /truecolor|24bit/i.test(env.COLORTERM || '')});
   let greeted = false;
+  let found = null;
   const claim = async name => {
     const handle = await session.claimHandle(name);
     output.write(look.done(`@${String(handle || name).trim().replace(/^@/, '')} is yours.`));
@@ -95,17 +108,20 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
         if (!question && (!input.isTTY || !output.isTTY)) throw new Error('Open Aesel in a terminal to sign in and claim an AC handle.');
         // Opened by the installer, whose donkey is still on screen just above.
         if (!greeted) { output.write(env.AESEL_GREETED ? '\n' : look.letterhead(version ?? currentVersion(), masthead ?? currentMasthead())); greeted = true; }
-        output.write(look.explain(state, error));
+        found ??= state === 'handle' ? [] : await Promise.resolve(engines).catch(() => []);
+        output.write(look.explain(state, error, found));
       }
       let answer;
       try { answer = (await ask(look.prompt(state))).trim(); }
       catch (error) { if (error?.name === 'AbortError') { output.write('\n'); return false; } throw error; }
       if (['/quit','/exit','q'].includes(answer)) return false;
+      const engine = state !== 'handle' && /^\d+$/.test(answer) ? found?.[Number(answer) - 1] : null;
+      if (engine) { output.write(look.done(`Opening Aesel on ${engine.name}, no account needed.`)); return {backend: engine.id}; }
       try {
         if (answer === '/login' || (!answer && (state === 'sign-in' || state === 'unverified'))) await session.login({onUrl:url=>output.write(look.opening(url))});
         else if (answer.startsWith('/handle ')) await claim(answer.slice(8));
         else if (state === 'handle' && answer && !answer.startsWith('/')) await claim(answer);
-        else if (answer !== '/retry' && answer !== '') output.write(look.hint(state));
+        else if (answer !== '/retry' && answer !== '') output.write(look.hint(state, found || []));
         else if (state === 'handle') output.write(look.hint(state));
       } catch (error) { output.write(look.problem(error.message)); }
       output.write('\n');
