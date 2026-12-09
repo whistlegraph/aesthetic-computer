@@ -1,24 +1,5 @@
 import AVFAudio
 import SwiftUI
-import WatchKit
-
-/// The watch's own speaker volume. WatchKit's control is the only way an app
-/// can set it, and it hears the crown only while focused, so it asks for focus
-/// when made and again whenever the screen wakes.
-struct VolumeKnob: WKInterfaceObjectRepresentable {
-    var awake: Bool
-
-    func makeWKInterfaceObject(context: Context) -> WKInterfaceVolumeControl {
-        let control = WKInterfaceVolumeControl(origin: .local)
-        control.setTintColor(UIColor(red: 0.8, green: 1, blue: 0.16, alpha: 1))
-        DispatchQueue.main.async { control.focus() }
-        return control
-    }
-
-    func updateWKInterfaceObject(_ control: WKInterfaceVolumeControl, context: Context) {
-        if awake { DispatchQueue.main.async { control.focus() } }
-    }
-}
 
 final class Notepat: ObservableObject {
     private let engine = AVAudioEngine()
@@ -28,7 +9,10 @@ final class Notepat: ObservableObject {
     /// pad and, when the newest pad lifts, back to the pad held before it.
     @Published var slide = false { didSet { if slide != oldValue { endSlide() } } }
     private var held: [(key: Int, midi: Int)] = []  // pads under fingers, oldest first
-    private let slideKey = 100  // pads are keys 1–8
+    private let slideKey = 100  // pads are keys 17–72
+
+    /// 0–1 as the player sets it; heard as its square, so the low end is not all near-silent.
+    var volume = 0.7 { didSet { synth.setVolume(Float(volume * volume)) } }
 
     init() {
         let rate = AVAudioSession.sharedInstance().sampleRate
@@ -36,6 +20,7 @@ final class Notepat: ObservableObject {
         synth = ACWatchSynth(format: format)
         engine.attach(synth.node)
         engine.connect(synth.node, to: engine.mainMixerNode, format: format)
+        synth.setVolume(Float(volume * volume))
     }
 
     deinit { engine.stop(); engine.detach(synth.node) }
