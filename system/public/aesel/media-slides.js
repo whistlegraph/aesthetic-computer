@@ -22,9 +22,12 @@ for(const figure of document.querySelectorAll('figure[data-mime-slides]')){
     if(document.hidden||!figure.getClientRects().length)return;
     i=(i+1)%slides.length;
     const index=i,[key,mime,color,caption,alt]=slides[i],next=new Image();
-    next.onload=()=>{
+    next.onload=async()=>{
       if(i!==index)return;
-      art.src=next.src;art.alt=alt;
+      // illy.js, where the page has it, finishes the picture before it is shown.
+      const shown=art.hasAttribute('data-illy')&&globalThis.aeselIlly?await globalThis.aeselIlly(next.src):null;
+      if(i!==index)return;
+      art.src=shown||next.src;art.alt=alt;
       const [family,format]=mime.split('/');
       badge.className='mime ty-'+family;badge.style.setProperty('--c',color);
       const subtype=document.createElement('u');subtype.textContent=format;

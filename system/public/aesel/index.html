@@ -525,7 +525,11 @@ td{font-size:14px}
 .then{grid-area:2/1}
 /* the picture spans the Install ribbon and panel; its caption sits beside "Then type aesel." */
 .art{grid-area:1/2/3/3;display:grid;grid-template-rows:subgrid;margin:0}
-.art img{box-sizing:border-box;height:100%;object-fit:cover}
+.art img{box-sizing:border-box;height:100%;object-fit:contain}
+/* illys are finished by illy.js: a frayed edge into the page, the paper knocked out at night */
+img[data-illy]{border:0;transition:opacity .25s}.illy img[data-illy]:not([data-illy-done]){opacity:0}
+#allowance+.prose{display:flow-root}
+.allowance-illy{float:right;width:min(220px,40%);margin:0 0 8px 14px}.allowance-illy img{display:block;width:100%;height:auto}
 .changes{list-style:none;margin:0;padding:2px 12px}
 .changes li{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:10px;padding:4px 0;border-top:1px solid var(--edge)}
 .changes li:first-child{border-top:0}.changes li.note{display:block}
@@ -578,7 +582,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 </div>
 </section>
 <p class="then">Then type <code>aesel</code>.</p>
-<figure class="art" data-mime-slides><img id="art" src="/mime/javascript.webp" width="720" height="720" alt="Aesel the donkey in red glasses and a pink bandana at an easel, cabled to a small server tower on the horizon. He reaches on three legs and holds a magic wand with a yellow star tip; the canvas shows a pink field with a large yellow circle, white dots and an arrow cursor."><figcaption id="art-mime"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code><span class="byline">A little world that follows your cursor.</span></figcaption></figure>
+<figure class="art" data-mime-slides><img id="art" data-illy src="/mime/javascript.webp" width="720" height="720" alt="Aesel the donkey in red glasses and a pink bandana at an easel, cabled to a small server tower on the horizon. He reaches on three legs and holds a magic wand with a yellow star tip; the canvas shows a pink field with a large yellow circle, white dots and an arrow cursor."><figcaption id="art-mime"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code><span class="byline">A little world that follows your cursor.</span></figcaption></figure>
 </div>
 
 
@@ -606,6 +610,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 
 <h2 class="web-ribbon" id="allowance">*Allowance</h2>
 <div class="prose">
+<figure class="allowance-illy"><img data-illy src="/allowance.webp" width="720" height="720" alt="A boxy grey drone with four rotors, one cyan eye and a pink aerial lowers a spoonful of glowing purple braincells to a small round white figure with a purple brain on its head, who reaches up, delighted."></figure>
 <p>Aesel is free to install, and publishing what you make to Aesthetic<span class="dot">.</span>Computer is free. The AI runs on braincells, and every @handle gets an allowance of them each day, free. It refills at midnight UTC.</p>
 <ul>
 <li><b>Past your allowance</b>, one million braincells cost $5, from the braincell meter in Aesel or <a href="https://aesthetic.computer/braincells">aesthetic.computer/braincells</a>. Bought braincells never expire, and the allowance is always spent first.</li>
@@ -724,6 +729,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 
 <footer><a href="#examples">Examples</a> · <a href="#humans">Humans</a> · <a href="#changes">Changes</a> · <a href="#your-dash">Your dash</a> · <a href="#bts">Behind the scenes</a> · <a href="#support">Support</a> · <a href="#privacy">Privacy</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
 <script type="module" src="/media-slides.js"></script>
+<script type="module" src="/illy.js"></script>
 <script>
 // aesel.app is one page. Its old addresses (/dash/, /bts/, /support, /privacy)
 // open it at their part, and keep it there while the changes load above,
