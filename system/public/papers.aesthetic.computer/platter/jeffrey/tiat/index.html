@@ -16,17 +16,17 @@
   .tiat { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
   .trio { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
   .faces { grid-template-columns: repeat(3, 1fr); }
-  .grid a { display: block; }
+  .grid a { display: block; position: relative; }
+  .tiat a::after { content: "photo: Daniel Clayton @480productions"; position: absolute; left: 6px; bottom: 6px; padding: 2px 6px; font-size: 11px; color: #fff; background: rgba(0,0,0,.6); }
+  footer { padding: 24px 20px 40px; color: #aaa; font-size: 13px; }
   .grid img { width: 100%; display: block; background: #222; }
   .tiat img { aspect-ratio: 2 / 3; object-fit: cover; }
-  footer { height: 40px; }
 </style>
 </head>
 <body>
 <header><h1>tiat · Every Thing Computer, and the MacNeoPolitan Trio</h1></header>
 
 <h2>tiat.place, Every Thing Computer opening, October 2026</h2>
-<p class="credit">Photos: Daniel Clayton (<a href="https://www.instagram.com/480productions/">@480productions</a>)</p>
 <div class="grid tiat">
   <a href="https://assets.aesthetic.computer/jeffreys/tiat-every-thing-computer-2026-10/125.jpg"><img src="https://assets.aesthetic.computer/jeffreys/tiat-every-thing-computer-2026-10/125.jpg" alt="Crowd around the laptop installation, three animated faces above the audience"></a>
   <a href="https://assets.aesthetic.computer/jeffreys/tiat-every-thing-computer-2026-10/030.jpg"><img src="https://assets.aesthetic.computer/jeffreys/tiat-every-thing-computer-2026-10/030.jpg" alt="Holding a laptop beside the installation"></a>
@@ -48,6 +48,6 @@
   <img src="img/blueberry-alive.png" alt="blueberry">
   <img src="img/frisbee-alive.png" alt="frisbee">
 </div>
-<footer></footer>
+<footer>tiat photographs by Daniel Clayton (<a href="https://www.instagram.com/480productions/">@480productions</a>).</footer>
 </body>
 </html>
