@@ -11,6 +11,38 @@ if (process.platform === 'linux') {
   app.on('browser-window-created', (_event, window) => window.setMenuBarVisibility(false));
 }
 
+// 🖱️ Mouse look on a Wayland desktop (2026-12-09, @jeffrey on jastow: "mouse
+// look doesnt LOCK the mouse … when i mosue out the window looking stops").
+// Chromium on Linux holds a locked pointer by hiding it and warping it back
+// to the window's middle on every move; a Wayland window cannot warp the
+// pointer (Chromium 142: WaylandWindow::MoveCursorTo is NOTIMPLEMENTED), so
+// the page was told it had the lock while the hidden pointer walked off the
+// window. Through XWayland the warp works, and Xwayland turns a warped,
+// hidden pointer into a real lock. The platform is chosen before this file
+// runs, so a launch that names none becomes, in place, the same launch with
+// x11: execve keeps the process id, so a systemd unit or a dock that started
+// it still has it (app.relaunch exits and starts another, and a unit ending
+// with its first process takes the second down with it).
+// `--ozone-platform=wayland` on the command line keeps Wayland.
+if (
+  process.platform === 'linux' &&
+  typeof process.execve === 'function' &&
+  process.env.WAYLAND_DISPLAY &&
+  process.env.DISPLAY &&
+  !process.env.AC_OZONE_X11 &&
+  !process.argv.some((arg) => /^--ozone-platform(=|$)/.test(arg))
+) {
+  try {
+    process.execve(
+      process.execPath,
+      [process.execPath, '--ozone-platform=x11', ...process.argv.slice(1)], // (before any `--`, after which switches are words)
+      { ...process.env, AC_OZONE_X11: '1' }, // (never twice)
+    );
+  } catch (error) {
+    console.warn('[ozone] could not start again on x11, staying on Wayland:', error.message);
+  }
+}
+
 if (process.argv.includes('--rax-rig')) {
   require('./rax-rig').launchRaxRig();
   return;
