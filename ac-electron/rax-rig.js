@@ -152,6 +152,15 @@ function openRaxRig() {
     view.setBackgroundColor('#c0c0c0');
     // Chromium views do not provide the browser window's Escape-to-unlock UI.
     view.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && (input.control || input.meta) && !input.alt) {
+        const step = { '=': 1, '+': 1, '-': -1, '0': 0 }[input.key];
+        if (typeof step === 'number') {
+          event.preventDefault();
+          const contents = view.webContents;
+          contents.setZoomLevel(step === 0 ? 0 : Math.max(-5, Math.min(9, contents.getZoomLevel() + step)));
+          return;
+        }
+      }
       if (input.type === 'keyDown' && input.key === 'Escape') {
         view.webContents
           .executeJavaScript('document.exitPointerLock()')
@@ -178,7 +187,7 @@ function openRaxRig() {
     return view;
   });
   function layout() {
-    const [width, height] = win.getContentSize(),
+    const { width, height } = win.contentView.getBounds(),
       half = Math.floor((width - 1) / 2);
     if (clients.length === 1) {
       clients[0].setBounds({ x: 0, y: 0, width, height });
@@ -192,7 +201,8 @@ function openRaxRig() {
       height,
     });
   }
-  win.on('resize', layout);
+  // Linux removes the menu bar after the window's fullscreen resize event.
+  win.contentView.on('bounds-changed', layout);
   win.on('closed', () => {
     windows.delete(win);
     for (const view of clients)
