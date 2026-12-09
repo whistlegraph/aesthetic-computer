@@ -73,6 +73,20 @@ final class Notepat: ObservableObject {
     }
 
     func lift(_ key: Int) { synth.liftKey(key) }
+
+    /// One TrackDrum layer on the drum bus (see TrackDrum.swift).
+    func hit(_ wave: ACDrumWave, tone: Double, duration: Double, volume: Double, attack: Double, decay: Double) {
+        if !engine.isRunning { try? prepare() }
+        synth.hit(wave, tone: tone, duration: duration, volume: volume, attack: attack, decay: decay)
+    }
+
+    /// The head rubbed, re-stated while a finger slides; `stillRub` lets it go.
+    func rub(level: Double, cutoff: Double, resonance: Double, roughness: Double, release: Double) {
+        if !engine.isRunning { try? prepare() }
+        synth.rubLevel(level, cutoff: cutoff, resonance: resonance, roughness: roughness, release: release)
+    }
+
+    func stillRub() { synth.stillRub() }
     func releaseHeld() { synth.lift() }
     var timing: [Double] { synth.renderDelays().map(\.doubleValue).sorted() }
 

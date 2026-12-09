@@ -1,9 +1,11 @@
 import SwiftUI
 import WatchKit
 
+/// The watch app is TrackDrum. Notepat (below) is shelved: put
+/// `NotepatWatch()` back in the window to play it again.
 @main
 struct AestheticWatch: App {
-    var body: some Scene { WindowGroup { NotepatWatch() } }
+    var body: some Scene { WindowGroup { TrackDrumWatch() } }
 }
 
 /// The watch app is notepat and nothing else: one tall grid of notes, four to

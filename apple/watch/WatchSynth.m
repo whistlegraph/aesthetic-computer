@@ -3,6 +3,7 @@
 #import <stdatomic.h>
 #import <math.h>
 #include "../../fedac/native/src/gm_synth.h"  // AC OS's General MIDI voices, as Menuband plays them
+#include "../../fedac/native/src/scratch_voice.h"  // the drum head rubbed, as AC OS and Menuband rub it
 
 enum { voices = 6, commands = 64, readings = 64, tableSize = 2048 };
 // Key 0 is the solo line (songs, taps): its notes cut every voice. Any other
@@ -16,6 +17,24 @@ typedef struct {
     int key, note, program;  // program -1 is the sine
     bool attack, held, song, released;
 } Voice;
+// TrackDrum's one-shot voices, as AC OS's audio.c plays a `sound.synth` hit:
+// a sine, triangle, square or low-passed noise, ramped in over `attack` and
+// out over the last `decay` of `duration`, all linear.
+enum { drums = 96, drumCommands = 512 };
+typedef enum { DrumHit, DrumRub, DrumStill } DrumKind;
+typedef struct {
+    DrumKind kind;
+    int wave;  // ACDrumWave
+    float tone, duration, volume, attack, decay;
+    ScratchParams rub;
+} DrumCommand;
+typedef struct {
+    int wave;
+    float phase, step, volume;
+    unsigned elapsed, length, attack, decay;
+    float b0, b1, b2, a1, a2, x1, x2, y1, y2;  // the noise's low-pass
+} Drum;
+
 typedef struct {
     Command queue[commands];
     _Atomic unsigned write, read;
@@ -39,6 +58,15 @@ typedef struct {
     float limit, limitAttack, limitRelease;
     float *ahead, hold;  // the limiter's 2 ms lookahead, and its loudest level in it
     unsigned aheadLength, aheadPosition, holdLeft;
+    // The drum bus: no headroom or compressor, so overlapping hits simply add
+    // and a later hit never pulls an earlier one's tail down (AC OS's drum
+    // bus); it meets the notes at the limiter.
+    DrumCommand drumQueue[drumCommands];
+    _Atomic unsigned drumWrite, drumRead;
+    Drum drum[drums];
+    ScratchVoice rub;
+    uint32_t noiseSeed;
+    float drumGain;
 } Synth;
 
 static void enqueue(Synth *s, Command command) {
@@ -46,6 +74,97 @@ static void enqueue(Synth *s, Command command) {
     if (w - atomic_load_explicit(&s->read, memory_order_acquire) >= commands) return;
     s->queue[w % commands] = command;
     atomic_store_explicit(&s->write, w + 1, memory_order_release);
+}
+
+static void enqueueDrum(Synth *s, DrumCommand command) {
+    unsigned w = atomic_load_explicit(&s->drumWrite, memory_order_relaxed);
+    if (w - atomic_load_explicit(&s->drumRead, memory_order_acquire) >= drumCommands) return;
+    s->drumQueue[w % drumCommands] = command;
+    atomic_store_explicit(&s->drumWrite, w + 1, memory_order_release);
+}
+
+static void startDrum(Synth *s, DrumCommand command) {
+    // An idle voice, or else the one furthest through its life.
+    Drum *taken = &s->drum[0];
+    float furthest = -1;
+    for (int i = 0; i < drums; i++) {
+        Drum *d = &s->drum[i];
+        if (d->length == 0) { taken = d; break; }
+        float through = (float)d->elapsed / d->length;
+        if (through > furthest) { taken = d; furthest = through; }
+    }
+    float rate = (float)s->rate;
+    *taken = (Drum){ .wave = command.wave, .step = command.tone / rate, .volume = command.volume,
+                     .length = (unsigned)fmaxf(1, command.duration * rate),
+                     .attack = (unsigned)(command.attack * rate), .decay = (unsigned)(command.decay * rate) };
+    if (command.wave == ACDrumNoise) {  // audio.c's setup_noise_filter: a Q 1 biquad low-pass at the tone
+        double w0 = 2 * M_PI * fmin(fmax(command.tone, 20), s->rate / 2) / s->rate;
+        double alpha = sin(w0) / 2, a0 = 1 + alpha;
+        taken->b0 = taken->b2 = (float)((1 - cos(w0)) / 2 / a0);
+        taken->b1 = (float)((1 - cos(w0)) / a0);
+        taken->a1 = (float)(-2 * cos(w0) / a0);
+        taken->a2 = (float)((1 - alpha) / a0);
+    }
+}
+
+// The watch speaker plays almost nothing under 400 Hz, where the kick, the
+// tom and the head's lower modes live; left alone, every ring sounds like the
+// one contact tick they share. So a pitched layer down there also sounds an
+// octave copy (or two, or three) up where the speaker reaches, the way small
+// speakers fake bass: the ear fills in the fundamental.
+static const float speakerFloor = 400;
+
+static void applyDrum(Synth *s, DrumCommand command) {
+    if (command.kind == DrumRub) { scratch_voice_set(&s->rub, &command.rub); return; }
+    if (command.kind == DrumStill) { scratch_voice_stop(&s->rub); return; }
+    startDrum(s, command);
+    if (command.wave == ACDrumNoise || command.tone >= speakerFloor) return;
+    DrumCommand octave = command;
+    while (octave.tone < speakerFloor && octave.tone < command.tone * 8) octave.tone *= 2;
+    octave.volume *= 0.8f;
+    startDrum(s, octave);
+}
+
+static float renderDrums(Synth *s) {
+    float sum = 0;
+    for (int i = 0; i < drums; i++) {
+        Drum *d = &s->drum[i];
+        if (d->length == 0) continue;
+        float env = d->attack > 0 && d->elapsed < d->attack ? (float)d->elapsed / d->attack : 1;
+        unsigned fall = d->length > d->decay ? d->length - d->decay : 0;
+        if (d->decay > 0 && d->elapsed > fall) env *= 1 - fminf(1, (float)(d->elapsed - fall) / d->decay);
+        float x;
+        switch (d->wave) {
+        case ACDrumSine: x = s->sine[(unsigned)(d->phase * (float)tableSize) % tableSize]; break;
+        case ACDrumSquare: x = d->phase < 0.5f ? 1 : -1; break;
+        case ACDrumTriangle: {
+            float t = d->phase + 0.25f;
+            if (t >= 1) t -= 1;
+            x = 4 * fabsf(t - 0.5f) - 1;
+            break;
+        }
+        default: {
+            s->noiseSeed ^= s->noiseSeed << 13, s->noiseSeed ^= s->noiseSeed >> 17, s->noiseSeed ^= s->noiseSeed << 5;
+            float white = (float)s->noiseSeed / (float)UINT32_MAX * 2 - 1;
+            x = d->b0 * white + d->b1 * d->x1 + d->b2 * d->x2 - d->a1 * d->y1 - d->a2 * d->y2;
+            d->x2 = d->x1, d->x1 = white, d->y2 = d->y1, d->y1 = x;
+        }
+        }
+        sum += x * env * d->volume;
+        d->phase += d->step;
+        d->phase -= floorf(d->phase);
+        if (++d->elapsed >= d->length) d->length = 0;
+    }
+    sum *= s->drumGain;
+    if (scratch_voice_active(&s->rub)) {
+        double l = 0, r = 0;
+        scratch_voice_render(&s->rub, s->rate, &l, &r);
+        sum += 3 * (float)((l + r) * M_SQRT1_2);  // centred, so back to the mono sample
+    }
+    // As loud as the speaker goes: the bus driven hard into a soft clip, so
+    // every ring and the rub land near full scale and the kick's clipped
+    // edges add the harmonics a small speaker can play.
+    return tanhf(3 * sum);
 }
 
 static void apply(Synth *s, Command command) {
@@ -127,12 +246,12 @@ static float compress(Synth *s, float x) {
     return x * expf((s->squeeze + s->makeup) * 0.11512925f);  // dB to gain
 }
 
-// Menuband's peak limiter (AUPeakLimiter): a 50 ms decay under a -1 dBFS
+// Menuband's peak limiter (AUPeakLimiter): a 50 ms decay under a -0.3 dBFS
 // ceiling. It hears each sample 2 ms before playing it, so the gain is down
 // before a note front or a chord's crest arrives instead of clipping it after;
 // the clamp only catches what is left.
 static float limit(Synth *s, float x) {
-    const float ceiling = 0.891f;
+    const float ceiling = 0.966f;  // -0.3 dBFS
     // Hold the loudest level for the whole lookahead, so the gain has time to reach it.
     float level = fabsf(x);
     if (level >= s->hold) s->hold = level, s->holdLeft = s->aheadLength;
@@ -144,7 +263,7 @@ static float limit(Synth *s, float x) {
     float due = s->ahead[s->aheadPosition];
     s->ahead[s->aheadPosition] = x;
     s->aheadPosition = s->aheadPosition + 1 == s->aheadLength ? 0 : s->aheadPosition + 1;
-    return fmaxf(-0.98f, fminf(0.98f, due * s->limit));
+    return fmaxf(-0.99f, fminf(0.99f, due * s->limit));
 }
 
 static void render(Synth *s, float *out, unsigned frames) {
@@ -152,6 +271,10 @@ static void render(Synth *s, float *out, unsigned frames) {
     unsigned w = atomic_load_explicit(&s->write, memory_order_acquire);
     while (r != w) apply(s, s->queue[r++ % commands]);
     atomic_store_explicit(&s->read, r, memory_order_release);
+    unsigned dr = atomic_load_explicit(&s->drumRead, memory_order_relaxed);
+    unsigned dw = atomic_load_explicit(&s->drumWrite, memory_order_acquire);
+    while (dr != dw) applyDrum(s, s->drumQueue[dr++ % drumCommands]);
+    atomic_store_explicit(&s->drumRead, dr, memory_order_release);
     float headroom = headroomTarget(s);
     for (unsigned i = 0; i < frames; i++) {
         float dry = 0, send = 0;
@@ -200,7 +323,7 @@ static void render(Synth *s, float *out, unsigned frames) {
         // Ducks fast as a voice starts; recovers over 250 ms, as Menuband's.
         s->headroom += (headroom - s->headroom) * (headroom < s->headroom ? s->duck : s->recover);
         float mix = (dry + wet * 0.046f) * s->preGain * s->headroom;
-        out[i] = limit(s, compress(s, mix));
+        out[i] = limit(s, compress(s, mix) + renderDrums(s));
     }
 }
 
@@ -229,6 +352,9 @@ static void render(Synth *s, float *out, unsigned frames) {
     gm_synth_init();
     s->core = calloc(voices, sizeof(GMVoice));
     if (!s->core) return nil;
+    scratch_voice_init(&s->rub);
+    s->noiseSeed = 0x9e3779b9u;
+    s->drumGain = 0.34f * 0.90f * 2;  // AC OS's DRUM_BUS_GAIN, doubled for the watch speaker
     s->preGain = 0.5f / (0.34f * 0.68f);  // one held voice peaks at -6 dBFS into the chain
     s->headroom = 1;
     s->duck = 1 - exp(-1 / (rate * 0.001));
@@ -301,6 +427,18 @@ static float loudnessGain(int program, double rate) {
     atomic_store(&s->programGain, chosen >= 0 ? loudnessGain(chosen, s->rate) : 1);
     atomic_store(&s->program, chosen);
 }
+- (void)hit:(ACDrumWave)wave tone:(double)tone duration:(double)duration volume:(double)volume
+     attack:(double)attack decay:(double)decay {
+    if (!(volume > 0.001) || !(tone > 0) || !(duration > 0)) return;
+    enqueueDrum(&_state, (DrumCommand){ .kind = DrumHit, .wave = (int)wave, .tone = (float)tone,
+        .duration = (float)duration, .volume = (float)volume, .attack = (float)attack, .decay = (float)decay });
+}
+- (void)rubLevel:(double)level cutoff:(double)cutoff resonance:(double)resonance
+       roughness:(double)roughness release:(double)release {
+    enqueueDrum(&_state, (DrumCommand){ .kind = DrumRub, .rub = { .target = level, .cutoff = cutoff,
+        .resonance = resonance, .roughness = roughness, .release = release } });
+}
+- (void)stillRub { enqueueDrum(&_state, (DrumCommand){ .kind = DrumStill }); }
 - (void)lift { enqueue(&_state, (Command){ .note = -1 }); }
 - (void)liftKey:(NSInteger)key { enqueue(&_state, (Command){ .note = -1, .key = (int)key }); }
 - (void)resetAfterStoppingEngine {
@@ -308,6 +446,9 @@ static float loudnessGain(int program, double rate) {
     memset(s->voice, 0, sizeof(s->voice));
     for (int j = 0; j < 3; j++) memset(s->room[j], 0, sizeof(float) * s->delay[j]);
     s->headroom = 1, s->squeeze = 0, s->limit = 1, s->hold = 0, s->holdLeft = 0;
+    memset(s->drum, 0, sizeof(s->drum));
+    scratch_voice_init(&s->rub);
+    atomic_store(&s->drumRead, atomic_load(&s->drumWrite));
     memset(s->ahead, 0, sizeof(float) * s->aheadLength);
     atomic_store(&s->read, atomic_load(&s->write));
 }
