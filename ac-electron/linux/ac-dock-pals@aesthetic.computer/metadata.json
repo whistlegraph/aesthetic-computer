@@ -1,0 +1,7 @@
+{
+  "uuid": "ac-dock-pals@aesthetic.computer",
+  "name": "Aesthetic Computer Dock Pals",
+  "description": "Draws the Aesthetic Computer app icon with the pals turning, as the Mac app's Dock icon does.",
+  "shell-version": ["49", "50", "51"],
+  "url": "https://aesthetic.computer"
+}
