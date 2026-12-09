@@ -44,18 +44,20 @@ function safeTune(tune) {
   return (tune.match(/\{[^}]*\}/g) || []).every((b) => BRACE.test(b));
 }
 
-// It must also parse: an operator against a paren (`h-(sin f)`, `)*(`), a
-// number ahead of its operator (`0.4*u` reads as 0.4) or a CSS colour
+// It must also parse. Math glues to paren groups (`h/2+(sin f)*u`), but an
+// operator with nothing on its left (` -(sin f)`) or standing between spaces
+// (`w/2 - 5`) reads as a word of its own and draws wrong, and a CSS colour
 // function blanks the whole frame. `lineFault` says what is wrong in words
 // the model that wrote it can act on, or null when nothing is. It holds for
 // one line or many, so the server checks each line as it streams in.
 const near = (text, at) => text.slice(Math.max(0, at - 8), at + 12).replace(/\n/g, " ");
 export function lineFault(text) {
   if (/https?:|:\/\/|\$[a-z0-9]/i.test(text)) return "it has a link or a $code in it";
-  const glued = text.match(/[\w.)][-+*/]\(/);
-  if (glued) return `an operator sits right against a paren, as in \`${near(text, glued.index)}\`, which breaks the whole program; keep the math in one token, like h/2+u*0.1, or write it prefix, like (+ h/2 (sin frame)*u*0.1)`;
-  const lead = text.match(/(?:^|[\s(])-?\d+(?:\.\d+)?[-+*/%][\w(]/);
-  if (lead) return `a number comes before its operator, as in \`${near(text, lead.index)}\`, which reads as the number alone; put the number last, like u*0.4`;
+  const bare = text.replace(/"[^"\n]*"/g, '""'); // a melody's signs are its own
+  const lone = bare.match(/(?:^|\s)[-+*/%]\(/);
+  if (lone) return `an operator before a paren has nothing on its left, as in \`${near(bare, lone.index)}\`, which reads as a word of its own; write (- 0 (sin frame)) instead`;
+  const spaced = bare.match(/[^\s(]\s+[-+*/%]\s+[^\s)]/);
+  if (spaced) return `an operator stands between spaces, as in \`${near(bare, spaced.index)}\`, which reads as a word of its own; write the math with no spaces, like h/2+u*0.1`;
   if (/\b(rgba?|hsla?)\(/i.test(text)) return "it uses rgb() or hsl(); colours are names or bare numbers";
   if (!tunes(text).every(safeTune)) return "its melody uses a voice or speech that is not allowed";
   const word = (text.match(/[a-z][a-z0-9_-]*/gi) || []).find((t) => DENY.has(t.toLowerCase()));

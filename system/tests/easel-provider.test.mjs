@@ -176,17 +176,17 @@ test("a wrong line stops the stream there and the model goes on from that line",
   const result = await drawSketch("otter", t => chunks.push(t), { env: { OPENROUTER_API_KEY: "test" },
     fetchImpl: async (_, init) => {
       asked.push(JSON.parse(init.body).messages);
-      if (asked.length > 1) return response([delta("(box 0 (+ h/2 (sin f)) w h)\n(melody \"ceg\")"), usage(7)]);
-      const inner = response([delta("(wipe blue)\n(box 0 h/2+(sin f) w h)\n(ink red)\n"), usage(50)]).body.getReader();
+      if (asked.length > 1) return response([delta("(box 0 h/2+(sin f) w h)\n(melody \"c e g &gt; d\")"), usage(7)]);
+      const inner = response([delta("(wipe blue)\n(box 0 h/2 + 5 w h)\n(ink red)\n"), usage(50)]).body.getReader();
       return new Response(new ReadableStream({ async pull(c) { const r = await inner.read(); r.done ? c.close() : c.enqueue(r.value); },
         cancel() { cancelled = true; } })); // watch for the cut
     } });
   assert.equal(asked.length, 2);
   assert.ok(cancelled, "the first stream is cut at the wrong line");
-  assert.deepEqual(asked[1][1], { role: "assistant", content: "(wipe blue)\n(box 0 h/2+(sin f) w h)" });
-  assert.match(JSON.stringify(asked[1][2].content), /operator sits right against a paren/);
-  assert.equal(result.program, "(wipe blue)\n(box 0 (+ h/2 (sin f)) w h)\n(melody \"ceg\")");
-  assert.equal(chunks.join(""), "(wipe blue)\n(box 0 (+ h/2 (sin f)) w h)\n(melody \"ceg\")\n", "the wrong line never reaches the visitor");
+  assert.deepEqual(asked[1][1], { role: "assistant", content: "(wipe blue)\n(box 0 h/2 + 5 w h)" });
+  assert.match(JSON.stringify(asked[1][2].content), /operator stands between spaces/);
+  assert.equal(result.program, "(wipe blue)\n(box 0 h/2+(sin f) w h)\n(melody \"c e g > d\")", "an escaped melody comes back to its own signs");
+  assert.equal(chunks.join(""), "(wipe blue)\n(box 0 h/2+(sin f) w h)\n(melody \"c e g > d\")\n", "the wrong line never reaches the visitor");
   assert.equal(result.usage.cost, 0.007, "the cut stream reports no cost of its own");
   assert.ok(result.usage.output_tokens > 7, "its tokens are counted from what came");
 });
@@ -194,7 +194,7 @@ test("a wrong line stops the stream there and the model goes on from that line",
 test("a drawing mends at most two lines, then keeps what passed and closes what is open", async () => {
   let asks = 0;
   const result = await drawSketch("otter", undefined, { env: { OPENROUTER_API_KEY: "test" },
-    fetchImpl: async () => (asks++, response([delta(asks === 1 ? "(wipe blue)\n(repeat 3 i\n" : ""), delta("(ink 0.5*u)\n"), end("end_turn")])) });
+    fetchImpl: async () => (asks++, response([delta(asks === 1 ? "(wipe blue)\n(repeat 3 i\n" : ""), delta("(ink w/2 - 5)\n"), end("end_turn")])) });
   assert.equal(asks, 3);
   assert.equal(result.program, "(wipe blue)\n(repeat 3 i)");
 });

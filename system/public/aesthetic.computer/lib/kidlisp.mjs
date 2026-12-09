@@ -940,6 +940,10 @@ function atom(token) {
   } else if (/^\d*\.?\d+[s]$/.test(token)) {
     // Preserve tokens like "1s", "2s", "10s", "1.5s", "0.3s" as strings for timing
     return token;
+  } else if (isNaN(Number(token)) && (MATH_CHAIN.test(token) || MATH_OPEN.test(token))) {
+    // Math led by a number, `0.4*u` or `2*` before a group, stays a word for
+    // expandFastMathMacros; parseFloat would keep only the 0.4.
+    return token;
   } else {
     const num = parseFloat(token);
     const result = isNaN(num) ? token : num;
@@ -970,14 +974,22 @@ function processArgStringTypes(args) {
 const NO_BACKGROUND_WORDS = new Set(["nil", "false", "transparent", "clear"]);
 
 // Infix inside one token: `w/2-u*0.07` is (- (/ w 2) (* u 0.07)). Any number
-// of operands; * / % bind tighter than + -, and each binds left to right.
+// of operands; * / % bind tighter than + -, and each binds left to right. A
+// leading `-` negates: `-u*0.4`. Math glued to a paren group arrives in
+// pieces, `h/2+(sin f)*u` as ["h/2+", ["sin", "f"], "*u"]; MATH_OPEN,
+// MATH_BRIDGE and MATH_SUFFIX are the pieces that glue on either side.
 const MATH_OPERAND = String.raw`(?:\d+(?:\.\d+)?|\w+)`;
-const MATH_CHAIN = new RegExp(`^${MATH_OPERAND}(?:\\s*[+\\-*/%]\\s*${MATH_OPERAND})+$`);
-// What may follow a paren group, as in `(sin f)*u*0.05`. A leading `-` only
-// with a number: `(sin f) -frame` is two arguments, not a subtraction.
-const MATH_SUFFIX = new RegExp(`^(?:[+*/%]\\s*${MATH_OPERAND}(?:\\s*[+\\-*/%]\\s*${MATH_OPERAND})*|-\\d+(?:\\.\\d+)?)$`);
+const MATH_MORE = String.raw`(?:\s*[+\-*/%]\s*${MATH_OPERAND})`;
+const MATH_CHAIN = new RegExp(`^-?${MATH_OPERAND}${MATH_MORE}+$`);
+const MATH_OPEN = new RegExp(`^-?${MATH_OPERAND}${MATH_MORE}*\\s*[+\\-*/%]$`); // `h/2+` before a group
+const MATH_BRIDGE = new RegExp(`^[+\\-*/%](?:\\s*${MATH_OPERAND}\\s*[+\\-*/%])*$`); // `*` between two groups
+// After a group, `*0.4` or `*u+3`. A leading `-` only with a number:
+// `(sin f) -frame` is two arguments, not a subtraction.
+const MATH_SUFFIX = new RegExp(`^(?:[+*/%]\\s*${MATH_OPERAND}${MATH_MORE}*|-\\d+(?:\\.\\d+)?)$`);
+const MATH_OP = /^[+\-*/%]$/;
 const mathTokens = (s) => s.match(/\d+(?:\.\d+)?|\w+|[+\-*/%]/g)
   .map((t) => (/^\d+(?:\.\d+)?$/.test(t) ? parseFloat(t) : t));
+const leadingMath = (s) => { const t = mathTokens(s); return t[0] === "-" ? [0, ...t] : t; };
 // [a, op, b, op, c, ...] → a prefix tree.
 function infixTree(items) {
   const tight = (op) => op === "*" || op === "/" || op === "%";
@@ -3142,23 +3154,30 @@ class KidLisp {
       }
 
       // Infix in one token, `i*2`, `w-S*2` or `w/2-u*0.07` (see infixTree).
-      if (MATH_CHAIN.test(expr)) return infixTree(mathTokens(expr));
+      if (MATH_CHAIN.test(expr)) return infixTree(leadingMath(expr));
     } else if (Array.isArray(expr)) {
-      // A paren group followed by math, `(min w h)*0.4` or `(sin f)*u*0.05`,
-      // arrives as [group, "*0.4"]: put it back together.
+      // Math glued to paren groups, `(min w h)*0.4`, `h/2+(sin f)*u` or
+      // `(sin f)*(cos f)`, arrives in pieces: put each run back together.
       const expanded = [];
       for (let i = 0; i < expr.length; i++) {
-        const current = expr[i];
-        const next = expr[i + 1];
-
-        if (Array.isArray(current) && typeof next === "string" && MATH_SUFFIX.test(next)) {
-          expanded.push(infixTree([this.expandFastMathMacros(current), ...mathTokens(next)]));
-          i++; // Skip the next element since we consumed it
+        const item = expr[i];
+        let run;
+        if (Array.isArray(item)) run = [this.expandFastMathMacros(item)];
+        else if (i > 0 && typeof item === "string" && MATH_OPEN.test(item) && Array.isArray(expr[i + 1])) run = leadingMath(item);
+        else {
+          expanded.push(this.expandFastMathMacros(item));
           continue;
         }
-
-        // Otherwise, recursively expand the current element
-        expanded.push(this.expandFastMathMacros(current));
+        for (;;) {
+          const next = expr[i + 1];
+          const open = MATH_OP.test(run.at(-1));
+          if (open && Array.isArray(next)) run.push(this.expandFastMathMacros(next));
+          else if (!open && typeof next === "string" &&
+            (MATH_SUFFIX.test(next) || (MATH_BRIDGE.test(next) && Array.isArray(expr[i + 2])))) run.push(...mathTokens(next));
+          else break;
+          i++;
+        }
+        expanded.push(run.length === 1 ? run[0] : infixTree(run));
       }
       return expanded;
     }

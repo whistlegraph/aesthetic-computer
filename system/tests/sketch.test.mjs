@@ -29,12 +29,14 @@ test("tunes that reach outside the drawing are unsafe", () => {
 });
 
 test("a line that would not run says why, so the model can mend just that line", () => {
-  assert.match(lineFault("(box 0 h/2+(sin f) w h)"), /operator sits right against a paren/);
-  assert.match(lineFault("(circle w/2 h/2 0.4*u)"), /number comes before its operator/);
-  assert.match(lineFault("(circle w/2 h/2 -0.4*u)"), /number comes before its operator/);
+  assert.match(lineFault("(circle w/2 - 5 u*0.4)"), /operator stands between spaces/);
+  assert.match(lineFault("(circle -(sin f) 2 3)"), /nothing on its left/);
+  assert.equal(lineFault("(box 0 h/2+(sin f)*u w h)"), null, "math glues to a paren group");
+  assert.equal(lineFault("(circle w/2 h/2 0.4*u)"), null);
+  assert.equal(lineFault("(-(sin f) 2)"), null, "an operator at the head is the call itself");
+  assert.equal(lineFault("(scroll 1 -1)"), null);
   assert.equal(lineFault("(circle w/2-u*0.07 h/2+u*0.1-frame%8 u*0.4)"), null);
-  assert.equal(lineFault("(circle w/2 h/2 (sin frame*0.1)*u*0.05)"), null);
-  assert.equal(lineFault('(melody "{triangle:0.4} 5c e g .cdefgab+c")'), null);
+  assert.equal(lineFault('(melody "{triangle:0.4} 5c e g > d .cdefgab+c")'), null);
   assert.equal(lineFault("(2s... red blue)"), null);
   assert.equal(lineFault("(0.5s (wipe (... red yellow blue)))"), null);
   assert.match(lineFault("(ink rgb(1, 2, 3))"), /rgb/);

@@ -17,7 +17,7 @@ KidLisp essentials:
 - Filled shapes: \`(circle x y r)\`, \`(oval x y rx ry)\`, \`(box x y w h)\` from its top-left corner, \`(tri x1 y1 x2 y2 x3 y3)\`, \`(shape x1 y1 x2 y2 x3 y3 x4 y4 ...)\` for any polygon, \`(plot x y)\`. A last word \`"outline:3"\` on any of them draws only a 3 pixel edge.
 - Strokes: \`(line x1 y1 x2 y2 t)\` is a straight stroke t pixels thick. \`(mark x1 y1 t1 x2 y2 t2 x3 y3 t3 ...)\` is a brush stroke: a smooth curve through the points, each with its own thickness, so it can taper. Use mark for anything that bends: tails, limbs, stems, smiles, horns, waves. A line with no thickness is one pixel and all but invisible; give every stroke a thickness from \`u\`, like \`u*0.03\`.
 - Screen: \`w\` and \`h\` are width and height; \`u\` is the shorter of the two, read every frame; \`frame\` counts frames. Math: \`+ - * / % sin cos min max\`.
-- Infix math inside one token works, with any number of operators: \`w/2\`, \`u*0.4\`, \`w/2-u*0.07\`, \`h/2+u*0.1-frame%8\`. Keep math in one token wherever you can. A paren group may be followed by math, \`(sin frame*0.1)*u*0.05\`, but never preceded: \`h/2+(sin frame)\` breaks the whole program, so write \`(+ h/2 (sin frame)*u*0.05)\`. Put a number after its operator: \`u*0.4\`, never \`0.4*u\`, which reads as 0.4.
+- Infix math works with no spaces, inside a token and glued to paren groups: \`w/2\`, \`u*0.4\`, \`w/2-u*0.07\`, \`h/2+(sin frame*0.1)*u*0.05\`, \`(cos frame)*(sin frame)\`. \`* / %\` bind tighter than \`+ -\`. Never put spaces around an operator: \`w/2 - 5\` is three separate words.
 - Timing: \`(2s... a b c)\` cycles values every 2 seconds; \`(0.5s expr)\` runs expr every half second. \`(? a b c)\` picks one at random.
 - Motion: \`(spin 1)\` rotates, \`(scroll dx dy)\` shifts, \`(zoom 1.01)\`; these leave trails. \`(repeat 5 i expr...)\` loops with i = 0..4.
 - Size and place everything from \`u\`, \`w/2\` and \`h/2\`, so the drawing fits any screen.
@@ -143,6 +143,7 @@ export async function drawSketch(word, onText = () => {}, { env = process.env, f
   let depth = 0; // parens left open by the kept lines
   const onLine = (line) => {
     if (/^\s*```/.test(line)) return null; // a code fence is dropped, not wrong
+    line = line.replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&quot;/g, '"').replace(/&amp;/g, "&"); // a model may HTML-escape a melody's `>`
     const wrong = lineFault(line);
     if (wrong) return wrong;
     let d = depth;
@@ -161,7 +162,7 @@ export async function drawSketch(word, onText = () => {}, { env = process.env, f
     stop = reply.stop;
     if (!reply.wrong || stop === "refusal" || mends === MENDS) break;
     messages = [asked, { role: "assistant", content: [...kept, reply.wrong.line].join("\n") },
-      { role: "user", content: `The last line will not run: ${reply.wrong.why}. Write that line again so it runs, then the rest of the program after it, and nothing before it.` }];
+      { role: "user", content: `The last line will not run: ${reply.wrong.why}. Begin at once with that line written again so it runs, then the rest of the program after it, and nothing before it. Do not plan first.` }];
   }
   if (stop === "refusal") return { skip: true, model, usage };
   let program = kept.join("\n").trim();
