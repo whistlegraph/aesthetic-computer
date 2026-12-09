@@ -83,6 +83,12 @@ const notepatMidiSubscribers = new Map(); // connection id -> { ws, all, handle,
 // filter model against geckos channels so we can emit events twice (once
 // reliably over WS, once low-latency over UDP) to consumers that opened both.
 const notepatMidiUdpSubscribers = new Map(); // channel id -> { channel, all, handle, machineId }
+// 🥁 Trackdrum: every open `trackdrum` piece hears every watch that posts
+// to /trackdrum — one drum circle. Pieces listen on UDP for speed and on
+// the socket as a fallback, and drop the copy that arrives second.
+const trackdrumListeners = new Map(); // connection id -> ws
+const trackdrumUdpListeners = new Map(); // channel id -> channel
+const trackdrumPosters = new Map(); // ip -> { second, count }
 
 // Error logging ring buffer (for dashboard display)
 const errorLog = [];
@@ -694,6 +700,78 @@ fastify.post("/update", (request, reply) => {
 });
 
 // *** Robots.txt - prevent crawling ***
+// 🥁 The AC watch app's TrackDrum posts each strike, lift and rub here (a
+// watch may not hold a socket open), and every listening trackdrum piece
+// plays it. Events are small and numeric; anything else is dropped.
+function trackdrumNumber(value, low, high, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(low, Math.min(high, n)) : fallback;
+}
+
+function trackdrumEvent(e) {
+  if (!e || typeof e !== "object") return null;
+  const kinds = { s: "s", l: "l", r: "r", x: "x" }; // strike, lift, rub, still
+  const k = kinds[e.k];
+  if (!k) return null;
+  const out = {
+    k,
+    w: `${e.w ?? ""}`.slice(0, 16), // the sender, so a piece can drop repeats
+    i: Math.round(trackdrumNumber(e.i, 0, 2 ** 31)),
+  };
+  if (k === "s" || k === "l") {
+    out.r = trackdrumNumber(e.r, 0, 1);
+    out.t = trackdrumNumber(e.t, -Math.PI, Math.PI);
+    out.u = trackdrumNumber(e.u, -12, 12);
+  }
+  if (k === "s") {
+    out.v = trackdrumNumber(e.v, 0, 127, 100);
+    out.a = Array.isArray(e.a)
+      ? e.a.slice(0, 8).map((p) => [trackdrumNumber(p?.[0], 0, 1), trackdrumNumber(p?.[1], -Math.PI, Math.PI)])
+      : [];
+  }
+  if (k === "l") {
+    out.n = Math.round(trackdrumNumber(e.n, 0, 8));
+    out.p = trackdrumNumber(e.p, 0, 1);
+  }
+  if (k === "r") {
+    out.l = trackdrumNumber(e.l, 0, 0.3);
+    out.c = trackdrumNumber(e.c, 20, 20000, 400);
+    out.z = trackdrumNumber(e.z, 0, 20000, 100);
+    out.g = trackdrumNumber(e.g, 0, 1);
+    out.e = trackdrumNumber(e.e, 0.001, 1, 0.01);
+  }
+  return out;
+}
+
+function relayTrackdrum(events) {
+  let heard = 0;
+  for (const [id, ws] of trackdrumListeners) {
+    if (ws.readyState !== WebSocket.OPEN) { trackdrumListeners.delete(id); continue; }
+    try { ws.send(pack("trackdrum", { events }, "trackdrum")); heard++; } catch {}
+  }
+  for (const [id, channel] of trackdrumUdpListeners) {
+    if (channel.webrtcConnection?.state !== "open") { trackdrumUdpListeners.delete(id); continue; }
+    try { channel.emit("trackdrum", { events }); heard++; } catch {}
+  }
+  return heard;
+}
+
+fastify.post("/trackdrum", { bodyLimit: 8192 }, async (req, reply) => {
+  // A watch strikes a few times a second and rubs at ~30 updates a second;
+  // 120 events a second from one address is more than a hand can make.
+  const ip = req.ip || "?";
+  const second = Math.floor(Date.now() / 1000);
+  const poster = trackdrumPosters.get(ip);
+  const count = poster?.second === second ? poster.count : 0;
+  const raw = Array.isArray(req.body?.events) ? req.body.events.slice(0, 16) : [];
+  if (count + raw.length > 120) { reply.code(429); return { ok: false }; }
+  trackdrumPosters.set(ip, { second, count: count + raw.length });
+  if (trackdrumPosters.size > 4096) trackdrumPosters.clear();
+  const events = raw.map(trackdrumEvent).filter(Boolean);
+  if (!events.length) { reply.code(400); return { ok: false }; }
+  return { ok: true, listeners: relayTrackdrum(events) };
+});
+
 fastify.get("/robots.txt", async (req, reply) => {
   reply.type("text/plain");
   return "User-agent: *\nDisallow: /";
@@ -2582,6 +2660,11 @@ wss.on("connection", async (ws, req) => {
       return;
     }
 
+    if (msg.type === "trackdrum:listen") {
+      trackdrumListeners.set(id, ws);
+      return;
+    }
+
     if (msg.type === "notepat:midi:subscribe") {
       const filter = msg.content || {};
       addNotepatMidiSubscriber(id, ws, filter);
@@ -3225,6 +3308,7 @@ wss.on("connection", async (ws, req) => {
       for (const wm of Object.values(worldManagers)) wm.playerLeave(rawDepartingHandle, id);
     }
     removeNotepatMidiSubscriber(id);
+    trackdrumListeners.delete(id);
 
     diagnostics.forget(ws);
 
@@ -3921,6 +4005,7 @@ io.onConnection((channel) => {
     delete udpChannels[channel.id];
     fairyThrottle.delete(channel.id);
     notepatMidiUdpSubscribers.delete(channel.id);
+    trackdrumUdpListeners.delete(channel.id);
 
     // Clean up client record if no longer connected via any protocol
     if (clients[channel.id]) {
@@ -3998,6 +4083,8 @@ io.onConnection((channel) => {
       ts: Number.isFinite(Number(payload.ts)) ? Number(payload.ts) : now,
     });
   };
+  channel.on("trackdrum:listen", () => { trackdrumUdpListeners.set(channel.id, channel); });
+
   channel.on("notepat:midi", (data) => handleUdpNotepatPublish(data, false));
   channel.on("notepat:midi:heartbeat", (data) => handleUdpNotepatPublish(data, true));
 

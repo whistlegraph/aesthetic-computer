@@ -156,6 +156,11 @@ function connect(port = 8889, url = undefined, send, explicitTurnHost = null) {
     channel.on("squash:move", (content) => {
       respond("squash:move", content);
     });
+
+    // 🥁 Trackdrum hits relayed from the AC watch app
+    channel.on("trackdrum", (content) => {
+      respond("trackdrum", content);
+    });
   });
 
   channel.onDisconnect((error) => {
