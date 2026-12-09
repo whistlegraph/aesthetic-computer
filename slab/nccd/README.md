@@ -91,6 +91,8 @@ Signal is a trademark of Signal Technology Foundation.
 
 ## Use NCCd from an MCP client
 
+Without a Mac, add **https://nccd-mcp.nela.computer/mcp** as a remote MCP server and sign in with your club account. It has the forge and wiki tools; the Signal tools below stay on your own Mac. See [mcp/HOSTED.md](mcp/HOSTED.md).
+
 On macOS, run `./build.sh` in this directory and open `build/NCCd.app` to receive Signal messages. Register `node /absolute/path/to/slab/nccd/mcp/server.mjs` as a local stdio server named `nccd-mcp`. Set `NCCD_APP` if you move the rebuilt bundle.
 
 Ask for **new** to get a briefing across your Signal circles and recently updated NCC Forgejo repositories. The default window is 24 hours. The client can request up to 30 days. Each circle includes a count and up to five recent excerpts. The client uses those excerpts to summarize the conversation. Use **transcript** with an exact circle name from **status** for more context. These tools read the messages NCCd has received or imported on this Mac. Copies returned to an MCP client follow that client's history and retention settings.

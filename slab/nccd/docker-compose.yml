@@ -1,0 +1,6 @@
+# nccd-mcp, hosted: the forge and wiki tools as a remote MCP server.
+# Dust Deploy runs this on the Stone Soup Cluster and adds the port, the
+# environment and the data folder itself; see mcp/HOSTED.md.
+services:
+  app:
+    build: mcp
