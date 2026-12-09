@@ -9,8 +9,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)press:(NSInteger)midi key:(NSInteger)key touchTime:(double)touchTime;
 /// Bends the key's held sine to a new pitch, or strikes one if none is held.
 - (void)glide:(NSInteger)midi key:(NSInteger)key touchTime:(double)touchTime;
-/// Output level, 0–1, after the soft clip.
-- (void)setVolume:(float)volume;
 - (void)lift;
 - (void)liftKey:(NSInteger)key;
 - (void)resetAfterStoppingEngine;

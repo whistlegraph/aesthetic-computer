@@ -25,8 +25,6 @@ typedef struct {
     unsigned delay[3], position[3];
     double secondsPerTick;
     _Atomic unsigned timingCount, timing[readings];
-    _Atomic float volume;  // set from the main thread
-    float gain, gainStep;  // follows volume, so a drag never zippers
 } Synth;
 
 static void enqueue(Synth *s, Command command) {
@@ -86,7 +84,6 @@ static void render(Synth *s, float *out, unsigned frames) {
     unsigned w = atomic_load_explicit(&s->write, memory_order_acquire);
     while (r != w) apply(s, s->queue[r++ % commands]);
     atomic_store_explicit(&s->read, r, memory_order_release);
-    float volume = atomic_load_explicit(&s->volume, memory_order_relaxed);
     for (unsigned i = 0; i < frames; i++) {
         float dry = 0, send = 0;
         for (unsigned j = 0; j < voices; j++) {
@@ -123,9 +120,7 @@ static void render(Synth *s, float *out, unsigned frames) {
         }
         // The watch speaker is tiny: drive the mix hard into a soft clip, so one
         // pad peaks near full scale and chords round off instead of cracking.
-        // Volume comes after the clip, so it scales the level and keeps the tone.
-        s->gain += (volume - s->gain) * s->gainStep;
-        out[i] = s->gain * tanhf(4 * (dry + wet * 0.046f));
+        out[i] = tanhf(4 * (dry + wet * 0.046f));
     }
 }
 
@@ -148,8 +143,6 @@ static void render(Synth *s, float *out, unsigned frames) {
     s->release = exp(-1 / (rate * 0.017));
     s->crossfade = exp(-1 / (rate * 0.002));
     s->glide = 1 - exp(-1 / (rate * 0.03));  // ~0.1 s to land, as notepat's slide
-    s->gainStep = 1 - exp(-1 / (rate * 0.02));
-    atomic_store(&s->volume, 0.5f);
     const double roomTimes[] = {0.019, 0.0297, 0.0411};
     for (int j = 0; j < 3; j++) {
         s->delay[j] = (unsigned)(rate * roomTimes[j]);
@@ -177,7 +170,6 @@ static void render(Synth *s, float *out, unsigned frames) {
     if (midi >= 0 && midi < 128 && key > 0)
         enqueue(&_state, (Command){ .note = (int)midi, .key = (int)key, .held = true, .glide = true, .touch = touchTime });
 }
-- (void)setVolume:(float)volume { atomic_store_explicit(&_state.volume, fmaxf(0, fminf(1, volume)), memory_order_relaxed); }
 - (void)lift { enqueue(&_state, (Command){ .note = -1 }); }
 - (void)liftKey:(NSInteger)key { enqueue(&_state, (Command){ .note = -1, .key = (int)key }); }
 - (void)resetAfterStoppingEngine {

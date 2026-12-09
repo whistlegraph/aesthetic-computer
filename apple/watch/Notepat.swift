@@ -5,22 +5,12 @@ final class Notepat: ObservableObject {
     private let engine = AVAudioEngine()
     private let synth: ACWatchSynth
 
-    /// Slide mode, as in notepat on the web: one voice that glides to each new
-    /// pad and, when the newest pad lifts, back to the pad held before it.
-    @Published var slide = false { didSet { if slide != oldValue { endSlide() } } }
-    private var held: [(key: Int, midi: Int)] = []  // pads under fingers, oldest first
-    private let slideKey = 100  // pads are keys 17–72
-
-    /// 0–1 as the player sets it; heard as its square, so the low end is not all near-silent.
-    var volume = 0.7 { didSet { synth.setVolume(Float(volume * volume)) } }
-
     init() {
         let rate = AVAudioSession.sharedInstance().sampleRate
         let format = AVAudioFormat(standardFormatWithSampleRate: rate > 0 ? rate : 48_000, channels: 1)!
         synth = ACWatchSynth(format: format)
         engine.attach(synth.node)
         engine.connect(synth.node, to: engine.mainMixerNode, format: format)
-        synth.setVolume(Float(volume * volume))
     }
 
     deinit { engine.stop(); engine.detach(synth.node) }
@@ -47,32 +37,22 @@ final class Notepat: ObservableObject {
     /// A notepat pad: a sine that holds while its finger stays down, beside other pads.
     func press(_ midi: Int, key: Int, touchTime: Double = 0) throws {
         if !engine.isRunning { try prepare() }
-        guard slide else { return synth.press(midi, key: key, touchTime: touchTime) }
-        held.removeAll { $0.key == key }
-        held.append((key, midi))
-        synth.glide(midi, key: slideKey, touchTime: touchTime)
+        synth.press(midi, key: key, touchTime: touchTime)
     }
 
-    func lift(_ key: Int) {
-        guard let i = held.firstIndex(where: { $0.key == key }) else { return synth.liftKey(key) }
-        let wasNewest = i == held.count - 1
-        held.remove(at: i)
-        if let previous = held.last {
-            if wasNewest { synth.glide(previous.midi, key: slideKey, touchTime: 0) }
-        } else { synth.liftKey(slideKey) }
+    /// Bends the finger's held voice to a new note, as notepat's slide does.
+    func glide(_ midi: Int, key: Int, touchTime: Double = 0) throws {
+        if !engine.isRunning { try prepare() }
+        synth.glide(midi, key: key, touchTime: touchTime)
     }
 
-    private func endSlide() {
-        if !held.isEmpty { synth.liftKey(slideKey) }
-        held.removeAll()
-    }
+    func lift(_ key: Int) { synth.liftKey(key) }
     func releaseHeld() { synth.lift() }
     var timing: [Double] { synth.renderDelays().map(\.doubleValue).sorted() }
 
     func stop() {
         guard engine.isRunning else { return }
         engine.stop()
-        held.removeAll()
         synth.resetAfterStoppingEngine()
         try? AVAudioSession.sharedInstance().setActive(false)
     }
