@@ -138,21 +138,36 @@ function attach(room, label) {
 // The dedicated window: a separate Chrome instance on its own profile
 // (~/.acin-chrome) so jeffrey's daily browser is never driven. The shared
 // ac-login session (~/.ac-token) is seeded through boot.mjs's first-party
-// `session-aesthetic` pickup before any page script runs; `state=acin` in the
-// URL defeats the fast-boot "no auth cache → skip auth" gate (boot cleans it
-// off after pickup). The profile keeps the session, so even plain opens of
-// this profile stay signed in.
+// `session-aesthetic` pickup before any page script runs. The URL carries no
+// `state`: boot's fast-boot gate already counts a stored session-aesthetic as
+// signed in, and any `state` turns off the early session check that runs
+// beside the Auth0 SDK, so the window waited for the whole SDK (2026-12-08).
+// The account carries the handle and verified flag ac-login already knows,
+// so the page neither fetches /handle before the piece nor polls /user after.
+// The profile keeps the session, so even plain opens of this profile stay
+// signed in.
+function idClaims(idToken) {
+  try {
+    return JSON.parse(Buffer.from(String(idToken).split(".")[1], "base64url"));
+  } catch {
+    return {};
+  }
+}
+
 async function openSignedInChrome(url) {
   const tokens = await loadTokens();
-  const session = {
-    accessToken: tokens.access_token,
-    account: { label: tokens.user.email, id: tokens.user.sub },
-  };
+  const claims = idClaims(tokens.id_token);
+  const account = { label: tokens.user.email, id: tokens.user.sub };
+  const handle = String(tokens.user.handle || "").replace(/^@/, "");
+  if (handle) account.handle = handle;
+  if (typeof claims.email_verified === "boolean") {
+    account.email_verified = claims.email_verified;
+  }
+  const session = { accessToken: tokens.access_token, account };
   const encoded = encodeURIComponent(
     Buffer.from(JSON.stringify(session)).toString("base64"),
   );
   const target = new URL(url);
-  target.searchParams.set("state", "acin");
 
   const alive = state.browser &&
     (state.browser.connected ?? state.browser.isConnected?.());
@@ -185,16 +200,23 @@ async function openSignedInChrome(url) {
   await state.page.evaluateOnNewDocument((enc) => {
     try { localStorage.setItem("session-aesthetic", enc); } catch { /* blocked */ }
   }, encoded);
+  // AC keeps sockets open, so "network idle" can take many seconds. Return
+  // when the page is signed in instead (or after 15 s, signed in or not).
+  const opened = performance.now();
   await state.page.goto(target.href, {
-    waitUntil: "networkidle2",
+    waitUntil: "domcontentloaded",
     timeout: 45000,
   });
+  await state.page
+    .waitForFunction(() => window.acUSER, { timeout: 15000 })
+    .catch(() => {});
   const check = await state.page.evaluate(() => ({
     signedIn: !!window.acUSER,
+    handle: window.acUSER?.handle || null,
     crab:
       document.querySelector("[data-ac-agent-mark]")?.style.display || "absent",
   }));
-  return { url: target.href, ...check };
+  return { url: target.href, ms: Math.round(performance.now() - opened), ...check };
 }
 
 function text(value) {

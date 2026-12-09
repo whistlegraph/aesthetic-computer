@@ -1765,6 +1765,19 @@ async function setupAuth0Client() {
   return auth0Client;
 }
 
+// 🪪 The user a handed session (session-aesthetic) names. A host that knows the
+// handle and whether the address is verified (acin, from ~/.ac-token) says so
+// in the account. Then the disk does not fetch /handle before the first piece,
+// and the prompt does not poll /user until its handle appears. Both are display
+// hints only. The token is still checked, and every request is authorized by it.
+function handedUser(account) {
+  const user = { email: account.label, sub: account.id };
+  const handle = typeof account.handle === "string" ? account.handle.replace(/^@/, "") : "";
+  if (/^[a-z0-9._-]{1,32}$/i.test(handle)) user.handle = handle;
+  if (typeof account.email_verified === "boolean") user.email_verified = account.email_verified;
+  return user;
+}
+
 // Call this function at the desired point in your application
 // 🚀 Only load Auth0 if user likely has an auth session (or is doing OAuth callback)
 if (!sandboxed && !skipAuth) {
@@ -1793,18 +1806,47 @@ if (!sandboxed && !skipAuth) {
       .catch(() => false);
     return { param, session, authorized, sent: false };
   })();
-  handed?.authorized.then((ok) => {
-    if (!ok || _authSessionSent) return;
+  const sendHanded = (why) => {
     window.acTOKEN = handed.session.accessToken;
-    window.acUSER = { email: handed.session.account.label, sub: handed.session.account.id };
+    window.acUSER = handedUser(handed.session.account);
     handed.sent = _authSessionSent = true;
-    bootLog("handed session confirmed before auth0");
+    bootLog(why);
     // (bios.mjs may not have loaded yet: queue the way it does.)
     if (!window.acDISK_SEND) {
       const q = (window._acDiskSendQ ||= { sends: [], consumed: false });
       window.acDISK_SEND = (message) => (!q.consumed ? q.sends.push(message) : window.acSEND(message));
     }
     window.acDISK_SEND({ type: "session:started", content: { user: window.acUSER } });
+  };
+  // On a cold cache the check waits on Auth0's /userinfo, which can take
+  // seconds (3.4 s on 2026-12-08). Past the disk's 2.5 s safety net the piece
+  // booted signed out, and the late session reached the prompt without its
+  // handle. So a check still out after 1.5 s sends the held session on trust.
+  // If the check then refuses it, the page reloads once and waits for the
+  // check, which was the only behavior before.
+  let trusted = false;
+  let untrusted = false;
+  try {
+    untrusted = sessionStorage.getItem("ac:handed-untrusted") === "1";
+    sessionStorage.removeItem("ac:handed-untrusted");
+  } catch { /* storage blocked */ }
+  const trustTimer = handed && !untrusted && setTimeout(() => {
+    if (_authSessionSent) return;
+    trusted = true;
+    sendHanded("handed session sent on trust (check still out after 1.5 s)");
+  }, 1500);
+  handed?.authorized.then((ok) => {
+    clearTimeout(trustTimer);
+    if (!ok) {
+      if (trusted) {
+        bootLog("handed session refused after trust: reloading");
+        try { sessionStorage.setItem("ac:handed-untrusted", "1"); } catch { /* storage blocked */ }
+        location.reload();
+      }
+      return;
+    }
+    if (_authSessionSent) return;
+    sendHanded("handed session confirmed before auth0");
   });
   window.acAuthTiming.auth0ScriptLoadStart = performance.now();
   bootLog("loading auth0 script");
@@ -1950,10 +1992,7 @@ if (!sandboxed && !skipAuth) {
           }
 
           window.acTOKEN = session.accessToken; // Only set using this flow.
-          window.acUSER = {
-            email: session.account.label,
-            sub: session.account.id,
-          };
+          window.acUSER = handedUser(session.account);
           // Will get passed to the first message by the piece runner.
           // console.log("🌻 Picked up session!", window.acTOKEN, window.acUSER);
           if (!handed?.sent) { // (unless it already went, as soon as it was confirmed)
