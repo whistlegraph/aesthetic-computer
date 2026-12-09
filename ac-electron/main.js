@@ -1438,7 +1438,8 @@ let trayContextMenu = null; // Stored so macOS left-click can pop it explicitly.
 // platform exposes no accent color (so the pals logo keeps its native pink).
 function getAccentRGB() {
   try {
-    const hex = systemPreferences.getAccentColor?.();
+    // Linux answers "#3584e4"; macOS and Windows answer "3584e4ff".
+    const hex = systemPreferences.getAccentColor?.()?.replace(/^#/, '');
     if (!hex || hex.length < 6) return null;
     return {
       r: parseInt(hex.slice(0, 2), 16),
@@ -3444,19 +3445,39 @@ app.whenReady().then(async () => {
   // webviews. `navigator.clipboard.readText()` in bios.mjs (paste button +
   // TextInput paste in prompt/chat) is gated behind these permissions in
   // Electron; without handlers the request silently fails and nothing pastes.
+  //
+  // AC's own pages also get what pieces ask the browser for: camera and
+  // microphone (`media`), pointer lock (Rax's double-click mouse look),
+  // fullscreen and MIDI. Once a handler is installed Electron denies anything
+  // it doesn't approve, so without these getUserMedia failed with
+  // NotAllowedError ("camera denied") and requestPointerLock with
+  // "The root document of this element is not valid" (jastow, 2026-12-09).
   const allowClipboard = (permission) =>
     permission === 'clipboard-read' ||
     permission === 'clipboard-sanitized-write' ||
     permission === 'clipboard-write';
+  const AC_PAGE_PERMISSIONS = new Set(['media', 'pointerLock', 'fullscreen', 'midi', 'midiSysex']);
+  const AC_MEDIA_HOSTS = ['aesthetic.computer', 'kidlisp.com', 'rax.ac', 'notepat.com', 'prompt.ac'];
+  const isAcPage = (url) => {
+    try {
+      const { protocol, hostname } = new URL(url);
+      if (hostname === 'localhost' || hostname === '127.0.0.1') return true;
+      if (protocol !== 'https:') return false;
+      return AC_MEDIA_HOSTS.some((h) => hostname === h || hostname.endsWith('.' + h));
+    } catch {
+      return false;
+    }
+  };
+  const allowPermission = (permission, url) =>
+    allowClipboard(permission) || (AC_PAGE_PERMISSIONS.has(permission) && isAcPage(url));
   const installClipboardPermissions = (sess) => {
     if (!sess || sess.__acClipboardWired) return;
     sess.__acClipboardWired = true;
-    sess.setPermissionRequestHandler((_wc, permission, callback) => {
-      if (allowClipboard(permission)) return callback(true);
-      callback(false);
+    sess.setPermissionRequestHandler((wc, permission, callback, details) => {
+      callback(allowPermission(permission, details?.requestingUrl || wc?.getURL()));
     });
-    sess.setPermissionCheckHandler((_wc, permission) => {
-      return allowClipboard(permission);
+    sess.setPermissionCheckHandler((wc, permission, requestingOrigin) => {
+      return allowPermission(permission, requestingOrigin || wc?.getURL());
     });
   };
   installClipboardPermissions(session.defaultSession);

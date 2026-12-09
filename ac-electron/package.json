@@ -142,7 +142,9 @@
       "extendInfo": {
         "NSDesktopFolderUsageDescription": "Aesthetic Computer needs access to your Desktop to manage the workspace.",
         "NSDocumentsFolderUsageDescription": "Aesthetic Computer needs access to Documents for file operations.",
-        "NSDownloadsFolderUsageDescription": "Aesthetic Computer needs access to Downloads for file operations."
+        "NSDownloadsFolderUsageDescription": "Aesthetic Computer needs access to Downloads for file operations.",
+        "NSCameraUsageDescription": "Pieces on Aesthetic Computer can use the camera when you open them.",
+        "NSMicrophoneUsageDescription": "Pieces on Aesthetic Computer can use the microphone when you open them."
       }
     },
     "files": [
