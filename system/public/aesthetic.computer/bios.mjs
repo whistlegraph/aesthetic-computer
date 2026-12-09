@@ -62,6 +62,28 @@ const reportNativeWindowColor = createWindowColorReporter(message => {
   }
 });
 
+// 👆 A light tap under the finger. The iOS app plays it on its own haptic
+// engine. iOS Safari has no vibrate, but from iOS 18 a switch control that
+// is toggled inside a tap plays the system's tick, so a hidden one is
+// clicked and dropped. Call it from inside a pointer handler.
+function haptic() {
+  if (AestheticIOSApp && window.webkit?.messageHandlers?.iOSApp) {
+    window.webkit.messageHandlers.iOSApp.postMessage(JSON.stringify({ type: "haptic" }));
+    return;
+  }
+  if (!iOS) return;
+  const label = document.createElement("label");
+  label.ariaHidden = "true";
+  label.style.display = "none";
+  const toggle = document.createElement("input");
+  toggle.type = "checkbox";
+  toggle.setAttribute("switch", "");
+  label.append(toggle);
+  document.head.append(label);
+  label.click();
+  label.remove();
+}
+
 window.addEventListener("ac:handle-created", () => captureProductAction("handle_created"));
 
 // import * as TwoD from "./lib/2d.mjs"; // 🆕 2D GPU Renderer.
@@ -15724,6 +15746,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               keyboardOpenMethod = "pointer";
               // input.removeAttribute("readonly");
               console.log("⌨️🟢 [bios pointerup] calling input.focus() | keyboardOpen:", keyboardOpen);
+              // The tap that lifts the prompt's curtain is felt (before the
+              // focus, so the hidden switch never holds it).
+              if (touchKeyboard && currentPiece?.endsWith("/disks/prompt")) haptic();
               if (!touchKeyboard) window.focus();
               input.focus({ preventScroll: true });
             }

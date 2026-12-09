@@ -383,6 +383,9 @@ final class BootStatus: ObservableObject {
 @MainActor class Coordinator: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
     weak var bootStatus: BootStatus?
     let navigation: AppNavigation
+    #if os(iOS)
+    private let tapHaptic = UIImpactFeedbackGenerator(style: .light)
+    #endif
     private(set) var lastLoadedKey: String? = nil
     private var lastTermination: Date?
     #if os(macOS)
@@ -688,6 +691,14 @@ final class BootStatus: ObservableObject {
                 return CGPoint(x: x, y: y)
             }()
             ApplePlatform.share(url, title: body["title"] as? String, at: point, webView: webView)
+        #if os(iOS)
+        case "haptic":
+            // 👆 A tap under the finger: the prompt's curtain lifting (bios `haptic()`).
+            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == "https",
+                  message.frameInfo.securityOrigin.host == "aesthetic.computer" else { return }
+            tapHaptic.impactOccurred()
+            tapHaptic.prepare() // Ready for the next one, so it lands with the finger.
+        #endif
         default:
             print("Unhandled type: \(type)")
         }
