@@ -35,6 +35,10 @@ export const SYMBOLS = {
   skull: ['.######.', '########', '#kk##kk#', '#kk##kk#', '###kk###', '.######.', '.#k#k#k.', '.######.'],
   // a lock: signing in
   lock: ['..####..', '.#....#.', '.#....#.', '########', '###kk###', '###kk###', '########', '........'],
+  // ᛒ the Bluetooth rune: the headphones hear the watch (phones.mjs phonesLink)
+  bluetooth: ['..#...', '..##..', '#.#.#.', '.###..', '.###..', '#.#.#.', '..##..', '..#...'],
+  // …and the same, cut through: the link is dropped (the watch shot down, or out past its reach)
+  'bluetooth-lost': ['...g...r', '...gg.r.', '.g.g.r..', '..ggr...', '..grg...', '.grg.g..', '.r.gg...', 'r..g....'],
   // a plug and its two pins: the wire
   plug: ['..#..#..', '..#..#..', '.######.', '.######.', '.######.', '..####..', '...##...', '...##...'],
   // a pointer: click

@@ -7,7 +7,7 @@ export const PHONES = Object.freeze({
   gain: 2.4, // how much louder the wrist radio is in them (sfx.mjs)
   wide: 1.8, // how far the stereo is spread
   reach: 22, // metres the watch warns of a head from in them (14 without: wrist.mjs wristThreats)
-  cord: 1.05, // the cable's length from the left cup to the watch
+  range: 14, // metres the watch's Bluetooth reaches the cups (out as the drone, past this the link drops)
   every: 120, // ms between the loudness the client tells the room, at most
 });
 // One pair a colour: [shell, cushion, light].
@@ -37,17 +37,18 @@ export function easeLoud(was, level, dt) {
   return was + (Math.max(0, Math.min(1, level)) - was) * k;
 }
 
-// 〰️ The cord from `a` (the cup) to `b` (the watch), sagging as a cord `PHONES.cord` long does: `n` + 1 points. (A parabola under the straight line, as deep as the slack left over, swung a little by `sway`.)
-export function cordPoints(a, b, n = 8, sway = 0) {
-  const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-  const sag = 0.45 * Math.sqrt(Math.max(0, PHONES.cord * PHONES.cord - d * d)) + 0.03;
-  const out = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, dip = 4 * t * (1 - t);
-    out.push([a[0] + (b[0] - a[0]) * t + sway * dip * 0.3, a[1] + (b[1] - a[1]) * t - sag * dip, a[2] + (b[2] - a[2]) * t + sway * dip * 0.2]);
-  }
-  return out;
+// 📶 The pair listen to the watch over Bluetooth, with no cord (2026-12-09, @jeffrey: "headphones tbh should be bluetooth anyway / but if ur drone is shot or something they die until it comes back / or if it goes far away the connection can die"). The watch is the drone (device.mjs), so the link is whole while it is worn, and out in the air it holds as far as `range`; shot down, it is gone until the watch has rebuilt. `watch` and `head` are { x, y, z } (no watch: none to listen to), `down` whether it is shot down.
+// → { linked, why: null | 'down' | 'range' | 'none', signal: 0..1 (how much of the range is left) }.
+export function phonesLink({ watch = null, head = null, down = false, range = PHONES.range } = {}) {
+  if (down) return { linked: false, why: 'down', signal: 0 };
+  if (!watch || !head) return { linked: false, why: 'none', signal: 0 };
+  const d = Math.hypot(watch.x - head.x, watch.y - head.y, watch.z - head.z);
+  if (!(d <= range)) return { linked: false, why: 'range', signal: 0 };
+  return { linked: true, why: null, signal: Math.max(0, Math.min(1, 1 - d / range)) };
 }
+
+// ᛒ The Bluetooth rune as strokes in a square from -1 to 1 (x across, y up): the stem, and the two crossing arms with their points to the right.
+export const RUNE = Object.freeze([[[0, -1], [0, 1]], [[0, 1], [.5, .5]], [[.5, .5], [-.5, -.5]], [[0, -1], [.5, -.5]], [[.5, -.5], [-.5, .5]]]);
 
 // 🎧 The pair, in the head's own frame (standing on the ground as view.mjs's head does, its middle 1.59 m up): a band over the top, a yoke and a big cup each side over the ear, a light on each cup.
 const kept = new Map();
@@ -71,12 +72,15 @@ export function phonesModel(model, n = 1) {
       box(side * 0.262, 1.56, 0, 0.075, 0.19, 0.17, shell); // the cup
       box(side * 0.222, 1.56, 0, 0.02, 0.17, 0.15, pad); // its cushion, against the head
       box(side * 0.302, 1.56, 0, 0.012, 0.1, 0.09, 0x1a1b22); // the plate…
-      box(side * 0.309, 1.56, 0, 0.006, 0.05, 0.05, light); // …and its light
+      // …and on it the Bluetooth rune in the pair's light, read from outside the cup (+x is the body's left: view.mjs `right` is -x).
+      const x = side * 0.3095, half = 0.0032, size = 0.026, at = (u, v) => [x, 1.56 + v * size, -side * u * size * 0.9];
+      for (const [[u0, v0], [u1, v1]] of RUNE) {
+        const du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = (-dv / l) * half / size, nv = (du / l) * half / size;
+        const p = [at(u0 + nu, v0 + nv), at(u1 + nu, v1 + nv), at(u1 - nu, v1 - nv), at(u0 - nu, v0 - nv)];
+        quad(p[0], p[1], p[2], p[3], light); quad(p[3], p[2], p[1], p[0], light);
+      }
     }
-    box(0.262, 1.455, 0.02, 0.03, 0.03, 0.03, 0x15161c); // the jack, under the left cup (+x is the body's left: view.mjs `right` is -x)
   });
   kept.set(n, made);
   return made;
 }
-// Where the left cup's jack is in the head's frame (the cord leaves from there).
-export const JACK = Object.freeze([0.262, 1.44, 0.02]);

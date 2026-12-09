@@ -1,5 +1,5 @@
 import {drawDrone} from "./spectator-models.mjs";
-import { DEVICE, deviceTarget, deviceStep, deviceCamera, deviceFlight, deviceHover, drawDeviceRotors } from './device.mjs';
+import { DEVICE, deviceTarget, deviceStep, deviceCamera, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -51,7 +51,7 @@ import { skyDome } from './sky-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
 import { BIKE, lidAt, LID_OPEN, hopAt, boardable } from './bike.mjs';
 import { WINGS, wingModel, packModel, iridBin, IRID_BINS, flutterLevel } from './wings.mjs';
-import { PHONES, headWarp, phonesModel, cordPoints, JACK } from './phones.mjs';
+import { PHONES, headWarp, phonesModel } from './phones.mjs';
 // 🧱 `localStorage["rax:solids"] = "on"` audits every model as it is built:
 // solids that share volume are named once in the console, and the ones that
 // would flicker are drawn magenta.
@@ -2185,7 +2185,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const elevatorDoor = model(({box}) => box(0,0,0,.84,.06,1.36,0x798599,0x485363,0x556676));
   const nadeTable = model(({box}) => buildNadeTable(box));
   const gearTable = model(({box}) => buildGearTable(box)); // 🎧
-  const cordBit = model(({ box }) => box(0, 0, 0.05, 0.016, 0.016, 0.1, 0x17181e, 0x0d0e12, 0x2a2c34)); // 🎧 a tenth of a metre of headphone cord, along +z
   const nadeFlash = model(({box}) => {
     box(0, 0, 0, .25, .25, .25, 0xfff6bd);
     for (const [w,h,d] of [[1,.065,.065],[.065,1,.065],[.065,.065,1]]) box(0,0,0,w,h,d,0xffd876);
@@ -3291,21 +3290,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
   });
-  function drawDeviceLine(wrist, flight, eye, right) {
-    const end = flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09));
-    drawCable(wrist, end, eye, .0012, .12);
+  // 🪁 Each device's line as it swings (device.mjs tetherStep), by whose it is: 'own' or the seat. A line not drawn for a moment starts afresh.
+  const tethers = new Map();
+  let ownDeviceAt = null; // (this page's device out in the air this frame: { x, y, z, at })
+  function drawDeviceLine(key, wrist, flight, eye, right, floor) {
+    const end = flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09)), at = performance.now();
+    const kept = tethers.get(key), line = tetherStep(kept && at - kept.drawnAt < 250 ? kept : null, wrist, end, camDt, { still: !!reducedMotion?.matches, floor });
+    line.drawnAt = at;
+    tethers.set(key, line);
+    if (tethers.size > 24) for (const [k, l] of tethers) if (at - l.drawnAt > 1000) tethers.delete(k);
+    drawCable(line.at, eye, .0012, .12);
   }
-  function drawCable(start, end, eye, thickness, minDistance) {
-    const span = Math.hypot(...end.map((v, i) => v - start[i]));
-    if (span < .08) return;
-    const sag = Math.min(.23, span * .13);
+  function drawCable(points, eye, thickness, minDistance) {
+    const first = points[0], last = points[points.length - 1];
+    if (Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]) < .08) return;
     const lines = [];
-    let previous = start;
-    for (let i = 1; i <= 6; i++) {
-      const t = i / 6, next = start.map((v, j) => v + (end[j] - v) * t - (j === 1 ? 4 * sag * t * (1 - t) : 0));
-      lines.push([...previous, ...next, 0x9aaeb7]);
-      previous = next;
-    }
+    for (let i = 1; i < points.length; i++) lines.push([...points[i - 1], ...points[i], 0x9aaeb7]);
     projector.draw(wireMesh(lines, eye, thickness, minDistance));
   }
   const panelModels = new Map(); // a world panel's face and slab, by its id
@@ -3835,7 +3835,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, nowPlaying = null, seatNotice = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
+    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -4020,6 +4020,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(padSaid && input === 'pad' && !seats ? (() => { const art = tintArt(padArt(padSaid.id, padSaid.layout, held.pad || []), padSaid.colour !== undefined ? padSaid.colour : padColour(padSaid)), b = padSaid.battery; /* 🎨 (in the shell colour its player chose: pad-colour.mjs) */ return [{ art, w: art.rows[0].length, gap: Number.isFinite(b) ? 3 : 6 }, ...(Number.isFinite(b) ? [{ t: b + '%', c: b <= 20 ? 0xff6b6b : 0xa4dba7, gap: 6 }] : [])]; })() : []),
         ...(charge ? [{ symbol: 'battery', level: battery.level, fill: cellInk, charging: !!battery.charging, c: 0xd0d4e0, w: 9, gap: 2 }, { t: charge, c: cellInk, gap: 6 }] : []),
         ...(outputVolume ? [{ t: outputVolume.muted ? 'vol mute' : `vol ${outputVolume.percent}%`, c: outputVolume.blink ? 0x7fffd4 : 0xd0d4e0, gap: 6 }] : []),
+        // 📶 Headphones on: the Bluetooth rune in blue while they hear the watch, and cut through in red, blinking, while the link is dropped (client.mjs phonesLink).
+        ...(phonesLink ? [{ symbol: phonesLink.linked ? 'bluetooth' : 'bluetooth-lost', c: phonesLink.linked ? 0x5aa9ff : Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, w: phonesLink.linked ? 6 : 8, gap: 6 }] : []),
         { miniChart: true, w: 16, gap: 2 }, { t: frameChart.fps ? frameChart.fps + 'fps' : '--fps', c: frameChart.ink, gap: 5 },
         ...(ping ? [{ link: topConnection, w: 12, gap: 2 }, { t: ping, c: ink, gap: 6 }] : []),
         ...(served ? [...(PLACE_SYMBOLS[served] ? [{ symbol: PLACE_SYMBOLS[served], w: 8, gap: 2 }] : []), { t: served.toUpperCase(), c: 0x8b90a0, gap: 6 }] : []),
@@ -6391,22 +6393,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
               seen.out = deviceStep(seen.out, told ? 1 : 0, camDt, { rate: TRY.device ?? DEVICE.rate, still: !!reducedMotion?.matches });
               if (!told && seen.out <= 0) { devicesSeen.delete(i); seen = null; }
             }
-            const away = (!far && i === seat && deviceOut > DEVICE.bare) || (seen && seen.out > DEVICE.bare) || (downLeft > 0 && !lockK);
+            // 🚁 A body left standing while its owner looks on as a drone (Y held, P, or the seat let go) has its watch out with them: that is the drone (2026-12-09, @jeffrey: "holding y to switch to drone now should like remove watch right").
+            const parkedOut = !far && !replaying && !!members?.find((m) => m?.seat === i)?.idle;
+            const away = (!far && i === seat && deviceOut > DEVICE.bare) || (seen && seen.out > DEVICE.bare) || (downLeft > 0 && !lockK) || parkedOut;
             if (!away) bone(wristBand, worn.on, elbow);
-            // 🎧 The cord from the left cup's jack down into the watch, sagging. (Through its own eye, not the bit by the eye.)
-            if (p.phones && !away) {
-              const lift = JACK[1], lean = [ahead.x * Math.sin(headLean) + right.x * Math.sin(headTilt), ahead.z * Math.sin(headLean) + right.z * Math.sin(headTilt)];
-              const jack = [hx - right.x * JACK[0] + ahead.x * JACK[2] + lean[0] * lift, hb + lift * Math.cos(headLean) * Math.cos(headTilt), hz - right.z * JACK[0] + ahead.z * JACK[2] + lean[1] * lift];
-              const cord = cordPoints(jack, worn.on, 8, 0.05 * Math.sin(now / 420 + i));
-              for (let k = 0; k < cord.length - 1; k++) {
-                const a = cord[k], b2 = cord[k + 1], len = Math.hypot(b2[0] - a[0], b2[1] - a[1], b2[2] - a[2]);
-                if (!whole && Math.hypot(a[0] - eye.x, a[1] - eye.y, a[2] - eye.z) < 0.32) continue;
-                if (len > 0.005) draw(cordBit, a[0], a[1], a[2], Math.atan2(b2[0] - a[0], b2[2] - a[2]), -Math.atan2(b2[1] - a[1], Math.hypot(b2[0] - a[0], b2[2] - a[2])), len / 0.1, 0, false);
-              }
-            }
+            // 🎧 (The pair hear the watch over Bluetooth, phones.mjs phonesLink: no cord from the cup to the wrist.)
             const mine = !far && i === seat && !replaying;
             const fly = mine && deviceOut > 0 ? deviceFlight(pose, projector.eye, projector.forward, deviceOut, [-right.x, 0, -right.z]) : null;
-            if (fly && deviceOut > DEVICE.bare) drawDeviceLine(worn.on, fly, eye, projector.right);
+            if (mine) ownDeviceAt = fly && deviceOut > DEVICE.bare ? { x: fly.at[0], y: fly.at[1], z: fly.at[2], at: performance.now() } : null;
+            if (fly && deviceOut > DEVICE.bare) drawDeviceLine('own', worn.on, fly, eye, projector.right, floorY);
             if (fly && !fly.hidden) {
               const air = { ...poseAt(fly.at, fly.n), scale: pose.scale };
               drawWatch(air, true, false);
@@ -6415,7 +6410,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (seen?.out > 0) {
               const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f));
               const air = { ...poseAt(g.at, g.n), scale: 1 + (DEVICE.seen - 1) * g.along };
-              if (seen.out > DEVICE.bare) drawDeviceLine(worn.on, g, eye, [-seen.f[2], 0, seen.f[0]]);
+              if (seen.out > DEVICE.bare) drawDeviceLine(i, worn.on, g, eye, [-seen.f[2], 0, seen.f[0]], floorY);
               if (away) drawWatch(air, false, false, i);
               if (g.unfold > 0.06) draw(deviceWing(g.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
@@ -8482,6 +8477,32 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }), W, H, false, see);
     }
     // 📱 A scanned code, big in the middle of the picture (2026-12-07, @jeffrey: "when these codes are entered / read by rax we have a larger overlay … that doesnt add onto the sub qr code label … but shows on screen large … with a 180 second timeout … before it goes away and user has to retry to pair there"). The phone's sign-in page (hi.aesthetic.computer/activate) opens with the same eight letters in its box, and these are what they are checked against from across the room. They were one more line in the small label under the QR. They stay as long as the room keeps the scan (pairing.mjs PAIR_LIMITS.scanned, three minutes), the time left counting down under them, and go with it: the QR comes back new, to scan again. In the QR's own frame and plate, so the two read as one thing.
+    // 📶 The headphones' link dropped: said on a small plate over the middle, the cut rune big beside why, while it lasts (2026-12-09, @jeffrey: "we can have a broken connection symbol on screen or something / with a bluetooth icon").
+    if (phonesLink && !phonesLink.linked && !bare && !xr && !radial && !(seatNotice && seatNotice.out < 1)) {
+      const { unit } = hud, pad = 5 * unit, cell = 2 * unit, border = 0xa04a50;
+      const title = [{ text: 'phones lost', color: 0xff9a9e }];
+      const under = [{ text: phonesLink.why === 'down' ? 'drone down' : phonesLink.why === 'range' ? 'out of range' : 'no watch', color: THEME.dim }];
+      const icon = 8 * cell, textW = Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit));
+      const w = Math.ceil((icon + 5 * unit + textW) / unit) * unit + 2 * pad, h = 26 * unit;
+      const at = { x: Math.round((W - w) / 2), y: Math.round(H * 0.24 - h / 2), w, h };
+      hudPack.claim('phones-lost', at);
+      const left = at.x - W / 2, top = H / 2 - at.y, see = Math.min(1, (phonesLink.lostFor || 0) / 200);
+      projector.overlay(model(({ rect: worldRect }) => {
+        const rect = flip(worldRect);
+        rect(left + unit, top - h + unit, .000004, w - 2 * unit, h - 2 * unit, 0x1c1718);
+      }), W, H, true, see);
+      projector.overlay(model(({ rect: worldRect, text, small }) => {
+        const rect = flip(worldRect), pen = { rect, text, small };
+        rect(left + 2 * unit, top - unit, .000003, w - 4 * unit, unit, border);
+        rect(left + 2 * unit, top - h, .000003, w - 4 * unit, unit, border);
+        rect(left, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
+        rect(left + w - unit, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
+        drawSymbol(rect, 'bluetooth-lost', left + pad, top - (h - icon) / 2, cell, Math.floor(now / 400) % 2 ? 0xff5a5f : 0x8a3438, true);
+        const cx = at.x + pad + icon + 5 * unit + textW / 2 - layoutWidth / 2;
+        drawSpans(pen, title, cx, top - 6 * unit, unit, { shadow: INK });
+        drawSpans(pen, under, cx, top - 17 * unit, unit, { shadow: INK, tiny: true });
+      }), W, H, false, see);
+    }
     if (showPair && pair.userCode && !(seatNotice && seatNotice.out < 1)) {
       const { unit } = hud, pad = 10 * unit, day = paletteName === 'day';
       const letters = pair.userCode.includes('-') ? pair.userCode : pair.userCode.slice(0, 4) + ' ' + pair.userCode.slice(4); // (two fours, as the eye takes them)
@@ -10807,6 +10828,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       return { ...tapeShot(live), hud: live.hud };
     },
     wristSpeaker() { return wristDrawn || wristSeen || null; },
+    // 🛸 Where this page's own device is while it is out in the air (the watch, flown as the drone), or null while it is worn: what the headphones hear (client.mjs phonesLink).
+    deviceAt() { return ownDeviceAt && performance.now() - ownDeviceAt.at < 250 ? ownDeviceAt : null; },
     wristWarning() {
       const at=wristDrawn || wristSeen;
       return at && wristAlerts?.nearest != null ? {at,near:wristAlerts.nearest} : null;

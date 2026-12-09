@@ -100,3 +100,68 @@ export function drawDeviceRotors({ box, quad }, unfold, frame = 0) {
     }
   }
 }
+
+// 🪁 The line from the wrist to the device, as a line is and not as a drawn
+// curve (2026-12-09, @jeffrey: "better dynamics for the drone string"): a
+// chain of `points` beads under gravity, each pulled to its neighbours, the
+// first held by the wrist and the last by the device. The watch reels it: out
+// quickly (`payOut` metres a second) as the device pulls away, so a sudden
+// pull draws it taut, and in slowly (`takeIn`), so a device coming back leaves
+// a loop that falls and swings before it is wound. `slack` and `extra` are how
+// much longer than the straight span it rests (a light sag); `drag` damps its
+// swing per second; `jump` is a move of either end (metres in one frame) that
+// starts it afresh, straight, as a respawn does.
+export const TETHER = { points: 12, slack: 1.06, extra: 0.08, payOut: 14, takeIn: 2.2, gravity: 9.8, drag: 1.6, iterations: 8, step: 1 / 120, jump: 4 };
+
+// One frame of the line. `line`: the last frame's (or null for a new one);
+// `from`, `to`: [x, y, z] of the wrist and the device; `still` (motion
+// reduced): it hangs at rest with no swing; `floor`: the ground's height
+// under it, which a falling loop lies on. → the line, its `at` the points.
+export function tetherStep(line, from, to, dt, { still = false, floor = -Infinity } = {}) {
+  const n = TETHER.points, span = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+  const rest = span * TETHER.slack + TETHER.extra;
+  const moved = line && Math.max(...[0, 1, 2].map((k) => Math.abs(line.at[0][k] - from[k])), ...[0, 1, 2].map((k) => Math.abs(line.at[n][k] - to[k])));
+  if (!line || !(moved < TETHER.jump) || still) {
+    line = { length: rest, at: [], was: [] };
+    const sag = 0.5 * Math.sqrt(Math.max(0, rest * rest - span * span));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, p = from.map((v, k) => v + (to[k] - v) * t - (k === 1 ? 4 * sag * t * (1 - t) : 0));
+      line.at.push(p); line.was.push([...p]);
+    }
+    return line;
+  }
+  const time = Math.max(0, Math.min(0.1, dt || 0));
+  line.length += Math.max(-TETHER.takeIn * time, Math.min(TETHER.payOut * time, rest - line.length));
+  line.length = Math.max(line.length, span); // (never shorter than the span: the reel pays out what is pulled)
+  const piece = line.length / n, steps = Math.max(1, Math.ceil(time / TETHER.step)), h = time / steps;
+  const keep = Math.exp(-TETHER.drag * h), fall = TETHER.gravity * h * h;
+  const startFrom = [...line.at[0]], startTo = [...line.at[n]];
+  for (let s = 1; s <= steps; s++) {
+    // (The ends move along their way through the frame, not all at once at its start.)
+    const k = s / steps;
+    line.at[0] = startFrom.map((v, a) => v + (from[a] - v) * k);
+    line.at[n] = startTo.map((v, a) => v + (to[a] - v) * k);
+    for (let i = 1; i < n; i++) {
+      const p = line.at[i], w = line.was[i];
+      for (let a = 0; a < 3; a++) {
+        const v = (p[a] - w[a]) * keep;
+        w[a] = p[a];
+        p[a] += v - (a === 1 ? fall : 0);
+      }
+      if (p[1] < floor + 0.01) { p[1] = floor + 0.01; w[0] = w[0] + (p[0] - w[0]) * 0.5; w[2] = w[2] + (p[2] - w[2]) * 0.5; } // (lying on the ground it drags)
+    }
+    for (let r = 0; r < TETHER.iterations; r++) {
+      for (let i = 0; i < n; i++) {
+        const a = line.at[i], b = line.at[i + 1];
+        const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], d = Math.hypot(dx, dy, dz) || 1e-9;
+        const off = (d - piece) / d, pinA = i === 0, pinB = i + 1 === n;
+        if (pinA && pinB) continue;
+        const ka = pinA ? 0 : pinB ? 1 : 0.5, kb = pinB ? 0 : pinA ? 1 : 0.5;
+        a[0] += dx * off * ka; a[1] += dy * off * ka; a[2] += dz * off * ka;
+        b[0] -= dx * off * kb; b[1] -= dy * off * kb; b[2] -= dz * off * kb;
+      }
+    }
+  }
+  line.was[0] = [...line.at[0]]; line.was[n] = [...line.at[n]];
+  return line;
+}

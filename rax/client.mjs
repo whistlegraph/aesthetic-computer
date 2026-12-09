@@ -78,7 +78,7 @@ import { Sfx, SpatialTones, wristStations, radioPreview } from './sfx.mjs';
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
-import { PHONES, easeLoud } from './phones.mjs';
+import { PHONES, easeLoud, phonesLink } from './phones.mjs';
 import { ReleaseFollower } from './release-follow.mjs';
 import { SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
 import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
@@ -7651,8 +7651,17 @@ function step(now, xr) {
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
-    const inPhones = seat >= 0 && !!player?.alive && !!player.phones;
-    const wrist = feedCamera || !listening || !radioChannel ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
+    // 📶 Headphones hear the watch over Bluetooth (phones.mjs phonesLink): worn on the arm it is there; out as the drone it reaches so far, and shot down it is gone until it has rebuilt. Looking on as a drone over your own body, the drone is the watch. With the link dropped the pair are silent, and the screen says so (view.mjs phonesLink).
+    const phonesBody = seat >= 0 ? (player?.alive && player.phones ? player : null) : (ownAt?.alive && ownAt.phones ? ownAt : null);
+    phonesNow = !phonesBody ? null : seat >= 0
+      ? phonesLink({ watch: view.deviceAt() || phonesBody, head: phonesBody, down: deviceDownLeft(seat) > 0 })
+      : phonesLink({ watch: crashed ? null : view.aimOrigin() || freecam, head: phonesBody, down: !!crashed });
+    if (phonesNow && !phonesNow.linked) { if (!phonesLostAt) phonesLostAt = now; } else phonesLostAt = 0;
+    const linkedNow = phonesNow ? phonesNow.linked : null; // (heard as it changes, not as the pair go on or come off)
+    if (linkedNow !== null && phonesWereLinked !== null && linkedNow !== phonesWereLinked) sfx.phonesLinkTone(linkedNow);
+    phonesWereLinked = linkedNow;
+    const inPhones = !!phonesNow?.linked;
+    const wrist = feedCamera || !listening || !radioChannel || (phonesBody && !inPhones) ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : inPhones ? ownAt : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
     const nearTower = !feedCamera && listening && practiceHere() && !BARE_STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
@@ -7956,7 +7965,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { colour: selfMember?.handle ? ownPadColour : undefined, battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
@@ -8179,6 +8188,7 @@ function step(now, xr) {
   tendWristWarning(now);
 }
 // The watch's nearby-enemy warning sounds from the same wrist as its lights.
+let phonesNow = null, phonesLostAt = 0, phonesWereLinked = null; // 📶 (the pair's link to the watch this frame, and since when it has been dropped)
 let wristWarningAt = 0, phonesLoud = 0, loudAt = -Infinity; // (🎧 the radio's eased loudness in headphones, 0..1, and when it was last told to the room)
 function tendWristWarning(now) {
   const r = !replay && !document.hidden && sheetOpen ? view.wristWarning() : null;

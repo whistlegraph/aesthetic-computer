@@ -1685,6 +1685,17 @@ export class Sfx {
     this.voice(1180 + 520 * k, 0.05 + 0.03 * (1 - k), { type: 'sine', volume: 0.010 + 0.010 * k, place: at });
     if (k > 0.6) this.voice(2 * (1180 + 520 * k), 0.03, { type: 'square', volume: 0.0025, place: at });
   }
+  // 📶 The headphones' link to the watch (client.mjs phonesLink): as it drops, a falling pair and a crackle; heard again, a rising pair.
+  phonesLinkTone(linked) {
+    if (linked) {
+      this.voice(note(4, 523), 0.08, { volume: 0.02, type: 'sine' });
+      this.voice(note(9, 523), 0.12, { volume: 0.02, type: 'sine', at: 0.09 });
+      return;
+    }
+    this.voice(note(9, 523), 0.08, { volume: 0.022, type: 'sine' });
+    this.voice(note(2, 523), 0.16, { volume: 0.022, type: 'sine', at: 0.09, slide: 0.8 });
+    this.noise(0.12, { volume: 0.008, from: 2000, to: 500 });
+  }
   waveDing(count) {
     const pitch = note(3 - count);
     this.voice(pitch, 0.23, { type: 'sine', volume: 0.075 });

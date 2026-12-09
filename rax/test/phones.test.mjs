@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
 import { HZ, CFG, STAGE, bodyBox, rayBox } from '../world.mjs';
 import { rackFor, wingsFor, phonesFor } from '../armory.mjs';
-import { PHONES, headWarp, easeLoud, cordPoints } from '../phones.mjs';
+import { PHONES, headWarp, easeLoud, phonesLink } from '../phones.mjs';
 import { bodyBoxes, bodyRay, NECK } from '../hitboxes.mjs';
 import { command } from '../net.mjs';
 import { wristThreats } from '../wrist.mjs';
@@ -130,13 +130,18 @@ test('in headphones the watch hears heads from further off', () => {
   assert.deepEqual(wristThreats(me, [['h', 0, 1.7, 5]]), wristThreats(me, [['h', 0, 1.7, 5]], 0, 14));
 });
 
-test('the loudness eases quick up and slow down; the cord sags and ends where it is plugged', () => {
+test('the loudness eases quick up and slow down', () => {
   let up = 0, down = 1;
   for (let k = 0; k < 6; k++) { up = easeLoud(up, 1, 1 / 60); down = easeLoud(down, 0, 1 / 60); }
   assert.ok(up > 1 - down, 'up faster than down');
-  const a = [0, 1.6, 0], b = [0.3, 1.0, 0.2], cord = cordPoints(a, b, 8);
-  assert.equal(cord.length, 9);
-  assert.deepEqual(cord[0], a);
-  assert.ok(cord[8].every((v, i) => Math.abs(v - b[i]) < 1e-12));
-  assert.ok(cord[4][1] < (a[1] + b[1]) / 2, 'sags below the straight line');
+});
+
+test('the pair hear the watch over Bluetooth: worn or near it holds, shot down or past its range it drops', () => {
+  const head = { x: 0, y: 1.6, z: 0 };
+  assert.deepEqual(phonesLink({ watch: { x: 0.3, y: 1, z: 0.2 }, head }).linked, true);
+  const near = phonesLink({ watch: { x: 0, y: 1.6, z: 3 }, head }), far = phonesLink({ watch: { x: 0, y: 1.6, z: 10 }, head });
+  assert.ok(near.linked && far.linked && near.signal > far.signal, 'the signal thins with distance');
+  assert.deepEqual(phonesLink({ watch: { x: 0, y: 1.6, z: PHONES.range + 0.5 }, head }), { linked: false, why: 'range', signal: 0 });
+  assert.deepEqual(phonesLink({ watch: { x: 0, y: 1.6, z: 1 }, head, down: true }), { linked: false, why: 'down', signal: 0 });
+  assert.equal(phonesLink({ head }).why, 'none');
 });
