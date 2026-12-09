@@ -1,0 +1,15 @@
+# ~/.config/systemd/user/nccd-gate.service — this computer's Signal device, for NCCd elsewhere.
+# The gate runs signal-cli as its daemon; NCCd windows reach it at https://<host>/nccd/ (Caddy).
+[Unit]
+Description=NCCd gate (the club's Signal groups, for NCCd on other computers)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/node %h/.local/lib/nccd-gate/gate.mjs
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

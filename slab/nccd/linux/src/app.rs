@@ -15,8 +15,11 @@ use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::aclogin;
 use crate::engine::Engine;
 use crate::paths::{self, CircleConf, Config, State};
 use crate::store::{now_ms, CircleLog, Msg, People};
@@ -105,6 +108,8 @@ pub struct App {
     pub found_targets: RefCell<Vec<Place>>,
     // the logins
     pub signal_small: gtk::Label,
+    pub gate_btn: gtk::Button,
+    pub signing_in: RefCell<Option<Arc<AtomicBool>>>, // set to stop a sign-in that waits on the browser
     pub link_panel: gtk::Box,
     pub qr: gtk::Picture,
     pub link_status: gtk::Label,
@@ -180,7 +185,9 @@ impl App {
             }
             app.load_circles();
             let linked = app.account.borrow().is_some();
-            if linked {
+            if let Some(gate) = paths::read_gate() {
+                app.resume_gate(gate);
+            } else if linked {
                 app.start_signal(None);
             } else {
                 app.go(Place::Login);
@@ -308,6 +315,11 @@ impl App {
             }
             "exit" => {
                 let why = params.get("reason").and_then(Value::as_str).unwrap_or("stopped").to_string();
+                if self.engine.remote() {
+                    // The gate no longer takes this login: sign in again.
+                    self.leave_gate();
+                    return self.set_status(&format!("{why}. Sign in with aesthetic.computer again."));
+                }
                 self.engine.stop();
                 let was_linking = self.linking.replace(false);
                 if why == "not linked" {
@@ -329,11 +341,15 @@ impl App {
             }
             "caughtUp" => {
                 self.clear_starting();
+                if self.status.text().ends_with("trying again…") {
+                    self.set_status("");
+                }
                 if self.circles.borrow().is_empty() {
                     self.list_groups();
                 }
             }
             "contacts" => self.list_contacts(),
+            "offline" if self.engine.remote() => self.set_status(&format!("{} cannot be reached; trying again…", self.gate_name())),
             "offline" => self.set_status("Signal's connection dropped; trying again…"),
             _ => {}
         }
@@ -731,6 +747,9 @@ impl App {
     }
 
     pub fn unlink(self: &Rc<Self>) {
+        if self.engine.remote() || paths::read_gate().is_some() {
+            return self.sign_out_gate();
+        }
         let dialog = adw::AlertDialog::new(
             Some("Unlink Signal?"),
             Some("This computer stops being one of your Signal devices, and its Signal keys are deleted. The chats it kept stay sealed in its log."),
@@ -758,6 +777,126 @@ impl App {
             });
         });
         dialog.present(Some(&self.win));
+    }
+
+    // ─── Signal through a gate (../gate) ────────────────────────────────────
+
+    // "jasellite", from https://jasellite.aesthetic.computer/nccd
+    pub fn gate_name(&self) -> String {
+        let url = paths::read_gate().or_else(|| self.conf.borrow().gate()).unwrap_or_default();
+        let host = url.trim_start_matches("https://").split(['/', ':']).next().unwrap_or("").to_string();
+        host.split('.').next().filter(|h| !h.is_empty()).unwrap_or("the gate").to_string()
+    }
+
+    // At launch: the kept aesthetic.computer login, then the gate.
+    fn resume_gate(self: &Rc<Self>, gate: String) {
+        self.set_status(&format!("reaching {}…", self.gate_name()));
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = tx.send_blocking(aclogin::resume());
+        });
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            match rx.recv().await {
+                Ok(Ok(Some(session))) => app.start_gate(&gate, session),
+                Ok(Ok(None)) => {
+                    app.leave_gate();
+                    app.set_status("Sign in with aesthetic.computer again to use your Signal through the gate.");
+                }
+                Ok(Err(e)) => {
+                    app.go(Place::Login);
+                    app.set_status(&e);
+                }
+                Err(_) => {}
+            }
+        });
+    }
+
+    fn start_gate(self: &Rc<Self>, gate: &str, session: aclogin::Session) {
+        self.engine.stop();
+        match self.engine.start_remote(gate, Arc::new(session), paths::attachments_dir()) {
+            Ok(rx) => {
+                let app = self.clone();
+                glib::spawn_future_local(async move {
+                    while let Ok(line) = rx.recv().await {
+                        app.said(&line);
+                    }
+                });
+                self.set_status(&format!("reaching {}…", self.gate_name()));
+                self.build_rail();
+            }
+            Err(e) => self.set_status(&e),
+        }
+    }
+
+    // The login page's button: sign in with aesthetic.computer in the browser.
+    pub fn sign_in_gate(self: &Rc<Self>) {
+        let Some(gate) = self.conf.borrow().gate() else { return };
+        if self.demo {
+            return self.set_status("The demo signs in nowhere.");
+        }
+        if let Some(cancel) = self.signing_in.borrow_mut().take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let pending = match aclogin::begin() {
+            Ok(p) => p,
+            Err(e) => return self.set_status(&e),
+        };
+        if self.linking.get() {
+            self.cancel_link();
+        }
+        gtk::UriLauncher::new(&pending.url).launch(Some(&self.win), gio::Cancellable::NONE, |_| {});
+        self.set_status("Sign in with aesthetic.computer in your browser, then come back here.");
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.signing_in.borrow_mut() = Some(cancel.clone());
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = tx.send_blocking(aclogin::finish(pending, &cancel));
+        });
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let Ok(result) = rx.recv().await else { return };
+            app.signing_in.borrow_mut().take();
+            match result {
+                Ok(session) => {
+                    let _ = paths::write_private(&paths::gate_file(), json!({ "gate": gate }).to_string().as_bytes());
+                    app.start_gate(&gate, session);
+                    app.go(Place::Home);
+                }
+                Err(e) => app.set_status(&e),
+            }
+        });
+    }
+
+    fn sign_out_gate(self: &Rc<Self>) {
+        let name = self.gate_name();
+        let dialog = adw::AlertDialog::new(
+            Some(&format!("Sign out of {name}?")),
+            Some(&format!("This computer stops using your Signal through {name}. {name} stays linked; the chats this computer kept stay sealed in its log.")),
+        );
+        dialog.add_responses(&[("cancel", "Cancel"), ("out", "Sign out")]);
+        dialog.set_response_appearance("out", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        let app = self.clone();
+        dialog.connect_response(None, move |_, response| {
+            if response == "out" {
+                app.leave_gate();
+                app.set_status(&format!("Signed out of {name}."));
+            }
+        });
+        dialog.present(Some(&self.win));
+    }
+
+    // Stop using the gate, and forget its login.
+    fn leave_gate(self: &Rc<Self>) {
+        self.engine.stop();
+        std::thread::spawn(aclogin::forget);
+        let _ = std::fs::remove_file(paths::gate_file());
+        let _ = std::fs::remove_file(paths::account_file());
+        *self.account.borrow_mut() = None;
+        self.build_rail();
+        self.go(Place::Login);
     }
 
     // ─── updates ─────────────────────────────────────────────────────────────

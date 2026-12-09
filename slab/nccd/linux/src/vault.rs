@@ -101,6 +101,54 @@ pub fn keyring_key(service: &str, label: &str, env: &str) -> Result<[u8; 32], St
     })
 }
 
+// A secret of any length under `service` (the aesthetic.computer login), for
+// keeping, reading and forgetting. None when the keyring has none.
+fn block_on<T>(work: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    rt.block_on(work)
+}
+
+async fn open_keyring() -> Result<oo7::Keyring, String> {
+    let keyring = oo7::Keyring::new().await.map_err(|e| format!("the keyring did not open ({e})"))?;
+    let _ = keyring.unlock().await;
+    Ok(keyring)
+}
+
+pub fn secret_get(service: &str) -> Result<Option<Vec<u8>>, String> {
+    block_on(async {
+        let keyring = open_keyring().await?;
+        let attrs = HashMap::from([("application", "nccd"), ("service", service), ("account", "key")]);
+        let items = keyring.search_items(&attrs).await.map_err(|e| format!("the keyring did not answer ({e})"))?;
+        let Some(item) = items.first() else { return Ok(None) };
+        let _ = item.unlock().await;
+        let secret = item.secret().await.map_err(|e| format!("the keyring did not give the secret ({e})"))?;
+        let bytes: &[u8] = secret.as_ref();
+        Ok(Some(bytes.to_vec()))
+    })
+}
+
+pub fn secret_set(service: &str, label: &str, secret: &[u8]) -> Result<(), String> {
+    block_on(async {
+        let keyring = open_keyring().await?;
+        let attrs = HashMap::from([("application", "nccd"), ("service", service), ("account", "key")]);
+        keyring
+            .create_item(label, &attrs, secret.to_vec(), true)
+            .await
+            .map_err(|e| format!("the keyring did not keep it ({e})"))
+    })
+}
+
+pub fn secret_forget(service: &str) -> Result<(), String> {
+    block_on(async {
+        let keyring = open_keyring().await?;
+        let attrs = HashMap::from([("application", "nccd"), ("service", service), ("account", "key")]);
+        keyring.delete(&attrs).await.map_err(|e| format!("the keyring did not forget it ({e})"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

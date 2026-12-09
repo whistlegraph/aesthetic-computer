@@ -11,7 +11,9 @@
 //   NCC_CIRCLES_HOME, NCC_CIRCLES_CONFIG   other folders for the data and the config
 //   NCC_LOG_KEY, NCC_ENGINE_KEY            the two keys (64 hex), and the keyring is not asked
 //   NCC_LINK=1            not linked: ask Signal for a link code at launch
+//   NCC_GATE_TOKEN=…      with a gate.json: an aesthetic.computer access token, used and never kept
 
+mod aclogin;
 mod app;
 mod demo;
 mod draw;

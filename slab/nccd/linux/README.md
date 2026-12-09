@@ -8,7 +8,7 @@ libsignal). The d is for donut.
 ## Install (Fedora)
 
 ```
-sudo dnf install https://assets.aesthetic.computer/nccd/linux/nccd-0.1.0-1.fc45.x86_64.rpm
+sudo dnf install https://assets.aesthetic.computer/nccd/linux/nccd-0.2.0-1.fc45.x86_64.rpm
 ```
 
 The newest version is always named in
@@ -23,6 +23,22 @@ Open NCCd from the app grid. It has two logins. Neither one needs the other:
 - **NCC** opens the wiki and the code. The club's login page opens in the Wiki
   tab, and the Code tab uses the same sign-in.
 
+### Your Signal on another computer (a gate)
+
+If your Signal is already linked on a computer that runs the gate
+([`../gate`](../gate/README.md)), NCCd can use it there instead of linking this
+computer too. Add the gate to `~/.config/ncc-circles/config.json`:
+
+```
+"gate": "https://jasellite.aesthetic.computer/nccd"
+```
+
+The login page then has one more button: **Or use your Signal on jasellite:
+sign in with aesthetic.computer**. Your browser signs in, NCCd keeps the login
+in the keyring, and the chats come from the gate. Only the club's groups pass
+through it, and only the person the gate allows can sign in. The menu's
+**Unlink Signal…** signs this computer out of the gate; the gate stays linked.
+
 When a new version is out, the rail says "Update to …". Press it: NCCd
 downloads the package, checks its size and sha256 against the manifest, and
 asks for your password to install it.
@@ -35,7 +51,8 @@ asks for your password to install it.
 | the chat log, one sealed file a circle | `~/.local/share/ncc-circles/log/` |
 | Signal's keys (SQLCipher store), pictures and files | `~/.local/share/ncc-circles/engine/` |
 | the wiki's and the code's sign-in | `~/.local/share/ncc-circles/web/` |
-| the two keys | the keyring (Secret Service: GNOME Keyring or oo7) |
+| which gate, when Signal is a gate's | `~/.local/share/ncc-circles/gate.json` |
+| the two keys, and a gate's login | the keyring (Secret Service: GNOME Keyring or oo7) |
 
 Every folder is readable only by your account. Each line of the chat log is
 sealed with AES-256-GCM, with a key from the keyring, in the Mac app's
@@ -69,6 +86,7 @@ The first build takes a few minutes and about 6 GB of memory (libsignal).
 | `NCC_CIRCLES_HOME`, `NCC_CIRCLES_CONFIG` | other folders for the data and the config |
 | `NCC_LOG_KEY`, `NCC_ENGINE_KEY` | the two keys (64 hex), so the keyring is not asked |
 | `NCC_LINK=1` | not linked: ask Signal for a link code at launch (nothing links until it is scanned) |
+| `NCC_GATE_TOKEN=…` | with a `gate.json` in the data folder: an aesthetic.computer access token for the gate, used and never kept |
 
 With no screen, run it in Xvfb:
 
@@ -98,7 +116,8 @@ The Linux manifest is `nccd/linux/latest.json`. The Mac app's
 | `src/main.rs` | the entry point and the test aids |
 | `src/app.rs` | the controller: circles, the two logins, the Signal engine, sending (App.swift) |
 | `src/ui.rs` | the window: rail, donut, ledger, composer, search, logins; `refresh()` decides the sheet |
-| `src/engine.rs` | the engine's C interface, as JSON lines on GTK's main loop |
+| `src/engine.rs` | the engine's C interface, as JSON lines on GTK's main loop; or a gate's, over HTTPS, as the same lines |
+| `src/aclogin.rs` | the aesthetic.computer login for a gate (the browser, PKCE, the refresh token in the keyring) |
 | `src/store.rs` | the message log and the people (Store.swift) |
 | `src/vault.rs` | the keyring, and the seal on each line of the log |
 | `src/theme.rs` | the colours and the stylesheet (Theme in UI.swift) |

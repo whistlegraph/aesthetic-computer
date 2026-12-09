@@ -34,6 +34,7 @@ Resources/   Info.plist (the version lives here), AppIcon.icns
 build.sh  dev.sh  dist.sh  release.sh  make-icon.swift
 engine/      the Signal engine (Rust, on libsignal); the Linux app links it
 linux/       NCCd for Linux: GTK 4 + libadwaita, its own map in linux/README.md
+gate/        one Signal device on one computer, for that person's NCCd on others (gate/README.md)
 ```
 
 The Linux app is a second app on the same files: the same config, the same

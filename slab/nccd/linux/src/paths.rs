@@ -41,6 +41,14 @@ pub fn attachments_dir() -> PathBuf {
 pub fn account_file() -> PathBuf {
     engine_dir().join("account.json")
 }
+// There when Signal is a gate's (../gate): {"gate": "https://…/nccd"}.
+pub fn gate_file() -> PathBuf {
+    root().join("gate.json")
+}
+pub fn read_gate() -> Option<String> {
+    let v: Value = serde_json::from_slice(&std::fs::read(gate_file()).ok()?).ok()?;
+    v.get("gate")?.as_str().filter(|u| u.starts_with("https://")).map(str::to_string)
+}
 pub fn web_dir() -> PathBuf {
     root().join("web")
 }
@@ -143,6 +151,12 @@ impl Config {
         if let Ok(text) = serde_json::to_vec_pretty(self) {
             let _ = write_private(&config_file(), &text);
         }
+    }
+
+    // The gate this person may use instead of a Signal link of this computer's
+    // own (config "gate"); only an https address counts.
+    pub fn gate(&self) -> Option<String> {
+        self.other.get("gate")?.as_str().filter(|u| u.starts_with("https://")).map(|u| u.trim_end_matches('/').to_string())
     }
 
     pub fn wiki(&self) -> String {

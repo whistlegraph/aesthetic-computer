@@ -253,6 +253,12 @@ pub fn build(gapp: &adw::Application, demo: bool) -> Rc<App> {
     login.set_margin_start(24);
     login.set_margin_end(24);
     login.append(&gates);
+    // Signal through a gate (config "gate"): an aesthetic.computer login instead of a link of this computer's own.
+    let gate_btn = gtk::Button::new();
+    gate_btn.add_css_class("gate-alt");
+    gate_btn.set_halign(gtk::Align::Start);
+    gate_btn.set_visible(false);
+    login.append(&gate_btn);
     login.append(&label("The two logins are separate. Neither is required.", &["faint"]));
     login.append(&link_panel);
     let login_scroll = gtk::ScrolledWindow::new();
@@ -308,6 +314,8 @@ pub fn build(gapp: &adw::Application, demo: bool) -> Rc<App> {
         found: found.clone(),
         found_targets: RefCell::new(vec![]),
         signal_small,
+        gate_btn: gate_btn.clone(),
+        signing_in: RefCell::new(None),
         link_panel,
         qr,
         link_status,
@@ -415,6 +423,8 @@ pub fn build(gapp: &adw::Application, demo: bool) -> Rc<App> {
         }
     });
     let a = app.clone();
+    gate_btn.connect_clicked(move |_| a.sign_in_gate());
+    let a = app.clone();
     ncc_btn.connect_clicked(move |_| {
         let base = a.conf.borrow().wiki();
         a.wiki.load_uri(&base);
@@ -520,7 +530,9 @@ impl App {
             self.foot.append(&b);
         }
         let me = self.account.borrow().clone();
+        let gated = self.engine.remote();
         let signal = match &me {
+            Some(_) if gated => format!("Signal: via {}", self.gate_name()),
             Some(Account { uuid, .. }) => format!("Signal: {}", self.people.borrow().name(uuid, Some("linked"))),
             None => "Link Signal".to_string(),
         };
@@ -534,9 +546,13 @@ impl App {
         b.connect_clicked(move |_| a.go(Place::Login));
         self.foot.append(&b);
         self.signal_small.set_text(&match &me {
+            Some(_) if gated => format!("Your Signal, through {} (an aesthetic.computer login). Press to sign out of it.", self.gate_name()),
             Some(_) => format!("{signal}. Press to unlink this computer."),
             None => "Link this computer to your Signal account: the club's announcements, chat and circles.".into(),
         });
+        let gate = self.conf.borrow().gate();
+        self.gate_btn.set_visible(gate.is_some() && me.is_none() && !gated);
+        self.gate_btn.set_label(&format!("Or use your Signal on {}: sign in with aesthetic.computer", self.gate_name()));
         self.update_badges();
     }
 

@@ -170,6 +170,7 @@ list.ledger row:hover, list.found row:hover {{ background-color: rgba(127,127,12
 .signal {{ background-color: #3A76F0; color: white; }}
 .ncc {{ background-color: {word}; color: {on_word}; }}
 .qr {{ background-color: white; padding: 12px; border-radius: 4px; }}
+button.gate-alt {{ padding: 8px 14px; }}
 list.mentions {{ background-color: {chip_bg}; border-radius: 3px; padding: 2px; }}
 list.mentions row {{ padding: 2px 10px; background: none; color: inherit; }}
 list.mentions row:first-child {{ background-color: rgba(127,127,127,0.25); }}

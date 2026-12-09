@@ -15,6 +15,9 @@
     <name>Aesthetic Computer</name>
   </developer>
   <releases>
+    <release version="0.2.0" date="2026-12-09">
+      <description><p>Your Signal on another computer: with a gate set in the config, sign in with aesthetic.computer instead of linking this computer.</p></description>
+    </release>
     <release version="0.1.0" date="2026-12-09"/>
   </releases>
   <content_rating type="oars-1.1">
