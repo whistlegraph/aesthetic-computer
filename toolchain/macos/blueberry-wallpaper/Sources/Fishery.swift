@@ -2126,6 +2126,7 @@ final class FisheryLayer: CALayer {
             let left = around.prefix(leftCount).map(host) + (up.map { [host($0)] } ?? [])
             out.append(.init(hub: host(hub), left: left, right: around.dropFirst(leftCount).map(host)))
         }
+        if let soup = sscCluster(rows: rows) { out.append(soup) }
         let ago = { (seen: Double) -> String in
             guard seen > 0 else { return "" }
             let s = max(0, now - seen)
@@ -2150,6 +2151,25 @@ final class FisheryLayer: CALayer {
                          left: Array(machines.prefix(leftCount)), right: Array(machines.dropFirst(leftCount))),
                    at: out.count - room)
         return out
+    }
+
+    /// 🍲 The Stone Soup Cluster, NELA Computer Club's hosting (the probe's
+    /// `ssc`): puff, the gateway that runs ssc, with the machines that serve
+    /// the sites round it. Club green, so it never reads as one of ours.
+    private static let soupTint = NSColor(srgbRed: 0.00, green: 0.82, blue: 0.50, alpha: 1)
+
+    private func sscCluster(rows: Int) -> ConstellationLayer.Cluster? {
+        guard let ssc = infra["ssc"] as? [String: Any], let gate = ssc["gateway"] as? [String: Any] else { return nil }
+        let star = { (n: [String: Any], machine: Bool) -> ConstellationLayer.Star in
+            let state = n["state"] as? String ?? "up", ms = Self.num(n["ms"])
+            return .init(id: "s:" + (n["name"] as? String ?? ""), name: n["name"] as? String ?? "",
+                         tail: state == "down" || state == "late" ? state : "\(Int(ms))", state: state, machine: machine,
+                         tint: machine ? NSColor(white: 0.97, alpha: 1) : Self.soupTint,
+                         ms: state == "up" || state == "slow" ? ms : 0, icon: machine ? "" : n["icon"] as? String ?? "")
+        }
+        let machines = (ssc["machines"] as? [[String: Any]] ?? []).prefix(rows * 2).map { star($0, true) }
+        let leftCount = (machines.count + 1) / 2
+        return .init(hub: star(gate, false), left: Array(machines.prefix(leftCount)), right: Array(machines.dropFirst(leftCount)))
     }
 
     /// 📶 Kinds of thing in the room: a tint, and a glyph from Unifont's BMP.

@@ -153,6 +153,17 @@ taking as long as the answer did. `⚒` beside the oven means it is baking.
 Peers past what the strip holds (two columns of rows) are dropped, longest
 away first.
 
+Beside them, in club green, is the **Stone Soup Cluster**, NELA Computer
+Club's hosting. Its hub is puff, the gateway that runs `ssc` and forwards each
+site to the machines picked to serve it; those machines sit round it. The probe
+reads them from the cluster's public snapshot
+(`cluster.secretserver.club/_ssc/cluster.json`, every ten minutes) and times
+each one's own homepage (`<name>.secretserver.club`, which only that machine
+serves), at most once a minute. Every request goes out to puff in Amsterdam
+and back to a machine in Los Angeles, so ~650 ms is normal there. When this
+Mac is on the NELA tailnet, the cluster's machines ride on these stars rather
+than being drawn twice round this Mac.
+
 ## The room
 
 Beside the tailnet, two more clusters show what shares this Mac's room.
