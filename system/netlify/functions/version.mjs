@@ -111,6 +111,8 @@ function parseRecentCommits(rawLog) {
       return {
         hash: hash.slice(0, 7),
         message: message.slice(0, 60),
+        // The longer cut, for change lists that show a commit's first sentence (aesel.app).
+        summary: message.slice(0, 300),
         author,
         date,
       };

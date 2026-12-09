@@ -2041,6 +2041,9 @@ aesel.app {
     redir /about / 301
     redir /about/ / 301
     redir /dash /dash/ 308
+    # aesel.app is one page; its old pages' addresses open it at their part.
+    @part path /dash/ /bts /bts/ /changes /support /support.html /privacy /privacy.html
+    rewrite @part /index.html
     file_server
 }
 try.aesel.app {

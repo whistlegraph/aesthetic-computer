@@ -13,12 +13,16 @@
 <link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="/web1.css">
 <link id="night-palette" rel="stylesheet" href="/night.css" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/dash/dash.css">
 <script src="/theme.js"></script>
 <script defer src="/live.js"></script>
+<script defer src="https://aesthetic.computer/aesthetic.computer/dep/auth0-spa-js.production.js"></script>
+<script type="module" src="/dash/dash.js"></script>
 <style>
 body{margin:0 auto;padding:12px 16px 32px;max-width:900px}
 h1{font:normal 64px/1 Pixel,monospace;color:var(--rule);margin:0}
 h2.web-ribbon{margin:22px 0 6px;overflow:hidden}
+h2.web-ribbon,section{scroll-margin-top:8px}
 p{margin:6px 0}
 code{font:12.5px/1.35 "Berkeley Mono Variable",ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 table{border-collapse:collapse;width:100%;border-style:hidden}
@@ -26,7 +30,8 @@ th,td{border:1px solid var(--edge);padding:4px 8px;text-align:left;vertical-alig
 thead th{background:var(--shade);font-size:13px}
 td{font-size:14px}
 .wide{overflow-x:auto}.t-pink{background:var(--pink-wash)}
-.nw .mime{display:table;margin:2px 0;white-space:nowrap}
+.makes .mime{padding:2px 6px}
+.nw .mime{display:table;margin:0 0 7px;white-space:nowrap}.nw .mime:last-child{margin-bottom:0}
 .lead{display:grid;grid-template-columns:minmax(0,1fr) 200px;column-gap:14px;margin-top:22px}
 .lead h2.web-ribbon{margin-top:0}
 .install{display:flex;flex-direction:column}.install-options{flex:1}
@@ -34,10 +39,18 @@ td{font-size:14px}
 /* the picture spans the Install ribbon and panel; its caption sits beside "Then type a." */
 .art{grid-area:1/2/3/3;display:grid;grid-template-rows:subgrid;margin:0}
 .art img{box-sizing:border-box;height:100%;object-fit:cover}
+.changes{list-style:none;margin:0;padding:2px 12px}
+.changes li{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:10px;padding:4px 0;border-top:1px solid var(--edge)}
+.changes li:first-child{border-top:0}.changes li.note{display:block}
+.changes time,.changes .hash{font-size:13px;color:var(--muted)}
+.changes .hash{font-family:ui-monospace,Menlo,monospace}
+.zone th[colspan]{background:var(--shade);font-size:13px}
+.prose{max-width:46em}
+.prose h3{font-size:15px;margin:14px 0 4px}
 footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(--rule)}
 .dot{color:var(--accent)}
 @media(max-width:600px){body{font-size:14px;padding:8px 10px 24px}h1{font-size:48px}.lead{grid-template-columns:minmax(0,1fr)}.then{grid-area:auto}.art{grid-area:auto;display:block;width:min(260px,72%);margin:14px auto 0}.art img{height:auto}.makes thead{display:none}.makes tr,.makes th,.makes td{display:block;border:0}.makes tr{border-top:1px solid var(--edge);padding:6px 4px}.makes tr:first-child{border-top:0}.makes th,.makes td{padding:2px 4px}
-.makes .nw .mime{display:inline-block;margin:2px 4px 2px 0}}
+.makes .nw .mime{display:inline-block;margin:3px 6px 4px 0}.changes li{grid-template-columns:minmax(0,1fr) auto}.changes li span{grid-column:1/-1;grid-row:2}}
 </style>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261021-aesel" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
@@ -83,7 +96,160 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <h2 class="web-ribbon" id="brains">Brains</h2>
 <p>AC braincells by default, or your own Claude, Codex or OpenRouter key.</p>
 
-<footer><a href="/dash/">Your dash</a> · <a href="/support.html">Support</a> · <a href="/privacy.html">Privacy</a> · <a href="/bts/">Behind the scenes</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
+<h2 class="web-ribbon" id="changes">Changes</h2>
+<div class="web-panel"><ol class="changes" id="change-list" aria-live="polite"><li class="note">Loading the latest changes…</li></ol></div>
+
+<section class="dash-part" aria-labelledby="your-dash">
+<h2 class="web-ribbon" id="your-dash">Your dash</h2>
+<div id="gate">
+  <p>See what Aesel keeps for your Aesthetic Computer account: your uploaded conversations, the artifacts made in them, your braincells and what this browser stores. Delete what you do not want kept.</p>
+  <p><button id="login" class="web-button" disabled>Sign in with Aesthetic Computer</button></p>
+  <p id="gate-status" role="status">Loading…</p>
+  <noscript>Enable JavaScript to open your dash.</noscript>
+</div>
+<div id="dash" hidden>
+  <p class="dash-bar"><a id="handle" hidden></a> <button id="logout" class="web-button" hidden>Sign out</button></p>
+  <section class="web-panel" aria-labelledby="ledger-title">
+    <h3 id="ledger-title" class="web-ribbon">What is recorded</h3>
+    <table class="ledger">
+      <tbody>
+        <tr><th>Uploaded conversations</th><td id="ledger-transcripts">…</td></tr>
+        <tr><th>Artifacts in them</th><td id="ledger-artifacts">…</td></tr>
+        <tr><th>Braincells</th><td id="ledger-cells">…</td></tr>
+        <tr><th>This browser</th><td id="ledger-browser">…</td></tr>
+        <tr><th>Website measurement</th><td>Page visits and reviewed actions, never prompts or artwork. Kept 35 days. <a href="#privacy">Details</a></td></tr>
+      </tbody>
+    </table>
+    <p class="fine">Uploaded transcripts stay until you delete them. Only terminal sessions you agreed to share upload a transcript. Deleting a transcript does not remove published work.</p>
+  </section>
+
+  <section class="web-panel" aria-labelledby="metrics-title">
+    <h3 id="metrics-title" class="web-ribbon">Harness metrics</h3>
+    <p id="metrics-status">Loading harness metrics…</p>
+    <div id="metrics-report"></div>
+  </section>
+
+  <section class="web-panel" aria-labelledby="artifacts-title">
+    <h3 id="artifacts-title" class="web-ribbon">Artifacts</h3>
+    <p id="artifacts-status" role="status"></p>
+    <div class="wide-table"><table id="artifacts" hidden>
+      <thead><tr><th>Medium</th><th>Artifact</th><th>Latest</th><th>Made</th><th>Conversation</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section class="web-panel" aria-labelledby="threads-title">
+    <h3 id="threads-title" class="web-ribbon">Conversations</h3>
+    <p id="threads-status" role="status"></p>
+    <ul id="threads" class="threads"></ul>
+    <p class="row"><button id="more" class="web-button" hidden>More conversations</button> <button id="delete-all" class="web-button danger" hidden>Delete all uploaded conversations</button></p>
+    <article id="reader" aria-live="polite" hidden></article>
+  </section>
+
+  <section class="web-panel" aria-labelledby="pieces-title">
+    <h3 id="pieces-title" class="web-ribbon">Published pieces</h3>
+    <p id="pieces-status" role="status"></p>
+    <ul id="pieces" class="pieces"></ul>
+  </section>
+</div>
+</section>
+
+<h2 class="web-ribbon" id="bts">Behind the scenes</h2>
+<p>Surveyed 2026-11-08 from the source; endpoint names, picture billing and Cloudflare rechecked 2026-12-09. <a href="/stack.pdf">Diagram (PDF)</a>.</p>
+<div class="wide"><table class="zone">
+<tbody>
+<tr><th colspan="3">your machine</th></tr>
+<tr><th>Aesel</th><td>Aesel TUI on Mac, Linux and Windows; <code>aesel</code> at the AC prompt</td><td>The conversation and the files.</td></tr>
+<tr><th>workspace</th><td><code>.aesel/</code></td><td>Transcript, revisions v1 → v<i>n</i>, artifacts.</td></tr>
+<tr><th>tools</th><td><code>ac_api</code> <code>ac_examples</code> <code>ac_outline</code> <code>ac_preview</code> <code>ac_frame</code></td><td>What the brain holds.</td></tr>
+<tr><th>made here</th><td>XeLaTeX, GBDK, 6502</td><td>Papers, ROMs, sound and pictures are built on this disk.</td></tr>
+<tr><th colspan="3">Aesthetic<span class="dot">.</span>Computer</th></tr>
+<tr><th>Cloudflare</th><td><code>aesthetic.computer</code> <code>aesel.app</code></td><td>DNS for both; proxy and cache for aesthetic.computer. aesel.app goes straight to lith.</td></tr>
+<tr><th>lith</th><td><code>lith.aesthetic.computer</code></td><td>Express behind Caddy on a DigitalOcean VPS.</td></tr>
+<tr><th>inference relay</th><td><code>/api/aesel-inference</code></td><td>Model allowlist; meters braincells.</td></tr>
+<tr><th>live channel</th><td><code>/api/aesel-live</code></td><td>Redis. Every save, to whoever is watching.</td></tr>
+<tr><th>publish</th><td><code>/api/register-piece</code></td><td>A presigned PUT to your Spaces bucket.</td></tr>
+<tr><th>transcripts</th><td><code>/api/aesel-transcripts</code></td><td>MongoDB. Shared with AC to improve Aesel.</td></tr>
+<tr><th>picture tools</th><td><code>/api/aesel-image</code></td><td>OpenAI or fal. Paid in braincells.</td></tr>
+<tr><th>sign-in</th><td><code>hi.aesthetic.computer</code></td><td>Auth0. One @handle everywhere.</td></tr>
+<tr><th>releases</th><td><code>aesthetic.computer/aesel.sh</code></td><td>Terminal release and update manifest.</td></tr>
+<tr><th colspan="3">anywhere</th></tr>
+<tr><th>any phone</th><td>QR code</td><td>Joins the live channel; saves hot-reload.</td></tr>
+</tbody>
+</table></div>
+
+<h2 class="web-ribbon" id="support">Support</h2>
+<div class="prose">
+<p>Email <a href="mailto:mail@aesthetic.computer">mail@aesthetic.computer</a> for help. Include your Aesel TUI version and operating system, and what happened. Please leave passwords, tokens, and private conversations out of your report.</p>
+<h3>Getting started</h3>
+<p>Use the <a href="#install">Aesel TUI installer</a> for your terminal, then type <code>a</code>. At the Aesthetic Computer OS or web prompt, type <code>aesel</code>.</p>
+<h3>Terminal support</h3>
+<p>In Mac Terminal, Linux or Windows PowerShell, run <code>a --version</code> to check which release opens. Run <code>a doctor</code> to check the runtime and account. If PowerShell still finds an older launcher, open a new window and run <code>Get-Command a</code> to see its path.</p>
+</div>
+
+<h2 class="web-ribbon" id="privacy">Privacy</h2>
+<div class="prose">
+<p>Aesel is made by Aesthetic<span class="dot">.</span>Computer. Contact <a href="mailto:mail@aesthetic.computer">mail@aesthetic.computer</a> about your data.</p>
+<h3>Account and projects</h3>
+<p>Sign-in uses your Aesthetic<span class="dot">.</span>Computer account, including your email address, user ID, and handle. Projects and conversation history are saved on your device. Windows sign-in opens your browser; saved credentials are encrypted for your Windows user account. Uninstalling the Windows app retains notebooks and credentials; sign out first or remove its local app-data folder to erase them. Aesel sends project content to the services needed to generate, preview, share, or publish your work.</p>
+<h3>AI services</h3>
+<p>Your prompts, relevant conversation history, source code, and tool results are sent to your selected AI provider to answer requests. Hosted text generation uses OpenRouter and the selected model provider. Hosted image generation sends prompts and any supplied reference image to OpenAI. If you connect your own provider, that provider receives the context needed for your requests. These services process data under their own privacy policies.</p>
+<p><a href="https://openrouter.ai/privacy">OpenRouter privacy</a> · <a href="https://openai.com/policies/privacy-policy/">OpenAI privacy</a> · <a href="https://www.anthropic.com/legal/privacy">Anthropic privacy</a></p>
+<h3>Conversations</h3>
+<p>Native and browser notebooks stay in local app or browser storage. Hosted inference sends conversation context to AC and its inference provider. These clients do not upload a separate transcript journal.</p>
+<p>Non-private terminal sessions ask for agreement to share their transcript with authorized AC staff. Uploaded transcripts remain until deletion. Use <code>/transcript delete</code> in the terminal to delete that uploaded copy. Future messages may be uploaded under the accepted policy. Private terminal mode omits this journal; inference and account verification still use the network.</p>
+<h3>Live and published work</h3>
+<p>Aesel creates live preview links so people with the link or QR code can watch an artifact develop. Treat shared previews as public. Published pieces and media are accessible on Aesthetic<span class="dot">.</span>Computer and may be federated through its AT Protocol service. Deleting a transcript does not remove published artwork.</p>
+<h3>Website measurement</h3>
+<p>Our website counts page visits, visible time, interactions, referring website hostnames, and reviewed actions: Mac or Windows download clicks, completed browser sign-in, a changed piece successfully published after a request, and source export requests. It records only reviewed public route names and campaign labels (Instagram reel, TIAT QR, Menu Band), never full URLs, query strings, prompts, artwork, form values or keystrokes. Download and export requests do not prove a file was saved.</p>
+<p>Signed-in browser activity is recorded separately using a server-verified AC account and may appear by @handle in private reports. Anonymous visit IDs are not joined to accounts. Both records expire after 35 days and respect Do Not Track, Global Privacy Control and our tracking opt-out. No tracking cookies or persistent visitor IDs are added. See <a href="https://aesthetic.computer/network-privacy.html">network measurement privacy</a>.</p>
+<h3>Operations and deletion</h3>
+<p>AC services process usage, errors, and network request information to operate the service, enforce generation limits, and diagnose failures. We do not sell your data. To delete your AC account, enter <code>delete-erase-and-forget-me</code> on Aesthetic<span class="dot">.</span>Computer. You can also contact us for help with deletion.</p>
+<p>See the <a href="https://aesthetic.computer/privacy-policy.html">Aesthetic<span class="dot">.</span>Computer privacy policy</a> for the wider service.</p>
+<p>Updated October 21, 2026.</p>
+</div>
+
+<footer><a href="#changes">Changes</a> · <a href="#your-dash">Your dash</a> · <a href="#bts">Behind the scenes</a> · <a href="#support">Support</a> · <a href="#privacy">Privacy</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
 <script type="module" src="/media-slides.js"></script>
+<script>
+// aesel.app is one page. Its old addresses (/dash/, /bts/, /support, /privacy)
+// open it at their part, and keep it there while the changes load above,
+// until the reader scrolls for themselves.
+(() => {
+  const part = {'/dash/': 'your-dash', '/bts': 'bts', '/bts/': 'bts', '/changes': 'changes', '/support': 'support',
+    '/support.html': 'support', '/privacy': 'privacy', '/privacy.html': 'privacy'}[location.pathname];
+  let moved = false;
+  for (const type of ['wheel', 'touchstart', 'keydown']) addEventListener(type, () => { moved = true; }, {once: true, passive: true});
+  const settle = () => { if (part && !location.hash && !moved) document.getElementById(part).scrollIntoView(); };
+  settle();
+  addEventListener('load', settle);
+
+  // Changes: the latest commits to Aesel's source, read from the deployed checkout.
+  const list = document.getElementById('change-list');
+  const say = (text) => {
+    let s = text.replace(/^aesel:\s*/i, '').replace(/`/g, '');
+    const end = s.search(/[.;](\s|$)|\s—\s/);
+    if (end > 0) s = s.slice(0, end);
+    return s.length > 150 ? s.slice(0, 149).trimEnd() + '…' : s;
+  };
+  const row = (c) => {
+    const when = new Date(c.date);
+    const li = document.createElement('li');
+    const time = Object.assign(document.createElement('time'), {dateTime: c.date, textContent: when.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})});
+    const text = Object.assign(document.createElement('span'), {textContent: say(c.summary || c.message), title: c.summary || c.message});
+    const hash = Object.assign(document.createElement('a'), {className: 'hash', href: `https://tangled.org/@aesthetic.computer/core/commit/${c.hash}`, textContent: c.hash});
+    li.append(time, text, hash);
+    return li;
+  };
+  fetch('https://aesthetic.computer/api/version?path=aesel/src', {cache: 'no-store'})
+    .then((r) => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
+    .then(({recentCommits = []}) => {
+      if (recentCommits.length) list.replaceChildren(...recentCommits.map(row));
+      else list.firstElementChild.textContent = 'No changes to show.';
+    })
+    .catch(() => { list.firstElementChild.textContent = 'The changes could not be loaded just now.'; })
+    .finally(settle);
+})();
+</script>
 </body>
 </html>

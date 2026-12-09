@@ -17,14 +17,17 @@ const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? 
 const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'}) : '';
 const bytes = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 
-let metricsGeneration = 0, metricsTimer, metricsPending = false, renderedThrough;
+// The dash shares aesel.app's one page, so its metrics poll only while the
+// signed-in dash is on screen (a hidden element never intersects).
+let metricsGeneration = 0, metricsTimer, metricsPending = false, renderedThrough, onScreen = false;
+new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; scheduleMetrics(0); }).observe($('dash'));
 function scheduleMetrics(wait) {
   clearTimeout(metricsTimer);
-  if (!document.hidden && !$('dash').hidden)
+  if (!document.hidden && onScreen)
     metricsTimer = setTimeout(loadMetrics,wait);
 }
 async function loadMetrics() {
-  if (metricsPending || document.hidden || $('dash').hidden) return;
+  if (metricsPending || document.hidden || !onScreen) return;
   const generation = metricsGeneration;
   metricsPending = true;
   const output = $('metrics-report'), status = $('metrics-status');
@@ -86,7 +89,7 @@ async function account(path, {method = 'GET', body} = {}) {
 // --- Braincells ---
 async function loadCells() {
   try {
-    const c = await account('/api/easel-credits');
+    const c = await account('/api/aesel-credits');
     const parts = [`${c.remaining.toLocaleString()} of ${c.limit.toLocaleString()} left today`, `${c.used.toLocaleString()} used`];
     if (c.purchased) parts.push(`${c.purchased.toLocaleString()} purchased`);
     $('ledger-cells').textContent = parts.join(' · ') + `. Resets ${new Date(c.resetsAt).toLocaleString()}.`;
@@ -97,7 +100,7 @@ async function loadCells() {
 // --- What is recorded + artifacts ---
 async function loadSummary() {
   try {
-    const s = await account('/api/easel-transcripts?scope=mine&view=summary');
+    const s = await account('/api/aesel-transcripts?scope=mine&view=summary');
     const c = s.counts;
     $('ledger-transcripts').textContent = c.threads
       ? `${plural(c.threads, 'conversation')}, ${plural(c.messages, 'message')} (${c.yours.toLocaleString()} from you), first ${day(s.first)}, latest ${day(s.last)}.`
@@ -133,7 +136,7 @@ async function loadThreads(reset = false) {
   $('threads-status').textContent = 'Loading conversations…';
   try {
     const query = new URLSearchParams({scope: 'mine', ...(!reset && cursor ? cursor : {})});
-    const data = await account('/api/easel-transcripts?' + query);
+    const data = await account('/api/aesel-transcripts?' + query);
     threads = reset ? data.threads : [...threads, ...data.threads];
     cursor = data.nextBefore;
     for (const t of threads) threadTitles.set(t.id, t.title || `${t.medium || 'Aesel'} · ${t.id.slice(0, 8)}`);
@@ -163,7 +166,7 @@ async function openThread({id, title}) {
   async function page() {
     more.disabled = true;
     try {
-      const data = await account('/api/easel-transcripts?' + new URLSearchParams({scope: 'mine', sessionId: id, afterSeq: String(after)}));
+      const data = await account('/api/aesel-transcripts?' + new URLSearchParams({scope: 'mine', sessionId: id, afterSeq: String(after)}));
       if (version !== reading) return;
       for (const r of data.records) {
         if (r.type === 'message') messages.append(el('li', {}, el('strong', {textContent: r.role === 'user' ? 'You' : 'Aesel'}), r.text));
@@ -179,7 +182,7 @@ async function openThread({id, title}) {
     if (!confirm(`Delete “${title || 'this conversation'}” from Aesel's servers? This cannot be undone. Published work stays published.`)) return;
     remove.disabled = true;
     try {
-      await account('/api/easel-transcripts', {method: 'DELETE', body: {sessionId: id}});
+      await account('/api/aesel-transcripts', {method: 'DELETE', body: {sessionId: id}});
       reading++; reader.hidden = true; reader.replaceChildren();
       await Promise.all([loadThreads(true), loadSummary()]);
     } catch (error) { status.textContent = error.message; remove.disabled = false; }
@@ -191,7 +194,7 @@ $('delete-all').onclick = async () => {
   if (!confirm('Delete every uploaded conversation for your account from Aesel\'s servers? This cannot be undone. Published work stays published, and terminal sessions you still share will upload new messages.')) return;
   $('delete-all').disabled = true;
   try {
-    const {deleted} = await account('/api/easel-transcripts', {method: 'DELETE', body: {all: true}});
+    const {deleted} = await account('/api/aesel-transcripts', {method: 'DELETE', body: {all: true}});
     $('threads-status').textContent = `Deleted ${plural(deleted, 'record')}.`;
     reading++; $('reader').hidden = true; $('reader').replaceChildren();
     await Promise.all([loadThreads(true), loadSummary()]);
@@ -237,7 +240,7 @@ async function enter() {
   if (!user?.sub) throw Error('Sign in again to open your dash.');
   $('gate').hidden = true; $('dash').hidden = false; $('logout').hidden = false;
   renderBrowser();
-  void loadMetrics();
+  scheduleMetrics(0);
   const cells = loadCells();
   await loadThreads(true); // Artifacts name their conversation, so titles come first.
   const [handle] = await Promise.all([cells, loadSummary()]);
