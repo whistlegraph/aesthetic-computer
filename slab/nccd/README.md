@@ -5,6 +5,9 @@ circles, the wiki and the code in one window. The d is for donut.
 
 Download it: https://aesthetic.computer/nccd/
 
+There is a Linux version too, for Fedora: the same page has its package, and
+[linux/README.md](linux/README.md) says how to install and build it.
+
 ## What you get
 
 - **The donut.** The home page. Each chat is a token on the donut. A larger
