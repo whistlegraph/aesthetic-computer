@@ -88,3 +88,14 @@ We carry a change that we take on Forgejo into the monorepo. It is then in the
 next release.
 
 Signal is a trademark of Signal Technology Foundation.
+
+## Use NCCd from an MCP client
+
+On macOS, run `./build.sh` in this directory and open `build/NCCd.app` to receive Signal messages. Register `node /absolute/path/to/slab/nccd/mcp/server.mjs` as a local stdio server named `nccd-mcp`. Set `NCCD_APP` if you move the rebuilt bundle.
+
+Ask for **new** to get a briefing across your Signal circles and recently updated NCC Forgejo repositories. The default window is 24 hours. The client can request up to 30 days. Each circle includes a count and up to five recent excerpts. The client uses those excerpts to summarize the conversation. Use **transcript** with an exact circle name from **status** for more context. These tools read the messages NCCd has received or imported on this Mac. Copies returned to an MCP client follow that client's history and retention settings.
+
+- **auth signal** opens the linked-device flow in NCCd. Scan the QR with your phone.
+- **auth authentik** opens the club sign-in in NCCd. **wiki_search** uses the resulting wiki session.
+- **auth forgejo** starts browser authorization when `NCCD_FORGE_CLIENT_ID` is set to a registered public Forgejo OAuth client. Register its redirect URI as `http://127.0.0.1:48639/callback`. The MCP process keeps the resulting access token in memory until expiry or exit. A seat can also supply `NCCD_FORGE_TOKEN` or set `NCCD_FORGE_CREDENTIAL` to a GPG-encrypted JSON file containing `host` and `token` for the NCC forge. Provide credentials through the local environment.
+- **forge_repos**, **forge_readme**, **forge_issues** and **forge_set_star** search repositories, read README.md, inspect issues and pull requests, and manage stars on your own account. The wiki and Forgejo authorize access separately.

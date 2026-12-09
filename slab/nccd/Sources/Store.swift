@@ -45,20 +45,23 @@ enum Vault {
 
     // nil when the Keychain does not give the key. The app then keeps what
     // arrives in memory and writes nothing.
-    static let key: SymmetricKey? = {
+    static let key = loadKey(create: true)
+    static let existingKey = loadKey(create: false)
+
+    private static func loadKey(create: Bool) -> SymmetricKey? {
         let q: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "key"]
         var read = q
         read[kSecReturnData] = true
         var out: CFTypeRef?
         let status = SecItemCopyMatching(read as CFDictionary, &out)
         if status == errSecSuccess, let d = out as? Data, d.count == 32 { return SymmetricKey(data: d) }
-        guard status == errSecItemNotFound else { return nil }   // refused, or locked: never make a second key
+        guard create, status == errSecItemNotFound else { return nil }   // refused, or locked: never make a second key
         let fresh = SymmetricKey(size: .bits256)
         var add = q
         add[kSecValueData] = fresh.withUnsafeBytes { Data($0) }
         add[kSecAttrLabel] = "NCCd chat log key"
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess ? fresh : nil
-    }()
+    }
 
     // The circle's id is bound into the seal, so a line cannot be moved to another log.
     static func seal(_ plain: Data, for groupId: String) -> String? {
@@ -67,8 +70,8 @@ enum Vault {
         return mark + all.base64EncodedString()
     }
 
-    static func open(_ line: Substring, for groupId: String) -> Data? {
-        guard let key, line.hasPrefix(mark), let all = Data(base64Encoded: String(line.dropFirst(mark.count))),
+    static func open(_ line: Substring, for groupId: String, readOnly: Bool = false) -> Data? {
+        guard let key = readOnly ? existingKey : key, line.hasPrefix(mark), let all = Data(base64Encoded: String(line.dropFirst(mark.count))),
               let box = try? AES.GCM.SealedBox(combined: all) else { return nil }
         return try? AES.GCM.open(box, using: key, authenticating: Data(groupId.utf8))
     }
@@ -88,17 +91,22 @@ final class CircleLog {
     private var closed: [String] = []   // lines this key does not open; they are kept as they are
     private let file: URL
 
-    init(groupId: String) {
+    private(set) var readFailed = false
+    var hasUnreadableRecords: Bool { readFailed || !closed.isEmpty }
+
+    init(groupId: String, readOnly: Bool = false) {
         self.groupId = groupId
         let h = SHA256.hash(data: Data(groupId.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         file = Paths.log.appendingPathComponent(h + ".jsonl")
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return }
+        let text: String
+        do { text = try String(contentsOf: file, encoding: .utf8) }
+        catch { readFailed = (error as NSError).code != NSFileReadNoSuchFileError; return }
         let dec = JSONDecoder()
         var plain = false   // a log from before the seal
         for line in text.split(separator: "\n") {
             let data: Data?
             if line.hasPrefix("{") { data = Data(line.utf8); plain = true }
-            else { data = Vault.open(line, for: groupId) }
+            else { data = Vault.open(line, for: groupId, readOnly: readOnly) }
             guard let data, let m = try? dec.decode(Msg.self, from: data) else {
                 if !line.hasPrefix("{") { closed.append(String(line)) }
                 continue
@@ -106,7 +114,7 @@ final class CircleLog {
             if fold(m) { records.append(m) }
         }
         msgs.sort { $0.ts < $1.ts }
-        if !prune(), plain { rewrite() }
+        if !readOnly, !prune(), plain { rewrite() }
     }
 
     // Returns false when the record was already in the log.

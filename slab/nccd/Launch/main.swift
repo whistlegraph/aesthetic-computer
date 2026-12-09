@@ -1,2 +1,7 @@
-// main.swift — the release executable's one line: run the app (Sources/App.swift).
-nccdRun()
+import Foundation
+
+if CommandLine.arguments.dropFirst().first == "--mcp-read" {
+    nccdMCPRead(Array(CommandLine.arguments.dropFirst(2)))
+} else {
+    nccdRun()
+}
