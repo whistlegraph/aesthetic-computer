@@ -69,8 +69,9 @@ final class AppNetworkMonitor: ObservableObject {
 // periodically afterwards via webkit.messageHandlers.iOSApp. If we don't
 // hear from it for STALL_TIMEOUT seconds while a navigation is in flight,
 // the page is brought back in a fresh instance. Why it is being brought back
-// is kept in `trouble`: the log says it in words, and the picture wears until
-// the page is back (the recovery wear, below ContentView).
+// is kept in `trouble`: the log says it in words, and until the page is back
+// the Mac says it in AC's letters (the trouble line) and the iOS picture wears
+// (the recovery wear), both below ContentView.
 //
 // Bumping `reloadTrigger` causes WebView.updateUIView to issue a fresh load
 // (with a per-launch _iosbust query param). `forceLiveTrigger` asks the
@@ -114,7 +115,7 @@ final class BootStatus: ObservableObject {
         stopLiveWatch()
         lastHeartbeatAt = Date()
         let timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
-            guard let self, self.isReady, self.appActive, Self.windowSeen() else {
+            guard let self, self.isReady, self.appActive, self.windowSeen() else {
                 self?.lastHeartbeatAt = Date() // Silence while unseen does not count.
                 return
             }
@@ -132,17 +133,27 @@ final class BootStatus: ObservableObject {
         liveWatch = nil
     }
 
-    /// The app's front window is on screen and not covered.
-    private static func windowSeen() -> Bool {
+    #if os(macOS)
+    /// The window this page is in (set from its pulses). Each window has its
+    /// own BootStatus, so each is judged by its own window, not the front one.
+    weak var window: NSWindow?
+    #endif
+
+    /// This page's window is on screen and not wholly covered. It used to ask
+    /// about the app's key window, so with several windows open one behind
+    /// the others, its page throttled quiet by WebKit, was judged while the
+    /// front one could be seen and loaded again as "the page stopped
+    /// answering" (2026-12-09).
+    private func windowSeen() -> Bool {
         #if os(macOS)
-        guard NSApp.isActive, let window = NSApp.keyWindow ?? NSApp.mainWindow else { return false }
+        guard NSApp.isActive, let window, window.isVisible, !window.isMiniaturized else { return false }
         return window.occlusionState.contains(.visible)
         #else
         return true
         #endif
     }
 
-    /// Why the page is being brought back, for the log and the wear. Nil on a
+    /// Why the page is being brought back, for the log and the screen. Nil on a
     /// normal launch and on a reload somebody asked for.
     struct Trouble: Equatable {
         var reason: String
@@ -170,6 +181,19 @@ final class BootStatus: ObservableObject {
     }
     @Published var trouble: Trouble? = nil
     static let offline = "offline"
+    /// Points to one of the page's pixels, as last measured: the trouble line
+    /// is drawn on the grid the page was drawn on. Measured on every pulse
+    /// (a hung page can't be asked), kept across launches; Mac's default
+    /// density until then.
+    var pagePixel: CGFloat = {
+        let kept = UserDefaults.standard.double(forKey: "acPagePixel")
+        return kept > 0 ? CGFloat(kept) : 1.5
+    }() {
+        didSet { if pagePixel != oldValue { UserDefaults.standard.set(Double(pagePixel), forKey: "acPagePixel") } }
+    }
+    /// The page's buffer against its box on screen. The main canvas is the
+    /// one bios marks `data-ac-visit-canvas`.
+    static let pagePixelProbe = "(() => { const c = document.querySelector('canvas[data-ac-visit-canvas]'); const w = c?.getBoundingClientRect().width; return c?.width && w ? w / c.width : 0 })()"
     /// The last recovery, wherever it was started from: at most one every 20 s.
     private(set) var lastRecoveryAt = Date.distantPast
     private var retry: DispatchWorkItem?
@@ -257,6 +281,11 @@ final class BootStatus: ObservableObject {
         }
         let timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
             guard let self = self, self.watchdogActive else { return }
+            #if os(macOS)
+            // A load in a window known to be out of sight is throttled like
+            // any hidden page: its silence counts from when it can be seen.
+            if self.window != nil, !self.windowSeen() { self.lastHeartbeatAt = Date(); return }
+            #endif
             let elapsed = Date().timeIntervalSince(self.lastHeartbeatAt)
             if elapsed > self.stallTimeout {
                 DispatchQueue.main.async {
@@ -542,6 +571,19 @@ final class BootStatus: ObservableObject {
     }
     #endif
 
+    /// How big the page's pixels are, while it can still say: the trouble
+    /// line is set on the same grid if the page stops answering (Mac only).
+    private func measurePagePixel(_ message: WKScriptMessage) {
+        #if os(macOS)
+        guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == "https",
+              message.frameInfo.securityOrigin.host == "aesthetic.computer" else { return }
+        message.webView?.evaluateJavaScript(BootStatus.pagePixelProbe) { [weak self] value, _ in
+            guard let pixel = value as? Double, pixel >= 0.5, pixel <= 16 else { return }
+            self?.bootStatus?.pagePixel = CGFloat(pixel)
+        }
+        #endif
+    }
+
     #if os(iOS)
     // MARK: pull-to-refresh
     @objc func handleRefresh(_ sender: UIRefreshControl) {
@@ -627,10 +669,13 @@ final class BootStatus: ObservableObject {
         case "boot:heartbeat":
             #if os(macOS)
             LaunchTrace.mark("firstHeartbeat")
+            if let window = message.webView?.window { bootStatus?.window = window }
             #endif
             bootStatus?.heartbeat()
+            measurePagePixel(message)
         case "boot:ready":
             bootStatus?.heartbeat(ready: true)
+            measurePagePixel(message)
             if message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == "https",
                message.frameInfo.securityOrigin.host == "aesthetic.computer" {
                 navigation.booted()
@@ -997,23 +1042,15 @@ struct ContentView: View {
                         .allowsHitTesting(false)
                 }
 
-                // The offline page says its own piece; the wear is for the rest.
+                // The offline page says its own piece; this is for the rest.
+                // On Mac the picture stays as it was and the line says why
+                // (2026-12-09, @jeffrey: the bands read as "weird glitches").
                 if let trouble = bootStatus.trouble, monitor.isOnline != false {
+                    #if os(macOS)
+                    TroubleLine(trouble: trouble, pixel: bootStatus.pagePixel)
+                    #else
                     RecoveryWear(trouble: trouble)
-                        #if os(macOS)
-                        .overlay(alignment: .bottomLeading) {
-                            TimelineView(.periodic(from: .now, by: 1)) { tick in
-                                if trouble.shows(at: tick.date) {
-                                    Text(trouble.line(at: tick.date))
-                                        .font(.callout)
-                                        .padding(8)
-                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                                        .padding(8)
-                                }
-                            }
-                            .allowsHitTesting(false)
-                        }
-                        #endif
+                    #endif
                 }
             }
             .background(backdrop)
@@ -1072,9 +1109,10 @@ struct ContentView: View {
                 }
             }
             // A stalled boot or a failed load recovers on its own, quietly, in
-            // a fresh instance — no overlay (retired 2026-11-11) and no words
-            // (the line, retired 2026-11-29): the picture wears until it is
-            // back; at most every 20 s so a server that's down isn't hammered.
+            // a fresh instance — no overlay (retired 2026-11-11): on Mac the
+            // trouble line says why in AC's letters, top left, and on iOS the
+            // picture wears until it is back; at most every 20 s so a server
+            // that's down isn't hammered.
             .onChange(of: bootStatus.stalled) { stalled in
                 if stalled { recover("the page stopped answering") }
             }
@@ -1136,14 +1174,14 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Recovery wear
+// MARK: - Recovery wear (iOS)
 //
 // While the page is being brought back, or could not be, what is left of its
 // picture wears: bands of it turn to their negatives, more of them the longer
-// it takes, and they are gone the moment the page says `boot:ready`. On Mac the status also names the cause and retry time.
-// Recovery takes no clicks or
-// keys. The page does the same to itself when its picture goes quiet
-// (lib/decay.mjs). A recovery over in 1.5 s shows nothing.
+// it takes, and they are gone the moment the page says `boot:ready`. The Mac
+// says the reason in AC's letters instead (the trouble line, below). Recovery
+// takes no clicks or keys. The page does the same to itself when its picture
+// goes quiet (lib/decay.mjs). A recovery over in 1.5 s shows nothing.
 struct RecoveryWear: View {
     let trouble: BootStatus.Trouble
     private static let inks: [Color] = [.white, .white, .red, .green, .blue, .cyan, .yellow]
@@ -1169,6 +1207,102 @@ struct RecoveryWear: View {
         .allowsHitTesting(false)
     }
 }
+
+#if os(macOS)
+// MARK: - Trouble line
+//
+// While the page is being brought back, or could not be, the reason is said
+// in the page's own terms: AC's font_1, in the top left under the corner
+// label (SCREEN.md), on the grid of pixels the page was drawn at, with the
+// one-pixel shadow rax's line has when it is down or just updated. It used to
+// be a rounded chip of system type in the bottom left (2026-12-09, @jeffrey:
+// "i dont like this display ... id prefer it shows up in pixel font in top
+// left like how when rax reloads it shows like in-game").
+struct TroubleLine: View {
+    let trouble: BootStatus.Trouble
+    /// Points to one of the page's pixels (BootStatus.pagePixel).
+    let pixel: CGFloat
+    @Environment(\.displayScale) private var displayScale
+    private static let ink = Color(.sRGB, red: 0xff / 255, green: 0xdf / 255, blue: 0x78 / 255)
+    private static let failedInk = Color(.sRGB, red: 0xff / 255, green: 0x6b / 255, blue: 0x5e / 255)
+    private static let shadow = Color(.sRGB, red: 0x18 / 255, green: 0x18 / 255, blue: 0x18 / 255)
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { tick in
+            Canvas { context, size in
+                guard trouble.shows(at: tick.date) else { return }
+                // Whole device pixels to a page pixel, so every letter is crisp.
+                let unit = max(1, (pixel * displayScale).rounded()) / displayScale
+                let columns = max(8, Int(size.width / unit) - 12) / 6
+                var ink = Path(), shade = Path()
+                for (row, line) in ACPixelFont.wrap(trouble.line(at: tick.date), columns: columns).enumerated() {
+                    for (column, letter) in line.enumerated() {
+                        let left = 6 + column * 6, top = 18 + row * 11
+                        for (y, bits) in ACPixelFont.rows(letter).enumerated() where bits != 0 {
+                            for x in 0..<6 where bits & (1 << x) != 0 {
+                                let dot = CGRect(x: CGFloat(left + x) * unit, y: CGFloat(top + y) * unit,
+                                                 width: unit, height: unit)
+                                ink.addRect(dot)
+                                shade.addRect(dot.offsetBy(dx: unit, dy: unit))
+                            }
+                        }
+                    }
+                }
+                context.fill(shade, with: .color(Self.shadow))
+                context.fill(ink, with: .color(trouble.failed ? Self.failedInk : Self.ink))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement()
+        .accessibilityLabel(trouble.line(at: Date()))
+    }
+}
+
+// AC's font_1 as bitmaps: lib/pixel-font-data.mjs (made from the font_1
+// drawings by kidlisp/tools/build-pixel-font.mjs), ASCII 32 to 126, ten rows a
+// letter, two hex digits a row, bit 0 the left of its six columns.
+enum ACPixelFont {
+    private static let hex = """
+        00000000000000000000000404040404000400000a0a0a0000000000000000000a1f0a0a1f0a000000041e050e140f040000000022150a142a110000000609090629112e000004040400000000000000
+        0804020202020204080002040808080808040200000004150e1504000000000004041f040400000000000000000000040200000000001f00000000000000000000000004000010100808040402020100
+        000e11111511110e0000000406040404040e0000000e11100c02011f0000000e11100c10110e000000080c0a091f08080000001f01010f10110e0000000c02010f11110e0000001f1008080404020000
+        000e11110e11110e0000000e11111e100806000000000004000004000000000000040000040200000000100c030c100000000000001f001f0000000000000106180601000000000e1110080400040000
+        001e212d2d3d013e00000004040a0e0a11110000000f11110f11110f0000000e11010101110e000000070911111109070000001f01010f01011f0000001f01010f0101010000000e11011911111e0000
+        001111111f1111110000000e04040404040e0000001c10101010100f000000110905030509110000000101010101011f00000011111b1b151511000000111313151919110000000e11111111110e0000
+        000f11110f0101010000000e11111111191e0000000f11110f1111110000000e11010e10110e0000001f0404040404040000001111111111110e00000011110a0a0a04040000001115150e0a0a0a0000
+        0011110a040a11110000001111110e0404040000001f10080402011f00000e020202020202020e00010102020404080810000e080808080808080e0000040a1100000000000000000000000000003f00
+        000000000000000000000000000e101e111e00000101010f1111110f00000000001e0101011e00001010101e1111111e00000000000e111f011e00001c02020f0202020200000000000e1111111e100e
+        0101010f111111110000000400060404040400000008000c080808080807020202120a060a120000060404040404040400000000000b1515151500000000000f1111111100000000000e1111110e0000
+        0000000f1111110f01010000001e1111111e10100000000d1301010100000000001e010e100f00000002020e0202021c0000000000111111111e000000000011110a0a0400000000001115150a0a0000
+        000000110a040a110000000000111111111e100e0000001f0804021f000008040404020404040800040404040404040404000204040408040404020000000000261900000000
+        """
+    private static let table: [[UInt8]] = {
+        let digits = Array(hex.filter(\.isHexDigit))
+        return stride(from: 0, to: digits.count, by: 20).map { start in
+            (0..<10).map { UInt8(String(digits[start + $0 * 2...start + $0 * 2 + 1]), radix: 16) ?? 0 }
+        }
+    }()
+    /// The middle dot the reasons use between their parts (not ASCII).
+    private static let middleDot: [UInt8] = [0, 0, 0, 0, 0, 4, 0, 0, 0, 0]
+
+    static func rows(_ letter: Character) -> [UInt8] {
+        if letter == "·" { return middleDot }
+        guard let code = letter.asciiValue, code >= 32, code < 127 else { return table[Int(UInt8(ascii: "?")) - 32] }
+        return table[Int(code) - 32]
+    }
+
+    /// Words onto lines of at most `columns` letters.
+    static func wrap(_ text: String, columns: Int) -> [String] {
+        var lines: [String] = [], line = ""
+        for word in text.split(separator: " ", omittingEmptySubsequences: false) {
+            if !line.isEmpty, line.count + 1 + word.count > columns { lines.append(line); line = "" }
+            line += line.isEmpty ? String(word) : " " + word
+        }
+        if !line.isEmpty { lines.append(line) }
+        return lines
+    }
+}
+#endif
 
 struct ContentView_Previews: PreviewProvider {
     static var previews: some View {
