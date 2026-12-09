@@ -50,6 +50,7 @@ p { margin: 0; }
   box-shadow: 4px 4px 0 var(--d-under); }
 .download:active { transform: translate(3px, 3px); box-shadow: 3px 3px 0 var(--d-under); }
 .facts { margin-top: 9px; color: var(--faint); font-size: 11px; }
+.facts.linux { margin-top: 3px; } .facts.linux a { color: inherit; } .facts code { font: inherit; }
 
 h2 { margin: 16px 0 0; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
 ol { list-style: none; margin: 6px 0 0; padding: 0; counter-reset: step; }
@@ -92,11 +93,12 @@ footer { margin-top: 14px; color: var(--faint); font-size: 11px; }
 <g clip-path="url(#word)"><rect class="shine" x="-90" y="-10" width="80" height="95" fill="url(#shine)"/></g></svg>
 </div>
 
-<p class="lede">NCCd is a Mac app for the NELA Computer Club. It shows the club's Signal chats
+<p class="lede">NCCd is a Mac and Linux app for the NELA Computer Club. It shows the club's Signal chats
 and circles and the club wiki in one window. The d is for donut.</p>
 
 <a class="download" id="dl" href="https://aesthetic.computer/api/download?app=nccd&amp;file=NCCd-0.3.22.dmg" download>Download NCCd <span id="ver">0.3.22</span> ↓</a>
 <p class="facts">beta · macOS 13 or later · Apple silicon and Intel · <span id="size">1296 KB</span></p>
+<p class="facts linux">Linux: <a id="dl-linux" href="https://aesthetic.computer/api/download?app=nccd&amp;file=nccd-0.1.0-1.fc45.x86_64.rpm">NCCd <span id="lver">0.1.0</span> for Fedora</a> · x86_64 · <span id="lsize">7.9 MB</span> · open it with Software, or <code>sudo dnf install</code> it</p>
 
 <div class="col"><h2>How it works</h2>
 <ol>
@@ -131,6 +133,7 @@ and circles and the club wiki in one window. The d is for donut.</p>
 <a href="https://aesthetic.computer">aesthetic.computer</a></p>
 <p>Signal is a trademark of Signal Technology Foundation.</p>
 <p class="sum">sha256 <span id="sum">2b04468f007a0e7687e9893656c22d2ebd78d88d9c424a7963fcbf6d21057b3e</span></p>
+<p class="sum">Linux sha256 <span id="lsum">548624cf01966f0737d5ccaec7ff9d4b50b3aca1446e9a2bdc0445b8e1ad2c82</span></p>
 </footer>
 
 </main>
@@ -146,6 +149,21 @@ fetch("https://assets.aesthetic.computer/nccd/latest.json", { cache: "no-store" 
     document.getElementById("sum").textContent = m.dmgSha256;
     if (m.dmgBytes > 0) document.getElementById("size").textContent = Math.round(m.dmgBytes / 1024) + " KB";
     document.getElementById("foot").textContent = m.version;
+  })
+  .catch(() => {});
+// Linux has a manifest of its own.
+fetch("https://assets.aesthetic.computer/nccd/linux/latest.json", { cache: "no-store" })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((m) => {
+    const prefix = "https://assets.aesthetic.computer/nccd/linux/";
+    if (!m || !/^\d+(\.\d+){1,2}$/.test(m.version) || !/^[0-9a-f]{64}$/.test(m.sha256 || "")) return;
+    if (typeof m.rpm !== "string" || !m.rpm.startsWith(prefix)) return;
+    const file = m.rpm.slice(prefix.length);
+    if (!/^nccd-[\w.]+\.rpm$/.test(file)) return;
+    document.getElementById("dl-linux").href = "https://aesthetic.computer/api/download?app=nccd&file=" + file;
+    document.getElementById("lver").textContent = m.version;
+    document.getElementById("lsum").textContent = m.sha256;
+    if (m.bytes > 0) document.getElementById("lsize").textContent = (m.bytes / 1048576).toFixed(1) + " MB";
   })
   .catch(() => {});
 </script>

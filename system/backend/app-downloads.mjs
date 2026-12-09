@@ -2,6 +2,7 @@
 const releases = [
   ['slab', /^Slab-(\d+(?:\.\d+){1,2})\.dmg$/, 'https://assets.aesthetic.computer/slab/'],
   ['nccd', /^NCCd-(\d+(?:\.\d+){1,2})\.dmg$/, 'https://assets.aesthetic.computer/nccd/'],
+  ['nccd', /^nccd-(\d+(?:\.\d+){1,2})-\d+\.fc\d+\.x86_64\.rpm$/, 'https://assets.aesthetic.computer/nccd/linux/'],
   ['aesel', /^aesel-(\d+(?:\.\d+){1,2})-arm64\.dmg$/, 'https://releases.aesthetic.computer/aesel/mac/'],
   ['aesel', /^aesel-(\d+(?:\.\d+){1,2})-windows-x64-setup\.exe$/, 'https://releases.aesthetic.computer/aesel/windows/'],
 ];
