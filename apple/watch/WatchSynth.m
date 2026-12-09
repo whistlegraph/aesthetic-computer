@@ -4,17 +4,22 @@
 #import <math.h>
 
 enum { voices = 6, commands = 64, readings = 64, tableSize = 2048 };
-typedef struct { int note; bool held; double touch; } Command;
+// Key 0 is the solo line (songs, taps): its notes cut every voice. Any other
+// key is one notepat pad, so pads ring together and each lifts on its own.
+// A held voice sustains until its key lifts; a song voice is a triangle. A
+// glide note bends its key's held voice to the new pitch instead of striking.
+typedef struct { int note, key; bool held, song, glide; double touch; } Command;
 typedef struct {
-    float phase, step, level, coefficient;
+    float phase, step, target, level, coefficient;
     unsigned age;
-    bool attack, song, released;
+    int key;
+    bool attack, held, song, released;
 } Voice;
 typedef struct {
     Command queue[commands];
     _Atomic unsigned write, read;
     Voice voice[voices];
-    float pitch[128], sine[tableSize], attackStep, pluck, decay, release, crossfade;
+    float pitch[128], sine[tableSize], attackStep, pluck, decay, release, crossfade, glide;
     unsigned minGate;
     float *room[3];
     unsigned delay[3], position[3];
@@ -30,20 +35,16 @@ static void enqueue(Synth *s, Command command) {
 }
 
 static void apply(Synth *s, Command command) {
-    Voice *quietest = &s->voice[0];
-    for (int i = 0; i < voices; i++) {
-        Voice *v = &s->voice[i];
-        if (command.note < 0) {
-            if (v->song && !v->released) v->released = true;
-        } else {
-            v->released = true;
-            v->coefficient = s->crossfade;
+    if (command.note < 0) {
+        for (int i = 0; i < voices; i++) {
+            Voice *v = &s->voice[i];
+            if (v->held && v->key == command.key && !v->released) {
+                v->released = true;
+                v->coefficient = s->release;
+            }
         }
-        if (v->level < quietest->level) quietest = v;
+        return;
     }
-    if (command.note < 0) return;
-    *quietest = (Voice){ .step = s->pitch[command.note], .attack = true,
-                         .song = command.held, .coefficient = s->release };
     if (command.touch > 0) {
         double seconds = mach_absolute_time() * s->secondsPerTick - command.touch;
         if (seconds >= 0 && seconds < 2) {
@@ -52,6 +53,30 @@ static void apply(Synth *s, Command command) {
             atomic_store(&s->timingCount, n + 1);
         }
     }
+    if (command.glide) {
+        for (int i = 0; i < voices; i++) {
+            Voice *v = &s->voice[i];
+            if (v->held && v->key == command.key && !v->released) {
+                v->target = s->pitch[command.note];
+                return;
+            }
+        }
+    }
+    // Take an idle voice first, then the quietest; never one still attacking.
+    Voice *taken = &s->voice[0];
+    float takenRank = INFINITY;
+    for (int i = 0; i < voices; i++) {
+        Voice *v = &s->voice[i];
+        if (command.key == 0 || v->key == command.key) {
+            v->released = true;
+            v->coefficient = s->crossfade;
+        }
+        float rank = v->attack ? 3 : v->level == 0 ? 0 : v->level + (v->released ? 0 : 1);
+        if (rank < takenRank) { taken = v; takenRank = rank; }
+    }
+    float step = s->pitch[command.note];
+    *taken = (Voice){ .step = step, .target = step, .attack = true, .key = command.key,
+                      .held = command.held, .song = command.song, .coefficient = s->release };
 }
 
 static void render(Synth *s, float *out, unsigned frames) {
@@ -71,13 +96,14 @@ static void render(Synth *s, float *out, unsigned frames) {
             } else if (v->attack) {
                 v->level = fminf(1, v->level + s->attackStep);
                 v->attack = v->level < 1;
-            } else if (v->song) {
+            } else if (v->held) {
                 v->level = 0.68f + (v->level - 0.68f) * s->decay;
             } else { v->level *= s->pluck; }
             if (v->level < 0.0001f) { v->level = 0; continue; }
             float wave = v->song ? 1 - 4 * fabsf(v->phase - 0.5f)
                                  : s->sine[(unsigned)(v->phase * (float)tableSize) % tableSize];
             float sample = 0.34f * wave * v->level;
+            v->step += (v->target - v->step) * s->glide;
             v->phase += v->step;
             v->phase -= floorf(v->phase);
             dry += sample;
@@ -92,7 +118,9 @@ static void render(Synth *s, float *out, unsigned frames) {
             s->position[j] = p + 1 == s->delay[j] ? 0 : p + 1;
             wet += echo;
         }
-        out[i] = fmaxf(-1, fminf(1, dry + wet * 0.046f));
+        // The watch speaker is tiny: drive the mix hard into a soft clip, so one
+        // pad peaks near full scale and chords round off instead of cracking.
+        out[i] = tanhf(4 * (dry + wet * 0.046f));
     }
 }
 
@@ -114,6 +142,7 @@ static void render(Synth *s, float *out, unsigned frames) {
     s->pluck = exp(-1 / (rate * 0.075));
     s->release = exp(-1 / (rate * 0.017));
     s->crossfade = exp(-1 / (rate * 0.002));
+    s->glide = 1 - exp(-1 / (rate * 0.03));  // ~0.1 s to land, as notepat's slide
     const double roomTimes[] = {0.019, 0.0297, 0.0411};
     for (int j = 0; j < 3; j++) {
         s->delay[j] = (unsigned)(rate * roomTimes[j]);
@@ -130,9 +159,19 @@ static void render(Synth *s, float *out, unsigned frames) {
 }
 - (void)dealloc { for (int j = 0; j < 3; j++) free(_state.room[j]); }
 - (void)note:(NSInteger)midi held:(BOOL)held touchTime:(double)touchTime {
-    if (midi >= 0 && midi < 128) enqueue(&_state, (Command){(int)midi, held, touchTime});
+    if (midi >= 0 && midi < 128)
+        enqueue(&_state, (Command){ .note = (int)midi, .held = held, .song = held, .touch = touchTime });
 }
-- (void)lift { enqueue(&_state, (Command){.note = -1}); }
+- (void)press:(NSInteger)midi key:(NSInteger)key touchTime:(double)touchTime {
+    if (midi >= 0 && midi < 128 && key > 0)
+        enqueue(&_state, (Command){ .note = (int)midi, .key = (int)key, .held = true, .touch = touchTime });
+}
+- (void)glide:(NSInteger)midi key:(NSInteger)key touchTime:(double)touchTime {
+    if (midi >= 0 && midi < 128 && key > 0)
+        enqueue(&_state, (Command){ .note = (int)midi, .key = (int)key, .held = true, .glide = true, .touch = touchTime });
+}
+- (void)lift { enqueue(&_state, (Command){ .note = -1 }); }
+- (void)liftKey:(NSInteger)key { enqueue(&_state, (Command){ .note = -1, .key = (int)key }); }
 - (void)resetAfterStoppingEngine {
     Synth *s = &_state;
     memset(s->voice, 0, sizeof(s->voice));

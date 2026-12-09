@@ -30,6 +30,19 @@ struct NetworkClock: Codable, Identifiable, Hashable {
     }
     struct Score: Decodable { let durationSec: Double; let events: [Event] }
 
+    @MainActor private static var renders: [String: (Data, Score)] = [:]
+
+    /// Synthesis takes a beat on the watch, so each clock renders once per launch
+    /// and paging back to it, or waking the screen, starts at once.
+    @MainActor func rendered() async throws -> (Data, Score) {
+        if let hit = Self.renders[source] { return hit }
+        let job = Task.detached(priority: .userInitiated) { try audio() }
+        let result = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+        if Self.renders.count >= 4 { Self.renders.removeAll() }
+        Self.renders[source] = result
+        return result
+    }
+
     func audio() throws -> (Data, Score) {
         let score = try JSONDecoder().decode(Score.self, from: readScore("watchClock", source))
         let rate = 22050
@@ -67,7 +80,7 @@ struct NetworkClock: Codable, Identifiable, Hashable {
             }
         }
         let peak = samples.reduce(Float(1)) { max($0, abs($1)) }
-        let pcm = samples.map { Int16($0 * (24000 / peak)).littleEndian }
+        let pcm = samples.map { Int16($0 * (32000 / peak)).littleEndian }
         var wav = Data()
         func tag(_ text: String) { wav.append(contentsOf: text.utf8) }
         func number<T: FixedWidthInteger>(_ value: T) {
@@ -139,7 +152,10 @@ private struct ClockRoll {
 struct ClockSurface: View {
     let clock: NetworkClock?
     let feedStatus: String
-    let active: Bool
+    /// Screen fully on: draw motion.
+    let awake: Bool
+    /// Still the app on the wrist, even dimmed: keep the loop going.
+    let frontmost: Bool
     @State private var playing = true
     @State private var roll: ClockRoll?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -151,14 +167,14 @@ struct ClockSurface: View {
             let width = geometry.size.width
             ZStack {
                 ACDial.promptPurple
-                if let roll, let player, active && playing {
+                if let roll, let player, awake && playing {
                     TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1.0 / 30)) { _ in
                         Canvas { context, size in roll.draw(context, size, position: player.currentTime) }
                     }
                     .opacity(0.43)
                     .accessibilityHidden(true)
                 }
-                TimelineView(.periodic(from: .now, by: active && !reduceMotion ? 1 : 60)) { tick in
+                TimelineView(.periodic(from: .now, by: awake && !reduceMotion ? 1 : 60)) { tick in
                     VStack(spacing: 3) {
                         Canvas { ctx, size in
                             let center = CGPoint(x: size.width / 2, y: size.height / 2)
@@ -182,7 +198,7 @@ struct ClockSurface: View {
                             let minute = Double(t.minute ?? 0) + Double(t.second ?? 0) / 60
                             stroke((Double((t.hour ?? 0)%12) + minute/60)/12, -0.1, 0.52, .white, 5)
                             stroke(minute/60, -0.12, 0.77, .pink, 3)
-                            if active && !reduceMotion && tick.cadence <= .seconds {
+                            if awake && !reduceMotion && tick.cadence <= .seconds {
                                 stroke(Double(t.second ?? 0)/60, -0.16, 0.9, .cyan, 1)
                             }
                         }
@@ -207,35 +223,44 @@ struct ClockSurface: View {
             .accessibilityAction(named: playing ? "Pause clock" : "Play clock") { playing.toggle() }
         }
         .ignoresSafeArea()
-        .onDisappear { playing = false; player?.stop() }
-        .task(id: playing && active) {
-            player?.stop()
-            player = nil
-            guard playing && active, let clock else {
-                if status == "Loading…" { status = "" }
-                return
-            }
+        .onDisappear { player?.stop() }
+        .task(id: clock?.code) {
+            guard let clock else { return }
             status = "Loading…"
             do {
-                let job = Task.detached(priority: .userInitiated) { try clock.audio() }
-                let (data, score) = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
-                try Task.checkCancellation()
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.ambient)
-                try session.setActive(true)
+                let (data, score) = try await clock.rendered()
                 let sound = try AVAudioPlayer(data: data)
                 sound.numberOfLoops = -1
                 sound.prepareToPlay()
-                sound.currentTime = Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: sound.duration)
-                guard sound.play() else { throw NSError(domain: "ACClock", code: 2, userInfo: [NSLocalizedDescriptionKey: "Audio playback could not start."]) }
                 roll = ClockRoll(score)
                 player = sound
                 status = ""
+                transport()
             } catch {
                 guard !Task.isCancelled else { return }
                 status = error.localizedDescription
                 playing = false
             }
+        }
+        .onChange(of: playing && frontmost) { transport() }
+        .onChange(of: awake) { transport() }
+    }
+
+    // AC clocks run on UTC, so every device lands on the same beat. If watchOS
+    // silenced the loop while the wrist was down, waking rejoins the beat.
+    private func transport() {
+        guard let player else { return }
+        guard playing && frontmost else { player.pause(); return }
+        guard !player.isPlaying else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.ambient)
+            try session.setActive(true)
+            player.currentTime = Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: player.duration)
+            guard player.play() else { throw NSError(domain: "ACClock", code: 2, userInfo: [NSLocalizedDescriptionKey: "Audio playback could not start."]) }
+        } catch {
+            status = error.localizedDescription
+            playing = false
         }
     }
 }
