@@ -44,6 +44,12 @@ td{font-size:14px}
 .changes li:first-child{border-top:0}.changes li.note{display:block}
 .changes time,.changes .hash{font-size:13px;color:var(--muted)}
 .changes .hash{font-family:ui-monospace,Menlo,monospace}
+.examples>p{margin:8px 12px}
+.picks{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.picks button[aria-pressed=true]{background:var(--ribbon);border-style:inset}
+.picks a{margin-left:auto;font-size:14px}
+#example{display:block;width:100%;aspect-ratio:16/9;max-height:440px;border:0;border-block:1px solid var(--edge);background:#000}
+#example-note{color:var(--muted);font-size:13px}
 .zone th[colspan]{background:var(--shade);font-size:13px}
 .prose{max-width:46em}
 .prose h3{font-size:15px;margin:14px 0 4px}
@@ -85,13 +91,20 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <div class="wide t-pink"><table class="makes">
 <thead><tr><th>medium</th><th>MIME</th><th>format</th><th>lands on</th></tr></thead>
 <tbody>
-<tr><th>piece</th><td class="nw"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code> <code class="mime ty-text" style="--c:#a1306f"><b>text</b><s>/</s><wbr><i>x-</i><u>lisp</u></code> <code class="mime ty-text" style="--c:#27308f"><b>text</b><s>/</s><wbr><i>x-</i><u>lua</u></code></td><td>ES module on the AC Disk API, KidLisp, p5.js (global mode) or L5 Lua. Source ≤ 100,000 chars; hot-reloads on save.</td><td><a href="https://aesthetic.computer">aesthetic.computer/@you</a></td></tr>
+<tr><th>piece</th><td class="nw"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code> <code class="mime ty-text" style="--c:#a1306f"><b>text</b><s>/</s><wbr><i>x-</i><u>lisp</u></code> <code class="mime ty-text" style="--c:#27308f"><b>text</b><s>/</s><wbr><i>x-</i><u>lua</u></code></td><td>ES module on the AC Disk API, KidLisp, p5.js (global mode), libprocessing (<code>.lp</code>, drawn with WebGPU) or L5 Lua. Source ≤ 100,000 chars; hot-reloads on save.</td><td><a href="https://aesthetic.computer">aesthetic.computer/@you</a></td></tr>
 <tr><th>picture</th><td class="nw"><code class="mime ty-image" style="--c:#d6337f"><b>image</b><s>/</s><wbr><u>png</u></code> <code class="mime ty-image" style="--c:#c8571b"><b>image</b><s>/</s><wbr><u>jpeg</u></code> <code class="mime ty-image" style="--c:#1f8a80"><b>image</b><s>/</s><wbr><u>webp</u></code></td><td>512 × 512 RGBA layer stack (<code>picture.json</code>) → <code>composite.png</code>. Imports 8-bit PNG ≤ 2048². Generation via gpt-image-2 or fal Flux.</td><td><a href="https://mime.ac">mime.ac</a></td></tr>
 <tr><th>sound</th><td class="nw"><code class="mime ty-audio" style="--c:#6b46c1"><b>audio</b><s>/</s><wbr><u>wav</u></code> <code class="mime ty-audio" style="--c:#b0329b"><b>audio</b><s>/</s><wbr><u>mpeg</u></code> <code class="mime ty-audio" style="--c:#2f6f9f"><b>audio</b><s>/</s><wbr><u>ogg</u></code></td><td><code>score.json</code> → mono 16-bit PCM WAV, 24 kHz. ≤ 30 s, ≤ 128 notes, MIDI 24–96, 30–300 bpm.</td><td><a href="https://mime.ac">mime.ac</a></td></tr>
 <tr><th>paper</th><td class="nw"><code class="mime ty-application" style="--c:#b3261e"><b>application</b><s>/</s><wbr><u>pdf</u></code> <code class="mime ty-text" style="--c:#555555"><b>text</b><s>/</s><wbr><u>plain</u></code></td><td>XeLaTeX + BibTeX → PDF with <code>manuscript.tex</code>, <code>references.bib</code> and style embedded as a ZIP.</td><td><a href="https://papers.aesthetic.computer">papers</a></td></tr>
 <tr><th>game</th><td class="nw"><code class="mime ty-application" style="--c:#5f7a1a"><b>application</b><s>/</s><wbr><i>x-</i><u>gameboy-rom</u></code> <code class="mime ty-application" style="--c:#27306b"><b>application</b><s>/</s><wbr><i>x-</i><u>nes-rom</u></code></td><td><code>main.c</code> → GBDK-2020 <code>.gb</code> (header + checksums validated), or one asm6-dialect 6502 file → iNES NROM <code>.nes</code>.</td><td><a href="https://mime.ac">mime.ac</a></td></tr>
 </tbody>
 </table></div>
+
+<h2 class="web-ribbon" id="examples">Examples</h2>
+<div class="web-panel examples">
+  <p class="picks" role="group" aria-label="Runtime"><button class="web-button" aria-pressed="true" data-piece="l5-hello" data-note="A gold circle breathes; hold the pointer down for a white dot.">L5 Lua</button> <button class="web-button" aria-pressed="false" data-piece="p5-bounce" data-note="Eighty balls bounce off the edges; click to send them off in new colors.">p5.js</button> <button class="web-button" aria-pressed="false" data-piece="lp-hello" data-note="Twelve circles trace a figure eight; press for a green circle. Needs WebGPU.">libprocessing</button> <a id="example-open" href="https://aesthetic.computer/l5-hello">Open piece</a></p>
+  <iframe id="example" src="https://aesthetic.computer/l5-hello?noauth" title="L5 Lua example: l5-hello" loading="lazy" allow="autoplay; fullscreen"></iframe>
+  <p class="fine" id="example-note">A gold circle breathes; hold the pointer down for a white dot.</p>
+</div>
 
 <h2 class="web-ribbon" id="brains">Brains</h2>
 <p>AC braincells by default, or your own Claude, Codex or OpenRouter key.</p>
@@ -209,7 +222,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <p>Updated October 21, 2026.</p>
 </div>
 
-<footer><a href="#changes">Changes</a> · <a href="#your-dash">Your dash</a> · <a href="#bts">Behind the scenes</a> · <a href="#support">Support</a> · <a href="#privacy">Privacy</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
+<footer><a href="#examples">Examples</a> · <a href="#changes">Changes</a> · <a href="#your-dash">Your dash</a> · <a href="#bts">Behind the scenes</a> · <a href="#support">Support</a> · <a href="#privacy">Privacy</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
 <script type="module" src="/media-slides.js"></script>
 <script>
 // aesel.app is one page. Its old addresses (/dash/, /bts/, /support, /privacy)
@@ -223,6 +236,17 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
   const settle = () => { if (part && !location.hash && !moved) document.getElementById(part).scrollIntoView(); };
   settle();
   addEventListener('load', settle);
+
+  // Examples: one AC piece in the frame at a time, so libprocessing's WebGPU
+  // runtime is only fetched once it is picked. "Open piece" keeps the plain address.
+  const picks = [...document.querySelectorAll('.picks button')];
+  for (const pick of picks) pick.onclick = () => {
+    const url = `https://aesthetic.computer/${pick.dataset.piece}`;
+    for (const other of picks) other.setAttribute('aria-pressed', String(other === pick));
+    Object.assign(document.getElementById('example'), {src: `${url}?noauth`, title: `${pick.textContent} example: ${pick.dataset.piece}`});
+    document.getElementById('example-open').href = url;
+    document.getElementById('example-note').textContent = pick.dataset.note;
+  };
 
   // Changes: the latest commits to Aesel's source, read from the deployed checkout.
   const list = document.getElementById('change-list');
