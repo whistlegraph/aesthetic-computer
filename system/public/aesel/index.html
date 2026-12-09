@@ -459,18 +459,18 @@ say ""
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ae5el tui — Make and host MIMEs easily, for free!</title>
-<meta name="description" content="Make and host MIMEs easily, for free!">
+<title>Ae5el tui — Make and host MIMEs easily, for free*!</title>
+<meta name="description" content="Make and host MIMEs easily, for free*!">
 <meta name="theme-color" content="#fcf0e9">
 <link rel="canonical" href="https://aesel.app/">
 <meta property="og:title" content="Ae5el tui">
-<meta property="og:description" content="Make and host MIMEs easily, for free!">
+<meta property="og:description" content="Make and host MIMEs easily, for free*!">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://aesel.app/">
 <meta property="og:image" content="https://aesel.app/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Aesel TUI: Make and host MIMEs easily, for free!">
+<meta property="og:image:alt" content="Aesel TUI: Make and host MIMEs easily, for free*!">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="/web1.css">
@@ -486,6 +486,7 @@ h1{font:normal 64px/1 Pixel,monospace;color:var(--rule);margin:0}
 h1 sup{font-size:.34em;line-height:0;vertical-align:.95em;margin-left:3px}
 /* masthead.json's two inks, shared with the TUI */
 .ink-purple{color:var(--rule)}.ink-pink{color:var(--accent)}
+.slogan .asterisk{color:var(--accent);text-decoration:none;padding:0 2px}.slogan .asterisk:hover{text-decoration:underline}
 .privacy dl{display:grid;grid-template-columns:7em minmax(0,1fr);gap:7px 12px;margin:8px 0}
 .privacy dt{font-weight:bold}
 .privacy dd{margin:0}
@@ -542,7 +543,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 </head>
 <body>
 <h1 aria-label="Aesel TUI" class="ink-purple">Ae5el<sup class="ink-pink">tui</sup></h1>
-<p class="slogan"><b>Make and host MIMEs easily, for free!</b></p>
+<p class="slogan"><b>Make and host MIMEs easily, for free<a class="asterisk" href="#allowance" title="What is free">*</a>!</b></p>
 
 <div class="lead">
 <section class="install">
@@ -584,6 +585,18 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 
 <h2 class="web-ribbon" id="brains">Brains</h2>
 <div class="brains"><span class="brain" role="img" aria-label="A purple brain, turning"></span><p>AC braincells by default, or your own Claude, Codex or OpenRouter key.</p></div>
+
+<h2 class="web-ribbon" id="allowance">*Allowance</h2>
+<div class="prose">
+<p>Aesel is free to install, and publishing what you make to Aesthetic<span class="dot">.</span>Computer is free. The AI runs on braincells, and every @handle gets an allowance of them each day, free. It refills at midnight UTC.</p>
+<ul>
+<li><b>Past your allowance</b>, one million braincells cost $5, from the braincell meter in Aesel or <a href="https://aesthetic.computer/braincells">aesthetic.computer/braincells</a>. Bought braincells never expire, and the allowance is always spent first.</li>
+<li><b>Your own key</b> for Claude, Codex or OpenRouter costs nothing from AC; your provider bills you.</li>
+</ul>
+</div>
+
+<h2 class="web-ribbon" id="humans">Where's the Humans?</h2>
+<p>At <a href="https://laklok.com">laklok.com</a>, Aesthetic<span class="dot">.</span>Computer's community chat. Say hi, ask anything, and talk to <a href="https://aesthetic.computer/@jeffrey">@jeffrey</a>, who makes Aesel, there.</p>
 
 <h2 class="web-ribbon" id="changes">Changes</h2>
 <div class="web-panel"><ol class="changes" id="change-list" aria-live="polite"><li class="note">Loading the latest changes…</li></ol></div>
@@ -691,7 +704,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <p class="fine">See the <a href="https://aesthetic.computer/privacy-policy.html">Aesthetic<span class="dot">.</span>Computer privacy policy</a> for the wider service. Updated October 21, 2026.</p>
 </div>
 
-<footer><a href="#examples">Examples</a> · <a href="#changes">Changes</a> · <a href="#your-dash">Your dash</a> · <a href="#bts">Behind the scenes</a> · <a href="#support">Support</a> · <a href="#privacy">Privacy</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
+<footer><a href="#examples">Examples</a> · <a href="#humans">Humans</a> · <a href="#changes">Changes</a> · <a href="#your-dash">Your dash</a> · <a href="#bts">Behind the scenes</a> · <a href="#support">Support</a> · <a href="#privacy">Privacy</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
 <script type="module" src="/media-slides.js"></script>
 <script>
 // aesel.app is one page. Its old addresses (/dash/, /bts/, /support, /privacy)

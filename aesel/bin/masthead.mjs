@@ -14,7 +14,8 @@
 //   title   the wordmark ("Ae5el")
 //   sup     the small word after it ("tui")
 //   spoken  what a screen reader says for the two ("Aesel TUI")
-//   slogan  one sentence, with its own punctuation
+//   slogan  one sentence, with its own punctuation; a * in it is a footnote mark
+//   asterisk  where the * leads (an https address; on aesel.app the page jumps there)
 //   ink     { title, sup }: purple or pink, the two inks site and TUI share
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -33,12 +34,15 @@ export function readMasthead(text) {
   for (const key of ["title", "sup", "spoken", "slogan"]) {
     if (typeof m[key] !== "string" || !m[key].trim()) throw new Error(`masthead.json needs a "${key}"`);
   }
+  if (m.slogan.includes("*") && !/^https:\/\/\S+$/.test(m.asterisk || "")) throw new Error('masthead.json: a * in the slogan needs an "asterisk" address');
   for (const key of ["title", "sup"]) {
     if (!INKS.includes(m.ink?.[key])) throw new Error(`masthead.json ink.${key} must be ${INKS.join(" or ")}`);
   }
   return m;
 }
 
+// An address on aesel.app itself is written as its #part, so the page jumps rather than reloads.
+const here = (url) => url.replace(/^https:\/\/aesel\.app\/(?=#)/, "");
 const html = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // Each line the masthead owns, matched below the page's installer comment only.
@@ -51,7 +55,7 @@ export function lines(m) {
     [/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${html(m.slogan)}">`],
     [/<meta property="og:image:alt" content="[^"]*">/, `<meta property="og:image:alt" content="${html(`${m.spoken}: ${m.slogan}`)}">`],
     [/<h1 [^>]*>.*<\/h1>/, `<h1 aria-label="${html(m.spoken)}" class="ink-${m.ink.title}">${html(m.title)}<sup class="ink-${m.ink.sup}">${html(m.sup)}</sup></h1>`],
-    [/<p class="slogan">.*<\/p>/, `<p class="slogan"><b>${html(m.slogan)}</b></p>`],
+    [/<p class="slogan">.*<\/p>/, `<p class="slogan"><b>${html(m.slogan).replace("*", `<a class="asterisk" href="${html(here(m.asterisk || ""))}" title="What is free">*</a>`)}</b></p>`],
   ];
 }
 
