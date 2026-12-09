@@ -863,7 +863,7 @@ impl App {
             .application_icon("computer.aesthetic.nccd")
             .version(updater::this_version())
             .developer_name("Aesthetic Computer")
-            .website("https://nccd.nela.computer")
+            .website("https://aesthetic.nela.computer/nccd/")
             .comments("The NELA Computer Club's circles, chat and wiki in one window. The d is for donut.")
             .license_type(gtk::License::Agpl30Only)
             .build();

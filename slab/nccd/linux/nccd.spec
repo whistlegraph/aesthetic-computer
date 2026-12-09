@@ -7,7 +7,7 @@ Version:        %{rpm_version}
 Release:        1%{?dist}
 Summary:        The NELA Computer Club's circles, chat and wiki in one window
 License:        AGPL-3.0-only
-URL:            https://nccd.nela.computer
+URL:            https://aesthetic.nela.computer/nccd/
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       webkitgtk6.0

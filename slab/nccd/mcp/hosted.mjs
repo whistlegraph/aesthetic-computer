@@ -246,7 +246,7 @@ export function start(c = config()) {
     "GET /health": (req, res) => res.writeHead(200, { "content-type": "text/plain" }).end("ok"),
     "GET /": (req, res) => page(res, 200, "NCCd MCP", `<p>The NELA Computer Club's forge and wiki, as tools for an MCP client.</p>` +
       `<p>Add <b>${esc(resource)}</b> as a remote MCP server, then sign in with your club account.</p>` +
-      `<p>Signal circles stay in the local NCCd MCP, beside the <a href="https://nccd.nela.computer">Mac app</a>.</p>`),
+      `<p>Signal circles stay in the local NCCd MCP, beside the <a href="https://aesthetic.nela.computer/nccd/">Mac app</a>.</p>`),
     "GET /.well-known/oauth-protected-resource": (req, res) => json(res, 200, { resource, authorization_servers: [c.url],
       scopes_supported: ["nccd"], bearer_methods_supported: ["header"], resource_name: "NCCd" }),
     "GET /.well-known/oauth-authorization-server": (req, res) => json(res, 200, { issuer: c.url,

@@ -10,7 +10,7 @@
     <p>It is a Signal linked device, as Signal Desktop is: link it with a QR code from Signal on your phone. Messages stay end-to-end encrypted, and the chat log on this computer is sealed with a key in your keyring.</p>
   </description>
   <launchable type="desktop-id">computer.aesthetic.nccd.desktop</launchable>
-  <url type="homepage">https://nccd.nela.computer</url>
+  <url type="homepage">https://aesthetic.nela.computer/nccd/</url>
   <developer id="computer.aesthetic">
     <name>Aesthetic Computer</name>
   </developer>
