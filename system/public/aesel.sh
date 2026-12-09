@@ -254,20 +254,40 @@ else
   [ -n "$line" ] || die "nodejs.org has no Node $NODE_LINE build for $os-$arch."
   sum=${line%% *}
   file=${line##* }
-  fetch "$DIST/$file" "$TMP/$file" || die "Could not download $DIST/$file"
-  if command -v shasum >/dev/null 2>&1; then got=$(shasum -a 256 "$TMP/$file")
-  elif command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$TMP/$file")
+  # sha256sum first: macOS has one in /sbin too, and its shasum, a Perl
+  # script, is slow enough to hold up the whole stream.
+  if command -v sha256sum >/dev/null 2>&1; then sha256() { sha256sum; }
+  elif command -v shasum >/dev/null 2>&1; then sha256() { shasum -a 256; }
   else die "Need shasum or sha256sum to check the Node download."; fi
-  [ "${got%% *}" = "$sum" ] || die "The Node download failed its checksum."
+  if [ "$GETTER" = curl ]; then stream() { curl -fsSL "$1"; }; else stream() { wget -qO- "$1"; }; fi
+  # Downloaded, checksummed and unpacked at once: the bytes go through tee to
+  # the checksum and to tar together, so the step takes as long as the slowest
+  # of the three, not all three in a row (on a Mac, about 2 s rather than 2.9). It is unpacked into the scratch folder only, nothing in it runs
+  # before the checksum matches, and a mismatch throws it away. Only what Aesel
+  # runs is unpacked: node, and npm beside it for `!npm …` in a session; the C
+  # headers (64 MB) and the manuals stay packed.
   mkdir -p "$TMP/node"
-  tar -xzf "$TMP/$file" -C "$TMP/node" --strip-components 1 || die "Could not unpack Node."
+  mkfifo "$TMP/node.fifo"
+  sha256 <"$TMP/node.fifo" >"$TMP/node.sha" &
+  sha_pid=$!
+  base=${file%.tar.gz}
+  stream "$DIST/$file" | tee "$TMP/node.fifo" \
+    | tar -xzf - -C "$TMP/node" --strip-components 1 "$base/bin" "$base/lib" "$base/LICENSE" \
+    || die "Could not download and unpack $DIST/$file"
+  wait "$sha_pid" || die "Could not check the Node download."
+  got=$(cat "$TMP/node.sha")
+  [ "${got%% *}" = "$sum" ] || die "The Node download failed its checksum."
   mkdir -p "$(dirname "$NODE_HOME")"
   rm -rf "$NODE_HOME.old"
   [ -d "$NODE_HOME" ] && mv "$NODE_HOME" "$NODE_HOME.old"
   mv "$TMP/node" "$NODE_HOME"
   rm -rf "$NODE_HOME.old"
   NODE="$NODE_HOME/bin/node"
-  NODE_V=$("$NODE" -v 2>/dev/null || echo '?')
+  # The version is in the file's name. Asking node itself would wait while
+  # macOS checks a program it has never seen run (about 1.5 s); that first run
+  # happens in the background instead, while the rest installs.
+  NODE_V=${file#node-}; NODE_V=${NODE_V%%-*}
+  ("$NODE" -v >/dev/null 2>&1 &) || :
   NODE_HOW=fetched
   NODE_NOTE="fetched for Aesel, $(tilde "$NODE_HOME")"
 fi
