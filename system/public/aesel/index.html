@@ -105,9 +105,9 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 
 <h2 class="web-ribbon" id="examples">Examples</h2>
 <div class="web-panel examples">
-  <p class="picks" role="group" aria-label="Runtime"><button class="web-button" aria-pressed="true" data-piece="l5-hello" data-note="A gold circle breathes; hold the pointer down for a white dot.">L5 Lua</button> <button class="web-button" aria-pressed="false" data-piece="p5-bounce" data-note="Eighty balls bounce off the edges; click to send them off in new colors.">p5.js</button> <button class="web-button" aria-pressed="false" data-piece="lp-hello" data-note="Twelve circles trace a figure eight; press for a green circle. Needs WebGPU.">libprocessing</button> <a id="example-open" href="https://aesthetic.computer/l5-hello">Open piece</a></p>
-  <iframe id="example" src="https://aesthetic.computer/l5-hello?noauth" title="L5 Lua example: l5-hello" loading="lazy" allow="autoplay; fullscreen"></iframe>
-  <p class="fine" id="example-note">A gold circle breathes; hold the pointer down for a white dot.</p>
+  <p class="picks" role="group" aria-label="Runtime"><button class="web-button" aria-pressed="true" data-piece="starfield" data-note="Stars stream out from the middle: an ES module on the AC Disk API.">AC JavaScript</button> <button class="web-button" aria-pressed="false" data-piece="moon-jellies" data-note="Jellyfish drift up through rising bubbles, in twelve lines of KidLisp.">KidLisp</button> <button class="web-button" aria-pressed="false" data-piece="p5-bounce" data-note="Eighty balls bounce off the edges; click to send them off in new colors.">p5.js</button> <button class="web-button" aria-pressed="false" data-piece="l5-hello" data-note="A gold circle breathes in the middle; hold the pointer down for a white dot.">L5 Lua</button> <button class="web-button" aria-pressed="false" data-piece="lp-hello" data-note="Twelve circles trace a figure eight; press for a green circle. Needs WebGPU, and takes a few seconds to load.">libprocessing</button> <a id="example-open" href="https://aesthetic.computer/starfield">Open piece</a></p>
+  <iframe id="example" src="https://aesthetic.computer/starfield?noauth" title="AC JavaScript example: starfield" loading="lazy" allow="autoplay; fullscreen"></iframe>
+  <p class="fine" id="example-note">Stars stream out from the middle: an ES module on the AC Disk API.</p>
 </div>
 
 <h2 class="web-ribbon" id="brains">Brains</h2>
@@ -233,8 +233,8 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
   settle();
   addEventListener('load', settle);
 
-  // Examples: one AC piece in the frame at a time, so libprocessing's WebGPU
-  // runtime is only fetched once it is picked. "Open piece" keeps the plain address.
+  // Examples: one AC piece per runtime, one in the frame at a time, so
+  // libprocessing's WebGPU runtime is only fetched once it is picked. "Open piece" keeps the plain address.
   const picks = [...document.querySelectorAll('.picks button')];
   for (const pick of picks) pick.onclick = () => {
     const url = `https://aesthetic.computer/${pick.dataset.piece}`;
