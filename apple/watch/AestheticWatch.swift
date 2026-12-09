@@ -1,30 +1,28 @@
 import SwiftUI
 import WatchKit
 
-/// The watch app is TrackDrum. Notepat (below) is shelved: put
-/// `NotepatWatch()` back in the window to play it again.
+/// The watch app is the notepat keyboard. TrackDrum (TrackDrum.swift) is
+/// shelved: put `TrackDrumWatch()` back in the window to play it, and
+/// aesthetic.computer/trackdrum plays it out loud.
 @main
 struct AestheticWatch: App {
-    var body: some Scene { WindowGroup { TrackDrumWatch() } }
+    var body: some Scene { WindowGroup { NotepatWatch() } }
 }
 
 /// The watch app is notepat and nothing else: one tall grid of notes, four to
 /// a row so each octave is notepat's 4 × 3, running down from C2 to B8. Past
-/// the last note is the instrument: AC's sine or any of the 128 General MIDI
-/// programs AC OS and Menuband play, and whether a note taps the wrist. The
-/// crown scrolls it all like a list, a row a detent.
+/// the last note is the instrument, by its General MIDI number 1–128 (the
+/// programs AC OS and Menuband play), stepped by 1 or 10. Every note taps the
+/// wrist. The crown scrolls it all like a list, a row a detent.
 private struct NotepatWatch: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var instrument = Notepat()
-    @AppStorage("program") private var program = -1  // -1 is the sine
-    @AppStorage("haptics") private var haptics = true
+    @AppStorage("program") private var program = 0  // General MIDI 0–127, shown 1–128
     private let notes = 36...119  // C2–B8: seven octaves, three rows each
     private var noteRows: Int { notes.count / 4 }
-    // Past the notes: the sine, the name and the haptics; the 16 families
-    // four by four; then the shown family's eight programs.
-    private let settingRows = 7
-    @State private var family = 0  // the family whose programs show
+    // Past the notes: the instrument's number and name, then its steppers.
+    private let settingRows = 2
     @State private var row = 6.0     // where the crown settles: C4's row at the top
     @State private var scroll = 6.0  // rows scrolled past the top, between settles
     @State private var errorMessage: String?
@@ -80,10 +78,9 @@ private struct NotepatWatch: View {
         .ignoresSafeArea()
         ._statusBarHidden(true)  // no system clock over the grid
         .persistentSystemOverlays(.hidden)
-        .onAppear { family = max(0, program) / 8 }
         .onChange(of: phase == .active, initial: true) { _, ready in
             if ready {
-                instrument.setProgram(program)
+                instrument.setProgram(number - 1)
                 try? instrument.prepare()
             } else { instrument.stop() }
         }
@@ -97,8 +94,8 @@ private struct NotepatWatch: View {
         withAnimation(.snappy(duration: 0.2)) { scroll = row }
     }
 
-    /// A light tap on the wrist, if the settings allow it.
-    private func buzz() { if haptics { WKInterfaceDevice.current().play(.click) } }
+    /// A light tap on the wrist.
+    private func buzz() { WKInterfaceDevice.current().play(.click) }
 
     private func light(_ midi: Int) {
         held[midi, default: 0] += 1
@@ -152,24 +149,18 @@ private struct NotepatWatch: View {
         }
     }
 
-    // MARK: Settings, past the last note
+    // MARK: The instrument, past the last note
+
+    /// The instrument as General MIDI numbers it, 1–128 (an older -1, the sine, reads as 1).
+    private var number: Int { min(127, max(0, program)) + 1 }
 
     private func choose(row s: Int, col: Int) {
-        switch s {
-        case 0 where col == 0: pick(-1)
-        case 0 where col == 3:
-            haptics.toggle()
-            buzz()
-        case 0: preview()
-        case 1...4:
-            family = (s - 1) * 4 + col
-            buzz()
-        case 5...6: pick(family * 8 + (s - 5) * 4 + col)
-        default: break
-        }
+        if s == 0 { preview() } else { step([-10, -1, 1, 10][col]) }
     }
 
-    private func pick(_ chosen: Int) {
+    /// Moves the instrument by `by`, past 128 round to 1 and below 1 round to 128.
+    private func step(_ by: Int) {
+        let chosen = ((number - 1 + by) % 128 + 128) % 128
         program = chosen
         instrument.setProgram(chosen)
         buzz()
@@ -187,49 +178,41 @@ private struct NotepatWatch: View {
 
     private func settingRow(_ s: Int, side: CGFloat) -> some View {
         let size = CGSize(width: side, height: side)
+        let p = number - 1
         return HStack(spacing: 0) {
             if s == 0 {
-                tile(size, fill: Color(white: 0.94), lip: Color(white: 0.5), pressed: program == -1, text: "sine") { pick(-1) }
-                tile(CGSize(width: side * 2, height: side), fill: Color(white: 0.2), lip: Color(white: 0.36),
-                     pressed: false, text: programName, ink: .white, action: preview)
-                Candy(size: size, fill: haptics ? Color(hue: 0.4, saturation: 0.45, brightness: 0.95) : Color(white: 0.3),
-                      lip: haptics ? Color(hue: 0.4, saturation: 0.6, brightness: 0.5) : Color(white: 0.45), pressed: haptics) {
-                    VStack(spacing: 1) {
-                        Image(systemName: "hand.tap.fill").font(.system(size: 15, weight: .bold))
-                        Text(haptics ? "on" : "off").font(.system(size: 10, weight: .heavy, design: .rounded))
+                Candy(size: CGSize(width: side * 4, height: side), fill: Self.candy(p / 8), lip: Self.candy(p / 8, lip: true)) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(number)").font(.system(size: 24, weight: .heavy, design: .rounded)).monospacedDigit()
+                        Text(Notepat.programs[p]).font(.system(size: 13, weight: .bold, design: .rounded))
+                            .lineLimit(1).minimumScaleFactor(0.6)
                     }
-                    .foregroundStyle(haptics ? Color(white: 0.12) : Color(white: 0.75))
+                    .foregroundStyle(Color(white: 0.12))
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Haptics")
-                .accessibilityValue(haptics ? "on" : "off")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { choose(row: 0, col: 3) }
-            } else if s <= 4 {
-                ForEach(0..<4) { col in
-                    let f = (s - 1) * 4 + col
-                    tile(size, fill: Self.candy(f), lip: Self.candy(f, lip: true), pressed: f == family,
-                         text: Notepat.families[f]) { choose(row: s, col: col) }
+                .accessibilityLabel("Instrument")
+                .accessibilityValue("\(number), \(Notepat.programs[p])")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: step(1)
+                    case .decrement: step(-1)
+                    default: break
+                    }
                 }
             } else {
                 ForEach(0..<4) { col in
-                    let p = family * 8 + (s - 5) * 4 + col
-                    tile(size, fill: Self.candy(family, shade: col % 2), lip: Self.candy(family, lip: true),
-                         pressed: p == program, text: Notepat.programs[p]) { pick(p) }
+                    tile(size, fill: Color(white: 0.94), lip: Color(white: 0.5), pressed: false,
+                         text: ["−10", "−1", "+1", "+10"][col]) { choose(row: 1, col: col) }
                 }
             }
         }
     }
 
-    private var programName: String {
-        program < 0 ? "sine" : Notepat.families[program / 8] + "\n" + Notepat.programs[program]
-    }
-
-    /// A family's candy: sixteen hues around the wheel, pastel; its lip deeper.
-    private static func candy(_ f: Int, lip: Bool = false, shade: Int = 0) -> Color {
+    /// A General MIDI family's candy (eight programs each): sixteen hues
+    /// around the wheel, pastel; its lip deeper.
+    private static func candy(_ f: Int, lip: Bool = false) -> Color {
         let hue = Double(f) / 16
-        return lip ? Color(hue: hue, saturation: 0.7, brightness: 0.5)
-                   : Color(hue: hue, saturation: shade == 0 ? 0.42 : 0.55, brightness: 0.97)
+        return lip ? Color(hue: hue, saturation: 0.7, brightness: 0.5) : Color(hue: hue, saturation: 0.42, brightness: 0.97)
     }
 
     private func tile(_ size: CGSize, fill: Color, lip: Color, pressed: Bool, text: String,

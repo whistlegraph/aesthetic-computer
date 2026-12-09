@@ -6,9 +6,6 @@ final class Notepat: ObservableObject {
     private let synth: ACWatchSynth
     private var program: Int?
 
-    /// The 16 General MIDI families, eight programs each, as the settings name them.
-    static let families = ["piano", "chromatic", "organ", "guitar", "bass", "strings", "ensemble", "brass",
-                           "reed", "pipe", "lead", "pad", "fx", "ethnic", "percussive", "sound fx"]
     /// The 128 General MIDI programs, named short enough for a watch key.
     static let programs = [
         "grand", "bright", "e. grand", "honky-tonk", "e. piano", "fm piano", "harpsi", "clavi",

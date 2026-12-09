@@ -266,6 +266,12 @@ static float limit(Synth *s, float x) {
     return fmaxf(-0.99f, fminf(0.99f, due * s->limit));
 }
 
+// The keys are driven into tanh after the compressor, as the drums are, so a
+// note plays as loud as the speaker goes. Offline, in the speaker's band (400
+// Hz up), a held C4 rose 5 to 9 dB (piano -14.6 to -7.4 dBFS, flute -14.9 to
+// -6.0, bass -16.4 to -8.1); a drive past 4 adds about a decibel, mostly fuzz.
+static const float keyDrive = 4;
+
 static void render(Synth *s, float *out, unsigned frames) {
     unsigned r = atomic_load_explicit(&s->read, memory_order_relaxed);
     unsigned w = atomic_load_explicit(&s->write, memory_order_acquire);
@@ -323,7 +329,7 @@ static void render(Synth *s, float *out, unsigned frames) {
         // Ducks fast as a voice starts; recovers over 250 ms, as Menuband's.
         s->headroom += (headroom - s->headroom) * (headroom < s->headroom ? s->duck : s->recover);
         float mix = (dry + wet * 0.046f) * s->preGain * s->headroom;
-        out[i] = limit(s, compress(s, mix) + renderDrums(s));
+        out[i] = limit(s, tanhf(keyDrive * compress(s, mix)) + renderDrums(s));
     }
 }
 
