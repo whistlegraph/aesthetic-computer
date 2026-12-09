@@ -1,8 +1,8 @@
 {
-  "filename": "disk.worker.f4ace3d4fd5b.mjs",
-  "sha256": "f4ace3d4fd5b6e6372a256ca02b3945221e47623eed544ecfd36578347b47c71",
-  "bytes": 2133737,
-  "sourceSha256": "66495bb98e501347fe62be77e9c4c73172532f1a36840a3e2a465db5ce96e0fb",
+  "filename": "disk.worker.cf10b829a52d.mjs",
+  "sha256": "cf10b829a52df79556dbd1adb7a910729968c63f6593c95e2353928d17cf459b",
+  "bytes": 2134005,
+  "sourceSha256": "fb8527115c2684adee24856a815e2a198923a56c14593f87fdf852bdd870864a",
   "sources": [
     "public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs",
     "public/aesthetic.computer/dep/gl-matrix/common.mjs",

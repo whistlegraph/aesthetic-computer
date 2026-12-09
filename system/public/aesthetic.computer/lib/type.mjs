@@ -3431,9 +3431,13 @@ class Prompt {
 
   #mappedTo = ""; // Text that has been mapped.
 
+  // `left` is the x of the text's first cell and `top` its y. (They were
+  // named the other way round until 2026-12-08, so the prompt's safe-area
+  // nudge, `prompt.top += safeTop`, slid the line right under the iPhone's
+  // status bar instead of down below it.)
   constructor(
-    top = 0,
     left = 0,
+    top = 0,
     wrap,
     colWidth = 48,
     lineSpacing = 0,
@@ -3442,8 +3446,8 @@ class Prompt {
     this.typeface = typeface; // Store typeface reference for proportional spacing
     this.letterWidth = typeface.blockWidth * this.scale;
     this.letterHeight = typeface.blockHeight * this.scale + lineSpacing;
-    this.top = top;
     this.left = left;
+    this.top = top;
     this.wrap = wrap;
     this.colWidth = colWidth;
     this.gutter = this.colWidth * this.letterWidth;
@@ -3642,10 +3646,10 @@ class Prompt {
   // Caluclate the screen x, y position of the top left of the cursor.
   // (Also include the width and height of the block.)
   pos(cursor = this.cursor, bh = false) {
-    const y = this.left + cursor.y * this.letterHeight;
+    const y = this.top + cursor.y * this.letterHeight;
     if (this.cells) {
       const cell = this.cellsByIndex[this.textPos(cursor) ?? this.#mappedTo.length];
-      return { x: this.top + cell.left, y: this.left + (cell.top ?? (y - this.left)),
+      return { x: this.left + cell.left, y: this.top + (cell.top ?? (y - this.top)),
         w: cell.width, h: cell.height ?? this.letterHeight };
     }
     
@@ -3661,8 +3665,8 @@ class Prompt {
     if (isProportional && this.#mappedTo && typeof this.typeface?.getAdvance === "function") {
       // Calculate x position by summing advance widths of all characters on this line
       // Find characters on the current line up to cursor.x
-      x = this.top;
-      
+      x = this.left;
+
       // Get all characters mapped to this line (y position)
       let charsOnLine = 0;
       for (const [key, textIdx] of Object.entries(this.cursorToTextMap)) {
@@ -3696,7 +3700,7 @@ class Prompt {
       }
     } else {
       // Original monospace calculation
-      x = this.top + cursor.x * this.letterWidth;
+      x = this.left + cursor.x * this.letterWidth;
       w = this.letterWidth;
     }
     
