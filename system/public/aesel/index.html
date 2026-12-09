@@ -459,13 +459,19 @@ say ""
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aesel — make and host MIMEs easily, for free</title>
-<meta name="description" content="Make and host MIMEs easily, for free, with Aesel.">
+<title>Ae5el tui — Make and host MIMEs easily, for free!</title>
+<meta name="description" content="Make and host MIMEs easily, for free!">
 <meta name="theme-color" content="#fcf0e9">
 <link rel="canonical" href="https://aesel.app/">
-<meta property="og:title" content="Aesel">
+<meta property="og:title" content="Ae5el tui">
 <meta property="og:description" content="Make and host MIMEs easily, for free!">
-<meta property="og:image" content="https://aesel.app/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aesel.app/">
+<meta property="og:image" content="https://aesel.app/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Aesel TUI: Make and host MIMEs easily, for free!">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="/web1.css">
 <link id="night-palette" rel="stylesheet" href="/night.css" media="(prefers-color-scheme: dark)">
@@ -477,7 +483,9 @@ say ""
 <style>
 body{margin:0 auto;padding:12px 16px 32px;max-width:900px}
 h1{font:normal 64px/1 Pixel,monospace;color:var(--rule);margin:0}
-h1 sup{font-size:.34em;line-height:0;vertical-align:.95em;margin-left:3px;color:var(--accent)}
+h1 sup{font-size:.34em;line-height:0;vertical-align:.95em;margin-left:3px}
+/* masthead.json's two inks, shared with the TUI */
+.ink-purple{color:var(--rule)}.ink-pink{color:var(--accent)}
 .privacy dl{display:grid;grid-template-columns:7em minmax(0,1fr);gap:7px 12px;margin:8px 0}
 .privacy dt{font-weight:bold}
 .privacy dd{margin:0}
@@ -511,6 +519,11 @@ td{font-size:14px}
 @keyframes brain{to{background-position-x:-2304px}}
 @keyframes powered{to{background-position-x:-3072px}}
 @media(prefers-reduced-motion:reduce){.brain,.brain:hover{animation:none}}
+/* "Install in your Terminal": the badge names the terminal of the visitor's OS, then turns over to the others. */
+.swivel{display:inline-block;perspective:240px;vertical-align:1px}
+.swivel .platform-badge{font-size:14px;transition:transform .22s ease-in,opacity .22s ease-in;backface-visibility:hidden}
+.swivel .platform-badge.out{transform:rotateX(88deg);opacity:0}
+.swivel .platform-badge.in{transform:rotateX(-88deg);opacity:0;transition:none}
 .examples>p{margin:8px 12px}
 .picks{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .picks button[aria-pressed=true]{background:var(--ribbon);border-style:inset}
@@ -528,24 +541,20 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261021-aesel" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
-<h1 aria-label="Aesel TUI">Ae5el<sup>tui</sup></h1>
-<p><b>Make and host MIMEs easily, for free!</b></p>
+<h1 aria-label="Aesel TUI" class="ink-purple">Ae5el<sup class="ink-pink">tui</sup></h1>
+<p class="slogan"><b>Make and host MIMEs easily, for free!</b></p>
 
 <div class="lead">
 <section class="install">
-<h2 class="web-ribbon" id="install">Install</h2>
+<h2 class="web-ribbon" id="install" aria-label="Install in your terminal">Install in your <span class="swivel" aria-hidden="true"><span class="platform-badge mac" id="term">Terminal</span></span></h2>
 <div class="web-panel install-options">
-  <div class="install-row">
+  <div class="install-row" data-os="mac linux">
     <div class="platforms"><span class="platform-badge mac">Mac</span><span class="platform-badge linux">Linux</span></div>
     <code>curl -fsSL https://aesel.app | sh</code>
   </div>
-  <div class="install-row">
+  <div class="install-row" data-os="windows">
     <div class="platforms"><span class="platform-badge powershell">Windows</span></div>
     <code>irm https://aesel.app | iex</code>
-  </div>
-  <div class="install-row">
-    <div class="platforms"><span class="platform-badge acos">AC OS</span><span class="platform-badge prompt">AC prompt</span></div>
-    <div>Type <code class="inline">aesel</code>.</div>
   </div>
 </div>
 </section>
@@ -639,7 +648,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <div class="wide"><table class="zone">
 <tbody>
 <tr><th colspan="3">your machine</th></tr>
-<tr><th>Aesel</th><td>Aesel TUI on Mac, Linux and Windows; <code>aesel</code> at the AC prompt</td><td>The conversation and the files.</td></tr>
+<tr><th>Aesel</th><td>Aesel TUI on Mac, Linux and Windows; built into AC OS and the AC prompt as <code>aesel</code></td><td>The conversation and the files.</td></tr>
 <tr><th>workspace</th><td><code>.aesel/</code></td><td>Transcript, revisions v1 → v<i>n</i>, artifacts.</td></tr>
 <tr><th>tools</th><td><code>ac_api</code> <code>ac_examples</code> <code>ac_outline</code> <code>ac_preview</code> <code>ac_frame</code></td><td>What the brain holds.</td></tr>
 <tr><th>made here</th><td>XeLaTeX, GBDK, 6502</td><td>Papers, ROMs, sound and pictures are built on this disk.</td></tr>
@@ -696,6 +705,34 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
   const settle = () => { if (part && !location.hash && !moved) document.getElementById(part).scrollIntoView(); };
   settle();
   addEventListener('load', settle);
+
+  // Install: the heading names the terminal of the OS this browser reports (its row
+  // moves to the top), then turns over to the others; reduced motion keeps it still.
+  const TERMS = [{os: 'mac', badge: 'mac', word: 'Terminal'}, {os: 'windows', badge: 'powershell', word: 'PowerShell'}, {os: 'linux', badge: 'linux', word: 'Terminal'}];
+  const platform = navigator.userAgentData?.platform || navigator.platform || '', agent = navigator.userAgent;
+  const os = /win/i.test(platform) ? 'windows' : /mac/i.test(platform) && navigator.maxTouchPoints < 2 ? 'mac'
+    : /linux|cros|chrome os/i.test(platform + agent) && !/android/i.test(agent) ? 'linux' : null;
+  const term = document.getElementById('term');
+  const show = (t) => { term.className = `platform-badge ${t.badge}`; term.textContent = t.word; };
+  const home = Math.max(0, TERMS.findIndex((t) => t.os === os));
+  let at = home;
+  show(TERMS[at]);
+  const mine = os && document.querySelector(`.install-row[data-os~="${os}"]`);
+  if (mine) mine.parentElement.prepend(mine);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const turn = () => {
+      term.classList.add('out');
+      setTimeout(() => {
+        at = (at + 1) % TERMS.length;
+        show(TERMS[at]);
+        term.classList.add('in');
+        void term.offsetWidth;
+        term.classList.remove('in');
+        setTimeout(turn, at === home ? 5000 : 2400);
+      }, 220);
+    };
+    setTimeout(turn, 5000);
+  }
 
   // Examples: one AC piece per runtime, one in the frame at a time, so
   // libprocessing's WebGPU runtime is only fetched once it is picked. "Open piece" keeps the plain address.
