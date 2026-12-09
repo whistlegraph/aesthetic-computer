@@ -240,11 +240,7 @@ export function landingCameraYaw(player, yaw, dt) {
   return (yaw + Math.sign(delta) * step + 360) % 360;
 }
 
-// 🎥 The camera rides behind the board, as a skating game's does (2026-12-06, @jeffrey: "better camera angling … the camera is supposed to like follow the player … and see how pipes work"):
-//   rolling    it swings round behind the way the board is going (not the way the deck points: fakie, it is still behind the travel), quicker the faster it goes, and tips with the hill;
-//   going up   a wall or out over the coping it comes round behind the rider, inside the bowl, and looks up after them;
-//   coming down  it goes round to the landing's line, so it is behind the board again as the wheels touch.
-// `yaw` and `pitch` are the camera's, in degrees; returns the next ones.
+// Third-person follow uses the direction of travel, including when riding fakie.
 export function skateCamera(player, yaw, pitch, dt) {
   const ride = player.monowheel, pipe = ride?.pipe, vx = player.vx || 0, vz = player.vz || 0, flat = Math.hypot(vx, vz);
   const turnTo = (target, quick, most) => {
@@ -255,13 +251,41 @@ export function skateCamera(player, yaw, pitch, dt) {
   // (Out from the bowl's middle, which is behind a rider going up its wall; and back in, behind one coming down.)
   const out = Math.atan2(player.x, player.z) / rad, rising = (player.vy || 0) > 0;
   if (!player.onGround) {
-    // 🔄 In a pipe's air it goes round: behind the rider on the way up (looking out and up after them), then round to behind the landing's line on the way down, quickly, so the wall is ahead as the wheels touch (2026-12-06, @jeffrey: "the halfpipe camera needs to go around and look from behind").
-    if (pipe) return { yaw: turnTo(rising ? out : bowlLandingYaw(player, pipe), rising ? 5 : 8, rising ? 200 : 300), pitch: tipTo(rising ? 24 : 2, 4) };
-    return { yaw: flat > .8 ? turnTo(Math.atan2(vx, vz) / rad, 3, 160) : yaw, pitch: tipTo(-6, 3) };
+    if (pipe) {
+      // Sweep around the same side of the lip as the rider. Establish the
+      // return line near the apex so the transition stays visible on descent.
+      const progress = pipe.launchVy > 0
+        ? Math.max(0, Math.min(1, (1 - player.vy / pipe.launchVy) / 2))
+        : rising ? 0 : 1;
+      const t = Math.min(1, progress / .68);
+      const orbit = t * t * (3 - 2 * t);
+      const entryAngle = Math.atan2(pipe.along, pipe.out) / rad;
+      const sweep = (entryAngle < 0 ? 1 : -1) * (180 - 2 * Math.abs(entryAngle));
+      const targetYaw = out - entryAngle + orbit * sweep;
+      const dip = Math.sin(Math.PI * progress);
+      const targetPitch = 8 - 40 * orbit - 17 * dip * dip;
+      return { yaw: turnTo(targetYaw, 12, 360), pitch: tipTo(targetPitch, 10) };
+    }
+    // In a transfer the landing stays ahead. Follow the flight path a quarter
+    // second along its arc, keeping a stationary ollie framed on the rider.
+    const moving = Math.max(0, Math.min(1, (flat - 2) / 5));
+    const flightPitch = Math.atan2((player.vy || 0) - SKATE.gravity * .25, flat) / rad;
+    const targetPitch = -6 + moving * Math.max(-32, Math.min(9, .7 * flightPitch));
+    return { yaw: flat > .8 ? turnTo(Math.atan2(vx, vz) / rad, 6, 230) : yaw, pitch: tipTo(targetPitch, 6) };
   }
   const steep = Math.abs(ride?.slope || 0) > .5; // (on the wall: its line is nearly straight up, so the bearing is taken from the bowl)
   const climb = Math.max(-18, Math.min(18, (ride?.slope || 0) / rad * .4 * Math.sign(ride?.speed || 1)));
-  if (flat >= .8) return { yaw: turnTo(Math.atan2(vx, vz) / rad, 2.2 + Math.min(4, flat / 4), 240), pitch: tipTo(-10 + climb, 3) };
+  if (flat >= .8) {
+    const heading = Math.atan2(vx, vz) / rad;
+    const radius = Math.hypot(player.x, player.z);
+    // On the curved bank, sight a short way around the rim in the direction
+    // of travel. A radial approach gets the normal straight-up-the-wall view.
+    const tangent = ride?.h > 0 && radius > 0 ? (player.z * vx - player.x * vz) / (radius * flat) : 0;
+    const carve = Math.min(1, (ride?.h || 0) / .8) * tangent * tangent;
+    const lead = carve ? Math.max(-24, Math.min(24, .28 * flat * tangent / radius / rad)) * carve : 0;
+    return { yaw: turnTo(heading + lead, 2.2 + Math.min(4, flat / 4) + 2 * carve, 240),
+      pitch: tipTo(-10 + climb - 15 * carve, 3 + 2 * carve) };
+  }
   if (steep && Math.abs(player.vy || 0) > 1) return { yaw: turnTo(rising ? out : out + 180, 5, 240), pitch: tipTo(rising ? 14 : -14, 3) };
   return { yaw, pitch: tipTo(-10 + climb, 3) };
 }

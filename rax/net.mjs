@@ -37,6 +37,7 @@ export function command(raw) {
     bike: raw.bike === true, // 🛵 get on or off the cabin bike (bike.mjs)
     ...(raw.push === true ? { push: true } : {}), // 🛹 a foot push on the skateboard (skateboard.mjs)
     ...(raw.flip === true ? { flip: true } : {}), // 🛹 a kickflip, in the air
+    ...(Number.isInteger(raw.raxRadio) && raw.raxRadio >= 0 && raw.raxRadio <= 100 ? { raxRadio: raw.raxRadio } : {}),
     ...(Number.isInteger(raw.loud) && raw.loud >= 0 && raw.loud <= 100 ? { loud: raw.loud } : {}), // 🎧 how loud a wearer's radio is in their ears (phones.mjs)
     chalk:
       raw.chalk && ['x', 'y', 'z'].every((k) => Number.isFinite(raw.chalk[k]))

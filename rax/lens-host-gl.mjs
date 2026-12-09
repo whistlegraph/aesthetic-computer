@@ -266,6 +266,7 @@ precision highp float;
 in vec2 at;
 uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan, filmGrain;
+uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per dioptre (lens-host.mjs filmBlur)
 uniform vec2 blur;
 uniform float qualityLevel;
 uniform float flight; // 🌀 the warp, 0 to 1
@@ -311,6 +312,41 @@ float air(vec2 p, bool within) {
   float distanceToEye = .5 / max(g * g, .00001);
   return (1. - exp2(-max(distanceToEye - 25., 0.) / 160.)) * step(masked(p, within), .5) * mist;
 }
+// 🎥 A film lens (lens-host.mjs circle and filmBlur): the thin lens's own circle, and a gather as wide as the widest circle that reaches a pixel.
+const float BOKEH_MOST = .07;
+float circle(float d, float frame) { return min(BOKEH_MOST, abs(d - focus) * bokeh) * frame; }
+vec2 inMiddle(vec2 at, bool within, out bool inside) {
+  inside = within && all(greaterThanEqual(at, vec2(.001))) && all(lessThanEqual(at, vec2(.999)));
+  return within && !inside ? .5 + (at - .5) * fovea + .5 * vec2(detailCenter.x, -detailCenter.y) : at;
+}
+vec3 filmBlur(vec2 p, vec2 px, bool within, float depth) {
+  float frame = 1. / (px.y * (within ? fovea : 1.));
+  float own = circle(depth, frame);
+  float spin = fract(sin(dot(floor(p / px), vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+  float reach = own;
+  for (int i = 0; i < 12; i++) {
+    float a = float(i) * .5235988 + spin, r = BOKEH_MOST * frame * (i % 2 == 1 ? .7 : .33);
+    bool inside;
+    vec2 probe = inMiddle(p + vec2(cos(a), sin(a)) * r * px, within, inside);
+    float there = nearness(probe, inside);
+    if (there > depth * 1.03 + .0001 && circle(there, frame) >= r * .9) reach = max(reach, circle(there, frame));
+  }
+  vec3 c0 = look(p, within);
+  if (reach < .6) return c0;
+  vec3 back = c0, front = vec3(0.);
+  float nb = 1., nf = 0.;
+  int taps = clamp(int(.07 * reach * reach) + 6, 8, qualityLevel >= 1. ? 48 : 128);
+  for (int i = 0; i < taps; i++) {
+    float t = (float(i) + .5) / float(taps), r = sqrt(t) * reach, a = float(i) * 2.399963 + spin;
+    bool inside;
+    vec2 at = inMiddle(p + vec2(cos(a), sin(a)) * r * px, within, inside);
+    float there = nearness(at, inside);
+    vec3 colour = look(at, inside);
+    if (there > depth * 1.03 + .0001) { float w = clamp(circle(there, frame) - r + 1., 0., 1.); front += colour * w; nf += w; }
+    else { float w = clamp(own - r + 1., 0., 1.); back += colour * w; nb += w; }
+  }
+  return mix(back / nb, front / max(nf, 1e-4), clamp(nf / float(taps), 0., 1.));
+}
 vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   vec3 c = look(p, within);
   float n = 1.;
@@ -322,15 +358,16 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   float stroke = length(turn / max(px, vec2(.00001)));
   if (stroke > reach) turn *= reach / stroke;
   float travel = min(stroke, reach);
-  float off = max(0., abs(depth - focus) - .1);
+  float off = max(0., abs(depth - focus) - .1 / max(1., dof));
   float fog = air(p, within) * step(1e-6, depth);
+  if (bokeh > 0.) return mix(filmBlur(p, px, within, depth), haze, fog * mix(.85, .3, min(1., dof)));
   float blurred = fog * 1.5;
   float sharpness = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
-  float coc = min(5., (sharpness + blurred) * dof);
+  float coc = min(5. + 3. * max(0., dof - 1.), (sharpness + blurred) * dof);
   float share = blurred / max(sharpness + blurred, 1e-4);
   // Luminance-only unsharp mask inside the focus band. Roll off near hard
   // outlines and while the shutter is smearing the image.
-  float acuity = dof * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
+  float acuity = min(1., dof) * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
   if (qualityLevel < 2. && acuity > .01 && fog < .3 && depth > .000001 && masked(p, within) < .5) {
     vec2 tap = within ? 1. / vec2(textureSize(middle, 0)) : 1. / vec2(textureSize(picture, 0));
     vec3 low = .25 * (look(p + vec2(tap.x, 0.), within) + look(p - vec2(tap.x, 0.), within)
@@ -706,7 +743,7 @@ export class LensScene3DGL {
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
-      'blur', 'focus', 'dof', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
+      'blur', 'focus', 'dof', 'bokeh', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.buffer = gl.createBuffer();
@@ -998,7 +1035,7 @@ export class LensScene3DGL {
     gl.uniform1f(u.height, this.canvas.height);
     gl.uniform1f(u.hudPixel,this.canvas.width/(l.hudWidth || this.canvas.width));
     gl.uniform3fv(u.shade, shadow?.shade || [1, 1, 1]);
-    gl.uniform2f(u.blur, l.blur?.[0] || 0, l.blur?.[1] || 0); gl.uniform1f(u.focus, l.focus > 0 ? 1 / l.focus : 0); gl.uniform1f(u.dof, l.dof || 0);
+    gl.uniform2f(u.blur, l.blur?.[0] || 0, l.blur?.[1] || 0); gl.uniform1f(u.focus, l.focus > 0 ? 1 / l.focus : 0); gl.uniform1f(u.dof, l.dof || 0); gl.uniform1f(u.bokeh, l.bokeh || 0);
     gl.uniform3f(u.haze, clear[0], clear[1], clear[2]); gl.uniform1f(u.mist, l.mist ?? 1);
     const shown = aa > 1 || l.smooth ? this.smooth : this.sampler; // (🫧 and a world drawn coarser than the buffer, read between its pixels)
     [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, shown], [u.pictureLit, this.layers[0].picture, this.sampler],

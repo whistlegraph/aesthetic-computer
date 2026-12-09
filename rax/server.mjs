@@ -41,6 +41,7 @@ import { framePaceRow, stallRow } from './stalls.mjs';
 import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { ScoreStore } from './scores.mjs';
+import { originEpisode, lines as episodeLines } from './origin-episode.mjs';
 import { createTapes } from './tapes.mjs';
 import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
@@ -216,6 +217,11 @@ const assets = new Map([
   ['/sounds/board-rev.wav', ['sounds/board-rev.wav', 'audio/wav']],
   ...['pipes', 'grate'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
   // 🗣️ The game's lines, spoken (rax/voice/: @jeffrey's voice, made and tuned by generate.mjs): the list of them, and each clip it names. Read once as the server starts.
+  ...[...episodeLines, ...['listen','wish','sky','whisper'].map(id => id + '-prutti'), 'roof','board','mount','push','bank','ollie','flip','double','out','end','roof-skater','out-skater'].map(id => [`/voice/episode/${id}.mp3`, [`voice/episode/${id}.mp3`, 'audio/mpeg']]),
+  ...['post-tape', 'camera-tape', 'camera-monitor', 'episode-speech'].map(name => ['/'+name+'.mjs', [name+'.mjs','text/javascript']]),
+  ['/director-account.mjs', ['../aesel/src/account-access.mjs', 'text/javascript']],
+  ['/episode-hud.mjs', ['episode-hud.mjs', 'text/javascript']],
+  ['/episode-deck.mjs', ['episode-deck.mjs', 'text/javascript']],
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
   ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
   ...['chunky-font', 'gamepad', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack'].map(name => [
@@ -657,6 +663,15 @@ export function createRaxServer({
   // 📼 Whole games, kept from the first wave to the last body down (tapes.mjs).
   const tapes = createTapes({ directory: stateDir && resolve(stateDir, 'tapes') });
   void tapes.ready();
+  function startBowlEpisode() {
+    const room = rooms.get(STAGE);
+    if (!room || room.match.stageScheme !== 'practice' || !room.match.walls.some(wall => wall.slab && wall.round)) throw Error('Enter the Origin practice bowl first');
+    if (!stateDir) throw Error('Configure a state directory to archive episodes');
+    if (room.production) throw Error('An episode is already filming');
+    const take = randomUUID();
+    room.production = originEpisode(take, room.match.tick + 1);
+    return take;
+  }
   const paintStore = new BowlPaintStore(stateDir), platformStore = new BowlPaintStore(stateDir,true);
   const store = new ObjectStore(stateDir),
     geography = new GeographyStore(stateDir), // 🗺️ who lives where (GEOGRAPHY.md)
@@ -975,6 +990,14 @@ export function createRaxServer({
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(manual));
       return;
     }
+    if (req.method === 'GET' && path === '/origin-presence') {
+      const room = rooms.get(HOME_ROOM), active = new Set(), cutoff = Date.now() - 60000;
+      for (const member of room?.sessions.values() || []) {
+        if (member.lastControlAt > cutoff) active.add(room.person(member));
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ active: active.size }));
+      return;
+    }
     if (req.method === 'GET' && path === '/manual') {
       const nav = manual.sections.map(s => `<a href="#${s.id}">${s.name}</a>`).join(' ');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(
@@ -1169,7 +1192,7 @@ export function createRaxServer({
     }
     // 📼 The games kept (tapes.mjs): the list, newest first, and a tape itself, gzipped as it lies.
     if (path === '/tapes' && req.method === 'GET')
-      return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify({ tapes: await tapes.list(20) }));
+      return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify({ tapes: await tapes.list(20, url.searchParams.has('episodes') ? url.searchParams.get('episodes') === '1' : null, url.searchParams.get('take')) }));
     if (path.startsWith('/tapes/') && req.method === 'GET') {
       const file = tapes.open(decodeURIComponent(path.slice(7)));
       if (!file) return void res.writeHead(404).end();
@@ -1991,7 +2014,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       send(ws, { type: 'travel', room: destination, here: true, at: position, ...told });
       letGo();
       from.remove(ws, true);
-      if (!from.clients.size) {
+      if (!from.clients.size && !from.production) {
         const kept = from.match.flight();
         if (kept) flights.set(fromKey, kept);
         rooms.delete(fromKey);
@@ -2174,6 +2197,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       diagnostics: diagnostics.enabled,
       ...(debugClock && { simulationRate }),
       room: roomId,
+      ...(key === STAGE && store.data.episodeScreen && {episodeScreen:store.data.episodeScreen}),
       ...(key === STAGE ? {stageScheme:room.match.stageScheme} : {}),
       joinURL: publicURL ? (() => {
         const join = new URL(publicURL);
@@ -2475,6 +2499,24 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           return ok;
         };
         void pairing.create(ws, ws.ip, approve, [member.ff1 ? 'FF1' : 'Rax', member.droneName || key].join(' · '), member.droneName).then((made) => send(ws, { type: 'pair', ...made }));
+        return;
+      }
+      if (data?.type === 'episode-screen') {
+        if (!member.ready || !member.signedIn || member.handle?.toLowerCase() !== keeper || key !== STAGE)
+          return send(ws,{type:'episode-status',text:'Only the keeper can screen a tape in Origin'});
+        if (typeof data.code !== 'string' || !/^![a-z0-9]{1,18}$/i.test(data.code))
+          return send(ws,{type:'episode-status',text:'Choose a !tape code'});
+        void store.transact(state => { state.episodeScreen = data.code.toLowerCase(); }).then(() => {
+          for (const client of rooms.get(STAGE)?.clients.keys() || [])
+            send(client, {type:'episode-screen',episodeScreen:store.data.episodeScreen});
+        }).catch(() => send(ws,{type:'episode-status',text:'Could not save the screening'}));
+        return;
+      }
+      if (data?.type === 'episode-start') {
+        if (!member.ready || !member.signedIn || member.handle?.toLowerCase() !== keeper || key !== STAGE)
+          return send(ws, {type:'episode-status', text:'Only the keeper can roll an episode in Origin'});
+        try { startBowlEpisode(); }
+        catch (error) { send(ws, {type:'episode-status', text:error.message}); }
         return;
       }
       // 💬 Room chat: a seated player's line goes to everyone in the room.
@@ -2910,7 +2952,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         void store.paintTile(key, data.i, data.j, data.c, fades).then(() => builders.broadcast(key));
       if (data?.type === 'restore' && member.seat >= 0 && typeof data.code === 'string' && /^[A-Za-z0-9]{2,16}$/.test(data.code))
         void builders.restore(ws, key, owner, member.seat, data.code, Builders.rid(data) || undefined, null, fades);
-      if (data?.type === 'seat-active' && member.seat >= 0) member.lastSeatInputAt = Date.now();
+      if (data?.type === 'seat-active') {
+        if (!waiting && !watching) member.lastControlAt = Date.now();
+        if (member.seat >= 0) member.lastSeatInputAt = Date.now();
+      }
       if (data?.type === 'input' && member.seat >= 0) {
         if (passing && Array.isArray(data.commands) && data.commands.some((c) => c?.fwd || c?.right || c?.buttons)) passing = false;
         const active = movementInput ? movementInput.receive(room.match, member.seat, ws.movementEpoch, data.commands, fast)
@@ -2947,7 +2992,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🧍 The last screen of a handle is gone: its idle body goes too.
       if (member.handle && ![...connections].some((c) => c !== member && c.ready && c.handle?.toLowerCase() === member.handle.toLowerCase()))
         for (const r of rooms.values()) if (r.unpark(member.handle.toLowerCase())) r.assign();
-      if (!room.clients.size) {
+      if (!room.clients.size && !room.production) {
         const kept = room.match.flight();
         if (kept) flights.set(key, kept);
         rooms.delete(key);
@@ -3246,8 +3291,21 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           void Promise.all([paintStore.save(),platformStore.save()]).catch(e=>console.warn('[rax] bowl paint checkpoint:',e.message));
         // Every tick (60 Hz): smaller gaps to interpolate across.
         const state = room.match.snapshot();
+        const episode = room.production?.step(state.tick, room.match.walls);
+        if (episode) state.episode = episode;
+        else if (room.production) {
+          room.production = null;
+          if (!room.clients.size) {
+            const kept = room.match.flight();
+            if (kept) flights.set(key, kept);
+            rooms.delete(key);
+          }
+        }
+        const eyes = episode && (state.tick % 2 === 0 || episode.playbackRate < 1) ? [...room.sessions.values()]
+          .filter(m => m.seat < 0 && m.look && Date.now() - m.look.at < 3000)
+          .map(m => ({id:m.eye, name:m.droneName || 'spectator', x:m.look.x, y:m.look.y, z:m.look.z, yaw:m.look.yaw, pitch:m.look.pitch || 0})) : [];
         const snap = JSON.stringify(state);
-        tapes.frame(key, room.match, snap, room.members, room.tapeBalls);
+        tapes.frame(key, room.match, snap, room.members, room.tapeBalls, episode, eyes);
         for (const [ws, seat] of room.clients) {
           sendText(ws, snap);
           if (seat < 0 || state.tick % 3 || ws.movementSeen === undefined ||
@@ -3324,6 +3382,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
 
   return {
     server,
+    startBowlEpisode,
     rooms,
     horde,
     ball,

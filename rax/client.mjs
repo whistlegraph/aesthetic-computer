@@ -7,6 +7,8 @@ import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera } from './skateboard.mjs';
+import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
+import { episodeDeck } from './episode-deck.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
 import { outsideView } from './device.mjs';
@@ -54,6 +56,9 @@ import { Connection } from './connection.mjs';
 import { ClientDiagnostics } from './diagnostics-client.mjs';
 import { wristVideo } from './reel-player.mjs';
 import { REEL_FPS } from './reel-format.mjs';
+import { cameraRecorder, spliceCameraTapes } from './camera-tape.mjs';
+import { cameraMonitor } from './camera-monitor.mjs';
+import { verifyAccount } from './director-account.mjs';
 import { deathCuts, prepareDeathTape, postTape } from './death-reel.mjs';
 import { Stalls } from './stalls.mjs';
 import { profile } from './profiler.mjs';
@@ -2424,6 +2429,7 @@ if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatI
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
 if (query.has('debug'))
   window.raxDebug = () => ({
+    episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,
     gyro: gyro.status(),
     holding: snapshot?.items?.find(it => it.holder === seat && seat >= 0)?.id,
     seat,
@@ -2457,6 +2463,8 @@ if (query.has('debug'))
     eye: seat < 0 ? { x: freecam.x, y: freecam.y, z: freecam.z } : null,
     myEye, lookers: [...drones.values()].filter((d) => performance.now() - d.at < 1500).map((d) => ({ id: d.id, name: d.name, room: d.room })), // (the drones drawn of others: test/ghost-drone-browser.mjs)
     notepatVoices: notepatScreen.voices,
+    episodeTick: showDeck.elapsed,
+    cameraMonitor: studioMonitor.diagnostics(),
     panels: panels.list.filter((p) => !p.hidden).map((p) => p.id),
     cursorAim, sight: freeSight(),
     canvas: { w: canvas.width, h: canvas.height, cw: canvas.clientWidth, ch: canvas.clientHeight },
@@ -2534,7 +2542,7 @@ const agentSurface = createAgentSurface({
   act: {
     look: (at) => { noteSeatControl(); if (Number.isFinite(at.yaw)) yaw = at.yaw; if (Number.isFinite(at.pitch)) pitch = at.pitch; inputAt = performance.now(); },
     press: (what) => { if (what === 'use') useQueued = true; else if (what === 'drop') dropQueued = true; else if (what === 'jump') queueJump(); },
-    say: (text) => send({ type: 'say', text: text.slice(0, CHAT_MAX) }),
+    say: (text) => episodeCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) }),
     elevator: (to) => send({ type: 'elevator', to }),
     signIn: () => askAccount('account'),
     drone: () => takeDrone(),
@@ -2730,7 +2738,113 @@ function tendWarm() {
   for (const to of wanted) warmUp(to);
 }
 // 🧊 What is drawn of a room's match: its snapshots, the bodies eased between them, the tape. (Apart from `unseat`, so that an outage can keep it: `stale`.)
+function episodeStatus(text) {
+  chatLog = [...chatLog, {at:performance.now(), seat:-1, name:'VHS', text}].slice(-8);
+}
+const showDeck = episodeDeck(episodeStatus, sfx);
+const announceEpisode = episodeAnnouncer(canvas);
+const camera = cameraRecorder(canvas, sfx);
+const studioMonitor = cameraMonitor(panels, canvas, line => episodeCommand('/episode ' + line));
+let cameraBusy = false, currentTake = null, pendingPost = null;
+const cameraClips = [];
+function cameraStatus(text) {
+  episodeStatus(text);
+  studioMonitor.status(text);
+}
+async function editEpisode(action, args) {
+  if (cameraBusy) return cameraStatus('Camera busy');
+  cameraBusy = true;
+  const returnToMonitor = action === 'clip' && dock?.id === 'panel:episode-monitor' && !showDeck.watching;
+  try {
+    const token = await accountToken();
+    if (!token) throw Error('Sign in as @jeffrey to post camera tapes');
+    const account = await verifyAccount(token);
+    if (account.handle.toLowerCase() !== 'jeffrey') throw Error('Sign in as @jeffrey to direct');
+    if (action === 'retry') {
+      if (!pendingPost) throw Error('No pending upload');
+    } else {
+      if (pendingPost) throw Error('Use /episode retry to finish the pending upload');
+      if (action === 'clip') {
+        const seconds = Number(args[0] || 4);
+        if (!currentTake) {
+          if (snapshot?.episode) showDeck.follow();
+          else await showDeck.play(room);
+          await new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        }
+        if (!currentTake) throw Error('Watch an episode before recording');
+        cameraStatus('Recording ' + seconds + 's');
+        const file = await camera.record(seconds,currentTake,account.handle);
+        pendingPost = {file,seconds,sourceClip:true};
+        if (returnToMonitor) showDeck.stop();
+      } else {
+        const codes = args.length ? args : cameraClips;
+        await import('./jszip.js');
+        const edit = await spliceCameraTapes(window.JSZip,codes,async code => {
+          const response = await fetch('https://aesthetic.computer/media/tapes/' + code.slice(1) + '.zip');
+          if (!response.ok) throw Error('Could not load ' + code);
+          return response.arrayBuffer();
+        },account.handle);
+        pendingPost = {...edit,sourceClip:false};
+      }
+    }
+    const {code} = await postTape(pendingPost,{token,seconds:pendingPost.seconds,source:'rax-camera'});
+    const address = '!' + code;
+    if (pendingPost.sourceClip) cameraClips.push(address);
+    else {
+      cameraClips.length = 0;
+      studioMonitor.setTape(address);
+    }
+    pendingPost = null;
+    cameraStatus('Posted ' + address);
+  } catch(error) { cameraStatus(error.message); }
+  finally {
+    if (returnToMonitor) showDeck.stop();
+    cameraBusy = false;
+  }
+}
+
+let cleanEpisode = false;
+function toggleEpisode() {
+  cleanEpisode = false;
+  if (showDeck.watching) showDeck.stop();
+  else if (snapshot?.episode) showDeck.follow();
+  else void showDeck.play(room);
+}
+function episodeCommand(text) {
+  if (!/^\/episode(?:\s|$)/i.test(text)) return false;
+  const [,action,...args] = text.trim().toLowerCase().split(/\s+/);
+  const take = args[0];
+  if (['clip','splice','retry'].includes(action)) { void editEpisode(action,args); return true; }
+  if (action === 'screen' || action === 'monitor') {
+    try {
+      if (room !== STAGE) throw Error('Camera OS is in Origin');
+      if (take) studioMonitor.setTape(take === 'live' ? '' : take);
+      showDeck.stop();
+      studioMonitor.show(true);
+      selectTarget('panel:episode-monitor');
+    } catch(error) { cameraStatus(error.message); }
+    return true;
+  }
+  if (action === 'premiere') {
+    send({type:'episode-screen',code:take});
+    return true;
+  }
+  if (action === 'clean' || action === 'watch' || action === 'slow' || action === 'replay') cleanEpisode = action === 'clean' || (action === 'slow' && take === 'clean');
+  if (action === 'clean') {
+    if (snapshot?.episode && !take) showDeck.follow();
+    else void showDeck.play(room,take);
+  }
+  else if (action === 'roll') send({type:'episode-start'});
+  else if (action === 'replay' || action === 'slow') void showDeck.play(room, action === 'slow' && take === 'clean' ? args[1] : take, action === 'slow');
+  else if (action === 'watch') { if (snapshot?.episode) showDeck.follow(); else void showDeck.play(room); }
+  else if (action === 'off') showDeck.stop();
+  else episodeStatus('Origin VHS: /episode watch, clean, replay, slow, roll, monitor, clip, splice, premiere or off');
+  return true;
+}
 function dropPicture(keepMotion = false) {
+  showDeck.stop();
+  camera.stop(Error('Left the recording room'));
+  studioMonitor.setTape('');
   replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
   history = [];
   player = null;
@@ -3122,6 +3236,8 @@ function connect(adopt = null) {
       for (const d of data.entries.slice(-1)) if (d.kind !== 'done') sfx.dev(d.kind);
     if (data.type === 'pong' && connection.reply(data.at,messageAt))
       matClock.hear(data.tick,messageAt,messageAt-data.at,HZ*simulationRate,true);
+    if ((data.type === 'welcome' || data.type === 'episode-screen') && data.episodeScreen) studioMonitor.setTape(data.episodeScreen);
+    if (data.type === 'episode-status') episodeStatus(data.text);
     if (data.type === 'said' && typeof data.text === 'string') {
       chatLog = [...chatLog, { at: performance.now(), handle: data.handle || null, name: data.name || null,
         colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
@@ -3859,7 +3975,7 @@ let cribOpen = false; // ❓ The whole key list, up while walking: ? (Shift + /)
 // UI and look controls can be active even while the physics command is neutral.
 let seatControlPending = false, lastSeatReport = -Infinity;
 function noteSeatControl() {
-  if (seat >= 0 && sheetOpen) seatControlPending = true;
+  if (sheetOpen && document.visibilityState === "visible" && document.hasFocus()) seatControlPending = true;
 }
 for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointermove', 'touchmove', 'wheel'])
   window.addEventListener(type, e => {
@@ -4571,7 +4687,7 @@ document.addEventListener('keydown', (e) => {
       const text = chat.text.trim();
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
-      else if (text) send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
+      else if (text && !episodeCommand(text)) send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
       chat.text = '';
       chat.cursor = 0;
       chat.open = false;
@@ -4593,6 +4709,22 @@ document.addEventListener('keydown', (e) => {
     pieceKeys.set(e.code, { panel: inside, key: e.key });
     inside.key('down', e);
     return;
+  }
+  if (!typing() && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (e.shiftKey && e.code === 'KeyV' && !e.repeat) {
+      e.preventDefault();
+      toggleEpisode();
+      return;
+    }
+    if (showDeck.watching && e.code === 'Escape') { showDeck.stop(); e.preventDefault(); return; }
+    if (showDeck.playingTape && ['Space','ArrowLeft','ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (e.code === 'Space') showDeck.pause();
+        else showDeck.seek((e.code === 'ArrowRight' ? 5 : -5)*HZ);
+      }
+      return;
+    }
   }
   if (e.code === 'KeyR' && e.shiftKey && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing()) { e.preventDefault(); void watchGame(); return; }
   if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing() && watchTape('key')) { e.preventDefault(); return; }
@@ -5345,7 +5477,7 @@ function wristButtons() {
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
   // (2026-12-03, @jeffrey: "get rid of front, orbit, scores, and builds tabs in the wrist panel": the wrist opens on the radio; $ / start / right on the pad still open the builds.)
-  return [{ id: 'radio', label: 'radio' }, ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
+  return [{ id: 'radio', label: 'radio' }, ...(room === STAGE ? [{ id: 'episode', label: 'VHS' }, { id:'camera-os', label:'Camera OS' }] : []), ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0, wornMenuAt = -Infinity;
@@ -5413,6 +5545,12 @@ function pressWrist() {
 function wristAction(id) {
   const hit = { id };
   sfx.ringBack?.();
+  if (id === 'camera-os') { stowDeck(); return episodeCommand('/episode monitor'); }
+  if (id === 'episode') {
+    stowDeck();
+    toggleEpisode();
+    return true;
+  }
   if (id === 'download') { void saveReelTape(replay); return true; }
   if (id === 'back' && replay?.held && !replay.whole) { stowDeck(); return true; }
   if (hit.id === 'replay' && wristTab !== 'replay') wristTab = 'replay'; // (a tab is chosen first, and its tape played on the next press)
@@ -5542,8 +5680,9 @@ async function watchGame() {
   if (gameAsked || replay || seat < 0 || player?.alive === false || dock || typing() || typeof DecompressionStream === 'undefined') return;
   gameAsked = true;
   try {
-    const { tapes } = await (await fetch(new URL('tapes', import.meta.url), { signal: AbortSignal.timeout(8000) })).json();
-    const tape = (tapes || []).find((t) => t.room === room) || (tapes || [])[0];
+    const { tapes } = await (await fetch(new URL('tapes?episodes=0', import.meta.url), { signal: AbortSignal.timeout(8000) })).json();
+    const games = (tapes || []).filter(t => !t.episode);
+    const tape = games.find(t => t.room === room) || games[0];
     if (!tape) { sfx.refuse(); return; }
     const got = await fetch(new URL(`tapes/${encodeURIComponent(tape.file)}`, import.meta.url), { signal: AbortSignal.timeout(20000) });
     if (!got.ok) throw Error(`tape ${got.status}`);
@@ -6222,10 +6361,10 @@ function step(now, xr) {
   if (gamepad.fwd || gamepad.right) heldPadControls.push('LS');
   if (gamepad.lookX || gamepad.lookY) heldPadControls.push('RS');
   if (heldPadControls.length || (xr && (xr.jump || xr.walkPinch || xr.fwd || xr.right || xr.rays.some(ray => ray.down)))) noteSeatControl();
-  if (seatControlPending && seat >= 0 && now - lastSeatReport >= 1000 && send({type:'seat-active'})) {
+  if (seatControlPending && now - lastSeatReport >= 1000 && send({type:'seat-active'})) {
     seatControlPending = false;
     lastSeatReport = now;
-    seatActiveAt = Date.now();
+    if (seat >= 0) seatActiveAt = Date.now();
   }
   if (ff1Player) (tvWindow().raxSeatActive ??= {})[localSeat] = seat >= 0 ? seatActiveAt : null;
   // 🔀 With the wrist up (LB), the sticks change places (2026-11-29, @jeffrey: "the right stick becomes world movement and left stick becomes mouse movement … more intuitive"): the left stick, under the thumb that brought the wrist up, is its pointer, and the right one walks. Everything after this reads them as swapped.
@@ -7156,6 +7295,8 @@ function step(now, xr) {
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)
+    const onAir = radioChannel?.id === 'ac' && !player?.phones ? wristVolume : 0;
+    if (onAir !== (player?.raxRadio ?? 0)) c.raxRadio = onAir;
     if (player?.phones) { const loud = Math.round(phonesLoud * 100); if (loud !== (player.loud ?? -1) && now - loudAt >= PHONES.every) { c.loud = loud; loudAt = now; } }
     if (crouching) c.buttons |= 2;
     if (sitQueued) { c.sit = true; c.buttons |= 2; sitQueued = false; }
@@ -7442,12 +7583,22 @@ function step(now, xr) {
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
   // 👂 A drone with its lens held sees where the sounds are (sound-sight.mjs): asked for here, before each sound below is set, so each can say its place.
   if (sightFrame(seat < 0 && connected && sheetOpen && focusZoom > 1.05 && !dock && !replay, i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || null; })) heardBodies(snapshot?.players, seat);
+  const episodePicture = showDeck.sample(snapshot, now, HZ, sheetOpen && !document.hidden && !down && !replay && !!sfx.ready);
+  const crew = episodePicture?.show;
+  const feedCamera = !xr && episodePicture?.camera;
+  const captionsVisible = crew && !xr && sheetOpen && sheetShown && !down && !(feedCamera && cleanEpisode);
+  const episodeHud = captionsVisible ? episodeGraphics(crew, episodePicture.tick, HZ, feedCamera ? crew.filmedAt : undefined) : null;
+  announceEpisode(episodeHud);
+  currentTake = feedCamera ? crew?.take : null;
   // 🛹 Every ridden skateboard in the room rolls on its four wheels where it is (skate-sfx.mjs); your own as predicted.
   if (connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut()) {
-    const riders = snapshot?.players || [];
+    const riders = episodePicture?.paused ? [] : crew ? [...(episodePicture.players || snapshot.players), ...crew.cast] : snapshot?.players || [];
     for (let i = 0; i < riders.length; i++) {
-      const q = i === seat && player ? player : riders[i];
-      if (q?.alive && q.monowheel?.type === 'skateboard') { try { skateRoll(sfx, i, q, q.y - CFG.eyeHeight); } catch (error) { console.warn('🛹 skate sound', error); } } // (a sound never stops the frame)
+      const q = i === seat && player && !episodePicture?.playback ? player : riders[i];
+      if (q?.alive && q.monowheel?.type === 'skateboard') { try {
+        const mic = episodePicture?.microphone;
+        skateRoll(sfx, mic ? 'camera-' + i : i, q, q.y - CFG.eyeHeight, mic, episodePicture?.rate ?? 1);
+      } catch (error) { console.warn('🛹 skate sound', error); } } // (a sound never stops the frame)
     }
   }
   skateRollEnd(sfx);
@@ -7501,8 +7652,8 @@ function step(now, xr) {
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
     const inPhones = seat >= 0 && !!player?.alive && !!player.phones;
-    const wrist = !listening || !radioChannel ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
-    const nearTower = listening && practiceHere() && !BARE_STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
+    const wrist = feedCamera || !listening || !radioChannel ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
+    const nearTower = !feedCamera && listening && practiceHere() && !BARE_STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
     // 🎧 In headphones the wrist radio is in both ears, louder and wider (sfx.mjs phones), and how loud it is there throws the head about (phones.mjs): told to the room with the commands.
@@ -7550,7 +7701,8 @@ function step(now, xr) {
     window.raxReplayAt = p ? [again, p.x, p.y, p.z] : null;
   }
   replaySounds(replay?.held && !replay.whole ? again : null);
-  const then = shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1);
+  const archived = episodePicture?.playback ? episodePicture.frame : null;
+  const then = archived || (shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1));
   const shownPlayers = pictured ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
     if (shown !== null) return replayBody(i, shown); // 🎞️ (everyone as they were)
     if (i === seat) return interpolate(history, tick, i);
@@ -7600,6 +7752,7 @@ function step(now, xr) {
   carPad.y = CAR_PAD.y + lift;
   const orbit = orbitStep(now);
   const miniature = orbit >= 0.94;
+  studioMonitor.show(room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
     const body = seat >= 0 ? displayed : freecam;
     if (body) updateXRContacts(xr, { ...body, y: body.y + (seat >= 0 ? lift : 0) });
@@ -7725,19 +7878,22 @@ function step(now, xr) {
     half: half(),
     seam: { crossing: !!held || now - crossedAt < 400, shown: statsShown && query.get('seams') === '1' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=1 opts in
     weather, windSeconds: worldClock / 1000,
-    eyes: [...(sheetOpen && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
-      ...(!crashed && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && (chaseMix > 0.20 || pitch > 8) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
+    filmingEye: feedCamera?.id,
+    eyes: [...(crew?.cameras || []),
+      ...(episodePicture?.playback ? episodePicture.frame.eyes || [] : []),
+      ...(sheetOpen && !episodePicture?.playback && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
+      ...(!crashed && !feedCamera && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && (chaseMix > 0.20 || pitch > 8) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
-    beyond: sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
+    beyond: !archived && sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).
-    balls: balls.filter(b => simNow - b.at < 4000).map(b => {
+    balls: archived ? archived.balls || [] : balls.filter(b => simNow - b.at < 4000).map(b => {
       const at = ballAt(b, (simNow - b.at) / 1000), own = lift && b.lift !== undefined && Math.abs((b.g || 0) - b.lift) < 0.01;
       return { ...b, ...at, y: own ? at.y - b.lift + lift : at.y };
     }),
     courtyard: sky,
-    drones: shownDrones,
+    drones: archived ? archived.drones || [] : shownDrones,
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
-    devices: sheetOpen && devices.size && !plan.replaying ? new Map([...devices].filter(([, d]) => now - d.at < 1500)) : null, // 🛸 the others' devices, out behind them, by seat (device.mjs)
+    devices: !archived && sheetOpen && devices.size && !plan.replaying ? new Map([...devices].filter(([, d]) => now - d.at < 1500)) : null, // 🛸 the others' devices, out behind them, by seat (device.mjs)
     devicesDown: devicesDown.size ? new Map([...devicesDown].map(([who, until]) => [who, until - now]).filter(([, left]) => left > 0)) : null, // (shot down: ms until each has rebuilt, this page's own among them)
     onDevice: (out) => sfx.device(out), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
@@ -7772,25 +7928,25 @@ function step(now, xr) {
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }
       : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), beat: Math.max(0, Math.min(1, (tick - waveBeatTick) / HZ)), color: 0xffe066, tag: 'clock', reducedMotion: reducedMotion.matches, edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
-    tapTo: tapWalk, bikes: snapshot?.bikes || [],
+    tapTo: tapWalk, bikes: crew ? [...(episodePicture.frame.bikes || []), ...(crew.board ? [crew.board] : [])] : snapshot?.bikes || [],
     trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldRail() ? 1200 : heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldRail() ? 'railgun' : heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it
     ammo: gunAmmo ?? null,
     // Every seat the room holds, not only the original duel's two. Whoever
     // stands in the car while it runs rides with it.
-    players: lift ? shownPlayers.map((p) => (p && inCar(p) ? { ...p, y: p.y + lift } : p)) : shownPlayers,
+    players: crew ? [...(episodePicture.players || shownPlayers), ...episodePicture.cast] : lift ? shownPlayers.map((p) => (p && inCar(p) ? { ...p, y: p.y + lift } : p)) : shownPlayers,
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
-    me: shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
+    me: feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
       : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw, pitch,
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
-    idleCamera: xr ? null : idleShot,
+    idleCamera: xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom } : {}) } : null),
+    camera: feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
@@ -7800,7 +7956,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { colour: selfMember?.handle ? ownPadColour : undefined, battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, subtitle: null, nowPlaying: null, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents, roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
@@ -7808,7 +7964,7 @@ function step(now, xr) {
     gauge: !held && sheetOpen && snapshot && !plan.replaying
       ? vehicleGauge(seat < 0 ? freecam : player, seat < 0) : null,
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
-    seat,
+    seat: feedCamera ? -1 : seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
     third: !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
     scheme: scheme(),
@@ -7841,12 +7997,12 @@ function step(now, xr) {
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
     nadeEffects: (then || snapshot)?.nadeEffects,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
-    bullets: then ? (then.bullets || []).map((b) => { const t = (shown - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
+    bullets: then ? (then.bullets || []).map((b) => { const t = ((archived ? episodePicture.tick : shown) - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
       ...farShots.map((b) => { const t = Math.min(0.12, (simNow - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],
     since: (now - latestAt) * simulationRate / 1000,
     holding: seat >= 0 ? objects.find((o) => snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)) || null : null,
     status: sheetOpen ? status : '',
-    members: sheetOpen ? members : [],
+    members: crew ? [...(episodePicture.playback ? episodePicture.frame.members || [] : members), ...crew.cast.map(p=>({seat:p.seat,name:p.episodeRole}))] : sheetOpen ? members : [],
     self: sheetOpen ? selfMember : null,
     joinURL,
     connection: link,
@@ -7978,7 +8134,7 @@ function step(now, xr) {
     pointerSource,
     handlePoint: pointer,
     freeCursor: freeCursor && pointerSource !== 'pad',
-    reticle: !xr && hosted && sheetOpen && !down && !idleShot,
+    reticle: !feedCamera && !xr && hosted && sheetOpen && !down && !idleShot,
     reticleShift: reticleShift(now),
     orbit: xr ? 0 : orbit,
     cornerScale,
@@ -7986,18 +8142,18 @@ function step(now, xr) {
     flyTo: seat < 0 && hosted && sheetOpen ? gate ? { ...freecam, yaw } : lastBody?.room === room ? { ...lastBody } : spawn(lastSeat >= 0 ? lastSeat : 0, 1, half()) : null,
     jobs,
     builds: sheetOpen ? buildRows() : [],
-    worldTime,
+    worldTime: archived ? episodePicture.tick / HZ : worldTime,
     locked: locked(),
     flash: escFlash,
     shotFlashes: now - (shotFlashes.at(-1)?.at ?? -Infinity) < 300 ? shotFlashes : [],
     legend: sheetOpen && sheetShown && seat >= 0 && legendShown(),
     crib: cribOpen && sheetOpen && sheetShown,
-    corner: sheetOpen && sheetShown && !down && !film,
+    corner: !feedCamera && sheetOpen && sheetShown && !down && !film,
     screens: sceneScreens,
     screenPrograms,
     notepatVoices: notepatScreen.voices,
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
-    bare: !!xr || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
+    bare: !!feedCamera || !!xr || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
     held: {
       keys: [...keys],
       pad: controller.layout !== 'standard' ? controller.held : heldPadControls,
@@ -8007,6 +8163,9 @@ function step(now, xr) {
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   });
+  camera.frame(currentTake);
+  const monitorEye = displayed || freecam;
+  studioMonitor.sample(now,dock?.id === 'panel:episode-monitor' || Math.hypot(monitorEye.x-studioMonitor.panel.x,monitorEye.z-studioMonitor.panel.z)<15,dock?.id === 'panel:episode-monitor');
   if (raxDebug && window.raxCamLog) { const e = view.aimOrigin(), f = view.aimForward(); window.raxCamLog.push([now, displayed?.x, displayed?.y, displayed?.z, e?.x, e?.y, e?.z, f?.x, f?.y, f?.z, corrections.count, performance.now()]); } // (?debug: the body drawn and the camera's eye, frame by frame: test/camera-smooth-browser.mjs)
   if (!holdBusy) holdStep = -1;
   if (sample) {

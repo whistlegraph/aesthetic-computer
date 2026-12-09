@@ -5,14 +5,17 @@
 // Built once; posed every frame with no allocation (`poseSkateboard`).
 import { model } from './paint.mjs';
 import { SKATE, TRICKS } from './skateboard.mjs';
+import { SKATE_AXLES, SKATE_PAINTING, skateboardTruck } from './board-models.mjs';
+import { keyOf } from './textures.mjs';
+import { setSkin, skinOf } from './skin.mjs';
 
 export const DECK_UP = .175; // the deck's middle above the ground: what it turns over about
-export const TRUCKS = [-.27, .27]; // tail, nose (along the board)
+export const TRUCKS = SKATE_AXLES; // tail, nose (along the board)
 const TRACK = .125, AXLE = SKATE.wheel - DECK_UP, R = SKATE.wheel;
 const GRIP = 0x2b2c33, RAIL_GRIP = 0x363741, PLY = 0xe2c48e;
-const BELLY = [0x3fd0e0, 0xf05aa0, 0x9a6cf0, 0xf0c040]; // the QR card's four sides (rax-mark)
+const BELLY = 0x64281e;
 
-const ROWS = [-.47, -.445, -.41, -.36, -.3, -.15, 0, .15, .3, .36, .41, .445, .47];
+const ROWS = [-.47, -.445, -.41, -.36, -.3, -.12, 0, .12, .3, .36, .41, .445, .47];
 const COLS = [-1, -.7, 0, .7, 1];
 const kick = z => { const a = Math.abs(z); return a <= .3 ? 0 : ((a - .3) / .17) ** 1.4 * .075; };
 const halfWidth = z => { const a = Math.abs(z); return a <= .36 ? .15 : .07 + .08 * Math.sqrt(Math.max(0, 1 - ((a - .36) / .11) ** 2)); };
@@ -26,11 +29,14 @@ export function skateParts() {
       const z = ROWS[i], x = COLS[j] * halfWidth(z), y = kick(z) + dish(COLS[j]) + side * .011;
       return [x, y, z];
     };
+    const painting = keyOf(SKATE_PAINTING);
+    const uv = (i, j) => [(1 - COLS[j]) / 2, (ROWS[i] + .12) / .24];
     for (let i = 0; i + 1 < ROWS.length; i++) {
-      const belly = BELLY[Math.min(3, Math.floor(i / 3))];
+      const graphic = ROWS[i] >= -.12 && ROWS[i + 1] <= .12;
       for (let j = 0; j + 1 < COLS.length; j++) {
         quad(at(i, j, 1), at(i, j + 1, 1), at(i + 1, j + 1, 1), at(i + 1, j, 1), j === 0 || j === 3 ? RAIL_GRIP : GRIP);
-        quad(at(i + 1, j, -1), at(i + 1, j + 1, -1), at(i, j + 1, -1), at(i, j, -1), belly);
+        quad(at(i + 1, j, -1), at(i + 1, j + 1, -1), at(i, j + 1, -1), at(i, j, -1), graphic ? 0xffffff : BELLY,
+          graphic ? { texture: painting, uv: [uv(i + 1,j), uv(i + 1,j + 1), uv(i,j + 1), uv(i,j)] } : null);
       }
       const last = COLS.length - 1;
       quad(at(i, last, -1), at(i + 1, last, -1), at(i + 1, last, 1), at(i, last, 1), PLY);
@@ -42,30 +48,35 @@ export function skateParts() {
       quad(at(0, j, -1), at(0, j + 1, -1), at(0, j + 1, 1), at(0, j, 1), PLY);
     }
   });
-  // A truck about its axle: baseplate up under the deck, gold bushings, the hanger and the axle through.
-  const truck = model(({ box }) => {
-    const plate = -.011 - AXLE;
-    box(0, plate - .006, 0, .07, .012, .1, 0x9aa0aa);
-    box(0, plate - .027, 0, .035, .03, .035, 0xf0c040);
-    box(0, .03, 0, .19, .035, .042, 0xc4c9d2);
-    box(0, .008, 0, .25, .02, .024, 0xb3b8c1);
-    box(0, 0, 0, .3, .012, .012, 0x7d828c);
-  });
-  // A wheel about its axle (x): ten flats of urethane, one pink so its turning shows, and the bearing in each face.
-  const wheel = model(({ tri, quad }) => {
-    const n = 10, w = .026, ring = (r, k) => [Math.cos(k / n * 2 * Math.PI) * r, Math.sin(k / n * 2 * Math.PI) * r];
-    for (let k = 0; k < n; k++) {
-      const [ya, za] = ring(R, k), [yb, zb] = ring(R, k + 1);
-      quad([-w, ya, za], [-w, yb, zb], [w, yb, zb], [w, ya, za], k === 0 ? 0xd36a8a : k % 2 ? 0xeee0bc : 0xe4d4ac);
-      for (const s of [1, -1]) {
-        const [yc, zc] = ring(.024, k), [yd, zd] = ring(.024, k + 1);
-        const out = (a, b, c, d) => s > 0 ? quad(a, b, c, d, 0xd8c79c) : quad(d, c, b, a, 0xd8c79c);
-        out([s * w, ya, za], [s * w, yc, zc], [s * w, yd, zd], [s * w, yb, zb]);
-        s > 0 ? tri([s * w, 0, 0], [s * w, yd, zd], [s * w, yc, zc], 0x3a3a40) : tri([s * w, 0, 0], [s * w, yc, zc], [s * w, yd, zd], 0x3a3a40);
+  const truck = skateboardTruck();
+  const wheel = model(({ quad, tri }) => {
+    const sides = 14, steel = keyOf('fn:metal:64');
+    const ring = (x, r, i) => [x, r * Math.cos(i * 2 * Math.PI / sides), r * Math.sin(i * 2 * Math.PI / sides)];
+    // Tread, rounded shoulders, recessed bearing shield and hex axle nut.
+    for (let i = 0; i < sides; i++) {
+      const j = i + 1;
+      quad(ring(-.018,R,i), ring(-.018,R,j), ring(.018,R,j), ring(.018,R,i), 0xe9dfc2);
+      for (const face of [-1, 1]) {
+        const a = face > 0 ? i : j, b = face > 0 ? j : i;
+        const band = (x, radius, nx, nr, ink, wear = null) =>
+          quad(ring(face*x,radius,b), ring(face*x,radius,a), ring(face*nx,nr,a), ring(face*nx,nr,b), ink, wear);
+        band(.018,R,.028,.058,0xe5d6b4);
+        band(.028,.058,.028,.033,i < 2 ? 0xa94c42 : 0xd0c09e);
+        band(.028,.033,.022,.027,0x514b43);
+        band(.022,.027,.023,.013,0xa7aeb3,{texture:steel});
       }
     }
+    for (const face of [-1, 1]) for (let i = 0; i < 6; i++) {
+      const at = (x,k) => [face*x,.014*Math.cos(k*Math.PI/3),.014*Math.sin(k*Math.PI/3)];
+      const a = face > 0 ? i : i+1, b = face > 0 ? i+1 : i;
+      quad(at(.022,a),at(.022,b),at(.031,b),at(.031,a),0x848d96,{texture:steel});
+      tri([face*.031,0,0],at(.031,a),at(.031,b),0xb7bfc5,{texture:steel});
+    }
   });
-  return (parts = { deck, truck, wheel });
+  const frontTruck = truck.slice();
+  for (let i = 0; i < frontTruck.length; i += 6) { frontTruck[i] *= -1; frontTruck[i + 2] *= -1; }
+  setSkin(frontTruck, skinOf(truck));
+  return (parts = { deck, truck, frontTruck, wheel });
 }
 
 // Where a point of the deck's frame is, with the deck at (x, y, z) turned by
@@ -91,7 +102,7 @@ export function poseSkateboard(draw, x, ground, z, heading, slope, ride) {
     // The trucks turn against each other as the deck leans: the nose one into the carve.
     const steer = heading - Math.sign(along) * lean * .2;
     const [tx, ty, tz] = place(x, y, z, cy, sy, cp, sp, cr, sr, 0, AXLE, along);
-    draw(p.truck, tx, ty, tz, steer, pitch, 1, roll);
+    draw(along > 0 ? p.frontTruck : p.truck, tx, ty, tz, steer, pitch, 1, roll);
     for (const side of [-1, 1]) {
       const [wx, wy, wz] = place(x, y, z, cy, sy, cp, sp, cr, sr, side * TRACK, AXLE, along);
       draw(p.wheel, wx, wy, wz, steer, spin, 1, roll);

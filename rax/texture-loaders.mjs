@@ -18,15 +18,7 @@ async function picture(url, size) {
 }
 
 export const loaders = {
-  // #code: the painting-code API gives its handle and slug; the picture is on the media path.
-  async painting(code, size) {
-    const r = await fetch(`${AC}/api/painting-code?code=${encodeURIComponent(code)}`, { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) throw Error(`#${code} not found`);
-    const { slug, handle } = await r.json();
-    if (!slug) throw Error(`#${code} has no picture`);
-    const path = handle && handle !== 'anon' ? `@${handle}/painting/${slug}` : `painting/${slug}`;
-    return picture(`${AC}/media/${path}.png`, size);
-  },
+  painting: (code, size) => picture(`${AC}/media/paintings/${encodeURIComponent(code)}.png`, size),
   image: (url, size) => picture(url, size),
   async kidlisp(code, { width, height }) {
     const { kidlispWall } = await import('./kidlisp-wall.mjs');

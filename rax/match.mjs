@@ -1697,6 +1697,7 @@ export class Match {
         if (c) {
           s.ack = c.seq;
           s.last = c;
+          if (c.raxRadio !== undefined) p.raxRadio = c.raxRadio;
           if (c.loud !== undefined && p.phones) p.loud = c.loud; // 🎧 (how loud the wearer's radio is in their ears: phones.mjs)
         }
         let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, freeWalk: s.last.freeWalk, buttons: 0, noInput: true };

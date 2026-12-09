@@ -32,12 +32,13 @@ import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
-import { wearAll, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
+import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
 import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREEN_Z, STOREY, ATRIUM, SLAB, LEG, storeyOf, storeyAt, heightOf, LOBBY_FRONT, DOOR, DOOR_HEIGHT, PLANTERS, PLANTER, roofSolids, standsOn } from './elevator.mjs';
 import { OBJECT_PROXY_DISTANCE, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
+import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
@@ -95,6 +96,11 @@ import { cursorOver, cursorCells, INKS as cursorInks } from './ac/lib/cursor-sha
 
 // The HUD cannot sample the world behind it. Draw the shared cursor's solid
 // strokes there; interactive panels blend the full cursor into their pixels.
+// 🎥 A film lens's blur (lens-host.mjs filmBlur): the thin lens's circle of confusion is f²/N × |1/z − 1/s|,
+// here as a radius in frame heights per dioptre over the 24 mm short-axis gate the shot's focal length is
+// measured against. 85 mm at f/1.4 gives .107: a face 1.8 m off in focus, the yard 9 m off spreads .048 of the
+// frame (35 pixels at 720), the sky past it .06.
+export const filmCircle = (focalLength, aperture) => (focalLength * focalLength) / (1000 * aperture) / 24 / 2;
 const reticleStrokes = cursorCells().filter(([, , ink]) => ink !== cursorInks.glow);
 const defaultPeerCursor = reticleStrokes.map(([x, y, ink]) => [x, -y, 1, ink === cursorInks.shadow ? INK : 0x00ffff]);
 
@@ -753,9 +759,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const MATERIAL = Object.fromEntries(['metal', 'cloth', 'flesh', 'bone'].map((n) => [n, keyOf(`fn:${n}:64`)]));
   const flagstoneMaterial = keyOf('fn:flagstone:256'), masonryMaterial = keyOf('fn:masonry:256');
   const roofMaterial = keyOf('fn:roof:256'), stoneMaterial=keyOf('fn:stone:256');
-  let roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1;
+  let roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, visibleMetal = false;
   projector.textures = (key) => {
     const layer = textures.resolve(key);
+    if (key === MATERIAL.metal && layer >= 0) visibleMetal = true;
     if (key === roofMaterial) roofLayer = layer;
     if (key === flagstoneMaterial) flagstoneLayer = layer;
     if (key===stoneMaterial) stoneLayer=layer;
@@ -2233,14 +2240,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // Eyes: two dark patches on the face, shifted by where the player looks
   // (dx, dy in metres) and squeezed shut to h. Cached by quantized state.
   const eyeModels = new Map();
-  function eyes(dx, dy, h) {
-    const key = `${Math.round(dx * 100)}|${Math.round(dy * 100)}|${Math.round(h * 100)}`;
+  function eyes(dx, dy, h, mouth) {
+    const key = `${Math.round(dx * 100)}|${Math.round(dy * 100)}|${Math.round(h * 100)}|${mouth}`;
     let m = eyeModels.get(key);
     if (!m) {
       if (eyeModels.size > 200) eyeModels.clear();
       m = model(({ rect }) => {
         rect(-0.14 + dx, 1.59 + dy + (0.07 - h) / 2, 0.19, 0.09, h, INK);
         rect(0.05 + dx, 1.59 + dy + (0.07 - h) / 2, 0.19, 0.09, h, INK);
+        if (mouth >= 0) {
+          const gape = .014 + .019 * mouth, width = .124 - .007 * mouth;
+          rect(-width/2, 1.537-gape, .19, width, gape, 0x321d30);
+          if (mouth >= 2) rect(-width*.31, 1.538-gape, .192, width*.62, gape*.23, 0xdb827f);
+        }
       });
       eyeModels.set(key, m);
     }
@@ -2254,7 +2266,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const dx = faceState && i === faceState.seat ? Math.max(-1, Math.min(1, (faceState.turn || 0) * 1.4)) * 0.035 : 0;
     const hurt = faceState && i === faceState.seat && (now - faceState.hurtAt) < 600;
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
-    return eyes(-dx, dy, h);
+    return eyes(-dx, dy, h, p.episodeRole ? (p.mouth || 0) : -1);
   }
   const metalSkins = new WeakMap();
   const objectModels = new WeakMap(),
@@ -3098,6 +3110,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // frames of them, turned, for the blur), a light at the nose.
   const droneModels = [];
   const droneFor = (frame, phase='normal', lostFans=0) => (droneModels[phase+frame+'-'+lostFans] ||= model(mesh => drawDrone(mesh,frame,phase,lostFans,tint)));
+  // Two taut slings from the quadcopter belly to the yoke above the lens.
+  const cameraSlings = model(({ quad, box }) => {
+    for (const sign of [-1, 1]) {
+      const top = sign * 0.11, bottom = sign * 0.075, w = 0.006;
+      for (const [dx, dz] of [[w, 0], [0, w]]) {
+        const a = [top - dx, 0.38, -dz], b = [top + dx, 0.38, dz];
+        const c = [bottom + dx, 0.06, dz], d = [bottom - dx, 0.06, -dz];
+        quad(a, b, c, d, 0x68717b); quad(d, c, b, a, 0x68717b);
+      }
+    }
+    box(0, 0.055, 0, 0.17, 0.028, 0.08, 0x58606a, 0x414853, 0x282e38);
+  });
+  const suspendedCamera = model(({ box }) => {
+    box(0, 0, -0.03, 0.18, 0.14, 0.18, 0x39414b, 0x262d35, 0x18212a);
+    box(0, 0, 0.07, 0.11, 0.10, 0.08, 0x57616a, 0x323a44, 0x222c39);
+    box(0, 0, 0.115, 0.077, 0.069, 0.012, 0x365266, 0x253748, 0x334d62);
+  });
   const plumeMeshes = [];
   function dronePlumes(strength) {
     const step = Math.min(16, Math.round(strength * 16));
@@ -3264,17 +3293,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   function drawDeviceLine(wrist, flight, eye, right) {
     const end = flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09));
-    const span = Math.hypot(...end.map((v, i) => v - wrist[i]));
+    drawCable(wrist, end, eye, .0012, .12);
+  }
+  function drawCable(start, end, eye, thickness, minDistance) {
+    const span = Math.hypot(...end.map((v, i) => v - start[i]));
     if (span < .08) return;
     const sag = Math.min(.23, span * .13);
     const lines = [];
-    let previous = wrist;
+    let previous = start;
     for (let i = 1; i <= 6; i++) {
-      const t = i / 6, next = wrist.map((v, j) => v + (end[j] - v) * t - (j === 1 ? 4 * sag * t * (1 - t) : 0));
+      const t = i / 6, next = start.map((v, j) => v + (end[j] - v) * t - (j === 1 ? 4 * sag * t * (1 - t) : 0));
       lines.push([...previous, ...next, 0x9aaeb7]);
       previous = next;
     }
-    projector.draw(wireMesh(lines, eye, .0012, .12));
+    projector.draw(wireMesh(lines, eye, thickness, minDistance));
   }
   const panelModels = new Map(); // a world panel's face and slab, by its id
   // Each worn screen shares its last raster at a detail level appropriate for this eye.
@@ -3361,7 +3393,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const filmModels = new WeakMap(), filmCopies = new WeakMap(), filmBodyBuffers = new WeakMap();
   // Authored animations reuse a writable vertex buffer. Keep the exact
   // sampled mesh, sharing static geometry across the rolling recording.
+  const objectSkins = new WeakMap();
   function filmSource(shape, time, mesh = sourceFrame(shape, time).vertices) {
+    let surface = objectSkins.get(shape);
+    if (surface === undefined) {
+      // Using the current frame keeps the shared animated vertex buffer intact.
+      surface = objectSkin(sourceFrame(shape, time));
+      objectSkins.set(shape, surface);
+    }
+    if (surface) setSkin(mesh, surface);
     if (filmActors) {
       let kept = filmModels.get(shape);
       if (!kept || (shape.animated && kept.time !== time)) {
@@ -3675,6 +3715,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tri([0, 0, 0.15], b, a, [0xffecc0, 0xffaa36, 0xffaa36]);
     }
   });
+  let episodePlate = null;
   function render({
     frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
     filmSample = null,
@@ -3794,7 +3835,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, nowPlaying = null, seatNotice = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
+    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, nowPlaying = null, seatNotice = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -3803,6 +3844,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sticks = null, // 🎮 { move: [x, y], look: [x, y], buttons: [bool] } from -1 to 1: a controller's two sticks and what is pressed, shown while looking on
     place = null, // 📍 { x, z }: this room's place in the world; your position is shown from the plaza's middle
     devices = null, devicesDown = null, // 🛸 Map seat → { x, y, z, yaw, pitch }: the others' devices out behind them; Map seat → ms: whose was shot down and how long until it has rebuilt (this page's own too)
+    filmingEye = null,
     eyes = [], // 🚁 whoever looks on, each a small drone where their eye is: { name, x, y, z, yaw, vx, vz }
     beyond = [], // 👀 the people in the rooms around this one, in this room's metres: { name, seat, x, y, z, yaw, pitch, vx, vz }
     hung = [], // 🪐 the planets hung over home, in this room's metres (orbits.mjs hungFor): { id, x, y, z, r, ink, dark }
@@ -4412,16 +4454,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
+    const steadyMount = reducedMotion?.matches && camera?.steadyYaw != null;
+    const cameraAim = camera && direction(steadyMount ? camera.steadyYaw : camera.yaw, steadyMount ? camera.steadyPitch : camera.pitch);
     if (camera) {
       eye = camera;
-      aim = along(camera, direction(camera.yaw, camera.pitch), 100);
+      aim = along(camera, cameraAim, 100);
     }
     if (idleCamera) {
       const dx = aim.x - eye.x, dy = aim.y - eye.y, dz = aim.z - eye.z;
       const play = { ...eye, yaw: Math.atan2(dx, dz) * 180 / Math.PI, pitch: Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI };
       camera = { ...glide(play, idleCamera, idleCamera.weight), cinematic: true, weight: idleCamera.weight };
       eye = camera;
-      aim = along(eye, direction(camera.yaw, camera.pitch), 100);
+      aim = along(eye, cameraAim, 100);
     }
     // Behind the curtain the room turns slowly, seen from far off and above;
     // the drop flies the camera down a curve that passes behind the player's
@@ -4506,7 +4550,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     orbitWas = orbit;
     spinAt = orbit > 0 ? now : null;
-    const roll = (camera?.roll || 0) * landed;
+    const roll = steadyMount ? 0 : (camera?.roll || 0) * landed;
     // Keep the idle orbital motion out of the player's walk and the drone's controls.
     if (orbit > 0) {
       const breath = Math.sin(now / 1900) * 0.03 * orbit;
@@ -4575,7 +4619,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🤸 In first person a flip turns the view with the body (2026-12-03, @jeffrey: "rotate camera in first person"): a backflip up and over backwards, a sideflip rolling the way it leaps.
     const flyer = !third && !xr && orbit <= 0 && me?.alive ? me : null;
     const flipping = firstPersonFlip(flyer); // (its spread still widens the sight's gap)
-    projector.camera(eye, aim, aspect, roll + slideBank, freeLook ? LOOK_FOV + 11 * droneBoost : undefined);
+    // 24 mm short-axis gate. The same lens fits landscape and portrait camera tapes.
+    const shotFov = camera?.focalLength > 0 ? (2 * Math.atan(12 / camera.focalLength) * 180) / Math.PI : undefined;
+    projector.camera(eye, aim, aspect, roll + slideBank, shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
     // 🤸 In a flip the eye turns with the body, about the hip, by the body's own turn (trick-hud.mjs flipEye):
     // the picture is then what the head sees, however it was looking when it left the ground.
     sideBank = 0;
@@ -4705,8 +4751,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: inPlay ? focusFar : 0, dof: inPlay ? 1 - wristK : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;
@@ -6396,6 +6442,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       dronesWere = now;
     }
     for (const d of eyes) {
+      if (filmingEye && d.id === filmingEye) continue;
       const yawR = (d.yaw * Math.PI) / 180, ahead = direction(d.yaw), side = direction(d.yaw - 90);
       const along = (d.vx || 0) * ahead.x + (d.vz || 0) * ahead.z, across = (d.vx || 0) * side.x + (d.vz || 0) * side.z;
       // It is never quite still: a hover's own small hunting, and the wind over
@@ -6413,9 +6460,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const y = d.own ? d.y + (d.cockpit ? 0.22 : 0) : d.y + air.y * 0.03 + hunt(900, 3) * 3 - 0.05;
       // The first-person lens hangs under the nose. Looking up reveals the front rotors around it.
       const x = d.x - (d.cockpit ? ahead.x * 0.20 : 0), z = d.z - (d.cockpit ? ahead.z * 0.20 : 0);
-      draw(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, y, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
+      const suspended = d.suspension || d.cableAnchor; // Older takes named the rim as the mount.
+      const bodyY = suspended ? d.y + 0.42 : y;
+      if (suspended) {
+        draw(cameraSlings, x, d.y, z, yawR, 0, 1, 0, false);
+        draw(suspendedCamera, x, d.y, z, yawR, -d.pitch * Math.PI / 180, 1, -(d.roll || 0), false);
+      }
+      draw(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, bodyY, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
       if (d.boost > 0.04) draw(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
-      if (d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: y + 0.45, z: d.z, at: d, country: d.country });
+      if (d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: bodyY + 0.45, z: d.z, at: d, country: d.country });
     }
     filmActors = null;
     // 🎯 Damage numbers: up and away from where the hit landed, then gone.
@@ -6987,7 +7040,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const vitalsTop = handleY + 15 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
-    if (!xr && (profileMember || connection || cells)) {
+    if (!episodeCamera && !xr && (profileMember || connection || cells)) {
       const width = layoutWidth,
         height = layoutHeight,
         { unit, safeX, safeY, qrSize } = hud;
@@ -7107,7 +7160,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const pixel = W / Math.max(1, canvas.clientWidth);
     let drawWorldNames;
     const chatting = !bare && chat && (chat.open || chat.lines.length);
-    if (!xr && (tags.length || ownTag || chatting || ride)) {
+    if (!episodeCamera && !xr && (tags.length || ownTag || chatting || ride)) {
       const { unit } = hud;
       // 📍 World position in metres (x y z), small, after a handle: yours
       // bottom left, everyone else's over their head.
@@ -8342,7 +8395,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 💬 RAX RADIO's DJ, in words: the line being said, at the foot of the screen over the portrait, in the tower's gold (client.mjs subtitleNow).
-    if (subtitle && !bare && !xr) {
+    if (subtitle && (!bare || episodeCamera) && !xr) {
       // 📐 (2026-12-03, @jeffrey: "make sure the radio captions dont overlap other ui elements": asked of the HUD's pack, over the portrait and the held gun, between the corners.)
       const { unit } = hud, most = Math.min(W * 0.8, layoutWidth * 0.5), lines = [];
       if (!hudPack.taken.some((t) => t.id === 'held-gun')) hudPack.claim('held-gun', { x: layoutWidth / 2 - 14 * unit, y: layoutHeight - Math.round(hud.safeY) - 52 * unit, w: 64 * unit, h: 52 * unit });
@@ -10477,6 +10530,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.halvings = 0;
       for (let v = host.scene.vertices, i = from * 18 + 3, end = host.scene.triangleCount * 18; i < end; i += 6) v[i] += 2;
     }
+    if (episodeHud && !xr) {
+      const key = JSON.stringify([W,H,episodeHud]);
+      if (episodePlate?.key !== key) {
+        const mesh = model(({rect}) => episodeInk(W,H,episodeHud,(x,y,w,h,color) =>
+          rect(W/2-x-w,H/2-y-h,0,w,h,color)));
+        episodePlate = {key,mesh};
+      }
+      const worldOnly = projector.worldOnly;
+      projector.worldOnly = false;
+      projector.overlay(episodePlate.mesh,W,H);
+      projector.worldOnly = worldOnly;
+    }
     // 🌑 The shadow volumes go last in the stream; the host counts them in
     // its stencil and shades what lies inside (scene3d-webgpu.mjs).
     let shadow = null;
@@ -10563,7 +10628,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (count > 0) shadow = { first, count, shade };
     }
     casting = false;
-    if (roofLayer >= 0 || flagstoneLayer >= 0) {
+    if (visibleMetal || roofLayer >= 0 || flagstoneLayer >= 0) {
       metalNow ||= shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5);
       metalNow.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
     }
@@ -10594,7 +10659,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);
     metalNow = null;
-    roofLayer = -1; stoneLayer=-1;
+    visibleMetal = false; roofLayer = -1; stoneLayer=-1;
     // ⏱️ (One frame in six is timed on the card, not every one: asking the card when each frame was done was itself a sixteenth of the main thread with four views, 2026-12-06. `gpu.max` is the longest of those asked about.)
     if (!xr && host.device && gpu.queued < 64 && gpu.tick++ % 6 === 0) {
       const handed = performance.now();
@@ -10696,7 +10761,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // so a heavy view is a plainer picture and never a stopped one.
     render(params) {
       const began = performance.now();
+      projector.worldOnly = !!params.episodeCamera;
       try { return render(params); } finally {
+        projector.worldOnly = false;
         filmActors = null;
         const took = performance.now() - began;
         cost += (took - cost) * (took > cost ? 0.5 : 0.08); // (quick to take fright, slow to trust again)

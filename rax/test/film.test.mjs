@@ -34,6 +34,20 @@ test('shots: still, move, follow, orbit', () => {
   assert.ok(eased.x > 1 && eased.x < 10);
 });
 
+test('tracking lenses zoom, change aperture, and focus from the smoothed camera position', () => {
+  const actor = { x: 0, y: 2, z: 4, yaw: 0 };
+  const shot = { kind: 'follow', who: 'skater', back: 4, up: 0, smooth: 2, seconds: 2,
+    focalLength: 18, focalLengthTo: 40, aperture: 8, apertureTo: 2 };
+  const previous = { x: 4, y: 2, z: 0, yaw: 0, pitch: 0, zoom: 1 };
+  const tracked = pose(shot, 1, () => actor, previous);
+  near(tracked.focalLength, 29);
+  near(tracked.aperture, 5);
+  near(tracked.focusDistance, Math.hypot(tracked.x, tracked.z - actor.z));
+  // A rack turns the focus ring evenly in dioptres: halfway from 2 m to 4 m is 1 / ((½ + ¼) / 2) m.
+  const rack = pose({ ...shot, focusDistance: 2, focusDistanceTo: 4 }, 1, () => actor);
+  near(rack.focusDistance, 8 / 3);
+});
+
 test('an actor walks into the tower and rides to its floor', async () => {
   const film = { name: 'test', offline: true, handles: ['jeffrey', 'oskie'] };
   const set = await studio(film);

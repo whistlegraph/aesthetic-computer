@@ -8,7 +8,7 @@
 // Under <state>/tapes/:
 //   <room>-<start as ISO, no colons>.jsonl.gz   one tape. Its first line is
 //       {tape: 1, room, hz, every, started}, then one snapshot a line, every
-//       `every`th tick (EVERY: thirty a second), exactly as the room sent it.
+//       `every`th tick (30 Hz), or every tick during an episode's slow-motion shot.
 //   index.jsonl   one line a finished tape:
 //       {file, room, started, ended, seconds, frames, wave, players: [handle or name]}
 //
@@ -46,13 +46,14 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
       }
     } catch {}
   }
-  function begin(room) {
+  function begin(room, episode) {
     const started = now(), file = `${room.replace(/[^\w-]/g, '_')}-${new Date(started).toISOString().replace(/[:.]/g, '')}.jsonl.gz`;
+    const show = episode ? { take: episode.take, title: episode.title } : null;
     const gzip = createGzip({ level: 6 }), out = createWriteStream(join(directory, file));
     gzip.pipe(out);
     out.on('error', () => {}); gzip.on('error', () => {});
-    gzip.write(JSON.stringify({ tape: 1, room, hz: HZ, every: EVERY, started }) + '\n');
-    const tape = { file, gzip, out, started, frames: 0, wave: 0, players: new Set() };
+    gzip.write(JSON.stringify({ tape: 1, room, hz: HZ, every: EVERY, started, ...(show && { episode:show, variableCadence: true }) }) + '\n');
+    const tape = { show, file, gzip, out, started, ticks: 0, frames: 0, wave: 0, players: new Set() };
     running.set(room, tape);
     return tape;
   }
@@ -60,7 +61,7 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
     const tape = running.get(room);
     if (!tape) return Promise.resolve();
     running.delete(room);
-    const line = JSON.stringify({ file: tape.file, room, started: tape.started, ended: now(), seconds: Math.round((tape.frames * EVERY) / HZ), frames: tape.frames, wave: tape.wave, players: [...tape.players] }) + '\n';
+    const line = JSON.stringify({ file: tape.file, room, started: tape.started, ended: now(), seconds: Math.round(tape.ticks / HZ), frames: tape.frames, wave: tape.wave, ...(tape.show && {episode:tape.show}), players: [...tape.players] }) + '\n';
     const done = new Promise((ok) => { tape.out.on('close', ok); tape.out.on('error', ok); tape.gzip.end(); })
       .then(() => appendFile(join(directory, 'index.jsonl'), line)).catch(() => {}).finally(() => ending.delete(done));
     ending.add(done);
@@ -68,20 +69,29 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
   }
   return {
     // Each tick of a room: its match, the snapshot as it was sent (text), and who is in its seats.
-    frame(room, match, snap, members = [], balls = []) {
-      if (!directory || !match?.waves) return;
+    frame(room, match, snap, members = [], balls = [], episode = null, eyes = []) {
+      if (!directory) return;
       let tape = running.get(room);
+      if (tape && tape.show?.take !== episode?.take) {
+        void end(room);
+        tape = null;
+      }
       if (!tape) {
-        if (!(match.wave > 0)) return;
+        if (!episode && !(match?.waves && match.wave > 0)) return;
         if (!made) { ready().then(() => {}); return; } // (the folder is made first; the game's first frames after that)
-        tape = begin(room);
+        tape = begin(room, episode);
         void sweep();
       }
-      if (!(match.wave > 0)) { void end(room); return; }
-      tape.wave = Math.max(tape.wave, match.wave);
+      if (!episode && !(match.wave > 0)) { void end(room); return; }
+      tape.wave = Math.max(tape.wave, match.wave || 0);
       for (const n of names(members)) tape.players.add(n);
-      if (match.tick % EVERY === 0) {
+      tape.ticks++;
+      if (match.tick % EVERY === 0 || episode?.playbackRate < 1) {
         const extra = {};
+        if (episode) {
+          extra.members = members.filter(Boolean).map(({seat, handle, name, colors}) => ({seat, handle, name, colors}));
+          extra.eyes = eyes;
+        }
         if (match.tapeObjects && match.tapeObjects !== tape.objects) {
           tape.objects = match.tapeObjects;
           extra.objects = tape.objects.map(({ id, x, y, z, geometry, item }) => ({ id, x, y, z, geometry, item }));
@@ -90,16 +100,16 @@ export function createTapes({ directory = null, keepDays = 30, mostBytes = 2e9, 
         const line = Object.keys(extra).length ? snap.slice(0, -1) + ',' + JSON.stringify(extra).slice(1) : snap;
         tape.gzip.write(line + '\n'); tape.frames++;
       }
-      if ((tape.frames * EVERY) / HZ >= LONGEST) void end(room);
+      if (tape.ticks / HZ >= LONGEST) void end(room);
     },
     running: () => [...running.keys()],
     // The newest finished tapes, newest first: the index's own lines (those whose file is still kept).
-    async list(most = 20) {
+    async list(most = 20, episodes = null, take = null) {
       if (!directory) return [];
       try {
         const kept = new Set(await readdir(directory));
         return (await readFile(join(directory, 'index.jsonl'), 'utf8')).trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } })
-          .filter((t) => t && kept.has(t.file)).slice(-most).reverse();
+          .filter((t) => t && kept.has(t.file) && (episodes == null || Boolean(t.episode) === episodes) && (!take || t.episode?.take === take)).slice(-most).reverse();
       } catch { return []; }
     },
     // A finished tape's file, as it lies on the disk (gzip), or null: only a name of the shape tapes are given is opened.

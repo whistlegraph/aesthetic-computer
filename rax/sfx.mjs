@@ -376,6 +376,7 @@ export class Sfx {
     this.wheelMotor();
     this.stopRadio();
     this.stopRadio('tower');
+    this.stopRadio('episode-wrist');
     this.stopClip();
     if (!this.output) return;
     const t = this.audio.currentTime, g = (this.mix || this.output).gain;
@@ -1018,7 +1019,7 @@ export class Sfx {
     for (let i = 0; i < lowest; i++) low += e.bins[i];
     return { left: rms(e.left), right: rms(e.right), bass: Math.min(1, low / lowest / 200) };
   }
-  roomRadio(speaker, at, channel, volume = 1) {
+  roomRadio(speaker, at, channel, volume = 1, destination = null) {
     const gain = (speaker === 'tower' ? .62 : .42) * volume;
     this.radios ||= new Map();
     const old = this.radios.get(speaker);
@@ -1038,12 +1039,12 @@ export class Sfx {
     if ((this.radioRetry.get(speaker + channel.id) || 0) > performance.now()) return;
     const a = this.audio, pan = a.createPanner(), level = a.createGain();
     Object.assign(pan, { channelCount: 1, channelCountMode: 'explicit', panningModel: 'HRTF',
-      distanceModel: 'inverse', refDistance: speaker === 'tower' ? 3 : .7, rolloffFactor: 1.25 });
+      distanceModel: 'inverse', refDistance: speaker === 'tower' ? 3 : speaker === 'episode-wrist' ? 1.5 : .7, rolloffFactor: 1.25 });
     pan.setPosition(at.x, at.y, at.z);
     // Duplicate mono broadcasts into L/R while retaining native stereo for the wrist scope.
     level.channelCount = 2; level.channelCountMode = 'explicit';
     level.gain.value = gain;
-    pan.connect(sightBus(a, 'radio:' + speaker, this.pulseMusic)); // 👂 (its own gain: sound-sight.mjs)
+    pan.connect(destination || sightBus(a, 'radio:' + speaker, this.pulseMusic)); // 👂 (its own gain: sound-sight.mjs)
     const radio = { channel, pan, level, volume, abort: new AbortController(), sources: new Set(), playing: false };
     if (speaker === 'wrist') this.wire(radio); // 🎧 (to the watch, or with headphones on straight to the ears)
     else level.connect(pan);

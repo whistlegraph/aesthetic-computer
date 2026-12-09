@@ -232,7 +232,8 @@ function admit(source, lenient = false) {
     if (c === ')' && --depth < 0) fail('Unexpected closing parenthesis');
   }
   if (depth) fail('Finish the open parentheses');
-  const program = read(source),
+  // Surface pragmas keep the geometry readable by earlier object viewers.
+  const program = read(source.replace(/^\s*;\s*#surface\s+(metal|plain|#[A-Za-z0-9]{2,16})\s*$/gm, '(material $1)')),
     boxes = [];
   let count = 0,
     work = 0,
@@ -243,6 +244,8 @@ function admit(source, lenient = false) {
   const tones = [];
   // Fur per primitive (null when bare), in box order.
   const furs = [];
+  const materials = new Map(), SURFACE = Symbol();
+
   const fades = [];
   let fur = null;
   const node = (parent, text) => {
@@ -264,6 +267,7 @@ function admit(source, lenient = false) {
   function body(forms, scope, transforms = [], parent = 0) {
     const local = { ...scope },
       out = [];
+    let material = scope[SURFACE];
     for (const f of forms) {
       if (++work > 512) fail('Object exceeds its instruction budget');
       if (!Array.isArray(f) || typeof f[0] !== 'string')
@@ -285,8 +289,15 @@ function admit(source, lenient = false) {
       }
       // (fur length [density] forms...): strands grow from the surfaces of
       // the shapes inside, along their outward normals. Visual only.
+      if (op === 'material') {
+        const [name] = args;
+        if (args.length !== 1 || typeof name !== 'string' || !(name === 'plain' || name === 'metal' || /^#[a-zA-Z0-9]{2,16}$/.test(name)))
+          fail('Use plain, metal or a #painting for a surface');
+        material = local[SURFACE] = name === 'plain' ? null : name;
+        continue;
+      }
       if (op === 'fur') {
-        const numeric = args.filter((a) => typeof a === 'number' || (Array.isArray(a) && !['slab', 'orb', 'capsule', 'tri', 'quad', 'move', 'rotate', 'scale', 'ink', 'fade', 'repeat', 'let', 'def', 'fur', 'tone', 'text'].includes(a[0])));
+        const numeric = args.filter((a) => typeof a === 'number' || (Array.isArray(a) && !['slab', 'orb', 'capsule', 'tri', 'quad', 'material', 'move', 'rotate', 'scale', 'ink', 'fade', 'repeat', 'let', 'def', 'fur', 'tone', 'text'].includes(a[0])));
         const n = Math.min(2, numeric.length);
         const values = args.slice(0, n).map((a) => expression(a, local));
         if (!n || values.some((v) => !exact(v.range)))
@@ -345,6 +356,7 @@ function admit(source, lenient = false) {
                   'capsule',
                   'tri',
                   'quad',
+                  'material',
                   'move',
                   'rotate',
                   'scale',
@@ -462,6 +474,7 @@ function admit(source, lenient = false) {
       // (text "WORDS" [height]): a line of flat lettering, one shape. The
       // letters are quads, so a sign can carry its words inside the budget.
       if (op === 'text') {
+        if (material?.startsWith('#')) fail('Put a painting on a quad');
         const quoted = typeof args[0] === 'string' && /^"[^"\\]*"$/.test(args[0]);
         if (!quoted || args.length > 2)
           fail('text needs words in double quotes, then an optional height: (text "OPEN" .4)');
@@ -498,6 +511,7 @@ function admit(source, lenient = false) {
         for (let k = leaf; k > 0; k = nodes[k].parent) nodes[k].boxes.push(boxes.length);
         nodes[0].boxes.push(boxes.length);
         furs.push(fur);
+        if (material) materials.set(boxes.length, material);
         boxes.push(boxOf(placed));
         animated ||= transforms.some((t) =>
           (t.args || [t.angle]).some((r) => !exact(r)),
@@ -506,6 +520,7 @@ function admit(source, lenient = false) {
         out.push(['move', ['*', 'time', 0], 0, 0, ...quads]);
         continue;
       }
+      if (material?.startsWith('#') && op !== 'quad') fail('Put a painting on a quad');
       const arities = {
         slab: [6],
         orb: [4, 5],
@@ -572,6 +587,7 @@ function admit(source, lenient = false) {
       const leaf = node(parent, print(f));
       for (let k = leaf; k > 0; k = nodes[k].parent) nodes[k].boxes.push(boxes.length);
       nodes[0].boxes.push(boxes.length);
+      if (material) materials.set(boxes.length, material);
       furs.push(fur);
       boxes.push(boxOf(placed));
       animated ||= transforms.some((t) =>
@@ -585,7 +601,7 @@ function admit(source, lenient = false) {
   }
   const plan = body(program, env);
   if (!count) fail('Object needs at least one shape');
-  return { plan, boxes, animated, extent, tree: nodes, tones, furs, fades };
+  return { plan, boxes, animated, extent, tree: nodes, tones, furs, fades, materials };
 }
 function boundsOf(points) {
   return [0, 1, 2].map((i) => {
@@ -772,7 +788,7 @@ function compiled(source) {
       sampleTime = time;
       rendered = draw;
     }
-    return { vertices: vertices.subarray(0, length), boxes, ranges };
+    return { vertices: vertices.subarray(0, length), boxes, ranges, materials: accepted.materials };
   };
   frame(0); // Reject excessive triangles before publication.
   const result = {

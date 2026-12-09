@@ -33,7 +33,7 @@ try {
   assert.deepEqual(vehicles.map((v) => [v.id, v.code]).sort(), [
     ['monowheel-1', '6oj'],
     ['monowheel-2', '6oj'],
-    ['skateboard-1', 'mq3'],
+    ['skateboard-1', 'm9o'],
   ]);
   const seat = await page.evaluate(() => raxDebug().seat);
   for (const v of vehicles) {

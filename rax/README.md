@@ -25,6 +25,8 @@ The wrist and tabletop radio share a muted, six-frame-per-second rendering of @j
 The server also serves the guide at `/manual.json`. At the AC prompt, type
 `raxdocs` for the guide alongside the live map and tape archive.
 
+In the Origin bowl, the signed-in keeper can type `/episode roll` in room chat to film *Again!*, a 29-second scene with a skater, a coach and one camera drone. Spectators share the bowl with the cast. Open **Camera OS** on the wrist to watch or record. Use `/episode replay <take-id>` to revisit the take or `/episode slow <take-id>` to see the flip in slow motion. The server needs a state directory to keep the recording.
+
 For bunny-hop practice, start a standalone server with `RAX_DEBUG_CLOCK=1 npm run rax`.
 Press Tab on foot, choose **time** on the wrist, then select 1×, ½×, ¼×, or ⅛×.
 Backquote shows the physics overlay. With the overlay up, backslash also cycles the speed.

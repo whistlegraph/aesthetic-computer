@@ -262,7 +262,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, lost: vec2f }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -304,6 +304,55 @@ fn air(at: vec2f, within: bool) -> f32 {
   let distance = .5 / max(g * g, .00001);
   return (1. - exp2(-max(distance - 25., 0.) / 160.)) * step(masked(at, within), .5) * u.mist;
 }
+// 🎥 A film lens (u.bokeh > 0: a film shot's focal length and f-number, view.mjs): the thin lens's own circle,
+// f²/N × |1/z − 1/s| over a 24 mm gate, as a radius in frame heights per dioptre. 85 mm at f/1.4 on a face at
+// 1.8 m spreads the yard behind it over a sixth of the frame; the play lens's own blur stops at a few pixels.
+// How wide a surface at nearness d spreads, in output pixels, never past BOKEH_MOST of the frame.
+const BOKEH_MOST = .07;
+fn circle(d: f32, frame: f32) -> f32 { return min(BOKEH_MOST, abs(d - u.focus) * u.bokeh) * frame; }
+// Each pixel gathers a disc as wide as the widest circle that reaches it, turned by a per-pixel spin so few taps
+// read as grain, not as copies. What lies behind the pixel's surface counts where the pixel's own circle reaches
+// (a face in focus leaves no halo in the melted yard behind it); what lies nearer counts where its own circle
+// reaches here, and is laid over the rest by how much of the disc it covers (a blurred head nearer than the
+// focus spreads soft over the sharp friend behind it, not cut out).
+fn filmBlur(at: vec2f, px: vec2f, within: bool, depth: f32) -> vec3f {
+  let frame = 1. / (px.y * select(1., u.fovea, within));
+  let own = circle(depth, frame);
+  let spin = fract(sin(dot(floor(at / px), vec2f(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+  // Look round for a nearer thing whose blur reaches this far.
+  var reach = own;
+  for (var i = 0; i < 12; i++) {
+    let a = f32(i) * .5235988 + spin;
+    let r = BOKEH_MOST * frame * select(.33, .7, i % 2 == 1);
+    var probe = at + vec2f(cos(a), sin(a)) * r * px;
+    let inside = within && all(probe >= vec2f(.001)) && all(probe <= vec2f(.999));
+    if (within && !inside) { probe = .5 + (probe - .5) * u.fovea + .5 * vec2f(u.detailCenter.x, -u.detailCenter.y); }
+    let there = nearness(probe, inside);
+    if (there > depth * 1.03 + .0001 && circle(there, frame) >= r * .9) { reach = max(reach, circle(there, frame)); }
+  }
+  let c0 = look(at, within);
+  if (reach < .6) { return c0; }
+  var back = c0; var nb = 1.; var front = vec3f(0.); var nf = 0.;
+  let taps = clamp(i32(.07 * reach * reach) + 6, 8, select(128, 48, u.qualityLevel >= 1.));
+  for (var i = 0; i < taps; i++) {
+    let t = (f32(i) + .5) / f32(taps);
+    let r = sqrt(t) * reach;
+    let a = f32(i) * 2.399963 + spin;
+    var sampleAt = at + vec2f(cos(a), sin(a)) * r * px;
+    let inside = within && all(sampleAt >= vec2f(.001)) && all(sampleAt <= vec2f(.999));
+    if (within && !inside) { sampleAt = .5 + (sampleAt - .5) * u.fovea + .5 * vec2f(u.detailCenter.x, -u.detailCenter.y); }
+    let there = nearness(sampleAt, inside);
+    let colour = look(sampleAt, inside);
+    if (there > depth * 1.03 + .0001) {
+      let w = clamp(circle(there, frame) - r + 1., 0., 1.);
+      front += colour * w; nf += w;
+    } else {
+      let w = clamp(own - r + 1., 0., 1.);
+      back += colour * w; nb += w;
+    }
+  }
+  return mix(back / nb, front / max(nf, 1e-4), clamp(nf / f32(taps), 0., 1.));
+}
 // 🎥 glide: how the eye's own travel moves what is here, for each unit of nearness (the fragment's, from u.slide).
 fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   var c = look(at, within);
@@ -317,18 +366,19 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   let stroke = length(turn / max(px, vec2f(.00001)));
   if (stroke > u.reach) { turn *= u.reach / stroke; }
   let travel = min(stroke, u.reach);
-  let off = max(0., abs(depth - u.focus) - .1);
+  let off = max(0., abs(depth - u.focus) - .1 / max(1., u.dof));
   // 🌫️ (Far off, whatever the focus, the air softens a thing by up to a pixel and a half: in 1/z everything past the focus lies together, so the focus alone left the far world as hard as the near.)
   // (The cleared sky, and what is past the stored root's reach (the moon, the stars), is neither softened nor coloured itself: so it is not spread over what stands before it, a thing's own edge is softened into the sky from the thing's side, and the moon keeps its white.)
   let mist = air(at, within) * step(1e-6, depth);
+  if (u.bokeh > 0.) { return mix(filmBlur(at, px, within, depth), u.haze, mist * mix(.85, .3, min(1., u.dof))); }
   let blurred = mist * 1.5;
   let sharp = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
-  let coc = min(5., (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
+  let coc = min(5. + 3. * max(0., u.dof - 1.), (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
   // 🌫️ (Where the air is all of the softening, a look that lands on something nearer counts for nothing, so a far thing never takes a near one's edge: the hands and the near world keep their outlines against the distance.)
   let share = blurred / max(sharp + blurred, 1e-4);
   // Luminance-only unsharp mask inside the focus band. Roll off near hard
   // outlines and while the shutter is smearing the image.
-  let acuity = u.dof * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
+  let acuity = min(1., u.dof) * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
   if (u.qualityLevel < 2. && acuity > .01 && mist < .3 && depth > .000001 && masked(at, within) < .5) {
     let tap = select(1. / vec2f(textureDimensions(picture)), 1. / vec2f(textureDimensions(middle)), within);
     let low = .25 * (look(at + vec2f(tap.x, 0.), within) + look(at - vec2f(tap.x, 0.), within)
@@ -785,6 +835,13 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     try {
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
       if (!adapter) throw new Error('WebGPU adapter unavailable');
+      // 🐢 A software adapter (SwiftShader) draws the world on the CPU: under
+      // the prompt on jastow it took nine cores and the prompt to 4 fps
+      // (2026-12-08). WebGL 2 on the real GPU is far cheaper (view.mjs).
+      const info = adapter.info || {};
+      if (info.isFallbackAdapter || adapter.isFallbackAdapter || /swiftshader/i.test(`${info.vendor} ${info.architecture} ${info.device} ${info.description}`)) {
+        throw new Error(`WebGPU adapter is software (${info.vendor || '?'} ${info.architecture || ''})`.trim());
+      }
       device = await adapter.requestDevice();
       const host = new LensScene3D(canvas, device, options);
       await host.ready;
@@ -1012,7 +1069,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
-      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), 0, l.lost?.[0] || 0, l.lost?.[1] || 0])); // 📉 (lost: no word from the server; the nought before it is the struct's own gap)
+      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];

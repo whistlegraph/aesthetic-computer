@@ -1,17 +1,34 @@
 // 🎥 The film camera: where it stands and where it looks, for one shot at
 // one moment. Pure arithmetic, shared by the page that films and the tests.
+// (The words a director says, "push cu nova 85mm f/1.4", are vocabulary.mjs:
+// it settles each into one of these.)
 //
 // A shot is a plain object:
 //   { kind: 'still',  at: [x, y, z], look }
 //   { kind: 'move',   from: [x, y, z], to: [x, y, z], look, seconds, ease }
 //   { kind: 'follow', who, back, up, side, look }    behind an actor's shoulders
 //   { kind: 'orbit',  around, radius, height, period, phase }
-// `look`, `who` and `around` are a handle (the actor's head) or a point.
+// `look`, `who` and `around` are a handle (the actor's head), 'ball', or a point.
 // Any shot takes `zoom` (1 is the room's own lens), `zoomTo` with `seconds`,
 // and `smooth` (how quickly the camera catches up, per second; 0 is locked).
+// focalLength (mm), aperture (f-number) and focusDistance (metres) accept
+// matching To endpoints. With an aperture and a subject, focus tracks that subject.
 // `rides: true` puts the camera in the elevator car's frame: it travels with a ride.
 // `within` keeps the camera inside a square room of that half-width (the
 // director sets 7.6, a rax room's walls, unless a shot says `within: false`).
+//
+// And for the vocabulary's moves:
+//   lookTo (a pan from look to it), lookY (metres added to what is looked at:
+//   a framing aims below the eyes), yawTo / pitchTo (a pan or tilt by degrees
+//   with no subject), roll / rollTo (degrees: a Dutch angle), sweep (an orbit
+//   that turns this many degrees over `seconds` and stops: an arc), ahead (a
+//   follow that looks this many metres past its subject: a point of view),
+//   focusOn / focusOnTo (focus on a subject other than the one looked at, and
+//   a rack from one to another, in dioptres as a focus ring turns),
+//   autofocus (true or { speed, damping, band, lag, hunt, from }: the lens
+//   finds its own focus, hunting past it first), breathing (how much the
+//   picture grows as focus comes near), shake (a hand-held operator, 1 is
+//   typical) and float (a Steadicam's drift).
 const RAD = Math.PI / 180;
 export const EASES = {
   linear: (t) => t,
@@ -31,18 +48,51 @@ export function aim(from, to) {
 }
 
 // `find(handle)` answers an actor as the world has them ({ x, y, z, yaw },
-// y at the eyes) or null while they are elsewhere.
-function target(what, find) {
+// y at the eyes), or the ball, or null while they are elsewhere.
+export function target(what, find) {
   if (what == null) return null;
   if (typeof what === 'string') return find(what);
   return point(what);
+}
+const raised = (p, dy) => (p && dy ? { ...p, y: p.y + dy } : p);
+const distance = (a, b) => Math.max(0.25, Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
+
+// 🤲 An operator's hands: three sines that never line up, so the drift never repeats.
+const wobble = (t, seed, f) => Math.sin(t * f + seed) + 0.6 * Math.sin(t * f * 2.13 + seed * 1.7) + 0.35 * Math.sin(t * f * 4.71 + seed * 2.9);
+
+// 🔎 A contrast-detect lens finding its own focus, in dioptres (1 / metres). It
+// holds while the picture is sharp enough (`band`); when the subject leaves
+// that, it waits a beat (`lag`), sets off the wrong way (`hunt`), turns, runs
+// past the subject and settles back, as an underdamped spring (`speed`,
+// `damping`). It starts from where the last shot's lens was, or from
+// infinity, or from `from` metres.
+export function autofocus(af, wanted, previous, dt) {
+  const o = af === true ? {} : af;
+  const speed = o.speed ?? 7, damping = o.damping ?? 0.32, band = o.band ?? 0.025, lag = o.lag ?? 0.12, hunt = o.hunt ?? 0.55;
+  let { at, rate, held, wait } = previous?.af ?? { at: o.from > 0 ? 1 / o.from : previous?.focusDistance > 0 ? 1 / previous.focusDistance : 0.005, rate: 0, held: false, wait: lag };
+  if (held && Math.abs(wanted - at) > band * 2.5) { held = false; wait = lag; }
+  if (!held) {
+    if (wait > 0) {
+      wait -= dt;
+      if (wait <= 0) rate = -Math.sign(wanted - at) * hunt * speed * Math.min(1, Math.abs(wanted - at) + 0.15); // (off the wrong way first)
+    } else {
+      for (let left = dt; left > 1e-6; left -= 1 / 240) {
+        const step = Math.min(left, 1 / 240);
+        rate += (speed * speed * (wanted - at) - 2 * damping * speed * rate) * step;
+        at += rate * step;
+      }
+      if (Math.abs(wanted - at) < band && Math.abs(rate) < band * speed) { held = true; rate = 0; }
+    }
+  }
+  at = Math.max(0.005, at);
+  return { at, rate, held, wait };
 }
 
 // The camera's pose `t` seconds into `shot`. `previous` and `dt` let a
 // smoothed shot ease from where the camera was last frame.
 export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
   const k = shot.seconds ? EASES[shot.ease || 'inOut'](clamp01(t / shot.seconds)) : 1;
-  let at = null, look = target(shot.look, find);
+  let at = null, look = raised(target(shot.look, find), shot.lookY);
   if (shot.kind === 'still') at = point(shot.at);
   else if (shot.kind === 'move') {
     const a = point(shot.from), b = point(shot.to);
@@ -56,29 +106,72 @@ export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
       y: who.y + (shot.up ?? 1),
       z: who.z - Math.cos(yaw) * back - Math.sin(yaw) * side,
     };
-    look ||= who;
+    if (shot.ahead) look ||= { x: who.x + Math.sin(yaw) * shot.ahead, y: who.y + (shot.lookY ?? 0), z: who.z + Math.cos(yaw) * shot.ahead };
+    look ||= raised(who, shot.lookY);
   } else if (shot.kind === 'orbit') {
     const centre = target(shot.around, find);
     if (!centre) return previous;
-    const angle = ((shot.phase ?? 0) + (360 * t) / (shot.period ?? 20)) * RAD, r = shot.radius ?? 6;
+    const turned = shot.sweep != null ? shot.sweep * k : (360 * t) / (shot.period ?? 20);
+    const angle = ((shot.phase ?? 0) + turned) * RAD, r = shot.radius ?? 6;
     at = { x: centre.x + Math.sin(angle) * r, y: (shot.height ?? 3), z: centre.z + Math.cos(angle) * r };
-    look ||= centre;
+    look ||= raised(centre, shot.lookY);
   }
   if (!at) return previous;
   if (shot.within) {
     at.x = Math.max(-shot.within, Math.min(shot.within, at.x));
     at.z = Math.max(-shot.within, Math.min(shot.within, at.z));
   }
-  const facing = look ? aim(at, look) : { yaw: shot.yaw ?? previous?.yaw ?? 0, pitch: shot.pitch ?? previous?.pitch ?? 0 };
+  // A pan: from one subject to another, the short way round.
+  const toward = raised(target(shot.lookTo, find), shot.lookY);
+  let facing = look ? aim(at, look) : { yaw: shot.yaw ?? previous?.base?.yaw ?? previous?.yaw ?? 0, pitch: shot.pitch ?? previous?.base?.pitch ?? previous?.pitch ?? 0 };
+  if (toward && look) {
+    const b = aim(at, toward);
+    facing = { yaw: (facing.yaw + turn(facing.yaw, b.yaw) * k + 360) % 360, pitch: lerp(facing.pitch, b.pitch, k) };
+  } else if (!look && (shot.yawTo != null || shot.pitchTo != null)) {
+    facing = { yaw: (facing.yaw + turn(facing.yaw, shot.yawTo ?? facing.yaw) * k + 360) % 360, pitch: lerp(facing.pitch, shot.pitchTo ?? facing.pitch, k) };
+  }
   const zoom = shot.zoomTo ? lerp(shot.zoom ?? 1, shot.zoomTo, k) : shot.zoom ?? 1;
   const want = { ...at, ...facing, zoom, rides: !!shot.rides };
-  if (!shot.smooth || !previous) return want;
-  const s = 1 - Math.exp(-dt * shot.smooth);
-  return {
-    x: lerp(previous.x, want.x, s), y: lerp(previous.y, want.y, s), z: lerp(previous.z, want.z, s),
-    yaw: (previous.yaw + turn(previous.yaw, want.yaw) * s + 360) % 360,
-    pitch: lerp(previous.pitch, want.pitch, s),
-    zoom: lerp(previous.zoom ?? 1, zoom, s),
-    rides: !!shot.rides,
-  };
+  // (Smoothing eases the operator's aim, not the hands' shake laid over it.)
+  const before = previous?.base ?? previous;
+  if (shot.smooth && before) {
+    const s = 1 - Math.exp(-dt * shot.smooth);
+    for (const axis of ['x', 'y', 'z', 'pitch']) want[axis] = lerp(before[axis], want[axis], s);
+    want.yaw = (before.yaw + turn(before.yaw, want.yaw) * s + 360) % 360;
+    want.zoom = lerp(previous.zoom ?? 1, zoom, s);
+  }
+  for (const key of ['focalLength', 'aperture']) {
+    const start = shot[key], end = shot[key + 'To'];
+    if (Number.isFinite(start) && start > 0) {
+      want[key] = Number.isFinite(end) && end > 0 ? lerp(start, end, k) : start;
+    }
+  }
+  // Focus, in dioptres (a focus ring's scale): a set distance, a subject of its own, or what is looked at.
+  let dioptres = null;
+  const range = (a, b) => (a ? lerp(1 / distance(want, a), 1 / distance(want, b || a), k) : null);
+  if (shot.focusDistance > 0) dioptres = lerp(1 / shot.focusDistance, 1 / (shot.focusDistanceTo > 0 ? shot.focusDistanceTo : shot.focusDistance), k);
+  else if (shot.focusOn != null) dioptres = range(target(shot.focusOn, find), target(shot.focusOnTo, find));
+  else if (want.aperture && look) dioptres = range(look, toward);
+  if (dioptres != null && shot.autofocus) {
+    want.af = autofocus(shot.autofocus, dioptres, previous, dt);
+    dioptres = want.af.at;
+  }
+  if (dioptres != null) want.focusDistance = 1 / Math.max(0.005, dioptres);
+  // 🫁 Focus breathing: the picture grows a little as focus comes near (most of all while a lens hunts).
+  const breathing = shot.breathing ?? (shot.autofocus ? 0.05 : 0);
+  if (breathing && want.focalLength && dioptres != null) want.focalLength *= 1 + breathing * Math.min(dioptres, 4) / 4;
+  const roll = shot.rollTo != null ? lerp(shot.roll ?? 0, shot.rollTo, k) : shot.roll ?? 0;
+  want.base = { x: want.x, y: want.y, z: want.z, yaw: want.yaw, pitch: want.pitch };
+  let tilt = roll;
+  if (shot.shake || shot.float) {
+    const hand = shot.shake || 0, glide = shot.float || 0, s = shot.seed ?? 1.3;
+    want.x += 0.012 * hand * wobble(t, s, 5.1) + 0.035 * glide * wobble(t, s + 4, 0.55);
+    want.y += 0.01 * hand * wobble(t, s + 1, 6.3) + 0.025 * glide * wobble(t, s + 5, 0.43);
+    want.z += 0.012 * hand * wobble(t, s + 2, 4.4) + 0.035 * glide * wobble(t, s + 6, 0.61);
+    want.yaw = (want.yaw + 0.45 * hand * wobble(t, s + 3, 3.7) + 0.2 * glide * wobble(t, s + 7, 0.37) + 360) % 360;
+    want.pitch += 0.35 * hand * wobble(t, s + 8, 4.9) + 0.15 * glide * wobble(t, s + 9, 0.47);
+    tilt += 0.6 * hand * wobble(t, s + 10, 3.1) + 0.5 * glide * wobble(t, s + 11, 0.29);
+  }
+  if (tilt) want.roll = tilt * RAD; // (radians, as the client's own drone rolls)
+  return want;
 }

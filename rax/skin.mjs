@@ -1,3 +1,4 @@
+import { keyOf } from './textures.mjs';
 // 🖼️ Skins: which triangles of a model wear a texture, and where on it each
 // corner lies. Seven numbers a triangle: the texture's key (textures.mjs
 // `keyOf`; -1 for none) and u, v for each corner (0 … 1 across the texture,
@@ -30,4 +31,23 @@ export function wearAll(made, texture, tile = 0.5) {
   }
   SKINS.set(made, skin);
   return made;
+}
+
+
+// The source compiler records a surface per retained primitive. UVs stay in
+// the rest pose when the part rotates or moves.
+export function objectSkin(frame) {
+  if (!frame.materials?.size) return null;
+  const skin = new Float32Array(frame.vertices.length / 18 * SKIN_FLOATS).fill(-1);
+  for (const [part, name] of frame.materials) {
+    const [start, end] = frame.ranges[part], offset = start / 18 * SKIN_FLOATS;
+    if (name === 'metal') {
+      const mesh = frame.vertices.subarray(start, end);
+      skin.set(skinOf(wearAll(mesh, keyOf('fn:metal:64'), .3)), offset);
+    } else if (end - start === 36) {
+      const key = keyOf(name);
+      skin.set([key, 0, 0, 1, 0, 1, 1, key, 0, 0, 1, 1, 0, 1], offset);
+    }
+  }
+  return skin;
 }

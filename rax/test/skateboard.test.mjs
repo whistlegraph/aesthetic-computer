@@ -6,6 +6,10 @@ import { SKATE, landingCameraYaw, skateCamera, skateLand, skateSteps } from '../
 import { walkBoxes, WALK } from '../bowl-walk.mjs';
 import { command } from '../net.mjs';
 import { trickHints } from '../trick-hud.mjs';
+import { boardSource, SKATE_PAINTING } from '../board-models.mjs';
+import { parseSource, sourceFrame } from '../object-language.mjs';
+import { objectSkin, skinOf, SKIN_FLOATS } from '../skin.mjs';
+import { keyOf } from '../textures.mjs';
 import { skateParts, poseSkateboard } from '../skateboard-model.mjs';
 
 let seq = 0;
@@ -175,6 +179,31 @@ test('the model: built once, a deck, two trucks and four wheels posed without ne
   assert.ok(drawn.filter(([m]) => m === a.wheel).every(([, , y]) => y > .2));
 });
 
+test('the published board and the riding meshes keep the painting on the belly and the metal on hardware', () => {
+  const program = boardSource('skateboard');
+  const frame = sourceFrame(parseSource(program), 0);
+  const legacy = sourceFrame(parseSource(program.replace(/^.*; #surface .*$/gm, '')), 0);
+  assert.deepEqual(frame.vertices, legacy.vertices);
+  const graphics = [...frame.materials].filter(([, material]) => material === SKATE_PAINTING);
+  assert.equal(graphics.length, 1);
+  const [start, end] = frame.ranges[graphics[0][0]];
+  const ink = keyOf(SKATE_PAINTING), steel = keyOf('fn:metal:64');
+  assert.equal(end - start, 36);
+  const offset = start / 18 * SKIN_FLOATS;
+  assert.deepEqual([...objectSkin(frame).slice(offset, offset + 14)], [ink,0,0,1,0,1,1, ink,0,0,1,1,0,1]);
+  const {deck, truck, frontTruck, wheel} = skateParts();
+  const keys = mesh => new Set(skinOf(mesh).filter((_, i) => i % SKIN_FLOATS === 0));
+  assert.deepEqual(keys(deck), new Set([-1, ink]));
+  for (const mesh of [truck, frontTruck, wheel]) assert.deepEqual(keys(mesh), new Set([-1, steel]));
+  for (let i = 0; i < deck.length / 18; i++) {
+    if (skinOf(deck)[i * SKIN_FLOATS] !== ink) continue;
+    for (const corner of [0, 6, 12]) {
+      assert.ok(deck[i * 18 + corner + 1] < .002);
+      assert.ok(Math.abs(deck[i * 18 + corner + 2]) <= .121);
+    }
+  }
+});
+
 test('the air camera follows the landing tangent, takes a short arc, and holds on vertical airs', () => {
   const rider = { x: 0, z: 10, vx: 0, vz: 0, monowheel: { pipe: { out: 5, along: 0 } } };
   assert.ok(landingCameraYaw(rider, 170, .05) > 170);
@@ -194,7 +223,7 @@ test('the stick flicked up from the middle kicks each time, with no top but a ki
   assert.ok(flat > 70 && flat < 95, `a long flat run of fast kicks is highway speed (${flat} mph)`);
 });
 
-test('the camera comes round behind the way the board goes, holds on the way up a pipe and turns to the landing on the way down', () => {
+test('the camera trails rolling travel and handles pipe snapshots without a launch velocity', () => {
   const rolling = { x: 0, z: 0, vx: 6, vz: 0, vy: 0, onGround: true, monowheel: { speed: 6, slope: 0 } };
   let cam = { yaw: 0, pitch: 0 };
   for (let i = 0; i < 120; i++) cam = skateCamera(rolling, cam.yaw, cam.pitch, 1 / 60);
@@ -204,6 +233,57 @@ test('the camera comes round behind the way the board goes, holds on the way up 
   assert.ok(skateCamera(air, 90, 0, .05).yaw < 90, 'and comes round to there from the side');
   assert.ok(skateCamera(air, 0, 0, .05).pitch > 0, 'and looks up after the rider');
   assert.ok(skateCamera({ ...air, vy: -5 }, 170, 0, .05).yaw > 170, 'turns to the landing while falling');
+});
+
+test('the bowl camera looks into both carves and leaves a radial approach aligned', () => {
+  for (const side of [-1, 1]) {
+    const p = { x: 0, z: 13, vx: side * 12, vz: 0, onGround: true, monowheel: { h: 1.6, speed: 12 } };
+    let cam = { yaw: 180 - side * 90, pitch: -10 };
+    for (let i = 0; i < 60; i++) cam = skateCamera(p, cam.yaw, cam.pitch, 1 / 60);
+    assert.ok((cam.yaw - (180 - side * 90)) * side > 10 && cam.pitch < -22);
+    assert.equal(skateCamera({ ...p, vx: 0, vz: 12 }, 0, -10, 1 / 60).yaw, 0);
+  }
+});
+
+test('the camera follows an ollie across a four-metre gap through the landing', () => {
+  const deck = (zMin, zMax) => ({ type: 'box', platform: true, xMin: -3, xMax: 3, zMin, zMax, yMin: 0, yMax: 2 });
+  const decks = [deck(-20, 0), deck(4, 20)];
+  let p = { ...rolling(22, 0, -.4, 0), y: 2 + CFG.eyeHeight };
+  let cam = { yaw: 0, pitch: -10 }, crossed = false, descent = false;
+  for (let i = 0; i < 100; i++) {
+    p = advance(p, { yaw: 0, buttons: i === 0 ? 1 : 0 }, decks, 5000);
+    cam = skateCamera(p, cam.yaw, cam.pitch, 1 / 60);
+    assert.ok(Math.abs(cam.yaw) < .001);
+    crossed ||= !p.onGround && p.z > 0 && p.z < 4;
+    descent ||= !p.onGround && p.vy < -2 && cam.pitch < -15;
+    if (p.onGround) break;
+  }
+  assert.ok(crossed && descent && p.onGround && p.z >= 4, JSON.stringify({ crossed, descent, y: p.y, z: p.z, pitch: cam.pitch }));
+  assert.equal(p.y, 2 + CFG.eyeHeight);
+});
+
+test('the pipe camera spots the transition at the apex and settles on the return heading before touchdown', () => {
+  const distance = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  for (const hz of [30, 60, 144]) for (const along of [-2, 0, 2]) {
+    const bearing = -5 * Math.PI / 180, launchVy = 16;
+    const rider = { x: 13.5 * Math.sin(bearing), z: 13.5 * Math.cos(bearing), onGround: false,
+      monowheel: { pipe: { out: 5, along, launchVy } } };
+    const entry = 355 - Math.atan2(along, 5) * 180 / Math.PI;
+    const landing = 175 + Math.atan2(along, 5) * 180 / Math.PI;
+    let cam = { yaw: entry, pitch: 6 };
+    for (let i = 0; i <= Math.round(hz * 2 * launchVy / CFG.gravity); i++) {
+      rider.vy = launchVy - CFG.gravity * i / hz;
+      const previous = cam;
+      cam = skateCamera(rider, cam.yaw, cam.pitch, 1 / hz);
+      assert.ok(distance(cam.yaw, previous.yaw) <= 360 / hz + 1e-6);
+      if (i === Math.round(hz * launchVy / CFG.gravity)) {
+        assert.ok(distance(cam.yaw, landing) < 65 && cam.pitch < -28, 'ramp visible at the apex');
+      }
+      if (i === Math.round(hz * 1.5 * launchVy / CFG.gravity)) {
+        assert.ok(distance(cam.yaw, landing) < 8 && cam.pitch < -32, 'lined up during descent');
+      }
+    }
+  }
 });
 
 test('a bailed trick at speed is a hard landing for the room to count', () => {

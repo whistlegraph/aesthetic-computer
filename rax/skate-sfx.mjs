@@ -50,8 +50,8 @@ function bufferOf(a) {
   return noise;
 }
 
-function boardVoice(sfx, key) {
-  const a = sfx.audio, out = sightBus(a, 'board:' + key, sfx.environmentOutput()), buffer = bufferOf(a); // 👂 (the whole board through one gain: sound-sight.mjs)
+function boardVoice(sfx, key, microphone) {
+  const a = sfx.audio, out = sightBus(a, 'board:' + key, microphone || sfx.environmentOutput()), buffer = bufferOf(a); // 👂 (the whole board through one gain: sound-sight.mjs)
   const wheels = [];
   for (let k = 0; k < 4; k++) {
     const src = a.createBufferSource(), band = a.createBiquadFilter(), gain = a.createGain(), pan = a.createPanner();
@@ -82,13 +82,20 @@ function boardVoice(sfx, key) {
 // (Only a finite value is ever set: a board falling off the roof has no ground under it, and one NaN here threw in the frame and stopped rax drawing, 2026-12-05.)
 const set = (param, value, t, k = .04) => { if (Number.isFinite(value) && Number.isFinite(t)) param.setTargetAtTime(value, t, k); };
 
+export function skateClack(sfx, tail, nose) {
+  for (const [i, spot] of [tail, nose].entries()) {
+    sfx.noise(.07, { place:{x:spot.x,y:spot.y,z:spot.z}, volume:.06, from:3200, to:500, at:i*.014 });
+  }
+  sfx.voice(95,.09,{place:{x:tail.x,y:tail.y,z:tail.z},volume:.05,type:'sine',slide:.6});
+}
+
 // `p`: a body riding a skateboard (its `monowheel` state); `ground`: the board's floor height under it.
-export function skateRoll(sfx, key, p, ground) {
+export function skateRoll(sfx, key, p, ground, microphone = null, rate = 1) {
   if (!sfx.ready || !sfx.audio?.createPanner) return;
   if (![p.x, p.z, p.yaw, ground].every(Number.isFinite)) return; // (off the edge, nothing under it: no wheel sounds)
   const a = sfx.audio, t = a.currentTime, ride = p.monowheel;
   let b = boards.get(key);
-  if (!b) boards.set(key, b = boardVoice(sfx, key));
+  if (!b) boards.set(key, b = boardVoice(sfx, key, microphone));
   b.asked = true;
   const heading = p.yaw * Math.PI / 180, slope = ride.slope || 0;
   skateWheelSpots(b.spots, p.x, ground, p.z, heading, slope, ride);
@@ -101,7 +108,7 @@ export function skateRoll(sfx, key, p, ground) {
     const [tone, sharp, grain, sing] = WHEELS[k];
     set(w.band.frequency, (160 + 75 * Math.min(turn, 30)) * tone, t, .06);
     set(w.band.Q, sharp, t, .2);
-    set(w.src.playbackRate, (.75 + .04 * Math.min(turn, 15)) * grain, t, .08);
+    set(w.src.playbackRate, (.75 + .04 * Math.min(turn, 15)) * grain * rate, t, .08);
     set(w.gain.gain, contact * Math.min(1, turn / 5) ** .8 * .07 * Math.max(0, load), t, contact ? .05 : .012);
     // (The bearing turns with the wheel, on the ground or in the air: it winds down slowly after a pop.)
     set(w.ring.frequency, Math.min(2400, 55 + turn / (2 * Math.PI * SKATE.wheel) * 7 * sing), t, contact ? .05 : .5);
@@ -123,21 +130,16 @@ export function skateRoll(sfx, key, p, ground) {
   }
   if (b.roll) {
     const amount = Math.min(1, v / 32);
-    set(b.roll.src.playbackRate, .55 + 1.35 * (.03 + .17 * amount), t);
+    set(b.roll.src.playbackRate, (.55 + 1.35 * (.03 + .17 * amount)) * rate, t);
     const volume = (.006 + Math.sqrt(amount) * .055) * Math.min(1, Math.max(0, (v - .3) / 1.5));
-    set(b.roll.gain.gain, contact * volume, t, contact ? 1/12 : 1/45);
+    set(b.roll.gain.gain, contact * volume * (microphone ? 1.45 : 1), t, contact ? 1/12 : 1/45);
   }
   set(b.deck.band.frequency, 105 + 3 * Math.min(v, 30) + (ride.crouched ? -18 : 0), t, .1);
   set(b.deck.gain.gain, contact * Math.min(1, v / 8) * (ride.crouched ? .1 : .06) * (1 + Math.abs(lean) * .5), t, contact ? .06 : .02);
   if (sightOpen()) heard('board:' + key, 'board', mid, contact * Math.min(1, v / 8), { owner: key, can: true }); // 👂
   const at = b.spots[0];
   if (p.onGround && !b.ground) {
-    // Down: the trucks clack, the nose's a beat after the tail's on a level landing.
-    for (let i = 0; i < 2; i++) {
-      const s = b.spots[i * 2];
-      sfx.noise(.07, { place: { x: s.x, y: s.y, z: s.z }, volume: .06, from: 3200, to: 500, at: i * .014 });
-    }
-    sfx.voice(95, .09, { place: { x: at.x, y: at.y, z: at.z }, volume: .05, type: 'sine', slide: .6 });
+    skateClack(sfx, at, b.spots[2]);
   } else if (!p.onGround && b.ground && (p.vy || 0) > 1) {
     sfx.noise(.045, { place: { x: at.x, y: at.y, z: at.z }, volume: .07, from: 4200, to: 900 }); // (the tail's pop)
   }

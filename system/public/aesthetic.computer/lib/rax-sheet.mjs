@@ -53,6 +53,18 @@ let fold, underside, caretHome, liftedInk;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 let foldLoop = 0, foldStep = -1, foldTravel = 0;
+let cornerMark, activePlayers = 0, presenceTimer;
+async function refreshPresence() {
+  if (document.hidden || fold?.style.display !== "block") return;
+  try {
+    const response = await fetch("/rax/origin-presence");
+    const data = response.ok && await response.json();
+    activePlayers = Number.isInteger(data.active) ? data.active : 0;
+  } catch { activePlayers = 0; }
+  foldStep = -1;
+  if (fold.style.display === "block" && !foldLoop) animateFold(performance.now());
+}
+
 function drawFold() {
   const c = document.createElement("canvas");
   c.width = c.height = 36;
@@ -78,6 +90,32 @@ function animateFold(now) {
       ctx.fillRect(x, edgeY, 1, Math.max(0, creaseY - edgeY));
       ctx.fillStyle = "#fff9e9"; ctx.fillRect(x, edgeY, 1, 1);
       ctx.fillStyle = "#696877"; ctx.fillRect(x, creaseY, 1, 1);
+    }
+    if (cornerMark) {
+      for (const { x, y } of cornerMark.pixels) {
+        ctx.fillStyle = "#181818";
+        ctx.fillRect(x + 11, y + 17, 1, 1);
+      }
+      for (const { x, y, color } of cornerMark.pixels) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x + 10, y + 16, 1, 1);
+      }
+    } else {
+      ctx.font = "bold 10px monospace";
+      ctx.fillStyle = "#181818";
+      ctx.fillRect(11, 16, 22, 11);
+      ctx.fillStyle = "white";
+      ctx.fillText("RAX", 12, 25);
+    }
+    if (activePlayers > 0) {
+      ctx.save();
+      ctx.font = "bold 7px monospace";
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#181818";
+      ctx.fillRect(0, 27, 35, 9);
+      ctx.fillStyle = "white";
+      ctx.fillText(activePlayers + (activePlayers === 1 ? " player" : " players"), 34, 34, 34);
+      ctx.restore();
     }
   }
   if (!reducedMotion.matches && fold.style.display !== "none" && !document.hidden)
@@ -123,6 +161,15 @@ function placeFold(g, visible, t) {
   const turning = visible && t > 0 && t < 1;
   underside.style.display = turning ? "block" : "none";
   fold.style.display = visible && !turning ? "block" : "none";
+  if (visible && !turning && !presenceTimer) {
+    refreshPresence();
+    presenceTimer = setInterval(refreshPresence, 15000);
+  } else if ((!visible || turning) && presenceTimer) {
+    clearInterval(presenceTimer);
+    presenceTimer = null;
+    activePlayers = 0;
+    foldStep = -1;
+  }
   foldTravel = t;
   if (!visible) {
     cancelAnimationFrame(foldLoop); foldLoop = 0;
@@ -277,6 +324,11 @@ function ensure() {
   cursor.setAttribute("aria-hidden", "true");
   Object.assign(cursor.style, { position: "fixed", left: "0", top: "0", zIndex: "1001", pointerEvents: "none", imageRendering: "pixelated" });
   fold = drawFold();
+  import("/rax/rax-mark.mjs").then(({ raxMark }) => {
+    cornerMark = raxMark({ word: "RAX" });
+    foldStep = -1;
+    placeCursor();
+  }).catch(() => {});
   underside = document.createElement("canvas");
   underside.id = "rax-sheet-underside";
   underside.setAttribute("aria-hidden", "true");

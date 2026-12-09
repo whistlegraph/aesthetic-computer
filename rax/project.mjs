@@ -144,7 +144,7 @@ export class Projector {
     else runs.push(first, end);
   }
   overlay(vertices, width, height, translucent = false, opacity = 1) {
-    if (this.immersive) return;
+    if (this.immersive || this.worldOnly) return;
     const scene = this.scene, out = scene.vertices;
     const count = Math.min(Math.floor(vertices.length / 18), scene.maxTriangles - scene.triangleCount);
     if (count <= 0) return;
