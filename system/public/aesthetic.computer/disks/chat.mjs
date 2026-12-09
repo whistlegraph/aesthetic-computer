@@ -5984,7 +5984,10 @@ function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypeface
           if ((el.type === "prompt" || el.type === "prompt-content") &&
             el.start >= base + link.start && el.end <= base + link.end) el.jumpTo = link.jumpTo;
         }
-        // The address itself stays as an unseen element, so its preview still loads.
+        // Sack links open the file list directly. Their generic piece thumbnail
+        // adds an empty-looking row below the inline link.
+        if (/^sack~[a-z0-9]+$/i.test(link.jumpTo)) continue;
+        // Other piece links keep their preview.
         message._parsedElements.push({ type: "url", text: link.url, start: base + link.end, end: base + link.end, sensitive: false });
       }
       if (ytSuffix) {
