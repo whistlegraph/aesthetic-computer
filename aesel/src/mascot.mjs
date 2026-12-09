@@ -169,3 +169,27 @@ export const TILE = [
 ];
 // K is the canvas on his easel: the prompt block's pink, the piece in progress.
 export const TILE_INKS = { X: [120, 112, 165], E: [0, 0, 0], K: [200, 30, 100] };
+
+// The letterhead as cells, for whatever draws him outside the TUI's frame (the
+// sign-in gate; aesel.sh's copy is checked against this): rows of
+// {glyph, ink, under}, where ink and under are TILE_INKS keys and under is
+// null where the terminal's own background shows. The cell rule is
+// render.mjs's quadrantCell: at most two inks, the eye drawn as the glyph on
+// fur, and a solid cell backed by its own ink so no seam shows.
+const QUADRANTS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
+export function tileCells() {
+  const rows = [];
+  for (let y = 0; y < TILE.length; y += 2) {
+    const row = [];
+    for (let x = 0; x < TILE[y].length; x += 2) {
+      const pixels = [TILE[y][x], TILE[y][x + 1], TILE[y + 1][x], TILE[y + 1][x + 1]];
+      const inks = [...new Set(pixels.filter((p) => p !== "."))];
+      const ink = inks.includes("E") ? "E" : inks[0] || null;
+      const glyph = QUADRANTS[pixels.reduce((mask, p, i) => mask | (p === ink ? 1 << i : 0), 0)];
+      const other = ink && !pixels.includes(".") && inks.find((p) => p !== ink);
+      row.push({ glyph, ink, under: other || (glyph === "█" ? ink : null) });
+    }
+    rows.push(row);
+  }
+  return rows;
+}

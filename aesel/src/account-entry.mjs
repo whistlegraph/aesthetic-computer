@@ -1,41 +1,108 @@
 import {createInterface} from 'node:readline/promises';
 import {isOffline} from './account-access.mjs';
 import {nativeTerminalPhase} from './native-terminal.mjs';
+import {TILE_INKS, tileCells} from './mascot.mjs';
+import {currentVersion} from './updates.mjs';
+
+// The door: the first thing a new person sees after the installer, and what
+// greets anyone signed out. The letterhead donkey, the name, then one plain
+// action for where they stand. Enter does the obvious thing in each state —
+// signs in, tries again — and with an account but no handle yet, the prompt
+// takes the name itself. /login, /handle NAME, /retry and /quit still work.
+
+// Colours: aesel.app's, at the TUI's rule for terminals without 24-bit colour
+// (render.mjs cube: the nearest xterm-256 entry).
+const LEVELS = [0, 95, 135, 175, 215, 255];
+const nearest = value => LEVELS.reduce((best, level, index) => Math.abs(level - value) < Math.abs(LEVELS[best] - value) ? index : best, 0);
+const cube = rgb => { const [r, g, b] = rgb.map(nearest); return 16 + 36 * r + 6 * g + b; };
+const INK = {purple:[160,118,190], pink:[216,92,158], green:[96,170,96], red:[214,84,84]};
+
+export function gateLook({color = false, truecolor = false} = {}) {
+  const fg = rgb => !color ? '' : truecolor ? `\x1b[38;2;${rgb.join(';')}m` : `\x1b[38;5;${cube(rgb)}m`;
+  const bg = rgb => !color ? '' : !rgb ? '\x1b[49m' : truecolor ? `\x1b[48;2;${rgb.join(';')}m` : `\x1b[48;5;${cube(rgb)}m`;
+  const off = color ? '\x1b[0m' : '', bold = color ? '\x1b[1m' : '', dim = color ? '\x1b[2m' : '';
+  const tone = (name, text) => `${fg(INK[name])}${text}${off}`;
+  const key = text => `${bold}${tone('pink', text)}`;
+  const faint = text => `${dim}${text}${off}`;
+  const donkey = tileCells().map(row => row.map(({glyph, ink, under}) =>
+    ink ? `${bg(under && TILE_INKS[under])}${fg(TILE_INKS[ink])}${glyph}` : `${bg(null)} `).join('') + off);
+  return {
+    letterhead(version) {
+      const side = ['', `${bold}${tone('purple', 'Ae5el')}${off}${faint('-TUI')}${version ? faint(`  v${version}`) : ''}`, 'Easily make and share new media.', '', ''];
+      return `\n${donkey.map((row, i) => `  ${row}${side[i] ? `   ${side[i]}` : ''}`.trimEnd()).join('\n')}\n\n`;
+    },
+    // What stands between them and Aesel, and the one key that moves it.
+    explain(state, error) {
+      if (state === 'handle') return `  ${tone('green', '✓')} Signed in. Last step: pick your handle, your name on Aesthetic Computer.\n`
+        + `    ${faint('Letters and digits, joined by single dots or underscores; 16 at most.')}\n\n`;
+      if (state === 'offline') return `  ${tone('red', '✗')} ${error.message}\n    ${faint('Signing in needs the network.')}\n\n`
+        + `  ${key('Enter')} try again    ${key('q')} quit\n`;
+      const lead = state === 'unverified' ? `  ${tone('red', '✗')} ${error.message}\n\n`
+        : `  Sign in with your Aesthetic Computer account to start.\n  ${faint('New here? The same page makes you one.')}\n\n`;
+      return `${lead}  ${key('Enter')} sign in, in your browser    ${key('q')} quit\n`;
+    },
+    prompt: state => state === 'handle' ? `  ${tone('pink', '@')}` : `  ${tone('pink', '›')} `,
+    opening: url => `\n  Opening your browser to sign in. If it does not open, this link works anywhere:\n  ${faint(url)}\n  ${faint('Waiting for the browser…')}\n`,
+    done: text => `  ${tone('green', '✓')} ${text}\n`,
+    problem: text => `  ${tone('red', '✗')} ${text}\n`,
+    hint: state => `  ${faint(state === 'handle' ? 'Type the handle you want, or q to quit.' : 'Press Enter, or q to quit.')}\n`,
+  };
+}
+
+// Where the account stands, from what requireAccount threw.
+export function gateState(error) {
+  if (isOffline(error)) return 'offline';
+  if (error?.code === 'no-handle' || /handle/i.test(error?.message || '')) return 'handle';
+  if (error?.code === 'account-unverified' || error?.status) return 'unverified';
+  return 'sign-in';
+}
 
 // Finish account setup before constructing a workspace or starting any engine.
 // Offline is not signed out: an account that already holds a handle boots on
 // the cached one and is checked again when the network answers.
-export async function requireAccountEntry(session, {input=process.stdin, output=process.stdout, question}={}) {
+export async function requireAccountEntry(session, {input=process.stdin, output=process.stdout, question, env=process.env, version}={}) {
   let terminal;
   const ask = question || (async prompt => {
     terminal ||= createInterface({input,output});
     nativeTerminalPhase('gate');
     return terminal.question(prompt);
   });
+  const look = gateLook({color: !!output.isTTY && !env.NO_COLOR && env.TERM !== 'dumb', truecolor: /truecolor|24bit/i.test(env.COLORTERM || '')});
+  let greeted = false;
+  const claim = async name => {
+    const handle = await session.claimHandle(name);
+    output.write(look.done(`@${String(handle || name).trim().replace(/^@/, '')} is yours.`));
+  };
   try {
     for (;;) {
-      let offline = false;
-      try { await session.requireAccount(); return true; }
-      catch (error) {
-        offline = isOffline(error);
-        if (offline && session.handle) {
+      let state;
+      try {
+        await session.requireAccount();
+        if (greeted) output.write(look.done(session.handle ? `Opening Aesel as @${session.handle}…` : 'Opening Aesel…'));
+        return true;
+      } catch (error) {
+        state = gateState(error);
+        if (state === 'offline' && session.handle) {
           output.write(`offline · continuing as @${session.handle}\n`);
           return true;
         }
-        output.write(offline
-          ? `\n${error.message}\nSigning in needs the network. Connect, then /retry.\n`
-          : `\n${error.message}\n`);
+        if (!question && (!input.isTTY || !output.isTTY)) throw new Error('Open Aesel in a terminal to sign in and claim an AC handle.');
+        // Opened by the installer, whose donkey is still on screen just above.
+        if (!greeted) { output.write(env.AESEL_GREETED ? '\n' : look.letterhead(version ?? currentVersion())); greeted = true; }
+        output.write(look.explain(state, error));
       }
-      if (!question && (!input.isTTY || !output.isTTY)) throw new Error('Open Aesel in a terminal to sign in and claim an AC handle.');
       let answer;
-      try { answer = (await ask(offline ? '/retry · /quit\n> ' : '/login · /handle NAME · /retry · /quit\n> ')).trim(); }
+      try { answer = (await ask(look.prompt(state))).trim(); }
       catch (error) { if (error?.name === 'AbortError') { output.write('\n'); return false; } throw error; }
       if (['/quit','/exit','q'].includes(answer)) return false;
       try {
-        if (answer === '/login') await session.login({onUrl:url=>output.write(`Sign in: ${url}\n`)});
-        else if (answer.startsWith('/handle ')) await session.claimHandle(answer.slice(8));
-        else if (answer !== '/retry' && answer !== '') output.write('Complete AC sign-in and handle setup to continue.\n');
-      } catch (error) { output.write(`${error.message}\n`); }
+        if (answer === '/login' || (!answer && (state === 'sign-in' || state === 'unverified'))) await session.login({onUrl:url=>output.write(look.opening(url))});
+        else if (answer.startsWith('/handle ')) await claim(answer.slice(8));
+        else if (state === 'handle' && answer && !answer.startsWith('/')) await claim(answer);
+        else if (answer !== '/retry' && answer !== '') output.write(look.hint(state));
+        else if (state === 'handle') output.write(look.hint(state));
+      } catch (error) { output.write(look.problem(error.message)); }
+      output.write('\n');
     }
   } finally { terminal?.close(); nativeTerminalPhase('boot'); }
 }

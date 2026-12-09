@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { applyUpdate, checkForUpdate, currentVersion, fetchManifest, installed, isNewer } from "../src/updates.mjs";
 import { build } from "../bin/site-installer.mjs";
+import { tileCells } from "../src/mascot.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const put = (file, text = "x") => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
@@ -154,8 +155,8 @@ test("the installer is the same script under both names and keeps what it finds"
   const bin = join(home, ".local/bin"), shadow = join(r.dir, "shadow");
   for (const name of ["a", "ac", "aesel"]) { put(join(shadow, name), "#!/bin/sh\n"); chmodSync(join(shadow, name), 0o755); }
   const told = (PATH, HOME = home) => execFileSync("sh", [join(REPO, "system/public/aesel.sh")], { env: { ...env, PATH, HOME }, encoding: "utf8" });
-  assert.match(told(`${bin}:${shadow}:${clean}`), /Run {2}aesel {2}to start/);
-  assert.ok(told(`${shadow}:${bin}:${clean}`).includes(`Run  ${bin}/aesel  to start`));
+  assert.match(told(`${bin}:${shadow}:${clean}`), /Type aesel to start/);
+  assert.ok(told(`${shadow}:${bin}:${clean}`).includes(`Type ~/.local/bin/aesel to start`));
   // `a` is a shortcut. Aesel's own link stays (above, where the shadow came
   // later); where something else answers to `a`, it is left alone and `aes`
   // is offered instead.
@@ -163,7 +164,13 @@ test("the installer is the same script under both names and keeps what it finds"
   assert.ok(existsSync(join(other, ".local/bin/a")) === false, "a left alone");
   assert.ok(existsSync(join(other, ".local/bin/aesel")), "aesel installed");
   assert.match(said, /`a` is already taken here \(.*shadow\/a\), so Aesel left it alone/);
-  assert.match(said, /`aes` is the short name/);
+  assert.match(said, /commands +aesel . aes {2}/);
+});
+
+test("the installer draws the letterhead donkey, cell for cell", () => {
+  const script = readFileSync(join(REPO, "system/public/aesel.sh"), "utf8");
+  const drawn = [...script.matchAll(/^ {2}T(\d)="(.*)"$/gm)].map(([, , row]) => row.replace(/\$\{[A-Z]+\}/g, ""));
+  assert.deepEqual(drawn, tileCells().map((row) => row.map((cell) => cell.glyph).join("")));
 });
 
 test("aesel.app's page is the installer too, under sh, bash and zsh", (t) => {
@@ -181,7 +188,7 @@ test("aesel.app's page is the installer too, under sh, bash and zsh", (t) => {
     const said = execFileSync(shell, [], { input: page, env: { PATH: clean, HOME: home, SHELL: `/bin/${shell}`, AESEL_SITE: `file://${r.dir}` }, encoding: "utf8" });
     assert.ok(existsSync(join(home, ".local/bin/aesel")), `${shell} linked aesel`);
     assert.equal(readFileSync(join(home, ".local/share/aesel/app/src/tui.mjs"), "utf8"), "// new", `${shell} unpacked`);
-    assert.match(said, /Run .*aesel {2}to start/, shell);
+    assert.match(said, /Type .*aesel to start/, shell);
   }
 });
 

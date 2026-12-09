@@ -58,5 +58,5 @@ test('offline boots on the cached handle; offline without one asks only to retry
   const prompts=[];
   const stranger={handle:'',async requireAccount(){throw Object.assign(Error('offline'),{code:'offline'});}};
   assert.equal(await requireAccountEntry(stranger,{output:{write(){}},question:async p=>{prompts.push(p);return '/quit';}}),false);
-  assert.deepEqual(prompts,['/retry · /quit\n> ']);
+  assert.deepEqual(prompts,['  › ']);
 });

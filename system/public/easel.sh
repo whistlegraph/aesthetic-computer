@@ -18,9 +18,11 @@
 #      ~/.local/share/aesel/app
 #   3. links `aesel`, `aes`, `ac` and `easel` into ~/.local/bin, and `a` too
 #      when nothing else on this machine answers to `a`
-#   4. if ~/.local/bin is not on your PATH, says how to add it in your shell
-#      (fish, zsh, bash or another); it edits no profile itself
-#   5. names the command to run: `aesel` (the others are the same program)
+#   4. if ~/.local/bin is not on your PATH, adds it for the shell you ran this
+#      from and says where: fish_add_path in fish, otherwise one marked line in
+#      ~/.zshrc, ~/.bashrc (~/.bash_profile on a Mac) or ~/.profile.
+#      AESEL_NO_MODIFY_PATH=1 leaves your shell alone and prints the line.
+#   5. on a terminal, offers to open Aesel then and there
 #   6. tells aesthetic.computer each step it reaches, so an install that fails
 #      is one we can see and fix (see `report` below for exactly what is sent;
 #      AESEL_NO_REPORT=1 or DO_NOT_TRACK=1 sends nothing)
@@ -28,7 +30,7 @@
 # It writes nothing outside your home folder, asks for no privileges, and runs
 # no `sudo`. If you would rather not pipe a script into a shell — a reasonable
 # position — save it, read it, and run it: it is deliberately short enough to
-# read in a minute.
+# read in a few minutes.
 #
 # POSIX sh on purpose: this has to run under dash, ash, and busybox, not only
 # bash, and a login shell on a stripped container is the least forgiving place
@@ -49,8 +51,66 @@ TARBALL=easel.tar.gz
 # Match the runtime APIs used by the desktop harness, including util.parseEnv.
 MIN_NODE=22
 
+# --- look ------------------------------------------------------------------
+# On a terminal: colour, the donkey at his easel, and each step drawn while it
+# runs, then ticked. In a log or a pipe: the same steps as plain lines.
+# NO_COLOR keeps the layout and drops the colour.
+LIVE=0
+[ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && LIVE=1
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+  *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) OK='✓' NO='✗' WAIT='○' DOT='·' ;;
+  *) OK='+' NO='x' WAIT='-' DOT='-' ;;
+esac
+ESC=$(printf '\033')
+OFF='' BOLD='' DIM='' GREEN='' RED='' PURPLE='' PINK='' YELLOW='' FUR='' WOOD=''
+if [ "$LIVE" = 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  OFF="$ESC[0m" BOLD="$ESC[1m" DIM="$ESC[2m"
+  # aesel.app's purple and pink, at a middle lightness that reads on dark and
+  # light terminals alike.
+  case "${COLORTERM:-}" in
+    truecolor|24bit)
+      PURPLE="$ESC[38;2;160;118;190m" PINK="$ESC[38;2;216;92;158m" GREEN="$ESC[38;2;96;170;96m"
+      RED="$ESC[38;2;214;84;84m" YELLOW="$ESC[38;2;232;182;40m" FUR="$ESC[38;2;158;148;178m" WOOD="$ESC[38;2;196;128;64m" ;;
+    *)
+      PURPLE="$ESC[38;5;140m" PINK="$ESC[38;5;169m" GREEN="$ESC[38;5;71m"
+      RED="$ESC[38;5;167m" YELLOW="$ESC[38;5;178m" FUR="$ESC[38;5;103m" WOOD="$ESC[38;5;173m" ;;
+  esac
+fi
+
 say() { printf '%s\n' "$*"; }
-die() { report fail false "$*"; printf '\n  %s\n\n' "$*" >&2; exit 1; }
+# ~ for the home folder: shorter, and it is how people write it.
+tilde() { case "$1" in "$HOME"|"$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
+# Milliseconds, for the times shown. GNU date has %N; a Mac asks perl.
+now_ms() {
+  n=$(date +%s%N 2>/dev/null) || n=""
+  case "$n" in
+    ''|*N*) perl -MTime::HiRes=time -e 'printf "%d\n", time*1000' 2>/dev/null || echo $(( $(date +%s) * 1000 )) ;;
+    *) echo $(( n / 1000000 )) ;;
+  esac
+}
+STARTED_MS=$(now_ms)
+
+STEP=""
+# step LABEL [WHAT] — a step under way: drawn on a terminal, then replaced.
+step() {
+  STEP="$1"
+  [ "$LIVE" = 1 ] && printf '  %s%s %-9s %s%s' "$DIM" "$WAIT" "$1" "${2:-…}" "$OFF"
+  return 0
+}
+# ok LABEL VALUE [DETAIL] — the step done, ticked.
+ok() {
+  [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
+  printf '  %s%s%s %-9s %s' "$GREEN" "$OK" "$OFF" "$1" "$2"
+  [ -z "${3:-}" ] || printf '  %s%s%s' "$DIM" "$3" "$OFF"
+  printf '\n'
+  STEP=""
+}
+die() {
+  report fail false "$*"
+  [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC" >&2
+  printf '  %s%s%s %-9s %s\n\n' "$RED" "$NO" "$OFF" "${STEP:-install}" "$*" >&2
+  exit 1
+}
 
 # --- report ----------------------------------------------------------------
 # Each step this reaches goes to aesthetic.computer/api/aesel-install, sent in
@@ -82,12 +142,51 @@ report() {
   fi
 }
 
-say ""
-say "  Aesel — the Aesthetic Computer terminal editor"
-say ""
+# --- hello -----------------------------------------------------------------
+# The donkey is the letterhead at the top of every Aesel thread: mascot.mjs's
+# TILE, 2x2 pixels to a quadrant character, with the same cell rule as
+# render.mjs (the eye is a black glyph on fur; a solid cell sets its own
+# background so no seam shows). updates.test.mjs checks the two still match.
+# The title sits beside him when there is room and under him when there is not.
+TITLE="${BOLD}${PURPLE}Ae5el${OFF}${DIM}-TUI${OFF}"
+LEDE="Easily make and share new media."
+NOTE1="" NOTE2=""
 if [ "$REPORT" = 1 ]; then
-  say "  Reporting each step to aesthetic.computer, to catch failed installs"
-  say "  (AESEL_NO_REPORT=1 to skip)."
+  NOTE1="${DIM}Reports its steps to aesthetic.computer to${OFF}"
+  NOTE2="${DIM}catch failed installs (AESEL_NO_REPORT=1 skips).${OFF}"
+fi
+if [ "$LIVE" = 1 ]; then
+  COLS=$(stty size 2>/dev/null </dev/tty | cut -d' ' -f2) || COLS=""
+  case "$COLS" in ''|*[!0-9]*) COLS=80 ;; esac
+  F='' K='' E='' BF='' BK='' BE='' BD='' O=''
+  if [ -n "$OFF" ]; then
+    BD="$ESC[49m" O="$OFF"
+    case "${COLORTERM:-}" in
+      truecolor|24bit) F="$ESC[38;2;120;112;165m" K="$ESC[38;2;200;30;100m" E="$ESC[38;2;0;0;0m"
+        BF="$ESC[48;2;120;112;165m" BK="$ESC[48;2;200;30;100m" BE="$ESC[48;2;0;0;0m" ;;
+      *) F="$ESC[38;5;97m" K="$ESC[38;5;161m" E="$ESC[38;5;16m"
+        BF="$ESC[48;5;97m" BK="$ESC[48;5;161m" BE="$ESC[48;5;16m" ;;
+    esac
+  fi
+  T0="${BD}       ${F}▌▌  ${BK}${K}█████${BD} ${O}"
+  T1="${BD}       ${BF}${E}▗${F}██${BD} ${BK}${K}█████${BD} ${O}"
+  T2="${BD} ${F}▐${BF}██████${BD}▌  ${BK}${K}█████${BD} ${O}"
+  T3="${BD} ${F}▘${BF}██████${BD}▌  ${K}▗▘ ▝▖ ${O}"
+  T4="${BD}  ${F}▘▘   ▘▘  ${K}▝   ▘ ${O}"
+  R1="" R2="" R3="" R4=""
+  [ "$COLS" -ge 70 ] && R1="$TITLE" R2="$LEDE" R3="$NOTE1" R4="$NOTE2"
+  say ""
+  printf '  %s\n' "$T0"
+  printf '  %s  %s\n' "$T1" "$R1" "$T2" "$R2" "$T3" "$R3" "$T4" "$R4"
+  if [ "$COLS" -lt 70 ]; then
+    say ""; say "  $TITLE"; say "  $LEDE"
+    [ -z "$NOTE1" ] || { say "  $NOTE1"; say "  $NOTE2"; }
+  fi
+  say ""
+else
+  say ""
+  say "  Aesel — the Aesthetic Computer terminal editor"
+  [ "$REPORT" = 1 ] && say "  (reports its steps to aesthetic.computer to catch failed installs; AESEL_NO_REPORT=1 skips)"
   say ""
 fi
 
@@ -102,8 +201,10 @@ NODE_LINE="${AESEL_NODE_LINE:-24}"
 # curl and wget are both common and neither is universal; accept whichever is
 # here rather than making the user install one to install this.
 if command -v curl >/dev/null 2>&1; then
+  GETTER=curl
   fetch() { curl -fsSL "$1" -o "$2"; }
 elif command -v wget >/dev/null 2>&1; then
+  GETTER=wget
   fetch() { wget -qO "$2" "$1"; }
 else
   die "Need curl or wget to download Aesel."
@@ -114,15 +215,22 @@ TMP=$(mktemp -d 2>/dev/null || mktemp -d -t aesel)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 report start true
 
-node_major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
-
-NODE=""
-if command -v node >/dev/null 2>&1 && [ "$(node_major node)" -ge "$MIN_NODE" ] 2>/dev/null; then
+step node
+# One run of node per candidate: its version answers both questions.
+node_ok() {
+  NODE_V=$("$1" -v 2>/dev/null) || return 1
+  n_major=${NODE_V#v}; n_major=${n_major%%.*}
+  [ "$n_major" -ge "$MIN_NODE" ] 2>/dev/null
+}
+NODE="" NODE_V="" NODE_NOTE=""
+if command -v node >/dev/null 2>&1 && node_ok node; then
   NODE=$(command -v node)
   NODE_HOW=path
-elif [ -x "$NODE_HOME/bin/node" ] && [ "$(node_major "$NODE_HOME/bin/node")" -ge "$MIN_NODE" ] 2>/dev/null; then
+  NODE_NOTE=$(tilde "$NODE")
+elif [ -x "$NODE_HOME/bin/node" ] && node_ok "$NODE_HOME/bin/node"; then
   NODE="$NODE_HOME/bin/node"
   NODE_HOW=kept
+  NODE_NOTE="Aesel's own, $(tilde "$NODE_HOME")"
 else
   case "$(uname -s)" in
     Darwin) os=darwin ;;
@@ -138,7 +246,8 @@ else
   if [ "$os" = linux ] && ls /lib/ld-musl-* >/dev/null 2>&1; then
     die "Aesel needs Node $MIN_NODE or newer: apk add nodejs, then run this again."
   fi
-  say "  Node $MIN_NODE+ not found; fetching Node $NODE_LINE for Aesel…"
+  [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
+  step node "no Node $MIN_NODE+ here, fetching Node $NODE_LINE from nodejs.org…"
   DIST="https://nodejs.org/dist/latest-v$NODE_LINE.x"
   fetch "$DIST/SHASUMS256.txt" "$TMP/SHASUMS256.txt" || die "Could not reach nodejs.org."
   line=$(grep " node-v[0-9.]*-$os-$arch.tar.gz\$" "$TMP/SHASUMS256.txt" | head -n 1)
@@ -158,21 +267,31 @@ else
   mv "$TMP/node" "$NODE_HOME"
   rm -rf "$NODE_HOME.old"
   NODE="$NODE_HOME/bin/node"
+  NODE_V=$("$NODE" -v 2>/dev/null || echo '?')
   NODE_HOW=fetched
+  NODE_NOTE="fetched for Aesel, $(tilde "$NODE_HOME")"
 fi
-NODE_HOW="$NODE_HOW $("$NODE" -v 2>/dev/null || echo '?')"
+NODE_HOW="$NODE_HOW $NODE_V"
 report node true
-say "  node $("$NODE" -v)  ($NODE)"
+ok node "$NODE_V" "$NODE_NOTE"
 
 # --- fetch -----------------------------------------------------------------
-say "  downloading…"
-fetch "$SITE/$TARBALL" "$TMP/aesel.tar.gz" \
-  || die "Could not download $SITE/$TARBALL"
+step download "$(tilde "$SITE/$TARBALL" | sed 's|^https://||')…"
+if [ "$GETTER" = curl ]; then
+  got=$(curl -fsSL -w '%{size_download} %{time_total}' -o "$TMP/aesel.tar.gz" "$SITE/$TARBALL") \
+    || die "Could not download $SITE/$TARBALL"
+else
+  d0=$(now_ms)
+  fetch "$SITE/$TARBALL" "$TMP/aesel.tar.gz" || die "Could not download $SITE/$TARBALL"
+  got="$(wc -c <"$TMP/aesel.tar.gz") $(( $(now_ms) - d0 ))e-3"
+fi
 report download true
+ok download "$(echo "$got" | awk -v dot="$DOT" '{ printf "%.1f MB %s %.2f s", $1 / 1048576, dot, $2 }')"
 
 # --- install ---------------------------------------------------------------
 # Unpack beside the target and swap, so an interrupted install cannot leave a
 # half-written Aesel where a working one used to be.
+step install
 mkdir -p "$TMP/unpack"
 tar -xzf "$TMP/aesel.tar.gz" -C "$TMP/unpack" || die "Could not unpack the download."
 [ -f "$TMP/unpack/bin/easel" ] || die "That download does not look like Aesel."
@@ -217,59 +336,88 @@ if [ -d "$PREFIX.old" ]; then
   done
 fi
 rm -rf "$PREFIX.old"
+VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PREFIX/package.json" 2>/dev/null | head -n 1)
+[ -n "$VERSION" ] || VERSION="?"
+ok install "Aesel $VERSION" "$(tilde "$PREFIX")"
 
+step commands
 chmod +x "$PREFIX/bin/easel" "$PREFIX/bin/aesel" "$PREFIX/bin/easel-desktop" "$PREFIX/bin/a" "$PREFIX/bin/aes"
 ln -sfn "$PREFIX/bin/easel" "$BIN/easel"
 ln -sfn "$PREFIX/bin/aesel" "$BIN/aesel"
 [ -n "$A_HOLDER" ] || ln -sfn "$PREFIX/bin/a" "$BIN/a"
 ln -sfn "$PREFIX/bin/aes" "$BIN/aes"
 ln -sfn "$PREFIX/bin/easel" "$BIN/ac"
-
-VERSION=$("$NODE" -p "require('$PREFIX/package.json').version" 2>/dev/null || echo "?")
 report links true
-say "  installed Aesel $VERSION to $PREFIX"
+if [ -n "$A_HOLDER" ]; then
+  ok commands "aesel $DOT aes" "$(tilde "$BIN")"
+  say "              ${DIM}\`a\` is already taken here ($(tilde "$A_HOLDER")), so Aesel left it alone${OFF}"
+else
+  ok commands "aesel $DOT aes $DOT a" "$(tilde "$BIN")"
+fi
 
 # --- path ------------------------------------------------------------------
-# Never edit a shell profile without saying so. The check is on the literal
-# directory rather than `command -v`, so a stale hash table cannot fake it.
+# The check is on the literal directory rather than `command -v`, so a stale
+# hash table cannot fake it. The shell that gets the line is the one this was
+# typed into (the parent of this sh), falling back to the login shell.
 case ":$PATH:" in
   *":$BIN:"*) ON_PATH=1 ;;
   *) ON_PATH=0 ;;
 esac
-
-# The line differs by shell: fish keeps its own PATH, and macOS opens login
-# shells, which read ~/.zprofile and ~/.bash_profile rather than the rc files.
-if [ "$ON_PATH" = "0" ]; then
-  say ""
-  say "  $BIN is not on your PATH. To add it in ${SHELL_NAME:-your shell}, run:"
-  say ""
-  case "$SHELL_NAME" in
-    fish) say "      fish_add_path $BIN" ;;
-    zsh) say "      echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.zprofile" ;;
-    bash)
-      if [ "$(uname -s)" = Darwin ]; then say "      echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.bash_profile"
-      else say "      echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.bashrc"; fi ;;
-    *) say "      export PATH=\"$BIN:\$PATH\"    (and the same line in your shell's profile)" ;;
+HOST=$(ps -o comm= -p "$PPID" 2>/dev/null || true)
+HOST=${HOST##*/}; HOST=${HOST#-}
+case "$HOST" in fish|zsh|bash|sh|dash|ksh|mksh|ash) ;; *) HOST=$SHELL_NAME ;; esac
+# fish keeps PATH in a universal variable, which every open fish picks up at
+# its next prompt; other shells read the line when a new terminal opens.
+NOW=0
+if [ "$ON_PATH" = 0 ]; then
+  if [ "$BIN" = "$HOME/.local/bin" ]; then PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
+  else PATH_LINE="export PATH=\"$BIN:\$PATH\""; fi
+  case "$HOST" in
+    zsh) RC="${ZDOTDIR:-$HOME}/.zshrc" ;;
+    bash) if [ "$(uname -s)" = Darwin ]; then RC="$HOME/.bash_profile"; else RC="$HOME/.bashrc"; fi ;;
+    *) RC="$HOME/.profile" ;;
   esac
-  say ""
-  say "  then open a new terminal — or run Aesel by its full path: $BIN/aesel"
+  step path
+  if [ -n "${AESEL_NO_MODIFY_PATH:-}" ] && [ "$AESEL_NO_MODIFY_PATH" != 0 ]; then
+    [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
+    if [ "$HOST" = fish ]; then PATH_LINE="fish_add_path $(tilde "$BIN")"; fi
+    say "  ${YELLOW}!${OFF} path      $(tilde "$BIN") is not on your PATH; add it with:"
+    say "              $PATH_LINE"
+  elif [ "$HOST" = fish ] && command -v fish >/dev/null 2>&1 && fish -c 'fish_add_path -- $argv[1]' "$BIN" >/dev/null 2>&1; then
+    NOW=1
+    ok path "$(tilde "$BIN") added in fish" "fish_add_path"
+  else
+    if ! grep -qsF "$PATH_LINE" "$RC"; then
+      printf '\n# Aesel (aesel.app)\n%s\n' "$PATH_LINE" >>"$RC"
+    fi
+    ok path "$(tilde "$BIN") added to $(tilde "$RC")" "new terminals have it"
+  fi
 fi
 
 # `aesel` is the name to give (macOS ships an `ac` of its own, login
 # accounting at /usr/sbin/ac, that often answers first). Should something
 # else answer to `aesel`, give the full path.
 START=aesel
-[ "$(command -v aesel 2>/dev/null)" = "$BIN/aesel" ] || START="$BIN/aesel"
+if [ "$NOW" = 0 ] && [ "$(command -v aesel 2>/dev/null)" != "$BIN/aesel" ]; then START=$(tilde "$BIN/aesel"); fi
+TOOK=$(echo "$STARTED_MS $(now_ms)" | awk '{ printf "%.1f", ($2 - $1) / 1000 }')
+report done true
 
 say ""
-say "  Run  $START  to start. Inside it, /login connects your Aesthetic Computer"
-say "  handle — or makes you one — and /help lists everything else."
-if [ -n "$A_HOLDER" ]; then
-  say ""
-  say "  \`a\` is already taken here ($A_HOLDER), so Aesel left it alone."
-  say "  \`aes\` is the short name to use instead."
-elif [ -L "$BIN/a" ]; then
-  say "  \`a\` is a shortcut for it."
+# On a terminal, the next step is one key away. Anything but Enter finishes
+# here; with no terminal to ask (a crawler, a container build) it just ends.
+if [ "$LIVE" = 1 ] && [ -z "${CI:-}" ] && (exec </dev/tty) 2>/dev/null; then
+  printf '  %sReady in %s s.%s  Press %sEnter%s to open Aesel, or %sq%s to finish here. ' "$BOLD" "$TOOK" "$OFF" "$PINK" "$OFF" "$PINK" "$OFF"
+  answer=q
+  read -r answer </dev/tty || answer=q
+  if [ -z "$answer" ]; then
+    # The donkey was just drawn above, so Aesel's door skips its own.
+    AESEL_GREETED=1 "$BIN/aesel" </dev/tty || :
+    say ""
+  fi
+  if [ "$START" = aesel ]; then say "  Type ${PINK}aesel${OFF} to open it any time. /login connects your handle; /help lists the rest."
+  else say "  In a new terminal, type ${PINK}aesel${OFF} to open it (here: $START)."; fi
+else
+  say "  Ready in $TOOK s. Type ${PINK}$START${OFF} to start. Inside it, /login connects your"
+  say "  Aesthetic Computer handle (or makes you one) and /help lists everything else."
 fi
 say ""
-report done true
