@@ -60,6 +60,7 @@ private struct NotepatWatch: View {
             }
         }
         .ignoresSafeArea()
+        ._statusBarHidden(true)  // no system clock over the grid
         .persistentSystemOverlays(.hidden)
         .onChange(of: phase == .active, initial: true) { _, ready in
             if ready { try? instrument.prepare() } else { instrument.stop() }

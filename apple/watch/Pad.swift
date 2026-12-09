@@ -91,7 +91,8 @@ enum NoteColor {
 
 /// The grid's touch: every finger is its own voice, so fingers on two notes
 /// sound a chord. A finger that slides glides its voice to each note it
-/// reaches. `scroll` is how many rows of four have scrolled past the top.
+/// reaches, and so does a finger held still while the crown scrolls the grid
+/// under it. `scroll` is how many rows of four have scrolled past the top.
 struct NoteFingers: ViewModifier {
     let side: CGFloat  // one square cell
     let scroll: Double
@@ -102,7 +103,7 @@ struct NoteFingers: ViewModifier {
     @State private var fingers: [AnyHashable: Finger] = [:]
     @State private var lastKey = 0
 
-    private struct Finger { let key: Int; var midi: Int? }
+    private struct Finger { let key: Int; var midi: Int?; var at: CGPoint }
 
     private func note(at p: CGPoint) -> Int? {
         guard side > 0, p.x >= 0, p.y >= 0 else { return nil }
@@ -117,18 +118,20 @@ struct NoteFingers: ViewModifier {
         let under = note(at: p)
         guard var finger = fingers[id] else {
             lastKey = lastKey % 64 + 1  // the synth's key for this finger's voice
-            fingers[id] = Finger(key: lastKey, midi: under)
+            fingers[id] = Finger(key: lastKey, midi: under, at: p)
             if let under { down(lastKey, under, time) }
             return
         }
-        guard under != finger.midi else { return }
-        switch (finger.midi, under) {
-        case let (from?, to?): slide(finger.key, from, to, time)
-        case let (nil, to?): down(finger.key, to, time)
-        case let (from?, nil): up(finger.key, from)
-        case (nil, nil): break
+        finger.at = p
+        if under != finger.midi {
+            switch (finger.midi, under) {
+            case let (from?, to?): slide(finger.key, from, to, time)
+            case let (nil, to?): down(finger.key, to, time)
+            case let (from?, nil): up(finger.key, from)
+            case (nil, nil): break
+            }
+            finger.midi = under
         }
-        finger.midi = under
         fingers[id] = finger
     }
 
@@ -159,6 +162,9 @@ struct NoteFingers: ViewModifier {
                     .onChanged { touch(0, at: $0.location, time: 0) }
                     .onEnded { _ in liftAll() })
             }
-        }.onDisappear(perform: liftAll)
+        }
+        // The crown moves the grid under still fingers: each finds its new note.
+        .onChange(of: scroll) { for (id, finger) in fingers { touch(id, at: finger.at, time: 0) } }
+        .onDisappear(perform: liftAll)
     }
 }
