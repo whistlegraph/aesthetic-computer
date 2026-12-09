@@ -287,5 +287,6 @@ stages.forEach(function (s) { s.show(i); });
 if (pinned < 0 && !reduced) setInterval(function () { if (document.hidden) return; i = (i + 1) % MEDIA.length; stages.forEach(function (s) { s.show(i); }); }, 5200);
 addEventListener("hashchange", function () { location.reload(); });
 </script>
+<script defer src="/live.js"></script>
 </body>
 </html>
