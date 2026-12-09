@@ -843,6 +843,9 @@ final class LinkPanel: NSView {
     let nccButton = Deed(title: "Sign into NCC", target: nil, action: nil)
     let nccStatus = Words(labelWithString: "for wiki & code")
     let note = label("", Theme.mono(11), NSColor(white: 1, alpha: 0.85))
+    // A gate's way in, for its owner only (App.showGateLine): a small line under the two panes.
+    let gateButton = NSButton(title: "", target: nil, action: nil)
+    private var gateWords: String?
     private var signalPane: BigButton!, nccPane: BigButton!
 
     init() {
@@ -870,7 +873,23 @@ final class LinkPanel: NSView {
             pane.autoresizingMask = []
             addSubview(pane)
         }
+        gateButton.isBordered = false
+        gateButton.alignment = .left
+        gateButton.isHidden = true
+        gateButton.translatesAutoresizingMaskIntoConstraints = true
+        gateButton.autoresizingMask = []
+        addSubview(gateButton)
         sync()
+    }
+
+    func setGate(_ words: String?) {
+        guard words != gateWords else { return }
+        gateWords = words
+        if let words {
+            gateButton.attributedTitle = NSAttributedString(string: words, attributes: [
+                .font: Theme.mono(11), .foregroundColor: Theme.ink.withAlphaComponent(0.55)])
+        }
+        needsLayout = true
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -891,7 +910,10 @@ final class LinkPanel: NSView {
     override func layout() {
         super.layout()
         // as far from the bar above as from the bar below, and as from the sides
-        let room = NSRect(x: 0, y: 7, width: bounds.width, height: max(0, bounds.height - 12))
+        gateButton.isHidden = gateWords == nil || focus != nil
+        let line: CGFloat = gateButton.isHidden ? 0 : 20
+        if !gateButton.isHidden { gateButton.frame = NSRect(x: 4, y: 2, width: max(0, bounds.width - 8), height: 16) }
+        let room = NSRect(x: 0, y: 7 + line, width: bounds.width, height: max(0, bounds.height - 12 - line))
         signalPane.isHidden = focus != nil && focus !== signalPane
         nccPane.isHidden = focus != nil && focus !== nccPane
         if let focus { focus.frame = room; return }

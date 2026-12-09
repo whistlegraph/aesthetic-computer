@@ -26,6 +26,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let shell = Shell()
     let main = MainView()
     var login: WikiLogin?                                    // the NCC sign-in, while it shows
+    var gateSignIn: ACSignIn?                                // an aesthetic.computer sign-in, while it waits on the browser
+    var gateCookies: [HTTPCookie] = []                       // the club login a gate gave this Mac
+    var gated: Bool { engine.gate != nil }                   // Signal through a gate (Gate.swift)
     var nccName: String?                                     // who the wiki says is signed in
     let engine = SignalEngine()
     let people = People()
@@ -156,6 +159,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         engine.onExit = { [weak self] why in
             self?.main.setStatus("signal-cli stopped" + (why.isEmpty ? "" : ": " + String(why.suffix(160))))
         }
+        engine.onGateAccount = { [weak self] a in self?.gateAccount(a) }
+        engine.onGateEnded = { [weak self] why in
+            guard let self else { return }
+            let name = gateName(self.engine.gate?.base ?? GateFile.read()?.base)
+            self.leaveGate()
+            self.main.setStatus("Sign in with aesthetic.computer again to use Signal through \(name) (\(why)).")
+        }
+        engine.onGateState = { [weak self] offline, _ in
+            guard let self else { return }
+            if offline { self.main.setStatus("\(self.engine.gate?.name ?? "the gate") cannot be reached; trying again…") }
+            else if self.main.statusText.hasSuffix("trying again…") || self.main.statusText.hasPrefix("reaching ") { self.main.setStatus("") }
+        }
 
         // Updates: the status row says what happens; the restart waits for a
         // pause in the typing and comes back to the same circle and draft.
@@ -169,13 +184,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updater.start()
 
         // Signal and NCC start side by side; neither waits for the other.
-        if !["1", "signal"].contains(ProcessInfo.processInfo.environment["NCC_LOGGED_OUT"] ?? "") {   // test aid
-            account = SignalEngine.account()
-        }
+        let loggedOut = ["1", "signal"].contains(ProcessInfo.processInfo.environment["NCC_LOGGED_OUT"] ?? "")   // test aid
+        let gate = loggedOut ? nil : GateFile.read()             // Signal through a gate: the account it gave last time
+        if !loggedOut { account = gate != nil ? gate?.account : SignalEngine.account() }
         buildRail()
         showStart()
         refreshAccounts()
-        if account != nil { startSignal() } else { go(-4) }      // not linked: the Login tab is the first thing shown
+        if let gate { resumeGate(gate.base) }
+        else if account != nil { startSignal() } else { go(-4) }      // not linked: the Login tab is the first thing shown
         loadWiki()
         scheduleSnapshot()
     }
@@ -353,6 +369,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // The Login tab: the two logins, each with what it opens, and the way out of each.
     func refreshLink() {
         let panel = main.link
+        defer { showGateLine() }
         panel.nccButton.target = self
         if let name = nccName {
             panel.nccButton.title = "✓ NCC"
@@ -368,7 +385,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.button.action = #selector(unlinkSignal)
             panel.button.isEnabled = true
             let me = people.person(account.uuid, fallback: nil).name
-            panel.status.stringValue = (me.isEmpty || me == account.uuid || me == "me" ? account.number : me) + " · press to unlink"
+            panel.status.stringValue = gated || GateFile.read() != nil
+                ? "via \(gateName(engine.gate?.base ?? GateFile.read()?.base)) · press to sign out"
+                : (me.isEmpty || me == account.uuid || me == "me" ? account.number : me) + " · press to unlink"
+            return
+        }
+        if gated {                                   // signed in; the gate has not said who yet
+            panel.button.title = " Signal"
+            panel.button.isEnabled = false
+            panel.status.stringValue = "reaching \(engine.gate?.name ?? "the gate")…"
             return
         }
         panel.button.title = " Link Signal"
@@ -485,6 +510,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // deleted; a link that other tools on this Mac share is left where it is,
     // and NCCd only stops using it.
     @objc func unlinkSignal() {
+        if gated || GateFile.read() != nil { return askLeaveGate() }
         let own = Config.shared.conf.signalConfigDir == nil && ProcessInfo.processInfo.environment["NCC_SIGNAL_CONFIG"] == nil
         let alert = NSAlert()
         alert.messageText = "Unlink Signal from NCCd?"
@@ -579,7 +605,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var linkFails = 0
 
     func ensureLink() {
-        guard account == nil, !linkRunning, Config.shared.signalCli != nil, !installing,
+        guard account == nil, !gated, gateSignIn == nil, !linkRunning, Config.shared.signalCli != nil, !installing,
               !Self.dev, !Self.snapshotRun, ProcessInfo.processInfo.environment["NCC_LOGGED_OUT"] == nil else { return }
         linkRunning = true
         let began = Date()
@@ -671,6 +697,151 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         WikiLogin.forget { [weak self] in self?.refreshLink(); self?.go(-4) }
     }
 
+    // ─── Signal and the club's login through a gate (Gate.swift) ─────────────
+
+    // The Login page's small line: only for the gate's owner (config gate, gateOwner).
+    func showGateLine() {
+        let panel = main.link
+        guard let base = Config.shared.conf.gate, base.hasPrefix("https://"), account == nil, !gated else { return panel.setGate(nil) }
+        panel.gateButton.target = self
+        panel.gateButton.action = #selector(signInGate)
+        let owner = Config.shared.conf.gateOwner ?? "Its owner"
+        panel.setGate(gateSignIn != nil
+            ? "Signing in with aesthetic.computer in your browser… (press to stop)"
+            : "\(owner) only: Signal and NCC through \(gateName(base)), with an aesthetic.computer login")
+    }
+
+    @objc func signInGate() {
+        if let s = gateSignIn { return s.cancel() }          // a second press stops the sign-in
+        guard let base = Config.shared.conf.gate, base.hasPrefix("https://") else { return }
+        let s: ACSignIn
+        do { s = try ACSignIn() } catch { return main.setStatus((error as? GateError)?.message ?? error.localizedDescription) }
+        gateSignIn = s
+        NSWorkspace.shared.open(s.url)
+        main.setStatus("Sign in with aesthetic.computer in your browser, then come back here.")
+        refreshLink()
+        s.start { [weak self] r in
+            guard let self else { return }
+            self.gateSignIn = nil
+            switch r {
+            case .success(let session):
+                self.engine.cancelLink()                 // no link of this Mac's own is wanted now
+                self.linking = false
+                self.main.link.showQR(nil)
+                GateFile.write(base, nil)
+                self.startGate(base, session)
+                NSApp.activate(ignoringOtherApps: true)
+            case .failure(let e):
+                self.main.setStatus(e.message)
+            }
+            self.refreshLink()
+        }
+    }
+
+    // At launch: the kept aesthetic.computer login, then the gate.
+    func resumeGate(_ base: String) {
+        guard let session = ACLogin.resume() else {
+            leaveGate()
+            return main.setStatus("Sign in with aesthetic.computer again to use Signal through \(gateName(base)).")
+        }
+        startGate(base, session)
+    }
+
+    func startGate(_ base: String, _ session: ACSession) {
+        let g = GateClient(base: base, session: session)
+        engine.start(gate: g)
+        main.setStatus("reaching \(g.name)…")
+        clubLogin(g)
+        refreshLink()
+        if account != nil { startSignal() }          // the circles kept on this Mac show at once
+    }
+
+    // The gate says whose Signal it is: kept, so the next launch shows the circles at once.
+    func gateAccount(_ a: SignalAccount) {
+        guard let base = engine.gate?.base else { return }
+        let first = account?.uuid != a.uuid
+        account = a
+        GateFile.write(base, a)
+        refreshAccounts()
+        refreshLink()
+        if first {
+            buildRail()
+            startSignal()
+            showStart()
+        }
+    }
+
+    // The club's wiki and code, signed in by the gate as its owner (gate/nela.mjs):
+    // its cookies go into the web store the wiki's and the code's views share, and
+    // its wiki session is the wiki's token, as the NCC login's would be.
+    static let nccFromGateKey = "gate.ncc"
+    func clubLogin(_ g: GateClient) {
+        g.nela { [weak self] r in
+            guard let self, self.engine.gate === g else { return }
+            switch r {
+            case .failure(let e): NSLog("nccd: the club's login through %@: %@", g.name, e.message)
+            case .success(nil): break
+            case .success(let cookies?):
+                guard !cookies.isEmpty else { return }
+                let store = WKWebsiteDataStore.default().httpCookieStore
+                let group = DispatchGroup()
+                for c in cookies { group.enter(); store.setCookie(c) { group.leave() } }
+                self.gateCookies = cookies
+                group.notify(queue: .main) {
+                    let host = URL(string: self.wiki.base)?.host ?? ""
+                    // a session of the wiki's own (an API key, or the NCC login) is left as it is
+                    let ours = self.wiki.token == nil || UserDefaults.standard.bool(forKey: Self.nccFromGateKey)
+                    guard ours, let token = cookies.first(where: { $0.name == "accessToken" && host.hasSuffix($0.domain.trimmingCharacters(in: ["."])) })?.value else { return }
+                    UserDefaults.standard.set(true, forKey: Self.nccFromGateKey)
+                    self.login = nil
+                    self.main.link.showNCC(nil)
+                    self.wiki.setToken(token)
+                    self.buildRail()
+                    self.loadWiki()
+                    self.refreshLink()
+                    self.codeWeb?.reload()
+                }
+            }
+        }
+    }
+
+    func askLeaveGate() {
+        let name = gateName(engine.gate?.base ?? GateFile.read()?.base)
+        let alert = NSAlert()
+        alert.messageText = "Sign out of \(name)?"
+        alert.informativeText = "This Mac stops using your Signal and the club's login through \(name). \(name) stays linked; the chats this Mac kept stay in its log."
+        alert.addButton(withTitle: "Sign Out")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        leaveGate()
+        main.setStatus("Signed out of \(name).")
+    }
+
+    // Stop using the gate, and forget its login and the club login it gave.
+    func leaveGate() {
+        gateSignIn?.cancel()
+        engine.stop()
+        ACLogin.forget()
+        GateFile.forget()
+        if UserDefaults.standard.bool(forKey: Self.nccFromGateKey) {
+            UserDefaults.standard.removeObject(forKey: Self.nccFromGateKey)
+            signOut()                                // the NCC login was the gate's: it goes too
+        } else {
+            let store = WKWebsiteDataStore.default().httpCookieStore
+            for c in gateCookies { store.delete(c) }
+        }
+        gateCookies = []
+        satellites.forEach { $0.window.close() }
+        account = nil
+        circles = []
+        pending = [:]
+        buildRail()
+        refreshAccounts()
+        refreshLink()
+        refresh()
+        go(-4)
+    }
+
     // ─── Signal ──────────────────────────────────────────────────────────────
 
     func startSignal() {
@@ -679,11 +850,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !sweeping { sweeping = true; DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.sweep() } }
         if Self.dev { return main.setStatus("development: Signal is not started; this is what is on this Mac") }
         if !Self.snapshotRun { menu.askToNotify() }
-        main.setStatus("starting Signal…")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.clearStarting() }
-        do { try engine.start(account: account) } catch {
-            main.setStatus((error as? SignalEngine.EngineError)?.message ?? error.localizedDescription)
-            return
+        if !gated {
+            main.setStatus("starting Signal…")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.clearStarting() }
+            do { try engine.start(account: account) } catch {
+                main.setStatus((error as? SignalEngine.EngineError)?.message ?? error.localizedDescription)
+                return
+            }
         }
         nameGroups()
         engine.call("listContacts") { [weak self] r in
@@ -698,6 +871,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .failure(let e): self.main.setStatus("Signal: \(e.message)")
             case .success(let v):
                 self.adoptGroups((v as? [[String: Any]]) ?? [])
+                self.engine.gate?.circlesReady()       // through a gate, the messages come once the circles are here
                 // A first run starts with empty sheets; fill them when the bridge is there.
                 if !self.circles.isEmpty, self.circles.allSatisfy({ $0.log.msgs.isEmpty }),
                    Config.shared.bridge != nil {

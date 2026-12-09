@@ -35,6 +35,25 @@ There is a Linux version too, for Fedora: the same page has its package, and
 
 The two logins are separate. You can use one without the other.
 
+### Your Signal on another computer (a gate)
+
+Signal allows only five linked devices. If your Signal is already linked on a
+computer that runs a gate ([`gate/`](gate/README.md)), NCCd can use it there
+instead of linking this Mac too. A gate is one person's: only the person it
+allows can sign in. Add it to `~/.config/ncc-circles/config.json`:
+
+```
+"gate": "https://jasellite.aesthetic.computer/nccd",
+"gateOwner": "@jeffrey"
+```
+
+The Login page then has a small line under the two logins: **@jeffrey only:
+Signal and NCC through jasellite, with an aesthetic.computer login**. Your
+browser signs in; NCCd keeps the login in your login Keychain. Only the club's
+groups come through the gate. If the gate keeps your club login too, the wiki
+and the code open signed in, and NCC's login page never shows. To stop, select
+the Signal pane (**via jasellite · press to sign out**).
+
 ## Is it safe?
 
 - NCCd is a linked device of your Signal account, as Signal Desktop is.

@@ -142,6 +142,39 @@ final class SignalEngine {
     }
     #endif
 
+    // ─── through a gate (Gate.swift) ─────────────────────────────────────────
+    // The gate's lines are the engine's own; the few that are about the gate
+    // itself go to these.
+    private(set) var gate: GateClient?
+    var onGateAccount: ((SignalAccount) -> Void)?
+    var onGateEnded: ((String) -> Void)?                 // the aesthetic.computer login has ended
+    var onGateState: ((_ offline: Bool, _ why: String) -> Void)?
+
+    func start(gate g: GateClient) {
+        stop()
+        gate = g
+        g.onLine = { [weak self] line in self?.gateSaid(line) }
+        g.start()
+    }
+
+    private func gateSaid(_ line: Data) {
+        guard let j = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+        let params = (j["params"] as? [String: Any]) ?? [:]
+        switch j["method"] as? String {
+        case "account":
+            if let uuid = params["uuid"] as? String, !uuid.isEmpty {
+                onGateAccount?(SignalAccount(number: (params["number"] as? String) ?? "", uuid: uuid))
+            }
+        case "exit":
+            gate?.stop()
+            gate = nil
+            onGateEnded?((params["reason"] as? String) ?? "stopped")
+        case "offline": onGateState?(true, (params["reason"] as? String) ?? "")
+        case "caughtUp": onGateState?(false, "")
+        default: feed(line + Data([0x0A]))
+        }
+    }
+
     // The linked account, read from signal-cli's own accounts file.
     static func account() -> SignalAccount? {
         #if ENGINE_LIB
@@ -202,6 +235,8 @@ final class SignalEngine {
     }
 
     func stop() {
+        gate?.stop()
+        gate = nil
         #if ENGINE_LIB
         stopLibrary()
         #endif
@@ -213,6 +248,7 @@ final class SignalEngine {
     // One JSON-RPC request. The completion runs on the main queue.
     func call(_ method: String, _ params: [String: Any] = [:],
               done: @escaping (Result<Any, EngineError>) -> Void) {
+        if let gate { return gate.call(method, params, done: done) }
         #if ENGINE_LIB
         if Config.shared.usesLibrary {
             guard let lib else { return done(.failure(EngineError(message: "Signal is not running"))) }

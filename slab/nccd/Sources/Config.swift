@@ -25,6 +25,8 @@ struct AppConf: Codable {
     var forgeURL: String?         // the club's code (Forgejo), default: https://git.nela.computer
     var wikiStart: String?        // title of the wiki's start page, default "STARTING PAGE"
     var desktopBridge: String?    // optional slab/bin/signal.mjs, for history import
+    var gate: String?             // a gate's address (../gate): Signal and the club's login through it, for its owner
+    var gateOwner: String?        // whose the gate is ("@jeffrey"), for the login page
     var match = ["nela computer club", "computer club", "ncc"]
     var circles: [CircleConf] = []
 }

@@ -70,6 +70,7 @@ chosen size run a copy with another id (copy the app, change
 | `NCC_SNAPSHOT_WINDOW=<n>` | give the nth circle its own window, and picture that window |
 | `NCC_SNAPSHOT_DOC=<title, id or slug>` | open that wiki page first; its markdown is written to `<file.png>.md` |
 | `NCC_NO_SIGNAL_CLI=1` | as if signal-cli were not installed, to see the engine install |
+| `NCC_GATE_TOKEN=…` | with a `gate.json` in the data folder: an aesthetic.computer access token for the gate (`Sources/Gate.swift`), used and never kept |
 | `NCC_LOGGED_OUT=1` | no Signal account and no wiki session, to see the logged-out screen (`signal` or `ncc` for one of them) |
 | `-appearance dark` (argument) | the theme |
 
