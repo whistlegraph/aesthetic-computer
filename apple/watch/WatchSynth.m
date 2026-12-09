@@ -2,24 +2,31 @@
 #import <mach/mach_time.h>
 #import <stdatomic.h>
 #import <math.h>
+#include "../../fedac/native/src/gm_synth.h"  // AC OS's General MIDI voices, as Menuband plays them
 
 enum { voices = 6, commands = 64, readings = 64, tableSize = 2048 };
 // Key 0 is the solo line (songs, taps): its notes cut every voice. Any other
 // key is one notepat pad, so pads ring together and each lifts on its own.
 // A held voice sustains until its key lifts; a song voice is a triangle. A
-// glide note bends its key's held voice to the new pitch instead of striking.
-typedef struct { int note, key; bool held, song, glide; double touch; } Command;
+// pad plays the chosen instrument: AC's sine, or a General MIDI program.
+typedef struct { int note, key; bool held, song; double touch; } Command;
 typedef struct {
-    float phase, step, target, level, coefficient;
+    float phase, step, level, coefficient, gain;
     unsigned age;
-    int key, note;
+    int key, note, program;  // program -1 is the sine
     bool attack, held, song, released;
 } Voice;
 typedef struct {
     Command queue[commands];
     _Atomic unsigned write, read;
     Voice voice[voices];
-    float pitch[128], sine[tableSize], attackStep, pluck, decay, release, crossfade, glide;
+    float pitch[128], sine[tableSize], attackStep, pluck, decay, release, crossfade;
+    GMVoice *core;  // one per voice, apart from it: each is about 80 KB
+    double rate;
+    float gmRelease;
+    _Atomic int program;
+    _Atomic float programGain;  // brings the program to the sine's loudness
+    uint32_t seed;
     unsigned minGate;
     float *room[3];
     unsigned delay[3], position[3];
@@ -47,7 +54,7 @@ static void apply(Synth *s, Command command) {
             Voice *v = &s->voice[i];
             if (v->held && v->key == command.key && !v->released) {
                 v->released = true;
-                v->coefficient = s->release;
+                v->coefficient = v->program >= 0 ? s->gmRelease : s->release;
             }
         }
         return;
@@ -58,16 +65,6 @@ static void apply(Synth *s, Command command) {
             unsigned n = atomic_load_explicit(&s->timingCount, memory_order_relaxed);
             atomic_store(&s->timing[n % readings], (unsigned)lrint(seconds * 1000000));
             atomic_store(&s->timingCount, n + 1);
-        }
-    }
-    if (command.glide) {
-        for (int i = 0; i < voices; i++) {
-            Voice *v = &s->voice[i];
-            if (v->held && v->key == command.key && !v->released) {
-                v->target = s->pitch[command.note];
-                v->note = command.note;
-                return;
-            }
         }
     }
     // Take an idle voice first, then the quietest; never one still attacking.
@@ -83,8 +80,13 @@ static void apply(Synth *s, Command command) {
         if (rank < takenRank) { taken = v; takenRank = rank; }
     }
     float step = s->pitch[command.note];
-    *taken = (Voice){ .step = step, .target = step, .attack = true, .key = command.key, .note = command.note,
-                      .held = command.held, .song = command.song, .coefficient = s->release };
+    int program = command.song ? -1 : atomic_load_explicit(&s->program, memory_order_relaxed);
+    GMVoice *core = &s->core[taken - s->voice];
+    if (program >= 0 && gm_voice_init(core, program, step * s->rate, s->rate, ++s->seed) != 0) program = -1;
+    *taken = (Voice){ .step = step, .attack = true, .key = command.key, .note = command.note,
+                      .program = program, .gain = atomic_load_explicit(&s->programGain, memory_order_relaxed),
+                      .held = command.held, .song = command.song,
+                      .coefficient = program >= 0 ? s->gmRelease : s->release };
 }
 
 // Menuband's MelodicHeadroom: voices on one pitch add coherently, different
@@ -109,8 +111,7 @@ static float headroomTarget(const Synth *s) {
 // 18-over-8 ratio, 8 ms attack so note fronts punch through, 180 ms release so
 // held chords do not pump. The threshold sits at -12 dB and makeup lifts one
 // held note to about -4 dBFS, since the watch speaker has no system boost.
-enum { kneeDb = 8 };
-static const float thresholdDb = -12, ratio = 18.0f / 8.0f;
+static const float kneeDb = 8, thresholdDb = -12, ratio = 18.0f / 8.0f;
 
 static float compress(Synth *s, float x) {
     float level = fabsf(x);
@@ -168,10 +169,20 @@ static void render(Synth *s, float *out, unsigned frames) {
                 v->level = 0.68f + (v->level - 0.68f) * s->decay;
             } else { v->level *= s->pluck; }
             if (v->level < 0.0001f) { v->level = 0; continue; }
-            float wave = v->song ? 1 - 4 * fabsf(v->phase - 0.5f)
-                                 : s->sine[(unsigned)(v->phase * (float)tableSize) % tableSize];
-            float sample = 0.34f * wave * v->level;
-            v->step += (v->target - v->step) * s->glide;
+            float sample;
+            if (v->program >= 0) {
+                // The GM voice shapes itself by the envelope (breath, bow,
+                // brightness), so it gets the held level as full and returns
+                // the sound already enveloped.
+                double env = fmin(1, v->level / 0.68f);
+                double gm = gm_voice_render(&s->core[j], s->rate, env, v->step * s->rate);
+                if (!isfinite(gm)) { v->level = 0, v->attack = false; continue; }
+                sample = 0.34f * 0.68f * v->gain * (float)gm;
+            } else {
+                float wave = v->song ? 1 - 4 * fabsf(v->phase - 0.5f)
+                                     : s->sine[(unsigned)(v->phase * (float)tableSize) % tableSize];
+                sample = 0.34f * wave * v->level;
+            }
             v->phase += v->step;
             v->phase -= floorf(v->phase);
             dry += sample;
@@ -211,7 +222,13 @@ static void render(Synth *s, float *out, unsigned frames) {
     s->pluck = exp(-1 / (rate * 0.075));
     s->release = exp(-1 / (rate * 0.017));
     s->crossfade = exp(-1 / (rate * 0.002));
-    s->glide = 1 - exp(-1 / (rate * 0.03));  // ~0.1 s to land, as notepat's slide
+    s->gmRelease = exp(-1 / (rate * 0.06));  // a plucked or blown note rings off, not cut
+    s->rate = rate;
+    atomic_store(&s->program, -1);
+    atomic_store(&s->programGain, 1);
+    gm_synth_init();
+    s->core = calloc(voices, sizeof(GMVoice));
+    if (!s->core) return nil;
     s->preGain = 0.5f / (0.34f * 0.68f);  // one held voice peaks at -6 dBFS into the chain
     s->headroom = 1;
     s->duck = 1 - exp(-1 / (rate * 0.001));
@@ -241,6 +258,7 @@ static void render(Synth *s, float *out, unsigned frames) {
 }
 - (void)dealloc {
     for (int j = 0; j < 3; j++) free(_state.room[j]);
+    free(_state.core);
     free(_state.ahead);
 }
 - (void)note:(NSInteger)midi held:(BOOL)held touchTime:(double)touchTime {
@@ -251,9 +269,37 @@ static void render(Synth *s, float *out, unsigned frames) {
     if (midi >= 0 && midi < 128 && key > 0)
         enqueue(&_state, (Command){ .note = (int)midi, .key = (int)key, .held = true, .touch = touchTime });
 }
-- (void)glide:(NSInteger)midi key:(NSInteger)key touchTime:(double)touchTime {
-    if (midi >= 0 && midi < 128 && key > 0)
-        enqueue(&_state, (Command){ .note = (int)midi, .key = (int)key, .held = true, .glide = true, .touch = touchTime });
+// A program's gain: bring the body of its C4 to a full sine's loudness. The
+// body is the third loudest of the first twelve 50 ms stretches, so a pluck
+// is heard by its strike and a flute by its breath after the chiff (the AC OS
+// pipes sustain near -49 dB under a -22 dB puff). Within +36 and -18 dB; the
+// limiter takes what the boost puts over. Runs on the caller's thread.
+static float loudnessGain(int program, double rate) {
+    GMVoice *v = calloc(1, sizeof(GMVoice));
+    if (!v || gm_voice_init(v, program, 261.63, rate, 7) != 0) { free(v); return 1; }
+    enum { stretches = 12 };
+    double power[stretches];
+    unsigned frames = (unsigned)(rate * 0.05);
+    for (int w = 0; w < stretches; w++) {
+        double sum = 0;
+        for (unsigned i = 0; i < frames; i++) {
+            double x = gm_voice_render(v, rate, fmin(1, (w * frames + i) / (rate * 0.0015)), 261.63);
+            if (isfinite(x)) sum += x * x;
+        }
+        power[w] = sum / frames;
+    }
+    free(v);
+    for (int i = 0; i < 3; i++)  // the three loudest to the front
+        for (int j = i + 1; j < stretches; j++)
+            if (power[j] > power[i]) { double t = power[i]; power[i] = power[j]; power[j] = t; }
+    double rms = sqrt(power[2]);
+    return rms > 0 ? (float)fmin(64, fmax(0.125, M_SQRT1_2 / rms)) : 1;
+}
+- (void)setProgram:(NSInteger)program {
+    Synth *s = &_state;
+    int chosen = program >= 0 && program < 128 && gm_program_implemented((int)program) ? (int)program : -1;
+    atomic_store(&s->programGain, chosen >= 0 ? loudnessGain(chosen, s->rate) : 1);
+    atomic_store(&s->program, chosen);
 }
 - (void)lift { enqueue(&_state, (Command){ .note = -1 }); }
 - (void)liftKey:(NSInteger)key { enqueue(&_state, (Command){ .note = -1, .key = (int)key }); }

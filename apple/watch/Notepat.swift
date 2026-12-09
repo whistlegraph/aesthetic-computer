@@ -4,6 +4,30 @@ import SwiftUI
 final class Notepat: ObservableObject {
     private let engine = AVAudioEngine()
     private let synth: ACWatchSynth
+    private var program: Int?
+
+    /// The 16 General MIDI families, eight programs each, as the settings name them.
+    static let families = ["piano", "chromatic", "organ", "guitar", "bass", "strings", "ensemble", "brass",
+                           "reed", "pipe", "lead", "pad", "fx", "ethnic", "percussive", "sound fx"]
+    /// The 128 General MIDI programs, named short enough for a watch key.
+    static let programs = [
+        "grand", "bright", "e. grand", "honky-tonk", "e. piano", "fm piano", "harpsi", "clavi",
+        "celesta", "glock", "music box", "vibes", "marimba", "xylo", "bells", "dulcimer",
+        "drawbar", "perc organ", "rock organ", "church", "reed organ", "accordion", "harmonica", "tango",
+        "nylon", "steel", "jazz", "clean", "muted", "overdrive", "distortion", "harmonics",
+        "upright", "finger", "pick", "fretless", "slap 1", "slap 2", "synth 1", "synth 2",
+        "violin", "viola", "cello", "contra", "tremolo", "pizzicato", "harp", "timpani",
+        "strings 1", "strings 2", "synth str 1", "synth str 2", "aahs", "oohs", "synth choir", "orch hit",
+        "trumpet", "trombone", "tuba", "mute trumpet", "horn", "section", "synth 1", "synth 2",
+        "soprano", "alto", "tenor", "baritone", "oboe", "english horn", "bassoon", "clarinet",
+        "piccolo", "flute", "recorder", "pan flute", "bottle", "shakuhachi", "whistle", "ocarina",
+        "square", "saw", "calliope", "chiff", "charang", "voice", "fifths", "bass + lead",
+        "new age", "warm", "polysynth", "choir", "bowed", "metallic", "halo", "sweep",
+        "rain", "soundtrack", "crystal", "atmosphere", "brightness", "goblins", "echoes", "sci-fi",
+        "sitar", "banjo", "shamisen", "koto", "kalimba", "bagpipe", "fiddle", "shanai",
+        "tinkle bell", "agogo", "steel drum", "woodblock", "taiko", "tom", "synth drum", "rev cymbal",
+        "fret noise", "breath", "seashore", "bird", "phone", "helicopter", "applause", "gunshot",
+    ]
 
     init() {
         let rate = AVAudioSession.sharedInstance().sampleRate
@@ -34,16 +58,18 @@ final class Notepat: ObservableObject {
         synth.note(midi, held: held, touchTime: touchTime)
     }
 
-    /// A notepat pad: a sine that holds while its finger stays down, beside other pads.
+    /// A notepat pad: a voice that holds while its finger stays down, beside other pads.
     func press(_ midi: Int, key: Int, touchTime: Double = 0) throws {
         if !engine.isRunning { try prepare() }
         synth.press(midi, key: key, touchTime: touchTime)
     }
 
-    /// Bends the finger's held voice to a new note, as notepat's slide does.
-    func glide(_ midi: Int, key: Int, touchTime: Double = 0) throws {
-        if !engine.isRunning { try prepare() }
-        synth.glide(midi, key: key, touchTime: touchTime)
+    /// What the pads play: -1 is AC's sine, 0–127 a General MIDI program
+    /// from AC OS's voice core (fedac/native/src/gm_synth.c), as Menuband plays them.
+    func setProgram(_ program: Int) {
+        guard program != self.program else { return }
+        self.program = program
+        synth.setProgram(program)
     }
 
     func lift(_ key: Int) { synth.liftKey(key) }

@@ -61,6 +61,13 @@ enum NoteColor {
 
     static func color(_ midi: Int) -> Color { color(rgb(midi)) }
 
+    /// The darker lip a key stands on. A sharp, nearly black, stands on a lip
+    /// of its octave's color, so it still reads as a key on the black ground.
+    static func lip(_ midi: Int) -> Color {
+        let c = rgb(midi)
+        return color(isSharp(midi) ? c.map { $0 * 1.6 } : c.map { $0 * 0.45 })
+    }
+
     static func text(_ midi: Int) -> Color {
         if isSharp(midi) { return Color(white: 140 / 255) }
         let c = rgb(midi)
@@ -90,9 +97,10 @@ enum NoteColor {
 }
 
 /// The grid's touch: every finger is its own voice, so fingers on two notes
-/// sound a chord. A finger that slides glides its voice to each note it
-/// reaches, and so does a finger held still while the crown scrolls the grid
-/// under it. `scroll` is how many rows of four have scrolled past the top.
+/// sound a chord. A finger that slides strikes each note it reaches, as
+/// notepat's rollover does, and so does a finger held still while the crown
+/// scrolls the grid under it. `scroll` is how many rows of four have scrolled
+/// past the top.
 struct NoteFingers: ViewModifier {
     let side: CGFloat  // one square cell
     let scroll: Double
@@ -100,17 +108,25 @@ struct NoteFingers: ViewModifier {
     let down: (_ finger: Int, _ midi: Int, _ time: Double) -> Void
     let slide: (_ finger: Int, _ from: Int, _ to: Int, _ time: Double) -> Void
     let up: (_ finger: Int, _ midi: Int) -> Void
+    /// A finger that lands on a cell past the last note: its row (0 is the
+    /// first past it) and column.
+    let tap: (_ row: Int, _ col: Int) -> Void
     @State private var fingers: [AnyHashable: Finger] = [:]
     @State private var lastKey = 0
 
     private struct Finger { let key: Int; var midi: Int?; var at: CGPoint }
 
-    private func note(at p: CGPoint) -> Int? {
+    private func cell(at p: CGPoint) -> (row: Int, col: Int)? {
         guard side > 0, p.x >= 0, p.y >= 0 else { return nil }
         let col = Int(p.x / side)
         let row = (scroll + Double(p.y / side)).rounded(.down)
-        guard col < 4, row >= 0, row < Double(notes.count) else { return nil }
-        let midi = notes.lowerBound + Int(row) * 4 + col
+        guard col < 4, row >= 0, row < 1000 else { return nil }
+        return (Int(row), col)
+    }
+
+    private func note(at p: CGPoint) -> Int? {
+        guard let cell = cell(at: p) else { return nil }
+        let midi = notes.lowerBound + cell.row * 4 + cell.col
         return notes.contains(midi) ? midi : nil
     }
 
@@ -120,6 +136,7 @@ struct NoteFingers: ViewModifier {
             lastKey = lastKey % 64 + 1  // the synth's key for this finger's voice
             fingers[id] = Finger(key: lastKey, midi: under, at: p)
             if let under { down(lastKey, under, time) }
+            else if let cell = cell(at: p), cell.row >= notes.count / 4 { tap(cell.row - notes.count / 4, cell.col) }
             return
         }
         finger.at = p
