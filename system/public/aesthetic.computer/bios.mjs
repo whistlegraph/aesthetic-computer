@@ -7265,6 +7265,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // (the desktop app's ⌘R, a browser refresh); the head script in index.mjs
   // paints it and takes the key, so a fresh visit never sees a stale frame.
   function stashReloadFrame() {
+    // Only the tab's own page: an embedded runtime (the prompt's parked mime
+    // reel) shares its sessionStorage, unloads after it and would leave a
+    // feed card as the prompt's backdrop on the next load.
+    if (window !== window.top) return;
     try {
       const shot = canvas.toDataURL("image/png");
       if (shot.length < 3000000) sessionStorage.setItem("ac:reload-frame", shot);
