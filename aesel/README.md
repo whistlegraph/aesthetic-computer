@@ -23,12 +23,13 @@ requests retain the source hash. Existing codes need no migration. Opening a
 saved code does not copy it. Failed saves show a notice and leave the source or
 shared sketch runnable. These are KidLisp codes, without named-piece version history.
 
-`aesel` opens the native SwiftUI Mac GUI in [`apple/aesel`](../apple/aesel/README.md).
-`a` opens the TUI, which is pro mode: the terminal harness. `ac`, `aes` and
-`easel` are the same command; tell people `a`, because macOS ships its own
-`/usr/sbin/ac` and it often answers first.
+`aesel` opens the TUI, which is pro mode: the terminal harness, and it is the
+name to give people. `aesel app` opens the native SwiftUI Mac GUI in
+[`apple/aesel`](../apple/aesel/README.md). `aes`, `ac` and `easel` are the same
+command (macOS ships its own `/usr/sbin/ac`, which often answers first), and
+the installers add `a` as a shortcut only where nothing else answers to it.
 The GUI is the ordinary, piece-first Aesel; both run on the same engine bridges.
-`a piece` (or `--piece FILE` / `--genre`) still opens the older piece TUI.
+`aesel piece` (or `--piece FILE` / `--genre`) still opens the older piece TUI.
 Install these commands with `cd easel && ./install.sh`. Install the native Mac
 beta from https://aesel.app, or build it with Xcode using `apple/aesel/run.sh mac`.
 

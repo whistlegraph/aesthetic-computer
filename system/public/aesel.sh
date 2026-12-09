@@ -13,9 +13,10 @@
 #      build into ~/.local/share/aesel/node (checksum-verified)
 #   2. downloads one tarball from aesthetic.computer and unpacks it to
 #      ~/.local/share/aesel/app
-#   3. links `ac`, `a`, `aes`, `aesel` and `easel` into ~/.local/bin
+#   3. links `aesel`, `aes`, `ac` and `easel` into ~/.local/bin, and `a` too
+#      when nothing else on this machine answers to `a`
 #   4. offers to add ~/.local/bin to your PATH, and says how if you decline
-#   5. names the command to run: `a` (`ac` and `easel` are the same program)
+#   5. names the command to run: `aesel` (the others are the same program)
 #
 # It writes nothing outside your home folder, asks for no privileges, and runs
 # no `sudo`. If you would rather not pipe a script into a shell — a reasonable
@@ -124,7 +125,30 @@ mkdir -p "$TMP/unpack"
 tar -xzf "$TMP/aesel.tar.gz" -C "$TMP/unpack" || die "Could not unpack the download."
 [ -f "$TMP/unpack/bin/easel" ] || die "That download does not look like Aesel."
 
+# `aesel` is the command. `a` is a shortcut, taken only when nothing else here
+# answers to it: a file in the bin folder that is not Aesel's, another `a` on
+# PATH, or an alias or function in a shell profile. Prints the holder, or
+# nothing when `a` is free or is already one of Aesel's own links.
+a_holder() {
+  a_link="$1/a"
+  if [ -L "$a_link" ]; then
+    case "$(readlink "$a_link")" in */aesel/*/a|*/easel/*/a|*/aesel/bin/a|*/easel/bin/a|*Aesel*.app/*/bin/a) return 0 ;; esac
+  fi
+  if [ -e "$a_link" ] || [ -L "$a_link" ]; then printf '%s' "$a_link"; return 0; fi
+  a_found=$(command -v a 2>/dev/null || true)
+  if [ -n "$a_found" ]; then printf '%s' "$a_found"; return 0; fi
+  for a_rc in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_aliases" "$HOME/.profile" "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"; do
+    if [ -f "$a_rc" ] && grep -Eq '^[[:space:]]*(alias a[=[:space:]]|a[[:space:]]*\(\)|function a([[:space:]]|$))' "$a_rc"; then
+      printf 'an alias in %s' "$a_rc"; return 0
+    fi
+  done
+  a_fish="${XDG_CONFIG_HOME:-$HOME/.config}/fish/functions/a.fish"
+  if [ -f "$a_fish" ]; then printf '%s' "$a_fish"; fi
+  return 0
+}
+
 mkdir -p "$(dirname "$PREFIX")" "$BIN"
+A_HOLDER=$(a_holder "$BIN")
 rm -rf "$PREFIX.old"
 [ -d "$PREFIX" ] && mv "$PREFIX" "$PREFIX.old"
 mv "$TMP/unpack" "$PREFIX"
@@ -143,7 +167,7 @@ rm -rf "$PREFIX.old"
 chmod +x "$PREFIX/bin/easel" "$PREFIX/bin/aesel" "$PREFIX/bin/easel-desktop" "$PREFIX/bin/a" "$PREFIX/bin/aes"
 ln -sfn "$PREFIX/bin/easel" "$BIN/easel"
 ln -sfn "$PREFIX/bin/aesel" "$BIN/aesel"
-ln -sfn "$PREFIX/bin/a" "$BIN/a"
+[ -n "$A_HOLDER" ] || ln -sfn "$PREFIX/bin/a" "$BIN/a"
 ln -sfn "$PREFIX/bin/aes" "$BIN/aes"
 ln -sfn "$PREFIX/bin/easel" "$BIN/ac"
 
@@ -164,16 +188,23 @@ if [ "$ON_PATH" = "0" ]; then
   say ""
   say "      export PATH=\"\$HOME/.local/bin:\$PATH\""
   say ""
-  say "  …or run Aesel by its full path: $BIN/a"
+  say "  …or run Aesel by its full path: $BIN/aesel"
 fi
 
-# `a` is the name to give: macOS ships an `ac` of its own (login accounting,
-# /usr/sbin/ac) that often answers first, and `aesel` opens the Mac app rather
-# than the terminal. Should something else answer to `a`, give the full path.
-START=a
-[ "$(command -v a 2>/dev/null)" = "$BIN/a" ] || START="$BIN/a"
+# `aesel` is the name to give (macOS ships an `ac` of its own, login
+# accounting at /usr/sbin/ac, that often answers first). Should something
+# else answer to `aesel`, give the full path.
+START=aesel
+[ "$(command -v aesel 2>/dev/null)" = "$BIN/aesel" ] || START="$BIN/aesel"
 
 say ""
 say "  Run  $START  to start. Inside it, /login connects your Aesthetic Computer"
 say "  handle — or makes you one — and /help lists everything else."
+if [ -n "$A_HOLDER" ]; then
+  say ""
+  say "  \`a\` is already taken here ($A_HOLDER), so Aesel left it alone."
+  say "  \`aes\` is the short name to use instead."
+elif [ -L "$BIN/a" ]; then
+  say "  \`a\` is a shortcut for it."
+fi
 say ""

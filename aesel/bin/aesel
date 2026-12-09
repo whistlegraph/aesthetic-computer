@@ -1,11 +1,23 @@
-#!/usr/bin/env bash
-# Canonical native GUI command. Resolve symlinks for installed launchers.
+#!/bin/bash
+# `aesel` — the terminal Aesel, and the name to give people. `aesel app` opens
+# the native Mac app instead. `a` (when the installer could take it), `aes`,
+# `ac` and `easel` are the same terminal program under other names.
 set -euo pipefail
 script_path="${BASH_SOURCE[0]}"
+launch_directory="$PWD"
+[[ "$script_path" == /* ]] || script_path="$PWD/$script_path"
 while [[ -L "$script_path" ]]; do
-    script_directory="$(cd "$(dirname "$script_path")" && pwd -P)"
-    link_target="$(readlink "$script_path")"
+    cd -P "${script_path%/*}"
+    script_directory="$PWD"
+    link_target="$(command -p readlink "$script_path")"
     if [[ "$link_target" == /* ]]; then script_path="$link_target";
     else script_path="$script_directory/$link_target"; fi
 done
-exec "$(cd "$(dirname "$script_path")" && pwd)/easel-desktop" "$@"
+cd "$launch_directory"
+if [[ "${1:-}" == app ]]; then
+    shift
+    exec "${script_path%/*}/easel-desktop" "$@"
+fi
+# Stay in this shell until the shared launcher execs the selected runtime.
+# Sourcing also lets the Mac app use its bundled Node without a system install.
+source "${script_path%/*}/easel"

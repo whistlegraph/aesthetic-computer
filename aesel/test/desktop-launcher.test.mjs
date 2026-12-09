@@ -15,7 +15,8 @@ async function setup(t, id = 'computer.aesthetic.aesel.native') {
   await chmod(join(bin, 'open'), 0o755);
   await symlink(launcher, join(bin, 'aesel'));
   const env = {...process.env, PATH:bin+':'+process.env.PATH, AESEL_DESKTOP_APP:app, AESEL_TEST_ARGS:output};
-  return {app, output, env, run: args => spawnSync(join(bin, 'aesel'), args, {env, encoding:'utf8'})};
+  // `aesel` itself is the terminal; the Mac app is `aesel app`.
+  return {app, output, env, run: args => spawnSync(join(bin, 'aesel'), ['app', ...args], {env, encoding:'utf8'})};
 }
 test('installed symlink opens the native bundle without creating a second instance', {skip:process.platform !== 'darwin'}, async t => {
   const f = await setup(t), result = f.run([]);
@@ -36,5 +37,5 @@ test('help and unsupported legacy options never launch an app', async t => {
 test('missing native install points to native download and terminal command', {skip:process.platform !== 'darwin'}, async t => {
   const f = await setup(t); f.env.AESEL_DESKTOP_APP = f.app + '.missing';
   const result = f.run([]);
-  assert.notEqual(result.status,0); assert.match(result.stderr,/https:\/\/aesel.app or run a/);
+  assert.notEqual(result.status,0); assert.match(result.stderr,/https:\/\/aesel.app or run aesel/);
 });

@@ -1,26 +1,26 @@
-Usage: a [directory] [--runtime mjs|lisp|p5|l5]
-                      [--piece FILE] [--resume THREAD_ID]
-                      [--genre piece|nopaint]
-                      [--backend claude|codex|ac|open|openai] [--model NAME]
-                      [--autopublish | --no-autopublish]
-                      [--pro] [--private]
-       aesthetic [directory]
-       (ac and easel are the same command as a)
-       aesthetic metrics [--json] [--days N] [--until ISO_DATE] [--engine ENGINE] [--version VERSION] [--include-private]
+Usage: aesel [directory] [--runtime mjs|lisp|p5|l5]
+                          [--piece FILE] [--resume THREAD_ID]
+                          [--genre piece|nopaint]
+                          [--backend claude|codex|ac|open|openai] [--model NAME]
+                          [--autopublish | --no-autopublish]
+                          [--pro] [--private]
+       aesel app
+       (a, aes, ac and easel are the same command as aesel; aesel app opens the Mac app)
+       aesel metrics [--json] [--days N] [--until ISO_DATE] [--engine ENGINE] [--version VERSION] [--include-private]
        aesel dash [--snapshot FILE] [--json]
-       aesthetic metrics --snapshot
-       aesthetic metrics --enable | --disable
-       aesthetic lookup FILE TEXT [CONTEXT [MATCHES]]
-       a --ac-os [aesel|room|gun|enemy]
-       aesthetic doctor
-       aesthetic login | logout | whoami
-       aesthetic publish <file> [slug]
-       aesthetic colors <colour…>
-       aesthetic mime <file> ["caption"]
-       aesthetic run --task <task.json> --out <rundir> --live [--harness <dir>]
-       aesthetic run --init-harness <dir>
-       aesthetic harness list | new <dir> | run <dir> … | post <dir>
-       aesthetic printer <dir> --from <file> ["what you asked for"…]
+       aesel metrics --snapshot
+       aesel metrics --enable | --disable
+       aesel lookup FILE TEXT [CONTEXT [MATCHES]]
+       aesel --ac-os [aesel|room|gun|enemy]
+       aesel doctor
+       aesel login | logout | whoami
+       aesel publish <file> [slug]
+       aesel colors <colour…>
+       aesel mime <file> ["caption"]
+       aesel run --task <task.json> --out <rundir> --live [--harness <dir>]
+       aesel run --init-harness <dir>
+       aesel harness list | new <dir> | run <dir> … | post <dir>
+       aesel printer <dir> --from <file> ["what you asked for"…]
 
 Open the aesel terminal interface in a workspace, or manage the
 shared Aesthetic Computer sign-in (~/.ac-token) and publish a piece under

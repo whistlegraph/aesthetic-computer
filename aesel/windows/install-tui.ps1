@@ -32,17 +32,32 @@ try {
         try { [IO.Directory]::Move($app,$versionDir) }
         catch { if (-not [IO.Directory]::Exists($versionDir)) { throw } }
     }
-    $cmd = Join-Path $bin 'a.cmd'
-    $temp = Join-Path $stage 'a.cmd'
     $launcher = "@echo off`r`nsetlocal`r`nif not defined BROWSER set `"BROWSER=explorer.exe`"`r`nnode.exe `"%~dp0..\releases\$tag\src\terminal-cli.mjs`" %*`r`n"
-    [IO.File]::WriteAllText($temp,$launcher,[Text.Encoding]::ASCII)
-    if ([IO.File]::Exists($cmd)) { [IO.File]::Replace($temp,$cmd,(Join-Path $stage 'previous.cmd')) }
-    else { [IO.File]::Move($temp,$cmd) }
+    # `aesel` is the command. `a` is a shortcut, written only when it is already
+    # Aesel's or nothing else on this machine answers to `a`.
+    $short = Join-Path $bin 'a.cmd'
+    $holder = $null
+    if (-not [IO.File]::Exists($short)) {
+        $holder = Get-Command a -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+    $names = @('aesel')
+    if (-not $holder) { $names += 'a' }
+    foreach ($name in $names) {
+        $cmd = Join-Path $bin "$name.cmd"
+        $temp = Join-Path $stage "$name.cmd"
+        [IO.File]::WriteAllText($temp,$launcher,[Text.Encoding]::ASCII)
+        if ([IO.File]::Exists($cmd)) { [IO.File]::Replace($temp,$cmd,(Join-Path $stage "previous-$name.cmd")) }
+        else { [IO.File]::Move($temp,$cmd) }
+    }
     $userPath = [Environment]::GetEnvironmentVariable('Path','User')
     $newPath = (@($bin) + @($userPath -split ';' | Where-Object { $_ -and $_ -ne $bin })) -join ';'
     if ($userPath -ne $newPath) { [Environment]::SetEnvironmentVariable('Path',$newPath,'User') }
     $env:Path = (@($bin) + @($env:Path -split ';' | Where-Object { $_ -and $_ -ne $bin })) -join ';'
-    Write-Output "Aesel TUI $($release.version) is installed. Type a to open it."
+    Write-Output "Aesel TUI $($release.version) is installed. Type aesel to open it."
+    if ($holder) {
+        $where = if ($holder.Source) { $holder.Source } else { $holder.Name }
+        Write-Output "a is already taken here ($where), so Aesel left it alone."
+    } else { Write-Output 'a is a shortcut for it.' }
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }

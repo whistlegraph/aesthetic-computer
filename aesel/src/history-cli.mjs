@@ -75,7 +75,7 @@ async function main() {
   const argv = process.argv.slice(2);
   const list = sessions();
   if (!list.length) {
-    process.stderr.write("No sessions yet. `a` starts one.\n");
+    process.stderr.write("No sessions yet. `aesel` starts one.\n");
     process.exit(1);
   }
   let chosen = null;

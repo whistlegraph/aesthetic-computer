@@ -141,19 +141,28 @@ test("the installer is the same script under both names and keeps what it finds"
   const prefix = join(home, ".local/share/aesel/app");
   put(join(prefix, "bin/easel"), "old");
   put(join(prefix, "history/abc/v1.json"), "kept");
-  const env = { PATH: process.env.PATH, HOME: home, AESEL_SITE: `file://${r.dir}` };
+  // A PATH with nothing of this machine's own on it, so no `a` already here decides the test.
+  const clean = `${dirname(process.execPath)}:/usr/bin:/bin`;
+  const env = { PATH: clean, HOME: home, AESEL_SITE: `file://${r.dir}` };
   execFileSync("sh", [join(REPO, "system/public/aesel.sh")], { env, stdio: "pipe" });
   assert.equal(readFileSync(join(prefix, "src/tui.mjs"), "utf8"), "// new");
   assert.equal(readFileSync(join(prefix, "history/abc/v1.json"), "utf8"), "kept");
   for (const name of ["ac", "a", "aes", "aesel", "easel"]) assert.ok(existsSync(join(home, ".local/bin", name)), name);
-  // It names `a` — macOS's own /usr/sbin/ac shadows `ac` — and gives the full
-  // path when something else answers to `a` first.
+  // It names `aesel` — macOS's own /usr/sbin/ac shadows `ac` — and gives the
+  // full path when something else answers to `aesel` first.
   const bin = join(home, ".local/bin"), shadow = join(r.dir, "shadow");
-  put(join(shadow, "a"), "#!/bin/sh\n"); chmodSync(join(shadow, "a"), 0o755);
-  put(join(shadow, "ac"), "#!/bin/sh\n"); chmodSync(join(shadow, "ac"), 0o755);
-  const told = (PATH) => execFileSync("sh", [join(REPO, "system/public/aesel.sh")], { env: { ...env, PATH }, encoding: "utf8" });
-  assert.match(told(`${bin}:${shadow}:${process.env.PATH}`), /Run {2}a {2}to start/);
-  assert.ok(told(`${shadow}:${bin}:${process.env.PATH}`).includes(`Run  ${bin}/a  to start`));
+  for (const name of ["a", "ac", "aesel"]) { put(join(shadow, name), "#!/bin/sh\n"); chmodSync(join(shadow, name), 0o755); }
+  const told = (PATH, HOME = home) => execFileSync("sh", [join(REPO, "system/public/aesel.sh")], { env: { ...env, PATH, HOME }, encoding: "utf8" });
+  assert.match(told(`${bin}:${shadow}:${clean}`), /Run {2}aesel {2}to start/);
+  assert.ok(told(`${shadow}:${bin}:${clean}`).includes(`Run  ${bin}/aesel  to start`));
+  // `a` is a shortcut. Aesel's own link stays (above, where the shadow came
+  // later); where something else answers to `a`, it is left alone and `aes`
+  // is offered instead.
+  const other = join(r.dir, "other-home"), said = told(`${shadow}:${clean}`, other);
+  assert.ok(existsSync(join(other, ".local/bin/a")) === false, "a left alone");
+  assert.ok(existsSync(join(other, ".local/bin/aesel")), "aesel installed");
+  assert.match(said, /`a` is already taken here \(.*shadow\/a\), so Aesel left it alone/);
+  assert.match(said, /`aes` is the short name/);
 });
 
 test("an update reports its progress as the download lands, then unpacks and swaps", async (t) => {

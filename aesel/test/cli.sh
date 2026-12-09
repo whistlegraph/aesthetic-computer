@@ -62,7 +62,7 @@ assert_contains "$output" "aesel $expected_version"
 # Installed aliases may be relative symlink chains and may live in paths with
 # spaces. They must retain the workspace, mode and flags without another shell.
 mkdir -p "$TEST_ROOT/alias links"
-for alias in a aes; do
+for alias in aesel a aes; do
     ln -s "$PROJECT_DIR/bin/$alias" "$TEST_ROOT/alias links/$alias"
     ln -s "../alias links/$alias" "$TEST_BIN/$alias"
     output="$(AESEL_DRY_RUN=1 "$TEST_BIN/$alias" --private --model test-model "$WORK_DIR")"
@@ -79,7 +79,7 @@ done
 
 if command -v bun >/dev/null 2>&1; then
     # Bun resolves the real launcher itself, including alias chains and spaces.
-    for entry in "$CLI" "$TEST_BIN/ac" "$TEST_BIN/a" "$TEST_BIN/aes" "$BUNDLE/Resources/aesel/bin/easel"; do
+    for entry in "$CLI" "$TEST_BIN/ac" "$TEST_BIN/aesel" "$TEST_BIN/a" "$TEST_BIN/aes" "$BUNDLE/Resources/aesel/bin/easel"; do
         output="$(AESEL_JS_RUNTIME=bun AESEL_DRY_RUN=1 "$entry" --private --model test-model "$WORK_DIR")"
         assert_contains "$output" 'js_runtime=bun'
         assert_contains "$output" "directory=$WORK_DIR"

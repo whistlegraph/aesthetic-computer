@@ -2,9 +2,10 @@
 
 | Command | Interface |
 | --- | --- |
-| `aesel` | Open or activate the native SwiftUI Mac app. |
-| `a [directory] [options]` | Open the terminal interface (pro unless `piece`, `--piece` or `--genre` asks for the piece interface). |
-| `ac`, `aes`, `easel` | The same command as `a`. macOS has its own `/usr/sbin/ac`, so `a` is the name to give people. |
+| `aesel [directory] [options]` | Open the terminal interface (pro unless `piece`, `--piece` or `--genre` asks for the piece interface). This is the name to give people. |
+| `aesel app` | Open or activate the native SwiftUI Mac app. |
+| `a` | The same command as `aesel`, installed only where nothing else answers to `a`. |
+| `aes`, `ac`, `easel` | The same command as `aesel`. macOS has its own `/usr/sbin/ac`, which often answers first. |
 
 The native app manages its own saved threads. Workspace and engine flags are
 TUI options. The GUI launcher checks the bundle identity
