@@ -193,6 +193,10 @@ async function openSignedInChrome(url) {
       state.page = null;
       return { url, handedOff: true };
     }
+  }
+  // The window can lose its tab while Chrome stays up (closed by hand, or
+  // gone in a reload); a closed page refuses every call, so take another.
+  if (!state.page || state.page.isClosed()) {
     state.page =
       (await state.browser.pages())[0] || (await state.browser.newPage());
   }
@@ -207,15 +211,20 @@ async function openSignedInChrome(url) {
     waitUntil: "domcontentloaded",
     timeout: 45000,
   });
-  await state.page
-    .waitForFunction(() => window.acUSER, { timeout: 15000 })
-    .catch(() => {});
-  const check = await state.page.evaluate(() => ({
-    signedIn: !!window.acUSER,
-    handle: window.acUSER?.handle || null,
-    crab:
-      document.querySelector("[data-ac-agent-mark]")?.style.display || "absent",
-  }));
+  // The first launch after a deploy can reload itself onto the new build, and
+  // a read across that reload loses its page: wait again and read once more.
+  const read = async () => {
+    await state.page
+      .waitForFunction(() => window.acUSER, { timeout: 15000 })
+      .catch(() => {});
+    return state.page.evaluate(() => ({
+      signedIn: !!window.acUSER,
+      handle: window.acUSER?.handle || null,
+      crab:
+        document.querySelector("[data-ac-agent-mark]")?.style.display || "absent",
+    }));
+  };
+  const check = await read().catch(read);
   return { url: target.href, ms: Math.round(performance.now() - opened), ...check };
 }
 
