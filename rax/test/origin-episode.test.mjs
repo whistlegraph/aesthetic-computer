@@ -186,3 +186,11 @@ test('camera LED follows the recorded tick across Pacific midnight and on backwa
   assert.ok(pixels.length > 0);
   assert.ok(pixels.every(([x,y,w,h]) => x > 240 && y >= 0 && x+w <= 320 && y+h < 32));
 });
+
+test('Camera OS stands in the bowl only when asked for, and goes with /episode off or the room', async () => {
+  const client = await readFile(new URL('../client.mjs', import.meta.url), 'utf8');
+  assert.match(client, /studioMonitor\.show\(monitorAsked && room === STAGE/, 'not shown just for being in Origin');
+  assert.match(client, /monitorAsked = true;\s*studioMonitor\.show\(true\);/, '/episode monitor and the wrist Camera OS put it up');
+  assert.match(client, /action === 'off'\) \{ showDeck\.stop\(\); monitorAsked = false; \}/, '/episode off puts it away');
+  assert.match(client, /studioMonitor\.setTape\(''\);\s*monitorAsked = false;/, 'leaving the room puts it away');
+});

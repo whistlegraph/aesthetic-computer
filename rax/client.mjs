@@ -2745,6 +2745,7 @@ const showDeck = episodeDeck(episodeStatus, sfx);
 const announceEpisode = episodeAnnouncer(canvas);
 const camera = cameraRecorder(canvas, sfx);
 const studioMonitor = cameraMonitor(panels, canvas, line => episodeCommand('/episode ' + line));
+let monitorAsked = false; // 📺 (Camera OS stands in the bowl only when asked for: `/episode monitor` or the wrist's Camera OS; `/episode off` or leaving the room puts it away. It stood there always, dark, 2026-12-09, @jeffrey: "remove the tvs screen from the bowl".)
 let cameraBusy = false, currentTake = null, pendingPost = null;
 const cameraClips = [];
 function cameraStatus(text) {
@@ -2820,6 +2821,7 @@ function episodeCommand(text) {
       if (room !== STAGE) throw Error('Camera OS is in Origin');
       if (take) studioMonitor.setTape(take === 'live' ? '' : take);
       showDeck.stop();
+      monitorAsked = true;
       studioMonitor.show(true);
       selectTarget('panel:episode-monitor');
     } catch(error) { cameraStatus(error.message); }
@@ -2837,7 +2839,7 @@ function episodeCommand(text) {
   else if (action === 'roll') send({type:'episode-start'});
   else if (action === 'replay' || action === 'slow') void showDeck.play(room, action === 'slow' && take === 'clean' ? args[1] : take, action === 'slow');
   else if (action === 'watch') { if (snapshot?.episode) showDeck.follow(); else void showDeck.play(room); }
-  else if (action === 'off') showDeck.stop();
+  else if (action === 'off') { showDeck.stop(); monitorAsked = false; }
   else episodeStatus('Origin VHS: /episode watch, clean, replay, slow, roll, monitor, clip, splice, premiere or off');
   return true;
 }
@@ -2845,6 +2847,7 @@ function dropPicture(keepMotion = false) {
   showDeck.stop();
   camera.stop(Error('Left the recording room'));
   studioMonitor.setTape('');
+  monitorAsked = false;
   replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
   history = [];
   player = null;
@@ -7761,7 +7764,7 @@ function step(now, xr) {
   carPad.y = CAR_PAD.y + lift;
   const orbit = orbitStep(now);
   const miniature = orbit >= 0.94;
-  studioMonitor.show(room === STAGE && !feedCamera && !miniature);
+  studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
     const body = seat >= 0 ? displayed : freecam;
     if (body) updateXRContacts(xr, { ...body, y: body.y + (seat >= 0 ? lift : 0) });
