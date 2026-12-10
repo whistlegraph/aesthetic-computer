@@ -4,7 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { execFile } from "node:child_process";
 import { access, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,24 @@ const SAFE_CATEGORIES = new Set([
   1700, // venue
   1701, // venue type
 ]);
+// Photos replaced psi.sqlite with leo.sqlite (seen 2026-12-09 on blueberry): a `lexicon` of labels, each with a
+// lexeme_id, and `items` (type 1 = an asset, identifier = its UUID) carrying a little-endian uint32 array of
+// lexeme ids. These are its categories that match the psi list above; person names (3000), OCR text (4120) and
+// documents (4130) stay out.
+const SAFE_LEO_CATEGORIES = new Set([
+  2030, // venue type
+  2210, // body of water
+  2220, // venue
+  2230, // venue type
+  4000, // scene label
+  4010, // species
+  4020, // landmark
+  4060, // action
+  4090, // activity
+  7000, // user title
+]);
+const LEO_PEOPLE_CATEGORIES = [3000, 3001, 3030];
+const LEO_SCENE = 4000;
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`);
@@ -50,6 +68,7 @@ function paths(options = {}) {
     state,
     photosDb: join(library, "database", "Photos.sqlite"),
     searchDb: join(library, "database", "search", "psi.sqlite"),
+    leoDb: join(library, "database", "search", "leo.sqlite"),
   };
 }
 
@@ -84,8 +103,35 @@ function termsFrom(query) {
 function openDatabases(options = {}) {
   const p = paths(options);
   const photos = new DatabaseSync(p.photosDb, { readOnly: true });
-  const search = new DatabaseSync(p.searchDb, { readOnly: true });
-  return { ...p, photos, search };
+  const leo = !existsSync(p.searchDb) && existsSync(p.leoDb);
+  const search = new DatabaseSync(leo ? p.leoDb : p.searchDb, { readOnly: true });
+  return { ...p, photos, search, index: leo ? "leo" : "psi" };
+}
+
+// leo: every asset's lexeme ids, decoded once per open database
+function leoAssets(db) {
+  if (db.leoAssets) return db.leoAssets;
+  const out = [];
+  for (const row of db.search.prepare("SELECT identifier, lexeme_ids FROM items WHERE type=1 AND lexeme_ids IS NOT NULL").all()) {
+    const buf = Buffer.from(row.lexeme_ids);
+    const ids = new Uint32Array(buf.length >> 2);
+    for (let i = 0; i < ids.length; i++) ids[i] = buf.readUInt32LE(i * 4);
+    out.push({ id: String(row.identifier).toUpperCase(), ids });
+  }
+  return (db.leoAssets = out);
+}
+
+// leo: label groups matching one term, keyed by lexeme id, in the safe categories only
+function leoGroups(db, term) {
+  const rows = db.search.prepare(`
+    SELECT lexeme_id, category, content, coalesce(score,0) AS score
+    FROM lexicon
+    WHERE lower(content) = ? OR lower(content) LIKE ?
+    LIMIT 1200
+  `).all(term, `%${term}%`).filter((row) => SAFE_LEO_CATEGORIES.has(Number(row.category)));
+  const groups = new Map();
+  for (const row of rows) if (!groups.has(row.lexeme_id)) groups.set(row.lexeme_id, row);
+  return groups;
 }
 
 function appleDate(seconds) {
@@ -171,7 +217,17 @@ function selfOnlyCandidates(candidates, photos) {
   });
 }
 
-function excludeUnverifiedPeople(candidates, search) {
+function excludeUnverifiedPeople(candidates, db) {
+  const search = db.search;
+  if (db.index === "leo") {
+    const people = new Set(search.prepare(`SELECT DISTINCT lexeme_id FROM lexicon WHERE category IN (${LEO_PEOPLE_CATEGORIES.join(",")})`).all().map((row) => row.lexeme_id));
+    const byId = new Map(leoAssets(db).map((asset) => [asset.id, asset.ids]));
+    return candidates.filter((candidate) => {
+      if (candidate.people === "self-only") return true;
+      const ids = byId.get(String(candidate.id).toUpperCase());
+      return !ids || !ids.some((id) => people.has(id));
+    });
+  }
   const assetQuery = search.prepare("SELECT rowid FROM assets WHERE uuid_0=? AND uuid_1=?");
   const labelQuery = search.prepare(`
     SELECT DISTINCT groups.content_string AS label
@@ -199,8 +255,10 @@ export async function photoStatus(options = {}) {
         sum(CASE WHEN ZISDETECTEDSCREENSHOT=1 THEN 1 ELSE 0 END) AS screenshots
       FROM ZASSET WHERE coalesce(ZTRASHEDSTATE,0)=0
     `).get();
-    const labeled = db.search.prepare("SELECT count(DISTINCT assetid) AS n FROM ga JOIN groups ON groups.rowid=ga.groupid WHERE groups.category=1500").get();
-    return { library: db.library, state: db.state, ...assets, labeled: labeled.n, privacy: "local/read-only; people, OCR, and precise location excluded" };
+    const labeled = db.index === "leo"
+      ? db.search.prepare("SELECT count(*) AS n FROM items WHERE type=1").get()
+      : db.search.prepare("SELECT count(DISTINCT assetid) AS n FROM ga JOIN groups ON groups.rowid=ga.groupid WHERE groups.category=1500").get();
+    return { library: db.library, state: db.state, index: db.index, ...assets, labeled: labeled.n, privacy: "local/read-only; people, OCR, and precise location excluded" };
   } finally { db.photos.close(); db.search.close(); }
 }
 
@@ -212,6 +270,25 @@ export async function searchPhotos(query, options = {}) {
   const db = openDatabases(options);
   try {
     const matches = new Map();
+    if (db.index === "leo") {
+      const assets = leoAssets(db);
+      for (const term of terms) {
+        const groups = leoGroups(db, term);
+        if (!groups.size) continue;
+        for (const asset of assets) for (const lexeme of asset.ids) {
+          const group = groups.get(lexeme);
+          if (!group) continue;
+          const categoryWeight = Number(group.category) === LEO_SCENE ? 4 : 3;
+          const match = matches.get(asset.id) || { terms: new Set(), labels: new Set(), termWeights: new Map() };
+          match.terms.add(term);
+          match.labels.add(String(group.content));
+          const boost = boostedTerms.has(term) ? 2.5 : 1;
+          match.termWeights.set(term, Math.max(match.termWeights.get(term) || 0, (categoryWeight + Math.max(0, Number(group.score || 0))) * boost));
+          matches.set(asset.id, match);
+        }
+      }
+    }
+    if (db.index !== "leo") {
     const groupQuery = db.search.prepare(`
       SELECT rowid, category, content_string, normalized_string, coalesce(score,0) AS score
       FROM groups
@@ -240,6 +317,7 @@ export async function searchPhotos(query, options = {}) {
           matches.set(id, match);
         }
       }
+    }
     }
     if (!matches.size) return [];
 
@@ -274,7 +352,7 @@ export async function searchPhotos(query, options = {}) {
       };
     }));
     const faceSafe = options.selfOnly ? selfOnlyCandidates(checked, db.photos) : checked;
-    const peopleSafe = options.selfOnly ? excludeUnverifiedPeople(faceSafe, db.search) : faceSafe;
+    const peopleSafe = options.selfOnly ? excludeUnverifiedPeople(faceSafe, db) : faceSafe;
     const sorted = peopleSafe
       .filter((candidate) => candidate.local || options.includeCloud)
       .filter((candidate) => !options.captureOnly || isCaptureSource(candidate))

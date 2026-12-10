@@ -20,6 +20,7 @@
 //   node pop/gundrum/bin/robot-cries.mjs          (once per machine: the ElevenLabs cries)
 //   node pop/gundrum/bin/gunrunmicro.mjs          → out/gunrunmicro.{wav,mp3,json}
 //   GUNDRUM_RELEASE=1 node pop/gundrum/bin/gunrunmicro.mjs   → out/gunrunmicro-release.{wav,mp3,json}: the release
+//   GUNDRUM_RELEASE=1 GUNDRUM_EDIT=1 node …                  → out/gunrunmicro-edit.*: the release without the sleep, the hush once
 //                                                  arrangement (2026-12-07, "the release" below); without it, the 11-28 print
 
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
@@ -38,6 +39,9 @@ const SNACKS = resolve(LANE, "assets/snacks");   // chips and drinks: bin/fetch-
 // a step is a triplet eighth: three to the beat, four beats and twelve steps to the bar
 const SR = 48_000, BPM = 124, BEAT = 3, BAR = 12, STEP = 60 / BPM / BEAT, TAIL = 13;
 const RELEASE = process.env.GUNDRUM_RELEASE === "1";
+// the edit (@jeffrey 2026-12-09, on v3: "maybe too long?"): the release without the sleep, and the hush once
+// down instead of twice, 23 s shorter; v3 plays without it
+const EDIT = RELEASE && process.env.GUNDRUM_EDIT === "1";
 const mod = (a, n) => ((a % n) + n) % n;
 const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
 const name = (m) => NAMES[mod(m, 12)] + (Math.floor(m / 12) - 1);
@@ -73,6 +77,10 @@ const HAT_PAN = { "pistol-9mm-slide-drop-01": .72, "pistol-heavy-slide-release-0
 // answer and the runs, is 2 dB up, and the sub 1 dB down and ducked deeper under the kick, so the low end is
 // the kick's and then the bass's, not both at once.
 if (RELEASE) KIT.S.level = -26.5;
+// (@jeffrey 2026-12-09: "can we add more submachine guns") the release's SMG rolls are a voice of their own, so
+// they get their own level: on the lead drum's bus, which is levelled as a whole, they only turned it down
+if (RELEASE) KIT.smg = { guns: ["smg-9mm-shot-01"], home: 60, hold: .075, fat: 2, level: -20, pan: 0, dist: 1.8, wet: .14, label: "rolls and bursts · 9 mm, MP5" };
+// (at -25 the rolls showed in the lift but sat 10 dB under the last drop, measured above 1.5 kHz)
 const SUB_LEVEL = RELEASE ? -14.5 : -13.5;
 
 const peak = (x, a = 0, b = x.length) => { let p = 0; for (let i = a; i < b; i++) p = Math.max(p, Math.abs(x[i])); return p; };
@@ -646,16 +654,29 @@ function band(t0, c, nx, which, { vel = 1, low = true, slap = true, mid = true, 
 // in the sine a bar a note; in the last bar the slap rolls, sixteen strokes that get faster and louder.
 // (`prog` gives the chords bar by bar instead of F Em Dm C; `lines` is how many bars the grand's two lines run,
 // for chords off the white notes, which the lines can't walk)
+// (The release, @jeffrey 2026-12-09: "when we do our breaks lets dip our percusssion samples out", "sometimes
+// the track should be real lully". A break there is a lullaby: no gun and no snack in it, no shaker, no kick, no
+// roll, no reload, no pour, no ice, no bites, the bell softer and the line a little softer; the build into the
+// drop is the music box climbing the last bar's chord, a note a step for three beats. The cork still comes out
+// on the drop.)
 function breakdown(at, count, c, line, after, { prog, lines = count } = {}) {
+  const lully = RELEASE;
   for (let b = 1; b <= count; b++) {
-    bell(at(b), .55); shaker(at(b), .45);
+    bell(at(b), lully ? .35 : .55); if (!lully) shaker(at(b), .45);
     put("sub", at(b), c(b).root, 11, .7, "bass");
     pad(at(b), ninth(c(b)), BAR, .85 + .02 * b); chime(at(b), c(b), .8); bowl(at(b), c(b), .8);
   }
   const chords = prog ?? span(PROG.fall, 1, count);
   keys(at(1), chords, "d.....d..u..", { vel: .6 });
   invent(at(1), chords.slice(0, lines), PLAN.still, { vel: .36, after: lines === count ? after : undefined });
-  sing(at(1), line, .85);
+  sing(at(1), line, lully ? .75 : .85);
+  if (lully) {
+    const last = c(count), pcs = [...last.tones, last.color].map((m) => mod(m, 12)), up = [];
+    for (let m = 72; up.length < 9; m++) if (pcs.includes(mod(m, 12))) up.push(m);
+    up.forEach((m, i) => put("bell", at(count, 3 + i), m, 2, .35 + .05 * i, "chime", { kind: "chime", pan: i % 2 ? .45 : -.45 }));
+    drink(at(count + 1), "cork-pop-01", { vel: 1, hold: .34, align: .08 });
+    return;
+  }
   put("kick", at(1), 48, 2, .9, "drums");
   const rolled = prog ? prog[count - 2] : PROG.fall[2];
   for (let i = 0; i < 6; i++) put("A", at(count - 1, 2 * i), rolled.tones[i % 3] - (i < 3 ? 12 : 0), 2, .3 + .08 * i, "drums");
@@ -898,11 +919,16 @@ const onChord = (hz, about, st) => {
   for (let x = Math.round(m) - 6; x <= Math.round(m) + 6; x++) if (pcs.includes(mod(x, 12)) && (best == null || Math.abs(x - m) < Math.abs(best - m))) best = x;
   return 440 * 2 ** ((best - 69) / 12) / hz;
 };
-// every stamp is low-passed at 2 kHz, set 7 m back, and sent whole to the cathedral (see `place` and the feed)
+// every stamp is low-passed at 3.2 kHz, set 4.5 m back (2 kHz and 7 m before 2026-12-09), and sent whole to the cathedral (see `place` and the feed)
+// (@jeffrey 2026-12-09, after edit v2: "lets remove the audio stamps too or have pruttivox do them". Out:
+// pruttivox would hold the release until Prutti approves his clone and the performance, as aesthetina waits.
+// GUNDRUM_STAMP=1 puts them back where they were, for a take in another voice.)
+const STAMPED = process.env.GUNDRUM_STAMP === "1";
 const stampAt = (end, take, about, { vel = 1, pan = 0 } = {}) => {
+  if (!STAMPED) return;
   const rate = onChord(heard[take].hz, about, end - 1);
   events.push({ voice: "stamp", step: end, midi: 60, len: heard[take].seconds / rate / STEP, vel, pan, hold: 10, raw: STAMPS[take], rate, ends: true,
-    dark: 2000, form: "stamp", line: take, mvt: NOW.title });
+    dark: 3200, form: "stamp", line: take, mvt: NOW.title });
   stamps.push({ section: NOW.title, bar: +(1 + (end - NOW.start) / BAR).toFixed(2), ends: +(end * STEP).toFixed(2), starts: +(end * STEP - heard[take].seconds / rate).toFixed(2),
     take, speed: +rate.toFixed(3), pitched: !!heard[take].hz, on: chordAt(end - 1).say, vel, pan });
   say(+(1 + (end - NOW.start) / BAR).toFixed(2), "stamp", "stamp", `"aesthetic dot computer", far back, ${chordAt(end - 1).say}`);
@@ -930,9 +956,9 @@ const hook = (t0, which, { vel = 1, home = false, voice = "mid", shift = 0, form
 // root, second), and in the lift it is walked up that section's chords, a bar each. [step, degree, len]
 const HEAD = [[1, -3, 1], [2, 0, 1], [3, 2, 2], [5, 4, 1], [6, 2, 2], [8, 1, 1], [9, 0, 2], [11, 1, 1]];
 const head = (t0, c, vel = 1) => { const r = toDeg(c.root + 24); HEAD.forEach(([t, d, len]) => put("mid", t0 + t, fromDeg(r + d), len, vel * (t % 3 === 0 ? 1 : .82), "hook")); };
-// A stop: from `from` to the next bar everything leaves but the bell's strokes (the metre never stops), the lead
-// drum, the sung line, the mid synth, the reloads and the drinks, so what comes after lands on silence; a held
-// chord or bass note is cut where the stop begins.
+// A stop: from `from` to the next bar everything leaves but the bell's strokes (the metre never stops), the sung
+// line and the mid synth, so what comes after lands on silence; a held chord or bass note is cut where the stop
+// begins. (No percussion samples in a stop: @jeffrey, "when we do our breaks lets dip our percusssion samples out".)
 const stopAt = (from, to) => { STOPS.push({ from, to }); say(+(1 + (from - NOW.start) / BAR).toFixed(2), "—", "stop", `the band stops for ${(to - from) / BEAT} beat${to - from > BEAT ? "s" : ""}`); };
 
 // ════ i · bell ════════════════════════════════════════════════════════
@@ -994,7 +1020,6 @@ const stopAt = (from, to) => { STOPS.push({ from, to }); say(+(1 + (from - NOW.s
   drink(at(9), "can-open-02", { vel: .85, hold: 1, pan: -.3 });
   gunrun("S", at(12, 6), 7, 12, { dir: -1 });
   gunrun("S", at(16, 6), 0, 12);
-  rush(at(9), { vel: .6 });
   orn("sniper-bolt-rack-01", at(12, 9), .5, .9, -.4);
 }
 
@@ -1004,7 +1029,6 @@ const stopAt = (from, to) => { STOPS.push({ from, to }); say(+(1 + (from - NOW.s
   const at = movement("iv · rise", 4, { kind: "break", chord: of(PROG.fall), device: "drums and bass line out once down F Em Dm C: A5 G5 F5 E5 in the sine; the slap rolls, a drink is poured, the cork comes out on the drop", cross: "the roll doubling from one stroke a step to two" });
   breakdown(at, 4, of(PROG.fall), [[0, 81, 12], [12, 79, 12], [24, 77, 12], [36, 76, 6], [42, 79, 6]], CH.F);
   say(1, "hi", "call", "A5 G5 F5 E5 G5");
-  orn("smg-micro-reload-01", at(1, 3), 1.2, .7, .5);
 }
 
 // ════ v · lift ════════════════════════════════════════════════════════
@@ -1025,7 +1049,6 @@ const stopAt = (from, to) => { STOPS.push({ from, to }); say(+(1 + (from - NOW.s
   for (const [t, m, len] of [[0, 71, 2], [2, 74, 1], [3, 79, 3], [6, 77, 2], [8, 74, 1], [9, 71, 3]]) put("mid", at(16) + t, m, len, t % 3 ? .82 : 1, "hook");
   say(9, "mid", "hook", "the hook's first bar walked up F G C, a bar on the held C, then F G Am, and down the G");
   stopAt(at(8, 6), at(9));
-  orn("shotgun-pump-rack-02", at(8, 6), .4, .9, .3);
   keys(at(1), span(PROG.lift, 1, 16), tonesOf("lift", 0), { vel: .9 });
   for (const [k, plan] of [PLAN.answer, PLAN.open, PLAN.answer, PLAN.close].entries()) invent(at(1 + 4 * k), span(PROG.lift, 1 + 4 * k, 4), plan, { vel: [.8, .6, .88, 1][k], low: k !== 1, after: k === 3 ? CH.Am : PROG.lift[(4 * k + 4) % 8] });
   for (const b of [4, 8, 12, 15, 16]) flicker(at(b), c(b), { vel: b > 12 ? 1.1 : .95, from: b === 15 ? 6 : 0 });
@@ -1067,7 +1090,7 @@ const stopAt = (from, to) => { STOPS.push({ from, to }); say(+(1 + (from - NOW.s
 // After the drop, down: the turn's chords and its first two tales (the giant falls asleep; sentences that will
 // not stop), the band softer and the lead drum resting, and a second new strain, soft, in the sine.
 const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76, 12], [48, 81, 12], [60, 77, 6], [66, 81, 6], [72, 79, 12], [84, 83, 12]];   // E F G–D E · A F–A G B
-{
+if (!EDIT) {   // (the edit goes from the break straight to the turn)
   const at = movement("vii · sleep", 8, { kind: "groove", chord: of(PROG.turn), device: "Am Dm G C · F Dm G G: the giant drops a step a line and falls asleep; the keys in off-beat stabs, the grand walking, a line in the sine, soft; no lead drum until its run into the turn", cross: "caesura and enjambment: steps left out, figures across the barline" });
   const c = of(PROG.turn);
   for (let b = 1; b <= 8; b++) band(at(b), c(b), b === 8 ? CH.Am : c(b + 1), verse("turn", b), { tone: tones("turn", b), vel: .9, padV: .5, chimeV: .55, shake: .75 });
@@ -1116,12 +1139,13 @@ const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76,
 // on. The voice is heard for the first time here, far off in the cathedral at the turn of the two halves,
 // faster and a fourth or so up; then the roll, the pour and the cork into the last drop.
 {
-  const HUSH = [CH.F, CH.Em, CH.Dm, CH.CM, CH.F, CH.Em, CH.Ab, CH.Bb];
-  const at = movement("ix · hush", 8, { kind: "break", chord: (b) => HUSH[b - 1], device: "drums and bass line out down F Em Dm C, then F Em Ab Bb: the call in the sine a bar a note (E5 G5 A5 G5 · D5 G5), climbing over the borrowed chords (C6 · D6 C6); the grand walking for six bars; the stamp far off; the slap rolls into the last drop", cross: "the roll doubling from one stroke a step to two" });
-  breakdown(at, 8, (b) => HUSH[b - 1], [[0, 76, 12], [12, 79, 12], [24, 81, 12], [36, 79, 12], [48, 74, 12], [60, 79, 12], [72, 84, 12], [84, 86, 9], [93, 84, 3]], CH.C, { prog: HUSH, lines: 6 });
-  say(1, "hi", "call", "the call, a bar a note: E5 G5 A5 G5 · D5 G5, then C6 · D6 C6 over Ab Bb");
-  orn("smg-micro-reload-01", at(1, 3), 1.2, .7, -.5);
-  stampAt(at(5), "deep", 4 / 3, { vel: .9, pan: -.5 });
+  // (the edit: once down, F Em Ab Bb, the line E5 G5 C6 · D6 C6, the grand for two bars, the stamp at the turn)
+  const HUSH = EDIT ? [CH.F, CH.Em, CH.Ab, CH.Bb] : [CH.F, CH.Em, CH.Dm, CH.CM, CH.F, CH.Em, CH.Ab, CH.Bb], n = HUSH.length;
+  const at = movement("ix · hush", n, { kind: "break", chord: (b) => HUSH[b - 1], device: "drums and bass line out down F Em Dm C, then F Em Ab Bb: the call in the sine a bar a note (E5 G5 A5 G5 · D5 G5), climbing over the borrowed chords (C6 · D6 C6); the grand walking for six bars; the stamp far off; the slap rolls into the last drop", cross: "the roll doubling from one stroke a step to two" });
+  breakdown(at, n, (b) => HUSH[b - 1], EDIT ? [[0, 76, 12], [12, 79, 12], [24, 84, 12], [36, 86, 9], [45, 84, 3]]
+    : [[0, 76, 12], [12, 79, 12], [24, 81, 12], [36, 79, 12], [48, 74, 12], [60, 79, 12], [72, 84, 12], [84, 86, 9], [93, 84, 3]], CH.C, { prog: HUSH, lines: n - 2 });
+  say(1, "hi", "call", EDIT ? "the call's head, a bar a note: E5 G5, then C6 · D6 C6 over Ab Bb" : "the call, a bar a note: E5 G5 A5 G5 · D5 G5, then C6 · D6 C6 over Ab Bb");
+  stampAt(at(n / 2 + 1), "deep", 4 / 3, { vel: .9, pan: -.5 });
 }
 
 // ════ x · gunrun ══════════════════════════════════════════════════════
@@ -1142,7 +1166,6 @@ const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76,
     if (inTime === 2) answer(at(b), { bars: b === 15 ? 1 : 2, vel: 1.05, sine: .6 });
   }
   stopAt(at(8, 6), at(9));
-  orn("shotgun-pump-rack-02", at(8, 6), .4, 1, -.3);
   hook(at(9), [0, 1, 2, 3], { vel: 1 }); hook(at(13), [0, 1, 2], { vel: 1.05 });
   say(9, "mid", "hook", "the hook under the call, twice (the second time three bars, into the close)");
   keys(at(1), span(PROG.home, 1, 15), tonesOf("gunrun", 0), { vel: 1 });
@@ -1174,56 +1197,44 @@ const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76,
 }
 
 // ════ xi · home ═══════════════════════════════════════════════════════
-// The close lands on C, and the walk home is the walk in, backwards: the parts leave in the reverse of the
-// order they came. The lead drum, the slap and the child go with the hit; the giant walks two more bars and
-// goes; the mice and the shaker a bar later; the bell is alone again; the music box plays the call's first
-// half, and its second; the voice, far back, ends on the last chord, which rings.
+// The close lands on C and the band goes with the hit (@jeffrey 2026-12-09: "the ending is a little verbose";
+// it was four bars of parts leaving one at a time, a hit with five sounds on it, the call twice on the music
+// box, and a slurp and a gulp after the last chord). Now: the hit on C with one sniper's tail; a bar of the
+// bell and the music box singing the call's first half; the last chord, ringing. (With GUNDRUM_STAMP=1 the
+// voice says the name once over its ring.)
 {
-  const at = movement("xi · home", 4, { kind: "outro", chord: of(PROG.home), device: "C G Am F and a last C: the hit, then the giant, the mice and the shaker leave a bar at a time; the music box plays the call; the stamp, far back, on the last chord", cross: "the bell alone again, as at the start" });
+  const at = movement("xi · home", 2, { kind: "outro", chord: (b) => b >= 3 ? CH.C : of(PROG.home)(b), device: "the hit on C, a bar of the bell and the music box (the call's first half) on G, and the last C, ringing", cross: "the bell alone again, as at the start" });
   const c = of(PROG.home);
   for (const [v, m, hold] of [["S", 72, .5], ["A", 60, .45], ["snare", 64, .5], ["kick", 48, .45]]) put(v, at(1), m, BAR, 1.2, v === "kick" ? "drums" : "close", { hold });
   put("sub", at(1), 48, 16, 1, "close"); put("sub", at(1), 36, 16, .5, "close");
   orn("sniper-shot-tail-02", at(1), 2.8, 1.1, 0, -3);
-  orn("bullet-impact-metal-01", at(1, 5), .4, .7, -.45);
-  orn("ricochet-01", at(1, 9), .8, .6, .45);
-  boom(at(1), { pan: -.8, dist: 20, layers: ["sniper-shot-tail-03"], vel: .8 });
-  crunch(at(1), 1.1);
-  drink(at(1), "can-fizz-01", { vel: .9, hold: 2.9 });
-  for (let b = 1; b <= 4; b++) {
-    bell(at(b), b < 4 ? .9 : .8); bowl(at(b), c(b), .5); pad(at(b), ninth(c(b)), BAR, .55 - .08 * b);
-    if (b <= 3) shaker(at(b), .7 - .15 * b);
-    if (b >= 2 && b <= 3) groove(at(b), c(b), [b === 2 ? "X..X..X..X.." : "X..X........", __, __, b === 2 ? ".X..X..X..X." : ".X..X..X...."], { vel: .8 - .1 * b });
-  }
-  keys(at(2), [CH.G, CH.Am, CH.F], ["d...........", "d.....u.....", "d..........."], { vel: .5 });
-  // the music box: the call, as it was first sung, and its second half
-  for (const [b, notes] of [[2, CALL.slice(0, 4)], [3, CALL.slice(4).map(([t, m, l]) => [t - 12, m, l])]]) notes.forEach(([t, m], i) =>
-    put("bell", at(b) + t, m, 2, .85 * (i ? .8 : 1), "chime", { kind: "chime", pan: i % 2 ? .5 : -.5 }));
-  say(1, "—", "close", "the hit on C; the lead drum, slap and middle drum leave"); say(2, "bell", "chime", "the call on the music box: E5 G5 A5 G5 · D5 G5 B5 G5");
-  say(3, "kick", "drums", "the giant's last steps"); say(4, "bell", "bell", "the bell alone");
-  // the last chord
-  stampAt(at(5), "deep", 1, { vel: .7, pan: .2 });
-  keys(at(5), [CH.C], "D...........", { vel: .85, thin: false });
-  events.filter((e) => e.voice === "keys" && e.step >= at(5)).forEach((e) => { e.len = 30; });   // the last chord rings
-  put("sub", at(5), 48, 16, .7, "close"); put("sub", at(5), 36, 16, .35, "close");
-  pad(at(5), [72, 76, 79, 86], 24, .8);
-  [72, 76, 79, 86, 84].forEach((m, i) => put("bell", at(5) + 1.5 * i, m, 6, .8 - .08 * i, "chime", { kind: "chime", pan: i % 2 ? .6 : -.6 }));
-  put("bell", at(5), 48, 24, .9, "bell", { kind: "toll", pan: -.15 });
-  put("bell", at(5), 36, 24, .7, "bell", { kind: "toll", pan: .15 });
-  put("bell", at(5), 52, 4, .8, "bell", { kind: "agogo", pan: .3 });
-  drink(at(5, 8), "slurp-straw-01", { vel: .7, hold: 2.2, align: .08, pan: .3 });
-  drink(at(6, 9), "gulp-03", { vel: .8, hold: .7 });
+  for (let b = 1; b <= 2; b++) { bell(at(b), .85); bowl(at(b), c(b), .5); pad(at(b), ninth(c(b)), BAR, .5 - .08 * b); }
+  keys(at(2), [CH.G], "d...........", { vel: .5 });
+  CALL.slice(0, 4).forEach(([t, m], i) => put("bell", at(2) + t, m, 2, .85 * (i ? .8 : 1), "chime", { kind: "chime", pan: i % 2 ? .5 : -.5 }));
+  say(1, "—", "close", "the hit on C; the band goes with it"); say(2, "bell", "chime", "the bell, and the call's first half on the music box: E5 G5 A5 G5");
+  // the last chord, and the name over its ring
+  keys(at(3), [CH.C], "D...........", { vel: .85, thin: false });
+  events.filter((e) => e.voice === "keys" && e.step >= at(3)).forEach((e) => { e.len = 20; });   // the last chord rings
+  put("sub", at(3), 48, 14, .7, "close"); put("sub", at(3), 36, 14, .35, "close");
+  pad(at(3), [72, 76, 79, 86], 18, .8);
+  [72, 76, 79, 86, 84].forEach((m, i) => put("bell", at(3) + 1.5 * i, m, 6, .8 - .08 * i, "chime", { kind: "chime", pan: i % 2 ? .6 : -.6 }));
+  put("bell", at(3), 48, 24, .9, "bell", { kind: "toll", pan: -.15 });
+  put("bell", at(3), 36, 24, .7, "bell", { kind: "toll", pan: .15 });
+  put("bell", at(3), 52, 4, .8, "bell", { kind: "agogo", pan: .3 });
+  stampAt(at(3, 12), "deep", 1, { vel: .8, pan: .2 });
 }
 }
 
 // ── the drone: C4 and G4 in two soft sines, from the first bar through the last chord ──
-for (let b = 0; b <= POS / BAR; b++) for (const [m, v, id] of [[60, .35, "droneC"], [67, .28, "droneG"]])
+// (the release's drone a little louder, for the ambience: .45 and .36)
+for (let b = 0; b <= POS / BAR; b++) for (const [m, v, id] of RELEASE ? [[60, .45, "droneC"], [67, .36, "droneG"]] : [[60, .35, "droneC"], [67, .28, "droneG"]])
   events.push({ voice: "pad", step: b * BAR, midi: m, len: BAR, vel: v, form: "harmony", mvt: movements.findLast((x) => x.start <= Math.min(b * BAR, POS - 1)).title, line: id });
 
 // ── bubble pops: short sines that leap a fifth after a click, on C's pentatonic: a few everywhere, many in the breaks ──
 {
   const r = rng(99), scale = [0, 2, 4, 7, 9].map((d) => 72 + d);
   // (in the release by the section's kind: none in the walk, so they arrive with the slap; a few going home)
-  const RELEASE_OFTEN = { intro: 0, break: .2, outro: .03 };
+  const RELEASE_OFTEN = { intro: 0, break: .05, outro: .03 };   // (a break is a lullaby now: a few)
   movements.forEach((m, k) => {
     const often = RELEASE ? RELEASE_OFTEN[m.kind] ?? .08 : k === 2 || k === 5 ? .22 : k === 0 ? .04 : .08;
     for (let st = 0; st < m.bars * BAR; st++) {
@@ -1237,15 +1248,49 @@ for (let b = 0; b <= POS / BAR; b++) for (const [m, v, id] of [[60, .35, "droneC
     }
   });
 }
-// ── the stops (the release): in each, only the bell's strokes, the lead drum, the sung line, the mid synth, the
-// reloads, the drinks and the runs go on; held chords, bass and drone are cut where the stop begins ──
+// ── more submachine guns (the release; @jeffrey 2026-12-09: "can we add more submachine guns") ──
+// The groove leaves the second half of every fourth bar empty. In the drops some of those half bars now hold a
+// roll of the 9 mm SMG: single shots on the half step, twelve of them, which at 124 is 12.4 a second, about
+// the gun's own rate (its burst measures 0.1 s a round), on their own voice (KIT.smg), getting louder, sweeping left to right and climbing a
+// little, with the 9 mm's bolt locking just before. The eighth bars stay stops. And where each drop
+// lands and halfway through the last, a real burst: the MP5's two, the 9 mm's four rounds (on the rolls' voice,
+// a little softer than they are: far back on the ornaments' bus they could not be heard). No SMG in a break
+// or a stop: the lullabies and the silences stay as they are.
+if (RELEASE) {
+  const ROLLS = { "iii · verse": [16], "v · lift": [4, 12, 16], "x · gunrun": [4, 12, 16] };
+  for (const [title, bars] of Object.entries(ROLLS)) {
+    const m = movements.find((x) => x.title === title);
+    for (const b of bars) {
+      const t0 = m.start + (b - 1) * BAR + 6, soft = title === "iii · verse" ? .75 : 1;
+      put("orn", t0 - .5, 60, .3 / STEP, .55 * soft, "drums", { gun: "smg-9mm-bolt-lock-01", hold: .3, pan: .5, mvt: title });
+      for (let i = 0; i < 12; i++)
+        put("smg", t0 + .5 * i, 60 + [0, 2, 0, 3, 0, 5, 2, 5, 3, 7, 5, 8][i], .5, soft * (.6 + .04 * i), "smg", { gun: "smg-9mm-shot-01", hold: .075, pan: -.7 + 1.4 * i / 11, mvt: title, lock: true });   // a gun's own rate: no hand in it
+    }
+  }
+  const BURSTS = [["v · lift", 1, "smg-mp5-burst-01", .5, -.8], ["x · gunrun", 1, "smg-mp5-burst-02", .5, .8], ["x · gunrun", 9, "smg-9mm-burst-01", .45, -.7]];
+  for (const [title, b, gun, hold, pan] of BURSTS) {
+    const m = movements.find((x) => x.title === title);
+    put("smg", m.start + (b - 1) * BAR + 3, 60, hold / STEP, .55, "smg", { gun, hold, pan, mvt: title, lock: true });
+  }
+}
+// ── the stops (the release): in each, only the bell's strokes, the sung line and the mid synth go on; held
+// chords, bass and drone are cut where the stop begins ──
 {
-  const KEEP = new Set(["S", "hi", "mid", "orn", "drink"]), SHORTEN = new Set(["pad", "sub", "keys"]);
+  const KEEP = new Set(["hi", "mid"]), SHORTEN = new Set(["pad", "sub", "keys"]);
   for (const { from, to } of STOPS) for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (KEEP.has(e.voice) || e.form === "run" || (e.voice === "bell" && e.kind === "agogo")) continue;
+    if (KEEP.has(e.voice) || (e.voice === "bell" && e.kind === "agogo")) continue;
     if (e.step >= from && e.step < to) events.splice(i, 1);
     else if (SHORTEN.has(e.voice) && e.step < from && e.step + e.len > from) e.len = from - e.step;
+  }
+}
+// and no percussion sample anywhere in a break (the release's breaks are lullabies): a bite's echoes from the
+// bar before would otherwise spill into its first beat. The cork on the drop is the next section's.
+if (RELEASE) {
+  const PERC = new Set([...Object.keys(KIT), "drink", "boom", "bite"]);
+  for (const m of movements.filter((m) => m.kind === "break")) for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (PERC.has(e.voice) && e.step >= m.start && e.step < m.start + m.bars * BAR) events.splice(i, 1);
   }
 }
 const END = POS, N = Math.ceil((END * STEP + TAIL) * SR);
@@ -1563,7 +1608,7 @@ for (const e of events) {
   e.take = take;
   let { y, lead } = hit(gun, { semis: e.semis, hold, take, takes, lp: k.lowpass, hp: k.highpass, fat: k.fat });
   if (e.weird) ({ y, lead } = bent(y, lead, e.weird, e.tune));
-  const pan = e.voice === "hat" ? HAT_PAN[gun] : e.voice === "orn" ? Math.max(-.9, Math.min(.9, 1.5 * (e.pan ?? 0))) : e.voice === "shot" || e.voice === "crunch" || e.voice === "cry" ? (e.pan ?? k.pan) : stage(e.voice, e.step, k.pan);
+  const pan = e.voice === "hat" ? HAT_PAN[gun] : e.voice === "orn" ? Math.max(-.9, Math.min(.9, 1.5 * (e.pan ?? 0))) : e.voice === "shot" || e.voice === "crunch" || e.voice === "cry" || e.form === "smg" ? (e.pan ?? k.pan) : stage(e.voice, e.step, k.pan);
   e.pan = +pan.toFixed(3);
   const b = bus[e.voice], i0 = Math.round(e.time * SR) - lead, ear = earAt(b, pan);
   for (let i = Math.max(0, -i0); i < y.length && i0 + i < N; i++) ear(i0 + i, y[i] * e.vel);
@@ -2039,7 +2084,7 @@ for (const [v, b] of Object.entries(bus)) {
 const CLEAN = { brush: [brushBus, -23], whoosh: [whooshBus, -21], implode: [implodeBus, -21], bullet: [bulletBus, -29], keys: [keysBus, -15.5], bite: [biteBus, -24], drink: [drinkBus, -25], sheep: [sheepBus, -17], stamp: [stampBus, -15], cuckoo: [cuckooBus, -20], rock: [rockBus, -16], spring: [springBus, -22], mouse: [mouseBus, -27], donkey: [donkeyBus, -19], upright: [uprightBus, -15.5], pop: [popBus, -21], mid: [midBus, -19], hi: [hiBus, -18], pad: [padBus, -18], bell: [bellBus, -18.5], gong: [gongBus, -20], boom: [boomBus, -22] };
 // (the release: the lines in the sine are the song's voice, so they are 1.5 dB up and the sine chords 1 down;
 // the bell and the music box half a dB up; the stamp well down, and then set back)
-if (RELEASE) Object.assign(CLEAN, { hi: [hiBus, -16.5], pad: [padBus, -19], bell: [bellBus, -18], stamp: [stampBus, -19] });
+if (RELEASE) Object.assign(CLEAN, { hi: [hiBus, -16.5], pad: [padBus, -17.8], bell: [bellBus, -18], stamp: [stampBus, -14] });   // (pad -19 before "more ambient")
 // (the release's mid synth is the hook, the second theme, so it stands with the sung line: −17.5, not −19)
 if (RELEASE) CLEAN.mid = [midBus, -17.5];
 const scale = (b, to) => { const lp = loudPart(b.L, b.R); if (!(lp > 0)) return null; const g = 10 ** (to / 20) / lp; for (let i = 0; i < N; i++) { b.L[i] *= g; b.R[i] *= g; } return dB(g); };
@@ -2141,9 +2186,9 @@ const DYNAMICS_RELEASE = {
   "vi · break": [[1, -1], [4.9, -1]],
   "vii · sleep": [[1, -3], [8.9, -2.5]],
   "viii · turn": [[1, -1.5], [8.9, -.5]],
-  "ix · hush": [[1, -4], [6, -3.5], [8.9, -.5]],
+  "ix · hush": EDIT ? [[1, -4], [3, -3.5], [4.9, -.5]] : [[1, -4], [6, -3.5], [8.9, -.5]],
   "x · gunrun": [[1, 1], [16.9, 1]],
-  "xi · home": [[1, .5], [2.9, -1], [4.9, -2.5]],
+  "xi · home": [[1, .5], [2.9, -1.5], [3.9, -2.5]],
 };
 const DEPTH = Number(process.env.GUNDRUM_DYN ?? (RELEASE ? 1 : .45));
 movements.forEach((m, k) => ((RELEASE ? DYNAMICS_RELEASE[m.title] : DYNAMICS[k]) ?? [[1, 0]]).forEach(([bar, db]) => { dynSteps.push(m.start + (bar - 1) * m.per); dynDb.push(db * DEPTH); }));
@@ -2174,7 +2219,10 @@ place("bite", biteBus, { pan: .1, dist: 1.2, wet: .14, far: .08 });
 place("drink", drinkBus, { pan: 0, dist: 1.2, wet: .15, far: .08 });
 place("sheep", sheepBus, { pan: 0, dist: 4, wet: .25, far: .3 });
 // (the release's stamp at the back of the room, more room than voice)
-place("stamp", stampBus, RELEASE ? { pan: 0, dist: 7, wet: .35, far: .5 } : { pan: 0, dist: 2.2, wet: .45, far: .1 });
+// (@jeffrey 2026-12-09, after v3: "can we add aesthetic dot computer audio stamp": at −19, 7 m back and dark from
+// 2 kHz it sat about 15 dB under the mix and was not heard; now −14, 4.5 m back, dark from 3.2 kHz, so its words
+// come through, still behind the head and in the room)
+place("stamp", stampBus, RELEASE ? { pan: 0, dist: 4.5, wet: .35, far: .35 } : { pan: 0, dist: 2.2, wet: .45, far: .1 });
 place("cuckoo", cuckooBus, { pan: 0, dist: 5, wet: .3, far: .25 });
 place("rock", rockBus, { pan: 0, dist: 0, wet: .1, far: .04 });
 place("spring", springBus, { pan: 0, dist: 2.5, wet: .3, far: .15 });
@@ -2197,7 +2245,10 @@ place("gong", gongBus, { pan: -.15, dist: 7, far: .5 });
 const cathSendL = new Float32Array(N), cathSendR = new Float32Array(N), cathAmount = new Float32Array(N);
 {
   // (the release by kind: the walk in a little drier than the 11-28 intro, so each new part is heard plainly)
-  const where = RELEASE ? movements.map((m) => ({ intro: .6, break: 1, outro: .8 })[m.kind] ?? .34) : [.75, .34, 1, .34, .34, 1, .34], last = movements.at(-1), close = (last.start + last.bars * BAR - BAR) * STEP;
+  // (@jeffrey 2026-12-09, on the edit: "make it a little more ambient": the release sends half again as much
+  // of the grooves and drops to the cathedral, .5 not .34, the walk in .75 not .6, the walk home all of it,
+  // and the church itself is 1.4 dB louder)
+  const where = RELEASE ? movements.map((m) => ({ intro: .75, break: 1, outro: 1 })[m.kind] ?? .5) : [.75, .34, 1, .34, .34, 1, .34], last = movements.at(-1), close = (last.start + last.bars * BAR - BAR) * STEP;
   for (let i = 0, k = 0; i < N; i++) {
     const t = i / SR, step = t / STEP;
     while (k < movements.length - 1 && movements[k + 1].start <= step) k++;
@@ -2214,7 +2265,7 @@ const cathSendL = new Float32Array(N), cathSendR = new Float32Array(N), cathAmou
   for (const ch of [cathSendL, cathSendR]) { const dry = ch.slice(); for (const [d, g] of taps) for (let i = d; i < N; i++) ch[i] += g * dry[i - d]; }
 }
 const cathedral = hall(cathSendL, cathSendR, { rt60: 8.5, damp: 2200, size: 1.75 });
-{ const duck = kickDuck(.5, .14); for (let i = 0; i < N; i++) { cathedral.L[i] *= .85 * duck[i]; cathedral.R[i] *= .85 * duck[i]; } }
+{ const duck = kickDuck(.5, .14), cg = RELEASE ? 1 : .85; for (let i = 0; i < N; i++) { cathedral.L[i] *= cg * duck[i]; cathedral.R[i] *= cg * duck[i]; } }
 const space = hall(hallL, hallR, { rt60: 3.6, damp: 4800, size: 1.15 });
 const boomHall = hall(boomSendL, boomSendR, { rt60: 5.5, damp: 3200, size: 1.35 });
 placed.boom = events.filter((e) => e.voice === "boom").map((e) => ({ at: +e.time.toFixed(2), ...e.boom }));
@@ -2261,7 +2312,7 @@ if (!RELEASE) {
     const gg = gains[j] * (1 - f) + (gains[j + 1] ?? gains[j]) * f; L[i] *= gg; R[i] *= gg;
     if (STEMS) for (const st of Object.values(STEMS)) { st.L[i] *= gg; st.R[i] *= gg; } }
 }
-if (STEMS) { writeStems(resolve(OUT, RELEASE ? "stems-gunrunmicro-release" : "stems-gunrunmicro"), STEMS); for (const k of Object.keys(STEMS)) delete STEMS[k]; }
+if (STEMS) { writeStems(resolve(OUT, EDIT ? "stems-gunrunmicro-edit" : RELEASE ? "stems-gunrunmicro-release" : "stems-gunrunmicro"), STEMS); for (const k of Object.keys(STEMS)) delete STEMS[k]; }
 // stems for pop/bin/spatial-master.mjs: 32-bit float stereo, one file a group
 function writeStems(dir, stems) {
   mkdirSync(dir, { recursive: true });
@@ -2305,7 +2356,7 @@ function limit(makeup) {
 
 // ── write, measure, and trim the make-up gain toward −10 LUFS ─────────
 mkdirSync(OUT, { recursive: true });
-const base = resolve(OUT, RELEASE ? "gunrunmicro-release" : "gunrunmicro"), WAV = base + ".wav", MP3 = base + ".mp3";
+const base = resolve(OUT, EDIT ? "gunrunmicro-edit" : RELEASE ? "gunrunmicro-release" : "gunrunmicro"), WAV = base + ".wav", MP3 = base + ".mp3";
 function writeWav() {
   const wav = Buffer.alloc(44 + N * 6);
   wav.write("RIFF", 0); wav.writeUInt32LE(36 + N * 6, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
@@ -2385,7 +2436,7 @@ function timing() {
 }
 const boxes = VERSE;
 const report = {
-  title: RELEASE ? "gunrunmicro (release)" : "gunrunmicro", bpm: BPM, key: "C major", seconds: +(N / SR).toFixed(2),
+  title: EDIT ? "gunrunmicro (edit)" : RELEASE ? "gunrunmicro (release)" : "gunrunmicro", bpm: BPM, key: "C major", seconds: +(N / SR).toFixed(2),
   progressions: Object.fromEntries(Object.entries(PROG).map(([k, p]) => [k, p.map((c) => c.say).join(" · ")])), bell: BELL_STROKES,
   movements: movements.map((m) => ({
     title: m.title, bars: m.bars, metre: "12/8", from: +(m.start * STEP).toFixed(1), seconds: +(m.bars * m.per * STEP).toFixed(1),
