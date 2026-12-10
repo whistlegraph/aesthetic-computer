@@ -619,7 +619,24 @@ let ogLoadQueue = new Set(); // Track which URLs are being loaded
 let globalOgPreviewCache = null;
 
 const LINK_PREVIEW_WIDTH = 120;
-const LINK_PREVIEW_HEIGHT = 68;
+let preferredLinkPreviewWidth = LINK_PREVIEW_WIDTH;
+
+function linkPreviewSize(screen) {
+  const width = Math.max(1, Math.min(preferredLinkPreviewWidth, screen.width - 12));
+  const height = Math.round(width * 9 / 16);
+  return { width, height, youtubeBand: height + 6, ogBand: height + 16 };
+}
+
+function ogPreviewBand(urls, screen) {
+  let favicon = false;
+  for (const url of urls) {
+    const cached = ogPreviewCache.get(url) || globalOgPreviewCache?.get(url);
+    if (!cached || cached.failed) continue;
+    if (cached.imageData) return linkPreviewSize(screen).ogBand;
+    favicon ||= Boolean(cached.faviconData);
+  }
+  return favicon ? 48 : 0;
+}
 
 if (typeof globalThis !== "undefined") {
   if (!globalThis.__acOgPreviewCache) {
@@ -1406,6 +1423,9 @@ function paint(
   // Per-piece top chrome height (laklok shrinks it). Reset every frame so the
   // override never leaks to other chat pieces in the same session.
   topMargin = options?.topMargin ?? 42;
+  const nextPreviewWidth = options?.linkPreviewWidth ?? LINK_PREVIEW_WIDTH;
+  if (preferredLinkPreviewWidth !== nextPreviewWidth) messagesNeedLayout = true;
+  preferredLinkPreviewWidth = nextPreviewWidth;
 
   // Pick radio station per chat (default "bj"/KPBJ; laer-klokken sets "r8dio")
   inputHidden = options?.hideInput === true;
@@ -2275,8 +2295,7 @@ function paint(
     // YouTube previews appear after painting previews (if any)
     const paintingOffset = message.layout.paintingCodes ? 74 : 0;
     const previewY = message.layout.y + message.layout.height + 4 + paintingOffset;
-    const previewHeight = 68; // Actual thumbnail size
-    const previewTotalHeight = 74; // Total reserved space
+    const { width: previewW, height: previewH, youtubeBand: previewTotalHeight } = linkPreviewSize(screen);
     
     // Only process if visible
     if (previewY + previewTotalHeight < effectiveTopMargin) continue;
@@ -2302,8 +2321,6 @@ function paint(
         const { thumbnail } = cached;
         
         // YouTube is 16:9 - use standard preview size
-        const previewW = LINK_PREVIEW_WIDTH;
-        const previewH = LINK_PREVIEW_HEIGHT;
         
         const imgWidth = thumbnail.width || thumbnail.w || 320;
         const imgHeight = thumbnail.height || thumbnail.h || 180;
@@ -2316,7 +2333,8 @@ function paint(
         const visibleHeight = visibleBottom - visibleTop;
         
         if (visibleHeight > 0 && imgWidth > 0 && imgHeight > 0) {
-          if (!Object.hasOwn(cached, "previewPainting")) {
+          if (cached.previewWidth !== previewW) {
+            cached.previewWidth = previewW;
             cached.previewPainting = buildScaledPreview(
               thumbnail,
               previewW,
@@ -2349,8 +2367,8 @@ function paint(
         previewX += previewW + 4;
       } else {
         // Loading indicator for YouTube (same 16:9 size)
-        const loadingW = 120;
-        const loadingH = 68;
+        const loadingW = previewW;
+        const loadingH = previewH;
         const pulse = (Math.sin(help.repeat * 0.1) + 1) / 2;
         const bgAlpha = Math.floor(60 + pulse * 30);
         
@@ -2376,10 +2394,10 @@ function paint(
     
     // OG previews appear after painting and YouTube previews
     const paintingOffset = message.layout.paintingCodes ? 74 : 0;
-    const youtubeOffset = message.layout.youtubeVideoIds ? 74 : 0;
+    const youtubeOffset = message.layout.youtubeVideoIds ? linkPreviewSize(screen).youtubeBand : 0;
     const previewY = message.layout.y + message.layout.height + 4 + paintingOffset + youtubeOffset;
-    const previewHeight = 68; // Actual preview size
-    const previewTotalHeight = 84; // Total reserved space (includes 10px caption)
+    const { width, height } = linkPreviewSize(screen);
+    const previewTotalHeight = message.layout.ogBand;
     
     // Only process if visible
     if (previewY + previewTotalHeight < effectiveTopMargin) continue;
@@ -2425,8 +2443,8 @@ function paint(
           const isFavicon = !imageData && faviconData;
           
           // OG previews use standard preview size, favicons are smaller
-          const previewW = isFavicon ? 32 : LINK_PREVIEW_WIDTH;
-          const previewH = isFavicon ? 32 : LINK_PREVIEW_HEIGHT;
+          const previewW = isFavicon ? 32 : width;
+          const previewH = isFavicon ? 32 : height;
         
           const imgWidth = displayImage.width || displayImage.w || (isFavicon ? 32 : 320);
           const imgHeight = displayImage.height || displayImage.h || (isFavicon ? 32 : 180);
@@ -2450,7 +2468,8 @@ function paint(
               paste(displayImage, floor(previewX + (previewW - imgWidth * fit) / 2),
                 floor(previewY + (previewH - imgHeight * fit) / 2), fit);
             } else {
-              if (!Object.hasOwn(cached, "previewPainting")) {
+              if (cached.previewWidth !== previewW) {
+                cached.previewWidth = previewW;
                 cached.previewPainting = buildScaledPreview(
                   displayImage,
                   previewW,
@@ -4122,8 +4141,7 @@ function act(
             const paintingOffset = message.layout.paintingCodes ? 74 : 0;
             const previewY = message.layout.y + message.layout.height + 4 + paintingOffset;
             let previewX = message.layout.x;
-            const previewW = 120;
-            const previewH = 68;
+            const { width: previewW, height: previewH } = linkPreviewSize(api.screen);
             
             message.layout.hoveredYoutube = null;
             
@@ -4142,7 +4160,7 @@ function act(
                 }
                 previewX += previewW + 4;
               } else {
-                previewX += 120 + 4;
+                previewX += previewW + 4;
               }
             }
           }
@@ -4150,18 +4168,19 @@ function act(
           // 🔗 Check for hover on OG link previews
           if (message.layout.ogUrls) {
             const paintingOffset = message.layout.paintingCodes ? 74 : 0;
-            const youtubeOffset = message.layout.youtubeVideoIds ? 74 : 0;
+            const youtubeOffset = message.layout.youtubeVideoIds ? linkPreviewSize(api.screen).youtubeBand : 0;
             const previewY = message.layout.y + message.layout.height + 4 + paintingOffset + youtubeOffset;
             let previewX = message.layout.x;
-            const previewW = 120;
-            const previewH = 68;
+            const { width, height } = linkPreviewSize(api.screen);
             
             message.layout.hoveredOgUrl = null;
             
             for (let urlIdx = 0; urlIdx < message.layout.ogUrls.length; urlIdx++) {
               const url = message.layout.ogUrls[urlIdx];
               const cached = ogPreviewCache.get(url);
-              if (cached && cached.imageData && !cached.failed) {
+              if (cached && (cached.imageData || cached.faviconData) && !cached.failed) {
+                const previewW = cached.imageData ? width : 32;
+                const previewH = cached.imageData ? height : 32;
                 if (
                   e.x >= previewX &&
                   e.x < previewX + previewW &&
@@ -4535,8 +4554,7 @@ function act(
             const paintingOffset = message.layout.paintingCodes ? 74 : 0;
             const previewY = message.layout.y + message.layout.height + 4 + paintingOffset;
             let previewX = message.layout.x;
-            const previewW = 120;
-            const previewH = 68;
+            const { width: previewW, height: previewH } = linkPreviewSize(api.screen);
             
             for (const videoId of message.layout.youtubeVideoIds) {
               const cached = youtubePreviewCache.get(videoId);
@@ -4555,7 +4573,7 @@ function act(
                 }
                 previewX += previewW + 4;
               } else {
-                previewX += 120 + 4;
+                previewX += previewW + 4;
               }
             }
           }
@@ -4563,15 +4581,16 @@ function act(
           // 🔗 Check if click was on an OG link preview
           if (message.layout.ogUrls && !clickedInteractiveElement) {
             const paintingOffset = message.layout.paintingCodes ? 74 : 0;
-            const youtubeOffset = message.layout.youtubeVideoIds ? 74 : 0;
+            const youtubeOffset = message.layout.youtubeVideoIds ? linkPreviewSize(api.screen).youtubeBand : 0;
             const previewY = message.layout.y + message.layout.height + 4 + paintingOffset + youtubeOffset;
             let previewX = message.layout.x;
-            const previewW = 120;
-            const previewH = 68;
+            const { width, height } = linkPreviewSize(api.screen);
             
             for (const url of message.layout.ogUrls) {
               const cached = ogPreviewCache.get(url);
-              if (cached && cached.imageData && !cached.failed) {
+              if (cached && (cached.imageData || cached.faviconData) && !cached.failed) {
+                const previewW = cached.imageData ? width : 32;
+                const previewH = cached.imageData ? height : 32;
                 if (
                   e.x >= previewX &&
                   e.x < previewX + previewW &&
@@ -4826,8 +4845,7 @@ function act(
             const paintingOffset = message.layout.paintingCodes ? 74 : 0;
             const previewY = message.layout.y + message.layout.height + 4 + paintingOffset;
             let previewX = message.layout.x;
-            const previewW = 120;
-            const previewH = 68;
+            const { width: previewW, height: previewH } = linkPreviewSize(api.screen);
             
             message.layout.hoveredYoutube = null;
             
@@ -4847,7 +4865,7 @@ function act(
                 }
                 previewX += previewW + 4;
               } else {
-                previewX += 120 + 4;
+                previewX += previewW + 4;
               }
             }
           }
@@ -4855,18 +4873,19 @@ function act(
           // 🔗 Check for hover on OG link previews
           if (message.layout.ogUrls) {
             const paintingOffset = message.layout.paintingCodes ? 74 : 0;
-            const youtubeOffset = message.layout.youtubeVideoIds ? 74 : 0;
+            const youtubeOffset = message.layout.youtubeVideoIds ? linkPreviewSize(api.screen).youtubeBand : 0;
             const previewY = message.layout.y + message.layout.height + 4 + paintingOffset + youtubeOffset;
             let previewX = message.layout.x;
-            const previewW = 120;
-            const previewH = 68;
+            const { width, height } = linkPreviewSize(api.screen);
             
             message.layout.hoveredOgUrl = null;
             
             for (let urlIdx = 0; urlIdx < message.layout.ogUrls.length; urlIdx++) {
               const url = message.layout.ogUrls[urlIdx];
               const cached = ogPreviewCache.get(url);
-              if (cached && cached.imageData && !cached.failed) {
+              if (cached && (cached.imageData || cached.faviconData) && !cached.failed) {
+                const previewW = cached.imageData ? width : 32;
+                const previewH = cached.imageData ? height : 32;
                 if (
                   e.x >= previewX &&
                   e.x < previewX + previewW &&
@@ -6013,26 +6032,14 @@ function computeMessagesHeight({ text, screen, typeface }, chat, defaultTypeface
       height += previewHeight;
     }
 
-    // 📺 Add space for YouTube previews (if any)
+    const { youtubeBand } = linkPreviewSize(screen);
     const youtubeElements = message._parsedElements.filter(el => el.type === "youtube");
-    if (youtubeElements.length > 0) {
-      // 4px gap above + 64px image + 4px padding + 2px gap below = 74px
-      const previewHeight = 74;
-      height += previewHeight;
-    }
+    if (youtubeElements.length > 0) height += youtubeBand;
 
-    // 🔗 Add space for OG link previews (non-YouTube URLs with images)
-    const urlElements = message._parsedElements.filter(el => el.type === "url" && !el.sensitive);
-    // Only add space for URLs that have loaded OG data with images
-    const urlsWithPreviews = urlElements.filter(el => {
-      const cached = ogPreviewCache.get(el.text) || (globalOgPreviewCache && globalOgPreviewCache.get(el.text));
-      return cached && cached.imageData && !cached.failed;
-    });
-    if (urlsWithPreviews.length > 0) {
-      // 4px gap above + 64px image + 4px padding + 2px gap below = 74px
-      const previewHeight = 74;
-      height += previewHeight;
-    }
+    const urls = message._parsedElements
+      .filter(el => el.type === "url" && !el.sensitive)
+      .map(el => el.text);
+    height += ogPreviewBand(urls, screen);
 
     // 🧬 Add space for live KidLisp previews
     if (kidlispPreviewCodes(message._parsedElements).length > 0) height += KIDLISP_PREVIEW_BAND;
@@ -6089,12 +6096,6 @@ function computeMessagesLayout({ screen, text, typeface }, chat, defaultTypeface
     // 🔗 OG preview URLs (non-YouTube, non-sensitive URLs)
     const urlElements = parsedElements.filter(el => el.type === "url" && !el.sensitive);
     const ogUrls = urlElements.map(el => el.text);
-    // Check which URLs have loaded OG data with images OR favicon fallbacks
-    const ogUrlsWithPreviews = ogUrls.filter(url => {
-      const cached = ogPreviewCache.get(url) || (globalOgPreviewCache && globalOgPreviewCache.get(url));
-      return cached && (cached.imageData || cached.faviconData) && !cached.failed;
-    });
-    
     // 🎨 Move up for painting previews FIRST (before positioning this message)
     if (paintingCodes.length > 0) {
       // 4px gap above + 64px image + 4px padding + 2px gap below = 74px
@@ -6102,24 +6103,15 @@ function computeMessagesLayout({ screen, text, typeface }, chat, defaultTypeface
       y -= previewHeight;
     }
     
-    // 📺 Move up for YouTube previews
-    if (youtubeVideoIds.length > 0) {
-      const previewHeight = 74;
-      y -= previewHeight;
-    }
-    
-    // 🔗 Move up for OG link previews (including favicon fallbacks)
-    // Include extra space for title caption (10px)
-    if (ogUrlsWithPreviews.length > 0) {
-      const previewHeight = 84; // 74px + 10px for caption
-      y -= previewHeight;
-    }
+    const { youtubeBand } = linkPreviewSize(screen);
+    const youtubeSpace = youtubeVideoIds.length > 0 ? youtubeBand : 0;
+    const ogSpace = ogPreviewBand(ogUrls, screen);
+    y -= youtubeSpace + ogSpace;
 
     // 🧬 Move up for live KidLisp previews — the last band, under the others
     const kidlispCodes = kidlispPreviewCodes(parsedElements);
     if (kidlispCodes.length > 0) y -= KIDLISP_PREVIEW_BAND;
-    const kidlispOffset = (paintingCodes.length > 0 ? 74 : 0) + (youtubeVideoIds.length > 0 ? 74 : 0) +
-      (ogUrlsWithPreviews.length > 0 ? 84 : 0);
+    const kidlispOffset = (paintingCodes.length > 0 ? 74 : 0) + youtubeSpace + ogSpace;
 
     y -= msgRowHeight * (msg.tb.lines.length - 1) + lineGap;
     if (y > screen.height - bottomMargin) {
@@ -6205,6 +6197,7 @@ function computeMessagesLayout({ screen, text, typeface }, chat, defaultTypeface
       paintingCodes: paintingCodes.length > 0 ? paintingCodes : undefined, // Store painting codes
       paintingPreviews: paintingCodes.length > 0 ? [] : undefined, // Will store loaded previews
       youtubeVideoIds: youtubeVideoIds.length > 0 ? youtubeVideoIds : undefined, // 📺 Store YouTube video IDs
+      ogBand: ogSpace,
       ogUrls: ogUrls.length > 0 ? ogUrls : undefined, // 🔗 Store OG preview URLs
       kidlispCodes: kidlispCodes.length > 0 ? kidlispCodes : undefined, // 🧬 Live KidLisp previews
       kidlispOffset, // where their band starts, under the other previews

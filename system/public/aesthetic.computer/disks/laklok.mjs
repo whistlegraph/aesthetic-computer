@@ -337,6 +337,7 @@ function paint($) {
     hideInput: lakTV, // 📺 broadcast face drops the login/message footer
     // 🏷️ One short band: the badge, then who was here on the same row.
     topMargin: LAK_HEADER_H,
+    linkPreviewWidth: 240,
     presenceTop: LAK_SIGN_TOP,
     presenceLeft: header.usersLeft,
     presenceRightInset: $.screen.width - header.laneRight,
