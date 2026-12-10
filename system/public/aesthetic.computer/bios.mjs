@@ -2215,14 +2215,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const REFRAME_DELAY = 0; // Instant reframe (was 80ms)
   let curReframeDelay = REFRAME_DELAY;
   let lastGap = undefined;
-  // Use URL parameter, or acPACK_DENSITY (for bundles), else the default:
-  // 2 on phones and tablets, 1.5 on a desktop browser and the Mac app (2
-  // reads too large there; 1.5 since 2026-12-04, @jeffrey: "the default dpi
-  // should be what it's set at now"), 1 in the Electron app. A touch "Mac" is an iPad.
+  // Desktop browsers share Electron's starting pixel size. Touch iPads
+  // can advertise a Macintosh user agent and keep the handheld density.
   const ipadAsMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
-  const defaultDensity = window.acElectron
-    ? 1
-    : Platform.Desktop && !ipadAsMac ? 1.5 : 2;
+  const defaultDensity = window.acElectron || (Platform.Desktop && !ipadAsMac) ? 1 : 2;
   let density = resolution.density !== undefined
     ? resolution.density
     : (window.acPACK_DENSITY !== undefined
