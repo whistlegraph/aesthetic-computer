@@ -138,6 +138,11 @@ ${fn('glassNoise', [['p', v2]], one)} {
   ${l2} i = floor(p); ${l2} t = fract(p); ${l2} s = t * t * (3. - 2. * t);
   return mix(mix(glassHash(i), glassHash(i + ${v2}(1., 0.)), s.x), mix(glassHash(i + ${v2}(0., 1.)), glassHash(i + ${v2}(1., 1.)), s.x), s.y);
 }
+// 🕳️ A hole where a pane of the hall of mirrors was (mirrors.mjs): the second drawing, drawn from the eye itself, read at the pixel's own place, so the world is seen straight through it.
+${fn('holePixel', [['place', v3], ['scale', v2], ['shift', v2], ['crop', wgsl ? 'vec4f' : 'vec4']], v3)} {
+  ${l2} p = (place.xy / max(.001, place.z) * scale + shift - crop.xy) / crop.zw;
+  return ${read('p')};
+}
 ${fn('glassPixel', [['uv', v2], ['place', v3], ['dx', v3], ['dy', v3], ['uvx', v2], ['uvy', v2], ['scale', v2], ['shift', v2], ['lamp', v3], ['sky', wgsl ? 'vec4f' : 'vec4'], ['crop', wgsl ? 'vec4f' : 'vec4']], v3)} {
   ${l3} ray = normalize(place);
   ${m3} face = normalize(cross(dx, dy));

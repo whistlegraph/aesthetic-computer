@@ -1,6 +1,16 @@
 // A virtual eye below the court sees real geometry, including things outside
 // the player's view. Its left-handed basis preserves the mirror reversal.
 export function mirrorCamera(target, source, floor = 0) { mirrorAbout(target, source, [0, 1, 0], floor); }
+// 🕳️ The eye itself, as the card's second drawing (the world straight through a hole: mirrors.mjs, view.mjs).
+export function sameCamera(target, source) {
+  target.eye = { ...source.eye };
+  for (const axis of ['forward', 'right', 'up']) target[axis] = [...source[axis]];
+  const wide = source.card ? source.stretch || 1 : 1;
+  target.sx = source.sx * wide; target.sy = source.sy * wide;
+  target.shiftX = source.shiftX || 0; target.shiftY = source.shiftY || 0;
+  target.card = true; target.stretch = 1; target.halvings = 0; target.lens = 0;
+  target.frame();
+}
 // 🪞 The same through any plane, n · p = offset in the room's metres (n of
 // length one): the glass stands up (glass.mjs).
 export function mirrorAbout(target, source, n, offset) {

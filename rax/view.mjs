@@ -9,7 +9,7 @@ import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
-import { mirrorCamera } from './marble-mirror.mjs';
+import { mirrorCamera, sameCamera } from './marble-mirror.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
@@ -33,7 +33,7 @@ import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
-import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
+import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS, GLASS_SURFACE, HOLE_SURFACE } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
@@ -390,7 +390,7 @@ import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
 import { DIVE_ROOM, paintDive } from './dive.mjs'; // 🤿 the cliff over deep water
-import { HALL, inHall, eyeInHall, hallHides, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
+import { HALL, PANES, inHall, eyeInHall, hallHides, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
@@ -1202,7 +1202,30 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let diveCliff = null; // 🤿
   // 🪞 The hall of mirrors (mirrors.mjs): its inside, its outside by which panes are broken, a broken pane's black wall, the cells of the unfolded hall every thing in it is drawn again in while the eye is inside, and the glass falling.
   let hallHere = false, hallInside = null, hallOutside = null, hallOutsideKey = '', hallShards = [], hallShardsAt = 0, hallCopies = null, hallTwin = false;
-  const hallBroken = new Map(), hallCellsFor = new Map();
+  const hallBroken = new Map(), hallCellsFor = new Map(), hallHoles = new Map(), hallCuts = new WeakMap();
+  // 🕳️ The hall's second drawing, this frame: 'holes', the world from the eye itself, seen straight through the broken panes; 'shards', the hall from under its floor, seen in the glass lying on it; or none. (One picture a frame: the stage's glass has the same one, and is not drawn from in here.)
+  let hallPicture = null, hallHold = false;
+  // A broken pane's hole, in the hall's own metres: `live` reads the second drawing; `plain`, the hall's dim inside, for a frame without it.
+  const holeOf = (i) => {
+    if (hallHoles.has(i)) return hallHoles.get(i);
+    const q = PANES[i], at = q.at + q.inward * 0.004, live = [], plain = [];
+    const point = (along, y) => (q.axis === 'x' ? [at - HALL.x, y - HALL.y, along - HALL.z] : [along - HALL.x, y - HALL.y, at - HALL.z]);
+    const corners = [point(q.a0, q.y0), point(q.a1, q.y0), point(q.a1, q.y1), point(q.a0, q.y1)], skin = [];
+    for (const [k0, k1, k2] of [[0, 1, 2], [0, 2, 3]]) for (const out of [live, plain]) for (const k of [k0, k1, k2]) out.push(...corners[k], ...(out === live ? [1, 1, 1] : [0.54, 0.53, 0.5]));
+    for (let t = 0; t < 2; t++) skin.push(HOLE_SURFACE, 0, 0, 1, 0, 1, 1);
+    const made = { live: new Float32Array(live), plain: new Float32Array(plain) };
+    setSkin(made.live, new Float32Array(skin));
+    hallHoles.set(i, made);
+    return made;
+  };
+  // What of a thing is over the hall's floor: all the glass on the floor can show (platform-material.mjs aboveDeck), its cut kept while it stands as it did.
+  const overHallFloor = (made, y, pitch, scale, roll) => {
+    const kept = hallCuts.get(made);
+    if (kept && kept.y === y && kept.pitch === pitch && kept.scale === scale && kept.roll === roll) return kept.out;
+    const out = aboveDeck(made, HALL.y + 0.003, y, pitch, scale, roll);
+    if (out !== made) hallCuts.set(made, { y, pitch, scale, roll, out });
+    return out;
+  };
   // (Its models are made about the hall's middle and drawn there, so that the mirrors' wrapper round draw sees them as in the hall.)
   const hallLocal = (paint) => (b) => { const at = (p) => [p[0] - HALL.x, p[1] - HALL.y, p[2] - HALL.z];
     paint({ ...b, box: (x, y, z, ...rest) => b.box(x - HALL.x, y - HALL.y, z - HALL.z, ...rest), quad: (p, q, r, t, ...rest) => b.quad(at(p), at(q), at(r), at(t), ...rest), tri: (p, q, r, ...rest) => b.tri(at(p), at(q), at(r), ...rest) }); };
@@ -3468,11 +3491,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 From inside the hall of mirrors: nothing outside its walls is seen (only the sky over it), and each thing in it is seen again in every cell of the unfolded hall (mirrors.mjs hallCells).
     if (hallCopies) {
       const inside = inHall(x, z, 0.3);
-      if (!inside && y < HALL.y + HALL.tall + 6) return;
+      if (!inside && y < HALL.y + HALL.tall + 6) { if (hallPicture === 'holes') mirrorView.draw(made, x, y, z, yaw, pitch, scale, roll); return; } // (🕳️ outside: seen only through a hole)
       if (inside && ballOf(made).r * Math.abs(scale) < 6.6) {
         const resident = projector.resident; projector.resident = null; // (the card's resident shapes are drawn as they stand, never through a mirror)
         for (const c of hallCopies) { projector.reflect = c; projector.dim = c.dim; projector.draw(made, x, y, z, yaw, pitch, scale, roll); }
         projector.reflect = null; projector.dim = 1; projector.resident = resident;
+        // ✨ (In the glass on the floor: the hall from under it, and its first two bounces.)
+        if (hallPicture === 'shards' && !hallHold) {
+          const kept = overHallFloor(made, y, pitch, scale, roll);
+          if (kept) {
+            mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll);
+            for (const c of hallCopies) if (c.n <= 1) { mirrorView.reflect = c; mirrorView.dim = c.dim; mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); }
+            mirrorView.reflect = null; mirrorView.dim = 1;
+          }
+        }
       }
     }
     if (hallTwin) return; // (the eye's own body, whole, is seen only in the mirrors)
@@ -4913,7 +4945,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 The glass by the mat (glass.mjs): while it is in sight the world is drawn a second time, from here on (its sky first), from the eye reflected through it, and the glass reads that drawing (2026-12-09).
     const glassHere = roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && half === STAGE_HALF && !realPlace && !basement && !ledges && !(tower?.here?.number > 0) && !park?.neighbours;
     glassSide = eye.z >= GLASS.z ? 1 : -1;
-    glassDrawing = glassHere && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
+    glassDrawing = glassHere && !hallCopies && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(eye.z - GLASS.z) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
       !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, 0, 0, 1, 0);
     if (glassDrawing) {
@@ -4927,6 +4959,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       glassCamera(mirrorView, projector, glassFrame);
       if (roomSky) mirrorView.replaySky(roomSky);
     }
+    // 🕳️ The hall of mirrors' second drawing (above): through the holes when one is in sight, else in the glass on the floor, and that first when the eye looks down at it.
+    hallPicture = null;
+    if (hallCopies && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxHallPicture !== false) {
+      const lying = hallShards.some((s) => s.still), holes = (hallGlass || []).some((i) => PANES[i] && !projector.unseen(holeOf(i).plain, HALL.x, HALL.y, HALL.z, 0, 0, 1, 0));
+      hallPicture = lying && (projector.forward[1] < -0.35 || !holes) ? 'shards' : holes ? 'holes' : hallShards.length ? 'shards' : null;
+      if (hallPicture) {
+        if (!mirrorSurface) {
+          mirrorSurface = host.replayTarget({ mirror: true });
+          mirrorView = new Projector(mirrorSurface.scene);
+          mirrorView.textures = key => textures.resolve(key);
+        }
+        mirrorSurface.scene.beginFrame();
+        glassFrame = GLASS_FULL;
+        if (hallPicture === 'shards') mirrorCamera(mirrorView, projector, HALL.y); else sameCamera(mirrorView, projector);
+        if (roomSky) mirrorView.replaySky(roomSky);
+      }
+    }
     if (cloudStage && today && orbit < 1 && !xr?.mixed) {
       const bed = cloudBed(eye,weather,windSeconds,today,skyStep);
       const fine = projector.fine;
@@ -4935,7 +4984,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.fine = 1;
       projector.draw(bed.mesh,bed.x,0,bed.z);
       projector.fine = fine;
-      if (glassDrawing) mirrorView.draw(bed.mesh, bed.x, 0, bed.z); // 🪞 (the clouds in the glass too)
+      if (glassDrawing || hallPicture) mirrorView.draw(bed.mesh, bed.x, 0, bed.z); // 🪞 (the clouds in the glass too, and in the hall of mirrors' picture)
       if (!xr) {
         const light = clamp((today.sun.y+.15)/.65,0,1);
         cloudWisps(eye,bed,windSeconds,(x,y,z,size,roll,alpha)=>{
@@ -5111,7 +5160,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const broken = (hallGlass || []).slice().sort((a, b) => a - b);
         if (hallCopies) {
           draw(hallInside ||= model(hallLocal(paintHallInside)), HALL.x, HALL.y, HALL.z);
-          for (const i of broken) { if (!hallBroken.has(i)) hallBroken.set(i, model(hallLocal((b) => paintBroken(b, i)))); draw(hallBroken.get(i), HALL.x, HALL.y, HALL.z); }
+          for (const i of broken) {
+            if (!hallBroken.has(i)) hallBroken.set(i, model(hallLocal((b) => paintBroken(b, i))));
+            draw(hallBroken.get(i), HALL.x, HALL.y, HALL.z);
+            draw(hallPicture === 'holes' ? holeOf(i).live : holeOf(i).plain, HALL.x, HALL.y, HALL.z); // 🕳️ (the world behind it, or the hall's dim inside when there is no picture of it)
+          }
         } else {
           const key = broken.join(',');
           if (!hallOutside || key !== hallOutsideKey) { hallOutside = model(hallLocal((b) => paintHallOutside(b, broken))); hallOutsideKey = key; }
@@ -5120,7 +5173,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // ✨ The glass falling, as one mesh, each shard lit as the small mirror it is.
         const dt = Math.min(0.05, Math.max(0, (now - hallShardsAt) / 1000)); hallShardsAt = now;
         stepShards(hallShards, dt);
-        if (hallShards.length) { const mesh = shardMesh(hallShards, { eye, horizon: sky, zenith: rgb(today?.zenith ?? PALETTES[paletteName].sky), sun: sunNow }); for (let k = 0; k < mesh.length; k += 6) { mesh[k] -= HALL.x; mesh[k + 1] -= HALL.y; mesh[k + 2] -= HALL.z; } draw(mesh, HALL.x, HALL.y, HALL.z, 0, 0, 1, 0, false); }
+        if (hallShards.length) { const mesh = shardMesh(hallShards, { eye, horizon: sky, zenith: rgb(today?.zenith ?? PALETTES[paletteName].sky), sun: sunNow }); for (let k = 0; k < mesh.length; k += 6) { mesh[k] -= HALL.x; mesh[k + 1] -= HALL.y; mesh[k + 2] -= HALL.z; }
+          // (With the floor's picture drawn, each shard is glass that reads it: the hall and you in it, from under; else its colours, the sky's and the floor's. Its u, v, the glass shader's metres across a pane, lie well inside one, clear of the pane's edge: glass.mjs.)
+          if (hallPicture === 'shards') { const skin = new Float32Array(hallShards.length * SKIN_FLOATS); for (let t = 0; t < hallShards.length; t++) { const u = 0.6 + (t % 7) * 0.4, v = 0.6 + (t % 11) * 0.35; skin.set([GLASS_SURFACE, u, v, u + .12, v, u, v + .12], t * SKIN_FLOATS); } setSkin(mesh, skin); }
+          hallHold = true; try { draw(mesh, HALL.x, HALL.y, HALL.z, 0, 0, 1, 0, false); } finally { hallHold = false; } }
       }
       // 🪞 The glass itself, out of its own drawing: its rim; and its faces, as glass where it has that drawing this frame, silvered grey where not.
       if (glassHere) {
@@ -6765,6 +6821,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorAt = now;
       mirrorReady = true;
     }
+    if (hallPicture) { hallPicture = null; mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } }); glassShown = now; } // 🕳️ (the hall of mirrors' picture)
     if (glassDrawing) {
       glassDrawing = false;
       mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });

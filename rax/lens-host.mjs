@@ -20,7 +20,7 @@ import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
-import { GLASS_SURFACE } from './skin.mjs';
+import { GLASS_SURFACE, HOLE_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { Resident, RESIDENT_VERTEX } from './resident.mjs';
 import { cloudShader } from './smoke.mjs';
@@ -237,6 +237,7 @@ ${cloudShader(true)}
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(in.tex.w - (${GLASS_SURFACE}.)) < .5) { c = glassPixel(in.tex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, layer.scale, vec2f(layer.shiftX, layer.shiftY), layer.lamp, layer.sky, layer.glassCrop); }
+  if (abs(in.tex.w - (${HOLE_SURFACE}.)) < .5) { c = holePixel(eyePoint, layer.scale, vec2f(layer.shiftX, layer.shiftY), layer.glassCrop); } // 🕳️ (a broken pane of the hall of mirrors)
   // 🌫️ How near, in two bytes: the root in the green and the rest of it in the fourth. In one byte the far land came in steps, and the air drew them as stripes (2026-11-30).
   let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
   out.screen.g = floor(nv * 255.) / 255.;

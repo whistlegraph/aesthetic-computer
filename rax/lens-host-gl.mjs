@@ -25,7 +25,7 @@ import { ResidentGL, RESIDENT_VERTEX_GL } from './resident.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
-import { GLASS_SURFACE } from './skin.mjs';
+import { GLASS_SURFACE, HOLE_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { cloudShader } from './smoke.mjs';
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
@@ -227,6 +227,7 @@ void main() {
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);
+  if (abs(vTex.w - (${HOLE_SURFACE}.)) < .5) c = holePixel(eyePoint, scale, shift, glassCrop); // 🕳️ (a broken pane of the hall of mirrors)
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)

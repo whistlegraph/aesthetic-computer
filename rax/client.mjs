@@ -1331,7 +1331,8 @@ for (const type of ['pointerdown', 'pointermove']) {
     useControls(e.pointerType === 'mouse' ? 'mouse' : 'touch');
   });
 }
-const playVitals = (beat, inhale, bpm) => sfx.vitals(beat, inhale, bpm);
+// 💓 (Heard from the chest, so from a third-person camera, a drone or a death show it is further off and to a side: sfx.mjs heartHeard.)
+const playVitals = (beat, inhale, bpm) => sfx.vitals(beat, inhale, bpm, player ? { x: player.x, y: player.y - .55, z: player.z } : null);
 // 🪟 One window sounds (2026-12-05, @jeffrey: "resource sharing across multiple windows"): with four of the Mac app's open on one room, each ran the whole of the room's sound and the room was heard four times over. The windows of one origin share a lock (Web Locks); the one last focused takes it from whichever has it, and the rest are quiet with their sound's clock stopped. One that closes hands it to the next in line. (`?sound=all` or no Web Locks: every window sounds, as before.)
 let soundsHere = true, soundTurn = 0, soundQueued = null;
 function soundLost() {

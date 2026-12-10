@@ -81,7 +81,7 @@ test('a projector drawing through a cell draws the mirror image', () => {
   void tris;
 });
 
-test('a round through a pane breaks it and is spent; through the hole it ricochets; the glass heals', () => {
+test('a round through a pane breaks it and is spent; through the hole it flies on out; the glass heals', () => {
   const m = new Match();
   m.half = halfOf(STAGE); m.slab = true;
   m.setWalls(stageSolids());
@@ -95,10 +95,11 @@ test('a round through a pane breaks it and is spent; through the hole it ricoche
   assert.equal(q.axis, 'z'); assert.equal(q.at, H.z + HALL.long / 2); assert.ok(!q.door);
   assert.ok(!m.bullets.length && !events.some((e) => e.type === 'ricochet'), 'spent in the wall behind it: one round, one pane');
   assert.deepEqual(m.snapshot().glass, [glass.pane]);
-  // A second round at the same place: the glass is gone, so it ricochets off the wall.
+  // A second round at the same place: the glass is gone and nothing is behind it, so it flies on out of the hall.
   m.bullets.push({ x: H.x - 1.8, y: H.y + 1, z: H.z + 3, vx: 0, vy: 0, vz: 60, owner: 0, born: m.tick, safeUntil: 0, bounces: 0 });
   for (let t = 0; t < 8; t++) { m.tick++; m.stepBullets(); }
-  assert.ok(events.some((e) => e.type === 'ricochet'), 'off the bare wall');
+  assert.ok(!events.some((e) => e.type === 'ricochet') && events.filter((e) => e.type === 'glass').length === 1, 'no wall, no second pane');
+  assert.ok(!m.bullets.length || m.bullets.every((b) => b.z > H.z + HALL.long / 2 + HALL.back), 'out through the hole: ' + JSON.stringify(m.bullets.map((b) => b.z)));
   m.tick += HEAL * 60 + 1; m.stepBullets();
   assert.deepEqual(m.snapshot().glass, [], 'whole again');
 });

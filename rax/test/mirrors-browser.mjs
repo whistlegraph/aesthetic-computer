@@ -59,7 +59,7 @@ try {
   }
   console.log('GLASS', JSON.stringify([...(app.rooms.get(STAGE).match.glass?.keys() || [])]), 'SAFE', app.rooms.get(STAGE).match.gunSafeFor(0));
   for (let n = 6; n <= 9; n++) { await delay(220); await shot(`0${n}-glass`); }
-  await page.evaluate(() => window.rax.look({ yaw: 20, pitch: -35 })); await delay(1500); await shot('10-shards-down');
+  await page.evaluate(() => window.rax.look({ yaw: 20, pitch: -35 })); await delay(1500); await shot('10-shards-down'); await page.evaluate(() => window.rax.look({ yaw: 30, pitch: -85 })); await delay(1200); await shot('10b-at-my-feet');
   await page.evaluate(() => window.rax.look({ yaw: 0, pitch: 0 })); await delay(500); await shot('11-broken-panes');
   // Out of the door, and the hall from the bowl's side.
   for (let k = 0; k < 5; k++) { Object.assign(app.rooms.get(STAGE).match.seats.find(Boolean).player, { x: HALL.x, y: HALL.y + 1.7, z: HALL.z + HALL.long / 2 + 1.4, vx: 0, vy: 0, vz: 0 }); await delay(100); }

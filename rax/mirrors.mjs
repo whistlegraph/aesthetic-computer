@@ -76,7 +76,7 @@ export const PANES = Object.freeze(WALLS.flatMap((w, side) => {
 export const inHall = (x, z, pad = 0) => Math.abs(x - CX) <= X + pad && Math.abs(z - CZ) <= Z + pad;
 // Whether an eye at `p` is in the hall, under the top of its walls: from there it sees the mirrors and nothing past them.
 export const eyeInHall = (p) => !!p && inHall(p.x, p.z, -0.05) && p.y > CY && p.y < CY + HALL.tall - 0.05;
-// The pane a point on a wall's face lies on, by its index, or -1 (the door's are not counted: there is no wall behind them to meet).
+// The pane a point on a wall lies on, by its index, or -1 (the door's are not counted: nothing stops a round there). `slack`: how far from the glass's face, in or out (the whole wall's thickness for a round that meets it from outside).
 export function paneAt(p, slack = 0.1) {
   for (let i = 0; i < PANES.length; i++) {
     const q = PANES[i], along = q.axis === 'x' ? p.z : p.x;
@@ -118,7 +118,7 @@ export function hallCells(bounces = 3) {
 
 // 🎨 The hall as it is drawn (view.mjs), as dive's cliff is: `box(cx, cy, cz, w, h, d, sides, darker sides, top)`, `quad(a, b, c, d, color)`.
 const FLOOR = 0xd8d4cc, FLOOR_JOINT = 0xbdb8ae, STEEL = 0x6d737a, STEEL_DARK = 0x4a4f55, STEEL_LIT = 0x9aa1a8,
-  PLINTH = 0xf2f0ea, PLINTH_SIDE = 0xdcd9d1, BACKING = 0x15171a, GLASS_OUT = 0x5d7482, GLASS_OUT_DARK = 0x3f515c, GLASS_SKY = 0x9fb9c8;
+  PLINTH = 0xf2f0ea, PLINTH_SIDE = 0xdcd9d1, BACKING = 0x15171a, INSIDE_DIM = 0x8a8780, GLASS_OUT = 0x5d7482, GLASS_OUT_DARK = 0x3f515c, GLASS_SKY = 0x9fb9c8;
 
 // The inside: the floor, the plinth and the steel grid over the glass, all within the walls' faces (so a cell of the unfolded hall never reaches into the next).
 export function paintHallInside({ box: draw, quad }) {
@@ -142,7 +142,7 @@ export function paintHallInside({ box: draw, quad }) {
 export function paintBroken({ quad, tri }, i) {
   const q = PANES[i], at = q.at - q.inward * 0.004;
   const point = (along, y, off = 0) => (q.axis === 'x' ? [at + off, y, along] : [along, y, at + off]);
-  quad(point(q.a0, q.y0), point(q.a1, q.y0), point(q.a1, q.y1), point(q.a0, q.y1), BACKING);
+  // (The hole itself is the view's: what is behind it, drawn straight through: view.mjs.)
   // Teeth of glass still in the frame: a few slivers along each edge, silvered.
   let seed = (i + 1) * 2654435761 >>> 0;
   const roll = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -168,7 +168,7 @@ export function paintHallOutside({ box: draw, quad }, broken = []) {
   const gone = new Set(broken);
   PANES.forEach((q, i) => {
     const at = q.door ? q.at + 0.004 : q.at + q.inward * 0.002, point = (along, y) => (q.axis === 'x' ? [at, y, along] : [along, y, at]);
-    quad(point(q.a0, q.y0), point(q.a1, q.y0), point(q.a1, q.y1), point(q.a0, q.y1), gone.has(i) ? BACKING : (i + q.side) % 2 ? GLASS_SKY : GLASS_OUT);
+    quad(point(q.a0, q.y0), point(q.a1, q.y0), point(q.a1, q.y1), point(q.a0, q.y1), gone.has(i) ? INSIDE_DIM : (i + q.side) % 2 ? GLASS_SKY : GLASS_OUT);
   });
 }
 
@@ -185,7 +185,7 @@ export function shardsFrom(i, at, dir, seed = 1) {
   const inward = q.axis === 'x' ? [q.inward, 0, 0] : [0, 0, q.inward];
   const out = [];
   for (let k = 0; k < SHARDS_EACH; k++) {
-    const size = 0.04 + roll() ** 2 * 0.2, far = roll() ** 1.5 * 0.45;
+    const size = k < 5 ? 0.24 + roll() * 0.24 : 0.05 + roll() ** 2 * 0.22, far = roll() ** 1.5 * 0.45; // (a few big pieces, 2026-12-10, @jeffrey: "we can do larger pieces too")
     const along = (q.axis === 'x' ? at.z : at.x) + (roll() - 0.5) * 2 * far, y = Math.min(q.y1, Math.max(q.y0, at.y + (roll() - 0.5) * 2 * far));
     const a = Math.min(q.a1, Math.max(q.a0, along)), p = q.axis === 'x' ? [q.at + q.inward * 0.03, y, a] : [a, y, q.at + q.inward * 0.03];
     const out1 = 0.6 + roll() * 2.4, push = 0.4 + roll() * 1.6;

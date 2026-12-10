@@ -42,6 +42,16 @@ export function dingNotes(dmg, kill = false) {
   return [{ f: DING_STEPS.find(([under]) => d < under)[1], at: 0, lasts: 0.18 }];
 }
 const validPoint = p => p && [p.x, p.y, p.z].every(v => Number.isFinite(v) && Number.isFinite(Math.fround(v)));
+// 💓 How the body's own heart is heard from where the ear is (2026-12-10, @jeffrey: "can we make the user heartbeat spatial so its not as audible in 3rd person from drone view etc"). `body`: the chest; `ear`: the listener. Within HEART_IN of the chest the ear is in the body: full and in the middle of the head, as before (`place` null). Further out it sounds from the chest through the room's panner (positionedOutput: inverse from 2 m, rolloff 1.4, so about .4 at a third-person boom of 4 m and .15 at 10 m) and fades out between HEART_FADE and HEART_FAR, silent past that. `gain` is that whole falloff (what the panner takes off times the fade), for what the heart does to the mix; `fade` is the part the voices are scaled by, the panner taking the rest. Either point not finite: heard as in the body, as it was. Only finite numbers come out.
+export const HEART_IN = 1.2, HEART_FADE = 16, HEART_FAR = 25;
+export function heartHeard(body, ear) {
+  if (!validPoint(body) || !validPoint(ear)) return { gain: 1, fade: 1, place: null, d: 0 };
+  const d = Math.hypot(body.x - ear.x, body.y - ear.y, body.z - ear.z);
+  if (!Number.isFinite(d) || d < HEART_IN) return { gain: 1, fade: 1, place: null, d: fin(d) };
+  if (d >= HEART_FAR) return { gain: 0, fade: 0, place: null, d };
+  const fade = 1 - ease((d - HEART_FADE) / (HEART_FAR - HEART_FADE)), roll = d <= 2 ? 1 : 2 / (2 + 1.4 * (d - 2));
+  return { gain: unit(fade * roll), fade: unit(fade), place: { x: body.x, y: body.y, z: body.z }, d };
+}
 const ease = (v) => { const x = unit(v); return x * x * (3 - 2 * x); };
 export function ambientMix(s = {}) {
   const R = AMBIENT_RANGE, T = fin(s.time) % 100000, drift = 0.5 * Math.sin(T / 23) + 0.3 * Math.sin(T / 37 + 1.7) + 0.2 * Math.sin(T / 61 + 4.1);
@@ -1862,12 +1872,17 @@ export class Sfx {
     this.voice(note(0), 0.08, { volume: 0.03 });
     this.voice(note(2), 0.12, { volume: 0.03, at: 0.05 });
   }
-  vitals(beat, inhale, bpm) {
+  // `body`: where the chest is ({ x, y, z }); heard from the ear (SpatialTones keeps where it is), heartHeard. None: in the middle of the head, as before.
+  vitals(beat, inhale, bpm, body = null) {
     if (!this.ready) return;
-    const effort = Math.min(1, Math.max(0, (bpm - 68) / 65));
+    const effort = unit((fin(bpm, 68) - 68) / 65);
+    const L = this.audio.listener, ear = this.ear || (L?.positionX ? { x: L.positionX.value, y: L.positionY.value, z: L.positionZ.value } : null);
+    const { gain: near, fade, place } = body ? heartHeard(body, ear) : { gain: 1, fade: 1, place: null };
+    if (fade < 0.01) return; // (too far off to hear)
     if (beat) {
       const now = this.audio.currentTime, dub = .115 - .025 * effort;
-      for (const [bus, depth] of [[this.pulseMusic, .18 + .10 * effort], [this.pulseAir, .09 + .05 * effort]]) {
+      for (const [bus, full] of [[this.pulseMusic, .18 + .10 * effort], [this.pulseAir, .09 + .05 * effort]]) {
+        const depth = full * near;
         const gain = bus.gain;
         holdGain(gain, now);
         gain.linearRampToValueAtTime(1 - depth, now + .012);
@@ -1875,11 +1890,11 @@ export class Sfx {
         gain.linearRampToValueAtTime(1 - depth * .65, now + dub + .012);
         gain.linearRampToValueAtTime(1, now + dub + .13);
       }
-      this.voice(112, .13, {type:'triangle', slide:.55, volume:.068 + .04 * effort});
-      this.voice(172, .048, {type:'sine', slide:.72, volume:.025 + .012 * effort});
-      this.voice(96, .105, {type:'triangle', slide:.65, volume:.044 + .028 * effort, at:dub});
+      this.voice(112, .13, {type:'triangle', slide:.55, volume:(.068 + .04 * effort) * fade, place});
+      this.voice(172, .048, {type:'sine', slide:.72, volume:(.025 + .012 * effort) * fade, place});
+      this.voice(96, .105, {type:'triangle', slide:.65, volume:(.044 + .028 * effort) * fade, at:dub, place});
     }
-    if (inhale && effort > 0.15) this.wet(this.positionedOutput(null), this.audio.currentTime, 0.48, { from: 760, to: 1280, q: 0.6, volume: 0.018 * effort, attack: 0.14 });
+    if (inhale && effort > 0.15) this.wet(this.positionedOutput(place), this.audio.currentTime, 0.48, { from: 760, to: 1280, q: 0.6, volume: 0.018 * effort * fade, attack: 0.14 });
   }
   ringMove(slot) {
     this.voice(note(slot), 0.035, { volume: 0.012, type: 'sine' });
@@ -1966,6 +1981,7 @@ export class SpatialTones {
     const set = (param, value) => glide(param, value, 0.05, 0.01);
     // Keep the last horizontal heading at the poles and rotate up with forward.
     if (!validPoint(listener) || ![listener.fx, listener.fy, listener.fz].every(Number.isFinite)) { this.silence(); return; }
+    this.sfx.ear = { x: listener.x, y: listener.y, z: listener.z }; // (💓 where the ear is going, not where the slid listener has got to: Sfx.vitals)
     let { fx, fy, fz } = listener;
     const level = Math.hypot(fx, fz), heading = level > 1e-3 ? [fx / level, fz / level] : this.heading || [0, -1];
     this.heading = heading;

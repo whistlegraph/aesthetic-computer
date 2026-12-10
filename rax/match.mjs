@@ -6,7 +6,8 @@ import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
-import { paneAt, inHall, HALL, HEAL as GLASS_HEAL } from './mirrors.mjs';
+import { paneAt, PANES, inHall, HALL, HEAL as GLASS_HEAL } from './mirrors.mjs';
+const GLASS_SLACK = HALL.back + 0.12; // 🪞 (a pane is met from either side of its wall: mirrors.mjs paneAt)
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -907,7 +908,7 @@ export class Match {
   // 🪞 A round at a wall of the hall of mirrors: the pane it meets there breaks, if it is whole (mirrors.mjs). Glass heals after GLASS_HEAL seconds.
   breakGlass(at, dir) {
     if (!this.hallSolids?.length) return false;
-    const pane = paneAt(at);
+    const pane = paneAt(at, GLASS_SLACK);
     if (pane < 0 || this.glass.has(pane)) return false;
     this.glass.set(pane, this.tick);
     this.emit('glass', { pane, at: { x: at.x, y: at.y, z: at.z }, dir: { x: dir.x, y: dir.y, z: dir.z }, seed: this.tick });
@@ -1450,7 +1451,12 @@ export class Match {
         if (surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at)) {
           Object.assign(b, along(b, dir, Math.max(0, surface.t - 0.02)));
           // 🪞 A round that breaks a pane of the hall of mirrors is spent in the wall behind it (one round, one pane); where the glass is already gone it ricochets off the wall as off any.
-          if (this.hallSolids?.length && !surface.normal.y && this.breakGlass(b, dir)) { b.dead = true; break; }
+          if (this.hallSolids?.length && !surface.normal.y) {
+            if (this.breakGlass(b, dir)) { b.dead = true; break; }
+            // 🕳️ (Where a pane is already broken there is nothing behind it: the round flies on through, out of the hall or into it.)
+            const hole = paneAt(b, GLASS_SLACK);
+            if (hole >= 0 && this.glass.has(hole)) { Object.assign(b, along(b, dir, (HALL.back + 0.12) / Math.max(0.2, Math.abs(PANES[hole].axis === 'x' ? dir.x : dir.z)))); continue; }
+          }
           const v = reflect({ x: b.vx, y: b.vy, z: b.vz }, surface.normal);
           Object.assign(b, { vx: v.x, vy: v.y, vz: v.z });
           b.bounces++;
