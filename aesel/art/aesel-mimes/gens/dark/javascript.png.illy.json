@@ -1,0 +1,51 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-09T23:57:57.519Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/gens/dark/javascript.png",
+  "promptPath": null,
+  "researchPath": null,
+  "promptHash": "41f5134ccc32cbd6abace265d7116813db93cf8a29665ece1104fd36a24f6e11",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel-mimes/gens/javascript.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 90.186,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1435,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 411
+    },
+    "output_tokens": 7024,
+    "output_tokens_details": {
+      "image_tokens": 7024,
+      "text_tokens": 0
+    },
+    "total_tokens": 8459
+  },
+  "check": {
+    "status": "unverified",
+    "imageSha256": "480ab4c07b91e73b42e01406d9bedd4a90d1ba991344791b6ae09a27556fa78c"
+  }
+}

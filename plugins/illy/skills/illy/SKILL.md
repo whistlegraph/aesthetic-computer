@@ -25,6 +25,15 @@ Treat an “illy” as the project’s provider-neutral illustration artifact. P
 5. Preserve cached outputs unless the user requests a reroll. Use `force: true` only deliberately; Illy archives the replaced image.
 6. Inspect the result. Iterate with one targeted prompt change, then retain the selected take.
 
+## Day and night
+
+- An illy shown on a page with a night theme comes as a pair: the day drawing
+  on cream paper and its night twin on dark paper. Make the twin with the
+  `night` pipeline, the day picture as its one reference
+  (`night-edition` contract: same drawing, only the paper turns dark).
+- Serve the twin beside the day picture as `<name>-dark.webp`. aesel.app's
+  `illy.js` swaps every `<img data-illy>` to it by `prefers-color-scheme`.
+
 ## Physical beats
 
 - Every pipeline enforces `physical-accuracy`; `pop-panel` additionally

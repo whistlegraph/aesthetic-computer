@@ -1,5 +1,14 @@
 {
   "pipelines": {
+    "night": {
+      "description": "Night twin of a day illy: the day picture as the one reference -> the same drawing on dark paper, gens/dark/<variant>.png, served beside the day picture as <name>-dark.webp. Pages swap the two by prefers-color-scheme (aesel.app's illy.js does it for every <img data-illy>).",
+      "providerOrder": ["openai", "fal"],
+      "modelByProvider": { "openai": "gpt-image-2", "fal": "openai/gpt-image-2.6/sunburst/edit" },
+      "contracts": ["physical-accuracy", "night-edition"],
+      "outputTemplate": "gens/dark/{variant}.png",
+      "defaults": { "variant": "v1", "size": "1024x1024", "quality": "high" },
+      "stages": ["resolve-inputs", "apply-contracts", "select-provider", "generate", "archive", "provenance", "check"]
+    },
     "marketing": {
       "description": "Campaign illy: cover-prompt.txt + refs/ -> gens/<variant>.png",
       "providerOrder": ["fal", "openai", "fuser"],

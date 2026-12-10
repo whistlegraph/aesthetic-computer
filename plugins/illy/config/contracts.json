@@ -1,5 +1,14 @@
 {
   "contracts": {
+    "night-edition": {
+      "description": "The night twin of a day illy: the same drawing on dark paper, for pages that swap pictures by prefers-color-scheme.",
+      "prompt": [
+        "NIGHT EDITION CONTRACT. The one reference image is the day illy. Redraw it exactly: the same composition, framing, scale, characters, poses, objects and the colours of every object, in the same medium and hand.",
+        "Change only the paper: deep plum-black paper (close to #211c29), flat and even with a faint grain and nothing else on it, filling the frame edge to edge with no border, vignette or frame.",
+        "The pencil reads bright on the dark paper: white and pale areas are laid in white pencil, and outlines become a light lavender-grey instead of dark graphite, so the drawing glows softly on the dark ground.",
+        "Add nothing for night: no moon, no stars, no night sky, no lamps or added light, no new objects."
+      ]
+    },
     "physical-accuracy": {
       "description": "Required physical and anatomical integrity for every illy.",
       "prompt": [

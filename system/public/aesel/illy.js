@@ -1,19 +1,22 @@
 // illy.js — aesel.app's illustrations, finished in the browser.
 //
 // Each <img data-illy> is redrawn through Canvas 2D and given back as its own
-// picture. Its edge frays out into the page instead of stopping at a
-// rectangle, and its cream paper takes the page's colour: by day the paper is
-// tinted to the page's cream, and at night the paper around the drawing is
-// knocked out, so the drawing stands on the dark page. Shapes the pencil
-// closes in (a white body, a canvas on an easel) keep their paper, so a white
-// thing stays white at night instead of vanishing.
+// picture. It is set in a margin of its own paper, and that margin frays out
+// into the page, so the drawing always shows whole and never stops at a
+// rectangle. Its paper takes the page's colour.
+//
+// Every illy comes in two drawings: the day one on cream paper (name.webp)
+// and a night one on dark paper (name-dark.webp), generated beside it. The
+// night page shows the night drawing, and the two swap when the system moves
+// between day and night. A picture with no night drawing yet shows its day
+// one at night as it is.
 //
 // The slides beside Install change picture every few seconds: each new one is
-// finished as it arrives. Everything is redone when the system moves between
-// day and night. The <img> keeps its alt text and layout throughout.
+// finished as it arrives. The <img> keeps its alt text and layout throughout.
 
 const night = matchMedia("(prefers-color-scheme: dark)");
 const LARGEST = 560; // px on a side: twice the largest the art is shown
+const MARGIN = 0.085; // of paper added on each side, for the edge to fray into
 
 // --- reading the page and the paper -----------------------------------------
 const rgb = (css) => (css.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number);
@@ -30,77 +33,17 @@ function paperOf(px, w, h) {
   return ring.map((v) => v.sort((a, b) => a - b)[v.length >> 1]);
 }
 
-// --- day: the paper becomes the page ----------------------------------------
+// --- the paper becomes the page -------------------------------------------
+// A light paper is the drawing's white point, so every colour scales toward
+// the page's; a dark paper is its black point, so every colour shifts up from
+// the page's toward white. Either way the pencil keeps its weight.
 function tint(px, paper, page) {
-  const k = paper.map((p, c) => page[c] / Math.max(1, p));
-  for (let i = 0; i < px.length; i += 4) for (let c = 0; c < 3; c++) px[i + c] = Math.min(255, px[i + c] * k[c]);
-}
-
-// --- night: the paper around the drawing goes ------------------------------
-// The open paper is what a flood fill from the edge can reach through paper:
-// pixels whose difference from the paper's colour, blurred over about a
-// 140th of the picture, stays under NEAR. The blur averages the grain
-// away and lets the fill pass a thin line (a cable, a horizon), while a
-// drawn outline is heavy enough to hold it back. Any closed island smaller than
-// SPECK of the picture is grain or a stray mark, not a shape, and is opened
-// too. In the open, each pixel keeps only what differs from the paper
-// (colour-to-alpha), so pencil fades in proportion to its weight; inside the
-// closed shapes that are left (a white body, a canvas) nothing changes.
-const NEAR = 20, SPECK = 0.0015, BLUR = 1 / 140;
-function knockout(px, w, h, paper, { near = NEAR, blur = BLUR } = {}) {
-  const n = w * h, r = Math.max(2, Math.round(Math.min(w, h) * blur));
-  // How far each pixel is from the paper, then a box blur of that.
-  let diff = new Float32Array(n), tmp = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const j = i * 4;
-    diff[i] = Math.max(Math.abs(px[j] - paper[0]), Math.abs(px[j + 1] - paper[1]), Math.abs(px[j + 2] - paper[2]));
-  }
-  for (const [from, to, along, across, step] of [[diff, tmp, w, h, 1], [tmp, diff, h, w, w]]) {
-    for (let a = 0; a < across; a++) {
-      const base = step === 1 ? a * w : a;
-      const at = (k) => from[base + Math.min(along - 1, Math.max(0, k)) * step];
-      let sum = 0;
-      for (let k = -r; k <= r; k++) sum += at(k);
-      for (let k = 0; k < along; k++) { to[base + k * step] = sum / (2 * r + 1); sum += at(k + r + 1) - at(k - r); }
-    }
-  }
-  const open = new Uint8Array(n), stack = new Int32Array(n);
-  let top = 0;
-  const seed = (i) => { if (!open[i] && diff[i] < near) { open[i] = 1; stack[top++] = i; } };
-  for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
-  for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
-  const spread = (visit) => {
-    while (top) {
-      const i = stack[--top], x = i % w;
-      if (x > 0) visit(i - 1);
-      if (x < w - 1) visit(i + 1);
-      if (i >= w) visit(i - w);
-      if (i < n - w) visit(i + w);
-    }
-  };
-  spread(seed);
-  // Small closed islands open up.
-  const seen = new Uint8Array(n), island = new Int32Array(n), least = n * SPECK;
-  for (let i = 0; i < n; i++) {
-    if (open[i] || seen[i]) continue;
-    let size = 0;
-    seen[i] = 1; stack[top++] = i;
-    spread((k) => { if (!open[k] && !seen[k]) { seen[k] = 1; stack[top++] = k; island[size++] = k; } });
-    island[size++] = i;
-    if (size < least) for (let k = 0; k < size; k++) open[island[k]] = 1;
-  }
-  for (let i = 0; i < n; i++) {
-    if (!open[i]) continue;
-    const j = i * 4;
-    // Only what is darker than the paper is pencil: a speck lighter than a
-    // yellowish paper is grain, and would otherwise come out bright white.
-    let ink = 0;
-    for (let c = 0; c < 3; c++) ink = Math.max(ink, (paper[c] - px[j + c]) / Math.max(1, paper[c]));
-    const shown = Math.min(1, Math.max(0, (ink - 0.07) / 0.45)); // the paper's grain → nothing
-    if (shown <= 0) { px[j + 3] = 0; continue; }
-    for (let c = 0; c < 3; c++) px[j + c] = Math.min(255, Math.max(0, paper[c] + (px[j + c] - paper[c]) / ink));
-    px[j + 3] = Math.round(px[j + 3] * shown);
-  }
+  const maps = paper.map((p, c) => {
+    const q = page[c], map = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) map[v] = p >= 128 ? (v * q) / Math.max(1, p) : q + ((v - p) * (255 - q)) / Math.max(1, 255 - p);
+    return map;
+  });
+  for (let i = 0; i < px.length; i += 4) for (let c = 0; c < 3; c++) px[i + c] = maps[c][px[i + c]];
 }
 
 // --- the frayed edge ---------------------------------------------------------
@@ -118,7 +61,7 @@ function noise(x, y, s) {
   return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv;
 }
 function fray(px, w, h, s) {
-  const reach = Math.min(w, h) * 0.08;
+  const reach = Math.min(w, h) * 0.06; // inside the paper margin, which is a little wider
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const edge = Math.min(x, y, w - 1 - x, h - 1 - y);
@@ -138,20 +81,38 @@ const seedOf = (text) => [...text].reduce((s, ch) => (Math.imul(s, 31) + ch.char
 const finishedCache = new Map(); // "night|/mime/lua.webp" → Promise<blob URL or null>
 const sourceOf = new Map(); // blob URL → the picture it was made from
 
-async function render(source, dark) {
+// The night drawing sits beside the day one: /mime/lua.webp → /mime/lua-dark.webp.
+const nightOf = (source) => source.replace(/(\.\w+)(\?.*)?$/, "-dark$1$2");
+
+async function load(source) {
   const pic = new Image();
   pic.src = source;
-  try { await pic.decode(); } catch { return null; }
+  await pic.decode();
+  return pic;
+}
+
+async function render(source, dark) {
+  let pic, ours = true;
+  try { pic = await load(dark ? nightOf(source) : source); } catch {
+    if (!dark) return null;
+    try { pic = await load(source); ours = false; } catch { return null; } // no night drawing yet: the day one, as it is
+  }
   const scale = Math.min(1, LARGEST / Math.max(pic.naturalWidth, pic.naturalHeight));
-  const w = Math.round(pic.naturalWidth * scale), h = Math.round(pic.naturalHeight * scale);
+  const iw = Math.round(pic.naturalWidth * scale), ih = Math.round(pic.naturalHeight * scale);
+  // The picture is set in a margin of its own paper, and only the margin
+  // frays, so the drawing always shows whole, even where it meets the edge.
+  const pad = Math.round(Math.max(iw, ih) * MARGIN), w = iw + 2 * pad, h = ih + 2 * pad;
   const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(pic, 0, 0, w, h);
-  let frame;
-  try { frame = ctx.getImageData(0, 0, w, h); } catch { return null; } // a picture from elsewhere stays as it is
-  const px = frame.data, paper = paperOf(px, w, h);
-  if (dark) knockout(px, w, h, paper);
-  else tint(px, paper, pageColour());
+  ctx.drawImage(pic, pad, pad, iw, ih);
+  let paper;
+  try { paper = paperOf(ctx.getImageData(pad, pad, iw, ih).data, iw, ih); } catch { return null; } // a picture from elsewhere stays as it is
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = `rgb(${paper.join(",")})`;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = "source-over";
+  const frame = ctx.getImageData(0, 0, w, h), px = frame.data;
+  if (ours) tint(px, paper, pageColour());
   fray(px, w, h, seedOf(source.replace(/^.*\//, "")));
   ctx.putImageData(frame, 0, 0);
   const blob = await new Promise((done) => canvas.toBlob(done, "image/png"));
@@ -191,4 +152,4 @@ for (const img of all()) watch(img);
 night.addEventListener("change", () => { for (const img of all()) show(img, wanted(img)); });
 
 // The steps, for checking a picture by hand in the console.
-export { paperOf, tint, knockout, fray };
+export { paperOf, tint, fray };
