@@ -112,11 +112,37 @@ const TOOLBOX = [
     ["gh", "GitHub"],
 ];
 
-export function toolboxInstructions(env = process.env) {
-  const dirs = String(env.PATH || "").split(":").filter(Boolean);
+// Which toolbox commands are on PATH, worked out once per PATH and looked for
+// once per folder: a folder missing from this computer costs one look, not one
+// per command. On macOS a PATH folder under the automounted /home takes tens of
+// milliseconds a look, and this used to run before every request (130 ms to
+// over a second on a Mac whose PATH carried Linux folders).
+const toolboxes = new Map();
+function toolboxFor(dirs) {
   const found = TOOLBOX.filter(([name]) => dirs.some((dir) => existsSync(`${dir}/${name}`)));
   if (!found.length) return "";
   return `Your toolbox (run with bash): ${found.map(([name, what]) => `${name} — ${what}`).join("; ")}. Machines in the fleet: run \`frame --help\` or \`frame list\` rather than guessing names. When asked to do several things (e.g. two machines), do all of them.`;
+}
+
+// Finds the toolbox off the main thread, so the first request has it ready.
+// The engine starts this when it connects.
+export function warmToolbox(env = process.env) {
+  const path = String(env.PATH || "");
+  if (toolboxes.has(path)) return Promise.resolve(toolboxes.get(path));
+  const dirs = path.split(":").filter(Boolean);
+  const pending = Promise.all(dirs.map((dir) => fs.promises.access(dir).then(() => dir, () => null)))
+    .then((present) => { const text = toolboxFor(present.filter(Boolean)); toolboxes.set(path, text); return text; });
+  toolboxes.set(path, pending);
+  return pending;
+}
+
+export function toolboxInstructions(env = process.env) {
+  const path = String(env.PATH || "");
+  const known = toolboxes.get(path);
+  if (typeof known === "string") return known;
+  const text = toolboxFor(path.split(":").filter(Boolean).filter((dir) => existsSync(dir)));
+  toolboxes.set(path, text);
+  return text;
 }
 
 // The context map: enough of Aesthetic Computer up front that a simple piece

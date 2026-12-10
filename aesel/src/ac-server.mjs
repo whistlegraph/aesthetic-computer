@@ -43,7 +43,7 @@ import { HOSTED_MODELS } from "./open-models.mjs";
 import { harnessText } from "./harness-text.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { configuredJev } from "./jev-advisor.mjs";
-import { WORKSPACE_INSTRUCTIONS, WORKSPACE_TOOLS, WORKSPACE_TOOL_NAMES, runWorkspaceTool, toolboxInstructions, contextMap } from "./workspace-tools.mjs";
+import { WORKSPACE_INSTRUCTIONS, WORKSPACE_TOOLS, WORKSPACE_TOOL_NAMES, runWorkspaceTool, toolboxInstructions, warmToolbox, contextMap } from "./workspace-tools.mjs";
 
 const SITE = process.env.AESEL_SITE || "https://aesthetic.computer";
 
@@ -292,6 +292,7 @@ export class AcServer extends EventEmitter {
   }
 
   async connect() {
+    if (this.workspace) void warmToolbox();
     if (!this.threadId) this.threadId = randomUUID();
     return { model: this.model };
   }
@@ -474,6 +475,7 @@ export class AcServer extends EventEmitter {
       if(last?.role==='user')messages[messages.length-1]={...last,content:[...(Array.isArray(last.content)?last.content:[{type:'text',text:last.content}]),diagnostic]};
       else messages.push({role:'user',content:[diagnostic]});
     }
+    if (this.workspace) await warmToolbox();
     const body = JSON.stringify({
       ...(this.automatic ? {} : {model: this.model}),
       system: this.#system,
