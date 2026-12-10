@@ -7,21 +7,23 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
 
 ---
 
-## gunrunmicro — MASTERING (release candidate v2, 2026-12-07)
+## gunrunmicro — MASTERING (release candidate v3, 2026-12-09)
 
 - **Lane:** `pop/gundrum/` · a 12/8 club track for a gun kit, chips, drinks and ElevenLabs robot cries · C major ·
-  124 BPM · 3:07 · Aesthetic Dot Computer. The release arrangement (`GUNDRUM_RELEASE=1`) has ten sections where the
-  11-28 print had seven, and the characters come in one at a time, each heard alone before the next. The
-  "aesthetic dot computer" stamp is texture: three times, all in the second half, far back under the groove (the
-  first candidate had it close and alone at 0:18, which @jeffrey disliked). Section table and commands:
-  `gundrum/README.md`, "The release (2026-12-07)".
-- **Master:** `gundrum/out/gunrunmicro-release-v2.flac` from `pop/bin/spatial-master.mjs` with
-  `gunrunmicro-release-spatial.json` and the new `--polish` EQ (+2 dB at 3 kHz, +3 dB shelf above 7.5 kHz) ·
-  −11.7 LUFS · −1.9 dBTP · LRA 7.2 · AAC-256 decode −1.6 dBTP · mono loss 3.8 dB.
-- **Packet:** `~/Documents/Shelf/gunrunmicro-DISTROKID/` (`bin/gunrunmicro-release.py`): MASTER.flac 24/44.1
-  (SHA-256 `0976acc3…7f5ff7a61d34d1e24a`), preview.mp3, CREDITS.txt, release.json (Electronic; AI partial: the
+  124 BPM · 3:15 · Aesthetic Dot Computer. The release arrangement (`GUNDRUM_RELEASE=1`) has eleven sections where
+  the 11-28 print had seven, and the characters come in one at a time, each heard alone before the next. v3 adds a
+  second theme, the hook, on the mid synth (verse's second half, under the lift, in the break, under the call in
+  the last drop), three stops, a four-bar drum break after the first drop, and Ab Bb at the end of the hush into the
+  last drop. The "aesthetic dot computer" stamp is texture: three times, all in the second half, far back under the
+  groove. Section table and commands: `gundrum/README.md`, "The release (2026-12-07)".
+- **Master:** `gundrum/out/gunrunmicro-release-v3.flac` from `pop/bin/spatial-master.mjs` with
+  `gunrunmicro-release-spatial.json` and the `--polish` EQ (+2 dB at 3 kHz, +3 dB shelf above 7.5 kHz) ·
+  −11.6 LUFS · −2.0 dBTP · LRA 7.2 · AAC-256 decode −1.7 dBTP · mono loss 3.9 dB. (v2, 12-07, without the hook,
+  stops, break or Ab Bb: −11.7 LUFS, 3:07.)
+- **Packet:** `~/Documents/Shelf/gunrunmicro-DISTROKID/` (`bin/gunrunmicro-release.py`), rebuilt from v3: MASTER.flac
+  24/44.1 (SHA-256 `731d0082…1e06dd1b209d6`), preview.mp3, CREDITS.txt, release.json (Electronic; AI partial: the
   robot cries, mouth sounds and the stamp in jeffrey's cloned voice).
-- **Open:** @jeffrey's listen to v2, then a title, a cover and a subgenre.
+- **Open:** a title, a cover and a subgenre.
 
 ---
 
@@ -416,14 +418,16 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
   The packet has every field and file `distrokid-submit.mjs` requires (checked by
   hand; the tool itself needs `playwright`, which is not installed here). Public record
   `pop/releases/notespatial/release.json`.
-- **Release master v1 (2026-12-07, not finished):** @jeffrey heard the packet master and asked for "more of a
+- **Release master v1 (2026-12-07, printed 2026-12-09):** @jeffrey heard the packet master and asked for "more of a
   room or space", "less perfect sine world in this" and "better musical transitions". `bin/release.sh` keeps the
   packet master as side A and builds side B: `bin/release-score.mjs` rewrites four chapter doors in a copy of the
   score; the renderer plays the ring in a black-box studio (`--room blackbox --rt60 1.1`) through six laptop
   speakers, with the sub up (.6, low-pass 120 Hz); `bin/master.sh` takes a new `PRE=` EQ that puts back about half
   of what the small speakers take, at the packet master's −16.7 LUFS; then an audit, `bin/seams.mjs`, and 30 s A/B
-  excerpts at three doors. The float print `out/notespatial-release-v1-f32.wav` exists; the master, audit and
-  excerpts have not been made. Finish with `bash pop/notespatial/bin/release.sh`.
+  excerpts at three doors. Printed 2026-12-09: `out/notespatial-release-v1.flac` · −16.8 LUFS · −2.2 dBTP · LRA 13.8
+  (A 15.7) · mono loss −0.3 dB (A −2.1) · phone loss −0.5 dB (A −2.9) · presence −0.9 dB relative (A −12.8) · sub
+  −20.6 (A −15.5): the small speakers bring the middle forward and take the low end back. A/B excerpts
+  `out/notespatial-door-{IV-V,V-VI,VI-VII}-*-{A,B}.mp3`. Waiting on @jeffrey's ear.
 - **Next:** @jeffrey listens to the preview in headphones (Lift at 7:21, Vanish
   at 11:53) and approves or asks for a different gain/sub level → submit →
   paste the Spotify link here → CDN (`pop/notespatial.mp3`, `.jpg`) → an AC

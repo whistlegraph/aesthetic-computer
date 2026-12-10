@@ -11,7 +11,7 @@ This names it, tags it and writes what DistroKid asks for beside it, in ~/Docume
 The title and the cover are @jeffrey's to choose: until they are given, the title is left out of the tags,
 release.json says null, and there is no cover.
 
-  python3 pop/gundrum/bin/gunrunmicro-release.py out/gunrunmicro-release-v2.flac [--title T] [--cover C.jpg]
+  python3 pop/gundrum/bin/gunrunmicro-release.py out/gunrunmicro-release-v3.flac [--title T] [--cover C.jpg]
 """
 from pathlib import Path
 import argparse, hashlib, json, math, re, subprocess

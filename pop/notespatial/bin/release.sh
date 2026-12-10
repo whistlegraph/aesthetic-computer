@@ -47,7 +47,7 @@ for door in "IV-V 243.1453" "V-VI 301.4882" "VI-VII 375.8215"; do
   at=$(python3 -c "t=$T; print(f'{int(t//60)}m{int(t%60):02d}')"); from=$(python3 -c "print($T - 18)")
   for side in A B; do
     src=$([ $side = A ] && echo "$A" || echo "$MASTER")
-    ffmpeg -y -v error -ss "$from" -t 30 -i "$src" -af "afade=t=in:d=.4,afade=t=out:st=29.4:d=.6" -c:a libmp3lame -b:a 320k \
+    ffmpeg -y -v error -ss "$from" -t 30 -i "$src" -af "afade=t=in:d=0.4,afade=t=out:st=29.4:d=0.6" -c:a libmp3lame -b:a 320k \
       -metadata title="door $name at $at · $side" -metadata artist="Aesthetic Dot Computer" "$OUT/notespatial-door-$name-$at-$side.mp3"
   done
 done

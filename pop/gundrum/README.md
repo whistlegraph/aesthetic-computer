@@ -319,32 +319,62 @@ later and be more like in the mix deeploy".
 
 ```bash
 GUNDRUM_RELEASE=1 GUNDRUM_STEMS=1 node pop/gundrum/bin/gunrunmicro.mjs   # out/gunrunmicro-release.* and out/stems-gunrunmicro-release/
-node pop/bin/spatial-master.mjs --stems=pop/gundrum/out/stems-gunrunmicro-release --out=pop/gundrum/out/gunrunmicro-release-v2 --place=pop/gundrum/gunrunmicro-release-spatial.json --bar=1.9355 --lufs=-11.5 --ceiling=-2 --polish="equalizer=f=3000:t=q:w=0.9:g=2,highshelf=f=7500:g=3"
-python3 pop/gundrum/bin/gunrunmicro-release.py out/gunrunmicro-release-v2.flac   # the packet, in ~/Documents/Shelf/gunrunmicro-DISTROKID/
+node pop/bin/spatial-master.mjs --stems=pop/gundrum/out/stems-gunrunmicro-release --out=pop/gundrum/out/gunrunmicro-release-v3 --place=pop/gundrum/gunrunmicro-release-spatial.json --bar=1.9355 --lufs=-11.5 --ceiling=-2 --polish="equalizer=f=3000:t=q:w=0.9:g=2,highshelf=f=7500:g=3"
+python3 pop/gundrum/bin/gunrunmicro-release.py out/gunrunmicro-release-v3.flac   # the packet, in ~/Documents/Shelf/gunrunmicro-DISTROKID/
 ```
 
 Without `GUNDRUM_RELEASE=1` the script plays the 11-28 print as it was. The
-release has ten sections where that had seven, and the characters come on one
-at a time, each heard on its own before the next arrives:
+release has eleven sections where that had seven, and the characters come on
+one at a time, each heard on its own before the next arrives. This is v3
+(2026-12-09); what changed from v2 is under the table.
 
 | Section | From | Bars | Chords | What enters or leaves | Melody |
 |---|---|---|---|---|---|
 | i · bell | 0:00 | 2 | C G | the bell alone; the deep bowl in the second bar | none: the timeline |
 | ii · walk | 0:04 | 8 | C G Am F ×2 | the giant (low drum) 1, his shaker 2, the mice 3, the bag of chips opened 3, two chips eaten alone, each with a robot's cry 4, the robot at the slap and the child at the middle drum 5, the bass 6, the grand 7 | the music box's first notes |
-| iii · verse | 0:19 | 16 | C G Am F ×4 | the band, a can opened on the downbeat; the lead drum first as the answer (7), then talking (9–); the grand's two lines from 9 | the call stated alone (1, 5), then answered (7, 11, 15) |
+| iii · verse | 0:19 | 16 | C G Am F ×4 | the band, a can opened on the downbeat; the lead drum first as the answer (7); a stop on bar 8's last beat (0:34); the grand's two lines from 9, quieter | the call stated alone (1, 5), answered (7); then the hook on the mid synth (9, 13), the second time ending home |
 | iv · rise | 0:50 | 4 | F Em Dm C | drums and bass line out; the roll, the pour, the cork | A5 G5 F5 E5, a bar a note |
-| v · lift | 0:58 | 16 | F G C C · F G Am G ×2 | the first drop: implosion, rocket, can cracked; keys on every beat | the new strain that climbs, an octave over itself the second time |
-| vi · sleep | 1:29 | 8 | Am Dm G C · F Dm G G | the band softer, the giant missing steps, no lead drum but its run out | a second strain, soft: E5 F5 G5 D5 E5 · A5 F5 A5 G5 B5 |
-| vii · turn | 1:44 | 8 | Am Dm G C · F Dm G G | the band back, the giant dancing, the lead drum every other bar | the second strain with an octave over it |
-| viii · hush | 2:00 | 8 | F Em Dm C ×2 | the quiet middle: drums and bass line out; the stamp for the first time, far back, ending on bar 5; the roll, pour and cork into the last drop | the call slowed to a bar a note: E5 G5 A5 G5 · D5 G5 B5 G5 |
-| ix · gunrun | 2:15 | 16 | C G Am F ×4 | everything; the stamp far back under the groove, ending on bar 9; the last bar is every drum on the bell's rhythm | call and answer over everything, the call an octave over itself from bar 9 |
-| x · home | 2:46 | 4 + chord | C G Am F, C | the hit on C takes the lead drum, slap and child; the giant walks two bars and goes; the mice and shaker a bar later; the bell alone; the stamp, far back, ends on the last chord, which rings to about 3:07 | the call's two halves on the music box |
+| v · lift | 0:58 | 16 | F G C C · F G Am G ×2 | the first drop: implosion, rocket, can cracked; keys on every beat; a stop for bar 8's second half (1:13), a shotgun racked, the lead drum running up alone | the new strain that climbs, an octave over itself the second time, and under it the hook's first bar walked up the chords on the mid synth |
+| vi · break | 1:29 | 4 | (C G Am F) | the drummers alone: no chords, bass or keys; the giant and the robot in a broken beat, the bell and shaker on | the child plays the hook on the middle drum, an octave down; the music box on its beats |
+| vii · sleep | 1:37 | 8 | Am Dm G C · F Dm G G | the band softer, the giant missing steps, no lead drum but its run out | a second strain, soft: E5 F5 G5 D5 E5 · A5 F5 A5 G5 B5 |
+| viii · turn | 1:52 | 8 | Am Dm G C · F Dm G G | the band back, the giant dancing, the lead drum every other bar | the second strain with an octave over it |
+| ix · hush | 2:08 | 8 | F Em Dm C · F Em Ab Bb | the quiet middle: drums and bass line out; the stamp for the first time, far back, ending on bar 5; the grand's lines for six bars; Ab and Bb borrowed from C minor (2:19); the roll, pour and cork into the last drop | the call slowed to a bar a note: E5 G5 A5 G5 · D5 G5, then C6 · D6 C6 over Ab Bb |
+| x · gunrun | 2:23 | 16 | C G Am F ×4 | everything; a stop for bar 8's second half under the answer's last note (2:38); the stamp far back under the groove, ending on bar 13; the last bar is every drum on the bell's rhythm, the mid synth climbing with them | call and answer over everything; from bar 9 the hook under the call, which is an octave over itself |
+| xi · home | 2:54 | 4 + chord | C G Am F, C | the hit on C takes the lead drum, slap and child; the giant walks two bars and goes; the mice and shaker a bar later; the bell alone; the stamp, far back, ends on the last chord, which rings to about 3:15 | the call's two halves on the music box |
+
+**v3 (2026-12-09).** @jeffrey on v2: "can we make it more melodiclly interesting
+with breaks and stuff". Four things:
+
+- **The hook**, a second theme, on the mid synth (two saws and a square through a
+  filter that pumps on the beat, the notes sliding into each other), which the
+  release had not used. Four bars over C G Am F, running where the call holds:
+  G4 C5 E5 G5 E5 D5 C5 D5 · B4 B4 D5 B4 G4 A4 B4 C5 · E4 A4 C5 E5 C5 B4 A4 C5 ·
+  F5 E5 F5 A5 G5 (or, home, F5 E5 D5 C5 C5). It takes the verse's second half,
+  is walked up the lift's chords (its first bar as a shape in the scale), is
+  sung by the child's drum in the break, and plays under the call in the last
+  drop. Its turns flick up C major's scale, and the synth's chord voices (written
+  for D minor) are left out of the release. It sits at −17.5, with the sung line.
+- **Stops.** Three times the band leaves for the end of a bar: everything but the
+  bell's strokes, the lead drum, the sung line, the mid synth, the reloads, the
+  drinks and the runs, with held chords, bass and drone cut where the stop
+  begins (`STOPS`, applied after the drone and the pops). The verse's last beat
+  before the hook; the lift's bar 8, second half, the lead drum running up alone;
+  the last drop's bar 8, second half, under the answer's last note.
+- **The break** (vi), four bars of the drummers alone after the first drop.
+- **Ab Bb.** The hush's second time down ends on two chords borrowed from C minor,
+  so the last drop's C comes from a whole step under (bVI bVII I). The drone's C
+  and G sit in both. The grand's two lines, which walk the white notes, stop after
+  six bars there; the bubble pops now take only the pentatonic's notes in the
+  bar's chord.
+
+The stamp in the last drop ends on bar 13 now (it was bar 9, which would have
+put it in the stop).
 
 The order the characters arrive in: bell 0:00 · deep bowl 0:02 · giant 0:04 ·
 shaker 0:06 · mice 0:08 · chip bag 0:09 · chips and robot cries 0:10 ·
 child 0:12 · robot (slap) and its bubble pops 0:12 · bass 0:14 · grand 0:15 ·
-the call and a can 0:19 · the lead drum 0:31 · the first explosion 0:58 ·
-the stamp 2:07.
+the call and a can 0:19 · the lead drum 0:31 · the hook 0:35 ·
+the first explosion 0:58 · the break 1:29 · the stamp 2:15.
 
 The stamp ("aesthetic dot computer": the deeper print,
 `pop/marimba/assets/ac-stamp-deep.wav`, of the stamp jeffrey made with AC
@@ -353,9 +383,9 @@ second half, after tombomb but further back. Each is low-passed at 2 kHz, set
 7 m back with more room than voice, sent whole to the cathedral, put behind
 the head by the spatial master, and left under the groove (nothing dips for
 it). Each ends on its step, and its speed is chosen to land it on the bar's
-chord: ending on the second half of the hush (2:07.7, faster, on C), under
-the last drop into its second half (2:31.0, on F), and on the last chord
-(2:54.2, on F). The times, speeds and chords are in the render's json
+chord: ending on the second half of the hush (2:15.5, faster, on C), under
+the last drop into its last stanza (2:46.5, on F), and on the last chord
+(3:01.9, on F). The times, speeds and chords are in the render's json
 (`stamps`). The first candidate had it close and alone at 0:18, which he
 disliked.
 
@@ -364,7 +394,7 @@ and little drum, the sleep drops steps and the lead drum. A level curve leans
 on that at full depth (the 11-28 print kept 45 % of its curve and then a
 leveller drew every passage back toward the loud parts, which is what held it
 to a loudness range of 2.7 LU): bell −3 dB, walk −3 to −1, verse −2.5 to −1,
-rise −3.5 to 0, lift 0, sleep −3 to −2.5, turn −1.5 to −0.5, hush −4 to −0.5,
+rise −3.5 to 0, lift 0, break −1, sleep −3 to −2.5, turn −1.5 to −0.5, hush −4 to −0.5,
 last drop +1, home +0.5 down to −2.5 on the last chord. The release has no
 leveller. (The first candidate leaned about twice as far on the quiet
 sections: 10 LU of range in the print, 8.1 in the master.)
@@ -377,6 +407,8 @@ lower and less in the head than the 11-28 ones, and the stamp is its own stem,
 behind the head. The spatial master adds 2 dB at 3 kHz and a 3 dB shelf
 from 7.5 kHz (`--polish`) and masters to −11.5 LUFS, −2 dBTP.
 
+v3 measures −11.6 LUFS, −2.0 dBTP, LRA 7.2, PLR 9.6, presence −8.9 dB (the
+mid synth; v2 −11.4), air −23.1, mono loss 3.9 dB; through AAC 256 k, −1.7 dBTP.
 Measured (`pop/bin/master-audit.mjs`), the second candidate against the 11-28
 spatial print: −11.7 LUFS against −10.2, a loudness range of 7.2 LU against
 2.7, −1.9 dBTP against −1.9, PLR 9.8 against 8.3, presence −11.4 dB against

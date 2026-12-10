@@ -160,6 +160,10 @@ const CH = {
   F: { say: "Fmaj7", root: 41, tones: [53, 57, 60], color: 64 },
   Dm: { say: "Dm7", root: 38, tones: [50, 53, 57], color: 60 },
   Em: { say: "Em7", root: 40, tones: [52, 55, 59], color: 62 },
+  // borrowed from C minor, for the release's lift into the last drop (bVI bVII I): the drone's C and G sit in
+  // both, as Ab's third and seventh and Bb's ninth and sixth
+  Ab: { say: "Abmaj7", root: 44, tones: [56, 60, 63], color: 67 },
+  Bb: { say: "Bbadd9", root: 46, tones: [58, 62, 65], color: 72 },
 };
 // four progressions, a bar a chord
 const PROG = {
@@ -640,17 +644,21 @@ function band(t0, c, nx, which, { vel = 1, low = true, slap = true, mid = true, 
 }
 // A break: no drums and no bass line. Bell, shaker, chords and chime over held roots, quiet keys, a line
 // in the sine a bar a note; in the last bar the slap rolls, sixteen strokes that get faster and louder.
-function breakdown(at, count, c, line, after) {
+// (`prog` gives the chords bar by bar instead of F Em Dm C; `lines` is how many bars the grand's two lines run,
+// for chords off the white notes, which the lines can't walk)
+function breakdown(at, count, c, line, after, { prog, lines = count } = {}) {
   for (let b = 1; b <= count; b++) {
     bell(at(b), .55); shaker(at(b), .45);
     put("sub", at(b), c(b).root, 11, .7, "bass");
     pad(at(b), ninth(c(b)), BAR, .85 + .02 * b); chime(at(b), c(b), .8); bowl(at(b), c(b), .8);
   }
-  keys(at(1), span(PROG.fall, 1, count), "d.....d..u..", { vel: .6 });
-  invent(at(1), span(PROG.fall, 1, count), PLAN.still, { vel: .36, after });
+  const chords = prog ?? span(PROG.fall, 1, count);
+  keys(at(1), chords, "d.....d..u..", { vel: .6 });
+  invent(at(1), chords.slice(0, lines), PLAN.still, { vel: .36, after: lines === count ? after : undefined });
   sing(at(1), line, .85);
   put("kick", at(1), 48, 2, .9, "drums");
-  for (let i = 0; i < 6; i++) put("A", at(count - 1, 2 * i), PROG.fall[2].tones[i % 3] - (i < 3 ? 12 : 0), 2, .3 + .08 * i, "drums");
+  const rolled = prog ? prog[count - 2] : PROG.fall[2];
+  for (let i = 0; i < 6; i++) put("A", at(count - 1, 2 * i), rolled.tones[i % 3] - (i < 3 ? 12 : 0), 2, .3 + .08 * i, "drums");
   for (let i = 0; i < 6; i++) put("snare", at(count, i), 60 + i, 1, .3 + .06 * i, "roll");
   for (let i = 0; i < 12; i++) put("snare", at(count, 6 + .5 * i), 66 + i, .5, .6 + .04 * i, "roll");
   orn("shotgun-pump-rack-02", at(count, 3), .4, 1, 0);
@@ -861,6 +869,7 @@ if (!RELEASE) {
 // octave over itself at the end (ix); and the call's first half on the music box as the parts leave (x).
 // The loudness is in the parts and in a level curve that is not squeezed back flat (see the dynamics).
 const stamps = [];   // where the voice is heard, for the report
+const STOPS = [];    // where the band stops (the release's; applied after the drone and the pops)
 if (RELEASE) {
 // The voice: "aesthetic dot computer", the deeper print of jeffrey's stamp (pop/marimba/assets/ac-stamp-deep.wav,
 // beside ac-stamp.mp3, AC /api/say in his voice), after tombomb. (@jeffrey 2026-12-07, on the first candidate,
@@ -900,6 +909,32 @@ const stampAt = (end, take, about, { vel = 1, pan = 0 } = {}) => {
 };
 const tale = (section, from, count) => VERSE[section].slice(from, from + count).forEach((st, k) => say(1 + 4 * k, "—", "tale", st.tale));
 
+// (@jeffrey 2026-12-09, on the release candidate: "can we make it more melodiclly interesting with breaks and
+// stuff".) Four things, all below: a second theme, the hook; the stops; a drum break; and a lift into the last
+// drop on two chords borrowed from C minor.
+//
+// The hook: a tune that runs where the call holds, in the mid synth (two saws and a square through a filter
+// that pumps on the beat, the notes sliding into each other), which the release had not used. Four bars over
+// C G Am F: up the C chord from the off-beat and back down through D; repeated notes on G; the first bar again
+// a third lower on Am; and on F the peak, ending on its ninth (or, `home`, back down to C). [step, midi, len]
+const HOOK = [
+  [[1, 67, 1], [2, 72, 1], [3, 76, 2], [5, 79, 1], [6, 76, 2], [8, 74, 1], [9, 72, 2], [11, 74, 1]],    // C: G4 C5 E5 G5 E5 D5 C5 D5
+  [[0, 71, 2], [2, 71, 1], [3, 74, 2], [5, 71, 1], [6, 67, 3], [9, 69, 1], [10, 71, 1], [11, 72, 1]],   // G: B4 B4 D5 B4 G4 A4 B4 C5
+  [[1, 64, 1], [2, 69, 1], [3, 72, 2], [5, 76, 1], [6, 72, 2], [8, 71, 1], [9, 69, 2], [11, 72, 1]],    // Am: E4 A4 C5 E5 C5 B4 A4 C5
+  [[0, 77, 2], [2, 76, 1], [3, 77, 2], [5, 81, 1], [6, 79, 6]],                                         // F: F5 E5 F5 A5 G5
+];
+const HOOK_HOME = [[0, 77, 2], [2, 76, 1], [3, 74, 2], [5, 72, 1], [6, 72, 6]];                           // F: F5 E5 D5 C5 C5
+const hook = (t0, which, { vel = 1, home = false, voice = "mid", shift = 0, form = "hook" } = {}) => which.forEach((b, k) =>
+  (b === 3 && home ? HOOK_HOME : HOOK[b]).forEach(([t, m, len]) => put(voice, t0 + k * BAR + t, m + shift, len, vel * (t % 3 === 0 ? 1 : .82), form)));
+// The hook's first bar is a shape in the scale (a fifth under the root, the root, third, fifth, third, second,
+// root, second), and in the lift it is walked up that section's chords, a bar each. [step, degree, len]
+const HEAD = [[1, -3, 1], [2, 0, 1], [3, 2, 2], [5, 4, 1], [6, 2, 2], [8, 1, 1], [9, 0, 2], [11, 1, 1]];
+const head = (t0, c, vel = 1) => { const r = toDeg(c.root + 24); HEAD.forEach(([t, d, len]) => put("mid", t0 + t, fromDeg(r + d), len, vel * (t % 3 === 0 ? 1 : .82), "hook")); };
+// A stop: from `from` to the next bar everything leaves but the bell's strokes (the metre never stops), the lead
+// drum, the sung line, the mid synth, the reloads and the drinks, so what comes after lands on silence; a held
+// chord or bass note is cut where the stop begins.
+const stopAt = (from, to) => { STOPS.push({ from, to }); say(+(1 + (from - NOW.start) / BAR).toFixed(2), "—", "stop", `the band stops for ${(to - from) / BEAT} beat${to - from > BEAT ? "s" : ""}`); };
+
 // ════ i · bell ════════════════════════════════════════════════════════
 // The metre alone: the bell's seven strokes, and in its second bar the deep bowl under it.
 {
@@ -935,22 +970,23 @@ const tale = (section, from, count) => VERSE[section].slice(from, from + count).
 }
 
 // ════ iii · verse ═════════════════════════════════════════════════════
-// C G Am F four times. The band, the drinks out (a can on the downbeat), and the call stated alone twice; then
-// the lead drum answers it (7, soft; 11; 15), talks between the calls, and runs; the grand's two lines in the
-// second half.
+// C G Am F four times. The band, the drinks out (a can on the downbeat), and the call stated alone twice, then
+// answered by the lead drum (7, soft); the band stops on the last beat of bar 8, and the hook comes in on the
+// mid synth for the second half, twice, the second time ending home; the grand's two lines under it, quieter.
 {
-  const at = movement("iii · verse", 16, { kind: "groove", chord: of(PROG.home), device: "C G Am F four times: the call in the high sine alone (1, 5), then answered by the lead drum (7, 11, 15), which talks from the second half on; the grand in two lines from bar 9", cross: "the bass on the step before each beat; the lead drum's figures in twos and fours against the beat's threes" });
+  const at = movement("iii · verse", 16, { kind: "groove", chord: of(PROG.home), device: "C G Am F four times: the call in the high sine alone (1, 5), answered by the lead drum (7); a stop on bar 8's last beat; then the hook on the mid synth (9, 13), the second time home; the grand in two lines from bar 9", cross: "the bass on the step before each beat; the hook off the beat against the call's held notes" });
   const c = of(PROG.home);
   for (let b = 1; b <= 16; b++) {
     const second = b > 8;
-    band(at(b), c(b), b === 16 ? CH.F : c(b + 1), verse("groove", b), { tone: tones("groove", b), padV: second ? .62 : .45, chimeV: second ? .7 : .6 });
-    if ((b - 1) % 4 === 0) { sing(at(b), CALL, second ? 1 : .92); say(b, "hi", "call", second ? "again, answered" : "alone: E5 G5 A5 G5 · D5 G5 B5 G5"); }
-    if (b === 7 || b === 11 || b === 15) { answer(at(b), { vel: b === 7 ? .75 : 1 }); say(b, "S", "answer", b === 7 ? "the lead drum's first notes: the answer, soft" : "C5 E5 A5 E5 G5 E5 · C5 F5 A5 G5"); }
-    if (second && (b - 1) % 4 < 2) lead(at(b), c(b), .8);
+    band(at(b), c(b), b === 16 ? CH.F : c(b + 1), verse("groove", b), { tone: tones("groove", b), padV: second ? .62 : .45, chimeV: second ? .62 : .6 });
+    if (b === 1 || b === 5) { sing(at(b), CALL, .92); say(b, "hi", "call", "alone: E5 G5 A5 G5 · D5 G5 B5 G5"); }
+    if (b === 7) { answer(at(b), { vel: .75 }); say(b, "S", "answer", "the lead drum's first notes: the answer, soft"); }
+    if (b === 9 || b === 13) { hook(at(b), [0, 1, 2, 3], { vel: b === 9 ? .92 : 1, home: b === 13 }); say(b, "mid", "hook", b === 9 ? "the hook: G4 C5 E5 G5 E5 D5 C5 D5 · B4 B4 D5 B4 G4 A4 B4 C5 · E4 A4 C5 E5 C5 B4 A4 C5 · F5 E5 F5 A5 G5" : "again, home: … F5 E5 D5 C5 C5"); }
   }
+  stopAt(at(8, 9), at(9));
   keys(at(1), span(PROG.home, 1, 16), tonesOf("groove", 0), { vel: .8 });
-  invent(at(9), span(PROG.home, 1, 4), PLAN.answer, { vel: .64, after: CH.C });
-  invent(at(13), span(PROG.home, 1, 4), PLAN.close, { vel: .86, low: true, after: CH.F });
+  invent(at(9), span(PROG.home, 1, 4), PLAN.answer, { vel: .5, after: CH.C });
+  invent(at(13), span(PROG.home, 1, 4), PLAN.close, { vel: .7, low: true, after: CH.F });
   flicker(at(12, 6), CH.F, { vel: .7, to: 6 }); flicker(at(16), CH.F, { vel: .95 });
   tell("groove");
   drink(at(1), "can-open-01", { vel: 1, hold: .84, pan: .2 });                       // the band arrives and a can is opened
@@ -974,14 +1010,22 @@ const tale = (section, from, count) => VERSE[section].slice(from, from + count).
 // ════ v · lift ════════════════════════════════════════════════════════
 // The first drop, on the progression that climbs home, and the new strain: a long line that rises with it.
 {
-  const at = movement("v · lift", 16, { kind: "drop", chord: of(PROG.lift), device: "F G C C · F G Am G, twice: the full groove with the keys on every beat and off-beat, under a long line in the sine that rises with the chords; the second time an octave over it, and the lead drum talks on the held bars and runs", cross: "the same bell and kick; the bass climbing a step early" });
+  const at = movement("v · lift", 16, { kind: "drop", chord: of(PROG.lift), device: "F G C C · F G Am G, twice: the full groove with the keys on every beat and off-beat, under a long line in the sine that rises with the chords; the band stops for bar 8's second half, the lead drum running up alone; the second time the long line an octave over itself, and under it the hook's first bar walked up the chords on the mid synth", cross: "the same bell and kick; the bass climbing a step early; the mid synth off the beat" });
   const c = of(PROG.lift);
   // a bar a note, mostly: A B C–B–G G · A B C–E D
   const LINE = [[0, 81, 12], [12, 83, 12], [24, 84, 6], [30, 83, 3], [33, 79, 3], [36, 79, 12], [48, 81, 12], [60, 83, 12], [72, 84, 6], [78, 88, 6], [84, 86, 12]];
   for (let b = 1; b <= 16; b++) {
     band(at(b), c(b), b === 16 ? CH.Am : c(b + 1), verse("lift", b), { tone: tones("lift", b), padV: .72 });
-    if (b > 8 && (b % 8 === 3 || b % 8 === 4)) lead(at(b), c(b), .85);
+    if (b > 8 && (b % 8 === 3 || b % 8 === 4)) lead(at(b), c(b), .65);
   }
+  // the second time round: the hook's head on F, G and C, a bar of its own on the held C (E E G E C D E F, into
+  // F), the head on F, G and Am, and a last bar on G that falls into the break (B D G F D B)
+  for (const b of [9, 10, 11, 13, 14, 15]) head(at(b), c(b), b === 9 ? .9 : 1);
+  for (const [t, m, len] of [[0, 76, 2], [2, 76, 1], [3, 79, 2], [5, 76, 1], [6, 72, 3], [9, 74, 1], [10, 76, 1], [11, 77, 1]]) put("mid", at(12) + t, m, len, t % 3 ? .82 : 1, "hook");
+  for (const [t, m, len] of [[0, 71, 2], [2, 74, 1], [3, 79, 3], [6, 77, 2], [8, 74, 1], [9, 71, 3]]) put("mid", at(16) + t, m, len, t % 3 ? .82 : 1, "hook");
+  say(9, "mid", "hook", "the hook's first bar walked up F G C, a bar on the held C, then F G Am, and down the G");
+  stopAt(at(8, 6), at(9));
+  orn("shotgun-pump-rack-02", at(8, 6), .4, .9, .3);
   keys(at(1), span(PROG.lift, 1, 16), tonesOf("lift", 0), { vel: .9 });
   for (const [k, plan] of [PLAN.answer, PLAN.open, PLAN.answer, PLAN.close].entries()) invent(at(1 + 4 * k), span(PROG.lift, 1 + 4 * k, 4), plan, { vel: [.8, .6, .88, 1][k], low: k !== 1, after: k === 3 ? CH.Am : PROG.lift[(4 * k + 4) % 8] });
   for (const b of [4, 8, 12, 15, 16]) flicker(at(b), c(b), { vel: b > 12 ? 1.1 : .95, from: b === 15 ? 6 : 0 });
@@ -998,12 +1042,33 @@ const tale = (section, from, count) => VERSE[section].slice(from, from + count).
   for (let b = 4; b <= 16; b += 4) { crunch(at(b, 10), .7, 3); crunch(at(b, 11), .8, 5); }
 }
 
-// ════ vi · sleep ══════════════════════════════════════════════════════
+// ════ vi · break ══════════════════════════════════════════════════════
+// After the drop, the band leaves the drummers alone for four bars: no chords, no bass, no keys, the bell and
+// the shaker going on, the giant and the robot in a broken beat, and the child singing the hook on its drum
+// (the Desert Eagle, an octave down), the music box ringing the hook's beats over it. The fourth bar's second
+// half falls away, as every fourth bar's does.
+{
+  const at = movement("vi · break", 4, { kind: "breakbeat", chord: of(PROG.home), device: "the drummers alone: the giant and the robot in a broken beat, the child playing the hook on the middle drum an octave down, the music box on its beats; bell and shaker on; no chords, bass or keys", cross: "the kick's pickups pushed off the beat; the hook's off-beat entries" });
+  const c = of(PROG.home);
+  const BRK = [
+    ["X..X.xX..X..", "...X.....X.x", __, ".x..x..x..x."],
+    ["X.xX..X.xX..", "...X..x..X..", __, "..x..x..x..x"],
+    ["X..X.xX..X.x", "...X.....X.x", __, ".x..x..x..x."],
+    ["X.xX.xX.....", "...X..x.....", __, __],
+  ];
+  for (let b = 1; b <= 4; b++) { bell(at(b), .9); shaker(at(b), .85); bowl(at(b), c(b), .45); groove(at(b), c(b), BRK[b - 1], { mid: false }); }
+  hook(at(1), [0, 1, 2, 3], { voice: "A", shift: -12, vel: 1.05, form: "tumbao" });
+  HOOK.forEach((bar, k) => bar.forEach(([t, m], i) => { if (t % 3 === 0) put("bell", at(k + 1) + t, m + 12, 2, .42, "chime", { kind: "chime", pan: i % 2 ? .5 : -.5 }); }));
+  say(1, "A", "hook", "the child plays the hook on its drum, an octave down"); say(1, "bell", "chime", "the music box on the hook's beats");
+  orn("m4-mag-insert-01", at(4, 6), .5, .8, -.4);
+}
+
+// ════ vii · sleep ═════════════════════════════════════════════════════
 // After the drop, down: the turn's chords and its first two tales (the giant falls asleep; sentences that will
 // not stop), the band softer and the lead drum resting, and a second new strain, soft, in the sine.
 const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76, 12], [48, 81, 12], [60, 77, 6], [66, 81, 6], [72, 79, 12], [84, 83, 12]];   // E F G–D E · A F–A G B
 {
-  const at = movement("vi · sleep", 8, { kind: "groove", chord: of(PROG.turn), device: "Am Dm G C · F Dm G G: the giant drops a step a line and falls asleep; the keys in off-beat stabs, the grand walking, a line in the sine, soft; no lead drum until its run into the turn", cross: "caesura and enjambment: steps left out, figures across the barline" });
+  const at = movement("vii · sleep", 8, { kind: "groove", chord: of(PROG.turn), device: "Am Dm G C · F Dm G G: the giant drops a step a line and falls asleep; the keys in off-beat stabs, the grand walking, a line in the sine, soft; no lead drum until its run into the turn", cross: "caesura and enjambment: steps left out, figures across the barline" });
   const c = of(PROG.turn);
   for (let b = 1; b <= 8; b++) band(at(b), c(b), b === 8 ? CH.Am : c(b + 1), verse("turn", b), { tone: tones("turn", b), vel: .9, padV: .5, chimeV: .55, shake: .75 });
   keys(at(1), span(PROG.turn, 1, 8), tonesOf("turn", 0, 1, 8), { vel: .72 });
@@ -1018,11 +1083,11 @@ const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76,
   for (const b of [4, 8]) { crunch(at(b, 10), .6, 3); crunch(at(b, 11), .7, 5); }
 }
 
-// ════ vii · turn ══════════════════════════════════════════════════════
+// ════ viii · turn ═════════════════════════════════════════════════════
 // The same chords with the band back: the giant dances, the child's lines read the same backwards, the strain
 // an octave over itself, the lead drum every other bar.
 {
-  const at = movement("vii · turn", 8, { kind: "groove", chord: of(PROG.turn), device: "Am Dm G C · F Dm G G with the band back: the strain again with an octave over it; the lead drum talks every other bar and runs down into the hush", cross: "the kick syncopated; palindromes on the middle drum" });
+  const at = movement("viii · turn", 8, { kind: "groove", chord: of(PROG.turn), device: "Am Dm G C · F Dm G G with the band back: the strain again with an octave over it; the lead drum talks every other bar and runs down into the hush", cross: "the kick syncopated; palindromes on the middle drum" });
   const c = of(PROG.turn);
   for (let b = 1; b <= 8; b++) {
     band(at(b), c(b), b === 8 ? CH.F : c(b + 1), verse("turn", 8 + b), { tone: tones("turn", 8 + b), padV: .72 });
@@ -1043,35 +1108,43 @@ const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76,
   for (const b of [4, 8]) { crunch(at(b, 10), .7, 3); crunch(at(b, 11), .8, 5); }
 }
 
-// ════ viii · hush ═════════════════════════════════════════════════════
-// The quiet middle: the floor out twice down F Em Dm C, and the call slowed to a bar a note over it (its first
-// half, E G A G, lies on the falling chords as if written for them). The voice is heard for the first time
-// here, far off in the cathedral at the turn of the two halves, faster and a fourth or so up; then the roll,
-// the pour and the cork into the last drop.
+// ════ ix · hush ═══════════════════════════════════════════════════════
+// The quiet middle: the floor out down F Em Dm C, and the call slowed to a bar a note over it (its first half,
+// E G A G, lies on the falling chords as if written for them). The second time down, the last two chords are
+// borrowed from C minor, Ab and Bb, so the last drop's C arrives from a whole step under (bVI bVII I) and the
+// line climbs into it, C6 then D6 and C6; the grand's lines stop where the white notes do, and its chords go
+// on. The voice is heard for the first time here, far off in the cathedral at the turn of the two halves,
+// faster and a fourth or so up; then the roll, the pour and the cork into the last drop.
 {
-  const at = movement("viii · hush", 8, { kind: "break", chord: of(PROG.fall), device: "drums and bass line out twice down F Em Dm C: the call in the sine a bar a note (E5 G5 A5 G5 · D5 G5 B5 G5 B5), the grand walking; the stamp far off; the slap rolls into the last drop", cross: "the roll doubling from one stroke a step to two" });
-  breakdown(at, 8, of(PROG.fall), [[0, 76, 12], [12, 79, 12], [24, 81, 12], [36, 79, 12], [48, 74, 12], [60, 79, 12], [72, 83, 12], [84, 79, 6], [90, 83, 6]], CH.C);
-  say(1, "hi", "call", "the call, a bar a note: E5 G5 A5 G5 · D5 G5 B5 G5 B5");
+  const HUSH = [CH.F, CH.Em, CH.Dm, CH.CM, CH.F, CH.Em, CH.Ab, CH.Bb];
+  const at = movement("ix · hush", 8, { kind: "break", chord: (b) => HUSH[b - 1], device: "drums and bass line out down F Em Dm C, then F Em Ab Bb: the call in the sine a bar a note (E5 G5 A5 G5 · D5 G5), climbing over the borrowed chords (C6 · D6 C6); the grand walking for six bars; the stamp far off; the slap rolls into the last drop", cross: "the roll doubling from one stroke a step to two" });
+  breakdown(at, 8, (b) => HUSH[b - 1], [[0, 76, 12], [12, 79, 12], [24, 81, 12], [36, 79, 12], [48, 74, 12], [60, 79, 12], [72, 84, 12], [84, 86, 9], [93, 84, 3]], CH.C, { prog: HUSH, lines: 6 });
+  say(1, "hi", "call", "the call, a bar a note: E5 G5 A5 G5 · D5 G5, then C6 · D6 C6 over Ab Bb");
   orn("smg-micro-reload-01", at(1, 3), 1.2, .7, -.5);
   stampAt(at(5), "deep", 4 / 3, { vel: .9, pan: -.5 });
 }
 
-// ════ ix · gunrun ═════════════════════════════════════════════════════
-// The last drop: home, C G Am F four times with everything; the call an octave over itself in the second half,
-// and under the groove, into that half, the voice again, far back; the last bar all the drums on the bell's
-// rhythm, up the G chord.
+// ════ x · gunrun ══════════════════════════════════════════════════════
+// The last drop: home, C G Am F four times with everything; the band stops for bar 8's second half under the
+// answer's last note; then the two themes at once, the hook on the mid synth under the call, which is an octave
+// over itself; the voice again, far back, under the groove; the last bar all the drums on the bell's rhythm, up
+// the G chord, the mid synth climbing with them.
 {
-  const at = movement("ix · gunrun", 16, { kind: "final", chord: (b) => b === 16 ? CH.G : of(PROG.home)(b), device: "C G Am F four times with everything: call and answer, the lead drum talking and running scales, the call doubled an octave up from bar 9; the last bar turns to G with every drum on the bell's seven strokes", cross: "three against four in the second stanza; the bell shared between the drums in the third; the runs two notes to the step" });
+  const at = movement("x · gunrun", 16, { kind: "final", chord: (b) => b === 16 ? CH.G : of(PROG.home)(b), device: "C G Am F four times with everything: call and answer, the lead drum talking and running scales; a stop for bar 8's second half; from bar 9 the hook under the call, which is doubled an octave up; the last bar turns to G with every drum on the bell's seven strokes", cross: "three against four in the second stanza; the bell shared between the drums in the third; the hook off the beat under the call's held notes" });
   const c = of(PROG.home);
-  stampAt(at(9), "deep", 1.12, { vel: 1, pan: .5 });
+  stampAt(at(13), "deep", 1.12, { vel: 1, pan: .5 });
   for (let b = 1; b <= 16; b++) {
     const inTime = (b - 1) % 4;
     if (b === 16) { bell(at(b)); shaker(at(b)); pad(at(b), ninth(CH.G), BAR, .9); chime(at(b), CH.G, .8); continue; }
     band(at(b), c(b), b === 15 ? CH.G : c(b + 1), verse("gunrun", b), { tone: tones("gunrun", b), padV: .8, vel: 1.03 });
-    if (inTime === 0) { sing(at(b), CALL, 1); if (b > 8) sing(at(b), CALL, .45, 12); }
-    if (inTime < 2) lead(at(b), c(b), .9);
+    if (inTime === 0) { sing(at(b), CALL, b > 8 ? .78 : 1); if (b > 8) sing(at(b), CALL, .45, 12); }
+    if (inTime < 2) lead(at(b), c(b), b > 8 ? .7 : .9);
     if (inTime === 2) answer(at(b), { bars: b === 15 ? 1 : 2, vel: 1.05, sine: .6 });
   }
+  stopAt(at(8, 6), at(9));
+  orn("shotgun-pump-rack-02", at(8, 6), .4, 1, -.3);
+  hook(at(9), [0, 1, 2, 3], { vel: 1 }); hook(at(13), [0, 1, 2], { vel: 1.05 });
+  say(9, "mid", "hook", "the hook under the call, twice (the second time three bars, into the close)");
   keys(at(1), span(PROG.home, 1, 15), tonesOf("gunrun", 0), { vel: 1 });
   for (const [k, plan] of [PLAN.close, PLAN.answer, PLAN.close, PLAN.close].entries()) invent(at(1 + 4 * k), span(PROG.home, 1, k === 3 ? 3 : 4), plan, { vel: [1, .68, .94, 1.1][k], low: true, after: k === 3 ? CH.G : CH.C });
   for (const b of [1, 4, 8, 9, 12, 13, 14, 15]) flicker(at(b), c(b), { vel: b >= 12 ? 1.15 : 1 });
@@ -1088,7 +1161,7 @@ const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76,
   BELL_STROKES.forEach((p, i) => {
     const v = .8 + .05 * i;
     put("kick", at(16, p), 48, 2, v, "drums"); put("snare", at(16, p), 62 + i, 2, v, "close");
-    put("A", at(16, p), climb[i], 1.5, v, "close"); put("S", at(16, p), climb[i] + 12, 1, v, "close");
+    put("A", at(16, p), climb[i], 1.5, v, "close"); put("S", at(16, p), climb[i] + 12, 1, v, "close"); put("mid", at(16, p), climb[i] + 12, 1, v, "hook");
     put("sub", at(16, p), CH.G.root + (i === 6 ? 12 : 0), 1.2, .9, "close");
   });
   say(16, "—", "close", "all the drums on the bell's rhythm, up the G chord");
@@ -1100,13 +1173,13 @@ const TURN_LINE = [[0, 76, 12], [12, 77, 12], [24, 79, 6], [30, 74, 6], [36, 76,
   BELL_STROKES.forEach((p, i) => crunch(at(16, p), .8 + .04 * i, i));
 }
 
-// ════ x · home ════════════════════════════════════════════════════════
+// ════ xi · home ═══════════════════════════════════════════════════════
 // The close lands on C, and the walk home is the walk in, backwards: the parts leave in the reverse of the
 // order they came. The lead drum, the slap and the child go with the hit; the giant walks two more bars and
 // goes; the mice and the shaker a bar later; the bell is alone again; the music box plays the call's first
 // half, and its second; the voice, far back, ends on the last chord, which rings.
 {
-  const at = movement("x · home", 4, { kind: "outro", chord: of(PROG.home), device: "C G Am F and a last C: the hit, then the giant, the mice and the shaker leave a bar at a time; the music box plays the call; the stamp, far back, on the last chord", cross: "the bell alone again, as at the start" });
+  const at = movement("xi · home", 4, { kind: "outro", chord: of(PROG.home), device: "C G Am F and a last C: the hit, then the giant, the mice and the shaker leave a bar at a time; the music box plays the call; the stamp, far back, on the last chord", cross: "the bell alone again, as at the start" });
   const c = of(PROG.home);
   for (const [v, m, hold] of [["S", 72, .5], ["A", 60, .45], ["snare", 64, .5], ["kick", 48, .45]]) put(v, at(1), m, BAR, 1.2, v === "kick" ? "drums" : "close", { hold });
   put("sub", at(1), 48, 16, 1, "close"); put("sub", at(1), 36, 16, .5, "close");
@@ -1155,10 +1228,25 @@ for (let b = 0; b <= POS / BAR; b++) for (const [m, v, id] of [[60, .35, "droneC
     const often = RELEASE ? RELEASE_OFTEN[m.kind] ?? .08 : k === 2 || k === 5 ? .22 : k === 0 ? .04 : .08;
     for (let st = 0; st < m.bars * BAR; st++) {
       if (r() > often) continue;
-      const midi = scale[Math.floor(r() * 5)] + 12 * Math.floor(r() * 2);
+      // (the release: only the pentatonic's notes that are in the bar's chord, so a pop never rubs against
+      // Ab or Bb in the hush; with none, the chord's own root)
+      let pent = scale;
+      if (RELEASE) { const ch = m.chord(1 + Math.floor(st / BAR)), pcs = [...ch.tones, ch.color].map((x) => mod(x, 12)); pent = scale.filter((x) => pcs.includes(mod(x, 12))); if (!pent.length) pent = [72 + mod(ch.root, 12)]; }
+      const midi = pent[Math.floor(r() * 5) % pent.length] + 12 * Math.floor(r() * 2);
       events.push({ voice: "pop", step: m.start + st + (r() < .3 ? .5 : 0), midi, len: 1, vel: .55 + .45 * r(), form: "pop", mvt: m.title, pan: (r() * 2 - 1) * .9, line: "pop" });
     }
   });
+}
+// ── the stops (the release): in each, only the bell's strokes, the lead drum, the sung line, the mid synth, the
+// reloads, the drinks and the runs go on; held chords, bass and drone are cut where the stop begins ──
+{
+  const KEEP = new Set(["S", "hi", "mid", "orn", "drink"]), SHORTEN = new Set(["pad", "sub", "keys"]);
+  for (const { from, to } of STOPS) for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (KEEP.has(e.voice) || e.form === "run" || (e.voice === "bell" && e.kind === "agogo")) continue;
+    if (e.step >= from && e.step < to) events.splice(i, 1);
+    else if (SHORTEN.has(e.voice) && e.step < from && e.step + e.len > from) e.len = from - e.step;
+  }
 }
 const END = POS, N = Math.ceil((END * STEP + TAIL) * SR);
 
@@ -1319,7 +1407,8 @@ const pick = (voice, n) => { let t = Math.floor(rnd() * n); if (n > 1 && t === l
   // turns (@jeffrey 2026-11-23: "boring … excite that more … more musically integrated"): a held note
   // with room after it flicks up to the next D-minor scale step and back, a sixteenth each, half-way
   // through; the slide turns it into a wiggle. Seeded, so the take is the same every render.
-  const SCALE = [0, 2, 4, 5, 7, 9, 10].map((d) => (d + 2) % 12);
+  // (the release's hook is in C major, so its turns flick to the next step of C's scale)
+  const SCALE = RELEASE ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 4, 5, 7, 9, 10].map((d) => (d + 2) % 12);
   const above = (m) => { for (let k = 1; k < 3; k++) if (SCALE.includes((m + k) % 12)) return m + k; return m + 2; };
   let seed = 8833; const sr = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
   const mids = events.filter((e) => e.voice === "mid").sort((a, b) => a.step - b.step);
@@ -1621,7 +1710,8 @@ const midBus = midSynth();
 // the root is the sub note sounding then, the chord its D-minor triad (A major when the root is A). Each
 // voice takes the nearest note of the next chord, so the changes slide. The rhythm pushes: the subject's
 // 3+3+2 head, a stab on 10, and on 14 the NEXT chord a sixteenth early, so every change arrives ahead.
-{
+// (Not in the release: its mid synth is the hook alone, and the keys and sine chords carry C major.)
+if (!RELEASE) {
   const subs = events.filter((e) => e.voice === "sub" && e.midi != null).sort((a, b) => a.step - b.step);
   const mids = events.filter((e) => e.voice === "mid").sort((a, b) => a.step - b.step);
   const SC = [2, 4, 5, 7, 9, 10, 0];
@@ -1950,6 +2040,8 @@ const CLEAN = { brush: [brushBus, -23], whoosh: [whooshBus, -21], implode: [impl
 // (the release: the lines in the sine are the song's voice, so they are 1.5 dB up and the sine chords 1 down;
 // the bell and the music box half a dB up; the stamp well down, and then set back)
 if (RELEASE) Object.assign(CLEAN, { hi: [hiBus, -16.5], pad: [padBus, -19], bell: [bellBus, -18], stamp: [stampBus, -19] });
+// (the release's mid synth is the hook, the second theme, so it stands with the sung line: −17.5, not −19)
+if (RELEASE) CLEAN.mid = [midBus, -17.5];
 const scale = (b, to) => { const lp = loudPart(b.L, b.R); if (!(lp > 0)) return null; const g = 10 ** (to / 20) / lp; for (let i = 0; i < N; i++) { b.L[i] *= g; b.R[i] *= g; } return dB(g); };
 for (const [v, [b, to]] of Object.entries(CLEAN)) levels[v] = { gainDb: scale(b, to), loudRms: to };
 // the pump: the chords, the keys and the chime dip under every kick and swell back between them
@@ -2046,11 +2138,12 @@ const DYNAMICS_RELEASE = {
   "iii · verse": [[1, -2.5], [8.9, -2], [9, -1.5], [16.9, -1]],
   "iv · rise": [[1, -3.5], [2.9, -3], [4.9, 0]],
   "v · lift": [[1, 0], [16.9, 0]],
-  "vi · sleep": [[1, -3], [8.9, -2.5]],
-  "vii · turn": [[1, -1.5], [8.9, -.5]],
-  "viii · hush": [[1, -4], [6, -3.5], [8.9, -.5]],
-  "ix · gunrun": [[1, 1], [16.9, 1]],
-  "x · home": [[1, .5], [2.9, -1], [4.9, -2.5]],
+  "vi · break": [[1, -1], [4.9, -1]],
+  "vii · sleep": [[1, -3], [8.9, -2.5]],
+  "viii · turn": [[1, -1.5], [8.9, -.5]],
+  "ix · hush": [[1, -4], [6, -3.5], [8.9, -.5]],
+  "x · gunrun": [[1, 1], [16.9, 1]],
+  "xi · home": [[1, .5], [2.9, -1], [4.9, -2.5]],
 };
 const DEPTH = Number(process.env.GUNDRUM_DYN ?? (RELEASE ? 1 : .45));
 movements.forEach((m, k) => ((RELEASE ? DYNAMICS_RELEASE[m.title] : DYNAMICS[k]) ?? [[1, 0]]).forEach(([bar, db]) => { dynSteps.push(m.start + (bar - 1) * m.per); dynDb.push(db * DEPTH); }));
