@@ -17,6 +17,7 @@
 // so a visit to the homepage never puts a player in the world.
 
 import { BUTTON, connectedPads, padHasFocus } from "./gamepad.mjs";
+import { paintCorner, cornerLift, cornerKey } from "./rax-corner.mjs";
 
 // rax's own sky, behind a guest still loading: night under a dark prompt, day under a light one.
 const PAPER = { dark: "#0f1118", light: "#cfe3f5" };
@@ -52,7 +53,7 @@ let cursor, entryVisible = false, near = false, gameAim = null, returnFrom = nul
 let fold, underside, caretHome, liftedInk;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-let foldLoop = 0, foldStep = -1, foldTravel = 0;
+let foldLoop = 0, foldStep = -1, foldTravel = 0, foldSide = 32, foldLift = 24, maskSide = 0;
 let cornerMark, activePlayers = 0, presenceTimer;
 async function refreshPresence() {
   if (document.hidden || fold?.style.display !== "block") return;
@@ -67,54 +68,33 @@ async function refreshPresence() {
 
 function drawFold() {
   const c = document.createElement("canvas");
-  c.width = c.height = 36;
+  c.width = c.height = foldSide;
   c.setAttribute("aria-hidden", "true");
   Object.assign(c.style, { position: "fixed", zIndex: "1000", pointerEvents: "none", imageRendering: "pixelated", display: "none" });
   return c;
 }
 
+// The corner is painted on the page's own pixels (lib/rax-corner.mjs): the
+// flap, the rax mark printed on it and fraying off its edges, and the glint.
 function animateFold(now) {
   foldLoop = 0;
-  const breath = reducedMotion.matches ? 0 : (1 - Math.cos(now / 590)) / 2;
-  const lift = Math.round(27 + 3 * breath + (near ? 2 : 0) - 10 * foldTravel);
-  if (lift !== foldStep) {
-    foldStep = lift;
-    const ctx = fold.getContext("2d"), side = fold.width;
-    ctx.clearRect(0, 0, side, side);
-    // Fold the missing corner across its diagonal. The free tip sits near the opposite corner.
-    const tipX = Math.round(side / 2 - lift / 2), tipY = side - lift - tipX;
-    for (let x = 0; x < side; x++) {
-      const creaseY = side - 1 - x;
-      const edgeY = Math.round(x <= tipX ? side + (tipY - side) * x / tipX : tipY * (side - x) / (side - tipX));
-      ctx.fillStyle = "#bab8b5";
-      ctx.fillRect(x, edgeY, 1, Math.max(0, creaseY - edgeY));
-      ctx.fillStyle = "#fff9e9"; ctx.fillRect(x, edgeY, 1, 1);
-      ctx.fillStyle = "#696877"; ctx.fillRect(x, creaseY, 1, 1);
-    }
-    if (cornerMark) {
-      for (const { x, y } of cornerMark.pixels) {
-        ctx.fillStyle = "#181818";
-        ctx.fillRect(x + 11, y + 17, 1, 1);
-      }
-      for (const { x, y, color } of cornerMark.pixels) {
-        ctx.fillStyle = color;
-        ctx.fillRect(x + 10, y + 16, 1, 1);
-      }
-    } else {
-      ctx.font = "bold 10px monospace";
-      ctx.fillStyle = "#181818";
-      ctx.fillRect(11, 16, 22, 11);
-      ctx.fillStyle = "white";
-      ctx.fillText("RAX", 12, 25);
-    }
+  const motion = !reducedMotion.matches, side = foldSide;
+  const breath = motion ? (1 - Math.cos(now / 590)) / 2 : 0;
+  const lift = foldLift = cornerLift(side, { breath, near, travel: foldTravel });
+  const key = cornerKey(side, lift, now, motion);
+  if (key !== foldStep) {
+    foldStep = key;
+    if (fold.width !== side) fold.width = fold.height = side;
+    const ctx = fold.getContext("2d");
+    ctx.putImageData(new ImageData(paintCorner(side, lift, { mark: cornerMark, now, motion }), side, side), 0, 0);
     if (activePlayers > 0) {
       ctx.save();
       ctx.font = "bold 7px monospace";
       ctx.textAlign = "right";
       ctx.fillStyle = "#181818";
-      ctx.fillRect(0, 27, 35, 9);
+      ctx.fillRect(0, side - 9, side - 1, 9);
       ctx.fillStyle = "white";
-      ctx.fillText(activePlayers + (activePlayers === 1 ? " player" : " players"), 34, 34, 34);
+      ctx.fillText(activePlayers + (activePlayers === 1 ? " player" : " players"), side - 2, side - 2, side - 2);
       ctx.restore();
     }
   }
@@ -122,38 +102,58 @@ function animateFold(now) {
     foldLoop = requestAnimationFrame(animateFold);
 }
 
-// Freeze the painted layers once at lift-off, at the same pixel density as the front.
+// 📄 The paper's back, printed once at lift-off on the front's pixels: the
+// flap's own grey with the front's print showing faintly through it (the turn
+// mirrors it, as a back would), its edges lit as the flap's are, and the
+// corner's print where the flap had it, so the turn starts from the flap at
+// rest. (It was the front itself under a cream wash: a flat grey slab, its
+// far edge a seam as it crossed, 2026-12-09.)
 function printUnderside() {
   const sheet = stage(), g = grid();
   if (!sheet || !g) return;
   const box = sheet.getBoundingClientRect();
   if (!box.width || !box.height) return;
-  underside.width = Math.max(1, Math.round(box.width / g.pixel));
-  underside.height = Math.max(1, Math.round(box.height / g.pixel));
+  const W = underside.width = Math.max(1, Math.round(box.width / g.pixel));
+  const H = underside.height = Math.max(1, Math.round(box.height / g.pixel));
   const ctx = underside.getContext("2d");
-  ctx.fillStyle = paper();
-  ctx.fillRect(0, 0, underside.width, underside.height);
+  ctx.fillStyle = BACK.paper;
+  ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = false;
   const layers = Array.from(sheet.querySelectorAll(":scope > canvas"), canvas => ({
     canvas, style: getComputedStyle(canvas), rect: canvas.getBoundingClientRect(),
   })).sort((a, b) => (parseInt(a.style.zIndex) || 0) - (parseInt(b.style.zIndex) || 0));
   for (const { canvas, style, rect } of layers) {
     if (!rect.width || !rect.height || style.visibility === "hidden" || !canvas.width || !canvas.height) continue;
-    ctx.globalAlpha = Number(style.opacity);
+    ctx.globalAlpha = Number(style.opacity) * BACK.showThrough;
     ctx.drawImage(canvas, (rect.left - box.left) / g.pixel, (rect.top - box.top) / g.pixel,
       rect.width / g.pixel, rect.height / g.pixel);
   }
-  ctx.globalAlpha = .23;
-  ctx.fillStyle = "#efe9d8";
-  ctx.fillRect(0, 0, underside.width, underside.height);
   ctx.globalAlpha = 1;
+  ctx.fillStyle = BACK.edge;
+  ctx.fillRect(0, 0, W, 1); ctx.fillRect(0, 0, 1, H); ctx.fillRect(0, H - 1, W, 1); ctx.fillRect(W - 1, 0, 1, H);
+  // The fold's pixel (x, y) lies on the back's (W - 1 - y, H - 1 - x): the turn reflects across the crease.
+  const side = foldSide;
+  if (!cornerMark || side > W || side > H) return;
+  const ink = paintCorner(side, foldLift, { mark: cornerMark, motion: false, paper: false });
+  const back = ctx.getImageData(W - side, H - side, side, side), d = back.data;
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const i = (y * side + x) * 4, a = ink[i + 3] / 255;
+    if (!a) continue;
+    const j = ((side - 1 - x) * side + (side - 1 - y)) * 4;
+    for (let k = 0; k < 3; k++) d[j + k] = d[j + k] * (1 - a) + ink[i + k] * a;
+  }
+  ctx.putImageData(back, W - side, H - side);
 }
+const BACK = { paper: "#bab8b5", edge: "#fff9e9", showThrough: .14 };
 
-// Keep the paper's hit surface intact underneath the visual mask.
-const foldSteps = Array.from({ length: 36 }, (_, i) => `H${35 - i}v1`).join("");
-const foldMask = 'url("data:image/svg+xml,' + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" shape-rendering="crispEdges"><path d="M0 0H36${foldSteps}H0Z"/></svg>`
-) + '"), linear-gradient(black,black), linear-gradient(black,black)';
+// Keep the paper's hit surface intact underneath the visual mask: a staircase
+// on the corner's own pixels, so the cut meets the flap's crease exactly.
+const foldMask = (side) => {
+  const steps = Array.from({ length: side }, (_, i) => `H${side - 1 - i}v1`).join("");
+  return 'url("data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${side} ${side}" shape-rendering="crispEdges"><path d="M0 0H${side}${steps}H0Z"/></svg>`
+  ) + '"), linear-gradient(black,black), linear-gradient(black,black)';
+};
 
 function placeFold(g, visible, t) {
   const sheet = stage();
@@ -178,9 +178,10 @@ function placeFold(g, visible, t) {
     if (frame.style.clipPath !== clip) frame.style.clipPath = clip;
     return;
   }
-  if (!turning && !foldLoop) animateFold(performance.now());
   const box = sheet.getBoundingClientRect();
   const size = Math.min((g.raxCornerSize ?? 32) * g.pixel, box.width * .3, box.height * .36);
+  foldSide = Math.max(8, Math.round(size / g.pixel)); // (one of the corner's pixels to one of the page's)
+  if (!turning && !foldLoop) animateFold(performance.now());
   // The paper contains transparent pixels. Clip the live guest itself so weather
   // can only be seen through the corner, including before the first paper frame.
   const right = box.right + (innerWidth - box.right) * t;
@@ -200,8 +201,9 @@ function placeFold(g, visible, t) {
     });
     return;
   }
-  if (!sheet.style.maskImage.includes("data:image/svg+xml")) {
-    sheet.style.maskImage = foldMask;
+  if (!sheet.style.maskImage.includes("data:image/svg+xml") || maskSide !== foldSide) {
+    maskSide = foldSide;
+    sheet.style.maskImage = foldMask(foldSide);
     sheet.style.maskRepeat = "no-repeat";
     sheet.style.maskPosition = "right bottom, left top, left top";
   }
