@@ -17,7 +17,7 @@ const keyClock=new KeystrokeClock();let pendingCadence=[],lastCadence=null,caden
 import {startNativeGamepad} from './native-gamepad.mjs';
 import {requestFeedback} from './request-feedback.mjs';
 import {publicActivity,observeToolActivity} from './public-activity.mjs';
-import {beginTurnActivity,recordToolActivity,recordTurnUsage,recordCodexUsage,finishTurnActivity,planFrom,isPlanTool} from './turn-activity.mjs';
+import {toolLabel,toolDetail,beginTurnActivity,recordToolActivity,recordTurnUsage,recordCodexUsage,finishTurnActivity,planFrom,isPlanTool} from './turn-activity.mjs';
 import {notebookConversationEntry} from './notebook-conversation.mjs';
 import {connectionFailure,conciseFailure} from './connection-status.mjs';
 import {TurnRecovery,CONTINUE_INTERRUPTED_TURN} from './turn-recovery.mjs';
@@ -28,6 +28,7 @@ import {setCuration,curatedChoice} from './curation.mjs';
 import {rollToward} from './braincell-meter.mjs';
 import {previewCommand, defaultOpener, installHint, refreshOpened} from './open-preview.mjs';
 import {captureFrame} from "./preview-frame.mjs";
+import {repairEvidence} from './piece-repair.mjs';
 import {inputPixels} from './input-pixels.mjs';
 import {API_WORKFLOW} from "./api-context.mjs";
 import {harnessText} from "./harness-text.mjs";
@@ -99,6 +100,9 @@ import { selfEditInstructions } from "./self-edit.mjs";
 import { Transcript } from "./transcript.mjs";
 import {markStartup,flushStartupTrace} from './startup-trace.mjs';
 import {Appearance} from './appearance.mjs';
+import {validThreadId, claimThreadCode, savedThreadCode, resumedThreadId, rememberThreadId} from './thread-code.mjs';
+import {releaseFile} from './deploy-piece.mjs';
+import {proxEggName} from './names.mjs';
 import {SlabPalette} from './slab-palette.mjs';
 import {setPageBackground, paintsGround, palette} from './render.mjs';
 import {nativeTerminalPhase} from './native-terminal.mjs';
@@ -126,6 +130,8 @@ const cwd = path.resolve(option("--cwd") || process.cwd());
 // at ordinary work: no piece, nothing published, the engine passed through.
 // `networked` is the piece studio proper: a live channel, an audience, a QR.
 // A private piece session still has its file, but nothing leaves the machine.
+let repairDirectory = process.env.AESEL_REPAIR_DIR;
+delete process.env.AESEL_REPAIR_DIR;
 const profile = resolveProfile({ cwd, flags: { pro: flag("--pro"), private: flag("--private") } });
 const pro = profile.name === "pro";
 // The terminal always wears pro's clothes: the bar, one status line, and no
@@ -372,7 +378,11 @@ const scoreFile = (() => {
   return { path: "", text: "" };
 })();
 const scoreText = process.env.AESEL_SCORE === "page" ? scoreFile.text : "";
+const logicalId = (validThreadId(desktopRestored?.logicalThreadId) && desktopRestored.logicalThreadId) || resumedThreadId(backend.id,resumeThreadId) || slabSession.sessionId;
 const state = {
+  sessionId: logicalId,
+  eggName: proxEggName(logicalId),
+  threadCode: savedThreadCode(logicalId),
   aeselVersion,
   masthead: currentMasthead(),
   score: scoreText,
@@ -1135,7 +1145,10 @@ let performanceAbort = null;
 
 function addEntry(kind, text, id = `entry-${Date.now()}-${Math.random()}`) {
   state.entries.push({ id, kind, text: cleanText(text), at: Date.now() });
-  if (state.entries.length > 300) state.entries.splice(0, state.entries.length - 300);
+  if (state.entries.length > 300) {
+    const oldestTool = state.entries.findIndex(entry => entry.kind === "tool" && entry.id !== id);
+    state.entries.splice(Math.max(0, oldestTool), 1);
+  }
   return id;
 }
 
@@ -1313,8 +1326,23 @@ let finishing = false;
 let desktopTimer = null;
 let desktopHandoff = false;
 let desktopSave = Promise.resolve();
+let codeTimer;
+async function registerThread() {
+  clearTimeout(codeTimer);
+  const id=state.sessionId;
+  if(state.threadCode)return;
+  try {
+    const code=await claimThreadCode(session,id,state.eggName);
+    if(state.sessionId===id){state.threadCode=code;redraw();}
+  } catch {
+    if(state.sessionId===id && !closing)codeTimer=setTimeout(registerThread,30000).unref();
+  }
+}
+function copyThreadId() {
+  return copyText(state.threadCode ? '&'+state.threadCode : state.sessionId, state.threadCode ? 'thread code copied' : 'session ID copied');
+}
 function captureDesktop() {
-  return { recovery:recoveryRequest&&(turnRecovery.active||turnRecovery.providerWaiting||recoveryPaused)?{...recoveryRequest}:null, slab:slabSession.snapshot(), publicationVersions:[...pieceVersions], liveTransfer:{sentIdentity:live.lastSentIdentity,published:autopublish.published,publishedAt:autopublish.publishedAt}, ...(live.revision?.version!==undefined?{pieceVersion:live.revision.version}:{}), ...(currentArtifact?{artifactId:currentArtifact.id,artifactVersion:currentArtifact.version}:{}), ...desktopSnapshot({ cwd, backend: backend.id, effort, model, live, state,
+  return { logicalThreadId:state.sessionId, recovery:recoveryRequest&&(turnRecovery.active||turnRecovery.providerWaiting||recoveryPaused)?{...recoveryRequest,cadence:undefined}:null, slab:slabSession.snapshot(), publicationVersions:[...pieceVersions], liveTransfer:{sentIdentity:live.lastSentIdentity,published:autopublish.published,publishedAt:autopublish.publishedAt}, ...(live.revision?.version!==undefined?{pieceVersion:live.revision.version}:{}), ...(currentArtifact?{artifactId:currentArtifact.id,artifactVersion:currentArtifact.version}:{}), ...desktopSnapshot({ cwd, backend: backend.id, effort, model, live, state,
     options: { autopublish: autopublish.enabled, mouseEnabled }, engine, handoff, archivedConversation }), ...(transcriptJournal ? {transcriptId:transcriptJournal.header.id}:{}) };
 }
 function saveDesktopIdle() {
@@ -1719,6 +1747,7 @@ startNativeGamepad();
   // All durable saves/uploads above have settled; sockets must not delay desktop exit.
   if(desktopSessionPath) process.exit(code);
   if (restartArgs && typeof process.execve === "function") {
+    if (repairDirectory) process.env.AESEL_REPAIR_DIR = repairDirectory;
     process.execve(process.execPath, [process.execPath, ...process.execArgv, fileURLToPath(new URL('./launch.mjs',import.meta.url)), ...restartArgs], process.env);
   }
 }
@@ -1931,6 +1960,18 @@ function refreshQr() {
   refreshAudience();
 }
 
+function toolBufferLine(item, status) {
+  let label = toolLabel(item);
+  if (item.type === "fileChange" || (item.type === "mcpToolCall" && item.server)) label = toolDetail(item);
+  if (item.type === "commandExecution" && label === "running a command") {
+    const command = toolDetail(item).replace(/^\$ /, "");
+    const executable = command.match(/^(?:[\w./-]+\/)?([\w.-]+)(?:\s|$)/)?.[1];
+    if (executable) label += " · " + executable;
+  }
+  const mark = status === "running" ? "› " : status === "failed" ? "× " : "✓ ";
+  const exit = status === "failed" && Number.isInteger(item.exitCode) ? " · exit " + item.exitCode : "";
+  return mark + clipText(cleanText(label), 100) + exit;
+}
 function itemSummary(item) {
   if (!item) return null;
   if (item.type === "commandExecution") return { kind: "command", text: item.command };
@@ -2298,6 +2339,7 @@ function handleNotification({ method, params = {} }) {
       const summary = itemSummary(params.item);
       if (summary) {
         recordToolActivity(state, params.item, false, {detail: pro});
+        if (!process.env.AESEL_DESKTOP && params.item.id) updateEntry("tool-"+params.item.id,"tool",toolBufferLine(params.item,"running"));
         transcript.event("tool_call", { id: params.item.id, name: summary.kind, ...(toolMetrics && { itemType: params.item.type }), input: summary.text });
       }
       break;
@@ -2324,6 +2366,7 @@ function handleNotification({ method, params = {} }) {
         recordToolActivity(state, item, true, {detail: pro});
         const outcome = item.error || item.isError || String(item.status || "").startsWith("failed") || (Number.isFinite(item.exitCode) && item.exitCode !== 0) ? "failed"
           : item.exitCode === 0 || ["done","completed","success"].includes(item.status) ? "ok" : null;
+        if (!process.env.AESEL_DESKTOP && item.id) updateEntry("tool-"+item.id,"tool",toolBufferLine(item,outcome==="failed"?"failed":"done"));
         transcript.event("tool_result", { id: item.id, name: summary.kind, ...(toolMetrics && { itemType: item.type, outcome }), summary: `${summary.text}${suffix}` });
       }
       break;
@@ -2462,7 +2505,7 @@ const approvalQueue = new ApprovalQueue();
 let notifiedApproval = null;
 function showPendingApproval() {
   const pending = approvalQueue.current;
-  state.approval = pending ? {id:pending.id, method:pending.method, subject:pending.subject, choicesText:pending.choicesText} : null;
+  state.approval = pending ? {id:pending.id, method:pending.method, subject:pending.subject, keys:Object.keys(pending.responses).filter(key=>["y","a","n"].includes(key)), choicesText:pending.choicesText} : null;
   if (state.approval) {
     slabSession.awaitingInput("easel needs approval");
     if (!process.env.AESEL_DESKTOP && notifiedApproval !== pending.id) { notifiedApproval = pending.id; void notifyNative({ title: "Aesel needs your approval", body: pending.subject || "", kind: "approval" }); }
@@ -2517,7 +2560,7 @@ function askQuestion(question) {
 
 function showQuestion() {
   const q = state.question;
-  addEntry("notice", questionText(q.questions[q.index], q.index + 1, q.questions.length));
+  q.entryId = addEntry("notice", questionText(q.questions[q.index], q.index + 1, q.questions.length));
   state.status = "question";
   redraw();
 }
@@ -2867,6 +2910,7 @@ async function restartEngine(note, nextBackend = backend, nextModel = model, nex
     const connection = await engine.connect();
     previous.close();
     slabSession.connected(engine.threadId, backend.id);
+    rememberThreadId(backend.id,engine.threadId,state.sessionId);
     state.model = connection?.model || model;
     await rememberProvider();
     saveDesktopIdle();
@@ -3019,6 +3063,8 @@ async function commandNew() {
       restore:async()=>{ handoff=previousHandoff;archivedConversation=previousArchive; },
       accept:async next=>{engine=next;previousEngine.close();},
     });
+    state.sessionId=randomUUID();state.eggName=proxEggName(state.sessionId);state.threadCode='';
+    rememberThreadId(backend.id,engine.threadId,state.sessionId);void registerThread();
     state.entries=[];
     state.input='';state.cursor=0;state.queued=[];state.scrollOffset=0;state.plan=null;
     slabSession.connected(engine.threadId, backend.id);
@@ -3075,7 +3121,7 @@ async function commandPerformance(rest) {
 // like a command rather than becoming a prompt.
 let inputBatchTimer=null,lastSubmittedInputAt=0,drainingInput=false;
 function drainQueue() {
-  if (turnRecovery.active || recoveryPaused || drainingInput || state.busy || state.status === 'connecting' || hostOffline || !state.queued.length || desktopHandoff || finishing || reifyPending) return;
+  if (turnRecovery.active || recoveryPaused || drainingInput || state.busy || ['connecting','offline','reconnecting'].includes(state.status) || hostOffline || !state.queued.length || desktopHandoff || finishing || reifyPending) return;
   // An inbox line was never typed: it was shown when it arrived, stays out of
   // the history, and goes to the engine on its own rather than in a batch.
   if (state.queued[0]?.inbox) {
@@ -3363,6 +3409,10 @@ async function submitInput(submittedText, submittedMessages = null) {
       return redraw();
     }
     if (command === "/provider") return commandBackend(rest);
+    if (command === "/id") {
+      addEntry("notice", (state.threadCode ? "&"+state.threadCode : state.eggName+" (local)") + " · " + state.sessionId);
+      return copyThreadId();
+    }
     if (command === "/copy") { if (!state.selection) { flash("nothing selected · drag over the transcript first"); return; } return copySelection(); }
     if (command === "/layout") {
       const [verb = "", key = "", ...valueWords] = restWords;
@@ -3589,6 +3639,14 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry("notice", state.showQr ? (state.medium !== 'piece' ? artifactShareAddress() : live.scanUrl) : "QR hidden");
       return redraw();
     }
+    if (command === "/deploy") {
+      try {
+        const {deployPiece} = await import("./deploy-piece.mjs");
+        const sha = await deployPiece(rest.trim() || "HEAD", {session, id:slabSession.sessionId, cwd});
+        addEntry("notice", "Live · " + sha.slice(0, 10));
+      } catch (error) { addEntry("error", errorText(error)); }
+      return redraw();
+    }
     if (command === "/new") return commandNew();
     // Pro hands an unknown command to the engine, which knows the user's own
     // skills and commands (/code-review, /simplify, a project skill) where
@@ -3610,7 +3668,7 @@ async function submitInput(submittedText, submittedMessages = null) {
     if (typed && cadenceOn) pendingCadence.push(typed);
     return enqueueUserMessage(text);
   }
-  if(state.busy&&await steerTurn(text,submittedMessages))return redraw();
+  if(state.busy&&!repairDirectory&&await steerTurn(text,submittedMessages))return redraw();
   if(state.busy){state.queued.unshift(...(submittedMessages||[text]));return redraw();}
   for(const line of submittedMessages||[text]){
     const entry=state.entries.find(entry=>entry.kind==='user'&&entry.awaitingTurn&&entry.text===line);
@@ -3706,8 +3764,16 @@ async function startTurn(text, { from = "", recovery = false } = {}) {
       pixels=await inputPixels(cwd,{channel:live.channel,revision:createHash('sha256').update(live.source()).digest('hex'),images:backend.id!=='ac'});
       state.activityStage='';redraw();
     }
+    const directory = recovery ? recoveryRequest?.repairDirectory : !from && repairDirectory;
+    if (directory) {
+      const evidence = await repairEvidence(directory, session.handle);
+      pixels.images.push(...evidence.images);
+      pixels.context += evidence.context;
+      if (recoveryRequest) recoveryRequest.repairDirectory = directory;
+    }
     if(recoveryRequest)recoveryRequest.submitted=true;
     await engine.startTurn(text+aboutContext(about)+runtimeFeedbackContext(observed)+directJobs.takeContext()+pixels.context,{images:pixels.images,cadence:cadence?.length?cadence:null});
+    if (directory) repairDirectory = null;
   } catch (error) {
     state.busy = false;
     state.status = "failed";
@@ -3829,11 +3895,15 @@ function copySelection() {
   state.selection = null;
   if (!text.trim()) return redraw();
   const lines = text.split("\n").length;
+  return copyText(text, `copied ${lines} line${lines === 1 ? "" : "s"}`);
+}
+function copyText(text, success) {
   const tool = process.platform === "darwin" ? "pbcopy" : process.platform === "linux" ? "xclip" : "";
   if (!tool) return flash("no clipboard tool here");
   const child = spawn(tool, tool === "xclip" ? ["-selection", "clipboard"] : [], { stdio: ["pipe", "ignore", "ignore"] });
   child.on("error", () => flash("copy failed"));
-  child.on("close", (code) => flash(code === 0 ? `copied ${lines} line${lines === 1 ? "" : "s"}` : "copy failed"));
+  child.on("close", (code) => flash(code === 0 ? success : "copy failed"));
+  child.stdin.on("error", () => flash("copy failed"));
   child.stdin.end(text);
 }
 
@@ -3923,9 +3993,9 @@ function handleKey(input) {
   if (input === "\x1b[17~" && state.canPrinter) return commandPrinter();
   // The approval modal in pro: arrows choose, Enter answers; y, a and n
   // still answer directly.
-  if (pro && state.approval) {
-    const choices = ["y", "a", "n"];
-    if (input === "\x1b[A" || input === "\x1b[B") { state.approvalIndex = ((state.approvalIndex || 0) + (input === "\x1b[A" ? 2 : 1)) % 3; return redraw(); }
+  if (state.approval) {
+    const choices = state.approval.keys || ["y", "a", "n"];
+    if (input === "\x1b[A" || input === "\x1b[B") { state.approvalIndex = ((state.approvalIndex || 0) + (input === "\x1b[A" ? choices.length - 1 : 1)) % choices.length; return redraw(); }
     if (input === "\r" || input === "\n") return void answerApproval(choices[state.approvalIndex || 0]);
     if (input === "\x1b") return void answerApproval("n");
   }
@@ -4022,7 +4092,8 @@ function decodeKeys(buffer) {
         // anchors, a drag stretches, the release copies. The bottom line keeps
         // its clicks; a wheel keeps its scroll.
         // A press on the letterhead is a click on it, not the start of a selection.
-        const onLetterhead = ["aesel", "asterisk", "model", "workspace"].includes(headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y));
+        const action = headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y);
+        const onLetterhead = state.approval || action.startsWith("ask-option:") || ["session-id", "aesel", "asterisk", "model", "workspace"].includes(action);
         if (pro && !state.dropdown && !state.settings && !state.about && !onLetterhead) {
           const transcriptRows = (process.stdout.rows || 24) - ((state.layout?.bottom || ["gap", "bar", "gap", "status"]).length);
           if (mouse.press && mouse.y <= transcriptRows) {
@@ -4043,7 +4114,6 @@ function decodeKeys(buffer) {
             continue;
           }
         }
-        const action = headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y);
         if (state.hover !== action) {
           state.hover = action;
           // kitty, WezTerm and Ghostty change the pointer on OSC 22; Terminal.app
@@ -4055,6 +4125,22 @@ function decodeKeys(buffer) {
           else slabSession.pointer(action && action !== "dismiss" ? "hand" : "arrow");
           redraw();
         }
+        if (mouse.click && action.startsWith("approval:")) { answerApproval(action.slice(9)); continue; }
+        if (mouse.click && action.startsWith("ask-option:")) {
+          const hit = state.askHits.find(option => option.key === action);
+          if (state.question?.entryId === hit.entryId) {
+            const number = String(hit.index + 1);
+            if (state.question.questions[state.question.index].multiSelect) {
+              const picks = new Set(state.input.split(",").filter(Boolean));
+              if (picks.has(number)) picks.delete(number); else picks.add(number);
+              state.input = [...picks].join(","); state.cursor = state.input.length; redraw();
+            } else answerTypedQuestion(number);
+          } else if (!state.busy && state.entries.findLast(entry => ["assistant","user"].includes(entry.kind))?.id === hit.entryId) {
+            enqueueUserMessage("I choose " + hit.option.label);
+          }
+          continue;
+        }
+        if (mouse.click && action === "session-id") copyThreadId();
         if (mouse.click && action === "about") { if (desktopSessionPath) void requestDesktop("home"); else { state.about = !state.about; state.aboutScroll = 0; redraw(); } }
         if (mouse.click && action === "profile") openProfile();
         if (mouse.click && action === "printer" && state.canPrinter) commandPrinter();
@@ -4378,9 +4464,20 @@ if (pro) {
 } else if (!process.env.AESEL_DESKTOP) bootFrame();
 // Listening for peer messages can start alongside the provider handshake;
 // binding its socket need not hold up opening and editing the prompt.
+void registerThread();
+const releasePath=releaseFile(slabSession.sessionId);
+function refreshRelease(){
+  try{
+    const release=JSON.parse(readFileSync(releasePath,'utf8'));
+    if(['check','push','deploy','verify','live','failed'].includes(release.stage)){state.release=release;redraw();}
+  }catch{}
+}
+watchFile(releasePath,{interval:600,persistent:false},refreshRelease);
+refreshRelease();
 const inboxReady=openInbox();
 try {
   const connection = await engine.connect();
+  rememberThreadId(backend.id,engine.threadId,state.sessionId);
   await inboxReady;
   markStartup('engine-connected');flushStartupTrace();
   bootDone();
@@ -4405,7 +4502,9 @@ try {
   if (!session.signedIn && !quiet) {
     addEntry("notice", "Not signed in to Aesthetic Computer · /login to publish under your @handle");
   }
-  if (quiet) {
+  if (repairDirectory) {
+    addEntry("notice", "Piece snapshot ready. Describe the fix to send it with your first message.");
+  } else if (quiet) {
     // Nothing: the status line and Slab's strip carry the piece and its route.
   } else if (!networked) {
     addEntry("notice", `${live.slug}${live.runtime.extension} · private · not pushed, not published`);
@@ -4436,7 +4535,7 @@ try {
 } catch (error) {
   bootDone();
   state.status = "offline";
-  if(connectionFailure(error)||error.bridgeFailure)recoverEngine(error,{reconnect:true});
+  if(connectionFailure(error)||error.bridgeFailure||/already has an active writer/i.test(error.message))recoverEngine(error,{reconnect:true});
   else addEntry("error", errorText(error));
   redraw();
 }

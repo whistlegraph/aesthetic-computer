@@ -9,6 +9,29 @@ import { randomBytes } from "node:crypto";
 const CONSONANTS = "bdfgklmnprstvz";
 const VOWELS = "aeiou";
 
+// Slab's SigilRenderer.name(forSessionId:) uses FNV-1a and SplitMix64.
+export function proxEggName(sessionId) {
+  const u64 = value => BigInt.asUintN(64, value);
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of Buffer.from(sessionId.trim().toLowerCase())) {
+    hash = u64((hash ^ BigInt(byte)) * 0x100000001b3n);
+  }
+  let seed = (hash || 0x9e3779b97f4a7c15n) ^ 0x5e5a11ed000bb1e5n;
+  function draw(count) {
+    seed = u64(seed + 0x9e3779b97f4a7c15n);
+    let z = u64((seed ^ (seed >> 30n)) * 0xbf58476d1ce4e5b9n);
+    z = u64((z ^ (z >> 27n)) * 0x94d049bb133111ebn);
+    return Number((z ^ (z >> 31n)) % BigInt(count));
+  }
+  const length = 3 + draw(4);
+  let name = "";
+  for (let i = 0; i < length; i++) {
+    const letters = i % 2 ? VOWELS : CONSONANTS;
+    name += letters[draw(letters.length)];
+  }
+  return name;
+}
+
 function pick(alphabet, byte) {
   return alphabet[byte % alphabet.length];
 }

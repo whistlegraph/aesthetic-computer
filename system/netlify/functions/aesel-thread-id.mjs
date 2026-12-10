@@ -10,21 +10,21 @@ const pronounceable = /^[bdfgklmnprstvz](?:[aeiou][bdfgklmnprstvz]){1,4}[aeiou]?
 const reply = (code, body) => respond(code, body, {'Cache-Control':'no-store'});
 
 export async function handler(event) {
-  const user = await authorize(event.headers);
+  const user = await authorize(event.headers || {});
   if (!user?.sub) return reply(401, {error:'Sign in to Aesthetic Computer.'});
   const db = await connect();
   try {
     const records = db.db.collection('aesel-thread-ids');
     if (event.httpMethod === 'GET') {
       const code = event.queryStringParameters?.code;
-      if (!pronounceable.test(code || '')) return reply(400,{error:'Invalid thread code.'});
+      if (typeof code !== 'string' || !pronounceable.test(code)) return reply(400,{error:'Invalid thread code.'});
       const row = await records.findOne({code}, {projection:{_id:1}});
       return row ? reply(200,{code, sessionId:row._id}) : reply(404,{error:'Unknown thread.'});
     }
     if (event.httpMethod !== 'POST') return reply(405,{error:'POST or GET required.'});
     let args;
     try { args=JSON.parse(event.body); } catch { return reply(400,{error:'Invalid JSON.'}); }
-    if (!uuid.test(args?.sessionId) || !pronounceable.test(args?.name)) return reply(400,{error:'Invalid session or egg name.'});
+    if (typeof args?.sessionId !== 'string' || typeof args?.name !== 'string' || !uuid.test(args.sessionId) || !pronounceable.test(args?.name)) return reply(400,{error:'Invalid session or egg name.'});
     await records.createIndex({code:1},{unique:true});
     let code = args.name;
     for (let attempt=0; attempt<12; attempt++) {

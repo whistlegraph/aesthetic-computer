@@ -347,7 +347,7 @@ export class AcServer extends EventEmitter {
     return this.editRevision;
   }
 
-  async startTurn(text, {cadence=null}={}) {
+  async startTurn(text, {cadence=null, images=[]}={}) {
     text = withCadence(text, cadence);
     this.toolInputs = this.toolMetrics ? new Set() : null;
     this.jev?.beginTurn();
@@ -357,7 +357,11 @@ export class AcServer extends EventEmitter {
     const turn = { id: this.turnId, status: "inProgress", items: [] };
     this.emit("notification", { method: "turn/started", params: { turn } });
 
-    this.messages.push({ role: "user", content: text });
+    const content = images.length ? [
+      {type:"text", text},
+      ...images.map(({mimeType, data}) => ({type:"image", source:{type:"base64", media_type:mimeType, data}})),
+    ] : text;
+    this.messages.push({ role: "user", content });
     if (this.routing) {
       let source = "";
       try { if (this.piece?.file && existsSync(this.piece.file)) source = readFileSync(this.piece.file, "utf8"); } catch {}

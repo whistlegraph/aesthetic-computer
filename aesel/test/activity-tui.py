@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
     try:
         wait_for(lambda: '› checking the preview' in plain())
         assert 'RAW_' not in output.decode(errors='replace')
-        assert len([line for line in plain().splitlines() if 'files' in line or 'checking the preview' in line]) <= 3
+        assert len([line for line in plain().splitlines() if 'files' in line or 'checking the preview' in line]) >= 4
         assert len(set(re.findall(r'\x1b\[38;2;[\d;]+m', frame()['frame']))) >= 3
         save('working-wide')
         os.write(master, b'draft while working')
@@ -73,11 +73,11 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
         resize(32, 16)
         assert '› checking the preview' in plain()
         assert 'draft while working' in plain()
-        assert all(len(line) == 32 for line in plain().splitlines())
+        assert all(sum(2 if c == "🥚" else 1 for c in line) == 32 for line in plain().splitlines())
         save('working-narrow')
         (root / 'finish').touch()
-        wait_for(lambda: '13 tools' in plain())
-        assert 'checking the preview' not in plain()
+        wait_for(lambda: '12 commands' in plain())
+        assert '✓ checking the preview' in plain()
         assert 'The interface is ready.' in plain()
         save('done-narrow')
         resize(100, 24)
@@ -85,13 +85,13 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
         save('done-wide')
         os.write(master, b'\x15/reify\r')
         wait_for(lambda: len([line for line in log.read_text().splitlines() if json.loads(line)['event'] == 'connected']) == 2)
-        wait_for(lambda: '13 tools' in plain())
-        assert 'checking the preview' not in plain()
+        wait_for(lambda: '12 commands' in plain())
+        assert '✓ checking the preview' in plain()
         assert 'RAW_' not in plain()
         os.write(master, b'/quit\r')
         wait_for(lambda: child.poll() is not None)
         assert child.returncode == 0
-        print('PASS: real TUI feed is bounded and transient; raw tools stay off the page; Codex tokens and reasoning appear beneath the reply; resize and reify preserve the receipt')
+        print('PASS: real TUI feed is kept in scrollback; raw tools stay off the page; Codex tokens and reasoning appear beneath the reply; resize and reify preserve the receipt')
     finally:
         if child.poll() is None:
             child.kill(); child.wait(timeout=5)

@@ -3620,11 +3620,34 @@ app.whenReady().then(async () => {
   });
 });
 
+const repair = require('./piece-repair');
+const repairLogs = new WeakMap();
+ipcMain.on('ac:piece-menu', ({ sender }, point) => {
+  const logs = repairLogs.get(sender);
+  if (!logs || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return;
+  const host = sender.hostWebContents;
+  const win = host && BrowserWindow.fromWebContents(host);
+  if (!win || ![...windows.values()].some(pane => pane.window === win && pane.mode === 'ac-pane')) return;
+  let address;
+  try { address = repair.pieceAddress(sender); } catch {}
+  Menu.buildFromTemplate([
+    ...(address ? [{ label: 'Fix with Aesel', click: () => {
+      if (sender.isDestroyed() || sender.getURL().split(/[?#]/)[0] !== address) return;
+      repair.openRepair(sender, logs, point).catch(error => dialog.showErrorBox('Fix with Aesel', error.message));
+    } }, { type: 'separator' }] : []),
+    { label: 'Open DevTools', click: () => sender.openDevTools() },
+    { label: 'Reload Page', click: () => sender.reload() },
+    { label: 'Copy URL', click: () => require('electron').clipboard.writeText(sender.getURL()) },
+    { label: 'Reset Volume', click: () => host.send('ac:reset-volume') },
+  ]).popup({ window: win });
+});
+
 // Handle webview window.open() calls (popups) from guest content
 // This is required in Electron 12+ as new-window event is deprecated
 app.on('web-contents-created', (event, contents) => {
   // Only handle webviews
   if (contents.getType() === 'webview') {
+    if (process.platform === 'linux') repairLogs.set(contents, repair.observeConsole(contents));
     // 🔍 No page zoom in a guest (see stepPaneDensity).
     contents.on('dom-ready', () => {
       if (!contents.isDestroyed() && contents.getZoomFactor() !== 1) contents.setZoomFactor(1);

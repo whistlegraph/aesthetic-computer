@@ -34,7 +34,7 @@ export function validateDesktopSession(snapshot, cwd) {
       (recovery.about != null && (typeof recovery.about !== "object" || Array.isArray(recovery.about) ||
         typeof recovery.about.path !== "string" || typeof recovery.about.name !== "string" ||
         Object.entries(recovery.about).some(([key,value]) => !["path", "name", "glyph", "mime"].includes(key) || typeof value !== "string"))) ||
-      Object.keys(recovery).some(key => !["text", "from", "accepted", "submitted", "about"].includes(key)))) throw new Error("Invalid saved recovery request.");
+      (recovery.repairDirectory != null && (typeof recovery.repairDirectory !== "string" || !recovery.repairDirectory.startsWith("/"))) || Object.keys(recovery).some(key => !["text", "from", "accepted", "submitted", "about", "repairDirectory", "cadence"].includes(key)))) throw new Error("Invalid saved recovery request.");
   return snapshot;
 }
 export async function readDesktopSession(file, cwd) {

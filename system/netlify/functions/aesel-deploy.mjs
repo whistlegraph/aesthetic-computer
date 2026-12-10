@@ -21,7 +21,7 @@ export function validateFiles(files) {
   if (!Array.isArray(files) || !files.length || files.length>24) fail(400,'Expected 1–24 edited piece files.');
   const paths=new Set();
   for (const f of files) {
-    if (!disk.test(f?.path) || paths.has(f.path) || !oid.test(f.before) || typeof f.source!=='string' ||
+    if (typeof f?.path !== 'string' || !disk.test(f.path) || paths.has(f.path) || typeof f.before !== 'string' || !oid.test(f.before) || typeof f.source!=='string' ||
         Buffer.byteLength(f.source)>1024*1024 || f.source.includes('\0')) fail(400,'Expected unique, existing public piece source files.');
     paths.add(f.path);
   }
@@ -65,7 +65,7 @@ async function publish(files,message) {
 
 export async function handler(event) {
   try {
-    const user=await authorize(event.headers);
+    const user=await authorize(event.headers || {});
     if (!user?.sub) return reply(401,{error:'AC sign-in required.'});
     if (!await hasAdmin(user)) return reply(403,{error:'Requires verified @jeffrey maintainer identity.'});
     if (event.httpMethod==='GET') return reply(200,{capability:'deploy-public-pieces'});
@@ -73,7 +73,7 @@ export async function handler(event) {
     if (typeof event.body!=='string' || event.body.length>4*1024*1024) return reply(413,{error:'Release too large.'});
     let body; try {body=JSON.parse(event.body);} catch {return reply(400,{error:'Invalid JSON.'});}
     if (body?.action==='push') return reply(200,await publish(body.files,body.message));
-    if (body?.action!=='deploy' || !oid.test(body.commit)) return reply(400,{error:'Invalid release request.'});
+    if (body?.action!=='deploy' || typeof body?.commit !== 'string' || !oid.test(body.commit)) return reply(400,{error:'Invalid release request.'});
     const sha=body.commit;
     const message=await git(['show','-s','--format=%B',sha]);
     const changes=(await git(['diff-tree','--no-commit-id','--name-only','-r',sha])).split('\n');

@@ -584,7 +584,7 @@ test("approvals keep their details while the status line omits raw commands", as
   const rows = approvalModal({ approval: { subject: "x" }, approvalIndex: 0 }, 80, 12, false);
   assert.equal(rows.length, 12, "the modal fills exactly the transcript rows");
   const busy = { ...base, status: "working", busy: true, requestStartedAt: Date.now(), toolNow: "/bin/zsh -lc \"git status --short\"" };
-  assert.match(proStatus(busy, 100, false).line, /\/\/\(o\.o\)> .*s…/);
+  assert.match(proStatus(busy, 100, false).line, /\/\/\(o\.o\)>/);
   assert.doesNotMatch(proStatus(busy, 100, false).line, /zsh|git status/);
   assert.doesNotMatch(renderFrame(busy, 100, 20, false), /RUN/, "and not as a line of the conversation");
 });
@@ -606,20 +606,22 @@ test("while the machine works, the line it is working on runs a colour wave, fra
   assert.equal(wave(idle), undefined, "and so does the line once the answer has landed");
 });
 
-test("tool activity rolls through bounded rows and leaves no commands in scrollback", () => {
+test("tool receipts survive completion and the status line holds steady", () => {
   const base = { workspace: "/c", mode: "remote", status: "tool", input: "", account: "@t", model: "m", profile: { name: "pro" }, busy: true, requestStartedAt: Date.now(),
-    entries: [{ id: "u", kind: "user", text: "check the tree" }, {kind: 'command', text: 'RAW_COMMAND'}, {kind: 'change', text: 'RAW_PATCH'}],
+    entries: [{ id: "u", kind: "user", text: "check the tree" }, {kind:'tool',text:'✓ reading files'}, {kind: 'command', text: 'RAW_COMMAND'}, {kind: 'change', text: 'RAW_PATCH'}],
     turnActivity: {feed: [{text:'old tool',status:'done'}, {text:'reading files',status:'done'}, {text:'checking tests',status:'running'}]} };
   // In pro the work stays out of the conversation: the status line names the
   // tool running now, and the rest sits on the card under the pointer.
   const running = renderFrame(base, 80, 16, false);
   assert.doesNotMatch(running, /· reading files|old tool|RAW_COMMAND|RAW_PATCH/);
   assert.ok(!running.includes('› checking tests'));
-  assert.match(running, /checking tests/);
+  assert.match(running, /✓ reading files/);
+  assert.doesNotMatch(running, /checking tests/);
   const card = cleanText(renderFrame({ ...base, hover: "activity" }, 80, 16, false));
   for (const text of ["working ·", "· reading files", "› checking tests", "ctrl-c interrupts"]) assert.ok(card.includes(text), text);
   const done = renderFrame({ ...base, busy: false }, 80, 16, false);
-  assert.doesNotMatch(done, /reading files|checking tests|RAW_COMMAND|RAW_PATCH/);
+  assert.match(done, /✓ reading files/);
+  assert.doesNotMatch(done, /checking tests|RAW_COMMAND|RAW_PATCH/);
   assert.match(done, /check the tree/);
 });
 
@@ -635,7 +637,7 @@ test('usage sits under the reply and the feed stays visible while scrolling', ()
     assert.ok(frame.split('\n').every(row=>textWidth(row)===width));
     const scrolled = renderFrame({...state,busy:true,scrollOffset:10,turnActivity:{feed:[{text:'reading files',status:'running'}]}},width,height,false);
     // The tool running now rides the status line, scrolled or not; it is not in the thread.
-    assert.equal(scrolled.split('\n').filter(row=>/reading files/.test(row)).length, width >= 60 ? 1 : 0);
+    assert.equal(scrolled.split('\n').filter(row=>/reading files/.test(row)).length, 0);
     assert.match(scrolled,/draft/);
   }
 });
@@ -755,4 +757,27 @@ test("the handle's card carries the profile, and the timer's card carries the pr
   const card = cleanText(renderFrame(busy, 100, 24, false));
   for (const text of ["working · 1m 12s", "quiet 9s", "3 commands", "› npm test", "4.2k tokens"]) assert.ok(card.includes(text), text);
   assert.match(headerAction(busy, 100, 24, 6, 24) || "x", /profile|x/);
+});
+
+test("ask choices own their visible rows after wrapping and scrolling", () => {
+  const state = {profile:{name:"pro"}, entries:[{id:"reply", kind:"assistant", text:"Ready\nask: Which?\noptions: Hold = keep the current version | Ship = release the tested version now"}]};
+  for (const width of [32, 80]) {
+    renderFrame(state, width, 18, true);
+    const hit = state.askHits.find(row => row.index === 1);
+    assert.equal(headerAction(state, width, 18, hit.left, hit.y), "ask-option:1");
+    state.hover = hit.key;
+    const hovered = renderFrame(state, width, 18, true);
+    assert.ok(hovered.includes("2. Ship"));
+    assert.equal(headerAction(state, width, 18, 1, hit.y), "");
+  }
+  state.entries.push({id:"answer",kind:"user",text:"Ship"});
+  renderFrame(state, 80, 18, true);
+  assert.deepEqual(state.askHits, []);
+});
+
+test("approval mouse targets follow the choices available to this request", () => {
+  const state = {profile:{name:"pro"}, entries:[], approval:{subject:"write the file", keys:["y","n"]}};
+  renderFrame(state, 60, 16, true);
+  assert.deepEqual(state.approvalHits.map(hit => hit.key), ["approval:y","approval:n"]);
+  for (const hit of state.approvalHits) assert.equal(headerAction(state,60,16,hit.left,hit.y),hit.key);
 });

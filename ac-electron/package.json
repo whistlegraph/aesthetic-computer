@@ -149,6 +149,7 @@
     },
     "files": [
       "main.js",
+      "piece-repair.js",
       "rax-rig.js",
       "rax-preload.js",
       "tray-renderer.js",

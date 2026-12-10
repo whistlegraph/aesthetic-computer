@@ -9,6 +9,16 @@
 
 const { ipcRenderer } = require('electron');
 
+// The AC pen handler suppresses Chromium's default context menu on canvases.
+if (process.platform === 'linux') {
+  window.addEventListener('contextmenu', event => {
+    if (!event.isTrusted || window !== window.top) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    ipcRenderer.send('ac:piece-menu', { x: event.clientX, y: event.clientY });
+  }, true);
+}
+
 // 🔐 acDESKTOP.login — boot.mjs hands a page's `hi` / `login` here. The app
 // signs in through ac-login (hosted page inside the pane, ~/.ac-token) and returns the
 // session; the page reboots with it as `session-aesthetic`.

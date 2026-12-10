@@ -1,4 +1,3 @@
-import {requestFeedback} from "./request-feedback.mjs";
 import {syntaxSpans,syntaxLine} from "./syntax.mjs";
 import {toolTrail} from "./turn-activity.mjs";
 import {drawerOptions,drawerIndex} from "./provider-picker.mjs";
@@ -643,6 +642,7 @@ function drawEntryLines(entry, width, useColor, gutter = "wide") {
   // Older checkpoints may still contain tool payloads. They never return to
   // the page; current activity has its own bounded feed below it.
   if (entry.kind === 'command' || entry.kind === 'change') return [];
+  if (entry.kind === 'tool') return [paint(useColor,entry.text.startsWith("×")?"error":"muted",clipText(entry.text,width))];
   if (entry.kind === 'usage') {
     const rows = [], room = Math.max(1, width - 1);
     let row = '';
@@ -1165,6 +1165,11 @@ function walletPauseRows(width, height, elapsed, useColor, choices = [], nowMs =
   });
 }
 
+function eggLabel(state, width) {
+  if (!state.eggName || state.approval) return "";
+  return "🥚 " + (state.threadCode ? "&"+state.threadCode : state.eggName);
+}
+
 export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   const width = Math.max(32, columns);
   const height = Math.max(10, rows);
@@ -1180,7 +1185,9 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   // The shape is data — see layout.mjs — so the rows under the transcript are
   // whatever the layout says, in the order it says them.
   const shape = { bottom: ["gap", "bar", "gap", "status"], status: ["handle", "workspace", "media", "model", "activity"], bar: [95, 70, 135], prompt: "", separator: " · ", ...(state.layout || {}) };
-  const transcriptRows = pro ? height - shape.bottom.length : height - 5;
+  const egg = eggLabel(state, width);
+  const eggRows = egg ? 1 : 0;
+  const transcriptRows = (pro ? height - shape.bottom.length : height - 5) - eggRows;
   // The QR code keeps its own column on the right, so the transcript is
   // narrowed rather than overdrawn. A code is an image, not text: it needs its
   // own black on white to be scannable, so a window with colour switched off or
@@ -1196,6 +1203,12 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
       ? side
       : null;
   const contentWidth = qr ? width - qr.width - 2 : width - 2;
+  state.askHits = [];
+  const latest = state.entries.findLast(entry => ["user", "assistant"].includes(entry.kind));
+  const shaped = !state.busy && latest?.kind === "assistant" && /^\s*ask:/im.test(latest.text) ? utilitext.read(latest.text) : null;
+  const question = state.question?.questions[state.question.index];
+  const optionEntry = question ? state.question.entryId : shaped?.options.length ? latest.id : null;
+  const options = question?.options || shaped?.options || [];
   const unruled = new Set();
   let intro = null;
   const transcript = state.about
@@ -1264,7 +1277,20 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
           const lines = entryLines(pro && entry.kind === "user" ? { ...entry, kind: "typed", ...(index === working ? { wave: Math.floor((state.mascotMs || 0) / 120) } : {}) } : entry, contentWidth, useColor, pro ? "narrow" : "wide");
           // A cloud's rows are not ruled; the flag rides along with the row.
           if (pro && (entry.kind === "assistant" || entry.kind === "user")) for (const line of lines) unruled.add(line);
-          chunks.push(lines);covered+=lines.length;
+          if (optionEntry && entry.id === optionEntry && options.length && !state.settings && !state.approval && !state.dropdown && !state.walletPausedAt) {
+            const text = question ? entry.text.split("\n")[0] : entry.text.replace(/^\s*options?:[^\n]*$/gim, "");
+            const choiceLines = entryLines({...entry, text}, contentWidth, useColor, pro ? "narrow" : "wide").slice();
+            options.forEach((option, index) => {
+              const key = "ask-option:" + index;
+              const detail = option.description || (option.does !== option.label && option.does) || "";
+              const caption = (index + 1) + ". " + option.label + (detail ? " — " + detail : "");
+              for (const part of wrapText(caption, contentWidth - 2)) {
+                choiceLines.push({line:paint(useColor, state.hover === key ? "block bold" : "highlight", " " + part + " "), key, index, option, entryId:entry.id});
+              }
+            });
+            if (question?.multiSelect) choiceLines.push("Enter submits selected options");
+            chunks.push(choiceLines); covered += choiceLines.length;
+          } else { chunks.push(lines); covered += lines.length; }
         }
         // Reached the start of the thread: the donkey stands at the top of
         // it and scrolls away with the history, like a letterhead.
@@ -1279,7 +1305,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   const now = Date.now();
   const feed = state.turnActivity?.feed || [];
   const running = feed.filter(item => item.status === 'running').length;
-  const provisional = !pro && !state.about && !state.settings && state.busy
+  const provisional = (state.desktop || state.desktopProsePrompt) && !pro && !state.about && !state.settings && state.busy
     ? feed.slice(-feedSize).map((item, index, shown) => {
         const mark = item.status === 'failed' ? '!' : item.status === 'done' ? '·' : '›';
         const tone = item.status === 'failed' ? 'error' : item.status === 'done' ? 'muted' : 'inbox';
@@ -1305,8 +1331,13 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     : Math.max(0, transcript.length - availableRows - (state.scrollOffset || 0));
   const visible = transcript.slice(start, start + availableRows);
   while (visible.length < availableRows) state.about ? visible.push("") : visible.unshift("");
-  placeLetterhead(state, state.about ? null : intro, start, Math.max(0, availableRows - (transcript.length - start)));
+  placeLetterhead(state, state.about ? null : intro, start, eggRows + Math.max(0, availableRows - (transcript.length - start)));
 
+  visible.forEach((row, i) => {
+    if (typeof row !== "object") return;
+    state.askHits.push({...row, y:i + eggRows + 1, left:2, right:1 + paintedWidth(row.line)});
+    visible[i] = row.line;
+  });
   visible.push(...provisional, ...drawer);
   const walletAlert = state.walletPausedAt && !state.settings && !state.about && !state.approval && !state.dropdown;
   const body = walletAlert ? walletPauseRows(width, transcriptRows, now - state.walletPausedAt, useColor, state.walletChoices, state.nowMs ?? Date.now()) : visible.map((line, index) => {
@@ -1316,6 +1347,22 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     return band >= 0 ? `${row} ${qr.lines[band]}` : row;
   });
 
+  if (egg) {
+    const release=state.release;
+    let badge="";
+    if(release){
+      const steps=["check","push","deploy","verify","live"];
+      const stage=steps.indexOf(release.stage);
+      badge=release.stage==="failed"?"release failed":steps.slice(0,stage+1).join(" → ");
+      if(release.commit && stage===4) badge+=" "+release.commit.slice(0,7);
+      if(textWidth(badge)+textWidth(egg)+4>width)badge=release.stage;
+      badge+="   ";
+    }
+    body.unshift(" ".repeat(Math.max(0,width-textWidth(egg)-textWidth(badge)-1)) + paint(useColor,"muted",badge) + paint(useColor, state.hover === "session-id" ? "block" : "soft", egg));
+  }
+
+  state.approvalHits = [];
+  if (!pro && state.approval && !state.desktop) body.splice(0, body.length, ...approvalModal(state, width, transcriptRows + eggRows, useColor));
   if (pro) {
     // Codex's shape: the transcript, a bar to type in with a blank line on
     // either side, and one muted line under it saying who, where, which model.
@@ -1360,20 +1407,20 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
       bar: () => bar,
       status: () => statusLine,
       rule: () => paint(useColor, "muted", "─".repeat(width)),
-      help: () => ` ${paint(useColor, "muted", clipText(state.busy ? requestFeedback(state) : "/help · /layout · /inbox · /mode · /ask · ctrl-c quit", width - 2))}`,
+      help: () => ` ${paint(useColor, "muted", clipText(state.busy ? "Ctrl-C interrupts" : "/help · /layout · /inbox · /mode · /ask · ctrl-c quit", width - 2))}`,
       header: () => header().header,
       path: () => header().pathLine,
     };
     // Notebook lines: a faint rule under the rest of every transcript row,
     // the way the GUI's page is ruled. Only the blank part of a row is
     // underlined, so the words sit on the line rather than under a bar.
-    const ruled = !walletAlert && shape.lines === true && useColor ? body.map((row, index) => (unruled.has(visible[index]) ? row : ruleRow(row, width))) : body;
+    const ruled = !walletAlert && shape.lines === true && useColor ? body.map((row, index) => ((index < eggRows || unruled.has(visible[index - eggRows])) ? row : ruleRow(row, width))) : body;
     // The transcript as plain rows, for the selection to read and copy from.
     state.pageRows = body.map((row) => plainRow(row));
     // A question takes the page: what is asked, and three answers, nothing
     // else on screen until one is given.
     if (state.approval) {
-      const modal = approvalModal(state, width, transcriptRows, useColor);
+      const modal = approvalModal(state, width, transcriptRows + eggRows, useColor);
       return [...modal, ...shape.bottom.map((name) => (name === "bar" ? `${useColor ? bg(shape.bar) : ""}${fit("", width)}${reset}` : rows[name]?.() ?? ""))].slice(0, height).map((line) => `${ground}${fit(line, width)}${reset}`).join("\n");
     }
     // A selection in progress or just made: those cells in reverse video, on
@@ -1442,7 +1489,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     : state.hover === "usage" ? " Codex usage in the current windows · resets on its own"
     : state.hover === "activity" ? " Working · ctrl-c interrupts"
     : state.busy
-    ? ` ${requestFeedback(state)}`
+    ? " Ctrl-C interrupts"
     : proLayout(state) ? " /help \u00b7 /inbox \u00b7 /mode \u00b7 /ask \u00b7 ctrl-c quit"
     : process.env.AESEL_DESKTOP ? "" : " /settings \u00b7 /login \u00b7 /publish \u00b7 /open \u00b7 /qr \u00b7 ctrl-c quit";
   const footerRoom=width-MASCOT_ROW_WIDTH-3;
@@ -1857,18 +1904,19 @@ function selectRow(plain, [from, to], width, useColor) {
 export function approvalModal(state, width, rows, useColor) {
   const inner = Math.min(width - 4, 76);
   const subject = wrapText(cleanText(state.approval.subject || "requested action"), inner);
-  const choices = [["Allow once", "y"], ["Allow every time this session", "a"], ["Deny", "n"]];
+  const choices = [["Allow once", "y"], ["Allow every time this session", "a"], ["Deny", "n"]].filter(([, key]) => !state.approval.keys || state.approval.keys.includes(key));
   const index = state.approvalIndex || 0;
   const lines = [
     paint(useColor, "highlight bold", "allow?"),
     "",
-    ...subject.map((line) => paint(useColor, "text", line)),
+    ...subject.slice(0, Math.max(1, rows - choices.length - 3)).map((line) => paint(useColor, "text", line)),
     "",
-    ...choices.map(([label, key], i) => (i === index ? paint(useColor, "block bold", ` ${label} `) : paint(useColor, "soft", ` ${label} `)) + paint(useColor, "muted", `  ${key}`)),
+    ...choices.map(([label, key], i) => ((state.hover?.startsWith("approval:") ? state.hover === "approval:" + key : i === index) ? paint(useColor, "block bold", ` ${label} `) : paint(useColor, "soft", ` ${label} `)) + paint(useColor, "muted", `  ${key}`)),
   ];
   const top = Math.max(0, Math.floor((rows - lines.length) / 2));
   const left = Math.max(0, Math.floor((width - inner) / 2));
   const out = Array.from({ length: rows }, () => "");
+  state.approvalHits = choices.map(([label,key], i) => ({key:"approval:" + key, left:left + 1, right:Math.min(width,left + textWidth(label) + 5), y:top + lines.length - choices.length + i + 1}));
   lines.forEach((line, i) => { if (top + i < rows) out[top + i] = `${" ".repeat(left)}${line}`; });
   return out;
 }
@@ -1898,15 +1946,6 @@ export function workingTimer(state, now = Date.now()) {
   const seconds = (Math.max(0, now - started) / 1000).toFixed(1);
   const quiet = Math.max(0, Math.floor((now - (state.lastRequestEventAt || started)) / 1000));
   return `${seconds}s…${quiet >= 15 && state.status !== "approval" ? ` · quiet ${quiet}s` : ""}`;
-}
-// The one tool running now, short, after the timer. The rest of the work is
-// on the card under the pointer, not in the conversation.
-function currentTool(state, width) {
-  const feed = state.turnActivity?.feed || [];
-  const item = [...feed].reverse().find((row) => row.status === "running");
-  if (!item) return "";
-  const room = Math.floor(width / 3);
-  return room >= 12 ? ` · ${clipText(item.text, room)}` : "";
 }
 export const BREATH_MS = 3200;
 export function breathingHandle(account, state) {
@@ -1946,7 +1985,10 @@ function statusFact(name, text, state, useColor) {
     return paint(true, "muted", text);
   }
   // The engine and the model in their maker's colours (brand.mjs).
-  if (name === "model") return brandPaint(text, modelBrand(text), "soft");
+  if (name === "model") {
+    const model = brandPaint(text, modelBrand(text), "soft");
+    return state.busy && (state.mascotMs || 0) % BREATH_MS < BREATH_MS / 2 ? "\x1b[1m" + model + "\x1b[22m" : model;
+  }
   if (name === "engine") return brandPaint(text, engineBrand(state.providerSettings?.backend), "edit");
   const activity = state.status === "offline" ? "error"
     : state.recoveryNotice || state.connectionNotice || state.status === "connecting" ? "run" : "status";
@@ -1996,7 +2038,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     media: state.media ? `${state.media.glyph} ${clipText(state.media.name, Math.max(12, Math.floor(width / 3)))}` : "",
     // The little guy dances on the line while the machine has the floor, and
     // beside him the seconds, the way Claude Code counts them.
-      activity: state.recoveryNotice || state.connectionNotice || (state.busy ? `${mascotRow(state.mascotMs ?? 0, true)} ${workingTimer(state)}${currentTool(state, width)}` : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
+      activity: state.recoveryNotice || state.connectionNotice || (state.busy ? mascotRow(state.mascotMs ?? 0, true) : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
     inbox: queuedInbox ? `${queuedInbox} inbox queued` : "",
   };
   const muted = (text) => paint(useColor, "muted", text);
@@ -2120,6 +2162,13 @@ export function transcriptLineCount(state, columns = 80, rows = 24, useColor = t
 // Terminal mouse coordinates are one-based, like the displayed header row.
 export function headerAction(state, columns, rows, x, y) {
   if (columns < 32 || rows < 10) return "";
+  if (state.approval) return state.approvalHits?.find(hit => hit.y === y && x >= hit.left && x <= hit.right)?.key || "";
+  if (!state.settings && !state.about && !state.dropdown) {
+    const option = state.askHits?.find(hit => hit.y === y && x >= hit.left && x <= hit.right);
+    if (option) return option.key;
+  }
+  const egg = eggLabel(state, columns);
+  if (egg && !state.dropdown && y === 1 && x >= columns - textWidth(egg) && x < columns) return "session-id";
   // Pro draws no header and no model controls. The one thing to click is the
   // model on the status line, which opens the settings drawer.
   if (proLayout(state)) {

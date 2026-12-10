@@ -926,6 +926,8 @@
       webviewEl.openDevTools();
     });
     
+    ipcRenderer.on('ac:reset-volume', () => { updateVolumeUI(DEFAULT_MASTER_VOLUME); syncMasterVolume(); });
+
     // Handle context menu on webview (right-click)
     webviewEl.addEventListener('context-menu', (e) => {
       console.log('[flip] Webview context-menu event', e.params);
