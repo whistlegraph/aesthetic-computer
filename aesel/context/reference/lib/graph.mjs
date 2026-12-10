@@ -72,6 +72,49 @@ const c = [255, 255, 255, 255];
 let c2 = null; // Alternate / secondary color support.
 const panTranslation = { x: 0, y: 0 }; // For 2d shifting using `pan` and `unpan`.
 let activeMask; // A box for totally masking the renderer.
+
+// 🧊 Recording (lib/gpu-record.mjs). While a recorder is set and the buffer
+// being drawn on is the one it stands for (the screen), the leaf functions
+// below hand it their drawing in place of writing pixels: clear, a filled
+// box, a line, a pixel, a glyph (draw), a paste, the mask. Everything above
+// them (argument parsing, write's layout and colour codes, box outlines,
+// circles) runs unchanged, so a recorded frame is the same picture. A colour
+// that is not four numbers (a fade, a named stale colour) is not recorded:
+// that drawing still goes to the pixel buffer, which a recorded frame does
+// not show.
+let recorder = null;
+function record(to) { recorder = to; }
+function ink() { return c; } // for functions that shadow `c`
+// For a caller that caches recorded drawing (disk.mjs, a write): is the
+// screen being recorded right now, in what ink, and how far it is panned.
+function recordingNow() { return recording(); }
+// Run `fun` with no mask, without telling the recorder: a write recorded for
+// replay must be whole, and the recorder clips it when it is replayed.
+function unmasked(fun) {
+  const saved = activeMask;
+  activeMask = null;
+  try { return fun(); } finally { activeMask = saved; }
+}
+function translation() { return panTranslation; }
+function recording() { return recorder !== null && pixels === recorder.target && typeof c[0] !== "string" && c[0] !== -1; }
+
+// One drawing (a glyph) alone, in opaque white on nothing, for a recorder's
+// atlas. The drawing's origin sits at (originX, originY) of the buffer.
+function rasterizeDrawing(drawing, scale = 1, thickness = 1) {
+  const pad = Math.ceil(16 * scale), size = Math.ceil(48 * scale) + pad;
+  const held = { width, height, pixels }, ink = c.slice(), mask = activeMask, px = panTranslation.x, py = panTranslation.y, to = recorder;
+  recorder = null; activeMask = null; panTranslation.x = panTranslation.y = 0;
+  const buffer = { width: size, height: size, pixels: new Uint8ClampedArray(size * size * 4) };
+  ({ width, height, pixels } = buffer);
+  setColor(255, 255, 255, 255);
+  try { draw(drawing, pad, pad, scale, 0, thickness); }
+  finally {
+    ({ width, height, pixels } = held);
+    c[0] = ink[0]; c[1] = ink[1]; c[2] = ink[2]; c[3] = ink[3];
+    activeMask = mask; panTranslation.x = px; panTranslation.y = py; recorder = to;
+  }
+  return { pixels: buffer.pixels, width: size, height: size, originX: pad, originY: pad };
+}
 //                 This should work everywhere.
 const skips = [];
 
@@ -715,6 +758,10 @@ function fillBuffer(buffer, fillProcess, painting, api) {
   const savedPan = { x: panTranslation.x, y: panTranslation.y };
   panTranslation.x = 0;
   panTranslation.y = 0;
+  // The mask belongs to the buffer it was set on (the screen): it must not
+  // cut what is drawn into this one.
+  const savedMask = activeMask;
+  activeMask = null;
 
   setBuffer(buffer);
   api.screen.pixels = buffer.pixels; // Set the API's pixel buffer.
@@ -732,6 +779,7 @@ function fillBuffer(buffer, fillProcess, painting, api) {
   // Restore old buffer, color, and panTranslation.
   panTranslation.x = savedPan.x;
   panTranslation.y = savedPan.y;
+  activeMask = savedMask;
   setBuffer(savedBuffer);
   color(...rc);
   return buffer;
@@ -1312,6 +1360,11 @@ function color2(r, g, b, a = 255) {
 }
 
 export {
+  record,
+  rasterizeDrawing,
+  recordingNow,
+  unmasked,
+  translation,
   makeBuffer,
   fillBuffer,
   cloneBuffer,
@@ -1444,7 +1497,9 @@ function clear() {
 
   // Clean up blur buffers to prevent memory accumulation
   cleanupBlurBuffers();
-  
+
+  if (recording()) return void recorder.clear(c, activeMask); // 🧊
+
   // Determine the area to clear (mask or full screen)
   let minX = 0,
     minY = 0,
@@ -1669,6 +1724,7 @@ function plot(x, y) {
   x = floor(x);
   y = floor(y);
   if (!pixels) return;
+  if (recording()) return void recorder.box(x, y, 1, 1, c); // 🧊
   // Skip pixels that are offscreen and/or found in the `skips` list.
   if (x < 0 || x >= width || y < 0 || y >= height) return;
 
@@ -1854,11 +1910,13 @@ function loadpan() {
 // 😷 Mask off pixels.
 function mask(box) {
   activeMask = box;
+  if (recorder !== null && pixels === recorder.target) recorder.mask(box); // 🧊
 }
 
 // 😄 Unmask pixels.
 function unmask() {
   activeMask = null;
+  if (recorder !== null && pixels === recorder.target) recorder.mask(null); // 🧊
 }
 
 function copy(destX, destY, srcX, srcY, src, alpha = 1.0) {
@@ -2265,6 +2323,10 @@ function paste(from, destX = 0, destY = 0, scale = 1, blit = false) {
     graphPerf.track('paste', 0);
     return;
   }
+
+  // 🧊 A plain or scaled paste is one textured quad; what a recorder declines
+  // (rotation, crops) still goes to the pixel buffer.
+  if (recorder !== null && pixels === recorder.target && recorder.image(from, destX, destY, scale)) return;
 
   if (scale !== 1) {
     let angle = 0;
@@ -3028,6 +3090,7 @@ function lineFast(x0, y0, x1, y1) {
   y0 = floor(y0) || 0;
   x1 = floor(x1) || 0;
   y1 = floor(y1) || 0;
+  if (recording()) return void recorder.line(x0, y0, x1, y1, 1, c); // 🧊
   
   // Get mask bounds (or full screen)
   let minX = 0, minY = 0, maxX = width, maxY = height;
@@ -3098,6 +3161,7 @@ function lineh(x0, x1, y) {
   x1 = floor(x1);
   y = floor(y);
   if (!pixels) return;
+  if (recording()) return void recorder.box(Math.min(x0, x1), y, Math.abs(x1 - x0) + 1, 1, c); // 🧊
   // Guard: resolve stale non-numeric color to prevent artifacts
   if (typeof c[0] === 'string' && !c[0].startsWith('fade:')) {
     setColor(0, 0, 0, c[3] || 255);
@@ -3414,7 +3478,8 @@ function line() {
   // Thick line with rounded endcaps.
   if (thickness > 1) {
     const radius = floor((thickness - 1) / 2);
-    lineThick(floor(x0), floor(y0), floor(x1), floor(y1), radius);
+    if (recording()) recorder.line(floor(x0) + panTranslation.x, floor(y0) + panTranslation.y, floor(x1) + panTranslation.x, floor(y1) + panTranslation.y, thickness, c); // 🧊
+    else lineThick(floor(x0), floor(y0), floor(x1), floor(y1), radius);
     const out = [floor(x0), floor(y0), floor(x1), floor(y1)];
     twoDCommands?.push(["line", ...out]);
     return out;
@@ -4118,6 +4183,8 @@ function box() {
     }
   } else if (mode === "fill" || mode === "") {
     // TODO: The boxes could be cropped to always fit inside the screen here.
+    // 🧊 A plain filled box is one quad, not a line a row.
+    if (recording() && h > 0) return void recorder.box(x + panTranslation.x, y + panTranslation.y, w, h, c);
     w -= 1;
 
     // Guard: resolve stale fade strings in c to prevent rendering artifacts
@@ -5371,6 +5438,9 @@ function draw() {
   }
 
   if (drawing === undefined || drawing === null) return;
+
+  // 🧊 An unrotated drawing (a glyph) is one quad from the recorder's atlas.
+  if (!angle && recording()) return void recorder.glyph(drawing, floor(x) + panTranslation.x, floor(y) + panTranslation.y, scale, thickness, ink());
 
   // Store offset for later application (after rotation setup)
   let xOffset = 0;

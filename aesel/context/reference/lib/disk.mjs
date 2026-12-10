@@ -1,4 +1,5 @@
 import { createFrameChart } from "./frame-chart.mjs";
+import { pieceFromFactory } from "./piece-factory.mjs";
 import { HUD_DEFAULT_OFFSET, HUD_TEXT_INSET_Y } from "./prompt-layout.mjs";
 import { createPreviewEvidence } from "./preview-evidence.mjs";
 import { createPlaybackClock } from "./playback-clock.mjs";
@@ -36,6 +37,7 @@ import * as vec3 from "../dep/gl-matrix/vec3.mjs";
 import * as vec4 from "../dep/gl-matrix/vec4.mjs";
 
 import * as graph from "./graph.mjs";
+import { Recorder as PaintRecorder } from "./gpu-record.mjs";
 import { setAskTokenProvider } from "./ask.mjs";
 import {
   splitColorCodes,
@@ -1429,6 +1431,10 @@ const nopaint = {
 const undoPaintings = []; // Stores the last two paintings.
 let undoPosition = 0;
 
+function centeredPaintingOffset(screenSize, paintingSize) {
+  return floor((screenSize - paintingSize) / 2);
+}
+
 function addUndoPainting(painting, step = "unspecified") {
   if (!painting) return; // If there is no painting present, silently pass.
   const op = painting.pixels;
@@ -2063,9 +2069,16 @@ function enableFrameBasedMonitoring() {
   frameBasedMonitoring = true;
 
   let lastDimensions = null;
+  // The hash walks the whole painting. Once a refresh it was a sixth of the
+  // worker's time at 2560×1440 and 144 Hz, in every piece; ten looks a second
+  // still tell another window within 100 ms.
+  const CHECK_EVERY_MS = 100;
+  let lastCheck = 0;
 
   function checkPaintingChanges() {
-    if ($commonApi.system?.painting && !$commonApi._processingBroadcast) {
+    const now = performance.now();
+    if ($commonApi.system?.painting && !$commonApi._processingBroadcast && now - lastCheck >= CHECK_EVERY_MS) {
+      lastCheck = now;
       const currentHash = generatePaintingHash($commonApi.system.painting);
       const currentDimensions = {
         width: $commonApi.system.painting.width,
@@ -2110,18 +2123,6 @@ function enableFrameBasedMonitoring() {
 let lastBroadcastTime = 0;
 let broadcastThrottleDelay = 100; // Minimum ms between broadcasts
 let pieceMetadata = null; // Metadata for current piece (trustLevel, etc.)
-let promptFailureReported = false;
-function flagPromptFailure() {
-  if (currentPath !== "aesthetic.computer/disks/prompt" || promptFailureReported) return;
-  promptFailureReported = true;
-  send({ type: "prompt:runtime-error" });
-}
-
-function reportPieceFailure(message, error) {
-  console.warn(message, error);
-  flagPromptFailure();
-}
-
 let currentPath,
   currentHost,
   currentSearch,
@@ -2171,12 +2172,6 @@ let globalVersionInfo = null; // { deployed, latest, status, behindBy, recentCom
 let globalRecentCommits = [];
 let updatePollStarted = false;
 let updatePollController = null;
-let globalAutoReload = false;
-// Whether this frame wants updates taken rather than offered. Same shape,
-// and same reason, as `hideLabelForFrame`: it describes the view, it arrives
-// once in the URL, and a live reload carries no query to restate it with.
-let autoUpdateForFrame = false;
-
 // 📱 LAN Dev mode identity (set by session server in dev mode)
 let devIdentity = null; // { name, host, hostIp, mode, connectionId }
 
@@ -2552,6 +2547,7 @@ const imageCache = {
 let screen;
 let nativeWindowWipe = null;
 let inputLatencySequence; // Set only by the opt-in native benchmark.
+const defaultHUDOffset = { ...HUD_DEFAULT_OFFSET };
 let currentDisplay; // TODO: Remove this? 22.09.29.11.38
 
 // 🖼️ HD layer — an OffscreenCanvas 2D surface at native device resolution,
@@ -2606,6 +2602,9 @@ function hdUnload() {
 let cursorCode;
 let pieceHistoryIndex = -1; // Gets incremented to 0 when first piece loads.
 let paintCount = 0n;
+// 🧊 A piece that sets `gpuFrame.paints` has its frames recorded as display
+// lists (lib/gpu-record.mjs) and drawn by the GPU, with no pixel buffer sent.
+let paintRecorder = null, recordedFrame = false;
 let simCount = 0n;
 let booted = false;
 // let initialSim = true;
@@ -3928,7 +3927,7 @@ const $commonApi = {
     try {
       act(cachedAPI);
     } catch (e) {
-      reportPieceFailure("️ ✒ Act failure...", e);
+      console.warn("️ ✒ Act failure...", e);
     }
   },
   // 🚥 `Get` api
@@ -4339,12 +4338,8 @@ const $commonApi = {
           return;
         }
 
-        sys.nopaint.translation.x = floor(
-          screen.width / 2 - sys.painting.width / 2,
-        );
-        sys.nopaint.translation.y = floor(
-          screen.height / 2 - sys.painting.height / 2,
-        );
+        sys.nopaint.translation.x = centeredPaintingOffset(screen.width, sys.painting.width);
+        sys.nopaint.translation.y = centeredPaintingOffset(screen.height, sys.painting.height);
       },
       storeTransform: (store, sys) => {
         store["painting:transform"] = {
@@ -4696,12 +4691,18 @@ const $commonApi = {
   // a frame; bios draws it with WebGPU and composites the CPU buffer on top.
   gpuFrame: {
     available: false, // bios says so once its renderer is up
+    paints: false, // the piece asks for its ordinary paint calls to be recorded and drawn by the GPU
     probed: false,
     sent: false,
     probe: () => { if ($commonApi.gpuFrame.probed) return; $commonApi.gpuFrame.probed = true; send({ type: "gpu-frame-probe" }); },
     // meshes: new entries for the renderer's table ({ id, verts, faces }), or null.
-    send: (buffer, overlay = false, meshes = null) => {
-      send({ type: "gpu-frame", content: { buffer, overlay, meshes } }, [buffer.buffer]);
+    // atlas: { pixels, width, height } for GLYPH ops when it changed (lib/gpu-text.mjs), or null.
+    // big: { pixels, width, height } for BIG ops when it changed (lib/gpu-record.mjs), or null.
+    send: (buffer, overlay = false, meshes = null, atlas = null, big = null) => {
+      const moved = [buffer.buffer];
+      if (atlas) moved.push(atlas.pixels.buffer);
+      if (big) moved.push(big.pixels.buffer);
+      send({ type: "gpu-frame", content: { buffer, overlay, meshes, atlas, big } }, moved);
       $commonApi.gpuFrame.sent = true;
     },
   },
@@ -5731,9 +5732,15 @@ function generatePaintingHash(painting) {
   // Simple hash using width, height, and sample of pixels
   let hash = painting.width * 31 + painting.height * 37;
 
-  // Sample every 100th pixel to create a lightweight hash
-  for (let i = 0; i < painting.pixels.length; i += 100) {
-    hash = ((hash << 5) - hash + painting.pixels[i]) & 0xffffffff;
+  // A light hash of a sample of the pixels: every 97th one, whole (all four
+  // channels), read as a word. It used to read every 100th byte, which is
+  // only ever the red channel, and four times as many reads.
+  const px = painting.pixels;
+  if ((px.byteOffset & 3) === 0) {
+    const words = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2);
+    for (let i = 0; i < words.length; i += 97) hash = ((hash << 5) - hash + words[i]) | 0;
+  } else {
+    for (let i = 0; i < px.length; i += 100) hash = ((hash << 5) - hash + px[i]) | 0;
   }
 
   return hash.toString(36);
@@ -6045,6 +6052,18 @@ const $paintApi = {
   // text, x, y, options, wordWrap, customTypeface
   // text, pos, bg, bounds, wordWrap = true, customTypeface
   write: function () {
+    // 🧊 On a recorded frame, a write that differs from an earlier one only in
+    // where it is replays what that one recorded (lib/gpu-record.mjs run).
+    if (paintRecorder && !writeRunning && graph.recordingNow()) {
+      const key = writeKey(arguments);
+      if (key !== null) {
+        const args = arguments, pan = graph.translation();
+        writeRunning = true;
+        try { paintRecorder.run(key, writeAt.x + pan.x, writeAt.y + pan.y, () => graph.unmasked(() => $paintApi.write.apply($paintApi, args))); }
+        finally { writeRunning = false; }
+        return $activePaintApi;
+      }
+    }
     let text = arguments[0],
       pos,
       bg,
@@ -7763,11 +7782,47 @@ let paintingAPIid = 0n;
 const twoDCommands = [];
 graph.twoD(twoDCommands); // Set a global for passing 2d commands here.
 
+// 🧊 What a write draws, apart from where: its text, every option but its
+// place, the ink and the typeface. The place goes to `writeAt` (left and top
+// stand in for x and y, as print reads them). null for a form placed by the
+// screen (center, right, bottom) or one this does not know how to name.
+const writeAt = { x: 0, y: 0 };
+let writeRunning = false; // a write is being recorded for the run cache
+function writeKey(args) {
+  const text = args[0], pos = args[1];
+  if (typeof text !== "string" || text === "" || pos === null || typeof pos !== "object" || Array.isArray(pos)) return null;
+  if (pos.center || pos.right !== undefined || pos.bottom !== undefined || pos.screen !== undefined) return null;
+  const x = pos.left !== undefined ? pos.left : pos.x, y = pos.top !== undefined ? pos.top : pos.y;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  let key = text + "\u0001" + graph.c.join(",") + "\u0001" + (tf?.name || "");
+  for (const k in pos) {
+    if (k === "x" || k === "y" || k === "left" || k === "top" || k === "center") continue;
+    const v = pos[k];
+    if (v === undefined) continue;
+    if (v !== null && typeof v === "object") return null;
+    key += "\u0001" + k + "=" + v;
+  }
+  for (let i = 2; i < args.length; i++) {
+    const v = args[i];
+    if (v === null || typeof v !== "object") key += "\u0001" + v;
+    else if (Array.isArray(v)) key += "\u0001[" + v.join(",") + "]";
+    else if (typeof v.name === "string") key += "\u0001{" + v.name + "}";
+    else return null;
+  }
+  writeAt.x = x; writeAt.y = y;
+  return key;
+}
+
 class Painting {
   #layers = [];
   #layer = 0;
   api = {};
   inkrn;
+  // 🧊 Draw each call as it is made in place of queueing it for `paint`. Set
+  // for a recorded frame (lib/gpu-record.mjs), where the queue and its replay
+  // were the largest cost left. Only layer 0 does this: it is replayed first,
+  // so drawing it at once keeps the order; other layers still wait.
+  immediate = false;
 
   // panrn; // In order for this feature to work, translation needs to be stored outside of graph / captured differently?
 
@@ -7779,7 +7834,8 @@ class Painting {
     paintingAPIid += 1n;
 
     p.inkrn = graph.c.slice(); // Init global state machine read-outs.
-    p.pagern = graph.getBuffer();
+    // `pagern` is read when asked for (below), not captured here: a painting
+    // a piece keeps would otherwise hold the whole frame it was made on.
     // p.panrn = graph.getPan();
 
     // Filter for and then wrap every rendering behavior of $paintApi into a
@@ -7810,7 +7866,15 @@ class Painting {
     for (const k in $paintApiUnwrapped) {
       if (typeof $paintApiUnwrapped[k] === "function") {
         // Wrap and then transfer to #api.
+        const isInk = k === "ink", isPage = k === "page", isWrite = k === "write";
         p.api[k] = function () {
+          if (p.immediate && p.#layer === 0) {
+            // apply, not spread: no array is built for each call.
+            $paintApiUnwrapped[k].apply($paintApiUnwrapped, arguments);
+            if (isInk) p.inkrn = graph.c.slice();
+            else if (isPage) p.pagern = arguments[0];
+            return p.api;
+          }
           if (k === "ink") {
             $paintApiUnwrapped[k](...arguments);
             p.inkrn = graph.c.slice();
@@ -7902,7 +7966,7 @@ class Painting {
 
     this.api.inkrn = () => this.inkrn; // Return current ink color.
     // this.api.panrn = graph.getPan; // Return current panTranslation.
-    this.api.pagern = () => this.pagern; // Return current page buffer.
+    this.api.pagern = () => this.pagern ?? graph.getBuffer(); // Return current page buffer.
 
     // This links to abstract, solitary graph functions that do not need
     // to be wrapped or deferred for rendering.
@@ -8767,7 +8831,7 @@ async function load(
         // 🧊 KidLisp that draws in 3D (slab, orb, capsule, or a `; #3d`
         // pragma) runs on the object turntable, keeping its $code URL.
         const objectViewer = /\((?:slab|orb|capsule)\s|^\s*;\s*#3d\b/m.test(sourceToRun)
-          ? await import("./object/viewer.mjs?v=live-5")
+          ? await import("./object/viewer.mjs?v=live-6")
           : null;
         loadedModule = objectViewer?.isObjectLisp(sourceToRun)
           ? (reel?.objectPiece(sourceToRun, currentOriginalCodeId || "") || objectViewer.objectPiece(sourceToRun, currentOriginalCodeId || ""))
@@ -8984,8 +9048,12 @@ async function load(
         });
 
         sourceCode = updatedCode;
+        // 🏭 Run the piece's body as a function compiled once per source, so a
+        // visit leaves nothing the browser must keep. See lib/piece-factory.mjs.
+        // (Off with `localStorage["ac-piece-factory"] = "off"` and a reload.)
+        loadedModule = globalThis.acPieceFactory !== false ? await pieceFromFactory(updatedCode) : null;
         // Retry dynamic import on network failures (sub-dependency fetches can fail on bad connections)
-        {
+        if (!loadedModule) {
           const maxImportAttempts = 3;
           for (let attempt = 1; attempt <= maxImportAttempts; attempt++) {
             try {
@@ -9714,6 +9782,11 @@ async function load(
   $commonApi.dom.html = (strings, ...vars) => {
     const processed = defaultTemplateStringProcessor(strings, ...vars);
     $commonApi.content.add(processed);
+  };
+
+  // Place a dom.html semantic surface at the document-pixel boxes chosen by paint.
+  $commonApi.dom.placeControls = (layout) => {
+    send({ type: "signal", content: { type: "dom:place-controls", content: layout } });
   };
 
   $commonApi.dom.css = (strings, ...vars) => {
@@ -10696,6 +10769,7 @@ async function load(
 
     // ♻️ Reset global state for this piece.
     paintCount = 0n;
+    $commonApi.gpuFrame.paints = false;
     paintingAPIid = 0n;
     simCount = 0n;
     booted = false;
@@ -10753,7 +10827,6 @@ async function load(
 
     formsSent = {}; // Clear 3D list for GPU.
     currentPath = path;
-    promptFailureReported = false;
     currentHost = host;
     currentSearch = search;
     // console.log("Set currentSearch to:", search);
@@ -10774,7 +10847,6 @@ async function load(
     if (searchParams.has("nolabel")) hideLabel = hideLabelForFrame = true;
     nosourceAsked = searchParams.has("nosource");
     if (nosourceAsked) hideSource = true;
-    if (searchParams.has("autoreload")) autoUpdateForFrame = true;
   }
   if (shellHTMLMode) hideLabel = true; // the shell's DOM corner overlay replaces it
   shellLabelLast = null; // a fresh piece re-sends its label even if the text repeats
@@ -10907,6 +10979,10 @@ async function load(
         !detectKidLispPiece({ currentPath, currentHUDTxt, currentText: sourceCode || slug, cleanText: currentHUDTxt })) {
       showHUDLabel();
     }
+    // 🧹 `currentCode` has the source from here on. This load's own copies go:
+    // a piece's `reload` closes over this scope, and a loaded module is never
+    // freed, so each visit kept its whole source text for good.
+    sourceCode = originalCode = undefined;
     previewEvidence.activate(previewIdentity);
 
     // 🧾 Begin piece-run telemetry (batched console capture → /api/piece-log)
@@ -10987,10 +11063,18 @@ if (_workerReadyTime - _importStart > 50) {
 }
 
 // 📦 Long-poll `/api/version` to detect new deployments. Runs once for the
-// life of the worker so the green ↑ badge can appear in any piece.
+// life of the worker, including while the prompt sleeps under the MIME sheet.
 async function startGlobalVersionPoll() {
   if (updatePollStarted) return;
   updatePollStarted = true;
+
+  let lastPhase = 0;
+  function reportRollout(ready = false) {
+    const phase = globalVersionInfo.deploying ? globalVersionInfo.phase || 1 : 0;
+    if (phase === lastPhase && !ready) return;
+    lastPhase = phase;
+    send({ type: "update:rollout", content: { phase, deployed: globalVersionInfo.deployed, ready } });
+  }
 
   const fetchVersion = async () => {
     try {
@@ -11008,6 +11092,7 @@ async function startGlobalVersionPoll() {
         : data;
       // `running` is the build this page booted with; `deployed` moves on.
       globalVersionInfo.running = running || globalVersionInfo.deployed;
+      reportRollout();
       globalRecentCommits = data.recentCommits || [];
       try { $commonApi.needsPaint?.(); } catch {}
     } catch (e) {
@@ -11016,6 +11101,8 @@ async function startGlobalVersionPoll() {
   };
 
   await fetchVersion();
+  // The tree of system/public this page booted from (null if unknown: then every deploy counts).
+  const bootClient = globalVersionInfo?.client || null;
 
   if (debug) {
     // Local dev: poll once a minute instead of long-polling.
@@ -11041,6 +11128,7 @@ async function startGlobalVersionPoll() {
       if (data.changed === false) {
         if (!!data.deploying !== !!globalVersionInfo.deploying || data.phase !== globalVersionInfo.phase) {
           globalVersionInfo = { ...globalVersionInfo, deploying: !!data.deploying, phase: data.phase };
+          reportRollout();
           $commonApi.needsPaint?.();
         }
         continue;
@@ -11054,17 +11142,22 @@ async function startGlobalVersionPoll() {
       }
       if (!/^[a-f0-9]{7}$/i.test(globalVersionInfo.deployed)) {
         globalVersionInfo = { ...data, running: data.deployed };
+        reportRollout();
         continue; // Establish a baseline after an unavailable initial lookup.
+      }
+      // 🌳 A deploy that leaves system/public alone (rax, papers, lith) serves
+      // this page byte for byte: follow its hash, but reload nobody for it.
+      if (bootClient && data.client === bootClient) {
+        globalVersionInfo = { ...data, running: globalVersionInfo.running };
+        reportRollout();
+        console.log("📦 Deployment", data.deployed, "leaves this page unchanged");
+        continue;
       }
       globalUpdateReady = true;
       globalVersionInfo = { ...data, running: globalVersionInfo.running };
       globalRecentCommits = data.recentCommits || [];
       console.log("📦 New deployment detected:", data.deployed);
-      try {
-        send({ type: "sw:clear-cache" });
-      } catch (e) {
-        console.warn("📦 Could not request SW cache clear:", e);
-      }
+      reportRollout(true);
       try { $commonApi.needsPaint?.(); } catch {}
       // Keep watching so the prompt can announce subsequent releases.
     } catch (e) {
@@ -11079,7 +11172,6 @@ async function startGlobalVersionPoll() {
 // Start by responding to a load message, then change
 // the message response to makeFrame.
 if (isWorker) {
-  self.addEventListener("unhandledrejection", flagPromptFailure);
   // Signal to bios.mjs that disk.mjs has loaded successfully
   postMessage({ type: "worker-ready" });
 
@@ -11134,6 +11226,22 @@ let pendingExportEvents = [];
 //       frame.
 // TODO: Make simple needsPaint example.
 // TODO: Try to remove as many API calls from here as possible.
+
+// The screen as a piece's `$` sees it outside of paint. `pixels` reads the
+// live screen until something sets its own (KidLisp pages do).
+function screenView() {
+  let own;
+  return {
+    width: screen.width,
+    height: screen.height,
+    get pixels() {
+      return own ?? screen.pixels;
+    },
+    set pixels(buffer) {
+      own = buffer;
+    },
+  };
+}
 
 async function makeFrame({ data: { type, content } }) {
   if (type === "signup:view" || type === "onboarding:audio-state") {
@@ -11253,6 +11361,7 @@ async function makeFrame({ data: { type, content } }) {
     ROOT_PIECE = content.rootPiece;
     hdPixelRatio = content.pixelRatio || 1; // 🖼️ For the hd() layer's scale.
     if (content.bootId && typeof self !== "undefined") self.acBOOT_ID = content.bootId;
+    if (content.pieceFactory === false) globalThis.acPieceFactory = false; // 🏭 The way out, if a piece misbehaves under the factory.
     // 🎁 Piece source the shell fetched at parse time: seed the piece-code
     // cache so load() takes its "Using cached code" path and never fetches.
     if (content.pieceSource?.slug && typeof content.pieceSource.code === "string") {
@@ -11263,6 +11372,7 @@ async function makeFrame({ data: { type, content } }) {
     // the user can't reload anyway).
     if (
       !content.previewOrIcon &&
+      !content.reelHosted &&
       !content.objktMode &&
       !content.packMode
     ) {
@@ -11286,7 +11396,7 @@ async function makeFrame({ data: { type, content } }) {
     globalThis.MIME_MODE = content.mime === true && content.noauth === true;
     // 🎞️ The mime feed as one runtime: cards are pieces, swiped between here.
     if (globalThis.MIME_MODE && content.reel === true && !reel) {
-      import("./mime-reel.mjs?v=live-7").then((module) => {
+      import("./mime-reel.mjs?v=live-11").then((module) => {
         reel = module;
         const reelJump = (to, jumped) => {
           // The feed can arrive before the initial slot has booted. Starting
@@ -11300,6 +11410,20 @@ async function makeFrame({ data: { type, content } }) {
           send,
           hosted: content.reelHosted === true,
           jump: reelJump,
+          // Live model previews repaint the same native pixels throughout a
+          // drag. Each visible card owns its buffer until the preview is dropped.
+          createPreview(w, h) {
+            const layer = new Painting(), api = layer.api;
+            api.screen = { width: w, height: h };
+            const buffer = graph.makeBuffer(w, h);
+            return draw => {
+              const outer = $activePaintApi;
+              $activePaintApi = api;
+              try { graph.fillBuffer(buffer, draw, layer, api); }
+              finally { $activePaintApi = outer; }
+              return buffer;
+            };
+          },
           preload: (address) => address.startsWith("$")
             ? getCachedCodeMultiLevel(address.slice(1)) : Promise.resolve(),
           needsPaint: () => $commonApi.needsPaint(),
@@ -11499,7 +11623,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      reportPieceFailure("️ ✒ Act failure...", e);
+      console.warn("️ ✒ Act failure...", e);
     }
     return;
   }
@@ -11530,7 +11654,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      reportPieceFailure("️ ✒ Act failure...", e);
+      console.warn("️ ✒ Act failure...", e);
     }
     return;
   }
@@ -11747,9 +11871,8 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   // Capture the browser scroll wheel / scroll effect.
-  if (type === "scroll") {
-    if (!cachedAPI) return; // Guard against undefined cachedAPI
-    if (reel?.scroll(content)) return; // 🎞️ Wheels move the mime reel.
+  if (type === "scroll" || type === "mime:reel:scroll") {
+    if (reel?.scroll(content) || type === "mime:reel:scroll" || !cachedAPI) return;
     const $api = cachedAPI;
     const data = { ...content };
     Object.assign(data, {
@@ -11760,7 +11883,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      reportPieceFailure("️ ✒ Act failure...", e);
+      console.warn("️ ✒ Act failure...", e);
     }
     return;
   }
@@ -11879,7 +12002,7 @@ async function makeFrame({ data: { type, content } }) {
       try {
         act($api);
       } catch (e) {
-        reportPieceFailure("️ ✒ Act failure...", e);
+        console.warn("️ ✒ Act failure...", e);
       }
     }
     return;
@@ -11895,7 +12018,7 @@ async function makeFrame({ data: { type, content } }) {
       try {
         receive({ type, content });
       } catch (e) {
-        reportPieceFailure("🎵 DISK.MJS: Piece receive function error:", e);
+        console.warn("🎵 DISK.MJS: Piece receive function error:", e);
       }
     } else {
       console.log("🎵 DISK.MJS: No piece receive function found, triggering act event");
@@ -11915,7 +12038,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
       }
     }
@@ -11932,7 +12055,7 @@ async function makeFrame({ data: { type, content } }) {
       try {
         receive({ type, content });
       } catch (e) {
-        reportPieceFailure("🎵 DISK.MJS: Piece receive function error for WAV:", e);
+        console.warn("🎵 DISK.MJS: Piece receive function error for WAV:", e);
       }
     } else {
       console.log("🎵 DISK.MJS: No piece receive function found for WAV, triggering act event");
@@ -11953,7 +12076,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
       }
     }
@@ -12004,7 +12127,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      reportPieceFailure("️ ✒ Act failure...", e);
+      console.warn("️ ✒ Act failure...", e);
     }
     return;
   }
@@ -12098,7 +12221,7 @@ async function makeFrame({ data: { type, content } }) {
       try {
         act($api);
       } catch (e) {
-        reportPieceFailure("️ ✒ Act failure...", e);
+        console.warn("️ ✒ Act failure...", e);
       }
       // One frame for the change: pieces that rest while the window is in the
       // background (the prompt's steady caret) redraw as it comes and goes.
@@ -12121,7 +12244,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      reportPieceFailure("️ ✒ Act failure (live:track-color)", e);
+      console.warn("️ ✒ Act failure (live:track-color)", e);
     }
   }
 
@@ -12141,7 +12264,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       act($api);
     } catch (e) {
-      reportPieceFailure("️ ✒ Act failure (env:info)", e);
+      console.warn("️ ✒ Act failure (env:info)", e);
     }
   }
 
@@ -12190,7 +12313,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       leave({ store, screen, system: $commonApi.system }); // Trigger leave.
     } catch (e) {
-      reportPieceFailure("👋 Leave failure...", e);
+      console.warn("👋 Leave failure...", e);
     }
     */
     return;
@@ -13068,12 +13191,6 @@ async function makeFrame({ data: { type, content } }) {
     return;
   }
 
-  if (type === "update:auto-state") {
-    globalAutoReload = content === true;
-    $commonApi.needsPaint?.();
-    return;
-  }
-
   if (type === "reframed") {
     // Always update the currentDisplay settings for synchronous
     // screen buffer updates.
@@ -13081,8 +13198,11 @@ async function makeFrame({ data: { type, content } }) {
       width: content.innerWidth,
       height: content.innerHeight,
       subdivisions: content.subdivisions,
+      safeTop: content.safeTop || 0,
+      raxCornerSize: content.raxCornerSize,
       pixelRatio: content.pixelRatio, // For the `hd()` native-resolution layer.
     };
+    defaultHUDOffset.y = HUD_DEFAULT_OFFSET.y + currentDisplay.safeTop;
     $commonApi.display = currentDisplay;
 
     // IMPORTANT: Update screen dimensions immediately so the next paint uses correct size
@@ -13093,6 +13213,20 @@ async function makeFrame({ data: { type, content } }) {
 
       screen.width = content.width;
       screen.height = content.height;
+      // Keep a fixed-size painting in nopan if it was centered before the resize.
+      const sys = $commonApi.system;
+      if (
+        (system === "nopaint" || system === "prompt") &&
+        (oldWidth !== screen.width || oldHeight !== screen.height) &&
+        store["painting:resolution-lock"] === true &&
+        sys.painting &&
+        sys.nopaint.zoomLevel === 1 &&
+        sys.nopaint.translation.x === centeredPaintingOffset(oldWidth, sys.painting.width) &&
+        sys.nopaint.translation.y === centeredPaintingOffset(oldHeight, sys.painting.height)
+      ) {
+        sys.nopaint.resetTransform($commonApi);
+        sys.nopaint.storeTransform(store, sys);
+      }
       // Create fresh buffer - bios.mjs freeze frame provides visual continuity
       // The piece's paint() will fill correct content on next frame
       screen.pixels = new Uint8ClampedArray(content.width * content.height * 4);
@@ -13124,7 +13258,7 @@ async function makeFrame({ data: { type, content } }) {
     try {
       beat($activePaintApi);
     } catch (e) {
-      reportPieceFailure(" 💗 Beat failure...", e);
+      console.warn(" 💗 Beat failure...", e);
     }
 
     send({ type: "beat", content: sound });
@@ -14363,11 +14497,9 @@ async function makeFrame({ data: { type, content } }) {
 
       // Use screen.width/height instead of content.width/height to get the most up-to-date dimensions
       // content.width/height can be stale if a reframe just happened
-      $api.screen = {
-        width: screen.width,
-        height: screen.height,
-        pixels: screen.pixels,
-      };
+      // `pixels` reads the live screen: a `$` a piece keeps past this frame
+      // (a button's action, a text input) must not hold this frame's buffer.
+      $api.screen = screenView();
 
       $api.cursor = (code) => {
         cursorCode = code;
@@ -14410,7 +14542,7 @@ async function makeFrame({ data: { type, content } }) {
             }
             $api.rec.tapeTimerStep($api);
           } catch (e) {
-            reportPieceFailure("🧮 Sim failure...", e);
+            console.warn("🧮 Sim failure...", e);
           }
         }
         if (simStarted) workTime.sim += performance.now() - simStarted;
@@ -14436,7 +14568,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
         reframed = false;
 
@@ -14458,7 +14590,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
         send({ type: "load-failure" });
         loadFailure = undefined;
@@ -14475,7 +14607,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           act($api);
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
         signals.length = 0;
       }
@@ -14509,7 +14641,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api);
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
       };
       reel?.tick(reelDispatch, content.pen?.events);
@@ -14681,16 +14813,6 @@ async function makeFrame({ data: { type, content } }) {
                   volume: 0.15,
                 });
 
-                // Update the current piece before returning to the prompt.
-                // Share/edit scrubs above retain their own actions.
-                if (globalUpdateReady && $commonApi.slug !== "prompt") {
-                  currentHUDScrub = 0;
-                  currentHUDScrubReadyState = null;
-                  masked = false;
-                  send({ type: "window:reload" });
-                  return;
-                }
-
                 // 🌐 Branded domain: tapping HUD label navigates to aesthetic.computer
                 if (redirectIfBrandedDomain()) return;
 
@@ -14840,7 +14962,7 @@ async function makeFrame({ data: { type, content } }) {
           if (reel?.pen(data, reelDispatch)) return; // 🎞️ The reel's, or held.
           if (!masked && !TV_MODE) act($api); // Run the act function for all pen events (skip in TV mode).
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
       });
 
@@ -14861,7 +14983,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api); // Skip 3D pen events in TV mode
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
       });
 
@@ -14899,7 +15021,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api); // Execute piece shortcut (skip in TV mode).
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
       });
 
@@ -14913,7 +15035,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api); // Execute piece shortcut (skip in TV mode).
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
       });
 
@@ -14932,7 +15054,7 @@ async function makeFrame({ data: { type, content } }) {
         try {
           if (!TV_MODE) act($api); // Execute cancel for all buttons (skip in TV mode)
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure (UI cancel)...", e);
+          console.warn("️ ✒ Act failure (UI cancel)...", e);
         }
       }
 
@@ -14971,7 +15093,7 @@ async function makeFrame({ data: { type, content } }) {
             act($api);
           }
         } catch (e) {
-          reportPieceFailure("️ ✒ Act failure...", e);
+          console.warn("️ ✒ Act failure...", e);
         }
       });
       // 🎬 Forward actAlerts to demoplay conductor for wait-for actions
@@ -15267,7 +15389,7 @@ async function makeFrame({ data: { type, content } }) {
             });
           }
         } catch (e) {
-          reportPieceFailure("🥾 Boot failure...", e);
+          console.warn("🥾 Boot failure...", e);
         }
         send({ type: "disk-loaded-and-booted" });
       }
@@ -15305,7 +15427,7 @@ async function makeFrame({ data: { type, content } }) {
           painted = true;
           paintCount += 1n;
         } catch (err) {
-          reportPieceFailure("🖼️ Preview failure...", err);
+          console.warn("🖼️ Preview failure...", err);
           previewMode = false;
           previewOrIconMode = previewMode || iconMode;
         }
@@ -15327,7 +15449,7 @@ async function makeFrame({ data: { type, content } }) {
           painted = true;
           paintCount += 1n;
         } catch (err) {
-          reportPieceFailure("🪷 Icon failure...", err);
+          console.warn("🪷 Icon failure...", err);
           iconMode = false;
           previewOrIconMode = previewMode || iconMode;
         }
@@ -15352,6 +15474,20 @@ async function makeFrame({ data: { type, content } }) {
           fpsHud.bounds = { x: chart.left, y: chart.top, w: chart.width, h: chart.height };
         }
         Scream.lift(screen); // 😱 The piece paints on its own pixels, not the takeover's.
+
+        // 🧊 Record this frame's drawing in place of rasterizing it.
+        recordedFrame = false;
+        graph.record(null);
+        painting.immediate = false;
+        if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE &&
+            !Scream.busy() && !reel?.busy() && !$commonApi.rec.recording && !$commonApi.rec.presenting) {
+          paintRecorder ||= new PaintRecorder(graph.rasterizeDrawing);
+          paintRecorder.begin(screen.pixels, screen.width, screen.height);
+          graph.record(paintRecorder);
+          painting.paint(); // what was queued before this frame is drawn first, as it would have been
+          painting.immediate = true;
+          recordedFrame = true;
+        }
 
         // Restore kidlisp's accumulated pan state from previous frame
         $api.loadpan();
@@ -15543,7 +15679,7 @@ async function makeFrame({ data: { type, content } }) {
           // Reset pan for system UI rendering
           $api.unpan();
         } catch (e) {
-          reportPieceFailure("🎨 Paint failure...", e);
+          console.warn("🎨 Paint failure...", e);
         }
 
         // `DirtyBox` and `undefined` always set `noPaint` to `true`.
@@ -16076,7 +16212,6 @@ async function makeFrame({ data: { type, content } }) {
 
         if (piece === "video") w = screen.width;
 
-        const labelUpdateReady = globalUpdateReady && $commonApi.slug !== "prompt";
         const baseLabelWidth = w + shareWidth;
 
         // Use natural text dimensions for buffer - preserve original layout
@@ -16220,16 +16355,6 @@ async function makeFrame({ data: { type, content } }) {
             // Subtract the left margin since text starts at x=HUD_LABEL_TEXT_MARGIN
             const wrapBounds = isKidlispPiece ? ($api.screen.width - 6 - HUD_LABEL_TEXT_MARGIN) : undefined;
 
-            // A quiet glow on the opening letters, inside the existing label.
-            if (labelUpdateReady) {
-              const opening = Array.from(stripColorCodes(text).split("\n")[0]).slice(0, 3).join("");
-              for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-                $.ink(150, 255, 180, 48).write(opening,
-                  { x: hudTextX + dx, y: hudTextY + dy },
-                  undefined, undefined, false, typefaceNameForWrite);
-              }
-            }
-
             // Drift places glyphs itself, so it takes any label that fits on
             // one line — including kidlisp-flagged ones (a piece named after
             // a kidlisp word, like `line`, gets wrapBounds too). A label that
@@ -16261,18 +16386,6 @@ async function makeFrame({ data: { type, content } }) {
                 bounds: wrapBounds,
                 // wordWrap defaults to true when bounds is set, enabling character wrapping
               });
-            }
-
-            // Two tiny upward arrows nest above the label's first letters.
-            if (labelUpdateReady) {
-              $.ink(180, 255, 200, 180);
-              for (const dx of [0, 5]) {
-                const ux = hudTextX + dx;
-                const uy = hudTextY - 4;
-                $.box(ux + 1, uy, 1, 1);
-                $.box(ux, uy + 1, 3, 1);
-                $.box(ux + 1, uy + 2, 1, 2);
-              }
             }
 
             // ✨ Custom Superscript (e.g. ".com") - draw after the text in cyan
@@ -16397,7 +16510,7 @@ async function makeFrame({ data: { type, content } }) {
         });
 
         if (piece === "video") currentHUDOffset = { x: 0, y: 6 };
-        if (!currentHUDOffset) currentHUDOffset = { ...HUD_DEFAULT_OFFSET };
+        if (!currentHUDOffset) currentHUDOffset = defaultHUDOffset;
 
         // Apply animation effects to HUD label position
         if (hudAnimationState.animating) {
@@ -17067,7 +17180,19 @@ async function makeFrame({ data: { type, content } }) {
 
       // Attach a label buffer if necessary.
       // Hide label when QR is in fullscreen mode or in device mode (device.html has its own overlay)
-      if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE) {
+      // 🧊 The frame is drawn. It goes out as a display list only if something
+      // was recorded; else its pixels go as usual.
+      graph.record(null);
+      painting.immediate = false;
+      if (recordedFrame && !(painted === true && paintRecorder.ops > 0)) recordedFrame = false;
+
+      if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE && recordedFrame) {
+        // The corner label is one more image of the recorded frame.
+        paintRecorder.mask(null);
+        paintRecorder.image(label,
+          floor(currentHUDOffset.x + hudAnimationState.slideOffset.x - currentHUDLeftPad),
+          floor(currentHUDOffset.y + hudAnimationState.slideOffset.y + (currentHUDQR ? -4 : 0)), 1);
+      } else if (label && !hudAnimationState.qrFullscreen && !DEVICE_MODE) {
   const finalX = currentHUDOffset.x + hudAnimationState.slideOffset.x - currentHUDLeftPad;
         // Move label up by 4px when QR is present for tighter fit
         const qrYOffset = currentHUDQR ? -4 : 0;
@@ -17465,8 +17590,8 @@ async function makeFrame({ data: { type, content } }) {
 
             } else {
 
-              // Always use prompt.ac for QR codes (even in dev/local)
-              let url = "https://prompt.ac";
+              // QR codes always point at aesthetic.computer (even in dev/local)
+              let url = "https://aesthetic.computer";
 
               // Use the cached nanoid code with appropriate sigil prefix for a short URL
               // $ for KidLisp, * for clock melodies
@@ -18010,12 +18135,6 @@ async function makeFrame({ data: { type, content } }) {
         }
       }
 
-      // Update availability still reaches BIOS for opted-in auto reloads.
-      // Interactive updates live in the HUD label or prompt's bottom hash button.
-      if (globalUpdateReady) {
-        sendData.updateBadge = { silent: true, auto: autoUpdateForFrame || globalAutoReload };
-      }
-
       // 🎞️ Compose after all raster HUD layers exist so the piece, label,
       // QR and author move as one screen. The reel consumes their overlays.
       reel?.observe(sendData, screen);
@@ -18029,7 +18148,7 @@ async function makeFrame({ data: { type, content } }) {
       }
 
       // 🌡️ Heat: send only what changed since the last frame sent.
-      if (HEAT_MODE && painted === true && !dirtyBox && !sendData.reelFrame &&
+      if (HEAT_MODE && painted === true && !recordedFrame && !dirtyBox && !sendData.reelFrame &&
           screen?.pixels && !screen.pixels.buffer?.detached) {
         const started = performance.now();
         if (heat.paintStart) heat.paintMs += (started - heat.paintStart - heat.paintMs) * 0.1;
@@ -18068,7 +18187,9 @@ async function makeFrame({ data: { type, content } }) {
       // Check to see if we have a dirtyBox to render from.
       const croppedBox = dirtyBox?.croppedBox?.(screen);
 
-      if (croppedBox?.w > 0 && croppedBox?.h > 0) {
+      if (recordedFrame) {
+        // 🧊 The display list below is the frame; no pixels go.
+      } else if (croppedBox?.w > 0 && croppedBox?.h > 0) {
         transferredPixels = dirtyBox.crop(screen);
         sendData.pixels = transferredPixels;
         sendData.dirtyBox = croppedBox;
@@ -18093,10 +18214,15 @@ async function makeFrame({ data: { type, content } }) {
       }
 
       // Optional messages to send.
-      if (painted === true) sendData.paintChanged = true;
+      if (painted === true && !recordedFrame) sendData.paintChanged = true;
       if (loading === true) sendData.loading = true;
 
       // A GPU frame was sent this paint: bios shows it instead of the CPU canvas.
+      if (recordedFrame) {
+        const { buffer, atlas, big } = paintRecorder.take();
+        $commonApi.gpuFrame.send(buffer, false, null, atlas, big);
+        recordedFrame = false;
+      }
       if ($commonApi.gpuFrame.sent) { sendData.gpuFrame = true; $commonApi.gpuFrame.sent = false; }
       // WebGPU state (tell main thread whether to skip CPU rendering)
       if ($commonApi.webgpu.enabled) {
@@ -18276,6 +18402,13 @@ async function makeFrame({ data: { type, content } }) {
       );
     }
 
+    // 🧹 A closure made this frame can outlive it (a held synth voice, the
+    // pens a piece kept), and with it this scope. Let go of the frame's
+    // buffer so each of those does not pin a full screen of pixels;
+    // `screen.pixels` keeps the live one.
+    content.pixels = undefined;
+    pixels = undefined;
+
     // Wait 8 frames of the default piece before loading the initial piece.
     // And also make sure the session has been queried.
     // console.log(sessionStarted);
@@ -18313,8 +18446,12 @@ async function makeFrame({ data: { type, content } }) {
     // 🛡️ Safety net: if session:started was never received (auth failure, network issue,
     // or race condition in boot.mjs), force-proceed after ~2 seconds (120 frames at 60fps)
     // to prevent the system from being stuck on noise16 forever.
+    // Frames alone made it ~1 s on a 120 Hz display, shorter than a handed
+    // session's check (the Mac app's shared login), so the prompt booted
+    // signed out beside a live session (2026-12-03): wait 2.5 s as well.
     if (
       paintCount > 120n &&
+      performance.now() - diskTimingStart > 2500 &&
       !sessionStarted &&
       !PREVIEW_OR_ICON &&
       !$commonApi.net.sandboxed &&
@@ -18454,7 +18591,7 @@ function maybeLeave() {
     try {
       leave({ ...painting.api, screen, ...$commonApi }); // Trigger leave.
     } catch (e) {
-      reportPieceFailure("👋 Leave failure...", e);
+      console.warn("👋 Leave failure...", e);
     }
     leaveLoad();
     leaveLoad = null;

@@ -63,6 +63,8 @@ The evaluator in `kidlisp.mjs` implements a comprehensive set of **118 functions
 - **3D Graphics**: `cube`, `form`, `trans` - 8 three-dimensional functions
 - **Audio**: `mic`, `melody`, `overtone` - 6 sound processing functions
 - **System**: `width`, `height`, `frame`, `clock`, `fps` - 9 system properties
+  - `w`, `h` and `f` are short for `width`, `height` and `frame`. `u` is the unit: the screen's shorter side, read every frame, so `(circle w/2 h/2 u*0.4)` fits any screen and follows a resize. A program that `def`s its own `u` keeps it.
+  - Math can sit inside one token with any number of operators, `w/2-u*0.07`, `0.4*u` or `-u*0.4`, and glue to paren groups on either side, `h/2+(sin f)*u` or `(cos f)*(sin f)`; `* / %` bind tighter than `+ -`. With no spaces only: `w/2 - 5` is three separate words.
 - **Colors**: All CSS colors plus `rainbow`, `zebra` - 19 color functions
 - **Control**: `def`, `later`, `if`, `once`, `repeat` - 7 language constructs
 
