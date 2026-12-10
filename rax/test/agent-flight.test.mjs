@@ -100,3 +100,20 @@ test('the agent leaving stops the drone; a lost socket forgets the lane', () => 
   assert.equal(f.hear({ type: 'welcome' }), false);
   assert.equal(callWords('look', [{ yaw: 90.4 }]), 'looks 90°');
 });
+
+test('perf is a call the tab runs, and its answer fits the socket', async () => {
+  const { VERBS } = await import('../agent-flight.mjs');
+  assert.ok(VERBS.includes('perf'));
+  const top = Array.from({ length: 20 }, (_, i) => ({ name: `Class.method${i} file.mjs`, self: i, total: i, calls: i * 1000 }));
+  const sent = [];
+  const f = createAgentFlight({ api: { perf: async () => ({ ok: true, mode: 'probe', pace: { fps: 41.4 }, top }) }, send: (m) => sent.push(m), now: () => 0 });
+  f.hear({ type: 'agent-ask', ask: 'k1', name: 'aesel on test' });
+  f.key('Enter');
+  f.hear({ type: 'agent-flying', name: 'aesel on test' });
+  f.hear({ type: 'agent-do', id: 'p1', verb: 'perf', args: [{ ms: 4000 }] });
+  await settle();
+  const done = sent.find((m) => m.type === 'agent-done' && m.id === 'p1');
+  assert.equal(done.result.ok, true);
+  assert.equal(done.result.pace.fps, 41.4);
+  assert.ok(JSON.stringify(done.result).length <= ANSWER_BYTES);
+});

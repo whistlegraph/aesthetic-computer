@@ -151,7 +151,7 @@ export function createAgentSurface({ canvas, read, act }) {
   }
 
   const api = {
-    help: 'rax.state() → where you are and what is near. rax.describe() → the same in words. rax.walkTo(name | id | side | {x,z}) → Promise once there. rax.look({ yaw, pitch } | name) turns. rax.move({ fwd, right, seconds }) holds the stick. rax.use(), rax.drop(), rax.jump(). rax.say(text). rax.elevator(floor | handle). rax.spectate() and rax.takeBody(). rax.stop(). Distances are metres; yaw is degrees, 0 = north (+z), 90 = east (+x).',
+    help: 'rax.state() → where you are and what is near. rax.describe() → the same in words. rax.walkTo(name | id | side | {x,z}) → Promise once there. rax.look({ yaw, pitch } | name) turns. rax.move({ fwd, right, seconds }) holds the stick. rax.use(), rax.drop(), rax.jump(). rax.say(text). rax.elevator(floor | handle). rax.spectate() and rax.takeBody(). rax.stop(). rax.perf({ ms }) → frame pace, what each part of a frame cost, and with ms the costliest functions. Distances are metres; yaw is degrees, 0 = north (+z), 90 = east (+x).',
     state,
     describe: () => describe(),
     walkTo,
@@ -182,6 +182,16 @@ export function createAgentSurface({ canvas, read, act }) {
       if (!text) return { ok: false, error: 'nothing to say' };
       act.say(text);
       return { ok: true };
+    },
+    // ⏱️ How this tab is running, for an agent that cannot see the screen: the frame pace and what each part of a frame cost (always), and with `ms` the profiler's functions for that long (probe mode, which works on any page; the browser's own sampler wants ?profile). Read-only, changes nothing in the room.
+    async perf({ ms = 0, mode = 'probe', top = 12 } = {}) {
+      const w = globalThis;
+      if (typeof w.raxFrames !== 'function') return { ok: false, error: 'this page has no frame stats yet' };
+      const seconds = Math.min(Math.max(Number(ms) || 0, 0), 10000);
+      const out = seconds >= 200 && typeof w.raxProfile === 'function'
+        ? await w.raxProfile({ ms: seconds, mode: mode === 'sample' ? 'sample' : 'probe', top: Math.min(Math.max(Number(top) || 12, 1), 20) })
+        : { ok: true, mode: 'frames', pace: w.raxFrames(300, 25), sections: w.raxSections?.() || null };
+      return { ...out, backend: document.querySelector('canvas[data-type="webgpu"]') ? 'webgpu' : 'webgl2', canvas: [innerWidth, innerHeight, devicePixelRatio] };
     },
     elevator: (to) => (act.elevator(String(to)), { ok: true }),
     signIn: () => (act.signIn(), { ok: true }),

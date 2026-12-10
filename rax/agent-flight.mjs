@@ -6,7 +6,7 @@
 // the answer sent back, cut to fit the socket's 8 KB frame. esc takes the
 // stick back at any time, and the agent leaving lets go of it.
 
-export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say']);
+export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say', 'perf']);
 export const ANSWER_BYTES = 6500; // (under the /play socket's 8 KB, with room for the wrapper)
 const SHOW_MS = 3500; // How long a call stays on the plate.
 
@@ -45,7 +45,7 @@ export function callWords(verb, args = []) {
     ? Number.isFinite(first.x) ? `${Math.round(first.x)}, ${Math.round(first.z)}` : Number.isFinite(first.yaw) ? `${Math.round(first.yaw)}°` : '' : '';
   const words = {
     state: 'looks around', describe: 'looks around', walkTo: `walks to ${what}`, look: `looks ${what}`,
-    move: 'moves', stop: 'stops', use: 'uses', drop: 'drops', jump: 'jumps', say: `says "${what}"`,
+    move: 'moves', stop: 'stops', use: 'uses', drop: 'drops', jump: 'jumps', say: `says "${what}"`, perf: 'times a frame',
   }[verb] || verb;
   return words.trim().slice(0, 40);
 }

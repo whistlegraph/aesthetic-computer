@@ -11,7 +11,7 @@
 import { EventEmitter } from "node:events";
 
 export const RAX_AGENT_URL = "wss://aesthetic.computer/rax/agent";
-export const RAX_VERBS = Object.freeze(["state", "describe", "walkTo", "look", "move", "stop", "use", "drop", "jump", "say"]);
+export const RAX_VERBS = Object.freeze(["state", "describe", "walkTo", "look", "move", "stop", "use", "drop", "jump", "say", "perf"]);
 const CALL_MS = 50_000; // (the lane gives a call 45 s: a walk 30, a held stick 20)
 
 export class RaxLink extends EventEmitter {

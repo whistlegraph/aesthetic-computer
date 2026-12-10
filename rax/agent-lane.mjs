@@ -16,7 +16,7 @@
 
 import { randomBytes } from 'node:crypto';
 
-export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say']);
+export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say', 'perf']);
 export const LANE_LIMITS = Object.freeze({
   HELLO_MS: 5000, // A socket that has not said hello by then is dropped.
   FIND_MS: 5 * 60 * 1000, // How long an agent waits for a tab to say yes.

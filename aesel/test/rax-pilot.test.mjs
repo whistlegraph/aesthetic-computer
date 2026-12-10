@@ -67,3 +67,13 @@ test("history keeps the last exchanges, starting at a person's words", () => {
   assert.equal(kept[0].content, "ask 4");
   assert.equal(kept.length, 8);
 });
+
+test("rax_perf is a lane call, in milliseconds and kept to ten seconds", async () => {
+  const { laneCall, PILOT_TOOLS } = await import("../src/rax-pilot.mjs");
+  const { RAX_VERBS } = await import("../src/rax-link.mjs");
+  assert.ok(PILOT_TOOLS.some((t) => t.name === "rax_perf"));
+  assert.ok(RAX_VERBS.includes("perf"));
+  assert.deepEqual(laneCall("rax_perf", {}), { verb: "perf", args: [{ ms: 0 }] });
+  assert.deepEqual(laneCall("rax_perf", { seconds: 4 }), { verb: "perf", args: [{ ms: 4000 }] });
+  assert.deepEqual(laneCall("rax_perf", { seconds: 600 }), { verb: "perf", args: [{ ms: 10000 }] });
+});

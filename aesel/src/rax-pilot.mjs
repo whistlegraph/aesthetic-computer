@@ -17,6 +17,7 @@ export const PILOT_TOOLS = Object.freeze([
   { name: "rax_jump", description: "Jump.", input_schema: object() },
   { name: "rax_use", description: "Use what is in reach (a board, a door, a button).", input_schema: object() },
   { name: "rax_drop", description: "Drop what the drone is holding.", input_schema: object() },
+  { name: "rax_perf", description: "How the person's rax tab is running. With no seconds: frames a second, the gap and the work between frames (p50, p95, max, in ms), and what each part of a frame cost. With seconds (1 to 10) it also times the page's own functions for that long and lists the costliest by self time. Read only; the room does not see it.", input_schema: object({ seconds: { type: "number", description: "How long to time the functions; leave out for the frame stats alone." } }) },
   { name: "rax_stop", description: "Stop walking or moving.", input_schema: object() },
 ]);
 
@@ -35,6 +36,7 @@ export function laneCall(name, input = {}) {
     case "rax_jump": return { verb: "jump", args: [] };
     case "rax_use": return { verb: "use", args: [] };
     case "rax_drop": return { verb: "drop", args: [] };
+    case "rax_perf": return { verb: "perf", args: [{ ms: Math.min(10, Math.max(0, n(input.seconds) ?? 0)) * 1000 }] };
     case "rax_stop": return { verb: "stop", args: [] };
     default: return null;
   }
