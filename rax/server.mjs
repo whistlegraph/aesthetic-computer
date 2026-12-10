@@ -50,7 +50,6 @@ import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUIL
 import { schemeFor } from './schemes.mjs';
 import { LAKLOK, laklokSpawn } from './laklok.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
-import { MIRRORS_ROOM, mirrorsSpawn } from './mirrors.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
@@ -150,6 +149,7 @@ const assets = new Map([
     'gyro',
     'immersive',
     'sfx',
+    'mouse-sound', // 🖱️ the mouse heard (client.mjs)
     'highlight',
     'caller', // 📞 the speaker's picture and words, top left, while a line is said (view.mjs)
     'shout', // 📣 the letters a streak is shouted in, and how they jump (view.mjs)
@@ -1864,7 +1864,6 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         : { x: (seat % 2 ? -1 : 1) * 1.5 * Math.ceil((seat % 8 || 8) / 2), z: seat < 9 ? -6.3 : -7.2, yaw: 0 };
       if (key === LAKLOK) rooms.get(key).match.spawnAt = laklokSpawn; // 🔔 (facing its screens)
       if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
-      if (key === MIRRORS_ROOM) rooms.get(key).match.spawnAt = mirrorsSpawn; // 🪞 (inside the hall, facing down its length)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
       return rooms.get(key);
     };

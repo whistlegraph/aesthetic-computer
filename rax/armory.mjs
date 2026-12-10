@@ -9,7 +9,7 @@ import { PHONE_INKS } from './phones.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { STAGE, STAGE_RACK } from './world.mjs';
 import { sourceGeometry, fitItemSource } from './object-language.mjs';
-import { MIRRORS_ROOM, MIRRORS_PISTOL } from './mirrors.mjs';
+import { MIRRORS_PISTOL } from './mirrors.mjs';
 
 export const HOUSE = 'house';
 export const RACK_ROOM = BALL.room;
@@ -208,6 +208,10 @@ export const houseSmg = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoo
     version: 3, code: '754', geometry: smg(), first: '$754' });
 
 // A room's house things, shaped as the store lists a room's things.
+// 🪞 The pistol on the hall of mirrors' plinth, on the pavilion (mirrors.mjs), to break its glass with: the bare stage's (object-store.mjs), not a rack's.
+export const mirrorsPistol = () => ({ id: MIRRORS_PISTOL.id, owner: HOUSE, x: MIRRORS_PISTOL.x, z: MIRRORS_PISTOL.z, item: 'shoot', effect: null, house: true,
+  version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e', shelf: MIRRORS_PISTOL.shelf }); // (the house pistol: rackFor's gun)
+
 export function rackFor(room, combatSlots = null) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });
@@ -221,7 +225,6 @@ export function rackFor(room, combatSlots = null) {
     ...RANGE_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
   if (room === 'east') return [gun(EAST[0]), houseSmg(EAST[1]), scatter(EAST[2]), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
-  if (room === MIRRORS_ROOM) return [{ ...gun(MIRRORS_PISTOL), shelf: MIRRORS_PISTOL.shelf }]; // 🪞 (a pistol on the hall of mirrors' plinth, to break its glass with)
   if (room === STAGE) {
     if (combatSlots) return combatSlots.flatMap(slot => {
       const angle = slot * Math.PI * (3 - Math.sqrt(5)), radius = 1.6 * Math.sqrt(slot);

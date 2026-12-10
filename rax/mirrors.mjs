@@ -1,46 +1,46 @@
 // 🪞 Mirrors: a hall of mirrors, after Dan Graham's mirrored pavilions, to try
 // reflection in (2026-12-10, @jeffrey: "can we make a dan graham style hall of
 // mirrors in rax, off the origin … so we can test reflectivity … a pistol that
-// can break / pierce glass so we can test reflectivity of moving shards"). It
-// is a partition (partitions.mjs): a cube of the lattice that is a room of its
-// own, `0,0,4`, the first cube of the neighbourhood north of the origin's
-// (laklok is east, dive west), reached by its numbers (`rax.ac/~0,0,4`) or
-// its words (`~mirrors`, `~graham`, `~hall-of-mirrors`).
+// can break / pierce glass so we can test reflectivity of moving shards"; then
+// "why not put it in main rax?", "why at ~mirrors ?"). It stands in the main
+// room, on the pavilion: the white disc in the clouds south of the bowl
+// (pavilion.mjs), reached on the butterfly wings or by a drone.
 //
 // The hall is a box open to the sky, WIDE by LONG, its four walls lined with
-// mirror panes in a steel grid. Bodies arrive inside, facing north, and a
-// house pistol lies on a white plinth in the middle.
+// mirror panes in a steel grid. Its door is the middle column of the north
+// wall, the one that faces the bowl: two panes of mirror with no wall behind
+// them, walked through. A house pistol lies on a white plinth in the middle.
 //
 // 🔁 How it reflects. A box with mirrors for walls unfolds: what is seen in a
 // wall is the box again on the far side of it, turned over, and what is seen
 // in that one's far wall the box once more, and so on. So from inside, the
 // view draws each thing in the hall once where it is and again in each cell of
 // that unfolded grid (`hallCells`), turned over along x in the odd columns
-// and along z in the odd rows, darker by MIRROR for each bounce. This is exact
-// for a box, on every renderer, and a pane is then a window into its cell: the
-// panes themselves are not drawn from inside.
+// and along z in the odd rows, darker by MIRROR for each bounce, and draws
+// nothing outside the walls but the sky over them. This is exact for a box, on
+// every renderer, and a pane is then a window into its cell: the panes
+// themselves are not drawn from inside. (The door too is a mirror from inside,
+// as a two-way mirror is: the bowl is seen through it from outside only.)
 //
 // 🔫 A round that meets an intact pane breaks it (match.mjs: `glass` events,
-// and the room's broken panes in its snapshot) and then ricochets off the wall
-// behind as off any wall. A broken pane shows the black wall it was fixed to,
-// and that shows in every reflection too; its glass falls into the hall as
-// shards (`shardsFrom`, `stepShards`), each a small mirror that tumbles and
-// catches the sky and the sun as it turns. A pane is whole again HEAL seconds
-// after it broke.
+// and the room's broken panes in its snapshot) and is spent in the wall behind.
+// A broken pane shows the black wall it was fixed to, and that shows in every
+// reflection too; its glass falls into the hall as shards (`shardsFrom`,
+// `stepShards`), each a small mirror that tumbles and catches the sky and the
+// sun as it turns. A pane is whole again HEAL seconds after it broke. Inside
+// the hall a gun's safety is off (the glass is what is shot at).
 //
-// This file is the room's key, measurements, solids, panes, drawing and
-// shards, for the server and the page alike.
+// This file is the hall's place, measurements, solids, panes, drawing and
+// shards, for the server and the page alike. Everything is in the main room's
+// metres.
 
-import { partition } from './partitions.mjs';
+import { PAVILION } from './pavilion.mjs';
 
-const PART = partition('mirrors');
-export const MIRRORS_ROOM = PART.key; // `c0x0y0z4`
-export const MIRRORS_CUBE = PART.cube, MIRRORS_WORDS = PART.words, MIRRORS_ADDRESS = PART.address;
-
-// 📐 In the room's metres (the floor is y 0, the room's block 16 m square).
+// 📐 The hall: its floor's middle (the pavilion's), and its size.
 export const HALL = Object.freeze({
-  wide: 6, // x: the walls' mirror faces at x = ±3
-  long: 10, // z: and at z = ±5
+  x: PAVILION.x, y: PAVILION.y, z: PAVILION.z,
+  wide: 6, // x: the walls' mirror faces at x ± 3
+  long: 10, // z: and at z ± 5
   tall: 3.2,
   cols: Object.freeze({ x: 8, z: 5 }), // panes along the long walls (planes of x) and the short ones (planes of z)
   rows: Object.freeze([Object.freeze([0.12, 1.62]), Object.freeze([1.62, 3.12])]),
@@ -48,53 +48,56 @@ export const HALL = Object.freeze({
   frame: 0.05, // the steel between panes: how wide
   deep: 0.03, // and how far it stands out of the glass
   plinth: Object.freeze({ half: 0.25, tall: 0.9 }),
+  door: 2, // the north wall's column that is the door (its middle one of five)
 });
 export const MIRROR = 0.86; // what a bounce keeps of the light
 export const HEAL = 40; // seconds a broken pane stays broken
 
-// 🧍 Bodies arrive in the south half of the hall, facing north (down its length, at the plinth).
-export const mirrorsSpawn = (seat) => ({ x: (seat % 2 ? 1 : -1) * (0.6 + Math.floor((seat % 6) / 2) * 0.8), z: -3.4 + Math.floor(seat / 6) * 0.9, yaw: 0 });
 // 🔫 The house pistol: on the plinth (armory.mjs rackFor).
-export const MIRRORS_PISTOL = Object.freeze({ id: 'house-gun-mirrors', x: 0, z: 0, shelf: HALL.plinth.tall });
+export const MIRRORS_PISTOL = Object.freeze({ id: 'house-gun-mirrors', x: HALL.x, z: HALL.z, shelf: HALL.y + HALL.plinth.tall });
 
-const X = HALL.wide / 2, Z = HALL.long / 2;
-// 🧱 The four mirror walls: the plane each face lies in, and which way into the hall is.
+const X = HALL.wide / 2, Z = HALL.long / 2, CX = HALL.x, CY = HALL.y, CZ = HALL.z;
+const DOOR = Object.freeze([-X + HALL.door * (HALL.wide / HALL.cols.z), -X + (HALL.door + 1) * (HALL.wide / HALL.cols.z)]); // (its x's, about the hall's middle)
+// 🧱 The four mirror walls: the plane each face lies in (in the room's metres), which way into the hall is, and the middle of what it runs along.
 const WALLS = Object.freeze([
-  { axis: 'x', at: -X, inward: 1, span: Z },
-  { axis: 'x', at: X, inward: -1, span: Z },
-  { axis: 'z', at: -Z, inward: 1, span: X },
-  { axis: 'z', at: Z, inward: -1, span: X },
+  { axis: 'x', at: CX - X, inward: 1, span: Z, mid: CZ },
+  { axis: 'x', at: CX + X, inward: -1, span: Z, mid: CZ },
+  { axis: 'z', at: CZ - Z, inward: 1, span: X, mid: CX },
+  { axis: 'z', at: CZ + Z, inward: -1, span: X, mid: CX },
 ]);
-// 🪟 Every pane: its wall's plane, how far along the wall it runs (`a0` … `a1`: z for a wall of x, x for a wall of z) and how high.
+// 🪟 Every pane: its wall's plane, how far along the wall it runs (`a0` … `a1`: z for a wall of x, x for a wall of z), how high, and whether it is the door's (no wall behind it: walked through, never broken).
 export const PANES = Object.freeze(WALLS.flatMap((w, side) => {
   const n = HALL.cols[w.axis], step = (2 * w.span) / n;
   return HALL.rows.flatMap(([y0, y1]) => Array.from({ length: n }, (_, c) =>
-    Object.freeze({ side, axis: w.axis, at: w.at, inward: w.inward, a0: -w.span + c * step, a1: -w.span + (c + 1) * step, y0, y1 })));
+    Object.freeze({ side, axis: w.axis, at: w.at, inward: w.inward, a0: w.mid - w.span + c * step, a1: w.mid - w.span + (c + 1) * step, y0: CY + y0, y1: CY + y1, door: side === 3 && c === HALL.door })));
 }));
 
 // Whether (x, z) is inside the hall's walls (with `pad` metres more all round).
-export const inHall = (x, z, pad = 0) => Math.abs(x) <= X + pad && Math.abs(z) <= Z + pad;
-// The pane a point on a wall's face lies on, by its index, or -1.
+export const inHall = (x, z, pad = 0) => Math.abs(x - CX) <= X + pad && Math.abs(z - CZ) <= Z + pad;
+// Whether an eye at `p` is in the hall, under the top of its walls: from there it sees the mirrors and nothing past them.
+export const eyeInHall = (p) => !!p && inHall(p.x, p.z, -0.05) && p.y > CY && p.y < CY + HALL.tall - 0.05;
+// The pane a point on a wall's face lies on, by its index, or -1 (the door's are not counted: there is no wall behind them to meet).
 export function paneAt(p, slack = 0.1) {
   for (let i = 0; i < PANES.length; i++) {
     const q = PANES[i], along = q.axis === 'x' ? p.z : p.x;
-    if (Math.abs(p[q.axis] - q.at) < slack && along >= q.a0 && along <= q.a1 && p.y >= q.y0 && p.y <= q.y1) return i;
+    if (!q.door && Math.abs(p[q.axis] - q.at) < slack && along >= q.a0 && along <= q.a1 && p.y >= q.y0 && p.y <= q.y1) return i;
   }
   return -1;
 }
 
 const box = (xMin, xMax, yMin, yMax, zMin, zMax, extra) => ({ type: 'box', xMin, xMax, yMin, yMax, zMin, zMax, ...extra });
 let boxes = null;
-// 🧱 What a body and a round meet (world.mjs roofBoxes, with the room's block under them): the four walls behind the glass, and the plinth.
+// 🧱 What a body and a round meet (world.mjs roofBoxes, on the pavilion's disc): the four walls behind the glass (the north one either side of the door), and the plinth.
 export function hallBoxes() {
   if (boxes) return boxes;
-  const { back: b, tall: t, plinth: P } = HALL;
+  const { back: b, tall: t, plinth: P } = HALL, y0 = CY, y1 = CY + t;
   boxes = [
-    box(-X - b, -X, 0, t, -Z - b, Z + b, { hallWall: true }),
-    box(X, X + b, 0, t, -Z - b, Z + b, { hallWall: true }),
-    box(-X, X, 0, t, -Z - b, -Z, { hallWall: true }),
-    box(-X, X, 0, t, Z, Z + b, { hallWall: true }),
-    box(-P.half, P.half, 0, P.tall, -P.half, P.half, { hallWall: true, plinth: true }),
+    box(CX - X - b, CX - X, y0, y1, CZ - Z - b, CZ + Z + b, { hallWall: true }),
+    box(CX + X, CX + X + b, y0, y1, CZ - Z - b, CZ + Z + b, { hallWall: true }),
+    box(CX - X, CX + X, y0, y1, CZ - Z - b, CZ - Z, { hallWall: true }),
+    box(CX - X, CX + DOOR[0], y0, y1, CZ + Z, CZ + Z + b, { hallWall: true }),
+    box(CX + DOOR[1], CX + X, y0, y1, CZ + Z, CZ + Z + b, { hallWall: true }),
+    box(CX - P.half, CX + P.half, y0, y0 + P.tall, CZ - P.half, CZ + P.half, { hallWall: true, plinth: true }),
   ];
   return (boxes = Object.freeze(boxes.map(Object.freeze)));
 }
@@ -107,29 +110,30 @@ export function hallCells(bounces = 3) {
   for (let i = -bounces; i <= bounces; i++)
     for (let j = -(bounces - Math.abs(i)); j <= bounces - Math.abs(i); j++) {
       if (!i && !j) continue;
-      cells.push({ ox: i * HALL.wide, oz: j * HALL.long, sx: i % 2 ? -1 : 1, sz: j % 2 ? -1 : 1, dim: MIRROR ** (Math.abs(i) + Math.abs(j)), n: Math.abs(i) + Math.abs(j) });
+      const sx = i % 2 ? -1 : 1, sz = j % 2 ? -1 : 1; // (about the hall's middle: x goes to CX + i·WIDE + sx·(x − CX))
+      cells.push({ ox: CX + i * HALL.wide - sx * CX, oz: CZ + j * HALL.long - sz * CZ, sx, sz, dim: MIRROR ** (Math.abs(i) + Math.abs(j)), n: Math.abs(i) + Math.abs(j) });
     }
   return cells.sort((a, b) => a.n - b.n || Math.hypot(a.ox, a.oz) - Math.hypot(b.ox, b.oz));
 }
 
 // 🎨 The hall as it is drawn (view.mjs), as dive's cliff is: `box(cx, cy, cz, w, h, d, sides, darker sides, top)`, `quad(a, b, c, d, color)`.
 const FLOOR = 0xd8d4cc, FLOOR_JOINT = 0xbdb8ae, STEEL = 0x6d737a, STEEL_DARK = 0x4a4f55, STEEL_LIT = 0x9aa1a8,
-  PLINTH = 0xf2f0ea, PLINTH_SIDE = 0xdcd9d1, BACKING = 0x15171a, GLASS_OUT = 0x5d7482, GLASS_OUT_DARK = 0x3f515c, GLASS_SKY = 0x9fb9c8,
-  PLAZA = 0xa9a49a, PLAZA_DARK = 0x8f8a80, GRAVEL = 0xb7b2a7;
+  PLINTH = 0xf2f0ea, PLINTH_SIDE = 0xdcd9d1, BACKING = 0x15171a, GLASS_OUT = 0x5d7482, GLASS_OUT_DARK = 0x3f515c, GLASS_SKY = 0x9fb9c8;
 
 // The inside: the floor, the plinth and the steel grid over the glass, all within the walls' faces (so a cell of the unfolded hall never reaches into the next).
 export function paintHallInside({ box: draw, quad }) {
   const { frame: f, deep: d, rows, tall, plinth: P } = HALL;
   // A floor of pale stone in squares of a metre.
   for (let x = -X; x < X - 1e-6; x += 1) for (let z = -Z; z < Z - 1e-6; z += 1)
-    quad([x, 0, z], [x, 0, z + 1], [x + 1, 0, z + 1], [x + 1, 0, z], (Math.round(x + X) + Math.round(z + Z)) % 2 ? FLOOR : FLOOR_JOINT);
-  draw(0, P.tall / 2, 0, P.half * 2, P.tall, P.half * 2, PLINTH, PLINTH_SIDE, PLINTH);
+    quad([CX + x, CY, CZ + z], [CX + x, CY, CZ + z + 1], [CX + x + 1, CY, CZ + z + 1], [CX + x + 1, CY, CZ + z], (Math.round(x + X) + Math.round(z + Z)) % 2 ? FLOOR : FLOOR_JOINT);
+  draw(CX, CY + P.tall / 2, CZ, P.half * 2, P.tall, P.half * 2, PLINTH, PLINTH_SIDE, PLINTH);
   for (const w of WALLS) {
     const n = HALL.cols[w.axis], step = (2 * w.span) / n, c = w.at + (w.inward * d) / 2;
-    const bar = (along, y, a, h) => w.axis === 'x' ? draw(c, y, along, d, h, a, STEEL, STEEL_DARK, STEEL_LIT) : draw(along, y, c, a, h, d, STEEL, STEEL_DARK, STEEL_LIT);
-    // Upright bars between the panes and at the corners; a rail at the foot, between the rows and along the top.
+    const bar = (along, y, a, h) => w.axis === 'x' ? draw(c, CY + y, w.mid + along, d, h, a, STEEL, STEEL_DARK, STEEL_LIT) : draw(w.mid + along, CY + y, c, a, h, d, STEEL, STEEL_DARK, STEEL_LIT);
+    // Upright bars between the panes and at the corners; a rail at the foot, between the rows and along the top. (At the door the foot rail is left out: it is a threshold, stepped over.)
     for (let k = 0; k <= n; k++) bar(-w.span + k * step, tall / 2, f, tall);
-    bar(0, rows[0][0] / 2, 2 * w.span, rows[0][0]);
+    if (w === WALLS[3]) { bar((-X + DOOR[0]) / 2, rows[0][0] / 2, DOOR[0] + X, rows[0][0]); bar((DOOR[1] + X) / 2, rows[0][0] / 2, X - DOOR[1], rows[0][0]); }
+    else bar(0, rows[0][0] / 2, 2 * w.span, rows[0][0]);
     bar(0, rows[0][1], 2 * w.span, f);
     bar(0, (rows[1][1] + tall) / 2, 2 * w.span, tall - rows[1][1]);
   }
@@ -152,16 +156,18 @@ export function paintBroken({ quad, tri }, i) {
     tri(point(a[0], a[1], lip), point(b[0], b[1], lip), point(c[0], c[1], lip), k % 3 ? GLASS_SKY : 0xcfdde6);
   }
 }
-// The outside, for an eye that is not in the hall (above it, or looking on from home): the plaza round it, the walls with two-way glass on their outer faces, and the panes seen from over the top as dark glass.
+// The outside, for an eye that is not in the hall (round it, over it, or anywhere else in the room): the walls with two-way glass on their outer faces, the door's two panes of it with nothing behind them, and the panes inside seen from over the top as dark glass.
 export function paintHallOutside({ box: draw, quad }, broken = []) {
-  const { back: b, tall: t } = HALL, half = 8;
-  quad([-half, 0, -half], [-half, 0, half], [half, 0, half], [half, 0, -half], GRAVEL);
-  draw(0, -0.3, 0, half * 2, 0.6, half * 2, PLAZA, PLAZA_DARK, GRAVEL);
-  for (const [cx, cz, w, d] of [[-X - b / 2, 0, b, 2 * Z + 2 * b], [X + b / 2, 0, b, 2 * Z + 2 * b], [0, -Z - b / 2, 2 * X, b], [0, Z + b / 2, 2 * X, b]])
-    draw(cx, t / 2, cz, w, t, d, GLASS_OUT, GLASS_OUT_DARK, STEEL_LIT);
+  const { back: b, tall: t } = HALL, y = CY + t / 2;
+  for (const [x, z, w, d] of [[CX - X - b / 2, CZ, b, 2 * Z + 2 * b], [CX + X + b / 2, CZ, b, 2 * Z + 2 * b], [CX, CZ - Z - b / 2, 2 * X, b],
+    [CX + (DOOR[0] - X) / 2, CZ + Z + b / 2, DOOR[0] + X, b], [CX + (DOOR[1] + X) / 2, CZ + Z + b / 2, X - DOOR[1], b]])
+    draw(x, y, z, w, t, d, GLASS_OUT, GLASS_OUT_DARK, STEEL_LIT);
+  // The door's frame, and its glass on its outer face.
+  for (const x of DOOR) draw(CX + x, y, CZ + Z + b / 2, 0.06, t, b + 0.02, STEEL, STEEL_DARK, STEEL_LIT);
+  draw(CX + (DOOR[0] + DOOR[1]) / 2, CY + t - 0.04, CZ + Z + b / 2, DOOR[1] - DOOR[0], 0.08, b + 0.02, STEEL, STEEL_DARK, STEEL_LIT);
   const gone = new Set(broken);
   PANES.forEach((q, i) => {
-    const at = q.at + q.inward * 0.002, point = (along, y) => (q.axis === 'x' ? [at, y, along] : [along, y, at]);
+    const at = q.door ? q.at + 0.004 : q.at + q.inward * 0.002, point = (along, y) => (q.axis === 'x' ? [at, y, along] : [along, y, at]);
     quad(point(q.a0, q.y0), point(q.a1, q.y0), point(q.a1, q.y1), point(q.a0, q.y1), gone.has(i) ? BACKING : (i + q.side) % 2 ? GLASS_SKY : GLASS_OUT);
   });
 }
@@ -206,10 +212,10 @@ export function stepShards(list, dt) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
     s.a += s.wa * dt; s.b += s.wb * dt; s.c += s.wc * dt;
     // The walls: a shard that reaches one comes back off it.
-    if (Math.abs(s.x) > X - 0.04) { s.x = Math.sign(s.x) * (X - 0.04); s.vx *= -0.3; }
-    if (Math.abs(s.z) > Z - 0.04) { s.z = Math.sign(s.z) * (Z - 0.04); s.vz *= -0.3; }
-    // The plinth's top.
-    const P = HALL.plinth, ground = Math.abs(s.x) < P.half && Math.abs(s.z) < P.half ? P.tall : 0;
+    if (Math.abs(s.x - CX) > X - 0.04) { s.x = CX + Math.sign(s.x - CX) * (X - 0.04); s.vx *= -0.3; }
+    if (Math.abs(s.z - CZ) > Z - 0.04) { s.z = CZ + Math.sign(s.z - CZ) * (Z - 0.04); s.vz *= -0.3; }
+    // The plinth's top, or the floor.
+    const P = HALL.plinth, ground = CY + (Math.abs(s.x - CX) < P.half && Math.abs(s.z - CZ) < P.half ? P.tall : 0);
     if (s.y < ground + 0.004) {
       s.y = ground + 0.004;
       if (Math.abs(s.vy) < 0.6) {
@@ -256,4 +262,21 @@ export function shardMesh(list, look, into = null) {
     }
   }
   return mesh;
+}
+
+// 🏷️ Whether the hall's walls stand between two points (a label over a thing and the eye that would read it): a label is not seen through a wall, nor through the glass, from either side.
+export function hallHides(a, b) {
+  for (const w of hallBoxes()) {
+    let t0 = 0, t1 = 1;
+    for (const [k, lo, hi] of [['x', w.xMin, w.xMax], ['y', w.yMin, w.yMax], ['z', w.zMin, w.zMax]]) {
+      const d = b[k] - a[k];
+      if (Math.abs(d) < 1e-9) { if (a[k] < lo || a[k] > hi) { t0 = 2; break; } continue; }
+      let u = (lo - a[k]) / d, v = (hi - a[k]) / d;
+      if (u > v) [u, v] = [v, u];
+      t0 = Math.max(t0, u); t1 = Math.min(t1, v);
+      if (t0 > t1) break;
+    }
+    if (t0 <= t1 && t0 < 1) return true;
+  }
+  return false;
 }

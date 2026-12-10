@@ -235,7 +235,7 @@ export class Projector {
       const k = (distance-short)/distance;
       this.cut.push(x*k,y*k,z*k);
       if ((i === 0 || i === 2) && z*k > NEAR) {
-        const radius = points.length === 1 ? .46 : i === 0 ? .29 : .23;
+        const radius = 1.5 * (points.length === 1 ? .46 : i === 0 ? .29 : .23); // (half as wide again, 2026-12-10, @jeffrey: "make the iris wider")
         ends.push([x/z,y/z,Math.min(.55,radius/z),1/(z*k)]);
       }
     }

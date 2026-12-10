@@ -1,3 +1,4 @@
+import { PAVILION } from './pavilion.mjs';
 import {droneContact, damagedFlight} from './drone-parts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
@@ -5,7 +6,7 @@ import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
-import { paneAt, HEAL as GLASS_HEAL } from './mirrors.mjs';
+import { paneAt, inHall, HALL, HEAL as GLASS_HEAL } from './mirrors.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -501,11 +502,15 @@ export class Match {
     if (this.stageScheme === 'practice' && this.items.get(TRAINING_GUN)?.shelf === 0) return true;
     if (this.balloons) return false;
     if (this.waves) return !this.heads.length;
-    if (this.hallSolids?.length) return false; // 🪞 (in the hall of mirrors the glass is what is shot at: alone, the safety is off)
     return !this.nearOpponent && !this.zombies.length && !this.drones.some(d => d.alive) &&
       this.seats.filter(s => s?.player.alive).length < 2;
   }
+  // 🪞 Whether a body stands in the hall of mirrors (mirrors.mjs), where the glass is what is shot at: there, alone, the safety is off.
+  inMirrorHall(p) {
+    return !!p && !!this.hallSolids?.length && inHall(p.x, p.z) && p.y > HALL.y - 0.5 && p.y < HALL.y + HALL.tall;
+  }
   gunSafeFor(seat) {
+    if (this.inMirrorHall(this.seats[seat]?.player) && this.phase !== 'countdown' && this.phase !== 'finished') return false;
     return this.gunSafe || (!!this.training && this.training.seat!==seat);
   }
   safetyClick(s) {
@@ -895,7 +900,9 @@ export class Match {
   // What a round meets besides the block and the things in the room: the office's walls under the roof, the wave's decks, the hall of mirrors' walls.
   roundSolids(from) {
     if (this.officeSolids.length && from.y < 0) return this.officeSolids;
-    return this.hallSolids?.length ? this.hallSolids : this.waveSolids;
+    if (!this.hallSolids?.length) return this.waveSolids;
+    if (this.waveSolids !== this.roundSolidsFrom) { this.roundSolidsFrom = this.waveSolids; this.roundSolidsAll = [...this.hallSolids, ...(this.waveSolids || [])]; }
+    return this.roundSolidsAll;
   }
   // 🪞 A round at a wall of the hall of mirrors: the pane it meets there breaks, if it is whole (mirrors.mjs). Glass heals after GLASS_HEAL seconds.
   breakGlass(at, dir) {
@@ -1276,7 +1283,10 @@ export class Match {
       const ground = this.slab?.round ? bowlHeight(it.x, it.z, this.slab.round) : 0;
       // 🛤️ (A thing let fall on the bowl's walkway lies on its deck, if it came from above it.)
       const deck = this.walkway ? walkTop(it.x, it.z) : null;
-      const terrain = Math.max(ground,support?.yMax ?? ground,deck !== null && previousY >= deck - .1 ? deck : ground);
+      // ⚪ (And on the pavilion, the white disc south of the bowl, where the hall of mirrors stands: pavilion.mjs.)
+      const onPavilion = this.walkway && Math.hypot(it.x - PAVILION.x, it.z - PAVILION.z) < PAVILION.r - 0.3;
+      const disc = onPavilion && previousY >= PAVILION.y - .1 ? PAVILION.y : null;
+      const terrain = Math.max(ground,support?.yMax ?? ground,deck !== null && previousY >= deck - .1 ? deck : ground, disc ?? ground);
       const restY = it.x === it.home.x && it.z === it.home.z ? Math.max(terrain, it.shelf || 0) : terrain;
       if (it.y <= restY) {
         it.y = restY;
@@ -1290,9 +1300,11 @@ export class Match {
         if (Math.hypot(it.vx, it.vz) < 0.2) it.vx = it.vz = 0;
       }
       const edge = this.walkway ? WALK.railAt : this.half; // 🛤️ (the bowl's walkway is roof too: a thing is kept inside its rail)
-      it.x = Math.max(-edge + 0.5, Math.min(edge - 0.5, it.x));
-      it.z = Math.max(-edge + 0.5, Math.min(edge - 0.5, it.z));
-      if (this.slab?.round) { const far = Math.hypot(it.x, it.z), most = (this.walkway ? edge : this.slab.round) - 0.5; if (far > most) { it.x *= most / far; it.z *= most / far; } } // ⭕ (a round roof: kept on the disc, not in a corner of its square)
+      if (!onPavilion) {
+        it.x = Math.max(-edge + 0.5, Math.min(edge - 0.5, it.x));
+        it.z = Math.max(-edge + 0.5, Math.min(edge - 0.5, it.z));
+      }
+      if (this.slab?.round && !onPavilion) { const far = Math.hypot(it.x, it.z), most = (this.walkway ? edge : this.slab.round) - 0.5; if (far > most) { it.x *= most / far; it.z *= most / far; } } // ⭕ (a round roof: kept on the disc, not in a corner of its square)
       // A thrown item hits the first other player it reaches while fast.
       if (it.thrownBy >= 0 && !tableNade(it)) {
         const struck = Math.hypot(it.vx, it.vy, it.vz) >= 5 && this.targets.find((t) =>
@@ -2542,6 +2554,7 @@ export class Match {
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
       gunSafe: this.gunSafe,
+      ...(this.hallSolids?.length ? { hallSafeOff: this.seats.flatMap((s, i) => this.inMirrorHall(s?.player) ? [i] : []) } : {}), // 🪞 (the seats whose safety the hall turns off)
       ...(this.seats.some(s=>s?.sideDroneStowed) && {stowedDrones:this.seats.flatMap(s=>s?.sideDroneStowed?[s.player.seat]:[])}),
       ...(this.seats.some(s=>s?.trainingResult) && {trainingResults:this.seats.map(s=>s?.trainingResult || null)}),
       ...(this.training && {training:{...this.training,

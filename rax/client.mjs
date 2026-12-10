@@ -77,6 +77,7 @@ import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations, radioPreview } from './sfx.mjs';
+import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
@@ -717,6 +718,7 @@ let ownLostFans=0;
 let beyond = new Map(), drones = new Map(), myEye = null, droneView = false; // droneView: looking on, from behind your own drone
 // The eye a little behind and above your own drone, along the way it looks.
 let droneBoom = 1.6;
+let droneFocus = 0; // 🚁 how far off what the free mouse is over is, eased: the drone's lens is in focus there (0: no focus asked)
 function droneBack(mix) {
   const d = direction(yaw, pitch), boom = droneBoom * mix;
   const up = direction(yaw, pitch + 90), right = direction(yaw - 90);
@@ -1356,6 +1358,7 @@ function holdSound(take) {
   });
 }
 const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden && soundsHere, clock: () => Date.now() + (clockOffset || 0) });
+const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
   soundsHere = false;
   holdSound(document.hasFocus());
@@ -2459,6 +2462,7 @@ const raxDebug = query.has('debug');
 if (raxDebug) window.raxSfx = sfx; // (?debug: the sounds, for a test to stop their clock and see it start again)
 if (query.has('debug')) window.raxEffect = (e) => { view.effect(e); return true; };
 if (raxDebug) window.raxSound = () => soundsHere; // (?debug: is this the window that sounds)
+if (raxDebug) window.raxMouseSound = mouseSound; // (?debug: the mouse's sounds, for test/mouse-sound-browser.mjs)
 if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatIdleForced = true; return true; }; // (?debug: the idle seat's notice, for a test to look at)
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
 if (query.has('debug'))
@@ -4930,10 +4934,8 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !deckOut() && !dock) startWarp(aimedWarpPeer()); // 🌀 (as B does on a pad)
   if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
-  // 🚁 Looking on, V steps back to see your own drone.
   if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeBody();
   else if (seat >= 0 && (selfMember?.handle || snapshot?.stowedDrones?.includes(seat)) && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
-  if (seat < 0 && e.code === 'KeyV' && !e.repeat && !typing()) droneView = !droneView;
   // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
     if (wristControls()) { if (deckOut()) pressWrist(); }
@@ -6096,8 +6098,7 @@ addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !behind && (!drone || !dock) && push < 0 && was < 0.001) {
       wheelPast -= push;
       if (wheelPast >= (flick ? 60 : 14)) { // (a flick has to mean it to leave the eye; a slow scroll goes on through)
-        if (drone) { droneView = true; droneBoom = BOOM_NEAR; }
-        else { chooseThird(true); boomLength = BOOM_NEAR; keepBoom(); }
+        if (!drone) { chooseThird(true); boomLength = BOOM_NEAR; keepBoom(); } // (🚁 a drone has no view from behind itself: 2026-12-10)
         wheelPast = 0;
       }
     } else wheelPast = 0;
@@ -6546,7 +6547,7 @@ function step(now, xr) {
         if (canSwitch) { if (seat >= 0) takeDrone(); else takeBody(); }
       } else if (gamepad.cameraRelease) {
         cameraHeldAt = null;
-        if (seat < 0) droneView = !droneView;
+        if (seat < 0) {} // (🚁 no view from behind a drone, 2026-12-10, @jeffrey: "make sure drones can't go into third person anymore")
         else if (vehicleAction()) bikeQueued = true;
         else chooseThird(!third);
       }
@@ -6788,7 +6789,7 @@ function step(now, xr) {
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
-  const safety = gunHeld && !emptyGun && !officeCombat && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0)));
+  const safety = gunHeld && !emptyGun && !officeCombat && (!snapshot?.hallSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
   if (!firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
   if (screenHasControls) {
@@ -7501,6 +7502,12 @@ function step(now, xr) {
   const worldTime = tick / HZ;
   const shownHeads = renderedHeads;
   focusObject = null;
+  // 🚁 Looking on with the mouse free, the lens is in focus on what the mouse is over, not where the sight is, coming to it as an eye does; over nothing, far off (2026-12-10, @jeffrey: "in drone / spectator mode, hovering should adjust focal depth of field").
+  const focusRay = seat < 0 && !held && sheetOpen && freeCursor && pointerSource === 'mouse' && mouseAt && !dock && snapshot ? view.aimRay(mouseAt.x, mouseAt.y) : null, focusFrom = focusRay && view.aimOrigin();
+  if (focusFrom) {
+    const want = Math.max(0.8, Math.min(60, surfaceHit(focusFrom, focusRay, 60, solids(), worldTime, half(), openEdges(), platformSlab())?.t ?? 60));
+    droneFocus = droneFocus ? 1 / (1 / droneFocus + (1 / want - 1 / droneFocus) * (1 - Math.exp(-Math.min(0.1, elapsed) * 7))) : want;
+  } else droneFocus = 0;
   // 🚁 Someone looking on aims too (their drone's eye): to scan what stands there and lock on to it.
   const aimer = player || (seat < 0 && !held && snapshot && sheetOpen ? freecam : null), hand = seat >= 0 ? seat : -2;
   if (!aimer && !screenFingers.size) panels.point(null);
@@ -7937,6 +7944,7 @@ function step(now, xr) {
   const pointer = pointerSource === 'mouse' && !locked() ? mouseAt : null;
   const caps = shownButtons();
   const hovered = pointer && touch.buttonAt(caps, pointer.x, pointer.y);
+  mouseSound.frame(hovered ? hovered.name || hovered : null, pointerSource === 'mouse' ? focusObject?.id ?? null : null);
   const filmFrame = replayLog.at(-1);
   const sample = seat >= 0 && sheetOpen && filmFrame && !document.hidden &&
     (!filmFrame.visual || filmFrame.tick - filmFrame.visual.tick >= HZ / REEL_FPS) ? { actors: [], room: [] } : null;
@@ -7963,7 +7971,7 @@ function step(now, xr) {
     eyes: [...(crew?.cameras || []),
       ...(episodePicture?.playback ? episodePicture.frame.eyes || [] : []),
       ...(sheetOpen && !episodePicture?.playback && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
-      ...(!crashed && !feedCamera && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && (chaseMix > 0.20 || pitch > 8) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
+      ...(!crashed && !feedCamera && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, mirrorOnly: !(chaseMix > 0.20 || pitch > 8), lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
     beyond: !archived && sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).
@@ -8028,7 +8036,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
@@ -8048,7 +8056,7 @@ function step(now, xr) {
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat: feedCamera ? -1 : seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    third: !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && seat >= 0 /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
     scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],

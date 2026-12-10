@@ -390,7 +390,7 @@ import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
 import { DIVE_ROOM, paintDive } from './dive.mjs'; // 🤿 the cliff over deep water
-import { MIRRORS_ROOM, HALL, inHall, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
+import { HALL, inHall, eyeInHall, hallHides, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
@@ -1201,8 +1201,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let laklokBelfry = null; // 🔔
   let diveCliff = null; // 🤿
   // 🪞 The hall of mirrors (mirrors.mjs): its inside, its outside by which panes are broken, a broken pane's black wall, the cells of the unfolded hall every thing in it is drawn again in while the eye is inside, and the glass falling.
-  let hallInside = null, hallOutside = null, hallOutsideKey = '', hallShards = [], hallShardsAt = 0, hallCopies = null, hallTwin = false;
+  let hallHere = false, hallInside = null, hallOutside = null, hallOutsideKey = '', hallShards = [], hallShardsAt = 0, hallCopies = null, hallTwin = false;
   const hallBroken = new Map(), hallCellsFor = new Map();
+  // (Its models are made about the hall's middle and drawn there, so that the mirrors' wrapper round draw sees them as in the hall.)
+  const hallLocal = (paint) => (b) => { const at = (p) => [p[0] - HALL.x, p[1] - HALL.y, p[2] - HALL.z];
+    paint({ ...b, box: (x, y, z, ...rest) => b.box(x - HALL.x, y - HALL.y, z - HALL.z, ...rest), quad: (p, q, r, t, ...rest) => b.quad(at(p), at(q), at(r), at(t), ...rest), tri: (p, q, r, ...rest) => b.tri(at(p), at(q), at(r), ...rest) }); };
   // The room follows the clock: rebuilt when the hour crosses into day or night.
   let paletteName = null, arena, skyModel, sky;
   const arenas = new Map(); // a plain room's walls and floor, by palette and half-width
@@ -3465,7 +3468,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 From inside the hall of mirrors: nothing outside its walls is seen (only the sky over it), and each thing in it is seen again in every cell of the unfolded hall (mirrors.mjs hallCells).
     if (hallCopies) {
       const inside = inHall(x, z, 0.3);
-      if (!inside && y < HALL.tall + 6) return;
+      if (!inside && y < HALL.y + HALL.tall + 6) return;
       if (inside && ballOf(made).r * Math.abs(scale) < 6.6) {
         const resident = projector.resident; projector.resident = null; // (the card's resident shapes are drawn as they stand, never through a mirror)
         for (const c of hallCopies) { projector.reflect = c; projector.dim = c.dim; projector.draw(made, x, y, z, yaw, pitch, scale, roll); }
@@ -4293,7 +4296,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     dress(today ? (today.day ? 'day' : 'night') : paletteFor());
     const plateBase = stats && blendInk(0x616875, today?.mid ?? PALETTES[paletteName].sky, .38);
     sky = [...rgb(orbit === 1 ? PALETTES[paletteFor()].sky : today ? today.horizon : PALETTES[paletteName].sky), 1];
-    hallCopies = null; hallTwin = false; // 🪞 (set again below, only in the hall and only with the eye inside it)
+    hallCopies = null; hallTwin = false; hallHere = false; // 🪞 (set again below, only in the hall and only with the eye inside it)
     textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
     if (pendingGridSize) {
       host.resize(...pendingGridSize);
@@ -4661,6 +4664,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 24 mm short-axis gate. The same lens fits landscape and portrait camera tapes.
     const shotFov = camera?.focalLength > 0 ? (2 * Math.atan(12 / camera.focalLength) * 180) / Math.PI : undefined;
     projector.camera(eye, aim, aspect, roll + slideBank, shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
+    // 🪞 An eye inside the hall of mirrors (mirrors.mjs), from here on: everything drawn this frame is either in the hall, and seen again in each cell of the unfolded hall, or outside it, and not seen. (`raxHallBounces`: how many reflections deep; 3 is 24 cells.)
+    if (roomKey === STAGE && BARE_STAGE && eyeInHall(eye)) {
+      const bounces = Math.max(0, Math.min(6, Math.round(globalThis.raxHallBounces ?? 3)));
+      if (!hallCellsFor.has(bounces)) hallCellsFor.set(bounces, hallCells(bounces));
+      hallCopies = hallCellsFor.get(bounces);
+    }
     // 🤸 In a flip the eye turns with the body, about the hip, by the body's own turn (trick-hud.mjs flipEye):
     // the picture is then what the head sees, however it was looking when it left the ground.
     sideBank = 0;
@@ -4677,14 +4686,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     // 👻 Head, chest, feet and both shoulders: what the eye must still see.
-    if (me && ((through && !camera) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
+    if (me && ((through && !camera && seat >= 0 && me.alive !== false) || camera?.cinematic) && orbit <= 0 && wristK < 0.3) { // (🚁 only a body that is there: not looking on, not down. 2026-12-10) // (⌚ not from the wrist: the body is behind that eye, and its own forearm is not to be looked through)
       const r = projector.right, feet = me.y - eyeHeightOf(me);
       projector.look([
         { x: me.x, y: me.y, z: me.z }, { x: me.x, y: feet + 1.1, z: me.z }, { x: me.x, y: feet + 0.15, z: me.z },
         { x: me.x + r[0] * 0.35, y: feet + 1.2, z: me.z + r[2] * 0.35 }, { x: me.x - r[0] * 0.35, y: feet + 1.2, z: me.z - r[2] * 0.35 },
       ]);
-    } else if (spectatorFocus) projector.look([spectatorFocus], 1);
-    else projector.look();
+    } else projector.look(); // (🚁 looking on there is no body behind anything: no window through it, 2026-12-10, @jeffrey: "works even in 3rd person while a body isn't there … like in spectator mode")
     if (camera?.zoom) {
       projector.sx *= camera.zoom;
       projector.sy *= camera.zoom;
@@ -5092,30 +5100,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF;
       const kind = `${half}:${bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
-      const hall = roomKey === MIRRORS_ROOM && !scheme; // 🪞 (the hall of mirrors on its plaza: no tower under it either)
       if (cliff) draw(diveCliff ||= model(paintDive));
-      else if (hall) {
+      else {
+        if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
+        draw(arenas.get(kind));
+      }
+      // 🪞 The hall of mirrors on the pavilion (mirrors.mjs): from inside it, its floor, steel and plinth, each drawn again in every cell of the unfolded hall (the wrapper round draw, hallCopies), and nothing outside it; from anywhere else, its walls of two-way glass.
+      if (roomKey === STAGE && BARE_STAGE) { // (whatever game the stage holds: its walls are solid all the same)
+        hallHere = true;
         const broken = (hallGlass || []).slice().sort((a, b) => a - b);
-        if (inHall(eye.x, eye.z, -0.05) && eye.y > 0 && eye.y < HALL.tall - 0.05) {
-          // (`raxHallBounces`: how many reflections deep; 3 is 24 cells.)
-          const bounces = Math.max(0, Math.min(6, Math.round(globalThis.raxHallBounces ?? 3)));
-          if (!hallCellsFor.has(bounces)) hallCellsFor.set(bounces, hallCells(bounces));
-          hallCopies = hallCellsFor.get(bounces);
-          draw(hallInside ||= model(paintHallInside));
-          for (const i of broken) { if (!hallBroken.has(i)) hallBroken.set(i, model((b) => paintBroken(b, i))); draw(hallBroken.get(i)); }
+        if (hallCopies) {
+          draw(hallInside ||= model(hallLocal(paintHallInside)), HALL.x, HALL.y, HALL.z);
+          for (const i of broken) { if (!hallBroken.has(i)) hallBroken.set(i, model(hallLocal((b) => paintBroken(b, i)))); draw(hallBroken.get(i), HALL.x, HALL.y, HALL.z); }
         } else {
           const key = broken.join(',');
-          if (!hallOutside || key !== hallOutsideKey) { hallOutside = model((b) => paintHallOutside(b, broken)); hallOutsideKey = key; }
-          draw(hallOutside);
+          if (!hallOutside || key !== hallOutsideKey) { hallOutside = model(hallLocal((b) => paintHallOutside(b, broken))); hallOutsideKey = key; }
+          draw(hallOutside, HALL.x, HALL.y, HALL.z);
         }
         // ✨ The glass falling, as one mesh, each shard lit as the small mirror it is.
         const dt = Math.min(0.05, Math.max(0, (now - hallShardsAt) / 1000)); hallShardsAt = now;
         stepShards(hallShards, dt);
-        if (hallShards.length) draw(shardMesh(hallShards, { eye, horizon: sky, zenith: rgb(today?.zenith ?? PALETTES[paletteName].sky), sun: sunNow }), 0, 0, 0, 0, 0, 1, 0, false);
-      }
-      else {
-        if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
-        draw(arenas.get(kind));
+        if (hallShards.length) { const mesh = shardMesh(hallShards, { eye, horizon: sky, zenith: rgb(today?.zenith ?? PALETTES[paletteName].sky), sun: sunNow }); for (let k = 0; k < mesh.length; k += 6) { mesh[k] -= HALL.x; mesh[k + 1] -= HALL.y; mesh[k + 2] -= HALL.z; } draw(mesh, HALL.x, HALL.y, HALL.z, 0, 0, 1, 0, false); }
       }
       // 🪞 The glass itself, out of its own drawing: its rim; and its faces, as glass where it has that drawing this frame, silvered grey where not.
       if (glassHere) {
@@ -5133,7 +5138,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (roomKey === STAGE) for (const part of PARTITIONS) {
           const m = cubeMiddle(part.cube);
           if (part.key === DIVE_ROOM) { draw(diveCliff ||= model(paintDive), m.x, m.y, m.z); continue; }
-          if (part.key === MIRRORS_ROOM) { draw(hallOutside ||= model((b) => paintHallOutside(b)), m.x, m.y, m.z); continue; } // 🪞
           for (const made of far(WORLD, false)) draw(made, m.x, m.y, m.z);
           if (part.key === LAKLOK) draw(laklokBelfry ||= model(paintLaklok), m.x, m.y, m.z);
         } else if (partition(roomKey)) {
@@ -5144,7 +5148,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).
       const city = (part) => { const k = `${half}:${paletteName}:${part}`; if (!arenas.has(k)) arenas.set(k, buildCity(PALETTES[paletteName], half, part)); return arenas.get(k); };
       // 🪨 (The bare roof is a disc in the clouds and nothing more: no tower under it, no lab, no street. 2026-12-05, @jeffrey: "lots of space under building too … still detritus like leftover from the skyscraper".)
-      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff || hall;
+      const bareDisc = (roomKey === STAGE && BARE_STAGE) || cliff;
       if (!bareDisc && roof && orbit > 0.02 && (Math.abs(eye.x) > half || Math.abs(eye.z) > half)) draw(city('shaftFar'));
       if (!bareDisc && !scheme && !(orbit > 0.02)) {
         const over = (eye.y > 0.05 && (PLAIN_ROOF && half === STAGE_HALF ? Math.hypot(eye.x, eye.z) < half + 0.5 : Math.abs(eye.x) < half + 0.5 && Math.abs(eye.z) < half + 0.5)) || inOffice(eye, half); // (nor from inside the office, whose floor is over it)
@@ -5834,6 +5838,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const t of codeTags) {
         const far = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z), reach = t.reach ?? (t.weapon ? 14 : 32);
         if (far > reach || far < .6) continue;
+        if (hallHere && hallHides(e, t)) continue; // 🪞 (not through the hall of mirrors' walls)
         const s = projector.project(t.x, t.y, t.z);
         if (!s || Math.abs(s.x) > 1.05 || Math.abs(s.y) > 1.05) continue;
         const was = t.id && tagFaces.get(t.id);
@@ -6562,6 +6567,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     for (const d of eyes) {
       if (filmingEye && d.id === filmingEye) continue;
+      // 🪞 (Your own drone, where its own eye would not see it, is seen in the hall of mirrors' glass only: drawn into the unfolded cells and nowhere else.)
+      if (d.mirrorOnly && !hallCopies) continue;
+      const twinWas = hallTwin; if (d.mirrorOnly) hallTwin = true;
+      try {
       const yawR = (d.yaw * Math.PI) / 180, ahead = direction(d.yaw), side = direction(d.yaw - 90);
       const along = (d.vx || 0) * ahead.x + (d.vz || 0) * ahead.z, across = (d.vx || 0) * side.x + (d.vz || 0) * side.z;
       // It is never quite still: a hover's own small hunting, and the wind over
@@ -6588,6 +6597,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, bodyY, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
       if (d.boost > 0.04) draw(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
       if (d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: bodyY + 0.45, z: d.z, at: d, country: d.country });
+      } finally { hallTwin = twinWas; }
     }
     filmActors = null;
     // 🎯 Damage numbers: up and away from where the hit landed, then gone.
