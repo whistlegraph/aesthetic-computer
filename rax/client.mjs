@@ -1347,7 +1347,12 @@ function holdSound(take) {
     soundsHere = true;
     if (sfx.audio && sfx.audio.state === 'suspended' && sheetOpen && !document.hidden) sfx.audio.resume().catch(() => {});
     return new Promise(() => {}); // (kept until another window takes it, or this one closes)
-  }).catch(() => { if (turn === soundTurn) { soundLost(); holdSound(false); } }); // (taken by a window that was focused: wait in line for it back)
+  }).catch((error) => {
+    if (turn !== soundTurn) return;
+    soundLost();
+    // (Taken by a window that was focused: wait in line for it back, on the next task.) 🔁 Only then, and never from inside the refusal itself (2026-12-09): a page going away, its frame reloaded for a new build while the one replacing it took the lock, is refused every request at once, and asking again from the refusal's own microtask asked forever, so the event loop never turned again. The Mac app's page process spun at 100% under the prompt and answered nothing. A gone page runs no timers, so that loop now ends.
+    if (error?.name === 'AbortError') setTimeout(() => { if (turn === soundTurn) holdSound(false); }, 0);
+  });
 }
 const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden && soundsHere, clock: () => Date.now() + (clockOffset || 0) });
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
