@@ -3,6 +3,7 @@ import test from "node:test";
 import { createPack, placeMarker } from "../public/aesthetic.computer/lib/hud-pack.mjs";
 import { Autocomplete } from "../public/aesthetic.computer/lib/autocomplete.mjs";
 import * as angel from "../public/aesthetic.computer/lib/december-baby.mjs";
+import * as aesel from "../public/aesthetic.computer/lib/aesel-guide.mjs";
 
 test("the angel follows current guide tags and keeps its moving letters and shadows clear", t => {
   let now = 0;
@@ -96,6 +97,46 @@ test("refocusing interrupts a hop at its painted position and docks at a moving 
   angel.paint(api, [target], home);
   assert.ok(angel.isAway());
   angel.rest(api);
+});
+
+test("Aesel comes up a hole in the caret, stands clear of what it names, and goes back down", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const width = 320, height = 200, home = { x: 6, y: 18, w: 7, h: 9 };
+  const pack = createPack(width, height);
+  pack.claim("prompt", home, "try typing 'notepat'");
+  pack.claim("login", { x: 120, y: 90, w: 40, h: 14 }, "log in to your handle");
+  let text = "", sprite = null, holes = 0;
+  const pen = {
+    box() { return pen; },
+    write(ch, { x, y }) {
+      for (const r of pack.taken) assert.ok(x + 4 <= r.x || x >= r.x + r.w || y + 7 <= r.y || y >= r.y + r.h, r.id);
+      text += ch;
+      return pen;
+    },
+  };
+  const api = { screen: { width, height }, box() {}, send() {}, text: { box: () => ({ box: { width: 4 } }) },
+    ink(...color) { if (color.join() === "4,4,12") holes++; return pen; },
+    paste(b, x, y) { sprite = { x, y, w: b.width, h: b.height }; } };
+  const frame = () => { sprite = null; text = ""; aesel.socket(api, home); return aesel.paint(api, pack.taken, home); };
+  aesel.rest(api);
+  frame();
+  now = 120; frame();
+  assert.equal(sprite, null, "the hole opens before anyone comes up it");
+  assert.ok(holes > 0);
+  now = 300; frame();
+  assert.ok(sprite && aesel.isAway(), "Aesel is in the hole");
+  let landedAt = null;
+  for (let step = 0; step < 60 && !landedAt; step++) { now += 50; if (frame() === "prompt") landedAt = now; }
+  assert.ok(landedAt, "it reaches its first stop");
+  for (let step = 0; step < 30; step++) { now += 50; frame(); }
+  assert.equal(text, "ttrryyttyyppiinngg''nnootteeppaatt''"); // each glyph and its shadow, out of its mouth
+  now += 4000; frame(); now += 1200; frame(); // on to the next stop
+  assert.ok(sprite);
+  assert.ok(aesel.recall(api, home));
+  for (let step = 0; step < 20; step++) { now += 50; if (!aesel.recall(api, home)) break; }
+  assert.equal(aesel.recall(api, home), false);
+  assert.equal(aesel.isAway(), false);
 });
 
 test("the docked fairy marks only the selected autocomplete result and follows navigation", () => {

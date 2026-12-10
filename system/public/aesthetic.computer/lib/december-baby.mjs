@@ -82,7 +82,7 @@ const rainbow = (h) => {
 };
 
 // 🪄 The tour.
-const HOP = 750, SPELL = 1050, HOLD = 2600;
+export const HOP = 750, SPELL = 1050, HOLD = 2600; // (shared with Aesel the guide, lib/aesel-guide.mjs)
 const state = { at: null, from: null, size: null, fromSize: null, target: null, mood: "love", stop: 0, since: 0, saying: "" };
 const visits = new Map();
 let glowKey = "";
@@ -103,7 +103,7 @@ export function glyphWidth(text, ch) {
 
 // ✨ Letters fly from the fairy's mouth to their place in the caption.
 // `avoid` holds regions a letter in flight should not cross.
-function spell($, lines, { bx, by, mouthX, mouthY, elapsed, stagger, flight, width, avoid = [] }) {
+export function spell($, lines, { bx, by, mouthX, mouthY, elapsed, stagger, flight, width, avoid = [] }) {
   let index = 0;
   lines.forEach((l, row) => {
     let lx = bx;
@@ -363,7 +363,7 @@ function roundBox($, x, y, w, h, insets) {
   }
 }
 
-function drawBubble($, spot, landing) {
+export function drawBubble($, spot, landing) {
   const x = spot.x + 3, y = spot.y + 3, w = spot.w - 6, h = spot.h - 6;
   const paper = [22, 25, 46, 247], edge = [155, 223, 233];
   $.ink(...edge); roundBox($, x, y, w, h, CORNER);
@@ -401,7 +401,7 @@ function drawBubble($, spot, landing) {
   }
 }
 
-function captionLayout(screen, message, width, landing, regions, held) {
+export function captionLayout(screen, message, width, landing, regions, held) {
   const occupied = [...regions, landing];
   // Three pixels for the tail, one for the border, and four of paper round the words on every side (2026-12-03, @jeffrey: "needs proper padding, uniform with the text on all sides").
   const PAD = 4, inset = 3 + 1 + PAD;
@@ -467,7 +467,7 @@ function interior($, key, x, y, w, h, u, now) {
 }
 
 // A marching dotted line from the block's edge to the target's.
-function pointer($, x, y, w, h, b, now) {
+export function pointer($, x, y, w, h, b, now) {
   const near = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const cx = x + w / 2, cy = y + h / 2;
   const tx = near(cx, b.x, b.x + b.w), ty = near(cy, b.y, b.y + b.h);

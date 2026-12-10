@@ -1,0 +1,67 @@
+{
+  "schema": "illy/v1",
+  "createdAt": "2026-12-09T23:56:43.897Z",
+  "pipeline": "marketing",
+  "provider": "openai",
+  "account": "default",
+  "model": "gpt-image-2",
+  "mode": "edit",
+  "size": "1024x1024",
+  "quality": "high",
+  "output": "/Users/jas/aesthetic-computer/aesel/art/aesel-guide/sheet-source.png",
+  "promptPath": "/Users/jas/aesthetic-computer/aesel/art/aesel-guide/prompt.txt",
+  "researchPath": null,
+  "promptHash": "e4c83fbff52199cdc54e2b351aae2ac39c94923fd695b829f0effd2f171f8888",
+  "references": [
+    "/Users/jas/aesthetic-computer/aesel/art/aesel/sheet-source.png"
+  ],
+  "contracts": [
+    "physical-accuracy"
+  ],
+  "stages": [
+    "resolve-inputs",
+    "apply-contracts",
+    "select-provider",
+    "generate",
+    "archive",
+    "provenance",
+    "check"
+  ],
+  "durationSeconds": 87.091,
+  "archived": null,
+  "framed": null,
+  "requestId": null,
+  "usage": {
+    "input_tokens": 1954,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 930
+    },
+    "output_tokens": 7024,
+    "output_tokens_details": {
+      "image_tokens": 7024,
+      "text_tokens": 0
+    },
+    "total_tokens": 8978
+  },
+  "check": {
+    "status": "passed",
+    "imageSha256": "2d319746691e2a5fe997536e9bd969e7e010b4a5f246056dd7236fd168257c2d",
+    "checkedAt": "2026-12-09T23:57:12.097Z",
+    "reviewer": "visual-inference",
+    "passes": {
+      "inventory": {
+        "verdict": "pass",
+        "notes": "16 cells, 4x4, one donkey per cell on flat chroma green. Same design throughout: lavender fur, pink ear interiors, cream muzzle, pink scarf, dark mane, tail tuft. No easel, canvas, brush, props, text or symbols (row 3 cell 3 blush marks are the asked-for blush)."
+      },
+      "orientation": {
+        "verdict": "pass",
+        "notes": "No devices. Rows 1-3 and row 4 cells 1-3 face right; row 4 cell 4 faces the viewer as asked. Pointing hoof (row 2 cell 4) stretches forward to the right."
+      },
+      "contact": {
+        "verdict": "pass",
+        "notes": "Four legs with hooves in each side pose (near/far pairs visible), standing poses share the baseline; row 1 run frames include one with all hooves off the ground; row 4 cells 1-2 are lifted clear for the leaps; row 4 cell 4 stands on two hind legs, waving one front hoof, other held at chest. No unexplained light."
+      }
+    }
+  }
+}

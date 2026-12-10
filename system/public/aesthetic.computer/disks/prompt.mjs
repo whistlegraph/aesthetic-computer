@@ -92,7 +92,8 @@ import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs";
-import * as decemberBaby from "../lib/december-baby.mjs?v=07650d440b30";
+import * as decemberBaby from "../lib/december-baby.mjs?v=ca9dae512ea6";
+import * as aeselGuide from "../lib/aesel-guide.mjs?v=c8b2b8aaed40";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
@@ -126,6 +127,11 @@ let flairEnabled = true;
 // ✨ Sub-toggle for just the animated background (starfield + spinning cube),
 // so their cost can be isolated from the rest of flair. URL: `prompt:nostars`.
 let starsEnabled = true;
+// 🫏 Who tours the idle curtain: Aesel the donkey, out of a hole in the caret
+// (lib/aesel-guide.mjs), or the drone (lib/december-baby.mjs). The `guide`
+// command switches and keeps it; URL: `prompt:drone`, `prompt:donkey`.
+let guideKind = "donkey";
+const guide = () => (guideKind === "drone" ? decemberBaby : aeselGuide);
 
 let flash;
 let flashShow = false;
@@ -1268,6 +1274,9 @@ async function boot({
   ellipsisTicker = new gizmo.EllipsisTicker();
   if (store["prompt:theme"]) theme = store["prompt:theme"];
   if (store["prompt:flair"] === "off") flairEnabled = false; // default on
+  if (store["prompt:guide"] === "drone") guideKind = "drone";
+  if (colon?.includes("drone")) guideKind = "drone";
+  if (colon?.includes("donkey")) guideKind = "donkey";
   if (store["prompt:lang"]) lang = store["prompt:lang"];
   if (store["prompt:poeClear"] != null) {
     const i = POE_CLEAR_STYLES.indexOf(store["prompt:poeClear"]);
@@ -4946,6 +4955,19 @@ async function route($, text) {
     makeFlash($);
     needsPaint();
     return true;
+  } else if (text === "guide" || text === "guide drone" || text === "guide donkey") {
+    // 🫏 Swap the curtain's guide (or name one); persist across reloads.
+    const want = text.split(" ")[1] || (guideKind === "drone" ? "donkey" : "drone");
+    guide().rest($);
+    guideKind = want;
+    if ($.store) {
+      $.store["prompt:guide"] = guideKind;
+      $.store.persist?.("prompt:guide");
+    }
+    flashColor = guideKind === "drone" ? [120, 220, 255] : [178, 156, 187];
+    makeFlash($);
+    needsPaint();
+    return true;
   } else if (text === "theme") {
     load(parse("theme"));
     return true;
@@ -6216,7 +6238,7 @@ function paint($) {
   const fairyEnabled = !caretAway && theme === "default" && flairEnabled &&
     (month === 11 || month < 2) && screen.height >= 120;
   const guideFlying = fairyEnabled && curtainIdle && curtain && nowCurtain - fairyIdleSince >= 12000;
-  const fairyAway = decemberBaby.isAway();
+  const fairyAway = guide().isAway();
   const fairyHome = (guideFlying || fairyAway) && $.system.prompt.input?.prompt?.pos?.(undefined, true);
   if (curtainIdle !== mimeArmed) {
     mimeArmed = curtainIdle;
@@ -7465,18 +7487,18 @@ function paint($) {
   if (fairyEnabled && fairyHome) {
     $.layer(3);
     if (guideFlying) {
-      decemberBaby.socket($, fairyHome);
-      const arrived = decemberBaby.paint($, curtain.taken, fairyHome) === "mimes";
+      guide().socket($, fairyHome);
+      const arrived = guide().paint($, curtain.taken, fairyHome) === "mimes";
       if (arrived && !fairyAtMimes) $.send({ type: "mime:sheet", content: { action: "bump" } });
       fairyAtMimes = arrived;
     } else {
       // Leave an existing character legible if the cursor is moved back mid-flight.
       const input = $.system.prompt.input;
       const occupied = !!input.text?.[input.prompt.textPos()];
-      if (!decemberBaby.recall($, fairyHome, occupied)) curtainAnimating = true; // Reveal the docked caret.
+      if (!guide().recall($, fairyHome, occupied)) curtainAnimating = true; // Reveal the docked caret.
     }
     $.layer(1);
-  } else if (fairyAway) decemberBaby.rest($);
+  } else if (fairyAway) guide().rest($);
 
   // 📏 Paint a measurement line in the center of the display.
   if (ruler) {
@@ -7556,7 +7578,7 @@ function paint($) {
         y: (caret?.y ?? 10) + (tooltipLineShown ? 22 : 14),
         inline: true,
         rich: emojiRows($),
-        paintSelectedIcon: fairyEnabled && !decemberBaby.isAway() ? decemberBaby.paintSelection : undefined,
+        paintSelectedIcon: fairyEnabled && !guide().isAway() ? guide().paintSelection : undefined,
       },
     );
   }
@@ -7831,7 +7853,7 @@ function sim($) {
     $.send({ type: "rax:sheet", content: { action: "caret-lifted", value: { trip: liftTrip, rect: caretRect, pixels: caretPixels } } });
     liftTrip = 0;
   }
-  decemberBaby.sim($);
+  guide().sim($);
   // The curtain caret animates every frame while it is on screen.
   if (curtainAnimating) {
     curtainAnimating = false; // Set again by the next paint that draws it.
@@ -8025,13 +8047,13 @@ function act({
     liftTrip = caretAway ? e.trip : 0;
     liftPainted = false;
     fairyIdleSince = performance.now();
-    decemberBaby.rest({ send });
+    guide().rest({ send });
     needsPaint();
     return;
   }
   if (e.is("focus") || e.is("aesthetic-parent:focused") || e.is("move") || e.is("touch") || e.is("draw") || e.is("lift") || e.is("scroll") || e.is("keyboard:down") || e.is("gamepad:down")) {
     fairyIdleSince = performance.now();
-    if (decemberBaby.isAway()) needsPaint();
+    if (guide().isAway()) needsPaint();
   }
   if (e.is("dark-mode") || e.is("light-mode"))
     glaze({ on: promptGlazeEnabled, day: !api.dark, type: promptGlazeType });
@@ -9147,7 +9169,7 @@ function leave(api) {
   releaseLayoutKey = "";
   weatherRequest?.abort();
   weatherRequest = null;
-  decemberBaby.rest(api);
+  guide().rest(api);
   if (api?.send) raxBtn?.removeFromDom(api, "rax-entry");
   raxBtn = undefined;
   promptAway = true; // a word being drawn stays in the store for the way back

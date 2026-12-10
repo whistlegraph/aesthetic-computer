@@ -1,0 +1,258 @@
+// 🫏 Aesel the guide: the curtain's little donkey (2026-12-09, @jeffrey:
+// "instead of out of the glowing prompt a larger hole opened and the aesel
+// donkey sprite ran out, and that was the little guy instead of the drone").
+// The glowing caret widens into a hole, Aesel runs out of it and round the
+// curtain saying what each thing is, and runs back down when someone stirs.
+// Same calls as the drone (lib/december-baby.mjs), which stays as the other
+// character (`guide drone`) and says the in-piece hints; the balloon and the
+// letters flying from the mouth are the drone's own.
+// Frames: lib/aesel-guide-sprite.mjs, compiled from aesel/art/aesel-guide/.
+
+import { placeMarker } from "./hud-pack.mjs";
+import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
+import { HOP, SPELL, HOLD, glyphWidth, spell, drawBubble, captionLayout, pointer } from "./december-baby.mjs?v=ca9dae512ea6"; // (stamped: an older cached copy lacks these exports)
+
+const RGB = PALETTE.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
+const MOUTH = { x: 23, y: 18 }; // facing right, in frame pixels
+const OPEN = 240, RISE = 320, CLOSE = 220; // the hole opening, Aesel coming up it, the hole closing
+const HOME_RUN = 280, DIVE = 140;
+const MOODS = ["point", "happy", "wonder", "laugh", "shy", "wave", "sleepy"];
+const STANDING = ["idle", "talk", "point", "happy", "wonder", "laugh", "shy", "wave", "sleepy"];
+
+// The body's box over every standing frame, so a stop never jumps.
+const BODY = (() => {
+  let x0 = SIZE, x1 = 0, y0 = SIZE, y1 = 0;
+  for (const name of STANDING)
+    FRAMES[name].forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === ".") return;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }));
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+})();
+
+// 🎨 A frame as a buffer, facing either way, darker while it is still down the hole.
+const buffers = new Map();
+function frame(name, left, shade = 1) {
+  const key = `${name}${left ? "<" : ">"}${shade}`;
+  let b = buffers.get(key);
+  if (!b) {
+    const pixels = new Uint8ClampedArray(SIZE * SIZE * 4);
+    FRAMES[name].forEach((row, y) => [...row].forEach((ch, x) => {
+      const k = ALPHABET.indexOf(ch);
+      if (k <= 0) return;
+      const o = (y * SIZE + (left ? SIZE - 1 - x : x)) * 4;
+      const [r, g, bl] = RGB[k - 1];
+      pixels[o] = r * shade; pixels[o + 1] = g * shade; pixels[o + 2] = bl * shade; pixels[o + 3] = 255;
+    }));
+    buffers.set(key, (b = { width: SIZE, height: SIZE, pixels }));
+  }
+  return b;
+}
+
+const unit = (screen) => (screen.height >= 1000 && screen.width >= 900 ? 2 : 1);
+const ease = (t) => t * t * (3 - 2 * t);
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp01 = (t) => Math.max(0, Math.min(1, t));
+const rainbow = (h) => {
+  const a = (((h % 1) + 1) % 1) * 6, f = a - Math.floor(a), q = 1 - f;
+  const [r, g, b] = [[1, f, 0], [q, 1, 0], [0, 1, f], [0, q, 1], [f, 0, 1], [1, 0, q]][Math.floor(a) % 6];
+  return [Math.round(60 + 195 * r), Math.round(60 + 195 * g), Math.round(60 + 195 * b)];
+};
+
+// 🪄 The tour, as the drone keeps it.
+const state = { out: null, at: null, target: null, mood: "point", stop: 0, since: 0, saying: "", left: false };
+const visits = new Map();
+let pose = null; // the body's box on screen, and which way it faces
+let back = null; // the run home: { from, since }
+let hole = null; // { opensAt, closesAt }
+
+export function isAway() { return pose !== null; }
+
+// How open the hole is, 0 (the caret's socket) to 1.
+function openness(now) {
+  if (!hole) return 0;
+  return ease(clamp01((now - hole.opensAt) / OPEN)) * (1 - ease(clamp01((now - hole.closesAt) / CLOSE)));
+}
+
+// The hole grows from the caret, right and down, to fit Aesel standing.
+function holeRect(home, u, screen, e) {
+  const w = Math.round(lerp(home.w, (BODY.w + 6) * u, e)), h = Math.round(lerp(home.h, (BODY.h + 4) * u, e));
+  return { x: Math.max(2, Math.min(screen.width - w - 2, home.x)), y: Math.max(2, Math.min(screen.height - h - 2, home.y)), w, h };
+}
+
+// Where Aesel stands at the bottom of the hole (the frame's top left).
+const inHole = (r, u) => ({ x: Math.round(r.x + r.w / 2 - (BODY.x + BODY.w / 2) * u), y: r.y + r.h - u - (BASELINE + 1) * u });
+
+// The caret's socket, opened to a hole while Aesel comes up or goes down it.
+export function socket($, home, occupied = false) {
+  const { ink, screen } = $;
+  const now = performance.now(), e = openness(now), u = unit(screen);
+  const { x, y, w, h } = holeRect(home, u, screen, e);
+  if (!occupied || e > 0) ink(9, 10, 24).box(x, y, w, h);
+  if (e > 0) ink(4, 4, 12).box(x + u, y + u, w - 2 * u, Math.round(h * 0.3)); // the dark goes down
+  ink(31, 32, 56).box(x, y, w, 1).box(x, y, 1, h);
+  ink(77, 86, 119).box(x, y + h - 1, w, 1).box(x + w - 1, y, 1, h);
+  if (e <= 0) return;
+  // The rim keeps the caret's glow, round the whole of the opening.
+  const ring = 2 * (w + h), a = Math.round(230 * e);
+  for (let k = 0; k < ring; k += u) {
+    const [px, py] = k < w ? [x + k, y] : k < w + h ? [x + w - u, y + k - w] : k < 2 * w + h ? [x + w - (k - w - h) - u, y + h - u] : [x, y + h - (k - 2 * w - h) - u];
+    ink(...rainbow(k / ring + now / 2400), a).box(px, py, u, u);
+  }
+}
+
+function place(target, screen, size, u) {
+  const b = target, gap = 8 * u, centre = b.x + b.w / 2;
+  let left = centre < screen.width / 2;
+  let x = left ? b.x - size.w - gap : b.x + b.w + gap;
+  if (x < 4 || x + size.w > screen.width - 4) { left = !left; x = left ? b.x - size.w - gap : b.x + b.w + gap; }
+  let y = Math.round(b.y + b.h - size.h); // standing level with its foot
+  if (x < 4 || x + size.w > screen.width - 4) {
+    x = Math.round(centre - size.w / 2); // no room beside: above it, or below
+    y = b.y - size.h - gap - 12 > 30 ? b.y - size.h - gap : b.y + b.h + gap + 12;
+  }
+  x = Math.max(4, Math.min(screen.width - size.w - 4, x));
+  y = Math.max(30, Math.min(screen.height - size.h - 4, y)); // clear of the corner label
+  return { x, y };
+}
+
+function draw($, name, left, bodyX, bodyY, u, shade = 1) {
+  const fx = left ? SIZE - BODY.x - BODY.w : BODY.x;
+  $.paste(frame(name, left, shade), bodyX - fx * u, bodyY - BODY.y * u, u);
+}
+
+export function paint($, regions, home) {
+  const { screen } = $;
+  const now = performance.now();
+  if (back) { recall($, home); return null; }
+  const targets = regions.filter((r) => r.guide && r.w > 0 && r.h > 0);
+  if (!targets.length || !home) { rest($); return null; }
+  const u = unit(screen);
+  const size = { w: BODY.w * u, h: BODY.h * u };
+
+  // ⛏️ Out of the glowing caret first: it opens, and Aesel comes up running.
+  if (state.out === null) {
+    state.out = now; hole = { opensAt: now, closesAt: Infinity };
+    state.at = state.target = null;
+  }
+  const up = now - state.out - OPEN;
+  if (up >= 0 && !state.at) {
+    const spot = inHole(holeRect(home, u, screen, 1), u), first = targets[0];
+    state.left = first.x + first.w / 2 < spot.x + (BODY.x + BODY.w / 2) * u;
+    const fx = state.left ? SIZE - BODY.x - BODY.w : BODY.x;
+    pose = { x: spot.x + fx * u, y: spot.y + BODY.y * u, ...size };
+  }
+  if (up < RISE) {
+    if (pose) draw($, `run${Math.floor(now / 90) % 4}`, state.left, pose.x, pose.y, u, Math.ceil(clamp01(up / RISE) * 4) / 4 || 0.25);
+    $.needsPaint?.();
+    return null;
+  }
+  if (!state.at) { state.at = { x: pose.x, y: pose.y }; hole.closesAt = now + 160; }
+
+  // Next stop.
+  if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.id === state.target.id)) {
+    const last = targets.findIndex((t) => t.id === state.target?.id);
+    const next = targets[(last + 1) % targets.length];
+    const lines = Array.isArray(next.guide) ? next.guide : [next.guide];
+    const visit = visits.get(next.id) || 0;
+    state.saying = lines[visit % lines.length];
+    visits.set(next.id, visit + 1);
+    state.stop += 1;
+    state.from = state.at;
+    state.target = next;
+    state.since = now;
+    state.mood = next.id === "signup" ? "wave" : MOODS[state.stop % MOODS.length];
+  }
+  const target = (state.target = targets.find((t) => t.id === state.target.id) || state.target); // follow moving buttons
+  const preferred = place(target, screen, size, u);
+  const landing = placeMarker(screen.width, screen.height, { x: preferred.x - 2 * u, y: preferred.y - 2 * u, w: size.w + 4 * u, h: size.h + 4 * u }, regions);
+  if (!landing) { rest($); return null; }
+  const to = { x: landing.x + 2 * u, y: landing.y + 2 * u };
+  const t = Math.min(1, (now - state.since) / HOP), e = ease(t);
+  const dist = Math.hypot(to.x - state.from.x, to.y - state.from.y);
+  const leaping = t < 1 && dist > screen.width * 0.4;
+  const lift = leaping ? Math.sin(Math.PI * t) * Math.min(state.from.y * 0.5, 30 * u, 12 + dist * 0.2) : 0;
+  const x = Math.round(lerp(state.from.x, to.x, e));
+  const runY = Math.round(lerp(state.from.y, to.y, e) - lift);
+  const y = $.display?.safeTop ? Math.max($.display.safeTop + 6 * u, runY) : runY;
+  state.at = to;
+  const landed = t >= 1;
+  if (landed) state.from = to;
+
+  let name;
+  if (!landed) {
+    if (Math.abs(to.x - state.from.x) > 2) state.left = to.x < state.from.x;
+    name = leaping && t > 0.2 && t < 0.8 ? (t < 0.5 ? "tuck" : "leap") : `run${Math.floor(now / 90) % 4}`;
+  } else {
+    state.left = target.x + target.w / 2 < x + size.w / 2;
+    const held = now - state.since - HOP;
+    name = held < SPELL * 0.9 ? (Math.floor(held / 110) % 2 ? "talk" : "idle") : state.mood;
+  }
+  pose = { x, y, ...size };
+  draw($, name, state.left, x, y, u);
+
+  if (landed) {
+    pointer($, x, y, size.w, size.h, target, now);
+    const held = now - state.since - HOP;
+    const width = (ch) => glyphWidth($.text, ch);
+    const layout = captionLayout(screen, state.saying, width, landing, regions, held);
+    if (layout) {
+      const { page, bx, by, pageTime, elapsed } = layout;
+      drawBubble($, layout.spot, landing);
+      const count = page.reduce((n, l) => n + [...l.text].length, 0);
+      const flight = Math.min(220, pageTime * 0.2);
+      const stagger = Math.min(38, (Math.min(SPELL, pageTime * 0.65) - flight) / Math.max(1, count - 1));
+      const mx = state.left ? SIZE - 1 - MOUTH.x : MOUTH.x, fx = state.left ? SIZE - BODY.x - BODY.w : BODY.x;
+      spell($, page, { bx, by, mouthX: x + (mx - fx) * u, mouthY: y + (MOUTH.y - BODY.y) * u,
+        elapsed, stagger, flight, width, avoid: regions });
+    }
+  }
+  $.needsPaint?.();
+  return landed ? target.id : null;
+}
+
+// 🏃 Home: the hole opens again, Aesel runs back to it and goes down, and it
+// closes to the caret. False once it is over.
+export function recall($, home, occupied = false) {
+  if (!pose || !home) return false;
+  const now = performance.now(), u = unit($.screen);
+  if (!back) {
+    back = { from: { ...pose }, since: now };
+    hole = { opensAt: now - OPEN * openness(now), closesAt: now + Math.max(OPEN, HOME_RUN) + DIVE }; // (from as open as it is)
+  }
+  const age = now - back.since;
+  if (age >= Math.max(OPEN, HOME_RUN) + DIVE + CLOSE) { rest($); return false; }
+  socket($, home, occupied);
+  const r = holeRect(home, u, $.screen, 1), spot = inHole(r, u);
+  const left = spot.x + (BODY.x + BODY.w / 2) * u < back.from.x + back.from.w / 2;
+  const fx = left ? SIZE - BODY.x - BODY.w : BODY.x;
+  const goal = { x: spot.x + fx * u, y: spot.y + BODY.y * u };
+  const e = ease(clamp01(age / HOME_RUN));
+  const dive = clamp01((age - Math.max(OPEN, HOME_RUN)) / DIVE);
+  if (dive < 1) {
+    pose = { ...back.from, x: Math.round(lerp(back.from.x, goal.x, e)), y: Math.round(lerp(back.from.y, goal.y, e)) };
+    const shade = dive > 0 ? Math.max(0.25, Math.floor((1 - dive) * 4) / 4) : 1;
+    draw($, e < 1 ? (e < 0.5 ? "leap" : "tuck") : `run${Math.floor(now / 90) % 4}`, left, pose.x, pose.y, u, shade);
+  }
+  $.needsPaint?.();
+  return true;
+}
+
+// Fits the inline result icon slot (7 × 7): Aesel's face, ears up.
+export function paintSelection(ink, x, y) {
+  ink(...RGB[0]).box(x + 1, y, 1, 3).box(x + 5, y, 1, 3);
+  ink(251, 137, 170).box(x + 1, y, 1, 2).box(x + 5, y, 1, 2);
+  ink(178, 156, 187).box(x + 1, y + 2, 5, 4);
+  ink(...RGB[0]).box(x + 2, y + 3, 1, 1).box(x + 4, y + 3, 1, 1);
+  ink(251, 224, 196).box(x + 2, y + 5, 3, 2);
+}
+
+export function rest() {
+  pose = back = hole = null;
+  state.out = null;
+  state.at = state.target = null;
+}
+
+export function sim($) {
+  if (back) $.needsPaint?.();
+}
