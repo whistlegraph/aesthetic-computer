@@ -76,14 +76,15 @@ const SHELL_INK = { purple: "PURPLE", pink: "PINK", green: "GREEN", red: "RED", 
 const quoted = text => text.replace(/[\\"$`]/g, "\\$&");
 
 // aesel.sh with its TITLE, LEDE and ASTERISK written from the masthead: the
-// title bold in its ink, the sup straight after it in its own, as the TUI draws
-// them, and the slogan's fine print as an address without its https://.
+// title bold in its ink, the sup straight after it in its own and spelled out
+// after that in gray, as the TUI draws them; the slogan with its asterisk in
+// pink; and the fine print as an address without its https://.
 export function stamp(script, masthead) {
   const m = validMasthead(masthead);
   if (!m) throw new Error("masthead.json is not a masthead the installer can draw");
   const lines = {
-    TITLE: `TITLE="\${BOLD}\${${SHELL_INK[m.ink.title]}}${quoted(m.title)}\${OFF}\${${SHELL_INK[m.ink.sup]}}${quoted(m.sup)}\${OFF}"`,
-    LEDE: `LEDE="${quoted(m.slogan)}"`,
+    TITLE: `TITLE="\${BOLD}\${${SHELL_INK[m.ink.title]}}${quoted(m.title)}\${OFF}\${${SHELL_INK[m.ink.sup]}}${quoted(m.sup)}\${OFF}${m.spelled ? `\${DIM} ${quoted(m.spelled.sup)}\${OFF}` : ""}"`,
+    LEDE: `LEDE="${quoted(m.slogan).replace("*", "${PINK}*${OFF}")}"`,
     ASTERISK: `ASTERISK="${quoted((m.asterisk || "").replace(/^https:\/\//, ""))}"`,
   };
   for (const [name, line] of Object.entries(lines)) {

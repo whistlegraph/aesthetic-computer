@@ -39,7 +39,7 @@ test("only a masthead a terminal can draw safely is used", () => {
     { ...site, ink: { title: "chartreuse", sup: "pink" } },
     { ...site, ink: undefined },
   ]) assert.equal(validMasthead(bad), null, JSON.stringify(bad));
-  assert.deepEqual(Object.keys(validMasthead({ ...site, asterisk: "https://aesel.app/#x", extra: 1 })).sort(), ["asterisk", "ink", "slogan", "spoken", "sup", "title"]);
+  assert.deepEqual(Object.keys(validMasthead({ ...site, asterisk: "https://aesel.app/#x", extra: 1 })).sort(), ["asterisk", "ink", "slogan", "spelled", "spoken", "sup", "title"]);
   // The asterisk is optional, and a bad one is dropped rather than fatal.
   for (const asterisk of ["javascript:alert(1)", "http://aesel.app/", "https://aesel.app/\x1b[2J", "https://a b", 7]) {
     const kept = validMasthead({ ...site, asterisk });
@@ -72,11 +72,12 @@ test("a fetched masthead is checked, then kept for the next open", async () => {
 test("the door and the thread letterhead draw the masthead they are given", () => {
   const masthead = { ...MASTHEAD, slogan: "A new line from the site." };
   const door = gateLook().letterhead("1.2.3", { ...masthead, asterisk: "https://aesel.app/#allowance" });
-  assert.match(door, /Ae5eltui {2}v1\.2\.3/);
+  assert.match(door, /Ae5eltui terminal user interface {2}v1\.2\.3/, "the sup spelled out after it");
+  assert.ok(gateLook({ color: true, truecolor: true }).letterhead("1.2.3", MASTHEAD).includes("\x1b[38;2;216;92;158m*"), "the asterisk in pink");
   assert.match(door, /A new line from the site\.\n.*\* aesel\.app\/#allowance/, "the fine print under the slogan");
   const state = { entries: [{ kind: "user", text: "hi" }], input: "", aeselVersion: "1.2.3", modelLabel: "m", workspace: "/tmp", status: "ready", masthead };
   const rows = cleanText(renderFrame(state, 80, 24, false)).split("\n");
-  const name = rows.findIndex(row => row.includes("Ae5eltui v1.2.3"));
+  const name = rows.findIndex(row => row.includes("Ae5eltui terminal user interface v1.2.3"));
   assert.ok(name >= 0);
   assert.match(rows[name + 1], /A new line from the site\./, "the slogan sits under the name");
   assert.ok(cleanText(renderFrame({ ...state, masthead: undefined }, 80, 24, false)).includes(MASTHEAD.slogan), "the default without one");

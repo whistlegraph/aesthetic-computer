@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { cleanText, headerAction, renderFrame, textWidth } from "../src/render.mjs";
 import { MASTHEAD } from "../src/masthead.mjs";
 
-const NAME = `${MASTHEAD.title}${MASTHEAD.sup} v0.8.39`;
+const NAME = `${MASTHEAD.title}${MASTHEAD.sup} ${MASTHEAD.spelled.sup} v0.8.39`;
 
 // The letterhead's parts are places to click, like the handle on the status
 // line: the donkey, the masthead and the slogan open Aesel's page, the model its settings,

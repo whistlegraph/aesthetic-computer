@@ -18,41 +18,29 @@ test('an old retention acknowledgment requires agreement to the new disclosure',
  assert.equal((await waiting).version,DISCLOSURE_VERSION);
 });
 
-// ── the screen itself ───────────────────────────────────────────────────
-import { DISCLOSURE_COLUMNS, TRANSCRIPT_DISCLOSURE, sharingScreen } from "../src/required-sharing.mjs";
-const plainRows = (screen) => screen.replace(/\x1b\[[0-9;]*m/g, "").split("\r\n");
+// ── the line itself ─────────────────────────────────────────────────────
+import { DISCLOSURE_COLUMNS, TRANSCRIPT_DISCLOSURE, sharingLine } from "../src/required-sharing.mjs";
+const plainRows = (text) => text.replace(/\x1b\[[0-9;]*m/g, "").split("\r\n");
 
-test("the disclosure stands in the middle of the window under the donkey", () => {
-  const rows = plainRows(sharingScreen({ columns: 120, rows: 40, useColor: false }));
-  const drawn = rows.filter((row) => row.trim());
-  assert.ok(rows.findIndex((row) => row.trim()) > 4, "blank rows above the block put it in the middle, not the corner");
-  assert.ok(drawn.some((row) => /\( [o-] [o-] \)/.test(row)), "the donkey is on the screen, eyes open or mid-blink");
-  const paragraph = rows.find((row) => row.includes("By continuing you agree"));
-  const indent = paragraph.length - paragraph.trimStart().length;
-  assert.ok(indent >= (120 - DISCLOSURE_COLUMNS) / 2 - 1, "the block is centred horizontally");
-  assert.ok(Math.max(...drawn.map((row) => row.trimEnd().length - indent)) <= DISCLOSURE_COLUMNS, "no line runs past the paragraph's measure");
-  const donkeyRows = rows.filter((row) => /^\s+[/(\\ ]/.test(row) && !row.includes("agree") && !row.includes("[A]")).slice(0, 8);
-  const lefts = donkeyRows.map((row) => row.length - row.trimStart().length);
-  assert.ok(Math.min(...lefts) > indent, "the donkey stands over the middle of the words, not their left edge");
-  assert.ok(Math.min(...lefts) === lefts[0] - 3 || lefts.every((l) => l >= lefts[0] - 3), "he moves as one picture");
-  const words = drawn.map((row) => row.trim()).join(" ");
-  for (const word of TRANSCRIPT_DISCLOSURE.split(/\s+/).slice(0, 12)) assert.ok(words.includes(word), word);
-  assert.equal(drawn.at(-1).trim(), "[A] Agree   [Q] Quit", "the whole choice: agree, or quit");
+test("the agreement is a line in the terminal: the sentence, then Y / N", () => {
+  const text = sharingLine({ columns: 80, useColor: false });
+  assert.doesNotMatch(text, /\x1b\[2J/, "it does not clear the screen");
+  const rows = plainRows(text);
+  assert.equal(rows.join(" ").replace(/\s+/g, " ").includes(TRANSCRIPT_DISCLOSURE), true, "the disclosure's own words, whole");
+  assert.ok(rows.every((row) => row.length <= DISCLOSURE_COLUMNS + 2), "no line runs past the measure");
+  assert.equal(rows.at(-1), "  Agree? Y / N ", "the whole choice");
+  assert.ok(plainRows(sharingLine({ columns: 44, useColor: false })).every((row) => row.length <= 44), "nothing wraps at 44 columns");
+  assert.match(sharingLine({ columns: 80, useColor: true, truecolor: true }), /\x1b\[48;2;216;92;158m\x1b\[38;2;34;27;43m Y /, "Y is a keycap");
 });
 
-test("colour inks the star on its own, and a narrow window still fits", () => {
-  const painted = sharingScreen({ columns: 100, rows: 30, useColor: true, signedIn: true });
-  assert.match(painted, /\x1b\[[0-9;]*m\*/, "the star on the canvas is inked on its own");
-  assert.ok(plainRows(sharingScreen({ columns: 44, rows: 12, useColor: false })).every((row) => row.length <= 44), "nothing wraps at 44 columns");
-});
-
-test("an 80 by 24 terminal shows the whole donkey, the sentence and the keys; a short one keeps the words", () => {
-  const screen = sharingScreen({ columns: 80, rows: 24, useColor: false });
-  const rows = plainRows(screen);
-  assert.ok(rows.length <= 25, `fits in 24 rows, got ${rows.length}`);
-  assert.ok(rows.some((row) => /\( [o-] [o-] \)/.test(row)), "one sentence leaves room for all of him");
-  const short = plainRows(sharingScreen({ columns: 80, rows: 12, useColor: false }));
-  assert.ok(short.length <= 13 && short.some((row) => /\/\/\(o\.o\)>\s+aesel/.test(row)), "his one-row self stands in when the window is short");
-  assert.ok(rows.some((row) => row.includes("[Q] Quit")), "the keys are on screen");
-  assert.ok(rows.every((row) => row.length <= 80), "nothing wraps");
+test("Y agrees and N declines, saying nothing was shared", async t => {
+  const f = await fixture(t);
+  const waiting = requireSharing(f); await waitInput(f.input);
+  f.input.emit("data", Buffer.from("n"));
+  assert.equal(await waiting, null);
+  assert.match(f.text(), /Not agreed, so nothing was shared/);
+  assert.equal(await readAcknowledgment(f.root, "owner-a"), null);
+  const again = requireSharing(f); await waitInput(f.input);
+  f.input.emit("data", Buffer.from("Y"));
+  assert.equal((await again).version, DISCLOSURE_VERSION);
 });

@@ -24,34 +24,55 @@ export function gateLook({color = false, truecolor = false} = {}) {
   const bg = rgb => !color ? '' : !rgb ? '\x1b[49m' : truecolor ? `\x1b[48;2;${rgb.join(';')}m` : `\x1b[48;5;${cube(rgb)}m`;
   const off = color ? '\x1b[0m' : '', bold = color ? '\x1b[1m' : '', dim = color ? '\x1b[2m' : '';
   const tone = (name, text) => `${fg(INKS[name])}${text}${off}`;
-  const key = text => `${bold}${tone('pink', text)}`;
+  // A key to press, as a keycap: dark on the pink, padded. Plain without colour.
+  const key = text => color ? `${bold}${bg(INKS.pink)}${fg([34, 27, 43])} ${text} ${off}` : text;
+  // In a column of keys the caps would touch and run into one pink bar, so a
+  // table names its keys in bold pink instead.
+  const mark = text => `${bold}${tone('pink', text)}`;
   const faint = text => `${dim}${text}${off}`;
   // Aesthetic.Computer, its dot in the TUI's orange, as the TUI titles it.
   const ac = `Aesthetic${tone('orange', '.')}Computer`;
   const donkey = tileCells().map(row => row.map(({glyph, ink, under}) =>
     ink ? `${bg(under && TILE_INKS[under])}${fg(TILE_INKS[ink])}${glyph}` : `${bg(null)} `).join('') + off);
+  // The sharing agreement as the door words it: signing in is the agreement,
+  // so "By continuing you agree that" reads "Signing in agrees that", and the
+  // rest is the disclosure's own words (required-sharing.mjs), in gray, above
+  // the keys that act on it. Choosing an engine of one's own agrees to nothing.
+  const terms = text => {
+    const words = text.replace(/^By continuing you agree that /, 'Signing in agrees that ').split(/\s+/);
+    const lines = [''];
+    for (const word of words) {
+      if (lines.at(-1) && lines.at(-1).length + word.length + 1 > 70) lines.push('');
+      lines[lines.length - 1] += (lines.at(-1) ? ' ' : '') + word;
+    }
+    return lines.map(line => `  ${faint(line)}\n`).join('') + '\n';
+  };
   return {
+    key, faint,
     letterhead(version, masthead = MASTHEAD) {
-      const {title, sup, slogan, ink} = masthead;
+      const {title, sup, slogan, ink, spelled} = masthead;
       const note = footnote(masthead);
-      const side = ['', `${bold}${tone(ink.title, title)}${off}${tone(ink.sup, sup)}${version ? faint(`  v${version}`) : ''}`, slogan, note && faint(note), ''];
+      // The sup spelled out in gray after it, and the slogan's asterisk in pink, as aesel.app has them.
+      const side = ['', `${bold}${tone(ink.title, title)}${off}${tone(ink.sup, sup)}${spelled?.sup ? faint(` ${spelled.sup}`) : ''}${version ? faint(`  v${version}`) : ''}`,
+        slogan.replace('*', tone('pink', '*')), note && faint(note), ''];
       return `\n${donkey.map((row, i) => `  ${row}${side[i] ? `   ${side[i]}` : ''}`.trimEnd()).join('\n')}\n\n`;
     },
     // What stands between them and Aesel, and the keys that move it. With
     // engines on this computer (local-engines.mjs) the choice is a table: the
     // @handle and its allowance first, then each engine their own sign-in or
     // key pays for, by number, none of which needs an account.
-    explain(state, error, engines = []) {
+    explain(state, error, engines = [], disclosure = '') {
       if (state === 'handle') return `  ${tone('green', '✓')} Signed in. Last step: pick your @handle, your name on ${ac}.\n`
         + `    ${faint('Letters and digits, joined by single dots or underscores; 16 at most.')}\n\n`;
       const lead = state === 'offline' ? `  ${tone('red', '✗')} ${error.message}\n    ${faint('Signing in needs the network.')}\n\n`
         : state === 'unverified' ? `  ${tone('red', '✗')} ${error.message}\n\n`
         : `  Sign in with your ${ac} @handle to start${engines.length ? ', or use an engine already here' : ''}.\n  ${faint('New here? The same page makes you one.')}\n\n`;
+      const agreement = disclosure && state !== 'offline' ? terms(disclosure) : '';
       const enter = state === 'offline' ? 'try again' : 'sign in, in your browser';
-      if (!engines.length) return `${lead}  ${key('Enter')} ${enter}    ${key('q')} quit\n`
+      if (!engines.length) return `${lead}${agreement}  ${key('Enter')} ${enter}    ${key('q')} quit\n`
         + `  ${faint('Or bring your own engine: Claude Code, Codex, or an OPENROUTER_API_KEY.')}\n`;
-      const row = (name, plain, label, what) => `  ${key(name)}${' '.repeat(7 - name.length)}${label}${what ? ' '.repeat(Math.max(1, 20 - plain.length)) + faint(what) : ''}\n`;
-      return lead + row('Enter', 'Aesthetic.Computer', ac, state === 'offline' ? 'try again · a free daily allowance' : 'sign in · a free daily allowance')
+      const row = (name, plain, label, what) => `  ${mark(name)}${' '.repeat(7 - name.length)}${label}${what ? ' '.repeat(Math.max(1, 20 - plain.length)) + faint(what) : ''}\n`;
+      return lead + agreement + row('Enter', 'Aesthetic.Computer', ac, state === 'offline' ? 'try again · a free daily allowance' : 'sign in · a free daily allowance')
         + engines.map((engine, i) => row(String(i + 1), engine.name, engine.name, `${engine.how} · ${/key/.test(engine.how) ? 'your key pays' : 'your plan pays'}`)).join('')
         + row('q', 'quit', 'quit', '');
     },
@@ -78,7 +99,11 @@ export function gateState(error) {
 // Resolves true when signed in with a handle, false to quit, or
 // {backend} when the person picked one of `engines` (local-engines.mjs, an
 // array or a promise of one) and goes on without an account.
-export async function requireAccountEntry(session, {input=process.stdin, output=process.stdout, question, env=process.env, version, masthead, engines=[]}={}) {
+//
+// With a `disclosure` (the required sharing's sentence) the door shows it over
+// the keys, and a sign-in started here is the agreement to it: `agree` is
+// called once the account is ready, so the separate question never comes up.
+export async function requireAccountEntry(session, {input=process.stdin, output=process.stdout, question, env=process.env, version, masthead, engines=[], disclosure='', agree}={}) {
   let terminal;
   const ask = question || (async prompt => {
     terminal ||= createInterface({input,output});
@@ -88,6 +113,7 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
   const look = gateLook({color: !!output.isTTY && !env.NO_COLOR && env.TERM !== 'dumb', truecolor: /truecolor|24bit/i.test(env.COLORTERM || '')});
   let greeted = false;
   let found = null;
+  let agreed = false;
   const claim = async name => {
     const handle = await session.claimHandle(name);
     output.write(look.done(`@${String(handle || name).trim().replace(/^@/, '')} is yours.`));
@@ -97,6 +123,7 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
       let state;
       try {
         await session.requireAccount();
+        if (agreed && agree) await Promise.resolve(agree()).catch(() => {});
         if (greeted) output.write(look.done(session.handle ? `Opening Aesel as @${session.handle}…` : 'Opening Aesel…'));
         return true;
       } catch (error) {
@@ -109,7 +136,7 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
         // Opened by the installer, whose donkey is still on screen just above.
         if (!greeted) { output.write(env.AESEL_GREETED ? '\n' : look.letterhead(version ?? currentVersion(), masthead ?? currentMasthead())); greeted = true; }
         found ??= state === 'handle' ? [] : await Promise.resolve(engines).catch(() => []);
-        output.write(look.explain(state, error, found));
+        output.write(look.explain(state, error, found, disclosure));
       }
       let answer;
       try { answer = (await ask(look.prompt(state))).trim(); }
@@ -118,7 +145,10 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
       const engine = state !== 'handle' && /^\d+$/.test(answer) ? found?.[Number(answer) - 1] : null;
       if (engine) { output.write(look.done(`Opening Aesel on ${engine.name}, no account needed.`)); return {backend: engine.id}; }
       try {
-        if (answer === '/login' || (!answer && (state === 'sign-in' || state === 'unverified'))) await session.login({onUrl:url=>output.write(look.opening(url))});
+        if (answer === '/login' || (!answer && (state === 'sign-in' || state === 'unverified'))) {
+          await session.login({onUrl:url=>output.write(look.opening(url))});
+          agreed = !!disclosure;
+        }
         else if (answer.startsWith('/handle ')) await claim(answer.slice(8));
         else if (state === 'handle' && answer && !answer.startsWith('/')) await claim(answer);
         else if (answer !== '/retry' && answer !== '') output.write(look.hint(state, found || []));

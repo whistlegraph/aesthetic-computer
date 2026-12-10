@@ -17,9 +17,10 @@
 //   slogan  one sentence, with its own punctuation; a * in it is a footnote mark
 //   asterisk  where the * leads (an https address; on aesel.app the page jumps there)
 //   ink     { title, sup }: purple or pink, the two inks site and TUI share
-//   site    what the page says in place of sup and spoken, where it has room
-//           to spell them out: { sup: "terminal user interface", spoken }. The
-//           TUI keeps only the fields above, so it goes on saying "tui".
+//   spelled the sup and spoken spelled out: { sup: "terminal user interface",
+//           spoken }. The page's h1 says them in place of sup and spoken; the
+//           TUI and the installer keep the pink sup and write spelled.sup
+//           after it in gray.
 //
 // On the page each 5 in the wordmark is drawn as a lowercase-height 5, the
 // Pixel face's s with its top squared off, so "Ae5el" reads as one word.
@@ -45,7 +46,7 @@ export function readMasthead(text) {
     if (!INKS.includes(m.ink?.[key])) throw new Error(`masthead.json ink.${key} must be ${INKS.join(" or ")}`);
   }
   for (const key of ["sup", "spoken"]) {
-    if (m.site?.[key] !== undefined && (typeof m.site[key] !== "string" || !m.site[key].trim())) throw new Error(`masthead.json site.${key} must be words`);
+    if (m.spelled?.[key] !== undefined && (typeof m.spelled[key] !== "string" || !m.spelled[key].trim())) throw new Error(`masthead.json spelled.${key} must be words`);
   }
   return m;
 }
@@ -70,7 +71,7 @@ export function lines(m) {
     [/<meta name="description" content="[^"]*">/, `<meta name="description" content="${html(m.slogan)}">`],
     [/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${html(m.slogan)}">`],
     [/<meta property="og:image:alt" content="[^"]*">/, `<meta property="og:image:alt" content="${html(`${m.spoken}: ${m.slogan}`)}">`],
-    [/<h1 [^>]*>.*<\/h1>/, `<h1 aria-label="${html(m.site?.spoken || m.spoken)}" class="ink-${m.ink.title}">${wordmark(m.title)}<sup class="ink-${m.ink.sup}">${html(m.site?.sup || m.sup)}</sup></h1>`],
+    [/<h1 [^>]*>.*<\/h1>/, `<h1 aria-label="${html(m.spelled?.spoken || m.spoken)}" class="ink-${m.ink.title}">${wordmark(m.title)}<sup class="ink-${m.ink.sup}">${html(m.spelled?.sup || m.sup)}</sup></h1>`],
     [/<p class="slogan">.*<\/p>/, `<p class="slogan"><b>${html(m.slogan).replace("*", `<a class="asterisk" href="${html(here(m.asterisk || ""))}" title="What is free">*</a>`)}</b></p>`],
   ];
 }

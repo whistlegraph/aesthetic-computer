@@ -36,11 +36,15 @@ export const MASTHEAD = Object.freeze({
   slogan: "Make and host MIMEs easily, for free*!",
   asterisk: "https://aesel.app/#allowance",
   ink: Object.freeze({ title: "purple", sup: "pink" }),
+  spelled: Object.freeze({ sup: "terminal user interface" }),
 });
 
 const URL = "https://aesel.app/masthead.json";
 const TIMEOUT_MS = 1500;
 const LIMITS = { title: 24, sup: 12, spoken: 48, slogan: 80 };
+// The sup spelled out ("terminal user interface"), drawn in gray after it where
+// the row has room. Optional; a malformed one is dropped, not fatal.
+const SPELLED = 32;
 
 const fits = (value, max) => typeof value === "string" && value.length > 0 && value.length <= max
   && value.trim() === value && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value);
@@ -60,6 +64,7 @@ export function validMasthead(value) {
     title: value.title, sup: value.sup, spoken: value.spoken, slogan: value.slogan,
     ...(link(value.asterisk) ? { asterisk: value.asterisk } : {}),
     ink: { title: ink.title, sup: ink.sup },
+    ...(fits(value.spelled?.sup, SPELLED) ? { spelled: { sup: value.spelled.sup } } : {}),
   };
 }
 

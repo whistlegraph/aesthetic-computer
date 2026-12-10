@@ -1059,13 +1059,19 @@ function mastheadInk(name) {
 }
 
 function introRows(state, width, useColor) {
-  const { title, sup, slogan, ink } = state.masthead || MASTHEAD;
+  const { title, sup, slogan, ink, spelled } = state.masthead || MASTHEAD;
   const room = Math.max(8, width - TILE[0].length - 3);
+  const version = state.aeselVersion ? ` v${state.aeselVersion}` : "";
+  // The sup spelled out in gray after it ("tui terminal user interface"), where it fits.
+  const gloss = spelled?.sup && title.length + sup.length + spelled.sup.length + 1 + version.length <= room ? ` ${spelled.sup}` : "";
   const name = useColor ? `${mastheadInk(ink.title)}\x1b[1m${title}\x1b[22m${mastheadInk(ink.sup)}${sup}${color.reset}${color.ground}` : `${title}${sup}`;
+  // The slogan's asterisk in pink, as aesel.app draws it.
+  const line = clipText(slogan, room);
+  const lede = useColor ? line.replace("*", `${mastheadInk("pink")}*${color.text}`) : line;
   const facts = [
-    { name: "aesel", text: name + (state.aeselVersion ? paint(useColor, "muted", ` v${state.aeselVersion}`) : "") },
+    { name: "aesel", text: name + paint(useColor, "muted", gloss + version) },
     // The slogan's asterisk is a place to click: it opens the fine print.
-    { name: (state.masthead || MASTHEAD).asterisk ? "asterisk" : "aesel", text: paint(useColor, "text", clipText(slogan, room)) },
+    { name: (state.masthead || MASTHEAD).asterisk ? "asterisk" : "aesel", text: paint(useColor, "text", lede) },
     { name: "model", text: paint(useColor, "soft", state.modelLabel || state.model || state.providerSettings?.model || "") },
     { name: "workspace", text: paint(useColor, "muted", clipText(tildePath(state.workspace || ""), room)) },
   ];

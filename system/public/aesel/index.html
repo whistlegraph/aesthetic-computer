@@ -75,7 +75,7 @@ case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
   *) OK='+' NO='x' WAIT='-' DOT='-' ;;
 esac
 ESC=$(printf '\033')
-OFF='' BOLD='' DIM='' GREEN='' RED='' PURPLE='' PINK='' YELLOW='' ORANGE=''
+OFF='' BOLD='' DIM='' GREEN='' RED='' PURPLE='' PINK='' YELLOW='' ORANGE='' KEYCAP=''
 if [ "$LIVE" = 1 ] && [ -z "${NO_COLOR:-}" ]; then
   OFF="$ESC[0m" BOLD="$ESC[1m" DIM="$ESC[2m"
   # aesel.app's purple and pink, at a middle lightness that reads on dark and
@@ -83,14 +83,18 @@ if [ "$LIVE" = 1 ] && [ -z "${NO_COLOR:-}" ]; then
   case "${COLORTERM:-}" in
     truecolor|24bit)
       PURPLE="$ESC[38;2;160;118;190m" PINK="$ESC[38;2;216;92;158m" GREEN="$ESC[38;2;96;170;96m"
-      RED="$ESC[38;2;214;84;84m" YELLOW="$ESC[38;2;232;182;40m" ORANGE="$ESC[38;2;255;135;40m" ;;
+      RED="$ESC[38;2;214;84;84m" YELLOW="$ESC[38;2;232;182;40m" ORANGE="$ESC[38;2;255;135;40m"
+      KEYCAP="$ESC[1m$ESC[48;2;216;92;158m$ESC[38;2;34;27;43m" ;;
     *)
       PURPLE="$ESC[38;5;140m" PINK="$ESC[38;5;169m" GREEN="$ESC[38;5;71m"
-      RED="$ESC[38;5;167m" YELLOW="$ESC[38;5;178m" ORANGE="$ESC[38;5;208m" ;;
+      RED="$ESC[38;5;167m" YELLOW="$ESC[38;5;178m" ORANGE="$ESC[38;5;208m"
+      KEYCAP="$ESC[1m$ESC[48;5;169m$ESC[38;5;16m" ;;
   esac
 fi
 
 say() { printf '%s\n' "$*"; }
+# A key to press, as a keycap: dark on the pink, padded. Plain without colour.
+cap() { if [ -n "$KEYCAP" ]; then printf '%s %s %s' "$KEYCAP" "$1" "$OFF"; else printf '%s' "$1"; fi; }
 
 # --- voice -----------------------------------------------------------------
 # On a terminal the installer says when it starts and when Aesel is ready, in
@@ -204,8 +208,8 @@ report() {
 # render.mjs (the eye is a black glyph on fur; a solid cell sets its own
 # background so no seam shows). updates.test.mjs checks the two still match.
 # The title sits beside him when there is room and under him when there is not.
-TITLE="${BOLD}${PURPLE}Ae5el${OFF}${PINK}tui${OFF}"
-LEDE="Make and host MIMEs easily, for free*!"
+TITLE="${BOLD}${PURPLE}Ae5el${OFF}${PINK}tui${OFF}${DIM} terminal user interface${OFF}"
+LEDE="Make and host MIMEs easily, for free${PINK}*${OFF}!"
 ASTERISK="aesel.app/#allowance"
 NOTE1="" NOTE2=""
 if [ "$REPORT" = 1 ]; then
@@ -226,9 +230,9 @@ if [ "$LIVE" = 1 ]; then
         BF="$ESC[48;5;97m" BK="$ESC[48;5;161m" BE="$ESC[48;5;16m" ;;
     esac
   fi
-  T0="${BD}       ${F}▌▌  ${BK}${K}█████${BD} ${O}"
-  T1="${BD}       ${BF}${E}▗${F}██${BD} ${BK}${K}█████${BD} ${O}"
-  T2="${BD} ${F}▐${BF}██████${BD}▌  ${BK}${K}█████${BD} ${O}"
+  T0="${BD}       ${F}▌▌  ${BF}${K}▛▀▀▀▜${BD} ${O}"
+  T1="${BD}       ${BF}${E}▗${F}██${BD} ${BF}${K}▌${F}███${BK}${F}▌${BD} ${O}"
+  T2="${BD} ${F}▐${BF}██████${BD}▌  ${BF}${K}▙${BK}${F}▀▀▀▘${BD} ${O}"
   T3="${BD} ${F}▘${BF}██████${BD}▌  ${K}▗▘ ▝▖ ${O}"
   T4="${BD}  ${F}▘▘   ▘▘  ${K}▝   ▘ ${O}"
   # Beside him: the title, the slogan, its fine print, then the report note
@@ -485,7 +489,7 @@ say ""
 # On a terminal, the next step is one key away. Anything but Enter finishes
 # here; with no terminal to ask (a crawler, a container build) it just ends.
 if [ "$LIVE" = 1 ] && [ -z "${CI:-}" ] && (exec </dev/tty) 2>/dev/null; then
-  printf '  %sReady.%s Press %sEnter%s to open Aesel, or %sq%s to finish here. ' "$BOLD" "$OFF" "$PINK" "$OFF" "$PINK" "$OFF"
+  printf '  %sReady.%s Press %s to open Aesel, or %s to finish here. ' "$BOLD" "$OFF" "$(cap Enter)" "$(cap q)"
   speak "Aesel is ready. Press Enter to open it."
   answer=q
   read -r answer </dev/tty || answer=q

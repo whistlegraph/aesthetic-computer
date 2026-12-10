@@ -37,7 +37,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { writeFile as writeExport } from "node:fs/promises";
 import { TranscriptJournal } from "./transcript-journal.mjs";
-import { requireSharing, DISCLOSURE_VERSION, TRANSCRIPT_DISCLOSURE } from "./required-sharing.mjs";
+import { requireSharing, acknowledge, DISCLOSURE_VERSION, TRANSCRIPT_DISCLOSURE } from "./required-sharing.mjs";
 import { transcriptMessages } from "./transcript-ui.mjs";
 import { existsSync, readFileSync, watchFile } from "node:fs";
 import path from "node:path";
@@ -156,7 +156,9 @@ try {
   const goesWithout = ACCOUNTLESS.has(wantedBackend) && (namedBackend || (await localEngines).some(engine => engine.id === wantedBackend));
   const entry = goesWithout
     ? await session.requireAccount().then(() => true, () => ({ backend: wantedBackend }))
-    : await requireAccountEntry(session, { engines: localEngines });
+    // Signing in on the door agrees to the required sharing, whose sentence sits
+    // over its Enter key; a private session shares nothing, so its door asks nothing.
+    : await requireAccountEntry(session, { engines: localEngines, ...(profile.private ? {} : { disclosure: TRANSCRIPT_DISCLOSURE, agree: () => acknowledge(path.join(configDir(), "disclosures"), session.read()?.user?.sub) }) });
   if (!entry) process.exit(0);
   if (typeof entry === "object") accountless = entry.backend;
 } catch (error) { process.stderr.write(error.message + "\n"); process.exit(1); }

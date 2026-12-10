@@ -60,3 +60,20 @@ test('offline boots on the cached handle; offline without one asks only to retry
   assert.equal(await requireAccountEntry(stranger,{output:{write(){}},question:async p=>{prompts.push(p);return '/quit';}}),false);
   assert.deepEqual(prompts,['  › ']);
 });
+
+test('signing in on the door agrees to the sharing sentence shown over its keys',async()=>{
+  const disclosure='By continuing you agree that aesel shares your messages with Aesthetic Computer.';
+  let signedIn=false,agreed=0,written='';
+  const session={async requireAccount(){if(!signedIn)throw Error('Sign in');return {handle:'test'};},async login(){signedIn=true;},handle:'test'};
+  assert.equal(await requireAccountEntry(session,{output:{write(s){written+=s;}},disclosure,agree:()=>{agreed++;},question:async()=>''}),true);
+  assert.match(written,/Signing in agrees that aesel shares your messages/,'the door words it as signing in');
+  assert.ok(written.indexOf('Signing in agrees')<written.indexOf('sign in, in your browser'),'the words come before the key that acts on them');
+  assert.equal(agreed,1);
+  let picked=0;written='';
+  const engine={async requireAccount(){throw Error('Sign in');},async login(){assert.fail('signed in');}};
+  assert.deepEqual(await requireAccountEntry(engine,{output:{write(s){written+=s;}},disclosure,agree:()=>{picked++;},engines:[{id:'claude',name:'Claude Code',how:'your plan'}],question:async()=>'1'}),{backend:'claude'});
+  assert.equal(picked,0,'an engine of your own agrees to nothing');
+  written='';
+  await requireAccountEntry(engine,{output:{write(s){written+=s;}},question:async()=>'q'});
+  assert.doesNotMatch(written,/agrees/,'a private door asks nothing');
+});

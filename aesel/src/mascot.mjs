@@ -157,17 +157,19 @@ export function mascotRows(elapsed = 0) {
 // black glyph on a fur background, like the crab's. A dot is clear.
 export const TILE = [
   "..............X.X.....KKKKKKKKKK..",
-  "..............X.X.....KKKKKKKKKK..",
-  "..............XXXXXX..KKKKKKKKKK..",
-  "..............XEXXXX..KKKKKKKKKK..",
-  "...XXXXXXXXXXXXXX.....KKKKKKKKKK..",
+  "..............X.X.....KXXXXXXXXK..",
+  "..............XXXXXX..KXXXXXXXXK..",
+  "..............XEXXXX..KXXXXXXXXK..",
+  "...XXXXXXXXXXXXXX.....KXXXXXXXXK..",
   "...XXXXXXXXXXXXXX.....KKKKKKKKKK..",
   "..X.XXXXXXXXXXXXX.......K....K....",
   "....XXXXXXXXXXXXX......K......K...",
   "....X.X.......X.X......K......K...",
   "..................................",
 ];
-// K is the canvas on his easel: the prompt block's pink, the piece in progress.
+// K is the frame of the canvas on his easel, the prompt block's pink, round a
+// screen of his own fur, so the easel reads as a little television. The frame
+// is half a cell wide, so its cells hold two inks, as the eye's does.
 export const TILE_INKS = { X: [120, 112, 165], E: [0, 0, 0], K: [200, 30, 100] };
 
 // The letterhead as cells, for whatever draws him outside the TUI's frame (the
