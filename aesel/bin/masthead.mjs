@@ -59,7 +59,16 @@ const html = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g,
 // of the face's 16-unit em, on the baseline) with the top squared off:
 //   ######  #.....  #.....  #####.  .....#  .....#  #....#  .####.
 // drawn in the text's own colour, 8 units wide like every glyph of the face.
-const FIVE = '<svg class="s5" viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0h6v1H0zM0 1h1v2H0zM0 3h5v1H0zM5 4h1v3H5zM0 6h1v1H0zM1 7h4v1H1z"/></svg>';
+// Keep the bowl on the baseline. The cap and stem share a two-row travel.
+const FIVE = [
+  '<svg class="s5" viewBox="0 0 8 8" aria-hidden="true">',
+  '<path d="M1 3h4v1H1zM5 4h1v3H5zM0 6h1v1H0zM1 7h4v1H1z"/>',
+  '<path class="s5-square" d="M0 3h1v1H0z"/>',
+  '<path class="s5-stem" d="M0 1h1v2H0z"/>',
+  '<g class="s5-cap"><path d="M1 0h4v1H1z"/>',
+  '<path class="s5-square" d="M0 0h1v1H0zM5 0h1v1H5z"/>',
+  '<path class="s5-round" opacity="0" d="M5 1h1v1H5z"/></g></svg>',
+].join("");
 const wordmark = (title) => html(title).replace(/5/g, FIVE);
 
 // Each line the masthead owns, matched below the page's installer comment only.

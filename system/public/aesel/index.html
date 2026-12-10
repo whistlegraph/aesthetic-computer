@@ -578,7 +578,17 @@ say ""
 body{margin:0 auto;padding:12px 16px 32px;max-width:900px}
 h1{font:normal 64px/1 Pixel,monospace;color:var(--rule);margin:0}
 h1 sup{font-size:.34em;line-height:0;vertical-align:.95em;margin-left:3px}
-h1 .s5{width:.5em;height:.5em;fill:currentColor;shape-rendering:crispEdges}
+h1 .s5{overflow:visible;width:.5em;height:.5em;fill:currentColor;shape-rendering:crispEdges}
+@media(prefers-reduced-motion:no-preference){
+  .s5-square{animation:s5-corners 47s ease-in-out infinite}
+  .s5-round{animation:s5-rounding 47s ease-in-out infinite}
+  .s5-cap{animation:s5-rise 73s steps(2,end) infinite}
+  .s5-stem{transform-origin:0 3px;animation:s5-lengthen 73s steps(2,end) infinite}
+}
+@keyframes s5-corners{0%,16%{opacity:1}48%,64%{opacity:0}100%{opacity:1}}
+@keyframes s5-rounding{0%,16%{opacity:0}48%,64%{opacity:1}100%{opacity:0}}
+@keyframes s5-rise{0%,12%,100%{transform:translateY(0)}58%,70%{transform:translateY(-2px)}}
+@keyframes s5-lengthen{0%,12%,100%{transform:scaleY(1)}58%,70%{transform:scaleY(2)}}
 /* masthead.json's two inks, shared with the TUI */
 .ink-purple{color:var(--rule)}.ink-pink{color:var(--accent)}
 .slogan .asterisk{color:var(--accent);text-decoration:none;padding:0 2px}.slogan .asterisk:hover{text-decoration:underline}
@@ -658,7 +668,7 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261021-aesel" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
-<h1 aria-label="Aesel, terminal user interface" class="ink-purple">Ae<svg class="s5" viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0h6v1H0zM0 1h1v2H0zM0 3h5v1H0zM5 4h1v3H5zM0 6h1v1H0zM1 7h4v1H1z"/></svg>el<sup class="ink-pink">terminal user interface</sup></h1>
+<h1 aria-label="Aesel, terminal user interface" class="ink-purple">Ae<svg class="s5" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 3h4v1H1zM5 4h1v3H5zM0 6h1v1H0zM1 7h4v1H1z"/><path class="s5-square" d="M0 3h1v1H0z"/><path class="s5-stem" d="M0 1h1v2H0z"/><g class="s5-cap"><path d="M1 0h4v1H1z"/><path class="s5-square" d="M0 0h1v1H0zM5 0h1v1H5z"/><path class="s5-round" opacity="0" d="M5 1h1v1H5z"/></g></svg>el<sup class="ink-pink">terminal user interface</sup></h1>
 <p class="slogan"><b>Make and host MIMEs easily, for free<a class="asterisk" href="#allowance" title="What is free">*</a>!</b></p>
 
 <div class="lead">
