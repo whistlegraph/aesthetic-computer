@@ -24,45 +24,67 @@ export class HudStrokes {
 
   project(lines, camera, width, height) {
     const {eye, right, up, forward} = camera;
+    const planet=camera.planet, ground=camera.ground, eyeUp=eye.y-ground;
+    const lens=camera.lens || 0, camSx=camera.sx, camSy=camera.sy, stretch=camera.stretch;
+    const ox=camera.shiftX || 0, oy=camera.shiftY || 0, halfW=width/2, halfH=height/2;
+    const r0=right[0], r1=right[1], r2=right[2], u0=up[0], u1=up[1], u2=up[2], f0=forward[0], f1=forward[1], f2=forward[2];
     const view = (out,x,y,z) => {
       let dx=x-eye.x, dy=y-eye.y, dz=z-eye.z;
-      if (camera.planet) [dx,dy,dz]=bend(dx,y-camera.ground,dz,camera.planet,eye.y-camera.ground);
-      out[0]=dx*right[0]+dy*right[1]+dz*right[2];
-      out[1]=dx*up[0]+dy*up[1]+dz*up[2];
-      out[2]=dx*forward[0]+dy*forward[1]+dz*forward[2];
+      if (planet) [dx,dy,dz]=bend(dx,y-ground,dz,planet,eyeUp);
+      out[0]=dx*r0+dy*r1+dz*r2;
+      out[1]=dx*u0+dy*u1+dz*u2;
+      out[2]=dx*f0+dy*f1+dz*f2;
     };
+    // One end on the screen. (`squeeze` is the lens, inlined: it runs for
+    // every end of every chord, thousands a frame.) An end in front of the
+    // near plane is the same point however its line is read, so a chord that
+    // starts where the last one stopped takes that end as it was projected.
     const projectEnd = (out,a,b) => {
-      let [x,y,z]=a;
+      let x=a[0], y=a[1], z=a[2];
       if (z<NEAR) {
         const t=(NEAR-z)/(b[2]-z);
         x+=(b[0]-x)*t; y+=(b[1]-y)*t; z=NEAR;
       }
-      const k=camera.squeeze(x/z,y/z), sx=x/z*camera.sx, sy=y/z*camera.sy;
-      const ox=camera.shiftX || 0, oy=camera.shiftY || 0;
-      out[0]=Math.floor((1+sx*k+ox)*width/2); out[1]=Math.floor((1-sy*k-oy)*height/2);
-      out[2]=sx*camera.stretch+ox; out[3]=sy*camera.stretch+oy; out[4]=1/z;
+      const px=x/z, py=y/z, k=lens ? 1+(2/(1+Math.sqrt(1+px*px+py*py))-1)*lens : 1, sx=px*camSx, sy=py*camSy;
+      out[0]=Math.floor((1+sx*k+ox)*halfW); out[1]=Math.floor((1-sy*k-oy)*halfH);
+      out[2]=sx*stretch+ox; out[3]=sy*stretch+oy; out[4]=1/z;
     };
     let a=[0,0,0], b=[0,0,0], lastX,lastY,lastZ;
-    const p=[0,0,0,0,0], q=[0,0,0,0,0];
+    let p=[0,0,0,0,0], q=[0,0,0,0,0], kept=false; // (kept: q is the last chord's far end, whole)
+    let data=this.data, at=this.count*16;
     for (const [x,y,z,X,Y,Z,ink] of lines) {
-      if (x===lastX && y===lastY && z===lastZ) { const swap=a; a=b; b=swap; }
+      const joined = x===lastX && y===lastY && z===lastZ;
+      if (joined) { const swap=a; a=b; b=swap; }
       else view(a,x,y,z);
       view(b,X,Y,Z);
       lastX=X; lastY=Y; lastZ=Z;
+      const reuse = joined && kept;
+      kept=false;
       if (a[2]<NEAR && b[2]<NEAR) continue;
-      projectEnd(p,a,b); projectEnd(q,b,a);
+      if (reuse) { const swap=p; p=q; q=swap; } // (the far end of the last chord is this one's near end)
+      else projectEnd(p,a,b);
+      projectEnd(q,b,a);
+      kept = b[2]>=NEAR;
       if (Math.max(p[0],q[0])<0 || Math.min(p[0],q[0])>=width ||
           Math.max(p[1],q[1])<0 || Math.min(p[1],q[1])>=height) continue;
-      if (this.count*16===this.data.length) {
-        const larger=new Float32Array(2*this.data.length);
-        larger.set(this.data); this.data=larger;
+      if (at===data.length) {
+        const larger=new Float32Array(2*data.length);
+        larger.set(data); this.data=data=larger;
       }
       // 🌗 A line's ink by how far off it is (2026-12-05, @jeffrey: "hitboxes / bounding boxes can have zdepth coloring … they dont need to be fully flat"): lifted toward white close to, let down to under half far off, so a box's near edges stand before its far ones and a far box behind a near one.
-      const [lift,dim]=depthInk((Math.max(a[2],NEAR)+Math.max(b[2],NEAR))/2);
-      const tone=c=>(c/255+(1-c/255)*lift)*dim;
-      this.data.set([p[0],p[1],q[0],q[1],p[2],p[3],q[2],q[3],p[4],q[4],width,height,
-        tone((ink>>16)&255),tone((ink>>8)&255),tone(ink&255),0],16*this.count++);
+      const far=(Math.max(a[2],NEAR)+Math.max(b[2],NEAR))/2;
+      const nearness=Math.min(1,1.5/Math.max(far,1.5)), span=Math.min(1,Math.max(0,(far-1.5)/38.5));
+      const lift=.45*nearness*nearness, dim=1-.58*Math.sqrt(span);
+      data[at]=p[0]; data[at+1]=p[1]; data[at+2]=q[0]; data[at+3]=q[1];
+      data[at+4]=p[2]; data[at+5]=p[3]; data[at+6]=q[2]; data[at+7]=q[3];
+      data[at+8]=p[4]; data[at+9]=q[4]; data[at+10]=width; data[at+11]=height;
+      data[at+12]=((ink>>16&255)/255+(1-(ink>>16&255)/255)*lift)*dim;
+      data[at+13]=((ink>>8&255)/255+(1-(ink>>8&255)/255)*lift)*dim;
+      data[at+14]=((ink&255)/255+(1-(ink&255)/255)*lift)*dim;
+      data[at+15]=0;
+      at+=16;
     }
+    this.count=at/16;
   }
 }
 
