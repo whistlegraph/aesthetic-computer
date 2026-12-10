@@ -8,7 +8,7 @@ const source=await readFile(new URL('../netlify/functions/og-preview.mjs',import
 async function fixture(fetch) {
   let now=1000000;
   const timers=new Map();let nextTimer=0;
-  const context=vm.createContext({fetch,Response,URL,AbortController,TextDecoder,
+  const context=vm.createContext({fetch,Response,URL,AbortController,AbortSignal,TextDecoder,Headers,
     Date:{now:()=>now},process:{env:{}},console:{log(){},error(){}},
     setTimeout:fn=>{const id=++nextTimer;timers.set(id,fn);return id;},
     clearTimeout:id=>timers.delete(id)});
@@ -80,4 +80,14 @@ for(const unavailable of [true,false])test(`chat ${unavailable?'skips unavailabl
   vm.runInContext(clientSource,context);
   const loaded=[];const result=await context.loadOgPreview('https://example.org/article',async url=>{loaded.push(url);return {img:'icon'};});
   assert.equal(result.url,'https://example.org/article');assert.equal(result.title,'example.org');assert.equal(loaded.length,unavailable?0:1);assert.equal(context.ogLoadQueue.size,0);
+});
+
+test('product pages without og:image take the Shopify product photo',async()=>{
+  const f=await fixture(async u=>String(u).endsWith('.json')
+    ?Response.json({product:{image:{src:'https://cdn.example.org/netbook.jpg'},images:[]}})
+    :new Response('<title>Netbook</title>',{headers:{'Content-Type':'text/html'}}));
+  const d=await(await f.request('https://shop.example.org/products/netbook')).json();
+  assert.equal(d.image,'https://cdn.example.org/netbook.jpg');
+  const g=await fixture(async u=>String(u).endsWith('.json')?new Response('',{status:404}):new Response('<title>X</title>',{headers:{'Content-Type':'text/html'}}));
+  assert.equal((await(await g.request('https://shop.example.org/products/x')).json()).image,null);
 });

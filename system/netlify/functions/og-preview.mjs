@@ -213,6 +213,9 @@ export default async function handler(req) {
       setCache(targetUrl, data, UNAVAILABLE_TTL);
       return previewResponse(data, UNAVAILABLE_TTL);
     }
+    if (!resultData.image) {
+      resultData.image = await shopifyImage(parsedUrl).catch(() => null);
+    }
     setCache(targetUrl, resultData);
 
     return previewResponse(resultData, CACHE_TTL);
@@ -253,6 +256,17 @@ async function getJson(url) {
 const byline = (...parts) => parts.filter(Boolean).join(" · ");
 const hostIs = (url, ...hosts) =>
   hosts.some((host) => url.hostname === host || url.hostname.endsWith("." + host));
+
+// A Shopify product page that ships no og:image (sold-out products often
+// don't) still serves its photos at /products/<handle>.json. Any other site
+// answers that path with a 404 or non-JSON, so this falls through harmlessly.
+async function shopifyImage(url) {
+  const handle = url.pathname.match(/\/products\/([^/?#]+)\/?$/)?.[1];
+  if (!handle) return null;
+  const data = await getJson(`${url.origin}/products/${handle}.json`);
+  const src = data?.product?.image?.src || data?.product?.images?.[0]?.src;
+  return typeof src === "string" && /^https?:\/\//.test(src) ? src : null;
+}
 
 async function providerPreview(url) {
   if (hostIs(url, "youtube.com", "youtu.be")) {
