@@ -2,6 +2,9 @@
 // A NES cartridge in AC's own screen. `nes~<id>` follows an Aesel draft:
 // it asks /api/easel-live for the newest build and swaps the cartridge in as
 // each version lands, so the maker's phone and the watcher's see the same game.
+// `nes~<name>` plays a cartridge by name: an example that ships with AC
+// (nes-player/examples/<name>.nes, as `nes~catch`), else a ROM published to
+// MIME, whose cards carry the same name (mime.ac/nes~qst plays here as nes~qst).
 
 const W = 256, H = 240, FRAME = 1000 / 60;
 const A = 0, B = 1, SELECT = 2, START = 3, UP = 4, DOWN = 5, LEFT = 6, RIGHT = 7;
@@ -123,7 +126,8 @@ async function boot({ params, hud, sound, screen, ui, geo, send: s }) {
   hud.label("nes");
 
   const id = (params[0] || "").toLowerCase();
-  if (!/^(?:[a-f0-9]{12}|[a-f0-9]{32})$/.test(id)) { bad = true; note = "no cartridge"; return; }
+  const draft = /^(?:[a-f0-9]{12}|[a-f0-9]{32})$/.test(id);
+  if (!draft && !/^[a-z0-9-]{1,40}$/.test(id)) { bad = true; note = "no cartridge"; return; }
   try {
     // A UMD build: as a module it has no exports and hangs itself on the global.
     core = globalThis.jsnes || (await import(`${home}/nes-player/vendor/jsnes-2.1.0.min.js`)).default || globalThis.jsnes;
@@ -131,8 +135,23 @@ async function boot({ params, hud, sound, screen, ui, geo, send: s }) {
   } catch {
     bad = true; note = "the nes core did not load"; return;
   }
+  if (!draft) return cartridge(id);
   live = { id, sequence: 0 };
   follow();
+}
+
+// A cartridge by name, fetched once: AC's own examples first, then MIME.
+async function cartridge(name) {
+  for (const url of [`${home}/nes-player/examples/${name}.nes`, `${home}/api/mime?file=${name}`]) {
+    try {
+      const res = await fetch(url, { credentials: "omit" });
+      if (!res.ok) continue;
+      insert(new Uint8Array(await res.arrayBuffer()));
+      if (!bad) note = name;
+      return;
+    } catch {}
+  }
+  bad = true; note = "no such cartridge";
 }
 
 function reframed({ screen, geo }) {

@@ -6,6 +6,10 @@ The native MIME feed uses the same player and has a Files importer.
 NES cards use `nes~<code>` identifiers, such as `https://mime.ac/nes~qst`.
 `/nes-player/` also opens a local ROM without uploading it.
 
+`examples/catch.nes` is Aesel's own `aesel/media/nes/catch.asm`, built by
+Aesel's assembler (`aesel/media/nes/asm.mjs`): an original NROM game, gems
+falling into a basket. AC's `nes~catch` plays it.
+
 The pinned JSNES 2.1.0 core supports iNES and NES 2.0 headers and these cartridge
 mappers: 0, 1, 2, 3, 4, 5, 7, 9, 11, 34, 38, 66, 71, 79, 94, 118, 119, 140,
 180, 240, 241. Unsupported console variants and mappers show an error. Uploads

@@ -31,6 +31,14 @@ export function createHost({ canvas, url }) {
 
   async function load() {
     if (!navigator.gpu) throw new Error("libprocessing needs WebGPU, which this browser does not have.");
+    // navigator.gpu can be there with no adapter behind it: Chrome on Linux
+    // gives none until WebGPU is switched on (seen on jastow, 2026-12-09:
+    // Chrome 158 and an RTX 3070 answer only with --enable-unsafe-webgpu
+    // --enable-features=Vulkan). Ask first, rather than fetch a 60 MB build
+    // that would fail inside its own start-up with a vaguer message.
+    if (!(await navigator.gpu.requestAdapter())) {
+      throw new Error("libprocessing needs WebGPU: this browser has it but no graphics adapter answered. In Chrome on Linux, turn on chrome://flags/#enable-unsafe-webgpu and #enable-vulkan.");
+    }
     const mod = await import(url);
     await mod.default(); // instantiate the wasm
     await mod.init(); // start libprocessing
