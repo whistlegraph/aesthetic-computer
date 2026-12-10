@@ -8100,11 +8100,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
           ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
-        // ↔️ A framed label keeps three clear columns between its border and the mark's first and last letters, and stands out past the code by as much each side when the code is the narrower (2026-12-06, @jeffrey: "the borders … come up so close to the first r and ending c").
-        // (The bare "rax.ac" lost its frame for a few hours and has it again, 2026-12-06, @jeffrey: "can the rax.ac label still have rounded borders".)
-        const labelWidth = width + (brand ? 2 * Math.ceil(Math.max(0, (brand.w + 8) * unit - width) / (2 * unit)) * unit : 0);
         const day = paletteName === 'day';
-        const qrSlot = slot(labelWidth, height);
+        const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
         const at = fits ? qrSlot : slot(addressRow ? width : (smallWidth(label) + 2) * unit, captionH);
@@ -8125,24 +8122,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
             const letter = day ? 0x1a1326 : PAPER, letterShadow = day ? 0xcdbbe6 : INK;
             const deep = c => day ? (Math.round((c >> 16 & 255) * .68) << 16) | (Math.round((c >> 8 & 255) * .68) << 8) | Math.round((c & 255) * .68) : c; // (a neon reads on the pale plate two thirds as bright)
-            const codeLeft = left + (at.w - width) / 2; // (the code, centred over a wider label)
+            const codeLeft = left;
             const backing = model(({ quad }) => {
               const x0 = -left - unit, x1 = -(left + at.w) + unit, bottom = labelFoot + unit, z = .000004;
               quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - unit, z], [x1, captionTop - unit, z], plate);
             });
             const mesh = model(({ rect, small }) => {
               const paint = flip(rect);
-              // A one-pixel outline with only the four outer corner pixels missing.
+              // Two stair steps turn each corner, one HUD pixel wide all the way round.
               const frame = (x, top, w, h) => {
-                const bottom = top - h;
-                paint(x, bottom + unit, .000003, unit, h - 2 * unit, sideL);
-                paint(x + w - unit, bottom + unit, .000003, unit, h - 2 * unit, sideR);
-                paint(x + unit, bottom, .000003, w - 2 * unit, unit, sideUnder);
-                paint(x + unit, top - unit, .000003, w - 2 * unit, unit, sideOver);
+                const bottom = top - h, inset = 2 * unit;
+                paint(x, bottom + inset, .000003, unit, h - 2 * inset, sideL);
+                paint(x + w - unit, bottom + inset, .000003, unit, h - 2 * inset, sideR);
+                paint(x + inset, bottom, .000003, w - 2 * inset, unit, sideUnder);
+                paint(x + inset, top - unit, .000003, w - 2 * inset, unit, sideOver);
+                for (const y of [bottom + unit, top - inset]) {
+                  paint(x + unit, y, .000001, unit, unit, sideL);
+                  paint(x + w - inset, y, .000001, unit, unit, sideR);
+                }
               };
               if (fits) {
-                frame(codeLeft, top, width, metrics.size + 2 * unit);
                 drawQr(paint, matrix, codeLeft + unit, top - unit, metrics);
+                frame(codeLeft, top, width, metrics.size + 2 * unit);
               }
               frame(left, captionTop, at.w, captionTop - labelFoot);
               const cx = left + at.w / 2, y = captionTop - (fits ? 3 : 2) * unit;
