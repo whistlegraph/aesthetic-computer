@@ -30,6 +30,14 @@
 //        [--frame-out review.ppm --frame-at 420] save one rendered frame for QA
 //        [--wav-out mix.wav] keep the video render's full-quality audio too
 //        [--float] write 32-bit float WAVs instead of 16-bit (a mastering source)
+//        [--speakers laptop] each laptop's own small speaker and fan
+//            (notespatial-speaker-audio.mjs); the SUB stays a cabinet
+//        [--room blackbox] the room around the ring: image sources to order
+//            3 and a shared diffuse tail, through the head
+//            (notespatial-room-acoustics.mjs). Off, the render is anechoic.
+//        [--room-size 9x12x4.5] [--rt60 1.1] [--room-wet 0] [--room-tone -68 | off]
+//            width x length x height in m; mid RT60 in s; dB on everything
+//            but the direct sound; the air handling's RMS in the print, dBFS
 
 import { readFileSync, writeFileSync, mkdtempSync, existsSync, copyFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -41,6 +49,8 @@ import { renderSubFeed } from './notespatial-room-audio.mjs';
 import { renderGmBank } from './notespatial-gm-audio.mjs';
 import { renderSeatEffects } from './notespatial-fx-audio.mjs';
 import { GM_NAMES } from './notespatial-orchestra.mjs';
+import { LAPTOPS, laptopSpeaker } from './notespatial-speaker-audio.mjs';
+import { makeRoom, buildRoom, loadHead, addRoomTone, BANDS } from './notespatial-room-acoustics.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -55,6 +65,10 @@ const SUB = flag('sub'), OUTPUTS = SEATS + (SUB ? 1 : 0);
 const SUB_AZ = +opt('sub-az', 0), SUB_LEVEL = +opt('sub-level', .25), SUB_CUTOFF = +opt('sub-cutoff', 80);
 const SOLO = opt('solo') === 'sub' ? SEATS : opt('solo') !== undefined ? +opt('solo') - 1 : -1;
 if (!Number.isFinite(SUB_AZ) || !Number.isInteger(SOLO) || SOLO < -1 || SOLO >= OUTPUTS) throw Error('Invalid output or SUB position');
+const SPEAKERS = opt('speakers'), ROOM = opt('room');
+if (SPEAKERS !== undefined && SPEAKERS !== 'laptop') throw Error('--speakers takes laptop');
+if (ROOM && flag('fast')) throw Error('--room needs the measured head; drop --fast');
+const ROOM_TONE = opt('room-tone', '-68') === 'off' ? null : +opt('room-tone', '-68');
 const ringIndex = k => k > CENTER && CENTER >= 0 ? k - 1 : k;
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const parseT = s => s === undefined ? undefined : s.includes(':') ? s.split(':').reduce((a, b) => a * 60 + +b, 0) : +s;
@@ -142,6 +156,10 @@ if (SOLO >= 0) for (let k = 0; k < OUTPUTS; k++) if (k !== SOLO) feeds[k].fill(0
   console.log('feed RMS dBFS per laptop   ' + row.join('  '));
 }
 tick(`feeds: ${voiced} events, ${mmss(span)}${SOLO >= 0 ? `, laptop ${SOLO === CENTER ? 'C' : SOLO + 1} alone` : ''}`);
+if (SPEAKERS) { // after the normalization, so a driver's limit is a fixed feed level
+  for (let k = 0; k < SEATS; k++) laptopSpeaker(feeds[k], LAPTOPS[k === CENTER ? 5 : ringIndex(k) % 5], { sampleRate: SR, seed: k + 1, fanDb: SOLO >= 0 ? null : k === CENTER ? -76 : -80 });
+  tick('speakers: six small drivers, six fans');
+}
 
 // ── 2 · the head ─────────────────────────────────────────────────────
 // Ring seats sit at their azimuth; a held center laptop is a small speaker
@@ -188,23 +206,46 @@ if (useHrtf) {
     for (let i = 0; i < taps; i++) { L[i] *= gEq; R[i] *= gEq; }
     return swap ? [R, L] : [L, R];
   };
+  // --room: each output's pair becomes its room response (direct + early,
+  // the held laptop's 1.1 inside it), and the shared tail is one more
+  // input, fed every output at its send
+  const room = ROOM ? makeRoom(ROOM, { size: opt('room-size')?.split('x').map(Number), rt60: opt('rt60') ? +opt('rt60') : undefined }) : null;
+  const roomed = room ? buildRoom(room, Array.from({ length: OUTPUTS }, (_, k) => ({ az: seatAzDeg(k), kind: k === SEATS ? 'sub' : k === CENTER ? 'held' : 'ring', gain: k === CENTER ? 1.1 : 1 })),
+    loadHead(binPath, idxPath), { sampleRate: SR, wetDb: +opt('room-wet', 0) }) : null;
   const inputs = [], graph = [];
   for (let k = 0; k < OUTPUTS; k++) {
     writeFileSync(join(work, `seat${k}.f32`), Buffer.from(feeds[k].buffer));
-    const [L, R] = ir(seatAzDeg(k));
+    const [L, R] = roomed ? [roomed.irs[k].L, roomed.irs[k].R] : ir(seatAzDeg(k));
     writeFileSync(join(work, `ir${k}L.f32`), Buffer.from(L.buffer));
     writeFileSync(join(work, `ir${k}R.f32`), Buffer.from(R.buffer));
     inputs.push('-f', 'f32le', '-ar', String(SR), '-ac', '1', '-i', join(work, `seat${k}.f32`));
   }
   for (let k = 0; k < OUTPUTS; k++) for (const ear of 'LR') inputs.push('-f', 'f32le', '-ar', String(SR), '-ac', '1', '-i', join(work, `ir${k}${ear}.f32`));
   for (let k = 0; k < OUTPUTS; k++) {
-    const w = k === CENTER ? 1.1 : 1; // the small speaker is nearer than the ring
+    const w = roomed ? 1 : k === CENTER ? 1.1 : 1; // the small speaker is nearer than the ring
     graph.push(`[${k}:a]asplit[s${k}a][s${k}b]`);
     graph.push(`[s${k}a][${OUTPUTS + k * 2}:a]afir=gtype=none:dry=1:wet=${w}[l${k}]`);
     graph.push(`[s${k}b][${OUTPUTS + k * 2 + 1}:a]afir=gtype=none:dry=1:wet=${w}[r${k}]`);
   }
-  graph.push(Array.from({ length: OUTPUTS }, (_, k) => `[l${k}]`).join('') + `amix=inputs=${OUTPUTS}:normalize=0[L]`);
-  graph.push(Array.from({ length: OUTPUTS }, (_, k) => `[r${k}]`).join('') + `amix=inputs=${OUTPUTS}:normalize=0[R]`);
+  let mixes = OUTPUTS;
+  if (roomed) {
+    const send = new Float32Array(N);
+    for (let k = 0; k < OUTPUTS; k++) { const g = roomed.irs[k].send, F = feeds[k]; for (let i = 0; i < N; i++) send[i] += F[i] * g; }
+    writeFileSync(join(work, 'tail.f32'), Buffer.from(send.buffer));
+    writeFileSync(join(work, 'tailL.f32'), Buffer.from(roomed.tail.L.buffer));
+    writeFileSync(join(work, 'tailR.f32'), Buffer.from(roomed.tail.R.buffer));
+    const t = inputs.length / 8; // each input above is 8 args
+    for (const f of ['tail', 'tailL', 'tailR']) inputs.push('-f', 'f32le', '-ar', String(SR), '-ac', '1', '-i', join(work, `${f}.f32`));
+    graph.push(`[${t}:a]asplit[ta][tb]`, `[ta][${t + 1}:a]afir=gtype=none:dry=1:wet=1:maxir=4[l${OUTPUTS}]`, `[tb][${t + 2}:a]afir=gtype=none:dry=1:wet=1:maxir=4[r${OUTPUTS}]`);
+    mixes++;
+    const r = room.rt, rep = roomed.report, ring = rep.filter(x => x.kind === 'ring'), held = rep.find(x => x.kind === 'held');
+    const avg = key => (ring.reduce((a, x) => a + x[key], 0) / ring.length).toFixed(1);
+    console.log(`room ${room.name} ${room.size.join('x')} m · RT60 ${BANDS.map((b, i) => `${b < 1000 ? b : b / 1000 + 'k'}:${r[i].toFixed(2)}`).join(' ')}`);
+    console.log(`  ring ${ring[0].dist} m: DRR ${avg('drrDb')} dB, C80 ${avg('c80Db')} dB, trim ${avg('trimDb')} dB` + (held ? ` · held ${held.dist} m: DRR ${held.drrDb.toFixed(1)}, C80 ${held.c80Db.toFixed(1)}, trim ${held.trimDb.toFixed(1)}` : '') +
+      (SUB ? ` · SUB trim ${rep.at(-1).trimDb.toFixed(1)} dB` : ''));
+  }
+  graph.push(Array.from({ length: mixes }, (_, k) => `[l${k}]`).join('') + `amix=inputs=${mixes}:normalize=0[L]`);
+  graph.push(Array.from({ length: mixes }, (_, k) => `[r${k}]`).join('') + `amix=inputs=${mixes}:normalize=0[R]`);
   graph.push('[L][R]join=inputs=2:channel_layout=stereo[out]');
   const mixed = join(work, 'binaural.f32');
   const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...inputs, '-filter_complex', graph.join(';'), '-map', '[out]', '-f', 'f32le', '-c:a', 'pcm_f32le', mixed], { stdio: 'inherit' });
@@ -212,8 +253,12 @@ if (useHrtf) {
   const st = new Float32Array(readFileSync(mixed).buffer), n = st.length >> 1;
   const L = new Float32Array(n), R = new Float32Array(n);
   for (let i = 0; i < n; i++) { L[i] = st[i * 2]; R[i] = st[i * 2 + 1]; }
+  if (roomed && ROOM_TONE !== null && SOLO < 0) { // the air handling, at its RMS in the normalized print
+    let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
+    addRoomTone(L, R, SR, 10 ** (ROOM_TONE / 20) * pk / .95);
+  }
   writeStereoWav(binaural, L, R, n);
-  tick('head: measured KEMAR HRTF');
+  tick(roomed ? `head: KEMAR HRTF in the ${room.name}` : 'head: measured KEMAR HRTF');
 } else {
   const L = new Float32Array(N), R = new Float32Array(N);
   for (let k = 0; k < OUTPUTS; k++) {
