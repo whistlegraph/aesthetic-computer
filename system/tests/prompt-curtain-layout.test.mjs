@@ -118,7 +118,7 @@ test("Aesel comes up a hole in the caret, stands clear of what it names, and goe
   };
   const api = { screen: { width, height }, box() {}, send() {}, text: { box: () => ({ box: { width: 4 } }) },
     ink(...color) { ink = color.join(); if (ink === "4,4,12") holes++; return pen; },
-    paste(b, x, y) { sprite = { x, y, w: b.width, h: b.height }; } };
+    paste(b, x, y) { sprite = { x, y, w: b.width, h: b.height, image: b }; } };
   const frame = () => { sprite = null; text = ""; colored = ""; aesel.socket(api, home); return aesel.paint(api, pack.taken, home); };
   aesel.rest(api);
   frame();
@@ -133,6 +133,14 @@ test("Aesel comes up a hole in the caret, stands clear of what it names, and goe
   for (let step = 0; step < 30; step++) { now += 50; frame(); }
   assert.equal(text, [..."Enterlaklokheretochat."].map(ch => ch + ch).join("")); // each glyph and its shadow, out of its mouth
   assert.equal(colored, "laklok");
+  const heldFrames = new Set(), positions = new Set();
+  for (let step = 0; step < 22; step++) {
+    now += 50; frame();
+    heldFrames.add(sprite.image);
+    positions.add(sprite.x + "," + sprite.y);
+  }
+  assert.ok(heldFrames.size >= 2, "a standing mood keeps animating");
+  assert.equal(positions.size, 1, "the idle variation stays planted");
   now += 4000; frame(); now += 1200; frame(); // on to the next stop
   assert.ok(sprite);
   assert.ok(aesel.recall(api, home));

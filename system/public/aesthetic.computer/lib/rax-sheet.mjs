@@ -175,7 +175,10 @@ function placeFold(g, visible, t) {
   const right = box.right + (innerWidth - box.right) * t;
   const bottom = box.bottom + (innerHeight - box.bottom) * t;
   const opening = size + (innerWidth + innerHeight - size) * t;
-  frame.style.clipPath = `polygon(${right}px ${bottom}px, ${right - opening}px ${bottom}px, ${right}px ${bottom - opening}px)`;
+  // The pixel grid can stop a fraction of a grid cell above the viewport.
+  // Continue the exposed triangle through that strip, keeping its crease aligned.
+  const edgeBottom = bottom + Math.max(0, Math.min(g.pixel, innerHeight - bottom));
+  frame.style.clipPath = `polygon(${right}px ${edgeBottom}px, ${right - opening - (edgeBottom - bottom)}px ${edgeBottom}px, ${right}px ${bottom - opening}px)`;
   if (turning) {
     // Reflect across x + y = hinge. Clip the original rectangle before reflecting
     // so its far edges leave the viewport naturally on both halves of the turn.
@@ -205,12 +208,12 @@ function placeFold(g, visible, t) {
 const promptInputId = "software-keyboard-input";
 let keyboardViewport = null;
 function keyboardCoversCorner() {
-  if (document.activeElement?.id === promptInputId) return true;
+
   if (!keyboardViewport) return false;
   const viewport = window.visualViewport;
   if (viewport && Math.abs(viewport.width - keyboardViewport.width) < 2 &&
       viewport.height < keyboardViewport.height - 2) return true;
-  keyboardViewport = null;
+  if (document.activeElement?.id !== promptInputId) keyboardViewport = null;
   return false;
 }
 addEventListener("focusin", e => {

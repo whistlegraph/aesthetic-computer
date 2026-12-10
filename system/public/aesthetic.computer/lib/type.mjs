@@ -2188,7 +2188,7 @@ class TextInput {
     if (frame.x || frame.y) $.unpan();
 
     if (!this.enter.btn.disabled && !this.poe) {
-      this.enter.reposition({ right: 6, bottom: 6, screen: frame });
+      this.enter.reposition({ right: 6, bottom: this.enterBottom ?? 6, screen: frame });
       $.layer(2);
       this.enter.paint($, btnScheme, btnHvrScheme, undefined, btnRolloverScheme);
       $.layer(1);

@@ -8,4 +8,6 @@ ROW 2: four standing poses facing RIGHT. cell1 relaxed idle, ears up. cell2 the 
 ROW 3: four mood poses facing RIGHT, standing. cell1 happy: eyes closed as smiling arcs, ears up, a wide smile. cell2 wonder: ears straight up and tall, eyes wide open, mouth a small open O. cell3 shy: head lowered, a pink blush on the cheek, ears tipped back. cell4 sleepy: eyes half closed, ears drooping out sideways, head low.
 ROW 4: cell1 a gathered leap facing RIGHT: all four hooves tucked under the body, the whole donkey lifted clear above the baseline. cell2 an extended leap facing RIGHT: front hooves stretched forward and hind hooves stretched back, body in the air above the baseline. cell3 laughing facing RIGHT: standing, head tipped back, mouth wide open, eyes closed. cell4 the donkey turned to face the viewer, standing on its hind legs, waving one front hoof.
 
+Standing poses play as loops with at least two distinct frames. The blink can serve as the second frame when it reads clearly at native size. Keep the baseline and planted hooves registered across each loop.
+
 Deliver ONLY the exact aligned sprite sheet on the pure green background. This is an animation production asset, not a poster or presentation.

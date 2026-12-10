@@ -240,7 +240,10 @@ export function paint($, regions, home) {
   } else {
     state.left = target.x + target.w / 2 < x + size.w / 2;
     const held = now - state.since - HOP;
-    name = held < SPELL * 0.9 ? (Math.floor(held / 110) % 2 ? "talk" : "idle") : state.mood;
+    // Every held stance has a second frame. Blink briefly between poses;
+    // groundEffects keeps planted hooves down across the frame change.
+    name = held < SPELL * 0.9 ? (Math.floor(held / 110) % 2 ? "talk" : "idle")
+      : (held - SPELL * 0.9) % 960 >= 790 ? "blink" : state.mood;
   }
   pose = { x, y, ...size };
   groundEffects($, name, state.left, x, y, u, lift, now);

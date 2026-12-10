@@ -93,7 +93,7 @@ import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=2535eb5c28e1";
 import * as decemberBaby from "../lib/december-baby.mjs?v=3b7e47196cfc";
-import * as aeselGuide from "../lib/aesel-guide.mjs?v=e83304663f34";
+import * as aeselGuide from "../lib/aesel-guide.mjs?v=b7f435e2d889";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
@@ -5735,6 +5735,8 @@ function paint($) {
   $.layer(1); // 🅱️ And above it...
 
   const { screen, ink, history, net, help } = $;
+  $.system.prompt.input.enterBottom = theme === "default" && !making && $.system.prompt.input.canType
+    ? 4 + ($.display?.raxCornerSize ?? Math.min(32, Math.floor(screen.width * .3), Math.floor(screen.height * .36))) : 6;
   const curtain = curtainClear ? createPack(screen.width, screen.height) : null;
   if (safeTop) curtain?.claim("status-bar", { x: 0, y: 0, w: screen.width, h: safeTop });
   let releaseSlot;
@@ -5742,7 +5744,8 @@ function paint($) {
   const debugChart = $.hud?.frameChartBounds?.();
   curtain?.claim("performance", debugChart, "how fast this window draws");
 
-  const showLoginCurtain = theme === "default" && ((!login?.btn.disabled && !profile) || (!login && !profile?.btn.disabled));
+  const editingMargins = theme === "default" && !making && $.system.prompt.input.canType;
+  const showLoginCurtain = !editingMargins && theme === "default" && ((!login?.btn.disabled && !profile) || (!login && !profile?.btn.disabled));
 
   if ($.system.prompt.input.canType) {
     const currentInputText = $.system.prompt.input.text;
@@ -6240,14 +6243,15 @@ function paint($) {
   const guideFlying = fairyEnabled && curtainIdle && curtain && nowCurtain - fairyIdleSince >= 12000;
   const fairyAway = guide().isAway();
   const fairyHome = (guideFlying || fairyAway) && $.system.prompt.input?.prompt?.pos?.(undefined, true);
-  if (curtainIdle !== mimeArmed) {
-    mimeArmed = curtainIdle;
-    $.send({ type: "mime:sheet", content: { action: "armed", on: curtainIdle } });
+  const showMargins = curtainIdle || editingMargins;
+  if (showMargins !== mimeArmed) {
+    mimeArmed = showMargins;
+    $.send({ type: "mime:sheet", content: { action: "armed", on: showMargins } });
   }
 
   mimeBox = null;
   mimeMarkTop = null;
-  if (curtainIdle) {
+  if (showMargins) {
     const t = nowCurtain / 1000;
     const cx = Math.floor(screen.width / 2);
     const bottom = screen.height - 2;
@@ -6534,7 +6538,7 @@ function paint($) {
   }
 
   if (caretAway && liftTrip) liftPainted = true;
-  const showEntry = showLoginCurtain && curtainIdle;
+  const showEntry = (showLoginCurtain && curtainIdle) || editingMargins;
   if (showEntry !== raxEntryShown) {
     raxEntryShown = showEntry;
     $.send({ type: "rax:sheet", content: { action: "entry", value: showEntry } });
@@ -6933,6 +6937,8 @@ function paint($) {
       mailBtn = undefined;
     }
 
+  }
+  if (showLoginCurtain || editingMargins) {
     if (showEntry) {
       const side = $.display?.raxCornerSize ?? Math.min(32, Math.floor(screen.width * .3), Math.floor(screen.height * .36));
       const x = screen.width - side, y = screen.height - side;
@@ -6994,6 +7000,8 @@ function paint($) {
       versionCommit = null;
     }
 
+  }
+  if (showLoginCurtain) {
     // MOTD (Mood of the Day) - show above login/signup buttons with animation
     // Disabled in critical funding mode (marquee replaces it in uniticker area)
     /*
@@ -7320,6 +7328,9 @@ function paint($) {
     }
   }
   if (profile && !profile.btn.disabled) {
+    const pos = welcomePos(screen);
+    if (editingMargins) pos.bottom += Math.max($.system.prompt.input.paste?.btn.box.h || 0, $.system.prompt.input.copy?.btn.box.h || 0) + 4;
+    profile.reposition(pos);
     if (
       profileAction === "resend-verification" ||
       profileAction === "set-handle"
@@ -8009,7 +8020,7 @@ function sim($) {
     delete $.store["handle:received"];
     profileAction = "profile";
     // Match whatever curtain state the prompt is in right now.
-    profile.btn.disabled = $.system.prompt.input.canType || theme !== "default";
+    profile.btn.disabled = theme !== "default";
     $.needsPaint();
   }
 
@@ -8281,11 +8292,11 @@ function act({
       openRax(send);
       return;
     }
-    if (e.is("touch") && onCurtain && !raxBtn?.box?.contains(e)) {
+    const onMimeMark = mimeBox && e.x >= mimeBox.x && e.x < mimeBox.x + mimeBox.w && e.y >= mimeBox.y && e.y < mimeBox.y + mimeBox.h;
+    if (e.is("touch") && (onCurtain || onMimeMark) && !raxBtn?.box?.contains(e)) {
       mimeSwipe = { x: e.x, y: e.y, engaged: false };
       // A press on the MIMEs mark is a click on it, not on the curtain.
-      const mb = mimeBox;
-      if (mb && e.x >= mb.x && e.x < mb.x + mb.w && e.y >= mb.y && e.y < mb.y + mb.h) {
+      if (onMimeMark) {
         mimeSwipe.onMark = true;
         inp.backdropTouchOff = true; // So the lift won't lift the curtain.
       }
@@ -9140,7 +9151,7 @@ function activated($, state) {
 // after boot can never show both sets at once.
 function setCurtainButtons(disabled) {
   if (profile) {
-    profile.btn.disabled = disabled;
+    profile.btn.disabled = theme !== "default" || (disabled && profileAction !== "profile");
     if (login) login.btn.disabled = true;
     if (signup) signup.btn.disabled = true;
     return;
