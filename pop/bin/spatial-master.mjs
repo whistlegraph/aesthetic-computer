@@ -9,7 +9,9 @@
 //   2. law: pop/notespatial/bin/master.sh — 20 Hz high-pass, bass mono under 120 Hz, one static gain,
 //      a 4× oversampled true-peak limiter. The gain is found by measuring, twice.
 //
-//   node pop/bin/spatial-master.mjs --stems=<dir> --out=<base> --place=<place.json> [--bar=2] [--lufs=-10] [--ceiling=-2]
+//   node pop/bin/spatial-master.mjs --stems=<dir> --out=<base> --place=<place.json> [--bar=2] [--lufs=-10] [--ceiling=-2] [--polish=<ffmpeg -af>]
+//   --polish: an equaliser for the whole print, between the head and the law (gunrunmicro's release:
+//   presence and air); without it the print goes to the law as it always has
 //   place.json: { "<stem>": { "az": 40, "el": 0, "mix": 0.5, "gain": 0, "orbit": { "bars": 8, "dir": 1 } }, ... }
 //   → <base>.flac (24-bit, 44.1 kHz), <base>.mp3 (320 k), <base>.json (the places and what was measured)
 import { readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
@@ -20,7 +22,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, "..", "..");
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split("=").slice(1).join("=") ?? d;
 const STEMS = arg("stems"), OUT = arg("out"), PLACE = JSON.parse(readFileSync(arg("place"), "utf8"));
-const BAR = Number(arg("bar", 2)), LUFS = Number(arg("lufs", -10)), CEIL = Number(arg("ceiling", -2)), SR = 44100;
+const BAR = Number(arg("bar", 2)), LUFS = Number(arg("lufs", -10)), CEIL = Number(arg("ceiling", -2)), POLISH = arg("polish"), SR = 44100;
 if (!STEMS || !OUT) throw new Error("--stems and --out are needed");
 mkdirSync(dirname(OUT), { recursive: true });
 
@@ -87,7 +89,7 @@ for (const name of names) {
 }
 let bad = 0; for (let i = 0; i < N; i++) if (!Number.isFinite(L[i]) || !Number.isFinite(R[i])) bad++;
 if (bad) throw new Error(`${bad} samples are not finite`);
-const print = `${OUT}.spatial.wav`;
+let print = `${OUT}.spatial.wav`;
 {
   const wav = Buffer.alloc(44 + N * 8);
   wav.write("RIFF", 0); wav.writeUInt32LE(36 + N * 8, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
@@ -95,6 +97,13 @@ const print = `${OUT}.spatial.wav`;
   wav.writeUInt16LE(8, 32); wav.writeUInt16LE(32, 34); wav.write("data", 36); wav.writeUInt32LE(N * 8, 40);
   for (let i = 0; i < N; i++) { wav.writeFloatLE(L[i], 44 + i * 8); wav.writeFloatLE(R[i], 48 + i * 8); }
   writeFileSync(print, wav);
+}
+
+if (POLISH) {
+  const polished = `${OUT}.polished.wav`;
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-i", print, "-af", POLISH, "-c:a", "pcm_f32le", polished]);
+  print = polished;
+  console.log(`  polish   ${POLISH}`);
 }
 
 // 2 · law: one static gain, found by measuring
@@ -111,6 +120,6 @@ execFileSync("ffmpeg", ["-v", "error", "-y", "-i", `${OUT}.flac`, "-b:a", "320k"
 // how much the image leans on the side channel, and what a mono phone speaker loses
 const mono = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", `${OUT}.flac`, "-af", "pan=mono|c0=0.5*c0+0.5*c1,ebur128", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 28 }).stderr;
 const monoLufs = Number(mono.slice(mono.lastIndexOf("Summary")).match(/I:\s+(-?[\d.]+)/)[1]);
-const report = { stems: basename(STEMS), placed, barSeconds: BAR, print: before, gainDb: +gain.toFixed(2), master: after, monoLossDb: +(after.lufs - monoLufs).toFixed(1), target: { lufs: LUFS, ceiling: CEIL } };
+const report = { stems: basename(STEMS), placed, ...(POLISH ? { polish: POLISH } : {}), barSeconds: BAR, print: before, gainDb: +gain.toFixed(2), master: after, monoLossDb: +(after.lufs - monoLufs).toFixed(1), target: { lufs: LUFS, ceiling: CEIL } };
 writeFileSync(`${OUT}.json`, JSON.stringify(report, null, 1) + "\n");
 console.log(`  → ${OUT}.flac · ${after.lufs} LUFS · ${after.truePeak} dBTP · LRA ${after.lra} · mono loss ${report.monoLossDb} dB (gain ${gain.toFixed(1)} dB)`);
