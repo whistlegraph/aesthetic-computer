@@ -111,6 +111,9 @@ PURGE_URLS=()
 emit_urls_for() {
   local file="$1"
   case "$file" in
+    rax/*.mjs)
+      PURGE_URLS+=("https://aesthetic.computer/${file}")
+      ;;
     system/public/papers.aesthetic.computer/*)
       local rel="${file#system/public/papers.aesthetic.computer/}"
       PURGE_URLS+=("https://papers.aesthetic.computer/${rel}")
@@ -155,7 +158,7 @@ while IFS= read -r file; do
     lith/dp1-feed-config.yaml|lith/dp1-feed.service)
       NEED_DP1_FEED_RESTART=true
       ;;
-    system/public/*)
+    rax/*.mjs|system/public/*)
       emit_urls_for "$file"
       ;;
     *)

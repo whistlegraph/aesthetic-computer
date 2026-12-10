@@ -5,12 +5,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { releasePath } from '../../../aesel/src/release-path.mjs';
 import { authorize, hasAdmin } from '../../backend/authorization.mjs';
 import { respond } from '../../backend/http.mjs';
 
 const run = promisify(execFile);
 const mirror = '/opt/ac-mirror/core';
-const disk = /^system\/public\/aesthetic\.computer\/disks\/(?:[\w-]+\/)*[\w-]+\.mjs$/;
 const oid = /^[a-f0-9]{40}$/;
 const gitEnv = { ...process.env, GIT_SSH_COMMAND:'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i /root/.ssh/knot_push' };
 const git = async (args, env=gitEnv) => (await run('git',['-C',mirror,...args],{env,timeout:35000,maxBuffer:4<<20})).stdout.trim();
@@ -21,8 +21,8 @@ export function validateFiles(files) {
   if (!Array.isArray(files) || !files.length || files.length>24) fail(400,'Expected 1–24 edited piece files.');
   const paths=new Set();
   for (const f of files) {
-    if (typeof f?.path !== 'string' || !disk.test(f.path) || paths.has(f.path) || typeof f.before !== 'string' || !oid.test(f.before) || typeof f.source!=='string' ||
-        Buffer.byteLength(f.source)>1024*1024 || f.source.includes('\0')) fail(400,'Expected unique, existing public piece source files.');
+    if (typeof f?.path !== 'string' || !releasePath(f.path) || paths.has(f.path) || typeof f.before !== 'string' || !oid.test(f.before) || typeof f.source!=='string' ||
+        Buffer.byteLength(f.source)>1024*1024 || f.source.includes('\0')) fail(400,'Expected unique, existing public piece or Rax renderer source files.');
     paths.add(f.path);
   }
 }
@@ -68,7 +68,7 @@ export async function handler(event) {
     const user=await authorize(event.headers || {});
     if (!user?.sub) return reply(401,{error:'AC sign-in required.'});
     if (!await hasAdmin(user)) return reply(403,{error:'Requires verified @jeffrey maintainer identity.'});
-    if (event.httpMethod==='GET') return reply(200,{capability:'deploy-public-pieces'});
+    if (event.httpMethod==='GET') return reply(200,{capability:'deploy-public-pieces', raxRenderer:true});
     if (event.httpMethod!=='POST') return reply(405,{error:'POST required.'});
     if (typeof event.body!=='string' || event.body.length>4*1024*1024) return reply(413,{error:'Release too large.'});
     let body; try {body=JSON.parse(event.body);} catch {return reply(400,{error:'Invalid JSON.'});}
@@ -77,7 +77,7 @@ export async function handler(event) {
     const sha=body.commit;
     const message=await git(['show','-s','--format=%B',sha]);
     const changes=(await git(['diff-tree','--no-commit-id','--name-only','-r',sha])).split('\n');
-    if (!message.endsWith('Aesel-Publisher: verified-maintainer') || !changes.every(p=>disk.test(p))) return reply(403,{error:'Expected a piece release.'});
+    if (!message.endsWith('Aesel-Publisher: verified-maintainer') || !changes.every(p=>releasePath(p))) return reply(403,{error:'Expected an authorized source release.'});
     const parent=await git(['rev-parse',sha+'^']);
     const live=(await run('git',['-C','/opt/ac','rev-parse','HEAD'])).stdout.trim();
     if (live===sha) return reply(200,{commit:sha});

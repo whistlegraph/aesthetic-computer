@@ -48,7 +48,7 @@ Some user messages are tagged `[inbox from host:name · time]`. Those arrived th
 
 ## pro-deploy
 
-For a tested commit editing existing public piece modules, @jeffrey can run `a deploy HEAD` from the checkout using AC login on any machine. Production runs on Lith. The system/netlify/functions directory is a legacy path. For other changes, when @jeffrey asks to deploy lith (or to compushloy), push main to the knot and run `ac-deploy`; it checks it is him, deploys main and verifies the served commit. Aesel releases on its own: bump aesel/package.json, push, then `ac-deploy aesel`. `--verify` on either only checks. Never use it to publish a piece — that is `ac publish`.
+For a tested commit editing existing public piece modules or Rax renderer modules (hud-strokes, project, view, lens-host, lens-host-gl), run `aesel deploy <commit>` from the checkout when @jeffrey asks to compushloy. The signed-in account authorizes the release on any machine. This route needs no local Git identity changes or production SSH keys. Production runs on Lith. The system/netlify/functions directory is a legacy path. For other changes, when @jeffrey asks to deploy lith (or to compushloy), push main to the knot and run `ac-deploy`; it checks it is him, deploys main and verifies the served commit. Aesel releases on its own: bump aesel/package.json, push, then `ac-deploy aesel`. `--verify` on either only checks. Never use it to publish a piece — that is `ac publish`.
 
 ## runtime-log-trust
 

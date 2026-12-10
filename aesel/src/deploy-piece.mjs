@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { dataDir } from './paths.mjs';
+import { releasePath } from './release-path.mjs';
 import { ACSession } from './ac-session.mjs';
 
 const origin='https://aesthetic.computer';
@@ -31,7 +32,7 @@ export async function deployPiece(ref='HEAD',{session=new ACSession(),id=process
     const parents=git(['show','-s','--format=%P',sha]).trim().split(' ');
     if (parents.length!==1 || !parents[0]) throw Error('Choose one tested, non-merge piece commit.');
     const changed=git(['diff-tree','--no-commit-id','--no-renames','--name-only','-r','-z',sha]).split('\0').filter(Boolean);
-    if (!changed.length||changed.length>24 || changed.some(p=>!/^system\/public\/aesthetic\.computer\/disks\/(?:[\w-]+\/)*[\w-]+\.mjs$/.test(p))) throw Error('Account-based release takes one commit editing existing public piece modules.');
+    if (!changed.length||changed.length>24 || changed.some(p=>!releasePath(p))) throw Error('Account-based release takes one commit editing existing public piece or supported Rax renderer modules.');
     const files=changed.map(path=>{
       for (const rev of [parents[0],sha]) if (!git(['ls-tree',rev,'--',path]).startsWith('100644 blob ')) throw Error('Expected regular, existing piece files.');
       return {path,before:git(['rev-parse',parents[0]+':'+path]).trim(),source:git(['show',sha+':'+path])};
@@ -46,7 +47,7 @@ export async function deployPiece(ref='HEAD',{session=new ACSession(),id=process
       await request({action:'deploy',commit});
     progress('verify',commit);
     for(const file of files) {
-      const url=origin+'/'+file.path.slice('system/public/aesthetic.computer/'.length)+'?release='+commit;
+      const url=origin+releasePath(file.path)+'?release='+commit;
       const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});
       const hash=input=>createHash('sha256').update(input).digest('hex');
       if (!response.ok || hash(Buffer.from(await response.arrayBuffer()))!==hash(file.source)) throw Error('Served bytes differ for '+file.path);
