@@ -9,6 +9,7 @@ import { PHONE_INKS } from './phones.mjs';
 import { BALL, DISPENSER } from './ball.mjs';
 import { STAGE, STAGE_RACK } from './world.mjs';
 import { sourceGeometry, fitItemSource } from './object-language.mjs';
+import { MIRRORS_ROOM, MIRRORS_PISTOL } from './mirrors.mjs';
 
 export const HOUSE = 'house';
 export const RACK_ROOM = BALL.room;
@@ -220,6 +221,7 @@ export function rackFor(room, combatSlots = null) {
     ...RANGE_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
   if (room === 'east') return [gun(EAST[0]), houseSmg(EAST[1]), scatter(EAST[2]), ...EAST_TARGETS.map((s) => target(s, scarecrow(), 'a scarecrow')),
     ...EAST_ZOMBIES.map((s) => target(s, zombie(), 'a zombie'))];
+  if (room === MIRRORS_ROOM) return [{ ...gun(MIRRORS_PISTOL), shelf: MIRRORS_PISTOL.shelf }]; // 🪞 (a pistol on the hall of mirrors' plinth, to break its glass with)
   if (room === STAGE) {
     if (combatSlots) return combatSlots.flatMap(slot => {
       const angle = slot * Math.PI * (3 - Math.sqrt(5)), radius = 1.6 * Math.sqrt(slot);

@@ -68,6 +68,10 @@ export class Projector {
     this.clipAttr = new Int32Array(5); // the records of the corners `draw` clips to
     this.cutAttr = new Int32Array(4); // and of those `put` cuts to
     this.layer = -1; // 🖼️ the texture layer the triangle at hand wears (-1: none)
+    // 🪞 A shape drawn as in a mirror (mirrors.mjs hallCells): `{ ox, oz, sx, sz }` puts a point (x, z) of the world at
+    // (ox + sx·x, oz + sz·z), turned over where sx or sz is -1; and `dim` darkens its colours, as a bounce does. (No backs are culled, so a turned-over shape needs nothing else. The card's resident shapes know neither: the view sets `resident` aside while it draws through a mirror.)
+    this.reflect = null;
+    this.dim = 1;
     this.lift = 0; // 📺 added to a screen's green, so the lens knows its pixels
     this.textures = null; // resolves a skin's texture key to a layer (textures.mjs), or null: no texturing
     this.bends = true; // (false while the sky is drawn: it is not wrapped round the ball)
@@ -99,7 +103,8 @@ export class Projector {
     const lx = b.x * scale, ly = b.y * scale, lz = b.z * scale;
     const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
     const rx = lx * cr - ly * sr, ry = lx * sr + ly * cr, py = ry * cp - lz * sp, pz = ry * sp + lz * cp;
-    let wx = rx * cy + pz * sy + x - e.x, wy = py + y - e.y, wz = -rx * sy + pz * cy + z - e.z, r = b.r * Math.abs(scale);
+    const M = this.reflect, ox = rx * cy + pz * sy, oz = -rx * sy + pz * cy;
+    let wx = (M ? M.ox + M.sx * (ox + x) : ox + x) - e.x, wy = py + y - e.y, wz = (M ? M.oz + M.sz * (oz + z) : oz + z) - e.z, r = b.r * Math.abs(scale);
     if (this.planet && this.bends) {
       const R = this.planet, E = e.y - this.ground, up = wy + E;
       // 🕳️ From inside the planet nothing that stands wholly over the land is seen: the land is in the way.
@@ -502,6 +507,7 @@ export class Projector {
       return;
     }
     const v = this.scene.vertices, range = this.range, split = range.split, open = range.open;
+    shade *= this.dim; // (🪞 a bounce's darkening)
     // Each corner's own colour (its record), lit as the shape is.
     let r0 = A[k0] * shade, g0 = A[k0 + 1] * shade, b0 = A[k0 + 2] * shade;
     let r1 = A[k1] * shade, g1 = A[k1 + 1] * shade, b1 = A[k1 + 2] * shade;
@@ -693,12 +699,14 @@ export class Projector {
     const skin = skinOf(vertices), A = this.attr;
     this.lift = lift;
     // Compose roll, pitch, yaw and the camera basis once for the entire model.
-    const m = this.modelToView;
-    const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
+    const m = this.modelToView, M = this.reflect;
+    const dx = (M ? M.ox + M.sx * x : x) - eye.x, dy = y - eye.y, dz = (M ? M.oz + M.sz * z : z) - eye.z;
     for (let row = 0; row < 3; row++) {
       const axis = row === 0 ? r : row === 1 ? u : f;
-      const across = axis[0] * cy - axis[2] * sy;
-      const ahead = axis[0] * sy + axis[2] * cy;
+      // (🪞 Turned over: the shape's own turn is read through the mirror, so its axes are the camera's turned over too.)
+      const a0 = M ? axis[0] * M.sx : axis[0], a2 = M ? axis[2] * M.sz : axis[2];
+      const across = a0 * cy - a2 * sy;
+      const ahead = a0 * sy + a2 * cy;
       const up = axis[1] * cp + ahead * sp;
       const k = row * 4;
       m[k] = (across * cr + up * sr) * scale;

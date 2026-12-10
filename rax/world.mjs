@@ -21,6 +21,8 @@ import { fromKey as cubeOf } from './lattice.mjs';
 import { partitionKey } from './partitions.mjs';
 import { LAKLOK, laklokBoxes } from './laklok.mjs';
 import { DIVE_ROOM, diveBoxes } from './dive.mjs';
+import { MIRRORS_ROOM, hallBoxes } from './mirrors.mjs';
+let mirrorsRoof = null; // 🪞 (the hall of mirrors' solids, once made)
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
 
 export const HZ = 60;
@@ -382,6 +384,7 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
     return frames.get(decks);
   }
   if (room === DIVE_ROOM) return diveBoxes(); // 🤿 (the cliff over the basin: its ledge, face, walls, steps and water, and no block)
+  if (room === MIRRORS_ROOM) return (mirrorsRoof ||= [slabOf(half), ...hallBoxes()]); // 🪞 (the hall of mirrors: its walls and plinth on the block)
   if (room === LAKLOK) return (laklokRoof ||= [slabOf(half), ...laklokBoxes()]); // 🔔 (the clock tower's top: its deck is the block, and its belfry stands on it)
   if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
   if (!roofs.has(half)) {

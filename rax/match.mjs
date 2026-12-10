@@ -5,6 +5,7 @@ import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
+import { paneAt, HEAL as GLASS_HEAL } from './mirrors.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -347,6 +348,9 @@ export class Match {
     this.officeSolids = boxes.filter(b => b.office);
     this.officeCover = this.officeSolids.filter(b => b.office === 'wall' || b.office === 'furniture');
     this.waveSolids = boxes.filter(b => b.wavePlatform);
+    // 🪞 The hall of mirrors' walls (mirrors.mjs): rounds meet them as they meet the block, and break the glass on them.
+    this.hallSolids = boxes.filter(b => b.hallWall);
+    this.glass ??= new Map(); // a broken pane's index → the tick it broke
     this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
   }
@@ -497,6 +501,7 @@ export class Match {
     if (this.stageScheme === 'practice' && this.items.get(TRAINING_GUN)?.shelf === 0) return true;
     if (this.balloons) return false;
     if (this.waves) return !this.heads.length;
+    if (this.hallSolids?.length) return false; // 🪞 (in the hall of mirrors the glass is what is shot at: alone, the safety is off)
     return !this.nearOpponent && !this.zombies.length && !this.drones.some(d => d.alive) &&
       this.seats.filter(s => s?.player.alive).length < 2;
   }
@@ -887,6 +892,20 @@ export class Match {
     Object.assign(it, { x: it.home.x, y: -50, z: it.home.z });
   }
 
+  // What a round meets besides the block and the things in the room: the office's walls under the roof, the wave's decks, the hall of mirrors' walls.
+  roundSolids(from) {
+    if (this.officeSolids.length && from.y < 0) return this.officeSolids;
+    return this.hallSolids?.length ? this.hallSolids : this.waveSolids;
+  }
+  // 🪞 A round at a wall of the hall of mirrors: the pane it meets there breaks, if it is whole (mirrors.mjs). Glass heals after GLASS_HEAL seconds.
+  breakGlass(at, dir) {
+    if (!this.hallSolids?.length) return false;
+    const pane = paneAt(at);
+    if (pane < 0 || this.glass.has(pane)) return false;
+    this.glass.set(pane, this.tick);
+    this.emit('glass', { pane, at: { x: at.x, y: at.y, z: at.z }, dir: { x: dir.x, y: dir.y, z: dir.z }, seed: this.tick });
+    return true;
+  }
   projectileContact(from, dir, travel, time, ignoreSeat, owner = ignoreSeat, bulletsOnly = false) {
     let body = null, target = null, at = travel;
     for (const s of this.seats.filter(Boolean)) {
@@ -952,12 +971,12 @@ export class Match {
       const d = rayBox(from, dir, deviceBox(v), at);
       if (d < at) { at = d; device = v; body = target = watcher = zombie = wing = tore = balloon = null; }
     }
-    const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.officeSolids.length && from.y < 0 ? this.officeSolids : this.waveSolids);
+    const surface = surfaceHit(from, dir, at, this.objects, time, this.half, this.open, this.slab, this.roundSolids(from));
     return { body, target, watcher, zombie, wing, tore, balloon, device, surface, at, fan };
   }
   // 🛸 How far along a ray the room's first solid is, as a round finds it, or Infinity (net.mjs deviceStop).
   firstSurface(from, dir, max) {
-    let t = surfaceHit(from, dir, max, this.objects, this.tick / HZ, this.half, this.open, this.slab, this.officeSolids.length && from.y < 0 ? this.officeSolids : this.waveSolids)?.t ?? Infinity;
+    let t = surfaceHit(from, dir, max, this.objects, this.tick / HZ, this.half, this.open, this.slab, this.roundSolids(from))?.t ?? Infinity;
     for (const wall of this.walls) if (!wall.water && !wall.slab) { const d = rayBox(from, dir, wall, max); if (d > 0) t = Math.min(t, d); } // (a wall the head is in stops nothing)
     return t;
   }
@@ -1403,6 +1422,7 @@ export class Match {
   // moment. Headshots kill.
   stepBullets() {
     const time = this.tick / HZ;
+    if (this.glass?.size) for (const [pane, at] of this.glass) if (this.tick - at > GLASS_HEAL * HZ) this.glass.delete(pane); // 🪞 (glass made whole again)
     for (const b of this.bullets) {
       b.px = b.x;
       b.py = b.y;
@@ -1417,6 +1437,8 @@ export class Match {
         // (A target is solid too: met at the same spot, the target takes the round.)
         if (surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at)) {
           Object.assign(b, along(b, dir, Math.max(0, surface.t - 0.02)));
+          // 🪞 A round that breaks a pane of the hall of mirrors is spent in the wall behind it (one round, one pane); where the glass is already gone it ricochets off the wall as off any.
+          if (this.hallSolids?.length && !surface.normal.y && this.breakGlass(b, dir)) { b.dead = true; break; }
           const v = reflect({ x: b.vx, y: b.vy, z: b.vz }, surface.normal);
           Object.assign(b, { vx: v.x, vy: v.y, vz: v.z });
           b.bounces++;
@@ -2516,6 +2538,7 @@ export class Match {
       ...(this.officePatrol.phase ? {officePatrol:this.officePatrol.snapshot()} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
+      ...(this.hallSolids?.length ? { glass: [...this.glass.keys()] } : {}), // 🪞 (the hall of mirrors' broken panes)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
       gunSafe: this.gunSafe,

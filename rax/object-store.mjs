@@ -2,6 +2,7 @@ import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './i
 import { guestName } from './guest-name.mjs';
 import { TRAINING, WEAPONS, trainingLoan } from './drone-training.mjs';
 import { houseSmg, rackFor, nadesFor, wingsFor, chalkFor, phonesFor } from './armory.mjs';
+import { MIRRORS_ROOM } from './mirrors.mjs'; // 🪞 (its pistol: armory.mjs rackFor)
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -224,7 +225,7 @@ export class ObjectStore {
   }
   whereIs(id) {
     for (const [room, list] of Object.entries(this.data.rooms)) if (list.some((o) => o.id === id)) return room;
-    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room, this.combatSlots).concat(nadesFor(room)).some((o) => o.id === id)) return room;
+    for (const room of ['lobby', 'east', STAGE, MIRRORS_ROOM]) if (rackFor(room, this.combatSlots).concat(nadesFor(room)).some((o) => o.id === id)) return room;
     return null;
   }
   stored(room) {
