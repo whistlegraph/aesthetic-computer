@@ -8364,7 +8364,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }), W, H);
     }
     cornerRect = null;
-    let cornerRows = 0;
+    let cornerRows = 0, cornerCompact = false; // (📟 the wire's line under it takes its face: below)
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
       const { unit } = hud;
       const safeX = promptX, safeY = promptY;
@@ -8384,6 +8384,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const available = (clockBox?.x ?? W - safeX) - safeX - 2 * unit;
       const normalW = spanWidthOf(label, unit), compact = !!seats || (H <= W && normalW > available);
       const labelW = compact ? smallSpanWidth(label, unit) : normalW;
+      cornerCompact = compact;
       const belowClock = labelW > available && clockBox ? clockBox.h + 2 * unit : 0;
       const hintOffset = labelW ? labelW + 4 * unit : 0;
       const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : '{esc} to prompt', THEME.dim);
@@ -8854,13 +8855,34 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('call', m, W, H);
     }
     // 📟 Not down, but worth a word: one line where the outage's log goes.
+    // 📐 Sized as the corner's place is (2026-12-09, @jeffrey: "update prompt corner labels arent responsive like the … coords"): small letters in a split, when the corner's are small, or when the line runs into what stands on its right (the invite's code); in small letters and still too long, a row a clause. It stayed in the large face at every size, and "update ready · waiting for a quiet room" ran under the code.
     if (wire && !offline && !prompt.open) {
       const { unit } = hud;
       const safeX = hud.safeX, safeY = hud.safeY;
-      const m = model(({ rect: worldRect, text }) => {
+      const top = safeY + occupiedRows * 10 * unit + (occupiedRows ? 3 * unit : 0); // (clear of the corner's line over it: its letters' tops stood against that line's foot, and its plate lay over it, 2026-12-05)
+      const room = Math.max((W - 2 * safeX) / 2, Math.min(W - safeX, ...hudPack.taken.filter(r => r.x > safeX + unit && r.y < top + 20 * unit && r.y + r.h > top).map(r => r.x - 2 * unit)) - safeX); // (never under half the screen: one word a row says nothing)
+      const color = wire.color ?? THEME.text, whole = [{ text: wire.text, color }];
+      const compact = !!seats || cornerCompact || spanWidthOf(whole, unit) > room;
+      const lines = [];
+      const smallText = wire.text.replaceAll('·', '-'); // (the small face has no ·; the large one draws its · as a dash)
+      if (compact && smallWidth(smallText) * unit > room) {
+        for (const part of wire.text.split(' · ')) { // (a row a clause, then a word where a clause is still too long)
+          let line = '';
+          for (const word of part.split(' ')) {
+            const next = line ? line + ' ' + word : word;
+            if (line && smallWidth(next) * unit > room) { lines.push(line); line = word; }
+            else line = next;
+          }
+          lines.push(line);
+        }
+      } else lines.push(compact ? smallText : wire.text);
+      const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        const spans = [{ text: wire.text, color: wire.color ?? THEME.text }];
-        drawSpans({ rect, text }, spans, -W / 2 + safeX + spanWidthOf(spans, unit) / 2, H / 2 - safeY - 2 * unit - occupiedRows * 10 * unit - (occupiedRows ? 3 * unit : 0), unit, { shadow: INK }); // (clear of the corner's line over it: its letters' tops stood against that line's foot, and its plate lay over it, 2026-12-05)
+        lines.forEach((t, i) => {
+          const spans = [{ text: t, color }];
+          drawSpans({ rect, text, small }, spans, -W / 2 + safeX + (compact ? smallSpanWidth(spans, unit) : spanWidthOf(spans, unit)) / 2,
+            H / 2 - top - 2 * unit - i * 10 * unit, unit, { shadow: INK, tiny: compact });
+        });
       });
       hudOverlay('connection', m, W, H);
     }
