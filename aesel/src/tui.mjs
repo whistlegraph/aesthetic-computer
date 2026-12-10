@@ -1298,6 +1298,8 @@ function redraw(immediate = false) {
     // The renderer says where the bar's cursor cell is, and what plain words
     // stand on each transcript row, on the copy it was given.
     state.cursorCell = view.cursorCell || null;
+    state.askHits = view.askHits || [];
+    state.approvalHits = view.approvalHits || [];
     if (view.pageRows) state.pageRows = view.pageRows;
     if (view.letterhead?.length && !closing) {
       const pace = LETTERHEAD_PACE[letterheadMood(view)];
