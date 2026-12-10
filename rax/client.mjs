@@ -201,7 +201,7 @@ function freeSight() {
       deckOut() || dock || replay || fixedCamera() || !snapshot || !canvas.clientWidth) return null;
   return { x: sightX * canvas.clientWidth, y: sightY * canvas.clientHeight };
 }
-function setFreeCursor(on) {
+function setFreeCursor(on, { quiet = false } = {}) {
   if (freeCursor === on) return;
   freeCursor = on;
   sightX = sightY = 0.5; sightDrag = null; sightClick = false; lastSightTap = null;
@@ -212,8 +212,7 @@ function setFreeCursor(on) {
     keyboardMode = false;
     mouseFiring = aimMouse = false;
     releaseInput();
-    escFlash = { color: 0xffe066, at: performance.now() };
-    sfx.escStep(1);
+    if (!quiet) { escFlash = { color: 0xffe066, at: performance.now() }; sfx.escStep(1); } // (a landing is not a step of Escape: no flash, no note)
   } else {
     touch.active = touchBeforeCursor;
     touch.reset();
@@ -239,15 +238,37 @@ function leave() {
     if (locked()) document.exitPointerLock();
     toHost({ type: 'rax:sheet:leave' });
   } else {
+    if (closingAt) return; // (already on the way)
     const origin = location.hostname === 'aesthetic.computer'
       ? location.origin : 'https://aesthetic.computer';
     const to = new URL('/prompt', origin);
     // 📺 On a console the prompt comes up at rax's own grain (screen pixels to a picture's pixel: six on the FF1's television, where AC's own would be three), so pressing START is not a change of density (2026-11-30, @jeffrey). Only there: AC keeps a density it is given, and a browser's own is its owner's.
     const density = consoleMode && canvas.width ? Math.round((canvas.clientWidth * devicePixelRatio) / canvas.width) : 0;
     if (density > 0) to.searchParams.set('density', density);
-    if (secondPlayer) leaveSplit(to.href); else location.assign(to.href); // (🪟 any pad's held START leaves the whole split screen: a second view used to go to the prompt alone, inside its own part of the screen)
+    const go = () => (secondPlayer ? leaveSplit(to.href) : location.assign(to.href)); // (🪟 any pad's held START leaves the whole split screen: a second view used to go to the prompt alone, inside its own part of the screen)
+    // 🎞️ The crossing to aesthetic.computer, which is a new page: another name cannot be put in the address bar without one (2026-12-09, @jeffrey: "basiclaly iw ant these two landing sites, and transitiosn to be relaly smoth"). So it is dressed as the way home under the prompt is: the HUD rests and the eye backs out to the far view the prompt keeps under its paper (orbitStep), on the paper's beat home (lib/rax-sheet.mjs HOME_BEAT, 640 ms), while the picture fades into #202020, the flat colour aesthetic.computer's page paints before anything else (style.css). The prompt comes up out of that same colour, so nothing flashes between the two names.
+    releaseInput();
+    if (locked()) document.exitPointerLock();
+    closingAt = performance.now();
+    sheetShown = false;
+    if (reducedMotion.matches) return go();
+    leaveDip = document.createElement('div');
+    leaveDip.setAttribute('aria-hidden', 'true');
+    Object.assign(leaveDip.style, { position: 'fixed', inset: '0', zIndex: '2147483647', pointerEvents: 'none', background: '#202020', opacity: '0', transition: `opacity ${LEAVE_BEAT}ms ease-in` });
+    document.body.append(leaveDip);
+    const dip = leaveDip;
+    requestAnimationFrame(() => requestAnimationFrame(() => { dip.style.opacity = '1'; }));
+    setTimeout(go, LEAVE_BEAT);
   }
 }
+const LEAVE_BEAT = 640;
+let leaveDip = null;
+// 🔙 Back to this page from the prompt with the page kept whole by the browser: the dip lifts and the world is the world again.
+window.addEventListener('pageshow', (e) => {
+  if (!e.persisted || hosted || !closingAt) return;
+  closingAt = 0; sheetShown = true; orbitMix = 0;
+  leaveDip?.remove(); leaveDip = null;
+});
 // 🌍 rax is one persistent world: you come back where you last stood. This
 // browser remembers the place so the right room is up before the socket is;
 // the server, which keeps where every handle rests, has the last word. A
@@ -6109,7 +6130,7 @@ let orbitMix = hosted ? 1 : 0, orbitAt = performance.now();
 function orbitStep(now) {
   const paper = hosted && sameOriginHost()?.acRaxSheet?.cornerWeight;
   if (Number.isFinite(paper)) return (orbitMix = paper);
-  const want = hosted && (!sheetOpen || closingAt) ? 1 : 0;
+  const want = (hosted && !sheetOpen) || closingAt ? 1 : 0; // (closingAt: under the paper, its way home; standing alone, leave()'s crossing to the prompt)
   const dt = Math.min(0.1, (now - orbitAt) / 1000);
   orbitAt = now;
   const rate = want ? 1 / 0.64 : 1 / 1.4; // back out on the paper's own beat home (lib/rax-sheet.mjs HOME_BEAT)
@@ -8333,7 +8354,16 @@ if (hosted) {
   });
   toHost({ type: 'rax:sheet:hello' });
   toHost({ type: 'rax:sheet:place', path: placePath() });
-} else connect();
+} else {
+  connect();
+  // 🖱️ rax's own page (rax.ac), opened with a mouse, starts in mouse-over mode: the pointer is free, the sight waits in the middle to drag, click or double-click to lock in, and the keys walk at once. So the first Escape goes to the prompt (2026-12-09, @jeffrey: "when you land you dont go into mouse lock mode - ur in mouse over mode first, that way one intiial escape will jump to prompt").
+  // (Not on a console, a TV, a split screen's second view or a touch screen, which have controls of their own; not under a test driver, whose browser tests click to lock.)
+  if (!consoleMode && !ff1Player && !secondPlayer && !navigator.webdriver && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    setFreeCursor(true, { quiet: true });
+    // (In this mode a click does not capture() the mouse, and capture() was what woke the sound: the first press does it.)
+    canvas.addEventListener('pointerdown', () => void sfx.wake(), { once: true, capture: true });
+  }
+}
 const headset = immersive({ frame, release: releaseXRContacts, getYaw: () => yaw, transition(entering) {
   inHeadset = entering;
   if (entering) setFreeCursor(false);

@@ -77,6 +77,18 @@
   <p>Plays on a phone (touch), a laptop (keyboard and mouse), a game controller, or a Meta Quest in VR and mixed reality. Nothing to install.</p>
 </main></noscript>
 <script>
+  // 🧭 The world's own name is rax.ac (2026-12-09, @jeffrey: "urls to be canonical in the url bar", "so refresh maintains state there (manual refreshes i mean)"). Dropped into from the
+  // prompt, the world stays on aesthetic.computer, since moving to another name would mean a new page mid-drop, and the address reads aesthetic.computer/rax/. Loaded again
+  // there, that entry still holds the prompt's mark (lib/rax-sheet.mjs enterHistory) and comes up at rax.ac instead, in the same place: rax.ac keeps where you stood, and signs
+  // in through hi.aesthetic.computer (account.mjs). A page opened at aesthetic.computer/rax/ on purpose (the Quest app, acin, a rig, a typed address) has no mark and stays;
+  // so do AC's own apps, whose sign-in lives on aesthetic.computer.
+  try {
+    if (/^(www\.)?aesthetic\.computer$/.test(location.hostname) && window.top === window && history.state && history.state.acRaxSheet &&
+        !(window.webkit && window.webkit.messageHandlers) && !/Electron|Aesthetic/.test(navigator.userAgent)) {
+      try { localStorage.removeItem('rax:sheet:was-open'); } catch {} // (the prompt never saw the world close: its next drop is a fresh one)
+      location.replace('https://rax.ac' + location.pathname.replace(/^\/(rax|dool)(?=\/|$)/, '') + location.search + location.hash);
+    }
+  } catch {}
   // 🔑 Auth0 can only send a sign-in back to rax.ac/ (its one allowed address).
   // A phone signing in to pair, or a page that asked hi.aesthetic.computer
   // quietly, is sent on to where it was before the world starts loading: a
