@@ -58,11 +58,14 @@ export function stage(wg, performance, { width, height }) {
   const spacing = Math.max(0.5, Math.min(1.5, 3 * unit)); // closer than the thinnest ink, so a line never dots
   const strokes = performance.strokes.map((stroke) => {
     const path = resample(stroke.points.map(([x, y]) => [left + (x - box.x0) * scale, top + (y - box.y0) * scale]), spacing);
-    const span = (stroke.to - stroke.from) * FINISH;
+    const gestures = stroke.gestures?.length ? stroke.gestures : [{ at0: 0, at1: 1, from: stroke.from, to: stroke.to }];
     const dots = path.map(([x, y], k) => {
       const u = path.length > 1 ? k / (path.length - 1) : 1;
-      // The pen covers 1 - (1 - s)² of the mark by s: fast at the attack.
-      return { x, y, u, born: stroke.from + (1 - Math.sqrt(1 - u)) * span };
+      const g = gestures.find((gesture) => u <= gesture.at1) || gestures[gestures.length - 1];
+      const w = Math.min(1, Math.max(0, (u - g.at0) / (g.at1 - g.at0 || 1)));
+      // Each gesture is its own attack (a turn of 30° or more starts one): the
+      // pen covers 1 - (1 - s)² of it by s, fast at the attack.
+      return { x, y, u, born: g.from + (1 - Math.sqrt(1 - w)) * (g.to - g.from) * FINISH };
     });
     return { ...stroke, dots };
   });

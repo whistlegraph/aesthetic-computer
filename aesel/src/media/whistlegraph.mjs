@@ -10,7 +10,7 @@
 import { readFile, writeFile, mkdir, lstat, rename, unlink, stat } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { readWhistlegraph, writeWhistlegraph, checkWhistlegraph, voiceIndex, MIME } from '../../media/whistlegraph/format.mjs';
+import { readWhistlegraph, writeWhistlegraph, checkWhistlegraph, turnsOf, turnStep, voiceIndex, MIME } from '../../media/whistlegraph/format.mjs';
 import { rendererIds, DEFAULT_RENDERER } from '../../media/whistlegraph/render.mjs';
 import { renderFilm, renderPage } from '../../media/whistlegraph/film.mjs';
 
@@ -38,7 +38,7 @@ async function load(root) { await prepare(root); return readWhistlegraph(await r
 function outline(wg, check, render) {
   return {
     manifest: wg.manifest,
-    marks: wg.marks.map((mark, i) => ({ mark: i, name: mark.name, note: mark.note, points: mark.points.length, alts: mark.alts.length })),
+    marks: wg.marks.map((mark, i) => ({ mark: i, name: mark.name, note: mark.note, notes: mark.notes, points: mark.points.length, alts: mark.alts.length, turns: turnsOf(mark.points, turnStep(wg)).map(({ at, degrees, rise }) => ({ at, degrees, rise })) })),
     voices: wg.voices.map((voice) => ({ id: voice.id, lang: voice.lang, singer: voice.singer, audio: voice.audio, start: voice.start, syllables: voice.syllables })),
     files: Object.fromEntries(Object.entries(wg.files).map(([name, file]) => [name, { type: file.type, bytes: Math.floor(file.base64.length * 0.75) }])),
     check: check.notes,
@@ -92,12 +92,12 @@ const voice = { type: 'object', properties: { id: { type: 'string' }, lang: { ty
 const choice = { renderer: { type: 'string', enum: rendererIds() }, voice: { type: 'string', description: 'A voice id or language; the first voice otherwise.' }, take: { type: 'integer', minimum: 0, description: '0 is the drawing as written; any other number draws each mark from among its alternates, the same way every time.' } };
 
 export const actions = [
-  { name: 'set_score', description: 'Write the whole whistlegraph: marks (the drawing: each a path of [x, y] points in any units, with an optional name, MIDI note and alternate paths) and voices (each a singer in one language whose syllables name the mark they draw, or null for a pickup, in seconds from the voice\'s start). Every voice sings every mark. Keep each mark free of turns of 30° or more: a sharp turn is a note change, so split the mark there. Omit files to keep the audio already embedded. Renders film.mp4 and page.png.', inputSchema: { type: 'object', properties: { whistlegraph: { type: 'object', properties: { manifest: { type: 'object' }, marks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, note: { type: 'integer' }, points: path, alts: { type: 'array', items: path } }, required: ['points'] } }, voices: { type: 'array', items: voice } }, required: ['marks', 'voices'] }, ...choice }, required: ['whistlegraph'], additionalProperties: false } },
-  { name: 'set_mark', description: 'Replace one mark\'s path, name, note or alternates by index, or add a mark at the end (index = the number of marks); a new mark must then be sung, so follow with set_voice. Renders again.', inputSchema: { type: 'object', properties: { index: { type: 'integer', minimum: 0 }, name: { type: 'string' }, note: { type: 'integer', minimum: 0, maximum: 127 }, points: path, alts: { type: 'array', items: path } }, required: ['index'], additionalProperties: false } },
+  { name: 'set_score', description: 'Write the whole whistlegraph: marks (the drawing: each a path of [x, y] points in any units, with an optional name, MIDI note or notes, and alternate paths) and voices (each a singer in one language whose syllables name the mark they draw, or null for a pickup, in seconds from the voice\'s start). Every voice sings every mark. The whistlegraph rule: a turn of 30° or more inside a mark starts a new gesture, a shift to the mark\'s next syllable when one mark is sung on several syllables, or a bend in the syllable it is sung on. So draw a turn where the singing moves and a smooth curve where a note holds; notes lists each gesture\'s MIDI note in order (without it a turn steps along the major pentatonic, C D E G A, up when the pen heads up the page, down when it heads down). Omit files to keep the audio already embedded. Renders film.mp4 and page.png.', inputSchema: { type: 'object', properties: { whistlegraph: { type: 'object', properties: { manifest: { type: 'object' }, marks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, note: { type: 'integer' }, notes: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 127 } }, points: path, alts: { type: 'array', items: path } }, required: ['points'] } }, voices: { type: 'array', items: voice } }, required: ['marks', 'voices'] }, ...choice }, required: ['whistlegraph'], additionalProperties: false } },
+  { name: 'set_mark', description: 'Replace one mark\'s path, name, note, notes (one a gesture) or alternates by index, or add a mark at the end (index = the number of marks); a new mark must then be sung, so follow with set_voice. Renders again.', inputSchema: { type: 'object', properties: { index: { type: 'integer', minimum: 0 }, name: { type: 'string' }, note: { type: 'integer', minimum: 0, maximum: 127 }, notes: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 127 } }, points: path, alts: { type: 'array', items: path } }, required: ['index'], additionalProperties: false } },
   { name: 'set_voice', description: 'Add a voice, or replace the voice with the same id: another language or singer for the same drawing, with its own syllable timing. Renders in that voice.', inputSchema: { type: 'object', properties: { voice, renderer: choice.renderer, take: choice.take }, required: ['voice'], additionalProperties: false } },
   { name: 'set_audio', description: 'Give a voice its sound: a local audio file (mp3, m4a, wav, ogg, flac; 8 MB at most) embedded in the whistlegraph, or an https address. start is the second in that audio where the voice\'s clock begins. Renders again with the sound.', inputSchema: { type: 'object', properties: { voice: { type: 'string' }, path: { type: 'string' }, url: { type: 'string' }, start: { type: 'number', minimum: 0 } }, additionalProperties: false } },
   { name: 'render', description: `Render film.mp4 and page.png again with another renderer (${rendererIds().join(', ')}), voice or take. The file does not change.`, inputSchema: { type: 'object', properties: choice, additionalProperties: false } },
-  { name: 'check', description: 'Check the score without changing it: turns of 30° or more inside a mark, and syllables that run into each other. Advice, written to outline.json.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'check', description: 'Check the score without changing it. Turns of 30° or more are gestures, listed per mark in outline.json, not faults. Advice only where drawing and singing disagree: a mark sung on more syllables than its turns can part, notes that do not match the gestures, syllables that run into each other.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
 ];
 
 export async function create({ root, name }) { return save(root, starter(name)); }
@@ -114,7 +114,7 @@ export async function run({ root, action, input = {} }) {
     const i = input.index;
     if (!Number.isInteger(i) || i < 0 || i > wg.marks.length) throw new Error(`index must be 0–${wg.marks.length}.`);
     const mark = { ...(wg.marks[i] || {}) };
-    for (const key of ['name', 'note', 'points', 'alts']) if (input[key] !== undefined) mark[key] = input[key];
+    for (const key of ['name', 'note', 'notes', 'points', 'alts']) if (input[key] !== undefined) mark[key] = input[key];
     if (!mark.points) throw new Error('A new mark needs points.');
     wg.marks[i] = mark;
     return save(root, wg);

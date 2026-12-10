@@ -63,11 +63,14 @@ test("a performance follows its voice, and a take is chosen the same way every t
   assert.deepEqual(perform(wg, { take: 5 }).strokes[0].points, perform(wg, { take: 5 }).strokes[0].points);
 });
 
-test("the checker finds the butterfly's sharp turns and leaves smooth marks alone", async () => {
+test("the checker lists the butterfly's turns as gestures and advises only where drawing and singing disagree", async () => {
   const check = checkWhistlegraph(await imab());
-  assert.ok(check.notes.some((note) => /lower left wing\) turns 7\d°/.test(note)));
-  assert.ok(check.corners.length >= 3 && check.corners.length <= 6);
-  assert.deepEqual(checkWhistlegraph(readWhistlegraph(small())).notes, []);
+  assert.deepEqual(check.notes, [], "the butterfly's four turns are gestures, not faults");
+  const wing = check.gestures.find((g) => g.mark === 0 && g.alt === undefined);
+  assert.ok(wing && wing.turns.length === 1 && wing.turns[0].degrees >= 70);
+  assert.equal(check.gestures.filter((g) => g.alt === undefined).length, 4);
+  // a straight line sung on two syllables has no turn to part them
+  assert.deepEqual(checkWhistlegraph(readWhistlegraph(small())).notes, ["da: marks[0] (line) is sung on 2 syllables but turns 0 times; draw a turn of 30° or more where each new syllable starts."]);
 });
 
 test("every renderer draws the stroke of the syllable being sung, and the page is finished", async () => {
@@ -120,3 +123,34 @@ test("the medium starts a cloud, adds a voice, embeds its sound and renders a fi
   assert.equal(checked.summary, "Nothing to check");
   await assert.rejects(run({ root, action: "set_audio", input: { url: "http://example.com/a.mp3" } }), /https/);
 });
+
+test("a turn of 30° or more is a gesture: a shift between a mark's syllables, or a bend inside one", async () => {
+  const { turnsOf, turnStep } = await import("../media/whistlegraph/format.mjs");
+  const { stage } = await import("../media/whistlegraph/render.mjs");
+  const peak = [[0, 100], [25, 50], [50, 0], [75, 50], [100, 100]], arc = Array.from({ length: 25 }, (_, i) => [200 + 50 * Math.cos((Math.PI * i) / 24), 50 - 50 * Math.sin((Math.PI * i) / 24)]);
+  const base = { format: "ac.whistlegraph", version: 1, manifest: { title: "ear" } };
+  const sung = (syllables) => readWhistlegraph({ ...base, marks: [{ points: peak, note: 64 }, { points: arc, note: 60 }], voices: [{ id: "en", lang: "en", syllables }] });
+  // "kit" up the ear, a turn at its tip, "ty" down: one mark, two syllables
+  const ear = sung([{ text: "kit", mark: 0, from: 0, to: 0.5 }, { text: "ty", mark: 0, from: 0.6, to: 1 }, { text: "home", mark: 1, from: 1.2, to: 2 }]);
+  assert.equal(turnsOf(peak, turnStep(ear)).length, 1);
+  assert.equal(turnsOf(arc, turnStep(ear)).length, 0, "a smooth curve holds its note");
+  const [up, curve] = perform(ear).strokes;
+  assert.deepEqual(up.gestures.map((g) => [g.kind, g.syllable, g.from, g.note]), [["start", 0, 0, 64], ["shift", 1, 0.6, 62]], "the pen heads down after the tip, so ty bends down a step");
+  assert.equal(curve.gestures.length, 1);
+  assert.deepEqual(checkWhistlegraph(ear).notes, []);
+  // the same ear sung on one syllable bends inside it; notes override the default bend
+  const bent = sung([{ text: "here", mark: 0, from: 0, to: 1 }, { text: "home", mark: 1, from: 1.2, to: 2 }]);
+  assert.deepEqual(perform(bent).strokes[0].gestures.map((g) => g.kind), ["start", "bend"]);
+  bent.marks[0].notes = [67, 72];
+  assert.deepEqual(perform(bent).strokes[0].gestures.map((g) => g.note), [67, 72]);
+  // the pen darts again at the turn: the first dot of the second gesture is born at its start
+  const staged = stage(ear, perform(ear), { width: 200, height: 200 });
+  const second = up.gestures[1], dot = staged.strokes[0].dots.find((d) => d.u >= second.at0 + 1e-9);
+  assert.ok(Math.abs(dot.born - second.from) < 0.05);
+  // advice only where drawing and singing disagree
+  bent.marks[0].notes = [67];
+  assert.ok(checkWhistlegraph(bent).notes.some((n) => /2 gestures .* but 1 notes/.test(n)));
+  const smooth = readWhistlegraph({ ...base, marks: [{ points: arc }], voices: [{ id: "en", lang: "en", syllables: [{ text: "come", mark: 0, from: 0, to: 0.5 }, { text: "home", mark: 0, from: 0.6, to: 1 }] }] });
+  assert.ok(checkWhistlegraph(smooth).notes.some((n) => /sung on 2 syllables but turns 0 times/.test(n)));
+});
+

@@ -22,9 +22,19 @@ The file keeps the drawing and the singing apart:
   language re-times the same drawing.
 - `audio` is a key of `files` (embedded, base64) or an https address.
 
+The whistlegraph rule is in the format: a turn of 30° or more inside a mark
+ends one gesture and starts the next. A mark sung on several syllables shifts
+to its next syllable at a turn (the turn nearest where that syllable starts);
+any other turn is a bend inside its syllable. A mark's `notes` give each
+gesture's MIDI note; without them a turn steps along the major pentatonic
+(C D E G A), up when the pen heads up the page and down when it heads down. The pen darts again at every
+gesture, and a smooth curve holds its note. `perform` returns each mark's
+gestures with their syllable, seconds and note, for renderers and singers.
+The checker lists the turns and advises only where the drawing and the
+singing disagree.
+
 Take 0 is the drawing as written; any other take chooses among each mark's
-alternates with a seed, the same way every time. The checker advises on the
-mnemonic rule: a turn of 30° or more inside one mark is a note change.
+alternates with a seed, the same way every time.
 
 In Aesel: `/medium whistlegraph` makes one (`set_score`, `set_mark`,
 `set_voice`, `set_audio`, `render`, `check`); `/play score.whistlegraph` runs

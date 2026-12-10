@@ -8,7 +8,7 @@
 //
 //   { format: "ac.whistlegraph", version: 1,
 //     manifest: { code, title, author, renderer, description },
-//     marks:  [{ name, note, points: [[x, y], …], alts: [[[x, y], …], …] }],
+//     marks:  [{ name, note, notes, points: [[x, y], …], alts: [[[x, y], …], …] }],
 //     voices: [{ id, lang, singer, audio, start,
 //                syllables: [{ text, mark, from, to }, …] }],
 //     files:  { "song.mp3": { type, base64 } } }
@@ -16,6 +16,13 @@
 // marks     The drawing, in no language. Points are in any units; a player
 //           fits the drawing's bounds to its screen. `note` is a MIDI number.
 //           `alts` are other ways to draw the same mark: other takes.
+// turns     The whistlegraph rule: a turn of 30° or more inside a mark ends
+//           one gesture and starts the next. A mark sung on several
+//           syllables shifts to the next syllable at a turn; any other turn
+//           is a bend inside its syllable. `notes` (optional) gives each
+//           gesture's MIDI note in order; without it a turn steps along
+//           the major pentatonic (C D E G A), up when the pen heads up the
+//           page and down when it heads down. A smooth curve holds its note.
 // voices    One singer in one language. Each syllable names the mark it draws
 //           (`mark`, an index) or null for a pickup, where the pen travels and
 //           draws nothing. Seconds count from `start` in the voice's audio.
@@ -33,7 +40,16 @@ export const MIME = "application/vnd.aesthetic.whistlegraph+json";
 export const EXTENSION = "whistlegraph";
 
 export const LIMITS = Object.freeze({ marks: 512, points: 4096, allPoints: 131072, alts: 16, voices: 16, syllables: 1024, seconds: 600, text: 40, files: 8 });
-export const TURN_DEGREES = 30; // the mnemonic rule: a turn this sharp is a note change
+export const TURN_DEGREES = 30; // the whistlegraph rule: a turn this sharp starts a new gesture, a shift or a bend
+export const SCALE = Object.freeze([0, 2, 4, 7, 9]); // where a turn steps when the mark writes no notes: the major pentatonic
+
+/** The note a turn bends to from `note`: the next step of SCALE up (rise 1) or down (rise -1); across (0) holds it. */
+export function bend(note, rise) {
+  if (!rise) return note;
+  let n = note;
+  do n += rise; while (n > 0 && n < 127 && !SCALE.includes(((n % 12) + 12) % 12));
+  return n;
+}
 
 const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 const AUDIO_TYPES = /^audio\/(mpeg|mp4|wav|x-wav|ogg|flac|aac|webm)$/;
@@ -56,6 +72,7 @@ export function whistlegraphProblems(raw) {
     if (mark.points.length > LIMITS.points) problems.push(`${where}: at most ${LIMITS.points} points.`);
     total += mark.points.length;
     if (mark.note !== undefined && !(Number.isInteger(mark.note) && mark.note >= 0 && mark.note <= 127)) problems.push(`${where}: note is a MIDI number, 0–127.`);
+    if (mark.notes !== undefined && !(Array.isArray(mark.notes) && mark.notes.length >= 1 && mark.notes.length <= 64 && mark.notes.every((n) => Number.isInteger(n) && n >= 0 && n <= 127))) problems.push(`${where}: notes is a list of MIDI numbers, one for each gesture.`);
     if (mark.alts !== undefined) {
       if (!Array.isArray(mark.alts) || mark.alts.length > LIMITS.alts) problems.push(`${where}: alts is a list of at most ${LIMITS.alts} other paths.`);
       else mark.alts.forEach((alt, k) => { if (!isPath(alt)) problems.push(`${where}: alts[${k}] must be at least two [x, y] pairs.`); else total += alt.length; });
@@ -169,23 +186,80 @@ function choosePaths(wg, take) {
   return wg.marks.map((mark) => { const options = [mark.points, ...mark.alts]; return options[Math.floor(next() * options.length)]; });
 }
 
+/** How far apart turns are measured: 3% of the drawing's size, so hand jitter does not count. */
+export function turnStep(wg) { const box = bounds(wg); return 0.03 * Math.hypot(box.w, box.h); }
+
+/**
+ * Where a path turns by TURN_DEGREES or more, as fractions of its length.
+ * Readings of one corner on neighbouring steps count once. `rise` is where
+ * the pen heads next: 1 up the page, -1 down, 0 across.
+ */
+export function turnsOf(points, step) {
+  const path = resample(points, step), turns = [];
+  for (let k = 1; k + 1 < path.length; k++) {
+    const a = Math.atan2(path[k][1] - path[k - 1][1], path[k][0] - path[k - 1][0]);
+    const b = Math.atan2(path[k + 1][1] - path[k][1], path[k + 1][0] - path[k][0]);
+    const degrees = Math.abs(((b - a + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * (180 / Math.PI);
+    if (degrees < TURN_DEGREES) continue;
+    const ahead = path[Math.min(path.length - 1, k + 2)], dx = ahead[0] - path[k][0], dy = ahead[1] - path[k][1];
+    const rise = Math.abs(dy) < 0.35 * Math.hypot(dx, dy) ? 0 : dy < 0 ? 1 : -1;
+    const turn = { at: k / (path.length - 1), degrees: Math.round(degrees), rise, k };
+    const last = turns[turns.length - 1];
+    if (last && k - last.k <= 2) { if (turn.degrees > last.degrees) turns[turns.length - 1] = turn; }
+    else turns.push(turn);
+  }
+  return turns.map(({ k, ...turn }) => ({ ...turn, at: +turn.at.toFixed(3) }));
+}
+
+/**
+ * A mark's gestures as one voice sings it: the path cut at its turns, each
+ * piece with its syllable, seconds and note. The mark's syllables take the
+ * turns nearest where each one starts as their shifts; other turns are bends,
+ * and a syllable's time is shared among its gestures by length.
+ */
+function gesturesOf(mark, points, sung, step) {
+  const turns = turnsOf(points, step), from = sung[0].from, to = sung[sung.length - 1].to, whole = to - from || 1;
+  const shifts = new Set();
+  let after = -1;
+  for (let j = 1; j < sung.length; j++) {
+    const want = (sung[j].from - from) / whole;
+    let best = -1;
+    for (let t = after + 1; t < turns.length - (sung.length - 1 - j); t++) if (best < 0 || Math.abs(turns[t].at - want) < Math.abs(turns[best].at - want)) best = t;
+    if (best < 0) break;
+    shifts.add(best); after = best;
+  }
+  const cuts = [0, ...turns.map((t) => t.at), 1];
+  const pieces = cuts.slice(1).map((at1, g) => ({ at0: cuts[g], at1, turn: g ? turns[g - 1] : null, kind: g === 0 ? "start" : shifts.has(g - 1) ? "shift" : "bend" }));
+  let s = 0;
+  for (const piece of pieces) { if (piece.kind === "shift") s++; piece.s = s; }
+  const last = pieces[pieces.length - 1].s;
+  let note = mark.notes?.[0] ?? mark.note;
+  return pieces.map((piece, g) => {
+    const own = pieces.filter((p) => p.s === piece.s), length = own.reduce((sum, p) => sum + (p.at1 - p.at0), 0) || 1;
+    const a = sung[piece.s].from, b = piece.s === last ? to : sung[piece.s].to, before = own.slice(0, own.indexOf(piece)).reduce((sum, p) => sum + (p.at1 - p.at0), 0);
+    if (g) note = mark.notes?.[g] ?? (note === undefined ? undefined : bend(note, piece.turn.rise));
+    return { kind: piece.kind, at0: piece.at0, at1: piece.at1, syllable: sung[piece.s].index, from: +(a + ((b - a) * before) / length).toFixed(3), to: +(a + ((b - a) * (before + piece.at1 - piece.at0)) / length).toFixed(3), note, ...(piece.turn ? { degrees: piece.turn.degrees, rise: piece.turn.rise } : {}) };
+  });
+}
+
 /**
  * What a player draws: each mark with the seconds it is drawn in, in the
- * order it is sung, plus the syllables to show. Marks sung across several
- * syllables run from the first one's start to the last one's end.
+ * order it is sung, its gestures, and the syllables to show. Marks sung
+ * across several syllables run from the first one's start to the last one's end.
  */
 export function perform(wg, { voice = 0, take = 0 } = {}) {
   const v = voiceIndex(wg, voice), sung = wg.voices[v];
-  const paths = choosePaths(wg, take | 0);
-  const spans = new Map();
-  for (const syllable of sung.syllables) {
-    if (syllable.mark === null) continue;
-    const span = spans.get(syllable.mark);
-    if (span) { span.from = Math.min(span.from, syllable.from); span.to = Math.max(span.to, syllable.to); }
-    else spans.set(syllable.mark, { from: syllable.from, to: syllable.to });
-  }
-  const strokes = [...spans].map(([mark, span]) => ({ mark, name: wg.marks[mark].name, note: wg.marks[mark].note, ...span, points: paths[mark] }))
-    .sort((a, b) => a.from - b.from);
+  const paths = choosePaths(wg, take | 0), step = turnStep(wg);
+  const byMark = new Map();
+  sung.syllables.forEach((syllable, index) => {
+    if (syllable.mark === null) return;
+    byMark.set(syllable.mark, [...(byMark.get(syllable.mark) || []), { ...syllable, index }]);
+  });
+  const strokes = [...byMark].map(([mark, list]) => {
+    list.sort((a, b) => a.from - b.from);
+    const from = list[0].from, to = Math.max(...list.map((s) => s.to));
+    return { mark, name: wg.marks[mark].name, note: wg.marks[mark].notes?.[0] ?? wg.marks[mark].note, from, to, points: paths[mark], gestures: gesturesOf(wg.marks[mark], paths[mark], list, step) };
+  }).sort((a, b) => a.from - b.from);
   const end = Math.max(...sung.syllables.map((s) => s.to));
   return { voice: v, id: sung.id, lang: sung.lang, take: take | 0, strokes, syllables: sung.syllables, seconds: end };
 }
@@ -216,38 +290,33 @@ export function resample(points, step) {
 }
 
 /**
- * What a person would fix: turns of 30° or more inside one mark (each is a
- * note change the mark does not sing; measured at steps of 3% of the
- * drawing's size so hand jitter does not count), and syllables that run into
- * each other. Advice, not errors: the real 2019 butterfly has four.
+ * What a person would look at. Turns of 30° or more are the drawing's
+ * gestures, listed, not faults. Advice only where the drawing and the singing
+ * disagree: a mark sung on more syllables than its turns can part, a notes
+ * list that does not match the gestures, and syllables that run into each other.
  */
 export function checkWhistlegraph(wg) {
-  const box = bounds(wg), step = 0.03 * Math.hypot(box.w, box.h);
-  const corners = [];
+  const step = turnStep(wg), notes = [], gestures = [];
+  const named = (i) => `marks[${i}]${wg.marks[i].name ? ` (${wg.marks[i].name})` : ""}`;
   wg.marks.forEach((mark, i) => {
     [mark.points, ...mark.alts].forEach((points, alt) => {
-      const path = resample(points, step);
-      for (let k = 1; k + 1 < path.length; k++) {
-        const a = Math.atan2(path[k][1] - path[k - 1][1], path[k][0] - path[k - 1][0]);
-        const b = Math.atan2(path[k + 1][1] - path[k][1], path[k + 1][0] - path[k][0]);
-        const turn = Math.abs(((b - a + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * (180 / Math.PI);
-        if (turn >= TURN_DEGREES) corners.push({ mark: i, alt, at: +(k / (path.length - 1)).toFixed(2), degrees: Math.round(turn) });
-      }
+      const turns = turnsOf(points, step);
+      if (turns.length) gestures.push({ mark: i, ...(alt ? { alt: alt - 1 } : {}), turns: turns.map(({ at, degrees }) => ({ at, degrees })) });
+      if (!alt && mark.notes && mark.notes.length !== turns.length + 1) notes.push(`${named(i)} has ${turns.length + 1} gesture${turns.length ? "s" : ""} (a turn of ${TURN_DEGREES}° or more starts one) but ${mark.notes.length} notes.`);
     });
   });
-  const notes = [];
-  const byMark = new Map();
-  for (const corner of corners) byMark.set(`${corner.mark}:${corner.alt}`, [...(byMark.get(`${corner.mark}:${corner.alt}`) || []), corner]);
-  for (const list of byMark.values()) {
-    const { mark: i, alt } = list[0], name = wg.marks[i].name;
-    notes.push(`marks[${i}]${name ? ` (${name})` : ""}${alt ? ` alt ${alt - 1}` : ""} turns ${list.map((c) => `${c.degrees}°`).join(", ")}: a turn of ${TURN_DEGREES}° or more is a note change. Split the mark there or soften the turn.`);
-  }
   wg.voices.forEach((voice) => {
+    const count = new Map();
+    for (const syllable of voice.syllables) if (syllable.mark !== null) count.set(syllable.mark, (count.get(syllable.mark) || 0) + 1);
+    for (const [i, n] of count) {
+      const turns = turnsOf(wg.marks[i].points, step).length;
+      if (n > 1 && turns < n - 1) notes.push(`${voice.id}: ${named(i)} is sung on ${n} syllables but turns ${turns} time${turns === 1 ? "" : "s"}; draw a turn of ${TURN_DEGREES}° or more where each new syllable starts.`);
+    }
     voice.syllables.forEach((syllable, s) => {
       const next = voice.syllables[s + 1];
       if (next && next.from < syllable.from) notes.push(`${voice.id}: "${next.text}" starts before "${syllable.text}".`);
       else if (next && next.from < syllable.to - 0.02) notes.push(`${voice.id}: "${syllable.text}" runs ${(syllable.to - next.from).toFixed(2)} s into "${next.text}".`);
     });
   });
-  return { notes, corners, marks: wg.marks.length, voices: wg.voices.map((voice) => `${voice.id} (${voice.lang})`), seconds: Math.max(...wg.voices.flatMap((voice) => voice.syllables.map((s) => s.to))) };
+  return { notes, gestures, marks: wg.marks.length, voices: wg.voices.map((voice) => `${voice.id} (${voice.lang})`), seconds: Math.max(...wg.voices.flatMap((voice) => voice.syllables.map((s) => s.to))) };
 }
