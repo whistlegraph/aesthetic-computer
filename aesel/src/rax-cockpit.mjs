@@ -4,11 +4,7 @@
 // of mechwarrior style kid-cli"; "like clauding into rax"). A screen of its
 // own: Aesel dials the rax lane (rax-link.mjs), your open rax tab asks you to
 // let it fly (⏎ there), and from then on this screen is the cockpit.
-//   - a few words run at once, no model: go trampoline · look north · say hi ·
-//     jump · use · drop · stop · scan · forward 2 · turn left
-//   - with the line empty, the arrow keys are the stick
-//   - anything else goes to the pilot (rax-pilot.mjs): hosted inference with
-//     the drone's calls as tools, paid in braincells
+// Every in-world request goes to the hosted pilot, which chooses the drone calls.
 // Esc with an empty line (or bye) leaves; the tab is let go.
 
 import { hostname } from "node:os";
@@ -19,23 +15,18 @@ import { RaxLink } from "./rax-link.mjs";
 import { pilotTurn } from "./rax-pilot.mjs";
 
 export const RAX_PAGE = "https://rax.ac";
-const COMPASS = { n: 0, north: 0, ne: 45, northeast: 45, e: 90, east: 90, se: 135, southeast: 135, s: 180, south: 180, sw: -135, southwest: -135, w: -90, west: -90, nw: -45, northwest: -45 };
 const POINTS = [["N", 0], ["NE", 45], ["E", 90], ["SE", 135], ["S", 180], ["SW", 225], ["W", 270], ["NW", 315]];
 const norm = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
 const heading = (yaw) => POINTS[((Math.round((((yaw % 360) + 360) % 360) / 45) % 8) + 8) % 8][0];
 
 export const HELP = [
-  "go <thing>      walk to it (a name from contacts, or north/south/east/west side)",
-  "look <thing>    face it; look north · look left · look back",
-  "say <words>     speak in the room;  \"words  works too",
-  "forward [s]     hold the stick forward (back · strafe left · strafe right)",
-  "turn left|right a quarter turn;  jump · use · drop · stop · scan",
-  "anything else   goes to the pilot, who flies it for you (braincells)",
-  "↑ ↓ ← →         with the line empty: stick and turn;  esc or bye: leave",
+  "Tell the pilot what you want to do. Each request uses braincells.",
+  "Try: find me something to ride.",
+  "open · redial · esc to leave",
 ];
 
 // What a typed line means: a call to make now, a word to the pilot, or the cockpit's own.
-export function parseCommand(line, you = null) {
+export function parseCommand(line) {
   const text = String(line || "").trim();
   const lower = text.toLowerCase().replace(/\s+/g, " ");
   if (!lower) return null;
@@ -43,34 +34,6 @@ export function parseCommand(line, you = null) {
   if (["bye", "exit", "quit", "q", "leave"].includes(lower)) return { kind: "exit" };
   if (["redial", "again", "reconnect"].includes(lower)) return { kind: "redial" };
   if (["open", "open rax"].includes(lower)) return { kind: "open" };
-  if (["scan", "where", "where am i", "look around", "state", "contacts"].includes(lower)) return { kind: "call", verb: "describe", args: [], words: "scan" };
-  const call = (verb, args = [], words = lower) => ({ kind: "call", verb, args, words });
-  if (["jump", "j", "hop"].includes(lower)) return call("jump");
-  if (["use", "u", "e", "press"].includes(lower)) return call("use");
-  if (["drop", "let go"].includes(lower)) return call("drop");
-  if (["stop", "halt", "x", "wait"].includes(lower)) return call("stop");
-  let m;
-  if ((m = /^(?:say|tell|shout)\s+(.+)$/i.exec(text)) || (m = /^["“'](.+?)["”']?$/.exec(text))) return call("say", [m[1].trim().slice(0, 200)], `say "${m[1].trim().slice(0, 40)}"`);
-  if ((m = /^(?:go|walk|fly|run|head)(?:\s+to)?(?:\s+the)?\s+(.+)$/.exec(lower))) {
-    const target = m[1].replace(/\s+side$/, "");
-    return call("walkTo", [COMPASS[target] !== undefined && target.length > 1 ? target.replace(/^(north|south|east|west).*/, "$1") : target, { within: 1.5, seconds: 30 }], `go ${target}`);
-  }
-  const relative = (by) => (Number.isFinite(you?.yaw) ? call("look", [{ yaw: norm(you.yaw + by) }]) : null);
-  if ((m = /^(?:turn|look)\s+(left|right|back|around)(?:\s+(\d+))?$/.exec(lower))) {
-    const by = m[1] === "left" ? -(Number(m[2]) || 90) : m[1] === "right" ? Number(m[2]) || 90 : 180;
-    return relative(by) || { kind: "pilot", ask: text };
-  }
-  if ((m = /^look(?:\s+at)?(?:\s+the)?\s+(.+)$/.exec(lower))) {
-    const where = m[1];
-    if (COMPASS[where] !== undefined) return call("look", [{ yaw: COMPASS[where] }]);
-    return call("look", [where]);
-  }
-  if ((m = /^(forward|fwd|ahead|f|back|backward|backwards|reverse|strafe left|strafe right|sidestep left|sidestep right)(?:\s+(\d+(?:\.\d+)?)s?)?$/.exec(lower))) {
-    const way = m[1], seconds = Math.min(20, Number(m[2]) || 1);
-    const fwd = /^(forward|fwd|ahead|f)$/.test(way) ? 1 : /^(back|backward|backwards|reverse)$/.test(way) ? -1 : 0;
-    const right = /left$/.test(way) ? -1 : /right$/.test(way) ? 1 : 0;
-    return call("move", [{ fwd, right, seconds }]);
-  }
   return { kind: "pilot", ask: text };
 }
 
@@ -152,7 +115,7 @@ export function cockpitRows(view, columns, rows, color = true) {
   const room = H - out.length - 5; // (rules, the line, the bottom)
   const contacts = (view.nearby || []).slice(0, Math.max(1, Math.min(8, Math.floor(room / 2))));
   out.push(rule("CONTACTS", view.room || ""));
-  if (!contacts.length) out.push(line([["  nothing near, or no readout yet — try scan", TONE.dim]]));
+  if (!contacts.length) out.push(line([["  no contacts in view", TONE.dim]]));
   for (const t of contacts) {
     const [mark, mt] = KIND[t.kind] || ["·", "dim"];
     const name = String(t.name || "?").slice(0, Math.max(8, inner - 40));
@@ -168,7 +131,7 @@ export function cockpitRows(view, columns, rows, color = true) {
   }
   out.push(rule());
   out.push(line([[" ▸ ", TONE.pink], [view.input || "", TONE.ink], ["█", TONE.pink]]));
-  const hint = [..." go · look · say · jump · use · stop · scan · ↑↓←→ · help · esc "].slice(0, Math.max(0, inner - 2)).join("");
+  const hint = [..." Ask the pilot · braincells per request · esc to leave "].slice(0, Math.max(0, inner - 2)).join("");
   out.push(frame("╰─") + tint(hint, TONE.dim) + frame("─".repeat(Math.max(0, inner - 1 - width(hint))) + "╯"));
   return out.slice(0, H);
 }
@@ -204,7 +167,7 @@ export async function runCockpit({ session = new ACSession(), stdin = process.st
       Object.assign(view, { status, reason: l.reason, handle: l.handle || view.handle });
       if (status === "waiting") say(`no rax tab open as @${l.handle || view.handle}: open ${RAX_PAGE} (or type open)`, "gold");
       if (status === "asking") say("your rax tab is asking — press ⏎ in rax to let aesel fly", "gold");
-      if (status === "flying") { say(`✓ flying @${l.handle}'s drone. try: scan · go <thing> · say hi · or just ask`, "green"); void readout(); }
+      if (status === "flying") { say(`✓ flying @${l.handle}'s drone. try asking: find me something to ride`, "green"); void readout(); }
       if (status === "ended") say(`line closed: ${l.reason}`, "red");
       draw();
     });
@@ -219,15 +182,6 @@ export async function runCockpit({ session = new ACSession(), stdin = process.st
     if (command.kind === "open") {
       const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
       try { spawn(opener, [RAX_PAGE], { stdio: "ignore", detached: true }).unref(); say(`opening ${RAX_PAGE}`, "dim"); } catch { say(`open ${RAX_PAGE} yourself`, "red"); }
-      return;
-    }
-    if (command.kind === "call") {
-      say(`▸ ${command.words}`, "pink");
-      const result = await link.call(command.verb, ...command.args);
-      if (command.verb === "describe" && typeof result === "string") say(result, "ink");
-      else if (result?.ok === false) say(`✕ ${command.words}: ${result.error}${Array.isArray(result.nearby) && result.nearby.length ? ` — try: ${result.nearby.slice(0, 4).join(", ")}` : ""}`, "red");
-      else say(`✓ ${command.words}${command.verb === "walkTo" ? ", there" : ""}${Number.isFinite(result?.distance) ? ` (${result.distance} m)` : ""}`, "green");
-      void readout();
       return;
     }
     if (command.kind === "pilot") {
@@ -257,8 +211,6 @@ export async function runCockpit({ session = new ACSession(), stdin = process.st
     }
   }
 
-  // Keys: a line editor, with the arrows as the stick while the line is empty.
-  const STICK = { "\x1b[A": { verb: "move", args: [{ fwd: 1, right: 0, seconds: 0.6 }] }, "\x1b[B": { verb: "move", args: [{ fwd: -1, right: 0, seconds: 0.6 }] } };
   // A read can hold several keys (typing fast, a paste, a script): one at a time.
   function keys(data) {
     for (const token of String(data).match(/\x1b\[[0-9;?<>]*[A-Za-z~]|\x1bO[A-Za-z]|\x1b|[\s\S]/gu) || []) key(token);
@@ -267,19 +219,11 @@ export async function runCockpit({ session = new ACSession(), stdin = process.st
     if (closing) return;
     if (s === "\x03") return leave();
     if (s === "\x1b") { if (view.input) { view.input = ""; return draw(); } return leave(); }
-    if (!view.input && link?.status === "flying") {
-      if (STICK[s]) return void link.call(STICK[s].verb, ...STICK[s].args).then(readout);
-      if ((s === "\x1b[D" || s === "\x1b[C") && Number.isFinite(view.you?.yaw)) {
-        view.you.yaw = norm(view.you.yaw + (s === "\x1b[D" ? -30 : 30));
-        draw();
-        return void link.call("look", { yaw: view.you.yaw });
-      }
-    }
     if (s === "\r" || s === "\n") {
       const line = view.input;
       view.input = "";
       draw();
-      return void run(parseCommand(line, view.you));
+      return void run(parseCommand(line));
     }
     if (s === "\x7f" || s === "\b") { view.input = [...view.input].slice(0, -1).join(""); return draw(); }
     if (s.startsWith("\x1b") || s < " ") return; // (other keys)

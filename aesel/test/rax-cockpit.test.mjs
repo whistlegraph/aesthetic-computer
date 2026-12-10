@@ -3,21 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseCommand, compassTape, cockpitRows } from "../src/rax-cockpit.mjs";
 
-test("a few words are calls made at once; anything else goes to the pilot", () => {
-  assert.deepEqual(parseCommand("go to the trampoline"), { kind: "call", verb: "walkTo", args: ["trampoline", { within: 1.5, seconds: 30 }], words: "go trampoline" });
-  assert.deepEqual(parseCommand("walk north side").args[0], "north");
-  assert.deepEqual(parseCommand("look north"), { kind: "call", verb: "look", args: [{ yaw: 0 }], words: "look north" });
-  assert.deepEqual(parseCommand("look at the bike").args, ["bike"]);
-  assert.deepEqual(parseCommand("say hello there").args, ["hello there"]);
-  assert.deepEqual(parseCommand('"gg').args, ["gg"]);
-  assert.equal(parseCommand("jump").verb, "jump");
-  assert.equal(parseCommand("scan").verb, "describe");
-  assert.deepEqual(parseCommand("forward 3").args, [{ fwd: 1, right: 0, seconds: 3 }]);
-  assert.deepEqual(parseCommand("strafe left").args, [{ fwd: 0, right: -1, seconds: 1 }]);
-  assert.deepEqual(parseCommand("turn left", { yaw: 10 }).args, [{ yaw: -80 }]);
-  assert.deepEqual(parseCommand("look back", { yaw: 90 }).args, [{ yaw: -90 }]);
-  assert.equal(parseCommand("turn left").kind, "pilot", "no heading yet: the pilot works it out");
-  assert.deepEqual(parseCommand("find someone to talk to and wave"), { kind: "pilot", ask: "find someone to talk to and wave" });
+test("all in-world requests go to inference with the original words", () => {
+  for (const ask of ["go to the trampoline", "turn left", "jump", "say Hello!", "scan", "find me something to ride"]) {
+    assert.deepEqual(parseCommand(ask), { kind: "pilot", ask });
+  }
   assert.equal(parseCommand("bye").kind, "exit");
   assert.equal(parseCommand("help").kind, "help");
   assert.equal(parseCommand("   "), null);

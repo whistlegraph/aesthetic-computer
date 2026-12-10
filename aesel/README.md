@@ -302,11 +302,10 @@ service keeps 200 revisions per account. The example is
 cockpit: a screen for flying your own drone in rax. Aesel dials the rax
 server's agent lane with your AC sign-in. The rax tab you have open as the
 same @handle asks whether to let Aesel fly; Enter there says yes, and Escape
-takes the stick back at any time. Short words run at once (`go trampoline`,
-`look north`, `say hi`, `forward 2`, `jump`, `scan`), and the arrow keys are
-the stick while the line is empty. Anything else goes to the pilot, a hosted
-model that flies the drone with the page's own calls and is paid in
-braincells. `bye` or Escape returns to Aesel as you left it. The cockpit runs
+returns control to the app. Tell the pilot what you want, for example “find me
+something to ride.” Each request uses hosted inference paid in braincells.
+The pilot reads the live room, chooses actions, and reports the result.
+Press Escape in the cockpit to return to Aesel. The cockpit runs
 on its own as `node src/rax-cockpit.mjs`.
 
 never more than one at a time, and never twice for the same bytes — and it
