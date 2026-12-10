@@ -108,7 +108,7 @@ export function startRax({ port = Number(process.env.RAX_PORT || 8786), entry = 
     port,
     ready,
     handle,
-    attach: (server) => detach.push(attachSocketRoute(server, ['/rax', '/dool'].flatMap((p) => [`${p}/play`, `${p}/builder`]), upgrade, { allowQuery: true })),
+    attach: (server) => detach.push(attachSocketRoute(server, ['/rax', '/dool'].flatMap((p) => [`${p}/play`, `${p}/builder`, `${p}/agent`]), upgrade, { allowQuery: true })),
     // A lith handing over to its successor stops looking after rax (the
     // successor takes it up) but keeps passing requests on until it retires;
     // a handoff that fails looks after it again.

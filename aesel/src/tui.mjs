@@ -1121,6 +1121,7 @@ let closing = false;
 // here rather than beside the splash itself because redraw() reads it, and
 // redraw() can be called before that block is reached.
 let splashing = false;
+let cockpitOpen = false; // (the RAX cockpit has the terminal: see openCockpit)
 let splashTimer = null;
 let streamedMessageId = null;
 // Assistant entries opened during the running turn. The transcript records a
@@ -1245,7 +1246,7 @@ function redraw(immediate = false) {
     const provider = JSON.stringify({status:state.status,mode:state.mode,activity:publicActivity(state),notice:state.entries.findLast(e=>e.kind==='notice')?.text||'',feedPending:!!state.feedPending,notebookBindings:bindingSnapshot,backend:backend.id,model:state.model||model,effort,busy:state.busy,selectedModel:model,models:pickerModels({backend:backend.id,model,catalog:catalogFor(backend.id)||[]}),versions:desktopHistory});
     if (provider !== lastProvider) { lastProvider = provider; process.stdout.write(`\x1b]777;easel-provider:${provider}\x07`); }
   }
-  if (closing || drawing || splashing) return;
+  if (closing || drawing || splashing || cockpitOpen) return;
   // Stream bursts coalesce at 60 Hz; editing the prompt paints immediately.
   const remaining = immediate ? 0 : 16 - (Date.now() - lastDrawAt);
   if (remaining > 0) {
@@ -1269,6 +1270,7 @@ function redraw(immediate = false) {
     state.modelLabel = modelLabel(backend.id, state.model || model);
     state.canPrinter = !process.env.AESEL_DESKTOP && !state.busy && !state.approval && !state.question &&
       !state.about && !state.settings && Boolean(printerOutput(currentPrinterSource()));
+    state.canRax = !process.env.AESEL_DESKTOP && Boolean(process.stdin.isTTY) && !state.busy && !state.approval && !state.question && !state.about && !state.settings;
     retitle();
     if (process.env.AESEL_DESKTOP) {
       const prompt=JSON.stringify({text:state.input,cursor:state.cursor,status:state.status,activity:publicActivity(state),feedback:state.busy?requestFeedback(state):state.queued.length?'Gathering your messages':'',hidden:!!(state.approval||state.settings||state.about)});
@@ -2736,6 +2738,37 @@ function currentPrinterSource() {
   return preview?.path ? path.join(currentArtifact.root, preview.path) : "";
 }
 
+// The RAX cockpit (rax-cockpit.mjs, 2026-12-09): fly your own drone in rax
+// from a screen of its own. Aesel steps aside while it runs in this terminal
+// (no keys, no frames, no mouse), and comes back as it was.
+async function openCockpit() {
+  if (cockpitOpen) return;
+  if (process.env.AESEL_DESKTOP || !process.stdin.isTTY) { addEntry("notice", "The RAX cockpit is a terminal screen: run /fly in Aesel in a terminal"); return redraw(); }
+  if (state.busy) return flash("the RAX cockpit opens once this turn is done");
+  cockpitOpen = true;
+  clearTimeout(redrawTimer); redrawTimer = null;
+  process.stdin.off("data", handleKeys);
+  process.stdin.pause();
+  // (Raw mode stays on: the cockpit takes the terminal as it is, so Ctrl-C
+  // never signals both of us, and leaves it that way.)
+  process.stdout.write(MOUSE_OFF + "\x1b[?2004l");
+  try {
+    const child = spawn(process.execPath, [path.join(aeselRoot, "src/rax-cockpit.mjs")], { stdio: "inherit", env: process.env });
+    const code = await new Promise((resolve) => { child.on("exit", resolve); child.on("error", () => resolve(1)); });
+    if (code) addEntry("error", `The RAX cockpit stopped (exit ${code})`);
+  } finally {
+    cockpitOpen = false;
+    state.hover = "";
+    process.stdin.setRawMode(true);
+    process.stdin.on("data", handleKeys);
+    process.stdin.resume();
+    process.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?2004h" + (mouseEnabled ? MOUSE_ON : ""));
+    frameDiff.reset();
+    lastLayout = ""; lastProvider = ""; lastConversation = ""; lastPrompt = "";
+    redraw(true);
+  }
+}
+
 function commandPrinter(argumentText = "") {
   const source = currentPrinterSource();
   if (!printerOutput(source)) { addEntry("notice", "Choose a piece or supported media file to make a printer from."); return redraw(); }
@@ -3264,6 +3297,7 @@ async function submitInput(submittedText, submittedMessages = null) {
       } catch (error) { addEntry("error", error.message); }
       return redraw();
     }
+    if (command === "/fly") return openCockpit();
     if (command === "/home") return requestDesktop("home");
     if ((command === "/restart" || command === "/reify") && ["watch", "watch off"].includes(rest.trim())) {
       setReifyWatch(rest.trim() === "watch" && !reifyWatching());
@@ -3323,8 +3357,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /mouse [on|off] · /layout · /inbox · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /agents · /mode · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /mouse [on|off] · /layout · /inbox · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /agents · /mode · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
@@ -4025,6 +4059,7 @@ function decodeKeys(buffer) {
         if (mouse.click && action === "profile") openProfile();
         if (mouse.click && action === "printer" && state.canPrinter) commandPrinter();
         if (mouse.click && action === "aesel") openAeselHome();
+        if (mouse.click && action === "rax" && state.canRax) { void openCockpit(); return; }
         if (mouse.click && action === "asterisk") openAsterisk();
         if (mouse.click && action === "workspace") openWorkspace();
         if (mouse.click && action === "update") { void submitInput("/update"); return; }

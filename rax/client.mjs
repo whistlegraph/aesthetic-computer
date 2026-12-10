@@ -71,6 +71,7 @@ import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, 
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam, peerWarpPose, PeerWarpHint, FLOOR } from './freecam.mjs';
 import { createAgentSurface } from './agent.mjs';
+import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
@@ -2582,6 +2583,8 @@ const agentSurface = createAgentSurface({
     body: () => (seat < 0 && selfMember?.canTakeBody ? (takeBody(), true) : false),
   },
 });
+// 🛸 An agent holding this person's token (Aesel's RAX cockpit) asks the room to fly this drone; ⏎ lets it (agent-flight.mjs).
+const agentFlight = createAgentFlight({ api: agentSurface.api, send });
 function placePath() {
   const g = scheme();
   if (g?.at(room)) return room.startsWith(`${g.name}-`) ? `/${g.name}~${room.slice(g.name.length + 1)}` : `/${g.name}`;
@@ -2990,6 +2993,7 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     const messageAt = performance.now();
     const data = JSON.parse(e.data);
+    if (agentFlight.hear(data)) return;
     if (data.type === 'movement-offer') { void lane.offer(data.sdp); return; }
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
       movementEpoch = data.movementEpoch || 0;
@@ -3634,6 +3638,7 @@ function connect(adopt = null) {
   socket.onclose = (e) => {
     lane.close();
     if (socket !== ws) return;
+    agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
     restartAt = 0;
     if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; return; } // (🚪 sent away by the keeper: no coming back on its own)
@@ -4683,6 +4688,8 @@ document.addEventListener('keydown', (e) => {
   // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
   if (e.key === '?' && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) cribOpen = !cribOpen; return; }
   if (cribOpen && e.code === 'Escape' && !typing()) { e.preventDefault(); cribOpen = false; return; }
+  // 🛸 An agent asking to fly: ⏎ lets it, esc says no; flying, esc takes the stick back (agent-flight.mjs).
+  if (!e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && agentFlight.key(e.code)) { e.preventDefault(); return; }
   if (trainingAvailable() && (trainingMenu.open || e.code==='KeyT') && !e.metaKey && !e.ctrlKey && !e.altKey) {
     const action=trainingMenu.open?({Escape:'close',KeyT:'close',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'choose',NumpadEnter:'choose'}[e.code]):'open';
     if (action && (!e.repeat || ['up','down'].includes(action))) trainingInput(action);
@@ -8030,7 +8037,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { colour: selfMember?.handle ? ownPadColour : undefined, battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
-    agents: agentLink.agents, roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
+    agents: agentLink.agents + (agentFlight.flying() ? 1 : 0), agentPlate: agentFlight.plate(), roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,

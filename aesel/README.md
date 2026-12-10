@@ -296,6 +296,19 @@ service keeps 200 revisions per account. The example is
 `media/oskie/bell-garden.oskie.mjs`; play it at
 `aesthetic.computer/oskie~bell-garden`.
 
+## The RAX cockpit
+
+`/fly`, or the pink RAX on the status line, gives the terminal to the RAX
+cockpit: a screen for flying your own drone in rax. Aesel dials the rax
+server's agent lane with your AC sign-in. The rax tab you have open as the
+same @handle asks whether to let Aesel fly; Enter there says yes, and Escape
+takes the stick back at any time. Short words run at once (`go trampoline`,
+`look north`, `say hi`, `forward 2`, `jump`, `scan`), and the arrow keys are
+the stick while the line is empty. Anything else goes to the pilot, a hosted
+model that flies the drone with the page's own calls and is paid in
+braincells. `bye` or Escape returns to Aesel as you left it. The cockpit runs
+on its own as `node src/rax-cockpit.mjs`.
+
 never more than one at a time, and never twice for the same bytes — and it
 flushes the pending save on exit. Disable it with `--no-autopublish`, `/autopublish off`, or
 `AESEL_AUTOPUBLISH=0`. Native notebooks save their own per-thread publication

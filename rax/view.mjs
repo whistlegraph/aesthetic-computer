@@ -3848,7 +3848,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
+    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentPlate = null, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -8602,6 +8602,33 @@ export async function createView(canvas, onSubmit, onRainHits) {
         drawSpans(pen, title, cx, top - 6 * unit, unit, { shadow: INK });
         drawSpans(pen, under, cx, top - 17 * unit, unit, { shadow: INK, tiny: true });
       }), W, H, false, see);
+    }
+    // 🛸 An agent with this person's token asking to fly the drone, or flying it (agent-flight.mjs): a plate over the middle with the keys that answer, and while it flies, each call for a moment.
+    if (agentPlate && !bare && !xr && !radial && !(seatNotice && seatNotice.out < 1)) {
+      const { unit } = hud, pad = 5 * unit, asking = agentPlate.kind === 'ask';
+      const border = asking ? 0xb98f5a : 0x3c8f86;
+      const title = [{ text: `${agentPlate.name} ${asking ? 'wants to fly' : 'is flying'}`.toLowerCase(), color: asking ? 0xffdb99 : 0x9fe8dc }];
+      const keys = asking ? '{enter} let it   {esc} no' : '{esc} take back';
+      const under = [...(!asking && agentPlate.last ? [{ text: agentPlate.last + '   ', color: THEME.dim }] : []), ...hintSpans(keys, PAPER)];
+      const textW = Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit));
+      const w = Math.ceil(textW / unit) * unit + 2 * pad, h = 26 * unit;
+      const at = { x: Math.round((W - w) / 2), y: Math.round(H * (asking ? 0.3 : 0.14) - h / 2), w, h };
+      hudPack.claim('agent-plate', at);
+      const left = at.x - W / 2, top = H / 2 - at.y;
+      projector.overlay(model(({ rect: worldRect }) => {
+        const rect = flip(worldRect);
+        rect(left + unit, top - h + unit, .000004, w - 2 * unit, h - 2 * unit, 0x1c1718);
+      }), W, H, true, 1);
+      projector.overlay(model(({ rect: worldRect, text, small }) => {
+        const rect = flip(worldRect), pen = { rect, text, small };
+        rect(left + 2 * unit, top - unit, .000003, w - 4 * unit, unit, border);
+        rect(left + 2 * unit, top - h, .000003, w - 4 * unit, unit, border);
+        rect(left, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
+        rect(left + w - unit, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
+        const cx = at.x + w / 2 - layoutWidth / 2;
+        drawSpans(pen, title, cx, top - 6 * unit, unit, { shadow: INK });
+        drawSpans(pen, under, cx, top - 17 * unit, unit, { shadow: INK, tiny: true });
+      }), W, H, false, 1);
     }
     if (showPair && pair.userCode && !(seatNotice && seatNotice.out < 1)) {
       const { unit } = hud, pad = 10 * unit, day = paletteName === 'day';

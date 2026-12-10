@@ -56,6 +56,7 @@ import { nativeLive } from './native-live.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
+import { AgentLane } from './agent-lane.mjs';
 import { validReticle } from './reticle.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
 import { createCommunalNotepat } from './communal-notepat.mjs';
@@ -137,6 +138,7 @@ const assets = new Map([
     'connection',
     'account',
     'agent',
+    'agent-flight',
     'lattice',
     'controller',
     'freecam',
@@ -954,6 +956,15 @@ export function createRaxServer({
     authorizeDevice: pairDeviceClientId && deviceAuthorization(pairDeviceClientId),
     showDeviceCode: (ws, pair) => send(ws, { type: 'pair', ...pair }),
   });
+  // 🛸 An agent with its person's token asks that person's own signed-in tabs, here, and flies the one that says yes.
+  const agentLane = new AgentLane({
+    verify: async (token) => {
+      const account = await verifyOnce(token).catch(() => null);
+      return account?.sub ? { sub: account.sub, handle: handleOf(account) } : null;
+    },
+    tabsOf: (sub) => [...connections].filter((m) => m.accountId === sub && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws, handle: m.handle })),
+    sendTab: (ws, data) => send(ws, data),
+  });
   const handle = async (req, res) => {
     let url;
     try {
@@ -1399,6 +1410,8 @@ export function createRaxServer({
     maxPayload: 32768,
     perMessageDeflate: false,
   });
+  // 🛸 An agent flying its own person's tab (agent-lane.mjs): small asks only.
+  const agentWss = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
   // 🔗 The link: hosts that keep neighbouring rooms tell each other who
   // stands in them (tellBeyond), so a seam between hosts is looked across
   // like any other. lith dials; a satellite answers only lith's address,
@@ -1575,6 +1588,16 @@ export function createRaxServer({
       builderWss.handleUpgrade(req, socket, head, (ws) => builders.attach(ws));
       return;
     }
+    if (url.pathname === `${prefix}/agent`) {
+      // (A page has an Origin; Aesel and an agent's tool have none. A piece can hold its person's token, so no page may fly.)
+      if (req.headers.origin) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      agentWss.handleUpgrade(req, socket, head, (ws) => agentLane.attach(ws));
+      return;
+    }
     if (
       url.pathname !== `${prefix}/play` ||
       (origin && origin.host !== req.headers.host && !origins.includes(origin.host.replace(VIEW_HOST, 'rax.ac')))
@@ -1597,7 +1620,7 @@ export function createRaxServer({
     detach.push(
       attachSocketRoute(
         host,
-        [prefix, ...(alias ? [alias] : [])].flatMap((p) => [`${p}/play`, `${p}/builder`, `${p}/link`]),
+        [prefix, ...(alias ? [alias] : [])].flatMap((p) => [`${p}/play`, `${p}/builder`, `${p}/link`, `${p}/agent`]),
         upgrade,
         {
           allowQuery: true,
@@ -2301,6 +2324,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (!fast) ws.close(1008, 'Invalid JSON');
         return;
       }
+      // 🛸 A tab's word to an agent flying it, or asking to (agent-lane.mjs).
+      if (!fast && typeof data?.type === 'string' && data.type.startsWith('agent-') && agentLane.hearTab(ws, data)) return;
       if (fast) {
         if (data?.type !== 'input' || data.in !== key || data.epoch !== ws.movementEpoch ||
             !member.ready || member.seat < 0 || room.clients.get(ws) !== member.seat) return;
@@ -2999,6 +3024,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     ws.on('close', (code) => {
       ws.movementPeer?.close();
       lanes.delete(ws);
+      agentLane.tabGone(ws);
       if (room.match.training?.eye===member.eye && room.match.training) room.match.endTraining('interrupted');
       diagnostics.emit('connection.closed', { session: ws.diagnosticSession, closeCode: code });
       clearTimeout(accountHold);

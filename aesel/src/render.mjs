@@ -1970,7 +1970,10 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     ? (listed.includes("workspace") ? listed.flatMap((n) => n === "workspace" ? [n, "score"] : [n]) : [...listed, "score"])
     : listed;
   const printer = state.canPrinter ? "🖨️" : "";
-  const printerSpace = printer ? textWidth(printer) + 1 : 0;
+  // RAX: the cockpit for flying your drone in rax (rax-cockpit.mjs), a tag
+  // flush right beside the printer, there whenever the floor is free.
+  const rax = state.canRax && width >= 48 ? "RAX" : "";
+  const printerSpace = (printer ? textWidth(printer) + 1 : 0) + (rax ? textWidth(rax) + 1 : 0);
   const separator = shape.separator ?? " · ";
   const account = state.account || "";
   const model = state.modelLabel || state.model || state.providerSettings?.model || "";
@@ -2058,9 +2061,15 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     });
     x = meterEnd;
   }
-  if (printer && x <= meterEnd) {
-    line += " ".repeat(meterEnd + 1 - x) + paint(useColor, state.hover === "printer" ? "block bold" : "highlight bold", printer);
-    spans.push({name: "printer", x: meterEnd + 1, width: textWidth(printer)});
+  if (rax && x <= meterEnd) {
+    line += " ".repeat(meterEnd + 1 - x) + paint(useColor, state.hover === "rax" ? "block bold" : "you bold", rax);
+    spans.push({name: "rax", x: meterEnd + 1, width: textWidth(rax)});
+    x = meterEnd + 1 + textWidth(rax);
+  }
+  const printerAt = meterEnd + (rax ? textWidth(rax) + 1 : 0);
+  if (printer && x <= printerAt) {
+    line += " ".repeat(printerAt + 1 - x) + paint(useColor, state.hover === "printer" ? "block bold" : "highlight bold", printer);
+    spans.push({name: "printer", x: printerAt + 1, width: textWidth(printer)});
   }
   return { line, spans };
 }
@@ -2128,7 +2137,7 @@ export function headerAction(state, columns, rows, x, y) {
     if (letterhead) return letterhead;
     const row = shape.bottom.lastIndexOf("status");
     if (row < 0 || y !== rows - (shape.bottom.length - 1 - row)) return "";
-    const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["printer", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
+    const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["printer", "rax", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
     return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name) : "";
   }
   if(y===rows-2){const hit=modelControls(state,columns).find(c=>x>=c.x&&x<c.x+c.width);return hit?.action||"";}
