@@ -50,6 +50,16 @@ export function installed() {
   return existsSync(stampPath);
 }
 
+export async function currentCommit(root = ROOT) {
+  try {
+    const stamp = join(root, "install.json");
+    const hash = existsSync(stamp)
+      ? JSON.parse(readFileSync(stamp, "utf8")).commit
+      : (await run("git", ["-C", root, "rev-parse", "HEAD"], { timeout: 2000 })).stdout.trim();
+    return /^[a-f0-9]{40}$/.test(hash || "") ? hash.slice(0, 7) : "";
+  } catch { return ""; }
+}
+
 export function currentVersion(root = ROOT) {
   try {
     return JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version || "";

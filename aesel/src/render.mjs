@@ -1186,7 +1186,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   // whatever the layout says, in the order it says them.
   const shape = { bottom: ["gap", "bar", "gap", "status"], status: ["handle", "workspace", "media", "model", "activity"], bar: [95, 70, 135], prompt: "", separator: " · ", ...(state.layout || {}) };
   const egg = eggLabel(state, width);
-  const reload = !state.approval && !state.settings && !state.about && !state.dropdown ? updateLabel(state.update) : "";
+  const reload = !pro && !state.approval && !state.settings && !state.about && !state.dropdown ? updateLabel(state.update) : "";
   const eggRows = egg || reload ? 1 : 0;
   const transcriptRows = (pro ? height - shape.bottom.length : height - 5) - eggRows;
   // The QR code keeps its own column on the right, so the transcript is
@@ -1349,19 +1349,8 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   });
 
   if (egg || reload) {
-    const release=state.release;
-    let badge="";
-    if(release){
-      const steps=["check","push","deploy","verify","live"];
-      const stage=steps.indexOf(release.stage);
-      badge=release.stage==="failed"?"release failed":steps.slice(0,stage+1).join(" → ");
-      if(release.commit && stage===4) badge+=" "+release.commit.slice(0,7);
-      if(textWidth(badge)+textWidth(egg)+4>width)badge=release.stage;
-      badge+="   ";
-    }
     const button = clipText(reload, Math.max(0,width-textWidth(egg)-3));
-    if (textWidth(button+badge+egg)+3 > width) badge="";
-    body.unshift(paint(useColor,state.hover === "update" ? "block bold" : "highlight",button) + " ".repeat(Math.max(0,width-textWidth(egg)-textWidth(badge)-textWidth(button)-1)) + paint(useColor,"muted",badge) + paint(useColor, state.hover === "session-id" ? "block" : "soft", egg));
+    body.unshift(paint(useColor,state.hover === "update" ? "block bold" : "highlight",button) + " ".repeat(Math.max(0,width-textWidth(egg)-textWidth(button)-1)) + paint(useColor, state.hover === "session-id" ? "block" : "soft", egg));
   }
 
   state.approvalHits = [];
@@ -1495,9 +1484,10 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     ? " Ctrl-C interrupts"
     : proLayout(state) ? " /help \u00b7 /inbox \u00b7 /mode \u00b7 /ask \u00b7 ctrl-c quit"
     : process.env.AESEL_DESKTOP ? "" : " /settings \u00b7 /login \u00b7 /publish \u00b7 /open \u00b7 /qr \u00b7 ctrl-c quit";
-  const footerRoom=width-MASCOT_ROW_WIDTH-3;
+  const releaseFact = deploymentLabel(state) || state.buildCommit || "";
+  const footerRoom=width-MASCOT_ROW_WIDTH-3-(releaseFact ? releaseFact.length+1 : 0);
   const caption=clipText(helpText,Math.max(1,footerRoom));
-  const help=state.desktopProsePrompt ? "" : ` ${paint(useColor,"muted",caption)}${" ".repeat(Math.max(1,width-textWidth(caption)-MASCOT_ROW_WIDTH-2))}${process.env.AESEL_DESKTOP==='1'?' '.repeat(MASCOT_ROW_WIDTH):guy} `;
+  const help=state.desktopProsePrompt ? "" : ` ${paint(useColor,"muted",caption)}${" ".repeat(Math.max(1,footerRoom-textWidth(caption)+1))}${releaseFact ? paint(useColor,"muted",releaseFact)+" " : ""}${process.env.AESEL_DESKTOP==='1'?' '.repeat(MASCOT_ROW_WIDTH):guy} `;
   // Bottom-heavy, so the top of the frame is nothing but scrollback. A preview
   // window or a prompt rock landing over these rows covers lines that have
   // already been read, rather than the title, the handle, the piece, the
@@ -1958,6 +1948,17 @@ function statusSpend(text, useColor) {
   return paint(useColor, "muted", text);
 }
 
+function deploymentLabel(state) {
+  const stage = ["", "preparing", "copying", "installing", "restarting", "verifying"][state.deployPhase];
+  const release = state.release;
+  const age = release ? Date.now() - release.at : Infinity;
+  if (release && age < (["live", "failed"].includes(release.stage) ? 30000 : 900000)) {
+    const step = { check: "checking", push: "pushing", deploy: stage || "deploying", verify: "verifying", live: "live", failed: "failed" }[release.stage];
+    if (step) return "AC " + step + (release.stage === "live" ? " " + String(release.commit || "").slice(0, 7) : "");
+  }
+  return stage ? "AC " + stage : "";
+}
+
 export function proStatus(state, width, useColor, shape = state.layout || {}, position = null) {
   // The score is a page icon beside the folder, wherever the folder sits.
   const listed = shape.status || ["handle", "workspace", "media", "model", "activity"];
@@ -1968,6 +1969,9 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // RAX: the cockpit for flying your drone in rax (rax-cockpit.mjs), a tag
   // flush right beside the printer, there whenever the floor is free.
   const rax = state.canRax && width >= 48 ? "RAX" : "";
+  const update = updateLabel(state.update);
+  const release = clipText(update || deploymentLabel(state) || state.buildCommit || "", Math.max(8, width - 16));
+  const releaseSpace = release ? textWidth(release) + 1 : 0;
   const printerSpace = (printer ? textWidth(printer) + 1 : 0) + (rax ? textWidth(rax) + 1 : 0);
   const separator = shape.separator ?? " · ";
   const account = state.account || "";
@@ -2002,7 +2006,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // The thread's cost holds its corner; the place and the engine give way first.
   const meter = state.recoveryNotice ? [] : spendParts(state, width - 5);
   const spend = meter.map((part) => part.text).join(" · ");
-  const reserve = (spend ? textWidth(spend) + 3 : 0) + printerSpace;
+  const reserve = (spend ? textWidth(spend) + 3 : 0) + printerSpace + releaseSpace;
   const measure = () => [...keep].reduce((n, name) => (plain[name] ? n + textWidth(plain[name]) + (n ? textWidth(separator) : 0) : n), 1) + reserve;
   // The file in focus is never cut: it is what the card is showing.
   for (const name of ["engine", "score", "workspace", "model", "mode", "inbox", ...(printer && !state.recoveryNotice ? [] : ["handle"])]) {
@@ -2042,7 +2046,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   }
   // What this thread has cost, flush right: tokens always, dollars when the
   // provider billed them.
-  const meterEnd = width - 1 - printerSpace;
+  const meterEnd = width - 1 - printerSpace - releaseSpace;
   if (spend && x + 3 + textWidth(spend) <= meterEnd) {
     line += " ".repeat(meterEnd - x - textWidth(spend));
     let at = meterEnd - textWidth(spend);
@@ -2056,18 +2060,31 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     });
     x = meterEnd;
   }
-  if (rax && x <= meterEnd) {
+  let controlsStart = meterEnd;
+  if (release) {
+    // Keep live status visible even when a long activity line fills the row.
+    if (x > meterEnd) {
+      line = fit(line, meterEnd);
+      x = paintedWidth(line);
+      while (spans.length && spans.at(-1).x + spans.at(-1).width > x) spans.pop();
+    }
+    line += " ".repeat(Math.max(1, meterEnd + 1 - x)) + paint(useColor, update ? "highlight" : "muted", release);
+    if (update && state.update.kind !== "installing") spans.push({ name: "update", x: meterEnd + 1, width: textWidth(release) });
+    controlsStart += releaseSpace;
+    x = controlsStart;
+  }
+  if (rax && x <= controlsStart) {
     // Cockpit pink on ink, with the X keyed in teal (gold under the pointer).
     const ink = [28, 24, 44];
     const accent = state.hover === "rax" ? [255, 215, 95] : [0, 215, 175];
     const badge = useColor
       ? `\x1b[1m${bg(ink)}${exact([255, 95, 175])}RA${bg(accent)}${exact(ink)}X${color.reset}${color.ground}`
       : rax;
-    line += " ".repeat(meterEnd + 1 - x) + badge;
-    spans.push({name: "rax", x: meterEnd + 1, width: textWidth(rax)});
-    x = meterEnd + 1 + textWidth(rax);
+    line += " ".repeat(controlsStart + 1 - x) + badge;
+    spans.push({name: "rax", x: controlsStart + 1, width: textWidth(rax)});
+    x = controlsStart + 1 + textWidth(rax);
   }
-  const printerAt = meterEnd + (rax ? textWidth(rax) + 1 : 0);
+  const printerAt = controlsStart + (rax ? textWidth(rax) + 1 : 0);
   if (printer && x <= printerAt) {
     line += " ".repeat(printerAt + 1 - x) + paint(useColor, state.hover === "printer" ? "block bold" : "highlight bold", printer);
     spans.push({name: "printer", x: printerAt + 1, width: textWidth(printer)});
@@ -2128,7 +2145,7 @@ export function headerAction(state, columns, rows, x, y) {
   }
   const egg = eggLabel(state, columns);
   const button = clipText(updateLabel(state.update), Math.max(0, columns - textWidth(egg) - 3));
-  if (button && state.update.kind !== "installing" && !state.about && !state.settings && !state.dropdown && y === 1 && x >= 1 && x <= textWidth(button)) return "update";
+  if ((!proLayout(state) || state.desktop || state.desktopProsePrompt) && button && state.update.kind !== "installing" && !state.about && !state.settings && !state.dropdown && y === 1 && x >= 1 && x <= textWidth(button)) return "update";
   if (egg && !state.dropdown && y === 1 && x >= columns - textWidth(egg) && x < columns) return "session-id";
   // Pro draws no header and no model controls. The one thing to click is the
   // model on the status line, which opens the settings drawer.
@@ -2145,7 +2162,7 @@ export function headerAction(state, columns, rows, x, y) {
     if (letterhead) return letterhead;
     const row = shape.bottom.lastIndexOf("status");
     if (row < 0 || y !== rows - (shape.bottom.length - 1 - row)) return "";
-    const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["printer", "rax", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
+    const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["update", "printer", "rax", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
     return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name) : "";
   }
   if(y===rows-2){const hit=modelControls(state,columns).find(c=>x>=c.x&&x<c.x+c.width);return hit?.action||"";}

@@ -34,11 +34,13 @@ const STAMP = join(aesel, "install.json");
 const INCLUDE = ["bin", "src", "cores", "shell", "context", "media", "layouts", "workshop", "package.json", "README.md", "LICENSE", "install.json"];
 
 const version = JSON.parse(readFileSync(join(aesel, "package.json"), "utf8")).version;
+const commit = process.env.AESEL_PACK_COMMIT || execFileSync("git", ["-C", REPO, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Invalid Aesel build revision");
 await buildTui();
 
 // The stamp is part of the archive, so it is written before tarring and removed
 // after: a working checkout must not acquire one by having run this script.
-writeFileSync(STAMP, JSON.stringify({ version, packedAt: new Date().toISOString() }, null, 2) + "\n");
+writeFileSync(STAMP, JSON.stringify({ version, commit, packedAt: new Date().toISOString() }, null, 2) + "\n");
 
 for (const entry of INCLUDE) {
   try {
@@ -86,7 +88,7 @@ for (const name of NAMES) {
   if (name !== "aesel") copyFileSync(OUT, join(PUBLIC, `${name}.tar.gz`));
   writeFileSync(
     join(PUBLIC, `${name}.json`),
-    JSON.stringify({ version, sha256, bytes: bytes.length, tarball: `/${name}.tar.gz` }, null, 2) + "\n",
+    JSON.stringify({ version, commit, sha256, bytes: bytes.length, tarball: `/${name}.tar.gz` }, null, 2) + "\n",
   );
 }
 

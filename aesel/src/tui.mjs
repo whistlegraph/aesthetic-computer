@@ -70,7 +70,7 @@ import { LivePiece, pieceDirectory } from "./live.mjs";
 import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
 import { DraftBroadcast } from "./draft-broadcast.mjs";
-import { applyUpdate, checkForUpdate, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
+import { applyUpdate, checkForUpdate, currentCommit, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
 import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
 import { findEngines } from "./local-engines.mjs";
 import { publishAnonymously, publishPiece, publishedCommand } from "./publish.mjs";
@@ -4382,6 +4382,9 @@ if (process.platform === "linux" && installed() && existsSync("/ac-native")) {
   void import("./ac-os.mjs").then(({ syncNativePieces }) => syncNativePieces())
     .catch(error => { addEntry("error", error.message); redraw(); });
 }
+if (!desktopSessionPath) {
+  void currentCommit().then(hash => { state.buildCommit = hash; redraw(); });
+}
 // The feed check also covers a release that has yet to reach this machine.
 void lookForUpdate(installed());
 setInterval(() => void lookForUpdate(installed()), installed() ? 30 * 60 * 1000 : 60 * 1000).unref();
@@ -4489,7 +4492,7 @@ const releasePath=releaseFile(slabSession.sessionId);
 function refreshRelease(){
   try{
     const release=JSON.parse(readFileSync(releasePath,'utf8'));
-    if(['check','push','deploy','verify','live','failed'].includes(release.stage)){state.release=release;redraw();}
+    if(['check','push','deploy','verify','live','failed'].includes(release.stage)){state.release={...release,at:statBindingFile(releasePath).mtimeMs};redraw();}
   }catch{}
 }
 watchFile(releasePath,{interval:600,persistent:false},refreshRelease);
