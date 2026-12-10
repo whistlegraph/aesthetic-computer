@@ -197,10 +197,10 @@ function executableFor(command, cwd) {
   }
 }
 
-function run(command, args, { cwd, signal, onSpawn, timeout = COMMAND_TIMEOUT }) {
+function run(command, args, { cwd, signal, onSpawn, sessionId, timeout = COMMAND_TIMEOUT }) {
   return new Promise((done) => {
     const target = onSpawn && executableFor(command, cwd);
-    const child = spawn(target?.path || command, args, { cwd, env: TOOL_ENV, detached: true, argv0: command });
+    const child = spawn(target?.path || command, args, { cwd, env: sessionId ? {...TOOL_ENV, AESEL_SESSION_ID:sessionId} : TOOL_ENV, detached: true, argv0: command });
     if (onSpawn) child.once("spawn", () => {
       let bin;
       try { bin = fs.realpathSync(AESEL_BIN); } catch {}
@@ -279,7 +279,7 @@ export async function lookupFile(file, text, { context = 2, limit = 6, signal } 
 
 // Run one workspace tool. `approve(kind, subject)` resolves true when the
 // person (or their auto-allow) lets it go ahead.
-export async function runWorkspaceTool(name, input = {}, { cwd, signal, approve, onSpawn, onExit }) {
+export async function runWorkspaceTool(name, input = {}, { cwd, sessionId, signal, approve, onSpawn, onExit }) {
   const at = (path) => resolve(cwd, isAbsolute(String(path)) ? String(path) : String(path || "."));
 
   if (name === "lookup_file") return lookupFile(at(input.path), input.text, { context: input.context, limit: input.limit, signal });
@@ -331,7 +331,7 @@ export async function runWorkspaceTool(name, input = {}, { cwd, signal, approve,
   if (name === "bash") {
     const command = String(input.command || "");
     if (!(await approve("command", command))) throw new Error("The person declined this command.");
-    const { code, output } = await run("bash", ["-c", command], { cwd, signal, onSpawn });
+    const { code, output } = await run("bash", ["-c", command], { cwd, sessionId, signal, onSpawn });
     onExit?.(code);
     return clip(`${output}${output.endsWith("\n") || !output ? "" : "\n"}[exit ${code}]`);
   }

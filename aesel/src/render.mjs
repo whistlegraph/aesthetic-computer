@@ -1186,7 +1186,8 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   // whatever the layout says, in the order it says them.
   const shape = { bottom: ["gap", "bar", "gap", "status"], status: ["handle", "workspace", "media", "model", "activity"], bar: [95, 70, 135], prompt: "", separator: " · ", ...(state.layout || {}) };
   const egg = eggLabel(state, width);
-  const eggRows = egg ? 1 : 0;
+  const reload = !state.approval && !state.settings && !state.about && !state.dropdown ? updateLabel(state.update) : "";
+  const eggRows = egg || reload ? 1 : 0;
   const transcriptRows = (pro ? height - shape.bottom.length : height - 5) - eggRows;
   // The QR code keeps its own column on the right, so the transcript is
   // narrowed rather than overdrawn. A code is an image, not text: it needs its
@@ -1347,7 +1348,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     return band >= 0 ? `${row} ${qr.lines[band]}` : row;
   });
 
-  if (egg) {
+  if (egg || reload) {
     const release=state.release;
     let badge="";
     if(release){
@@ -1358,7 +1359,9 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
       if(textWidth(badge)+textWidth(egg)+4>width)badge=release.stage;
       badge+="   ";
     }
-    body.unshift(" ".repeat(Math.max(0,width-textWidth(egg)-textWidth(badge)-1)) + paint(useColor,"muted",badge) + paint(useColor, state.hover === "session-id" ? "block" : "soft", egg));
+    const button = clipText(reload, Math.max(0,width-textWidth(egg)-3));
+    if (textWidth(button+badge+egg)+3 > width) badge="";
+    body.unshift(paint(useColor,state.hover === "update" ? "block bold" : "highlight",button) + " ".repeat(Math.max(0,width-textWidth(egg)-textWidth(badge)-textWidth(button)-1)) + paint(useColor,"muted",badge) + paint(useColor, state.hover === "session-id" ? "block" : "soft", egg));
   }
 
   state.approvalHits = [];
@@ -1434,7 +1437,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     // Conversation, composer and footer share the terminal's ground. Slab
     // already owns its light/dark and working/idle colors.
     const trayRows = shape.bottom.map((name) => name === "bar" ? bar : rows[name]?.() ?? "");
-    return paintUpdate(paintTipCard(paintScoreCard(paintDropdown([...shown, ...trayRows].slice(0, height), state, width, height, useColor, shape), state, width, height, useColor, shape), state, width, height, useColor, shape), state, width, height - shape.bottom.length, useColor)
+    return paintTipCard(paintScoreCard(paintDropdown([...shown, ...trayRows].slice(0, height), state, width, height, useColor, shape), state, width, height, useColor, shape), state, width, height, useColor, shape)
       .map((line) => `${ground}${fit(line, width)}${reset}`)
       .join("\n");
   }
@@ -1473,7 +1476,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   // He dances while the machine has the floor and stands while it is yours —
   // the one fact the interface would otherwise need a row and a word to say.
   const guy = paintedMascot(state, useColor);
-  const helpText = state.settings ? " ↑ ↓ choose · Tab field · Enter select · Apply saves · Esc cancel" : state.about ? " Esc back · ↑/↓ scroll"
+  const helpText = state.quitUntil > Date.now() ? " Esc again to quit" : state.settings ? " ↑ ↓ choose · Tab field · Enter select · Apply saves · Esc cancel" : state.about ? " Esc back · ↑/↓ scroll"
     : state.scrollOffset ? ` ${state.scrollOffset} lines above · End latest`
     : state.hover === "about" ? " aesel home · click"
     : state.hover === "profile" ? " Open profile in browser · click"
@@ -1568,70 +1571,20 @@ export function dropdownGeometry(state, width, height, shape = state.layout || {
   return { x, top, count, start, index, items, labelWidth, detailWidth, boxWidth, title: drop.title || "provider · model" };
 }
 
-// A newer Aesel is ready: a banner in the middle of the conversation, flashing
-// red and yellow on a slow beat so a window left open for a week still says so.
-// It holds until /update restarts into the new code or /update later hides it.
-function updateBanner(state, width, area) {
-  const update = state.update;
-  if (!update || update.dismissed) return null;
-  if (update.kind === "installing") return installBanner(update, width, area, state.nowMs ?? Date.now());
-  const lines = update.kind === "behind" ? [
-    `✦ Aesel ${update.version} is out ✦`,
-    "this checkout is behind · git pull, then /update",
-  ] : [
-    `✦ Aesel ${update.version} is ready ✦`,
-    update.kind === "checkout" ? "/update restarts into it · this thread comes with you" : "/update installs it and restarts · this thread comes with you",
-  ];
-  lines.push("/update later hides this");
-  const inner = Math.min(width - 4, Math.max(...lines.map((line) => textWidth(line))) + 4);
-  if (inner < 20 || area < lines.length + 2) return null;
-  const x = Math.max(0, Math.floor((width - inner) / 2));
-  const top = Math.max(0, Math.floor((area - lines.length - 2) / 2));
-  return { lines, inner, x, top, height: lines.length + 2 };
+function updateLabel(update) {
+  if (!update || update.dismissed || update.kind === "behind") return "";
+  if (update.kind === "installing") return "Updating " + Math.round(update.progress * 100) + "%";
+  return "↻ Reload " + update.version;
 }
 
-// Installing itself: the donkey hops above a little bar that fills as the
-// release downloads, unpacks and swaps in. Two rows for the hop: he is up on
-// one beat and down on the next, and his face flips to a grin at the top.
-export const INSTALL_BAR = 18;
-export function installBanner(update, width, area, now) {
-  const fraction = Math.max(0, Math.min(1, Number(update.progress) || 0));
-  const filled = Math.round(fraction * INSTALL_BAR);
-  const up = Math.floor(now / 160) % 4 < 2;
-  const donkey = up ? "//(^.^)>" : "//(o.o)>";
-  const lines = [
-    up ? donkey : "",
-    up ? "" : donkey,
-    `updating to Aesel ${update.version}`,
-    `▕${"█".repeat(filled)}${"░".repeat(INSTALL_BAR - filled)}▏ ${String(Math.round(fraction * 100)).padStart(3)}%`,
-  ];
-  const inner = Math.min(width - 4, Math.max(...lines.map((line) => textWidth(line))) + 6);
-  if (inner < 20 || area < lines.length + 2) return null;
-  const x = Math.max(0, Math.floor((width - inner) / 2));
-  const top = Math.max(0, Math.floor((area - lines.length - 2) / 2));
-  return { lines, inner, x, top, height: lines.length + 2, installing: true };
-}
-
-// The banner is also a button: a click on it is /update.
-function paintUpdate(rows, state, width, area, useColor) {
-  const banner = updateBanner(state, width, area);
-  if (!banner) return rows;
-  if (banner.installing) {
-    const paint = (text) => useColor ? `${bg([40, 34, 60])}${fg([235, 225, 255])}${fit(` ${text}`, banner.inner)}${color.reset}${color.ground}` : fit(` ${text}`, banner.inner);
-    const box = ["", ...banner.lines.map((line) => " ".repeat(Math.max(0, Math.floor((banner.inner - 2 - textWidth(line)) / 2))) + line), ""];
-    const out = [...rows];
-    box.forEach((text, i) => { const y = banner.top + i; if (y < out.length) out[y] = `${fit(out[y], banner.x)}${paint(text)}`; });
-    return out;
-  }
-  const { lines, inner, x, top } = banner;
-  const red = Math.floor((state.nowMs ?? Date.now()) / 650) % 2 === 0;
-  const paintRow = (text) => useColor
-    ? `${bg(red ? [215, 40, 50] : [250, 205, 40])}${fg(red ? [255, 250, 235] : [40, 20, 10])}\x1b[1m${fit(` ${text}`, inner)}\x1b[22m${color.reset}${color.ground}`
-    : fit(` ${text}`, inner);
-  const box = ["", ...lines.map((line) => " ".repeat(Math.max(0, Math.floor((inner - 2 - textWidth(line)) / 2))) + line), ""];
-  const out = [...rows];
-  box.forEach((text, i) => { const y = top + i; if (y < out.length) out[y] = `${fit(out[y], x)}${paintRow(text)}`; });
-  return out;
+// Tear strips from the last rendered frame as the saved thread reloads.
+export function reloadFrame(rows, width, phase, useColor) {
+  const plain = rows.map(plainRow);
+  return plain.map((row, index) => {
+    if ((index + phase) % 5 > 1) return rows[index];
+    const shifted = " ".repeat(1 + (index + phase) % 4) + plain[(index + 1) % plain.length];
+    return paint(useColor, (index + phase) % 2 ? "highlight" : "inbox", fit(shifted, width));
+  }).join("\n");
 }
 
 // The score, abridged: its title, its first line, then its section headings.
@@ -2038,7 +1991,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     media: state.media ? `${state.media.glyph} ${clipText(state.media.name, Math.max(12, Math.floor(width / 3)))}` : "",
     // The little guy dances on the line while the machine has the floor, and
     // beside him the seconds, the way Claude Code counts them.
-      activity: state.recoveryNotice || state.connectionNotice || (state.busy ? mascotRow(state.mascotMs ?? 0, true) : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
+      activity: state.quitUntil > Date.now() ? "Esc again to quit" : state.recoveryNotice || state.connectionNotice || (state.busy ? mascotRow(state.mascotMs ?? 0, true) : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
     inbox: queuedInbox ? `${queuedInbox} inbox queued` : "",
   };
   const muted = (text) => paint(useColor, "muted", text);
@@ -2075,7 +2028,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     // While the machine works the handle breathes: bright, then muted, on the
     // dance clock — a pulse you can see from across the room.
     let fact;
-    if (name === "activity" && state.busy && !state.recoveryNotice && !state.connectionNotice) {
+    if (name === "activity" && !(state.quitUntil > Date.now()) && state.busy && !state.recoveryNotice && !state.connectionNotice) {
       fact = paintedMascot(state, useColor) + statusFact(name, text.slice(MASCOT_ROW_WIDTH), state, useColor);
     } else if (name === "handle" && text.startsWith("@")) {
       fact = coloredHandle(account, breathingHandle(account, state), useColor)
@@ -2168,6 +2121,8 @@ export function headerAction(state, columns, rows, x, y) {
     if (option) return option.key;
   }
   const egg = eggLabel(state, columns);
+  const button = clipText(updateLabel(state.update), Math.max(0, columns - textWidth(egg) - 3));
+  if (button && state.update.kind !== "installing" && !state.about && !state.settings && !state.dropdown && y === 1 && x >= 1 && x <= textWidth(button)) return "update";
   if (egg && !state.dropdown && y === 1 && x >= columns - textWidth(egg) && x < columns) return "session-id";
   // Pro draws no header and no model controls. The one thing to click is the
   // model on the status line, which opens the settings drawer.
@@ -2180,8 +2135,6 @@ export function headerAction(state, columns, rows, x, y) {
       if (row >= 0 && row < g.count && x >= g.x + 1 && x <= g.x + g.boxWidth) return `pick:${g.start + row}`;
       return "dismiss";
     }
-    const banner = updateBanner(state, Math.max(32, columns), Math.max(10, rows) - shape.bottom.length);
-    if (banner && y - 1 >= banner.top && y - 1 < banner.top + banner.height && x - 1 >= banner.x && x - 1 < banner.x + banner.inner) return "update";
     const letterhead = letterheadAction(state, x, y);
     if (letterhead) return letterhead;
     const row = shape.bottom.lastIndexOf("status");

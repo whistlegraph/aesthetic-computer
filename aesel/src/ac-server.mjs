@@ -130,6 +130,7 @@ export class AcServer extends EventEmitter {
     models = AC_MODELS,
     fallbackModel = DEFAULT_AC_MODEL,
     workspace = false,
+    environment = {},
     rounds = 12,
     // More tools from outside (the person's MCP servers): { tools(), has(name),
     // call(name, input, {signal}), describe(name), close() }.
@@ -155,6 +156,7 @@ export class AcServer extends EventEmitter {
     this.endpoint = endpoint;
     this.apiKey = apiKey;
     this.workspace = workspace;
+    this.sessionId = environment.AESEL_SESSION_ID;
     this.rounds = rounds;
     this.toolMetrics = toolMetrics;
     this.extensions = extensions;
@@ -897,7 +899,7 @@ export class AcServer extends EventEmitter {
     this.emit("notification", { method: "item/started", params: { item } });
     try {
       signal?.throwIfAborted();
-      const content = await runWorkspaceTool(block.name, input, { cwd: this.cwd, signal, onSpawn, onExit, approve: (kind, subject) => this.#approve(kind, subject) });
+      const content = await runWorkspaceTool(block.name, input, { cwd: this.cwd, sessionId:this.sessionId, signal, onSpawn, onExit, approve: (kind, subject) => this.#approve(kind, subject) });
       if (item.type === "commandExecution") this.emit("notification", { method: "item/commandExecution/outputDelta", params: { itemId, delta: content } });
       const exit = item.type === "commandExecution" ? /\[exit (\S+)\]$/.exec(content)?.[1] : undefined;
       this.emit("notification", { method: "item/completed", params: { item: item.type === "commandExecution"

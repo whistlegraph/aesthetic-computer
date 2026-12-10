@@ -79,7 +79,7 @@ import { printer, printerOutput } from "./printer.mjs";
 import { syncPictureWip, pictureWipAddress } from "./picture-wip.mjs";
 import { publishPicture, publishedPicture } from "./publish-picture.mjs";
 import { qrBlock } from "./qr.mjs";
-import { cleanText, clipText, color, aeselInk, renderBoot, renderFrame, renderGenrePicker, frameLayout, headerAction, wrapText, transcriptLineCount, windowTitle, setCorners, setTypedStyle, setAppearance, setDetail, getDetail } from "./render.mjs";
+import { reloadFrame, cleanText, clipText, color, aeselInk, renderBoot, renderFrame, renderGenrePicker, frameLayout, headerAction, wrapText, transcriptLineCount, windowTitle, setCorners, setTypedStyle, setAppearance, setDetail, getDetail } from "./render.mjs";
 import { step as stepDetail, utilitextPrompt } from "./utilitext.mjs";
 import { mascotNextFrameIn, mascotRowNextFrameIn } from "./mascot.mjs";
 import { DEFAULT_RUNTIME, runtimeMenu } from "./runtimes.mjs";
@@ -1583,8 +1583,9 @@ async function refreshBraincells() {
 
 // Become the new code without closing the window: shut down as a quit would,
 // then replace this process with a fresh one on the same thread.
-let restartArgs = null;
-function requestReify() {
+let restartArgs = null, updateReload = false;
+function requestReify({ update = false } = {}) {
+  updateReload ||= update;
   if (desktopSessionPath) { void requestDesktop("restart"); return "queued"; }
   if (closing || finishing) throw new Error("Aesel is already closing");
   if (typeof process.execve !== "function") throw new Error("This Node version cannot reify in place");
@@ -1611,10 +1612,10 @@ async function requestUpgrade() {
   if (desktopSessionPath) return void requestDesktop("update"), "queued";
   if (closing || finishing) throw new Error("Aesel is already closing");
   if (autoUpdating || reifyPending) return "queued";
-  if (isNewer(currentVersion(), aeselVersion)) return requestReify();
+  if (isNewer(currentVersion(), aeselVersion)) return requestReify({update:true});
   if (installed()) {
     const update = await checkForUpdate({ force: true });
-    if (!update) return isNewer(currentVersion(), aeselVersion) ? requestReify() : "current";
+    if (!update) return isNewer(currentVersion(), aeselVersion) ? requestReify({update:true}) : "current";
     void autoUpdate(update, { asked: true });
     return "queued";
   }
@@ -1631,7 +1632,7 @@ function setReifyWatch(on) {
   if (on) stopSourceWatch = watchSource(fileURLToPath(new URL(".", import.meta.url)), (files) => {
     if (reifyPending) return;
     flash(`${files[0]}${files.length > 1 ? ` +${files.length - 1}` : ""} saved · reifying`);
-    try { requestReify(); } catch (error) { addEntry("error", errorText(error)); redraw(); }
+    try { requestReify({update:true}); } catch (error) { addEntry("error", errorText(error)); redraw(); }
   });
   if (on && !stopSourceWatch) addEntry("error", "Cannot watch aesel/src on this system");
   if (stopSourceWatch) process.env.AESEL_REIFY_WATCH = "1"; else delete process.env.AESEL_REIFY_WATCH;
@@ -1726,7 +1727,14 @@ startNativeGamepad();
   engine.close();
   await harnessBridge.close();
   draftBroadcast.close();
-  process.stdin.setRawMode(false);
+  if (restartArgs && updateReload && frameDiff.lines?.length && !desktopSessionPath && process.env.TERM !== "dumb") {
+    for (let phase = 0; phase < 4; phase++) {
+      const frame = reloadFrame(frameDiff.lines, frameDiff.columns, phase, process.env.NO_COLOR !== "1");
+      process.stdout.write("\x1b[?25l" + frame.split("\n").map((row,i) => "\x1b[" + (i+1) + ";1H" + row).join(""));
+      await new Promise(resolve => setTimeout(resolve, 65));
+    }
+  }
+  if (!restartArgs) process.stdin.setRawMode(false);
   process.stdin.pause();
   if(!desktopSessionPath) process.stdout.write(MOUSE_OFF + "\x1b[?2004l\x1b[?25h\x1b[?1049l");
   process.exitCode = code;
@@ -1805,6 +1813,10 @@ const turnRecovery=new TurnRecovery({
 });
 function recoverEngine(error,{reconnect=false}={}){
   if(closing||finishing)return;
+  if (backend.id === "codex" && /thread (?:not found|.*already has an active writer)/i.test(error?.message || "")) {
+    engine.threadId = null; // A new provider thread receives the checkpoint conversation.
+    if (recoveryRequest && !recoveryRequest.accepted) recoveryRequest.submitted = false;
+  }
   recoveryNeedsReconnect ||= reconnect;
   recoveryPaused=false;
   // A terminal failure cannot keep the spinner or an approval drawer alive.
@@ -3123,7 +3135,7 @@ async function commandPerformance(rest) {
 // like a command rather than becoming a prompt.
 let inputBatchTimer=null,lastSubmittedInputAt=0,drainingInput=false;
 function drainQueue() {
-  if (turnRecovery.active || recoveryPaused || drainingInput || state.busy || ['connecting','offline','reconnecting'].includes(state.status) || hostOffline || !state.queued.length || desktopHandoff || finishing || reifyPending) return;
+  if (turnRecovery.active || recoveryPaused || drainingInput || state.update?.kind === "installing" || state.busy || ['connecting','offline','reconnecting'].includes(state.status) || hostOffline || !state.queued.length || desktopHandoff || finishing || reifyPending) return;
   // An inbox line was never typed: it was shown when it arrived, stays out of
   // the history, and goes to the engine on its own rather than in a batch.
   if (state.queued[0]?.inbox) {
@@ -3780,7 +3792,7 @@ async function startTurn(text, { from = "", recovery = false } = {}) {
     state.busy = false;
     state.status = "failed";
     if(recovery)throw error;
-    if(connectionFailure(error)||error.bridgeFailure)recoverEngine(error,{reconnect:true});
+    if(connectionFailure(error)||error.bridgeFailure||/thread not found|already has an active writer/i.test(error.message))recoverEngine(error,{reconnect:true});
     else {recoveryRequest=null;addEntry("error",conciseFailure(error));slabSession.awaitingInput('turn failed');}
     redraw();
     // A turn that never started emits no turn/completed, so the queue has to be
@@ -3910,6 +3922,8 @@ function copyText(text, success) {
 }
 
 function handleKey(input) {
+  lastEditorInput = Date.now();
+  if (input !== "\x1b" && state.quitUntil) { state.quitUntil = 0; clearTimeout(quitTimer); }
   // A playing core has the keys until Esc; Ctrl-G hands them back to it.
   if (playing?.pad && !state.approval && !state.settings && !state.about) {
     if (input === "\x07") { playing.keys = !playing.keys; addEntry("notice", playing.keys ? "Keys go to the game · esc to type" : "Keys go to the prompt · ctrl-g to play"); return redraw(); }
@@ -4023,6 +4037,12 @@ function handleKey(input) {
     }
     return;
   }
+  if (input === "\x1b" && !desktopSessionPath) {
+    if (Date.now() < (state.quitUntil || 0)) { clearTimeout(quitTimer); return finish(); }
+    state.quitUntil = Date.now() + 1600;
+    quitTimer = setTimeout(() => { state.quitUntil = 0; redraw(); }, 1600);
+    return redraw();
+  }
   if (input === "\u0004" && !state.input) return finish();
   if (input === "\u000c") { frameDiff.reset(); return redraw(); }
   if (input === "\u0001") state.cursor = 0;
@@ -4061,7 +4081,7 @@ function handleKey(input) {
 
 const inputDecoder = new InputDecoder();
 const utf8Decoder = new StringDecoder("utf8");
-let escapeTimer;
+let escapeTimer, quitTimer, lastEditorInput = 0;
 function handleKeys(buffer) {
   processingInput = true;
   try { decodeKeys(buffer); }
@@ -4095,7 +4115,7 @@ function decodeKeys(buffer) {
         // its clicks; a wheel keeps its scroll.
         // A press on the letterhead is a click on it, not the start of a selection.
         const action = headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y);
-        const onLetterhead = state.approval || action.startsWith("ask-option:") || ["session-id", "aesel", "asterisk", "model", "workspace"].includes(action);
+        const onLetterhead = state.approval || action.startsWith("ask-option:") || ["update", "session-id", "aesel", "asterisk", "model", "workspace"].includes(action);
         if (pro && !state.dropdown && !state.settings && !state.about && !onLetterhead) {
           const transcriptRows = (process.stdout.rows || 24) - ((state.layout?.bottom || ["gap", "bar", "gap", "status"]).length);
           if (mouse.press && mouse.y <= transcriptRows) {
@@ -4301,7 +4321,7 @@ function noticeInstalledVersion() {
   const version = currentVersion();
   if (!isNewer(version, aeselVersion)) return;
   if (!automaticUpdates) return announceUpdate(version, "checkout");
-  try { requestReify(); }
+  try { requestReify({update:true}); }
   catch (error) { addEntry("error", errorText(error)); redraw(); }
 }
 function announceUpdate(version, kind) {
@@ -4331,7 +4351,7 @@ async function lookForUpdate(force = false) {
 // place with the thread intact. AESEL_AUTO_UPDATE=0 keeps the old banner and
 // leaves it to /update; so does the desktop shell, which runs its own swap.
 let autoUpdating = false;
-const windowBusy = () => turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
+const windowBusy = () => drainingInput || pasteBuffer !== null || inputDecoder.pending || utf8Decoder.lastNeed || Date.now() - lastEditorInput < 1000 || state.question || state.approval || turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
 async function autoUpdate(update, { asked = false } = {}) {
   if (autoUpdating) return;
   if (!asked && !automaticUpdates) return announceUpdate(update.version, "release");
@@ -4344,12 +4364,13 @@ async function autoUpdate(update, { asked = false } = {}) {
     state.update.progress = 1;
     redraw();
     autoUpdating = false;
-    if (!closing && !finishing) requestReify();
+    if (!closing && !finishing) requestReify({update:true});
   } catch (error) {
     autoUpdating = false;
     state.update = null;
-    addEntry("error", `Auto-update to ${update.version} failed: ${errorText(error)} · /update retries`);
+    addEntry("error", `Update failed: ${errorText(error)}`);
     announceUpdate(update.version, "release");
+    drainQueue();
   }
 }
 // Poll the path, since the installer replaces its parent directory by rename.
@@ -4364,9 +4385,6 @@ if (process.platform === "linux" && installed() && existsSync("/ac-native")) {
 // The feed check also covers a release that has yet to reach this machine.
 void lookForUpdate(installed());
 setInterval(() => void lookForUpdate(installed()), installed() ? 30 * 60 * 1000 : 60 * 1000).unref();
-// The banner flashes on a slow beat; the beat only runs while it shows.
-setInterval(() => { if (state.update && !state.update.dismissed) { state.nowMs = Date.now(); redraw(); } }, 650).unref();
-setInterval(() => { if (state.update?.kind === "installing") { state.nowMs = Date.now(); redraw(); } }, 160).unref();
 // Every save that reaches the phone is a candidate for the public URL too, and
 // so is the blank. That reverses an earlier rule — an untouched session used to
 // leave nothing behind, out there or in the workspace — because the address on
@@ -4537,7 +4555,7 @@ try {
 } catch (error) {
   bootDone();
   state.status = "offline";
-  if(connectionFailure(error)||error.bridgeFailure||/already has an active writer/i.test(error.message))recoverEngine(error,{reconnect:true});
+  if(connectionFailure(error)||error.bridgeFailure||/thread not found|already has an active writer/i.test(error.message))recoverEngine(error,{reconnect:true});
   else addEntry("error", errorText(error));
   redraw();
 }
