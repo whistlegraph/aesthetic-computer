@@ -1,5 +1,11 @@
 # nccd-mcp, hosted
 
+**Offline since 2026-12-10.** `ssc app disable nccd-mcp` took it down and kept
+its data on bones; `ssc app enable nccd-mcp` brings it back. It builds from
+`jeffrey/nccd`, which is archived now that NCCd lives in the `nccd/` folder of
+`jeffrey/aesthetic`. An archived repository still clones, so enabling it works
+as before.
+
 The forge and wiki tools of nccd-mcp, as a remote MCP server at
 **https://nccd-mcp.nela.computer/mcp**. A member adds that address to an MCP
 client (Claude, Claude Code, Cursor and others) and signs in with their club

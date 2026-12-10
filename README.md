@@ -33,7 +33,7 @@ Self-hosted on `knot.aesthetic.computer`.
 
 [NELA Computer Club contributions](docs/nela-contributions.md) — login and wiki skins,
 signup and guestbook prototypes, and Nelamesh Scope, for the
-[NELA repository](https://git.nela.computer/jeffrey/nela-contributions).
+[NELA repository](https://git.nela.computer/jeffrey/aesthetic).
 
 ## Identity
 

@@ -7,7 +7,7 @@ and a Preferences toggle saved in `UiStore`, with tests.
 Kept here as patches against upstream so Outline itself stays out of this repo.
 Part of [Aesthetic Computer's NELA contributions](../docs/nela-contributions.md),
 with source on [Tangled](https://tangled.org/aesthetic.computer/core) and a
-contribution repository on the [NELA forge](https://git.nela.computer/jeffrey/nela-contributions).
+contribution repository on the [NELA forge](https://git.nela.computer/jeffrey/aesthetic).
 
 The v1.9.2 theme was deployed on October 3, 2026. NELA is the default skin;
 Outline remains selectable in Preferences. Each account's skin choice is stored

@@ -91,8 +91,9 @@ This builds `build/NCCd.app` and opens it.
 
 ## Help make it better
 
-The club's copy of the code is on our Forgejo:
-https://git.nela.computer/jeffrey/nccd
+The club's copy of the code is on our Forgejo, in the `nccd/` folder of
+jeffrey/aesthetic (the source of aesthetic.nela.computer):
+https://git.nela.computer/jeffrey/aesthetic/src/branch/main/nccd
 
 - **Fixes and patches.** We take pull requests there.
 - **Ideas and problems.** Open an issue there if you want a change or have a
@@ -113,7 +114,7 @@ Signal is a trademark of Signal Technology Foundation.
 
 ## Use NCCd from an MCP client
 
-Without a Mac, add **https://nccd-mcp.nela.computer/mcp** as a remote MCP server and sign in with your club account. It has the forge and wiki tools; the Signal tools below stay on your own Mac. See [mcp/HOSTED.md](mcp/HOSTED.md).
+The hosted copy for members without a Mac (nccd-mcp.nela.computer) is offline for now; [mcp/HOSTED.md](mcp/HOSTED.md) says how to bring it back.
 
 On macOS, run `./build.sh` in this directory and open `build/NCCd.app` to receive Signal messages. Register `node /absolute/path/to/slab/nccd/mcp/server.mjs` as a local stdio server named `nccd-mcp`. Set `NCCD_APP` if you move the rebuilt bundle.
 

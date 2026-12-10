@@ -326,6 +326,6 @@ grep -n 'https://' Sources/*.swift
 
 ## Report a problem
 
-Open an issue at https://git.nela.computer/jeffrey/nccd, or write to Jeffrey
+Open an issue at https://git.nela.computer/jeffrey/aesthetic, or write to Jeffrey
 in the Infra circle. For a problem that puts members at risk, write to him
 directly first.

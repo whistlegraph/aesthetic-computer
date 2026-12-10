@@ -21,6 +21,6 @@ These files contain presentation settings only. Keep authentication flows,
 providers, credentials, and access policies in the deployment configuration.
 Restore the saved brand values and assets to roll back.
 
-[NELA source](https://git.nela.computer/jeffrey/nela-contributions) ·
+[NELA source](https://git.nela.computer/jeffrey/aesthetic) ·
 [Aesthetic Computer](https://aesthetic.computer) ·
 [Tangled](https://tangled.org/aesthetic.computer/core)

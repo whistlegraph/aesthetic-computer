@@ -4,7 +4,7 @@ Code by [Jeffrey](https://prompt.ac/@jeffrey) for
 [NELA Computer Club](https://nela.computer), developed in
 [Aesthetic Computer](https://aesthetic.computer).
 
-[NELA contribution repository](https://git.nela.computer/jeffrey/nela-contributions) ·
+[NELA contribution repository](https://git.nela.computer/jeffrey/aesthetic) ·
 [Aesthetic Computer on Tangled](https://tangled.org/aesthetic.computer/core)
 
 | Work | Source | State |
@@ -24,15 +24,15 @@ currently empty, and Jeffrey has read access only. Moving contributions into
 ## Contributing across repositories
 
 Use a separate checkout of the NELA contribution repository, with
-`https://git.nela.computer/jeffrey/nela-contributions.git` as `origin`.
+`https://git.nela.computer/jeffrey/aesthetic.git` as `origin`.
 Bring the relevant code into a contribution branch, keep its tests and
 attribution, and record the source commit from Tangled in the commit message.
 Fetch NELA's changes before each update; review the diff and push that branch for
 integration. Keep changes made on either side when bringing work back to AC.
 
 ```sh
-git clone https://git.nela.computer/jeffrey/nela-contributions.git
-cd nela-contributions
+git clone https://git.nela.computer/jeffrey/aesthetic.git
+cd aesthetic
 git switch -c my-change
 # Edit the relevant project, then run its checks.
 git add <changed-files>
