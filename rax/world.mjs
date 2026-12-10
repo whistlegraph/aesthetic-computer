@@ -6,6 +6,7 @@ import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight 
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { pavilionBoxes } from './pavilion.mjs';
+import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
@@ -358,8 +359,8 @@ export const stagePractice = (room, scheme) => room === STAGE && (scheme == null
 let laklokRoof = null;
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === STAGE && BARE_STAGE) {
-    // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; and out in the clouds to the south, the pavilion's white disc: pavilion.mjs)
-    if (!bareRoofs.has(half)) bareRoofs.set(half, slabOf(half).round ? [...officeRoof(half), ...walkBoxes(), ...pavilionBoxes()] : officeRoof(half));
+    // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; out in the clouds to the south, the pavilion's white disc: pavilion.mjs; and on the court by the mat, the glass: glass.mjs)
+    if (!bareRoofs.has(half)) bareRoofs.set(half, slabOf(half).round ? [...officeRoof(half), ...walkBoxes(), ...pavilionBoxes(), ...glassBoxes()] : officeRoof(half));
     return bareRoofs.get(half);
   }
   if (room === STAGE) {

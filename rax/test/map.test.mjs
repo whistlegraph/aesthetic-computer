@@ -198,7 +198,7 @@ test('the bare Origin map exposes the disc, tower and street; the furnished stag
   const stageRoles = (full) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`],
     { env: { ...env, RAX_FULL_STAGE: full ? '1' : '0' }, encoding: 'utf8' }));
-  assert.deepEqual(stageRoles(false), ['roof', 'tower', 'street']);
+  assert.deepEqual(stageRoles(false), ['roof', 'glass', 'tower', 'street']); // (🪞 the glass by the mat: glass.mjs)
   const roles = stageRoles(true);
   const fixtures = ['office', 'cleanPad', 'flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'gearTable', 'schemeSwitch', 'trampolineStep', 'trampolinePost'];
   for (const feature of fixtures) assert.ok(roles.includes(feature), feature);

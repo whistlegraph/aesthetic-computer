@@ -163,12 +163,21 @@ stoneTexture.still = true;
 // Clip geometry that crosses the mirror. Positions remain model-local; colours
 // and UVs interpolate on the edge just as they do at the camera near plane.
 export function aboveDeck(mesh, floor, y, pitch = 0, scale = 1, roll = 0) {
+  return acrossPlane(mesh, 0, 1, 0, floor, 0, y, 0, 0, pitch, scale, roll);
+}
+// 🪞 The same about any plane, n · p = offset in the room's metres (n of
+// length one): what of the mesh, posed as Projector.draw poses it, lies on
+// the side n points to. (The glass stands up: glass.mjs.)
+export function acrossPlane(mesh, nx, ny, nz, offset, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) {
   const bound = ballOf(mesh),
-    cp = Math.cos(pitch);
-  const a = Math.sin(roll) * cp * scale,
-    b = Math.cos(roll) * cp * scale,
-    c = -Math.sin(pitch) * scale;
-  const h = (x, yy, z) => y - floor + a * x + b * yy + c * z,
+    cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+  // (n's row of the model's turn, as Projector.draw makes a camera axis's)
+  const across = nx * cy - nz * sy, ahead = nx * sy + nz * cy, up = ny * cp + ahead * sp;
+  const a = (across * cr + up * sr) * scale,
+    b = (up * cr - across * sr) * scale,
+    c = (ahead * cp - ny * sp) * scale,
+    at = nx * x + ny * y + nz * z - offset;
+  const h = (px, py, pz) => at + a * px + b * py + c * pz,
     mid = h(bound.x, bound.y, bound.z),
     r = bound.r * Math.abs(scale);
   if (mid + r <= 0) return null;

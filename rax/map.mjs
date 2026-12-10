@@ -105,7 +105,7 @@ export function contentShapes(block, room = {}) {
 // clock's `face` is a panel on the side that looks at the roof.
 export function stageShapes(half = halfOf(STAGE), practice = true, wave = 0, elapsedTicks) {
   const c = CLOCK, over = (b, x, z) => b.xMin <= x && b.xMax >= x && b.zMin <= z && b.zMax >= z;
-  const out = roofBoxes(half, STAGE, practice, wave, elapsedTicks).filter((b) => !b.lab && !b.walk && !b.pavilion).map((b) => solid(b.slab ? 'roof' : b.fixture || (b.wavePlatform ? 'wavePlatform' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
+  const out = roofBoxes(half, STAGE, practice, wave, elapsedTicks).filter((b) => !b.lab && !b.walk && !b.pavilion).map((b) => solid(b.slab ? 'roof' : b.glass ? 'glass' : b.fixture || (b.wavePlatform ? 'wavePlatform' : b.escape ? 'escape' : b.annex ? 'annex' : b.office ? 'office' : 'fixture'), b));
   if (roofBoxes(half).some((b) => b.lab)) out.push(solid('lab', { type: 'box', xMin: -LAB.radius, xMax: LAB.radius, yMin: LAB.floor, yMax: -PLATFORM_DEPTH, zMin: -LAB.radius, zMax: LAB.radius })); // 🤖 (the penthouse, one shape: its floor, wall and stair are the room's to walk, not the map's to list)
   for (const b of cityBoxes(half)) {
     const role = b.rim ? 'spire' : b.yMax <= -TOWER_DROP ? 'street'

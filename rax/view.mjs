@@ -13,7 +13,8 @@ import { mirrorCamera } from './marble-mirror.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
-import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl, the mirror's
+import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
+import { GLASS, glassMeshes, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -103,6 +104,9 @@ import { cursorOver, cursorCells, INKS as cursorInks } from './ac/lib/cursor-sha
 export const filmCircle = (focalLength, aperture) => (focalLength * focalLength) / (1000 * aperture) / 24 / 2;
 const reticleStrokes = cursorCells().filter(([, , ink]) => ink !== cursorInks.glow);
 const defaultPeerCursor = reticleStrokes.map(([x, y, ink]) => [x, -y, 1, ink === cursorInks.shadow ? INK : 0x00ffff]);
+// 🔘 How far off (CSS pixels, past the sight's own 15) the mouse starts to draw the free sight out toward it, and a colour part way from one to another.
+const SIGHT_REACH = 140;
+const mixInk = (a, b, k) => [16, 8, 0].reduce((c, at) => c | (Math.round(((a >> at) & 255) + (((b >> at) & 255) - ((a >> at) & 255)) * k) << at), 0);
 
 // What each kind of input does, one line per hand, as Oskiewar lists its
 // controls: the same world plays from a keyboard alone, a pad or a touchscreen.
@@ -3309,6 +3313,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const lines = [];
     for (let i = 1; i < points.length; i++) lines.push([...points[i - 1], ...points[i], 0x9aaeb7]);
     projector.draw(wireMesh(lines, eye, thickness, minDistance));
+    if (glassDrawing) glassOnly(wireMesh(lines, mirrorView.eye, thickness, minDistance)); // 🪞 (a device's line is in the glass too, as thick there as the glass's own eye sees it)
   }
   const panelModels = new Map(); // a world panel's face and slab, by its id
   // Each worn screen shares its last raster at a detail level appropriate for this eye.
@@ -3420,6 +3425,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const LIVE_MIRROR = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mirror');
   const BANK_BUDGET = 2; // ms of tracing a frame for the bowl's reflection
   let mirrorSurface, mirrorView, mirrorDrawing = false, mirrorReady = false, mirrorAt = -Infinity;
+  // 🪞 The glass by the mat (glass.mjs) has the floor's second drawing when it is in sight: `glassDrawing`, this frame's is the glass's; `glassHold`, the shape at hand stays out of it; `glassSide`, +1 with the eye north of the glass and -1 south; `glassShown`, when it last was.
+  let glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
+  const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => { const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); };
   // 🪞 The mirror's eye is under the court, so whatever stands under the court (the floors of the tower below, seen since its offices were opened) stood between it and the glass and showed in the reflection as if the roof were open. Only what is over the court is drawn for it, cut along the court (platform-material.mjs aboveDeck); a cut is kept for as long as its thing stands as it did, as the tower's do. (2026-12-04, @jeffrey: "the reflection … we can see through from the roof")
   const MIRROR_FLOOR = 0.002, mirrorCuts = new WeakMap();
   const overMirror = (made, y, pitch, scale, roll) => {
@@ -3442,6 +3450,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (past < REVEAL_EDGE) { const k = 1 - past / REVEAL_EDGE; y += REVEAL_DROP * k * k; }
     }
     if (bodyFlip) [x, y, z, yaw, pitch, scale, roll] = bodyFlip(x, y, z, yaw, pitch, scale, roll);
+    if (glassAlone) { if (glassDrawing) glassOnly(made, x, y, z, yaw, pitch, scale, roll); return; }
     if (filmActors && filmCopies.has(made)) {
       recorded = filmCopies.get(made);
       const skin = skinOf(made);
@@ -3464,6 +3473,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (bankDrawing) bankReflection.add(made, x, y, z, yaw, pitch, scale, roll);
     if (mirrorDrawing) { const kept = overMirror(made, y, pitch, scale, roll); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); }
+    if (glassDrawing && !glassHold) glassOnly(made, x, y, z, yaw, pitch, scale, roll);
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll);
     if (casting && staticShadow && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
@@ -4873,6 +4883,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       projector.bends = true;
     }
+    // 🪞 The glass by the mat (glass.mjs): while it is in sight the world is drawn a second time, from here on (its sky first), from the eye reflected through it, and the glass reads that drawing (2026-12-09).
+    const glassHere = roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && half === STAGE_HALF && !realPlace && !basement && !ledges && !(tower?.here?.number > 0) && !park?.neighbours;
+    glassSide = eye.z >= GLASS.z ? 1 : -1;
+    glassDrawing = glassHere && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
+      Math.abs(eye.z - GLASS.z) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
+      !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, 0, 0, 1, 0);
+    if (glassDrawing) {
+      if (!mirrorSurface) {
+        mirrorSurface = host.replayTarget({ mirror: true });
+        mirrorView = new Projector(mirrorSurface.scene);
+        mirrorView.textures = key => textures.resolve(key);
+      }
+      mirrorSurface.scene.beginFrame();
+      glassFrame = glassCrop(projector); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
+      glassCamera(mirrorView, projector, glassFrame);
+      if (roomSky) mirrorView.replaySky(roomSky);
+    }
     if (cloudStage && today && orbit < 1 && !xr?.mixed) {
       const bed = cloudBed(eye,weather,windSeconds,today,skyStep);
       const fine = projector.fine;
@@ -4881,6 +4908,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.fine = 1;
       projector.draw(bed.mesh,bed.x,0,bed.z);
       projector.fine = fine;
+      if (glassDrawing) mirrorView.draw(bed.mesh, bed.x, 0, bed.z); // 🪞 (the clouds in the glass too)
       if (!xr) {
         const light = clamp((today.sun.y+.15)/.65,0,1);
         cloudWisps(eye,bed,windSeconds,(x,y,z,size,roll,alpha)=>{
@@ -5050,6 +5078,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
         draw(arenas.get(kind));
       }
+      // 🪞 The glass itself, out of its own drawing: its rim; and its faces, as glass where it has that drawing this frame, silvered grey where not.
+      if (glassHere) {
+        const g = glassMeshes();
+        glassHold = true;
+        draw(g.rim, GLASS.x, 0, GLASS.z);
+        if (!glassDrawing) draw(g.plain, GLASS.x, 0, GLASS.z);
+        glassHold = false;
+        if (glassDrawing) projector.draw(g.live, GLASS.x, 0, GLASS.z);
+      }
       if (roomKey === LAKLOK) draw(laklokBelfry ||= model(paintLaklok)); // 🔔 (laklok.mjs: the belfry on the roof, one still model)
       // 🧭 What stands in the lattice beside this room (partitions.mjs): from home, each partition's tower where its cube is; from a partition, home's roof and tower where the origin is. Still things, to fly to.
       if (!scheme && !(orbit > 0.02)) {
@@ -5093,7 +5130,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (deathScenery) { deathScenery.sky = sky.slice(); deathScenery.dome = roomSky; deathScenery = null; }
     roomRec = null;
     // 🪞 The floor's live reflection drew the whole world a second time (~46 fps where it was ~58 without, 2026-12-04, @jeffrey: "can we get the fps to 60 … maybe we should simplify the floor underneath"): off; the floor keeps its gloss of the sky. ?mirror (or raxMirror = true) brings it back.
-    const mirrorVisible = (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
+    const mirrorVisible = !glassDrawing && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
       backend !== 'canvas2d' && eye.y > 0 && eye.y < 75 && Math.hypot(eye.x, eye.z) < half + 45;
     bankDrawing = globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
       eye.y > 0 && eye.y < 75 && Math.hypot(eye.x,eye.z)<half+45));
@@ -6105,7 +6142,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     filmActors = filmSample?.actors;
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
+    let glassSelf = false; // 🪞 (this body is drawn through its own eye: the glass has it whole, after)
     for (let n = 0; n < inRoom + beyond.length; n++) {
+      glassHold = false;
       // (After the room's own: the people beyond it, each drawn as the seat they hold there.)
       const far = n >= inRoom ? beyond[n - inRoom] : null, i = far ? far.seat : n;
       let p = far || (i === seat && me ? me : players[i]);
@@ -6136,6 +6175,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       { const hop = !far && p.bike && !p.monowheel ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
       // 👟 Through its own eye a body sees itself when it looks down: its trunk, its arms and its legs, striding (no head, which the eye is in; the arm on a gun is drawn with the gun). Not in a headset, whose hands are its own.
       const whole = !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
+      if (glassDrawing && !whole) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
       if (whole || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
@@ -6429,12 +6469,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const mine = !far && i === seat && !replaying;
             const fly = mine && deviceOut > DEVICE.bare ? deviceFlight(pose, projector.eye, projector.forward, deviceOut, [-right.x, 0, -right.z], null, lensOver || deviceOver(me, [projector.forward[0], projector.forward[2]])) : null;
             if (mine) ownDeviceAt = fly && deviceOut > DEVICE.bare ? { x: fly.at[0], y: fly.at[1], z: fly.at[2], at: performance.now() } : null;
+            // 🪞 (The device out and its line are in the glass whatever of this body is; behind the lens, the eye's own camera, it is in the glass alone: 2026-12-09, @jeffrey: "the drone needs to be visible too … 3rd person drone and string".)
+            const held = glassHold;
+            if (fly) glassHold = false;
             if (fly && deviceOut > DEVICE.bare) drawDeviceLine('own', worn.on, fly, eye, projector.right, floorY);
             if (fly && !fly.hidden) {
               const air = { ...poseAt(fly.at, fly.n), scale: pose.scale };
               drawWatch(air, true, false);
               if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
+            } else if (fly && glassDrawing) {
+              const air = { ...poseAt(fly.at, fly.n), scale: pose.scale };
+              glassAlone = true;
+              draw(wristSlab, air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
+              if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
+              draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
+              glassAlone = false;
             } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, !mine && !far && !replaying && wristFrames?.get(i));
+            glassHold = held;
             if (seen?.out > DEVICE.bare) {
               const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f), deviceOver({ x: eyeAt[0], y: eyeAt[1], z: eyeAt[2] }, [direction(p.yaw).x, direction(p.yaw).z]));
               const air = { ...poseAt(g.at, g.n), scale: 1 + (DEVICE.seen - 1) * g.along };
@@ -6455,6 +6506,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         bodyFlip = null;
       }
     }
+    glassHold = false;
+    // 🪞 In the glass a body seen through its own eye is whole, head and all, where it stands (tapeBody: as a wrist's tape draws one), and nowhere else.
+    if (glassSelf && me && me.alive !== false) tapeBody(glassOnly, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'glass');
     section(5);
     // 🚁 Those looking on: a quadcopter each, hovering with a small bob,
     // leaning into the way it goes (nose down ahead, banked to the side),
@@ -6658,6 +6712,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
       mirrorAt = now;
       mirrorReady = true;
+    }
+    if (glassDrawing) {
+      glassDrawing = false;
+      mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
+      glassShown = now;
     }
     filmActors = null;
     const completedTrick = trickResult(trickNotice, trickConfirmed, seat, now);
@@ -8965,6 +9024,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const u = hud.unit;
       // 🎯 Under the mouse it is a thing to take hold of: its arms drawn out in gold, a bracket at each corner, and what it does said under it (drag to look, click to fire, double-click to lock in), until it is let go of.
       const hot = cursorHover, open = hot ? 2 : 0, ink = hot ? 0xffd485 : 0x00ffff;
+      // 🔘 The mouse coming to the sight: it grows to meet it, blinks, and under the mouse it is a button, its brackets joined round it with a lip under (2026-12-09, @jeffrey: "when in free look mode can the middle crosshair get larger the closer the svg crosshair is to it? … to make it more appealing and have it blink / become more button like").
+      const away = freeCursor && pointerSource === 'mouse' && handlePoint && !hot ? Math.hypot(handlePoint.x - cursor.x, handlePoint.y - cursor.y) : Infinity;
+      const reach = Math.max(0, Math.min(1, 1 - (away - 15) / SIGHT_REACH)), near = hot && !hot.dragging ? 1 : reach * reach * (3 - 2 * reach);
+      const grow = Math.round(near * 4), arm = 3 + Math.round(near * 2), button = !!hot && !hot.dragging;
+      const lit = near > 0.3 && Math.floor(now / (button ? 240 : 400)) % 2 === 0; // (on and off, quicker once it is under the mouse)
       // (One thing asked at a time, 2026-12-06, @jeffrey: "one c2a at a time": over it, drag to look, and once it has been dragged, double-click for mouse-look; in the hand, what a click does, a shot with a gun or a punch where fists are up, else nothing.)
       if (hot?.dragging) sightDragged = true;
       const rows = (!hot ? [] : hot.dragging
@@ -8983,14 +9047,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         if (hot || !gunEquipped) {
-          const radius = gunEquipped ? 9 : 5;
-          const color = gunEquipped ? 0x00ffff : hot ? 0xffd485 : 0x92e8d2;
-          for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-            pixelBar(sx * radius - (sx > 0 ? 2 : 0), sy * radius, 3, 1, color);
-            pixelBar(sx * radius, sy * radius - (sy > 0 ? 2 : 0), 1, 3, color);
+          const radius = (gunEquipped ? 9 : 5) + grow;
+          const color = lit ? 0xffffff : gunEquipped && !button ? 0x00ffff : hot ? 0xffd485 : mixInk(0x92e8d2, 0xffd485, near);
+          if (button) {
+            // (The button: one outline round the sight, a dark rim inside it, and a lip of deeper gold along its foot.)
+            const side = radius * 2 + 1;
+            pixelBar(-radius, radius, side, 1, color); pixelBar(-radius, -radius, side, 1, color);
+            pixelBar(-radius, -radius, 1, side, color); pixelBar(radius, -radius, 1, side, color);
+            pixelBar(-radius, -radius - 1, side, 1, 0xb07a2a);
+            rect(x - (radius - 1) * u, y + (radius - 1) * u, 0.000001, (side - 2) * u, u, INK); rect(x - (radius - 1) * u, y - (radius - 1) * u, 0.000001, (side - 2) * u, u, INK);
+            rect(x - (radius - 1) * u, y - (radius - 1) * u, 0.000001, u, (side - 2) * u, INK); rect(x + (radius - 1) * u, y - (radius - 1) * u, 0.000001, u, (side - 2) * u, INK);
+          } else for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+            pixelBar(sx * radius - (sx > 0 ? arm - 1 : 0), sy * radius, arm, 1, color);
+            pixelBar(sx * radius, sy * radius - (sy > 0 ? arm - 1 : 0), 1, arm, color);
           }
         }
-        rows.forEach((spans, i) => drawSpans({ rect, text, small }, spans, x, y - (20 + i * 11) * u, u, { shadow: INK, tiny: true }));
+        rows.forEach((spans, i) => drawSpans({ rect, text, small }, spans, x, y - (20 + grow + i * 11) * u, u, { shadow: INK, tiny: true }));
       });
       projector.overlay(cross, W, H);
     }
@@ -10739,7 +10811,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady }) === false) return;
+    else if (host.present({ strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);
@@ -10759,6 +10831,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     canvas.raxStats = {
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
+      glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
       wristDisplays, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
       bare,
       tool: 'hands',

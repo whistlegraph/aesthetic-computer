@@ -8249,7 +8249,6 @@ function step(now, xr) {
       pov: eye && ray ? { eye: { ...eye }, ray, look: view.replayLook(), first: !third && !fixedCamera() && !!player?.alive } : null };
   }
   if (!xr) postProcess(elapsed);
-  if (!xr) acWin.look(view.canvas, now); // 🔁 (the mirror's picture is this one, taken while it is still on the canvas: ac-window.mjs DROSTE)
   film?.frame(now);
   tendWristWarning(now);
 }

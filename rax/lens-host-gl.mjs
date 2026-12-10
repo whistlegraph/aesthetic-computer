@@ -24,6 +24,8 @@ import { ResidentGL, RESIDENT_VERTEX_GL } from './resident.mjs';
 
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
+import { glassShader, FULL } from './glass.mjs';
+import { GLASS_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { cloudShader } from './smoke.mjs';
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
@@ -60,6 +62,7 @@ uniform bool asleep;
 uniform vec4 portalHead, portalFoot, portalMap;
 uniform int roof;
 uniform bool mirrorReady;
+uniform vec4 glassCrop; // 🪞 (glass.mjs glassCrop)
 uniform sampler2D mirrorPicture;
 uniform sampler2D bowlPigment;
 uniform sampler2D deckPigment;
@@ -98,6 +101,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
 }
 ${flagstoneLightShader(false)}
 ${marbleNormalShader(false)}
+${glassShader(false)}
 ${cloudShader(false)}
 void main() {
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
@@ -221,6 +225,8 @@ void main() {
     if (bowl) { vec4 paint=textureLod(bowlPigment,uv*(15./28.)+.5,0.); c=mix(c,paint.rgb,paint.a); }
     if (at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
+  // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
+  if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
@@ -690,7 +696,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky'];
+const WORLD_NAMES = ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -897,7 +903,7 @@ export class LensScene3DGL {
     };
   }
   // (lens-host.mjs `present`: the same asks, the same answers.)
-  present({ strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false } = {}) {
+  present({ strokes, portal, hudRuns, clear = [0, 0, 0, 1], shadow = null, lens = null, metal = null, roofLayer = -1, stoneLayer=-1, flagstoneLayer=-1, deckRows=null, mirrorReady = false, glassCrop = FULL } = {}) {
     const { gl, scene } = this;
     if (gl.isContextLost()) return false;
     const l = lens || { sx: 1, sy: 1, wide: 1, lens: 0, over: 1, fovea: 0 };
@@ -944,6 +950,7 @@ export class LensScene3DGL {
       if (this.scalesDirty || P !== this.worldProgram) gl.uniform2fv(P.at.scales, this.scaleData); // (the kept shapes' program is told each frame it draws: it may not have drawn when they last changed)
       // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
       const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = P.at;
+      gl.uniform4fv(w.glassCrop, glassCrop);
       gl.uniform1i(w.mirrorReady, mirrorReady ? 1 : 0); gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
       if (portal) {
         gl.uniform4fv(w.portalHead,portal,0,4);

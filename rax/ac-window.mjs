@@ -21,7 +21,6 @@
 // last picture it had. A frame is taken down when its room is left, when
 // another window wakes, or when nobody has been near it for REST_MS.
 import { HOME_ROOM } from './world.mjs';
-import { PAVILION, PLINTH, SCREEN, SCREEN_Y } from './pavilion.mjs';
 
 const FACE ={ w: 3.2, h: 2, cols: 320, rows: 200 };
 // 🗺️ The windows there are: the piece as typed at AC's prompt, the rooms it
@@ -83,79 +82,15 @@ function openFrame(def) {
 
 // 🔁 A page in a window may not be rax: the world would be in itself. (A
 // second rax in a frame is a whole world for each level in, and a new body in
-// the room for each. The world is shown in itself by the mirror, below.)
+// the room for each. The world is shown in itself by the glass: glass.mjs.)
 const isRax = (path) => /^\/(rax|botbop)([/~?]|$)/.test(path);
 
-// 🔁 The mirror (2026-12-07, @jeffrey, reading Wolpert's "What computer
-// science has to say about the simulation hypothesis": "i wonder if rax could
-// do it … through the ui layer … that infinite recursive space where we can
-// have borders on borders on borders"). The page's own picture, taken just as
-// it is drawn (`look`: client.mjs calls it after view.render, while the
-// picture is still on the canvas), is put on a panel that stands in that
-// picture. So the next picture has the panel in it showing the last one, and
-// that one the one before: a level further in is one take older, and the
-// levels go on until one is smaller than a pixel. It is a picture, not a
-// second world: nothing is run twice and nobody is told.
-// It stands on a plinth on the pavilion, the white disc south of the origin
-// bowl (pavilion.mjs), facing the court ("we can put it onto a pedestal …
-// outside origin", then "the pavialian shoudl be furhter … larger"). It is
-// everyone's ("for everyne please"); `?droste=0` leaves it out, to measure a
-// page without it.
-export const DROSTE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('droste') !== '0';
-const MIRROR_FACE = { w: SCREEN.w, h: SCREEN.h, cols: 128, rows: 80 }; // (coarser than a page's: a picture of the world has many colours, and each run of one is a face to draw)
-const PLINTH_INK = [42, 45, 58]; // (the slab's own: view.mjs draws a panel on a slab of 0x2a2d3a)
-export const MIRROR = Object.freeze({ id: 'ac-mirror', piece: 'rax', mirror: true, rooms: [HOME_ROOM],
-  x: PAVILION.x, y: SCREEN_Y, z: SCREEN.z, yaw: 180, ...MIRROR_FACE });
-const MIRROR_MS = { inside: 33, near: 66, far: 200 }, MIRROR_SEEN = 64; // (taken oftener the nearer it is, and not at all from farther than this: across the bowl)
-const SHADES = 6; // levels of each of red, green and blue: a picture of fewer colours is fewer faces
-// 🎨 The mirror's frame: the rax.ac label's four colours by night, a side each (view.mjs: mint left, pink right, violet under, gold over), its corners off. It is taken again with the rest of the picture, so each level in has its own, inside the last: borders on borders.
-const RIM = 2, SIDES = { left: [77, 240, 192], right: [255, 95, 180], under: [143, 107, 255], over: [255, 216, 102] };
-function rim(px, cols, rows) {
-  const put = (x, y, [r, g, b]) => { const k = (y * cols + x) * 4; px[k] = r; px[k + 1] = g; px[k + 2] = b; };
-  for (let d = 0; d < RIM; d++) {
-    for (let x = 1; x < cols - 1; x++) { put(x, d, SIDES.over); put(x, rows - 1 - d, SIDES.under); }
-    for (let y = 1; y < rows - 1; y++) { put(d, y, SIDES.left); put(cols - 1 - d, y, SIDES.right); }
-  }
-}
-
-function createMirror(def) {
-  const shot = new OffscreenCanvas(def.cols, def.rows).getContext('2d', { willReadFrequently: true });
-  shot.imageSmoothingQuality = 'high'; // (each pixel the mean of the many it stands for: the world's grain and the rain, sampled, came over as specks of every colour)
-  let taken = null, fresh = false, shotAt = -Infinity, inside = false;
-  const piece = {
-    boot(g) { g.wipe(...PLINTH_INK); },
-    paint(g) {
-      if (!fresh) return;
-      g.screen.pixels.set(taken);
-      fresh = false;
-    },
-  };
-  return {
-    def, piece, mirror: true, live: false, near: Infinity,
-    open() {}, close() {},
-    enter(on) { inside = on; },
-    // The picture just drawn, its middle at the panel's shape (cut, not squeezed: a squeeze would grow level on level), in fewer colours.
-    look(canvas, now) {
-      if (this.panel.hidden || this.near > MIRROR_SEEN) return;
-      if (now - shotAt < (inside ? MIRROR_MS.inside : this.near < WAKE ? MIRROR_MS.near : MIRROR_MS.far)) return;
-      const cw = canvas?.width, ch = canvas?.height;
-      if (!cw || !ch) return;
-      shotAt = now;
-      const k = Math.min(cw / def.cols, ch / def.rows), sw = def.cols * k, sh = def.rows * k;
-      try { shot.drawImage(canvas, (cw - sw) / 2, (ch - sh) / 2, sw, sh, 0, 0, def.cols, def.rows); } catch { return; }
-      const px = shot.getImageData(0, 0, def.cols, def.rows).data, step = 255 / (SHADES - 1);
-      for (let i = 0; i < px.length; i += 4) {
-        px[i] = Math.round(px[i] / step) * step;
-        px[i + 1] = Math.round(px[i + 1] / step) * step;
-        px[i + 2] = Math.round(px[i + 2] / step) * step;
-        px[i + 3] = 255;
-      }
-      rim(px, def.cols, def.rows);
-      taken = px;
-      fresh = true;
-    },
-  };
-}
+// 🔁 (Until 2026-12-09 a mirror stood on the pavilion here, the page's own
+// picture taken off the canvas each few frames and shown in itself. Taking
+// it read the WebGPU canvas back on the CPU, and in a Mac's WebKit that put
+// the frames on the screen unevenly: a steady stutter while turning that went
+// when it was left out (@jeffrey: "lets remove that and do a standard 'glass
+// mirror'"). The glass in the bowl is drawn on the card instead: glass.mjs.)
 
 function createWindow(def, { leave }) {
   const pen = new OffscreenCanvas(def.cols, def.rows).getContext('2d', { willReadFrequently: true });
@@ -305,15 +240,11 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // 🪟 The page's windows, on its panels. `leave` is called when Escape is pressed in a window's page: the eye comes out. Each frame the page says where it is: `tick({ room, at, inside, now })`, `at` the body or the drone, `inside` the id of what the eye has gone in to (`panel:…`) or null.
 export function acWindows(panels, { leave = () => {} } = {}) {
-  const all = (DROSTE ? [...AC_WINDOWS, MIRROR] : AC_WINDOWS).map((def) => {
-    const win = def.mirror ? createMirror(def) : createWindow(def, { leave });
+  const all = AC_WINDOWS.map((def) => {
+    const win = createWindow(def, { leave });
     win.panel = panels.mount({ ...def, label: def.piece, piece: win.piece, deep: 0.08 });
     win.panel.hidden = true;
     win.nearAt = -Infinity;
-    // 🗿 (the mirror's plinth: a panel of one ink on a deep slab, under the screen, its face in the screen's plane)
-    if (def.mirror) win.plinth = panels.mount({ id: `${def.id}-plinth`, piece: { boot: (g) => g.wipe(...PLINTH_INK) },
-      x: def.x, y: PAVILION.y + PLINTH.h / 2, z: def.z, yaw: def.yaw, w: PLINTH.w, h: PLINTH.h, cols: 2, rows: 2, deep: PLINTH.deep });
-    if (win.plinth) win.plinth.hidden = true;
     return win;
   });
   const windows = {
@@ -323,12 +254,10 @@ export function acWindows(panels, { leave = () => {} } = {}) {
       for (const win of all) {
         const { def, panel } = win;
         panel.hidden = !def.rooms.includes(room);
-        if (win.plinth) win.plinth.hidden = panel.hidden;
         const within = !panel.hidden && `panel:${def.id}` === inside;
         win.enter(within);
         if (panel.hidden) continue;
         const far = at ? Math.hypot(def.x - at.x, def.z - at.z) : Infinity;
-        if (win.mirror) { win.near = far; continue; } // (it has no page to wake)
         if (far < WAKE) win.nearAt = now;
         // (The one awake keeps the frame until another is a good step nearer: no flapping between two.)
         const pull = within ? -Infinity : far - (win.live ? 1.5 : 0);
@@ -339,10 +268,6 @@ export function acWindows(panels, { leave = () => {} } = {}) {
         if (win === want) win.open();
         else if (win.live && (win.panel.hidden || want || now - win.nearAt > REST_MS)) win.close();
       }
-    },
-    // 🔁 The page's picture, just drawn: the mirror's, if there is one near.
-    look(canvas, now) {
-      for (const win of all) if (win.mirror) win.look(canvas, now);
     },
   };
   if (new URLSearchParams(location.search).has('debug')) globalThis.raxWindows = windows;

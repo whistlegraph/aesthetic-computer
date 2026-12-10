@@ -7,6 +7,7 @@ import { keyOf } from './textures.mjs';
 const SKINS = new WeakMap();
 export const SKIN_FLOATS = 7;
 export const SMOOTH_SURFACE = -2; // Untextured, smoothly lit geometry has no facet bevel.
+export const GLASS_SURFACE = -3; // 🪞 The glass (glass.mjs): untextured, its u, v the metres across the pane, and the card's shader makes it a mirror.
 export const skinOf = (made) => SKINS.get(made) || null;
 export const setSkin = (made, skin) => SKINS.set(made, skin);
 

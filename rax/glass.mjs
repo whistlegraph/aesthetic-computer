@@ -1,0 +1,177 @@
+// 🪞 The glass (2026-12-09, @jeffrey: "lets remove that and do a standard
+// 'glass mirror' in middle of bowl that reflects everything and applies a bit
+// of shader on its surface … and see if we can keep the smothenss then?";
+// "stand it by the mat"): a tall pane of silvered glass on the court, just
+// north of the trampoline, a mirror on both its faces, solid as a wall.
+//
+// What it shows is the world drawn a second time, from the eye reflected
+// through the glass's plane (`glassCamera`), on the card into a picture of
+// its own (lens-host.mjs replayTarget, `mirror`), which the pane's pixels read
+// at their own place on the screen: a point on a mirror is where what it
+// reflects is seen. Nothing is read back off the canvas. (The mirror on the
+// pavilion before it did, a few times a second, and in a Mac's WebKit that put
+// the frames on the screen unevenly: ac-window.mjs.)
+//
+// What stands behind the glass, as the eye sees it, is cut out of the second
+// drawing (`beyondGlass`): the reflected eye is behind the glass, and from
+// there it would stand between that eye and the glass and hide what the glass
+// shows (the bowl's far bank across the foot of it).
+import { acrossPlane } from './platform-material.mjs';
+import { mirrorAbout } from './marble-mirror.mjs';
+import { GLASS_SURFACE, setSkin } from './skin.mjs';
+
+// Where it stands: its middle across (x) and its plane (z), in the room's
+// metres; how wide and how tall the whole of it is, rim and all; how thick;
+// and the rim's breadth. It stands on the court (y 0: skate-bowl.mjs), 6.5 m
+// north of the mat's middle (trampoline.mjs BOWL_TRAMPOLINE), clear of the
+// ring the bodies arrive on (world.mjs BOWL_SPAWN).
+export const GLASS = Object.freeze({ x: 0, z: 6.5, w: 4, h: 5, thick: 0.1, rim: 0.08 });
+
+// 🧱 Solid (world.mjs roofBoxes, the bare roof's): bodies stop at it as at a wall.
+let solids;
+export function glassBoxes() {
+  const { x, z, w, h, thick } = GLASS;
+  return (solids ||= [{ type: 'box', xMin: x - w / 2, xMax: x + w / 2, yMin: 0, yMax: h, zMin: z - thick / 2, zMax: z + thick / 2, glass: true }]);
+}
+
+// 🎨 How it is drawn, in its own metres (x across, y up from the court, z
+// through it; drawn at GLASS.x, 0, GLASS.z): `live`, its two faces as glass
+// (GLASS_SURFACE: the card's shader reads the second drawing there); `plain`,
+// the same two faces silvered grey, where there is no second drawing (the 2D
+// canvas, a headset, the glass out of sight); and `rim`, dark metal round them.
+const RIM_INK = [0.17, 0.18, 0.22], PLAIN_INK = [0.62, 0.68, 0.72];
+let meshes;
+export function glassMeshes() {
+  if (meshes) return meshes;
+  const { w, h, thick, rim } = GLASS, hw = w / 2, ht = thick / 2, live = [], skin = [], plain = [], frame = [];
+  const corner = (out, [x, y, z], [r, g, b]) => out.push(x, y, z, r, g, b);
+  const quad = (out, a, b, c, d, ink) => { for (const p of [a, b, c, a, c, d]) corner(out, p, ink); };
+  // The faces: inside the rim, a centimetre under its edge on either side.
+  const L = -hw + rim, R = hw - rim, B = rim, T = h - rim;
+  for (const z of [-ht, ht]) {
+    const face = [[L, B, z], [R, B, z], [R, T, z], [L, T, z]];
+    quad(live, ...face, [1, 1, 1]);
+    quad(plain, ...face, PLAIN_INK);
+    // (each triangle: the surface, and u, v at its corners: metres from the pane's lower left)
+    for (const tri of [[0, 1, 2], [0, 2, 3]]) skin.push(GLASS_SURFACE, ...tri.flatMap((k) => [face[k][0] + hw, face[k][1]]));
+  }
+  // The rim: four bars, a little deeper than the glass, each face shaded by the way it faces (lit from over it).
+  const bar = (x0, x1, y0, y1) => {
+    const z0 = -ht - 0.01, z1 = ht + 0.01, shade = (k) => RIM_INK.map((v) => v * k);
+    quad(frame, [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], shade(1.5)); // over
+    quad(frame, [x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0], shade(0.6)); // under
+    quad(frame, [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], shade(1)); // south
+    quad(frame, [x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1], shade(1)); // north
+    quad(frame, [x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], shade(0.8)); // west
+    quad(frame, [x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], shade(0.8)); // east
+  };
+  bar(-hw, L, 0, h); bar(R, hw, 0, h); bar(L, R, 0, B); bar(L, R, T, h);
+  meshes = { live: new Float32Array(live), plain: new Float32Array(plain), rim: new Float32Array(frame) };
+  setSkin(meshes.live, new Float32Array(skin));
+  return meshes;
+}
+
+// 📷 The second drawing's camera: the eye's, reflected through the glass's
+// plane, and aimed at only the part of the picture the glass covers (`crop`,
+// below), so the whole of the second drawing's picture is spent on the glass
+// and what lies outside it is not drawn at all.
+export function glassCamera(target, source, crop = FULL) {
+  mirrorAbout(target, source, [0, 0, 1], GLASS.z);
+  const [cx, cy, hx, hy] = crop;
+  target.sx /= hx; target.sy /= hy;
+  target.shiftX = (target.shiftX - cx) / hx; target.shiftY = (target.shiftY - cy) / hy;
+}
+// 🔲 Where the glass is in the eye's flat picture (the card's, -1 … 1, as
+// Projector.draw puts a corner there): its middle and half its breadth and
+// height, a little over all round for the swell; the whole picture when a
+// corner of it is behind the eye.
+export const FULL = Object.freeze([0, 0, 1, 1]);
+export function glassCrop(v) {
+  const stretch = v.card ? v.stretch || 1 : 1, sx = v.sx * stretch, sy = v.sy * stretch, ox = v.shiftX || 0, oy = v.shiftY || 0;
+  const e = v.eye, r = v.right, u = v.up, f = v.forward, { x, z, w, h, thick } = GLASS;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const cx of [x - w / 2, x + w / 2]) for (const cy of [0, h]) for (const cz of [z - thick / 2, z + thick / 2]) {
+    const dx = cx - e.x, dy = cy - e.y, dz = cz - e.z, depth = dx * f[0] + dy * f[1] + dz * f[2];
+    if (depth < 0.05) return FULL;
+    const px = ((dx * r[0] + dy * r[1] + dz * r[2]) / depth) * sx + ox, py = ((dx * u[0] + dy * u[1] + dz * u[2]) / depth) * sy + oy;
+    x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+  }
+  const padX = 0.02 + 0.04 * (x1 - x0), padY = 0.02 + 0.04 * (y1 - y0);
+  x0 = Math.max(-1, x0 - padX); x1 = Math.min(1, x1 + padX); y0 = Math.max(-1, y0 - padY); y1 = Math.min(1, y1 + padY);
+  if (!(x1 - x0 > 1e-3 && y1 - y0 > 1e-3)) return FULL;
+  return [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2];
+}
+
+// ✂️ What of a mesh, posed, is on the eye's side of the glass (`side`: +1,
+// the eye north of it; -1, south): only that is in the glass. A mesh's last
+// cut is kept, one for each side, so what stands still (the bowl) is cut once.
+const cuts = [new WeakMap(), new WeakMap()];
+export function beyondGlass(made, side, x, y, z, yaw, pitch, scale, roll) {
+  const kept = cuts[side > 0 ? 1 : 0], was = kept.get(made);
+  if (was && was.x === x && was.y === y && was.z === z && was.yaw === yaw && was.pitch === pitch && was.scale === scale && was.roll === roll) return was.out;
+  const out = acrossPlane(made, 0, 0, side, side * GLASS.z + GLASS.thick / 2, x, y, z, yaw, pitch, scale, roll);
+  if (out && out !== made) kept.set(made, { x, y, z, yaw, pitch, scale, roll, out });
+  return out;
+}
+
+// 🖌️ The glass's own pixel, for the card's world shader (`wgsl`: lens-host.mjs;
+// else GLSL, lens-host-gl.mjs). uv: its metres on the pane; place: the point
+// in the eye's space, and dx, dy how it runs across the picture (uvx, uvy,
+// how uv does); scale, shift: the picture's (where a way out from the eye falls
+// on it, as the floor's mirror reads it); lamp: the sun's way; sky: its
+// colour, and in the fourth how lit the day is; crop: the part of the picture
+// the second drawing covers (`glassCrop`). The second drawing is
+// `mirrorPicture`, which the shader has already.
+export function glassShader(wgsl) {
+  const v2 = wgsl ? 'vec2f' : 'vec2', v3 = wgsl ? 'vec3f' : 'vec3', n = (x) => x.toFixed(3);
+  const f = wgsl ? 'let' : 'float', l2 = wgsl ? 'let' : 'vec2', l3 = wgsl ? 'let' : 'vec3', m3 = wgsl ? 'var' : 'vec3';
+  const fn = (name, args, out) => wgsl
+    ? `fn ${name}(${args.map(([a, t]) => `${a}: ${t}`).join(', ')}) -> ${out}`
+    : `${out} ${name}(${args.map(([a, t]) => `${t} ${a}`).join(', ')})`;
+  const read = (p) => wgsl
+    ? `textureSampleLevel(mirrorPicture, pixel, clamp(${p} * vec2f(.5, -.5) + .5, vec2f(0.), vec2f(1.)), 0.).rgb`
+    : `textureLod(mirrorPicture, clamp(${p} * .5 + .5, 0., 1.), 0.).rgb`;
+  const one = wgsl ? 'f32' : 'float', { w, h, rim } = GLASS;
+  return `
+${fn('glassHash', [['p', v2]], one)} { return fract(sin(dot(p, ${v2}(127.1, 311.7))) * 43758.5453); }
+${fn('glassNoise', [['p', v2]], one)} {
+  ${l2} i = floor(p); ${l2} t = fract(p); ${l2} s = t * t * (3. - 2. * t);
+  return mix(mix(glassHash(i), glassHash(i + ${v2}(1., 0.)), s.x), mix(glassHash(i + ${v2}(0., 1.)), glassHash(i + ${v2}(1., 1.)), s.x), s.y);
+}
+${fn('glassPixel', [['uv', v2], ['place', v3], ['dx', v3], ['dy', v3], ['uvx', v2], ['uvy', v2], ['scale', v2], ['shift', v2], ['lamp', v3], ['sky', wgsl ? 'vec4f' : 'vec4'], ['crop', wgsl ? 'vec4f' : 'vec4']], v3)} {
+  ${l3} ray = normalize(place);
+  ${m3} face = normalize(cross(dx, dy));
+  if (dot(face, ray) > 0.) { face = -face; }
+  // The pane's ways across (u) and up (v) in the eye's space, a metre of each, from how u, v and the point run across the picture.
+  ${f} det = uvx.x * uvy.y - uvx.y * uvy.x;
+  ${f} inv = ${wgsl ? 'select(0., 1. / det, abs(det) > 1e-14)' : '(abs(det) > 1e-14 ? 1. / det : 0.)'};
+  ${l3} across = (dx * uvy.y - dy * uvx.y) * inv;
+  ${l3} upward = (dy * uvx.x - dx * uvy.x) * inv;
+  // Old glass is never quite flat: a slow swell over the pane, a third of a degree, so what it shows wavers a little as it is passed.
+  ${l2} swell = ${v2}(sin(uv.x * 2.1 + uv.y * .7) + .6 * sin(uv.y * 3.3 - uv.x * 1.1), sin(uv.y * 1.7 - uv.x * .5) + .6 * sin(uv.x * 3.7 + uv.y * 1.3)) * .0035;
+  ${l3} normal = normalize(face + across * swell.x + upward * swell.y);
+  ${l3} bounced = reflect(ray, normal);
+  // A point on a mirror is where what it reflects is seen: the second drawing at this pixel's own place, moved as far as the swell turns the ray.
+  ${l3} seen = reflect(bounced, face);
+  ${l2} p = (seen.xy / max(.001, seen.z) * scale + shift - crop.xy) / crop.zw;
+  ${f} inside = smoothstep(0., .04, 1. - max(abs(p.x), abs(p.y)));
+  ${m3} c = mix(sky.rgb, ${read('p')}, inside);
+  // Silvered behind the glass: a little darker and greener than the world (seen through the glass twice), and at a glance the front's own sheen of the sky.
+  ${f} grazing = 1. - abs(dot(ray, face));
+  c = mix(c * ${v3}(.88, .94, .95), sky.rgb, .04 + .3 * pow(grazing, 5.));
+  // Faint marks on it that catch the sun round its own glint; and two soft streaks of sheen that slide over it as the eye moves.
+  ${f} smudge = glassNoise(uv * 9.) * glassNoise(uv * 2.3 + 7.);
+  ${f} sun = max(dot(bounced, lamp), 0.);
+  ${l3} lampColor = mix(${v3}(.65, .76, 1.), ${v3}(1., .89, .67), step(.75, sky.a));
+  c += lampColor * sky.a * (3. * pow(sun, 900.) + pow(sun, 40.) * (.05 + .5 * smudge));
+  ${f} slide = uv.x + .45 * uv.y + 2.5 * dot(ray, across);
+  ${f} a = fract(slide / 3.2) - .5;
+  ${f} b = fract(slide / 3.2 + .17) - .5;
+  c += ${v3}(.06) * exp(-a * a * 81.) + ${v3}(.04) * exp(-b * b * 484.);
+  // Its edge: a bevel a few centimetres in, brighter, and a dark line where the glass goes into the rim.
+  ${f} edge = min(min(uv.x - ${n(rim)}, ${n(w - rim)} - uv.x), min(uv.y - ${n(rim)}, ${n(h - rim)} - uv.y));
+  c = mix(c, c * 1.25 + .06, .7 * (1. - smoothstep(0., .035, edge)));
+  c *= 1. - .5 * (1. - smoothstep(0., .006, edge));
+  return clamp(c, ${v3}(0.), ${v3}(1.));
+}`;
+}
