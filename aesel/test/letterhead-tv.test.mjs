@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LETTERHEAD_FRAME_MS, TILE, TV_SCREEN, tilePixels } from "../src/mascot.mjs";
 import { TV_CHANNEL } from "../src/tv-channel.mjs";
-import { renderFrame } from "../src/render.mjs";
+import { cleanText, renderFrame } from "../src/render.mjs";
 
 const at = (tick) => tilePixels(tick * LETTERHEAD_FRAME_MS);
 const screen = (grid) => grid.slice(TV_SCREEN.y, TV_SCREEN.y + TV_SCREEN.height).map((row) => JSON.stringify(row.slice(TV_SCREEN.x, TV_SCREEN.x + TV_SCREEN.width))).join("");
@@ -45,4 +45,16 @@ test("the letterhead stands at rest until its clock ticks, then plays in colour"
   const view = { ...state, letterheadMs: 0 };
   renderFrame(view, 80, 24, true);
   assert.ok(view.letterhead?.length, "the renderer says the letterhead is in view, so the tick keeps going");
+});
+
+test("the wordmark drifts at rest and responds to the thread's activity", () => {
+  const state = { entries: [{ kind: "user", text: "hi" }], input: "", status: "ready" };
+  for (const useColor of [false, true]) {
+    const title = extra => cleanText(renderFrame({ ...state, ...extra }, 80, 24, useColor));
+    for (const [i, glyph] of [..."5sSs5"].entries()) {
+      assert.ok(title({letterheadMs: i * 24000}).includes(`Ae${glyph}eltui`));
+    }
+    assert.ok(title({busy: true, letterheadMs: 24000}).includes("Ae5eltui"));
+    assert.ok(title({busy: true, turnActivity: {feed: [{}]}}).includes("AeSeltui"));
+  }
 });

@@ -1081,8 +1081,24 @@ function mastheadInk(name) {
   return followsSlab ? pageInk(rgb) : exact(readableRGB(rgb, palette.background, {truecolor}));
 }
 
+// The letterhead donkey's mood (mascot.mjs): asleep while nothing is asked of
+// him, thinking once a prompt is sent, and the set on once work comes back:
+// a tool running, or the reply arriving.
+export function letterheadMood(state) {
+  if (!state.busy) return "sleep";
+  const turn = state.turnActivity;
+  const last = state.entries?.at(-1);
+  return turn?.feed?.length || turn?.tools?.size || (last?.kind === "assistant" && last.text) ? "tv" : "think";
+}
+
 function introRows(state, width, useColor) {
-  const { title, sup, slogan, ink, spelled } = state.masthead || MASTHEAD;
+  const { title: wordmark, sup, slogan, ink, spelled } = state.masthead || MASTHEAD;
+  const mood = letterheadMood(state);
+  // At rest, one terminal cell changes every 24 seconds. During a turn the
+  // same cell follows the donkey: 5 while thinking, S once work comes back.
+  const idleGlyph = "5sSs"[Math.floor(Math.max(0, state.letterheadMs || 0) / 24000) % 4];
+  const glyph = mood === "sleep" ? idleGlyph : mood === "think" ? "5" : "S";
+  const title = wordmark === "Ae5el" ? `Ae${glyph}el` : wordmark;
   const room = Math.max(8, width - TILE[0].length - 3);
   const version = state.aeselVersion ? ` v${state.aeselVersion}` : "";
   // The sup spelled out in gray after it ("tui terminal user interface"), where it fits.
