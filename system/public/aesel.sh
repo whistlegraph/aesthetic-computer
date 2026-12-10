@@ -26,6 +26,8 @@
 #   6. tells aesthetic.computer each step it reaches, so an install that fails
 #      is one we can see and fix (see `report` below for exactly what is sent;
 #      AESEL_NO_REPORT=1 or DO_NOT_TRACK=1 sends nothing)
+#   7. on a terminal, says two short lines aloud, in a female voice where the
+#      system has one (see `speak` below); AESEL_QUIET=1 keeps it silent
 #
 # It writes nothing outside your home folder, asks for no privileges, and runs
 # no `sudo`. If you would rather not pipe a script into a shell — a reasonable
@@ -78,6 +80,32 @@ if [ "$LIVE" = 1 ] && [ -z "${NO_COLOR:-}" ]; then
 fi
 
 say() { printf '%s\n' "$*"; }
+
+# --- voice -----------------------------------------------------------------
+# On a terminal the installer says when it starts and when Aesel is ready, in
+# a female voice: Samantha on a Mac; on Linux speech-dispatcher's female voice,
+# else espeak-ng's or espeak's. It speaks in the background, so the install
+# never waits on it, and stays silent with no terminal, in CI, with
+# AESEL_QUIET=1, or when the system has no speech. (/usr/bin/say by its path:
+# the say above is this script's own printing.)
+VOICE=""
+if [ "$LIVE" = 1 ] && [ -z "${CI:-}" ] && { [ -z "${AESEL_QUIET:-}" ] || [ "$AESEL_QUIET" = 0 ]; }; then
+  if [ "$(uname -s)" = Darwin ] && [ -x /usr/bin/say ]; then
+    if /usr/bin/say -v '?' 2>/dev/null | grep -q '^Samantha '; then VOICE=samantha; else VOICE=mac; fi
+  elif command -v spd-say >/dev/null 2>&1; then VOICE=spd
+  elif command -v espeak-ng >/dev/null 2>&1; then VOICE=espeak-ng
+  elif command -v espeak >/dev/null 2>&1; then VOICE=espeak
+  fi
+fi
+speak() {
+  case "$VOICE" in
+    samantha) (/usr/bin/say -v Samantha "$1" >/dev/null 2>&1 &) ;;
+    mac) (/usr/bin/say "$1" >/dev/null 2>&1 &) ;;
+    spd) (spd-say -t female1 "$1" >/dev/null 2>&1 &) ;;
+    espeak-ng) (espeak-ng -v en-us+f3 "$1" >/dev/null 2>&1 &) ;;
+    espeak) (espeak -v en+f3 "$1" >/dev/null 2>&1 &) ;;
+  esac
+}
 # ~ for the home folder: shorter, and it is how people write it.
 tilde() { case "$1" in "$HOME"|"$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 # Milliseconds, for the times shown. GNU date has %N; a Mac asks perl.
@@ -123,6 +151,7 @@ total() {
 }
 die() {
   report fail false "$*"
+  speak "The install stopped. The reason is on screen."
   [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC" >&2
   printf '  %s%s%s %-9s %s\n\n' "$RED" "$NO" "$OFF" "${STEP:-install}" "$*" >&2
   exit 1
@@ -215,6 +244,7 @@ else
   [ "$REPORT" = 1 ] && say "  (reports its steps to Aesthetic.Computer to catch failed installs; AESEL_NO_REPORT=1 skips)"
   say ""
 fi
+speak "Installing Aesel."
 
 # --- node ------------------------------------------------------------------
 # A Node new enough on PATH is used as is. Otherwise Aesel gets its own: the
@@ -445,6 +475,7 @@ say ""
 # here; with no terminal to ask (a crawler, a container build) it just ends.
 if [ "$LIVE" = 1 ] && [ -z "${CI:-}" ] && (exec </dev/tty) 2>/dev/null; then
   printf '  %sReady.%s Press %sEnter%s to open Aesel, or %sq%s to finish here. ' "$BOLD" "$OFF" "$PINK" "$OFF" "$PINK" "$OFF"
+  speak "Aesel is ready. Press Enter to open it."
   answer=q
   read -r answer </dev/tty || answer=q
   if [ -z "$answer" ]; then

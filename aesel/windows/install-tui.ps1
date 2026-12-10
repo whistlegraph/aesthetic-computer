@@ -17,7 +17,7 @@ param([string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Aesthetic Computer\Ae
 
 # `irm … | iex` runs this in the caller's own session, so the work happens in a
 # child scope: the session keeps its own ErrorActionPreference and gains only
-# the new PATH.
+# the new PATH (and, on a console with speech, $AeselVoice, below).
 & {
 $ErrorActionPreference = 'Stop'
 
@@ -47,8 +47,25 @@ function Report([string]$step, [bool]$ok = $true, [string]$detail = '') {
 }
 
 if (-not $quiet) { Write-Output 'Reporting each step to aesthetic.computer, to catch failed installs ($env:AESEL_NO_REPORT=1 to skip).' }
+
+# On a console it says when it starts and when Aesel is ready, in the first
+# female voice Windows has (Zira on most installs), through SAPI, which both
+# Windows PowerShell and PowerShell 7 can reach. It speaks asynchronously, so
+# the install never waits on it; the voice is kept in the session as
+# $AeselVoice so its last line is not cut off when this scope ends.
+# $env:AESEL_QUIET=1, CI, or a session without speech keeps it silent.
+$speaking = -not ($env:AESEL_QUIET -and $env:AESEL_QUIET -ne '0') -and -not $env:CI -and [Environment]::UserInteractive
+if ($speaking) {
+    try {
+        $global:AeselVoice = New-Object -ComObject SAPI.SpVoice
+        $female = @($global:AeselVoice.GetVoices()) | Where-Object { $_.GetAttribute('Gender') -eq 'Female' } | Select-Object -First 1
+        if ($female) { $global:AeselVoice.Voice = $female }
+    } catch { $speaking = $false }
+}
+function Speak([string]$text) { if ($speaking) { try { [void]$global:AeselVoice.Speak($text, 1) } catch {} } }
 try {
     Report start
+    Speak 'Installing Aesel.'
     $node = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (-not $node) { throw 'Aesel needs Node.js 22 or newer: install it from https://nodejs.org, then run this again.' }
     $tar = (Get-Command tar.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
@@ -117,6 +134,7 @@ try {
         $env:Path = (@($bin) + @($env:Path -split ';' | Where-Object { $_ -and $_ -ne $bin })) -join ';'
         Report links
         Write-Output "Aesel TUI $($release.version) is installed. Type aesel to open it."
+        Speak 'Aesel is ready. Type aesel to open it.'
         if ($holder) {
             $where = if ($holder.Source) { $holder.Source } else { $holder.Name }
             Write-Output "a is already taken here ($where), so Aesel left it alone."
@@ -127,6 +145,7 @@ try {
     Report done
 } catch {
     Report fail $false $_.Exception.Message
+    Speak 'The install stopped. The reason is on screen.'
     throw
 }
 }
