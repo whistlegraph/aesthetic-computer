@@ -4474,7 +4474,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const play = { ...eye, yaw: Math.atan2(dx, dz) * 180 / Math.PI, pitch: Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI };
       camera = { ...glide(play, idleCamera, idleCamera.weight), cinematic: true, weight: idleCamera.weight };
       eye = camera;
-      aim = along(eye, cameraAim, 100);
+      // (Along the glide's own way, as before the episode: there may have been no camera to take `cameraAim` from, and then every frame threw "d.x" and the room stopped drawing; 2026-12-09.)
+      aim = along(eye, direction(camera.yaw, camera.pitch), 100);
     }
     // Behind the curtain the room turns slowly, seen from far off and above;
     // the drop flies the camera down a curve that passes behind the player's
