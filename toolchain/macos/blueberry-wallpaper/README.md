@@ -164,6 +164,13 @@ and back to a machine in Los Angeles, so ~650 ms is normal there. When this
 Mac is on the NELA tailnet, the cluster's machines ride on these stars rather
 than being drawn twice round this Mac.
 
+In Garage orange is **garage**, AC's own S3 cluster (`storage/garage`). The
+hub's tail is what the buckets hold, or `no quorum` / `degraded`; a dot per
+storage node carries its free disk. `toolchain/analytics/ac-garage-probe.mjs`
+reads each node's open `/health`, plus the cluster's own view when
+`~/.config/garage/status.token` holds a read-only admin token, so a node this
+Mac cannot reach directly is drawn from what the cluster sees.
+
 ## The room
 
 Beside the tailnet, two more clusters show what shares this Mac's room.

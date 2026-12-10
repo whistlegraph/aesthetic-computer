@@ -1,0 +1,36 @@
+# Garage node config — rendered by storage/garage/garage.mjs from nodes.json
+# and the vault's garage/.env. Do not edit a node's copy by hand; change this
+# template or nodes.json and run `node storage/garage/garage.mjs install <node>`.
+
+metadata_dir = "{{META_DIR}}"
+data_dir = "{{DATA_DIR}}"
+db_engine = "lmdb"
+metadata_auto_snapshot_interval = "6h"
+
+# Two home nodes, two copies: each node holds everything. Reads go on with
+# one node down; writes wait until both are up (consistent mode).
+# Changing it means stopping every node, deleting meta/cluster_layout on each
+# and building a new layout (Garage's own rule; see storage/garage/README.md).
+replication_factor = 2
+consistency_mode = "consistent"
+compression_level = 2
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "{{RPC_PUBLIC_ADDR}}"
+rpc_secret = "{{RPC_SECRET}}"
+bootstrap_peers = []
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.garage.localhost"
+
+[s3_web]
+bind_addr = "[::]:3902"
+root_domain = ".web.garage.localhost"
+index = "index.html"
+
+[admin]
+api_bind_addr = "[::]:3903"
+admin_token = "{{ADMIN_TOKEN}}"
+metrics_token = "{{METRICS_TOKEN}}"

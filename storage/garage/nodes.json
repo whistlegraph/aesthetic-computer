@@ -1,0 +1,26 @@
+{
+  "version": "2.6.0",
+  "nodes": {
+    "jastow": {
+      "os": "linux",
+      "zone": "home",
+      "capacity": "200G",
+      "user": "root",
+      "tailnet": "100.103.42.46",
+      "lan": "192.168.1.157",
+      "via": "aesthetic@192.168.1.132",
+      "root": "/srv/garage",
+      "note": "Fedora 45 workstation. /srv/garage is its own btrfs subvolume on the root filesystem; meta is nodatacow. Its LAN address refuses ssh; off the tailnet, jump through poorslice."
+    },
+    "poorslice": {
+      "os": "macos",
+      "zone": "home",
+      "capacity": "200G",
+      "user": "aesthetic",
+      "tailnet": "100.86.206.3",
+      "lan": "192.168.1.132",
+      "root": "/Volumes/Garage",
+      "note": "MacBook on the LAN, sleep disabled. /Volumes/Garage is its own APFS volume with a 200G quota; garage runs as a LaunchAgent of the aesthetic user."
+    }
+  }
+}

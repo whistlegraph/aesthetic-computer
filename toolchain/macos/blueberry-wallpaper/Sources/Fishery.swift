@@ -2126,6 +2126,7 @@ final class FisheryLayer: CALayer {
             let left = around.prefix(leftCount).map(host) + (up.map { [host($0)] } ?? [])
             out.append(.init(hub: host(hub), left: left, right: around.dropFirst(leftCount).map(host)))
         }
+        if let store = garageCluster(rows: rows) { out.append(store) }
         if let soup = sscCluster(rows: rows) { out.append(soup) }
         let ago = { (seen: Double) -> String in
             guard seen > 0 else { return "" }
@@ -2170,6 +2171,38 @@ final class FisheryLayer: CALayer {
         let machines = (ssc["machines"] as? [[String: Any]] ?? []).prefix(rows * 2).map { star($0, true) }
         let leftCount = (machines.count + 1) / 2
         return .init(hub: star(gate, false), left: Array(machines.prefix(leftCount)), right: Array(machines.dropFirst(leftCount)))
+    }
+
+    /// 🗄️ AC's Garage cluster (storage/garage; the probe's `garage`): the
+    /// cluster as a hub in Garage orange, its tail what the buckets hold, and
+    /// each storage node round it with its free disk. Healthy twinkles;
+    /// degraded or without quorum is amber; nothing answering is red.
+    private static let garageTint = NSColor(srgbRed: 1.00, green: 0.58, blue: 0.16, alpha: 1)
+
+    private func garageCluster(rows: Int) -> ConstellationLayer.Cluster? {
+        guard let g = infra["garage"] as? [String: Any], let status = g["status"] as? String else { return nil }
+        let size = { (b: Double) -> String in
+            b >= 1e12 ? String(format: "%.1fT", b / 1e12) : b >= 1e9 ? "\(Int((b / 1e9).rounded()))G"
+                : b >= 1e6 ? "\(Int((b / 1e6).rounded()))M" : "\(Int(b / 1e3))K"
+        }
+        let hubState = ["healthy": "up", "degraded": "slow", "unavailable": "late"][status] ?? "down"
+        let up = Int(Self.num(g["nodesUp"])), known = Int(Self.num(g["nodesKnown"]))
+        let hubTail = status != "healthy" ? (status == "down" ? "down" : status == "unavailable" ? "no quorum" : "\(up)/\(known)")
+            : g["bytes"] is NSNull || g["bytes"] == nil ? "\(up)/\(known)"
+            : Self.num(g["bytes"]) == 0 ? "empty" : size(Self.num(g["bytes"]))
+        let hub = ConstellationLayer.Star(id: "g:garage", name: "garage", tail: hubTail, state: hubState,
+                                          tint: Self.garageTint, icon: "garagehq.deuxfleurs.fr")
+        let nodes = (g["nodes"] as? [[String: Any]] ?? []).prefix(rows * 2).map { n -> ConstellationLayer.Star in
+            let state = n["state"] as? String ?? "down", ms = Self.num(n["ms"])
+            // Room left in the node's share, else its free disk.
+            let free = [n["room"], n["free"]].first { !($0 is NSNull) && $0 != nil }.map { Self.num($0) }
+            let tail = state == "down" ? "down" : free.map { size($0) + " free" } ?? "\(Int(ms))"
+            return .init(id: "g:" + (n["name"] as? String ?? ""), name: n["name"] as? String ?? "", tail: tail,
+                         state: state, machine: true, tint: NSColor(white: 0.97, alpha: 1),
+                         ms: state == "up" || state == "slow" ? ms : 0)
+        }
+        let leftCount = (nodes.count + 1) / 2
+        return .init(hub: hub, left: Array(nodes.prefix(leftCount)), right: Array(nodes.dropFirst(leftCount)))
     }
 
     /// 📶 Kinds of thing in the room: a tint, and a glyph from Unifont's BMP.

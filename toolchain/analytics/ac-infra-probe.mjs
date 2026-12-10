@@ -5,13 +5,16 @@
 // carried as the `infra` field of the fishery feed.
 //
 // Only what any visitor could do: one HTTPS GET and one HEAD per host. No SSH, no
-// secrets. The same goes for the Stone Soup Cluster (see SSC), which rides as `ssc`. Tailnet names are read from the local `tailscale` CLI at run time
+// secrets. The same goes for the Stone Soup Cluster (see SSC), which rides as `ssc`.
+// AC's Garage cluster rides as `garage` (ac-garage-probe.mjs): its nodes' open
+// /health, plus the cluster's own view when a read-only status token is present. Tailnet names are read from the local `tailscale` CLI at run time
 // and never written into this repo; addresses are dropped.
 //
 //   node toolchain/analytics/ac-infra-probe.mjs   one snapshot to stdout
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { probeGarage } from "./ac-garage-probe.mjs";
 
 const TIMEOUT_MS = 10000;
 // A host is slow past this warm round trip, unless the whole uplink is (see `medianMs`).
@@ -142,7 +145,8 @@ async function probeSsc(state, fails) {
 /** One snapshot. `state` remembers consecutive failures between calls. */
 export async function probeInfra(state = {}) {
   const fails = (state.fails ||= new Map());
-  const [results, ts, ssc] = await Promise.all([Promise.all(HOSTS.map(get)), tailscale(), probeSsc(state, fails).catch(() => null)]);
+  const [results, ts, ssc, garage] = await Promise.all([Promise.all(HOSTS.map(get)), tailscale(),
+    probeSsc(state, fails).catch(() => null), probeGarage(state.garage ||= {}).catch(() => null)]);
   // On the NELA tailnet the cluster's machines are peers too: they ride on the cluster's stars.
   const sscNames = new Set(ssc ? [ssc.gateway.name, ...ssc.machines.map(m => m.name)] : []);
   const answered = results.filter(r => r.ok).map(r => r.ms).sort((a, b) => a - b);
@@ -167,7 +171,7 @@ export async function probeInfra(state = {}) {
     }).sort((a, b) => b.online - a.online || b.lastSeen - a.lastSeen || a.name.localeCompare(b.name));
     tailnet = { state: ts.BackendState || "", self: { name: plain(short(ts.Self)), online: Boolean(ts.Self.Online) }, peers };
   }
-  return { observedAt: Date.now() / 1000, medianMs, uplink: medianMs > SLOW_MS ? "slow" : "ok", nodes, tailnet, ssc };
+  return { observedAt: Date.now() / 1000, medianMs, uplink: medianMs > SLOW_MS ? "slow" : "ok", nodes, tailnet, ssc, garage };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
