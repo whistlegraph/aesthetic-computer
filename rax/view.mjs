@@ -8119,7 +8119,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // 🏷️ Two pieces (2026-12-05, @jeffrey: "so it looks rounded … then the black section under can be its own little label"): the code in a frame of its four colours with its corners off, and under it, two rows clear, the mark and the address on a dark label of their own, its corners off too.
             const captionTop = top - (fits ? metrics.size + 4 * unit : 0);
             // (The label, in its frame: a border row, two clear, the mark, two, the address and its shadow, two, a border row. 2026-12-05, @jeffrey: "the text inside … vertically centered again … its own polychrome border".)
-            const labelFoot = captionTop - captionH - 2 * unit;
+            const labelFoot = captionTop - captionH - (fits ? 2 * unit : 0);
             // 🌗 By day the label is a pale plate with dark letters (2026-12-06, @jeffrey: "needs a light mode … rn it looks too dark behind"), and the frames' four colours are deeper there. The night's four moved off the plain cyan and gold toward the mark's own neon.
             const plate = day ? [0xf6eeff, 0xf6eeff, 0xe6d9f8, 0xe6d9f8] : [0x2b1040, 0x2b1040, 0x170a24, 0x170a24];
             const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
@@ -8127,37 +8127,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const deep = c => day ? (Math.round((c >> 16 & 255) * .68) << 16) | (Math.round((c >> 8 & 255) * .68) << 8) | Math.round((c & 255) * .68) : c; // (a neon reads on the pale plate two thirds as bright)
             const codeLeft = left + (at.w - width) / 2; // (the code, centred over a wider label)
             const backing = model(({ quad }) => {
-              // (The label's dark stands inside its own frame, a row and a column in all round: labelFoot below.)
-              const r = fits ? unit : 0;
-              const x0 = -left - r, x1 = -(left + at.w) + r, bottom = (fits ? labelFoot : captionTop - captionH) + r, z = .000004;
-              quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - r, z], [x1, captionTop - r, z], plate); // (a purple plate behind the mark: 2026-12-04, @jeffrey: "color behind the raX.ac banner")
+              const x0 = -left - unit, x1 = -(left + at.w) + unit, bottom = labelFoot + unit, z = .000004;
+              quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - unit, z], [x1, captionTop - unit, z], plate);
             });
             const mesh = model(({ rect, small }) => {
-              const paint = flip(rect), bottom = captionTop - captionH;
-              // 🎨 Each side its own colour (2026-12-04, @jeffrey: "each side different color in the borders"): mint left, pink right, violet under, gold over (cyan and a plainer gold until 2026-12-06).
+              const paint = flip(rect);
+              // A one-pixel outline with only the four outer corner pixels missing.
+              const frame = (x, top, w, h) => {
+                const bottom = top - h;
+                paint(x, bottom + unit, .000003, unit, h - 2 * unit, sideL);
+                paint(x + w - unit, bottom + unit, .000003, unit, h - 2 * unit, sideR);
+                paint(x + unit, bottom, .000003, w - 2 * unit, unit, sideUnder);
+                paint(x + unit, top - unit, .000003, w - 2 * unit, unit, sideOver);
+              };
               if (fits) {
-                // (The frame turns each corner a pixel inside it: no pixel at the corner itself, and the white's own corner pixel in the side's colour. 2026-12-05, @jeffrey: "knocking a single pixel off the edge of each qr white".)
-                const foot = top - metrics.size - 2 * unit;
-                paint(codeLeft, foot + unit, .000003, unit, metrics.size, sideL);
-                paint(codeLeft + width - unit, foot + unit, .000003, unit, metrics.size, sideR);
-                paint(codeLeft + unit, foot, .000003, width - 2 * unit, unit, sideUnder);
-                paint(codeLeft + unit, top - unit, .000003, width - 2 * unit, unit, sideOver);
+                frame(codeLeft, top, width, metrics.size + 2 * unit);
                 drawQr(paint, matrix, codeLeft + unit, top - unit, metrics);
-                for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
-                  paint(codeLeft + unit + cx * (metrics.size - unit), top - 2 * unit - cy * (metrics.size - unit), .000001, unit, unit, cx ? sideR : sideL);
-                // (The label's frame, the same four colours turned the same way.)
-                const tall = captionTop - labelFoot;
-                paint(left, labelFoot + unit, .000003, unit, tall - 2 * unit, sideL);
-                paint(left + at.w - unit, labelFoot + unit, .000003, unit, tall - 2 * unit, sideR);
-                paint(left + unit, labelFoot, .000003, at.w - 2 * unit, unit, sideUnder);
-                paint(left + unit, captionTop - unit, .000003, at.w - 2 * unit, unit, sideOver);
-                for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]])
-                  paint(left + unit + cx * (at.w - 3 * unit), captionTop - 2 * unit - cy * (tall - 3 * unit), .000001, unit, unit, cx ? sideR : sideL);
-              } else {
-                paint(left, bottom, .000003, unit, top - bottom, sideL);
-                paint(left + at.w - unit, bottom, .000003, unit, top - bottom, sideR);
-                paint(left, bottom, .000003, at.w, unit, sideUnder);
               }
+              frame(left, captionTop, at.w, captionTop - labelFoot);
               const cx = left + at.w / 2, y = captionTop - (fits ? 3 : 2) * unit;
               if (brand && label === caption) {
                 const paint = flip(rect), x0 = left + Math.round((at.w - brand.w * unit) / 2), y0 = y - brand.h * unit; // (its top two rows under the code)
