@@ -206,3 +206,74 @@ export function sampleBalloons(history, tick) {
     };
   });
 }
+
+// 📡 The others, by datagram (2026-12-09, @jeffrey: "and we are using the
+// unordered datagrams now right?"). The socket keeps its order, so one lost
+// packet holds every snapshot behind it until it is sent again, and everyone
+// else stops and then leaps. Each tick the room also says where the others
+// are on the datagram lane (movement-channel.mjs), which nothing holds up: a
+// row a body, [seat, step, x, y, z, vx, vy, vz, yaw, pitch, crouch, flags,
+// life], flags 1 on the ground and 2 alive. Whichever lane brings a tick first
+// is the one drawn, and the socket's word still replaces it (it has the rest
+// of the body). A row is about fifty bytes; the lane's budget is 24 KB a
+// second (lith/rax-movement-peer.mjs), so only the nearest few go.
+export const BODY_ROWS = 8;
+const BODY_FIELDS = 13, rounded = (n, d) => Math.round((n || 0) * d) / d;
+export function bodyRows(state) {
+  const rows = [];
+  for (const [seat, p] of state.players.entries())
+    if (p) rows.push([seat, state.moves?.[seat] || 0, rounded(p.x, 1000), rounded(p.y, 1000), rounded(p.z, 1000),
+      rounded(p.vx, 100), rounded(p.vy, 100), rounded(p.vz, 100), rounded(p.yaw, 10), rounded(p.pitch, 10),
+      rounded(p.crouchT, 100), (p.onGround ? 1 : 0) | (p.alive ? 2 : 0), p.life || 0]);
+  return rows;
+}
+// The rows one viewer is sent: never its own body, and the nearest of the rest to `at`.
+export function bodyRowsFor(rows, seat, at) {
+  const others = rows.filter((row) => row[0] !== seat);
+  if (others.length <= BODY_ROWS || !Number.isFinite(at?.x) || !Number.isFinite(at?.z)) return others.slice(0, BODY_ROWS);
+  const far = (row) => (row[2] - at.x) ** 2 + (row[4] - at.z) ** 2;
+  return others.sort((a, b) => far(a) - far(b)).slice(0, BODY_ROWS);
+}
+const bodyRow = (row) => Array.isArray(row) && row.length === BODY_FIELDS && row.every(Number.isFinite) &&
+  Number.isInteger(row[0]) && row[0] >= 0 && row[0] < 64;
+
+// ⏱️ Each other body's own track of words, by tick, from either lane: the
+// history `interpolate` reads for it (one seat's entries, so a body the
+// datagrams leave out is never held back by the ones they carry). A datagram
+// only carries a body on: it is new to this page by the socket.
+const TRACK = 64;
+export class BodyTracks {
+  constructor() { this.seats = new Map(); }
+  reset() { this.seats.clear(); }
+  track(seat) { return this.seats.get(seat); }
+  snapshot(data, own) {
+    for (const seat of this.seats.keys()) if (seat === own || !data.players[seat]) this.seats.delete(seat);
+    data.players.forEach((p, seat) => {
+      if (!p || seat === own) return;
+      let list = this.seats.get(seat);
+      if (!list) this.seats.set(seat, (list = []));
+      const entry = { tick: data.tick, moves: { [seat]: data.moves?.[seat] ?? 0 }, players: { [seat]: p } };
+      let i = list.length;
+      while (i > 0 && list[i - 1].tick > data.tick) i--;
+      if (i > 0 && list[i - 1].tick === data.tick) list[i - 1] = entry; // (a datagram brought this tick first)
+      else list.splice(i, 0, entry);
+      if (list.length > TRACK) list.splice(0, list.length - TRACK);
+    });
+  }
+  // The seats a datagram carried on (an older word than a track has is dropped).
+  datagram(tick, rows, own) {
+    const heard = [];
+    if (!Number.isSafeInteger(tick) || !Array.isArray(rows) || rows.length > 16) return heard;
+    for (const row of rows) {
+      if (!bodyRow(row) || row[0] === own) continue;
+      const seat = row[0], list = this.seats.get(seat), last = list?.at(-1);
+      if (!last || tick <= last.tick) continue;
+      const p = { ...last.players[seat], x: row[2], y: row[3], z: row[4], vx: row[5], vy: row[6], vz: row[7], yaw: row[8], pitch: row[9],
+        crouchT: row[10], onGround: !!(row[11] & 1), alive: !!(row[11] & 2), life: row[12] };
+      list.push({ tick, moves: { [seat]: row[1] }, players: { [seat]: p }, datagram: true });
+      if (list.length > TRACK) list.shift();
+      heard.push([seat, row[1]]);
+    }
+    return heard;
+  }
+}

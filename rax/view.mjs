@@ -3259,9 +3259,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       fast: ['#.#..', '.#.#.', '..#.#', '.#.#.', '#.#..'], ground: ['..#..', '.###.', '..#..', '.#.#.', '#####'],
       air: ['..#..', '.###.', '..#..', '.#.#.', '.....'], hop: ['.###.', '#...#', '#...#', '.....', '#...#'],
       plus: ['..#..', '..#..', '#####', '..#..', '..#..'], bang: ['..#..', '..#..', '..#..', '.....', '..#..'],
+      udp: ['#...#', '..#..', '#...#', '..#..', '#...#'], fix: ['..#..', '.....', '#.#.#', '.....', '..#..'], here: ['#####', '#...#', '#.#.#', '#...#', '#####'],
     };
   })();
-  const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
+  const chartInk = new Map([['frame',0xb7d7ff],['link',0x84e0d6],['wire',0x9fd0ff],['motion',0xd3b4ff],['air',0xb8dba4],['stall',0xffc77e]]);
   const plateInk = {
     handle: 0xd3b4ff, peers: 0xd3b4ff, 'player-name': 0xd3b4ff,
     'drone-name': 0x9ce4dc, 'drone-marker': 0x9ce4dc, network: 0x9ce4dc, connection: 0x9ce4dc,
@@ -3764,6 +3765,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pointerSource = 'mouse', handlePoint = null, shareReticle = null,
     devLog = [],
     below60Ms = 0, stallNote = '', physicsDebug = null, debugRate = null,
+    lanes = null, // 📡 the last second of each lane (wire.mjs reading): drawn as the ` panel's wire group
     chat = null,
     tower = null, // 🏢 { count, top, here: { number, handle, colors }, lift } where a car stands
     skyline = null, // 🏢 the tower seen from this room: { top, dx, dy, dz } (dy is the plaza's height from here)
@@ -8093,6 +8095,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ms('wave', 'jit', topConnection.arrivalJitter, 60);
         ms('age', 'age', topConnection.snapshotAge, 250);
         link.push({ icon: 'queue', label: 'que', value: Math.min(1, topConnection.queued / 8192), text: shortCount(topConnection.queued), ink: grade(topConnection.queued / 8192) });
+      }
+      // 📡 The wire, the last second of it (wire.mjs; 2026-12-09, @jeffrey: "add to the ` debug menu"): how late the socket's snapshots landed, how many of the late ones the wire held up and how many this page did, the datagram lane (the share of the others' ticks it brought first, else on or off), how far the server's word moved this body, and how far behind the others are played.
+      if (lanes && !seats) {
+        const w = group('wire'), per = (n) => n ? grade(.6 + n / 20) : GOOD;
+        w.push({ icon: 'wave', label: 'late', value: Math.min(1, lanes.late95 / 60), text: lanes.late95 + 'ms', ink: grade(lanes.late95 / 60) });
+        w.push({ icon: 'bang', label: 'wire', value: Math.min(1, lanes.wire / 10), text: String(lanes.wire), ink: per(lanes.wire) });
+        w.push({ icon: 'here', label: 'here', value: Math.min(1, lanes.own / 10), text: String(lanes.own), ink: per(lanes.own) });
+        const ticks = lanes.first + lanes.wsFirst, share = ticks ? lanes.first / ticks : 0;
+        w.push(!lanes.udp ? { icon: 'udp', label: 'udp', text: 'off', ink: WARN }
+          : ticks ? { icon: 'udp', label: 'udp', value: share, text: Math.round(share * 100) + '%', ink: grade(1.45 - share) }
+          : { icon: 'udp', label: 'udp', text: 'on', ink: GOOD });
+        w.push({ icon: 'fix', label: 'fix', value: Math.min(1, lanes.fixMaxCm / 20), text: lanes.fixMaxCm + 'cm', ink: grade(lanes.fixMaxCm / 20) });
+        if (lanes.delay) w.push({ icon: 'age', label: 'buf', value: Math.min(1, lanes.delay / 250), text: lanes.delay + 'ms', ink: grade(lanes.delay / 250) });
       }
       if (debugRate !== null || (physicsDebug && !seats)) {
         const motion = group('motion');

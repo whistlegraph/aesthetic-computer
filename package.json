@@ -13,6 +13,7 @@
     "rax:builder": "node rax/aesel.mjs",
     "rax:rig": "node rax/rig.mjs",
     "rax:walks": "node rax/walks-cli.mjs",
+    "rax:wire": "node rax/wire-cli.mjs",
     "test:rax": "node --test rax/test/*.test.mjs",
     "test:rax:browser": "node rax/test/browser.mjs",
     "test:rax:render": "node rax/test/render.mjs",

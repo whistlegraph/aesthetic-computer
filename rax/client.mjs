@@ -42,7 +42,8 @@ import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
-import { reconcile, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive, DEVICE_REBUILD_MS } from './net.mjs';
+import { reconcile, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
+import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { hopFoot, projectHop } from './hop-preview.mjs';
@@ -124,6 +125,9 @@ tellApp('boot:heartbeat');
 // a picture gone quiet, is not a hung page.
 setInterval(() => tellApp('boot:heartbeat'), 8000);
 const stalls = new Stalls({ send: (m) => send(m) });
+// 📡 How each lane brings the room (wire.mjs): the ` panel's wire rows, and a row to the server every five seconds.
+const wire = new WireWatch();
+let wireFrameAt = null, wireWork = 0;
 const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt));
 bootMark('view');
 const chalkTrail = new ChalkTrail();
@@ -889,8 +893,10 @@ if (!ONE_ROOM && !roamed && lastPlace && room !== lastPlace)
     setTimeout(() => {
       if (!roamed && room !== lastPlace && accountExpected()) travel(lastPlace, false);
     }, ms);
-let movement, movementEpoch = 0, predictionTick = -1;
+let movement, movementEpoch = 0, predictionTick = -1, predictionLane = 'ws';
+const bodyTracks = new BodyTracks(); // 📡 each other body's words from either lane (net.mjs), for shownBody
 window.raxMovement = () => movement?.status() || { open: false, sent: 0, received: 0 };
+window.raxWire = () => wire.reading(); // 📡 the last second of each lane (wire.mjs), for an agent or a test: numbers only
 let ws,
   seat = -1,
   player,
@@ -1040,7 +1046,8 @@ let following = false, followSaid = null, followLook = null, flownAt = -Infinity
 // ⏱️ Someone else's body as it is shown now: in its own steps when the server counts them (smooth whatever its link did), else on the snapshots' ticks.
 function shownBody(i, tick, now) {
   const own = bodies.sample(i, simulationTime(now));
-  return own ? { p: interpolate(history, own.tick, i, own.ahead, true), guessed: own.ahead > 0 }
+  if (own) wire.body(own.delay, own.ahead > 0);
+  return own ? { p: interpolate(bodyTracks.track(i) || history, own.tick, i, own.ahead, true), guessed: own.ahead > 0 }
     : { p: interpolate(history, tick, i, playback.ahead || 0), guessed: (playback.ahead || 0) > 0 };
 }
 const ownBodySeat = () => {
@@ -2859,6 +2866,7 @@ function dropPicture(keepMotion = false) {
   remoteEase.reset();
   creatures.reset();
   bodies.reset();
+  bodyTracks.reset();
 }
 // What was known of a room's match goes when the body leaves it: its
 // snapshots, its count of commands, what was predicted in it.
@@ -2905,6 +2913,7 @@ function connect(adopt = null) {
   movement?.close();
   movementEpoch = 0;
   predictionTick = -1;
+  wire.reset();
   let ballClock = new BallClock();
   function receiveBalls(data) {
     const at = ballClock.sample(data.tick, simulationTime(performance.now()));
@@ -2915,9 +2924,19 @@ function connect(adopt = null) {
   const lane = movement = movementChannel(socket, state => {
     if (state.ball) {
       if (socket === ws && socket.readyState === WebSocket.OPEN && state.epoch === movementEpoch &&
-          state.room === room && state.ball.type === 'ball' && Number.isSafeInteger(state.ball.tick))
+          state.room === room && state.ball.type === 'ball' && Number.isSafeInteger(state.ball.tick)) {
         receiveBalls(state.ball);
+        wire.datagram('ball');
+      }
       return false; // the movement diagnostic counts player corrections
+    }
+    // 📡 The others' bodies, ahead of the socket (net.mjs BodyTracks): each carries its track on, and its clock.
+    if (state.bodies) {
+      if (socket !== ws || socket.readyState !== WebSocket.OPEN || state.epoch !== movementEpoch || state.room !== room || held || passage) return false;
+      const at = performance.now(), sim = simulationTime(at);
+      for (const [s, step] of bodyTracks.datagram(state.tick, state.bodies, seat)) bodies.hear(s, step, sim);
+      wire.datagram('bodies', state.tick, at);
+      return false;
     }
     if (socket !== ws || socket.readyState !== WebSocket.OPEN || !player || !snapshot || held || passage ||
         seat < 0 || state.epoch !== movementEpoch || state.phase !== snapshot.phase ||
@@ -2925,6 +2944,8 @@ function connect(adopt = null) {
         state.acks[seat] > seq || !Number.isSafeInteger(state.tick) || state.tick <= predictionTick) return false;
     predictionTick = state.tick;
     prediction = state;
+    predictionLane = 'udp';
+    wire.datagram('fix', state.tick);
     return true;
   });
   restartAt = 0;
@@ -2949,7 +2970,8 @@ function connect(adopt = null) {
       ballClock = new BallClock();
       predictionTick = -1;
       prediction = null;
-      if (!requestedMovement && movementEpoch && data.seat >= 0 && typeof RTCPeerConnection === 'function') {
+      // (A seat always gets the lane; a signed-in drone may too, for the bodies it watches: the server says no by not answering, so a later word asks again.)
+      if (movementEpoch && !lane.status().open && typeof RTCPeerConnection === 'function' && (!requestedMovement || data.seat >= 0)) {
         requestedMovement = true;
         socket.send(JSON.stringify({ type: 'movement-open' }));
       }
@@ -3380,6 +3402,7 @@ function connect(adopt = null) {
       if (prediction && diagnostics.enabled) diagnostics.values.snapshotsCoalesced++;
       resetPrediction ||= !!snapshot && predictsMovement(data.phase) !== predictsMovement(snapshot.phase);
       prediction = data;
+      predictionLane = 'ws';
     }
     if (!netClock && Number.isFinite(data.epoch)) { // (until aesthetic.computer's own clock has answered: syncClock)
       const offset = data.epoch - Date.now();
@@ -3438,6 +3461,8 @@ function connect(adopt = null) {
     creatures.receive(trainerRows(data), data.tick, simAt);
     playback.receive(data.tick, simAt);
     bodies.receive(data.moves, data.players, simAt);
+    bodyTracks.snapshot(data, seat);
+    wire.socket(data.tick, messageAt, HZ * simulationRate, data.players.some((p, i) => p && i !== seat));
     if (notice === 'CONNECTING') notice = '';
     const dealt = []; // (🔔 this message's fresh events, for one hit ding after them: hitDing)
     for (const event of data.events) {
@@ -6133,6 +6158,7 @@ function applyPrediction() {
       corrections.count++;
       corrections.sum += d;
       corrections.max = Math.max(corrections.max, d);
+      wire.fix(d, predictionLane);
     }
   }
   pending = result.pending;
@@ -6236,6 +6262,10 @@ function frame(now, xr) {
     rtt: Number.isFinite(connection.rtt) ? connection.rtt : undefined,
     backend: canvas.raxStats?.backend, qualityLevel: canvas.raxStats?.qualityLevel, agent: AGENT, hosted,
   });
+  // 📡 (The wire is watched whenever the room is drawn, behind another window too: a pad plays it there.)
+  const wireWatched = !document.hidden && !away && (hosted ? sheetShown : true);
+  if (wireWatched && wireFrameAt !== null) wire.frame(now - wireFrameAt, wireWork, now);
+  wireFrameAt = wireWatched ? now : null;
   if (away && !sheetOpen) return; // Unseen under another piece: no step, no draw.
   // With the paper down, the room still turns smoothly but draws on whole
   // display frames at most UNDERLAY_FPS times a second (every other frame at
@@ -6269,6 +6299,11 @@ function frame(now, xr) {
   // host's page wears away when nothing on it draws (lib/decay.mjs).
   if (hosted && now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
   stalls.end({ work: performance.now() - began, render: canvas.raxStats?.cpuMs || 0, predict: predicted });
+  wireWork = performance.now() - began;
+  if (movement) wire.lane(movement.status());
+  const wireRow = wire.tick(now);
+  if (wireRow && wireWatched && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2048)
+    send({ type: 'wire-pace', ...wireRow, agent: AGENT, ...(Number.isFinite(connection.rtt) && { rtt: connection.rtt }) });
   const gpu = canvas.raxStats?.gpu;
   view.sampleQuality(now, !xr && stalls.watched && sheetShown && sheetOpen, canvas.raxStats?.cpuMs || 0, gpu?.max || 0);
   if (gpu?.max) {
@@ -7721,6 +7756,7 @@ function step(now, xr) {
     const { p, guessed } = shownBody(i, tick, now);
     return remoteEase.sample(i, p, guessed, elapsed);
   }) : [];
+  if (raxDebug) window.raxOthersShown = shownPlayers.map((p, i) => (i !== seat && p ? [p.x, p.z, p.yaw] : null)); // 📡 (?debug: where the others are drawn this frame, for a test to measure how evenly they move)
   // 🤖 Drones glide between the two snapshots around the playback tick.
   const shownDrones = (() => {
     if (!pictured || !snapshot.drones?.length) return [];
@@ -8069,6 +8105,7 @@ function step(now, xr) {
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,
     debugRate: debugClock ? simulationRate : null,
     below60Ms: stalls.below60Ms,
+    lanes: statsShown ? wire.reading() : null, // 📡 the ` panel's wire rows (wire.mjs)
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,

@@ -5,11 +5,15 @@
 // turns the same angle every frame: `ripple` is how far the picture is from
 // that (the spread of the per-frame step over its mean; 0 is perfect), and
 // `stops` counts frames where the body hardly moved at all.
+// With `datagrams` the room also sends where the body is down an unordered
+// lane that loses some and holds none back (net.mjs bodyRows, BodyTracks), as
+// the datagram lane does: the snapshots' stalls are a socket's, holding all
+// behind a lost packet, and the datagrams go around them.
 //   node rax/test/netcode-watch.mjs        prints the table
 import { HZ, spawn } from '../world.mjs';
 import { Match } from '../match.mjs';
 import { SnapshotClock, SeatClocks } from '../presentation.mjs';
-import { interpolate } from '../net.mjs';
+import { interpolate, bodyRows, BodyTracks } from '../net.mjs';
 
 // The links, as [name, up, down]: each { base, jitter, stall: [every, for] } in ms.
 export const LINKS = [
@@ -17,13 +21,17 @@ export const LINKS = [
   ['wifi', { base: 30, jitter: 18 }, { base: 30, jitter: 18 }],
   ['wifi, clumping uplink', { base: 30, jitter: 18, stall: [700, 70] }, { base: 30, jitter: 12 }],
   ['phone', { base: 60, jitter: 40, stall: [900, 120] }, { base: 60, jitter: 40, stall: [1100, 120] }],
+  ['wifi, losing downlink', { base: 30, jitter: 12 }, { base: 30, jitter: 12, stall: [800, 90], loss: 0.03 }],
 ];
 
-export function watch({ up, down, own = true, seconds = 12, fps = 60, seed = 11 }) {
+export function watch({ up, down, own = true, datagrams = false, seconds = 12, fps = 60, seed = 11 }) {
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   // A WebSocket keeps its order: nothing lands before what was sent before it.
   const link = (l) => { let last = 0; return (ms) => (last = Math.max(last, ms + l.base + random() * l.jitter + (l.stall && ms % l.stall[0] < l.stall[1] ? l.stall[1] - (ms % l.stall[0]) : 0))); };
   const upAt = link(up), downAt = link(down);
+  // The datagram lane: the same route, no order kept and nothing held, some lost.
+  const lane = (l) => (ms) => (random() < (l.loss || 0) ? null : ms + l.base + random() * l.jitter);
+  const laneAt = lane(down), tracks = new BodyTracks();
   const match = new Match(), seat = match.join();
   const playback = new SnapshotClock(), bodies = new SeatClocks();
   playback.reset();
@@ -35,12 +43,15 @@ export function watch({ up, down, own = true, seconds = 12, fps = 60, seed = 11 
       if (packet.at > ms) continue;
       packets.splice(i--, 1);
       if (packet.commands) match.input(seat, packet.commands);
-      else if (packet.snap.tick > heard) {
+      else if (packet.rows) {
+        for (const [s, step] of tracks.datagram(packet.tick, packet.rows, -1)) bodies.hear(s, step, ms);
+      } else if (packet.snap.tick > heard) {
         heard = packet.snap.tick;
         history.push(packet.snap);
         history = history.slice(-64);
         playback.receive(packet.snap.tick, ms);
         bodies.receive(packet.snap.moves, packet.snap.players, ms);
+        tracks.snapshot(packet.snap, -1);
       }
     }
     if (ms >= nextClient) {
@@ -52,12 +63,15 @@ export function watch({ up, down, own = true, seconds = 12, fps = 60, seed = 11 
     }
     if (ms >= nextServer) {
       match.step();
-      packets.push({ at: downAt(ms), snap: JSON.parse(JSON.stringify(match.snapshot())) });
+      const snap = JSON.parse(JSON.stringify(match.snapshot()));
+      packets.push({ at: downAt(ms), snap });
+      const at = datagrams ? laneAt(ms) : null;
+      if (at !== null) packets.push({ at, tick: snap.tick, rows: bodyRows(snap) });
       nextServer += 1000 / HZ;
     }
     if (ms >= nextFrame) {
       const tick = playback.sample(ms), body = own ? bodies.sample(seat, ms) : null;
-      const p = body ? interpolate(history, body.tick, seat, body.ahead, true) : interpolate(history, tick, seat, playback.ahead || 0);
+      const p = body ? interpolate(tracks.track(seat) || history, body.tick, seat, body.ahead, true) : interpolate(history, tick, seat, playback.ahead || 0);
       if (p && ms > 2000) shown.push({ x: p.x, z: p.z, yaw: p.yaw, behind: (seq - (body ? body.tick : (history.at(-1)?.moves?.[seat] ?? 0) - (playback.latest - tick))) * 1000 / HZ });
       nextFrame += 1000 / fps;
     }
@@ -75,10 +89,10 @@ export function watch({ up, down, own = true, seconds = 12, fps = 60, seed = 11 
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const pct = (n) => `${(n * 100).toFixed(1)}%`.padStart(7);
-  console.log('link                     playback    walk ripple  aim ripple  stopped frames  behind');
+  console.log('link                     playback         walk ripple  aim ripple  stopped frames  behind');
   for (const [name, up, down] of LINKS)
-    for (const own of [false, true]) {
-      const r = watch({ up, down, own });
-      console.log(`${name.padEnd(24)} ${(own ? 'own steps' : 'server tick').padEnd(11)} ${pct(r.walk)}      ${pct(r.aim)}     ${pct(r.stops)}         ${r.behind.toFixed(0)} ms`);
+    for (const [own, datagrams] of [[false, false], [true, false], [true, true]]) {
+      const r = watch({ up, down, own, datagrams });
+      console.log(`${name.padEnd(24)} ${(own ? datagrams ? 'own + datagrams' : 'own steps' : 'server tick').padEnd(16)} ${pct(r.walk)}      ${pct(r.aim)}     ${pct(r.stops)}         ${r.behind.toFixed(0)} ms`);
     }
 }

@@ -1,0 +1,105 @@
+// 📡 The datagram lane end to end, with a real peer on each side (werift, as
+// lith runs it; skipped where werift is not installed): one guest walks, one
+// watches with the lane open and hears the walker's body by datagram, ahead of
+// or beside the socket; the watcher's wire row reaches GET /wire with the
+// server's own side of the lane.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+import { createRaxServer } from '../server.mjs';
+import { PROTOCOL } from '../world.mjs';
+import { movementChannel } from '../movement-channel.mjs';
+import { BodyTracks } from '../net.mjs';
+import { WireWatch } from '../wire.mjs';
+
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+// (werift is lith's: found from there, as the server's own peer finds it.)
+const werift = await (async () => {
+  try { return await import(pathToFileURL(createRequire(new URL('../../lith/package.json', import.meta.url)).resolve('werift')).href); }
+  catch { return null; }
+})();
+
+test('a watcher hears another body by datagram, and its wire row reaches /wire', { skip: !werift && 'werift is not installed here' }, async () => {
+  const app = createRaxServer({ guests: true, movementRTC: true, listHandles: async () => [] });
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const port = app.server.address().port, url = `ws://127.0.0.1:${port}/play?room=wirelane&protocol=${PROTOCOL}`;
+  const join = () => {
+    const ws = new WebSocket(url), seen = { welcome: null, snaps: [] };
+    ws.on('message', (raw) => {
+      const data = JSON.parse(raw);
+      if (data.type === 'welcome' || data.type === 'role') seen.welcome = data;
+      if (data.type === 'snapshot') seen.snaps.push(data);
+      seen.last = data;
+      ws.emit('word', data);
+    });
+    return { ws, seen };
+  };
+  const until = async (fn, ms = 10000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 20)); } throw Error('timed out'); };
+  const walker = join(), watcher = join();
+  try {
+    await until(() => walker.seen.welcome?.seat >= 0 && watcher.seen.welcome?.seat >= 0);
+    const ownSeat = watcher.seen.welcome.seat, walkSeat = walker.seen.welcome.seat;
+    assert.ok(watcher.seen.welcome.movementEpoch, 'the server offers the lane');
+    // The watcher opens its lane as the page does (client.mjs), and keeps its tracks and its wire as the page does.
+    const tracks = new BodyTracks(), wire = new WireWatch();
+    let heard = 0, carried = 0;
+    const lane = movementChannel(watcher.ws, (state) => {
+      if (!state.bodies) return false;
+      assert.equal(state.room, 'wirelane');
+      assert.ok(state.bodies.every((row) => row[0] !== ownSeat), 'never the watcher\'s own body');
+      heard++;
+      carried += tracks.datagram(state.tick, state.bodies, ownSeat).length;
+      wire.datagram('bodies', state.tick, performance.now());
+      return false;
+    }, werift.RTCPeerConnection);
+    watcher.ws.on('word', (data) => {
+      if (data.type === 'movement-offer') void lane.offer(data.sdp);
+      if (data.type === 'snapshot') {
+        tracks.snapshot(data, ownSeat);
+        wire.socket(data.tick, performance.now(), 60, data.players.some((p, i) => p && i !== ownSeat));
+      }
+    });
+    watcher.ws.send(JSON.stringify({ type: 'movement-open' }));
+    await until(() => lane.status().open, 12000);
+    // The walker walks.
+    const epoch = walker.seen.welcome.movementEpoch;
+    let seq = 0;
+    const walking = setInterval(() => {
+      const commands = [{ seq: ++seq, fwd: 1, right: 0, yaw: 45, pitch: 0, buttons: 0 }];
+      walker.ws.send(JSON.stringify({ type: 'input', commands, epoch, in: 'wirelane' }));
+    }, 1000 / 60);
+    await until(() => heard > 60, 8000).catch(() => { throw Error(`heard ${heard} datagrams; ${watcher.seen.snaps.length} snapshots; walker at ${JSON.stringify(watcher.seen.snaps.at(-1)?.players?.[walkSeat])}`); });
+    clearInterval(walking);
+    // (Over loopback the socket often wins: a datagram for a tick it already brought is dropped, and counted stale.)
+    const track = tracks.track(walkSeat);
+    assert.ok(track.at(-1).players[walkSeat].x !== track[0].players[walkSeat].x, 'the walker moved in the watcher\'s track');
+    assert.equal(tracks.track(ownSeat), undefined);
+    // Five seconds of the wire, sent up as the page does, and read back.
+    wire.lane(lane.status());
+    const row = wire.report.read(performance.now(), true, 0);
+    row.ms = Math.max(1000, row.ms);
+    watcher.ws.send(JSON.stringify({ type: 'wire-pace', ...row, agent: 'other' }));
+    const got = await until(async () => null, 300).catch(() => null);
+    const res = await fetch(`http://127.0.0.1:${port}/wire`), wireData = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(wireData.rows.length, 1);
+    const [r] = wireData.rows;
+    assert.ok(r.bodiesIn > 0 && r.ws > 0, JSON.stringify(r));
+    assert.ok(r.srvSent > 0, 'the server counted what it sent down the lane');
+    assert.equal(wireData.pages[0].lane, 'open');
+    assert.equal(wireData.lanes, 1);
+    assert.equal(r.first + r.stale + r.wsFirst >= r.bodiesIn - 1, true, 'every datagram was first, stale, or beaten');
+    console.log('wire row', JSON.stringify({ ws: r.ws, bodiesIn: r.bodiesIn, carried, first: r.first, wsFirst: r.wsFirst, lead: r.lead, stale: r.stale, srvSent: r.srvSent, srvDropped: r.srvDropped }));
+    void got;
+    lane.close();
+  } finally {
+    walker.ws.close(); watcher.ws.close();
+    await app.close?.();
+    app.server.close();
+  }
+});

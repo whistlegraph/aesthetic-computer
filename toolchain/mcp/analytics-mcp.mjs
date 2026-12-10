@@ -161,6 +161,17 @@ async function raxWalks({ hours = 24, visit, points = 600, audienceOnly = false 
   return result;
 }
 
+// 📡 rax's wire: how each page's ordered socket and datagram lane brought the
+// room lately (rax/wire.mjs), served by the rax process itself at /rax/wire.
+async function raxWire({ minutes = 15, rows = false } = {}) {
+  minutes = Number(minutes);
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) throw new Error("minutes must be 1..1440");
+  const res = await fetch(`https://aesthetic.computer/rax/wire?minutes=${Math.round(minutes)}`, { headers: { "cache-control": "no-store" }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`rax /wire answered ${res.status}${res.status === 404 ? " (not rolled out on lith yet)" : ""}`);
+  const data = await res.json();
+  return rows ? data : { ...data, rows: undefined, rowCount: data.rows.length };
+}
+
 // 🎨 No Paint
 
 // Classic Construct saves, teacher notes, the sticker split and the notepaint
@@ -649,6 +660,15 @@ const TOOLS = [
     } },
   },
   {
+    name: "rax_wire",
+    description: "How rax's network lanes behaved for each page lately, from the rax server's own telemetry (rax/wire.mjs): per page (a visit, no handles) the snapshots a second over the ordered WebSocket, how late they landed against the server's 60 Hz grid (p95, worst), how many late ones the wire held up versus a long frame on that page ('here'), the long frames a second, whether the unordered WebRTC datagram lane was open, the share of other bodies' ticks it brought before the socket and by how many ms, how often and how far the server corrected the page's own body, how far behind others were drawn, datagrams the server dropped for budget, RTT, and a verdict (clean / the wire / this machine / both). Also the server's own late-clock stalls. Pass rows for every five-second row. Read-only.",
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      minutes: { type: "number", minimum: 1, maximum: 1440, description: "Lookback minutes; default 15 (the server keeps the newest 1000 rows)" },
+      rows: { type: "boolean", description: "Include every five-second row" },
+    } },
+  },
+  {
     name: "braincells_report",
     description: "The Braincell economy: Braincells in circulation and their value at pack price ($5 per million), debt and in-flight holds, top holders; spend in the window by model, handle and product (per-request rows for Aesel/Whistlegraph hosted inference from the ledger rollout, No Paint moves, Whistlegraph speech), purchased versus free-allowance totals, estimated provider cost; Stripe, Apple and Tezos purchases; AC's OpenRouter balance and key usage. Names public handles. Read-only.",
     annotations: { readOnlyHint: true, destructiveHint: false },
@@ -734,6 +754,7 @@ async function callTool(name, args = {}) {
   const result = name === "visits_report" ? await visitsReport(args)
     : name === "braincells_report" ? await braincellsReport(args)
     : name === "rax_walks" ? await raxWalks(args)
+    : name === "rax_wire" ? await raxWire(args)
     : name === "nopaint_report" ? await nopaintReport(args)
     : name === "network_report" ? await networkReport(args)
     : name === "search_console" ? { ...(await searchConsole(args)), ...(args.sitemaps ? { sitemaps: await sitemaps({ site: args.site }) } : {}) }

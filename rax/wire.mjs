@@ -1,0 +1,186 @@
+// 📡 The wire, watched (2026-12-09, @jeffrey: "lets make sure we are debugging
+// our udp / sockets", "build the networking analysis and reporting and
+// telemetry", "so we can understand our behavior"). How each lane brings the
+// room's word, so a skip in the picture can be put down to the wire or to this
+// machine (stalls.mjs has the machine's side). Numbers only, as stalls are: no
+// handles, rooms or text.
+//
+//   ws    the ordered socket, which carries every snapshot. `late` is how far
+//         behind the server's grid of ticks one landed: its arrival less the
+//         earliest any has landed lately. A `clump` is one landing on another's
+//         heels (under 2 ms), `quiet` the longest silence. A late one that came
+//         within a frame of a long frame here (`own`) was held up by this page,
+//         not by the wire (`wire`).
+//   udp   the datagram lane (movement-channel.mjs): unordered, never sent
+//         again. Up, a copy of each batch of commands (`up`); down, this body's
+//         correction while the socket lags (`fixIn`), the other bodies every
+//         tick (`bodiesIn`), balls (`ballsIn`). `first` counts the others' ticks
+//         it brought before the socket did, `lead` by how much on average,
+//         `stale` the ones it brought after; `wsFirst` the ones the socket won.
+//   fix   how far the server's word moved this body from where it was
+//         predicted: how often (`fixes`), the mean and the most (cm), and how
+//         many came by datagram. A centimetre is a nudge; a metre is a cut.
+//   body  how far behind its newest word another body is played (its clock's
+//         delay, ms, the most), and the frames it was guessed past that word.
+// The server adds its side of the lane to each row (server.mjs): datagrams it
+// sent and dropped for the budget, and the socket's backlog.
+export const WIRE_REPORT_MS = 5000, WIRE_PANEL_MS = 1000, LATE_MS = 25;
+
+class Tally {
+  constructor(at, up) {
+    Object.assign(this, { at, up, late: [], frames: 0, long: 0, ws: 0, clump: 0, quiet: 0, own: 0, wire: 0,
+      fixIn: 0, bodiesIn: 0, ballsIn: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
+      fixes: 0, fixSum: 0, fixMax: 0, fixUdp: 0, delay: 0, guessed: 0 });
+  }
+  read(now, open, up) {
+    const late = this.late.sort((a, b) => a - b);
+    const q = (p) => late.length ? Math.round(late[Math.min(late.length - 1, Math.floor(p * late.length))]) : 0;
+    return {
+      ms: Math.round(now - this.at), frames: this.frames, long: this.long,
+      ws: this.ws, late50: q(0.5), late95: q(0.95), lateMax: q(1), clump: this.clump, quiet: Math.round(this.quiet), own: this.own, wire: this.wire,
+      udp: open ? 1 : 0, up: Math.max(0, up - this.up), fixIn: this.fixIn, bodiesIn: this.bodiesIn, ballsIn: this.ballsIn,
+      first: this.first, wsFirst: this.wsFirst, lead: this.first ? Math.round(this.lead / this.first) : 0, stale: this.stale,
+      fixes: this.fixes, fixCm: this.fixes ? Math.round((this.fixSum / this.fixes) * 100) : 0, fixMaxCm: Math.round(this.fixMax * 100), fixUdp: this.fixUdp,
+      delay: Math.round(this.delay), guessed: this.guessed,
+    };
+  }
+}
+
+export class WireWatch {
+  constructor(now = () => performance.now()) {
+    this.now = now;
+    this.up = 0;
+    this.open = false;
+    this.reset();
+  }
+  reset() {
+    const at = this.now();
+    this.hz = 60;
+    this.floor = this.floorNext = Infinity; // (the earliest landing, kept in two halves so it can rise again when the route gets longer)
+    this.floorAt = at;
+    this.heardAt = null;
+    this.busyAt = -1e9;
+    this.bodyTicks = new Map(); // tick → when a datagram brought the others' bodies, or -1 once the socket has
+    this.panel = new Tally(at, this.up);
+    this.report = new Tally(at, this.up);
+    this.shown = null; // the last whole second, for the ` panel
+  }
+  each(fn) { fn(this.panel); fn(this.report); }
+  // A frame began `gap` after the last, and the one before it took `work`.
+  frame(gap, work, now) {
+    const long = gap > LATE_MS || work > LATE_MS;
+    if (long) this.busyAt = now;
+    this.each((t) => { t.frames++; if (long) t.long++; });
+  }
+  // A snapshot off the socket, landing `at`. `hz`: the room's ticks a second
+  // (the debug clock changes it). `others`: whether it has bodies besides this one.
+  socket(tick, at, hz, others) {
+    if (hz !== this.hz) { this.hz = hz; this.floor = this.floorNext = Infinity; }
+    if (at - this.floorAt > WIRE_REPORT_MS) { this.floor = this.floorNext; this.floorNext = Infinity; this.floorAt = at; }
+    const offset = at - (tick * 1000) / hz;
+    this.floorNext = Math.min(this.floorNext, offset);
+    const late = offset - Math.min(this.floor, this.floorNext), gap = this.heardAt === null ? 0 : at - this.heardAt;
+    this.heardAt = at;
+    const own = late > LATE_MS && Math.abs(at - this.busyAt) < 50;
+    this.each((t) => {
+      t.ws++;
+      if (t.late.length < 1000) t.late.push(late);
+      if (gap > 0 && gap < 2) t.clump++;
+      t.quiet = Math.max(t.quiet, gap);
+      if (late > LATE_MS) own ? t.own++ : t.wire++;
+    });
+    if (!others) return;
+    const by = this.bodyTicks.get(tick);
+    if (by >= 0) this.each((t) => { t.first++; t.lead += at - by; });
+    else if (this.open) this.each((t) => t.wsFirst++);
+    this.bodyTicks.set(tick, -1);
+    this.trim(tick);
+  }
+  // Something off the datagram lane: 'fix' (this body), 'bodies' (the others) or 'ball'.
+  datagram(kind, tick, at) {
+    if (kind === 'bodies') {
+      const by = this.bodyTicks.get(tick);
+      if (by === -1) this.each((t) => t.stale++);
+      else if (by === undefined) { this.bodyTicks.set(tick, at); this.trim(tick); }
+    }
+    this.each((t) => { if (kind === 'fix') t.fixIn++; else if (kind === 'bodies') t.bodiesIn++; else t.ballsIn++; });
+  }
+  trim(tick) {
+    if (this.bodyTicks.size < 240) return;
+    for (const k of this.bodyTicks.keys()) if (k < tick - 120) this.bodyTicks.delete(k);
+  }
+  // The server moved this body `metres` from where it was predicted, by `lane`.
+  fix(metres, lane) {
+    this.each((t) => { t.fixes++; t.fixSum += metres; t.fixMax = Math.max(t.fixMax, metres); if (lane === 'udp') t.fixUdp++; });
+  }
+  // Another body drawn this frame, `delay` ticks behind its newest word, guessed past it or not.
+  body(delay, guessed) {
+    const ms = (delay * 1000) / this.hz;
+    this.each((t) => { if (ms > t.delay) t.delay = ms; if (guessed) t.guessed++; });
+  }
+  // The datagram lane's state, as movement-channel.mjs counts it (a new lane counts from nothing).
+  lane({ open, sent = 0 }) {
+    if (sent < this.up) this.each((t) => { t.up = 0; });
+    this.open = !!open;
+    this.up = sent;
+  }
+  // Each frame: closes the panel's second and the report's five seconds when
+  // they are due. A row to send, or null.
+  tick(now) {
+    if (now - this.panel.at >= WIRE_PANEL_MS) { this.shown = this.panel.read(now, this.open, this.up); this.panel = new Tally(now, this.up); }
+    if (now - this.report.at < WIRE_REPORT_MS) return null;
+    const row = this.report.read(now, this.open, this.up);
+    this.report = new Tally(now, this.up);
+    return row.ws || row.bodiesIn || row.fixIn ? row : null;
+  }
+  reading() { return this.shown; }
+}
+
+// The server's side: a row as a page sent it, kept only if it is one.
+export const WIRE_NUMBERS = ['ms', 'frames', 'long', 'ws', 'late50', 'late95', 'lateMax', 'clump', 'quiet', 'own', 'wire',
+  'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'first', 'wsFirst', 'lead', 'stale',
+  'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'srvSent', 'srvDropped', 'srvQueued'];
+const AGENTS = ['app', 'safari', 'chrome', 'firefox', 'other'];
+export function wireRow(data, { at = Date.now(), session = '', revision = '' } = {}) {
+  if (!data || !Number.isFinite(data.ms) || data.ms < 1000 || data.ms > 60000) return null;
+  const row = { at, session, revision };
+  for (const k of WIRE_NUMBERS) {
+    const v = data[k];
+    if (Number.isFinite(v) && v >= 0) row[k] = Math.min(600000, Math.round(v));
+  }
+  if (AGENTS.includes(data.agent)) row.agent = data.agent;
+  return row;
+}
+
+// Rows read together, per page (session): what a person at that screen lived
+// through. `verdict` says which side the skips were on.
+export function wireSummary(rows) {
+  const by = new Map();
+  for (const row of rows) {
+    const s = by.get(row.session) || { session: row.session, agent: row.agent, from: row.at, to: row.at, rows: 0, seconds: 0,
+      ws: 0, late95: [], lateMax: 0, wire: 0, own: 0, long: 0, frames: 0, udp: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
+      bodiesIn: 0, fixes: 0, fixMaxCm: 0, fixUdp: 0, delay: 0, guessed: 0, srvSent: 0, srvDropped: 0, rtt: [] };
+    by.set(row.session, s);
+    s.from = Math.min(s.from, row.at); s.to = Math.max(s.to, row.at); s.rows++; s.seconds += (row.ms || 0) / 1000;
+    for (const k of ['ws', 'wire', 'own', 'long', 'frames', 'first', 'wsFirst', 'stale', 'bodiesIn', 'fixes', 'fixUdp', 'guessed', 'srvSent', 'srvDropped']) s[k] += row[k] || 0;
+    s.lead += (row.lead || 0) * (row.first || 0);
+    s.late95.push(row.late95 || 0);
+    if (Number.isFinite(row.rtt)) s.rtt.push(row.rtt);
+    s.lateMax = Math.max(s.lateMax, row.lateMax || 0); s.fixMaxCm = Math.max(s.fixMaxCm, row.fixMaxCm || 0); s.delay = Math.max(s.delay, row.delay || 0);
+    if (row.udp) s.udp++;
+  }
+  const median = (a) => (a.length ? a.sort((x, y) => x - y)[Math.floor(a.length / 2)] : 0);
+  return [...by.values()].map((s) => {
+    const late = s.wire + s.own, minutes = Math.max(s.seconds / 60, 1 / 60);
+    return {
+      session: s.session, agent: s.agent, from: s.from, to: s.to, seconds: Math.round(s.seconds),
+      snapshotsPerSecond: Math.round(s.ws / Math.max(1, s.seconds)), late95: median(s.late95), lateMax: s.lateMax,
+      lateWire: s.wire, lateOwn: s.own, longFramesPerSecond: +(s.long / Math.max(1, s.seconds)).toFixed(1),
+      lane: s.udp === s.rows ? 'open' : s.udp ? 'sometimes' : 'closed',
+      udpFirst: s.first + s.wsFirst ? Math.round((100 * s.first) / (s.first + s.wsFirst)) : null, udpLead: s.first ? Math.round(s.lead / s.first) : null, udpStale: s.stale,
+      fixesPerMinute: Math.round(s.fixes / minutes), fixMaxCm: s.fixMaxCm, fixByUdp: s.fixUdp,
+      bodyDelayMax: s.delay, guessedFrames: s.guessed, srvSent: s.srvSent, srvDropped: s.srvDropped, rtt: median(s.rtt),
+      verdict: !late ? 'clean' : s.own > s.wire * 2 ? 'this machine' : s.wire > s.own * 2 ? 'the wire' : 'both',
+    };
+  }).sort((a, b) => b.to - a.to);
+}

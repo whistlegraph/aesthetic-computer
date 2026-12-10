@@ -7,9 +7,11 @@ export async function movementPeer({ offer, input, closed }) {
     ...(process.env.RAX_RTC_BIND && { iceInterfaceAddresses: { udp4: process.env.RAX_RTC_BIND }, iceUseIpv6: false }),
     iceAdditionalHostAddresses: process.env.RAX_RTC_ADDRESS ? [process.env.RAX_RTC_ADDRESS] : [],
   });
-  // Application payload budget for optional corrections, in bytes per second.
+  // Application payload budget for optional corrections and the others'
+  // bodies, in bytes per second.
   const rate = 24 * 1024, burst = 7000;
   let credit = burst, budgetAt = performance.now();
+  const counts = { sent: 0, dropped: 0, bytes: 0 };
   let ended = false, answered = false;
   const timeout = setTimeout(close, 12000);
   timeout.unref?.();
@@ -44,9 +46,16 @@ export async function movementPeer({ offer, input, closed }) {
         const bytes = Buffer.byteLength(text), now = performance.now();
         credit = Math.min(burst, credit + (now - budgetAt) * rate / 1000);
         budgetAt = now;
-        if (ended || bytes > credit) return;
+        if (ended) return;
+        if (bytes > credit) { counts.dropped++; return; }
         credit -= bytes;
-        try { dc.send(text); } catch { close(); }
+        try { dc.send(text); counts.sent++; counts.bytes += bytes; } catch { close(); }
+      },
+      // What went out since the last asking, and what the budget held back (rax/wire.mjs).
+      take() {
+        const taken = { ...counts };
+        counts.sent = counts.dropped = counts.bytes = 0;
+        return taken;
       },
       close,
     };

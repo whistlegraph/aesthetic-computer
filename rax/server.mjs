@@ -38,6 +38,7 @@ import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { framePaceRow, stallRow } from './stalls.mjs';
+import { wireRow, wireSummary } from './wire.mjs';
 import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { ScoreStore } from './scores.mjs';
@@ -45,7 +46,7 @@ import { originEpisode, lines as episodeLines } from './origin-episode.mjs';
 import { createTapes } from './tapes.mjs';
 import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
-import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUILD_MS } from './net.mjs';
+import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUILD_MS, bodyRows, bodyRowsFor } from './net.mjs';
 import { schemeFor } from './schemes.mjs';
 import { LAKLOK, laklokSpawn } from './laklok.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
@@ -164,6 +165,7 @@ const assets = new Map([
     'flyover', // 🛫 a drone's idle tour // 🔭 the lens on the card // 🌍 the small planet's sums (project.mjs, view.mjs, freecam.mjs)
     'diagnostics-client',
     'stalls',
+    'wire', // 📡 the wire, watched: each lane's numbers, for the ` panel and /wire
     'profiler',
     'resident',
     'death-show',
@@ -637,6 +639,9 @@ export function createRaxServer({
   const frameErrors = [];
   const framePace = []; // Five-second samples, independent of the stall budget.
   const stallLog = []; // 🧊 The newest stalls clients reported (GET /stalls).
+  const wirePace = []; // 📡 Five-second rows of how each page's lanes brought the room (wire.mjs; GET /wire).
+  const lanes = new Set(); // 📡 the sockets with a datagram lane open (lith/rax-movement-peer.mjs: a port each, from 128)
+  const LANE_DRONES = 48; // (signed-in drones may have one too, while this many or fewer are open: they watch bodies move)
   let stallRevision = 'local';
   // 👣 Who came in and how they moved, kept beside the stores (walks.mjs).
   // 🧍 An idle body is only in the room while somebody is at one of its person's screens (2026-11-29, @jeffrey: "they are just idle so are they actually present or not … shouldnt they be kicked by now?"). A body stood for a page that looks on, or left standing by a screen that stepped back to a drone, stayed for as long as any tab of that person was open, behind another window or on its paper for hours. Now it goes AWAY_MS after the last sign that someone is there: a screen of theirs seated anywhere, or a drone's eye heard of (a page says where its eye is about once a second, and only while it is drawing the room). It is stood again the moment an eye of theirs is heard.
@@ -1148,7 +1153,18 @@ export function createRaxServer({
     if (path === '/stalls' && req.method === 'GET') {
       res
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, framePace, loop: loopStalls, frameErrors }));
+        .end(JSON.stringify({ building: builders.jobs.size, stalls: stallLog, framePace, loop: loopStalls, frameErrors, wire: wirePace }));
+      return;
+    }
+    // 📡 How each page's lanes brought the room lately (wire.mjs): its rows, a
+    // line a page, and this process's own late clocks beside them, so the wire
+    // can be told from a page's machine and from the server. ?minutes=N (15).
+    if (path === '/wire' && req.method === 'GET') {
+      const minutes = Math.min(24 * 60, Math.max(1, Number(url.searchParams.get('minutes')) || 15)), since = Date.now() - minutes * 60000;
+      const rows = wirePace.filter((r) => r.at >= since);
+      res
+        .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+        .end(JSON.stringify({ minutes, lanes: lanes.size, pages: wireSummary(rows), loop: loopStalls.filter((r) => r.at >= since), rows }));
       return;
     }
     // 🗺️ The map: every open block, who settled it, and the world's size.
@@ -1839,7 +1855,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     ws.diagnosticSession = randomUUID();
     ws.diagnosticJobs = new Map();
     let reticleAt = -Infinity;
-    let diagnosticAt = -Infinity, stallAt = -Infinity, paceAt = -Infinity, saidAt = -Infinity;
+    let diagnosticAt = -Infinity, stallAt = -Infinity, paceAt = -Infinity, wireAt = -Infinity, saidAt = -Infinity;
     const stallSession = randomUUID().slice(0, 6); // One visit, not a person.
     const creditRefreshes = new Set();
     // A page that says it is signed in waits for its handle before it is
@@ -2291,7 +2307,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (Number.isSafeInteger(data.seen) && data.seen >= 0 && data.seen <= room.match.tick)
           ws.movementSeen = Math.max(ws.movementSeen ?? 0, data.seen);
       } else if (data?.type === 'movement-open') {
-        if (!movementRTC || movementAsked || !member.ready || member.seat < 0) return;
+        // (A seat always may; a signed-in drone may while few lanes are open, for the bodies it watches. Refused, it can ask again later.)
+        if (!movementRTC || movementAsked || !member.ready || (member.seat < 0 && !(member.handle && lanes.size < LANE_DRONES))) return;
         movementAsked = true;
         movementInput = new MovementInput();
         void movementPeer({
@@ -2299,7 +2316,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           input: packet => receive(packet, true),
           closed: () => ws.readyState !== WebSocket.OPEN,
         }).then(peer => {
-          if (ws.readyState === WebSocket.OPEN) ws.movementPeer = peer;
+          if (ws.readyState === WebSocket.OPEN && peer) { ws.movementPeer = peer; lanes.add(ws); }
           else peer?.close();
         }).catch(() => {}); // RTC is optional; /play continues.
         return;
@@ -2346,6 +2363,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           paceAt = now;
           framePace.push(row);
           if (framePace.length > 500) framePace.shift();
+        }
+        return;
+      }
+      // 📡 Five seconds of this page's lanes (wire.mjs), with the server's own side of the same socket.
+      if (data?.type === 'wire-pace') {
+        if (now - wireAt < 4000) return;
+        wireAt = now;
+        const sent = ws.movementPeer?.take?.();
+        const row = wireRow({ ...data, srvSent: sent?.sent ?? 0, srvDropped: sent?.dropped ?? 0, srvQueued: ws.bufferedAmount },
+          { session: stallSession, revision: stallRevision });
+        if (row) {
+          wirePace.push(row);
+          if (wirePace.length > 1000) wirePace.splice(0, wirePace.length - 1000);
         }
         return;
       }
@@ -2968,6 +2998,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     ws.on('message', raw => receive(raw));
     ws.on('close', (code) => {
       ws.movementPeer?.close();
+      lanes.delete(ws);
       if (room.match.training?.eye===member.eye && room.match.training) room.match.endTraining('interrupted');
       diagnostics.emit('connection.closed', { session: ws.diagnosticSession, closeCode: code });
       clearTimeout(accountHold);
@@ -3306,16 +3337,24 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           .map(m => ({id:m.eye, name:m.droneName || 'spectator', x:m.look.x, y:m.look.y, z:m.look.z, yaw:m.look.yaw, pitch:m.look.pitch || 0})) : [];
         const snap = JSON.stringify(state);
         tapes.frame(key, room.match, snap, room.members, room.tapeBalls, episode, eyes);
+        const rows = lanes.size ? bodyRows(state) : null; // 📡 where everyone is, once for the room (net.mjs)
         for (const [ws, seat] of room.clients) {
           sendText(ws, snap);
-          if (seat < 0 || state.tick % 3 || ws.movementSeen === undefined ||
-              state.tick - ws.movementSeen <= 3 || !ws.movementPeer?.ready()) continue;
-          // Only prediction authority takes the shortcut. Replay, room events,
-          // remote bodies and the full snapshot still consume the ordered stream.
-          const { tick, phase, players, acks, bikes, trampoline, stageScheme } = state;
-          ws.movementPeer.send(JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
-            players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
-            acks, bikes, trampoline, stageScheme }));
+          const lane = ws.movementPeer;
+          if (!lane?.ready()) continue;
+          // This body's correction while the socket lags. Replay, room events
+          // and the full snapshot still consume the ordered stream.
+          if (seat >= 0 && state.tick % 3 === 0 && ws.movementSeen !== undefined && state.tick - ws.movementSeen > 3) {
+            const { tick, phase, players, acks, bikes, trampoline, stageScheme } = state;
+            lane.send(JSON.stringify({ epoch: ws.movementEpoch, tick, phase,
+              players: players.map((p, i) => i === seat || p?.trampoline ? p : null),
+              acks, bikes, trampoline, stageScheme }));
+          }
+          // The others' bodies, every tick (every other with more than four of them), ahead of the socket.
+          if (!rows || rows.length <= (seat >= 0 ? 1 : 0)) continue;
+          const near = bodyRowsFor(rows, seat, seat >= 0 ? state.players[seat] : room.sessions.get(ws)?.look);
+          if (near.length && (near.length <= 4 || state.tick % 2 === 0))
+            lane.send(JSON.stringify({ epoch: ws.movementEpoch, room: key, tick: state.tick, bodies: near }));
         }
         if (room.match.bowlPaint && room.match.tick % 3 === 0)
           for (const ws of room.clients.keys()) sendRoomPaint(ws, room.match);

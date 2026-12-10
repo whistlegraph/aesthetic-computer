@@ -316,9 +316,25 @@ timings exclude GPU completion and display latency; they are not a speedup claim
 
 Set `RAX_RTC=1` on the Rax server to negotiate an unordered WebRTC data channel when a player takes a seat. Install the server dependency with `npm ci --prefix lith`. The host needs a reachable UDP port in 21000–21127 per peer. On a multihomed public server, set `RAX_RTC_BIND` to the assigned public IPv4 address to advertise only that interface. A host behind one-to-one NAT can advertise its public IP with `RAX_RTC_ADDRESS` and forward the same port range. The browser initiates ICE checks against the server. Networks that block UDP keep playing over WebSocket.
 
-Both paths carry sequence-numbered inputs. The UDP copy can arrive first and includes the preceding command when it fits. The server runs a continuous sequence under the same movement budget and drops duplicates. When the browser reports that the ordered snapshot is more than three ticks behind, the server sends fresh local movement state up to 20 times per second. Those optional corrections share a 24 KiB/s application payload budget per player, with a 7,000-byte burst allowance. Complete snapshots, other players’ presentation, events, inventory, and replay continue over WebSocket. Each seat change invalidates older UDP packets.
+Both paths carry sequence-numbered inputs. The UDP copy can arrive first and includes the preceding command when it fits. The server runs a continuous sequence under the same movement budget and drops duplicates. When the browser reports that the ordered snapshot is more than three ticks behind, the server sends fresh local movement state up to 20 times per second. Each seat change invalidates older UDP packets.
 
-Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playtest. `window.raxMovement()` in the Rax frame reports channel state, packets sent, and newer corrections accepted.
+The server also sends the other bodies over UDP on every tick, or on every second tick when more than four are sent. Each body is a 13-number row: seat, step, position, velocity, yaw, pitch, crouch, flags and life. The page receives the eight bodies nearest to it (`net.mjs` `bodyRows`, `BodyTracks`). Each body has its own track. A datagram extends a track only past the newest tick in it. The snapshot for the same tick replaces the datagram's entry. A lost TCP packet therefore does not hold up the other bodies. Corrections and bodies share a 24 KiB/s application payload budget per player, with a 7,000-byte burst allowance. A signed-in drone can also open the lane while 48 or fewer lanes are open. Complete snapshots, events, inventory and replay continue over WebSocket.
+
+Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playtest. Run `node rax/test/netcode-watch.mjs` to compare how evenly a remote body is drawn on simulated links, with and without the datagrams. `window.raxMovement()` in the Rax frame reports channel state, packets sent, and newer corrections accepted.
+
+### The wire (`wire.mjs`)
+
+Each page measures its lanes and sends a `wire-pace` row every five seconds. The row contains numbers only. The ` panel shows the last second as the `wire` group:
+
+| row | meaning |
+| --- | --- |
+| `late` | 95th percentile of how late snapshots arrived against the server's 60 Hz grid, measured from the earliest arrival in the last few seconds |
+| `wire` / `here` | late snapshots (over 25 ms) that the network delayed / that arrived within 50 ms of a long frame on the page |
+| `udp` | share of the other bodies' ticks that arrived first by datagram; `on` or `off` when no other body is present |
+| `fix` | largest correction to the page's own body, in cm |
+| `buf` | how far behind its newest data another body is drawn |
+
+`GET /wire?minutes=15` returns the rows, one summary line for each page (visit) with a verdict (`clean`, `the wire`, `this machine` or `both`), and the server's own late ticks over 100 ms. The server adds its side of the lane to each row: datagrams sent, datagrams dropped for the budget, and the socket backlog. Read it with `npm run rax:wire [minutes]`, or with the analytics MCP tool `rax_wire`. In a page, `window.raxWire()` returns the last second.
 
 ## Next playtest gates
 

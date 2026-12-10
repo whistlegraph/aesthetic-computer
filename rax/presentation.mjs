@@ -229,17 +229,23 @@ export class SeatClocks {
     if (!Array.isArray(moves)) return void this.seats.clear(); // (a server that does not count them: the tick's clock is used)
     for (let seat = 0; seat < moves.length; seat++) {
       if (!players?.[seat]) { this.seats.delete(seat); continue; }
-      let c = this.seats.get(seat);
-      if (!c || (c.latest !== undefined && moves[seat] < c.latest)) { c = new SnapshotClock(true); c.reset(); this.seats.set(seat, c); } // (a new body in the seat counts from nothing)
-      c.receive(moves[seat], now);
+      this.hear(seat, moves[seat], now);
     }
+  }
+  // One body's step, from either lane (net.mjs BodyTracks). A new body in the
+  // seat counts from nothing; a step or a second back is only the socket
+  // bringing what a datagram already had.
+  hear(seat, step, now) {
+    let c = this.seats.get(seat);
+    if (!c || (c.latest !== undefined && step < c.latest - HZ)) { c = new SnapshotClock(true); c.reset(); this.seats.set(seat, c); }
+    c.receive(step, now);
   }
   // Where in its own steps this body is shown now, or null to use the tick's clock.
   sample(seat, now) {
     const c = this.seats.get(seat);
     if (!c || c.tick === undefined) return null;
     if (c.sampledFor !== now) { c.sampledFor = now; c.shown = c.sample(now); }
-    return { tick: c.shown, ahead: c.ahead || 0 };
+    return { tick: c.shown, ahead: c.ahead || 0, delay: c.delay };
   }
 }
 
