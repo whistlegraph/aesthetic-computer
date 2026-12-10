@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { findEngines, onPath } from "../src/local-engines.mjs";
 import { gateLook, requireAccountEntry } from "../src/account-entry.mjs";
 
+// No model server answers on this computer.
+const offline = async () => { throw new Error("connection refused"); };
+
 // A computer with nothing on it, and helpers to put things there.
 function computer() {
   const home = mkdtempSync(join(tmpdir(), "aesel-engines-"));
@@ -20,14 +23,14 @@ test("an engine counts only when it is installed and signed in, or its key is he
   const c = computer();
   try {
     const none = async () => false;
-    assert.deepEqual(await findEngines({ env: c.env, home: c.home, platform: "linux", keychain: none }), []);
+    assert.deepEqual(await findEngines({ env: c.env, home: c.home, platform: "linux", keychain: none, fetch: offline }), []);
     c.install("claude");
-    assert.deepEqual(await findEngines({ env: c.env, home: c.home, platform: "linux", keychain: none }), [], "installed but signed out");
+    assert.deepEqual(await findEngines({ env: c.env, home: c.home, platform: "linux", keychain: none, fetch: offline }), [], "installed but signed out");
     c.put(".claude/.credentials.json");
     c.install("codex");
     c.put(".codex/auth.json");
     c.put(".config/aesthetic-computer/openrouter.env", "OPENROUTER_API_KEY=sk-or-test\n");
-    const found = await findEngines({ env: c.env, home: c.home, platform: "linux", keychain: none });
+    const found = await findEngines({ env: c.env, home: c.home, platform: "linux", keychain: none, fetch: offline });
     assert.deepEqual(found.map(e => [e.id, e.how]), [["claude", "signed in here"], ["codex", "signed in here"], ["open", "key found"]]);
     assert.ok(found.every(e => !JSON.stringify(e).includes("sk-or-test")), "the key itself is never carried");
   } finally { c.done(); }
@@ -38,7 +41,7 @@ test("on a Mac, Claude's sign-in is the keychain entry, asked about by name only
   try {
     c.install("claude");
     const asked = [];
-    const found = await findEngines({ env: c.env, home: c.home, platform: "darwin", keychain: async name => { asked.push(name); return true; } });
+    const found = await findEngines({ env: c.env, home: c.home, platform: "darwin", keychain: async name => { asked.push(name); return true; }, fetch: offline });
     assert.deepEqual(asked, ["Claude Code-credentials"]);
     assert.deepEqual(found.map(e => e.id), ["claude"]);
     assert.equal(onPath("claude", { env: c.env }), true);
@@ -50,8 +53,8 @@ test("the door offers the engines it found, and a number goes on without an acco
   const look = gateLook();
   const table = look.explain("sign-in", null, [{ id: "claude", name: "Claude", how: "signed in here" }, { id: "open", name: "OpenRouter", how: "key found" }]);
   assert.match(table, /Enter {2}Aesthetic\.Computer {2}sign in · a free daily allowance/);
-  assert.match(table, /1 {6}Claude {14}signed in here · your plan pays/);
-  assert.match(table, /2 {6}OpenRouter {10}key found · your key pays/);
+  assert.match(table, /1 {6}🦀 Claude {11}signed in here · your plan pays/);
+  assert.match(table, /2 {6}🔀 OpenRouter {7}key found · your key pays/);
   assert.match(look.explain("sign-in", null, []), /Or bring your own engine/);
 
   const session = { async requireAccount() { throw new Error("Not signed in"); }, async login() { assert.fail("no sign-in"); } };
@@ -96,4 +99,22 @@ test("out of braincells, the pause shows when the allowance comes back and the w
   assert.equal(one.indexOf("1"), two.indexOf("2"), "the ways on line up as one block");
   const short = cleanText(renderFrame({ ...state, walletChoices: [] }, 100, 30, false));
   assert.match(short, /Waiting for a top-up/, "with no choices it still waits");
+});
+
+test("a model server running here with a model loaded is an engine, free and private; one with none is not", async () => {
+  const c = computer();
+  try {
+    const asked = [];
+    const fetch = async (url) => {
+      asked.push(url);
+      if (url.startsWith("http://127.0.0.1:11434/")) return new Response(JSON.stringify({ data: [{ id: "qwen3:8b" }] }));
+      if (url.startsWith("http://127.0.0.1:1234/")) return new Response(JSON.stringify({ data: [] }));
+      throw new Error("connection refused");
+    };
+    const found = await findEngines({ env: c.env, home: c.home, platform: "linux", keychain: async () => false, fetch });
+    assert.deepEqual(found, [{ id: "ollama", name: "Ollama", how: "running here", pays: "free, on this computer" }]);
+    assert.ok(asked.every((url) => url.endsWith("/v1/models")), "it only asks what each server has");
+    const door = gateLook().explain("signin", null, found);
+    assert.match(door, /Ollama\s+running here · free, on this computer/);
+  } finally { c.done(); }
 });

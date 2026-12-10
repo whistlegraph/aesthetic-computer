@@ -46,9 +46,11 @@ export function pickerModels(p) {
     // Claude: the catalog the Models API answered with, when one has been
     // fetched (model-catalog.mjs); a family alias the CLI resolves ('opus')
     // selects the newest row of that family. Without a catalog, the families.
+    // A model on this computer: exactly what the server has, nothing to default to.
+    :['ollama','lmstudio','llamacpp'].includes(p.backend)?(p.catalog||[]).map(x=>({id:x.model,label:x.displayName||x.model}))
     :p.backend==='claude'?(p.catalog?.length?claudeChoices(p):[['fable','Claude Fable 5.1'],['opus','Claude Opus 5'],['sonnet','Claude Sonnet 5'],['haiku','Claude Haiku 4.5']].map(([family,label])=>{const resolved=String(p.model||'').includes(family)?p.model:family;return {id:resolved,label,detail:resolved};}))
     :[{id:'',label:'CLI default'},...(p.catalog||[]).filter(x=>!x.hidden).map(x=>({id:x.model,label:x.displayName||x.model}))];
-  if(!choices.some(x=>x.id===p.model))choices.unshift({id:p.model,label:p.model||'CLI default',detail:p.model?'custom':''});
+  if(!choices.some(x=>x.id===p.model)&&(p.model||!BACKENDS[p.backend]?.local))choices.unshift({id:p.model,label:p.model||'CLI default',detail:p.model?'custom':''});
   return choices;
 }
 // A settings change, checked: the provider, a model it can run, and an effort

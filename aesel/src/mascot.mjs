@@ -189,45 +189,98 @@ const EARS_BACK = [[14, 0, "."], [16, 0, "."], [13, 0, "X"], [15, 0, "X"]];
 const TAIL = [[2, 6], [2, 5], [2, 4], [2, 5]];
 // The feet, standing and then mid-step.
 const LEGS = [[4, 6, 14, 16], [3, 7, 13, 17]];
-export function tilePixels(ms = 0) {
-  const tick = Math.max(0, Math.floor((Number(ms) || 0) / LETTERHEAD_FRAME_MS));
+// He has three moods, which follow the session the way Slab's menu bar
+// colours follow a prox's state (render.mjs letterheadMood picks one):
+//   sleep  nothing asked of him: eye shut, ears down, the set off, a z bobbing
+//   think  a prompt sent and nothing back yet: eye open, ears twitching, dots
+//   tv     work under way: the set plays, his tail wags and his legs step
+// Each keeps its own pace, so a sleeping donkey costs a repaint a second.
+export const LETTERHEAD_PACE = Object.freeze({ sleep: 900, think: 330, tv: LETTERHEAD_FRAME_MS });
+// A set that is off: the dark of the page, not his fur.
+const SCREEN_OFF = [34, 27, 43];
+const EYE = [15, 3];
+export function tilePixels(ms = 0, mood = "tv") {
+  const pace = LETTERHEAD_PACE[mood] || LETTERHEAD_FRAME_MS;
+  const tick = Math.max(0, Math.floor((Number(ms) || 0) / pace));
   const grid = TILE.map((row) => [...row]);
-  // Ears: back twice in quick succession, then up for about two seconds.
-  if (tick % 16 === 0 || tick % 16 === 2) for (const [x, y, p] of EARS_BACK) grid[y][x] = p;
-  grid[6][2] = ".";
-  const [tx, ty] = TAIL[tick % TAIL.length];
-  grid[ty][tx] = "X";
-  for (const x of LEGS[0]) grid[8][x] = ".";
-  for (const x of LEGS[Math.floor(tick / 3) % 2]) grid[8][x] = "X";
-  const frame = TV_CHANNEL.frames[tick % TV_CHANNEL.frames.length];
+  const earsBack = mood === "sleep" || (mood === "think" ? tick % 4 < 2 : tick % 16 === 0 || tick % 16 === 2);
+  if (earsBack) for (const [x, y, p] of EARS_BACK) grid[y][x] = p;
+  if (mood === "sleep") grid[EYE[1]][EYE[0]] = "X";
+  if (mood === "tv") {
+    grid[6][2] = ".";
+    const [tx, ty] = TAIL[tick % TAIL.length];
+    grid[ty][tx] = "X";
+    for (const x of LEGS[0]) grid[8][x] = ".";
+    for (const x of LEGS[Math.floor(tick / 3) % 2]) grid[8][x] = "X";
+  }
+  const frame = mood === "tv" ? TV_CHANNEL.frames[tick % TV_CHANNEL.frames.length] : null;
   for (let y = 0; y < TV_SCREEN.height; y++) {
     for (let x = 0; x < TV_SCREEN.width; x++) {
       const at = (y * TV_SCREEN.width + x) * 6;
-      grid[TV_SCREEN.y + y][TV_SCREEN.x + x] = [0, 2, 4].map((o) => parseInt(frame.slice(at + o, at + o + 2), 16));
+      grid[TV_SCREEN.y + y][TV_SCREEN.x + x] = frame ? [0, 2, 4].map((o) => parseInt(frame.slice(at + o, at + o + 2), 16)) : SCREEN_OFF;
     }
   }
   return grid;
 }
 
-// The letterhead as cells, for whatever draws him outside the TUI's frame (the
-// sign-in gate; aesel.sh's copy is checked against this): rows of
-// {glyph, ink, under}, where ink and under are TILE_INKS keys and under is
-// null where the terminal's own background shows. The cell rule is
-// render.mjs's quadrantCell: at most two inks, the eye drawn as the glyph on
-// fur, and a solid cell backed by its own ink so no seam shows.
+// What floats over his head, as text in the two clear cells there (columns 9
+// and 10 of the letterhead's first row): a z rising while he sleeps, dots
+// while he thinks, nothing while the set is on.
+export function tileThought(ms = 0, mood = "tv") {
+  const tick = Math.max(0, Math.floor((Number(ms) || 0) / (LETTERHEAD_PACE[mood] || LETTERHEAD_FRAME_MS)));
+  if (mood === "sleep") return tick % 2 ? [" ", "Z"] : ["z", " "];
+  if (mood === "think") return [["·", " "], ["·", "·"], ["·", "·"], [" ", " "]][tick % 4];
+  return null;
+}
+
+// A pixel is a tile ink (a TILE_INKS letter) or, on the easel's television,
+// an [r, g, b]; the second is keyed "#rrggbb" so the two compare alike.
 const QUADRANTS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
-export function tileCells() {
+export const pixelKey = (p) => typeof p === "string" ? p : `#${p.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+export const keyRGB = (key) => TILE_INKS[key] || [1, 3, 5].map((i) => parseInt(key.slice(i, i + 2), 16));
+const apart = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+const meanKey = (keys) => pixelKey([0, 1, 2].map((c) => Math.round(keys.reduce((sum, k) => sum + keyRGB(k)[c], 0) / keys.length)));
+// A cell shows two inks at most. The tile's own inks stay as they are; where
+// the television's colours make more than two, they fold: into one beside the
+// frame, into two inside the screen (the pair furthest apart, each pixel to
+// the nearer, each side its mean).
+function twoInks(keys) {
+  const inks = [...new Set(keys.filter((k) => k !== "."))];
+  if (inks.length <= 2) return keys;
+  const screen = keys.filter((k) => k.startsWith("#"));
+  if (inks.some((k) => !k.startsWith("#"))) { const one = meanKey(screen); return keys.map((k) => k.startsWith("#") ? one : k); }
+  let a = inks[0], b = inks[1], far = -1;
+  for (const p of inks) for (const q of inks) if (apart(keyRGB(p), keyRGB(q)) > far) { far = apart(keyRGB(p), keyRGB(q)); a = p; b = q; }
+  const near = keys.map((k) => apart(keyRGB(k), keyRGB(a)) <= apart(keyRGB(k), keyRGB(b)));
+  const first = meanKey(keys.filter((_, i) => near[i])), second = meanKey(keys.filter((_, i) => !near[i]));
+  return keys.map((_, i) => near[i] ? first : second);
+}
+
+// One cell: four pixels (top-left, top-right, bottom-left, bottom-right) as
+// {glyph, ink, under}, where ink and under are pixel keys (keyRGB gives their
+// colour) and under is null where the page shows. At most two inks: the
+// glyph's, and, when no pixel is clear, a second as its background. The eye
+// is the glyph drawn on fur, so wherever the glyph falls short, fur shows. A
+// solid block glyph leaves hairline seams; backed by its own ink they vanish.
+// Without colour the screen counts as fur, as at rest.
+export function cellOf(pixels, color = true) {
+  const keys = color ? twoInks(pixels.map(pixelKey)) : pixels.map((p) => typeof p === "string" ? p : "X");
+  const inks = [...new Set(keys.filter((p) => p !== "."))];
+  const ink = inks.includes("E") ? "E" : inks[0] || null;
+  const glyph = QUADRANTS[keys.reduce((mask, p, i) => mask | (p === ink ? 1 << i : 0), 0)];
+  const other = ink && !keys.includes(".") && inks.find((p) => p !== ink);
+  return { glyph, ink, under: other || (glyph === "█" ? ink : null) };
+}
+
+// The letterhead as cells, for whatever draws him outside the TUI's frame (the
+// sign-in gate; aesel.sh's copy is checked against this; site-installer.mjs
+// draws the installer's playing frames from tilePixels this way): rows of
+// cellOf, 2x2 pixels to a cell.
+export function tileCells(grid = TILE) {
   const rows = [];
-  for (let y = 0; y < TILE.length; y += 2) {
+  for (let y = 0; y < grid.length; y += 2) {
     const row = [];
-    for (let x = 0; x < TILE[y].length; x += 2) {
-      const pixels = [TILE[y][x], TILE[y][x + 1], TILE[y + 1][x], TILE[y + 1][x + 1]];
-      const inks = [...new Set(pixels.filter((p) => p !== "."))];
-      const ink = inks.includes("E") ? "E" : inks[0] || null;
-      const glyph = QUADRANTS[pixels.reduce((mask, p, i) => mask | (p === ink ? 1 << i : 0), 0)];
-      const other = ink && !pixels.includes(".") && inks.find((p) => p !== ink);
-      row.push({ glyph, ink, under: other || (glyph === "█" ? ink : null) });
-    }
+    for (let x = 0; x < grid[y].length; x += 2) row.push(cellOf([grid[y][x], grid[y][x + 1], grid[y + 1][x], grid[y + 1][x + 1]]));
     rows.push(row);
   }
   return rows;

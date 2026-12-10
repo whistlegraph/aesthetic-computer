@@ -386,7 +386,7 @@ test("an inbox line names its sender and cannot pass for a typed one", () => {
   const rows = frame.split("\n");
   assert.match(rows[rows.length - 3], /^ {3,}$/, "the bar is empty: the terminal's own cursor stands there");
   assert.equal(rows[rows.length - 2].trim(), "", "air below the bar");
-  assert.match(rows[rows.length - 1], /@tester · \/client · claude-sonnet-5/, "the facts sit under the bar");
+  assert.match(rows[rows.length - 1], /@tester · 📁 \/client · claude-sonnet-5/, "the facts sit under the bar");
   assert.doesNotMatch(rows[rows.length - 1], /remote/, "the mode is not a fact worth a word");
 });
 
@@ -405,7 +405,7 @@ test("the pro frame takes its shape from the layout", () => {
   assert.equal(rows.length, 10);
   assert.match(rows[7], /^─+$/, "the rule is where the layout put it");
   assert.match(rows[8], /^> /, "the prompt glyph is the layout's, on the bar's first cell");
-  assert.match(rows[9].trim(), /^gpt-6-astra \| codex\s+codex usage unavailable$/, "the requested facts and separator precede the account meter");
+  assert.match(rows[9].trim(), /^gpt-6-astra \| 🔳 codex\s+codex usage unavailable$/, "the requested facts and separator precede the account meter");
 });
 
 test("custom pro layouts can still request the header and full workspace path", () => {
@@ -455,12 +455,12 @@ test("the bottom line names the provider, abbreviates the path the way fish does
     profile: { name: "pro" }, entries: [],
   };
   const { line, spans } = proStatus(state, 100, false);
-  assert.equal(line.trim(), "@tester · ~/a/easel · claude-sonnet-5 · connecting…");
+  assert.equal(line.trim(), "@tester · 📁 ~/a/easel · claude-sonnet-5 · connecting…");
   assert.deepEqual(spans.map((span) => span.name), ["handle", "workspace", "model", "activity"]);
   assert.equal(windowTitle(state), "🫏 aesel · ~/a/easel · aesthetic · ◌ connecting");
   assert.equal(windowTitle({ ...state, status: "ready", busy: true }), "🫏 aesel · ~/a/easel · aesthetic · ● working");
   assert.equal(windowTitle({ ...state, status: "ready" }), "🫏 aesel · ~/a/easel · aesthetic");
-  assert.equal(proStatus({ ...state, modelLabel: "Claude Opus 5.5", status: "ready" }, 100, false).line.trim(), "@tester · ~/a/easel · Claude Opus 5.5", "the proper name when the list knows it");
+  assert.equal(proStatus({ ...state, modelLabel: "Claude Opus 5.5", status: "ready" }, 100, false).line.trim(), "@tester · 📁 ~/a/easel · Claude Opus 5.5", "the proper name when the list knows it");
   assert.equal(proStatus({ ...state, status: "ready" }, 34, false).line.trim(), "@tester · claude-sonnet-5", "short of room, the place goes before the model");
 });
 

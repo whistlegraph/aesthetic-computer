@@ -102,7 +102,10 @@ import {Appearance} from './appearance.mjs';
 import {SlabPalette} from './slab-palette.mjs';
 import {setPageBackground, paintsGround, palette} from './render.mjs';
 import {nativeTerminalPhase} from './native-terminal.mjs';
-import {LETTERHEAD_FRAME_MS} from './mascot.mjs';
+import {LETTERHEAD_PACE} from './mascot.mjs';
+import {engineBrand} from './brand.mjs';
+import {LOCAL_IDS, LOCAL_SERVERS, localModels} from './local-models.mjs';
+import {letterheadMood} from './render.mjs';
 
 markStartup('imports');
 nativeTerminalPhase('boot');
@@ -968,31 +971,80 @@ function ensureCatalog(id, { force = false } = {}) {
 // One switcher for both: every provider, and under each what it can run,
 // with the row in use marked. A pick on another provider's model restarts
 // the engine there; a pick under the current one just changes the model.
-// The picker is two steps: a provider, then that provider's models. The
-// hosted one comes first because it needs nothing but a handle; OpenRouter
-// and OpenAI show only when there is a key to pay them with.
-const PROVIDERS = ["ac", ...ownKeyBackends(), "claude", "codex"];
+// The picker's top is five rows: the hosted provider (it needs nothing but a
+// handle), the two vendor CLIs, the models on this computer, and the
+// providers paid with a key of one's own. The last two open a list of their
+// own, since each holds several; every provider then opens its models.
+// A key provider without a key, or a local server that is not running, is
+// listed greyed with how to get one, so the menu shows what is possible.
+const TOP = ["ac", "claude", "codex", "local", "keys"];
+const GROUPS = { local: LOCAL_IDS, keys: ["open", "openai"] };
+const groupOf = (id) => Object.keys(GROUPS).find((group) => GROUPS[group].includes(id)) || "";
 // Providers whose models are a fixed list rather than a catalog to fetch.
 const fixedModels = (id) => id === "ac" || id === "open" || id === "openai";
-const providerNote = (id) => id === "ac" ? "hosted · braincells on your @handle" : id === "open" ? "your OpenRouter key" : id === "openai" ? "your OpenAI key" : `your ${id} account`;
+const KEY_NAMES = { open: "OpenRouter", openai: "OpenAI" };
+const KEY_HINT = { open: "set OPENROUTER_API_KEY", openai: "set OPENAI_API_KEY" };
+const providerNote = (id) => id === "ac" ? "hosted · braincells on your @handle" : id === "open" ? "your OpenRouter key" : id === "openai" ? "your OpenAI key"
+  : id === "codex" ? "your ChatGPT sign-in" : id === "claude" ? "your Claude sign-in" : `your ${id} account`;
+const marked = (id, name = providerLabel(id)) => `${engineBrand(id)?.mark ? `${engineBrand(id).mark} ` : ""}${name}`;
+// What each local server said when asked for its models: looking, up, empty or down.
+const localProbe = {};
+function probeLocal(id) {
+  if (localProbe[id] === "looking") return;
+  localProbe[id] = "looking";
+  localModels(id).then((models) => { catalogs[id] = models; localProbe[id] = models.length ? "up" : "empty"; })
+    .catch(() => { delete catalogs[id]; localProbe[id] = "down"; })
+    .finally(() => { if (state.dropdown?.kind === "model") fillModelDropdown(); redraw(); });
+}
 function openDropdown() {
-  state.dropdown = { kind: "model", level: "provider", provider: backend.id, items: [], index: 0, loading: false };
+  const group = groupOf(backend.id);
+  state.dropdown = { kind: "model", level: "provider", provider: backend.id, group, items: [], index: 0, loading: false };
   fillModelDropdown();
-  for (const id of PROVIDERS) if (!fixedModels(id) && !catalogs[id]) void ensureCatalog(id);
+  for (const id of ["claude", "codex"]) if (!catalogs[id]) void ensureCatalog(id);
+  for (const id of LOCAL_IDS) probeLocal(id);
   redraw();
+}
+function groupDetail(group) {
+  if (group === "keys") {
+    const held = ownKeyBackends().map((id) => KEY_NAMES[id] || providerLabel(id));
+    return held.length ? `your own key · ${held.join(", ")}` : "your own API key · OpenRouter, OpenAI";
+  }
+  const up = LOCAL_IDS.filter((id) => localProbe[id] === "up" || localProbe[id] === "empty").map((id) => LOCAL_SERVERS[id].name);
+  return up.length ? `on this computer · ${up.join(", ")}` : LOCAL_IDS.some((id) => localProbe[id] === "looking") ? "on this computer · looking…" : "on this computer · Ollama, LM Studio, llama.cpp";
 }
 function fillModelDropdown() {
   const drop = state.dropdown;
   if (!drop || drop.kind !== "model") return;
   // Hosted's Automatic row is the empty model, whatever the relay then ran.
   const current = backend.id === "ac" ? model : state.model || model;
+  const on = (id) => id === backend.id || GROUPS[id]?.includes(backend.id);
   if (drop.level === "provider") {
-    drop.items = PROVIDERS.map((id) => ({ provider: id, label: `${id === backend.id ? "● " : "  "}${providerLabel(id)}`, detail: providerNote(id), next: true }));
-    drop.index = Math.max(0, PROVIDERS.indexOf(drop.provider));
+    drop.items = TOP.map((id) => GROUPS[id]
+      ? { group: id, label: `${on(id) ? "● " : "  "}${marked(id, id)}`, detail: groupDetail(id), next: true, brand: id, brandName: id }
+      : { provider: id, label: `${on(id) ? "● " : "  "}${marked(id)}`, detail: providerNote(id), next: true, brand: id, brandName: providerLabel(id) });
+    drop.index = Math.max(0, TOP.indexOf(drop.group || drop.provider));
     drop.title = "provider";
+  } else if (drop.level === "group") {
+    const keys = ownKeyBackends();
+    const items = [{ back: true, label: "‹ providers", detail: "" }];
+    for (const id of GROUPS[drop.group]) {
+      const name = LOCAL_SERVERS[id]?.name || KEY_NAMES[id] || providerLabel(id);
+      const label = `${id === backend.id ? "● " : "  "}${marked(id, name)}`;
+      if (drop.group === "keys") items.push(keys.includes(id) ? { provider: id, label, detail: providerNote(id), next: true, brand: id, brandName: name } : { provider: id, label, detail: KEY_HINT[id], muted: true });
+      else {
+        const seen = localProbe[id];
+        items.push(seen === "up" ? { provider: id, label, detail: `running · ${catalogs[id].length} model${catalogs[id].length === 1 ? "" : "s"}`, next: true, brand: id, brandName: name }
+          : { provider: id, label, detail: seen === "looking" ? "looking…" : seen === "empty" ? "running · no models yet" : `not running · ${LOCAL_SERVERS[id].get}`, muted: true });
+      }
+    }
+    drop.items = items;
+    const mine = items.findIndex((item) => item.provider === (drop.provider || backend.id) && !item.muted);
+    drop.index = mine >= 0 ? mine : Math.max(0, items.findIndex((item) => item.next));
+    drop.title = drop.group === "keys" ? "keys · provider" : "local · server";
   } else {
     const id = drop.provider;
-    const items = [{ back: true, label: "‹ providers", detail: "" }];
+    const group = groupOf(id);
+    const items = [{ back: true, label: group ? `‹ ${group}` : "‹ providers", detail: "" }];
     if (!fixedModels(id) && !catalogs[id]) items.push({ id: "", label: "loading…", detail: "", provider: id, muted: true });
     else for (const choice of pickerModels({ backend: id, model: id === backend.id ? current : backendFor(id).defaultModel, catalog: catalogFor(id) })) {
       items.push({ id: choice.id, label: choice.label, detail: choice.detail || (choice.id !== choice.label ? choice.id : ""), provider: id });
@@ -1001,7 +1053,7 @@ function fillModelDropdown() {
     const mine = items.findIndex((item) => item.provider === backend.id && item.id === current);
     drop.index = mine >= 0 ? mine : items.findIndex((item) => item.id);
     if (drop.index < 0) drop.index = 0;
-    drop.title = `${providerLabel(id)} · model`;
+    drop.title = `${LOCAL_SERVERS[id]?.name || providerLabel(id)} · model`;
   }
   drop.loading = false;
 }
@@ -1009,7 +1061,8 @@ function closeDropdown() { state.dropdown = null; redraw(); }
 // Up a level from a provider's models; out of the picker from the providers.
 function backDropdown() {
   const drop = state.dropdown;
-  if (drop?.level === "model") { drop.level = "provider"; fillModelDropdown(); redraw(); }
+  if (drop?.level === "model") { drop.level = groupOf(drop.provider) ? "group" : "provider"; fillModelDropdown(); redraw(); }
+  else if (drop?.level === "group") { drop.level = "provider"; fillModelDropdown(); redraw(); }
   else closeDropdown();
 }
 async function chooseDropdown(index = state.dropdown?.index) {
@@ -1019,6 +1072,9 @@ async function chooseDropdown(index = state.dropdown?.index) {
   if (!item || item.header || item.muted) return redraw();
   if (drop.kind === "media") return chooseMedia(item);
   if (item.back) return backDropdown();
+  if (item.next && item.group) {
+    drop.level = "group"; drop.group = item.group; fillModelDropdown(); return redraw();
+  }
   if (item.next) {
     drop.level = "model"; drop.provider = item.provider; fillModelDropdown(); return redraw();
   }
@@ -1116,11 +1172,13 @@ function danceTick() {
   danceTimer = setTimeout(danceTick, pro && state.busy ? Math.min(next, 100) : next);
   danceTimer.unref?.();
 }
-// The welcome letterhead plays (the television on the easel, his ears, tail
-// and legs: mascot.mjs tilePixels) on its own tick, for as long as frames
-// draw it: redraw starts the tick while the letterhead is in view, and once it
-// has scrolled away the next frame starts nothing.
+// The welcome letterhead moves (mascot.mjs: asleep, thinking, or the set on
+// while work comes back) on its own tick, at its mood's pace, for as long as
+// frames draw it: redraw starts the tick while the letterhead is in view, a
+// change of mood brings a slow tick forward, and once the letterhead has
+// scrolled away the next frame starts nothing.
 let letterheadTimer = null;
+let letterheadDue = 0;
 const letterheadStartedAt = Date.now();
 function letterheadTick() {
   letterheadTimer = null;
@@ -1216,7 +1274,11 @@ function redraw(immediate = false) {
     // stand on each transcript row, on the copy it was given.
     state.cursorCell = view.cursorCell || null;
     if (view.pageRows) state.pageRows = view.pageRows;
-    if (view.letterhead?.length && !letterheadTimer && !closing) { letterheadTimer = setTimeout(letterheadTick, LETTERHEAD_FRAME_MS); letterheadTimer.unref?.(); }
+    if (view.letterhead?.length && !closing) {
+      const pace = LETTERHEAD_PACE[letterheadMood(view)];
+      if (letterheadTimer && letterheadDue - Date.now() > pace) { clearTimeout(letterheadTimer); letterheadTimer = null; }
+      if (!letterheadTimer) { letterheadDue = Date.now() + pace; letterheadTimer = setTimeout(letterheadTick, pace); letterheadTimer.unref?.(); }
+    }
     const output = frameDiff.update(frame, process.stdout.columns);
     if (process.env.AESEL_DESKTOP) {
       const layout = JSON.stringify(frameLayout(state, process.stdout.rows));

@@ -13,6 +13,8 @@ import { delimiter, join } from "node:path";
 import { openAIKey, openRouterKey } from "./open-key.mjs";
 
 // What the door calls each one.
+import { LOCAL_IDS, LOCAL_SERVERS, localModels } from './local-models.mjs';
+
 export const ENGINE_NAMES = { claude: "Claude", codex: "Codex", open: "OpenRouter", openai: "OpenAI" };
 
 export function onPath(command, { env = process.env } = {}) {
@@ -30,7 +32,7 @@ function keychainHas(service) {
 
 // [{id, name, how}] for each engine that can run here now, in the order the
 // door offers them. `how` says what pays: a sign-in or a key.
-export async function findEngines({ env = process.env, home = homedir(), platform = process.platform, keychain = keychainHas } = {}) {
+export async function findEngines({ env = process.env, home = homedir(), platform = process.platform, keychain = keychainHas, fetch = globalThis.fetch } = {}) {
   const found = [];
   if (onPath("claude", { env })) {
     const signedIn = Boolean(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN)
@@ -43,5 +45,8 @@ export async function findEngines({ env = process.env, home = homedir(), platfor
   }
   if (openRouterKey({ env, home })) found.push({ id: "open", name: ENGINE_NAMES.open, how: "key found" });
   if (openAIKey({ env, home })) found.push({ id: "openai", name: ENGINE_NAMES.openai, how: "key found" });
+  // A model server running on this computer with a model loaded: free, and private.
+  const running = await Promise.all(LOCAL_IDS.map((id) => localModels(id, { env, fetch, timeout: 300 }).then((models) => models.length ? id : "", () => "")));
+  for (const id of running.filter(Boolean)) found.push({ id, name: LOCAL_SERVERS[id].name, how: "running here", pays: "free, on this computer" });
   return found;
 }

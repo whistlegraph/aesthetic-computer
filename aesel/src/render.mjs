@@ -10,8 +10,9 @@ import {drawerOptions,drawerIndex} from "./provider-picker.mjs";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { MASCOT_HEIGHT, MASCOT_ROW_WIDTH, TILE, TILE_INKS, mascotAt, mascotRow, tilePixels } from "./mascot.mjs";
+import { MASCOT_HEIGHT, MASCOT_ROW_WIDTH, TILE, TILE_INKS, mascotAt, mascotRow, cellOf, keyRGB, tileThought, tilePixels } from "./mascot.mjs";
 import { INKS, MASTHEAD } from "./masthead.mjs";
+import { engineBrand, modelBrand } from "./brand.mjs";
 import { rowSpan } from "./selection.mjs";
 import { handleCharacterColors, characterColors } from "./handle-colors.mjs";
 import { aboutMap } from "./about.mjs";
@@ -997,40 +998,12 @@ const tildePath = (path) => path === homedir() || path.startsWith(`${homedir()}/
 // glyph's, and, when no pixel is clear, a second as its background. The eye
 // is the glyph drawn on fur, so wherever the glyph falls short, fur shows.
 // A solid block glyph leaves hairline seams; on its own ink they vanish.
-// A pixel is a tile ink (a TILE_INKS letter) or, on the easel's television,
-// an [r, g, b]; the second is keyed "#rrggbb" so the two compare alike.
-const QUADRANTS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
-const pixelKey = (p) => typeof p === "string" ? p : `#${p.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-const keyRGB = (key) => TILE_INKS[key] || [1, 3, 5].map((i) => parseInt(key.slice(i, i + 2), 16));
-const apart = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
-const meanKey = (keys) => pixelKey([0, 1, 2].map((c) => Math.round(keys.reduce((sum, k) => sum + keyRGB(k)[c], 0) / keys.length)));
-// A cell shows two inks at most. The tile's own inks stay as they are; where
-// the television's colours make more than two, they fold: into one beside the
-// frame, into two inside the screen (the pair furthest apart, each pixel to
-// the nearer, each side its mean).
-function twoInks(keys) {
-  const inks = [...new Set(keys.filter((k) => k !== "."))];
-  if (inks.length <= 2) return keys;
-  const screen = keys.filter((k) => k.startsWith("#"));
-  if (inks.some((k) => !k.startsWith("#"))) { const one = meanKey(screen); return keys.map((k) => k.startsWith("#") ? one : k); }
-  let a = inks[0], b = inks[1], far = -1;
-  for (const p of inks) for (const q of inks) if (apart(keyRGB(p), keyRGB(q)) > far) { far = apart(keyRGB(p), keyRGB(q)); a = p; b = q; }
-  const near = keys.map((k) => apart(keyRGB(k), keyRGB(a)) <= apart(keyRGB(k), keyRGB(b)));
-  const first = meanKey(keys.filter((_, i) => near[i])), second = meanKey(keys.filter((_, i) => !near[i]));
-  return keys.map((_, i) => near[i] ? first : second);
-}
 function quadrantCell(pixels, useColor) {
-  // Without colour the screen is fur-solid, as the tile at rest has it.
-  const keys = useColor ? twoInks(pixels.map(pixelKey)) : pixels.map((p) => typeof p === "string" ? p : "X");
-  const inks = [...new Set(keys.filter((p) => p !== "."))];
-  const ink = inks.includes("E") ? "E" : inks[0];
-  const glyph = QUADRANTS[keys.reduce((mask, p, i) => mask | (p === ink ? 1 << i : 0), 0)];
+  const { glyph, ink, under } = cellOf(pixels, useColor);
   if (!useColor) return glyph;
   // Every cell sets its own background, or a solid cell's ink runs on.
   if (!ink) return `\x1b[49m${color.ground} `;
-  const other = !keys.includes(".") && inks.find((p) => p !== ink);
-  const under = other ? bg(keyRGB(other)) : glyph === "█" ? bg(keyRGB(ink)) : `\x1b[49m${color.ground}`;
-  return `${under}${exact(keyRGB(ink))}${glyph}`;
+  return `${under ? bg(keyRGB(under)) : `\x1b[49m${color.ground}`}${exact(keyRGB(ink))}${glyph}`;
 }
 
 // The top of every thread: the donkey, and beside him the harness, model
@@ -1111,19 +1084,22 @@ function introRows(state, width, useColor) {
     { name: "aesel", text: name + paint(useColor, "muted", gloss + version) },
     // The slogan's asterisk is a place to click: it opens the fine print.
     { name: (state.masthead || MASTHEAD).asterisk ? "asterisk" : "aesel", text: paint(useColor, "text", lede) },
-    { name: "model", text: paint(useColor, "soft", state.modelLabel || state.model || state.providerSettings?.model || "") },
-    { name: "workspace", text: paint(useColor, "muted", clipText(tildePath(state.workspace || ""), room)) },
+    // The engine, the model and the folder are on the status line already.
   ];
   const tileWidth = TILE[0].length / 2;
   const rows = [];
   const zones = [];
   // He moves on the letterhead's own clock (tui.mjs ticks it while he is in
-  // view). Before its first tick he stands at rest with the television off,
-  // so the first frame is the same every time, and the set comes on a tick later.
-  const tile = state.letterheadMs == null ? TILE : tilePixels(state.letterheadMs);
+  // view), in the mood the session is in. Before its first tick he stands at
+  // rest, so the first frame is the same every time; his mood shows a tick later.
+  const tile = state.letterheadMs == null ? TILE : tilePixels(state.letterheadMs, mood);
+  const thought = state.letterheadMs == null ? null : tileThought(state.letterheadMs, mood);
   for (let y = 0; y < tile.length; y += 2) {
     let row = "";
-    for (let x = 0; x < tile[y].length; x += 2) row += quadrantCell([tile[y][x], tile[y][x + 1], tile[y + 1][x], tile[y + 1][x + 1]], useColor);
+    for (let x = 0; x < tile[y].length; x += 2) {
+      const said = y === 0 && thought && thought[x / 2 - 9];
+      row += said ? (useColor ? `\x1b[49m${color.ground}${color.muted || ""}${said}` : said) : quadrantCell([tile[y][x], tile[y][x + 1], tile[y + 1][x], tile[y + 1][x + 1]], useColor);
+    }
     const fact = width > tileWidth + 12 && facts[y / 2 - 1];
     zones.push([{ name: "aesel", x: 0, width: tileWidth }, ...(fact && cleanText(fact.text) ? [{ name: fact.name, x: tileWidth + 2, width: textWidth(cleanText(fact.text)) }] : [])]);
     rows.push(row + (useColor ? color.reset + color.ground : "") + (fact ? `  ${fact.text}` : ""));
@@ -1759,11 +1735,18 @@ function paintDropdown(rows, state, width, height, useColor, shape) {
     : { text: [242, 238, 250], soft: [196, 184, 220], muted: [160, 150, 180], highlight: [255, 170, 90] };
   const bar = useColor ? bg(ground) : "";
   const reset = useColor ? color.reset : "";
-  const cell = (text, tone) => {
+  const cell = (text, tone, brand = null) => {
     const selected = tone === 'block', background = selected ? palette.block : ground;
     const value = fit(text,g.boxWidth);
     const ink = selected ? {text:palette.text} : inks;
-    return `${useColor ? (selected ? bg(background) : bar) + surfacePaint(selected?'text':tone,value,truecolor?background:terminalRGB(background),ink) : value}${reset}${useColor ? color.ground : ''}`;
+    const against = truecolor?background:terminalRGB(background);
+    // A provider's name in its maker's ink (brand.mjs) on an unselected row.
+    const at = brand && !selected && tone === "text" ? value.indexOf(brand.name) : -1;
+    const painted = at < 0 ? surfacePaint(selected?'text':tone,value,against,ink)
+      : surfacePaint(tone,value.slice(0, at),against,ink)
+        + (brand.chip ? `${bg([0, 0, 0])}${exact([255, 255, 255])}${brand.name}${bar}` : `${exact(readableRGB(brand.ink, against, {truecolor}))}${brand.name}`)
+        + surfacePaint(tone,value.slice(at + brand.name.length),against,ink);
+    return `${useColor ? (selected ? bg(background) : bar) + painted : value}${reset}${useColor ? color.ground : ''}`;
   };
   const place = (y, painted) => { if (y >= 0 && y < rows.length) rows[y] = `${fit(rows[y], g.x)}${painted}`; };
   place(g.top, cell(` ▾ ${g.title}`, "soft"));
@@ -1772,7 +1755,8 @@ function paintDropdown(rows, state, width, height, useColor, shape) {
     const selected = g.start + j === g.index;
     const label = item.label.padEnd(g.labelWidth);
     const text = item.header ? ` ${label}${g.detailWidth ? `  ${item.detail || ""}` : ""}` : ` ${selected ? "›" : " "} ${label}${g.detailWidth ? `  ${item.detail || ""}` : ""}`;
-    place(g.top + 1 + j, cell(text, selected ? "block" : item.header ? "highlight" : item.muted ? "muted" : "text"));
+    const brand = item.brand && engineBrand(item.brand);
+    place(g.top + 1 + j, cell(text, selected ? "block" : item.header ? "highlight" : item.muted ? "muted" : "text", brand && { ...brand, name: item.brandName }));
   }
   return rows;
 }
@@ -1942,14 +1926,28 @@ function paintedMascot(state, useColor) {
   return Array.from(pose).map((ch, i) => `${i < 2 || ch === '.' ? ears : ch === '>' ? nose : face}${ch}`).join('') + color.reset + color.ground;
 }
 
+// A word in its brand: the maker's ink, made readable on this page, or the
+// black-and-white chip. A leading mark (an emoji) keeps its own colours.
+function brandPaint(text, brand, tone) {
+  if (!brand) return paint(true, tone, text);
+  const mark = brand.mark && text.startsWith(`${brand.mark} `) ? `${brand.mark} ` : "";
+  const word = text.slice(mark.length);
+  // Exact even under Slab, whose page inks snap to its sixteen hues: Claude's
+  // orange would come out yellow. Readable against the page where it is known.
+  const ground = followsSlab ? pageBackground : palette.background;
+  const ink = brand.chip ? `${bg([0, 0, 0])}${exact([255, 255, 255])}`
+    : exact(ground ? readableRGB(brand.ink, ground, { truecolor }) : brand.ink);
+  return `${mark}${ink}${word}${color.reset}${color.ground}`;
+}
+
 function statusFact(name, text, state, useColor) {
   if (!useColor) return text;
   if (name === "workspace" || name === "score") {
     return paint(true, "muted", text);
   }
-  if (name === "model") {
-    return paint(true, "soft", text);
-  }
+  // The engine and the model in their maker's colours (brand.mjs).
+  if (name === "model") return brandPaint(text, modelBrand(text), "soft");
+  if (name === "engine") return brandPaint(text, engineBrand(state.providerSettings?.backend), "edit");
   const activity = state.status === "offline" ? "error"
     : state.recoveryNotice || state.connectionNotice || state.status === "connecting" ? "run" : "status";
   const tone = { engine: "edit", media: "handle", mode: state.mode === "local" ? "status" : "inbox", inbox: "run bold", activity }[name] || "soft";
@@ -1986,10 +1984,10 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   const version = route && state.pieceVersion ? ` v${state.pieceVersion}` : "";
   const plain = {
     handle: account + route + version,
-    workspace: clipText(fishPath(state.workspace || ""), Math.max(8, Math.floor(width / 3))),
+    workspace: state.workspace ? `📁 ${clipText(fishPath(state.workspace), Math.max(8, Math.floor(width / 3)))}` : "",
     score: state.scorePath ? (shape.scoreIcon || "📄") : "",
     model,
-    engine: providerLabel(engine),
+    engine: engine ? `${engineBrand(engine)?.mark ? `${engineBrand(engine).mark} ` : ""}${providerLabel(engine)}` : "",
     mode: state.mode === "local" ? "local" : "remote",
     // The media file the session has its hands on, by its own name.
     media: state.media ? `${state.media.glyph} ${clipText(state.media.name, Math.max(12, Math.floor(width / 3)))}` : "",

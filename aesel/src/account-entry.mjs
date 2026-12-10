@@ -1,7 +1,8 @@
 import {createInterface} from 'node:readline/promises';
 import {isOffline} from './account-access.mjs';
 import {nativeTerminalPhase} from './native-terminal.mjs';
-import {TILE_INKS, tileCells} from './mascot.mjs';
+import {LETTERHEAD_FRAME_MS, keyRGB, tileCells, tilePixels} from './mascot.mjs';
+import {engineBrand} from './brand.mjs';
 import {currentVersion} from './updates.mjs';
 import {INKS, MASTHEAD, currentMasthead, footnote} from './masthead.mjs';
 
@@ -32,8 +33,16 @@ export function gateLook({color = false, truecolor = false} = {}) {
   const faint = text => `${dim}${text}${off}`;
   // Aesthetic.Computer, its dot in the TUI's orange, as the TUI titles it.
   const ac = `Aesthetic${tone('orange', '.')}Computer`;
-  const donkey = tileCells().map(row => row.map(({glyph, ink, under}) =>
-    ink ? `${bg(under && TILE_INKS[under])}${fg(TILE_INKS[ink])}${glyph}` : `${bg(null)} `).join('') + off);
+  // The donkey as rows of cells: at rest (TILE), or a frame of him playing.
+  const draw = grid => tileCells(grid).map(row => row.map(({glyph, ink, under}) =>
+    ink ? `${bg(under && keyRGB(under))}${fg(keyRGB(ink))}${glyph}` : `${bg(null)} `).join('') + off);
+  const donkey = draw();
+  // An engine by its mark and in its maker's colours (brand.mjs), as the TUI names it.
+  const brand = (id, name) => {
+    const b = engineBrand(id);
+    if (!b || !color) return b?.mark ? `${b.mark} ${name}` : name;
+    return `${b.mark ? `${b.mark} ` : ''}${b.chip ? `${bg([0, 0, 0])}${fg([255, 255, 255])}` : fg(b.ink)}${name}${off}`;
+  };
   // The sharing agreement as the door words it: signing in is the agreement,
   // so "By continuing you agree that" reads "Signing in agrees that", and the
   // rest is the disclosure's own words (required-sharing.mjs), in gray, above
@@ -48,7 +57,9 @@ export function gateLook({color = false, truecolor = false} = {}) {
     return lines.map(line => `  ${faint(line)}\n`).join('') + '\n';
   };
   return {
-    key, faint,
+    key, faint, color,
+    // He plays on the door as on the welcome screen: the set on, ears, tail and legs.
+    frame: ms => draw(tilePixels(ms, 'tv')),
     letterhead(version, masthead = MASTHEAD) {
       const {title, sup, slogan, ink, spelled} = masthead;
       const note = footnote(masthead);
@@ -73,7 +84,7 @@ export function gateLook({color = false, truecolor = false} = {}) {
         + `  ${faint('Or bring your own engine: Claude Code, Codex, or an OPENROUTER_API_KEY.')}\n`;
       const row = (name, plain, label, what) => `  ${mark(name)}${' '.repeat(7 - name.length)}${label}${what ? ' '.repeat(Math.max(1, 20 - plain.length)) + faint(what) : ''}\n`;
       return lead + agreement + row('Enter', 'Aesthetic.Computer', ac, state === 'offline' ? 'try again · a free daily allowance' : 'sign in · a free daily allowance')
-        + engines.map((engine, i) => row(String(i + 1), engine.name, engine.name, `${engine.how} · ${/key/.test(engine.how) ? 'your key pays' : 'your plan pays'}`)).join('')
+        + engines.map((engine, i) => row(String(i + 1), `${engineBrand(engine.id)?.mark ? `${engineBrand(engine.id).mark} ` : ''}${engine.name}`, brand(engine.id, engine.name), `${engine.how} · ${engine.pays || (/key/.test(engine.how) ? 'your key pays' : 'your plan pays')}`)).join('')
         + row('q', 'quit', 'quit', '');
     },
     prompt: state => state === 'handle' ? `  ${tone('pink', '@')}` : `  ${tone('pink', '›')} `,
@@ -114,9 +125,27 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
   let greeted = false;
   let found = null;
   let agreed = false;
+  // Lines from the donkey's top row down to where the cursor is, once he is
+  // printed here (not when the installer drew him): every write below him
+  // goes through put, so the count stays true.
+  let below = -1;
+  const put = text => { output.write(text); if (below >= 0) below += (String(text).match(/\n/g) || []).length; };
+  // While the door waits for a key he plays: each frame goes up to his rows,
+  // redraws his seventeen columns (the words beside him stay), and comes back.
+  // Only where nothing he stands on can wrap or scroll away.
+  const playing = () => {
+    if (below < 0 || !look.color || !output.isTTY || (output.columns || 0) < 80 || below + 2 > (output.rows || 0)) return null;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const rows = look.frame(Date.now() - started);
+      output.write(`\x1b7\x1b[${below}A\r${rows.map(row => `  ${row}`).join('\x1b[1B\r')}\x1b8`);
+    }, LETTERHEAD_FRAME_MS);
+    timer.unref?.();
+    return timer;
+  };
   const claim = async name => {
     const handle = await session.claimHandle(name);
-    output.write(look.done(`@${String(handle || name).trim().replace(/^@/, '')} is yours.`));
+    put(look.done(`@${String(handle || name).trim().replace(/^@/, '')} is yours.`));
   };
   try {
     for (;;) {
@@ -134,27 +163,35 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
         }
         if (!question && (!input.isTTY || !output.isTTY)) throw new Error('Open Aesel in a terminal to sign in and claim an AC handle.');
         // Opened by the installer, whose donkey is still on screen just above.
-        if (!greeted) { output.write(env.AESEL_GREETED ? '\n' : look.letterhead(version ?? currentVersion(), masthead ?? currentMasthead())); greeted = true; }
+        if (!greeted) {
+          if (env.AESEL_GREETED) output.write('\n');
+          else { output.write('\n'); below = 0; put(look.letterhead(version ?? currentVersion(), masthead ?? currentMasthead()).slice(1)); }
+          greeted = true;
+        }
         found ??= state === 'handle' ? [] : await Promise.resolve(engines).catch(() => []);
-        output.write(look.explain(state, error, found, disclosure));
+        put(look.explain(state, error, found, disclosure));
       }
       let answer;
+      const timer = playing();
       try { answer = (await ask(look.prompt(state))).trim(); }
       catch (error) { if (error?.name === 'AbortError') { output.write('\n'); return false; } throw error; }
+      finally { clearInterval(timer); }
+      // Enter took the cursor a line down.
+      if (below >= 0) below += 1;
       if (['/quit','/exit','q'].includes(answer)) return false;
       const engine = state !== 'handle' && /^\d+$/.test(answer) ? found?.[Number(answer) - 1] : null;
-      if (engine) { output.write(look.done(`Opening Aesel on ${engine.name}, no account needed.`)); return {backend: engine.id}; }
+      if (engine) { put(look.done(`Opening Aesel on ${engine.name}, no account needed.`)); return {backend: engine.id}; }
       try {
         if (answer === '/login' || (!answer && (state === 'sign-in' || state === 'unverified'))) {
-          await session.login({onUrl:url=>output.write(look.opening(url))});
+          await session.login({onUrl:url=>put(look.opening(url))});
           agreed = !!disclosure;
         }
         else if (answer.startsWith('/handle ')) await claim(answer.slice(8));
         else if (state === 'handle' && answer && !answer.startsWith('/')) await claim(answer);
-        else if (answer !== '/retry' && answer !== '') output.write(look.hint(state, found || []));
-        else if (state === 'handle') output.write(look.hint(state));
-      } catch (error) { output.write(look.problem(error.message)); }
-      output.write('\n');
+        else if (answer !== '/retry' && answer !== '') put(look.hint(state, found || []));
+        else if (state === 'handle') put(look.hint(state));
+      } catch (error) { put(look.problem(error.message)); }
+      put('\n');
     }
   } finally { terminal?.close(); nativeTerminalPhase('boot'); }
 }

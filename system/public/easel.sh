@@ -22,7 +22,8 @@
 #      from and says where: fish_add_path in fish, otherwise one marked line in
 #      ~/.zshrc, ~/.bashrc (~/.bash_profile on a Mac) or ~/.profile.
 #      AESEL_NO_MODIFY_PATH=1 leaves your shell alone and prints the line.
-#   5. on a terminal, offers to open Aesel then and there
+#   5. on a terminal, says each step in plain words and offers to open Aesel
+#      then and there; ? there shows the details (versions, folders, seconds)
 #   6. tells aesthetic.computer each step it reaches, so an install that fails
 #      is one we can see and fix (see `report` below for exactly what is sent;
 #      AESEL_NO_REPORT=1 or DO_NOT_TRACK=1 sends nothing)
@@ -124,23 +125,25 @@ now_ms() {
 }
 STARTED_MS=$(now_ms)
 
-STEP=""
-# step LABEL [WHAT] — a step under way: drawn on a terminal, then replaced
-# (a second call for the same step redraws the line).
+STEP="" SAID=""
+# step LABEL SAID — a step under way. On a terminal SAID, what it is doing in
+# plain words, is drawn and then replaced (a second call for the same step
+# redraws the line); LABEL names the step in the table and in a log.
 step() {
-  STEP="$1"
+  STEP="$1" SAID="$2"
   opentable
-  if [ "$BOX" = 1 ]; then printf '\r%s[2K  %s%s %s %-9s %s %s%s' "$ESC" "$DIM" "$V" "$WAIT" "$1" "$V" "${2:-…}" "$OFF"
-  elif [ "$LIVE" = 1 ]; then printf '\r%s[2K  %s%s %-9s %s%s' "$ESC" "$DIM" "$WAIT" "$1" "${2:-…}" "$OFF"; fi
+  [ "$LIVE" = 1 ] && printf '\r%s[2K  %s%s %s…%s' "$ESC" "$DIM" "$WAIT" "$2" "$OFF"
   return 0
 }
-# The finished steps make a table: step, what it gave, where, and seconds.
-# The seconds are cut from one clock in tenths (each row is the running total
-# shown so far, minus the rows above it), so the rows add up to the total
-# under them. Where is left out on a terminal narrower than the table.
-# On a terminal the table is ruled, its columns lined up between lines (BOX);
+# On a terminal each finished step is ticked in plain words, as for someone at
+# their first terminal; the numbers wait behind ? at the end (STATS). There,
+# and in a log or a pipe, the finished steps make a table: step, what it gave,
+# where, and seconds. The seconds are cut from one clock in tenths (each row is
+# the running total shown so far, minus the rows above it), so the rows add up
+# to the total under them. Where is left out on a terminal narrower than the
+# table. Behind ? the table is ruled, its columns lined up between lines (BOX);
 # in a log or a pipe it stays plain rows. WW is the where column's width.
-WIDE=1 SHOWN=0 BOX=0 TABLE=0 WW=34 LATER=""
+WIDE=1 SHOWN=0 BOX=0 TABLE=0 WW=34 LATER="" STATS=""
 [ "$LIVE" = 1 ] && BOX=1
 rep() { i=0; while [ "$i" -lt "$2" ]; do printf '%s' "$1"; i=$((i + 1)); done; }
 # rule LEFT JOIN LAST RIGHT — a line across the table: JOIN between the first
@@ -154,12 +157,24 @@ rule() {
 # The table's top line, once, before its first row.
 opentable() {
   [ "$BOX" = 1 ] && [ "$TABLE" = 0 ] || return 0
-  [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
-  rule "$TL" "$TJ" "$TJ" "$TR"; TABLE=1
+  STATS="$(rule "$TL" "$TJ" "$TJ" "$TR")
+"; TABLE=1
 }
 # A line that belongs under the table: said there on a terminal, here in a log.
 note() { if [ "$BOX" = 1 ]; then LATER="$LATER$1
 "; else say "$1"; fi; }
+# A line everyone needs: said now on a terminal too, not only behind ?.
+tell() { [ "$BOX" = 1 ] && say "$1"; note "$1"; }
+# What a finished step did, in plain words.
+did() {
+  case "$1" in
+    node) case "$NODE_HOW" in fetched*) printf 'Downloaded Node, which Aesel runs on' ;; *) printf 'Found Node, which Aesel runs on' ;; esac ;;
+    aesel) printf 'Downloaded Aesel' ;;
+    commands) printf 'Added the %saesel%s command' "$PINK" "$OFF" ;;
+    path) printf 'Told your terminal where to find it' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 tenths() { printf '%d.%d' $(( $1 / 10 )) $(( $1 % 10 )); }
 clip() { printf '%s' "$2" | awk -v n="$1" '{ print (length($0) > n ? "..." substr($0, length($0) - n + 4) : $0) }'; }
 # ok LABEL VALUE [WHERE] — the step done, ticked, with its time.
@@ -170,32 +185,38 @@ ok() {
   [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
   if [ "$BOX" = 1 ]; then
     opentable
-    printf '  %s%s%s %s%s%s %-9s %s%s%s %-15s %s%s%s ' "$DIM" "$V" "$OFF" "$GREEN" "$OK" "$OFF" "$1" "$DIM" "$V" "$OFF" "$(clip 15 "$2")" "$DIM" "$V" "$OFF"
-    [ "$WIDE" = 1 ] && printf "%s%-${WW}s %s%s " "$DIM" "$(clip "$WW" "${3:-}")" "$V" "$OFF"
-    printf '%5s s %s%s%s\n' "$(tenths "$lap")" "$DIM" "$V" "$OFF"
+    STATS="$STATS$(
+      printf '  %s%s%s %s%s%s %-9s %s%s%s %-15s %s%s%s ' "$DIM" "$V" "$OFF" "$GREEN" "$OK" "$OFF" "$1" "$DIM" "$V" "$OFF" "$(clip 15 "$2")" "$DIM" "$V" "$OFF"
+      [ "$WIDE" = 1 ] && printf "%s%-${WW}s %s%s " "$DIM" "$(clip "$WW" "${3:-}")" "$V" "$OFF"
+      printf '%5s s %s%s%s' "$(tenths "$lap")" "$DIM" "$V" "$OFF")
+"
+    printf '  %s%s%s %s\n' "$GREEN" "$OK" "$OFF" "$(did "$1")"
   else
     printf '  %s%s%s %-9s %-15s ' "$GREEN" "$OK" "$OFF" "$1" "$(clip 15 "$2")"
     [ "$WIDE" = 1 ] && printf '%s%-34s%s ' "$DIM" "$(clip 34 "${3:-}")" "$OFF"
     printf '%5s s\n' "$(tenths "$lap")"
   fi
-  STEP=""
+  STEP="" SAID=""
 }
 # The total, under the seconds column.
 total() {
   if [ "$BOX" = 1 ]; then
     span=30; [ "$WIDE" = 1 ] && span=$((span + WW + 3))
-    rule "$ML" "$MJ" "$MX" "$MR"
-    printf "  %s%s%${span}s %s%s %s%5s s%s %s%s%s\n" "$DIM" "$V" total "$V" "$OFF" "$BOLD" "$(tenths "$SHOWN")" "$OFF" "$DIM" "$V" "$OFF"
-    rule "$BL" "$H" "$MJ" "$BR"; TABLE=2
-    [ -z "$LATER" ] || printf '%s' "$LATER"
+    STATS="$STATS$(rule "$ML" "$MJ" "$MX" "$MR")
+$(printf "  %s%s%${span}s %s%s %s%5s s%s %s%s%s" "$DIM" "$V" total "$V" "$OFF" "$BOLD" "$(tenths "$SHOWN")" "$OFF" "$DIM" "$V" "$OFF")
+$(rule "$BL" "$H" "$MJ" "$BR")
+$LATER"; TABLE=2
   elif [ "$WIDE" = 1 ]; then printf '  %s%62s%s %s%5s s%s\n' "$DIM" total "$OFF" "$BOLD" "$(tenths "$SHOWN")" "$OFF"
   else printf '  %s%27s%s %s%5s s%s\n' "$DIM" total "$OFF" "$BOLD" "$(tenths "$SHOWN")" "$OFF"; fi
 }
 die() {
   report fail false "$*"
   speak "The install stopped. The reason is on screen."
-  [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC" >&2
-  [ "$TABLE" = 1 ] && rule "$BL" "$MJ" "$MJ" "$BR" >&2
+  # On a terminal, in the words the step was drawn in.
+  if [ "$LIVE" = 1 ]; then
+    printf '\r%s[2K  %s%s%s %s stopped here:\n    %s\n\n' "$ESC" "$RED" "$NO" "$OFF" "${SAID:-The install}" "$*" >&2
+    exit 1
+  fi
   printf '  %s%s%s %-9s %s\n\n' "$RED" "$NO" "$OFF" "${STEP:-install}" "$*" >&2
   exit 1
 }
@@ -239,11 +260,6 @@ report() {
 TITLE="${BOLD}${PURPLE}Ae5el${OFF}${PINK}tui${OFF}${DIM} terminal user interface${OFF}"
 LEDE="Make and host MIMEs easily, for free${PINK}*${OFF}!"
 ASTERISK="aesel.app/#allowance"
-NOTE1="" NOTE2=""
-if [ "$REPORT" = 1 ]; then
-  NOTE1="${DIM}Reports its steps to Aesthetic${OFF}${ORANGE}.${OFF}${DIM}Computer to${OFF}"
-  NOTE2="${DIM}catch failed installs (AESEL_NO_REPORT=1 skips).${OFF}"
-fi
 if [ "$LIVE" = 1 ]; then
   COLS=$(stty size 2>/dev/null </dev/tty | cut -d' ' -f2) || COLS=""
   case "$COLS" in ''|*[!0-9]*) COLS=80 ;; esac
@@ -265,22 +281,25 @@ if [ "$LIVE" = 1 ]; then
   T2="${BD} ${F}▐${BF}██████${BD}▌  ${BF}${K}▙${BK}${F}▀▀▀▘${BD} ${O}"
   T3="${BD} ${F}▘${BF}██████${BD}▌  ${K}▗▘ ▝▖ ${O}"
   T4="${BD}  ${F}▘▘   ▘▘  ${K}▝   ▘ ${O}"
-  # Beside him: the title, the slogan, its fine print, then the report note
-  # (a row under him when there is more than he is tall).
-  FOOT="" R1="" R2="" R3="" R4="" R5=""
+  # Beside him: the title, the slogan and its fine print.
+  FOOT="" R1="" R2="" R3="" R4=""
   [ -z "$ASTERISK" ] || FOOT="${DIM}* $ASTERISK${OFF}"
-  if [ "$COLS" -ge 70 ]; then
-    R1="$TITLE" R2="$LEDE"
-    if [ -n "$FOOT" ]; then R3="$FOOT" R4="$NOTE1" R5="$NOTE2"; else R3="$NOTE1" R4="$NOTE2"; fi
-  fi
+  [ "$COLS" -lt 70 ] || R1="$TITLE" R2="$LEDE" R3="$FOOT"
   say ""
   printf '  %s\n' "$T0"
   printf '  %s  %s\n' "$T1" "$R1" "$T2" "$R2" "$T3" "$R3" "$T4" "$R4"
-  [ -z "$R5" ] || say "                     $R5"
   if [ "$COLS" -lt 70 ]; then
     say ""; say "  $TITLE"; say "  $LEDE"
     [ -z "$FOOT" ] || say "  $FOOT"
-    [ -z "$NOTE1" ] || { say "  $NOTE1"; say "  $NOTE2"; }
+  fi
+  # Then what is about to happen, in plain words, for someone at their first
+  # terminal, and what it tells Aesthetic.Computer, with the way to say no.
+  say ""
+  say "  Hi! This puts Aesel on your computer. It usually takes a few"
+  say "  seconds, and it never asks for your password."
+  if [ "$REPORT" = 1 ]; then
+    say "  ${DIM}It tells Aesthetic${OFF}${ORANGE}.${OFF}${DIM}Computer how the install goes, so a broken${OFF}"
+    say "  ${DIM}one can be fixed. AESEL_NO_REPORT=1 turns that off.${OFF}"
   fi
   say ""
 else
@@ -312,11 +331,14 @@ else
 fi
 
 TMP=$(mktemp -d 2>/dev/null || mktemp -d -t aesel)
-# Leave nothing behind on any exit path, including a failed download.
-trap 'rm -rf "$TMP"' EXIT INT TERM
+# Leave nothing behind on any exit path, including a failed download, and the
+# terminal as it was (TTY_WAS holds its settings while the last question
+# reads a single key).
+TTY_WAS=""
+trap 'rm -rf "$TMP"; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" </dev/tty 2>/dev/null' EXIT INT TERM
 report start true
 
-step node
+step node "Checking for Node, which Aesel runs on"
 # One run of node per candidate: its version answers both questions.
 node_ok() {
   NODE_V=$("$1" -v 2>/dev/null) || return 1
@@ -348,7 +370,7 @@ else
     die "Aesel needs Node $MIN_NODE or newer: apk add nodejs, then run this again."
   fi
   [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
-  step node "no Node $MIN_NODE+ here, fetching Node $NODE_LINE from nodejs.org…"
+  step node "Downloading Node, which Aesel runs on"
   DIST="https://nodejs.org/dist/latest-v$NODE_LINE.x"
   fetch "$DIST/SHASUMS256.txt" "$TMP/SHASUMS256.txt" || die "Could not reach nodejs.org."
   line=$(grep " node-v[0-9.]*-$os-$arch.tar.gz\$" "$TMP/SHASUMS256.txt" | head -n 1)
@@ -397,7 +419,7 @@ report node true
 ok node "$NODE_V" "$NODE_NOTE"
 
 # --- fetch -----------------------------------------------------------------
-step aesel "downloading $(echo "$SITE/$TARBALL" | sed 's|^https://||')…"
+step aesel "Downloading Aesel"
 fetch "$SITE/$TARBALL" "$TMP/aesel.tar.gz" || die "Could not download $SITE/$TARBALL"
 SIZE=$(wc -c <"$TMP/aesel.tar.gz" | awk '{ printf "%.1f MB", $1 / 1048576 }')
 report download true
@@ -405,7 +427,7 @@ report download true
 # --- install ---------------------------------------------------------------
 # Unpack beside the target and swap, so an interrupted install cannot leave a
 # half-written Aesel where a working one used to be.
-step aesel "unpacking ${SIZE}…"
+step aesel "Unpacking Aesel"
 mkdir -p "$TMP/unpack"
 tar -xzf "$TMP/aesel.tar.gz" -C "$TMP/unpack" || die "Could not unpack the download."
 [ -f "$TMP/unpack/bin/easel" ] || die "That download does not look like Aesel."
@@ -454,7 +476,7 @@ VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PR
 [ -n "$VERSION" ] || VERSION="?"
 ok aesel "$VERSION" "$SIZE, $(tilde "$PREFIX")"
 
-step commands
+step commands "Adding the aesel command"
 chmod +x "$PREFIX/bin/easel" "$PREFIX/bin/aesel" "$PREFIX/bin/easel-desktop" "$PREFIX/bin/a" "$PREFIX/bin/aes"
 ln -sfn "$PREFIX/bin/easel" "$BIN/easel"
 ln -sfn "$PREFIX/bin/aesel" "$BIN/aesel"
@@ -482,7 +504,7 @@ HOST=${HOST##*/}; HOST=${HOST#-}
 case "$HOST" in fish|zsh|bash|sh|dash|ksh|mksh|ash) ;; *) HOST=$SHELL_NAME ;; esac
 # fish keeps PATH in a universal variable, which every open fish picks up at
 # its next prompt; other shells read the line when a new terminal opens.
-NOW=0
+NOW=0 LEFT=0
 if [ "$ON_PATH" = 0 ]; then
   if [ "$BIN" = "$HOME/.local/bin" ]; then PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
   else PATH_LINE="export PATH=\"$BIN:\$PATH\""; fi
@@ -491,12 +513,13 @@ if [ "$ON_PATH" = 0 ]; then
     bash) if [ "$(uname -s)" = Darwin ]; then RC="$HOME/.bash_profile"; else RC="$HOME/.bashrc"; fi ;;
     *) RC="$HOME/.profile" ;;
   esac
-  step path
+  step path "Telling your terminal where to find it"
   if [ -n "${AESEL_NO_MODIFY_PATH:-}" ] && [ "$AESEL_NO_MODIFY_PATH" != 0 ]; then
     [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
+    LEFT=1
     if [ "$HOST" = fish ]; then PATH_LINE="fish_add_path $(tilde "$BIN")"; fi
-    note "  ${YELLOW}!${OFF} path      $(tilde "$BIN") is not on your PATH; add it with:"
-    note "                $PATH_LINE"
+    tell "  ${YELLOW}!${OFF} path      $(tilde "$BIN") is not on your PATH; add it with:"
+    tell "                $PATH_LINE"
   elif [ "$HOST" = fish ] && command -v fish >/dev/null 2>&1 && fish -c 'fish_add_path -- $argv[1]' "$BIN" >/dev/null 2>&1; then
     NOW=1
     ok path "fish" "fish_add_path, every terminal now"
@@ -516,21 +539,61 @@ if [ "$NOW" = 0 ] && [ "$(command -v aesel 2>/dev/null)" != "$BIN/aesel" ]; then
 report done true
 total
 say ""
-# On a terminal, the next step is one key away. Anything but Enter finishes
-# here; with no terminal to ask (a crawler, a container build) it just ends.
+# Stats for nerds: the table the steps made, what was left alone, and the
+# machine as the report describes it.
+nerds() {
+  say "  ${BOLD}Stats for nerds${OFF}"
+  printf '%s' "$STATS"
+  r_said="nothing reported (AESEL_NO_REPORT)"
+  [ "$REPORT" = 0 ] || r_said="reported as run $RUN"
+  say "  ${DIM}$OS_NAME $ARCH_NAME $DOT $HOST $DOT $r_said${OFF}"
+  say ""
+}
+# One key, straight from the terminal: Enter opens Aesel, ? shows the stats,
+# anything else finishes. The terminal's settings come back right after (and
+# from the trap, should the script be stopped while it waits).
+key() {
+  TTY_WAS=$(stty -g </dev/tty 2>/dev/null) || TTY_WAS=""
+  if [ -n "$TTY_WAS" ] && stty -icanon -echo min 1 time 0 </dev/tty 2>/dev/null; then
+    KEY=$(dd bs=1 count=1 2>/dev/null </dev/tty) || KEY=q
+    # The rest of a key that sends several bytes (an arrow) goes too, rather
+    # than turning up at the shell's prompt.
+    stty min 0 time 1 </dev/tty 2>/dev/null && dd bs=64 count=1 >/dev/null 2>&1 </dev/tty || :
+    stty "$TTY_WAS" </dev/tty 2>/dev/null || :
+    TTY_WAS=""
+  else
+    TTY_WAS=""
+    read -r KEY </dev/tty || KEY=q
+  fi
+}
+# On a terminal, the next step is one key away; with no terminal to ask (a
+# crawler, a container build) it just ends.
 if [ "$LIVE" = 1 ] && [ -z "${CI:-}" ] && (exec </dev/tty) 2>/dev/null; then
-  printf '  %sReady.%s Press %s to open Aesel, or %s to finish here. ' "$BOLD" "$OFF" "$(cap Enter)" "$(cap q)"
+  ask() {
+    printf '  %sReady!%s Press %s to open Aesel, or %s to finish here.\n' "$BOLD" "$OFF" "$(cap Enter)" "$(cap q)"
+    printf '  %sCurious how that went?%s %s %sshows the stats for nerds.%s ' "$DIM" "$OFF" "$(cap '?')" "$DIM" "$OFF"
+  }
+  ask
   speak "Aesel is ready. Press Enter to open it."
-  answer=q
-  read -r answer </dev/tty || answer=q
-  if [ -z "$answer" ]; then
+  KEY=q
+  key
+  while [ "$KEY" = '?' ]; do
+    printf '\n\n'; nerds; ask; key
+  done
+  printf '\n'
+  if [ -z "$KEY" ]; then
     # The donkey was just drawn above, so Aesel's door skips its own.
     AESEL_GREETED=1 "$BIN/aesel" </dev/tty || :
-    say ""
   fi
-  if [ "$START" = aesel ]; then say "  Type ${PINK}aesel${OFF} to open it any time. /login connects your @handle; /help lists the rest."
-  else say "  In a new terminal, type ${PINK}aesel${OFF} to open it (here: $START)."; fi
+  say ""
+  if [ "$START" = aesel ]; then say "  Any time you want Aesel again, type ${PINK}aesel${OFF} and press Enter."
+  elif [ "$LEFT" = 1 ]; then say "  To open Aesel again, type ${PINK}$START${OFF} and press Enter."
+  else
+    say "  To open Aesel again, open a new terminal window, type ${PINK}aesel${OFF}"
+    say "  and press Enter. ${DIM}(In this window it is $START.)${OFF}"
+  fi
 else
+  [ "$BOX" = 1 ] && nerds
   say "  Ready. Type ${PINK}$START${OFF} to start. Inside it, /login connects your"
   say "  Aesthetic${ORANGE}.${OFF}Computer @handle (or makes you one) and /help lists everything else."
 fi

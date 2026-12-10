@@ -76,6 +76,13 @@ export const BACKENDS = {
     models: OPENAI_MODELS,
     Engine: deferredEngine(async()=> (await import('./openai-server.mjs')).OpenAIServer),
   },
+  // The same loop on a model running on this computer (local-server.mjs):
+  // Ollama, LM Studio or llama.cpp's server. No key, no account; the model is
+  // one the server has, and with none named, the first it lists.
+  ...Object.fromEntries(["ollama", "lmstudio", "llamacpp"].map((id) => [id, {
+    id, label: id, command: "", defaultModel: "", modelSource: "this computer", local: true,
+    Engine: deferredEngine(async()=> (await import('./local-server.mjs')).localEngine(id)),
+  }])),
 };
 
 // The names people reach for for the same two bridges.
@@ -87,6 +94,9 @@ export const BACKEND_ALIASES = {
   fable: "claude",
   gpt: "codex",
   openrouter: "open",
+  "lm-studio": "lmstudio",
+  "llama.cpp": "llamacpp",
+  "llama-server": "llamacpp",
 };
 
 // A first launch with nothing remembered: the hosted provider, which needs

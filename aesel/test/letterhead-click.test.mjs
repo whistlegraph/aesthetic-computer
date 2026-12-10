@@ -18,22 +18,21 @@ function find(frame, needle) {
   return { x: textWidth(rows[y].slice(0, rows[y].indexOf(needle))) + 1, y: y + 1, row: rows[y] };
 }
 
-for (const pro of [false, true]) test(`letterhead clicks reach the name, model and folder (${pro ? "pro" : "classic"})`, () => {
+for (const pro of [false, true]) test(`letterhead clicks reach the name and the slogan, and the status line keeps the model and folder (${pro ? "pro" : "classic"})`, () => {
   const state = { ...base, ...(pro ? { profile: { name: "pro" } } : {}) };
   const frame = renderFrame(state, 80, 24, false);
   const name = find(frame, NAME);
-  const model = find(frame, "Claude Fable 5.1");
-  const folder = find(frame, "~/aesthetic-computer");
   assert.equal(headerAction(state, 80, 24, name.x, name.y), "aesel");
   assert.equal(headerAction(state, 80, 24, name.x + textWidth(NAME) - 1, name.y), "aesel", "the version is part of the name");
   assert.equal(headerAction(state, 80, 24, name.x + textWidth(NAME), name.y), "", "the air after it is nothing");
-  assert.equal(headerAction(state, 80, 24, model.x + 3, model.y), "model");
-  assert.equal(headerAction(state, 80, 24, folder.x + 3, folder.y), "workspace");
   assert.equal(headerAction(state, 80, 24, 3, name.y), "aesel", "the donkey himself opens the page");
   assert.equal(headerAction(state, 80, 24, 3, name.y - 1), "aesel", "every row of him");
-  assert.equal(headerAction(state, 80, 24, find(frame, MASTHEAD.slogan).x + 3, name.y + 1), "asterisk", "the slogan under the name opens its fine print");
-  assert.equal(headerAction(state, 80, 24, 2, folder.y + 2), "", "the blank line under him is nothing");
-  assert.equal(headerAction(state, 80, 24, folder.x + textWidth("~/aesthetic-computer") + 2, folder.y), "", "the air to the right of the folder is nothing");
+  const slogan = find(frame, MASTHEAD.slogan);
+  assert.equal(headerAction(state, 80, 24, slogan.x + 3, name.y + 1), "asterisk", "the slogan under the name opens its fine print");
+  assert.equal(headerAction(state, 80, 24, slogan.x + 3, name.y + 2), "", "nothing beside him under the slogan");
+  assert.equal(headerAction(state, 80, 24, 2, name.y + 4), "", "the blank line under him is nothing");
+  const top = frame.split("\n").slice(0, name.y + 4).join("\n");
+  assert.doesNotMatch(top, /Claude Fable 5\.1|~\/aesthetic-computer/, "the engine, model and folder are not repeated on the letterhead");
 });
 
 test("a letterhead that has scrolled away takes no clicks", () => {

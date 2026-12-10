@@ -2,9 +2,9 @@
 // piece, and the donkey's ears, tail and legs keep the same clock.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LETTERHEAD_FRAME_MS, TILE, TV_SCREEN, tilePixels } from "../src/mascot.mjs";
+import { LETTERHEAD_FRAME_MS, LETTERHEAD_PACE, TILE, TV_SCREEN, tileThought, tilePixels } from "../src/mascot.mjs";
 import { TV_CHANNEL } from "../src/tv-channel.mjs";
-import { cleanText, renderFrame } from "../src/render.mjs";
+import { cleanText, letterheadMood, renderFrame } from "../src/render.mjs";
 
 const at = (tick) => tilePixels(tick * LETTERHEAD_FRAME_MS);
 const screen = (grid) => grid.slice(TV_SCREEN.y, TV_SCREEN.y + TV_SCREEN.height).map((row) => JSON.stringify(row.slice(TV_SCREEN.x, TV_SCREEN.x + TV_SCREEN.width))).join("");
@@ -47,6 +47,22 @@ test("the letterhead stands at rest until its clock ticks, then plays in colour"
   assert.ok(view.letterhead?.length, "the renderer says the letterhead is in view, so the tick keeps going");
 });
 
+test("he sleeps while nothing is asked, thinks once a prompt is sent, and the set comes on with the work", () => {
+  const idle = { busy: false, entries: [{ kind: "user", text: "hi" }] };
+  assert.equal(letterheadMood(idle), "sleep");
+  assert.equal(letterheadMood({ ...idle, busy: true, turnActivity: { feed: [], tools: new Set() } }), "think");
+  assert.equal(letterheadMood({ ...idle, busy: true, turnActivity: { feed: [{}], tools: new Set() } }), "tv", "a tool running");
+  assert.equal(letterheadMood({ busy: true, entries: [{ kind: "user", text: "hi" }, { kind: "assistant", text: "Sure" }] }), "tv", "the reply arriving");
+  const asleep = tilePixels(0, "sleep");
+  assert.equal(asleep[3][15], "X", "eye shut");
+  assert.ok(screen(asleep) === screen(tilePixels(LETTERHEAD_PACE.sleep * 5, "sleep")), "the set stays off");
+  assert.deepEqual([tileThought(0, "sleep"), tileThought(LETTERHEAD_PACE.sleep, "sleep")], [["z", " "], [" ", "Z"]], "a z bobbing");
+  assert.equal(tilePixels(0, "think")[3][15], "E", "awake while thinking");
+  assert.equal(tileThought(0, "tv"), null, "nothing over his head while the set is on");
+  const state = { entries: [{ kind: "user", text: "hi" }], input: "", aeselVersion: "1.2.3", modelLabel: "m", workspace: "/tmp", status: "ready", letterheadMs: 0 };
+  assert.match(cleanText(renderFrame({ ...state }, 80, 24, false)), /z/, "the z is on screen while he sleeps");
+});
+
 test("the wordmark drifts at rest and responds to the thread's activity", () => {
   const state = { entries: [{ kind: "user", text: "hi" }], input: "", status: "ready" };
   for (const useColor of [false, true]) {
@@ -57,4 +73,37 @@ test("the wordmark drifts at rest and responds to the thread's activity", () => 
     assert.ok(title({busy: true, letterheadMs: 24000}).includes("Ae5eltui"));
     assert.ok(title({busy: true, turnActivity: {feed: [{}]}}).includes("AeSeltui"));
   }
+});
+
+test("the door plays him while it waits, over his own rows and nowhere else", async () => {
+  const { requireAccountEntry } = await import("../src/account-entry.mjs");
+  const writes = [];
+  const output = { isTTY: true, columns: 100, rows: 40, write: (text) => { writes.push(String(text)); return true; } };
+  const session = { requireAccount: async () => { throw Object.assign(new Error("signed out"), { code: "signed-out" }); } };
+  const done = await requireAccountEntry(session, { output, env: { COLORTERM: "truecolor" }, version: "1.2.3", question: () => new Promise((resolve) => setTimeout(() => resolve("q"), 3 * LETTERHEAD_FRAME_MS + 60)) });
+  assert.equal(done, false);
+  // A terminal small enough to follow: lines, the cursor, save and restore, up and down.
+  const screen = [[]];
+  let y = 0, x = 0, saved = [0, 0];
+  for (const text of writes) {
+    for (const [, esc, ch] of text.matchAll(/(\x1b(?:\[[0-9;]*[A-Za-z]|[78]))|([^\x1b])/gsu)) {
+      if (esc === "\x1b7") saved = [y, x];
+      else if (esc === "\x1b8") [y, x] = saved;
+      else if (esc && /A$/.test(esc)) y -= Number(esc.slice(2, -1) || 1);
+      else if (esc && /B$/.test(esc)) y += Number(esc.slice(2, -1) || 1);
+      else if (esc) continue;
+      else if (ch === "\n") { y += 1; x = 0; }
+      else if (ch === "\r") x = 0;
+      else { (screen[y] ||= [])[x] = ch; x += 1; }
+      assert.ok(y >= 0, "never above the screen");
+    }
+  }
+  const frames = writes.filter((text) => text.startsWith("\x1b7"));
+  assert.ok(frames.length >= 2, `it played (${frames.length} frames)`);
+  const lines = screen.map((row) => (row || []).map((ch) => ch ?? " ").join(""));
+  const top = lines.findIndex((line) => /Ae5el/.test(line)) - 1;
+  assert.ok(top >= 0);
+  assert.match(lines[top + 1], /Ae5eltui/, "the words beside him are untouched");
+  assert.match(lines.slice(top + 5).join("\n"), /Enter/, "the keys are still under him");
+  assert.equal(lines.slice(0, top).join("").trim(), "", "nothing drawn above him");
 });
