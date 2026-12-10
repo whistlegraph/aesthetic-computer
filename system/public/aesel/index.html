@@ -502,6 +502,7 @@ say ""
 body{margin:0 auto;padding:12px 16px 32px;max-width:900px}
 h1{font:normal 64px/1 Pixel,monospace;color:var(--rule);margin:0}
 h1 sup{font-size:.34em;line-height:0;vertical-align:.95em;margin-left:3px}
+h1 .s5{width:.5em;height:.5em;fill:currentColor;shape-rendering:crispEdges}
 /* masthead.json's two inks, shared with the TUI */
 .ink-purple{color:var(--rule)}.ink-pink{color:var(--accent)}
 .slogan .asterisk{color:var(--accent);text-decoration:none;padding:0 2px}.slogan .asterisk:hover{text-decoration:underline}
@@ -522,14 +523,14 @@ td{font-size:14px}
 .lead{display:grid;grid-template-columns:minmax(0,1fr) 200px;column-gap:14px;margin-top:22px}
 .lead h2.web-ribbon{margin-top:0}
 .install{display:flex;flex-direction:column}.install-options{flex:1}
-.then{grid-area:2/1}
 /* the picture spans the Install ribbon and panel; its caption sits beside "Then type aesel." */
-.art{grid-area:1/2/3/3;display:grid;grid-template-rows:subgrid;margin:0}
-.art img{box-sizing:border-box;height:100%;object-fit:contain}
+.art{grid-area:1/2;align-self:start;margin:0}
+.art img{box-sizing:border-box;width:100%;height:auto;aspect-ratio:1;object-fit:contain}
 /* illys are finished by illy.js: a frayed edge into the page, the paper knocked out at night */
 img[data-illy]{border:0;transition:opacity .25s}.illy img[data-illy]:not([data-illy-done]){opacity:0}
 #allowance+.prose{display:flow-root}
 .prose code{white-space:nowrap}
+.makes .nw wbr{display:none} /* Chrome breaks a chip at <wbr> even under nowrap; Firefox does not */
 .allowance-illy{float:right;width:min(220px,40%);margin:0 0 8px 14px}.allowance-illy img{display:block;width:100%;height:auto}
 .changes{list-style:none;margin:0;padding:2px 12px}
 .changes li{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:10px;padding:4px 0;border-top:1px solid var(--edge)}
@@ -575,13 +576,13 @@ img[data-illy]{border:0;transition:opacity .25s}.illy img[data-illy]:not([data-i
 .prose h3{font-size:15px;margin:14px 0 4px}
 footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(--rule)}
 .dot{color:var(--accent)}
-@media(max-width:600px){body{font-size:14px;padding:8px 10px 24px}h1{font-size:48px}.privacy dl{grid-template-columns:minmax(0,1fr);gap:2px}.privacy dd{margin-bottom:6px}.lead{grid-template-columns:minmax(0,1fr)}.then{grid-area:auto}.art{grid-area:auto;display:block;width:min(260px,72%);margin:14px auto 0}.art img{height:auto}.makes thead{display:none}.makes tr,.makes th,.makes td{display:block;border:0}.makes tr{border-top:1px solid var(--edge);padding:6px 4px}.makes tr:first-child{border-top:0}.makes th,.makes td{padding:2px 4px}
+@media(max-width:600px){body{font-size:14px;padding:8px 10px 24px}h1{font-size:48px}.privacy dl{grid-template-columns:minmax(0,1fr);gap:2px}.privacy dd{margin-bottom:6px}.lead{grid-template-columns:minmax(0,1fr)}.art{grid-area:auto;display:block;width:min(260px,72%);margin:14px auto 0}.art img{height:auto}.makes thead{display:none}.makes tr,.makes th,.makes td{display:block;border:0}.makes tr{border-top:1px solid var(--edge);padding:6px 4px}.makes tr:first-child{border-top:0}.makes th,.makes td{padding:2px 4px}
 .makes .nw .mime{display:inline-block;margin:3px 6px 4px 0}.changes li{grid-template-columns:minmax(0,1fr) auto}.changes li span{grid-column:1/-1;grid-row:2}}
 </style>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261021-aesel" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
-<h1 aria-label="Aesel TUI" class="ink-purple">Ae5el<sup class="ink-pink">tui</sup></h1>
+<h1 aria-label="Aesel, terminal user interface" class="ink-purple">Ae<svg class="s5" viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0h6v1H0zM0 1h1v2H0zM0 3h5v1H0zM5 4h1v3H5zM0 6h1v1H0zM1 7h4v1H1z"/></svg>el<sup class="ink-pink">terminal user interface</sup></h1>
 <p class="slogan"><b>Make and host MIMEs easily, for free<a class="asterisk" href="#allowance" title="What is free">*</a>!</b></p>
 
 <div class="lead">
@@ -598,7 +599,6 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
   </div>
 </div>
 </section>
-<p class="then">Then type <code>aesel</code>.</p>
 <figure class="art" data-mime-slides><img id="art" data-illy src="/mime/javascript.webp" width="720" height="720" alt="Aesel the donkey in red glasses and a pink bandana at an easel, cabled to a small server tower on the horizon. He reaches on three legs and holds a magic wand with a yellow star tip; the canvas shows a pink field with a large yellow circle, white dots and an arrow cursor."><figcaption id="art-mime"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code><span class="byline">A little world that follows your cursor.</span></figcaption></figure>
 </div>
 

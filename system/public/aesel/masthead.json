@@ -4,5 +4,12 @@
   "spoken": "Aesel TUI",
   "slogan": "Make and host MIMEs easily, for free*!",
   "asterisk": "https://aesel.app/#allowance",
-  "ink": { "title": "purple", "sup": "pink" }
+  "ink": {
+    "title": "purple",
+    "sup": "pink"
+  },
+  "site": {
+    "sup": "terminal user interface",
+    "spoken": "Aesel, terminal user interface"
+  }
 }

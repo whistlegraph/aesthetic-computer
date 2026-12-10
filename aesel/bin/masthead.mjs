@@ -17,6 +17,12 @@
 //   slogan  one sentence, with its own punctuation; a * in it is a footnote mark
 //   asterisk  where the * leads (an https address; on aesel.app the page jumps there)
 //   ink     { title, sup }: purple or pink, the two inks site and TUI share
+//   site    what the page says in place of sup and spoken, where it has room
+//           to spell them out: { sup: "terminal user interface", spoken }. The
+//           TUI keeps only the fields above, so it goes on saying "tui".
+//
+// On the page each 5 in the wordmark is drawn as a lowercase-height 5, the
+// Pixel face's s with its top squared off, so "Ae5el" reads as one word.
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -38,12 +44,22 @@ export function readMasthead(text) {
   for (const key of ["title", "sup"]) {
     if (!INKS.includes(m.ink?.[key])) throw new Error(`masthead.json ink.${key} must be ${INKS.join(" or ")}`);
   }
+  for (const key of ["sup", "spoken"]) {
+    if (m.site?.[key] !== undefined && (typeof m.site[key] !== "string" || !m.site[key].trim())) throw new Error(`masthead.json site.${key} must be words`);
+  }
   return m;
 }
 
 // An address on aesel.app itself is written as its #part, so the page jumps rather than reloads.
 const here = (url) => url.replace(/^https:\/\/aesel\.app\/(?=#)/, "");
 const html = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// The Pixel face's 5 stands as tall as its capitals. This one is its s (6 × 8
+// of the face's 16-unit em, on the baseline) with the top squared off:
+//   ######  #.....  #.....  #####.  .....#  .....#  #....#  .####.
+// drawn in the text's own colour, 8 units wide like every glyph of the face.
+const FIVE = '<svg class="s5" viewBox="0 0 8 8" aria-hidden="true"><path d="M0 0h6v1H0zM0 1h1v2H0zM0 3h5v1H0zM5 4h1v3H5zM0 6h1v1H0zM1 7h4v1H1z"/></svg>';
+const wordmark = (title) => html(title).replace(/5/g, FIVE);
 
 // Each line the masthead owns, matched below the page's installer comment only.
 export function lines(m) {
@@ -54,7 +70,7 @@ export function lines(m) {
     [/<meta name="description" content="[^"]*">/, `<meta name="description" content="${html(m.slogan)}">`],
     [/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${html(m.slogan)}">`],
     [/<meta property="og:image:alt" content="[^"]*">/, `<meta property="og:image:alt" content="${html(`${m.spoken}: ${m.slogan}`)}">`],
-    [/<h1 [^>]*>.*<\/h1>/, `<h1 aria-label="${html(m.spoken)}" class="ink-${m.ink.title}">${html(m.title)}<sup class="ink-${m.ink.sup}">${html(m.sup)}</sup></h1>`],
+    [/<h1 [^>]*>.*<\/h1>/, `<h1 aria-label="${html(m.site?.spoken || m.spoken)}" class="ink-${m.ink.title}">${wordmark(m.title)}<sup class="ink-${m.ink.sup}">${html(m.site?.sup || m.sup)}</sup></h1>`],
     [/<p class="slogan">.*<\/p>/, `<p class="slogan"><b>${html(m.slogan).replace("*", `<a class="asterisk" href="${html(here(m.asterisk || ""))}" title="What is free">*</a>`)}</b></p>`],
   ];
 }
