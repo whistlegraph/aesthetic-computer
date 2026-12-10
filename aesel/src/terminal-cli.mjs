@@ -65,7 +65,7 @@ if(['--help','-h','help'].includes(args[0])){
   const {BACKENDS,BACKEND_ALIASES}=await import('./backends.mjs');
   const {DEFAULT_CLAUDE_MODEL}=await import('./provider-defaults.mjs');
   const values={};let directory='',pro='',private_='',autopublish='';
-  const pair={resume:'a thread id',piece:'a file',prompt:'text',backend:'an engine',engine:'an engine',model:'a name',runtime:'a language',genre:'piece or nopaint'};
+  const pair={resume:'a thread id',piece:'a file',prompt:'text',backend:'an engine',engine:'an engine',model:'a name',runtime:'a language',genre:'piece or nopaint',medium:'a medium'};
   for(let i=0;i<args.length;i++){
     const arg=args[i];
     if(['--pro','pro'].includes(arg)){pro='on';continue;}
@@ -97,6 +97,8 @@ if(['--help','-h','help'].includes(args[0])){
     if(!Object.hasOwn(genres,values.genre))fail(`unknown genre: ${values.genre} (piece, nopaint)`);
     values.genre=genres[values.genre];
   }
+  // A medium the TUI can make (`a --medium whistlegraph`); the same list /medium takes.
+  if(values.medium!==undefined){const {MEDIA}=await import('./harness-contract.mjs');if(!MEDIA.includes(values.medium))fail(`unknown medium: ${values.medium} (${MEDIA.join(', ')})`);}
   if(values.genre==='nopaint'&&values.runtime&&!['mjs','js'].includes(values.runtime))fail('nopaint brushes use the javascript runtime');
   const wanted=values.backend||setting('BACKEND');
   const backend=Object.hasOwn(BACKEND_ALIASES,wanted)?BACKEND_ALIASES[wanted]:wanted;
@@ -106,7 +108,7 @@ if(['--help','-h','help'].includes(args[0])){
   if(!pro&&!values.piece&&!values.genre)pro='on';
   if(setting('DRY_RUN')==='1'){
     const dry={interface:'easel',directory,js_runtime:setting('JS_RUNTIME')||'node',resume:values.resume?'yes':'no',initial_prompt:values.prompt?'yes':'no',
-      runtime:values.genre==='nopaint'?'mjs':values.runtime||'mjs',genre:values.genre||'choose',
+      runtime:values.genre==='nopaint'?'mjs':values.runtime||'mjs',genre:values.genre||'choose',medium:values.medium||'none',
       autopublish:autopublish||(/^(1|on|true|yes)$/.test(setting('AUTOPUBLISH'))?'on':'off'),
       backend:backend||'remembered',model:values.model||(backend==='claude'?DEFAULT_CLAUDE_MODEL:''),pro:pro||'off',private:private_||'off'};
     for(const [key,value] of Object.entries(dry))out(`${key}=${value}`);
@@ -114,7 +116,7 @@ if(['--help','-h','help'].includes(args[0])){
     if(!process.stdin.isTTY||!process.stdout.isTTY)fail('an interactive terminal is required');
     Object.assign(process.env,{AESTHETIC_CODE:'1',AESEL_VERSION:version,EASEL_VERSION:version});
     const forward=['--cwd',directory];
-    for(const key of ['resume','prompt','piece','runtime','genre','model'])if(values[key])forward.push('--'+key,values[key]);
+    for(const key of ['resume','prompt','piece','runtime','genre','medium','model'])if(values[key])forward.push('--'+key,values[key]);
     if(backend)forward.push('--backend',backend);
     if(autopublish)forward.push(autopublish==='on'?'--autopublish':'--no-autopublish');
     if(pro==='on')forward.push('--pro');

@@ -235,7 +235,7 @@ const requestedGenre = option("--genre") || desktopRestored?.live.genre;
 
 async function chooseGenre() {
   if (requestedGenre) return genreFor(requestedGenre);
-  if (desktopSessionPath || desktopRestored || initialPiece || currentArtifact.kind !== "piece" || !process.stdin.isTTY || !process.stdout.isTTY) return genreFor();
+  if (desktopSessionPath || desktopRestored || initialPiece || (currentArtifact && currentArtifact.kind !== "piece") || !process.stdin.isTTY || !process.stdout.isTTY) return genreFor();
 
   let selected = 0;
   const labels = GENRES.map(({ label }) => label);
