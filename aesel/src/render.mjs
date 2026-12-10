@@ -2057,7 +2057,13 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     x = meterEnd;
   }
   if (rax && x <= meterEnd) {
-    line += " ".repeat(meterEnd + 1 - x) + paint(useColor, state.hover === "rax" ? "block bold" : "you bold", rax);
+    // Cockpit pink on ink, with the X keyed in teal (gold under the pointer).
+    const ink = [28, 24, 44];
+    const accent = state.hover === "rax" ? [255, 215, 95] : [0, 215, 175];
+    const badge = useColor
+      ? `\x1b[1m${bg(ink)}${exact([255, 95, 175])}RA${bg(accent)}${exact(ink)}X${color.reset}${color.ground}`
+      : rax;
+    line += " ".repeat(meterEnd + 1 - x) + badge;
     spans.push({name: "rax", x: meterEnd + 1, width: textWidth(rax)});
     x = meterEnd + 1 + textWidth(rax);
   }
