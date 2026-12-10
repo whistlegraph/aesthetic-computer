@@ -11,6 +11,8 @@
 // the decision about how often to repaint with the interface that owns the
 // screen.
 
+import { TV_CHANNEL } from "./tv-channel.mjs";
+
 export const MASCOT_WIDTH = 28;
 export const MASCOT_HEIGHT = 8;
 
@@ -171,6 +173,41 @@ export const TILE = [
 // screen of his own fur, so the easel reads as a little television. The frame
 // is half a cell wide, so its cells hold two inks, as the eye's does.
 export const TILE_INKS = { X: [120, 112, 165], E: [0, 0, 0], K: [200, 30, 100] };
+
+// The welcome letterhead moves. His ears flap now and then, his tail wags, his
+// legs step in place, and the canvas on his easel is a television playing a
+// KidLisp piece (tv-channel.mjs, baked by bin/tv-channel.mjs). Everything keeps
+// one clock, LETTERHEAD_FRAME_MS, the channel's own frame rate; tilePixels(ms)
+// is the picture at that moment: TILE's letters, moved, with the screen's
+// pixels as [r, g, b]. TILE itself is him at rest, for the surfaces that draw
+// him once (the sign-in door, the installer).
+export const TV_SCREEN = Object.freeze({ x: 23, y: 1, width: TV_CHANNEL.width, height: TV_CHANNEL.height });
+export const LETTERHEAD_FRAME_MS = Math.round(1000 / TV_CHANNEL.fps);
+// Ears tipped back: each one a pixel behind where it stands.
+const EARS_BACK = [[14, 0, "."], [16, 0, "."], [13, 0, "X"], [15, 0, "X"]];
+// The tail's tip, down, out, up, out: a wag over four frames.
+const TAIL = [[2, 6], [2, 5], [2, 4], [2, 5]];
+// The feet, standing and then mid-step.
+const LEGS = [[4, 6, 14, 16], [3, 7, 13, 17]];
+export function tilePixels(ms = 0) {
+  const tick = Math.max(0, Math.floor((Number(ms) || 0) / LETTERHEAD_FRAME_MS));
+  const grid = TILE.map((row) => [...row]);
+  // Ears: back twice in quick succession, then up for about two seconds.
+  if (tick % 16 === 0 || tick % 16 === 2) for (const [x, y, p] of EARS_BACK) grid[y][x] = p;
+  grid[6][2] = ".";
+  const [tx, ty] = TAIL[tick % TAIL.length];
+  grid[ty][tx] = "X";
+  for (const x of LEGS[0]) grid[8][x] = ".";
+  for (const x of LEGS[Math.floor(tick / 3) % 2]) grid[8][x] = "X";
+  const frame = TV_CHANNEL.frames[tick % TV_CHANNEL.frames.length];
+  for (let y = 0; y < TV_SCREEN.height; y++) {
+    for (let x = 0; x < TV_SCREEN.width; x++) {
+      const at = (y * TV_SCREEN.width + x) * 6;
+      grid[TV_SCREEN.y + y][TV_SCREEN.x + x] = [0, 2, 4].map((o) => parseInt(frame.slice(at + o, at + o + 2), 16));
+    }
+  }
+  return grid;
+}
 
 // The letterhead as cells, for whatever draws him outside the TUI's frame (the
 // sign-in gate; aesel.sh's copy is checked against this): rows of

@@ -60,8 +60,10 @@ MIN_NODE=22
 LIVE=0
 [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && LIVE=1
 case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
-  *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) OK='✓' NO='✗' WAIT='○' DOT='·' ;;
-  *) OK='+' NO='x' WAIT='-' DOT='-' ;;
+  *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) OK='✓' NO='✗' WAIT='○' DOT='·'
+    H='─' V='│' TL='┌' TJ='┬' TR='┐' ML='├' MJ='┴' MX='┼' MR='┤' BL='└' BR='┘' ;;
+  *) OK='+' NO='x' WAIT='-' DOT='-'
+    H='-' V='|' TL='+' TJ='+' TR='+' ML='+' MJ='+' MX='+' MR='+' BL='+' BR='+' ;;
 esac
 ESC=$(printf '\033')
 OFF='' BOLD='' DIM='' GREEN='' RED='' PURPLE='' PINK='' YELLOW='' ORANGE='' KEYCAP=''
@@ -127,14 +129,37 @@ STEP=""
 # (a second call for the same step redraws the line).
 step() {
   STEP="$1"
-  [ "$LIVE" = 1 ] && printf '\r%s[2K  %s%s %-9s %s%s' "$ESC" "$DIM" "$WAIT" "$1" "${2:-…}" "$OFF"
+  opentable
+  if [ "$BOX" = 1 ]; then printf '\r%s[2K  %s%s %s %-9s %s %s%s' "$ESC" "$DIM" "$V" "$WAIT" "$1" "$V" "${2:-…}" "$OFF"
+  elif [ "$LIVE" = 1 ]; then printf '\r%s[2K  %s%s %-9s %s%s' "$ESC" "$DIM" "$WAIT" "$1" "${2:-…}" "$OFF"; fi
   return 0
 }
 # The finished steps make a table: step, what it gave, where, and seconds.
 # The seconds are cut from one clock in tenths (each row is the running total
 # shown so far, minus the rows above it), so the rows add up to the total
 # under them. Where is left out on a terminal narrower than the table.
-WIDE=1 SHOWN=0
+# On a terminal the table is ruled, its columns lined up between lines (BOX);
+# in a log or a pipe it stays plain rows. WW is the where column's width.
+WIDE=1 SHOWN=0 BOX=0 TABLE=0 WW=34 LATER=""
+[ "$LIVE" = 1 ] && BOX=1
+rep() { i=0; while [ "$i" -lt "$2" ]; do printf '%s' "$1"; i=$((i + 1)); done; }
+# rule LEFT JOIN LAST RIGHT — a line across the table: JOIN between the first
+# columns (a plain line where the total's row runs them together), LAST before
+# the seconds.
+rule() {
+  printf '  %s%s' "$DIM" "$1"; rep "$H" 13; printf '%s' "$2"; rep "$H" 17
+  if [ "$WIDE" = 1 ]; then printf '%s' "$2"; rep "$H" $((WW + 2)); fi
+  printf '%s' "$3"; rep "$H" 9; printf '%s%s\n' "$4" "$OFF"
+}
+# The table's top line, once, before its first row.
+opentable() {
+  [ "$BOX" = 1 ] && [ "$TABLE" = 0 ] || return 0
+  [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
+  rule "$TL" "$TJ" "$TJ" "$TR"; TABLE=1
+}
+# A line that belongs under the table: said there on a terminal, here in a log.
+note() { if [ "$BOX" = 1 ]; then LATER="$LATER$1
+"; else say "$1"; fi; }
 tenths() { printf '%d.%d' $(( $1 / 10 )) $(( $1 % 10 )); }
 clip() { printf '%s' "$2" | awk -v n="$1" '{ print (length($0) > n ? "..." substr($0, length($0) - n + 4) : $0) }'; }
 # ok LABEL VALUE [WHERE] — the step done, ticked, with its time.
@@ -143,20 +168,34 @@ ok() {
   [ "$lap" -ge 0 ] || lap=0
   SHOWN=$(( SHOWN + lap ))
   [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
-  printf '  %s%s%s %-9s %-15s ' "$GREEN" "$OK" "$OFF" "$1" "$(clip 15 "$2")"
-  [ "$WIDE" = 1 ] && printf '%s%-34s%s ' "$DIM" "$(clip 34 "${3:-}")" "$OFF"
-  printf '%5s s\n' "$(tenths "$lap")"
+  if [ "$BOX" = 1 ]; then
+    opentable
+    printf '  %s%s%s %s%s%s %-9s %s%s%s %-15s %s%s%s ' "$DIM" "$V" "$OFF" "$GREEN" "$OK" "$OFF" "$1" "$DIM" "$V" "$OFF" "$(clip 15 "$2")" "$DIM" "$V" "$OFF"
+    [ "$WIDE" = 1 ] && printf "%s%-${WW}s %s%s " "$DIM" "$(clip "$WW" "${3:-}")" "$V" "$OFF"
+    printf '%5s s %s%s%s\n' "$(tenths "$lap")" "$DIM" "$V" "$OFF"
+  else
+    printf '  %s%s%s %-9s %-15s ' "$GREEN" "$OK" "$OFF" "$1" "$(clip 15 "$2")"
+    [ "$WIDE" = 1 ] && printf '%s%-34s%s ' "$DIM" "$(clip 34 "${3:-}")" "$OFF"
+    printf '%5s s\n' "$(tenths "$lap")"
+  fi
   STEP=""
 }
 # The total, under the seconds column.
 total() {
-  if [ "$WIDE" = 1 ]; then printf '  %s%62s%s %s%5s s%s\n' "$DIM" total "$OFF" "$BOLD" "$(tenths "$SHOWN")" "$OFF"
+  if [ "$BOX" = 1 ]; then
+    span=30; [ "$WIDE" = 1 ] && span=$((span + WW + 3))
+    rule "$ML" "$MJ" "$MX" "$MR"
+    printf "  %s%s%${span}s %s%s %s%5s s%s %s%s%s\n" "$DIM" "$V" total "$V" "$OFF" "$BOLD" "$(tenths "$SHOWN")" "$OFF" "$DIM" "$V" "$OFF"
+    rule "$BL" "$H" "$MJ" "$BR"; TABLE=2
+    [ -z "$LATER" ] || printf '%s' "$LATER"
+  elif [ "$WIDE" = 1 ]; then printf '  %s%62s%s %s%5s s%s\n' "$DIM" total "$OFF" "$BOLD" "$(tenths "$SHOWN")" "$OFF"
   else printf '  %s%27s%s %s%5s s%s\n' "$DIM" total "$OFF" "$BOLD" "$(tenths "$SHOWN")" "$OFF"; fi
 }
 die() {
   report fail false "$*"
   speak "The install stopped. The reason is on screen."
   [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC" >&2
+  [ "$TABLE" = 1 ] && rule "$BL" "$MJ" "$MJ" "$BR" >&2
   printf '  %s%s%s %-9s %s\n\n' "$RED" "$NO" "$OFF" "${STEP:-install}" "$*" >&2
   exit 1
 }
@@ -209,6 +248,8 @@ if [ "$LIVE" = 1 ]; then
   COLS=$(stty size 2>/dev/null </dev/tty | cut -d' ' -f2) || COLS=""
   case "$COLS" in ''|*[!0-9]*) COLS=80 ;; esac
   [ "$COLS" -ge 74 ] || WIDE=0
+  # Ruled, the table is 48 columns and the where column; it narrows to fit.
+  if [ "$BOX" = 1 ]; then WW=$((COLS - 50)); [ "$WW" -le 34 ] || WW=34; [ "$WW" -ge 16 ] && WIDE=1 || WIDE=0; fi
   F='' K='' E='' BF='' BK='' BE='' BD='' O=''
   if [ -n "$OFF" ]; then
     BD="$ESC[49m" O="$OFF"
@@ -423,7 +464,7 @@ ln -sfn "$PREFIX/bin/easel" "$BIN/ac"
 report links true
 if [ -n "$A_HOLDER" ]; then
   ok commands "aesel aes" "$(tilde "$BIN")"
-  say "                ${DIM}\`a\` is taken here ($(tilde "$A_HOLDER")), so Aesel left it alone${OFF}"
+  note "                ${DIM}\`a\` is taken here ($(tilde "$A_HOLDER")), so Aesel left it alone${OFF}"
 else
   ok commands "aesel aes a" "$(tilde "$BIN")"
 fi
@@ -454,8 +495,8 @@ if [ "$ON_PATH" = 0 ]; then
   if [ -n "${AESEL_NO_MODIFY_PATH:-}" ] && [ "$AESEL_NO_MODIFY_PATH" != 0 ]; then
     [ "$LIVE" = 1 ] && printf '\r%s[2K' "$ESC"
     if [ "$HOST" = fish ]; then PATH_LINE="fish_add_path $(tilde "$BIN")"; fi
-    say "  ${YELLOW}!${OFF} path      $(tilde "$BIN") is not on your PATH; add it with:"
-    say "                $PATH_LINE"
+    note "  ${YELLOW}!${OFF} path      $(tilde "$BIN") is not on your PATH; add it with:"
+    note "                $PATH_LINE"
   elif [ "$HOST" = fish ] && command -v fish >/dev/null 2>&1 && fish -c 'fish_add_path -- $argv[1]' "$BIN" >/dev/null 2>&1; then
     NOW=1
     ok path "fish" "fish_add_path, every terminal now"

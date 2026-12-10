@@ -102,6 +102,7 @@ import {Appearance} from './appearance.mjs';
 import {SlabPalette} from './slab-palette.mjs';
 import {setPageBackground, paintsGround, palette} from './render.mjs';
 import {nativeTerminalPhase} from './native-terminal.mjs';
+import {LETTERHEAD_FRAME_MS} from './mascot.mjs';
 
 markStartup('imports');
 nativeTerminalPhase('boot');
@@ -1115,6 +1116,18 @@ function danceTick() {
   danceTimer = setTimeout(danceTick, pro && state.busy ? Math.min(next, 100) : next);
   danceTimer.unref?.();
 }
+// The welcome letterhead plays (the television on the easel, his ears, tail
+// and legs: mascot.mjs tilePixels) on its own tick, for as long as frames
+// draw it: redraw starts the tick while the letterhead is in view, and once it
+// has scrolled away the next frame starts nothing.
+let letterheadTimer = null;
+const letterheadStartedAt = Date.now();
+function letterheadTick() {
+  letterheadTimer = null;
+  if (closing) return;
+  state.letterheadMs = Date.now() - letterheadStartedAt;
+  redraw();
+}
 function startDance() {
   state.mascotMs = Date.now() - danceStartedAt;
   if (!danceTimer) danceTick();
@@ -1203,6 +1216,7 @@ function redraw(immediate = false) {
     // stand on each transcript row, on the copy it was given.
     state.cursorCell = view.cursorCell || null;
     if (view.pageRows) state.pageRows = view.pageRows;
+    if (view.letterhead?.length && !letterheadTimer && !closing) { letterheadTimer = setTimeout(letterheadTick, LETTERHEAD_FRAME_MS); letterheadTimer.unref?.(); }
     const output = frameDiff.update(frame, process.stdout.columns);
     if (process.env.AESEL_DESKTOP) {
       const layout = JSON.stringify(frameLayout(state, process.stdout.rows));
