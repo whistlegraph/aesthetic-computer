@@ -443,9 +443,10 @@ async function verifyRaxPages(files, sha) {
             if (!res.ok) return;
             let body = Buffer.from(await res.arrayBuffer());
             if (name === "index.html") {
-              // The origin inserts module stamps into these two parts of the committed HTML.
+              // The origin inserts module stamps into these two parts of the committed HTML, and fills in the build tag (rax/server.mjs: `<meta name="rax-build" content=… data-version=…>`; left in, every change to index.html read as not served, 2026-12-09).
               const html = body.toString().replace(/("[.]\/[^"]+\.mjs":"[.]\/[^"]+\.mjs\?v=[a-z0-9]+",)+/, "")
-                .replace(/src="[.]\/client\.mjs\?v=[a-z0-9]+"/, 'src="./client.mjs"');
+                .replace(/src="[.]\/client\.mjs\?v=[a-z0-9]+"/, 'src="./client.mjs"')
+                .replace(/<meta name="rax-build" content="[^"]*" data-version="[^"]*">/, '<meta name="rax-build">');
               body = Buffer.from(html);
             }
             if (!body.equals(bytes)) return;
