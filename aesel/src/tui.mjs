@@ -569,7 +569,7 @@ function autopublishBlocker() {
   if (state.medium !== 'piece') return 'Live preview · /export saves a copy';
   if (!session.signedIn) return "not signed in · /login to publish";
   if (!session.handle) return "this account has no @handle yet";
-  if (!live.runtime.routable) return `${live.runtime.label} has no @handle route yet`;
+  if (!live.runtime.routable) return live.runtime.unrouted || `${live.runtime.label} has no @handle route yet`;
   return "";
 }
 
@@ -605,7 +605,9 @@ const BUNDLED_CONTEXT = [
 const aeselRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function styleInstructions() {
-  if (live.genre.id === "nopaint") return [];
+  // A nopaint brush and an oskie game are not drawn with the piece API, so
+  // the piece guides would only mislead them.
+  if (live.genre.id === "nopaint" || live.runtime.id === "oskie") return [];
   // The working directory wins when it has the guides: inside the monorepo they
   // are the living documents and the bundle is a stale copy of them.
   const present = STYLE_GUIDES.filter(([file]) => existsSync(path.join(cwd, file)));
@@ -722,7 +724,13 @@ function developerInstructions() {
               harnessText("lp-dialect"),
               harnessText("lp-recognition"),
             ]
-          : [];
+          : live.runtime.id === "oskie"
+            ? [
+                harnessText("oskie-dialect"),
+                harnessText("oskie-api"),
+                harnessText("oskie-recognition"),
+              ]
+            : [];
   const nopaint = [
     harnessText("nopaint-piece", { file: live.file }),
     harnessText("nopaint-brush"),
@@ -734,6 +742,8 @@ function developerInstructions() {
     ? [
         harnessText("publishing-off"),
       ]
+    : live.runtime.id === "oskie"
+      ? [harnessText("oskie-publishing", { file: live.file })]
     : autopublish.enabled && !autopublishBlocker()
       ? [
           harnessText("autopublish-on", { file: live.file, route: autopublishRoute() }),
@@ -3479,7 +3489,7 @@ async function submitInput(submittedText, submittedMessages = null) {
         state.piece = `${live.slug}${live.runtime.extension}`;
         addEntry("notice", `${live.runtime.label} · ${live.file}`);
         if (!live.runtime.routable) {
-          addEntry("notice", `${live.runtime.label} runs live but has no @handle route yet`);
+          addEntry("notice", live.runtime.unrouted || `${live.runtime.label} runs live but has no @handle route yet`);
         }
       } catch (error) {
         addEntry("error", errorText(error));

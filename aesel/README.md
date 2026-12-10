@@ -270,6 +270,8 @@ Authorization-Code + PKCE flow in your browser with a loopback callback and
 writes that file; a sign-in or sign-out anywhere in the suite updates the
 header live. Only the handle is shown.
 
+- `oskie` — a **`.oskie.mjs`** game on the original Oskiewar 3D engine
+  (see below).
 `/publish <file> [slug]` puts a `.mjs` or `.lisp` piece live under your handle
 at `https://aesthetic.computer/@handle/slug`, exactly like the web prompt's
 `publish` command: it requests a presigned upload grant in your user bucket,
@@ -281,6 +283,19 @@ time the piece is being worked on and the last edit is still there after the
 terminal closes. It is **on by default**: the address on the rock is the piece's
 published address, so a session that never publishes has nothing to point a
 camera at. It coalesces — a publish runs once the saves stop,
+An `oskie` piece is one game module, `<name>.oskie.mjs`. It exports `boot`,
+`sim` (run 60 times a second) and `paint`, written against the engine's API:
+a camera, world triangles, objects, posed figures, a HUD and sound. On every
+save Aesel packs the module into a `.oskie` bundle
+(`application/vnd.aesthetic.oskie+json`) and pushes it to the session's
+channel. `aesthetic.computer/oskie/?live=<channel>` plays each save; the QR
+code and `/open` give that address. Saving never publishes: `/publish` stores
+the game as a revision of a hosted project under your @handle and publishes
+it at `aesthetic.computer/oskie/<id>`, with a `.oskie` file to download. The
+service keeps 200 revisions per account. The example is
+`media/oskie/bell-garden.oskie.mjs`; play it at
+`aesthetic.computer/oskie~bell-garden`.
+
 never more than one at a time, and never twice for the same bytes — and it
 flushes the pending save on exit. Disable it with `--no-autopublish`, `/autopublish off`, or
 `AESEL_AUTOPUBLISH=0`. Native notebooks save their own per-thread publication

@@ -1,12 +1,14 @@
 // runtimes.mjs — the piece languages Aesthetic Computer can run.
 //
-// A piece is JavaScript, KidLisp, Lua, a p5.js sketch, or a libprocessing
-// sketch, chosen by file extension. The blank
+// A piece is JavaScript, KidLisp, Lua, a p5.js sketch, a libprocessing
+// sketch, or an oskie game, chosen by file extension. The blank
 // templates are the starting point for a session's piece: each one paints a
 // flat color on its own so a phone pointed at the QR code has an image
 // immediately, before the agent has written anything. The blank does not write
 // its own name — the system's corner label already shows it, and a name left
 // in the source tends to survive the agent's first edit as clutter.
+
+import { EXTENSION as OSKIE_EXTENSION, MIME as OSKIE_MIME, liveUrl, oskieBlank, packOskie } from "./oskie-bundle.mjs";
 
 const randomBackdrop=()=>Array.from({length:3},()=>Math.floor(Math.random()*256));
 const randomCSSBackdrop=()=> '#'+randomBackdrop().map(n=>n.toString(16).padStart(2,'0')).join('');
@@ -128,12 +130,30 @@ function draw() {
 }
 `,
   },
+  oskie: {
+    id: "oskie",
+    label: "oskie",
+    extension: OSKIE_EXTENSION,
+    mime: OSKIE_MIME,
+    // A `.oskie` game on the original Oskiewar 3D engine (oskie-bundle.mjs).
+    // The file is the game's one module; what leaves this computer is that
+    // module packed into a bundle, so a push carries JSON and the player at
+    // aesthetic.computer/oskie/?live=<channel> plays it. It has no @handle
+    // route: /publish makes it a hosted game at aesthetic.computer/oskie/<id>,
+    // and saves never publish, since each publish spends one of the
+    // account's 200 stored revisions.
+    routable: false,
+    unrouted: "oskie publishes with /publish, to aesthetic.computer/oskie",
+    pack: (source, slug) => JSON.stringify(packOskie(source, { slug })),
+    viewUrl: liveUrl,
+    blank: (name) => oskieBlank(name, stamp()),
+  },
 };
 
 // Some runtimes answer to more than one name. `processing` means p5 — real
 // p5.js, the Processing most people already write. L5 is Aesthetic
 // Computer's own Processing in Lua, and answers to its own name.
-export const RUNTIME_ALIASES = { libprocessing: "lp", processing: "p5", p5js: "p5", "p5.js": "p5", lua: "l5", js: "mjs", kidlisp: "lisp" };
+export const RUNTIME_ALIASES = { libprocessing: "lp", processing: "p5", p5js: "p5", "p5.js": "p5", lua: "l5", js: "mjs", kidlisp: "lisp", oskiewar: "oskie", "oskie.mjs": "oskie" };
 
 export const DEFAULT_RUNTIME = "mjs";
 
@@ -171,4 +191,13 @@ export function runtimeFor(id) {
 export function runtimeForExtension(extension) {
   const wanted = String(extension || "").toLowerCase();
   return Object.values(RUNTIMES).find((runtime) => runtime.extension === wanted) || null;
+}
+
+// The runtime a file belongs to, by the longest extension it ends with:
+// `ring.oskie.mjs` is an oskie game, though its last extension is `.mjs`.
+export function runtimeForFile(file) {
+  const name = String(file || "").split(/[\\/]/).pop().toLowerCase();
+  return Object.values(RUNTIMES)
+    .filter((runtime) => name.endsWith(runtime.extension) && name.length > runtime.extension.length)
+    .sort((a, b) => b.extension.length - a.extension.length)[0] || null;
 }

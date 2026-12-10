@@ -10,7 +10,8 @@
       // Direct play links never flash the surrounding landing page.
       if (/^\/oskie\/[a-f0-9]{32}\/?$/.test(location.pathname) ||
           new URLSearchParams(location.search).has("example") ||
-          new URLSearchParams(location.search).has("game"))
+          new URLSearchParams(location.search).has("game") ||
+          new URLSearchParams(location.search).has("live"))
         document.documentElement.dataset.playing = "true";
     </script>
     <style>
@@ -1081,13 +1082,14 @@
           card({title: "oskiewar", author: "@jeffrey", description: "The fighting game the engine was made for, as one .oskie file.", example: "oskiewar", download: "/oskie/examples/oskiewar.oskie"});
           card({title: "Island Crisis", author: "Artur Matveichenkov", description: "A 3D rail shooter through a hallway, hangar and island.", example: "island-crisis", download: "/oskie/examples/island-crisis-engine-455.oskie"});
           card({title: "Monowheel garden", author: "Aesthetic.Computer", description: "Roll around the garden and collect glowing beacons.", example: "monowheel-garden"});
+          card({title: "Bell garden", author: "Aesthetic.Computer", description: "Walk the garden and ring eight bells, a pentatonic scale. Made in Aesel.", example: "bell-garden", download: "/oskie/examples/bell-garden.oskie"});
           $("catalog-status").textContent = tally();
         } else await load();
       }
       // 🕹️ A game by its name (`?game=letter-thief`, which is what the `oskie`
       // piece asks for): an example, or else the published game whose file is
       // `<name>.oskie`. Two published under one name: the first the catalog lists.
-      const EXAMPLES = ["oskiewar", "island-crisis", "monowheel-garden"];
+      const EXAMPLES = ["oskiewar", "island-crisis", "monowheel-garden", "bell-garden"];
       async function named(name) {
         const missing = "Game not found. Choose a game from the gallery.";
         if (/^[a-f0-9]{32}$/.test(name)) return name;
@@ -1124,8 +1126,49 @@
             await play({bundle: await response.json(), revision: "example-island-crisis"});
           } else if (example === "monowheel-garden") {
             await play({bundle: starterEngineGame(), revision: "example-monowheel-garden"});
+          } else if (example === "bell-garden") {
+            // Aesel's oskie example, packed from aesel/media/oskie/bell-garden.oskie.mjs.
+            const response = await fetch("/oskie/examples/bell-garden.oskie", {credentials: "omit"});
+            if (!response.ok) throw Error("Could not load Bell garden.");
+            await play({bundle: await response.json(), revision: "example-bell-garden"});
           } else throw Error("Example not found. Choose a game from the gallery.");
         } catch (error) { delete document.documentElement.dataset.playing; fail(error); }
+      }
+      // 📡 Live: `?live=<channel>` plays what an Aesel session last saved on
+      // that code channel, then each save after it. Aesel packs its
+      // `.oskie.mjs` into a bundle and pushes it through /run
+      // (aesel/src/live.mjs); the session server hands a late joiner the last
+      // push, so a page opened mid-session starts on the current game. Nothing
+      // is stored: a save is a preview, and only Aesel's /publish keeps one.
+      const live = query.get("live");
+      if (live !== null) {
+        // An opaque channel (base64url), or a handle's `<handle>/<slug>`.
+        if (!/^[a-z0-9_.-]{1,64}(\/[a-z0-9_-]{1,64})?$/i.test(live)) fail(Error("Invalid live channel."));
+        else {
+          let last = "", wait = 1000;
+          say("Waiting for a save…");
+          const connect = async () => {
+            let host = "https://session-server.aesthetic.computer";
+            try { host = (await (await fetch("/session/oskie", {cache: "no-store", credentials: "omit"})).json()).url || host; } catch {}
+            const url = new URL(host);
+            const ws = new WebSocket(`${url.protocol === "http:" ? "ws" : "wss"}://${url.host}${url.pathname}`);
+            ws.onopen = () => { wait = 1000; ws.send(JSON.stringify({type: "code-channel:sub", content: live})); };
+            ws.onmessage = async (event) => {
+              let message, content;
+              try {
+                message = JSON.parse(event.data);
+                if (message.type !== "code") return;
+                content = typeof message.content === "string" ? JSON.parse(message.content) : message.content;
+              } catch { return; }
+              if (content?.codeChannel !== live || typeof content.source !== "string" || content.source === last) return;
+              last = content.source;
+              try { await play({bundle: JSON.parse(content.source), revision: "live-" + crypto.randomUUID()}); }
+              catch (error) { fail(error); }
+            };
+            ws.onclose = () => { setTimeout(connect, wait); wait = Math.min(wait * 2, 15000); };
+          };
+          connect();
+        }
       }
       if (id) {
         await poll();

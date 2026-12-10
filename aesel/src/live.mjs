@@ -25,7 +25,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { USER_AGENT } from "./ac-session.mjs";
 import { genreFor } from "./genres.mjs";
 import { randomChannel, randomSlug } from "./names.mjs";
-import { DEFAULT_RUNTIME, runtimeFor, runtimeForExtension } from "./runtimes.mjs";
+import { DEFAULT_RUNTIME, runtimeFor, runtimeForFile } from "./runtimes.mjs";
 
 export const SITE = "https://aesthetic.computer";
 // Scannable codes get smaller the shorter the text, and this address exists to
@@ -109,6 +109,9 @@ export class LivePiece extends EventEmitter {
   // form the `~` route expands to — `/prompt~channel%20<id>~!autorun`, a command
   // line wearing percent-encoding — costs a whole extra version of the symbol.
   get scanUrl() {
+    // A runtime with a player of its own (oskie) is watched there, on the
+    // same channel, signed in or not: it has no @handle route to scan.
+    if (this.runtime.viewUrl) return this.runtime.viewUrl(this.scanHost, this.channel);
     return this.handle
       ? `${this.scanHost}/@${this.handle}/${this.slug}`
       : `${this.scanHost}/~${this.fallbackChannel}`;
@@ -188,7 +191,7 @@ export class LivePiece extends EventEmitter {
   // the user renamed the session's piece.
   retarget(file) {
     const path = resolve(this.cwd, file);
-    const runtime = runtimeForExtension(extname(path));
+    const runtime = runtimeForFile(path);
     if (!runtime) return false;
     if (this.genre.runtime && runtime.id !== this.genre.runtime) return false;
     const slug = basename(path, runtime.extension);
@@ -284,10 +287,12 @@ export class LivePiece extends EventEmitter {
       };
       const token = await this.token?.();
       if (token) headers.Authorization = `Bearer ${token}`;
+      // A runtime that travels packed (oskie) pushes its bundle, not the file.
+      const sent = this.runtime.pack ? this.runtime.pack(source, slug) : source;
       const response = await this.fetch(`${this.site}/run`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ piece: slug, source, codeChannel: channel }),
+        body: JSON.stringify({ piece: slug, source: sent, codeChannel: channel }),
       });
       if (!response.ok) throw new Error(`live push failed (HTTP ${response.status})`);
     }

@@ -121,7 +121,7 @@ test("the rendered code matches the encoder module for module", async () => {
 // already shows it on screen, so a blank that also wrote it drew it twice — and
 // the agent's first edit tended to keep the centered placeholder around.
 test("every runtime carries a blank that names itself in a comment, not on screen", () => {
-  assert.deepEqual(runtimeIds(), ["mjs", "lisp", "l5", "p5", "lp"]);
+  assert.deepEqual(runtimeIds(), ["mjs", "lisp", "l5", "p5", "lp", "oskie"]);
   for (const id of runtimeIds()) {
     const runtime = runtimeFor(id);
     const blank = runtime.blank("movika");

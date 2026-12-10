@@ -10,6 +10,7 @@ import { PieceRevisions, validatePieceSource } from "./revisions.mjs";
 import { readFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 import { SITE, USER_AGENT } from "./ac-session.mjs";
+import { EXTENSION as OSKIE_EXTENSION, publishOskie } from "./oskie.mjs";
 
 export const PUBLISHABLE = {
   ".mjs": "application/javascript; charset=utf-8",
@@ -98,6 +99,11 @@ export async function publishPiece({
   // Hosts without a desktop revision ledger can explicitly supply null.
   version: snapshotVersion,
 }) {
+  // An oskie game is not a piece in the user bucket: it is a hosted .oskie,
+  // saved as a revision and published through the oskie service (oskie.mjs).
+  if (String(file || "").toLowerCase().endsWith(OSKIE_EXTENSION)) {
+    return publishOskie({ file, slug, session, fetch, cwd, site, onStep, source: snapshot });
+  }
   const handle = session.handle;
   if (!handle) {
     throw new Error(

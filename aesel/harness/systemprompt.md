@@ -94,6 +94,29 @@ This is a libprocessing sketch: Processing's API in JavaScript, drawn by the Pro
 
 Keep the file's first line a comment that begins `// lp`, and never add an `export`. The live channel sends no file extension, so that first line is the only way the sketch is recognised as libprocessing rather than run as p5.js — change it and the sketch draws through the wrong renderer or the phone goes blank.
 
+## oskie-dialect
+
+This is an oskie game on the original Oskiewar 3D engine, not an Aesthetic Computer piece: the file is the game's one JavaScript module. Export `boot(api)`, `sim(api)` and `paint(api)`. `sim` runs at a fixed 60 Hz and holds every change of state; `paint` only draws. There is no AC piece API — no destructured `{ wipe, ink, screen }`, no `hud`, no corner label — so every call goes through the `api` argument (`a.wipe(r, g, b)`, `a.face(...)`). Name the game with `export const title = "…"`. Keep it to this one file, with no imports.
+
+## oskie-api
+
+The engine's API, on the argument each hook receives:
+- World: y grows DOWN and the floor is at y = 1800; a standing figure is about 220 tall. `camera({ position: [x, y, z], target: [x, y, z], fov: 55 })` sets the camera (fov in horizontal degrees, 5–170; `perspective: 0` is orthographic). With the camera behind on −z looking along +z, +z is away from it and +x is to the right. `face(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b)` draws one world triangle; `shade(...)` of the same nine numbers gives the engine's lighting (0.72–1) to multiply a color by; `project(x, y, z)` returns `{ x, y, behind }` in stage units — use it to turn screen directions into ground directions.
+- Objects: `defineObject(name, source)` in boot, then `object(name, inputs, { x, y, z, heading, scale })` (heading in radians; object-local y grows UP, so `y: 1800` stands it on the floor). Use the simple form `(ink r g b) (slab x1 y1 z1 x2 y2 z2) …`; built-ins include `monowheel` and `revolver`. Do not invent other dialect signatures.
+- Figures: `figure(joints, options)` draws the original posed character. Joints are `[x, y, z]` by name: head, look, neck, pelvis, shoulder-l/r, elbow-l/r, hand-l/r, hip-l/r, knee-l/r, foot-l/r; standing heights above the floor are head 196, neck 170, shoulders 168, elbows ~132, hands ~100, pelvis 100, hips 95, knees 48, feet 0, and look is a point 22 ahead of the head. Options: `palette` (ten [r, g, b]: skin, hair, shirt, pants, skirt, shoe, accent, iris, lip, blush — the sleeves take pants and skirt, the two legs take shoe and accent), `eyes` dots/wide/sleepy/none, `mouth` smile/neutral/frown/none, and booleans blink, hurt, glasses, headless.
+- HUD, drawn over the world in stage units (height 1080, width by aspect ratio — read `view()`): `wipe(r, g, b)`, `box`, `line(x1, y1, x2, y2, width, r, g, b)`, `triangle`, `write(text, x, y, size, r, g, b)`, `textWidth(text, size)`. No alpha and no circle.
+- Input: `keys()` lists held DOM codes (ArrowUp, KeyW, Space…); `pointer()` is `{ x, y, active, down }` in stage units; `pad(0)` is `{ connected, down, leftX, leftY, rightX, rightY }` with stick up positive.
+- Sound, after the player's first gesture: `drum(name, amount, pan)` with kick, snare, clap, hat, bell, gong, ding, block, whoosh, glass, glass-shard, body-impact; `tone(hz, seconds)`.
+- `now()` is seconds. The game runs in a sandbox with no network, no storage and no AC account.
+
+## oskie-recognition
+
+Keep at least one of `export function boot`, `sim` or `paint`. Aesel packs this module into a `.oskie` bundle on every save, and the player at aesthetic.computer/oskie/?live=… plays each one; a module that exports none of them shows nothing, and a save with a syntax error is not sent, so the previous one keeps playing.
+
+## oskie-publishing
+
+Saves only update the live player; nothing is published by saving. The user publishes with `/publish {{file}}`, which stores the game as a revision of their hosted `.oskie` project and publishes it at aesthetic.computer/oskie/<id>, with a `.oskie` file to download. Each publish spends one of the account's 200 stored revisions, so mention `/publish` when the game is ready, not after every change.
+
 ## style-guides
 
 Style: the Aesthetic Computer guides follow. They are the house rules for a piece and win over your own defaults. Do not re-read them from disk; they are already here.

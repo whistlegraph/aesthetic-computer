@@ -18,5 +18,20 @@
     "provenance": "Recovered from the web build Artur shared. Original bytes, not a downloaded iMessage attachment; the live file may have changed since it was shared.",
     "compatibility": "Original Oskiewar engine, hosted by the AC player as oskiewar-1. Persistent saves and controller calibration are unavailable in the sandbox.",
     "originalPlay": "https://ow-engine-railshooter.vercel.app/"
+  },
+  {
+    "title": "Bell garden",
+    "creator": "Aesthetic.Computer",
+    "file": "bell-garden.oskie",
+    "format": "ac.oskiewar.game",
+    "version": 1,
+    "runtime": "oskiewar-1",
+    "bytes": 7340,
+    "sha256": "33b4e784ecb6682322bca5ae41c94ce2cf78c4f5def5d498d5dc58c1f602f226",
+    "source": "https://tangled.org/aesthetic.computer/core/blob/main/aesel/media/oskie/bell-garden.oskie.mjs",
+    "play": "https://aesthetic.computer/oskie/?example=bell-garden",
+    "made": "2026-12-09",
+    "provenance": "Written as an Aesel oskie example and packed from its one module by aesel/src/oskie-bundle.mjs.",
+    "compatibility": "Original Oskiewar engine, hosted by the AC player as oskiewar-1."
   }
 ]
