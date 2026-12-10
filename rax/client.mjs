@@ -70,6 +70,7 @@ import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, hand
 import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam, peerWarpPose, PeerWarpHint, FLOOR } from './freecam.mjs';
+import { bowlMirror } from './glass.mjs';
 import { createAgentSurface } from './agent.mjs';
 import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
@@ -1828,6 +1829,7 @@ function gunFocus(object) {
   } };
 }
 // Namespaced separately from player builds. Positions follow the latest room snapshot.
+const bowlMirrorHere = () => room === STAGE && BARE_STAGE && PLAIN_ROOF && platformSlab()?.round && !park?.neighbours && !(tower?.here?.number > 0);
 const aimTargets = new Map();
 const soldierSteps = new Map();
 function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePatrol) {
@@ -1835,6 +1837,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
+  if (bowlMirrorHere()) add(bowlMirror.id, bowlMirror.name, bowlMirror, bowlMirror.box);
   if (seat < 0) {
     const own = ownBodySeat();
     (snapshot?.players || []).forEach((body, i) => {
@@ -2568,7 +2571,7 @@ const agentSurface = createAgentSurface({
       objects: objects.filter((o) => Number.isFinite(o.x)).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
         return { id: o.id, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
-      }).concat((snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
+      }).concat(bowlMirrorHere() ? [bowlMirror] : [], (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
         ...panels.list.filter((p) => !p.hidden && p.label).map((p) => ({ id: `panel:${p.id}`, x: p.x, z: p.z, name: `${p.label}, a piece to step into` })),

@@ -14,7 +14,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
-import { GLASS, glassMeshes, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
+import { GLASS, bowlMirror, glassMeshes, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -5180,6 +5180,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 🪞 The glass itself, out of its own drawing: its rim; and its faces, as glass where it has that drawing this frame, silvered grey where not.
       if (glassHere) {
+        codeTags.push({ ...bowlMirror, y: GLASS.h, compact: true, label: [['$' + bowlMirror.code, 0xc6efff, 0x849aaa]] });
         const g = glassMeshes();
         glassHold = true;
         draw(g.rim, GLASS.x, 0, GLASS.z);

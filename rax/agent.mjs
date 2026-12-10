@@ -54,7 +54,7 @@ export function createAgentSurface({ canvas, read, act }) {
     for (const b of w.balloons || []) things.push(near(b, 'balloon', b.tethered ? 'inflating balloon' : 'floating balloon', { id: 'balloon:' + b.id, y: round(b.y), radius: round(b.r), tethered: b.tethered }));
     for (const p of w.people) things.push(near(p, 'person', p.name, { handle: p.handle || null }));
     for (const o of w.objects) things.push(near(o, o.vehicle ? 'vehicle' : 'thing', o.name, {
-      ...(Number.isFinite(o.y) && { y: round(o.y) }), ...(o.vehicle && { code:o.code, rider:o.rider })
+      ...(Number.isFinite(o.y) && { y: round(o.y) }), ...(o.code && { code: o.code }), ...(o.description && { description: o.description }), ...(o.vehicle && { rider:o.rider })
     }));
     for (const s of w.screens) things.push(near(s, 'screen', s.name));
     const half = w.half || 0;
@@ -101,14 +101,19 @@ export function createAgentSurface({ canvas, read, act }) {
     return lines.join('\n');
   }
 
+  function targetNamed(nearby, target) {
+    const name = target.trim().toLowerCase();
+    return nearby.find(t => t.id === target || t.side === name || t.handle === name ||
+      t.name?.toLowerCase() === name || (t.code && '$' + t.code === name))
+      || nearby.find(t => t.name?.toLowerCase().includes(name));
+  }
+
   // 🚶 Walking somewhere is turning to it and holding forward until there.
   function walkTo(target, { within = 1.5, seconds = 30 } = {}) {
     const s = state();
     let at = null;
     if (typeof target === 'string') {
-      const wanted = target.toLowerCase();
-      at = s.nearby.find((t) => t.id === target || t.side === wanted || t.handle === wanted || t.name?.toLowerCase() === wanted)
-        || s.nearby.find((t) => t.name?.toLowerCase().includes(wanted));
+      at = targetNamed(s.nearby, target);
       if (!at) return Promise.resolve({ ok: false, error: `nothing here called "${target}"`, nearby: s.nearby.map((t) => t.name) });
       if (at.kind === 'way') within = 0; // (a way out is walked through: the room changes under you)
     } else if (target && Number.isFinite(target.x) && Number.isFinite(target.z)) at = target;
@@ -152,8 +157,8 @@ export function createAgentSurface({ canvas, read, act }) {
     walkTo,
     look(at = {}) {
       if (typeof at === 'string') {
-        const s = state(), wanted = at.toLowerCase();
-        const t = s.nearby.find((n) => n.id === at || n.name?.toLowerCase().includes(wanted));
+        const s = state();
+        const t = targetNamed(s.nearby, at);
         if (!t || s.you.x === null) return { ok: false, error: `nothing here called "${at}"` };
         at = { yaw: bearingTo(s.you, t) };
         if (Number.isFinite(t.y)) at.pitch = Math.atan2(t.y - s.you.y, Math.hypot(t.x - s.you.x, t.z - s.you.z)) * 180 / Math.PI;

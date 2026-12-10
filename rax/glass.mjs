@@ -27,12 +27,30 @@ import { GLASS_SURFACE, setSkin } from './skin.mjs';
 // ring the bodies arrive on (world.mjs BOWL_SPAWN).
 export const GLASS = Object.freeze({ x: 0, z: 6.5, w: 4, h: 5, thick: 0.1, rim: 0.08 });
 
+// The KidLisp score describes the same pane and four frame rails as the live mirror.
+const halfWidth = GLASS.w / 2, halfDepth = GLASS.thick / 2, lip = halfDepth + 0.01;
+const inside = halfWidth - GLASS.rim, top = GLASS.h - GLASS.rim;
+export const glassSource = `; Bowl mirror
+(ink 158 173 184)
+(slab ${-inside} ${GLASS.rim} ${-halfDepth} ${inside} ${top} ${halfDepth})
+(ink 43 48 56)
+(slab ${-halfWidth} 0 ${-lip} ${-inside} ${GLASS.h} ${lip})
+(slab ${inside} 0 ${-lip} ${halfWidth} ${GLASS.h} ${lip})
+(slab ${-inside} 0 ${-lip} ${inside} ${GLASS.rim} ${lip})
+(slab ${-inside} ${top} ${-lip} ${inside} ${GLASS.h} ${lip})`;
+
 // 🧱 Solid (world.mjs roofBoxes, the bare roof's): bodies stop at it as at a wall.
 let solids;
 export function glassBoxes() {
   const { x, z, w, h, thick } = GLASS;
   return (solids ||= [{ type: 'box', xMin: x - w / 2, xMax: x + w / 2, yMin: 0, yMax: h, zMin: z - thick / 2, zMax: z + thick / 2, glass: true }]);
 }
+
+export const bowlMirror = Object.freeze({
+  id: 'bowl-mirror', name: 'Bowl mirror', code: '7aw',
+  x: GLASS.x, y: GLASS.h / 2, z: GLASS.z, box: glassBoxes()[0],
+  description: 'Freestanding, double-sided mirror beside the trampoline in the center of the bowl.',
+});
 
 // 🎨 How it is drawn, in its own metres (x across, y up from the court, z
 // through it; drawn at GLASS.x, 0, GLASS.z): `live`, its two faces as glass
