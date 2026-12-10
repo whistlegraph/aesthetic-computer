@@ -19,6 +19,48 @@ const HOME_RUN = 280, DIVE = 140;
 const MOODS = ["point", "happy", "wonder", "laugh", "shy", "wave", "sleepy"];
 const STANDING = ["idle", "talk", "point", "happy", "wonder", "laugh", "shy", "wave", "sleepy"];
 
+// Planted hoof centres in the unmirrored sprite, on BASELINE. A missing hoof
+// is off the paper. In run1 the legs overlap, so only one print is visible.
+const contacts = {
+  run0: { rear: 9, front: 18 }, run1: { rear: 12 },
+  run2: { front: 18 }, run3: { front: 18 },
+  tuck: {}, leap: {},
+  idle: { rear: 11, front: 17 }, blink: { rear: 12, front: 18 },
+  talk: { rear: 11, front: 17 }, point: { rear: 13, front: 17 },
+  happy: { rear: 11, front: 17 }, wonder: { rear: 12, front: 16 },
+  laugh: { rear: 13, front: 18 }, shy: { rear: 10, front: 17 },
+  wave: { rear: 13, front: 18 }, sleepy: { rear: 11, front: 17 },
+};
+let planted = {};
+const prints = [];
+const PRINT_LIFE = 2400;
+
+function groundEffects($, name, left, x, y, u, height, now) {
+  const fx = left ? SIZE - BODY.x - BODY.w : BODY.x;
+  const sole = y + (BASELINE - BODY.y) * u;
+  const feet = height > 0 ? {} : contacts[name];
+  for (const [hoof, column] of Object.entries(feet)) {
+    if (hoof in planted) continue;
+    const px = x + ((left ? SIZE - 1 - column : column) - fx) * u;
+    prints.push({ x: px, y: sole, u, at: now });
+  }
+  planted = feet;
+  while (prints.length && now - prints[0].at >= PRINT_LIFE) prints.shift();
+  for (const mark of prints) {
+    const alpha = Math.round(145 * (1 - (now - mark.at) / PRINT_LIFE));
+    $.ink(101, 80, 104, alpha).box(mark.x - mark.u, mark.y, 3 * mark.u, mark.u)
+      .box(mark.x, mark.y + mark.u, mark.u, mark.u);
+  }
+  if (height > 0) {
+    const near = 1 / (1 + height / (12 * u));
+    const radius = Math.round((3 + 5 * near) * u);
+    const mid = Math.round(x + BODY.w * u / 2), floor = Math.round(sole + height);
+    $.ink(64, 48, 70, Math.round(40 + 65 * near))
+      .box(mid - radius, floor, 2 * radius, u)
+      .box(mid - radius + u, floor + u, 2 * radius - 2 * u, u);
+  }
+}
+
 // The body's box over every standing frame, so a stop never jumps.
 const BODY = (() => {
   let x0 = SIZE, x1 = 0, y0 = SIZE, y1 = 0;
@@ -201,6 +243,7 @@ export function paint($, regions, home) {
     name = held < SPELL * 0.9 ? (Math.floor(held / 110) % 2 ? "talk" : "idle") : state.mood;
   }
   pose = { x, y, ...size };
+  groundEffects($, name, state.left, x, y, u, lift, now);
   draw($, name, state.left, x, y, u);
 
   if (landed) {
@@ -244,7 +287,10 @@ export function recall($, home, occupied = false) {
   if (dive < 1) {
     pose = { ...back.from, x: Math.round(lerp(back.from.x, goal.x, e)), y: Math.round(lerp(back.from.y, goal.y, e)) };
     const shade = dive > 0 ? Math.max(0.25, Math.floor((1 - dive) * 4) / 4) : 1;
-    draw($, e < 1 ? (e < 0.5 ? "leap" : "tuck") : `run${Math.floor(now / 90) % 4}`, left, pose.x, pose.y, u, shade);
+    const name = e < 1 ? (e < 0.5 ? "leap" : "tuck") : `run${Math.floor(now / 90) % 4}`;
+    const lift = Math.round(8 * u * Math.sin(Math.PI * e));
+    groundEffects($, e < 1 ? name : "tuck", left, pose.x, pose.y - lift, u, lift, now);
+    draw($, name, left, pose.x, pose.y - lift, u, shade);
   }
   $.needsPaint?.();
   return true;
@@ -260,6 +306,8 @@ export function paintSelection(ink, x, y) {
 }
 
 export function rest() {
+  prints.length = 0;
+  planted = {};
   pose = back = hole = null;
   state.out = null;
   state.at = state.target = null;

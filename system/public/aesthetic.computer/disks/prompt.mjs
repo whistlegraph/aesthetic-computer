@@ -93,7 +93,7 @@ import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=2535eb5c28e1";
 import * as decemberBaby from "../lib/december-baby.mjs?v=3b7e47196cfc";
-import * as aeselGuide from "../lib/aesel-guide.mjs?v=f00dd6282e47";
+import * as aeselGuide from "../lib/aesel-guide.mjs?v=e83304663f34";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
