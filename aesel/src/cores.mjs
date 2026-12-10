@@ -29,6 +29,7 @@ import path from "node:path";
 
 export const CORES = [
   { id: "nes", extensions: ["nes"], mime: "application/x-nes-rom", load: () => import("../cores/nes.mjs") },
+  { id: "whistlegraph", extensions: ["whistlegraph"], mime: "application/vnd.aesthetic.whistlegraph+json", load: () => import("../cores/whistlegraph.mjs") },
 ];
 
 const extensionOf = (file) => path.extname(String(file || "")).slice(1).toLowerCase();

@@ -2985,7 +2985,7 @@ async function commandNew() {
 }
 
 async function commandMedium(rest) {
-  if (!rest) { addEntry('notice',`Medium: ${state.medium}\n/medium picture · /medium sound · /medium piece · /medium paper · /medium gameboy · /medium nes\nAdd a name to create a new artifact; /artifacts lists existing work.`); return redraw(); }
+  if (!rest) { addEntry('notice',`Medium: ${state.medium}\n/medium picture · /medium sound · /medium piece · /medium paper · /medium gameboy · /medium nes · /medium whistlegraph\nAdd a name to create a new artifact; /artifacts lists existing work.`); return redraw(); }
   if(state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending){addEntry('notice','Wait for the current turn and uploads before changing medium.');return redraw();}
   const [kind,...words]=rest.split(/\s+/); const name=words.join(' ');
   if(!MEDIA.includes(kind)){addEntry('error',`Choose ${MEDIA.join(', ')}.`);return redraw();}

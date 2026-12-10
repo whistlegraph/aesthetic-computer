@@ -70,6 +70,11 @@ through `/medium` and `--medium`; its nopaint brush surface is selected with
 `--genre nopaint`. Picture, Sound, Paper, and Game Boy toolkits remain
 terminal-only. See the [current inventory](../apple/aesel/ROADMAP.md).
 
+Use `/medium whistlegraph` for a drawing you sing: a `.whistlegraph` file of marks (the
+drawing) and voices (syllables in one language, each drawing a mark), rendered as a film
+in the `paper` or `sky` renderer. `/play score.whistlegraph` runs it in the terminal, where
+left and right swap the renderer. See [media/whistlegraph](media/whistlegraph/README.md).
+
 Inside the TUI: `/login`, `/logout`, `/whoami`, `/publish [file] [slug]`,
 `/autopublish [on|off]`, `/piece [name]`, `/runtime [mjs|lisp|p5|l5]`,
 `/backend [claude|codex]`,

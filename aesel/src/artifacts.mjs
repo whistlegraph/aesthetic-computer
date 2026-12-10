@@ -15,6 +15,7 @@ export const MEDIA_TYPES = {
   paper: { label: 'Paper', file: 'manuscript.pdf', mime: 'application/pdf', makes: 'an archival LaTeX paper' },
   gameboy: { label: 'Game Boy', file: 'game.gb', mime: 'application/x-gameboy-rom', makes: 'a real Game Boy ROM in C (needs GBDK)' },
   nes: { label: 'NES', file: 'game.nes', mime: 'application/x-nes-rom', makes: 'a real NES ROM in 6502 assembly, built in' },
+  whistlegraph: { label: 'Whistlegraph', file: 'score.whistlegraph', mime: 'application/vnd.aesthetic.whistlegraph+json', makes: 'a drawing you sing: one mark a syllable, played by swappable renderers' },
 };
 export const mediaLabel = kind => MEDIA_TYPES[kind]?.label || kind;
 // The stock answer to "what can Aesel make": one row a medium.
@@ -26,7 +27,7 @@ export function mediaTypesText() {
 }
 // Only the bare question, so a sentence that merely mentions types still reaches the model.
 export const asksMediaTypes = text => /^(what|which)\s+(kinds? of\s+|sorts? of\s+)?(mimes?|mime ?types?|media(\s+types?)?|mediums?|file ?types?|types|formats)\s+(does|do|can|will)\s+(aesel|you|this|it)\s+(support|make|create|produce|do|handle|export)\s*\??$/i.test(String(text).trim());
-const modules = { gameboy: () => import('./media/gameboy.mjs'), nes: () => import('./media/nes.mjs'), picture: () => import('./media/picture.mjs'), sound: () => import('./media/sound.mjs'), paper: () => import('./media/paper.mjs') };
+const modules = { gameboy: () => import('./media/gameboy.mjs'), nes: () => import('./media/nes.mjs'), picture: () => import('./media/picture.mjs'), sound: () => import('./media/sound.mjs'), paper: () => import('./media/paper.mjs'), whistlegraph: () => import('./media/whistlegraph.mjs') };
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 async function safe(root, name) {
   if (typeof name !== 'string' || !name || isAbsolute(name)) throw new Error('Artifact paths must be relative.');
@@ -214,6 +215,7 @@ export class Artifacts extends EventEmitter {
     let text=`Current ${current.kind}: ${current.name}, v${current.version}. Use artifact tools to edit it. Do not edit piece source for this medium.\n`;
     if(current.kind==='picture')text+='Use artifact_draw for AC line, fill, shapes, and filters. Fill is a real connected-region flood fill. Use artifact_generate only when the user asks for remote image generation/editing. For image edits, use composite.png as reference; preserve their picture unless instructed otherwise. Each draw/generate previews the change; accept commits it.\n';
     if(current.kind==='nes')text+=`After a build, run the cartridge with ac_core on ${relative(resolve(this.root,'..'),join(current.root,'game.nes'))}: step frames, hold buttons, and look at the frame it returns before saying the game works.\n`;
+    if(current.kind==='whistlegraph')text+=`outline.json is the score without its points; edit marks by index with artifact_set_mark. To see a moment, run ac_core on ${relative(resolve(this.root,'..'),join(current.root,'score.whistlegraph'))} (30 frames a second; left and right swap the renderer). film.mp4 is the preview.\n`;
     for(const name of names){const data=await readFile(await safe(current.root,name),'utf8');text+=`\n${name}:\n${data.slice(0,16000)}\n`;if(text.length>40000)break;}
     return text;
   }

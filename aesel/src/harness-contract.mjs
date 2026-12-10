@@ -1,9 +1,9 @@
 // Shared settings schema and prompt routing; safe in browser clients.
 import {harnessText} from './harness-text.mjs';
-export const MEDIA = ['piece', 'picture', 'sound', 'paper', 'gameboy', 'nes'];
+export const MEDIA = ['piece', 'picture', 'sound', 'paper', 'whistlegraph', 'gameboy', 'nes'];
 export const CREATE_ARTIFACT = {
   name: 'artifact_create',
-  description: 'Start a new picture, sound, paper or game cartridge. The new artifact is selected immediately for editing in this turn.',
+  description: 'Start a new picture, sound, paper, game cartridge or whistlegraph. The new artifact is selected immediately for editing in this turn.',
   inputSchema: {type: 'object', properties: {kind: {type: 'string', enum: MEDIA.filter(kind => kind !== 'piece')}, name: {type: 'string'}}, required: ['kind']},
 };
 export const SETTINGS_TOOL={

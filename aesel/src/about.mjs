@@ -11,7 +11,7 @@ export function aboutMap() {
     "       ├─ Your OpenRouter key · /backend open",
     "       └─ Your OpenAI key     · /backend openai",
     "",
-    "MAKE    /medium picture|sound|paper|gameboy|nes|piece · /types",
+    "MAKE    /medium picture|sound|paper|gameboy|nes|whistlegraph|piece · /types",
     "MEASURE /performance · headless logic · /energy · estimated electricity",
     "WORK    /artifacts · /select UUID · /artifact",
     "RUN     !npm start · or just npm start · /jobs · /kill · no braincells",
