@@ -129,6 +129,22 @@
         "loginActionText": "Already signed up?",
         "pageTitle": "I'm new ∙ ${clientName}"
       }
+    },
+    "consent": {
+      "consent": {
+        "pageTitle": "Let an app in? ∙ ${clientName}",
+        "title": "Let an app in?",
+        "pickerTitle": "Hi ${userName},",
+        "audiencePickerAltText": "Tenant and Audience selector",
+        "messageMultipleTenants": "Aesel, or another app on this computer, wants to sign in as you. It stays signed in until you log out there.",
+        "messageSingleTenant": "Aesel, or another app on this computer, wants to sign in to ${companyName} as you. It stays signed in until you log out there.",
+        "acceptButtonText": "Let it in",
+        "declineButtonText": "Not now",
+        "logoAltText": "${companyName}",
+        "invalid-action": "Invalid action",
+        "invalid-audience": "Audience is required",
+        "invalid-scope": "Invalid scope, must be an array"
+      }
     }
   },
   "partials": {
