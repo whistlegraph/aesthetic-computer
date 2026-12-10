@@ -18,197 +18,7 @@ import {
   LEDGER,
   TOMBSTONES,
 } from "../backend/account-deletion.mjs";
-
-const DAY = 24 * 60 * 60 * 1000;
-const T0 = new Date("2026-09-26T12:00:00Z");
-const later = (ms) => new Date(T0.getTime() + ms);
-
-// ── A small Mongo: enough query and update operators for the job ──
-const path = (doc, key) => key.split(".").reduce((v, k) => (v == null ? undefined : v[k]), doc);
-function setPath(doc, key, value) {
-  const keys = key.split(".");
-  let node = doc;
-  for (const k of keys.slice(0, -1)) node = node[k] ??= {};
-  node[keys.at(-1)] = value;
-}
-function unsetPath(doc, key) {
-  const keys = key.split(".");
-  let node = doc;
-  for (const k of keys.slice(0, -1)) if (!(node = node?.[k])) return;
-  delete node[keys.at(-1)];
-}
-function test1(value, cond) {
-  if (cond && typeof cond === "object" && !(cond instanceof Date) && !Array.isArray(cond)) {
-    return Object.entries(cond).every(([op, arg]) => {
-      if (op === "$in") return arg.some((a) => test1(value, a));
-      if (op === "$ne") return !test1(value, arg);
-      if (op === "$lte") return value != null && value <= arg;
-      if (op === "$gt") return value != null && value > arg;
-      if (op === "$regex") return typeof value === "string" && new RegExp(arg).test(value);
-      throw new Error(`fake mongo: ${op}`);
-    });
-  }
-  if (Array.isArray(value)) return value.some((v) => test1(v, cond));
-  if (value instanceof Date && cond instanceof Date) return value.getTime() === cond.getTime();
-  return value === cond;
-}
-function matches(doc, query) {
-  return Object.entries(query).every(([key, cond]) =>
-    key === "$or" ? cond.some((q) => matches(doc, q)) : test1(path(doc, key), cond),
-  );
-}
-function apply(doc, update, inserting) {
-  for (const [op, fields] of Object.entries(update)) {
-    for (const [key, value] of Object.entries(fields)) {
-      if (op === "$set" || (op === "$setOnInsert" && inserting)) setPath(doc, key, value);
-      else if (op === "$unset") unsetPath(doc, key);
-      else if (op === "$inc") setPath(doc, key, (path(doc, key) || 0) + value);
-    }
-  }
-}
-function fakeDb(seed = {}) {
-  const data = new Map(Object.entries(structuredClone(seed)));
-  const collection = (name) => {
-    if (!data.has(name)) data.set(name, []);
-    const docs = () => data.get(name);
-    const keep = (fn) => data.set(name, docs().filter(fn));
-    return {
-      findOne: async (q) => structuredClone(docs().find((d) => matches(d, q)) ?? null),
-      find: (q) => ({ toArray: async () => structuredClone(docs().filter((d) => matches(d, q))) }),
-      insertOne: async (doc) => {
-        if (docs().some((d) => d._id === doc._id)) throw Object.assign(new Error("dup"), { code: 11000 });
-        // @handles has a unique index on `handle` (handle.mjs).
-        if (name === "@handles" && docs().some((d) => d.handle === doc.handle)) {
-          throw Object.assign(new Error("dup handle"), { code: 11000 });
-        }
-        docs().push(structuredClone(doc));
-      },
-      replaceOne: async (q, doc, { upsert } = {}) => {
-        const i = docs().findIndex((d) => matches(d, q));
-        const next = { ...structuredClone(doc), _id: i >= 0 ? docs()[i]._id : q._id ?? doc._id };
-        if (i >= 0) docs()[i] = next;
-        else if (upsert) docs().push(next);
-      },
-      updateOne: async (q, u, { upsert } = {}) => {
-        const doc = docs().find((d) => matches(d, q));
-        if (doc) apply(doc, u, false);
-        else if (upsert) {
-          const fresh = { ...q };
-          apply(fresh, u, true);
-          docs().push(fresh);
-        }
-        return { matchedCount: doc ? 1 : 0 };
-      },
-      updateMany: async (q, u) => docs().filter((d) => matches(d, q)).forEach((d) => apply(d, u, false)),
-      deleteOne: async (q) => {
-        const i = docs().findIndex((d) => matches(d, q));
-        if (i >= 0) docs().splice(i, 1);
-        return { deletedCount: i >= 0 ? 1 : 0 };
-      },
-      deleteMany: async (q) => {
-        const before = docs().length;
-        keep((d) => !matches(d, q));
-        return { deletedCount: before - docs().length };
-      },
-      findOneAndUpdate: async (q, u, { sort } = {}) => {
-        const found = docs().filter((d) => matches(d, q));
-        if (sort) {
-          const [[key, dir]] = Object.entries(sort);
-          found.sort((a, b) => (path(a, key) > path(b, key) ? dir : -dir));
-        }
-        if (!found[0]) return null;
-        apply(found[0], u, false);
-        return structuredClone(found[0]);
-      },
-    };
-  };
-  return { collection, all: (name) => structuredClone(data.get(name) || []) };
-}
-
-function fakeDeps(db, { atproto = () => ({ deleted: true }), sotce = null } = {}) {
-  const calls = [];
-  const kv = new Map();
-  const deps = {};
-  const hashFor = (name) => (kv.has(name) ? kv.get(name) : kv.set(name, new Map()).get(name));
-  const glob = (pattern) =>
-    new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
-  return Object.assign(deps, {
-    calls,
-    kvStore: kv,
-    db,
-    log() {},
-    kv: {
-      connect: async () => {},
-      del: async (name, key) => hashFor(name).delete(key),
-      scan: async (name, match) => [...hashFor(name).keys()].filter((k) => glob(match).test(k)),
-    },
-    storage: {
-      deleteKeys: async (bucket, keys) => (calls.push(["deleteKeys", bucket, ...keys]), keys.length),
-      deletePrefix: async (bucket, prefix) => (calls.push(["deletePrefix", bucket, prefix]), 1),
-      list: async (bucket, prefix) => [{ key: `${prefix}painting/p1.png`, size: 10, url: "https://example/p1.png" }],
-    },
-    stripe: { forget: async (email) => (calls.push(["stripe", email]), 1) },
-    chat: { erase: async (sub) => (calls.push(["chat", sub]), true) },
-    ipfs: { unpin: async (cid) => (calls.push(["unpin", cid]), true) },
-    bluesky: { deletePost: async (rkey) => (calls.push(["bluesky", rkey]), true) },
-    sidecar: { enabled: false },
-    atproto: { deleteAccount: async () => (calls.push(["atproto"]), atproto()) },
-    auth0: {
-      sotceSister: async () => !!sotce,
-      sotceSub: async () => sotce,
-      remove: async (sub) => (calls.push(["identity", sub]), true),
-    },
-    lock: async (sub) => {
-      if (deps.lockFails) throw new Error("redis down");
-      calls.push(["lock", sub]);
-    },
-    unlock: async (sub, options = {}) => {
-      if (deps.unlockFails) throw new Error("auth0 down");
-      calls.push(["unlock", sub, !!options.identityDeleted]);
-    },
-    mail: {
-      scheduled: async (m) => (calls.push(["mail:scheduled", m.to, m.restoreToken]), true),
-      completed: async (m) => (calls.push(["mail:completed", m.to]), true),
-    },
-  });
-}
-
-const SUB = "auth0|me";
-const OTHER = "auth0|them";
-const user = { sub: SUB, email: "me@example.com", email_verified: true };
-
-function world() {
-  return {
-    "@handles": [{ _id: SUB, handle: "me" }, { _id: OTHER, handle: "them" }],
-    users: [{ _id: SUB, code: "ac12345" }, { _id: OTHER, code: "ac99999" }],
-    paintings: [{ user: SUB, code: "p1" }, { user: OTHER, code: "p2" }],
-    moods: [{ user: SUB, mood: "hi", bluesky: { rkey: "rk1" } }],
-    tapes: [{ user: SUB, code: "t1" }],
-    "chat-system": [{ user: SUB, text: "hello" }, { user: OTHER, text: "hey" }],
-    "chat-clock": [{ user: SUB, text: "tick" }],
-    "account-activity": [{ user: SUB, tenant: "aesthetic", action: "note_played" }, { user: OTHER, tenant: "aesthetic", action: "piece_opened" }, { user: SUB, tenant: "sotce", action: "piece_opened" }],
-    logs: [{ users: [SUB], text: "hi @me" }, { users: [OTHER], text: "hi @them" }],
-    "device-creds": [{ _id: SUB, claudeToken: "sk-ant-x", githubPat: "ghp_x" }],
-    "news-posts": [{ user: SUB, code: "n1" }],
-    kidlisp: [
-      { user: SUB, code: "gone", source: "(wipe red)" },
-      { user: SUB, code: "minted", source: "(ink)", kept: { tokenId: 7, keptBy: SUB } },
-      { user: SUB, code: "shared", source: "(line)" },
-      { user: OTHER, code: "theirs", source: "(embed $shared)" },
-    ],
-    "ac-credit-wallets": [{ _id: SUB, balance: 5 }],
-    "braincell-entries": [{ _id: "e1", user: SUB, kind: "issue", amount: 5 }],
-    "walkieware-threads": [
-      { _id: "my-thread", owner: SUB, code: "wgMine", ledger: { head: 1, versions: [{ id: 1, source: "(wipe red)", request: "red please" }] } },
-      { _id: "their-thread", owner: OTHER, code: "wgOther", ledger: { head: 1, versions: [{ id: 1, source: "(wipe blue)", request: "blue please" }] } },
-    ],
-    "whistlegraph-roblox-rooms": [
-      { _id: SUB, revision: 1, room: { name: "my room" } },
-      { _id: OTHER, revision: 3, room: { name: "their room" } },
-    ],
-    boots: [{ meta: { user: { sub: SUB, handle: "@me" } }, server: { ip: "1.2.3.4", country: "US" } }],
-  };
-}
+import { DAY, T0, later, fakeDb, fakeDeps, SUB, OTHER, user, world } from "./account-deletion-fakes.mjs";
 
 function purchaseWorld() {
   const receipt = (who, transactionId) => ({
@@ -350,7 +160,8 @@ test("Apple account links and signed notifications are deleted but transaction a
   assert.deepEqual(deleted, { ...receipt, deletedAt: later(GRACE_MS), userHash: hash(SUB) });
   assert.deepEqual(other, seed["whistlegraph-iap-purchases"][1]);
   assert.equal(await db.collection("ac-credit-wallets").findOne({ _id: SUB }), null);
-  assert.deepEqual(db.all(TOMBSTONES), [{ _id: hash(SUB), completedAt: later(GRACE_MS) }]);
+  // The tombstone keeps the sweep's tally: counts only, no names.
+  assert.deepEqual(db.all(TOMBSTONES), [{ _id: hash(SUB), completedAt: later(GRACE_MS), sweep: { remnants: 0, unchecked: 0 } }]);
 });
 
 test("a purchase cleanup failure keeps the deletion retryable before removing the wallet", async () => {
@@ -644,7 +455,7 @@ test("the preview names what goes, what stays and the braincells lost, and chang
     handleHoldDays: 90,
     handleGoesToSotce: false,
     braincells: 5,
-    counts: { paintings: 1, pieces: 0, whistlegraphs: 1, moods: 1, tapes: 1, news: 1, chat: 2, kidlispDeleted: 1, kidlispKept: 2 },
+    counts: { paintings: 1, pieces: 0, whistlegraphs: 1, moods: 1, tapes: 1, news: 1, chat: 2, kidlispDeleted: 1, kidlispKept: 2, devices: 0, transcripts: 0 },
   });
   assert.deepEqual(deps.calls, []);
   assert.deepEqual(db.all(LEDGER), []);
@@ -766,4 +577,325 @@ test("oskie games export with owner isolation and deletion removes revisions and
   await runDueDeletions(deps, { now: later(GRACE_MS) });
   for (const name of ["oskie-games", "oskie-revisions", "oskie-previews"])
     assert.deepEqual(db.all(name), [seed[name][1]]);
+});
+
+// ── The sweep and the admins' notices ──
+
+const ID = hash(SUB).slice(0, 16);
+// Nothing an admin reads may say who the account was, or what it made.
+function namesNoOne(message) {
+  for (const secret of [SUB, "me@example.com", "@me ", "@me,", "@me\n"]) {
+    assert.ok(!`${message.subject}\n${message.text}`.includes(secret), `${secret} in "${message.subject}"`);
+  }
+}
+
+test("asking tells the admins once: the @handle and the purge date, never the email", async () => {
+  const db = fakeDb(world());
+  const deps = fakeDeps(db);
+  await requestDeletion(deps, { user, now: T0 });
+  await requestDeletion(deps, { user, now: later(DAY) });
+  assert.equal(deps.admin.length, 1);
+  const [notice] = deps.admin;
+  assert.equal(notice.subject, "Deletion requested: @me, purge on 2026-10-10");
+  assert.match(notice.text, /link that keeps the account went to its email/);
+  assert.ok(notice.text.includes(`Deletion ${ID}`));
+  assert.ok(!notice.text.includes("me@example.com") && !notice.text.includes(SUB));
+});
+
+test("a notice that could not be sent goes out when the person asks again", async () => {
+  const db = fakeDb(world());
+  const deps = fakeDeps(db);
+  deps.mail.admin = async () => false;
+  await requestDeletion(deps, { user: { sub: SUB }, now: T0 });
+  deps.mail.admin = async (m) => (deps.admin.push(m), true);
+  await requestDeletion(deps, { user: { sub: SUB }, now: later(DAY) });
+  assert.equal(deps.admin.length, 1);
+  assert.match(deps.admin[0].text, /No link to keep the account went out/);
+});
+
+test("a clean purge sweeps every collection and storage place, and reports by deletion id alone", async () => {
+  const seed = world();
+  seed["account-activity"] = seed["account-activity"].filter((row) => row.tenant === "aesthetic");
+  const db = fakeDb(seed);
+  const deps = fakeDeps(db);
+  await requestDeletion(deps, { user, now: T0 });
+  assert.deepEqual(await runDueDeletions(deps, { now: later(GRACE_MS) }), [{ state: "completed" }]);
+  const report = deps.admin.at(-1);
+  assert.equal(report.subject, `Deletion ${ID} purged, nothing left`);
+  assert.match(report.text, /Swept \d+ collections/);
+  assert.match(report.text, /records: .*paintings 1/);
+  namesNoOne(report);
+  assert.deepEqual(db.all(TOMBSTONES)[0].sweep, { remnants: 0, unchecked: 0 });
+  assert.deepEqual(db.all(LEDGER), [], "the sweep's findings go with the ledger");
+});
+
+test("whatever the purge missed is a remnant, named by collection and field, loudly", async () => {
+  const seed = world();
+  seed["account-activity"] = seed["account-activity"].filter((row) => row.tenant === "aesthetic");
+  // Collections the deletion map has never heard of.
+  seed["mystery-notes"] = [
+    { _id: "n1", author: SUB, text: "my secret note" },
+    { _id: "n2", author: OTHER, text: "theirs" },
+  ];
+  seed["mystery-contacts"] = [{ _id: "c1", contact: { addresses: ["ME@Example.com"] } }];
+  seed["mystery-names"] = [{ _id: SUB, name: "@me" }, { _id: "x", handle: "me" }, { _id: "y", text: "hi @me" }];
+  const db = fakeDb(seed);
+  const deps = fakeDeps(db);
+  // A storage delete that quietly leaves a file behind.
+  deps.storage.deletePrefix = async () => 0;
+  await requestDeletion(deps, { user, now: T0 });
+  assert.deepEqual(await runDueDeletions(deps, { now: later(GRACE_MS) }), [{ state: "completed" }]);
+
+  const report = deps.admin.at(-1);
+  assert.equal(report.subject, `⚠️ REMNANTS: deletion ${ID} left 6 behind in 6 places`);
+  for (const line of [
+    "mystery-notes · author · 1 record (_id n1)",
+    "mystery-contacts · contact.addresses[] · 1 record (_id c1)",
+    "mystery-names · _id · 1 record (_id (names the account))",
+    "mystery-names · name · 1 record",
+    "mystery-names · handle · 1 record (_id x)",
+    "user bucket · the account's folder · 1 object",
+  ]) assert.ok(report.text.includes(line), line);
+  assert.ok(!report.text.includes("_id y"), "someone else saying hi is not the account's record");
+  assert.ok(!report.text.includes("my secret note"), "never the content");
+  namesNoOne(report);
+  assert.deepEqual(db.all(TOMBSTONES)[0].sweep, { remnants: 6, unchecked: 0 });
+});
+
+test("above the size limit the sweep searches by field, and a collection it cannot read is unchecked, not clean", async () => {
+  const seed = world();
+  seed["account-activity"] = seed["account-activity"].filter((row) => row.tenant === "aesthetic");
+  seed["big-log"] = [{ _id: "b1", user: SUB }, { _id: "b2", deep: { inside: SUB } }];
+  seed.broken = [{ _id: "z" }];
+  const db = fakeDb(seed);
+  const collection = db.collection;
+  db.collection = (name) => {
+    const result = collection(name);
+    if (name === "broken") result.estimatedDocumentCount = async () => { throw new Error("timed out"); };
+    return result;
+  };
+  const deps = fakeDeps(db);
+  deps.sweepDeepLimit = 0;
+  await requestDeletion(deps, { user, now: T0 });
+  await runDueDeletions(deps, { now: later(GRACE_MS) });
+  const report = deps.admin.at(-1);
+  assert.ok(report.text.includes("big-log · user · 1 record (_id b1)"));
+  assert.ok(!report.text.includes("b2"), "a field the search does not name is out of its sight");
+  assert.ok(report.text.includes("Not checked:\n  broken · timed out"));
+  assert.match(report.text, /read whole up to 0 records and by field above that/);
+});
+
+test("with a Sotce Net sister the handle and email stay there, so the sweep looks only for the sub", async () => {
+  const seed = world();
+  seed["account-activity"] = seed["account-activity"].filter((row) => row.tenant === "aesthetic");
+  seed["sotce-pages"] = [{ _id: "p", user: "sotce-abc", handle: "me", email: "me@example.com" }];
+  const db = fakeDb(seed);
+  const deps = fakeDeps(db, { sotce: "abc" });
+  await requestDeletion(deps, { user, now: T0 });
+  await runDueDeletions(deps, { now: later(GRACE_MS) });
+  assert.equal(deps.admin.at(-1).subject, `Deletion ${ID} purged, nothing left`);
+});
+
+test("a purge stuck at its longest backoff tells the admins once, without naming the account", async () => {
+  const db = fakeDb(world());
+  const deps = fakeDeps(db);
+  deps.auth0.remove = async (sub) => { throw new Error(`Auth0 refused ${sub} (me@example.com)`); };
+  await requestDeletion(deps, { user, now: T0 });
+  let when = GRACE_MS;
+  for (let run = 0; run < 6; run += 1) {
+    await runDueDeletions(deps, { now: later(when) });
+    when += DAY;
+  }
+  const stuck = deps.admin.filter((m) => m.subject.includes("stuck"));
+  assert.equal(stuck.length, 1);
+  assert.equal(stuck[0].subject, `⚠️ Deletion ${ID} is stuck at identity`);
+  assert.ok(stuck[0].text.includes("Auth0 refused (account) ((account))"));
+  namesNoOne(stuck[0]);
+});
+
+// ── Gaps the coverage audit found (2026.12.09) ──
+
+test("sacks, takes, smiles, connector tokens, curations, refusals, a ban on the handle and saved painting states go with the account", async () => {
+  const seed = world();
+  seed["account-activity"] = seed["account-activity"].filter((row) => row.tenant === "aesthetic");
+  Object.assign(seed, {
+    sacks: [{ _id: "s1", user: SUB, name: "mine" }, { _id: "s2", user: OTHER }],
+    "menuband-takes": [{ _id: "t1", user: SUB }, { _id: "t2", user: OTHER }],
+    "mime-faces": [{ _id: "f1", user: SUB }, { _id: "f2", user: OTHER }],
+    "aesel-curations": [{ _id: SUB, models: ["a"] }, { _id: OTHER, models: ["b"] }],
+    "oauth-codes": [{ _id: "c1", sub: SUB, handle: "@me" }],
+    "oauth-tokens": [{ _id: "k1", sub: SUB, handle: "@me" }, { _id: "k2", sub: OTHER, handle: "@them" }],
+    "auth-refusals": [{ _id: `aesthetic:${SUB}:2026-09-27`, sub: SUB, email: "me@example.com", count: 3 }],
+    "mime-removed": [{ _id: "@me", kind: "author" }, { _id: "card1", kind: "card" }, { _id: "@them", kind: "author" }],
+    "painting-states.files": [{ _id: "state1" }, { _id: "state2" }],
+    "painting-states.chunks": [{ _id: "x1", files_id: "state1" }, { _id: "x2", files_id: "state2" }],
+  });
+  seed.paintings.push({ user: SUB, code: "w1", wip: { id: "w", snapshot: "state1" } }, { user: OTHER, code: "w2", wip: { id: "v", snapshot: "state2" } });
+  const db = fakeDb(seed);
+  const deps = fakeDeps(db);
+  await requestDeletion(deps, { user, now: T0 });
+  assert.deepEqual(await runDueDeletions(deps, { now: later(GRACE_MS) }), [{ state: "completed" }]);
+  for (const name of ["sacks", "menuband-takes", "mime-faces", "oauth-tokens"]) {
+    assert.deepEqual(db.all(name).map((row) => row._id), [`${name === "sacks" ? "s" : name === "menuband-takes" ? "t" : name === "mime-faces" ? "f" : "k"}2`], name);
+  }
+  assert.deepEqual(db.all("aesel-curations"), [{ _id: OTHER, models: ["b"] }]);
+  assert.deepEqual(db.all("oauth-codes"), []);
+  assert.deepEqual(db.all("auth-refusals"), []);
+  assert.deepEqual(db.all("mime-removed").map((row) => row._id), ["card1", "@them"]);
+  assert.deepEqual(db.all("painting-states.files"), [{ _id: "state2" }]);
+  assert.deepEqual(db.all("painting-states.chunks").map((c) => c.files_id), ["state2"]);
+  assert.equal(deps.admin.at(-1).subject, `Deletion ${ID} purged, nothing left`);
+});
+
+test("charges, Tezos payments, voice caches and moderation reports stay, without the person", async () => {
+  const seed = world();
+  seed["account-activity"] = seed["account-activity"].filter((row) => row.tenant === "aesthetic");
+  Object.assign(seed, {
+    "braincell-spends": [{ _id: "b1", user: SUB, handle: "me", braincells: 10 }],
+    "ac-tezos-checkouts": [{ _id: "q1", user: SUB, handle: "me", sender: "tz1Payer", amount: 5 }],
+    "ac-tezos-payments": [{ _id: "tezos:mainnet:op1", user: SUB }],
+    screams: [{ _id: "s1", user: SUB, by: "@me", text: "AAAA", uses: 2 }],
+    sayings: [{ _id: "y1", requester: "@me", text: "hi" }, { _id: "y2", requester: "@them", text: "yo" }],
+    "mime-reports": [
+      { _id: "r1", reporter: SUB, handle: "@me", post: { name: "@them", text: "their card" } },
+      { _id: "r2", reporter: OTHER, handle: "@them", post: { name: "@me", text: "my card", file: "https://x/f.png", when: "then" } },
+    ],
+  });
+  const db = fakeDb(seed);
+  const deps = fakeDeps(db);
+  await requestDeletion(deps, { user, now: T0 });
+  await runDueDeletions(deps, { now: later(GRACE_MS) });
+  const gone = `deleted:${ID}`;
+  assert.deepEqual(db.all("braincell-spends"), [{ _id: "b1", user: gone, braincells: 10 }]);
+  assert.deepEqual(db.all("ac-tezos-checkouts"), [{ _id: "q1", user: gone, sender: "tz1Payer", amount: 5 }]);
+  assert.deepEqual(db.all("ac-tezos-payments"), [{ _id: "tezos:mainnet:op1", user: gone }], "the payment's id still blocks a second claim");
+  assert.deepEqual(db.all("screams"), [{ _id: "s1", text: "AAAA", uses: 2 }]);
+  assert.deepEqual(db.all("sayings"), [{ _id: "y1", text: "hi" }, { _id: "y2", requester: "@them", text: "yo" }]);
+  assert.deepEqual(db.all("mime-reports"), [
+    { _id: "r1", reporter: gone, post: { name: "@them", text: "their card" } },
+    { _id: "r2", reporter: OTHER, handle: "@them", post: { when: "then" } },
+  ]);
+  assert.equal(deps.admin.at(-1).subject, `Deletion ${ID} purged, nothing left`);
+});
+
+test("Whistlegraph chat and turns, Oskie War looks, No Paint settings, choir bugs and trail go with the account", async () => {
+  const db = fakeDb({
+    ...world(),
+    "whistlegraph-chat": [{ _id: "c1", author: SUB, handle: "me", text: "hi" }, { _id: "c2", author: OTHER, handle: "them", text: "yo" }],
+    "whistlegraph-chat-app-subscribers": [{ _id: SUB }, { _id: OTHER }],
+    "whistlegraph-chat-mutes": [{ _id: SUB, until: T0 }],
+    "walkieware-turns": [{ _id: "t1", owner: SUB, request: { text: "draw a cat" } }, { _id: "t2", owner: OTHER }],
+    "walkieware-screens": [{ _id: "s1", owner: SUB, name: "TV" }],
+    "whistlegraph-stills": [{ _id: "p1", owner: SUB, png: "…" }],
+    "oskiewar-characters": [{ _id: SUB, appearance: {} }, { _id: OTHER, appearance: {} }],
+    "nopaint-preferences": [{ _id: SUB, defaultBrain: "x" }],
+    "choir-bugs": [{ _id: "b1", member: SUB, handle: "@me", text: "it broke" }, { _id: "b2", member: OTHER, signedInAs: SUB }, { _id: "b3", member: OTHER }],
+    "choir-events": [{ _id: "e1", props: { handle: "@me" } }, { _id: "e2", props: { by: "@me", handle: "@them" } }, { _id: "e3", props: { handle: "@them" } }],
+    "kidlisp-codes": [{ _id: "k1", user: SUB, code: "old" }],
+    "app-devices": [{ _id: "app:d1", user: SUB, handle: "me" }],
+    "easel-transcripts-private": [
+      { _id: "x1", owner: SUB, sessionId: "a" }, { _id: "x2", owner: SUB, sessionId: "a" }, { _id: "x3", owner: SUB, sessionId: "b" },
+    ],
+  });
+  const deps = fakeDeps(db);
+  const preview = await previewDeletion(deps, { user });
+  assert.equal(preview.counts.devices, 1);
+  assert.equal(preview.counts.transcripts, 2, "two sessions, not three records");
+  await requestDeletion(deps, { user, now: T0 });
+  await runDueDeletions(deps, { now: later(GRACE_MS) });
+  assert.deepEqual(db.all("whistlegraph-chat").map((r) => r._id), ["c2"]);
+  assert.deepEqual(db.all("whistlegraph-chat-app-subscribers"), [{ _id: OTHER }]);
+  assert.deepEqual(db.all("whistlegraph-chat-mutes"), []);
+  assert.deepEqual(db.all("walkieware-turns").map((r) => r._id), ["t2"]);
+  assert.deepEqual(db.all("walkieware-screens"), []);
+  assert.deepEqual(db.all("whistlegraph-stills"), []);
+  assert.deepEqual(db.all("oskiewar-characters").map((r) => r._id), [OTHER]);
+  assert.deepEqual(db.all("nopaint-preferences"), []);
+  assert.deepEqual(db.all("choir-bugs").map((r) => r._id), ["b3"]);
+  assert.deepEqual(db.all("choir-events").map((r) => r._id), ["e3"]);
+  assert.deepEqual(db.all("kidlisp-codes"), []);
+  assert.deepEqual(db.all("easel-transcripts-private"), []);
+  assert.equal(deps.admin.at(-1).subject, `Deletion ${ID} purged, nothing left`);
+});
+
+test("an Oskie War opponent keeps the match and the round, and the person's name leaves both", async () => {
+  const db = fakeDb({
+    ...world(),
+    "oskiewar-verified-matches": [{
+      _id: "v1", winner: 1,
+      players: [{ subject: SUB, handle: "me", seat: 0, won: 0 }, { subject: OTHER, handle: "them", seat: 1, won: 1 }],
+    }],
+    "oskiewar-replays": [
+      { _id: "r1", fighters: ["@ME", "@THEM"], winner: "@ME", roomName: "dojo" },
+      { _id: "r2", fighters: ["@THEM", ""], winner: null },
+      { _id: "r3", fighters: ["@MEOW", "@THEM"], winner: "@MEOW" },
+    ],
+  });
+  const deps = fakeDeps(db);
+  await requestDeletion(deps, { user, now: T0 });
+  await runDueDeletions(deps, { now: later(GRACE_MS) });
+  assert.deepEqual(db.all("oskiewar-verified-matches")[0].players, [
+    { subject: `deleted:${ID}`, seat: 0, won: 0 },
+    { subject: OTHER, handle: "them", seat: 1, won: 1 },
+  ]);
+  assert.deepEqual(db.all("oskiewar-replays"), [
+    { _id: "r1", fighters: ["", "@THEM"], winner: "", roomName: "dojo" },
+    { _id: "r2", fighters: ["@THEM", ""], winner: null },
+    { _id: "r3", fighters: ["@MEOW", "@THEM"], winner: "@MEOW" },
+  ]);
+  assert.equal(deps.admin.at(-1).subject, `Deletion ${ID} purged, nothing left`);
+});
+
+test("the sweep shows rows of the Sotce Net account and kept receipts as kept, not as remnants", async () => {
+  const db = fakeDb({
+    ...world(),
+    "sotce-asks": [{ _id: "q1", user: SUB, question: "why" }],
+    tickets: [{ _id: "t1", email: "me@example.com", pid: "pi_1" }],
+  });
+  const deps = fakeDeps(db);
+  await requestDeletion(deps, { user, now: T0 });
+  await runDueDeletions(deps, { now: later(GRACE_MS) });
+  const report = deps.admin.at(-1);
+  assert.equal(report.subject, `Deletion ${ID} purged, nothing left`);
+  assert.match(report.text, /Kept on purpose:\n(.*\n)*  sotce-asks · \(Sotce Net account\) · 1 record/);
+  assert.match(report.text, /  tickets · email · 1 record/);
+  assert.match(report.text, /  account-activity · \(Sotce Net account\) · 1 record/);
+  namesNoOne(report.text);
+});
+
+test("a ban on the handle stays when the handle stays with the same person's Sotce Net account", async () => {
+  const db = fakeDb({ ...world(), "mime-removed": [{ _id: "@me", kind: "author" }] });
+  const deps = fakeDeps(db, { sotce: "abc" });
+  await requestDeletion(deps, { user, now: T0 });
+  await runDueDeletions(deps, { now: later(GRACE_MS) });
+  assert.deepEqual(db.all("mime-removed"), [{ _id: "@me", kind: "author" }]);
+});
+
+test("the export adds chat, posts, maps, takes, ledgers, devices, turns and shared transcripts, without tokens", async () => {
+  const db = fakeDb({
+    ...world(),
+    "whistlegraph-chat": [{ _id: "c1", author: SUB, text: "hi" }, { _id: "c2", author: OTHER, text: "yo" }],
+    "choir-posts": [{ _id: "p1", owner: SUB, text: "a post" }],
+    "oskiewar-maps": [{ _id: "m1", owner: SUB, name: "dojo" }],
+    "menuband-takes": [{ _id: "t1", user: SUB, code: "take" }],
+    "braincell-spends": [{ _id: "b1", user: SUB, model: "m", braincells: 10, responseId: "resp_secret", costUSD: 0.1 }],
+    "ac-tezos-checkouts": [{ _id: "hash-of-secret", user: SUB, nonce: "n-secret", status: "credited", credits: 5, sender: "tz1Mine" }],
+    "app-devices": [{ _id: "app:d1", user: SUB, deviceId: "d1-secret", label: "phone", push: { token: "push-secret" } }],
+    "walkieware-turns": [{ _id: "w1", owner: SUB, request: { text: "draw" }, checkpoint: "cp-secret", claimedBy: "worker-secret" }],
+    "easel-transcripts-private": [{ _id: "x1", owner: SUB, sessionId: "s", record: { role: "user", text: "hello" }, hash: "h-secret" }],
+  });
+  const copy = await exportAccount(fakeDeps(db), { user, now: T0 });
+  assert.deepEqual(copy.records["whistlegraph-chat"].map((r) => r._id), ["c1"]);
+  assert.equal(copy.records["choir-posts"][0].text, "a post");
+  assert.equal(copy.records["oskiewar-maps"][0].name, "dojo");
+  assert.equal(copy.records["menuband-takes"][0].code, "take");
+  assert.deepEqual(copy.records["braincell-spends"], [{ model: "m", braincells: 10 }]);
+  assert.deepEqual(copy.records["ac-tezos-checkouts"], [{ status: "credited", credits: 5, sender: "tz1Mine" }]);
+  assert.deepEqual(copy.records["app-devices"], [{ label: "phone" }]);
+  assert.deepEqual(copy.records["walkieware-turns"], [{ request: { text: "draw" } }]);
+  assert.deepEqual(copy.records["easel-transcripts-private"], [{ sessionId: "s", record: { role: "user", text: "hello" } }]);
+  const serialized = JSON.stringify(copy);
+  for (const secret of ["resp_secret", "hash-of-secret", "n-secret", "d1-secret", "push-secret", "cp-secret", "worker-secret", "h-secret", OTHER]) {
+    assert.ok(!serialized.includes(secret), `${secret} should not be exported`);
+  }
 });

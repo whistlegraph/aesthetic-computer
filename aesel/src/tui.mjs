@@ -73,6 +73,7 @@ import { applyUpdate, checkForUpdate, currentVersion, fetchManifest, installed, 
 import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
 import { findEngines } from "./local-engines.mjs";
 import { publishAnonymously, publishPiece, publishedCommand } from "./publish.mjs";
+import { dialogue as forgetDialogue, forgetMe } from "./forget-me.mjs";
 import { printer, printerOutput } from "./printer.mjs";
 import { syncPictureWip, pictureWipAddress } from "./picture-wip.mjs";
 import { publishPicture, publishedPicture } from "./publish-picture.mjs";
@@ -160,6 +161,7 @@ try {
   if (typeof entry === "object") accountless = entry.backend;
 } catch (error) { process.stderr.write(error.message + "\n"); process.exit(1); }
 let foundEngines = [];
+const forgetTalk = forgetDialogue((text, kind) => { addEntry(kind, text); redraw(); });
 void localEngines.then(list => { foundEngines = list; });
 markStartup('account');
 const continuingId = flag("--continue-session") && option("--checkpoint") ? option("--session-id") : "";
@@ -3024,6 +3026,9 @@ async function submitInput(submittedText, submittedMessages = null) {
   if (!text) return redraw();
   const typed = fromEditor ? keyClock.take() : null;
   if (state.question && !text.startsWith("/")) return answerTypedQuestion(text);
+  // An answer to /delete-erase-and-forget-me's question stays out of the
+  // conversation and the transcript.
+  if (forgetTalk.answer(text)) return redraw();
   // A command line runs here, never through the model.
   const direct = inferDirect(text, cwd);
   if (direct) return runDirect(direct);
@@ -3230,8 +3235,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /mouse [on|off] · /layout · /inbox · /mode · /backend [id] · /login · /logout · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /agents · /mode · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /mouse [on|off] · /layout · /inbox · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /agents · /mode · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
@@ -3295,6 +3300,11 @@ async function submitInput(submittedText, submittedMessages = null) {
     }
     if (command === "/login") return commandLogin();
     if (command === "/logout") return commandLogout();
+    if (command === "/delete-erase-and-forget-me") {
+      void forgetMe({ session, cwd, eraseAt: "exit", ask: forgetTalk.ask, say: forgetTalk.say })
+        .then((result) => result.quit && finish(), (error) => { addEntry("error", errorText(error)); redraw(); });
+      return redraw();
+    }
     if (command === "/whoami") {
       refreshAccount();
       addEntry("notice", state.account);

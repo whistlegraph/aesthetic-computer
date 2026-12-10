@@ -9,13 +9,20 @@
 // chat servers) arrives through `deps`; see account-deletion-deps.mjs for the
 // production wiring and system/tests/account-deletion.test.mjs for fakes.
 //
-// What is kept, and why, is written next to each step and in
-// system/public/privacy-policy.html. The ledger never stores content; after
-// the purge only a hash of the account ID remains, so a restored backup can
-// be re-purged.
+// What is kept, and why, is written next to each step, in
+// account-deletion-map.mjs and in system/public/privacy-policy.html. The
+// ledger never stores content; after the purge only a hash of the account ID
+// remains, so a restored backup can be re-purged.
+//
+// The last step sweeps the whole database and the emptied storage for
+// anything that still names the account (account-deletion-sweep.mjs), and
+// the admins get an email when a deletion is asked for, when it has run, and
+// when it is stuck (account-deletion-notices.mjs).
 
 import { createHash, randomBytes } from "node:crypto";
 import { BOOK_COLLECTION } from "./braincell-book.mjs";
+import { DEEP_LIMIT, sweepDatabase, sweepStorage } from "./account-deletion-sweep.mjs";
+import { purgeReport, requestNotice, stuckNotice } from "./account-deletion-notices.mjs";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const GRACE_MS = 14 * DAY;
@@ -28,6 +35,9 @@ export const TOMBSTONES = "account-tombstones";
 export const QUARANTINE = "handle-quarantine";
 
 export const hash = (value) => createHash("sha256").update(String(value)).digest("hex");
+// Names a deletion without naming the account: the start of the tombstone's
+// hash, and of the `deleted:` stand-in on the ledgers kept for the books.
+export const deletionId = (sub) => hash(sub).slice(0, 16);
 export const bareHandle = (handle) => String(handle || "").replace(/^@/, "").toLowerCase();
 const escape = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const unique = (values) => [...new Set(values.filter(Boolean))];
@@ -79,6 +89,19 @@ export async function requestDeletion(deps, { user, now = new Date() }) {
       .catch(() => false);
     job.mailed = mailed === true;
     await ledger.updateOne({ _id: sub }, { $set: { mailed: job.mailed } });
+  }
+  // The admins hear once per request, after the person's own email, so the
+  // notice can say whether the restore link went out.
+  if (!job.noticed) {
+    const notice = requestNotice({
+      id: deletionId(sub),
+      handle: job.snapshot.handle,
+      requestedAt: job.requestedAt,
+      purgeAfter: job.purgeAfter,
+      mailed: job.mailed === true,
+    });
+    const noticed = await deps.mail.admin(notice).catch(() => false);
+    if (noticed === true) await ledger.updateOne({ _id: sub }, { $set: { noticed: true } });
   }
   return schedule(job);
 }
@@ -138,6 +161,12 @@ const EXPORT = [
   ["calendar", "user"],
   ["walkieware-threads", "owner"],
   ["whistlegraph-roblox-rooms", "_id"],
+  ["whistlegraph-chat", "author"],
+  ["choir-posts", "owner"],
+  ["oskiewar-maps", "owner"],
+  ["screams", "user"],
+  ["sacks", "user"],
+  ["menuband-takes", "user"],
 ];
 
 // Export receipts, mint artwork and delivery state without Apple account
@@ -158,6 +187,14 @@ const PRIVATE_EXPORT = [
     "_id", "type", "purchaseId", "signedDate", "refundedCredits", "receivedAt", "status", "appliedAt",
   ]],
   ["ac-credit-wallets", "_id", ["balance", "spent", "createdAt", "updatedAt"]],
+  ["ac-credit-purchases", "user", ["_id", "productId", "quantity", "credits", "environment", "createdAt", "refundedAt"]],
+  [BOOK_COLLECTION, "user", ["kind", "source", "amount", "at", "balanceAfter", "product", "model", "note"]],
+  ["braincell-spends", "user", ["at", "product", "client", "model", "braincells", "paid", "tokens"]],
+  ["ac-tezos-checkouts", "user", ["status", "createdAt", "pack", "credits", "usd", "sender", "amountMutez", "quotedAt"]],
+  // A device's name and model, not its push token or install id.
+  ["app-devices", "user", ["platform", "label", "model", "os", "version", "build", "firstAt", "lastSeenAt", "opens", "topics"]],
+  ["walkieware-turns", "owner", ["threadID", "code", "request", "model", "status", "createdAt", "finishedAt"]],
+  ["easel-transcripts-private", "owner", ["sessionId", "record", "receivedAt"]],
   ["whistlegraph-mints", "user", [
     "code", "version", "source", "sourceHash", "density", "aspect", "title",
     "description", "editions", "royalties", "createdAt", "status", "sender",
@@ -319,6 +356,16 @@ export async function purge(deps, job, now = new Date()) {
       deps.log?.(
         `🪦 Account deletion stopped at ${step.name} (attempt ${job.attempts || 1}): ${message}`,
       );
+      // Once the backoff reaches its longest wait, a person is needed.
+      if ((job.attempts || 1) === RETRY_MS.length) {
+        const notice = stuckNotice({
+          id: deletionId(job._id),
+          step: step.name,
+          attempts: job.attempts,
+          error: scrub(message, job),
+        });
+        await deps.mail.admin(notice).catch(() => false);
+      }
       return { state: "failed", step: step.name };
     }
   }
@@ -326,13 +373,38 @@ export async function purge(deps, job, now = new Date()) {
   return { state: "completed" };
 }
 
-async function finish({ deps, db, sub, snap, now }) {
+// An error message, without the account's sub, email or handle, for mail.
+function scrub(text, job) {
+  const { handle, email } = job.snapshot || {};
+  let out = String(text);
+  for (const value of [job._id, email, handle && `@${bareHandle(handle)}`]) {
+    if (value) out = out.split(value).join("(account)");
+  }
+  return out;
+}
+
+async function finish({ deps, db, sub, job, snap, now }) {
+  const sweep = job.steps?.verify?.detail;
   // A hash of the account ID is all that remains: enough to re-purge a
-  // restored backup, not enough to say whose account it was.
-  await db
-    .collection(TOMBSTONES)
-    .updateOne({ _id: hash(sub) }, { $setOnInsert: { completedAt: now } }, { upsert: true });
+  // restored backup, not enough to say whose account it was. The sweep's
+  // tally stays with it, as counts.
+  await db.collection(TOMBSTONES).updateOne(
+    { _id: hash(sub) },
+    {
+      $setOnInsert: {
+        completedAt: now,
+        ...(sweep && {
+          sweep: {
+            remnants: sweep.database.remnants.length + sweep.storage.remnants.length,
+            unchecked: sweep.database.unchecked.length + sweep.storage.unchecked.length,
+          },
+        }),
+      },
+    },
+    { upsert: true },
+  );
   if (snap.email) await deps.mail.completed({ to: snap.email }).catch(() => false);
+  if (sweep) await deps.mail.admin(purgeReport({ id: deletionId(sub), job, sweep, now })).catch(() => false);
   await deps.unlock(sub, { identityDeleted: true });
   await db.collection(LEDGER).deleteOne({ _id: sub });
 }
@@ -403,6 +475,37 @@ const DELETE = [
   ["ff1Devices", (sub) => ({ user: sub })],
   // Handle events ("hi @x", "@x is now @y") replay into public chat history.
   ["logs", (sub) => ({ users: sub })],
+  // Found by the coverage audit, 2026.12.09. File sacks and Menu Band takes
+  // (their files go with storage-user), MIME smiles, Aesel's curated model
+  // menu, the Claude connector's codes and tokens (a refresh token would
+  // otherwise live 90 days), and the sign-ins refused while the account was
+  // locked.
+  ["sacks", (sub) => ({ user: sub })],
+  ["menuband-takes", (sub) => ({ user: sub })],
+  ["mime-faces", (sub) => ({ user: sub })],
+  ["aesel-curations", (sub) => ({ _id: sub })],
+  ["oauth-codes", (sub) => ({ sub })],
+  ["oauth-tokens", (sub) => ({ sub })],
+  ["auth-refusals", (sub) => ({ sub })],
+  // A ban on the handle would land on whoever claims it after the quarantine.
+  // Unless the handle stays with the same person's Sotce Net account.
+  ["mime-removed", (sub, ctx) => ({ _id: { $in: ctx.inv.sotceSister ? [] : ctx.handles }, kind: "author" })],
+  // Whistlegraph's chat room, its push opt-ins and mutes, the AI turns with
+  // their prompts, paired screens and the stills shown in pushes.
+  ["whistlegraph-chat", (sub) => ({ author: sub })],
+  ["whistlegraph-chat-app-subscribers", (sub) => ({ _id: sub })],
+  ["whistlegraph-chat-mutes", (sub) => ({ _id: sub })],
+  ["walkieware-turns", (sub) => ({ owner: sub })],
+  ["walkieware-screens", (sub) => ({ owner: sub })],
+  ["whistlegraph-stills", (sub) => ({ owner: sub })],
+  ["oskiewar-characters", (sub) => ({ _id: sub })],
+  ["nopaint-preferences", (sub) => ({ _id: sub })],
+  ["choir-bugs", (sub) => ({ $or: [{ member: sub }, { signedInAs: sub }] })],
+  ["choir-events", (sub, ctx) => ({
+    $or: ["props.handle", "props.by", "props.from"].map((key) => ({ [key]: { $in: ctx.handles } })),
+  })],
+  // Legacy KidLisp records; nothing writes here now.
+  ["kidlisp-codes", (sub) => ({ user: sub })],
 ];
 
 const CHATS = ["chat-system", "chat-clock"];
@@ -417,6 +520,11 @@ async function survey(deps, sub, snap) {
   const moods = await db.collection("moods").find({ user: sub }).toArray();
   const news = await db.collection("news-posts").find({ user: sub }).toArray();
   const kidlisp = await db.collection("kidlisp").find({ user: sub }).toArray();
+  // A painting's saved work-in-progress state lives in GridFS, named by the
+  // painting row the purge deletes (painting-wips.mjs).
+  const states = (await db.collection("paintings").find({ user: sub }).toArray())
+    .map((p) => p.wip?.snapshot)
+    .filter(Boolean);
 
   // Minted KidLisp is on chain for good, and a $code someone else's
   // piece uses would break their work, so both lose their author
@@ -479,6 +587,7 @@ async function survey(deps, sub, snap) {
     newsCodes: unique(news.map((n) => n.code)),
     kidlispDelete: rest.filter((code) => !referenced.has(code)),
     kidlispKeep: unique([...minted.map((k) => k.code), ...referenced]),
+    paintingStates: states,
     sotceSister: sotceSister === true,
   };
 
@@ -494,8 +603,20 @@ async function survey(deps, sub, snap) {
       chat: (await count(db, "chat-system", { user: sub })) + (await count(db, "chat-clock", { user: sub })),
       kidlispDeleted: inv.kidlispDelete.length,
       kidlispKept: inv.kidlispKeep.length,
+      devices: await count(db, "app-devices", { user: { $in: [sub, `sotce-${sub}`] } }),
+      transcripts: await sessions(db, sub),
     },
   };
+}
+
+// Shared Aesel transcripts are stored a record at a time; people know them
+// as sessions.
+async function sessions(db, sub) {
+  const transcripts = db.collection("easel-transcripts-private");
+  const ids = transcripts.distinct
+    ? await transcripts.distinct("sessionId", { owner: sub })
+    : (await transcripts.find({ owner: sub }).toArray()).map((row) => row.sessionId);
+  return new Set(ids).size;
 }
 
 async function count(db, name, query) {
@@ -671,6 +792,13 @@ export const STEPS = [
       ctx.handles = handle ? [handle, `@${handle}`] : [];
       ctx.inv = inventory(ctx);
       const counts = {};
+      // Before the paintings that name them.
+      const states = ctx.inv.paintingStates || [];
+      if (states.length) {
+        await ctx.db.collection("painting-states.chunks").deleteMany({ files_id: { $in: states } });
+        const files = await ctx.db.collection("painting-states.files").deleteMany({ _id: { $in: states } });
+        if (files?.deletedCount) counts["painting-states"] = files.deletedCount;
+      }
       for (const [name, query] of DELETE) {
         const result = await ctx.db.collection(name).deleteMany(query(ctx.sub, ctx));
         if (result?.deletedCount) counts[name] = result.deletedCount;
@@ -689,7 +817,7 @@ export const STEPS = [
       const inv = inventory(ctx);
       const handle = bareHandle(ctx.snap.handle);
       const handles = handle ? [handle, `@${handle}`] : [];
-      const gone = `deleted:${hash(sub).slice(0, 16)}`;
+      const gone = `deleted:${deletionId(sub)}`;
 
       await db.collection("kidlisp").updateMany(
         { user: sub },
@@ -711,8 +839,53 @@ export const STEPS = [
         await db.collection("ac-credit-wallets").deleteOne({ _id: sub });
       }
       await db.collection("ac-credit-purchases").updateMany({ user: sub }, { $set: { user: gone } });
-      // The Braincell book is kept for the books too, under the same stand-in.
+      // The Braincell book is kept for the books too, under the same stand-in,
+      // and so are hosted-inference charges and Tezos braincell payments (a
+      // payment's _id is what stops it being claimed twice).
       await db.collection(BOOK_COLLECTION).updateMany({ user: sub }, { $set: { user: gone } });
+      for (const name of ["braincell-spends", "ac-tezos-checkouts", "ac-tezos-payments"]) {
+        await db.collection(name).updateMany({ user: sub }, { $set: { user: gone }, $unset: { handle: "" } });
+      }
+      // Shared voice caches keep the audio and its text, not who asked.
+      await db.collection("screams").updateMany({ user: sub }, { $unset: { user: "", by: "" } });
+      if (handles.length) {
+        await db.collection("sayings").updateMany({ requester: { $in: handles } }, { $unset: { requester: "" } });
+      }
+      // Moderation reports stay as a record of what was decided: the person
+      // loses their name as a reporter, and their reported cards lose the
+      // copy of what they said.
+      await db.collection("mime-reports").updateMany({ reporter: sub }, { $set: { reporter: gone }, $unset: { handle: "" } });
+      if (handles.length) {
+        await db.collection("mime-reports").updateMany(
+          { "post.name": { $in: handles } },
+          { $unset: { "post.name": "", "post.text": "", "post.file": "", "post.url": "" } },
+        );
+      }
+
+      // A confirmed Oskie War match stays in the opponent's standings, under
+      // the stand-in, which no account owns, so it drops out of the table.
+      const matches = db.collection("oskiewar-verified-matches");
+      for (const match of await matches.find({ "players.subject": sub }).toArray()) {
+        const players = match.players.map((p) => {
+          if (p.subject !== sub) return p;
+          const { handle: _, ...rest } = p;
+          return { ...rest, subject: gone };
+        });
+        await matches.updateOne({ _id: match._id }, { $set: { players } });
+      }
+      // Recorded rounds keep both fighters' moves; the person's nameplate
+      // goes blank, the way a signed-out fighter's is.
+      if (handle && !inv.sotceSister) {
+        const name = { $regex: `^@?${escape(handle)}$`, $options: "i" };
+        const plate = new RegExp(`^@?${escape(handle)}$`, "i");
+        const replays = db.collection("oskiewar-replays");
+        for (const round of await replays.find({ $or: [{ fighters: name }, { winner: name }] }).toArray()) {
+          const blank = (value) => (typeof value === "string" && plate.test(value) ? "" : value);
+          const fix = { fighters: (round.fighters || []).map(blank) };
+          if ("winner" in round) fix.winner = blank(round.winner);
+          await replays.updateOne({ _id: round._id }, { $set: fix });
+        }
+      }
 
       for (const name of ["boots", "piece-runs"]) {
         const visitor = {
@@ -849,12 +1022,45 @@ export const STEPS = [
     },
   },
   {
-    // Last: while the identity exists, a stalled job can still be finished.
+    // Last to remove anything: while the identity exists, a stalled job can
+    // still be finished.
     name: "identity",
     async run({ deps, sub }) {
       const removed = await deps.auth0.remove(sub);
       if (!removed) throw new Error("Could not delete the sign-in identity.");
       return {};
+    },
+  },
+  {
+    // Look everywhere for what the steps above missed. It records remnants
+    // by collection and field rather than failing: a remnant means the
+    // deletion map has a gap, which a retry would not close. finish() mails
+    // the result to the admins.
+    name: "verify",
+    async run(ctx) {
+      const { db, deps, sub, snap, job } = ctx;
+      const inv = inventory(ctx);
+      const handle = bareHandle(snap.handle);
+      // A Sotce Net account that shares the verified email, and maybe the
+      // handle, keeps them; looking for those would only find that account.
+      const handleStays = job.steps?.handle?.detail?.handle === "sotce";
+      const ids = { sub, handle: handleStays ? "" : handle, email: inv.sotceSister ? "" : snap.email };
+      const places = [
+        { bucket: "user", prefix: `${sub}/`, label: "the account's folder" },
+        ...(handle ? [{ bucket: "choir", prefix: `u/${handle.replace(/[^\w-]/g, "")}/`, label: "the handle's choir folder" }] : []),
+        ...inv.tapeCodes.flatMap((code) => [`tapes/${code}.mp4`, `tapes/${code}-thumb.jpg`])
+          .map((prefix) => ({ bucket: "tapes", prefix, label: "a deleted tape" })),
+        ...inv.newsCodes.map((code) => ({ bucket: "art", prefix: `og/news/${code}.png`, label: "a deleted news card" })),
+        ...inv.kidlispDelete.map((code) => ({ bucket: "art", prefix: `oven/frozen/${code}-`, label: "a deleted KidLisp render" })),
+      ];
+      // Reading every collection can outlast a lease; each one renews it.
+      const heartbeat = () =>
+        db.collection(LEDGER).updateOne(ctx.mine, { $set: { leaseUntil: new Date(Date.now() + LEASE_MS) } });
+      return {
+        deepLimit: deps.sweepDeepLimit ?? DEEP_LIMIT,
+        database: await sweepDatabase(db, ids, { skip: [LEDGER], deepLimit: deps.sweepDeepLimit, heartbeat }),
+        storage: await sweepStorage(deps.storage, places),
+      };
     },
   },
 ];

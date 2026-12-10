@@ -221,6 +221,14 @@ const mail = {
         "What we keep, and for how long, is at https://aesthetic.computer/privacy-policy.html\n",
     });
   },
+  // The admins' notices (account-deletion-notices.mjs) go to the AC inbox,
+  // the address the backend sends from: SMTP_USER, mail@aesthetic.computer on
+  // lith, where disk-watch and order notices also land.
+  admin({ subject, text }) {
+    const to = process.env.SMTP_USER;
+    if (!to) return false;
+    return email({ to, subject, text });
+  },
 };
 
 export async function productionDeps(database) {
