@@ -7,6 +7,24 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
 
 ---
 
+## gunrunmicro — MASTERING (release candidate v2, 2026-12-07)
+
+- **Lane:** `pop/gundrum/` · a 12/8 club track for a gun kit, chips, drinks and ElevenLabs robot cries · C major ·
+  124 BPM · 3:07 · Aesthetic Dot Computer. The release arrangement (`GUNDRUM_RELEASE=1`) has ten sections where the
+  11-28 print had seven, and the characters come in one at a time, each heard alone before the next. The
+  "aesthetic dot computer" stamp is texture: three times, all in the second half, far back under the groove (the
+  first candidate had it close and alone at 0:18, which @jeffrey disliked). Section table and commands:
+  `gundrum/README.md`, "The release (2026-12-07)".
+- **Master:** `gundrum/out/gunrunmicro-release-v2.flac` from `pop/bin/spatial-master.mjs` with
+  `gunrunmicro-release-spatial.json` and the new `--polish` EQ (+2 dB at 3 kHz, +3 dB shelf above 7.5 kHz) ·
+  −11.7 LUFS · −1.9 dBTP · LRA 7.2 · AAC-256 decode −1.6 dBTP · mono loss 3.8 dB.
+- **Packet:** `~/Documents/Shelf/gunrunmicro-DISTROKID/` (`bin/gunrunmicro-release.py`): MASTER.flac 24/44.1
+  (SHA-256 `0976acc3…7f5ff7a61d34d1e24a`), preview.mp3, CREDITS.txt, release.json (Electronic; AI partial: the
+  robot cries, mouth sounds and the stamp in jeffrey's cloned voice).
+- **Open:** @jeffrey's listen to v2, then a title, a cover and a subgenre.
+
+---
+
 ## butterfly cosplayer pop! — SUBMITTED (DistroKid 2026-12-07 · uuid CC93FCF5-2FE6-44E9-94B09A7433020CAE · release date 2026-12-07)
 
 - **Lane:** `pop/imab/` · the "i'm a butterfly" whistlegraph as a 124 BPM pop single · 2:00.
@@ -110,7 +128,50 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
 
 ---
 
-## gundrum and bass — WIP (2026-11-22)
+## tombomb — RENDER (spatial master 2026-11-28)
+
+- **Lane:** `pop/tombomb/` · a dance track in F minor, 2:56, in which every sound is a synthesized tom, struck or
+  rubbed, except nine bombs and a voice singing the hook · drum and bass and rock pushed toward hard techno ·
+  `node pop/tombomb/bin/tombomb.mjs`.
+- **Master:** `tombomb/out/tombomb-spatial.flac` (`pop/bin/spatial-master.mjs` with `tombomb/spatial.json`) ·
+  −10.1 LUFS · −1.9 dBTP · LRA 3.9 · mono loss 4.5 dB.
+- **Next:** @jeffrey's ear check, then a title, a cover and a packet.
+
+---
+
+## aesthetina — WIP (radio cut 2026-11-12 · draft until Prutti approves)
+
+- **Lane:** `pop/aesthetina/` · an ocarina made of a keyboard: dance / techno in which every sound is a keyswitch or
+  a vessel flute, the tunes typed on notepat's QWERTY map · Aesthetic Dot Computer.
+- **Cuts:** the radio cut (`--arr=radio`, 2:03) is the keeper; the reveal cut (3:00, 11-15); `out/aesthetina-bricker-master.mp3`
+  (2:03) and `out/aesthetina-hirad-master.mp3` (1:53), both 11-21.
+- **Gate:** Prutti's voice is in it, so it stays a draft until he approves his clone and the performance.
+
+---
+
+## not a bricker — WIP (first draft 2026-11-21)
+
+- **Lane:** `pop/not-a-bricker/` · @jeffrey's lyric ("pill for a licker / not a bricker / butter thicker /
+  quicker!"); each section says the words in half the time of the one before · 68 bars · 2:00 · 136 bpm · A minor
+  asking, A major answering · Aesthetic Dot Computer.
+- **Takes:** `out/sine-invention/` (with a soft version), the neutral beds in `out/composition-beds/` (none elected
+  yet; the draft's tune was written straight to the words), `out/screams/`.
+- **Next:** @jeffrey picks a direction.
+
+---
+
+## frothyscreama — RENDER (master chain 2026-11-20)
+
+- **Lane:** `pop/frothyscreama/` · screamo, 2:40, 180 bpm, B minor · jeffrey-pvc screaming whole lines (one
+  ElevenLabs take per line) over the physical six-string, bass and drums; the JS and C engines match sample for
+  sample · part of *pixsies*.
+- **Master:** `bin/frothy-master.mjs`; on 2026-11-20 −10.4 LUFS · −2.3 dBTP · LRA 6.8. The latest prints are
+  `out/frothyscreama-20261120-whispers.mp3` and `-bigdrums.mp3`, with the chaos bank beside them.
+- **Next:** @jeffrey picks the take, then a title, a cover and a packet.
+
+---
+
+## gundrum and bass — SUPERSEDED (released as Gundrumbasic, above; 2026-11-22)
 
 - **Lane:** `pop/gundrum/` · a five-movement Bach suite for gun samples at 172 BPM in D minor (invention, courante,
   prolation canon, passacaglia, stretto), 2:20, `node pop/gundrum/bin/gundrum-and-bass-2.mjs` →
@@ -123,7 +184,7 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
   team (drumgizmo.org), CC BY 4.0; mixed to stereo and trimmed" (rock kit and drum brushes); F.M.Audio broom strokes
   (Freesound 552052, 552049). Everything else is CC0. The sample libraries are not committed (see the lanes'
   .gitignore); `bin/fetch-*.mjs` fetch them again.
-- **Next:** a title and cover for /pop (the catalog has no "upcoming" state yet).
+- **Next:** none. `bin/gundrum-and-bass-2.mjs` shipped as Gundrumbasic (2026-11-23, above).
 
 ---
 
@@ -355,6 +416,14 @@ Status legend: **RELEASED** · **SUBMITTED** · **MASTERING** · **RENDER** · *
   The packet has every field and file `distrokid-submit.mjs` requires (checked by
   hand; the tool itself needs `playwright`, which is not installed here). Public record
   `pop/releases/notespatial/release.json`.
+- **Release master v1 (2026-12-07, not finished):** @jeffrey heard the packet master and asked for "more of a
+  room or space", "less perfect sine world in this" and "better musical transitions". `bin/release.sh` keeps the
+  packet master as side A and builds side B: `bin/release-score.mjs` rewrites four chapter doors in a copy of the
+  score; the renderer plays the ring in a black-box studio (`--room blackbox --rt60 1.1`) through six laptop
+  speakers, with the sub up (.6, low-pass 120 Hz); `bin/master.sh` takes a new `PRE=` EQ that puts back about half
+  of what the small speakers take, at the packet master's −16.7 LUFS; then an audit, `bin/seams.mjs`, and 30 s A/B
+  excerpts at three doors. The float print `out/notespatial-release-v1-f32.wav` exists; the master, audit and
+  excerpts have not been made. Finish with `bash pop/notespatial/bin/release.sh`.
 - **Next:** @jeffrey listens to the preview in headphones (Lift at 7:21, Vanish
   at 11:53) and approves or asks for a different gain/sub level → submit →
   paste the Spotify link here → CDN (`pop/notespatial.mp3`, `.jpg`) → an AC
