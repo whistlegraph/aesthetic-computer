@@ -104,21 +104,22 @@ test("Aesel comes up a hole in the caret, stands clear of what it names, and goe
   t.mock.method(performance, "now", () => now);
   const width = 320, height = 200, home = { x: 6, y: 18, w: 7, h: 9 };
   const pack = createPack(width, height);
-  pack.claim("prompt", home, "try typing 'notepat'");
+  pack.claim("prompt", home, "type here", "laklok");
   pack.claim("login", { x: 120, y: 90, w: 40, h: 14 }, "log in to your handle");
-  let text = "", sprite = null, holes = 0;
+  let text = "", colored = "", ink, sprite = null, holes = 0;
   const pen = {
     box() { return pen; },
     write(ch, { x, y }) {
       for (const r of pack.taken) assert.ok(x + 4 <= r.x || x >= r.x + r.w || y + 7 <= r.y || y >= r.y + r.h, r.id);
       text += ch;
+      if (ink === "140,230,110") colored += ch;
       return pen;
     },
   };
   const api = { screen: { width, height }, box() {}, send() {}, text: { box: () => ({ box: { width: 4 } }) },
-    ink(...color) { if (color.join() === "4,4,12") holes++; return pen; },
+    ink(...color) { ink = color.join(); if (ink === "4,4,12") holes++; return pen; },
     paste(b, x, y) { sprite = { x, y, w: b.width, h: b.height }; } };
-  const frame = () => { sprite = null; text = ""; aesel.socket(api, home); return aesel.paint(api, pack.taken, home); };
+  const frame = () => { sprite = null; text = ""; colored = ""; aesel.socket(api, home); return aesel.paint(api, pack.taken, home); };
   aesel.rest(api);
   frame();
   now = 120; frame();
@@ -130,7 +131,8 @@ test("Aesel comes up a hole in the caret, stands clear of what it names, and goe
   for (let step = 0; step < 60 && !landedAt; step++) { now += 50; if (frame() === "prompt") landedAt = now; }
   assert.ok(landedAt, "it reaches its first stop");
   for (let step = 0; step < 30; step++) { now += 50; frame(); }
-  assert.equal(text, "ttrryyttyyppiinngg''nnootteeppaatt''"); // each glyph and its shadow, out of its mouth
+  assert.equal(text, [..."Enterlaklokheretochat."].map(ch => ch + ch).join("")); // each glyph and its shadow, out of its mouth
+  assert.equal(colored, "laklok");
   now += 4000; frame(); now += 1200; frame(); // on to the next stop
   assert.ok(sprite);
   assert.ok(aesel.recall(api, home));

@@ -91,9 +91,9 @@ import { paintSky } from "../lib/sky-fx.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
-import { createPack, placeMarker } from "../lib/hud-pack.mjs";
-import * as decemberBaby from "../lib/december-baby.mjs?v=ca9dae512ea6";
-import * as aeselGuide from "../lib/aesel-guide.mjs?v=98924eb3ac31";
+import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=2535eb5c28e1";
+import * as decemberBaby from "../lib/december-baby.mjs?v=3b7e47196cfc";
+import * as aeselGuide from "../lib/aesel-guide.mjs?v=f00dd6282e47";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
@@ -6194,7 +6194,7 @@ function paint($) {
     const notepatColors = nHover
       ? [[50, 30, 55, 180], [50, 30, 55, 180], 235, [50, 30, 55, 180]]
       : [[28, 20, 34, 150], [28, 20, 34, 150], 220, [28, 20, 34, 150]];
-    curtain?.claim("notepat", nBox, ["tap out a little tune", "your keys can sing\ntry notepat"]);
+    curtain?.claim("notepat", nBox, ["tap out a little tune", "your keys can sing\ntry notepat"], "notepat");
     notepatBtn.paint($, notepatColors);
     // 11×7 piano icon (3 white keys, 2 black keys), frameless.
     const ix = nBox.x + 3;
@@ -6216,7 +6216,7 @@ function paint($) {
     if (!subscribersBtn) subscribersBtn = new $.ui.TextButtonSmall(label, position);
     else subscribersBtn.reposition(position, label);
     subscribersBtn.btn.disabled = false;
-    curtain?.claim("give", subscribersBtn.btn.box, ["help keep this thing flying", "a little fuel\nfor the computer"]);
+    curtain?.claim("give", subscribersBtn.btn.box, ["help keep this thing flying", "a little fuel\nfor the computer"], "give");
     subscribersBtn.paint($,
       [[50, 25, 45], [160, 80, 130], 255, [50, 25, 45]],
       [[90, 35, 70], [255, 145, 200], 255, [90, 35, 70]],
@@ -6288,7 +6288,7 @@ function paint($) {
       ink(...palette[0], 245).box(cx + i, y, 1, 1);
     }
     mimeMarkTop = Math.min(bottom - 20, bottom - 14 - Math.ceil(10 * rise));
-    curtain?.claim("mimes", { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w, h: bottom - mimeMarkTop + 1 }, "browse all media");
+    curtain?.claim("mimes", { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w, h: bottom - mimeMarkTop + 1 }, "browse all media", "mime");
     curtainAnimating = true;
   } else {
     mimeReveal = 0;
@@ -6306,7 +6306,7 @@ function paint($) {
         caretRect = { x: cursorPos.x, y: cursorPos.y, w: cursorPos.w, h: cursorPos.h, at: nowCurtain };
         // Both the waiting caret and its flying fairy need the next sim to repaint.
         curtainAnimating = !caretAway;
-        if (!caretAway) curtain?.claim("prompt", caretRect, ["try typing 'notepat'\nthen hit enter", "type 'laklok' here\nif you feel like a chat"]);
+        if (!caretAway) curtain?.claim("prompt", caretRect, ["try typing 'notepat'\nthen hit enter", "type 'laklok' here\nif you feel like a chat"], "laklok");
       }
       if (cursorPos && !guideFlying && !fairyAway && !caretAway) {
         const isDark = darkPaper;
@@ -6879,7 +6879,7 @@ function paint($) {
       const hit = { x: ex - 6, y: ey - 6, w: cluster + 12, h: h + 12 };
       mailBtn = mailBtn || new $.ui.Button(hit.x, hit.y, hit.w, hit.h);
       mailBtn.box = $.geo.Box.from(hit);
-      curtain?.claim("mail", { x: ex, y: ey, w: cluster, h }, ["let's peek in the inbox", "you've got a mailbox\nin here"]);
+      curtain?.claim("mail", { x: ex, y: ey, w: cluster, h }, ["let's peek in the inbox", "you've got a mailbox\nin here"], "mail");
 
       const lit = unread > 0;
       const hot = mailBtn.over && !mailBtn.down;
@@ -6941,7 +6941,7 @@ function paint($) {
         raxBtn.box = $.geo.Box.from({ x, y, w: side, h: side });
         raxBtn.publishToDom($, "rax-entry");
       }
-      curtain?.claim("rax", raxBtn.box, ["there's a world\nunder this paper", "meet me downstairs\nin rax"]);
+      curtain?.claim("rax", raxBtn.box, ["there's a world\nunder this paper", "meet me downstairs\nin rax"], "rax");
       const hot = !!raxBtn.over;
       if (hot !== !!raxHover) {
         if (hot) {
@@ -6975,7 +6975,7 @@ function paint($) {
       if (slot) {
         cBox.x = slot.x;
         cBox.y = slot.y;
-        curtain?.claim("commit", cBox, ["want to see what changed?", "peek under the hood\nat the latest edits"]);
+        curtain?.claim("commit", cBox, ["want to see what changed?", "peek under the hood\nat the latest edits"], "commits");
         if (updating) {
           releaseSlot = { x: cBox.x, y: cBox.y, w: cBox.w, h: cBox.h };
         } else {
@@ -7296,7 +7296,7 @@ function paint($) {
   // currently gives an error, I think because of paint (works fine with ink)
   if (!net.sandboxed) {
     if (login && !login.btn.disabled) {
-      curtain?.claim("login", login.btn.box, "log in to your handle");
+      curtain?.claim("login", login.btn.box, "log in to your handle", "login");
       login.paint(
         $,
         darkPaper ? scheme.dark.login : scheme.light.login,
@@ -7309,7 +7309,7 @@ function paint($) {
 
   if (!net.iframe) {
     if (signup && !signup.btn.disabled) {
-      curtain?.claim("signup", signup.btn.box, ["what should I call you?\npick a handle here", "save a spot\nfor your @handle"]);
+      curtain?.claim("signup", signup.btn.box, ["what should I call you?\npick a handle here", "save a spot\nfor your @handle"], "signup");
       signup.paint(
         $,
         darkPaper ? scheme.dark.signup : scheme.light.signup,
@@ -7399,7 +7399,7 @@ function paint($) {
 
     const profileGuide = profileAction === "profile" ? ["your @handle is an address", "this one's your corner\nof the computer"]
       : profileAction === "set-handle" ? "pick your handle" : "check your email";
-    curtain?.claim("profile", profile.btn.box, profileGuide);
+    curtain?.claim("profile", profile.btn.box, profileGuide, profileAction === "profile" ? "profile" : profileAction === "set-handle" ? "handle" : undefined);
     // 🤖 An agent linked to this handle stands after it, in the prompt's own pixels (lib/agent-mark.mjs).
     agentsLinked = linkAgents(profile && profileAction === "profile" ? $.handle?.() : null);
     if (profile && agentsLinked) {
@@ -7448,7 +7448,7 @@ function paint($) {
         const hoverFill = [30, 80, 100];
 
         // Paint the wallet button with cyan theme
-        curtain?.claim("wallet", walletBtn.btn.box, ["how much tez is aboard?", "your wallet's tucked in here"]);
+        curtain?.claim("wallet", walletBtn.btn.box, ["how much tez is aboard?", "your wallet's tucked in here"], "wallet");
         walletBtn?.paint($,
           [normalFill, [0, 150, 200], [0, 200, 255], normalFill],  // normal: textBg matches fill
           [hoverFill, [0, 200, 255], [255, 255, 255], hoverFill]   // hover: textBg matches fill

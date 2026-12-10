@@ -10,7 +10,7 @@
 
 import { placeMarker } from "./hud-pack.mjs";
 import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
-import { HOP, SPELL, HOLD, glyphWidth, spell, drawBubble, captionLayout, pointer } from "./december-baby.mjs?v=ca9dae512ea6"; // (stamped: an older cached copy lacks these exports)
+import { HOP, SPELL, HOLD, glyphWidth, spell, drawBubble, captionLayout, pointer } from "./december-baby.mjs?v=3b7e47196cfc"; // (stamped: an older cached copy lacks these exports)
 
 const RGB = PALETTE.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
 const MOUTH = { x: 23, y: 18 }; // facing right, in frame pixels
@@ -59,9 +59,23 @@ const rainbow = (h) => {
   return [Math.round(60 + 195 * r), Math.round(60 + 195 * g), Math.round(60 + 195 * b)];
 };
 
+const pieceHints = {
+  laklok: "here to chat",
+  notepat: "to play music",
+  commits: "to see recent edits",
+  mime: "to browse media",
+  give: "to support AC",
+  mail: "to open your inbox",
+  rax: "to go downstairs",
+  wallet: "to see your balance",
+  handle: "to choose your handle",
+  profile: "to see your profile",
+  login: "to sign in",
+  signup: "to get a handle",
+};
+
 // 🪄 The tour, as the drone keeps it.
 const state = { out: null, at: null, target: null, mood: "point", stop: 0, since: 0, saying: "", left: false };
-const visits = new Map();
 let pose = null; // the body's box on screen, and which way it faces
 let back = null; // the run home: { from, since }
 let hole = null; // { opensAt, closesAt }
@@ -125,7 +139,7 @@ export function paint($, regions, home) {
   const { screen } = $;
   const now = performance.now();
   if (back) { recall($, home); return null; }
-  const targets = regions.filter((r) => r.guide && r.w > 0 && r.h > 0);
+  const targets = regions.filter((r) => r.piece && r.w > 0 && r.h > 0);
   if (!targets.length || !home) { rest($); return null; }
   const u = unit(screen);
   const size = { w: BODY.w * u, h: BODY.h * u };
@@ -150,13 +164,11 @@ export function paint($, regions, home) {
   if (!state.at) { state.at = { x: pose.x, y: pose.y }; hole.closesAt = now + 160; }
 
   // Next stop.
-  if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.id === state.target.id)) {
+  if (!state.target || now - state.since > HOP + SPELL + HOLD || !targets.some((t) => t.id === state.target.id && t.piece === state.target.piece)) {
     const last = targets.findIndex((t) => t.id === state.target?.id);
     const next = targets[(last + 1) % targets.length];
-    const lines = Array.isArray(next.guide) ? next.guide : [next.guide];
-    const visit = visits.get(next.id) || 0;
-    state.saying = lines[visit % lines.length];
-    visits.set(next.id, visit + 1);
+    const hint = pieceHints[next.piece];
+    state.saying = `Enter ${next.piece}${hint ? " " + hint : ""}.`;
     state.stop += 1;
     state.from = state.at;
     state.target = next;
@@ -195,7 +207,7 @@ export function paint($, regions, home) {
     pointer($, x, y, size.w, size.h, target, now);
     const held = now - state.since - HOP;
     const width = (ch) => glyphWidth($.text, ch);
-    const layout = captionLayout(screen, state.saying, width, landing, regions, held);
+    const layout = captionLayout(screen, state.saying, width, landing, regions, held, target.piece);
     if (layout) {
       const { page, bx, by, pageTime, elapsed } = layout;
       drawBubble($, layout.spot, landing);

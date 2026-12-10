@@ -14,10 +14,11 @@ export function createPack(width, height, { safeX = 4, safeY = 4, gap = 2, reach
   const hits = (r) => taken.find((t) => r.x < t.x + t.w + gap && t.x < r.x + r.w + gap && r.y < t.y + t.h + gap && t.y < r.y + r.h + gap);
   const pack = {
     taken,
-    claim(id, rect, guide) {
+    claim(id, rect, guide, piece) {
       if (rect) {
         const region = { id, x: rect.x, y: rect.y, w: rect.w, h: rect.h };
         if (guide) region.guide = guide;
+        if (piece) region.piece = piece;
         taken.push(region);
       }
       return rect;

@@ -53,8 +53,8 @@ let cursor, entryVisible = false, near = false, gameAim = null, returnFrom = nul
 let fold, underside, caretHome, liftedInk;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-let foldLoop = 0, foldStep = -1, foldTravel = 0, foldSide = 32, foldLift = 24, maskSide = 0;
-let cornerMark, activePlayers = 0, presenceTimer;
+let foldLoop = 0, foldStep = -1, foldTravel = 0, foldSide = 32, maskSide = 0;
+let activePlayers = 0, presenceTimer;
 async function refreshPresence() {
   if (document.hidden || fold?.style.display !== "block") return;
   try {
@@ -75,18 +75,19 @@ function drawFold() {
 }
 
 // The corner is painted on the page's own pixels (lib/rax-corner.mjs): the
-// flap, the rax mark printed on it and fraying off its edges, and the glint.
+// flap and the glint. (The flap carried the word RAX, fraying off its edges,
+// until 2026-12-10, @jeffrey: "can we remove the 'RAX' word from bottom right".)
 function animateFold(now) {
   foldLoop = 0;
   const motion = !reducedMotion.matches, side = foldSide;
   const breath = motion ? (1 - Math.cos(now / 590)) / 2 : 0;
-  const lift = foldLift = cornerLift(side, { breath, near, travel: foldTravel });
+  const lift = cornerLift(side, { breath, near, travel: foldTravel });
   const key = cornerKey(side, lift, now, motion);
   if (key !== foldStep) {
     foldStep = key;
     if (fold.width !== side) fold.width = fold.height = side;
     const ctx = fold.getContext("2d");
-    ctx.putImageData(new ImageData(paintCorner(side, lift, { mark: cornerMark, now, motion }), side, side), 0, 0);
+    ctx.putImageData(new ImageData(paintCorner(side, lift, { now, motion }), side, side), 0, 0);
     if (activePlayers > 0) {
       ctx.save();
       ctx.font = "bold 7px monospace";
@@ -104,10 +105,9 @@ function animateFold(now) {
 
 // 📄 The paper's back, printed once at lift-off on the front's pixels: the
 // flap's own grey with the front's print showing faintly through it (the turn
-// mirrors it, as a back would), its edges lit as the flap's are, and the
-// corner's print where the flap had it, so the turn starts from the flap at
-// rest. (It was the front itself under a cream wash: a flat grey slab, its
-// far edge a seam as it crossed, 2026-12-09.)
+// mirrors it, as a back would), its edges lit as the flap's are. (It was the
+// front itself under a cream wash: a flat grey slab, its far edge a seam as it
+// crossed, 2026-12-09.)
 function printUnderside() {
   const sheet = stage(), g = grid();
   if (!sheet || !g) return;
@@ -131,18 +131,6 @@ function printUnderside() {
   ctx.globalAlpha = 1;
   ctx.fillStyle = BACK.edge;
   ctx.fillRect(0, 0, W, 1); ctx.fillRect(0, 0, 1, H); ctx.fillRect(0, H - 1, W, 1); ctx.fillRect(W - 1, 0, 1, H);
-  // The fold's pixel (x, y) lies on the back's (W - 1 - y, H - 1 - x): the turn reflects across the crease.
-  const side = foldSide;
-  if (!cornerMark || side > W || side > H) return;
-  const ink = paintCorner(side, foldLift, { mark: cornerMark, motion: false, paper: false });
-  const back = ctx.getImageData(W - side, H - side, side, side), d = back.data;
-  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
-    const i = (y * side + x) * 4, a = ink[i + 3] / 255;
-    if (!a) continue;
-    const j = ((side - 1 - x) * side + (side - 1 - y)) * 4;
-    for (let k = 0; k < 3; k++) d[j + k] = d[j + k] * (1 - a) + ink[i + k] * a;
-  }
-  ctx.putImageData(back, W - side, H - side);
 }
 const BACK = { paper: "#bab8b5", edge: "#fff9e9", showThrough: .14 };
 
@@ -326,11 +314,6 @@ function ensure() {
   cursor.setAttribute("aria-hidden", "true");
   Object.assign(cursor.style, { position: "fixed", left: "0", top: "0", zIndex: "1001", pointerEvents: "none", imageRendering: "pixelated" });
   fold = drawFold();
-  import("/rax/rax-mark.mjs").then(({ raxMark }) => {
-    cornerMark = raxMark({ word: "RAX" });
-    foldStep = -1;
-    placeCursor();
-  }).catch(() => {});
   underside = document.createElement("canvas");
   underside.id = "rax-sheet-underside";
   underside.setAttribute("aria-hidden", "true");
