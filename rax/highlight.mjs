@@ -241,7 +241,7 @@ export function clipSpans(spans, columns) {
 
 // Draw centred at cx (screen-right), top row at y. rect must be the
 // overlay-flipped rect so faces and glyphs share one x axis.
-export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, shadow = 0x181818, step = 0.000001, tiny = false } = {}) {
+export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, shadow = 0x181818, step = 0.000001, tiny = false, centerCaps = false } = {}) {
   // tiny: MatrixChunky8 (proportional) instead of font_1.
   if (tiny && small) {
     let left = cx - smallSpanWidth(spans, unit) / 2;
@@ -305,6 +305,8 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
     }
     return;
   }
+  const inlineText = centerCaps ? spans.map((span) => span.text || '').join('').trim().toLowerCase() : '';
+  const lineInk = inlineText ? textInkBox(inlineText) : null;
   let left = cx - spanWidth(spans, unit) / 2;
   for (const s of spans) {
     if (s.art) { left += (s.art.rows[0].length + 2) * unit; continue; } // (drawn only in the small rows)
@@ -370,12 +372,14 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
     if (s.cap) {
       // An outline a unit thick on a dark ground; the name in the middle.
       // (font_1's row r of a name drawn at y - unit lies from y - r to y - r + 1, in units.)
-      const ink = textInkBox(s.cap), bw = capWidth(s.cap) * unit, bh = (ink.bottom - ink.top + 5) * unit, top = y - (ink.bottom + 2) * unit;
+      const ink = textInkBox(s.cap), bw = capWidth(s.cap) * unit, bh = (ink.bottom - ink.top + 5) * unit;
+      const capY = lineInk ? y + Math.round((ink.top + ink.bottom - lineInk.top - lineInk.bottom) / 2) * unit : y - unit;
+      const bottom = capY - (ink.bottom + 1) * unit;
       const line = s.lit ? THEME.verb : THEME.dim;
-      if (shadow !== null) rect(left + unit, top - unit, z + 3 * step, bw, bh, shadow);
-      rect(left, top, z + 2 * step, bw, bh, line);
-      rect(left + unit, top + unit, z + step, bw - 2 * unit, bh - 2 * unit, 0x15171e);
-      text(s.cap, left + (2 - ink.left) * unit + ((s.cap.length * 6 - 1) * unit) / 2, y - unit, z, unit, s.lit ? THEME.verb : THEME.text, true);
+      if (shadow !== null) rect(left + unit, bottom - unit, z + 3 * step, bw, bh, shadow);
+      rect(left, bottom, z + 2 * step, bw, bh, line);
+      rect(left + unit, bottom + unit, z + step, bw - 2 * unit, bh - 2 * unit, 0x15171e);
+      text(s.cap, left + (2 - ink.left) * unit + ((s.cap.length * 6 - 1) * unit) / 2, capY, z, unit, s.lit ? THEME.verb : THEME.text, true);
       left += bw + unit;
       continue;
     }
