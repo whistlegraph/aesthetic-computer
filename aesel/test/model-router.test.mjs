@@ -42,6 +42,7 @@ test("every task file routes, and the routing set lands where it is named", () =
   for (const domain of readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory())) {
     for (const file of readdirSync(join(root, domain.name)).filter((f) => f.endsWith(".json"))) {
       const task = JSON.parse(readFileSync(join(root, domain.name, file), "utf8"));
+      if (!Array.isArray(task.requests)) continue; // ops tasks (at-health) run a probe, not an ask
       const route = routeAsk({ text: task.requests.at(-1), source: task.requests.length > 1 ? piece : "" });
       assert.ok(HOSTED_MODELS[route.model], `${task.id} routes to a hosted model`);
       if (task.expectTier) assert.equal(route.tier, task.expectTier, `${task.id}: ${route.reasons.join(", ")}`);

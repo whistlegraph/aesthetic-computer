@@ -28,6 +28,7 @@ import {readProviderPreferences,saveProviderPreferences,chooseProviderPreference
 import {setCuration,curatedChoice} from './curation.mjs';
 import {rollToward} from './braincell-meter.mjs';
 import {previewCommand, defaultOpener, installHint, refreshOpened} from './open-preview.mjs';
+import { findApp, preferApp } from './ac-link.mjs';
 import {captureFrame} from "./preview-frame.mjs";
 import {repairEvidence} from './piece-repair.mjs';
 import {inputPixels} from './input-pixels.mjs';
@@ -187,6 +188,8 @@ slabSession.identity(session.handle);
 const sounds = terminalSound();
 const aeselVersion = currentVersion();
 const toolMetrics = !profile.private && existsSync(path.join(configDir(), "tool-metrics.enabled"));
+// Learn once whether an AC app answers aesthetic://; piece links go there when it does.
+void findApp();
 if (!process.env.AESEL_DESKTOP) void session.token().then(token => reportDevice("open", { token, version: aeselVersion }), () => {});
 process.once("exit", () => slabSession.close());
 let sharingAcknowledgment;
@@ -626,9 +629,9 @@ function styleInstructions() {
   const present = STYLE_GUIDES.filter(([file]) => existsSync(path.join(cwd, file)));
   const source = present.length
     ? present.map(([file, subject]) => [file, subject])
-    : BUNDLED_CONTEXT.map(([file, subject]) => [path.join(aeselRoot, file), subject]).filter(
-        ([file]) => existsSync(file),
-      );
+    // The KidLisp guide is the longest of them and only a KidLisp piece reads it.
+    : BUNDLED_CONTEXT.filter(([file]) => live.runtime.id === "lisp" || !file.endsWith("kidlisp.md"))
+        .map(([file, subject]) => [path.join(aeselRoot, file), subject]).filter(([file]) => existsSync(file));
   if (source.length === 0) return [];
   // Inlined rather than named. Every session so far opened by reading these
   // three files — three tool calls and ten seconds before the first thought
@@ -658,6 +661,15 @@ function styleInstructions() {
   return lines;
 }
 
+// The `ac` command by its full path. A login shell on macOS finds the
+// system's /usr/sbin/ac (login accounting) first, so a model that was only
+// told `ac` spent two rounds finding out which one it had.
+function acCommand() {
+  if (process.platform === "win32") return "`ac` on your PATH";
+  const linked = path.join(homedir(), ".local/bin/ac");
+  return existsSync(linked) ? linked : path.join(aeselRoot, "bin/aesel");
+}
+
 // What the model is told about a pro session: where it is, and how to read a
 // line that arrived from another session. Nothing about pieces — this is the
 // user's own work, and their own CLAUDE.md and settings are already in scope.
@@ -668,7 +680,7 @@ function proInstructions() {
     // What Aesel is for. Without this a model asked for "a jumping game" built
     // an HTML page, served it and read screenshots — nothing anyone could open
     // on Aesthetic Computer.
-    harnessText("pro-piece-workflow", { context: path.join(aeselRoot, "context") }),
+    harnessText("pro-piece-workflow", { context: path.join(aeselRoot, "context"), ac: acCommand() }),
     // Pro used to get none of the piece defaults the live-piece prompt carries,
     // so a droplet came back mute to the beat and off the shared clock.
     harnessText("pro-motion-default"),
@@ -874,6 +886,9 @@ function openEngine({ resume = "" } = {}) {
     // two things a CLI would have found for itself: which file is the piece,
     // and a token to pay for the turn. The other bridges ignore both.
     piece: live,
+    // developerInstructions() above inlines the guides, so the hosted loop
+    // must not prepend its own bundled copy of the same four files.
+    guides: false,
     // Something runs the piece only in a networked piece session: pro and
     // private sessions start no live watcher, so there is no preview to check.
     preview: () => networked && state.medium === "piece",
@@ -3658,7 +3673,7 @@ async function submitInput(submittedText, submittedMessages = null) {
         // Detached and fully redirected: a browser launcher that inherits this
         // terminal can print into the frame, and anything printed into the
         // frame scrolls it.
-        const child = spawn(...previewCommand(url), { stdio: "ignore", detached: true });
+        const child = spawn(...previewCommand(preferApp(url)), { stdio: "ignore", detached: true });
         child.on("error", (error) => {
           addEntry("error", `Could not open a browser: ${errorText(error)}`);
           redraw();
@@ -3857,7 +3872,7 @@ function replaceInput(value) {
 // Open a URL, file, or folder with its system default application.
 function openOutside(target, what) {
   const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
-  const child = spawn(opener, [target], { stdio: "ignore", detached: true });
+  const child = spawn(opener, [preferApp(target)], { stdio: "ignore", detached: true });
   child.on("error", error => { addEntry("error", `Could not open ${what}: ${errorText(error)}`); redraw(); });
   child.unref();
 }

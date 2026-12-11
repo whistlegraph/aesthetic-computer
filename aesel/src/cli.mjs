@@ -71,13 +71,30 @@ try {
   } else if (command === "check") {
     // Run a piece for real (headless Chrome) and print its errors: a local
     // file before publishing, or a published @handle/slug or URL after.
-    const target = rest[0];
-    if (!target) fail("usage: ac check <piece.mjs | @handle/slug | url>");
+    const target = rest.find((argument) => !argument.startsWith("-"));
+    const usage = "usage: ac check <piece.mjs | @handle/slug | url>\n  Plays the piece for four seconds, taps the middle and presses space,\n  prints every error it threw and saves two PNG frames after the tap: wide, and tall like a phone.\n  There are no options.";
+    if (rest.some((argument) => argument === "--help" || argument === "-h")) { out(usage); process.exit(0); }
+    if (!target) fail(usage);
     const { checkPiece } = await import("./check-piece.mjs");
-    const { target: name, problems } = await checkPiece(target);
-    if (!problems.length) { out(`✓ ${name} ran without errors`); process.exit(0); }
+    const { target: name, problems, frame, tall } = await checkPiece(target, { frame: true });
+    // The frame, where a model or a person can look at it. One pond piece spent
+    // a dozen rounds writing its own screenshot script to see this picture.
+    const shots = [];
+    if (frame) {
+      const { writeFileSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { basename, join } = await import("node:path");
+      const stem = join(tmpdir(), `ac-check-${basename(name).replace(/[^\w.-]+/g, "-").replace(/\.(mjs|lisp)$/, "")}`);
+      for (const [label, data] of [["wide", frame], ["tall", tall]]) {
+        if (!data) continue;
+        try { writeFileSync(`${stem}-${label}.png`, Buffer.from(data, "base64")); shots.push(`${label} ${stem}-${label}.png`); } catch {}
+      }
+    }
+    const seen = shots.length ? `\n  frames after a tap: ${shots.join(" · ")}` : "";
+    if (!problems.length) { out(`✓ ${name} ran without errors${seen}`); process.exit(0); }
     out(`✕ ${name}: ${problems.length} problem${problems.length === 1 ? "" : "s"}`);
     for (const p of problems) out(`  ${p}`);
+    if (seen) out(seen.slice(1));
     process.exit(1);
   } else if (command === "profile") {
     // What your profile shows, read from the same public endpoints the

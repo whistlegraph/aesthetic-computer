@@ -17,6 +17,7 @@ import { handleCharacterColors, characterColors } from "./handle-colors.mjs";
 import { aboutMap } from "./about.mjs";
 import { formatJoules } from "./energy.mjs";
 import {readableRGB, terminalRGB} from './contrast.mjs';
+import { preferApp } from './ac-link.mjs';
 import * as utilitext from "./utilitext.mjs";
 
 // The terminal draws pro's layout for every session; the desktop app
@@ -462,7 +463,7 @@ function outputRows(source,width,useColor,tone,code=false,prose=false,ink=null){
     return syntaxLine(text,spans,start,cursor,(role,value,span)=>{
       if(useColor&&!ink&&span?.handle)return handleInk(span.handle,value);
       const painted=ink?ink(role==='text'?tone:role,value):paint(useColor,role==='text'?tone:role,value);
-      return useColor&&span?.url?`\x1b]8;;${span.url}\x07\x1b[4m${painted}\x1b[24m\x1b]8;;\x07`:painted;
+      return useColor&&span?.url?`\x1b]8;;${preferApp(span.url)}\x07\x1b[4m${painted}\x1b[24m\x1b]8;;\x07`:painted;
     });
   });
 }

@@ -55,7 +55,7 @@ export async function checkPiece(target, { seconds = 4, cwd = process.cwd(), fra
   });
   // A failing paint() or sim() fails every frame; say it once, with a count.
   const seen = new Map(), details = new Map();
-  let shot = "";
+  let shot = "", tall = "";
   const note = (kind, text) => {
     const line = `${kind}: ${String(text).trim().split("\n").slice(0, 2).join(" · ").slice(0, 400)}`;
     seen.set(line, (seen.get(line) || 0) + 1);
@@ -107,6 +107,13 @@ export async function checkPiece(target, { seconds = 4, cwd = process.cwd(), fra
     await page.keyboard.press("Space").catch(() => {});
     await new Promise((r) => setTimeout(r, Math.max(1000, seconds * 1000 - 1200)));
     if (frame) shot = await page.screenshot({ encoding: "base64" }).catch((error) => { note("error", `frame capture failed: ${error.message}`); return ""; });
+    // The same moment on a phone held upright: a piece that only fits a wide
+    // screen shows here, and a reader no longer simulates one to find out.
+    if (frame && shot) {
+      await page.setViewport({ width: 270, height: 480, deviceScaleFactor: 1 }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 900));
+      tall = await page.screenshot({ encoding: "base64" }).catch(() => "");
+    }
   } finally {
     // Nothing is kept from this profile, so there is nothing for a graceful
     // close to save; it only made every check wait on Chrome's teardown.
@@ -118,5 +125,5 @@ export async function checkPiece(target, { seconds = 4, cwd = process.cwd(), fra
   // readable one did not; drop it when a readable one exists.
   const lines = [...seen].filter(([line]) => !/JSHandle@/.test(line) || ![...seen.keys()].some((other) => other !== line && !/JSHandle@/.test(other)));
   const problems = lines.map(([line, count]) => count > 1 ? `${line}  (×${count})` : line);
-  return { target: file ? basename(file) : address, problems, ...(frame ? { frame: shot || null } : {}) };
+  return { target: file ? basename(file) : address, problems, ...(frame ? { frame: shot || null, tall: tall || null } : {}) };
 }

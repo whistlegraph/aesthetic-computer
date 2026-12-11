@@ -90,6 +90,29 @@ export function elideOldResults(messages) {
   }) });
 }
 
+// Claude caches only what a request marks. Mark the end of the conversation
+// as it is kept, and the end of the user turn before it, so the next round
+// reads all of it back at a tenth of the price. The notes a round adds after
+// these marks (runtime feedback, a triage cue, the work's current source) are
+// dropped or replaced on the next request, and a mark on them would be written
+// and never read. The relay does the same for a client that sends no marks;
+// a person's own OpenRouter key has no relay, so the marks are placed here.
+// Other models cache a repeated prefix on their own and take no marks.
+const MARKABLE = new Set(["text", "tool_result", "tool_use", "image", "document"]);
+export function markConversation(model, messages, {automatic = false} = {}) {
+  if (automatic || !String(model).startsWith("anthropic/") || messages.length < 2) return messages;
+  const out = [...messages];
+  const ends = [out.length - 1];
+  for (let i = out.length - 2; i >= 0; i--) if (out[i]?.role === "user") { ends.push(i); break; }
+  for (const i of ends) {
+    const content = typeof out[i].content === "string" ? [{type: "text", text: out[i].content}] : out[i].content;
+    const last = Array.isArray(content) ? content.at(-1) : null;
+    if (!last || !MARKABLE.has(last.type) || (last.type === "text" && !String(last.text || "").trim())) continue;
+    out[i] = {...out[i], content: [...content.slice(0, -1), {...last, cache_control: {type: "ephemeral"}}]};
+  }
+  return out;
+}
+
 const WRITE_PIECE = {
   name: "write_piece",
   description:
@@ -139,6 +162,9 @@ export class AcServer extends EventEmitter {
     // More tools from outside (the person's MCP servers): { tools(), has(name),
     // call(name, input, {signal}), describe(name), close() }.
     extensions = null,
+    // False when the caller's instructions already carry the guides: the
+    // terminal inlines them, and sending both copies doubled every request.
+    guides = true,
     // Whether anything is running the piece: a boolean, or a function asked
     // each round. Without one there is nothing for ac_preview or ac_frame to
     // see, and a write lands only on disk.
@@ -165,6 +191,7 @@ export class AcServer extends EventEmitter {
     this.rounds = rounds;
     this.toolMetrics = toolMetrics;
     this.extensions = extensions;
+    this.guides = guides;
     this.preview = preview;
     this.frameCapture = frameCapture;
     this.layeredEdits = layeredEdits;
@@ -224,7 +251,7 @@ export class AcServer extends EventEmitter {
   get #system() {
     if (this.workspace) return this.#workspaceSystem;
     const blocks = [];
-    const context = this.artifactContext ? '' : bundledContext();
+    const context = this.artifactContext || !this.guides ? '' : bundledContext();
     if (context) {
       blocks.push({
         type: "text",
@@ -246,16 +273,31 @@ export class AcServer extends EventEmitter {
     // The GUI's direct AC session supplies no developer instructions. Give it
     // the same prose contract as the TUI and native Codex/Claude bridges.
     if (!this.developerInstructions.includes(PIECE_REPLY)) blocks.push({type:'text',text:PIECE_REPLY});
-    if (this.artifactContext) blocks.push({type:'text',text:this.artifactContext});
-    if (!this.artifactContext && this.piece?.file && existsSync(this.piece.file)) {
-      const source = readFileSync(this.piece.file, "utf8");
-      blocks.push({ type: "text", text: harnessText("current-piece", { file: this.piece.file, revision: this.layeredEdits ? "; revision " + this.revisionForSource(source) : "", source }) });
-    }
     if(this.layeredEdits)blocks.push({type:'text',text:harnessText('layered-edits')});
     if(this.javascriptPiece)blocks.push({type:"text",text:API_WORKFLOW_HOSTED});
     if (this.previewing) blocks.push({type:"text",text:harnessText("runtime-log-trust")});
-    blocks.push({type:"text",text:[harnessText("interface-model", {model: this.model}), ...(this.previewing ? [harnessText("first-save")] : []), harnessText("no-preamble")].join(" ")});
+    // The second mark: everything above holds still for the whole session.
+    blocks.push({type:"text",text:[harnessText("interface-model", {model: this.model}), ...(this.previewing ? [harnessText("first-save")] : []), harnessText("no-preamble")].join(" "),cache_control:{type:"ephemeral"}});
     return blocks;
+  }
+
+  // What changes while a session runs: the piece's source after every save,
+  // the selected artifact after every version. It used to sit in the system
+  // prompt, ahead of the conversation, so each save moved the start of
+  // everything after it and the provider's cache read nothing of the
+  // conversation on the next round: a thirteen-round whistlegraph turn wrote
+  // 93,000 tokens to the cache where 32,000 would have done. It rides at the
+  // end of the request instead, after the last cache mark, and is sent fresh
+  // each round while the conversation before it is read from the cache.
+  get #moving() {
+    if (this.surfaceOnly) return [];
+    if (this.workspace) return this.workspaceArtifact ? [this.workspaceArtifact] : [];
+    if (this.artifactContext) return [this.artifactContext];
+    if (this.piece?.file && existsSync(this.piece.file)) {
+      const source = readFileSync(this.piece.file, "utf8");
+      return [harnessText("current-piece", { file: this.piece.file, revision: this.layeredEdits ? "; revision " + this.revisionForSource(source) : "", source })];
+    }
+    return [];
   }
 
   // A repository session: no piece guides, just the harness's instructions and
@@ -268,9 +310,7 @@ export class AcServer extends EventEmitter {
       toolboxInstructions(),
       contextMap(new URL("../context", import.meta.url).pathname),
       harnessText("interface-model", {model: this.model}),
-    ].filter(Boolean).join("\n\n"),cache_control:{type:"ephemeral"}},
-      // After the cached prefix: the artifact's source changes with every version.
-      ...(this.workspaceArtifact ? [{type:"text",text:this.workspaceArtifact}] : [])];
+    ].filter(Boolean).join("\n\n"),cache_control:{type:"ephemeral"}}];
   }
 
   get previewing() {
@@ -295,7 +335,7 @@ export class AcServer extends EventEmitter {
     const tools=[WRITE_PIECE,...(this.layeredEdits?[EDIT_PIECE]:[])];
     if(this.previewing)tools.push({name:PREVIEW_TOOL.name,description:PREVIEW_TOOL.description,input_schema:PREVIEW_TOOL.inputSchema});
     if(this.javascriptPiece){const api=TOOLS.find(t=>t.name==='ac_api');tools.push({name:api.name,description:api.description,input_schema:api.inputSchema});}
-    return {instructions:this.#system.map(b=>b.text).join('\n\n'),tools:tools.map(t=>({name:t.name,description:t.description,inputSchema:t.input_schema}))};
+    return {instructions:[...this.#system.map(b=>b.text),...this.#moving].join('\n\n'),tools:tools.map(t=>({name:t.name,description:t.description,inputSchema:t.input_schema}))};
   }
   runRelayTool(block) {
     if(!this.relayContext().tools.some(t=>t.name===block.name))throw Error('Unknown phone tool');
@@ -489,9 +529,9 @@ export class AcServer extends EventEmitter {
     this.#noteCheck(feedback);
     const prefix = this.workspaceHandoff;
     if (prefix.length && !this.surfaceOnly) tools.push(READ_EVIDENCE);
-    const messages = this.workspace
+    const messages = markConversation(this.model, this.workspace
       ? [...prefix, ...elideOldResults(this.messages.slice(prefix.length))]
-      : [...this.messages];
+      : [...this.messages], {automatic: this.automatic});
     if (this.pendingTriage) {
       const advice = this.pendingTriage;
       this.pendingTriage = null;
@@ -508,6 +548,13 @@ export class AcServer extends EventEmitter {
       const last=messages.at(-1);
       if(last?.role==='user')messages[messages.length-1]={...last,content:[...(Array.isArray(last.content)?last.content:[{type:'text',text:last.content}]),diagnostic]};
       else messages.push({role:'user',content:[diagnostic]});
+    }
+    const moving = this.#moving;
+    if (moving.length) {
+      const state = {type:'text',text:[harnessText('current-state'),...moving].join('\n\n')};
+      const last = messages.at(-1);
+      if (last?.role === 'user') messages[messages.length-1] = {...last,content:[...(Array.isArray(last.content)?last.content:[{type:'text',text:last.content}]),state]};
+      else messages.push({role:'user',content:[state]});
     }
     if (this.workspace && !this.surfaceOnly) await warmToolbox();
     const body = JSON.stringify({

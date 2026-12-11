@@ -283,12 +283,18 @@ test("hosted engine reads the current piece on every round, including after roll
   await writeFile(file, "// source from another engine\n");
   await engine.connect();
   await engine.startTurn("continue");
-  assert.ok(sent.system.some((block) => block.text.includes("source from another engine")));
+  // The source rides at the end of the request, after the conversation, so a
+  // save never moves the start of what the provider has cached.
+  const state = () => sent.messages.at(-1).content.at(-1).text;
+  assert.match(state(), /^\[Aesel: the work as it stands now[\s\S]*source from another engine/);
+  assert.ok(!JSON.stringify(sent.system).includes("source from another engine"));
   assert.ok(sent.system.some((block) => block.text.includes("keep the dots purple")));
+  const system = JSON.stringify(sent.system);
   await writeFile(file, "// restored old source\n");
   await engine.startTurn("continue from rollback");
-  assert.ok(sent.system.some((block) => block.text.includes("restored old source")));
-  assert.ok(!sent.system.some((block) => block.text.includes("source from another engine")));
+  assert.match(state(), /restored old source/);
+  assert.ok(!JSON.stringify(sent).includes("source from another engine"));
+  assert.equal(JSON.stringify(sent.system), system, "a changed piece leaves the cached prefix alone");
 });
 
 test("interrupting a checkpoint during validation cannot write or start another round", async (t) => {
@@ -504,9 +510,12 @@ test("pro offers a selected medium's artifact tools, so an edit becomes a new ve
   await engine.startTurn("start further left");
   const offered = requests[0].tools.map((tool) => tool.name);
   for (const name of ["artifact_write_source", "artifact_build", "bash"]) assert(offered.includes(name), name);
-  assert.match(JSON.stringify(requests[0].system), /Current nes: Cart, v1[\s\S]*main\.asm:/);
+  const state = (request) => request.messages.at(-1).content.at(-1).text;
+  assert.match(state(requests[0]), /Current nes: Cart, v1[\s\S]*main\.asm:/);
   assert.equal((await artifacts.selected()).version, 2);
-  assert.match(JSON.stringify(requests[1].system), /Current nes: Cart, v2/);
+  assert.match(state(requests[1]), /Current nes: Cart, v2/);
+  assert.deepEqual(requests[1].system, requests[0].system, "a new version leaves the cached prefix alone");
+  assert.ok(!JSON.stringify(requests[1].messages.slice(0, -1)).includes("Current nes"), "only the last message carries the work");
   // From a blank workspace, creation is available before any editing tools.
   await artifacts.select("piece");
   await engine.startTurn("hello");
@@ -563,4 +572,54 @@ test("opted-in packed lookup receipts distinguish repeated calls from failures",
   ]);
   assert.equal(receipts[0].resultBytes,Buffer.byteLength("1\tfirst\n2\tneedles\n3\tlast"));
   assert.doesNotMatch(JSON.stringify(receipts),/source\.txt|needles/);
+});
+
+test("a Claude conversation is marked where it is kept, before the notes a round adds", async (t) => {
+  const { markConversation } = await import("../src/ac-server.mjs");
+  const kept = [
+    { role: "user", content: "draw a cat" },
+    { role: "assistant", content: [{ type: "tool_use", id: "a", name: "write_piece", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "saved" }] },
+  ];
+  const marked = markConversation("anthropic/claude-sonnet-5.5", kept);
+  assert.deepEqual(marked[0].content, [{ type: "text", text: "draw a cat", cache_control: { type: "ephemeral" } }]);
+  assert.deepEqual(marked[2].content.at(-1).cache_control, { type: "ephemeral" });
+  assert.equal(kept[2].content[0].cache_control, undefined, "the kept conversation is not rewritten");
+  assert.equal(markConversation("deepseek/deepseek-v4", kept), kept);
+  assert.equal(markConversation("anthropic/claude-sonnet-5.5", kept, { automatic: true }), kept);
+  assert.equal(markConversation("anthropic/claude-sonnet-5.5", kept.slice(0, 1)).length, 1);
+
+  // End to end: the saved piece changes between rounds; everything the first
+  // request sent up to its last mark is the start of the second, byte for byte.
+  const dir = await mkdtemp(join(tmpdir(), "ac-cache-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "piece.mjs");
+  await writeFile(file, "export function paint({ wipe }) { wipe('red'); }\n");
+  const requests = [];
+  const write = [
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "w1", name: "write_piece" } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ source: "export function paint({ wipe }) { wipe('blue'); }\n" }) } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "tool_use" } },
+  ];
+  const replies = serving(write, say("done"));
+  const engine = new AcServer({ piece: { file }, model: "anthropic/claude-sonnet-5.5", endpoint: "https://openrouter.ai/api/v1/messages", apiKey: "k",
+    token: async () => "tok", fetch: async (_url, options) => { requests.push(JSON.parse(options.body)); return replies(); } });
+  await engine.connect();
+  await engine.startTurn("make it blue");
+  assert.equal(requests.length, 2);
+  const upToMark = (request) => {
+    const text = JSON.stringify({ tools: request.tools, system: request.system, messages: request.messages });
+    return text.slice(0, text.lastIndexOf('"cache_control"'));
+  };
+  assert.match(requests[0].messages.at(-1).content.at(-1).text, /wipe\('red'\)/);
+  assert.match(requests[1].messages.at(-1).content.at(-1).text, /wipe\('blue'\)/);
+  assert.equal(requests[1].messages.at(-1).content.at(-1).cache_control, undefined, "the moving state is never marked");
+  // Round one has a single message and its system marks; round two marks the conversation.
+  const first = JSON.stringify({ tools: requests[0].tools, system: requests[0].system });
+  assert.ok(JSON.stringify({ tools: requests[1].tools, system: requests[1].system }) === first, "tools and system hold still across a save");
+  assert.ok(upToMark(requests[1]).includes('"tool_result"'), "the second round marks the end of the kept conversation");
+  const whole = JSON.stringify({ tools: requests[1].tools, system: requests[1].system, messages: requests[1].messages });
+  assert.match(whole.slice(upToMark(requests[1]).length), /the work as it stands now/, "the new source sits after the last mark");
+  assert.ok(!upToMark(requests[1]).includes("the work as it stands now"), "earlier rounds do not keep their copy of the work");
 });
