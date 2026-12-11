@@ -74,9 +74,13 @@ Everything a film hears comes from something in the world, heard from the
 lens (`films/dive.mjs` uses all of it):
 
 - `voices: { handle: 'male:3' }` and `lines: [[handle, text, { scream }]]`.
-  `node rax/film/voices.mjs <film>` makes the lines before a shoot, in
-  ElevenLabs's stock voices through aesthetic.computer's `/api/say`, into
-  `voices/` (kept in git, so a shoot never waits on the network).
+  `node rax/film/voices.mjs <film>` makes the lines before a shoot through
+  aesthetic.computer's `/api/say`, into `voices/` (kept in git, so a shoot
+  never waits on the network). A voice is an ElevenLabs stock one
+  (`'male:3'`, `'female:2'`) or a consented clone by name: `'jeffrey'`, or
+  `'prutti'` (Pruttivox: it needs a signed-in handle in `~/.ac-token`, and
+  Prutti hears every clip and can veto it). A film made public with a clone
+  in it says its voices are synthetic.
 - `hand: { shake, float }`: laid under every shot, for a film held by hand
   all through (a shot's own `shake` or `float` wins).
 - `tagScale`: names over heads that many HUD pixels to each of theirs, from
@@ -96,7 +100,10 @@ lens (`films/dive.mjs` uses all of it):
   (`<take>.blocking.json`); the director logs each line and cue
   (`<take>.sound.json`). `sound.mjs` mixes them: each source quieter and
   softer with distance, panned against the lens, late by the time sound takes
-  to arrive; the radio through a wrist speaker, ducked under talk; wind with
+  to arrive; a voice from the front of its face and sent the way the face
+  looks (quieter and duller turned away: 2.5 dB down at the side, 6.5 dB
+  behind, the top going first), and heard with two ears (the far one later by
+  up to 0.66 ms, and in the head's shadow); the radio through a wrist speaker, ducked under talk; wind with
   the drone's speed; −14 LUFS. `node rax/film/sound.mjs <take>.mp4` mixes a
   take again.
 

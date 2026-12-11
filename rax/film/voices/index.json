@@ -54,5 +54,40 @@
   "scream": true,
   "seconds": 1.44,
   "mouth": "00034442000011144443343221110"
+ },
+ "4718e17b1d25": {
+  "voice": "jeffrey",
+  "text": "i'm gonna do it.",
+  "scream": false,
+  "seconds": 1.2,
+  "mouth": "02212144244134444420"
+ },
+ "441849299a13": {
+  "voice": "prutti",
+  "text": "bro. that's like forty meters.",
+  "scream": false,
+  "seconds": 2.56,
+  "mouth": "01344444211110000000021124420111001342212234434433012310"
+ },
+ "ca33c7f8e78a": {
+  "voice": "jeffrey",
+  "text": "ok. ok ok ok.",
+  "scream": false,
+  "seconds": 2.24,
+  "mouth": "243234211100000000034400344444442222333333112222110"
+ },
+ "450587374224": {
+  "voice": "prutti",
+  "text": "send it!",
+  "scream": true,
+  "seconds": 1.04,
+  "mouth": "000014444344210010"
+ },
+ "33e5cb35f092": {
+  "voice": "prutti",
+  "text": "LETS GOOOOO!",
+  "scream": true,
+  "seconds": 1.84,
+  "mouth": "01344400000001444444444444432221110010"
  }
 }

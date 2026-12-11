@@ -1,0 +1,37 @@
+// 🗣️ A voice in a take comes from the front of a face, goes the way the face looks, and reaches the lens's near ear first (sound.mjs).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { place, talker, earLag, mouth, facing } from '../film/sound.mjs';
+
+const SR = 48000, n = SR / 2;
+const burst = () => { const x = new Float32Array(SR / 10); let s = 1; for (let i = 0; i < x.length; i++) { s = (s * 16807) % 2147483647; x[i] = s / 2147483647 - 0.5; } return x; };
+const rms = (x) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length);
+const first = (x) => x.findIndex((v) => Math.abs(v) > 1e-4);
+const VOICE = { ref: 1.2, power: 0.6, level: 1 };
+const lens = () => [0, 0, 0, 0, 0]; // (at the origin, looking down +z; its left is +x)
+const hear = (at, aim) => { const out = [new Float32Array(n), new Float32Array(n)]; place(out, burst(), 0, () => at, VOICE, lens, undefined, aim && (() => aim)); return out; };
+
+test('a talker turned away is about 6.5 dB quieter than one facing the lens, and duller', () => {
+  const [Lf] = hear([0, 0, 3], [0, 0, -1]), [Lb] = hear([0, 0, 3], [0, 0, 1]), [Ls] = hear([0, 0, 3], [1, 0, 0]);
+  const dB = (a, b) => 20 * Math.log10(rms(a) / rms(b));
+  assert.ok(dB(Lf, Lb) > 6.5 && dB(Lf, Lb) < 11, `behind ${dB(Lf, Lb)} dB`); // (more than the broadband 6.5: the top goes too, and white noise has more top than speech)
+  assert.ok(dB(Lf, Ls) > 1.5 && dB(Lf, Ls) < dB(Lf, Lb), `side ${dB(Lf, Ls)} dB`);
+  assert.equal(talker(1).gain, 1);
+  assert.ok(talker(0).corner < 4000 && talker(1).corner > 15000);
+});
+
+test('a voice to the lens\'s left is louder in the left ear and gets there first, by at most two-thirds of a millisecond', () => {
+  const [L, R] = hear([2, 0, 2], [0, 0, -1]);
+  assert.ok(rms(L) > 1.5 * rms(R), `left ${rms(L)} right ${rms(R)}`);
+  const lag = first(R) - first(L);
+  assert.ok(lag > 0 && lag <= Math.ceil(0.00066 * SR) + 1, `lag ${lag} samples`);
+  assert.ok(Math.abs(earLag(1) - 0.000656) < 2e-5 && earLag(0) === 0 && earLag(-0.5) === -earLag(0.5));
+});
+
+test('the mouth is under the eyes and out in front of them, turned with the look', () => {
+  const m = mouth([0, 1.6, 0, 90, 0]); // (looking down +x)
+  assert.ok(Math.abs(m[0] - 0.09) < 1e-9 && Math.abs(m[1] - 1.52) < 1e-9 && Math.abs(m[2]) < 1e-9);
+  const down = facing([0, 0, 0, 0, -60]);
+  assert.ok(down[1] < -0.8 && down[2] > 0.4, 'looking down sends it down');
+  assert.deepEqual(facing([0, 0, 0, 0]).map((v) => Math.round(v * 1e6) / 1e6), [0, 0, 1]); // (an older blocking, with no pitch)
+});

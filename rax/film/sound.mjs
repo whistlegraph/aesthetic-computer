@@ -15,6 +15,10 @@
 // A source is quieter with distance, softer with distance (the air takes the
 // top first), left or right of the lens as it stands, and late by the time
 // sound takes to cross the gap (so it bends in pitch as the drone dives past).
+// A voice comes from the front of a face and goes the way the face looks:
+// quieter and duller off to the side and behind (a talker's directivity).
+// Each of the lens's two ears hears it at its own moment, the far one later
+// and duller in the head's shadow.
 //
 //   node rax/film/sound.mjs out/dive-1080x1920-….mp4     mix a take again
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
@@ -64,7 +68,7 @@ function noise(seed) {
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * 2 - 1; };
 }
 
-// 🎬 The blocking, asked for at any second: the camera's pose and each handle's [x, y, z, yaw], between frames.
+// 🎬 The blocking, asked for at any second: the camera's pose and each handle's [x, y, z, yaw, pitch], between frames.
 function timeline(frames) {
   const rows = frames.filter((f) => f.camera);
   if (!rows.length) throw Error('the blocking has no camera in it');
@@ -88,13 +92,33 @@ function timeline(frames) {
   };
 }
 // Where a body's sounds come from: the mouth, and the wrist (as client.mjs's radioWrist places it).
-const mouth = (p) => p && [p[0], p[1] - 0.08, p[2]];
+// The blocking keeps each body's eye and its look ([x, y, z, yaw, pitch], degrees; pitch only since 2026-12-11): the mouth is
+// 8 cm under the eyes and 9 cm out in front of them, the way the face is turned, as world.mjs direction() turns a look.
+export const facing = (p) => {
+  if (!p) return null;
+  const y = (p[3] * Math.PI) / 180, q = ((p[4] || 0) * Math.PI) / 180;
+  return [Math.sin(y) * Math.cos(q), Math.sin(q), Math.cos(y) * Math.cos(q)];
+};
+export const mouth = (p) => { const f = facing(p); return f && [p[0] + 0.09 * f[0], p[1] - 0.08 + 0.05 * f[1], p[2] + 0.09 * f[2]]; };
+
+// 🗣️ A talker is loudest ahead and quieter round the side and behind: about 2.5 dB down at 90° and 6.5 dB behind, overall
+// (Chu & Warnock 2002, NRC, talkers measured all round), and the top goes first (4–8 kHz falls 10 dB or more behind: Monson,
+// Hunter & Story 2012). `toward` is 1 with the face square on to the lens, 0 with its back to it; gives a gain and the top's corner (Hz).
+export function talker(toward) {
+  const off = Math.max(0, Math.min(1, 1 - toward));
+  return { gain: 10 ** ((-6.5 * off ** 1.3) / 20), corner: 3000 * 6 ** (1 - off) };
+}
+// 👂 The lens hears with a head's two ears: a sound from one side reaches the far ear later, by Woodworth's (r / c)(θ + sin θ)
+// (r 8.75 cm, so 0.66 ms at the most), and duller, in the head's shadow. `across` is the sine of the bearing, + to the lens's left.
+export const HEAD = 0.0875;
+export const earLag = (across) => { const th = Math.asin(Math.max(-1, Math.min(1, across))); return (HEAD / SOUND_SPEED) * (th + Math.sin(th)); };
 const wrist = (p) => p && [p[0] + 0.28 * Math.cos((p[3] * Math.PI) / 180), p[1] - 0.55, p[2] - 0.28 * Math.sin((p[3] * Math.PI) / 180)];
 
-// 📍 One source into the stereo mix: `signal` starts at `start` seconds on the take; `place(t)` says where it is.
-function place(out, signal, start, where, { ref, power, level }, camera, gainAt = () => 1) {
-  const [L, R] = out, n = L.length, rate = SR;
-  let lp = 0, lpL = 0, lpR = 0;
+// 📍 One source into the stereo mix: `signal` starts at `start` seconds on the take; `place(t)` says where it is, and `aim(t)`
+// (a voice's) the way it faces.
+export function place(out, signal, start, where, { ref, power, level }, camera, gainAt = () => 1, aim = null) {
+  const [L, R] = out, n = L.length, rate = SR, shade = 1 - Math.exp((-2 * Math.PI * 1500) / rate);
+  const ears = [{ lp: 0, sh: 0, out: 0 }, { lp: 0, sh: 0, out: 0 }];
   for (let b = 0; b < n; b += BLOCK) {
     const t = (b + BLOCK / 2) / rate, at = where(t);
     if (!at) continue;
@@ -103,18 +127,24 @@ function place(out, signal, start, where, { ref, power, level }, camera, gainAt 
     // Bearing against the lens: + is to the camera's left (the vocabulary's sides: "their left is +").
     const rel = ((Math.atan2(dx, dz) * 180) / Math.PI - c[3]) * (Math.PI / 180);
     const across = Math.sin(rel) * Math.min(1, Math.hypot(dx, dz) / d), rear = (1 - Math.cos(rel)) / 2;
-    const pan = -0.75 * across, g = level * Math.min(1, (ref / d) ** power) * (1 - 0.25 * rear) * gainAt(t);
-    const gl = g * Math.cos(((pan + 1) * Math.PI) / 4), gr = g * Math.sin(((pan + 1) * Math.PI) / 4);
-    // Air takes the top first; behind the lens, a little more.
-    const fc = (17000 / (1 + d / 14)) * (1 - 0.35 * rear), a = 1 - Math.exp((-2 * Math.PI * fc) / rate);
-    const late = d / SOUND_SPEED;
+    // Which way a voice goes: its face against the way to the lens (the lens is at -dx, -dy, -dz from it).
+    const f = aim?.(t), voice = f ? talker((1 - (f[0] * dx + f[1] * dy + f[2] * dz) / d) / 2) : null;
+    const pan = -0.75 * across, g = level * Math.min(1, (ref / d) ** power) * (1 - 0.25 * rear) * (voice ? voice.gain : 1) * gainAt(t);
+    const gains = [g * Math.cos(((pan + 1) * Math.PI) / 4), g * Math.sin(((pan + 1) * Math.PI) / 4)];
+    // Air takes the top first; behind the lens, a little more; a face turned away, more again (two corners in a row, as one).
+    const thin = (17000 / (1 + d / 14)) * (1 - 0.35 * rear), fc = voice ? 1 / (1 / thin + 1 / voice.corner) : thin, a = 1 - Math.exp((-2 * Math.PI * fc) / rate);
+    const late = d / SOUND_SPEED, lag = earLag(across);
+    const lates = [late + Math.max(0, -lag), late + Math.max(0, lag)], shadow = [0.65 * Math.max(0, -across), 0.65 * Math.max(0, across)];
     for (let i = b; i < Math.min(n, b + BLOCK); i++) {
-      const s = (i / rate - start - late) * rate, j = Math.floor(s);
-      if (j < 0 || j + 1 >= signal.length) continue;
-      const v = signal[j] + (signal[j + 1] - signal[j]) * (s - j);
-      lp += a * (v - lp);
-      lpL += 0.5 * (lp * gl - lpL); lpR += 0.5 * (lp * gr - lpR); // (a short slew, so a gain step never clicks)
-      L[i] += lpL; R[i] += lpR;
+      for (let e = 0; e < 2; e++) {
+        const s = (i / rate - start - lates[e]) * rate, j = Math.floor(s);
+        if (j < 0 || j + 1 >= signal.length) continue;
+        const v = signal[j] + (signal[j + 1] - signal[j]) * (s - j), ear = ears[e];
+        ear.lp += a * (v - ear.lp);
+        ear.sh += shade * (ear.lp - ear.sh);
+        ear.out += 0.5 * ((ear.lp + shadow[e] * (ear.sh - ear.lp)) * gains[e] - ear.out); // (a short slew, so a gain step never clicks)
+        (e ? R : L)[i] += ear.out;
+      }
     }
   }
 }
@@ -197,7 +227,7 @@ export async function mixTake(mp4, { log = console.log } = {}) {
   // 🗣️ Lines, each from the speaker's mouth.
   for (const c of sheet.cues.filter((c) => c.kind === 'line')) {
     const voice = biquad(toRms(decode(join(VOICES, `${c.key}.mp3`)), 0.1), 'highpass', 90);
-    place(out, voice, c.t, (t) => mouth(blocking.who(c.who, t)), VOICE, camera);
+    place(out, voice, c.t, (t) => mouth(blocking.who(c.who, t)), VOICE, camera, undefined, (t) => facing(blocking.who(c.who, t)));
   }
   // 📻 The radio, from the carrier's wrist: a small speaker (no lows, no air), pushed a little, ducked under talk.
   if (sheet.radio) {
@@ -224,7 +254,7 @@ export async function mixTake(mp4, { log = console.log } = {}) {
       out1[i] = (raw[j] + (raw[j + 1] - raw[j]) * (at - j)) * Math.min(1, (n - i) / (0.04 * SR));
       at += (1.1 - 0.25 * k) * clock(c.t + i / SR); // (a little high at the edge, lower as the water comes up; slowed with the room)
     }
-    place(out, out1, c.t, (t) => mouth(blocking.who(c.who, t)), VOICE, camera);
+    place(out, out1, c.t, (t) => mouth(blocking.who(c.who, t)), VOICE, camera, undefined, (t) => facing(blocking.who(c.who, t)));
   }
   // 💥 Cues.
   for (const c of sheet.cues.filter((c) => c.kind === 'splash')) {

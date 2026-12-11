@@ -143,7 +143,7 @@ export function stage({ canvas, world, travel, weather }) {
         const w = world(), at = {}, r = (v) => Math.round(v * 1000) / 1000;
         for (const m of w.members || []) {
           const p = m.handle && m.seat >= 0 && (w.players?.[m.seat] || hidden.get(m.handle.toLowerCase()));
-          if (p) at[m.handle.toLowerCase()] = [r(p.x), r(p.y), r(p.z), r(p.yaw)];
+          if (p) at[m.handle.toLowerCase()] = [r(p.x), r(p.y), r(p.z), r(p.yaw), r(p.pitch || 0)]; // (🗣️ the look too: sound.mjs sends a voice the way its face goes)
         }
         blocking.push({ t: r((now - rolledAt) / 1000), camera: last && [r(last.x), r(last.y), r(last.z), r(last.yaw), r(last.pitch)], at });
       }

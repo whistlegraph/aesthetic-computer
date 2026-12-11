@@ -15,6 +15,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const VOICES = join(here, 'voices');
@@ -53,6 +54,20 @@ export function spoken(film, handle, text) {
   return { key, file: join(VOICES, `${key}.mp3`), seconds: clip.seconds, mouth: clip.mouth || '' };
 }
 
+// 🎙️ A voice is a stock one ('male:3', 'female:2': ElevenLabs's, through say) or a person's own consented clone by name:
+// 'jeffrey' (his Professional Voice Clone, say's default) or 'prutti' (Pruttivox, his Instant Voice Clone: say lets any signed-in
+// handle ask for it, logs who asked with every clip, and Prutti hears them and can veto any; marketing/klokkentales/SCORE.md).
+// A film made public with a clone in it says that its voices are synthetic.
+export const CLONES = new Set(['jeffrey', 'prutti']);
+export const sayVoice = (voice) => (CLONES.has(voice) ? { provider: voice } : { provider: 'eleven', voice });
+function sayAuth(voice) {
+  if (voice !== 'prutti') return {};
+  const file = process.env.AC_TOKEN_FILE || join(homedir(), '.ac-token');
+  const token = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).access_token : null;
+  if (!token) throw Error('Pruttivox needs a signed-in handle: node tezos/ac-login.mjs login');
+  return { Authorization: `Bearer ${token}` };
+}
+
 export async function makeVoices(film, log = console.log) {
   mkdirSync(VOICES, { recursive: true });
   const index = voiceIndex();
@@ -61,8 +76,8 @@ export async function makeVoices(film, log = console.log) {
     if (!voice) throw Error(`${film.name} gives @${who} no voice`);
     const key = lineKey(voice, text, opts), file = join(VOICES, `${key}.mp3`);
     if (!existsSync(file)) {
-      const r = await fetch(SAY, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: text, provider: 'eleven', voice, scream: !!opts.scream }) });
+      const r = await fetch(SAY, { method: 'POST', headers: { 'Content-Type': 'application/json', ...sayAuth(voice) },
+        body: JSON.stringify({ from: text, ...sayVoice(voice), scream: !!opts.scream }) });
       if (!r.ok) throw Error(`say refused "${text}": ${r.status} ${await r.text()}`);
       writeFileSync(file, Buffer.from(await r.arrayBuffer()));
     }
