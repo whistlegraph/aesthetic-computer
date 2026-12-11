@@ -223,7 +223,7 @@ export async function prompt_boot(
       );
     },
     {
-      // autolock: false,
+      pasteButton: $.slug !== "prompt",
       wrap,
       scheme,
       copied,

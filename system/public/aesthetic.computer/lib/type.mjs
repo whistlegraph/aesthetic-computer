@@ -1485,6 +1485,7 @@ class TextInput {
   enter; // A button for replying or inputting text.
   copy; // A button for copying to the clipboard, that shows up conditionally.
   paste; // Similar to copy.
+  #showTouchPaste;
 
   canType = false;
 
@@ -1576,6 +1577,7 @@ class TextInput {
     // for iOS's custom UA and iPadOS's desktop-style UA as well.
     this.touchButtons = options.touchButtons ?? (!Desktop || AestheticIOSApp ||
       (typeof navigator !== "undefined" && /Macintosh/.test(navigator.userAgent) && (navigator.maxTouchPoints > 1 || /Mobile/.test(navigator.userAgent))));
+    this.#showTouchPaste = this.touchButtons && options.pasteButton !== false;
     this.poe = options.poe || false; // 🪶 Presentational writing mode: skip
     //                                   gutter, focus border, and buttons in
     //                                   favor of a bare full-screen caret + text.
@@ -2284,7 +2286,7 @@ class TextInput {
       this.paste.btn.disabled = true; // Disable paste button.
       this.paste.btn.removeFromDom($, "paste");
     } else {
-      this.paste.btn.disabled = !this.touchButtons; // Enable paste button.
+      this.paste.btn.disabled = !this.#showTouchPaste; // Enable paste button.
     }
   }
 
@@ -2861,11 +2863,11 @@ class TextInput {
         ti.copy.btn.removeFromDom($, "copy");
       }
       ti.canType = true;
+      ti.paste.btn.disabled = !ti.#showTouchPaste;
 
       if (ti.#lastUserText.length > 0) {
         ti.text = ti.#lastUserText;
         ti.runnable = true;
-        ti.paste.btn.disabled = !ti.touchButtons;
       } else {
         if (ti.#lastPrintedText) {
           ti.blank("blink");
@@ -2873,7 +2875,6 @@ class TextInput {
 
         // ti.enter.btn.disabled = true;
         ti.runnable = false; // Explicitly set runnable to false when no text
-        ti.paste.btn.disabled = !ti.touchButtons;
       }
       
       //ti.inputStarted = true;
@@ -2917,7 +2918,7 @@ class TextInput {
       ti.activated?.($, false);
 
       ti.enter.btn.disabled = !ti.touchButtons; // Always enable Enter button when deactivated so user can reactivate
-      ti.paste.btn.disabled = !ti.touchButtons;
+      ti.paste.btn.disabled = !ti.#showTouchPaste;
       ti.canType = false;
       ti.runnable = false;
       ti.#lastUserText = ti.text;
@@ -3243,7 +3244,7 @@ class TextInput {
       needsPaint();
       clearTimeout(this.#copyPasteTimeout);
       this.#copyPasteTimeout = setTimeout(() => {
-        this.paste.btn.disabled = !this.touchButtons;
+        this.paste.btn.disabled = !this.#showTouchPaste;
         this.paste.txt = this.scheme.buttons?.paste?.label || "Paste";
         this.#copyPasteScheme = undefined;
         needsPaint();
