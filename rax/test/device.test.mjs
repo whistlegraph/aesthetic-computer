@@ -61,8 +61,9 @@ test('its flight leaves the arm, climbs past the left of the head, meets the len
   assert.equal(balanced.legs, 1);
   assert.equal(balanced.unfold, 0);
   assert.ok(balanced.at[1] > start.at[1]);
-  assert.ok(at(.43).flap > 0 && at(.57).flap < 0);
-  assert.equal(at(1).flap, 0);
+  assert.equal(at(DEVICE.bare).flutter, 0);
+  assert.ok(at(.43).flutter < .5 && at(.57).flutter > .5);
+  assert.equal(at(1).flutter, 1);
   const lifted = at(BEATS.lift[1]);
   assert.equal(lifted.legs, 0);
   assert.ok(lifted.at[1] > docked.y + 0.08 && !lifted.hidden && lifted.unfold === 1, 'off the band and open, in front of the eye');

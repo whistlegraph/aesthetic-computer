@@ -54,10 +54,39 @@ export const BEATS = {
   brace: [DEVICE.bare, .33], spring: [.33, .48], blades: [.38, DEVICE.eye],
   rise: [DEVICE.eye, .76], climb: [DEVICE.eye, .69], glide: [.76, 1],
 };
-export const launchCues = [
-  [.20, 'beep1'], [.29, 'beep2'], [.38, 'beep3'],
-  [BEATS.blades[0], 'spin'], [.43, 'flap'], [DEVICE.eye, 'hello'], [.57, 'flap'],
+// Each watch drawing has a matching note. The wrist is up before the clasp lights.
+export const takeoffCards = [
+  { at: .20, cue: 'clasp', pitch: 523.25, ink: 0xff675f, lines: [
+    [[-4,-1],[-4,2],[4,2],[4,-1],[-4,-1]], [[-2,2],[-2,4],[2,4],[2,2]], [[-2,-1],[-2,-3],[2,-3],[2,-1]],
+  ] },
+  { at: .27, cue: 'brace', pitch: 659.25, ink: 0xffa34c, lines: [
+    [[-3,1],[-3,3],[3,3],[3,1],[-3,1]], [[-2,1],[-4,-2],[-6,-2]], [[2,1],[4,-2],[6,-2]], [[-5,-4],[5,-4]],
+  ] },
+  { at: BEATS.spring[0], cue: 'rotors', pitch: 783.99, ink: 0xffdd60, lines: [
+    [[-2,-1],[-2,1],[2,1],[2,-1],[-2,-1]], [[-4,3],[-2,1]], [[2,1],[4,3]], [[-4,-3],[-2,-1]], [[2,-1],[4,-3]],
+    [[-6,3],[-3,3]], [[3,3],[6,3]], [[-6,-3],[-3,-3]], [[3,-3],[6,-3]],
+  ] },
+  { at: BEATS.blades[0], cue: 'lift', pitch: 1046.50, ink: 0x87ff97, lines: [
+    [[-3,1],[0,4],[3,1]], [[0,4],[0,-1]], [[-5,-2],[-3,-2],[-2,-3],[2,-3],[3,-2],[5,-2]],
+  ] },
 ];
+export const takeoffCard = out => out >= DEVICE.eye ? -1 : takeoffCards.findLastIndex(card => out >= card.at);
+const launchCues = [
+  ...takeoffCards.map(({ at, cue }, i) => [at, cue, takeoffCards[i - 1]?.cue]),
+  [BEATS.blades[0], 'spin'], [BEATS.blades[0], 'vent'], [.43, 'flap'],
+  [DEVICE.eye, 'hello', 'lift'], [.57, 'flap'],
+];
+export function soundDeviceTravel(from, to, play) {
+  if (to > from) {
+    for (const [at, cue] of launchCues) if (from < at && at <= to) play(cue);
+  } else if (to < from) {
+    for (let i = launchCues.length - 1; i >= 0; i--) {
+      const [at, , back] = launchCues[i];
+      if (back && to < at && at <= from) play(back);
+    }
+    if (from > DEVICE.bare && to <= DEVICE.bare) play('dock');
+  }
+}
 const span = (out, [from, to]) => Math.max(0, Math.min(1, (out - from) / (to - from)));
 // How far through a beat `out` is, 0 to 1, eased: still at both ends.
 export const beat = (out, stretch) => { const t = span(out, stretch); return t * t * (3 - 2 * t); };
@@ -121,7 +150,7 @@ const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] 
 export function deviceFlight(docked, lens, forward, out, left = [0, 0, 0], face = null, over = null) {
   const from = [docked.x, docked.y, docked.z], to = [lens.x, lens.y, lens.z];
   const top = over ? [over.x, over.y, over.z] : [from[0], Math.max(from[1], to[1]) + DEVICE.over, from[2]];
-  const lift = beat(out, BEATS.lift), climb = beat(out, BEATS.climb), glide = beat(out, BEATS.glide);
+  const lift = beat(out, BEATS.blades), climb = beat(out, BEATS.climb), glide = beat(out, BEATS.glide);
   const brace = beat(out, BEATS.brace), spring = beat(out, BEATS.spring);
   const hop = from.map((v, k) => v + docked.n[k] * (.027 * brace + .025 * spring)
     + (forward[k] * .16 + left[k] * .028 + (k === 1 ? .115 : 0)) * spring);
@@ -134,8 +163,7 @@ export function deviceFlight(docked, lens, forward, out, left = [0, 0, 0], face 
   const near = Math.hypot(to[0] - at[0], to[1] - at[1], to[2] - at[2]);
   const legs = brace * (1 - beat(out, BEATS.blades));
   const flutter = span(out, [.36, .64]);
-  const flap = flutter === 1 ? 0 : Math.sin(2 * Math.PI * flutter) * Math.sin(Math.PI * flutter);
-  return { at, n, along: glide, legs, flap, unfold: deviceUnfold(out), hidden: !face && (out >= BEATS.glide[0] || (out > BEATS.rise[0] && near < DEVICE.lens)) };
+  return { at, n, along: glide, legs, flutter, unfold: deviceUnfold(out), hidden: !face && (out >= BEATS.glide[0] || (out > BEATS.rise[0] && near < DEVICE.lens)) };
 }
 
 // Hovering, seen from outside, it lies nearly flat as a quadcopter does: its

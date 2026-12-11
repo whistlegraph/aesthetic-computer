@@ -1,3 +1,4 @@
+import { takeoffCards } from './device.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
@@ -1170,12 +1171,14 @@ export class Sfx {
   device(cue) {
     if (cue === 'hello') return greetFromWrist(this);
     if (!this.ready) return;
-    if (cue.startsWith('beep')) {
-      const pitch = { beep1: 780, beep2: 930, beep3: 1175 }[cue];
+    const card = takeoffCards.find(card => card.cue === cue);
+    if (card) {
       const now = this.audio.currentTime;
       const at = Math.max(0, (this.nextWatchBeep || 0) - now);
-      this.voice(pitch, .105, { type: 'sine', at, volume: .066 });
-      this.nextWatchBeep = now + at + .14;
+      this.voice(card.pitch, .095, { type: 'sine', at, volume: .066 });
+      this.nextWatchBeep = now + at + .075;
+    } else if (cue === 'vent') {
+      this.noise(.18, { from: 5700, to: 680, volume: .040 });
     } else if (cue === 'flap') {
       this.noise(.065, { from: 1550, to: 240, volume: .055 });
       this.voice(140, .055, { type: 'triangle', slide: .42, volume: .04 });

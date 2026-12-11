@@ -555,7 +555,8 @@ function focusStep(elapsed) {
   // LT takes ownership of a zoom left by the wheel. Its release returns to 1x.
   if (lt && !ltCancelled) wheelZoom = 0;
   const pressure = Math.max(ltCancelled ? 0 : lt, Number(keys.has('KeyZ') || aimMouse), wheelZoom); // (🖱️ the right button held is Z: aimMouse)
-  const want = active ? (1 + (MAX_FOCUS_ZOOM - 1) * pressure) * (dock?.way > 0 && dock.extended ? 2 : 1) : 1;
+  const pullback = !reading && !dock && seat >= 0 && (wheelLift > 0 || launchingDrone);
+  const want = active && !pullback ? (1 + (MAX_FOCUS_ZOOM - 1) * pressure) * (dock?.way > 0 && dock.extended ? 2 : 1) : 1;
   const was = reading ? wristMagnification : focusZoom;
   const next = was + (want - was) * (1 - Math.exp(-Math.min(0.1, elapsed) * 9));
   const zoom = Math.abs(next - want) < 0.002 ? want : next;
@@ -949,6 +950,7 @@ function chooseThird(value) {
   const left = value ? deviceDownLeft(seat) : 0;
   if (left) { streakNote = { text: `device rebuilding ${Math.ceil(left / 1000)}`, until: performance.now() + 1200, color: 0x65d9ff }; return; }
   wheelLift = 0;
+  if (value) releaseAim();
   third = value;
   walkCameraChosen = true;
 }
@@ -5947,7 +5949,7 @@ let deathCount = null;
 function holdOn(label, since, ms, now = performance.now()) {
   const progress = Math.min(1, (now - since) / ms);
   if (now - since < 110 && !label.startsWith('drop ')) return false; // (a tap is not a hold: nothing shows or sounds for it)
-  holdMeter = { label, progress };
+  if (label !== 'drone') holdMeter = { label, progress };
   const step = Math.floor(progress * 5);
   if (step !== holdStep) { holdStep = step; if (step < 5) sfx.ringMove(step * 2); else sfx.ringPick(4); }
   return progress >= 1;
@@ -5968,6 +5970,7 @@ function takeDrone() {
   if (seat<0 || !(selfMember?.handle || snapshot?.stowedDrones?.includes(seat))) return false;
   if (canLaunchFromWrist() && view.deviceProgress() < 1) {
     wheelLift = 0;
+    releaseAim();
     launchingDrone = true;
     return true;
   }
@@ -8045,7 +8048,7 @@ function step(now, xr) {
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
     devices: !archived && sheetOpen && devices.size && !plan.replaying ? new Map([...devices].filter(([, d]) => now - d.at < 1500)) : null, // 🛸 the others' devices, out behind them, by seat (device.mjs)
     devicesDown: devicesDown.size ? new Map([...devicesDown].map(([who, until]) => [who, until - now]).filter(([, left]) => left > 0)) : null, // (shot down: ms until each has rebuilt, this page's own among them)
-    devicePreview: launchingDrone || launchedEye ? 1 : wheelLift * BEATS.spring[0],
+    devicePreview: focusZoom > 1.02 && view.deviceProgress() === 0 ? 0 : launchingDrone || launchedEye ? 1 : wheelLift * BEATS.spring[0],
     onDevice: (cue) => sfx.device(cue), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
