@@ -146,6 +146,14 @@ export function stepVitals(r, seat, armed, firing, health = 100, now = r.at) {
   r.breathPhase %= 1;
 }
 
+// Small camera displacement in metres, on the same clock as the chest and sound.
+export function vitalLift(r) {
+  if (!r.bpm) return 0;
+  const effort = Math.max(0, Math.min(1, (r.bpm - 66) / 65));
+  const pulse = (1 - Math.cos(TAU * r.heartPhase)) ** 4 / 16;
+  return Math.sin(TAU * r.breathPhase) * (.002 + .003 * effort) + pulse * (.0008 + .002 * effort);
+}
+
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const turn = (a, b, k) => { let d = b - a; d -= Math.round(d / TAU) * TAU; return a + d * k; };
 // (How far the hips must come down from `high` over the ankles for a leg to reach a foot `d` away across the ground.)

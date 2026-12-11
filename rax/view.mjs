@@ -82,7 +82,7 @@ import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, standOf, headOnNeck, turnedPoint } from './gait.mjs';
+import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, vitalLift, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
@@ -362,7 +362,7 @@ function colourRow(spans) {
   return out;
 }
 import { radialSlots, ringGeometry } from './radial.mjs';
-import { aimedGrip, carryPose, flippingGun, gripPoint } from './sights.mjs';
+import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, flippingGun, gripPoint } from './sights.mjs';
 import { profile } from './profile.mjs';
 import {
   THEME,
@@ -2628,7 +2628,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let stainKey = '', stainModel = null; // 🩸 the floor's stains, made again only when one is added
   let brokeAt = 0; // 💥 when this body came apart: its crosshair comes apart with it
   // 🎥 The camera as a thing with weight (2026-11-28): the frame's own seconds; the spot a third-person camera hangs from, which follows the body a moment late; a walker's bob (how far round its stride it is, and how much of one there is); the gun in a first-person hand, which comes round after the eye; the way the camera faced last frame (the lens smears by how far it has turned since); and how far off the thing in the middle of the picture is (the lens is in focus there).
-  let camAt = 0, camDt = 0, camFrom = null, bobPhase = 0, bobAmount = 0, bobUp = 0, bobSide = 0, swayYaw = 0, swayPitch = 0, bobCalm = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
+  let camAt = 0, camDt = 0, camFrom = null, bobUp = 0, bobSide = 0, swayYaw = 0, swayPitch = 0, bobCalm = 0, gunYaw = null, gunPitch = 0, lastForward = null, focusFar = 20;
   let smearEye = null; // 🎥 where the eye was last frame (the lens smears by how far it has gone, as well as turned)
   const displayedGuns = new Map();
   let aimMeet = 20; // (how far along the body's sightline the third-person camera looks, eased)
@@ -3560,7 +3560,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   // Raised screens render the recorded world from its own camera. Distant
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
-  const tapeBody = (fd, p, i, now, f, rigPrefix) => {
+  const tapeBody = (fd, p, i, now, f, rigPrefix, grip) => {
     if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
     if (p.monowheel) p = {...p, yaw:boardShoulderYaw(p), y:p.y+boardDeckHeight(p.monowheel)-boardCrouch(p)};
     const flip = backflipPose(p, p.y - CFG.eyeHeight);
@@ -3572,9 +3572,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const sliding = rig.slide > 0 ? standOf(rig, p, p.y - CFG.eyeHeight, now, i, false, p.y - eyeHeightOf(p)) : null;
     const base = sliding?.base ?? p.y - CFG.eyeHeight;
     fd(f.torso, p.x, base, p.z, yaw, rig.lean, 1, rig.tilt);
-    const head = headOnNeck(p.x, base, p.z, { yaw, lean: rig.lean, tilt: rig.tilt }, { yaw, lean: rig.lean * 0.55, tilt: rig.tilt * 0.6 }); // 🦒 (on the neck: gait.mjs headOnNeck)
-    fd(f.head, ...head, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
-    fd(eyeFor(p, i, now, null), ...head, yaw, rig.lean * 0.55, 1, rig.tilt * 0.6);
+    const headLean = rig.lean * .55 + AIM_HEAD.lean * (grip?.raise || 0);
+    const headTilt = rig.tilt * .6 + AIM_HEAD.tilt * (grip?.raise || 0);
+    const head = headOnNeck(p.x, base, p.z, {yaw, lean:rig.lean, tilt:rig.tilt}, {yaw, lean:headLean, tilt:headTilt});
+    fd(f.head, ...head, yaw, headLean, 1, headTilt);
+    fd(eyeFor(p, i, now, null), ...head, yaw, headLean, 1, headTilt);
     const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; fd(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
     for (const side of [-1, 1]) {
       const turn = rig.phase + (side === 1 ? Math.PI : 0), swing = Math.sin(turn) * rig.amp * (rig.back ? -1 : 1), lift = rig.ground === false ? 0.2 : Math.max(0, Math.cos(turn)) * rig.amp * 0.17;
@@ -3585,7 +3587,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       fd(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], leg?.yaw ?? yaw, Math.min(0.9, (leg?.lift ?? lift) * 3.2));
       const S = turnedPoint([-0.27 * side, 1.27, 0], yaw, rig.lean, rig.tilt).map((v, k) => v + [p.x, base, p.z][k]), hang = ARM[0] + ARM[1] - 0.05, pitch = -0.3 - swing * 0.6;
       const to = [S[0] - Math.sin(yaw) * Math.sin(pitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(pitch) * hang, S[2] - Math.cos(yaw) * Math.sin(pitch) * hang + right.z * 0.04 * side];
+      reachGrip(to, grip, side);
       const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side]);
+      if (grip?.raise) {
+        const contact = grip.raise * grip.reach;
+        for (let k = 0; k < 3; k++) wrist[k] += (to[k] - wrist[k]) * contact;
+      }
       bone(f.upperArm, S, elbow); bone(f.forearm, elbow, wrist);
       const hand = wristHand({ elbow, wrist });
       fd(f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
@@ -4394,6 +4401,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const lens = deviceFlies ? deviceLens(deviceOut) : { rise: 1, glide: 1 }, deviceCam = lens.glide;
     let lensOver = null; // (🎬 where the picture meets the device over the head, device.mjs deviceOver: its flight climbs to the same place)
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
+    let ownRaise = 0;
     if (me) {
       // 🤸 (Hopping in to a bike, the eye goes with the body: bike.mjs hopAt. The sightline is still the seat's.)
       const hopping = me.bike ? hopAt(bikes.find((b) => b[5] === seat), me) : null;
@@ -4405,17 +4413,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const pose = rigOf(seat, me, now);
         if (seat >= 0 && me.alive) {
           const armed = items?.some(it => it.holder === seat && it.kind === 'shoot');
+          if (armed && !third && !xr && !camera && !orbit && !deckIn && !wristIn && !replaying && !me.bike)
+            ownRaise = aimWeight((nearZoom - 1) / 1.2);
           const firing = shotFlashes.some(f => f.seat === seat && now - f.at < 400);
           stepVitals(pose, seat, armed, firing, me.health, now);
           if (!asleep && (pose.beat || pose.inhale)) onVitals?.(pose.beat, pose.inhale, pose.bpm);
         }
         const slideWeight = !third && !xr && !camera && !wristIn && !orbit && !reducedMotion?.matches ? pose.slide : 0;
-        const speed = Math.hypot(me.vx || 0, me.vz || 0), raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), stride = third || me.onGround === false || me.bike ? 0 : Math.min(1, speed / 6) * (1 - raised) * (1 - pose.slide), side = direction(me.yaw - 90); // (the gun brought up to the eye is a still eye: the bob goes as the lens closes, and is gone with it shut)
-        bobAmount += (stride - bobAmount) * Math.min(1, camDt * 8);
-        // (The eye goes up and down by the body's own steps, the same count its feet are on (gait.mjs): up over each planted foot. Where the body is not drawn, in a headset, by the clock as it did.)
-        const own = rigs.get(seat);
-        if (own && !xr && now - own.at < 100) bobPhase = own.phase + Math.PI / 4;
-        else if (stride > 0.05) bobPhase += camDt * (4.5 + speed * 1.1);
+        const raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), side = direction(me.yaw - 90);
+        const headCamera = !third && !xr && !camera && !orbit && !wristIn && !deckIn && me.alive && !me.bike && !reducedMotion?.matches;
+        const walking = headCamera && pose.ground && Math.hypot(pose.vf, pose.vs) > .12;
+        const bobAmount = walking ? pose.amp * (1 - raised) * (1 - pose.slide) : 0;
+        const bobPhase = pose.phase + Math.PI / 4;
         bobUp = Math.sin(bobPhase * 2) * 0.03 * bobAmount; bobSide = Math.cos(bobPhase) * 0.022 * bobAmount;
         // 🫳 With a gun in hand the walk is in the aim too (2026-11-29, @jeffrey): the point the gun bears on wanders with the stride, most of a degree to a side at a run and a little up and down, the crosshair shows where it is, and a round goes there (client.mjs adds the same angles to the shot). A squeeze of the trigger steadies it, and so does the gun brought up to the eye: fully squeezed or fully raised it is still.
         bobCalm = Math.max(0, Math.min(1, Math.max(steady, (nearZoom - 1) / 1.2)));
@@ -4424,9 +4433,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // Sink onto the trailing hip and bank toward it, leaving look and shot direction in the player's hands.
         const hipShift = -.065 * pose.slideLead * slideWeight * (1 - raised);
         slideBank = .055 * pose.slideLead * slideWeight * (1 - raised);
+        if (headCamera) slideBank += AIM_HEAD.tilt * ownRaise;
         // 🛹 Through the rider's own eye the board's lean tips the horizon a little (four degrees at most; not at all with motion reduced).
         if (!third && !xr && me.monowheel && !reducedMotion?.matches) slideBank += Math.max(-.07, Math.min(.07, .08 * (me.monowheel.lean || 0)));
-        if (!third) eye = { x: origin.x + side.x * (bobSide + hipShift), y: origin.y + bobUp - .105 * slideWeight * (1 - raised) + (me.monowheel ? boardDeckHeight(me.monowheel) - boardCrouch(me) : 0), /* (🛹 the rider's head is up on the deck, and down in a crouch) */ z: origin.z + side.z * (bobSide + hipShift) };
+        if (!third) {
+          const lean = headCamera ? .22 * AIM_HEAD.lean * ownRaise : 0;
+          const across = bobSide + hipShift + (headCamera ? .22 * AIM_HEAD.tilt * ownRaise : 0);
+          const lift = bobUp + (headCamera ? vitalLift(pose) : 0) - .105 * slideWeight * (1 - raised);
+          eye = {x:origin.x + side.x * across + dir.x * lean, z:origin.z + side.z * across + dir.z * lean,
+            y:origin.y + lift + dir.y * lean + (me.monowheel ? boardDeckHeight(me.monowheel) - boardCrouch(me) : 0)};
+        }
       }
       // 🎥 Behind the body the camera hangs from a spot that follows it a moment late: it trails a run and catches up at a stop. (A body that went more than eight metres in one frame is in a new place, not moving.)
       // (2026-12-03, @jeffrey: "there is still skipping on the camera while falling". The new place was told by how far the camera trailed, over four metres, and a fall off the roof trails that far from about 35 m down: the camera was put back on the body, trailed off again, and was put back, a 4 m jump every fifth frame to the street. Now the body's own step tells a new place, and the trail is held to CAM_TRAIL metres, so a fast fall carries the camera that far behind it, smoothly.)
@@ -5564,6 +5580,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const onRack = practice && it.holder < 0 && object.shelf && it.x === object.x && it.z === object.z && Math.abs(it.y - object.shelf) < .02;
         let at = it, yaw = onRack ? Math.PI / 2 : (now / 1000) * (it.spin || 0), pitch = 0;
         const holder = it.holder >= 0 ? (it.holder === seat && me ? me : players[it.holder]) : null;
+        const gunRaise = holder && object.item === 'shoot'
+          ? (it.holder === seat && !replaying ? ownRaise : aimWeight(holder.aimRaise || 0)) : 0;
+        const shot = holder && object.item === 'shoot' ? shotFlashes.findLast(f => f.seat === it.holder) : null;
+        // House models loop a recoil preview on the rack. Held models play it once per shot.
+        const shotFraction = shot ? Math.min(1, Math.max(0, (now - shot.at) / 170)) : 0;
+        const modelTime = holder && object.house && object.item === 'shoot'
+          ? .12 * Math.sin(Math.PI * shotFraction) : worldTime;
         // The wearer lowers the weapon as the wrist comes up. Other players
         // still see the item in hand.
         if (it.holder === seat && seat >= 0 && (it.kind || object.item) === 'shoot' && (docked || deckIn || wristPreview > 0) && !xr) continue;
@@ -5581,9 +5604,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             hy = gunYaw; hp = gunPitch;
           } else if (it.holder === seat) gunYaw = null;
           // 🎯 The zoom is the gun brought up to the eye (2026-11-29, @jeffrey: "can our zoom also be the ADS, where the gun moves up"): as the lens closes the thing in hand comes from the hip, low and to the right, up and across to under the line of sight, stops trailing the look and stops riding the walk. It goes by the zoom's own amount, so a slow scroll is a slow raise, and it fires the same wherever it is on the way.
-          const sights = own && object.item !== 'chalk' ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = sights * sights * (3 - 2 * sights);
+          const sights = own && object.item !== 'chalk' ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = object.item === 'shoot' ? gunRaise : aimWeight(sights);
           if (ads > 0) { hy += (((holder.yaw - hy + 540) % 360) - 180) * ads; hp += (holder.pitch - hp) * ads; }
-          const f = direction(hy, hp), r = direction(hy - 90), aside = 0.3 * (1 - ads), sightLow = ads > 0 && object.geometry?.format === OBJECT_FORMAT ? Math.min(0.5, topOfModel(sourceFrame(object.geometry, worldTime).vertices) + 0.045) : ADS_LOW, low = 0.55 - (0.55 - sightLow) * ads, bob = own ? (bobUp * 0.6 - Math.abs(bobSide) * 0.25) * (1 - Math.max(ads, bobCalm)) : 0;
+          const f = direction(hy, hp), r = direction(hy - 90), aside = 0.3 * (1 - ads), sightLow = ads > 0 && object.geometry?.format === OBJECT_FORMAT ? Math.min(0.5, topOfModel(sourceFrame(object.geometry, modelTime).vertices) + 0.045) : ADS_LOW, low = 0.55 - (0.55 - sightLow) * ads, bob = own ? (bobUp * 0.6 - Math.abs(bobSide) * 0.25) * (1 - Math.max(ads, bobCalm)) : 0;
           at = {
             x: holder.x + r.x * aside + f.x * 0.45,
             y: holder.y - low + f.y * 0.45 + bob,
@@ -5594,8 +5617,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // First person: keep your own item out of the middle of the view.
           if (it.holder === seat && !third) at = { x: at.x, y: at.y - 0.03 * (1 - ads), z: at.z };
           // 🎯 Brought all the way up, a gun is held by its own sights (sights.mjs): from the eye the picture is drawn through, wherever that is in the head, with the gun's front post just under the line of sight and nothing of it on the middle. (It was hung a fixed way under the body's own place, and a tall gun's sights crossed the middle.)
-          if (own && ads > 0 && !backflipPose(holder, holder.y-CFG.eyeHeight) && object.item === 'shoot' && object.geometry?.format === OBJECT_FORMAT) {
-            const to = aimedGrip(sourceFrame(object.geometry, worldTime).vertices, projector.eye, projector.forward, projector.up), mix = (a, b) => a + (b - a) * ads;
+          if (gunRaise > 0 && !backflipPose(holder, holder.y-CFG.eyeHeight) && object.geometry?.format === OBJECT_FORMAT) {
+            const to = aimedGrip(sourceFrame(object.geometry, modelTime).vertices,
+              own ? projector.eye : holder, own ? projector.forward : [f.x, f.y, f.z], object);
+            const mix = (a, b) => a + (b - a) * ads;
             at = { x: mix(at.x, to.x), y: mix(at.y, to.y), z: mix(at.z, to.z) };
             yaw += Math.atan2(Math.sin(to.yaw - yaw), Math.cos(to.yaw - yaw)) * ads; pitch = mix(pitch, to.pitch);
           }
@@ -5686,13 +5711,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if(object.item==='chalk') grip.wrist=gripPoint(at,[0,CHALK_AXIS_Y*CHALK_SCALE,CHALK_GRIP*CHALK_SCALE]);
             const socket = object.grip;
             if (socket && object.geometry.format === OBJECT_FORMAT) {
-              const part = sourceFrame(object.geometry, worldTime).boxes[socket.part];
+              const part = sourceFrame(object.geometry, modelTime).boxes[socket.part];
               if (part) {
                 const [x, y, z] = gripPoint(at, [part.x, part.y, part.z]);
                 grip.pose = { x, y, z, yaw, pitch };
                 grip.wrist = gripPoint(grip.pose, socket.wrist);
                 grip.socket = socket;
               }
+            }
+            if (gunRaise > 0) {
+              grip.raise = gunRaise;
+              // On the far side of the handle, below the line through the camera.
+              grip.support = gripPoint(grip.pose || at, [.09, grip.pose ? .035 : .14, -.045]);
             }
             gripOf.set(carry.hand, grip);
           }
@@ -5722,7 +5752,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             skin = skinOf(wearAll(rest, MATERIAL.metal, 0.3));
             metalSkins.set(object.geometry, skin);
           }
-          const frame = sourceFrame(object.geometry, worldTime), made = filmSource(object.geometry, worldTime, frame.vertices);
+          const frame = sourceFrame(object.geometry, modelTime), made = filmSource(object.geometry, modelTime, frame.vertices);
           setSkin(made, skin);
           metalNow ||= shineOf(lamp, !lamp ? 0.8 : lamp === sunNow ? 1 : 0.5); // ✨ (the moon's glint is half the sun's)
           // ✏️ A weapon lying loose is ringed by the lens: its outline drawn in the picture round what is seen of it (lens-host.mjs), a stencil's line that fits the form.
@@ -5745,7 +5775,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 gunSight = projector.project(...gripPoint(at, [0,tip.y,tip.z]));
               }
             }
-            const shot = shotFlashes.findLast(f => f.seat === it.holder);
             if (shot) {
               const age = (now - shot.at) / (shot.scatter ? 175 : shot.auto ? 85 : 125);
               const tip = age >= 0 && age < 1 && muzzleOf(frame);
@@ -6258,7 +6287,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drawWatch(wristDrawn, true, true);
     }
     // 🪞 In the hall of mirrors a body seen through its own eye is whole in the mirrors, head and all (tapeBody, as a wrist's tape draws one), and nowhere else (hallTwin).
-    if (hallCopies && me?.alive && seat >= 0 && !xr) tapeBody((...shape) => { hallTwin = true; try { draw(...shape); } finally { hallTwin = false; } }, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'hall');
+    if (hallCopies && me?.alive && seat >= 0 && !xr) tapeBody((...shape) => { hallTwin = true; try { draw(...shape); } finally { hallTwin = false; } }, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'hall', gripOf.get(seat));
     filmActors = filmSample?.actors;
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
@@ -6372,7 +6401,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
             camera.draw(eyeFor(p,i,now,face),x,y,z,trunkYaw,nod);
           }
         }
-        const headLean = writing ? rig.lean : rig.lean * .55 + headNod(p), headTilt = writing ? rig.tilt : rig.tilt * .6;
+        const aimPose = far ? 0 : (gripOf.get(i)?.raise || 0);
+        const headLean = writing ? rig.lean : rig.lean * .55 + headNod(p) + AIM_HEAD.lean * aimPose;
+        const headTilt = writing ? rig.tilt : rig.tilt * .6 + AIM_HEAD.tilt * aimPose;
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         // Hips stay across the deck. Look over the leading shoulder into the landing.
@@ -6527,7 +6558,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
               pole[k] += (A[k] * arm.pole[0] + O[k] * arm.pole[1] + U[k] * arm.pole[2] - pole[k]) * w;
             }
           }
-          const grip = side === 1 && !flail && !far && !riders.get(i) && gripOf.get(i);
+          const heldGrip = !flail && !far && !riders.get(i) && gripOf.get(i);
+          const grip = side === 1 && heldGrip;
           const began = p[side === -1 ? 'punchL' : 'punchR'];
           const age = worldTime - began / HZ;
           const punching = Number.isFinite(age) && age >= 0 && age < .36 && !grip && !far && !up && !p.bike && !p.balloon;
@@ -6550,10 +6582,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               for (let k = 0; k < 3; k++) to[k] = a[k] + (b[k] - a[k]) * (u % 1);
             }
           }
-          if (grip) {
-            const grasp = grip.wrist || [grip.x, grip.y - 0.05, grip.z];
-            for (let k = 0; k < 3; k++) to[k] += (grasp[k] - to[k]) * grip.reach;
-          }
+          reachGrip(to, heldGrip, side, 1 - up);
           // 🦴 The shoulder rides its collarbone (spine.mjs girdle): up as the arm goes up, forward as the hand goes ahead; the top of the trunk over it goes too.
           if (!attachedGrip(grip)) {
             const [rise, fwd] = girdle(to[0] - S[0], to[1] - S[1], to[2] - S[2], ahead.x, ahead.z, flesh.rc || 0);
@@ -6562,6 +6591,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (kept) { kept[0] = rise; kept[1] = fwd; }
           }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
+          if (side === -1 && heldGrip?.support) {
+            const contact = heldGrip.raise * heldGrip.reach * (1 - up);
+            for (let k = 0; k < 3; k++) wrist[k] += (to[k] - wrist[k]) * contact;
+          }
           const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
           const fw = projector.forward;
           const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor, wristFrame) : null;
@@ -6659,7 +6692,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     glassHold = false;
     // 🪞 In the glass a body seen through its own eye is whole, head and all, where it stands (tapeBody: as a wrist's tape draws one), and nowhere else.
-    if (glassSelf && me && me.alive !== false) tapeBody(glassOnly, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'glass');
+    if (glassSelf && me && me.alive !== false) tapeBody(glassOnly, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'glass', gripOf.get(seat));
     section(5);
     // 🚁 Those looking on: a quadcopter each, hovering with a small bob,
     // leaning into the way it goes (nose down ahead, banked to the side),

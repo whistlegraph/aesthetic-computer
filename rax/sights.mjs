@@ -14,6 +14,22 @@ export const SIGHT = {
   reach: 0.4, // metres from the eye out to the grip
 };
 
+// The body, the reflection and the first-person eye share this pose.
+export const AIM_HEAD = { lean: 0.10, tilt: 0.065 };
+
+export function aimWeight(raise) {
+  const t = Math.max(0, Math.min(1, raise));
+  return t * t * (3 - 2 * t);
+}
+
+export function reachGrip(to, grip, side, free = 1) {
+  if (!grip) return;
+  const target = side === 1 ? grip.wrist || [grip.x, grip.y - .05, grip.z] : grip.support;
+  if (!target) return;
+  const weight = side === 1 ? grip.reach : grip.raise * grip.reach * free;
+  for (let k = 0; k < 3; k++) to[k] += (target[k] - to[k]) * weight;
+}
+
 // The highest point of a shape on its centre line.
 export function sightLine(vertices) {
   let top = -Infinity;
@@ -26,14 +42,18 @@ export function sightLine(vertices) {
 }
 
 // Where a gun is held when it is aimed: { x, y, z, yaw, pitch } for the eye
-// and the way the eye looks (`forward` and `up`, each [x, y, z]).
-export function aimedGrip(vertices, eye, forward, up) {
+// and the way the eye looks (`forward` is [x, y, z]).
+export function aimedGrip(vertices, eye, forward, { grip } = {}) {
+  const reach = grip ? .64 : SIGHT.reach;
   const drop = sightLine(vertices) + SIGHT.clear;
+  // The mesh stays upright as the eye tilts. Drop it along its own local up.
+  const yaw = Math.atan2(forward[0], forward[2]);
+  const upright = [-Math.sin(yaw) * forward[1], Math.hypot(forward[0], forward[2]), -Math.cos(yaw) * forward[1]];
   return {
-    x: eye.x + forward[0] * SIGHT.reach - up[0] * drop,
-    y: eye.y + forward[1] * SIGHT.reach - up[1] * drop,
-    z: eye.z + forward[2] * SIGHT.reach - up[2] * drop,
-    yaw: Math.atan2(forward[0], forward[2]),
+    x: eye.x + forward[0] * reach - upright[0] * drop,
+    y: eye.y + forward[1] * reach - upright[1] * drop,
+    z: eye.z + forward[2] * reach - upright[2] * drop,
+    yaw,
     pitch: -Math.asin(Math.max(-1, Math.min(1, forward[1]))),
   };
 }

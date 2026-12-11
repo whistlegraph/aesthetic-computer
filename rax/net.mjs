@@ -17,6 +17,7 @@ export function command(raw) {
     yaw: ((raw.yaw % 360) + 360) % 360,
     pitch: clamp(raw.pitch, -85, 85),
     ...(raw.freeWalk === true ? { freeWalk: true } : {}),
+    ...(Number.isFinite(raw.aimRaise) && raw.aimRaise > 0 && { aimRaise: clamp(raw.aimRaise, 0, 1) }),
     buttons,
     ...(raw.posturePress === true ? { posturePress:true } : {}),
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
@@ -146,6 +147,7 @@ export function interpolate(history, tick, seat, ahead = 0, own = false, carry =
 
 function blendPose(p, q, t) {
   const out = { ...q };
+  if (p.aimRaise || q.aimRaise) out.aimRaise = (p.aimRaise || 0) * (1 - t) + (q.aimRaise || 0) * t;
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;
   const turn = ((q.yaw - p.yaw + 540) % 360) - 180;
   out.yaw = p.yaw + turn * t;

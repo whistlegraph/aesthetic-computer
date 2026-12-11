@@ -149,7 +149,7 @@ test('aimed down its sights, no house gun cuts into the middle of the view', asy
       const v = sourceFrame(gun.geometry, time).vertices;
       const f = direction(yaw, pitch), up = direction(yaw, pitch + 90), r = direction(yaw + 90);
       const eye = { x: 3, y: 1.6, z: -4 };
-      const g = aimedGrip(v, eye, [f.x, f.y, f.z], [up.x, up.y, up.z]);
+      const g = aimedGrip(v, eye, [f.x, f.y, f.z], gun);
       const cy = Math.cos(g.yaw), sy = Math.sin(g.yaw), cp = Math.cos(g.pitch), sp = Math.sin(g.pitch);
       for (let i = 0; i < v.length; i += 18) {
         let p = [0, 1, 2].map((j) => { // (as project.mjs draw turns and places a corner: across, up, ahead)

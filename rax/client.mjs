@@ -671,6 +671,7 @@ function idlePlayerCamera(now, body) {
     return null;
   }
   const idle = now - inputAt >= IDLE_MS && !document.hidden && document.hasFocus() &&
+    !(focusZoom > 1 && heldKind() === 'shoot') &&
     !joining() && !dock && !lockOn && !typing() && !chalkMode && !rideMoving(now) && !scheme();
   if (!idle) {
     if (!idleEntry?.shot) return null;
@@ -7286,7 +7287,8 @@ function step(now, xr) {
     if (target) tapped = railStep(target, elapsed);
   }
   // 🎯 The gun brought up is a slower walk (2026-11-29, @jeffrey: "when aiming down 'ads' can we not have bob / force a slower walk speed"): with the lens closed to AIM_FULL the body goes at AIM_PACE of its pace, eased in as the lens closes. A bike flies as it did, and a screen gone in to is not aiming. Nor is a lens closed over empty hands, or a thing that is not a gun: that is reading a far screen, and the walk is the walk (2026-11-29: any zoom slowed it).
-  const aimPace = player?.bike || dock || heldKind() !== 'shoot' ? 1 : 1 - (1 - AIM_PACE) * clamp((focusZoom - 1) / (AIM_FULL - 1), 0, 1);
+  const aimRaise = player?.bike || dock || heldKind() !== 'shoot' ? 0 : clamp((focusZoom - 1) / (AIM_FULL - 1), 0, 1);
+  const aimPace = 1 - (1 - AIM_PACE) * aimRaise;
   const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const walkFwd = prompt.open ? 0 : (dock ? 0 : gamepad.fwd) + pad.fwd + (driven?.fwd || 0) + (tapped?.fwd || 0);
   const walkRight = prompt.open ? 0 : (dock ? 0 : gamepad.right) + pad.right + (driven?.right || 0) + (tapped?.right || 0);
@@ -7335,6 +7337,7 @@ function step(now, xr) {
       seq: ++seq,
       yaw: freeWalk || player?.monowheel ? (yaw + boomOrbit + 360) % 360 : yaw,
       ...(freeWalk && { freeWalk: true }),
+      ...(!third && !xr && !wristControls() && aimRaise > 0 && { aimRaise: Math.round(aimRaise * 100) / 100 }),
       pitch,
       fwd: clamp(
         keyFwd * keyPace + walkFwd + (trailStep?.fwd || 0),
