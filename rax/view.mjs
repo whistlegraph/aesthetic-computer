@@ -4418,7 +4418,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const zoomClicked = zoomClickAge < 330;
     const rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
     let wristRange = null;
-    const zoomBox = (zoomClicked || nearZoom > 1.01 || rangeView) && !bare && !radial && !xr && !deckIn
+    const zoomBox = (zoomClicked || Math.abs(nearZoom - 1) > 0.01 || rangeView) && !bare && !radial && !xr && !deckIn
       ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('999 ft 11 in')) * hud.unit, 10 * hud.unit) : null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
     const W = layoutWidth, H = layoutHeight;

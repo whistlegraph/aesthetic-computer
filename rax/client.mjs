@@ -571,9 +571,11 @@ function focusStep(elapsed) {
     wheelZoom = clamp(wheelCamera.position / ADS_SCROLL, 0, 1);
     third = wheelCamera.lift > DEVICE.eye;
   }
-  const pressure = Math.max(ltCancelled ? 0 : lt, Number(keys.has('KeyZ') || aimMouse), wheelZoom); // (🖱️ the right button held is Z: aimMouse)
+  const aim = Math.max(ltCancelled ? 0 : lt, Number(keys.has('KeyZ') || aimMouse)); // (🖱️ the right button held is Z: aimMouse)
+  const pressure = Math.max(aim, wheelZoom);
+  const wide = !reading && seat < 0 && !dock && !aim ? Math.min(0, wheelZoom) : 0;
   const pullback = !reading && !dock && seat >= 0 && launchingDrone;
-  const want = active && !pullback ? (1 + (MAX_FOCUS_ZOOM - 1) * pressure) * (dock?.way > 0 && dock.extended ? 2 : 1) : 1;
+  const want = active && !pullback ? (1 + (MAX_FOCUS_ZOOM - 1) * pressure + 0.5 * wide) * (dock?.way > 0 && dock.extended ? 2 : 1) : 1;
   const was = reading ? wristMagnification : focusZoom;
   const next = wheelCamera ? want : was + (want - was) * (1 - Math.exp(-Math.min(0.1, elapsed) * 9));
   const zoom = Math.abs(next - want) < 0.002 ? want : next;
@@ -4768,6 +4770,13 @@ document.addEventListener('keydown', (e) => {
     if (headset.controls?.modes.includes(mode)) { e.preventDefault(); void headset.enter(mode); return; }
   }
   void sfx.wake();
+  if (sheetOpen && seat < 0 && !dock && !held && !film && !inHeadset && !typing() && !radial.open &&
+      (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
+    e.preventDefault();
+    stickOwnsAim = false;
+    wheelZoom = e.key === '0' ? 0 : clamp(wheelZoom + (e.key === '-' ? -0.2 : 0.2), -1, 1);
+    return;
+  }
   // ⌘+ / ⌘− / ⌘0 under the prompt: its pixel density is ours (we lay our
   // pixels on its grid), so hand them up and the new grid comes back down.
   if (hosted && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
@@ -6192,14 +6201,24 @@ addEventListener('wheel', (e) => {
   }
   wheelCamera = null;
   // (One push of the fingers is one gesture: its events come less than 150 ms apart, a trackpad's coasting among them.)
-  const at = performance.now(), push = Math.max(-120, Math.min(120, lines));
+  const drone = seat < 0;
+  const reading = wristControls();
+  // In flight, wheel up moves closer, like Ctrl+wheel and trackpad pinch.
+  const flightWheel = drone && !dock && !reading;
+  const at = performance.now(), push = clamp(flightWheel && !e.ctrlKey ? -lines : lines, -120, 120);
   if (at - wheelLast > 180) { wheelPast = 0; wheelLatched = false; }
   // 🖱️ How fast the hand goes, eased over the gesture: a flick catches in the eye's notch and stops there; a slow scroll goes through it (2026-11-30, @jeffrey: "snap in then quick scroll out … slow wouldnt really catch the notch so much as fast").
   wheelSpeed = at - wheelLast > 180 ? Math.abs(push) : wheelSpeed * 0.6 + Math.abs(push) * 0.4;
   const flick = wheelSpeed >= 24;
   wheelLast = at;
-  if (wristControls()) {
+  if (reading) {
     wheelZoom = clamp(wheelZoom + push * (e.ctrlKey ? -0.02 : 0.0045), 0, 1);
+    return;
+  }
+  if (drone && (held || inHeadset || film)) return;
+  if (drone && !dock && (!droneView || e.ctrlKey)) {
+    // The free camera can widen its lens past 1x without moving the drone.
+    wheelZoom = clamp(wheelZoom + push * (e.ctrlKey ? -0.02 : 0.0045), -1, 1);
     return;
   }
   // (Caught in the eye, the same way on is held there; the other way lets go at once, so a snap in can be scrolled straight back out.)
@@ -6209,8 +6228,6 @@ addEventListener('wheel', (e) => {
     eyeClick(at);
     wheelLatched = flick;
   };
-  const drone = seat < 0;
-  if (drone && (held || inHeadset || film)) return;
   const behind = drone ? droneView : third;
   if (!behind || e.ctrlKey || (drone && dock)) {
     const was = wheelZoom;
