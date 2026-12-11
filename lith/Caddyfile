@@ -1228,6 +1228,8 @@
 
     @mainspa host aesthetic.computer www.aesthetic.computer lith.aesthetic.computer notepat.com www.notepat.com wipppps.world www.wipppps.world p5.aesthetic.computer sitemap.aesthetic.computer
     handle @mainspa {
+        @retired_aesel_desk path /aesel/try /aesel/try/*
+        redir @retired_aesel_desk https://aesel.app/ 308
         # The guide's static directory shares the piece slug.
         @aesel_tui {
             host aesthetic.computer www.aesthetic.computer
@@ -2051,6 +2053,8 @@ aesel.app {
         rewrite * /install.ps1
         file_server
     }
+    @retired_desk path /try /try/*
+    redir @retired_desk / 308
     redir /about / 301
     redir /about/ / 301
     redir /dash /dash/ 308
@@ -2068,8 +2072,8 @@ try.aesel.app {
             dir https://acme-v02.api.letsencrypt.org/directory
         }
     }
-    redir / https://aesel.app/try/ 302
-    redir https://aesel.app{uri} 302
+    redir /llms.txt https://aesel.app/llms.txt 308
+    redir https://aesel.app/ 308
 }
 www.aesel.app {
     import security_headers

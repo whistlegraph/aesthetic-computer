@@ -116,11 +116,6 @@
           "description": "Public entry point."
         },
         {
-          "title": "Browser app",
-          "url": "https://aesel.app/try/",
-          "description": "Sign in with your AC handle to read account threads, reopen browser drafts and make pieces with AC braincells."
-        },
-        {
           "title": "Mac release manifest",
           "url": "https://releases.aesthetic.computer/aesel/mac/latest.json",
           "description": "Current signed Mac release and SHA-256 checksum; follow its dmg field."
