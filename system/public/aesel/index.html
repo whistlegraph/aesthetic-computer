@@ -658,7 +658,7 @@ h1 .s5{overflow:visible;width:.5em;height:.5em;fill:currentColor;shape-rendering
 .privacy dl{display:grid;grid-template-columns:7em minmax(0,1fr);gap:7px 12px;margin:8px 0}
 .privacy dt{font-weight:bold}
 .privacy dd{margin:0}
-h2.web-ribbon{margin:22px 0 6px;overflow:hidden}
+h2.web-ribbon{margin:16px 0 4px;overflow:hidden}
 h2.web-ribbon,section{scroll-margin-top:8px}
 p{margin:6px 0}
 code{font:12.5px/1.35 "Berkeley Mono Variable",ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
@@ -667,19 +667,32 @@ th,td{border:1px solid var(--edge);padding:4px 8px;text-align:left;vertical-alig
 thead th{background:var(--shade);font-size:13px}
 td{font-size:14px}
 .wide{overflow-x:auto}.t-pink{background:var(--pink-wash)}
-.makes .mime{padding:2px 6px}
-.nw .mime{display:table;margin:0 0 7px;white-space:nowrap}.nw .mime:last-child{margin-bottom:0}
-.lead{display:grid;grid-template-columns:minmax(0,1fr) 200px;column-gap:14px;margin-top:22px}
-.lead h2.web-ribbon{margin-top:0}
-.install{display:flex;flex-direction:column}.install-options{flex:1}
-/* the picture spans the Install ribbon and panel; its caption sits beside "Then type aesel." */
-.art{grid-area:1/2;align-self:start;margin:0}
+.mast{display:grid;grid-template-columns:minmax(0,1fr) minmax(128px,24%);column-gap:14px;align-items:start}
+.mast h1,.pitch,.entry-links{grid-column:1}
+.intro{max-width:64ch;margin:6px 0}
+.entry-links{display:flex;flex-wrap:wrap;gap:0 16px}
+.entry-links a{display:inline-flex;align-items:center;min-height:28px}
+.entry-links a:first-child{font-weight:bold}
+.showcase{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.catalog{border-block:1px solid var(--edge)}
+.catalog details+details{border-top:1px solid var(--edge)}
+.catalog summary{display:grid;grid-template-columns:.65em 8.1em minmax(0,1fr);align-items:baseline;gap:6px;padding:6px 4px;cursor:pointer}
+.catalog summary::-webkit-details-marker{display:none}
+.catalog summary::before{content:"";width:0;height:0;align-self:start;margin-top:.48em;border-block:.28em solid transparent;border-left:.4em solid var(--rule)}
+.catalog details[open]>summary::before{transform:rotate(90deg)}
+.catalog summary:hover,.catalog details[open]{background:var(--pink-wash)}
+.catalog summary:focus-visible{outline-offset:-2px}
+.spec{padding:0 8px 6px 20px}
+.spec p{margin:3px 0}
+.formats{display:flex;flex-wrap:wrap;gap:3px}
+.art{grid-area:1/2/4/3;align-self:center;margin:0;text-align:center}
+.art img{max-width:110px;margin:auto}
+.art figcaption,.art .byline{margin:0;min-height:0}
 .art img{box-sizing:border-box;width:100%;height:auto;aspect-ratio:1;object-fit:contain}
 /* illys are finished by illy.js: a frayed edge into the page, the paper knocked out at night */
 img[data-illy]{border:0;transition:opacity .25s}.illy img[data-illy]:not([data-illy-done]){opacity:0}
 #allowance+.prose{display:flow-root}
 .prose code{white-space:nowrap}
-.makes .nw wbr{display:none} /* Chrome breaks a chip at <wbr> even under nowrap; Firefox does not */
 .allowance-illy{float:right;width:min(220px,40%);margin:0 0 8px 14px}.allowance-illy img{display:block;width:100%;height:auto}
 .changes{list-style:none;margin:0;padding:2px 12px}
 .changes li{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:10px;padding:4px 0;border-top:1px solid var(--edge)}
@@ -714,27 +727,102 @@ img[data-illy]{border:0;transition:opacity .25s}.illy img[data-illy]:not([data-i
 .shell .copy:hover{background:#ffffff21}.shell .copy:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.shell .copy.done{color:#b5bd68}
 .shell .copy svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5}
 @media(max-width:600px){.install-row .shell code{font-size:13px;padding:7px 10px}.shell .copy span{display:none}}
-.examples>p{margin:8px 12px}
-.picks{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.examples>p{margin:5px 7px}
+.picks{display:flex;flex-wrap:wrap;align-items:center;gap:3px}
 .picks button[aria-pressed=true]{background:var(--ribbon);border-style:inset}
+.picks .web-button{padding:2px 6px;min-height:26px}
 .picks a{margin-left:auto;font-size:14px}
-#example{display:block;width:100%;aspect-ratio:16/9;max-height:440px;border:0;border-block:1px solid var(--edge);background:#000}
+#example{display:block;width:100%;aspect-ratio:16/9;max-height:260px;border:0;border-block:1px solid var(--edge);background:#000}
 #example-note{color:var(--muted);font-size:13px}
 .zone th[colspan]{background:var(--shade);font-size:13px}
 .prose{max-width:46em}
 .prose h3{font-size:15px;margin:14px 0 4px}
 footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(--rule)}
 .dot{color:var(--accent)}
-@media(max-width:600px){body{font-size:14px;padding:8px 10px 24px}h1{font-size:48px}.privacy dl{grid-template-columns:minmax(0,1fr);gap:2px}.privacy dd{margin-bottom:6px}.lead{grid-template-columns:minmax(0,1fr)}.art{grid-area:auto;display:block;width:min(260px,72%);margin:14px auto 0}.art img{height:auto}.makes thead{display:none}.makes tr,.makes th,.makes td{display:block;border:0}.makes tr{border-top:1px solid var(--edge);padding:6px 4px}.makes tr:first-child{border-top:0}.makes th,.makes td{padding:2px 4px}
-.makes .nw .mime{display:inline-block;margin:3px 6px 4px 0}.changes li{grid-template-columns:minmax(0,1fr) auto}.changes li span{grid-column:1/-1;grid-row:2}}
+@media(max-width:600px){
+  body{font-size:14px;padding:8px 10px 24px}
+  h1{font-size:clamp(38px,11vw,48px)}
+  h2.web-ribbon{margin:14px 0 4px}
+  .mast{grid-template-columns:minmax(0,1fr) 31%;column-gap:8px}
+  .mast h1,.entry-links{grid-column:1/-1}
+  .install-row{padding:5px 7px;gap:3px}
+  .art{grid-area:2/2;font-size:13px}
+  .art img{max-width:72px}
+  .art .mime{max-width:100%;box-sizing:border-box}
+  .art .byline{font-size:13px}
+  .catalog summary{grid-template-columns:.65em 7.5em minmax(0,1fr);gap:4px;padding:4px}
+  .entry-links{gap:0 12px}
+  .changes{padding:2px 8px}
+  .changes li{gap:6px}
+  .privacy dl{grid-template-columns:minmax(0,1fr);gap:2px}
+  .privacy dd{margin-bottom:6px}
+}
+@media(max-width:760px){
+  .showcase{grid-template-columns:minmax(0,1fr);gap:0}
+}
+@media(min-width:761px){
+  .guide-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+}
+.prose ul{padding-left:1.35em;margin:6px 0}
 </style>
 <script type="module" src="https://aesthetic.computer/aesthetic.computer/lib/visit-tracker.mjs?v=20261021-aesel" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
-<h1 aria-label="Aesel, terminal user interface" class="ink-purple">Ae<svg class="s5" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 3h4v1H1zM5 4h1v3H5zM0 6h1v1H0zM1 7h4v1H1z"/><path class="s5-square" d="M0 3h1v1H0z"/><path class="s5-stem" d="M0 1h1v2H0z"/><g class="s5-cap"><path d="M1 0h4v1H1z"/><path class="s5-square" d="M0 0h1v1H0zM5 0h1v1H5z"/><path class="s5-round" opacity="0" d="M5 1h1v1H5z"/></g></svg>el<sup class="ink-pink">terminal user interface</sup></h1>
+<header class="mast">
+<h1 aria-label="Aesel, terminal user interface" class="ink-purple">Ae<svg class="s5" viewBox="-1 0 8 8" aria-hidden="true"><path d="M1 3h4v1H1zM5 4h1v3H5zM0 6h1v1H0zM1 7h4v1H1z"/><path class="s5-square" d="M0 3h1v1H0z"/><path class="s5-stem" d="M0 1h1v2H0z"/><g class="s5-cap"><path d="M1 0h4v1H1z"/><path class="s5-square" d="M0 0h1v1H0zM5 0h1v1H5z"/><path class="s5-round" opacity="0" d="M5 1h1v1H5z"/></g></svg>el<sup class="ink-pink">terminal user interface</sup></h1>
+<div class="pitch">
 <p class="slogan"><b>Make and host MIMEs easily, for free<a class="asterisk" href="#allowance" title="What is free">*</a>!</b></p>
 
-<div class="lead">
+<p class="intro">Ask for a drum machine. Aesel writes it in your terminal. Scan its QR code to play it on your phone. Ask for a different beat, then publish it to your @handle.</p>
+</div>
+<figure class="art" data-mime-slides><img id="art" data-illy src="/mime/javascript.webp" width="720" height="720" alt="Aesel the donkey in red glasses and a pink bandana at an easel, cabled to a small server tower on the horizon. He reaches on three legs and holds a magic wand with a yellow star tip; the canvas shows a pink field with a large yellow circle, white dots and an arrow cursor."><figcaption id="art-mime"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code><span class="byline">A little world that follows your cursor.</span></figcaption></figure>
+<nav class="entry-links" aria-label="Get started"><a href="/try/">Make a piece online</a><a href="#install">Install in your terminal</a></nav>
+</header>
+
+<div class="showcase">
+<section aria-labelledby="mimes">
+<h2 class="web-ribbon" id="mimes">What it makes</h2>
+<div class="catalog">
+<details>
+  <summary><strong>Pieces</strong><span>Code a playable sketch, instrument or toy.</span></summary>
+  <div class="spec"><div class="formats"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code> <code class="mime ty-text" style="--c:#a1306f"><b>text</b><s>/</s><wbr><i>x-</i><u>lisp</u></code> <code class="mime ty-text" style="--c:#27308f"><b>text</b><s>/</s><wbr><i>x-</i><u>lua</u></code></div><p>ES module on the AC Disk API, KidLisp, p5.js (global mode), libprocessing (<code>.lp</code>, drawn with WebGPU) or L5 Lua. Source ≤ 100,000 chars; hot-reloads on save.</p><p>Publish to <a href="https://aesthetic.computer">aesthetic.computer/@you</a>.</p></div>
+</details>
+<details>
+  <summary><strong>Pictures</strong><span>Draw in layers or generate an image.</span></summary>
+  <div class="spec"><div class="formats"><code class="mime ty-image" style="--c:#d6337f"><b>image</b><s>/</s><wbr><u>png</u></code> <code class="mime ty-image" style="--c:#c8571b"><b>image</b><s>/</s><wbr><u>jpeg</u></code> <code class="mime ty-image" style="--c:#1f8a80"><b>image</b><s>/</s><wbr><u>webp</u></code></div><p>512 × 512 RGBA layer stack (<code>picture.json</code>) → <code>composite.png</code>. Imports 8-bit PNG ≤ 2048². Generation via gpt-image-2 or fal Flux.</p><p>Publish to <a href="https://mime.ac">mime.ac</a>.</p></div>
+</details>
+<details>
+  <summary><strong>Sound</strong><span>Turn a score into a WAV file.</span></summary>
+  <div class="spec"><div class="formats"><code class="mime ty-audio" style="--c:#6b46c1"><b>audio</b><s>/</s><wbr><u>wav</u></code> <code class="mime ty-audio" style="--c:#b0329b"><b>audio</b><s>/</s><wbr><u>mpeg</u></code> <code class="mime ty-audio" style="--c:#2f6f9f"><b>audio</b><s>/</s><wbr><u>ogg</u></code></div><p><code>score.json</code> → mono 16-bit PCM WAV, 24 kHz. ≤ 30 s, ≤ 128 notes, MIDI 24–96, 30–300 bpm.</p><p>Publish to <a href="https://mime.ac">mime.ac</a>.</p></div>
+</details>
+<details>
+  <summary><strong>Papers</strong><span>Typeset a PDF with citations.</span></summary>
+  <div class="spec"><div class="formats"><code class="mime ty-application" style="--c:#b3261e"><b>application</b><s>/</s><wbr><u>pdf</u></code> <code class="mime ty-text" style="--c:#555555"><b>text</b><s>/</s><wbr><u>plain</u></code></div><p>XeLaTeX + BibTeX → PDF with <code>manuscript.tex</code>, <code>references.bib</code> and style embedded as a ZIP.</p><p>Publish to <a href="https://papers.aesthetic.computer">papers</a>.</p></div>
+</details>
+<details>
+  <summary><strong>Oskie games</strong><span>Build a 3D world for Oskiewar.</span></summary>
+  <div class="spec"><div class="formats"><code class="mime ty-application" style="--c:#7a2f9e"><b>application</b><s>/</s><wbr><i>vnd.</i><u>aesthetic.oskie</u><i>+json</i></code></div><p>One game module on the original Oskiewar 3D engine (camera, faces, objects, posed figures, sound), packed into a <code>.oskie</code> bundle ≤ 2 MB. Plays live on every save.</p><p>Publish to <a href="https://aesthetic.computer/oskie/?browse=examples">aesthetic.computer/oskie</a>.</p></div>
+</details>
+<details>
+  <summary><strong>ROMs</strong><span>Make a Game Boy or NES cartridge.</span></summary>
+  <div class="spec"><div class="formats"><code class="mime ty-application" style="--c:#5f7a1a"><b>application</b><s>/</s><wbr><i>x-</i><u>gameboy-rom</u></code> <code class="mime ty-application" style="--c:#27306b"><b>application</b><s>/</s><wbr><i>x-</i><u>nes-rom</u></code></div><p><code>main.c</code> → GBDK-2020 <code>.gb</code> (header + checksums validated), or one asm6-dialect 6502 file → iNES NROM <code>.nes</code>.</p><p>Publish to <a href="https://mime.ac">mime.ac</a>.</p></div>
+</details>
+<details>
+  <summary><strong>Whistlegraphs</strong><span>Draw as you sing and export the film.</span></summary>
+  <div class="spec"><div class="formats"><code class="mime" style="--c:#79568b"><b>video</b><s>/</s><u>mp4</u></code></div><p>Score one or more voices. Render the performance as <code>film.mp4</code> and the finished drawing as <code>page.png</code>.</p></div>
+</details>
+</div>
+</section>
+<section aria-labelledby="examples">
+<h2 class="web-ribbon" id="examples">Play an example</h2>
+<div class="web-panel examples">
+  <p class="picks" role="group" aria-label="Runtime"><button class="web-button" aria-pressed="true" data-piece="starfield" data-note="Stars stream out from the middle: an ES module on the AC Disk API.">AC JavaScript</button> <button class="web-button" aria-pressed="false" data-piece="moon-jellies" data-note="Jellyfish drift up through rising bubbles, in twelve lines of KidLisp.">KidLisp</button> <button class="web-button" aria-pressed="false" data-piece="p5-flow" data-note="Sixteen hundred particles drift along a noise field and leave trails; move the pointer to stir them, click for new colors.">p5.js</button> <button class="web-button" aria-pressed="false" data-piece="l5-bloom" data-note="Six rings of petals turn against each other and change color; hold the pointer down to throw sparks.">L5 Lua</button> <button class="web-button" aria-pressed="false" data-piece="lp-hello" data-note="Twelve circles trace a figure eight; press for a green circle. Needs WebGPU, and takes a few seconds to load.">libprocessing</button> <button class="web-button" aria-pressed="false" data-piece="gameboy~wave-editor" data-note="A Game Boy ROM in an emulator: the d-pad reshapes the wave its sound chip plays, and A and B change the pitch.">Game Boy</button> <button class="web-button" aria-pressed="false" data-piece="nes~catch" data-note="A NES cartridge Aesel assembled from one 6502 file: move the basket left and right to catch the falling gems.">NES</button> <a id="example-open" href="https://aesthetic.computer/starfield">Open piece</a></p>
+  <iframe id="example" src="https://aesthetic.computer/starfield?noauth" title="AC JavaScript example: starfield" loading="lazy" allow="autoplay; fullscreen"></iframe>
+  <p class="fine" id="example-note">Stars stream out from the middle: an ES module on the AC Disk API.</p>
+</div>
+</section>
+</div>
+
 <section class="install">
 <h2 class="web-ribbon" id="install" aria-label="Install in your terminal">Install in your <span class="swivel" aria-hidden="true"><span class="platform-badge mac" id="term">Terminal</span></span></h2>
 <div class="web-panel install-options">
@@ -748,29 +836,6 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
   </div>
 </div>
 </section>
-<figure class="art" data-mime-slides><img id="art" data-illy src="/mime/javascript.webp" width="720" height="720" alt="Aesel the donkey in red glasses and a pink bandana at an easel, cabled to a small server tower on the horizon. He reaches on three legs and holds a magic wand with a yellow star tip; the canvas shows a pink field with a large yellow circle, white dots and an arrow cursor."><figcaption id="art-mime"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code><span class="byline">A little world that follows your cursor.</span></figcaption></figure>
-</div>
-
-
-<h2 class="web-ribbon" id="mimes">What it makes</h2>
-<div class="wide t-pink"><table class="makes">
-<thead><tr><th>medium</th><th>MIME</th><th>format</th><th>lands on</th></tr></thead>
-<tbody>
-<tr><th>piece</th><td class="nw"><code class="mime ty-text" style="--c:#a67c00"><b>text</b><s>/</s><wbr><u>javascript</u></code> <code class="mime ty-text" style="--c:#a1306f"><b>text</b><s>/</s><wbr><i>x-</i><u>lisp</u></code> <code class="mime ty-text" style="--c:#27308f"><b>text</b><s>/</s><wbr><i>x-</i><u>lua</u></code></td><td>ES module on the AC Disk API, KidLisp, p5.js (global mode), libprocessing (<code>.lp</code>, drawn with WebGPU) or L5 Lua. Source ≤ 100,000 chars; hot-reloads on save.</td><td><a href="https://aesthetic.computer">aesthetic.computer/@you</a></td></tr>
-<tr><th>picture</th><td class="nw"><code class="mime ty-image" style="--c:#d6337f"><b>image</b><s>/</s><wbr><u>png</u></code> <code class="mime ty-image" style="--c:#c8571b"><b>image</b><s>/</s><wbr><u>jpeg</u></code> <code class="mime ty-image" style="--c:#1f8a80"><b>image</b><s>/</s><wbr><u>webp</u></code></td><td>512 × 512 RGBA layer stack (<code>picture.json</code>) → <code>composite.png</code>. Imports 8-bit PNG ≤ 2048². Generation via gpt-image-2 or fal Flux.</td><td><a href="https://mime.ac">mime.ac</a></td></tr>
-<tr><th>sound</th><td class="nw"><code class="mime ty-audio" style="--c:#6b46c1"><b>audio</b><s>/</s><wbr><u>wav</u></code> <code class="mime ty-audio" style="--c:#b0329b"><b>audio</b><s>/</s><wbr><u>mpeg</u></code> <code class="mime ty-audio" style="--c:#2f6f9f"><b>audio</b><s>/</s><wbr><u>ogg</u></code></td><td><code>score.json</code> → mono 16-bit PCM WAV, 24 kHz. ≤ 30 s, ≤ 128 notes, MIDI 24–96, 30–300 bpm.</td><td><a href="https://mime.ac">mime.ac</a></td></tr>
-<tr><th>paper</th><td class="nw"><code class="mime ty-application" style="--c:#b3261e"><b>application</b><s>/</s><wbr><u>pdf</u></code> <code class="mime ty-text" style="--c:#555555"><b>text</b><s>/</s><wbr><u>plain</u></code></td><td>XeLaTeX + BibTeX → PDF with <code>manuscript.tex</code>, <code>references.bib</code> and style embedded as a ZIP.</td><td><a href="https://papers.aesthetic.computer">papers</a></td></tr>
-<tr><th>oskie</th><td class="nw"><code class="mime ty-application" style="--c:#7a2f9e"><b>application</b><s>/</s><wbr><i>vnd.</i><u>aesthetic.oskie</u><i>+json</i></code></td><td>One game module on the original Oskiewar 3D engine (camera, faces, objects, posed figures, sound), packed into a <code>.oskie</code> bundle ≤ 2 MB. Plays live on every save.</td><td><a href="https://aesthetic.computer/oskie/?browse=examples">aesthetic.computer/oskie</a></td></tr>
-<tr><th>game</th><td class="nw"><code class="mime ty-application" style="--c:#5f7a1a"><b>application</b><s>/</s><wbr><i>x-</i><u>gameboy-rom</u></code> <code class="mime ty-application" style="--c:#27306b"><b>application</b><s>/</s><wbr><i>x-</i><u>nes-rom</u></code></td><td><code>main.c</code> → GBDK-2020 <code>.gb</code> (header + checksums validated), or one asm6-dialect 6502 file → iNES NROM <code>.nes</code>.</td><td><a href="https://mime.ac">mime.ac</a></td></tr>
-</tbody>
-</table></div>
-
-<h2 class="web-ribbon" id="examples">Examples</h2>
-<div class="web-panel examples">
-  <p class="picks" role="group" aria-label="Runtime"><button class="web-button" aria-pressed="true" data-piece="starfield" data-note="Stars stream out from the middle: an ES module on the AC Disk API.">AC JavaScript</button> <button class="web-button" aria-pressed="false" data-piece="moon-jellies" data-note="Jellyfish drift up through rising bubbles, in twelve lines of KidLisp.">KidLisp</button> <button class="web-button" aria-pressed="false" data-piece="p5-flow" data-note="Sixteen hundred particles drift along a noise field and leave trails; move the pointer to stir them, click for new colors.">p5.js</button> <button class="web-button" aria-pressed="false" data-piece="l5-bloom" data-note="Six rings of petals turn against each other and change color; hold the pointer down to throw sparks.">L5 Lua</button> <button class="web-button" aria-pressed="false" data-piece="lp-hello" data-note="Twelve circles trace a figure eight; press for a green circle. Needs WebGPU, and takes a few seconds to load.">libprocessing</button> <button class="web-button" aria-pressed="false" data-piece="gameboy~wave-editor" data-note="A Game Boy ROM in an emulator: the d-pad reshapes the wave its sound chip plays, and A and B change the pitch.">Game Boy</button> <button class="web-button" aria-pressed="false" data-piece="nes~catch" data-note="A NES cartridge Aesel assembled from one 6502 file: move the basket left and right to catch the falling gems.">NES</button> <a id="example-open" href="https://aesthetic.computer/starfield">Open piece</a></p>
-  <iframe id="example" src="https://aesthetic.computer/starfield?noauth" title="AC JavaScript example: starfield" loading="lazy" allow="autoplay; fullscreen"></iframe>
-  <p class="fine" id="example-note">Stars stream out from the middle: an ES module on the AC Disk API.</p>
-</div>
 
 <h2 class="web-ribbon" id="brains">Brains</h2>
 <div class="brains"><span class="brain" role="img" aria-label="A purple brain, turning"></span><p>AC braincells by default, or your own Claude, Codex or OpenRouter key.</p></div>
@@ -785,6 +850,8 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 </ul>
 </div>
 
+<div class="guide-pair">
+<section aria-labelledby="anonymity">
 <h2 class="web-ribbon" id="anonymity">Anonymity</h2>
 <div class="prose">
 <p>You can use Aesel without an account. Only the allowance asks for an Aesthetic<span class="dot">.</span>Computer @handle, since it is counted per @handle each day.</p>
@@ -795,7 +862,8 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <li><b>Installing.</b> The installer's report carries a random ID for that one install and no @handle, and is kept 35 days. <code>AESEL_NO_REPORT=1</code> or <code>DO_NOT_TRACK=1</code> sends nothing.</li>
 </ul>
 </div>
-
+</section>
+<section aria-labelledby="forgotten">
 <h2 class="web-ribbon" id="forgotten">Right to be forgotten</h2>
 <div class="prose">
 <p>Type <code>/delete-erase-and-forget-me</code> in Aesel, or enter <code>delete-erase-and-forget-me</code> at aesthetic.computer.</p>
@@ -808,6 +876,8 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <li>A piece posted without an account can't be taken down by anyone. Aesel says so before it posts.</li>
 </ul>
 <p class="fine">The <a href="https://aesthetic.computer/privacy-policy.html">Aesthetic<span class="dot">.</span>Computer privacy policy</a> says the same.</p>
+</div>
+</section>
 </div>
 
 <h2 class="web-ribbon" id="humans">Where's the Humans?</h2>
@@ -895,6 +965,8 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 </tbody>
 </table></div>
 
+<div class="guide-pair">
+<section aria-labelledby="support">
 <h2 class="web-ribbon" id="support">Support</h2>
 <div class="prose">
 <p>Email <a href="mailto:mail@aesthetic.computer">mail@aesthetic.computer</a> for help. Include your Aesel TUI version and operating system, and what happened. Please leave passwords, tokens, and private conversations out of your report.</p>
@@ -903,7 +975,8 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <h3>Terminal support</h3>
 <p>In Mac Terminal, Linux or Windows PowerShell, run <code>aesel --version</code> to check which release opens. Run <code>aesel doctor</code> to check the runtime and account. If PowerShell still finds an older launcher, open a new window and run <code>Get-Command aesel</code> to see its path.</p>
 </div>
-
+</section>
+<section aria-labelledby="privacy">
 <h2 class="web-ribbon" id="privacy">Privacy</h2>
 <div class="prose privacy">
 <p>Aesel is made by Aesthetic<span class="dot">.</span>Computer. Ask about your data at <a href="mailto:mail@aesthetic.computer">mail@aesthetic.computer</a>.</p>
@@ -917,6 +990,8 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <dt>Operations</dt><dd>Usage, error and request data run the service, enforce limits and diagnose failures. We do not sell your data. Erase your account by entering <code>delete-erase-and-forget-me</code> on Aesthetic<span class="dot">.</span>Computer, or ask us.</dd>
 </dl>
 <p class="fine">See the <a href="https://aesthetic.computer/privacy-policy.html">Aesthetic<span class="dot">.</span>Computer privacy policy</a> for the wider service. Updated October 21, 2026.</p>
+</div>
+</section>
 </div>
 
 <footer><a href="#examples">Examples</a> · <a href="#anonymity">Anonymity</a> · <a href="#forgotten">Right to be forgotten</a> · <a href="#humans">Humans</a> · <a href="#changes">Changes</a> · <a href="#your-dash">Your dash</a> · <a href="#bts">Behind the scenes</a> · <a href="#support">Support</a> · <a href="#privacy">Privacy</a> · Made by <a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></footer>
