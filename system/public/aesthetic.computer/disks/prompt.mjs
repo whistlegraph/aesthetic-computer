@@ -83,6 +83,7 @@ import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
 import { badgeHeight, badgeWidth, createVersionBadge, updateSlotWidth } from "../lib/release-badge.mjs?v=hash-2";
 const drawReleaseBadge = createVersionBadge();
 let releaseLayoutKey = "";
+import { isIPhoneDisplay } from "../lib/iphone-display.mjs";
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
 function editingOnIOS(input) {
@@ -303,7 +304,7 @@ let mimeSwipe = null;
 let promptGlazeEnabled = true, promptGlazeType;
 let mimeArmed = false; // Last curtain state sent to bios's mime sheet.
 let mimeReveal = 0, fairyAtMimes = false;
-let mimeMarkTop = null; // Top of the mime wordmark this frame, or null when it isn't drawn.
+let mimeMarkTop = null; // Top of the media tab this frame, or null when it isn't drawn.
 
 // 🎯 Rax: the world under the paper. A crosshair waits bottom-right of the
 // curtain; a tap flies it to the centre, then bios drops the paper into rax.
@@ -5595,6 +5596,7 @@ class MediaPreviewBox {
 
 // 🎨 Paint
 function paint($) {
+  const onIPhone = isIPhoneDisplay(globalThis.navigator?.userAgent, $.display?.width, $.display?.height);
   const safeTop = $.display?.safeTop || 0;
   const safeBottom = $.display?.safeBottom || 0;
   const prompt = $.system.prompt.input?.prompt;
@@ -6262,7 +6264,7 @@ function paint($) {
     const cx = Math.floor(screen.width / 2);
     // Lower the media tab into the bottom margin, leaving room for the home gesture.
     const bottom = screen.height - Math.ceil(safeBottom / 4) - 2;
-    // The arrow keeps its touch target while the letters rise and settle.
+    // The arrow keeps its touch target as it animates.
     mimeBox = { x: cx - 22, y: bottom - 27, w: 45, h: 29 };
     const pen = $.pen;
     const hover = pen && pen.x >= mimeBox.x && pen.x < mimeBox.x + mimeBox.w &&
@@ -6277,28 +6279,30 @@ function paint($) {
       : [[147, 34, 95], [37, 123, 85], [0, 107, 114], [189, 56, 81]];
     const shadow = darkPaper ? [23, 21, 38] : [245, 242, 248];
     const arrowY = bottom - 2 - Math.round(rise * 3);
-    for (let k = 0; k < 14; k++) {
-      const life = (t * (0.30 + k % 4 * 0.05) + k * 0.38197) % 1;
-      const lane = ((k * 11) % 19) - 9;
-      const drift = ((k * 7) % 5) - 2;
-      const x = cx + lane + Math.round(drift * life);
-      const y = bottom - 2 - Math.round(life * 16 + rise * 2);
-      const alpha = Math.round(140 * sin(Math.PI * life) * (1 - 0.55 * rise));
-      ink(...palette[k % 4], alpha).box(x, y, 1, 1);
-    }
-    const word = "MIMEs", alpha = Math.round(220 + 35 * rise);
-    const base = bottom - 16 - Math.round(6 * rise);
-    for (let i = 0; i < word.length; i++) {
-      const x = cx - 17 + i * 7;
-      ink(...shadow, alpha).write(word[i], { x: x + 1, y: base + 1 });
-      ink(...palette[i % 4], alpha).write(word[i], { x, y: base });
+    if (!onIPhone) {
+      for (let k = 0; k < 14; k++) {
+        const life = (t * (0.30 + k % 4 * 0.05) + k * 0.38197) % 1;
+        const lane = ((k * 11) % 19) - 9;
+        const drift = ((k * 7) % 5) - 2;
+        const x = cx + lane + Math.round(drift * life);
+        const y = bottom - 2 - Math.round(life * 16 + rise * 2);
+        const alpha = Math.round(140 * sin(Math.PI * life) * (1 - 0.55 * rise));
+        ink(...palette[k % 4], alpha).box(x, y, 1, 1);
+      }
+      const word = "MIMEs", alpha = Math.round(220 + 35 * rise);
+      const base = bottom - 16 - Math.round(6 * rise);
+      for (let i = 0; i < word.length; i++) {
+        const x = cx - 17 + i * 7;
+        ink(...shadow, alpha).write(word[i], { x: x + 1, y: base + 1 });
+        ink(...palette[i % 4], alpha).write(word[i], { x, y: base });
+      }
     }
     for (let i = -3; i <= 3; i++) {
       const y = arrowY - Math.abs(i);
       ink(...shadow, 210).box(cx + i + 1, y + 1, 1, 1);
       ink(...palette[0], 245).box(cx + i, y, 1, 1);
     }
-    mimeMarkTop = Math.min(bottom - 20, bottom - 14 - Math.ceil(10 * rise));
+    mimeMarkTop = onIPhone ? arrowY - 3 : Math.min(bottom - 20, bottom - 14 - Math.ceil(10 * rise));
     curtain?.claim("mimes", { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w, h: bottom - mimeMarkTop + 1 }, "browse all media", "mime");
     curtainAnimating = true;
   } else {
@@ -6870,7 +6874,7 @@ function paint($) {
 
     $.layer(1);
 
-    // 📬 Mail. Sits above the mime wordmark: an envelope if there's anything
+    // 📬 Mail. Sits above the media tab: an envelope if there's anything
     // in the box at all, with a red badge counting what's unread.
     if (MAIL_ON_CURTAIN && flairEnabled && mailCount?.total > 0) {
       const unread = mailCount.unread || 0;
@@ -6883,7 +6887,7 @@ function paint($) {
       // envelope, or the badge's overhang drags it off the middle.
       const cluster = w + (label ? badgeW - 3 : 0);
       const ex = Math.floor((screen.width - cluster) / 2);
-      const ey = mimeMarkTop === null ? screen.height - 24 : mimeMarkTop - 10 - h; // a clear row above the mime wordmark
+      const ey = mimeMarkTop === null ? screen.height - 24 : mimeMarkTop - 10 - h; // a clear row above the media tab
 
       // A Button hit-tests through its Box, so hand it a real one — a plain
       // {x,y,w,h} has no `contains` and the tap falls through.
@@ -7336,7 +7340,8 @@ function paint($) {
   }
   if (!hideFooter && profile && !profile.btn.disabled) {
     const pos = welcomePos(screen);
-    pos.bottom += safeBottom;
+    // Set the handle slightly lower while keeping its left edge above the glass corner.
+    pos.bottom += onIPhone && profileAction === "profile" ? Math.max(0, safeBottom - 4) : safeBottom;
     // While typing, the handle rises only over a Copy or Paste button that is drawn there; with neither (a
     // desktop keyboard, nothing to copy yet) it stays put in the corner (2026-12-10, @jeffrey: "when tapping
     // prompt.mjs curtain to unlock it the handle moves up … can it stay on bottom left … and not add margin?").
@@ -10007,7 +10012,7 @@ function poePlayClear(synth, style) {
 }
 
 // The welcome buttons (Log in / I'm new, or the handle) sit in the curtain's
-// bottom-left corner (2026-11-03), clear of the mime wordmark at the bottom
+// bottom-left corner (2026-11-03), clear of the media tab at the bottom
 // centre and rax's crosshair at the bottom right.
 const WELCOME_MARGIN = 6;
 let agentsLinked = 0; // 🤖 how many agents are linked to the handle shown (lib/agent-mark.mjs)
