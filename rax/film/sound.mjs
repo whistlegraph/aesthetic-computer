@@ -295,8 +295,9 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     const impact = sheet.cues.find((e) => e.kind === 'splash' && e.who === c.who && e.t > c.t)?.t ?? c.t + 3.5;
     const through = sheet.cues.some(e => e.kind === 'underwaterCry' && e.who === c.who && Math.abs(e.t - impact) < 0.05);
     const end = through ? sheet.cues.find(e => e.kind === 'breath' && e.who === c.who && e.t >= impact)?.t ?? impact + 1.5 : impact;
-    const raw = toRms(decode(SCREAM), 0.14), n = Math.round((end - c.t) * SR), out1 = new Float32Array(n);
-    let at = 0;
+    const raw = toRms(decode(SCREAM), 0.17), n = Math.round((end - c.t) * SR), out1 = new Float32Array(n);
+    const onset = raw.findIndex(sample => Math.abs(sample) > .025);
+    let at = Math.max(0, onset - SR*.01);
     for (let i = 0; i < n; i++) {
       if (at + 1 >= raw.length) {
         if (!through) break;
@@ -304,7 +305,7 @@ export async function mixTake(mp4, { log = console.log } = {}) {
       }
       const k = i / n, j = Math.floor(at);
       out1[i] = (raw[j] + (raw[j + 1] - raw[j]) * (at - j)) * Math.min(1, (n - i) / (0.04 * SR));
-      at += (1.1 - 0.25 * k) * clock(c.t + i / SR); // (a little high at the edge, lower as the water comes up; slowed with the room)
+      at += (1.1 - 0.25 * k) * Math.max(.82, clock(c.t + i / SR)); // (a little high at the edge, lower as the water comes up; slowed with the room)
     }
     place(out, out1, c.t, (t) => mouth(blocking.who(c.who, t)), VOICE, camera, undefined, (t) => facing(blocking.who(c.who, t)));
   }

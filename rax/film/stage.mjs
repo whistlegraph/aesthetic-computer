@@ -6,7 +6,7 @@ import { pose } from './camera.mjs';
 import { glyphRows } from '../handle-font.mjs';
 import { paintOverlay, spokenLetters, captionShape, captionChunks } from './overlay.mjs';
 import { immersion, waterLevelIn } from '../dive.mjs';
-import { wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ } from '../wrist.mjs';
+import { wristPiece, wristPointer, wristApps, wristRadioRows } from '../wrist.mjs';
 import { wristStations } from '../sfx.mjs';
 import { createTape } from './tape.mjs';
 
@@ -174,7 +174,7 @@ export function stage({ canvas, world, travel, weather }) {
             watch.cursor = { x: move.from.x + (move.to.x-move.from.x)*k, y: move.from.y + (move.to.y-move.from.y)*k };
           }
           const date = new Date();
-          watch.piece.set({ items: wristApps, tab: watch.tab, xyz: wristXYZ(p), time: { h: date.getHours(), m: date.getMinutes() },
+          watch.piece.set({ items: wristApps, tab: watch.tab, ...w.watchData(p), time: { h: date.getHours(), m: date.getMinutes() },
             rows: watch.tab === 'radio' ? wristRadioRows(wristStations, watch.station) : [],
             radioStatus: (watch.station?.label || 'off') + ' ' + watch.volume + '%',
             radioWave: signal || null, radioNow: watch.station && watch.metadata?.title ? watch.metadata : null });

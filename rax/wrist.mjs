@@ -1,6 +1,6 @@
 import { isSchemeDrone, isThreat, trainerRows } from './drone-training.mjs';
 import { groundContacts } from './enemies.mjs';
-import { mapIconSquares } from './symbols.mjs';
+import { AXIS, mapIconSquares } from './symbols.mjs';
 // ⌚ The screen on the wrist (2026-11-29, @jeffrey: "i dont see the wrist
 // watch like within the world it sort of blacks out … i want it to be like a
 // screen on the wrist that LODs on closeup"). Every body wears a small screen
@@ -106,14 +106,21 @@ export function wristRadioRows(stations, selected) {
   }
   return rows;
 }
-export function wristXYZ(p) {
-  return ['x', 'y', 'z'].map(axis => {
-    if (!Number.isFinite(p?.[axis])) return '---.-';
-    const tenths = Math.round(p[axis] * 10);
-    const [whole, fraction] = (Math.abs(tenths) / 10).toFixed(1).split('.');
-    return (tenths < 0 ? '-' : '+') + whole.padStart(3, '0') + '.' + fraction;
-  });
+export function wristXYZ(p, compact = false) {
+  return ['x','y','z'].map(axis => Number.isFinite(p?.[axis])
+    ? compact ? String(Math.round(p[axis])) : p[axis].toFixed(1) : '–');
 }
+export function wristTheme(daylight, cloud, underwater) {
+  if (underwater) return 'water';
+  const light = daylight * (1 - .55 * (cloud || 0));
+  return light > .50 ? 'day' : light > .065 ? 'twilight' : 'night';
+}
+const watchColors = {
+  day: { ground:0xf8f2e3, text:0x15202a, dim:0x49515b, axes:[0xa02c32,0x1d6333,0x26589a] },
+  twilight: { ground:0x2a1b26, text:0xfff2d5, dim:0xd3ada5 },
+  water: { ground:0x08232b, text:0xeafff6, dim:0x9ebfc0 },
+  night: { ground:0x10203a, text:0xdff3ff, dim:0xb3c2d1 },
+};
 export function wristMenu(items) {
   const n = items.length, gap = n >= 5 ? 0.04 : 0.08, w = n ? (1.84 - gap * (n - 1)) / n : 0;
   return items.map((it, k) => ({ ...it, x0: -0.92 + k * (w + gap), x1: -0.92 + k * (w + gap) + w, y0: -0.92, y1: -0.5 }));
@@ -232,37 +239,38 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now)+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? (data.radioNow.loading ? 'loading' : data.radioNow.title || '') + '/' + (data.radioNow.artist || '') : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${data.tab === 'xyz' ? data.xyz?.join(',') : ''}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${scoresSig}|${data.tab === 'scores' ? `${data.lifetimeDeaths ?? ''}/${data.scoresOf || ''}/${data.scorePage || 0}` : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: (now = performance.now()) => `${data.theme || 'night'}|${data.tab === 'radio' ? rozFrame(now)+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? (data.radioNow.loading ? 'loading' : data.radioNow.title || '') + '/' + (data.radioNow.artist || '') : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${data.tab === 'xyz' ? data.xyz?.join(',') : ''}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${scoresSig}|${data.tab === 'scores' ? `${data.lifetimeDeaths ?? ''}/${data.scoresOf || ''}/${data.scorePage || 0}` : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
+      const palette = watchColors[data.theme] || watchColors.night;
+      const light = data.theme === 'day';
+      const bodyInk = color => color === PALE ? palette.text : color === 0x8b90a0 || color === 0x9aa0b0 ? palette.dim : light && [0xffe066,0xffd485].includes(color) ? 0x70431a : color;
       const words = (color, value, x, y, scale = size) => ink(...rgbOf(color)).write(value, { x, y, size: scale });
-      const foot = Math.floor(py(-0.46)); // (the body of the tab is above the row of tabs)
-      wipe(...rgbOf(GROUND));
-      if (data.tab === 'radio') paintRozWallpaper(screen);
+      const foot = Math.floor(py(-0.46));
+      wipe(...rgbOf(palette.ground));
+      if (data.tab === 'radio') {
+        paintRozWallpaper(screen);
+        if (data.theme && data.theme !== 'night') ink(...rgbOf(palette.ground), light ? 233 : 165).box(0, 0, W, H);
+      }
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
-      if (data.time && data.tab !== 'clock' && data.tab !== 'xyz' && !(data.tab === 'scores' && Number.isFinite(data.lifetimeDeaths)) && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
-      const title = (label, color = 0xffe066) => words(color, label, 4, 3);
+      if (data.time && data.tab !== 'clock' && data.tab !== 'xyz' && !(data.tab === 'scores' && Number.isFinite(data.lifetimeDeaths)) && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(palette.dim, t, W - text.width(t, size) - 4, 3); }
+      const title = (label, color = 0xffe066) => words(bodyInk(color), label, 4, 3);
       if (data.tab === 'xyz') {
-        const values = data.xyz || wristXYZ(null), axes = ['X', 'Y', 'Z'];
-        const cellH = foot / 3, margin = Math.round(W*.055);
-        const glyphH = text.height(), widest = Math.max(...values.map(v => v.length));
-        const scale = Math.max(1, Math.min(Math.floor((cellH-1) / glyphH), Math.floor(W*.75 / (widest*text.width('0 ')))));
-        const axisScale = Math.max(1, scale - 1), cellW = Math.ceil(Math.max(...'0123456789+-'.split('').map(ch => text.width(ch, scale))) + scale);
-        axes.forEach((axis, i) => {
-          const color = [0xffa0a5, 0x93e9c0, 0xadc9ff][i];
-          const y = Math.floor(i*cellH + (cellH-text.height(scale))/2);
-          words(color, axis, margin, y + text.height(scale) - text.height(axisScale), axisScale);
-          const digits = values[i], right = W - margin;
-          for (let n = 0; n < digits.length; n++) {
-            const ch = digits[n], x = right - (digits.length-n)*cellW;
-            words(PALE, ch, x + Math.floor((cellW-text.width(ch, scale))/2), y, scale);
-          }
+        const values = data.xyz || wristXYZ(null), axes = palette.axes || [AXIS.x, AXIS.y, AXIS.z];
+        const label = values.join(',');
+        const scale = Math.max(1, Math.min(Math.floor((W*.94) / text.width(label)), Math.floor(foot*.72 / text.height())));
+        let x = Math.round((W-text.width(label,scale))/2);
+        const y = Math.round((foot-text.height(scale))/2);
+        values.forEach((value, i) => {
+          if (i) { words(palette.dim, ',', x, y, scale); x += text.width(',',scale)+scale; }
+          words(axes[i], value, x, y, scale);
+          x += text.width(value,scale)+scale;
         });
       } else if (data.tab === 'clock') {
         const clock = [data.time?.h || 0, data.time?.m || 0].map(v => String(v).padStart(2, '0')).join(':');
         const scale = Math.max(1, Math.min(Math.floor(H * .31 / text.height()), Math.floor(W * .82 / text.width(clock))));
-        words(PALE, clock, Math.round((W - text.width(clock, scale)) / 2), Math.round(.06 * H), scale);
+        words(palette.text, clock, Math.round((W - text.width(clock, scale)) / 2), Math.round(.06 * H), scale);
       } else if (data.tab === 'scores') {
         // 📑 Kills and deaths, most kills first, this body's own line in white. The list is everyone who has been in rax (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax"; it was the six best of the bodies seated in this room), so it is in pages: as many lines as the face holds, the page and how many there are beside the heading, and the tab pressed again turns to the next (client.mjs wristAction).
         const heading = data.scoresOf || 'room';
@@ -311,7 +319,7 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
         for (let ear = 0; ear < 2 && lane > 1; ear++) {
           const x = x0 + ear * (lane + 3 * size), trace = data.radioWave?.channels[ear];
           const count = Math.min(lane, trace ? trace.length / 2 : 1);
-          ink(...rgbOf(ear ? 0xff79cf : 0x62f9ff));
+          ink(...rgbOf(light ? (ear ? 0x97376f : 0x156073) : (ear ? 0xff79cf : 0x62f9ff)));
           let last = null;
           for (let i = 0; i < count; i++) {
             let hi = 0, lo = 0;
@@ -348,12 +356,12 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
             const start = Math.max(0, step - 6);
             shown = fit(cycle.slice(start) + cycle.slice(0, start));
           }
-          words(PALE, shown, 4, 3 + lh);
+          words(palette.text, shown, 4, 3 + lh);
         }
         const controlsTop = Math.floor(py(.10));
         const byline = data.caption || trackText(data.radioNow?.artist);
         if (byline && 3 + 2 * lh + text.height(size) <= controlsTop)
-          words(data.caption ? 0xffd485 : 0x9aa0b0, fit(byline), 4, 3 + 2 * lh);
+          words(bodyInk(data.caption ? 0xffd485 : 0x9aa0b0), fit(byline), 4, 3 + 2 * lh);
       } else if (data.tab === 'time') {
         title('time warp');
       }

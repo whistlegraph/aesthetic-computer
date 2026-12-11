@@ -93,7 +93,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ } from './wrist.mjs';
+import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
@@ -760,7 +760,7 @@ if (query.has('film'))
   void import('./film/stage.mjs').then((m) => {
     film = m.stage({ canvas, travel: (to, riding) => travel(to, true, null, riding || null),
       weather: (w) => { filmWeather = true; weather = { rain: 0, snow: 0, cloud: 0, wind: 0, gust: 0, from: 270, rise: 0.25, set: 0.75, ...weather, ...w, at: Date.now() }; sunTimes(weather.rise, weather.set); },
-      world: () => ({ room, members, players: filmPlayers, connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
+      world: () => ({ room, members, watchData, players: filmPlayers, connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
   }).catch(() => {});
 let filmPlayers = [], filmRide = null;
 const hasCar = () => room === BASEMENT || room === 'lobby' || aloft(room);
@@ -1220,7 +1220,7 @@ function keepLook() {
 function raiseKeptWrist(kept) {
   if (!kept || wristXr || dock) return;
   wristOut = true; wristEntry = null;
-  wristTab = ['clock', 'xyz', 'radio', 'scores', 'history', ...(debugClock ? ['time'] : [])].includes(kept.tab) ? kept.tab : 'xyz';
+  wristTab = ['clock', 'xyz', 'radio', 'history', ...(debugClock ? ['time'] : [])].includes(kept.tab) ? kept.tab : 'xyz';
   wristPage = Number.isInteger(kept.page) && kept.page >= 0 ? kept.page : 0;
   if (wristTab === 'scores') askScores();
   wristCursor = { x: clamp(Number(kept.x) || 0, -1, 1), y: clamp(Number(kept.y) || 0, -1, 1) }; wristCursorFor = true;
@@ -5551,6 +5551,15 @@ let wristPresses = 0, wornMenuAt = -Infinity;
 const wristMenuPiece = wristPiece({ hover: slot => sfx.ringMove(slot), press: (id) => { wristPresses++; wristAction(id); } });
 wristMenuPiece.boot();
 // What it shows now, and where the pointer is on it. → the piece, for the view
+function hudPosition(p, lift = 0, sky = plazaFrom()) {
+  if (!p) return null;
+  const cube = cubeFromKey(room), mid = cube && cubeMiddle(cube), scale = cube ? PER ** cube.level : 1;
+  return { x:p.x*scale + (mid?.x ?? -(sky?.dx || 0)), y:(p.y+lift)*scale + (mid?.y ?? -(sky?.dy || 0)), z:p.z*scale + (mid?.z ?? -(sky?.dz || 0)) };
+}
+function watchData(p) {
+  const phase = query.has('sun') ? Number(query.get('sun')) : skyPhase();
+  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < waterLevelIn(room)) };
+}
 function wristMenuNow() {
   if (watchingDeath() && reel.active) return reel;
   if (deckOut()) wornMenuAt = -Infinity;
@@ -5571,8 +5580,8 @@ function wristMenuNow() {
   }
   if (tab === 'radio') rows.push(...wristRadioRows(wristStations, radioChannel));
   if (tab === 'clock') {
-    const tools = [...(room === STAGE ? [{ id: 'episode', label: 'VHS' }, { id: 'camera-os', label: 'Camera OS' }] : []),
-      ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'rag', label: wristRag ? 'Stand' : 'Rag' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
+    const tools = [...(lastTape?.log?.length ? [{ id:'replay', label:'replay' }] : []),
+      { id:'rag', label:wristRag ? 'Stand' : 'Rag' }, ...(debugClock ? [{ id:'time', label:'time' }] : [])];
     const width = 1.84 / tools.length;
     tools.forEach((tool, i) => rows.push({ ...tool, x0: -.92 + i * width, x1: -.94 + (i + 1) * width, y0: -.42, y1: -.04 }));
   }
@@ -5589,7 +5598,7 @@ function wristMenuNow() {
   const station = selected?.id === 'ac' ? 'rax-radio' : selected?.id;
   const status = fromTower ? 'tower ' + selected.label : preview ? preview.channel.label : !radioChannel ? 'off' : !wristVolume ? radioChannel.label
     : sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning';
-  wristMenuPiece.set({ items: wristButtons(), rows, tab, xyz: wristXYZ(player),
+  wristMenuPiece.set({ items: wristButtons(), rows, tab, ...watchData(player),
     radioStatus: tab === 'radio' ? status + (fromTower ? '' : ' ' + wristVolume + '%') : '',
     radioWave: sfx.radioWave(preview, performance.now(), deckOut() && !ff1Player ? 20 : 10),
     radioNow: selected ? (nowPlaying?.station === station ? nowPlaying : { loading: !!nowRequest }) : null,
@@ -7954,8 +7963,6 @@ function step(now, xr) {
   const body = held || (seat >= 0 ? player : null);
   const here = body ? displayed || body : freecam;
   const roomCube = cubeFromKey(room);
-  const middle = roomCube && cubeMiddle(roomCube);
-  const scale = roomCube ? PER ** roomCube.level : 1;
   const sampleStamp = seat >= 0 && connected && sheetOpen && !plan.replaying && now - stampAt >= 125;
   if (sampleStamp) stampAt = now;
   const link = sheetOpen ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0) : null;
@@ -8118,11 +8125,7 @@ function step(now, xr) {
     connection: link,
     served: ws?.url ? servedFrom(new URL(ws.url)) : null, // 🏙️ the city (or host) this room's socket is on, beside the ping
     roomName: roomCube ? cubeFull(roomCube) : room === 'lobby' ? 'plaza' : room,
-    worldPosition: here && {
-      x: here.x * scale + (middle?.x ?? -(sky?.dx || 0)),
-      y: (here.y + (body ? lift : 0)) * scale + (middle?.y ?? -(sky?.dy || 0)),
-      z: here.z * scale + (middle?.z ?? -(sky?.dz || 0)),
-    },
+    worldPosition: hudPosition(here, body ? lift : 0, sky),
     battery,
     outputVolume,
     micLevel: !micVisible() ? null : macMic ? macMic.read(now) : micLevel,

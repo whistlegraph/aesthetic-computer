@@ -128,8 +128,8 @@ export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
     const centre = target(shot.around, find);
     if (!centre) return previous;
     const turned = shot.sweep != null ? shot.sweep * k : (360 * t) / (shot.period ?? 20);
-    const angle = ((shot.phase ?? 0) + turned) * RAD, r = shot.radius ?? 6;
-    at = { x: centre.x + Math.sin(angle) * r, y: shot.above != null ? centre.y + shot.above : (shot.height ?? 3), z: centre.z + Math.cos(angle) * r }; // (`above`: so high over a subject that moves up and down; `height`: over the ground)
+    const angle = ((shot.phase ?? 0) + turned) * RAD, r = lerp(shot.radius ?? 6, shot.radiusTo ?? shot.radius ?? 6, k);
+    at = { x: centre.x + Math.sin(angle) * r, y: shot.above != null ? centre.y + lerp(shot.above, shot.aboveTo ?? shot.above, k) : (shot.height ?? 3), z: centre.z + Math.cos(angle) * r }; // (`above`: so high over a subject that moves up and down; `height`: over the ground)
     look ||= raised(centre, shot.lookY);
   }
   if (!at) return previous;

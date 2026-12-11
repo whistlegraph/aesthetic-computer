@@ -41,7 +41,7 @@ export default {
   fps: 60,
   captions: 'words',
   look: 'tape',
-  titleMark: { word: 'RAX', suffix: '.ac' },
+  titleMark: { word: 'RAX', suffix: '.ac', revealSeconds: .18, centerY: .25, shade: .16 },
   hour: 16.8,
   tagScale: 3,
   room: DIVE_ROOM,
@@ -106,7 +106,10 @@ export default {
     camera.shot({ ...EYE, focusDistance: 4, focusDistanceTo: 40, seconds: .7 });
     await prutti.walkTo(EDGE[0], CLIFF.lip - .12, { pace: .68, within: .06, turnFirst: .18 });
     await lookAt(prutti, [EDGE[0], DIVE_WATER.level, CLIFF.lip + 17], 0.7);
-    await wait(0.35);
+    const waterLens = { ...EYE, focusDistance: Math.hypot(prutti.me.y-DIVE_WATER.level, 17), aperture: 4 };
+    camera.shot({ ...waterLens, focalLength: 18, focalLengthTo: 66, seconds: .70 });
+    await wait(.88);
+    camera.shot({ ...waterLens, focalLength: 66, focalLengthTo: 18, seconds: .46 });
     await line(prutti, "bro. that's like forty meters.");
     // Back off the lip without turning our back on the drop.
     prutti.control.fwd = -0.22;
@@ -199,16 +202,26 @@ export default {
         await wait(.12);
         wristOpen(prutti, false);
         await wait(.22);
-        camera.shot({ ...DRONE, side: -3.0, lookY: -.08, up: .42 });
+        followPrutti(); followJeffrey();
+        const center = [(prutti.me.x+jeffrey.me.x)/2, DIVE_WATER.level+.12, (prutti.me.z+jeffrey.me.z)/2];
+        camera.shot({ kind:'orbit', around:center, look:center, radius:4, radiusTo:5.4, above:2, aboveTo:11,
+          phase:90, sweep:148, seconds:4.4, focalLength:26, focalLengthTo:21, aperture:6, within:false });
+        for (let n=0; n<53; n++) {
+          for (const d of divers) { d.control.pitch = 0; d.control.yaw = (72+n*4.9)%360; d.control.fwd = .62; }
+          await wait(.083);
+        }
+        for (const d of divers) d.control.fwd = 0;
       };
       const laugh = async () => {
         await wait(.84);
         await Promise.all([line(prutti, 'Hahaha!', null), wait(.25).then(() => line(jeffrey, 'Ha ha ha!', null))]);
       };
-      await Promise.all([switchOff(), laugh()]);
-      await wait(.28);
-      cue('rax-theme');
-      await mark('', 3.2);
+      const title = async () => {
+        await wait(1.38);
+        cue('rax-theme');
+        await mark('', 3.7);
+      };
+      await Promise.all([switchOff(), laugh(), title()]);
       await fade(1, 0.8);
     } finally {
       followJeffrey();
