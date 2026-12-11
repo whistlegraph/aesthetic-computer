@@ -31,7 +31,7 @@ const shadowed = (ctx, s, cx, top, unit, color) => {
 export function stage({ canvas, world, travel, weather }) {
   let shot = null, shotAt = 0, last = null, lastFrame = performance.now();
   let fade = { from: 0, to: 0, at: 0, seconds: 0 }; // black over the picture, 0 … 1
-  let card = null, caption = null, counter = null, cross = false, flash = null; // (cross, flash: the fall screen's crosshair and white hit)
+  let card = null, caption = null, captionAt = null, captionMoved = 0, counter = null, cross = false, flash = null; // (cross, flash: the fall screen's crosshair and white hit)
   let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0, tape = null;
   let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
   const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
@@ -68,7 +68,7 @@ export function stage({ canvas, world, travel, weather }) {
     if (d.op === 'room') travel(d.room, d.ride || null);
     if (d.op === 'fade') fade = { from: fadeNow(now), to: d.to, at: now, seconds: d.seconds || 0 };
     if (d.op === 'card') card = d.title ? { ...d, at: now } : null;
-    if (d.op === 'caption') caption = d.text ? { ...d, at: now } : null;
+    if (d.op === 'caption') { caption = d.text ? { ...d, at: now } : null; captionAt = null; }
     if (d.op === 'hud') cross = !!d.crosshair;
     if (d.op === 'flash') flash = { at: now, seconds: d.seconds || 0.35 };
     if (d.op === 'unseen') { const who = String(d.who).toLowerCase(); d.on ? unseen.add(who) : unseen.delete(who); }
@@ -160,7 +160,20 @@ export function stage({ canvas, world, travel, weather }) {
       if (caption?.seconds && (now - caption.at) / 1000 >= caption.seconds) caption = null;
       const hit = flash ? Math.max(0, 1 - (now - flash.at) / (flash.seconds * 1000)) : 0;
       if (flash && !hit) flash = null;
-      const over = { fade: fadeNow(now), caption: caption?.text || null, cross, flash: hit * hit,
+      // 💬 The words go where the voice is (2026-12-11, @jeffrey: "more like middle of screen … from the first person voice and the character … spatial localized"):
+      // under the speaker's face as the lens sees it now, eased after it so a held camera's shake does not shake them; the voice the lens is in (an `eye` shot's),
+      // or one out of the picture, in the middle of it (overlay.mjs).
+      let place = null;
+      const speaker = caption?.who && String(caption.who).toLowerCase();
+      if (speaker && speaker !== globalThis.raxFilmEye) {
+        const p = find(speaker), at = p && globalThis.raxProjector?.project(p.x, p.y - 0.3, p.z);
+        if (at && Math.abs(at.x) < 1.05 && at.y > -1.1 && at.y < 1.05) place = [(W - w) / 2 + ((at.x + 1) / 2) * w, (H - h) / 2 + ((1 - at.y) / 2) * h];
+      }
+      if (!place) captionAt = null;
+      else if (!captionAt) captionAt = place;
+      else { const e = 1 - Math.exp(-Math.min(0.1, (now - captionMoved) / 1000) * 10); captionAt = [captionAt[0] + (place[0] - captionAt[0]) * e, captionAt[1] + (place[1] - captionAt[1]) * e]; }
+      captionMoved = now;
+      const over = { fade: fadeNow(now), caption: caption?.text || null, captionAt: caption && captionAt ? captionAt.map(Math.round) : null, cross, flash: hit * hit,
         card: card && { title: card.title, sub: card.sub, ...(card.mark ? { mark: true, t: (now - card.at) / 1000 } : {}), alpha: Math.max(0, Math.min(1, (now - card.at) / (card.mark ? 120 : 250), (card.seconds * 1000 - (now - card.at)) / 250)) } };
       globalThis.raxFilmOverlay = over;
       paintOverlay((x, y, w, h, [r, g, b], a = 1) => { ctx.fillStyle = `rgba(${r},${g},${b},${a})`; ctx.fillRect(x, y, w, h); }, W, H, over);

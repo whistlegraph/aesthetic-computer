@@ -26,11 +26,11 @@ vec3 yiq(vec2 uv) { return TO_YIQ * texture(frame, uv).rgb; }
 
 void main() {
   vec2 uv = gl_FragCoord.xy / size;
-  // The glass bulges a little: the picture is drawn from a slightly pinched place, and off its edge is black.
+  // The glass bulges a little: the picture is drawn from a slightly pinched place, overscanned as a set overscans it, so its corners reach the
+  // frame's corners and the curve never shows black past the picture's edge (2026-12-11, @jeffrey: "the edges are still black … after the tv bubbling").
   vec2 c = uv * 2.0 - 1.0;
-  c *= 1.0 + 0.018 * dot(c, c);
-  uv = c * 0.5 + 0.5;
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  c *= (1.0 + 0.018 * dot(c, c)) / (1.0 + 0.036);
+  uv = clamp(c * 0.5 + 0.5, 0.0, 1.0);
   float px = 1.0 / size.x, rows = size.y / 480.0, k = size.x / 1080.0; // (the tape has about 480 lines however big the film is; widths are as at 1080 across)
   float line = floor(uv.y * 480.0);
   // Tracking: each line nudged sideways, a new throw 30 times a second (as the prompt glaze does), a slow wobble under it, and the tear at the bottom where the heads switch.
@@ -73,7 +73,7 @@ void main() {
   color *= stripe == 0 ? vec3(1.06, 0.97, 0.97) : stripe == 1 ? vec3(0.97, 1.06, 0.97) : vec3(0.97, 0.97, 1.06);
   color += (hash(gl_FragCoord.xy + fract(time * 7.0) * 289.0) - 0.5) * 0.045;
   color += tear * (hash(vec2(gl_FragCoord.x * 0.3, line + time)) - 0.5) * 0.25;
-  color *= 1.0 - 0.32 * pow(length(c) / 1.414, 2.2);
+  color *= 1.0 - 0.14 * pow(length(c) / 1.414, 2.2); // (the corners a shade darker, not dark)
   outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }`;
 

@@ -78,7 +78,7 @@ function paintMark(rect, W, H, u, t, alpha, sub) {
   if (sub && t > 1.4) shadowed(rect, sub, W / 2, top + (m.h + 6) * k, u * 2, PAPER, alpha * Math.min(1, (t - 1.4) / 0.3));
 }
 
-export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null, cross = false, flash = 0 } = {}) {
+export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null, captionAt = null, cross = false, flash = 0 } = {}) {
   const u = Math.max(1, Math.round(Math.min(W, H) / 360));
   // 👁️ The fall screen: a body's own crosshair in the middle, and the white of a hit.
   if (cross) crosshair(rect, Math.round(W / 2), Math.round(H / 2), 2 * u);
@@ -92,11 +92,17 @@ export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null
   }
   if (caption) {
     const size = u * 2, fit = Math.max(8, Math.floor(((W * 0.92) / size - 4) / 6));
-    const lines = wrap(caption, fit), step = 12 * size;
+    const lines = wrap(caption, fit), step = 12 * size, block = (lines.length - 1) * step + 10 * size;
+    // 💬 Where: `captionAt` [x, top] is under the speaker's face (stage.mjs), kept inside the picture and above the bottom fifth (a Short's own title and buttons);
+    // without one, the middle of a portrait picture, or the foot of a landscape one, as subtitles were.
+    const widest = Math.max(...lines.map((line) => (line.length * 6 + 4) * size)), margin = 6 * u;
+    const first = captionAt ? Math.max(margin * 3, Math.min(H * 0.78 - block, captionAt[1]))
+      : H > W ? Math.round(H * 0.6 - block / 2) : H - 30 * u - (lines.length - 1) * step;
+    const cx = captionAt ? Math.max(margin + widest / 2, Math.min(W - margin - widest / 2, captionAt[0])) : W / 2;
     lines.forEach((line, i) => {
-      const top = H - 30 * u - (lines.length - 1 - i) * step, width = (line.length * 6 + 4) * size;
-      rect(Math.round((W - width) / 2), top - 4 * u, width, (14 * size) / 2 + 6 * u, INK, 0.72);
-      write(rect, line, W / 2, top, size, PAPER);
+      const top = Math.round(first + i * step), width = (line.length * 6 + 4) * size;
+      rect(Math.round(cx - width / 2), top - 4 * u, width, (14 * size) / 2 + 6 * u, INK, 0.72);
+      write(rect, line, cx, top, size, PAPER);
     });
   }
 }

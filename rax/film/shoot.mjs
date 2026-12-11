@@ -209,7 +209,7 @@ export function director(film, set) {
     async line(actor, text) {
       const clip = spoken(film, actor.handle, text);
       sound.cues.push({ t: since(), kind: 'line', who: actor.handle, text, key: clip.key, seconds: clip.seconds });
-      set.tell({ op: 'caption', text, seconds: clip.seconds + 0.25 });
+      set.tell({ op: 'caption', text, seconds: clip.seconds + 0.25, who: actor.handle }); // (💬 the stage puts the words where the voice is: under that face)
       set.tell({ op: 'speak', who: actor.handle, mouth: clip.mouth }); // 👄 (their jaw moves with it on the camera page)
       await sleep(clip.seconds * 1000);
     },
