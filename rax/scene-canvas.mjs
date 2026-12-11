@@ -100,7 +100,7 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ clear, bankReady=false, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
+  present({ clear, daylight = false, bankReady=false, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
@@ -109,7 +109,7 @@ export class CanvasScene {
     }
     const waves = worldWaves || lens;
     const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.warble?.length);
-    if (spatial) {
+    if (spatial || daylight) {
       if (this.worldNear?.length !== width * height) this.worldNear = new Float32Array(width * height);
       else this.worldNear.fill(0);
     }
@@ -176,8 +176,14 @@ export class CanvasScene {
             const row = Math.min(picture.height - 1, Math.max(0, Math.floor(t * picture.height)));
             const texel = (row * picture.width + col) * 4;
             if (picture.pixels[texel + 3] < 128) continue;
-            r *= picture.pixels[texel] / 255; g *= picture.pixels[texel + 1] / 255; bl *= picture.pixels[texel + 2] / 255;
-            if (bowl && bankReady) {
+            if (daylight && !screenMark && z >= -.5) {
+              r *= .84 * .84 + .16 * picture.pixels[texel] / 255;
+              g *= .84 * .84 + .16 * picture.pixels[texel + 1] / 255;
+              bl *= .84 * .84 + .16 * picture.pixels[texel + 2] / 255;
+            } else {
+              r *= picture.pixels[texel] / 255; g *= picture.pixels[texel + 1] / 255; bl *= picture.pixels[texel + 2] / 255;
+            }
+            if (!daylight && bowl && bankReady) {
               const ref=this.pictures[BANK_LAYER];
               const rx=Math.min(ref.width-1,Math.max(0,Math.floor(pu*ref.width)));
               const ry=Math.min(ref.height-1,Math.max(0,Math.floor(pv*ref.height)));
@@ -186,7 +192,7 @@ export class CanvasScene {
                 r+=(ref.pixels[i]-r)*.6;g+=(ref.pixels[i+1]-g)*.6;bl+=(ref.pixels[i+2]-bl)*.6;
               }
             }
-            if(onStone && deckRows?.[slab*12+3]) {
+            if(!daylight && onStone && deckRows?.[slab*12+3]) {
               const i=slab*12,ref=this.pictures[DECK_MIRROR_LAYER+slab];
               const depth=deckRows[i+8]*pu+deckRows[i+9]*pv+deckRows[i+10];
               if(ref && depth>.05){
@@ -211,7 +217,7 @@ export class CanvasScene {
             }
           }
           this.depth[index] = z;
-          if (spatial) this.worldNear[index] = z < -.5 || screenMark ? 0
+          if (spatial || daylight) this.worldNear[index] = z < -.5 || screenMark ? -1
             : u * uvs[uv + 2] + v * uvs[uv + 6] + w * uvs[uv + 10];
           const p = index * 4;
           data[p] += (r - data[p]) * alpha;
@@ -220,11 +226,30 @@ export class CanvasScene {
         }
       }
     }
+    if (daylight) this.drawDaylight();
     if (spatial) this.warpWorld(waves);
     if (lens) this.gradeReplay(lens, clear);
     if (lens?.flight > 0 || flight > 0) this.drawFlight(lens?.flight || flight, lens?.time);
     overlay?.(this.image);
     this.context.putImageData(this.image, 0, 0);
+  }
+
+  drawDaylight() {
+    const {width, height, data} = this.image;
+    const near = this.worldNear;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x, p = i * 4, d = near[i];
+      if (d < 0) continue; // HUD and screen pixels
+      const alongX = near[x ? i - 1 : i] + near[x + 1 < width ? i + 1 : i];
+      const alongY = near[y ? i - width : i] + near[y + 1 < height ? i + width : i];
+      const crease = Math.max(Math.abs(alongX - 2*d), Math.abs(alongY - 2*d)) / Math.max(d, .0001);
+      const ink = smoothstep(.035, .12, crease);
+      const value = .2126 * data[p] + .7152 * data[p+1] + .0722 * data[p+2];
+      const tone = 255 * (.12 + .82 * Math.sqrt(value / 255));
+      data[p] = (tone + .88 * (data[p] - value)) * (1-ink) + 9 * ink;
+      data[p+1] = (tone + .88 * (data[p+1] - value)) * (1-ink) + 11 * ink;
+      data[p+2] = (tone + .88 * (data[p+2] - value)) * (1-ink) + 14 * ink;
+    }
   }
 
   // The winning triangle supplies reciprocal optical depth. Sample only another

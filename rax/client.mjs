@@ -4896,6 +4896,12 @@ document.addEventListener('keydown', (e) => {
     releaseInput();
     return;
   }
+  if (e.code === 'Backslash' && !e.shiftKey && !typing() && !dock && !radial.open && !chalkMode &&
+      !e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    if (!e.repeat) sfx.shutter(view.toggleDaylight() ? 1 : -1);
+    return;
+  }
   // 🔲 ` in a game shows its hitboxes, whether or not the keys are engaged.
   if (scheme() && e.code === 'Backquote' && !e.repeat) {
     setDebugBoxes(!debugBoxes);
@@ -4909,7 +4915,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   // 🧰 ` anywhere else toggles the shared frame chart (not while typing).
-  if (e.code === 'Backslash' && debugClock && statsShown && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey) {
+  if (e.code === 'Backslash' && e.shiftKey && debugClock && statsShown && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey) {
     if (!e.repeat) send({ type: 'debug-rate', rate: DEBUG_RATES[(DEBUG_RATES.indexOf(simulationRate) + 1) % DEBUG_RATES.length] });
     e.preventDefault();
     return;

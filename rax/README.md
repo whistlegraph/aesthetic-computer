@@ -29,7 +29,7 @@ In the Origin bowl, the signed-in keeper can type `/episode roll` in room chat t
 
 For bunny-hop practice, start a standalone server with `RAX_DEBUG_CLOCK=1 npm run rax`.
 Press Tab on foot, choose **time** on the wrist, then select 1×, ½×, ¼×, or ⅛×.
-Backquote shows the physics overlay. With the overlay up, backslash also cycles the speed.
+Backquote shows the physics overlay. With the overlay up, Shift+backslash also cycles the speed.
 Everyone connected to that server shares the speed. Physics still advances in 1/60-second steps.
 On foot, the chart shows ground contact, horizontal and vertical speed, ticks since takeoff through landing,
 and horizontal speed gained over the hop. The last hop stays up until the next takeoff.

@@ -2404,6 +2404,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const tagFaces = new Map(), hitFlash = new Map(); // 🔤 (each label's face last frame, by what it names; 🩹 each enemy's hits left as last seen, and when they last fell)
   let seatedAt = null, bikedAt = null, runTips = 0, runTipAt = -Infinity, introRows = null, movedAt = -Infinity;
   const recentControls = {};
+  let daylight = false, daylightHintUntil = 0;
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
   let dronedAt = null, crossRows = null, reticleFoot = null;
@@ -4861,8 +4862,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    lensNow = projector.card ? { daylight, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { daylight, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;
@@ -7206,6 +7208,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if ((hold?.throwControl || throwHint) && !bare && !replaying)
         rows.push(colourRow(hintSpans((hold?.throwControl || throwHint) + ' throw', THEME.text)));
+      if (daylightHintUntil > now && !prompt.open && !saying) {
+        rows.length = 0;
+        rows.push(colourRow(hintSpans('{\\} daylight ' + (daylight ? 'on' : 'off'), PAPER)));
+      }
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.8 : 0.26); // (❓ the crib sheet asked for with ? keeps its words while it fits: it is the keys' own list, whatever hand is in use; a pad's buttons are said where they apply)
       let visible = rows.slice(
@@ -9118,7 +9124,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }), W, H);
     }
     const scanning = scanner && !bare && !xr && !radial && !replaying && !onPanel;
-    if (lensNow) lensNow.scan = scanning ? 1 : deathRise ? 0.75 : 0; // (🪽 a death watched is seen through the scan's tint, most of the way)
+    if (lensNow) lensNow.scan = daylight ? 0 : scanning ? 1 : deathRise ? 0.75 : 0; // (🪽 a death watched is seen through the scan's tint, most of the way)
     const wind = droneBoost * (1 - droneChase);
     if (wind > 0.04 && !bare && !xr && !replaying && !radial) {
       const streaks = model(({quad}) => {
@@ -10349,6 +10355,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             rainImpacts[impacts++] = gain * (1 - pan);
             rainImpacts[impacts++] = gain * (1 + pan);
             f.y = 13 + Math.random(); f.x = (Math.random() - 0.5) * 34; f.z = (Math.random() - 0.5) * 34; }
+          if (daylight) continue; // Keep rain impacts audible without outlining every drop.
           const x = cx + f.x, z = cz + f.z;
           if (!soft) {
             const w = 0.02, long = 0.5;
@@ -10376,7 +10383,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌬️ The air seen: pale motes that ride it (air.mjs), each drawn as a
     // short streak along the way it is going, so the wind's set, its gusts
     // and what rises show. More of them the harder it blows.
-    if (weather && orbit <= 0) {
+    if (!daylight && weather && orbit <= 0) {
       if (!motes) {
         motes = [];
         for (let i = 0; i < 150; i++) motes.push({ x: (Math.random() - 0.5) * 36, y: Math.random() * 16 - 4, z: (Math.random() - 0.5) * 36, vx: 0, vy: 0, vz: 0 });
@@ -11048,7 +11055,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
+    else if (host.present({ daylight, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);
@@ -11176,6 +11183,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The host's pixel grid: { pixel, left, top } (CSS pixels per buffer
     // pixel, and where the prompt's canvas starts); null to stand alone.
     density: setDensity,
+    toggleDaylight() {
+      daylight = !daylight;
+      daylightHintUntil = performance.now() + 1600;
+      return daylight;
+    },
     sampleQuality(now, active, work, gpuMs) { quality.sample(now, active && backend !== 'canvas2d', work, gpuMs); },
     // The host's theme: true for dark, false for light, null to follow the system.
     // 🫳 How far off the look the gun bears this frame, in degrees: what a shot is turned by.

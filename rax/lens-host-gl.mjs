@@ -58,7 +58,7 @@ in vec3 vColor;
 in vec4 vTex;
 in vec2 vAt;
 in vec3 vEdge;
-uniform bool asleep;
+uniform bool asleep, daylight;
 uniform vec4 portalHead, portalFoot, portalMap;
 uniform int roof;
 uniform bool mirrorReady;
@@ -166,15 +166,15 @@ void main() {
     t = clamp(t, vec2(0.), vec2(1.));
     vec4 texel = textureLod(pictures, vec3(t * scales[at], float(at)), 0.);
     if (texel.a < .5) discard;
-    c *= texel.rgb;
-    if (at == flagstone) {
+    c *= daylight && screen < .5 ? mix(vec3(.84), texel.rgb, .16) : texel.rgb;
+    if (!daylight && at == flagstone) {
       float hu = textureLod(pictures,vec3(fract(uv+vec2(1./256.,0.))*scales[at],float(at)),0.).a-texel.a;
       float hv = textureLod(pictures,vec3(fract(uv+vec2(0.,1./256.))*scales[at],float(at)),0.).a-texel.a;
       vec2 relief = vec2(hu,hv)*6.4*(1.-smoothstep(.008,.035,max(length(uvDX),length(uvDY))));
       c *= flagstoneLight(stoneDX,stoneDY,eyePoint,vec2(dot(relief,uvDX),dot(relief,uvDY)),up,lamp,sky.a,sky.rgb);
       bevel = 0.;
     }
-    if (at == roof && sky.a > 0.) {
+    if (!daylight && at == roof && sky.a > 0.) {
       vec3 ray = normalize(vec3((vAt - shift) / scale, 1.));
       vec2 pos = (vAt - shift) / scale, grad = slope * scale;
       vec3 face = normalize(vec3(grad, vTex.z - dot(pos,grad)) + vec3(0.,0.,1e-9));
@@ -206,7 +206,7 @@ void main() {
       int i=3*slab; vec3 p=vec3(paintUV,1.);
       float depth=dot(deckRows[i+2].xyz,p);
       vec3 ray=normalize(vec3((vAt-shift)/scale,1.));
-      if (depth>.05 && deckRows[i].w>.5) {
+      if (!daylight && depth>.05 && deckRows[i].w>.5) {
         vec2 ndc=vec2(dot(deckRows[i].xyz,p),dot(deckRows[i+1].xyz,p))/depth;
         float cover=smoothstep(0.,.08,1.-max(abs(ndc.x),abs(ndc.y)));
         vec2 q=clamp(ndc*.5+.5,vec2(.006),vec2(.994));
@@ -219,11 +219,11 @@ void main() {
         c=mix(c,scene,cover*(.10+.18*grazing*grazing));
       }
       float sun=pow(max(dot(reflect(ray,up),lamp),0.),24.);
-      c+=mix(vec3(.65,.76,1.),vec3(1.,.89,.67),step(.75,sky.a))*sky.a*sun*(.095+.045*texel.g);
+      if (!daylight) c+=mix(vec3(.65,.76,1.),vec3(1.,.89,.67),step(.75,sky.a))*sky.a*sun*(.095+.045*texel.g);
       vec4 paint=textureLod(deckPigment,paintUV,0.);c=mix(c,paint.rgb,paint.a);
     }
     if (bowl) { vec4 paint=textureLod(bowlPigment,uv*(15./28.)+.5,0.); c=mix(c,paint.rgb,paint.a); }
-    if (at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
+    if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);
@@ -276,6 +276,7 @@ uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focu
 uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per dioptre (lens-host.mjs filmBlur)
 uniform vec2 blur;
 uniform float qualityLevel;
+uniform bool daylight;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it may move
 uniform vec4 screenBounds, glassBounds;
@@ -603,48 +604,63 @@ void main() {
   // (Taken outside the branches: a slope asked for inside one is not promised to be right.)
   vec2 px0 = farWidth * (within ? 1. / max(fovea, .0001) : 1.);
   vec2 glide = qualityLevel < 2.5 ? vec2((straight.x * slide.z - slide.x) * sx, (slide.y - straight.y * slide.z) * sy) * .5 * wide : vec2(0.);
-  vec3 rgb = soft(within ? sharpBent : farBent, px0, within, length(at), glide);
-  if (within && detail < 1.) rgb = mix(soft(farBent, farWidth, false, length(at), glide), rgb, detail);
-  // 🌈 Red and blue apart: the wide lens's own toward the corners, and the radio's (lens-host.mjs).
-  vec2 split = vec2(0.);
-  float rim = length(at);
-  if (chroma > 0. && qualityLevel < 2. && rim > .55) split = vec2(at.x, -at.y) * chroma * unit * smoothstep(.55, 1.45, rim);
-  if (radioStrength > .02 && qualityLevel < 3.) split += radioBend * .38;
-  if (dot(split, split) > .0625) {
+  vec3 rgb;
+  if (daylight) {
     vec2 p = within ? sharpBent : farBent;
-    if (masked(p, within) < .5) {
-      vec2 d = split * px0;
-      vec3 raw = look(p, within);
-      rgb.r += look(p + d, within).r - raw.r;
-      rgb.b += look(p - d, within).b - raw.b;
-    }
-  }
-  if (glaze > 0.) {
-    // 📺 The screens and the world, glazed apart.
-    vec2 p = within ? sharpAt : farAt;
-    vec2 px = farWidth * (within ? 1. / max(fovea, .0001) : 1.);
-    vec2 pad = 16. * farWidth + 2. / vec2(textureSize(picture, 0));
-    bool nearScreen = all(greaterThanEqual(ndc, screenBounds.xy - pad)) && all(lessThanEqual(ndc, screenBounds.zw + pad));
-    float screen = nearScreen ? masked(p, within) : 0.;
-    if (screen > .5) {
-      rgb = mix(rgb, glazed(p, px, within, pos, rgb), glaze);
-    } else {
-      rgb = rgb * mix(shade, vec3(1.), light);
-      rgb = mix(rgb, graded(rgb, at), glaze);
-    }
-    // The screens' light falls a little way out over what is round them.
-    if (nearScreen && qualityLevel < 3.) rgb += spill(p, px, within) * .3 * glaze;
+    vec2 px = max(px0 * max(hudPixel, 1.), 1. / vec2(within ? textureSize(middle,0) : textureSize(picture,0)));
+    float d = nearness(p, within);
+    float alongX = nearness(p + vec2(px.x, 0.), within) + nearness(p - vec2(px.x, 0.), within);
+    float alongY = nearness(p + vec2(0., px.y), within) + nearness(p - vec2(0., px.y), within);
+    float crease = max(abs(alongX - 2. * d), abs(alongY - 2. * d)) / max(d, .0001);
+    vec3 base = look(p, within);
+    float value = dot(base, vec3(.2126, .7152, .0722));
+    rgb = vec3(.12 + .82 * sqrt(clamp(value, 0., 1.))) + (base - value) * .88;
+    rgb = mix(rgb, vec3(.035, .045, .055), smoothstep(.035, .12, crease));
+    if (masked(p, within) > .5) { rgb = base; }
   } else {
-    rgb *= mix(shade, vec3(1.), light);
-  }
-  if (idle > 0.) {
-    vec2 p = within ? sharpAt : farAt;
-    vec2 px = within ? 1. / vec2(textureSize(middle, 0)) : 1. / vec2(textureSize(picture, 0));
-    vec3 neighbors = (look(p + vec2(px.x, 0.), within) + look(p - vec2(px.x, 0.), within)
-      + look(p + vec2(0., px.y), within) + look(p - vec2(0., px.y), within)) * .25;
-    vec3 detail = clamp((within ? sharp.rgb : far.rgb) - neighbors, vec3(-.1), vec3(.1));
-    float edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(at));
-    rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, idle);
+    rgb = soft(within ? sharpBent : farBent, px0, within, length(at), glide);
+    if (within && detail < 1.) rgb = mix(soft(farBent, farWidth, false, length(at), glide), rgb, detail);
+    // 🌈 Red and blue apart: the wide lens's own toward the corners, and the radio's (lens-host.mjs).
+    vec2 split = vec2(0.);
+    float rim = length(at);
+    if (chroma > 0. && qualityLevel < 2. && rim > .55) split = vec2(at.x, -at.y) * chroma * unit * smoothstep(.55, 1.45, rim);
+    if (radioStrength > .02 && qualityLevel < 3.) split += radioBend * .38;
+    if (dot(split, split) > .0625) {
+      vec2 p = within ? sharpBent : farBent;
+      if (masked(p, within) < .5) {
+        vec2 d = split * px0;
+        vec3 raw = look(p, within);
+        rgb.r += look(p + d, within).r - raw.r;
+        rgb.b += look(p - d, within).b - raw.b;
+      }
+    }
+    if (glaze > 0.) {
+      // 📺 The screens and the world, glazed apart.
+      vec2 p = within ? sharpAt : farAt;
+      vec2 px = farWidth * (within ? 1. / max(fovea, .0001) : 1.);
+      vec2 pad = 16. * farWidth + 2. / vec2(textureSize(picture, 0));
+      bool nearScreen = all(greaterThanEqual(ndc, screenBounds.xy - pad)) && all(lessThanEqual(ndc, screenBounds.zw + pad));
+      float screen = nearScreen ? masked(p, within) : 0.;
+      if (screen > .5) {
+        rgb = mix(rgb, glazed(p, px, within, pos, rgb), glaze);
+      } else {
+        rgb = rgb * mix(shade, vec3(1.), light);
+        rgb = mix(rgb, graded(rgb, at), glaze);
+      }
+      // The screens' light falls a little way out over what is round them.
+      if (nearScreen && qualityLevel < 3.) rgb += spill(p, px, within) * .3 * glaze;
+    } else {
+      rgb *= mix(shade, vec3(1.), light);
+    }
+    if (idle > 0.) {
+      vec2 p = within ? sharpAt : farAt;
+      vec2 px = within ? 1. / vec2(textureSize(middle, 0)) : 1. / vec2(textureSize(picture, 0));
+      vec3 neighbors = (look(p + vec2(px.x, 0.), within) + look(p - vec2(px.x, 0.), within)
+        + look(p + vec2(0., px.y), within) + look(p - vec2(0., px.y), within)) * .25;
+      vec3 detail = clamp((within ? sharp.rgb : far.rgb) - neighbors, vec3(-.1), vec3(.1));
+      float edgeShade = 1. - .075 * smoothstep(.2, 1.3, length(at));
+      rgb = mix(rgb, (rgb + .32 * detail) * edgeShade, idle);
+    }
   }
   if (lostOut > 0.) rgb = mix(rgb, lostInk, lostOut);
   if (flight > 0.) {
@@ -697,7 +713,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky'];
+const WORLD_NAMES = ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -749,7 +765,7 @@ export class LensScene3DGL {
     }
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['daylight', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -958,6 +974,7 @@ export class LensScene3DGL {
         gl.uniform4fv(w.portalFoot,portal,4,4);
         gl.uniform4fv(w.portalMap,portal,8,4);
       } else gl.uniform4f(w.portalHead,0,0,0,0);
+      gl.uniform1i(w.daylight, l.daylight ? 1 : 0);
       gl.uniform1i(w.asleep, l.asleep ? 1 : 0);
       gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);
       gl.uniform3fv(w.east, m?.east || [-1,0,0]); gl.uniform3fv(w.up, m?.up || [0, 1, 0]); gl.uniform3fv(w.lamp, m?.lamp || [0, 1, 0]); gl.uniform4f(w.sky, clear[0], clear[1], clear[2], m?.power || 0);
@@ -1033,6 +1050,7 @@ export class LensScene3DGL {
     gl.uniform2f(u.radio, l.radio?.delay || 0, l.radio?.uneven || 0);
     gl.uniform1f(u.pivot, l.pivot || 0); gl.uniform1f(u.reach, l.reach > 0 ? l.reach * this.canvas.width : 1e4); gl.uniform1f(u.unit, (l.unit || 1 / 320) * this.canvas.width);
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
+    gl.uniform1i(u.daylight, l.daylight ? 1 : 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);

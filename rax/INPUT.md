@@ -212,7 +212,8 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | `?` (Shift + `/`) | press | Show or hide the full list of keys. Escape hides it. |
 | Backquote | press | Toggle the debug layer. |
-| Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
+| Backslash | press | Toggle daylight rendering. |
+| Shift+Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | During play the first press gives the mouse the touch controls. Select `use [wasd]` at bottom right to restore mouse look and expand the keymap, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
 
 - On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Crouch on the crown to squash the balloon. Release to rebound, or move backward while crouched to climb down.
