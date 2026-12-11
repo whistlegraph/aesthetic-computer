@@ -94,7 +94,7 @@ export function autofocus(af, wanted, previous, dt, focalLength = 50) {
 // smoothed shot ease from where the camera was last frame.
 export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
   const k = shot.seconds ? EASES[shot.ease || 'inOut'](clamp01(t / shot.seconds)) : 1;
-  let at = null, look = raised(target(shot.look, find), shot.lookY);
+  let at = null, look = raised(target(shot.look, find), shot.lookY), stride = null;
   if (shot.kind === 'still') at = point(shot.at);
   else if (shot.kind === 'move') {
     const a = point(shot.from), b = point(shot.to);
@@ -110,6 +110,20 @@ export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
     };
     if (shot.ahead) look ||= { x: who.x + Math.sin(yaw) * shot.ahead, y: who.y + (shot.lookY ?? 0), z: who.z + Math.cos(yaw) * shot.ahead };
     look ||= raised(who, shot.lookY);
+  } else if (shot.kind === 'eye') {
+    // 👁️ Out of a body's own eyes (2026-12-11, @jeffrey: "can prutti be from first person … so we see him going up to jeffrey … tapping on shoulder"): where it stands,
+    // looking the way it looks, eased (an aim comes in steps; a head turns smoothly: `turn`, per second), bobbing and swaying a little with each step it takes
+    // (a stride is two steps of about 0.75 m). The stage draws that body as rax draws its own through its eyes: no head, its hands up in the picture.
+    const who = find(shot.who);
+    if (!who) return previous;
+    const before = previous?.base ?? previous, e = before ? 1 - Math.exp(-dt * (shot.turn ?? 10)) : 1;
+    const yaw = before ? (before.yaw + turn(before.yaw, who.yaw || 0) * e + 360) % 360 : who.yaw || 0;
+    const pitch = before ? lerp(before.pitch, who.pitch || 0, e) : who.pitch || 0;
+    const speed = Math.hypot(who.vx || 0, who.vz || 0), walking = Math.min(1, speed / 1.2);
+    stride = (previous?.stride ?? 0) + (speed * dt) / 1.5;
+    const step = Math.sin(Math.PI * 2 * stride), r = (yaw - 90) * RAD;
+    at = { x: who.x + Math.sin(r) * 0.012 * step * walking, y: who.y + 0.02 * (Math.abs(step) - 0.6) * walking * (shot.bob ?? 1), z: who.z + Math.cos(r) * 0.012 * step * walking };
+    look = { x: at.x + Math.sin(yaw * RAD) * Math.cos(pitch * RAD) * 20, y: at.y + Math.sin(pitch * RAD) * 20, z: at.z + Math.cos(yaw * RAD) * Math.cos(pitch * RAD) * 20 };
   } else if (shot.kind === 'orbit') {
     const centre = target(shot.around, find);
     if (!centre) return previous;
@@ -133,7 +147,7 @@ export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
     facing = { yaw: (facing.yaw + turn(facing.yaw, shot.yawTo ?? facing.yaw) * k + 360) % 360, pitch: lerp(facing.pitch, shot.pitchTo ?? facing.pitch, k) };
   }
   const zoom = shot.zoomTo ? lerp(shot.zoom ?? 1, shot.zoomTo, k) : shot.zoom ?? 1;
-  const want = { ...at, ...facing, zoom, rides: !!shot.rides };
+  const want = { ...at, ...facing, zoom, rides: !!shot.rides, ...(stride != null ? { stride } : {}) };
   // (Smoothing eases the operator's aim, not the hands' shake laid over it.)
   const before = previous?.base ?? previous;
   if (shot.smooth && before) {

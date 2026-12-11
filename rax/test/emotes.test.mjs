@@ -49,3 +49,13 @@ test('the room keeps an emote on the body, for a living body only', async () => 
   p.alive = false;
   assert.equal(match.emote(seat, 'clap'), false);
 });
+
+test('a tap reaches out to a shoulder just ahead and goes in on it twice, with the right hand only', async () => {
+  const { emoteArm, EMOTES } = await import('../emotes.mjs');
+  assert.ok(EMOTES.tap && EMOTES.tap.arms === 1);
+  assert.equal(emoteArm('tap', -1, 0.5), null);
+  const at = (t) => emoteArm('tap', 1, t).hand;
+  for (let t = 0; t <= EMOTES.tap.seconds; t += 0.05) assert.ok(Math.hypot(...at(t)) < 0.58, `inside the reach at ${t}`);
+  assert.ok(at(0.5)[0] > at(0.65)[0] + 0.03 && at(0.8)[0] > at(0.65)[0] + 0.03, 'in at 0.5 s and 0.8 s');
+  assert.ok(at(0.5)[2] < at(0.65)[2], 'and down on it');
+});

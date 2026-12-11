@@ -89,5 +89,26 @@
   "scream": true,
   "seconds": 1.84,
   "mouth": "01344400000001444444444444432221110010"
+ },
+ "21bfa81789aa": {
+  "voice": "prutti",
+  "text": "you're not gonna do it.",
+  "scream": false,
+  "seconds": 1.68,
+  "mouth": "0013443444433112444410143222220010"
+ },
+ "66afd776db74": {
+  "voice": "prutti",
+  "text": "three. two. one!",
+  "scream": false,
+  "seconds": 2.56,
+  "mouth": "00022444321000000000000012443211000000000000113444432110"
+ },
+ "383d2523e49c": {
+  "voice": "prutti",
+  "text": "first try!!",
+  "scream": true,
+  "seconds": 1.44,
+  "mouth": "000044442000123444444333210"
  }
 }

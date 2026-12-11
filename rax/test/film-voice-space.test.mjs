@@ -35,3 +35,28 @@ test('the mouth is under the eyes and out in front of them, turned with the look
   assert.ok(down[1] < -0.8 && down[2] > 0.4, 'looking down sends it down');
   assert.deepEqual(facing([0, 0, 0, 0]).map((v) => Math.round(v * 1e6) / 1e6), [0, 0, 1]); // (an older blocking, with no pitch)
 });
+
+test('out of a body\'s own eyes its own voice is heard as from the side of the head, not muffled as from behind it', () => {
+  const eye = [0, 1.7, 0, 0, 0], at = mouth(eye), f = facing(eye);
+  const out = [new Float32Array(n), new Float32Array(n)];
+  place(out, burst(), 0, () => at, VOICE, () => [0, 1.7, 0, 0, 0], undefined, () => f);
+  const [front] = hear([0, 0, 1.2], [0, 0, -1]);
+  const dB = 20 * Math.log10(rms(front) / rms(out[0]));
+  assert.ok(dB < 5, `own voice ${dB} dB under a talker facing the lens`);
+});
+
+test('the eye shot stands in a body\'s eyes, turns with its look eased, and bobs only as it walks', async () => {
+  const { pose } = await import('../film/camera.mjs');
+  const body = { x: 1, y: 1.7, z: 2, yaw: 90, pitch: -20, vx: 0, vz: 0 };
+  const shot = { kind: 'eye', who: 'p' }, find = () => body;
+  const still = pose(shot, 0, find);
+  assert.ok(Math.abs(still.x - 1) < 1e-6 && Math.abs(still.z - 2) < 1e-6 && Math.abs(still.yaw - 90) < 1e-6 && Math.abs(still.pitch + 20) < 1e-6);
+  body.yaw = 180;
+  const eased = pose(shot, 1 / 60, find, still, 1 / 60);
+  assert.ok(eased.yaw > 90 && eased.yaw < 110, `eased toward the new look: ${eased.yaw}`);
+  let last = eased, ys = [];
+  Object.assign(body, { vz: 1.4, yaw: 180 });
+  for (let i = 0; i < 120; i++) { last = pose(shot, i / 60, find, last, 1 / 60); ys.push(last.y); }
+  const bob = Math.max(...ys) - Math.min(...ys);
+  assert.ok(bob > 0.01 && bob < 0.04, `a step's bob ${bob}`);
+});

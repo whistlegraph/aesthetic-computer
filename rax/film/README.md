@@ -41,7 +41,11 @@ A film is a module in `films/` (see `films/tower.mjs`):
     arms do it; `point` points along where the actor looks)
   - `d.camera.shot({ kind: 'still' | 'move' | 'follow' | 'orbit', … })`
     (`camera.mjs` lists every field), `await d.camera.cut(room)`,
-    `d.camera.open()`, `await d.camera.sees(handle)`
+    `d.camera.open()`, `await d.camera.sees(handle)`. A shot of
+    `kind: 'eye', who` looks out of that actor's own eyes, eased after its look
+    (`turn`, per second) and bobbing as it walks: the stage draws that body as
+    rax draws your own, set back from the eye, with no head and no name, and
+    its hands up in the picture (`films/dive-pov.mjs`).
   - `await d.card(title, sub, seconds)`, 🟥🟩🟦 `await d.mark(sub, seconds)`
     (the rax mark typed on as the game draws it: `overlay.mjs` paintMark),
     `d.tags(on, scale)` (names over heads, `scale` HUD pixels to each of

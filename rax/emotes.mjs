@@ -7,10 +7,11 @@ export const EMOTES = {
   cheer: { seconds: 2.2, arms: 2 },
   point: { seconds: 2.0, arms: 1 }, // (along where its eyes look)
   clap: { seconds: 2.0, arms: 2 },
+  tap: { seconds: 1.3, arms: 1 }, // (a tap on the shoulder of someone stood just ahead, a little to the left: twice)
 };
 export const EMOTE_MOST = 6; // (seconds: the longest an emote is held)
 
-// The emote a chat line asks for, or null: "/wave", "/cheer", "/point", "/clap".
+// The emote a chat line asks for, or null: "/wave", "/cheer", "/point", "/clap", "/tap".
 export const emoteOf = (text) => { const m = /^\/([a-z]+)$/.exec(String(text || '').trim().toLowerCase()); return m && Object.hasOwn(EMOTES, m[1]) ? m[1] : null; };
 
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -28,6 +29,9 @@ export function emoteArm(name, side, t, look = [1, 0, 0]) {
   if (name === 'wave') { const beat = Math.sin(T * 2); return { hand: [0.06, 0.22 + 0.1 * beat, 0.4], pole: [-0.2, 1, -0.8] }; } // (the hand high and out, swung from the elbow twice a second)
   if (name === 'cheer') { const pump = 0.5 + 0.5 * Math.sin(T * 2.4 - Math.PI / 2 + (side === 1 ? 0 : 0.6)); return { hand: [0.08, 0.14, 0.38 + 0.12 * pump], pole: [-0.3, 1, 0] }; } // (both up, pumping a little out of step)
   if (name === 'point') return { hand: [look[0] * 0.55, look[1] * 0.55 + 0.04, look[2] * 0.55], pole: [-0.5, 0.6, -0.4] }; // (straight out along the gaze, the elbow back and down)
+  // (2026-12-11, @jeffrey: "tapping on shoulder"): the hand out at shoulder height to where the shoulder of someone stood about 0.35 m ahead and 0.15 m to the left is, and
+  // twice in on it and down a little, at 0.5 and 0.8 s: the right reach from just behind them, as a body seen through its own eyes is set back from them (view.mjs).
+  if (name === 'tap') { const k = Math.exp(-(((t - 0.5) / 0.055) ** 2)) + Math.exp(-(((t - 0.8) / 0.055) ** 2)); return { hand: [0.47 + 0.04 * k, -0.15, 0.08 - 0.03 * k], pole: [-0.1, 0.5, -0.85] }; }
   if (name === 'clap') { const open = Math.abs(Math.sin(Math.PI * 2.4 * t)); return { hand: [0.32, -0.25 + 0.12 * open, -0.12], pole: [-0.2, 1, -0.6] }; } // (the hands meet before the chest, a little over twice a second)
   return null;
 }

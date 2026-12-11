@@ -126,6 +126,7 @@ export function stage({ canvas, world, travel, weather }) {
       }
       if (!shot) return null;
       last = pose(shot, (now - shotAt) / 1000, find, last, dt) || last;
+      globalThis.raxFilmEye = shot.kind === 'eye' ? String(shot.who).replace(/^@/, '').toLowerCase() : null; // 👁️ (whose eyes the camera is in: view.mjs draws that body as its own)
       // 👁️ One the camera looks out of is not drawn this frame (their own head and arms would fill the lens).
       for (const m of w.members || []) {
         const who = m.handle?.toLowerCase();

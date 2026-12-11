@@ -128,7 +128,8 @@ export function place(out, signal, start, where, { ref, power, level }, camera, 
     const rel = ((Math.atan2(dx, dz) * 180) / Math.PI - c[3]) * (Math.PI / 180);
     const across = Math.sin(rel) * Math.min(1, Math.hypot(dx, dz) / d), rear = (1 - Math.cos(rel)) / 2;
     // Which way a voice goes: its face against the way to the lens (the lens is at -dx, -dy, -dz from it).
-    const f = aim?.(t), voice = f ? talker((1 - (f[0] * dx + f[1] * dy + f[2] * dz) / d) / 2) : null;
+    // (A voice the lens is right behind, its own when it looks out of that body's eyes, film camera `eye`, is heard as a body hears itself: by ears at the side of the head.)
+    const f = aim?.(t), voice = f ? talker(d < 0.35 ? 0.5 : (1 - (f[0] * dx + f[1] * dy + f[2] * dz) / d) / 2) : null;
     const pan = -0.75 * across, g = level * Math.min(1, (ref / d) ** power) * (1 - 0.25 * rear) * (voice ? voice.gain : 1) * gainAt(t);
     const gains = [g * Math.cos(((pan + 1) * Math.PI) / 4), g * Math.sin(((pan + 1) * Math.PI) / 4)];
     // Air takes the top first; behind the lens, a little more; a face turned away, more again (two corners in a row, as one).

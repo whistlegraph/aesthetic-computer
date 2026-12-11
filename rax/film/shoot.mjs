@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { createRaxServer } from '../server.mjs';
+import { handleColors } from '../handle-style.mjs';
 import { attachSocketRoute } from '../../lith/socket-routing.mjs';
 import { Actor } from './actor.mjs';
 import { spoken } from './voices.mjs';
@@ -36,7 +37,8 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
     // The cast signs in by name: a token is the handle it plays.
     verifyIdentity: async (token) => ({ handle: token, sub: `film-${token}` }),
     debugClock: 'film', // ⏱️ (the director can slow the room's clock: ramp())
-    ...(film.offline ? { resolveHandleColors: async () => null } : {}),
+    // 🎨 A handle's colours are its own on aesthetic.computer; a film's `colors: { handle: [{ r, g, b }, …] }` (one more than the handle has letters) dresses one of its own.
+    resolveHandleColors: async (handle) => film.colors?.[String(handle).toLowerCase()] ?? (film.offline ? null : handleColors(handle)),
   });
   await app.ready;
   await app.tower.change((t) => t.admit(film.handles || []));
