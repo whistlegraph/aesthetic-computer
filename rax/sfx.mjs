@@ -2,6 +2,8 @@ import { takeoffCards } from './device.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
+// Each ten-percent step raises the watch's confirmation by two semitones.
+export const wristBlipHz = volume => 523.25 * 2 ** (Math.min(100, Math.max(0, volume)) / 60);
 const GORE_VOICES = 14; // 🩸 gore's sounds at once, at most (goreOut)
 // Small synth cues, no samples. Everything sits on one pentatonic scale so
 // ring moves, picks and build progress play as a melody rather than beeps.
@@ -15,7 +17,7 @@ const note = (step, root = 392) =>
 // a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
-import { speakFromWrist } from './drone-sfx.mjs';
+import { speakFromWrist, scratchGreeting } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
 import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
@@ -1168,6 +1170,15 @@ export class Sfx {
     this.noise(0.09, { at: 0.07, from: 900, to: 380, volume: 0.009 });
   }
   // 🛸 The wrist's screen leaving the forearm to be the camera, and coming back on to it (device.mjs; 2026-12-06, @jeffrey: "going into third person releases the drone"): small rotors spun up; spun down, and a click as it seats. (Every number here is a constant but the tape's speed, which is looked at first.)
+  dockScrub(position, velocity) {
+    if (!this.ready || !this.audible()) return;
+    scratchGreeting(this, position, velocity);
+  }
+  focusPeering(amount) {
+    if (!this.ready || !this.audible() || this.audio.currentTime < (this.nextFocusTone || 0)) return;
+    this.nextFocusTone = this.audio.currentTime + .065;
+    this.voice(410 + 460*amount, .10, {type:'sine', volume:.014, slide:1.12});
+  }
   device(cue) {
     if (['letGo', 'hello', 'holdOn', 'goodbye'].includes(cue)) return speakFromWrist(this, cue);
     if (!this.ready) return;

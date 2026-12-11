@@ -19,6 +19,7 @@ export function command(raw) {
     ...(raw.freeWalk === true ? { freeWalk: true } : {}),
     ...(Number.isFinite(raw.aimRaise) && raw.aimRaise > 0 && { aimRaise: clamp(raw.aimRaise, 0, 1) }),
     buttons,
+    ...(raw.rag === true ? { rag: true } : {}),
     ...(raw.posturePress === true ? { posturePress:true } : {}),
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
     fire: raw.fire === true,
@@ -149,6 +150,8 @@ function blendPose(p, q, t) {
   const out = { ...q };
   if (p.aimRaise || q.aimRaise) out.aimRaise = (p.aimRaise || 0) * (1 - t) + (q.aimRaise || 0) * t;
   for (const key of ['x', 'y', 'z', 'pitch']) out[key] = p[key] + (q[key] - p[key]) * t;
+  if (p.ragAmount || q.ragAmount)
+    out.ragAmount = (p.ragAmount || 0) * (1 - t) + (q.ragAmount || 0) * t;
   const turn = ((q.yaw - p.yaw + 540) % 360) - 180;
   out.yaw = p.yaw + turn * t;
   if (p.footTrick && p.footTrick === q.footTrick && p.footStartSeq === q.footStartSeq && Number.isFinite(p.footFrames) && Number.isFinite(q.footFrames)) {

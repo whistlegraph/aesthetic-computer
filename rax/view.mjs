@@ -396,7 +396,7 @@ import { HALL, PANES, inHall, eyeInHall, hallHides, hallCells, paintHallInside, 
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
-import { Gore } from './gore.mjs';
+import { Gore, pose as ragPose } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
 const inviteCode = joinCode('https://rax.ac/', ErrorCorrectLevel.L);
@@ -2052,6 +2052,59 @@ export async function createView(canvas, onSubmit, onRainHits) {
     })])),
   };
   const gore = new Gore();
+  const livingDolls = new Map();
+  function livingRagPose(p, i, base, now, worldTime) {
+    let live = livingDolls.get(i);
+    if (!live || live.life !== p.life || now-live.seen > 350) {
+      const sim = new Gore(), origin = p.onGround ? 0 : 6;
+      const doll = sim.ragdoll(ragPose({ x: 0, base: origin, z: 0, yaw: p.yaw }), { x: 0, y: 0, z: 0 }, i);
+      // Give the unsupported limbs their takeoff momentum around the hips.
+      for (const [j, joint] of Object.values(doll.points).entries()) {
+        joint.was.x -= .016*Math.sin(1.7*j+i);
+        joint.was.z -= .018*Math.cos(1.3*j-i);
+      }
+      live = { sim, doll, life: p.life, seen: now, clock: worldTime, owed: 0 };
+      livingDolls.set(i, live);
+    }
+    live.seen = now;
+    live.owed += Math.min(.1, Math.max(0, worldTime-live.clock));
+    live.clock = worldTime;
+    while (live.owed >= 1/120) {
+      live.owed -= 1/120;
+      // The server moves the swimmer. The living joints trail the same moving pelvis.
+      const ps = live.doll.points, lift = p.onGround ? 0 : 6.8 - ps.pelvis.at.y;
+      for (const pt of Object.values(ps)) { pt.at.y += lift; pt.was.y += lift; }
+      for (const [n, name] of ['handL','handR','footL','footR'].entries()) {
+        const at = ps[name].at, phase = worldTime*7 + i*1.8 + n*2.3;
+        at.x += .00065*Math.cos(phase); at.y += .0008*Math.sin(phase*1.3);
+      }
+      live.sim.stepDoll(live.doll, 1/120, [], 0);
+    }
+    const pelvis = live.doll.points.pelvis.at;
+    const dy = p.onGround ? base : base + .8 - pelvis.y;
+    const origin = [p.x - pelvis.x, dy, p.z - pelvis.z];
+    const point = v => [v.x + origin[0], v.y + origin[1], v.z + origin[2]];
+    const joints = Object.fromEntries(Object.entries(live.doll.points).map(([name, joint]) => [name, point(joint.at)]));
+    const [torso, head] = live.sim.draws();
+    const t = p.ragAmount ?? 1, weight = t * t * (3 - 2*t);
+    function blendFrame(part, x, y, z, yaw, pitch, roll) {
+      const pos = point(part);
+      return [x + (pos[0]-x)*weight, y + (pos[1]-y)*weight, z + (pos[2]-z)*weight,
+        yaw + wrapRad(part.yaw-yaw)*weight, pitch + wrapRad(part.pitch-pitch)*weight,
+        roll + wrapRad(part.roll-roll)*weight];
+    }
+    function blendLimb(index, root, bend, tip) {
+      const side = index % 2 ? 'R' : 'L', arm = index < 2;
+      const a = joints[(arm ? 'shoulder' : 'hip') + side], c = joints[(arm ? 'hand' : 'foot') + side];
+      for (let k = 0; k < 3; k++) {
+        const flex = bend[k] - (root[k] + tip[k]) / 2;
+        bend[k] += ((a[k] + c[k]) / 2 + flex*.22 - bend[k])*weight;
+        root[k] += (a[k]-root[k])*weight;
+        tip[k] += (c[k]-tip[k])*weight;
+      }
+    }
+    return { torso, head, blendFrame, blendLimb };
+  }
   // (A target's box is bigger than its straw man: blood would hang in the air beside it.)
   let goreFrom = null, goreList = [];
   const goreSolids = (list) => (list === goreFrom ? goreList : (goreFrom = list, goreList = list.filter((o) => !o.target)));
@@ -4338,7 +4391,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - hud.safeY - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
-    const rangeView = deviceOut > 0 || wheelDevice > 0 || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
+    const rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
     let wristRange = null;
     const zoomBox = (zoomClicked || nearZoom > 1.01 || rangeView) && !bare && !radial && !xr && !deckIn
       ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('999 ft 11 in')) * hud.unit, 10 * hud.unit) : null;
@@ -4952,7 +5005,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE;
@@ -6205,7 +6258,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         lockedHead = {name:'Office soldier',hp:soldier.hp,max:soldier.max,x:soldier.x,y:soldier.y-.4,z:soldier.z};
       }
     }
-    const posedLimb = (flesh, limb, a, b, c) => {
+    const posedLimb = (loose, flesh, limb, a, b, c) => {
+      loose?.blendLimb(limb, a, b, c);
       fleshLimb(flesh, limb, a, b, c);
       if (!casting || Math.hypot(a[0] - eye.x, a[2] - eye.z) > shadowReach * zoom) return;
       const width = limb < 2 ? 0.12 : 0.15;
@@ -6429,6 +6483,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🎬 (A film looking out of this body's eyes, film/camera.mjs `eye`, sees it as a body sees itself: set back from the eye, no head, no name, its hands up in the picture.)
       const filmEye = !far && !!globalThis.raxFilmEye && members.find((m) => m.seat === i)?.handle?.toLowerCase() === globalThis.raxFilmEye;
       const whole = !filmEye && !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
+      const loose = !far && (p.ragAmount ?? p.rag) ? livingRagPose(p, i, base, now, worldTime) : null;
+      if (!far && !loose) livingDolls.delete(i);
       if (glassDrawing && !whole) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
       if (whole || filmEye || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
@@ -6463,7 +6519,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
-        fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
+        const torso = loose?.blendFrame(loose.torso, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
+        if (torso) fleshPose(flesh, ...torso);
+        else fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
         const headed = i === seat && !far && (wristIn > 0 || deviceCam < 1) && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
@@ -6495,18 +6553,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         const aimPose = far ? 0 : (gripOf.get(i)?.raise || 0);
-        const headLean = writing ? rig.lean : rig.lean * .55 + headNod(p) + AIM_HEAD.lean * aimPose;
-        const headTilt = writing ? rig.tilt : rig.tilt * .6 + AIM_HEAD.tilt * aimPose;
+        let headLean = writing ? rig.lean : rig.lean * .55 + headNod(p) + AIM_HEAD.lean * aimPose;
+        let headTilt = writing ? rig.tilt : rig.tilt * .6 + AIM_HEAD.tilt * aimPose;
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         // Hips stay across the deck. Look over the leading shoulder into the landing.
-        const headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
+        let headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
         // 🦒 The head turns about the top of the neck, not about the feet (gait.mjs headOnNeck): leaned less than the trunk, it stays on it.
         const [nx, nb, nz] = headOnNeck(p.x, base, p.z, { yaw: trunkYaw, lean: rig.lean, tilt: rig.tilt }, { yaw: headYaw, lean: headLean, tilt: headTilt });
-        const hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
+        let hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
+        if (loose) [hx, hb, hz, headYaw, headLean, headTilt] = loose.blendFrame(loose.head, hx, hb, hz, headYaw, headLean, headTilt);
         if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt, false);
-        castActor(boxesOf(f.head), nx, nb, nz, headYaw, headLean, 1, headTilt);
-        castActor(boxesOf(f.torso), p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
+        castActor(boxesOf(f.head), hx, hb, hz, headYaw, headLean, 1, headTilt);
+        castActor(boxesOf(f.torso), flesh.ox, flesh.oy, flesh.oz, flesh.yaw, torso?.[4] ?? rig.lean, 1, torso?.[5] ?? rig.tilt);
         if (p.wings !== undefined && !p.bike) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
         if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt, false);
@@ -6547,18 +6606,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
               hip, knee:[root.x,root.y-LEG[0],root.z], ankle:[root.x,root.y-LEG[0]-LEG[1],root.z],
             };
             const leg = kickingLeg(rest,ahead,kickAge,!whole);
-            posedLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
+            posedLimb(loose, flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
             drawActor(f.shoe,leg.ankle[0],leg.ankle[1]-.075,leg.ankle[2],yaw,leg.shoePitch);
           } else if (p.sitting) {
             const joint = (lateral, forward, y) => [p.x + right.x*lateral + ahead.x*forward, y, p.z + right.z*lateral + ahead.z*forward];
             const hip = joint(.13*side, 0, base+.74);
             const knee = joint(.33*side, .24, floorY+.17);
             const ankle = joint(-.11*side, .32, floorY+.1+(side > 0 ? .045 : 0));
-            posedLimb(flesh, side === 1 ? 3 : 2, hip, knee, ankle);
+            posedLimb(loose, flesh, side === 1 ? 3 : 2, hip, knee, ankle);
             drawActor(f.shoe, ankle[0], ankle[1]-.05, ankle[2], yaw-side*1.1);
           } else if (stand.legs) {
             const leg = stand.legs[side === 1 ? 1 : 0];
-            posedLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
+            posedLimb(loose, flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
             drawActor(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, Math.min(0.9, Math.max(0, leg.lift) * 3.2));
           } else {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
@@ -6586,7 +6645,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               want[2] += wall.z * 0.33;
             }
             const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
-            posedLimb(flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
+            posedLimb(loose, flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
             drawActor(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
           }
           const real = !far && riders.get(i)?.hands.find((h) => h.side === (side === 1 ? 'right' : 'left'))?.fingers[0][0];
@@ -6704,7 +6763,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // Aim can extend beyond the resting arm length. End the sleeve at
           // the authored cuff so the glove stays joined at every pitch.
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
-          posedLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
+          posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
           if (attached) {
             const { x, y, z, yaw, pitch } = grip.pose;
@@ -10034,23 +10093,33 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 11 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
       if (box) projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - unit, unit, { tiny: true, shadow: INK })), W, H);
     }
-    if (zoomBox && (wristRange != null || nearZoom > 1.01 || zoomClicked)) {
+    if (zoomBox) {
       const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
       // More resolution near the wrist, where motion is measured in inches.
-      const distance = wristRange != null;
-      const part = distance ? -Math.min(1, Math.log1p(wristRange) / Math.log(16))
-        : Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
-      const said = distance ? wristDistance(wristRange) : nearZoom.toFixed(1) + 'x';
-      const lensInk = distance ? 0x8fffd4 : 0x00ffff;
+      const lift = wheelDevice ?? deviceOut;
+      const distance = (wristRange ?? 0) >= .0254/2;
+      const docking = !distance && nearZoom < 1.01 && (rangeView || lift > 0);
+      const stage = distance ? 'distance' : docking ? 'docking' : 'ads';
+      const part = distance ? Math.min(1, Math.log1p(wristRange) / Math.log(16))
+        : docking ? Math.min(1, lift / DEVICE.bare) : Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
+      const said = distance ? wristDistance(wristRange) : docking ? 'docking' : nearZoom.toFixed(1) + 'x';
+      const lensInk = distance ? 0x8fffd4 : docking ? 0xd79aff : 0x00ffff;
+      zoomBox.stage = stage;
       const wide = zoomWidth, tall = 3 * unit, at = zoomBox;
       const x = at.x - W / 2, y = H / 2 - at.y - at.h + 3 * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
         rect(x + unit, y - unit, 0.000002, wide, tall, INK);
         rect(x, y, 0.000001, wide, tall, 0x2c3040);
-        const center = x + wide / 2, fill = Math.round(Math.abs(part) * wide / (2 * unit)) * unit;
-        if (fill) rect(part < 0 ? center - fill : center, y, 0, fill, tall, lensInk);
-        rect(center, y - unit, -.000001, unit, tall + 2 * unit, PAPER);
+        const dockStart = x + 24*unit, adsStart = x + 36*unit;
+        rect(x, y, 0, 24*unit, tall, 0x224f45);
+        rect(dockStart, y, 0, 12*unit, tall, 0x633c77);
+        rect(adsStart, y, 0, 24*unit, tall, 0x214e5a);
+        const cursor = distance ? dockStart-24*unit*part : docking ? adsStart-12*unit*part : adsStart+24*unit*part;
+        const from = distance ? dockStart : adsStart;
+        const fill = Math.abs(cursor-from);
+        if (fill) rect(Math.min(cursor,from), y, -.000001, fill, tall, lensInk);
+        rect(Math.min(x+wide-unit, cursor), y-unit, -.000002, unit, tall+2*unit, PAPER);
         const tx = x + wide + (4 + smallWidth(said) / 2) * unit, ty = y + 5 * unit;
         small(said, tx + unit, ty - unit, 0.000002, unit, INK);
         small(said, tx, ty, 0, unit, lensInk);
@@ -11195,7 +11264,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
-      wristDisplays, wristRange, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
+      wristDisplays, wristRange, zoomStage:zoomBox?.stage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
       bare,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',

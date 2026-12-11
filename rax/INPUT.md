@@ -100,6 +100,8 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 ### Movement tricks
 
+Hold J to go limp. Release J to straighten and swim or stand. The Rag button on the wrist’s Clock screen toggles the same pose hands-free.
+
 Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to lay out flat. Tap B once to straighten before touchdown. C, Shift and left Ctrl use the same gesture on keys. A hard flat or head-first landing costs health, and a fatal impact leaves a ragdoll to watch.
 
 | Move | Xbox | Keyboard |
@@ -200,14 +202,14 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | C or Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing with the gun put away. |
 | C | hold | Draw chalk. |
-| R | press | Open or close the wrist radio, as Tab and LB do. Shift + R plays the last game. |
+| R | press | Raise or lower the wrist, as Tab and LB do. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
 | Y | press, hold | As Y on the pad. Tap to board a nearby vehicle or leave the one you ride, else change between first person and third person. Hold 0.7 s to switch between your body and drone. |
 | V | press | Change between first person and third person, on foot and on a board. Third person lets the wrist device out as the camera. If the device is shot down, the view returns to first person for 6 s. |
 | Q | press | Become a drone. As a drone: take a body. |
 | B | press | Board or leave a vehicle. |
 | T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
 | /wave, /cheer, /point, /clap, /tap | chat | An emote: the body does it with its arms, and everyone in the room sees it. /point points where you look; /tap taps the shoulder of someone just in front of you. Nothing is said in chat. |
-| Tab, `$` | press | Tab toggles the wrist radio. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
+| Tab, `$` | press | Tab raises or lowers the wrist on its last page. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | `?` (Shift + `/`) | press | Show or hide the full list of keys. Escape hides it. |

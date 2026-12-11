@@ -40,7 +40,9 @@ try {
   await page.waitForFunction(() => raxDebug().fov === 2.5);
   await wheel(-235);
   await page.waitForFunction(() => raxDebug().deviceProgress === 0 && raxDebug().fov === 1);
-  await wheel(-60);
+  await wheel(-28);
+  await page.waitForFunction(() => document.querySelector('#game').raxStats.zoomStage === 'docking');
+  await wheel(-32);
   await page.waitForFunction(() => Math.abs(raxDebug().deviceProgress - .165) < .000001);
   assert.deepEqual(await page.evaluate(() => launchSounds), []);
   await shot('-hand');

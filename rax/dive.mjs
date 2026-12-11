@@ -16,6 +16,7 @@
 // This file is the room's key, measurements, solids and drawing, for the
 // server and the page alike.
 
+import { BASEMENT, POOL } from './basement.mjs';
 import { partition } from './partitions.mjs';
 import { keyOf } from './textures.mjs';
 
@@ -36,6 +37,7 @@ export const CLIFF = Object.freeze({
   steps: Object.freeze({ wide: 1.3, rise: 0.3, run: 0.24, rail: 0.9 }),
 });
 export const DIVE_WATER = CLIFF.water;
+export const waterLevelIn = room => room === DIVE_ROOM ? DIVE_WATER.level : room === BASEMENT ? POOL.level : -Infinity;
 
 // 🧍 Bodies arrive on the ledge in rows, facing north over the edge: the first in the middle, the next to either side.
 export const diveSpawn = (seat) => ({ x: (seat % 2 ? 1 : -1) * (0.6 + Math.floor((seat % 8) / 2) * 1.2), z: -6.2 - Math.floor(seat / 8) * 1.1, yaw: 0 });

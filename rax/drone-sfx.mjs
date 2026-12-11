@@ -264,15 +264,33 @@ function letGo(sfx, v) {
 
 // A line is drawn once, at half the usual rate (some 10 ms of the page's time; nothing in it is over 10 kHz).
 const SPOKEN_RATE = 24000;
-function lineBuffer(a, line) {
-  let buffer = spoken.get(line);
+function lineBuffer(a, line, reversed = false) {
+  const key = reversed ? line + '/reverse' : line;
+  let buffer = spoken.get(key);
   if (!buffer) {
     const data = renderLine(line, SPOKEN_RATE);
     buffer = a.createBuffer(1, data.length, SPOKEN_RATE);
-    buffer.copyToChannel(data, 0);
-    spoken.set(line, buffer);
+    buffer.copyToChannel(reversed ? data.reverse() : data, 0);
+    spoken.set(key, buffer);
   }
   return buffer;
+}
+export function scratchGreeting(sfx, position, velocity) {
+  const a = sfx.audio, t = a.currentTime;
+  if (t < (sfx.nextDockGrain || 0)) return;
+  sfx.nextDockGrain = t + .018;
+  const buffer = lineBuffer(a, 'hello', velocity < 0), src = a.createBufferSource(), gain = a.createGain();
+  const rate = Math.max(.50, Math.min(3, .55 + Math.abs(velocity)*.34));
+  const length = Math.min(.085, buffer.duration/rate), room = buffer.duration-length*rate;
+  src.buffer = buffer;
+  src.playbackRate.value = rate;
+  gain.gain.setValueAtTime(.0001,t);
+  gain.gain.exponentialRampToValueAtTime(.08,t+.008);
+  gain.gain.exponentialRampToValueAtTime(.0001,t+length);
+  src.connect(gain).connect(sfx.output);
+  src.onended = () => { src.disconnect(); gain.disconnect(); };
+  src.start(t, Math.max(0,room)*(velocity < 0 ? 1-position : position));
+  src.stop(t+length);
 }
 // A fast scroll can cross both speech cues in one frame. Finish each phrase
 // in order and discard old-direction speech when the user turns back.

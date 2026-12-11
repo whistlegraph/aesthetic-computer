@@ -1,7 +1,7 @@
 // 🧩 The wrist's menu as a piece painted on the face (wrist.mjs wristPiece).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wristPiece, wristPointer, wristPiecePixels, wristDetail, WRIST_MENU_COLS, WRIST_EVENTS } from '../wrist.mjs';
+import { wristPiece, wristPointer, wristXYZ, wristTheme, wristPiecePixels, wristDetail, WRIST_MENU_COLS, WRIST_EVENTS } from '../wrist.mjs';
 import { painter } from '../panel.mjs';
 import { SCREEN_TIERS, screenRows } from '../screen-lod.mjs';
 
@@ -243,4 +243,10 @@ test('the title stays readable through silence, and a long title reveals its end
     piece.paint(g);
     assert(lines.some(l => l.label.startsWith('ending here')));
   }
+});
+
+test('XYZ uses the corner label precision and the watch adapts to daylight, dusk and water', () => {
+  assert.deepEqual(wristXYZ({x:5.8, y:-39.52, z:1}), ['5.8','-39.5','1.0']);
+  assert.deepEqual(wristXYZ({x:5.8}, true), ['6','–','–']);
+  assert.deepEqual([wristTheme(1,0,false), wristTheme(.31,.15,false), wristTheme(0,0,false), wristTheme(.31,.15,true)], ['day','twilight','night','water']);
 });
