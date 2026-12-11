@@ -739,7 +739,7 @@ test("every fact on the bottom bar can be pointed at and says what it is", () =>
   const spend = spans.find((span) => span.name === "spend");
   assert.equal(headerAction(base, 120, 24, spend.x + 2, 24), "spend");
   const says = (hover) => cleanText(renderFrame({ ...base, hover }, 120, 24, false));
-  assert.match(says("braincells"), /640 braincells · what the ac provider spends/);
+  assert.match(says("braincells"), /640 braincells · click to top up/);
   assert.match(says("spend"), /12,345 tokens on this thread/);
   assert.match(says("model"), /the model answering · click to change it/);
   assert.match(says("printer"), /make a printer from this/);

@@ -82,7 +82,7 @@ test("a number past the list, or in the handle step, is not an engine", async ()
 });
 
 test("out of braincells, the pause shows when the allowance comes back and the ways on", async () => {
-  const { allowanceReset, cleanText, renderFrame } = await import("../src/render.mjs");
+  const { allowanceReset, cleanText, headerAction, renderFrame } = await import("../src/render.mjs");
   assert.equal(allowanceReset(Date.UTC(2026, 11, 9, 18, 48)), "5 h 12 m");
   assert.equal(allowanceReset(Date.UTC(2026, 11, 9, 23, 59, 30)), "1 m");
   const state = {
@@ -98,7 +98,12 @@ test("out of braincells, the pause shows when the allowance comes back and the w
   assert.ok(one && two);
   assert.equal(one.indexOf("1"), two.indexOf("2"), "the ways on line up as one block");
   const short = cleanText(renderFrame({ ...state, walletChoices: [] }, 100, 30, false));
-  assert.match(short, /Waiting for a top-up/, "with no choices it still waits");
+  assert.match(short, /Click to top up/);
+  for (const label of ["OUT OF BRAINCELLS", "1  buy more braincells", "Click to top up"]) {
+    const rows = screen.split("\n");
+    const row = rows.findIndex(line => line.includes(label));
+    assert.equal(headerAction(state, 100, 30, rows[row].indexOf(label) + 1, row + 1), "braincells");
+  }
 });
 
 test("a model server running here with a model loaded is an engine, free and private; one with none is not", async () => {

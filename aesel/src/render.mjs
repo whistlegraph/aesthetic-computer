@@ -1133,7 +1133,7 @@ export function allowanceReset(nowMs = Date.now()) {
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} m` : `${minutes} m`;
 }
 
-function walletPauseRows(width, height, elapsed, useColor, choices = [], nowMs = Date.now()) {
+function walletPauseRows(width, height, elapsed, useColor, choices, nowMs, hits, rowOffset) {
   const pulse = elapsed < 3600 && Math.floor(elapsed / 600) % 2 === 0;
   const spark = pulse ? "*" : ".";
   const art = [
@@ -1147,7 +1147,7 @@ function walletPauseRows(width, height, elapsed, useColor, choices = [], nowMs =
     "      '---'| |'---'      ",
     "            \\_)          ",
   ];
-  const hint = width >= 44 ? "Waiting for a top-up  ·  Ctrl-C to stop" : "Waiting for top-up · Ctrl-C stop";
+  const hint = width >= 44 ? "Click to top up  ·  Ctrl-C to stop" : "Click to top up · Ctrl-C stop";
   // The ways on, numbered, as one left-aligned block; and when the free
   // allowance comes back, which is the way on that costs nothing.
   const reset = `Today's free allowance comes back in ${allowanceReset(nowMs)} (midnight UTC).`;
@@ -1161,6 +1161,9 @@ function walletPauseRows(width, height, elapsed, useColor, choices = [], nowMs =
   return Array.from({length:height}, (_, y) => {
     const line = lines[y - top] || "";
     const pad = " ".repeat(Math.max(0, Math.floor((width - line.length) / 2)));
+    if (line === "OUT OF BRAINCELLS" || line === hint || (choices[0] && line.trimEnd() === ways[0])) {
+      hits.push({y: rowOffset + y + 1, left: pad.length + 1, right: Math.min(width, pad.length + line.trimEnd().length)});
+    }
     return pad + paint(useColor, pulse ? "you bold" : "soft", line);
   });
 }
@@ -1341,7 +1344,8 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   });
   visible.push(...provisional, ...drawer);
   const walletAlert = state.walletPausedAt && !state.settings && !state.about && !state.approval && !state.dropdown;
-  const body = walletAlert ? walletPauseRows(width, transcriptRows, now - state.walletPausedAt, useColor, state.walletChoices, state.nowMs ?? Date.now()) : visible.map((line, index) => {
+  state.topUpHits = [];
+  const body = walletAlert ? walletPauseRows(width, transcriptRows, now - state.walletPausedAt, useColor, state.walletChoices || [], state.nowMs ?? Date.now(), state.topUpHits, eggRows) : visible.map((line, index) => {
     const row = ` ${fit(line, contentWidth)}`;
     if (!qr) return row;
     const band = index - (transcriptRows - qr.height);
@@ -1477,7 +1481,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     : state.hover === "media" ? " Open this file · click · right-click for more"
     : state.hover === "printer" ? " Make a printer from this · click"
     : state.hover === "spend" ? ` ${spendHelp(state)}`
-    : state.hover === "braincells" ? ` ${Math.max(0, Math.round(state.braincells ?? 0)).toLocaleString("en-US")} braincells left · what the ac provider spends`
+    : state.hover === "braincells" ? ` ${Math.max(0, Math.round(state.braincells ?? 0)).toLocaleString("en-US")} braincells left · click to top up`
     : state.hover === "usage" ? " Codex usage in the current windows · resets on its own"
     : state.hover === "activity" ? " Working · ctrl-c interrupts"
     : state.busy
@@ -1612,7 +1616,7 @@ export function statusTip(state, name) {
     case "provider": return "the provider behind the model · click to change it";
     case "printer": return "make a printer from this · click";
     case "spend": return spendHelp(state);
-    case "braincells": return `${n(state.braincells)} braincells · what the ac provider spends, one per call`;
+    case "braincells": return `${n(state.braincells)} braincells · click to top up`;
     case "usage": return "Codex usage in its current windows · resets on its own";
     case "activity": return state.busy ? "working · ctrl-c interrupts" : "";
     default: return "";
@@ -2139,6 +2143,7 @@ export function transcriptLineCount(state, columns = 80, rows = 24, useColor = t
 export function headerAction(state, columns, rows, x, y) {
   if (columns < 32 || rows < 10) return "";
   if (state.approval) return state.approvalHits?.find(hit => hit.y === y && x >= hit.left && x <= hit.right)?.key || "";
+  if (state.walletPausedAt && !state.settings && !state.about && !state.dropdown && state.topUpHits?.some(hit => hit.y === y && x >= hit.left && x <= hit.right)) return "braincells";
   if (!state.settings && !state.about && !state.dropdown) {
     const option = state.askHits?.find(hit => hit.y === y && x >= hit.left && x <= hit.right);
     if (option) return option.key;

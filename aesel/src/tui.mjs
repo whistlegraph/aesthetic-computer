@@ -1298,6 +1298,7 @@ function redraw(immediate = false) {
     // The renderer says where the bar's cursor cell is, and what plain words
     // stand on each transcript row, on the copy it was given.
     state.cursorCell = view.cursorCell || null;
+    state.topUpHits = view.topUpHits;
     state.askHits = view.askHits || [];
     state.approvalHits = view.approvalHits || [];
     if (view.pageRows) state.pageRows = view.pageRows;
@@ -4115,7 +4116,7 @@ function decodeKeys(buffer) {
         // its clicks; a wheel keeps its scroll.
         // A press on the letterhead is a click on it, not the start of a selection.
         const action = headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y);
-        const onLetterhead = state.approval || action.startsWith("ask-option:") || ["update", "session-id", "aesel", "asterisk", "model", "workspace"].includes(action);
+        const onLetterhead = state.approval || action.startsWith("ask-option:") || ["braincells", "update", "session-id", "aesel", "asterisk", "model", "workspace"].includes(action);
         if (pro && !state.dropdown && !state.settings && !state.about && !onLetterhead) {
           const transcriptRows = (process.stdout.rows || 24) - ((state.layout?.bottom || ["gap", "bar", "gap", "status"]).length);
           if (mouse.press && mouse.y <= transcriptRows) {
@@ -4164,6 +4165,7 @@ function decodeKeys(buffer) {
         }
         if (mouse.click && action === "session-id") copyThreadId();
         if (mouse.click && action === "about") { if (desktopSessionPath) void requestDesktop("home"); else { state.about = !state.about; state.aboutScroll = 0; redraw(); } }
+        if (mouse.click && action === "braincells") { openOutside(BRAINCELLS_PAGE, "the braincells page"); continue; }
         if (mouse.click && action === "profile") openProfile();
         if (mouse.click && action === "printer" && state.canPrinter) commandPrinter();
         if (mouse.click && action === "aesel") openAeselHome();
