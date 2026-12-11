@@ -2,7 +2,7 @@
 
 Live source for the `aesthetic` tenant at `hi.aesthetic.computer`.
 
-`login.css` is the style source. `template.html` embeds it, so login never depends on a development server. `settings.json` records the theme, text, identifier-first profile and password/email-code switch forms. `before-2026-10-15.json` contains the previous settings for rollback; no custom page template or switch forms existed before this release.
+`login.css` styles the Auth0 widget. It shares card colors, sizing, and backdrop variables with Braincells through `system/public/auth0/card.css`. `template.html` embeds it, so login never depends on a development server. `settings.json` records the theme, text, identifier-first profile and password/email-code switch forms. `before-2026-10-15.json` contains the previous settings for rollback; no custom page template or switch forms existed before this release.
 
 `fit.js` fits the rendered card to the window, using the same uniform scaling
 approach as Aesel's `SignInPanelLayout`. It observes content size so validation

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { loginCSS, cardFile } from './styles.mjs';
 // Hot CSS preview through the existing fleet CDP connection. No credentials leave Chrome.
 import {readFile,writeFile} from 'node:fs/promises';
 import {watch} from 'node:fs';
@@ -10,13 +11,12 @@ if(!args.includes('--machine')||!args.includes('--target'))throw Error('Use --ma
 const machine=option('--machine'),target=option('--target');
 if(!/^[a-f0-9]{32}$/i.test(target))throw Error('Use the exact page ID from puppet list.');
 const puppet=args.includes('--puppet')?option('--puppet'):fileURLToPath(new URL('../../../slab/bin/puppet.mjs',import.meta.url));
-const cssFile=new URL('./login.css',import.meta.url);
 let running=false,again=false,timer;
 async function update(){
   if(running){again=true;return;}
   running=true;
   try {
-    const css=await readFile(cssFile,'utf8');
+    const css=await loginCSS();
     const template=await readFile(new URL('./template.html',import.meta.url),'utf8');
     await writeFile(new URL('./template.html',import.meta.url),template.replace(/(<style id="ac-login-style">)[\s\S]*?(<\/style>)/,(_,a,b)=>a+'\n'+css+'  '+b));
     const expression=`(()=>{if(location.origin!=='https://hi.aesthetic.computer')throw Error('Choose an AC login page');let s=document.getElementById('ac-login-style');if(!s){s=document.createElement('style');s.id='ac-login-style';document.head.append(s)}s.textContent=${JSON.stringify(css)};return 'AC login CSS updated'})()`;
@@ -28,5 +28,6 @@ async function update(){
 await update();
 if(!args.includes('--once')){
   console.log('Watching login.css. Reload Chrome to discard the unsaved preview.');
+  watch(cardFile,()=>{clearTimeout(timer);timer=setTimeout(update,150);});
   watch(new URL('./',import.meta.url),(event,file)=>{if(file==='login.css'){clearTimeout(timer);timer=setTimeout(update,150);}});
 }

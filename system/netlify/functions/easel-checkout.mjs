@@ -8,6 +8,7 @@ const reply=(statusCode,value)=>({statusCode,headers,body:JSON.stringify(value)}
 // notepaint returns to the studio itself, where the painter is signed in and
 // the painting and note are waiting (nopaint.art/ai/braincells.mjs).
 const RETURNS=Object.freeze({
+ braincells:{success:origin+'/braincells/?result=success&session_id={CHECKOUT_SESSION_ID}',cancel:origin+'/braincells/?result=canceled'},
  aesel:{success:origin+'/api/easel-checkout?result=success',cancel:origin+'/api/easel-checkout?result=canceled'},
  nopaint:{success:origin+'/nopaint.art/ai/signin.html?result=success&session_id={CHECKOUT_SESSION_ID}',cancel:origin+'/nopaint.art/ai/signin.html?result=canceled'},
  notepaint:{success:'https://notepaint.art/?braincells=success&session_id={CHECKOUT_SESSION_ID}',cancel:'https://notepaint.art/?braincells=canceled'},
@@ -47,7 +48,7 @@ export function createHandler({stripe,verifyUser=authorize,handleFor=getHandleOr
    if(typeof handle!=='string'||!handle.startsWith('@'))return reply(403,{error:'Claim an AC handle before buying credits'});
    if(![CREDIT_PACK.id,'luna-1m-v1'].includes(body.pack))return reply(400,{error:'Unknown credit pack'});
    if(typeof body.requestId!=='string'||! /^[a-f0-9-]{36}$/.test(body.requestId))return reply(400,{error:'Missing checkout request ID'});
-   if(body.surface !== undefined && !['nopaint','notepaint'].includes(body.surface))return reply(400,{error:'Unknown checkout surface'});
+   if(body.surface !== undefined && !['nopaint','notepaint','braincells'].includes(body.surface))return reply(400,{error:'Unknown checkout surface'});
    const back=RETURNS[body.surface]||RETURNS.aesel;
    const session=await stripe.checkout.sessions.create({mode:'payment',payment_method_types:['card'],client_reference_id:user.sub,
     success_url:back.success,cancel_url:back.cancel,

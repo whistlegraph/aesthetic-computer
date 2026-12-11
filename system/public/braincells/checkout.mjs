@@ -61,10 +61,12 @@ function showPack() {
   const picked = offers.find(offer => offer.id === $('pack').value);
   const pack = (!intent?.sender && picked) || intent;
   if (!pack) return;
+  $('usd').hidden = Boolean(intent) || !buyer?.handle || pack.id !== 'braincells-1m-v1';
   $('quantity').textContent = `${pack.credits.toLocaleString()} braincells`;
   if (intent?.sender) return;
-  $('price').textContent = usdPerTez ? `$${pack.usd}, about ${tez(pack.usd / usdPerTez)} tez, plus the wallet’s network fee.`
-    : `$${pack.usd} in tez, plus the wallet’s network fee.`;
+  const estimate = usdPerTez ? `About ${tez(pack.usd / usdPerTez)} tez` : `$${pack.usd} in tez`;
+  $('price').textContent = `${estimate}, plus the Tezos network fee.`;
+  if (!intent && pack.id !== 'braincells-1m-v1') $('price').textContent += ' Choose the $5 pack to pay in USD.';
 }
 $('pack').onchange = () => {
   sessionStorage.setItem(intent ? `ac-tezos-pack:${intent.id}` : 'ac-tezos-store-pack', $('pack').value);
@@ -131,6 +133,7 @@ async function showBuyer() {
   $('signin').textContent = buyer ? 'Get a handle' : 'Sign in';
   $('quantity').textContent = 'Braincells';
   $('account').textContent = locked ? '' : `For @${handle.replace(/^@/, '')}`;
+  $('usd').hidden = true;
   if (!locked) showPack();
 }
 // ── Wallet and payment ───────────────────────────────────────────────────────
@@ -143,13 +146,44 @@ async function useWallet() {
   if (!account || account.network?.type !== 'mainnet') throw new Error('Select a Tezos mainnet wallet.');
   return account;
 }
-const controls = ['connect','pay','check','pack','again'];
+const controls = ['usd','connect','pay','check','pack','again'];
 async function action(work) {
   if (busy) return;
   busy = true;
   for (const id of controls) $(id).disabled = true;
   try { await work(); } catch (error) { say(error.message || 'Wallet request interrupted. Check payment before trying again.'); }
   finally { busy = false; for (const id of controls) $(id).disabled = false; $('pack').disabled = Boolean(intent?.sender); }
+}
+async function stripeCheckout(body) {
+  const response = await fetch('/api/easel-checkout', {
+    method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${buyer.token}` },
+    body:JSON.stringify(body), signal:AbortSignal.timeout(25_000),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Stripe checkout unavailable.');
+  return result;
+}
+let stripeRequestId;
+$('usd').onclick = () => action(async () => {
+  if (intent || !buyer?.handle || $('pack').value !== 'braincells-1m-v1') return;
+  say('Opening Stripe checkout…');
+  stripeRequestId ||= crypto.randomUUID();
+  const { url } = await stripeCheckout({ pack:$('pack').value, surface:'braincells', requestId:stripeRequestId });
+  const destination = new URL(url);
+  if (!['https://checkout.stripe.com','https://pay.aesthetic.computer'].includes(destination.origin))
+    throw new Error('Invalid Stripe checkout address.');
+  location.assign(destination.href);
+});
+async function showStripeReturn() {
+  const query = new URLSearchParams(location.search);
+  if (query.get('result') === 'canceled') say('Stripe checkout canceled.');
+  else if (query.get('result') === 'success' && query.has('session_id')) {
+    if (!buyer?.handle) return;
+    const { paid } = await stripeCheckout({ sessionId:query.get('session_id') });
+    say(paid ? 'Stripe confirmed your payment.' : 'Waiting for Stripe to confirm payment.');
+    if (!paid) return;
+  } else return;
+  history.replaceState(null, '', location.pathname);
 }
 // Opening a checkout reserves nothing and charges nothing; the server makes one
 // per purchase so a payment always matches exactly one quote.
@@ -230,6 +264,7 @@ async function storefront() {
       if (Number.isFinite(price?.usdPerTez) && price.usdPerTez > 0) { usdPerTez = price.usdPerTez; if (buyer?.handle) showPack(); }
     }).catch(() => {});
   await showBuyer();
+  await showStripeReturn();
 }
 try {
   let opened = false;
@@ -244,4 +279,4 @@ try {
   }
   if (opened) { if (intent.sender && intent.status !== 'credited') await checkPayment(); }
   else await storefront();
-} catch (error) { $('account').textContent = ''; say(error.message); }
+} catch (error) { say(error.message); }

@@ -1,8 +1,9 @@
+import { loginCSS } from './styles.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 const here = new URL('./', import.meta.url);
-const css = await readFile(new URL('login.css', here), 'utf8');
+const css = await loginCSS();
 const js = await readFile(new URL('fit.js', here), 'utf8');
 const template = await readFile(new URL('template.html', here), 'utf8');
 assert.ok(template.includes(css));

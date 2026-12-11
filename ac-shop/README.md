@@ -22,6 +22,13 @@ npx shopify theme push --theme 141869547701 --store 3pc8se-sj.myshopify.com --pa
 npx shopify theme list --store 3pc8se-sj.myshopify.com
 ```
 
+### Braincells listing
+
+The homepage section in `sections/braincells.liquid` sends buyers to the AC
+checkout, where their signed-in account receives the credits. Copy the file
+into the pulled theme’s `sections/` directory and upload it to a draft theme.
+In the homepage editor, choose **Add section → Braincells**.
+
 ### Key Theme Files
 
 - `snippets/buy-buttons.liquid` - Buy button text (customized per product type)

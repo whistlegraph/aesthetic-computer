@@ -60,7 +60,7 @@ try {
   // Signed out: locked. One way forward, nothing to pick or read.
   await page.getByRole('link', { name:'Sign in', exact:true }).waitFor();
   assert.equal(await page.getByRole('link', { name:'Sign in', exact:true }).getAttribute('href'), 'https://aesthetic.computer/');
-  for (const hidden of ['#lede', '#pack-label', '#price', '#connect'])
+  for (const hidden of ['#lede', '#pack-label', '#price', '#connect', '#usd'])
     assert.equal(await page.locator(hidden).isVisible(), false, `${hidden} is locked away when signed out`);
   assert.equal(await page.locator('input').count(), 0, 'no sign-in form on this page');
   assert.ok(!calls.includes('create'), 'visiting the store opens no checkout');
@@ -70,12 +70,42 @@ try {
   await page.reload();
   await page.getByText('For @tester', { exact:true }).waitFor();
   await page.getByRole('heading', { name:'1,000,000 braincells', exact:true }).waitFor();
-  await page.getByText('$5, about 12.5 tez, plus the wallet’s network fee.', { exact:true }).waitFor();
+  await page.getByText('About 12.5 tez, plus the Tezos network fee.', { exact:true }).waitFor();
   assert.equal(await page.getByRole('link', { name:'Sign in' }).isVisible(), false);
 
+  for (const width of [320, 960]) {
+    await page.setViewportSize({ width, height:800 });
+    const card = page.locator('main');
+    const box = await card.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width);
+    assert.equal(await card.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(255, 63, 164)');
+    assert.ok(await page.locator('#usd').evaluate(el => el.clientHeight >= 54));
+  }
+  await page.setViewportSize(devices['iPhone 13'].viewport);
+  const usd = page.getByRole('button', { name:'Pay $5 USD with Stripe' });
+  await page.route('**/api/easel-checkout', async route => {
+    assert.equal(route.request().headers().authorization, 'Bearer ac-access-token');
+    const body = route.request().postDataJSON();
+    if (body.sessionId) {
+      assert.equal(body.sessionId, 'cs_test_store');
+      return route.fulfill({ json:{ paid:true } });
+    }
+    assert.equal(body.pack, 'braincells-1m-v1');
+    assert.equal(body.surface, 'braincells');
+    assert.match(body.requestId, /^[a-f0-9-]{36}$/);
+    return route.fulfill({ json:{ url:'https://checkout.stripe.com/c/pay/store' } });
+  });
+  await page.route('https://checkout.stripe.com/c/pay/store', route => route.fulfill({ body:'Checkout' }));
+  await usd.click();
+  await page.waitForURL('https://checkout.stripe.com/c/pay/store');
+  await page.goto(`${origin}/braincells/?result=success&session_id=cs_test_store`);
+  await page.getByText('Stripe confirmed your payment.').waitFor();
+  await page.goto(`${origin}/braincells/?result=canceled`);
+  await page.getByText('Stripe checkout canceled.').waitFor();
   await page.getByLabel('Amount', { exact:true }).selectOption('braincells-600k-v1');
+  assert.equal(await usd.isVisible(), false);
   await page.getByRole('heading', { name:'600,000 braincells', exact:true }).waitFor();
-  await page.getByRole('button', { name:'Connect wallet', exact:true }).click();
+  await page.getByRole('button', { name:'Connect Tezos wallet', exact:true }).click();
   await page.getByRole('button', { name:'Pay 7.5 tez', exact:true }).waitFor();
   assert.deepEqual(calls.filter(c => c !== 'price'), ['create', 'status', 'quote']);
   assert.equal(await page.evaluate(() => window.operations.length), 0, 'connecting never sends funds');
@@ -89,7 +119,7 @@ try {
 
   await page.getByRole('button', { name:'Buy more braincells', exact:true }).click();
   await page.getByText('For @tester', { exact:true }).waitFor();
-  await page.getByRole('button', { name:'Connect wallet', exact:true }).waitFor();
+  await page.getByRole('button', { name:'Connect Tezos wallet', exact:true }).waitFor();
   assert.equal(await page.getByRole('button', { name:'Check payment' }).isVisible(), false);
   assert.deepEqual(errors, []);
   console.log('PASS: locked when signed out, store when signed in, pack choice, self-opened checkout, payment, buy more.');

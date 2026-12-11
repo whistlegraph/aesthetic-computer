@@ -1,4 +1,74 @@
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif;background:#f7f1e8;color:#231c2a}
-*{box-sizing:border-box}body{margin:0}main{max-width:440px;margin:8vh auto;padding:24px}h1{font-size:36px;line-height:1.08;letter-spacing:-1.2px;margin:24px 0 12px}p{line-height:1.5}button{display:block;width:100%;font:inherit;font-weight:650;font-size:19px;padding:16px;border:0;border-radius:14px;background:#7642cc;color:#fff;margin:16px 0;cursor:pointer}.secondary{background:#e5ddeb;color:#352744}button:disabled{opacity:.55;cursor:wait}a{color:#6331b8}#status:empty{display:none}#status{min-height:1.5em}#wallet{font-size:14px;overflow-wrap:anywhere}#recipient{font-size:14px}#return{display:block;margin-top:28px;font-size:19px}[hidden]{display:none!important}.brain{image-rendering:pixelated}@media(prefers-color-scheme:dark){:root{background:#19141f;color:#f7f1e8}a{color:#c5a5ff}.secondary{background:#382b45;color:#f7f1e8}}@media(max-height:650px){main{margin:0 auto}}
-#pack-label{display:block;font-size:16px}select{display:block;width:100%;font:inherit;font-size:18px;padding:12px;margin-top:8px;border:1px solid #999;border-radius:10px;background:transparent;color:inherit}
-#lede{font-size:17px;opacity:.8}a.button{display:block;text-align:center;text-decoration:none;font-weight:650;font-size:19px;padding:16px;border-radius:14px;background:#7642cc;color:#fff;margin:16px 0}
+/* The card uses auth0/card.css. Processing is the device and handle face in
+   backend/auth0-branding/login.css and backend/auth0-forms/form.css. */
+@font-face {
+  font-family: Processing;
+  src: url('/type/webfonts/ywft-processing-bold.woff2') format('woff2');
+  font-display: swap;
+}
+* { box-sizing: border-box; }
+html { font-size: 18px; color-scheme: light; }
+body {
+  margin: 0;
+  min-height: 100svh;
+  padding: clamp(12px, 4vw, 32px);
+  display: grid;
+  place-items: center;
+  background: #50465a var(--page-background-image) center / cover fixed;
+  color: var(--font-default-color);
+  font: 1rem/1.45 system-ui, sans-serif;
+}
+main {
+  width: min(100%, 440px);
+  min-width: 0;
+  padding: clamp(18px, 5vw, 32px);
+  background: var(--widget-background-color);
+  border: var(--box-border-width) solid var(--box-border-color);
+  border-radius: var(--border-radius-outer);
+  box-shadow: var(--shadow-component-outer);
+}
+.brain { display: block; margin: auto; image-rendering: pixelated; }
+h1, button, .button, #pack-label, #account { font-family: Processing, system-ui, sans-serif; }
+h1 { font-size: clamp(1.35rem, 6vw, 1.65rem); line-height: 1.2; margin: 14px 0; text-align: center; }
+#account { color: var(--link-color); text-align: center; overflow-wrap: anywhere; }
+p { margin: 12px 0; }
+#pack-label, select { display: block; width: 100%; }
+select, button, .button {
+  min-height: 56px;
+  padding: 10px 14px;
+  font-size: 1rem;
+}
+select {
+  margin-top: 4px;
+  font-family: system-ui, sans-serif;
+  border: 1px solid var(--input-border-color);
+  border-radius: var(--input-border-radius);
+  background: var(--input-background-color);
+  color: inherit;
+}
+button, .button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  margin-top: 12px;
+  border: 1px solid var(--primary-color);
+  border-radius: var(--button-border-radius);
+  background: var(--primary-color);
+  color: var(--button-font-color);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.secondary, #usd:not([hidden]) ~ #connect {
+  background: var(--widget-background-color);
+  color: var(--secondary-button-text-color);
+  border-color: var(--secondary-button-border-color);
+}
+button:disabled { opacity: .6; cursor: wait; }
+a { color: var(--link-color); }
+:focus-visible { outline: 3px solid var(--base-focus-color); outline-offset: 3px; }
+#wallet, #status { overflow-wrap: anywhere; }
+#return { display: block; margin-top: 12px; }
+[hidden], p:empty { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  body { background-image: none; }
+}

@@ -1,0 +1,31 @@
+/* Shared by the hi.aesthetic.computer login and the Braincells checkout. */
+:root {
+  --primary-color: #202019;
+  --button-font-color: #fff;
+  --link-color: #a32770;
+  --title-font-color: #202019;
+  --font-default-color: #202019;
+  --widget-background-color: #fff;
+  --input-background-color: #fff;
+  --input-border-color: #76736e;
+  --secondary-button-border-color: #b8b5ae;
+  --secondary-button-text-color: #202019;
+  --base-focus-color: #a32770;
+  --ac-pink: #ff3fa4;
+}
+body {
+  --page-background-color: #eee9df;
+  --page-background-image: url(https://oven.aesthetic.computer/kidlisp-backdrop.webp);
+  --button-border-width: 1px;
+  --social-button-border-width: 1px;
+  --button-border-radius: 8px;
+  --input-border-radius: 8px;
+  --border-radius-outer: 20px;
+  --box-border-width: 4px;
+  --box-border-color: var(--ac-pink);
+  --shadow-component-outer: 0 18px 50px rgba(20, 10, 30, 0.45);
+  --title-font-size: 1.5rem;
+  --default-font-size: 1rem;
+  --ulp-label-font-size: 1rem;
+  --logo-height: 64px;
+}

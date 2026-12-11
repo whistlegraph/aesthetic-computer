@@ -1,0 +1,23 @@
+<section class="page-width" aria-labelledby="Braincells-{{ section.id }}">
+  <div class="rich-text__blocks center">
+    <img src="https://aesthetic.computer/aesthetic.computer/braincell.svg" alt="" width="64" height="64" loading="lazy">
+    <h2 class="h1" id="Braincells-{{ section.id }}">Braincells</h2>
+    <p>Use AC’s hosted text and code models. $5 USD buys 1,000,000 braincells.</p>
+    <a class="button" href="https://aesthetic.computer/braincells/">Buy braincells</a>
+  </div>
+</section>
+
+{% stylesheet %}
+  .braincells-listing { padding-block: 3rem; }
+  .braincells-listing .rich-text__blocks { margin-inline: auto; }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "Braincells",
+  "class": "braincells-listing",
+  "limit": 1,
+  "enabled_on": { "templates": ["index"] },
+  "presets": [{ "name": "Braincells" }]
+}
+{% endschema %}
