@@ -152,6 +152,12 @@ your profile in a browser. Header targets highlight on hover in terminals that
 support mouse reporting. `/mouse off` restores terminal selection; `/mouse on`
 enables interaction again. `AESEL_MOUSE=0` disables it at launch.
 
+Button sounds follow the pointer across the stereo field. Typing follows the
+prompt curtain’s musical key layout. A low pair of notes marks the start of a
+model turn and a rising chime marks a completed reply. Use `/sound off` or
+`/sound on` during a session, or set `AESEL_SOUND=0` before launch. SSH
+sessions start muted. Playback uses Python 3 and the system OpenAL library.
+
 Wheel and Page Up/Page Down scroll the transcript internally, keeping the input
 and footer fixed. Incoming output preserves your reading position. End with an
 empty input, or `/latest`, returns to the live end. The about map scrolls too;

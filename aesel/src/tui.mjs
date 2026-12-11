@@ -70,6 +70,7 @@ import { LivePiece, pieceDirectory } from "./live.mjs";
 import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
 import { DraftBroadcast } from "./draft-broadcast.mjs";
+import { terminalSound } from "./terminal-sound.mjs";
 import { applyUpdate, checkForUpdate, currentCommit, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
 import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
 import { findEngines } from "./local-engines.mjs";
@@ -182,6 +183,7 @@ const slabSession = new SlabSession({ cwd, pro, private: profile.private, ...(co
 slabSession.start();
 slabSession.identity(session.handle);
 // The AC network device registry: this machine runs the Aesel TUI.
+const sounds = terminalSound();
 const aeselVersion = currentVersion();
 const toolMetrics = !profile.private && existsSync(path.join(configDir(), "tool-metrics.enabled"));
 if (!process.env.AESEL_DESKTOP) void session.token().then(token => reportDevice("open", { token, version: aeselVersion }), () => {});
@@ -1721,6 +1723,7 @@ startNativeGamepad();
   // Both before the marker goes: a sender that finds the socket path in a
   // marker and no marker at all should be told the same thing — nobody home.
   await inbox.close().catch(() => {});
+  sounds.close();
   shape.close();
   slabSession.close({preserve: Boolean(restartArgs)});
   transcript.event("engine", { status: "closed", engine: backend.id, model: state.model || model });
@@ -2285,6 +2288,7 @@ function handleNotification({ method, params = {} }) {
   }
   switch (method) {
     case "turn/started":
+      sounds.play("think", -.18);
       if(recoveryRequest)recoveryRequest.accepted=true;
       completedTurns.delete(params.turn?.id);
       beginTurnActivity(state, params.turn?.id || engine.turnId || randomUUID(), engine.threadId || '');
@@ -2397,6 +2401,7 @@ function handleNotification({ method, params = {} }) {
       state.question = null;
       // A finished plan has said what it had to; an unfinished one stays pinned.
       if (state.plan?.every(step => step.status === 'done')) state.plan = null;
+      if (!params.turn?.error && (params.turn?.status || "completed") === "completed") sounds.play("done", .18);
       const completedId=params.turn?.id||engine.turnId;
       if(completedId){completedTurns.add(completedId);if(completedTurns.size>32)completedTurns.delete(completedTurns.values().next().value);}
       turnRecovery.progress();
@@ -3228,6 +3233,12 @@ async function submitInput(submittedText, submittedMessages = null) {
       state.aboutScroll = 0;
       return redraw();
     }
+    if (command === "/sound") {
+      if (rest === "on" || rest === "off") sounds.set(rest === "on");
+      if (rest === "on") sounds.play("click");
+      addEntry("notice", `Terminal sound ${sounds.enabled ? "on" : "off"} · /sound on or /sound off`);
+      return redraw();
+    }
     if (command === "/mouse") {
       mouseEnabled = rest !== "off";
       process.stdout.write(mouseEnabled ? MOUSE_ON : MOUSE_OFF);
@@ -3418,8 +3429,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /mouse [on|off] · /layout · /inbox · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /agents · /mode · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /inbox · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
@@ -4075,6 +4086,7 @@ function handleKey(input) {
     state.input = characters.join("");
   } else if (!input.startsWith("\x1b")) {
     keyClock.type(Array.from(cleanText(input.replace(/\x1b\[20[01]~/g, ""))).length);
+    if (Array.from(input).length === 1 && input >= " ") sounds.play("key", 0, input);
     insertText(input);
   }
   redraw(true);
@@ -4136,6 +4148,11 @@ function decodeKeys(buffer) {
             redraw();
             continue;
           }
+        }
+        if (action && action !== "dismiss") {
+          const pan = 2 * (mouse.x - 1) / Math.max(1, (process.stdout.columns || 80) - 1) - 1;
+          if (mouse.click) sounds.play("click", pan);
+          else if (state.hover !== action && !mouse.release && !mouse.drag) sounds.play("hover", pan);
         }
         if (state.hover !== action) {
           state.hover = action;
