@@ -1168,9 +1168,13 @@ function walletPauseRows(width, height, elapsed, useColor, choices, nowMs, hits,
   });
 }
 
-function eggLabel(state, width) {
+function eggLabel(state, useColor = false) {
   if (!state.eggName || state.approval) return "";
-  return "🥚 " + (state.threadCode ? "&"+state.threadCode : state.eggName);
+  const name = state.threadCode || state.eggName;
+  const sigil = state.threadCode ? "&" : "";
+  const hover = state.hover === "session-id";
+  return "🥚 " + paint(useColor, hover ? "block bold" : "highlight bold", sigil)
+    + coloredHandle(name, null, useColor, hover);
 }
 
 export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
@@ -1188,7 +1192,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   // The shape is data — see layout.mjs — so the rows under the transcript are
   // whatever the layout says, in the order it says them.
   const shape = { bottom: ["gap", "bar", "gap", "status"], status: ["handle", "workspace", "media", "model", "activity"], bar: [95, 70, 135], prompt: "", separator: " · ", ...(state.layout || {}) };
-  const egg = eggLabel(state, width);
+  const egg = eggLabel(state);
   const reload = !pro && !state.approval && !state.settings && !state.about && !state.dropdown ? updateLabel(state.update) : "";
   const eggRows = egg || reload ? 1 : 0;
   const transcriptRows = (pro ? height - shape.bottom.length : height - 5) - eggRows;
@@ -1354,7 +1358,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
 
   if (egg || reload) {
     const button = clipText(reload, Math.max(0,width-textWidth(egg)-3));
-    body.unshift(paint(useColor,state.hover === "update" ? "block bold" : "highlight",button) + " ".repeat(Math.max(0,width-textWidth(egg)-textWidth(button)-1)) + paint(useColor, state.hover === "session-id" ? "block" : "soft", egg));
+    body.unshift(paint(useColor,state.hover === "update" ? "block bold" : "highlight",button) + " ".repeat(Math.max(0,width-textWidth(egg)-textWidth(button)-1)) + eggLabel(state, useColor));
   }
 
   state.approvalHits = [];
@@ -2148,7 +2152,7 @@ export function headerAction(state, columns, rows, x, y) {
     const option = state.askHits?.find(hit => hit.y === y && x >= hit.left && x <= hit.right);
     if (option) return option.key;
   }
-  const egg = eggLabel(state, columns);
+  const egg = eggLabel(state);
   const button = clipText(updateLabel(state.update), Math.max(0, columns - textWidth(egg) - 3));
   if ((!proLayout(state) || state.desktop || state.desktopProsePrompt) && button && state.update.kind !== "installing" && !state.about && !state.settings && !state.dropdown && y === 1 && x >= 1 && x <= textWidth(button)) return "update";
   if (egg && !state.dropdown && y === 1 && x >= columns - textWidth(egg) && x < columns) return "session-id";
