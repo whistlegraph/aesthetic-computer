@@ -178,9 +178,11 @@ export class CanvasScene {
             const texel = (row * picture.width + col) * 4;
             if (picture.pixels[texel + 3] < 128) continue;
             if (daylight && !screenMark && z >= -.5) {
-              r *= .84 * .84 + .16 * picture.pixels[texel] / 255;
-              g *= .84 * .84 + .16 * picture.pixels[texel + 1] / 255;
-              bl *= .84 * .84 + .16 * picture.pixels[texel + 2] / 255;
+              const tr = picture.pixels[texel]/255, tg = picture.pixels[texel+1]/255, tb = picture.pixels[texel+2]/255;
+              const neutral = .70 - .31*(.2126*tr + .7152*tg + .0722*tb);
+              r *= neutral + .48*tr;
+              g *= neutral + .48*tg;
+              bl *= neutral + .48*tb;
             } else {
               r *= picture.pixels[texel] / 255; g *= picture.pixels[texel + 1] / 255; bl *= picture.pixels[texel + 2] / 255;
             }
@@ -250,13 +252,18 @@ export class CanvasScene {
       const up = y ? -width : 0, down = y+1 < height ? width : 0;
       const sides = Math.max(pair(i,left,right,d), pair(i,up,down,d));
       const corners = pair(i,left+up,right+down,d) + pair(i,right+up,left+down,d);
-      const coverage = .62*sides + .19*corners;
+      const l = -Math.min(x,2), r = Math.min(width-1-x,2);
+      const u = -Math.min(y,2)*width, b = Math.min(height-1-y,2)*width;
+      const outerSides = Math.max(pair(i,l,r,d),pair(i,u,b,d));
+      const outerCorners = pair(i,l+u,r+b,d) + pair(i,r+u,l+b,d);
+      const coverage = Math.max(.64*sides + .18*corners, .49*outerSides + .15*outerCorners);
       const ink = inks[inkIndex(data[p], data[p+1], data[p+2])];
       const luma = .2126*data[p] + .7152*data[p+1] + .0722*data[p+2];
-      const value = Math.sqrt(luma/255);
-      const tone = 255*(dark ? .065 + .28*value : .35 + .61*value);
+      const ramp = 5*Math.sqrt(luma/255), step = Math.floor(ramp);
+      const value = (step + smoothstep(.38,.62,ramp-step))/5;
+      const tone = 255*(dark ? .055 + .42*value : .26 + .70*value);
       for (let ch=0; ch<3; ch++) {
-        const face = tone + .32*(data[p+ch]-luma);
+        const face = tone + .80*(data[p+ch]-luma);
         data[p+ch] = face + coverage*(ink[ch]-face);
       }
     }

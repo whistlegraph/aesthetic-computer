@@ -84,6 +84,7 @@ import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWi
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
 import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, vitalLift, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
+import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { emoteArm, emoteWeight } from './emotes.mjs';
@@ -2125,6 +2126,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const c = tint(0xffe066, k);
     return model(({ box }) => box(0, 0, 0, 0.05, 0.05, 0.05, c, c, c));
   });
+  // A round keeps its depth and silhouette, with its shaded faces in HUD ink.
+  function shadeSprite(source, target, dark) {
+    target.set(source);
+    for (let i = 3; i < target.length; i += 6) {
+      const value = .2126*source[i] + .7152*source[i+1] + .0722*source[i+2];
+      const tone = Math.round(4*Math.min(1,Math.max(0,value)))/4;
+      target[i] = target[i+1] = target[i+2] = dark ? tone : 1-tone;
+    }
+    return target;
+  }
+  const shotInks = new Map([tracer, rocket, railCore, railSpark, ...trailModels].map(mesh =>
+    [mesh, [false,true].map(dark => screen(shadeSprite(mesh, new Float32Array(mesh.length), dark)))]));
+  const gunInks = new WeakMap();
+  function gunSprite(geometry, source, dark) {
+    let target = gunInks.get(geometry);
+    if (!target || target.length !== source.length) {
+      target = screen(new Float32Array(source.length));
+      gunInks.set(geometry, target);
+    }
+    return shadeSprite(source, target, dark);
+  }
   const trails = new Map();
   // Fur: each strand a thin crossed ribbon from root to tip in the surface colour.
   function drawHair(shape, x, y, z) {
@@ -4140,6 +4162,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.warpStrength = warpStrength;
     projector.immersive = !!xr;
     const darkOutline = daylight && (darkScheme?.matches ?? hostDark ?? false);
+    const shotMesh = mesh => daylight ? shotInks.get(mesh)[Number(darkOutline)] : mesh;
+    const hudInk = darkOutline ? 0xffffff : 0, hudShadow = darkOutline ? 0 : 0xffffff;
     const textTheme = daylight ? (darkOutline ? 'dark' : 'light') : null;
     projector.marks = !xr;
     const ledges = scheme?.ledges || null;
@@ -4450,16 +4474,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (debugPlates && mesh.length) textPlate(id, hudBounds(mesh, layoutWidth, layoutHeight));
     }
     function labelOverlay(mesh, width, height, opacity = 1) {
-      if (textTheme && mesh.length) {
-        const {x,y,w,h} = hudBounds(mesh,width,height);
-        // Some meshes group labels at opposite corners. Keep the world visible between them.
-        if (w*h < width*height*.12) {
-          const pad = hud.unit;
-          const plate = model(({rect}) => rect(width/2-x-w-pad,height/2-y-h-pad,.08,
-            w+2*pad,h+2*pad,darkOutline ? 0x101010 : 0xfafafa));
-          projector.overlay(plate,width,height,false,opacity);
-        }
-      }
       projector.overlay(mesh,width,height,false,opacity,textTheme);
     }
     function hudOverlay(id, mesh, width, height, textBacking = true) {
@@ -5611,7 +5625,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       } else draw(cached.model, ox + object.x, oy, oz + object.z);
     };
     if (nadeArcDots && !bare) for (const point of nadeArcDots) {
-      draw(tracer, point.x, point.y, point.z, 0, 0, .6, 0, false);
+      draw(shotMesh(tracer), point.x, point.y, point.z, 0, 0, .6, 0, false);
     }
     const gripOf = new Map(), writingHands = new Map();
     let chalkHudForm=null, grinding=false;
@@ -5905,7 +5919,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const ringed = loosePickup && !!lensNow && projector.marks;
           if (loosePickup && object.code) codeTags.push({compact:object.item!=='shoot', id: 'g' + it.id, x: at.x, y: at.y - 0.05, z: at.z, code: object.code, weapon: true }); // (under it: its goal marker, the icon and its metres, stands over it; 2026-12-03, @jeffrey: "can the metered distance and $ labels not overlap")
           projector.ringed = ringed;
-          draw(made, at.x, at.y, at.z, yaw, pitch, 1, gunRoll);
+          const shown = daylight && object.item === 'shoot' ? gunSprite(object.geometry, made, darkOutline) : made;
+          draw(shown, at.x, at.y, at.z, yaw, pitch, 1, gunRoll, true, made);
           projector.ringed = false;
           if (ringed) {
             // (It glistens, its yellow going to white and back; and now and then, for a blink, it glitches to cyan and magenta.)
@@ -7019,7 +7034,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (The core: whole for its first instant, then breaking up from the gun outward as it goes.)
       if (age < RAIL_CORE_MS) {
         const gone = Math.max(0, (age - RAIL_CORE_MS * .4) / (RAIL_CORE_MS * .6));
-        for (let m = Math.floor(gone * length); m < length; m++) draw(railCore, t.from.x + d[0] * m, t.from.y + d[1] * m, t.from.z + d[2] * m, yaw, pitch, Math.min(1, length - m), 0, false);
+        for (let m = Math.floor(gone * length); m < length; m++) draw(shotMesh(railCore), t.from.x + d[0] * m, t.from.y + d[1] * m, t.from.z + d[2] * m, yaw, pitch, Math.min(1, length - m), 0, false);
       }
       // (The spiral: a spark every few centimetres turning round the line, opening out and shrinking as it dies; fewer sparks on an FF1.)
       const k = age / RAIL_TRAIL_MS, size = 1 - k * k, open = 0.1 + 0.22 * Math.sqrt(k);
@@ -7031,7 +7046,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const step = ff1Player ? 0.5 : 0.22, reach = Math.min(length, 48);
       for (let m = 0.4; m < reach; m += step) {
         const a = m * 2.6, c = Math.cos(a) * open, sn = Math.sin(a) * open;
-        draw(railSpark, t.from.x + d[0] * m + u[0] * c + v[0] * sn, t.from.y + d[1] * m + u[1] * c + v[1] * sn + k * 0.25, t.from.z + d[2] * m + u[2] * c + v[2] * sn, a, 0, size, 0, false);
+        draw(shotMesh(railSpark), t.from.x + d[0] * m + u[0] * c + v[0] * sn, t.from.y + d[1] * m + u[1] * c + v[1] * sn + k * 0.25, t.from.z + d[2] * m + u[2] * c + v[2] * sn, a, 0, size, 0, false);
       }
     }
     for (const b of bullets) {
@@ -7043,15 +7058,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const last = trail[trail.length - 1];
       if (!last || Math.hypot(last.x - at.x, last.y - at.y, last.z - at.z) > 0.35) trail.push(at);
       if (trail.length > 14) trail.shift();
-      draw(tracer, at.x, at.y, at.z);
+      draw(shotMesh(tracer), at.x, at.y, at.z);
       trail.forEach((p, i) => {
         const k = (i + 1) / trail.length;
-        draw(trailModels[Math.min(trailModels.length - 1, Math.floor((1 - k) * trailModels.length))], p.x, p.y, p.z, 0, 0, 0.4 + 0.6 * k);
+        draw(shotMesh(trailModels[Math.min(trailModels.length - 1, Math.floor((1 - k) * trailModels.length))]), p.x, p.y, p.z, 0, 0, 0.4 + 0.6 * k);
       });
     }
     for (const id of trails.keys()) if (!live.has(id)) trails.delete(id);
     for (const r of rockets)
-      draw(rocket, r.x, r.y, r.z, Math.atan2(r.dir.x, r.dir.z));
+      draw(shotMesh(rocket), r.x, r.y, r.z, Math.atan2(r.dir.x, r.dir.z));
     // (The aim reticle is drawn on screen after the world; see below.)
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i],
@@ -8224,6 +8239,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
             rect(pen + c * unit, artTop - (r+1) * unit, 0, unit, unit, color);
           }));
           pen += (part.w + part.gap) * unit;
+        } else if (daylight && part.badge) {
+          const cx = pen + part.w*unit/2;
+          small(part.badge, cx+unit, top-unit, .000002, unit, INK);
+          small(part.badge, cx, top, 0, unit, PAPER);
+          pen += (part.w + part.gap)*unit;
         } else if (part.badge) {
           if (shadow) rect(pen + unit, rowTop - (badgeHeight + 1) * unit, .000004, part.w * unit, badgeHeight * unit, INK);
           // 🏠 A rax served from this machine says `local`, in lime, blinking (2026-12-04, @jeffrey: "locals git hash label should be lime green and blinking"): its letters (layer 0) and its rim (layer 3).
@@ -8322,7 +8342,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
-        projector.overlay(fuzz[Math.floor(now / 110) % fuzz.length],W,H);
+        if (!daylight) projector.overlay(fuzz[Math.floor(now / 110) % fuzz.length],W,H);
         projector.overlay(inviteMesh.mesh,W,H);
       }
     }
@@ -8364,7 +8384,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
           ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
-        const day = paletteName === 'day';
+        const day = daylight ? !darkOutline : paletteName === 'day';
         const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
@@ -8374,7 +8394,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (login) pairAt = { rect: at };
           else inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
-          const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit, day, !!reducedMotion?.matches].join(':');
+          const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit, daylight, day, !!reducedMotion?.matches].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
             // 🏷️ Two pieces (2026-12-05, @jeffrey: "so it looks rounded … then the black section under can be its own little label"): the code in a frame of its four colours with its corners off, and under it, two rows clear, the mark and the address on a dark label of their own, its corners off too.
@@ -8385,8 +8405,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // 📺 One flat plate under glitch fuzz (hud.mjs labelFuzz), no longer fading to near black at its top; each letter's shadow is its own colour turned down, a glitch's ghost, not black (2026-12-10, @jeffrey: "i dont like the black fade or edge having black … it should be more like glitch fuzz / raxfuzz").
             const plate = day ? 0xf3eafd : 0x200c32;
             const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
-            const letter = day ? 0x1a1326 : PAPER, ghost = c => mixInk(plate, c, day ? .3 : .35);
-            const deep = c => day ? (Math.round((c >> 16 & 255) * .68) << 16) | (Math.round((c >> 8 & 255) * .68) << 8) | Math.round((c & 255) * .68) : c; // (a neon reads on the pale plate two thirds as bright)
+            const letter = day ? 0x1a1326 : PAPER, ghost = c => daylight ? (day ? 0xffffff : 0) : mixInk(plate, c, day ? .3 : .35);
+            const deep = c => daylight ? letter : day ? (Math.round((c >> 16 & 255) * .68) << 16) | (Math.round((c >> 8 & 255) * .68) << 8) | Math.round((c & 255) * .68) : c; // (a neon reads on the pale plate two thirds as bright)
             const codeLeft = left;
             const innerLeft = left + unit, innerTop = captionTop - unit, quiet = [];
             const hush = (x0, x1, y0, y1) => quiet.push([Math.floor((x0 - innerLeft) / unit) - 1, Math.floor((innerTop - y1) / unit), Math.ceil((x1 - innerLeft) / unit) + 1, Math.ceil((innerTop - y0) / unit)]); // (a box round some letters and their ghosts, in the label's own cells: a cell clear to each side, none over and under, so the static shows between the rows)
@@ -8405,7 +8425,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 frame(codeLeft, top, width, metrics.size + 2 * unit);
                 drawQr(paint, matrix, codeLeft + unit, top - unit, metrics);
               }
-              frame(left, captionTop, at.w, captionTop - labelFoot);
+              if (!daylight) frame(left, captionTop, at.w, captionTop - labelFoot);
               const cx = left + at.w / 2, y = captionTop - (fits ? 3 : 2) * unit;
               if (brand && label === caption) {
                 const paint = flip(rect), x0 = left + Math.round((at.w - brand.w * unit) / 2), y0 = y - brand.h * unit; // (its top two rows under the code)
@@ -8427,7 +8447,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
                   if (i) pen += addressKern(i) * addressUnit;
                   const glyph = addressRow[i], width = smallWidth(glyph) * addressUnit;
                   const x = pen + width / 2;
-                  const ink = day ? (i === 0 ? 0xd4267f : i <= 2 ? 0x0c8f6c : 0x2c6fd6) : i === 0 ? 0xff83c6 : i <= 2 ? 0x80f4cf : 0xa9dfff;
+                  const ink = daylight ? letter : day ? (i === 0 ? 0xd4267f : i <= 2 ? 0x0c8f6c : 0x2c6fd6) : i === 0 ? 0xff83c6 : i <= 2 ? 0x80f4cf : 0xa9dfff;
                   small(glyph, x + unit, rowY - unit, .000002, addressUnit, ghost(ink));
                   small(glyph, x, rowY, 0, addressUnit, ink);
                   hushSmall(glyph, x, rowY);
@@ -9711,7 +9731,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let capture = countdown;
         const rect0 = (x, y, z, w, h, color) => {
           if (capture && z === 0) stamp?.push([x, y, w, h, color]);
-          flat(x + ox, y + oy, z, w, h, color);
+          flat(x + ox, y + oy, z, w, h, daylight ? (color === INK ? hudShadow : hudInk) : color);
         };
         const rect = lockCursor || screenCursor ? rect0 : (x, y, z, w, h, color) => rect0(x + cx0, y + cy0, z, w, h, color);
         if (countdown) {
@@ -9754,7 +9774,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const sight = !third && orbit <= 0 && (nearZoom - 1) / 1.2 > 0.12 && !box && !screenCursor && !lockCursor && !afraid && !noCross;
         if (stamp && symbolPoint) symbolSquares(goal.symbol, goal.color, (x, y, ink) => stamp.push([
           cx0 + (x - 4) * unit, cy0 + (3 - y) * unit, unit, unit, ink]));
-        if ((!aimingGun || impact) && sheetCursor?.aim && pointerSource === 'mouse' && !sight && !noCross && !afraid && !countdown && !waiting && !threatK && !box && !lockCursor && !screenCursor) {
+        if ((!aimingGun || impact) && !daylight && sheetCursor?.aim && pointerSource === 'mouse' && !sight && !noCross && !afraid && !countdown && !waiting && !threatK && !box && !lockCursor && !screenCursor) {
           const px = canvas.clientWidth / W;
           const x = impact ? impact.x + ox : orbit ? 0 : cx0;
           const y = impact ? impact.y + oy : orbit ? 0 : cy0;
@@ -10363,8 +10383,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const filled = Math.ceil(Math.min(25, Math.max(0, hp - heart * 25)) / 5);
           const rows = [10, 31, 31, 14, 4];
           rows.forEach((mask, row) => {
-            for (let col = 0; col < 5; col++) if (mask & (16 >> col))
-              px(heart * 6 + col + offset, -3 - row - offset, 1, 1, offset ? INK : col < filled ? row === 1 ? 0xff9cad : 0xff496e : 0x49303d, offset * .000002);
+            for (let col = 0; col < 5; col++) if (mask & (16 >> col)) {
+              const normal = col < filled ? (row === 1 ? 0xff9cad : 0xff496e) : 0x49303d;
+              const ink = daylight ? (offset ? hudShadow : col < filled ? hudInk : 0x888888) : offset ? INK : normal;
+              px(heart * 6 + col + offset, -3 - row - offset, 1, 1, ink, offset * .000002);
+            }
           });
         }
         if (me) return;
@@ -11091,7 +11114,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     previousRegions = hudPack.taken;
-    if (debugPlates?.length) {
+    if (!daylight && debugPlates?.length) {
       const panels = model(({ rect }) => {
         for (const { id, x, y, w, h } of debugPlates)
           rect(W / 2 - x - w, H / 2 - y - h, 0.09, w, h, blendInk(plateBase, plateInk[id] ?? 0xb7d7ff, .34));
@@ -11241,6 +11264,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       worldWaves.warbleBass = [Math.max(earsEased.bass, blareEased.bass), Math.max(earsEased.left, earsEased.right, blareEased.level), 0, 0];
       worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
+    }
+    if (daylight && !xr) {
+      monotoneLayers(host.scene, projector.hudRuns, stats ? hudStrokes : null);
+      if (lensNow?.ring) lensNow.ring.fill(darkOutline ? 1 : 0, 0, 3);
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else if (host.present({ daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;

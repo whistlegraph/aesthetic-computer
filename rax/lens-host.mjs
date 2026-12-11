@@ -169,7 +169,7 @@ ${cloudShader(true)}
     let tex = textureSampleLevel(pictures, pixel, t * s, clamp(at, 0, ${TEXTURE_LAYERS - 1}), 0.);
     if (tex.a < .5) { discard; }
     let flatMaterial = layer.daylight > .5 && out.screen.r < .5;
-    c *= select(tex.rgb, mix(vec3f(.84), tex.rgb, .16), flatMaterial);
+    c *= select(tex.rgb, (vec3f(.70) + .48*tex.rgb - .31*dot(tex.rgb,vec3f(.2126,.7152,.0722))), flatMaterial);
     if (layer.daylight < .5 && at == i32(layer.flagstone)) {
       let hu = textureSampleLevel(pictures,pixel,fract(uv+vec2f(1./256.,0.))*s,at,0.).a-tex.a;
       let hv = textureSampleLevel(pictures,pixel,fract(uv+vec2f(0.,1./256.))*s,at,0.).a-tex.a;
@@ -644,12 +644,16 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
     let d = nearness(p, within);
     let sides = max(outlinePair(p,vec2f(px.x,0.),d,within), outlinePair(p,vec2f(0.,px.y),d,within));
     let corners = outlinePair(p,px,d,within) + outlinePair(p,vec2f(px.x,-px.y),d,within);
-    let coverage = .62*sides + .19*corners;
+    let outerSides = max(outlinePair(p,vec2f(2.*px.x,0.),d,within), outlinePair(p,vec2f(0.,2.*px.y),d,within));
+    let outerCorners = outlinePair(p,2.*px,d,within) + outlinePair(p,vec2f(2.*px.x,-2.*px.y),d,within);
+    let coverage = max(.64*sides + .18*corners, .49*outerSides + .15*outerCorners);
     let base = look(p,within);
     let luma = dot(base,vec3f(.2126,.7152,.0722));
-    let value = sqrt(clamp(luma,0.,1.));
+    let illumination = dot(mix(u.shade,vec3f(1.),light),vec3f(.2126,.7152,.0722));
+    let ramp = 5.*sqrt(clamp(luma*illumination,0.,1.));
+    let value = (floor(ramp) + smoothstep(.38,.62,fract(ramp)))/5.;
     let dark = u.darkOutline > .5;
-    rgb = vec3f(select(.35 + .61 * value, .065 + .28 * value, dark)) + (base - luma)*.32;
+    rgb = vec3f(select(.26 + .70 * value, .055 + .42 * value, dark)) + (base - luma)*.80;
     rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {

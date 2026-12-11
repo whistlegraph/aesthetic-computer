@@ -10,6 +10,30 @@ export function inkIndex(r, g, b) {
   return Number(r>mid) + 2*Number(g>mid) + 4*Number(b>mid);
 }
 
+// Preserve coverage and screen flags stored alongside per-vertex ink.
+export function monotoneLayers(scene, runs, strokes) {
+  const v = scene.vertices;
+  function shade(first, end) {
+    for (let i = first * 18; i < end * 18; i += 6) {
+      if (!runs && v[i + 2] >= -.5) continue;
+      const rMark = 2 * Math.floor(v[i + 3] * .5 + .25);
+      const gMark = 4 * Math.floor(v[i + 4] * .25 + .125);
+      const r = v[i + 3] - rMark, g = v[i + 4] - gMark, b = v[i + 5];
+      const value = .55 * Math.max(r, g, b) + .45 * (.2126*r + .7152*g + .0722*b);
+      const ink = value < .22 ? 0 : value < .4 ? .24 : value < .63 ? .56 : value < .83 ? .83 : 1;
+      v[i + 3] = rMark + ink;
+      v[i + 4] = gMark + ink;
+      v[i + 5] = ink;
+    }
+  }
+  if (runs) for (let i = 0; i < runs.length; i += 2) shade(runs[i], runs[i+1]);
+  else shade(0, scene.triangleCount);
+  if (strokes) for (let i = 12; i < strokes.count * 16; i += 16) {
+    const data = strokes.data, ink = Math.max(data[i], data[i+1], data[i+2]);
+    data[i] = data[i+1] = data[i+2] = ink;
+  }
+}
+
 // Only the near surface owns a silhouette. Opposite taps cancel the slope of a
 // continuous plane. Diagonal taps give staircase corners fractional coverage.
 export function outlineShader(wgsl) {

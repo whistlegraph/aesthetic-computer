@@ -167,7 +167,7 @@ void main() {
     t = clamp(t, vec2(0.), vec2(1.));
     vec4 texel = textureLod(pictures, vec3(t * scales[at], float(at)), 0.);
     if (texel.a < .5) discard;
-    c *= daylight && screen < .5 ? mix(vec3(.84), texel.rgb, .16) : texel.rgb;
+    c *= daylight && screen < .5 ? (vec3(.70) + .48*texel.rgb - .31*dot(texel.rgb,vec3(.2126,.7152,.0722))) : texel.rgb;
     if (!daylight && at == flagstone) {
       float hu = textureLod(pictures,vec3(fract(uv+vec2(1./256.,0.))*scales[at],float(at)),0.).a-texel.a;
       float hv = textureLod(pictures,vec3(fract(uv+vec2(0.,1./256.))*scales[at],float(at)),0.).a-texel.a;
@@ -613,12 +613,16 @@ void main() {
     float d = nearness(p, within);
     float sides = max(outlinePair(p,vec2(px.x,0.),d,within), outlinePair(p,vec2(0.,px.y),d,within));
     float corners = outlinePair(p,px,d,within) + outlinePair(p,vec2(px.x,-px.y),d,within);
-    float coverage = .62*sides + .19*corners;
+    float outerSides = max(outlinePair(p,vec2(2.*px.x,0.),d,within), outlinePair(p,vec2(0.,2.*px.y),d,within));
+    float outerCorners = outlinePair(p,2.*px,d,within) + outlinePair(p,vec2(2.*px.x,-2.*px.y),d,within);
+    float coverage = max(.64*sides + .18*corners, .49*outerSides + .15*outerCorners);
     vec3 base = look(p,within);
     float luma = dot(base,vec3(.2126,.7152,.0722));
-    float value = sqrt(clamp(luma,0.,1.));
+    float illumination = dot(mix(shade,vec3(1.),light),vec3(.2126,.7152,.0722));
+    float ramp = 5.*sqrt(clamp(luma*illumination,0.,1.));
+    float value = (floor(ramp) + smoothstep(.38,.62,fract(ramp)))/5.;
     bool dark = darkOutline;
-    rgb = vec3((dark ? .065 + .28 * value : .35 + .61 * value)) + (base - luma)*.32;
+    rgb = vec3((dark ? .055 + .42 * value : .26 + .70 * value)) + (base - luma)*.80;
     rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {
