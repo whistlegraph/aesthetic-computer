@@ -27,8 +27,22 @@ export function shadowed(rect, s, cx, top, unit, color, alpha = 1) {
   write(rect, s, cx, top, unit, color, alpha);
 }
 
+// Words onto lines of at most `fit` characters (a longer word keeps a line to itself).
+function wrap(text, fit) {
+  const lines = [];
+  for (const word of text.split(' ')) {
+    const last = lines.at(-1);
+    if (last !== undefined && (last + ' ' + word).length <= fit) lines[lines.length - 1] = last + ' ' + word;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// The unit follows the frame's shorter side, so a portrait film (a Short,
+// 1080x1920) letters at the same size across its width as a landscape one
+// does across its height; a caption too wide for the frame wraps upward.
 export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null } = {}) {
-  const u = Math.max(1, Math.round(H / 360));
+  const u = Math.max(1, Math.round(Math.min(W, H) / 360));
   if (fade > 0) rect(0, 0, W, H, [0, 0, 0], fade);
   if (card && card.alpha > 0) {
     const size = Math.min(u * 8, Math.floor((W * 0.8) / (card.title.length * 6)));
@@ -36,9 +50,13 @@ export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null
     if (card.sub) shadowed(rect, card.sub, W / 2, H / 2 + size * 5, u * 2, PAPER, card.alpha);
   }
   if (caption) {
-    const size = u * 2, width = (caption.length * 6 + 4) * size;
-    rect(Math.round((W - width) / 2), H - 34 * u, width, (14 * size) / 2 + 6 * u, INK, 0.72);
-    write(rect, caption, W / 2, H - 30 * u, size, PAPER);
+    const size = u * 2, fit = Math.max(8, Math.floor(((W * 0.92) / size - 4) / 6));
+    const lines = wrap(caption, fit), step = 12 * size;
+    lines.forEach((line, i) => {
+      const top = H - 30 * u - (lines.length - 1 - i) * step, width = (line.length * 6 + 4) * size;
+      rect(Math.round((W - width) / 2), top - 4 * u, width, (14 * size) / 2 + 6 * u, INK, 0.72);
+      write(rect, line, W / 2, top, size, PAPER);
+    });
   }
 }
 

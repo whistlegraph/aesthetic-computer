@@ -136,7 +136,12 @@ export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
   const before = previous?.base ?? previous;
   if (shot.smooth && before) {
     const s = 1 - Math.exp(-dt * shot.smooth);
-    for (const axis of ['x', 'y', 'z', 'pitch']) want[axis] = lerp(before[axis], want[axis], s);
+    for (const axis of ['x', 'y', 'z']) want[axis] = lerp(before[axis], want[axis], s);
+    // A drone lagging its mark still looks at its subject: the aim is taken
+    // again from where the camera now is (not where it is headed), then eased.
+    // (Aimed from the mark, a 30 m/s fall left the diver sinking out of frame.)
+    if (look && !toward) Object.assign(want, aim(want, look));
+    want.pitch = lerp(before.pitch, want.pitch, s);
     want.yaw = (before.yaw + turn(before.yaw, want.yaw) * s + 360) % 360;
     want.zoom = lerp(previous.zoom ?? 1, zoom, s);
   }

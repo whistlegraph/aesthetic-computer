@@ -40,11 +40,15 @@ export default {
     await say('nova: 3 . . 2 . . 1', 1.8);
     caption('');
     // 3. He goes: the drone pulls back and tracks him off the lip, through the flip and down.
-    camera.shot({ kind: 'follow', who: 'kip', back: 3, up: 1.1, side: 1.1, zoom: 1, smooth: 6 });
+    // (within: false: the basin runs out to z 24, past the 7.6 m fence a shot keeps by default, so a fenced drone stops at the lip's edge of the room and he falls away from it.)
+    // (smooth 14: falling at up to 30 m/s, a drone that catches up at 6 a second hangs ~7 m above him by the water and the flip reads as a speck.)
+    camera.shot({ kind: 'follow', who: 'kip', back: 3, up: 1.1, side: 1.1, zoom: 1, smooth: 14, within: false });
     kip.control.yaw = 0;
     kip.control.fwd = 1;
     for (let i = 0; i < 300 && (kip.at?.z ?? -9) < LIP + 0.35; i++) await wait(1 / 60);
     kip.jump();
+    // The drone dives after him: closer and longer, no cut, so the flip fills the frame on the way down.
+    camera.shot({ kind: 'follow', who: 'kip', back: 2.2, up: 0.6, side: 0.9, zoom: 1.5, smooth: 10, within: false }, { cut: false });
     await wait(0.22);
     kip.tuck(true); // (forward held: a front flip)
     await wait(0.9);
@@ -54,7 +58,7 @@ export default {
     for (let i = 0; i < 360 && !kip.me?.swimming; i++) await wait(1 / 60); // (forty metres: about three seconds in the air)
     await wait(0.5);
     // 4. In the water: the drone settles low over it, the crew at the top losing it.
-    camera.shot({ kind: 'follow', who: 'kip', back: 3.6, up: 1.8, side: -1.4, zoom: 1, smooth: 1.2 });
+    camera.shot({ kind: 'follow', who: 'kip', back: 3.6, up: 1.8, side: -1.4, zoom: 1, smooth: 1.2, within: false });
     await say('rue: LETS GOOOOO', 1.6);
     await say('nova: clean!!', 1.4);
     caption('');

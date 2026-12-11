@@ -244,8 +244,10 @@ async function cameraPage(url, { size = [1280, 720], cache = null, record = null
   return browser;
 }
 
-export async function shoot(name, { open = false, chrome = false, cache = null, record = false, capture = null, port = 8798, log = console.log } = {}) {
-  const film = (await import(`./films/${name}.mjs`)).default;
+export async function shoot(name, { open = false, chrome = false, cache = null, record = false, capture = null, size = null, port = 8798, log = console.log } = {}) {
+  const film = { ...(await import(`./films/${name}.mjs`)).default };
+  // (`size`: shoot the film at another frame than its own, e.g. 1080x1920 for a vertical Short; the take is named for it.)
+  if (size) { film.size = size; film.name = `${film.name}-${size.join('x')}`; }
   const set = await studio(film, { port });
   set.take = `${film.name}-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`;
   const d = director(film, set);
@@ -293,11 +295,12 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [name, ...flags] = process.argv.slice(2);
-  if (!name) { console.error('usage: shoot.mjs <film> [--open | --chrome [--cache dir] [--record [--capture 480x270]]] [--port n]'); process.exit(2); }
+  if (!name) { console.error('usage: shoot.mjs <film> [--open | --chrome [--cache dir] [--record [--capture 480x270]]] [--size 1080x1920] [--port n]'); process.exit(2); }
   const capture = flags.includes('--capture') ? flags[flags.indexOf('--capture') + 1].split('x').map(Number) : null;
+  const size = flags.includes('--size') ? flags[flags.indexOf('--size') + 1].split('x').map(Number) : null;
   const port = flags.includes('--port') ? Number(flags[flags.indexOf('--port') + 1]) : 8798;
   const cache = flags.includes('--cache') ? resolve(flags[flags.indexOf('--cache') + 1]) : null;
-  shoot(name, { open: flags.includes('--open'), chrome: flags.includes('--chrome'), record: flags.includes('--record'), capture, cache, port }).then(() => process.exit(0), (error) => {
+  shoot(name, { open: flags.includes('--open'), chrome: flags.includes('--chrome'), record: flags.includes('--record'), capture, size, cache, port }).then(() => process.exit(0), (error) => {
     console.error(`cut: ${error.message}`);
     process.exit(1);
   });
