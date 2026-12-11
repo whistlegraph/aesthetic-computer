@@ -85,6 +85,9 @@ const drawReleaseBadge = createVersionBadge();
 let releaseLayoutKey = "";
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
+function editingOnIOS(input) {
+  return (iOS || AestheticIOSApp) && input?.canType;
+}
 import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
@@ -6245,7 +6248,8 @@ function paint($) {
   const guideFlying = fairyEnabled && curtainIdle && curtain && nowCurtain - fairyIdleSince >= 12000;
   const fairyAway = guide().isAway();
   const fairyHome = (guideFlying || fairyAway) && $.system.prompt.input?.prompt?.pos?.(undefined, true);
-  const showMargins = curtainIdle || editingMargins;
+  const hideFooter = editingOnIOS($.system.prompt.input);
+  const showMargins = curtainIdle || (editingMargins && !hideFooter);
   if (showMargins !== mimeArmed) {
     mimeArmed = showMargins;
     $.send({ type: "mime:sheet", content: { action: "armed", on: showMargins } });
@@ -7330,7 +7334,7 @@ function paint($) {
       );
     }
   }
-  if (profile && !profile.btn.disabled) {
+  if (!hideFooter && profile && !profile.btn.disabled) {
     const pos = welcomePos(screen);
     pos.bottom += safeBottom;
     // While typing, the handle rises only over a Copy or Paste button that is drawn there; with neither (a
@@ -8285,6 +8289,10 @@ function act({
     });
   }
 
+  const hideFooter = editingOnIOS(system.prompt.input);
+  const profileInteractive = !hideFooter && profile?.btn.disabled === false;
+  const walletInteractive = !hideFooter && walletBtn?.btn.disabled === false;
+
   // 🎭 The mime feed lives below the curtain. A mostly-vertical upward drag
   // hands the gesture to bios's mime sheet, which follows the finger itself;
   // down arrow presents it outright. Taps still lift the curtain.
@@ -8302,7 +8310,8 @@ function act({
       openRax(send);
       return;
     }
-    const onMimeMark = mimeBox && e.x >= mimeBox.x && e.x < mimeBox.x + mimeBox.w && e.y >= mimeBox.y && e.y < mimeBox.y + mimeBox.h;
+    if (hideFooter) mimeSwipe = null;
+    const onMimeMark = !hideFooter && mimeBox && e.x >= mimeBox.x && e.x < mimeBox.x + mimeBox.w && e.y >= mimeBox.y && e.y < mimeBox.y + mimeBox.h;
     if (e.is("touch") && (onCurtain || onMimeMark) && !raxBtn?.box?.contains(e)) {
       mimeSwipe = { x: e.x, y: e.y, engaged: false };
       // A press on the MIMEs mark is a click on it, not on the curtain.
@@ -8680,7 +8689,7 @@ function act({
     e.is("draw") &&
     ((login?.btn.disabled === false && login?.btn.box.contains(e)) ||
       (signup?.btn.disabled === false && signup?.btn.box.contains(e)) ||
-      (profile?.btn.disabled === false && profile?.btn.box.contains(e)) ||
+      (profileInteractive && profile.btn.box.contains(e)) ||
       (commitBtn?.btn.disabled === false && commitBtn?.btn.box.contains(e)) ||
       (subscribersBtn?.btn.disabled === false && subscribersBtn?.btn.box.contains(e)) ||
       (notepatBtn?.btn.disabled === false && notepatBtn?.btn.box.contains(e)) ||
@@ -8703,9 +8712,9 @@ function act({
       (chatTickerButton?.disabled === false && chatTickerButton?.box.contains(e)) ||
       (contentTickerButton?.disabled === false && contentTickerButton?.box.contains(e)) ||
       isOverMotdHandle ||
-      (walletBtn?.btn.disabled === false && walletBtn?.btn.box.contains(e)) ||
-      (profile?.btn.disabled === false &&
-        profile?.btn.box.contains(e) &&
+      (walletInteractive && walletBtn.btn.box.contains(e)) ||
+      (profileInteractive &&
+        profile.btn.box.contains(e) &&
         profileAction === "profile"))
   ) {
     send({ type: "keyboard:lock" });
@@ -8720,7 +8729,7 @@ function act({
   //          used in the `paint` function
   //          to allow for manual optimizations. 23.06.20.00.30
 
-  if (profile && !profile.btn.disabled) {
+  if (profileInteractive) {
     profile.btn.act(e, {
     hover: () => needsPaint(),
     leave: () => needsPaint(),
@@ -8821,7 +8830,7 @@ function act({
   }
 
   // 🔷 Tezos wallet button - navigate to wallet piece
-  if (walletBtn && !walletBtn.btn.disabled) {
+  if (walletInteractive) {
     walletBtn.btn.act(e, {
       down: () => downSound(),
       push: () => {
