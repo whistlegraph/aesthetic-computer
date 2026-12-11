@@ -12,6 +12,9 @@
 //
 //   node toolchain/social/syndicate.mjs <video.mp4> --account oskiewar \
 //        --media-id <ig-media-id> [--caption "…"] [--seconds 92] [--dry]
+//        [--privacy private]   (stage it: override the policy's privacy)
+//   node toolchain/social/syndicate.mjs stats --account whistlegraph
+//        (refresh platforms.youtube.stats on every syndicated ledger entry)
 //
 // Results land on the account ledger's entry for --media-id, under a
 // `platforms` map — IG's own fields stay untouched where Slab and lith
@@ -40,6 +43,13 @@ const POLICY = {
     youtube: { channel: "oskiewar", privacy: "public", category: "20",
       tags: ["oskiewar", "aestheticcomputer", "gamedev"] },
   },
+  // The trial reel lane (toolchain/whistlegraph/, ig.mjs --trial auto): every
+  // trial also goes up as a Short, so YouTube's audience is a second trial.
+  // ig.mjs post calls this for whistlegraph on its own (--no-shorts skips).
+  whistlegraph: {
+    youtube: { channel: "whistlegraph", privacy: "public", category: "10",
+      tags: ["whistlegraph"] },
+  },
   menuband: {
     youtube: { channel: "menuband", privacy: "public", category: "10",
       tags: ["menuband", "mac", "menubar"], sample: { every: 4, phase: 1 } },
@@ -63,15 +73,30 @@ for (let i = 0; i < argv.length; i++) {
     else flags[a.slice(2)] = true;
   } else positional.push(a);
 }
-const video = positional[0];
 const account = String(flags.account || "");
+if (positional[0] === "stats") { await stats(); process.exit(0); }
+const video = positional[0];
 if (!video || !existsSync(video) || !POLICY[account]) {
   console.error(`usage: syndicate.mjs <video.mp4> --account <${Object.keys(POLICY).join("|")}> --media-id <id> [--caption …] [--seconds N] [--dry]`);
   process.exit(2);
 }
 const dry = Boolean(flags.dry);
 const caption = typeof flags.caption === "string" ? flags.caption : "";
-const seconds = Number(flags.seconds) || 0;
+const seconds = Number(flags.seconds) || probeSeconds(video);
+if (flags.privacy !== undefined && !["private", "unlisted", "public"].includes(String(flags.privacy))) {
+  console.error(`--privacy must be private|unlisted|public`); process.exit(2);
+}
+
+// Without --seconds, ask ffprobe: the Short decision rests on the length.
+function probeSeconds(path) {
+  for (const bin of ["/opt/homebrew/bin/ffprobe", "ffprobe"]) {
+    const run = spawnSync(bin, ["-v", "error", "-show_entries", "format=duration",
+      "-of", "default=nw=1:nk=1", path], { encoding: "utf8" });
+    const n = Number(run.stdout);
+    if (run.status === 0 && n > 0) return n;
+  }
+  return 0;
+}
 
 function recordPlatform(platform, result) {
   const path = ledgerPath(account);
@@ -119,7 +144,7 @@ function youtube(policy) {
   const description = caption;
   const args = [YT, "upload", video, "--as", policy.channel,
     "--title", title, "--description", description,
-    "--privacy", policy.privacy, "--category", policy.category,
+    "--privacy", String(flags.privacy || policy.privacy), "--category", policy.category,
     "--tags", policy.tags.join(",")];
   if (dry) { console.log(`· youtube dry-run: yt.mjs ${args.slice(1).join(" ")}`); return; }
   const run = spawnSync(process.execPath, args, {
@@ -146,6 +171,39 @@ function youtube(policy) {
     short: isShort,
     stats: null,
   });
+}
+
+// ── stats ────────────────────────────────────────────────────────────
+// Puts each syndicated Short's YouTube numbers beside the Instagram insights
+// on the same ledger entry, so a trial is judged on both audiences at once.
+async function stats() {
+  const policy = POLICY[account]?.youtube;
+  if (!policy) { console.error(`stats: no youtube policy for "${account}"`); process.exit(2); }
+  const path = ledgerPath(account);
+  const ledger = JSON.parse(readFileSync(path, "utf8"));
+  const posts = (ledger.posts || []).filter((p) => p.platforms?.youtube?.videoId);
+  if (!posts.length) { console.log(`· no syndicated Shorts on the ${account} ledger yet`); return; }
+  const tokenPath = process.env.YT_TOKEN_JSON || join(VAULT_YT, `${policy.channel}-token.json`);
+  const run = spawnSync(process.execPath, [YT, "stats", posts.map((p) => p.platforms.youtube.videoId).join(","),
+    "--as", policy.channel], {
+    cwd: ROOT, encoding: "utf8", timeout: 60_000,
+    env: { ...process.env, YT_CLIENT_JSON: process.env.YT_CLIENT_JSON || join(VAULT_YT, "client.json"), YT_TOKEN_JSON: tokenPath },
+  });
+  if (run.status !== 0) { console.error(`stats: yt.mjs exited ${run.status} ${run.stderr.trim()}`); process.exit(1); }
+  const numbers = JSON.parse(run.stdout.trim().split("\n").pop());
+  const at = new Date().toISOString();
+  for (const p of posts) {
+    const n = numbers[p.platforms.youtube.videoId];
+    if (!n || n.missing) { p.platforms.youtube.stats = { missing: true, at }; continue; }
+    p.platforms.youtube.privacy = n.privacy;
+    p.platforms.youtube.stats = { views: n.views, likes: n.likes, comments: n.comments, at };
+  }
+  writeFileSync(path, JSON.stringify(ledger, null, 2) + "\n");
+  for (const p of posts) {
+    const y = p.platforms.youtube;
+    console.log(`${String(p.caption || "").split("\n")[0].slice(0, 12).padEnd(12)} ` +
+      `ig ${String(p.insights?.views ?? "—").padStart(8)}  yt ${String(y.stats?.views ?? "—").padStart(7)} ${y.privacy || ""}  ${y.url}`);
+  }
 }
 
 const policy = POLICY[account];

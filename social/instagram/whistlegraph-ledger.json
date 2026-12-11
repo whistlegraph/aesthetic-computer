@@ -74,18 +74,33 @@
         "reel": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-10-21/19-17-08/soda-remaster.mp4"
       },
       "insights": {
-        "views": 697641,
-        "reach": 367061,
-        "likes": 2765,
-        "comments": 18,
-        "saved": 381,
-        "shares": 306,
-        "total_interactions": 3733,
-        "ig_reels_avg_watch_time": 18174,
-        "ig_reels_video_view_total_time": 7055272022,
-        "reels_skip_rate": 14.3
+        "views": 1260619,
+        "reach": 659038,
+        "likes": 4431,
+        "comments": 44,
+        "saved": 680,
+        "shares": 438,
+        "total_interactions": 6066,
+        "ig_reels_avg_watch_time": 18107,
+        "ig_reels_video_view_total_time": 12807525576,
+        "reels_skip_rate": 13.3
       },
-      "insightsAt": "2026-10-31T19:36:40.820Z"
+      "insightsAt": "2026-12-11T00:55:42.143Z",
+      "platforms": {
+        "youtube": {
+          "videoId": "kE-z44CudBc",
+          "url": "https://youtube.com/shorts/kE-z44CudBc",
+          "publishedAt": "2026-12-11T00:55:22.790Z",
+          "privacy": "public",
+          "short": true,
+          "stats": {
+            "views": 0,
+            "likes": 0,
+            "comments": 0,
+            "at": "2026-12-11T01:24:53.664Z"
+          }
+        }
+      }
     },
     {
       "mediaId": "18079482674542442",
@@ -156,7 +171,8 @@
         "ig_reels_video_view_total_time": 384807490,
         "reels_skip_rate": 14.7
       },
-      "insightsAt": "2026-10-31T19:37:00.409Z"
+      "insightsAt": "2026-10-31T19:37:00.409Z",
+      "deleted": "by 2026-12-10: archived or deleted in-app; Graph API 400 (object does not exist) on 2026-12-10"
     },
     {
       "mediaId": "18110159474138805",
@@ -183,7 +199,8 @@
         "ig_reels_video_view_total_time": 307863956,
         "reels_skip_rate": 12.5
       },
-      "insightsAt": "2026-10-31T19:37:12.036Z"
+      "insightsAt": "2026-10-31T19:37:12.036Z",
+      "deleted": "by 2026-12-10: archived or deleted in-app; Graph API 400 (object does not exist) on 2026-12-10"
     },
     {
       "mediaId": "18127886977861755",
@@ -346,7 +363,34 @@
       "urls": {
         "reel": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-07/17-34-46/1p2-remaster.mp4"
       },
-      "insights": null
+      "insights": {
+        "views": 573198,
+        "reach": 273409,
+        "likes": 1559,
+        "comments": 52,
+        "saved": 436,
+        "shares": 367,
+        "total_interactions": 2661,
+        "ig_reels_avg_watch_time": 19017,
+        "ig_reels_video_view_total_time": 5372776946,
+        "reels_skip_rate": 18.1
+      },
+      "platforms": {
+        "youtube": {
+          "videoId": "ULIzyUA5Us4",
+          "url": "https://youtube.com/shorts/ULIzyUA5Us4",
+          "publishedAt": "2026-12-11T00:55:28.339Z",
+          "privacy": "public",
+          "short": true,
+          "stats": {
+            "views": 0,
+            "likes": 0,
+            "comments": 0,
+            "at": "2026-12-11T01:24:53.664Z"
+          }
+        }
+      },
+      "insightsAt": "2026-12-11T00:55:44.791Z"
     },
     {
       "mediaId": "18337435582302225",
@@ -361,7 +405,8 @@
       "urls": {
         "reel": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-07/18-02-47/cmal-remaster.mp4"
       },
-      "insights": null
+      "insights": null,
+      "deleted": "by 2026-12-10: archived or deleted in-app; Graph API 400 (object does not exist) on 2026-12-10"
     },
     {
       "mediaId": "17925168315449236",
@@ -394,7 +439,8 @@
         "reel": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-08/22-29-22/pofu-remaster-v2.mp4",
         "cover": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-08/22-29-22/pofu-cover-v2.jpg"
       },
-      "insights": null
+      "insights": null,
+      "deleted": "by 2026-12-10: archived or deleted in-app; Graph API 400 (object does not exist) on 2026-12-10"
     },
     {
       "mediaId": "18078036704726248",
@@ -410,7 +456,8 @@
         "reel": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-09/19-30-18/pi-remaster.mp4",
         "cover": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-09/19-30-18/pi-cover.jpg"
       },
-      "insights": null
+      "insights": null,
+      "deleted": "by 2026-12-10: archived or deleted in-app; Graph API 400 (object does not exist) on 2026-12-10"
     },
     {
       "mediaId": "17918286330541403",
@@ -426,7 +473,8 @@
         "reel": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-09/19-53-28/sprk-remaster.mp4",
         "cover": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-09/19-53-28/sprk-cover.jpg"
       },
-      "insights": null
+      "insights": null,
+      "deleted": "by 2026-12-10: archived or deleted in-app; Graph API 400 (object does not exist) on 2026-12-10"
     },
     {
       "mediaId": "18047257748837298",
@@ -442,7 +490,8 @@
         "reel": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-15/19-27-26/chee-remaster.mp4",
         "cover": "https://art-aesthetic-computer.sfo3.digitaloceanspaces.com/ig/whistlegraph/2026-11-15/19-27-26/cover.jpg"
       },
-      "insights": null
+      "insights": null,
+      "deleted": "by 2026-12-10: archived or deleted in-app; Graph API 400 (object does not exist) on 2026-12-10"
     }
   ]
 }

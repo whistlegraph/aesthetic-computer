@@ -23,7 +23,7 @@
 //   node toolchain/instagram/ig.mjs refresh --all         # monthly cron
 //   node toolchain/instagram/ig.mjs --as oskiewar post reel.mp4 \
 //        [--caption "..."] [--cover cover.jpg] [--audio-name "..."]
-//        [--trial [manual|auto]]
+//        [--trial [manual|auto]] [--shorts | --no-shorts]
 //   node toolchain/instagram/ig.mjs --as oskiewar insights <media-id>
 //   node toolchain/instagram/ig.mjs --as oskiewar snapshot
 //
@@ -33,6 +33,7 @@
 // Slab's Reels player reads. `insights --refresh` hangs the numbers on it.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { basename, join, resolve } from "node:path";
 import { INSTAGRAM_ACCOUNTS, requireCredentials, credentialStatus, vaultPath as resolvedVaultPath, redactCredentials } from "../vault/credentials.mjs";
 
@@ -403,7 +404,20 @@ async function doPost(creds) {
     urls: { reel: urls.reel, ...(urls.cover ? { cover: urls.cover } : {}) },
     insights: null,
   });
+
+  // The same reel goes up as a YouTube Short (toolchain/social/syndicate.mjs),
+  // recorded on this ledger entry under platforms.youtube. The whistlegraph
+  // trials do this by default; any other account opts in with --shorts.
+  // Syndication never fails the post: a skip or an error is one log line.
+  if (!flags["no-shorts"] && (flags.shorts || SHORTS_BY_DEFAULT.has(creds.account))) {
+    const run = spawnSync(process.execPath, [join(root, "toolchain/social/syndicate.mjs"), videoPath,
+      "--account", creds.account, "--media-id", String(published.id), "--caption", caption || ""],
+      { cwd: root, stdio: "inherit", timeout: 15 * 60_000 });
+    if (run.status !== 0) console.log(`⚠ shorts: syndicate exited ${run.status}`);
+  }
 }
+
+const SHORTS_BY_DEFAULT = new Set(["whistlegraph"]);
 
 // ── ledger ───────────────────────────────────────────────────────────
 // The sidecar receipt sits next to one mp4 and answers "what did we send?".
@@ -634,6 +648,7 @@ commands:
   refresh --all            refresh every provisioned account (monthly cron; no --as needed)
   post <video.mp4> [--caption "..."] [--cover img.jpg] [--audio-name "..."]
        [--trial [manual|auto]]  trial reel: non-followers first; auto = SS_PERFORMANCE
+       [--shorts|--no-shorts]   also post it as a YouTube Short (on by default for whistlegraph)
                            publish a reel: Spaces upload → container → poll → publish
   recent [--hours 24]      posts in the window with their insights (--json for machines)
   insights <media-id>      per-reel metrics (views, reach, skip rate, …; --json for machines)

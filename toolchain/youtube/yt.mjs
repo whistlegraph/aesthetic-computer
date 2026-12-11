@@ -33,7 +33,9 @@
 //        --thumbnail <image.jpg>             (optional) \
 //        --playlist <playlistId>             (optional) \
 //        --language en|es|fr                 (optional metadata language) \
-//        --made-for-kids                     (default: not for kids)
+//        --made-for-kids                     (default: not for kids) \
+//        --publish-at 2026-12-11T17:00:00Z   (optional: wait private, go public then)
+//   node toolchain/youtube/yt.mjs stats <id,id,...>   views/likes/comments/privacy as JSON (1 unit per 50)
 //
 // Every upload also writes a sidecar <video>.youtube.json receipt with
 // the resulting videoId + watch URL + the metadata that was sent.
@@ -233,7 +235,16 @@ async function doUpload() {
     description = readFileSync(dp, "utf8").trimEnd();
   }
 
-  const privacy = (flags.privacy || "private").toLowerCase();
+  // --publish-at schedules the release: the video waits private and YouTube
+  // makes it public at that moment. YouTube requires private for a schedule.
+  let publishAt = null;
+  if (flags["publish-at"]) {
+    const when = new Date(String(flags["publish-at"]));
+    if (Number.isNaN(when.getTime())) die(`--publish-at needs an ISO time, e.g. 2026-12-11T17:00:00Z`);
+    if (when.getTime() < Date.now() + 15 * 60_000) die(`--publish-at must be at least 15 minutes ahead`);
+    publishAt = when.toISOString();
+  }
+  const privacy = publishAt ? "private" : (flags.privacy || "private").toLowerCase();
   if (!["private", "unlisted", "public"].includes(privacy)) die(`--privacy must be private|unlisted|public`);
 
   const tags = flags.tags ? String(flags.tags).split(",").map((t) => t.trim()).filter(Boolean) : undefined;
@@ -248,6 +259,7 @@ async function doUpload() {
     },
     status: {
       privacyStatus: privacy,
+      ...(publishAt ? { publishAt } : {}),
       selfDeclaredMadeForKids: Boolean(flags["made-for-kids"]),
       embeddable: true,
     },
@@ -255,7 +267,7 @@ async function doUpload() {
 
   const at = await accessToken();
   const size = statSync(videoPath).size;
-  console.log(`▸ uploading ${basename(videoPath)} (${(size / 1e6).toFixed(1)} MB) · privacy=${privacy}`);
+  console.log(`▸ uploading ${basename(videoPath)} (${(size / 1e6).toFixed(1)} MB) · privacy=${privacy}${publishAt ? ` · goes public ${publishAt}` : ""}`);
 
   // 1. start a resumable session
   const startRes = await fetch(
@@ -337,7 +349,7 @@ async function doUpload() {
     uploadedAt: new Date().toISOString(),
     channel: CHANNEL_AS || "default",
     playlistId: flags.playlist ? String(flags.playlist) : null,
-    privacy, file: videoPath, bytes: size,
+    privacy, ...(publishAt ? { publishAt } : {}), file: videoPath, bytes: size,
     metadata,
   };
   const sidecar = videoPath.replace(/\.[^.]+$/, "") + ".youtube.json";
@@ -536,6 +548,33 @@ async function doThumbnail() {
   console.log(`  watch  · https://youtu.be/${id}`);
 }
 
+// ── stats ────────────────────────────────────────────────────────────
+// Read-only numbers for a list of video ids, as one JSON object keyed by id.
+// One quota unit per 50 ids — cheap enough to refresh a ledger every pass.
+async function doStats() {
+  const ids = positional.join(",").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!ids.length) die(`usage: yt.mjs stats <id,id,...> [--as channel]`);
+  const at = await accessToken();
+  const out = {};
+  for (let i = 0; i < ids.length; i += 50) {
+    const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=statistics,status&id=${ids.slice(i, i + 50).join(",")}`,
+      { headers: { Authorization: `Bearer ${at}` } });
+    const json = await res.json();
+    if (!res.ok) die(`stats ${res.status}: ${JSON.stringify(json.error?.message || json)}`);
+    for (const v of json.items || []) {
+      out[v.id] = {
+        views: Number(v.statistics?.viewCount ?? 0),
+        likes: Number(v.statistics?.likeCount ?? 0),
+        comments: Number(v.statistics?.commentCount ?? 0),
+        privacy: v.status?.privacyStatus ?? null,
+        ...(v.status?.publishAt ? { publishAt: v.status.publishAt } : {}),
+      };
+    }
+  }
+  for (const id of ids) out[id] ??= { missing: true };
+  console.log(JSON.stringify(out));
+}
+
 // ── dispatch ─────────────────────────────────────────────────────────
 const COMMANDS = {
   auth: doAuth,
@@ -546,6 +585,7 @@ const COMMANDS = {
   "update-meta": doUpdateMeta,
   thumbnail: doThumbnail,
   delete: doDelete,
+  stats: doStats,
 };
 
 if (!cmd || !COMMANDS[cmd]) {
@@ -556,6 +596,7 @@ if (!cmd || !COMMANDS[cmd]) {
   console.log(`  upload <video> ...   resumable upload (see file header for flags)`);
   console.log(`  playlists            list this channel's playlists`);
   console.log(`  playlist-ensure      create/reuse a playlist by exact title`);
+  console.log(`  stats <id,...>       views/likes/comments/privacy as JSON`);
   console.log(`\nAll commands take --as <channel> (e.g. --as whistlegraph) to use`);
   console.log(`that channel's token (<channel>-token.json in the vault).`);
   process.exit(cmd ? 1 : 0);
