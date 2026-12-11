@@ -34,15 +34,13 @@ tuning.ai = {
   strengths: { 25: 2, 50: 3, 75: 3 },
   // model: a short code for the label, and the model it names in the
   // /api/nopaint-inference catalog at 256 × 256 (the id after "ac-openrouter:").
-  // Cheaper ones weigh more. Braincells a turn, 2026-11-25: hy, gpt, mini 4000;
+  // Cheaper ones weigh more. Braincells a turn, 2026-11-25: hy, gpt 4000;
   // flare 6000; seed, flux, krea 8000.
   models: {
-    // Weights from the 2026-11-25 bench (toolchain/nopaint/ai-bench.mjs): mini is the
-    // cheap fast default, flux the fastest, krea the rare big leap; gpt stays
+    // Weights from the 2026-11-25 bench (toolchain/nopaint/ai-bench.mjs): flux the fastest, krea the rare big leap; gpt stays
     // typeable but is never rolled (one call took 76 s).
     hy: { model: "tencent/hy-image-v3.5-preview", weight: 1 },
     gpt: { model: "openai/gpt-image-2", weight: 0 },
-    mini: { model: "openai/gpt-image-1-mini", weight: 4 },
     flare: { model: "openai/gpt-image-2.5-flare", weight: 1 },
     seed: { model: "bytedance-seed/seedream-5-0-flash", weight: 2 },
     flux: { model: "black-forest-labs/flux.2-klein-4b", weight: 2 },

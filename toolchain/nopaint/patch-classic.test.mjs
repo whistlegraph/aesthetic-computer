@@ -114,8 +114,7 @@ test("the AI brush reads AI: <strength> <model> <note>, any part missing or ?, a
   const counts = {};
   for (let i = 0; i < 4000; i++) for (const part of scope.nopaintPicker.aiParams([], ai)) counts[part.value] = (counts[part.value] || 0) + 1;
   for (const value of Object.keys(counts)) assert.ok(value in ai.strengths || value in ai.models || ai.notes.includes(value), value);
-  // mini 4 : hy 1, and gpt (weight 0) is typeable but never rolled
-  assert.ok(counts.mini > counts.hy * 3, `mini ${counts.mini}, hy ${counts.hy}`);
+  assert.ok(!Object.values(ai.models).some(entry => entry.model === "openai/gpt-image-1-mini"));
   assert.ok(!counts.gpt, `gpt rolled ${counts.gpt}`);
   // Every label the game can draw fits its one line of 28 letters.
   const longest = (list) => Math.max(...list.map((item) => String(item).length));

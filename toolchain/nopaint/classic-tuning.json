@@ -71,10 +71,6 @@
         "model": "openai/gpt-image-2",
         "weight": 0
       },
-      "mini": {
-        "model": "openai/gpt-image-1-mini",
-        "weight": 4
-      },
       "flare": {
         "model": "openai/gpt-image-2.5-flare",
         "weight": 1

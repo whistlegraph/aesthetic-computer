@@ -52,9 +52,9 @@ const TURNSTILE = `self.auth0 = { Auth0Client: class {
 const brain = (model, braincells, size = 256) => ({ id: `ac-openrouter:${model}${size === 256 ? "" : `@${size}`}`, family: `ac-openrouter:${model}`, size: [size, size], braincells,
   quote: `quote-${model.split("/")[0]}-${size}`, available: true, timing: { averageSeconds: 7.5, samples: 20 } });
 const HY = "ac-openrouter:tencent/hy-image-v3.5-preview", SEED = "ac-openrouter:bytedance-seed/seedream-5-0-flash", GPT = "ac-openrouter:openai/gpt-image-2";
-const CATALOG = { creditValueUSD: 0.000005, service: { available: true }, trial: { model: "ac-openrouter:openai/gpt-image-1-mini@1024", family: "ac-openrouter:openai/gpt-image-1-mini", turns: 1 },
+const CATALOG = { creditValueUSD: 0.000005, service: { available: true }, trial: { model: "ac-openrouter:openai/gpt-image-2@1024", family: "ac-openrouter:openai/gpt-image-2", turns: 1 },
   models: [
-    brain("openai/gpt-image-1-mini", 4000, 1024),
+    brain("openai/gpt-image-2", 4000, 1024),
     brain("tencent/hy-image-v3.5-preview", 2000),
     brain("bytedance-seed/seedream-5-0-flash", 2000),
     brain("openai/gpt-image-2", 10000),
