@@ -1,4 +1,5 @@
 import { emoteOf } from './emotes.mjs';
+import { latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
 import { MovementInput } from './movement-input.mjs';
 import { movementPeer } from '../lith/rax-movement-peer.mjs';
@@ -45,7 +46,7 @@ import { createWalks } from './walks.mjs';
 import { ScoreStore } from './scores.mjs';
 import { originEpisode, lines as episodeLines } from './origin-episode.mjs';
 import { createTapes } from './tapes.mjs';
-import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
+import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, HORIZON, DEBUG_RATES, PROTOCOL, PROTOCOLS, halfOf, clamp, CHALK, CFG, ONE_ROOM, HOME_ROOM, CONJURE_MS, placeFor, worldPlace, slabOf, roofBoxes, STAGE, TOWER_DIAL } from './world.mjs';
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUILD_MS, bodyRows, bodyRowsFor } from './net.mjs';
 import { schemeFor } from './schemes.mjs';
@@ -1807,6 +1808,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       rooms.set(key, new Room(send, { guests, connections }));
       const opened = rooms.get(key);
       opened.key = key;
+      opened.match.routeRound = roundRouter(key, HOME_ROOM, HORIZON);
       // 🤖 Whose body is in a seat, for the lab's owned bikes (match.mjs parkLabBikes): only its owner gets in.
       opened.match.mayBoard = (seat, owner) => [...opened.sessions.values()].some((m) => m.seat === seat && m.handle?.toLowerCase() === owner);
       const bodySeatFor = m => {
@@ -3206,18 +3208,24 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   // is for the eye, so the park is one place to look across however many
   // rooms it is made of, and a room's cost does not grow with the world's.
   const BEYOND = 2;
+  function visibleOffset(here, there) {
+    if (here.centre || there.centre) return sightOffset(here.centre, there.centre, HORIZON);
+    const di = wrap(there.at.i - here.at.i), dj = wrap(there.at.j - here.at.j);
+    if (Math.abs(di) > BEYOND || Math.abs(dj) > BEYOND || overlaid(there.at, here.at)) return null;
+    return { x: di * SPAN, y: there.at.h - here.at.h, z: dj * SPAN };
+  }
   let beyondTick = 0;
   const tellBeyond = () => {
     if (++beyondTick % 4 || (!rooms.size && !links.size)) return;
     const r = (n) => Math.round(n * 100) / 100, stood = [], fresh = Date.now() - 4000;
     for (const [key, room] of rooms) {
-      const at = cellOf(key);
+      const centre = latticeCentre(key, HOME_ROOM), at = cellOf(key);
       const people = [], eyes = [];
       // 🚁 Whoever looks on is a small drone where their eye is (heard of in the last four seconds).
       for (const m of room.sessions.values())
         if (m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && m.look.at > fresh && (m.handle || !(m.settling > Date.now()))) // (👻 an FF1's page not yet judged is not told)
           eyes.push([m.eye, m.handle ? `${m.droneName ? m.droneName + ' ' : ''}@${m.handle}` : m.droneName || '', m.look.x, m.look.y, m.look.z, m.look.yaw, m.country || null, m.look.pitch || 0, key,m.lostFans || 0, (m.following || m.selfFlown) && m.handle ? 1 : 0]); // (🚁 a handle's drone by its own name, and whose; and its flag; and whether it follows its own body, which that body's screen does not draw)
-      if (!at) {
+      if (!centre && !at) {
         // Standalone game rooms share local drones without joining the world lattice.
         if (eyes.length || room.beyondSeen) {
           const word = JSON.stringify({ type: 'beyond', people: [], drones: eyes });
@@ -3237,37 +3245,40 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       });
       // 🔫 Its rounds in flight, so the rooms around see a shot fly on.
       const shots = room.match.bullets.map((b) => [b.id, r(b.x), r(b.y), r(b.z), r(b.vx), r(b.vy), r(b.vz)]);
-      stood.push({ key, room, at, people, eyes, shots });
+      stood.push({ key, room, at, centre, people, eyes, shots });
     }
     // 🔗 Over the link: ours to the other hosts, theirs (heard in the last 1.5 s) beside ours.
     if (links.size) sendLink({ type: 'stood', rooms: stood.map(({ key, people, eyes, shots }) => ({ key, people, eyes, shots })) });
     for (const { at, rooms: far } of heard.values()) {
       if (Date.now() - at > 1500) continue;
-      for (const f of far) { const cell = cellOf(f.key); if (cell && !rooms.has(f.key)) stood.push({ key: f.key, room: null, at: cell, people: f.people, eyes: f.eyes, shots: f.shots || [] }); }
+      for (const f of far) {
+        const centre = latticeCentre(f.key, HOME_ROOM), at = cellOf(f.key);
+        if ((centre || at) && !rooms.has(f.key)) stood.push({ ...f, room: null, centre, at });
+      }
     }
     for (const here of stood) {
       if (!here.room?.clients.size) continue;
       const seen = [], drones = [], shots = [];
       for (const there of stood) {
-        const di = wrap(there.at.i - here.at.i), dj = wrap(there.at.j - here.at.j);
-        if (Math.abs(di) > BEYOND || Math.abs(dj) > BEYOND || overlaid(there.at, here.at)) continue;
+        const offset = visibleOffset(here, there);
+        if (!offset) continue;
         for (const [id, name, x, y, z, yaw, country, pitch,,lostFans,following] of there.eyes)
-          drones.push([id, name, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), country || null, r(pitch || 0), there.key,lostFans || 0,following || 0]);
+          drones.push([id, name, r(x + offset.x), r(y + offset.y), r(z + offset.z), r(yaw), country || null, r(pitch || 0), there.key,lostFans || 0,following || 0]);
         if (there === here) continue; // (its own people are in its snapshot)
         for (const [id, x, y, z, vx, vy, vz] of there.shots || [])
-          shots.push([`${there.key}:${id}`, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), vx, vy, vz]);
+          shots.push([`${there.key}:${id}`, r(x + offset.x), r(y + offset.y), r(z + offset.z), vx, vy, vz]);
         for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, ...appearance] of there.people)
-          seen.push([id, name, seat, r(x + di * SPAN), r(y + there.at.h - here.at.h), r(z + dj * SPAN), r(yaw), r(pitch), r(vx), r(vz), boat, bike, ...appearance]);
+          seen.push([id, name, seat, r(x + offset.x), r(y + offset.y), r(z + offset.z), r(yaw), r(pitch), r(vx), r(vz), boat, bike, ...appearance]);
       }
       for (const z of horde?.zombies || []) { // 🧟 (its own block's too: they are not in any snapshot)
         const at = cellOf(z.room);
-        if (!at) continue;
+        if (!at || !here.at || here.centre) continue;
         const di = wrap(at.i - here.at.i), dj = wrap(at.j - here.at.j);
         if (Math.abs(di) > BEYOND || Math.abs(dj) > BEYOND || overlaid(at, here.at)) continue;
         seen.push([`z${z.id}`, '', 3, r(z.x + di * SPAN), r(ZOMBIE.eye + at.h - here.at.h), r(z.z + dj * SPAN), r(z.yaw), 0, r(z.vx), r(z.vz), false, false]);
       }
       // PvP across an open block seam uses the same safety as a local opponent.
-      here.room.match.nearOpponent = seen.some(([, , , x, y, z]) =>
+      here.room.match.nearOpponent = here.centre ? seen.length > 0 : seen.some(([, , , x, y, z]) =>
         Math.abs(x) <= SPAN && Math.abs(z) <= SPAN && Math.abs(y) <= SPAN);
       if (!seen.length && !drones.length && !shots.length && !here.room.beyondSeen) continue; // (nobody, and it was said)
       here.room.beyondSeen = seen.length + drones.length + shots.length;
@@ -3406,11 +3417,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🌐 Rounds that flew out over an open side go on in the room beside: here, or over the link.
       for (const [key, room] of [...rooms])
         for (const r of room.match.outbound.splice(0)) {
-          const to = neighboursOf(key)?.[r.side];
+          const { place, side, ...flight } = r;
+          const to = place?.to ?? neighboursOf(key)?.[side];
           if (!to) continue;
-          const shift = { east: [-SPAN, 0], west: [SPAN, 0], north: [0, -SPAN], south: [0, SPAN] }[r.side];
-          const round = { ...r, x: r.x + shift[0], z: r.z + shift[1], from: r.from && !r.from.room ? { ...r.from, room: key } : r.from };
-          if (keptAt(to)) sendLink({ type: 'round', room: to, ...round });
+          const offset = place ?? { x: side === 'east' ? SPAN : side === 'west' ? -SPAN : 0,
+            y: 0, z: side === 'north' ? SPAN : side === 'south' ? -SPAN : 0 };
+          const round = { ...flight, x: r.x - offset.x, y: r.y - offset.y, z: r.z - offset.z,
+            from: r.from && !r.from.room ? { ...r.from, room: key } : r.from };
+          const host = keptAt(to);
+          if (host) sendTo(host, { type: 'round', room: to, ...round });
           else rooms.get(to)?.match.takeRound(round);
         }
       // 🎯 Kills owed to shooters in other rooms: credited there (here, or over the link), if the seat is still theirs.

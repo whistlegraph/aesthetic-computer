@@ -225,6 +225,8 @@ test('the server keeps laklok as its own room under its words and its cube, stan
     assert.ok(await until(() => [a, b, c].every((ws) => seated(ws) >= 0)), 'all three are seated');
     assert.ok(await until(() => a.got.some((d) => d.type === 'presence' && d.members.length === 2)), 'a word and the cube are one room, and home is another');
     assert.equal(c.got.filter((d) => d.type === 'presence').at(-1).members.length, 1);
+    assert.ok(await until(() => c.got.some(d => d.type === 'beyond' && d.people.some(p => p[1] === '@ada'))),
+      'a player on the tower is visible at Origin in one-room mode');
     await delay(600);
     const body = a.shots.at(-1).players.find(Boolean);
     assert.ok(body.onGround && Math.abs(body.y - 1.7) < 0.05 && body.yaw === 0, `stood on the top: ${JSON.stringify({ y: body.y, onGround: body.onGround })}`);

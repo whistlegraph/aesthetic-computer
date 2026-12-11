@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
-import { PROTOCOL } from '../world.mjs';
+import { PROTOCOL, HOME_ROOM } from '../world.mjs';
+import { partitionKey } from '../partitions.mjs';
 import { connectBuilder } from '../aesel.mjs';
 
 const wait = async (f, what = 'it', ms = 4000) => {
@@ -18,21 +19,21 @@ const wait = async (f, what = 'it', ms = 4000) => {
   assert.fail(`waited too long for ${what}`);
 };
 
-async function twoHosts(t, { builderToken, deaths } = {}) {
+async function twoHosts(t, { builderToken, deaths, satelliteRoom = 'e1n0', oneRoom } = {}) {
   const ports = {};
   const fetchPassage = async (host, receipt) => {
     const r = await fetch(`http://127.0.0.1:${ports[host]}/passage?receipt=${encodeURIComponent(receipt)}`);
     return r.ok ? r.json() : null;
   };
   const accounts = { 'walker-token': { handle: 'walker', sub: 'acct-walker' }, 'other-token': { handle: 'other', sub: 'acct-other' } };
-  const common = { listHandles: async () => ['walker', 'other'], verifyIdentity: async (token) => { if (accounts[token]) return accounts[token]; throw Error('no'); }, fetchPassage };
+  const common = { oneRoom, listHandles: async () => ['walker', 'other'], verifyIdentity: async (token) => { if (accounts[token]) return accounts[token]; throw Error('no'); }, fetchPassage };
   const dirs = [await mkdtemp(join(tmpdir(), 'rax-home-')), await mkdtemp(join(tmpdir(), 'rax-sat-'))];
-  const sat = createRaxServer({ ...common, stateDir: dirs[1], onlyRooms: ['e1n0'], selfHost: 'sat.test', homeHost: 'home.test', linkFrom: ['127.0.0.1'] });
+  const sat = createRaxServer({ ...common, stateDir: dirs[1], onlyRooms: [satelliteRoom], selfHost: 'sat.test', homeHost: 'home.test', linkFrom: ['127.0.0.1'] });
   await sat.ready;
   sat.server.listen(0, '127.0.0.1');
   await once(sat.server, 'listening');
   ports['sat.test'] = sat.server.address().port;
-  const home = createRaxServer({ ...common, stateDir: dirs[0], roomHosts: { e1n0: 'sat.test' }, selfHost: 'home.test', homeHost: 'home.test', builderToken, deaths,
+  const home = createRaxServer({ ...common, stateDir: dirs[0], roomHosts: { [satelliteRoom]: 'sat.test' }, selfHost: 'home.test', homeHost: 'home.test', builderToken, deaths,
     linkURL: (host) => `ws://127.0.0.1:${ports[host]}/link` });
   await home.ready;
   home.server.listen(0, '127.0.0.1');
@@ -119,12 +120,70 @@ test('someone in the plaza sees someone in the block kept on the other host, acr
   await wait(() => bodyOf(home, 'lobby', 'walker') && bodyOf(sat, 'e1n0', 'other'), 'both seated');
   Object.assign(bodyOf(sat, 'e1n0', 'other'), { x: -6, z: 1 });
   Object.assign(bodyOf(home, 'lobby', 'walker'), { x: 6, z: -1 });
-  const seen = (msgs, name) => msgs.filter((m) => m.type === 'beyond').flatMap((m) => m.people).find((p) => p[1] === name);
-  await wait(() => seen(a.messages, '@other') && seen(b.messages, '@walker'), 'each seen by the other');
+  const seen = (msgs, name) => msgs.findLast(m => m.type === 'beyond')?.people.find(p => p[1] === name);
+  await wait(() => Math.abs(seen(a.messages, '@other')?.[3] - 10) < 0.3 && Math.abs(seen(b.messages, '@walker')?.[3] + 10) < 0.3, 'both updated positions across the seam');
   const there = seen(a.messages, '@other'), here = seen(b.messages, '@walker');
   assert.ok(Math.abs(there[3] - 10) < 0.3, `from the plaza the other is 16 m east of where they stand there (x ${there[3]})`);
   assert.ok(Math.abs(here[3] + 10) < 0.3, `and the reverse (x ${here[3]})`);
 });
+
+test('placed rooms share moving bodies and rounds in world coordinates across hosts', async (t) => {
+  const tower = partitionKey('laklok'), cliff = partitionKey('dive');
+  const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: tower });
+  const origin = await connect('home.test', HOME_ROOM, 'walker-token');
+  const remote = await connect('sat.test', tower, 'other-token');
+  const west = await connect('home.test', cliff, '', { watch: '1' });
+  const arena = await connect('home.test', 'unplaced-test', '', { watch: '1' });
+  await wait(() => bodyOf(home, HOME_ROOM, 'walker') && bodyOf(sat, tower, 'other'), 'both players seated');
+  function latest(client) { return client.messages.findLast(m => m.type === 'beyond'); }
+  function seen(client, handle) { return latest(client)?.people.find(p => p[1] === handle); }
+  const actor = bodyOf(sat, tower, 'other');
+  Object.assign(actor, { x: -2, z: 1, vx: 0, vz: 0 });
+  await wait(() => seen(origin, '@other')?.[3] === 62 && seen(west, '@other')?.[3] === 126, 'tower seen from both rooms');
+  bodyOf(sat, tower, 'other').x = 2;
+  await wait(() => seen(origin, '@other')?.[3] === 66 && seen(west, '@other')?.[3] === 130, 'updated position');
+  await wait(() => seen(remote, '@walker'), 'visibility in reverse');
+  const match = sat.rooms.get(tower).match;
+  match.takeRound({ x: 0, y: 8, z: 0, vx: 2, vy: 0, vz: 0 });
+  await wait(() => latest(origin)?.shots?.some(row => row[1] >= 64 && row[1] <= 66 && row[4] === 2), 'round visible from Origin');
+  assert.ok(!seen(arena, '@other') && !seen(arena, '@walker'));
+  remote.ws.close();
+  await wait(() => !seen(origin, '@other') && !seen(west, '@other'), 'departed player cleared');
+});
+
+for (const [fromTower, linked] of [[false, true], [true, true], [false, false]]) {
+  test(`a player shot from ${fromTower ? 'Laklok' : 'Origin'} hits once across the placed-room boundary (${linked ? 'linked' : 'local'})`, async t => {
+    const tower = partitionKey('laklok');
+    const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: tower, oneRoom: !linked });
+    const towerServer = linked ? sat : home;
+    const a = await connect('home.test', HOME_ROOM, 'walker-token');
+    const b = await connect(linked ? 'sat.test' : 'home.test', tower, 'other-token');
+    await wait(() => bodyOf(home, HOME_ROOM, 'walker') && bodyOf(towerServer, tower, 'other'), 'both seated');
+    const stageBody = () => bodyOf(home, HOME_ROOM, 'walker');
+    const towerBody = () => bodyOf(towerServer, tower, 'other');
+    Object.assign(stageBody(), { x: 10, y: 1.7, z: 0, vx: 0, vy: 0, vz: 0 });
+    Object.assign(towerBody(), { x: 0, y: 1.7, z: 0, vx: 0, vy: 0, vz: 0 });
+    const source = fromTower ? towerServer.rooms.get(tower) : home.rooms.get(HOME_ROOM);
+    const target = fromTower ? home.rooms.get(HOME_ROOM) : towerServer.rooms.get(tower);
+    const shooter = fromTower ? towerBody : stageBody, victim = fromTower ? stageBody : towerBody;
+    const placedAt = source.match.tick;
+    await wait(() => source.match.tick > placedAt + 60 && shooter().onGround && victim().onGround && source.match.nearOpponent, 'both players grounded and opponent in sight', 8000);
+    const pistol = home.store.objects(HOME_ROOM).find(o => o.id === 'house-gun-stage');
+    if (fromTower) source.match.setObjects([...towerServer.store.objects(tower), pistol]);
+    source.match.items.get(pistol.id).holder = shooter().seat;
+    const yaw = fromTower ? -90 : 90, offset = fromTower ? -64 : 64;
+    (fromTower ? b : a).say({ type: 'input', in: source.key, commands: [{
+      seq: 1, yaw, pitch: 0, fwd: 0, right: 0, buttons: 0, use: true,
+      sight: { x: victim().x + offset, y: victim().y - .35, z: victim().z },
+    }] });
+    await wait(() => source.match.events.some(e => e.type === 'shot'), 'trigger fires');
+    await wait(() => victim().gibbed && !victim().alive, 'receiving match records hit', 4500);
+    await wait(() => shooter().score === 1, 'credit returns to shooter');
+    const deaths = target.match.events.filter(e => e.type === 'gib' && e.kind === 'shot');
+    assert.equal(deaths.length, 1);
+    assert.equal(source.match.events.filter(e => e.type === 'frag' && e.far).length, 1);
+  });
+}
 
 test('a link is answered only from the addresses it is told', async (t) => {
   const { ports } = await twoHosts(t);
