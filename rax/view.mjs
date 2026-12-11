@@ -1,5 +1,5 @@
 import {drawDrone} from "./spectator-models.mjs";
-import { DEVICE, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
+import { DEVICE, launchCues, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -1660,10 +1660,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
-  let deviceOut = 0, deviceAsked = 0;
+  let deviceOut = 0, deviceAsked = false, nextLaunchCue = 0, launchCompleteAt = -Infinity;
   // 🛸 The others' devices as they are drawn here, by seat: { out, at, f } (how far out, where, and the way its camera looks), each flown off its body's forearm and back by this page's own clock from the place the room last told (client.mjs `devices`); and a plate under each in its body's colour.
   const devicesSeen = new Map(), deviceBellies = new Map();
   const deviceBelly = (i) => { const c = seatColor(i); if (!deviceBellies.has(c)) deviceBellies.set(c, model(({ box }) => box(0, 0, 0.047, WRIST.w * 0.86, WRIST.h * 0.86, 0.01, c, c, c))); return deviceBellies.get(c); };
+  const launchFaces = [];
+  function launchFace(out) {
+    const lit = Math.ceil(out * 10);
+    return launchFaces[lit] ||= screen(model(({ box }) => {
+      box(0, 0, .001, WRIST.w, WRIST.h, .002, 0x142533);
+      for (let i = 0; i < 10; i++) {
+        const x = (.45 - i / 10) * WRIST.w;
+        box(x, 0, -.002, WRIST.w * .067, WRIST.h * .40, .002, i < lit ? 0x83f5ff : 0x395366);
+      }
+    }));
+  }
+  const legMeshes = [];
+  function drawLegs(amount, air) {
+    const step = Math.round(amount * 12);
+    if (!step) return;
+    const mesh = legMeshes[step] ||= model(builder => drawDeviceLegs(builder, step / 12));
+    draw(mesh, air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
+  }
   const deviceWings = [], deviceWing = (unfold, frame) => (deviceWings[Math.round(unfold * 8) * 2 + (frame & 1)] ||= model((mesh) => drawDeviceRotors(mesh, Math.round(unfold * 8) / 8, frame)));
 
   let wornSpots = null, wornHitBox = null; // (👆 the worn watch's corners this frame, and the box a finger opens it in)
@@ -3366,13 +3384,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     line.drawnAt = at;
     tethers.set(key, line);
     if (tethers.size > 24) for (const [k, l] of tethers) if (at - l.drawnAt > 1000) tethers.delete(k);
-    drawCable(line.at, eye, .0012, .12);
+    const flap = reducedMotion?.matches ? 0 : flight.flap;
+    const points = flap ? line.at.map((p, i) => {
+      const offset = .065 * flap * Math.sin(Math.PI * i / (line.at.length - 1));
+      return p.map((v, k) => v + right[k] * offset);
+    }) : line.at;
+    drawCable(points, eye, .0032, .28);
   }
   function drawCable(points, eye, thickness, minDistance) {
     const first = points[0], last = points[points.length - 1];
-    if (Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]) < .08) return;
+    if (Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]) < .025) return;
     const lines = [];
-    for (let i = 1; i < points.length; i++) lines.push([...points[i - 1], ...points[i], 0x9aaeb7]);
+    for (let i = 1; i < points.length; i++) lines.push([...points[i - 1], ...points[i], i % 3 === 0 ? 0xcad8d8 : 0x495565]);
     projector.draw(wireMesh(lines, eye, thickness, minDistance));
     if (glassDrawing) glassOnly(wireMesh(lines, mirrorView.eye, thickness, minDistance)); // 🪞 (a device's line is in the glass too, as thick there as the glass's own eye sees it)
   }
@@ -3935,7 +3958,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, sheetCursor = null,
+    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, devicePreview = 0, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentPlate = null, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -4396,9 +4419,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!me) chalkEyeBend = 0;
     // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
     const deviceFlies = !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
-    const deviceGoal = deviceFlies ? deviceTarget({ third, wrist: deckIn || wristPreview > 0 }) : 0;
-    if (deviceGoal !== deviceAsked) { deviceAsked = deviceGoal; if (deviceFlies && !replaying) onDevice?.(!!deviceGoal); }
+    const deviceGoal = deviceFlies && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
+    const previousOut = deviceOut;
+    deviceAsked = deviceGoal === 1;
     deviceOut = deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
+    if (deviceOut <= DEVICE.bare) nextLaunchCue = 0;
+    while (nextLaunchCue < launchCues.length && deviceOut >= launchCues[nextLaunchCue][0]) {
+      const cue = launchCues[nextLaunchCue++][1];
+      if (!replaying) onDevice?.(cue);
+    }
+    if (deviceFlies && !replaying && previousOut > DEVICE.bare && deviceOut <= DEVICE.bare) onDevice?.('dock');
+    if (deviceOut === 1 && previousOut < 1) launchCompleteAt = now;
     const lens = deviceFlies ? deviceLens(deviceOut) : { rise: 1, glide: 1 }, deviceCam = lens.glide;
     let lensOver = null; // (🎬 where the picture meets the device over the head, device.mjs deviceOver: its flight climbs to the same place)
     if (deviceFlies) third = deviceOut > DEVICE.eye; // (🎬 the picture is the eye's through the arm's raise and the device's lift, device.mjs BEATS, and the device's from its rise on, out and back)
@@ -6274,9 +6305,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!c || Math.abs(c.x)>1.2 || Math.abs(c.y)>1.2) return;
       }
       if (mine) wearerFaceVisible=true;
-      draw(wristFace(mine, out, Math.hypot(pose.x-eye.x, pose.y-eye.y, pose.z-eye.z), zoom * pose.scale, now, frame), ...args);
+      const converting = mine && !replaying && deviceOut > 0 && deviceOut < 1;
+      draw(converting ? launchFace(deviceOut) : wristFace(mine, out, Math.hypot(pose.x-eye.x, pose.y-eye.y, pose.z-eye.z), zoom * pose.scale, now, frame), ...args);
       if (mine || frame) wristDisplays.push({x:pose.x,y:pose.y,z:pose.z,n:pose.n,seat:index, tab:mine?wristMenuTab:frame.tab, cols:mine?wristFaces.get('me')?.cols:remoteFaces.get(index)?.cols, shared:!!frame});
-      if (mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, worldTime);
+      if (!converting && mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, worldTime);
     }
     filmActors = null;
     if (fallenWrist) {
@@ -6532,7 +6564,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             let launch = mine && !replaying ? deviceArm(deviceOut) : !far ? deviceArm(devicesSeen.get(i)?.out || 0) : 0;
             if (launch > 0) {
               launch = launch * launch * (3 - 2 * launch);
-              const seen = direction(p.lookYaw ?? p.yaw, p.lookPitch ?? p.pitch), look = mine ? projector.forward : [seen.x, seen.y, seen.z], reach = deviceReach(eyeAt, look, [-right.x, 0, -right.z], mine ? 0.13 : 0.26);
+              const seen = direction(p.lookYaw ?? p.yaw, p.lookPitch ?? p.pitch), look = mine ? projector.forward : [seen.x, seen.y, seen.z], reach = deviceReach(eyeAt, look, [-right.x, 0, -right.z], mine ? 0.085 : 0.26);
               for (let k = 0; k < 3; k++) { to[k] += (reach.to[k] - to[k]) * launch; pole[k] += (reach.pole[k] - pole[k]) * launch; }
               up = Math.max(up, launch);
             }
@@ -6662,6 +6694,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (fly && !fly.hidden) {
               const air = { ...poseAt(fly.at, fly.n), scale: pose.scale };
               drawWatch(air, true, false);
+              drawLegs(fly.legs, air);
               if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
             } else if (fly && glassDrawing) {
               const air = { ...poseAt(fly.at, fly.n), scale: pose.scale };
@@ -6677,6 +6710,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const air = { ...poseAt(g.at, g.n), scale: 1 + (DEVICE.seen - 1) * g.along };
               if (seen.out > DEVICE.bare) drawDeviceLine(i, worn.on, g, eye, [-seen.f[2], 0, seen.f[0]], floorY);
               if (away) drawWatch(air, false, false, i);
+              drawLegs(g.legs, air);
               if (g.unfold > 0.06) draw(deviceWing(g.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
             } else if (downLeft > 0 && downLeft < DEVICE.reform && away) draw(wristSlab, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, 1 - downLeft / DEVICE.reform);
@@ -7752,8 +7786,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // eye, right, in cyan, turns it), and everything on it that can be
     // pressed as a dark square that lights while held.
     if (!hold && !deckIn && wristIn > 0) hold = { label: 'wrist', progress: wristIn };
+    if (!hold && deviceFlies && me?.alive && !bare && !replaying && deviceOut > 0 && (deviceOut < 1 || now - launchCompleteAt < 220)) {
+      hold = { label: `drone ${Math.round(deviceOut * 100)}%`, progress: deviceOut, launch: true };
+    }
     if (hold && !xr) {
-      const { unit } = hud, w = 40 * unit, h = 3 * unit, y = -Math.round(H * 0.14);
+      const unit = hud.unit * (hold.launch ? 2 : 1), w = 40 * unit, h = 3 * unit, y = -Math.round(H * 0.14);
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
         rect(-w / 2 - unit, y - unit, 0.000003, w + 2 * unit, h + 2 * unit, INK);
@@ -11247,6 +11284,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // third-person offset included (2026-11-03).
     cameraUp() { return projector.up; },
     // 🛸 Where this page's device is while it is out: the camera's own place and the way it looks, for the room to be told (client.mjs). Nothing while it is docked, coming in, or shot down.
+    deviceProgress() { return deviceOut; },
     device() {
       const f = projector.forward;
       return deviceAsked && lastEye && f ? { x: lastEye.x, y: lastEye.y, z: lastEye.z, yaw: Math.atan2(f[0], f[2]) * 180 / Math.PI, pitch: Math.asin(Math.max(-1, Math.min(1, f[1]))) * 180 / Math.PI } : null;

@@ -11,7 +11,7 @@ import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck } from './episode-deck.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
-import { outsideView } from './device.mjs';
+import { BEATS, outsideView } from './device.mjs';
 import { sightFrame, heardBodies } from './sound-sight.mjs';
 import { padCommand, setPadColour, padColour, colourOf, padNames, adoptPadColour } from './pad-colour.mjs';
 import { boardObject } from './board-models.mjs';
@@ -939,11 +939,16 @@ let yaw = 0,
   waveBeatTick = 0,
   trainingCueAt = -Infinity,
   eventId = 0;
-let walkCameraChosen = false;
+let walkCameraChosen = false, wheelLift = 0, launchingDrone = false, launchedEye = null;
+function canLaunchFromWrist() {
+  return bodyCameraControls() && (!player.bike || player.monowheel) && !deviceDownLeft(seat)
+    && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player))));
+}
 function chooseThird(value) {
   // 🛸 Shot down, the device is the camera that is not there: behind the body is not to be had until it has rebuilt (net.mjs DEVICE_REBUILD_MS), and asking says how long.
   const left = value ? deviceDownLeft(seat) : 0;
   if (left) { streakNote = { text: `device rebuilding ${Math.ceil(left / 1000)}`, until: performance.now() + 1200, color: 0x65d9ff }; return; }
+  wheelLift = 0;
   third = value;
   walkCameraChosen = true;
 }
@@ -2480,7 +2485,7 @@ if (query.has('debug'))
     builds: builds.rows(),
     room, park, home, tower, ride, stageScheme: snapshot?.stageScheme,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk } : null,
-    third, droneView, boomLength, sprinting:!!gamepad?.sprinting,
+    third, droneView, boomLength, deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
     locked: locked(),
@@ -3054,8 +3059,12 @@ function connect(adopt = null) {
       if (!appTold) { appTold = true; tellApp('boot:ready'); } // 🍎 in the room: the native app stops watching the load
       if (data.eye) {if (data.eye!==myEye) ownLostFans=0;myEye=data.eye;}
       const old = player;
+      const launchEye = data.type === 'role' && data.seat < 0 && launchedEye?.seat === seat && launchedEye.room === room ? launchedEye.pose : null;
+      launchedEye = null;
       if (data.seat < 0) seatActiveAt = null;
       else if (data.type === 'welcome' || data.seat !== seat || seatActiveAt === null) seatActiveAt = Date.now(); // (🪑 a seat newly given starts its time afresh, as room.mjs `assign` has it)
+      launchingDrone = false;
+      wheelLift = 0;
       seat = data.seat;
       seatControlPending = false;
       if (seat >= 0) {
@@ -3064,12 +3073,12 @@ function connect(adopt = null) {
         gate = null;
       }
       if (seat < 0 && !held) {
-        freecam = old
+        freecam = launchEye || (old
           ? { x: old.x + 2, y: old.y + 2, z: old.z - 3, yaw, pitch }
-          : freecam;
+          : freecam);
         yaw = freecam.yaw;
         pitch = freecam.pitch;
-        freecamPlaced = eyeCarried || !!addressVisit?.placed;
+        freecamPlaced = !!launchEye || eyeCarried || !!addressVisit?.placed;
         eyeCarried = false;
         followLook = null;
       }
@@ -4561,6 +4570,7 @@ canvas.addEventListener('pointercancel', (e) => {
 });
 canvas.addEventListener('lostpointercapture', e => { if (touch.look?.flight && touch.look.id === e.pointerId) touch.cancel(e); releaseChalkPointer(e.pointerId,true); if (sightDrag?.id === e.pointerId) sightDrag = null; if (e.pointerId === reelPointer) endReelPointer('ui:cancel-interactions'); endScreenFinger(e.pointerId, null); });
 function releaseInput({ keepKeys = false } = {}) {
+  wheelLift = 0;
   if (touch.look?.flight) touch.cancel({ pointerId: touch.look.id });
   pendingScheme = null;
   chalkTrail.clear();
@@ -5956,7 +5966,19 @@ if (ff1Player && !secondPlayer) {
 }
 function takeDrone() {
   if (seat<0 || !(selfMember?.handle || snapshot?.stowedDrones?.includes(seat))) return false;
-  if (selfMember?.handle) keepDrone(true);
+  if (canLaunchFromWrist() && view.deviceProgress() < 1) {
+    wheelLift = 0;
+    launchingDrone = true;
+    return true;
+  }
+  return enterDrone();
+}
+function enterDrone() {
+  launchingDrone = false;
+  if (selfMember?.handle) {
+    keepDrone(true);
+    if (view.deviceProgress() === 1) launchedEye = { pose: view.device(), seat, room, at: performance.now() };
+  }
   send({ type: 'take-drone' });
   return true;
 }
@@ -6102,6 +6124,12 @@ addEventListener('wheel', (e) => {
   };
   const drone = seat < 0;
   if (drone && (held || inHeadset || film)) return;
+  if (!drone && !third && !e.ctrlKey && !wheelZoom && !launchingDrone && canLaunchFromWrist() && (wheelLift || (push < 0 && !flick))) {
+    // A slow scroll can balance the watch on its feet. Passing the spring point releases it.
+    wheelLift = clamp(wheelLift - push / 120, 0, 1);
+    if (wheelLift === 1) { chooseThird(true); boomLength = BOOM_NEAR; keepBoom(); }
+    return;
+  }
   const behind = drone ? droneView : third;
   if (!behind || e.ctrlKey || (drone && dock)) {
     const was = wheelZoom;
@@ -7247,6 +7275,12 @@ function step(now, xr) {
     }
   }
   // 🛸 A body tells the room where its device is while it is out behind it (view.device(): the camera's own place), ten times a second as it moves and twice a second still; and once that it has docked.
+  if (launchedEye && (!connected || now - launchedEye.at > 2000)) launchedEye = null;
+  if (wheelLift && (third || !canLaunchFromWrist())) wheelLift = 0;
+  if (launchingDrone) {
+    if (seat < 0 || !connected || joining()) launchingDrone = false;
+    else if (!canLaunchFromWrist() || view.deviceProgress() >= 1) enterDrone();
+  }
   if (third && seat >= 0 && deviceDownLeft(seat, now)) third = false; // (shot down: not behind the body by choice until it has rebuilt, on foot or on a board)
   if (seat >= 0 && connected && !joining() && now - deviceAt > 100) {
     const at = sheetOpen && !replay && !document.hidden && !inHeadset ? view.device() : null;
@@ -8011,7 +8045,8 @@ function step(now, xr) {
     waveScore: waveScore?.wave === snapshot?.wave ? waveScore : null, waveTick: tick,
     devices: !archived && sheetOpen && devices.size && !plan.replaying ? new Map([...devices].filter(([, d]) => now - d.at < 1500)) : null, // 🛸 the others' devices, out behind them, by seat (device.mjs)
     devicesDown: devicesDown.size ? new Map([...devicesDown].map(([who, until]) => [who, until - now]).filter(([, left]) => left > 0)) : null, // (shot down: ms until each has rebuilt, this page's own among them)
-    onDevice: (out) => sfx.device(out), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
+    devicePreview: launchingDrone || launchedEye ? 1 : wheelLift * BEATS.spring[0],
+    onDevice: (cue) => sfx.device(cue), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,

@@ -48,8 +48,16 @@ import { WRIST } from './wrist.mjs';
 // metres; at one and a half times it was a dozen pixels there), `follow` how fast its drawn place closes on the place last told,
 // per second, `reform` the last of its rebuilding (ms), when it is seen
 // growing back on the forearm.
-export const DEVICE = { rate: 6, wristRate: 10, time: 0.9, bare: 0.16, eye: 0.34, over: 0.55, overAhead: 0.1, lens: 0.22, seen: 2, follow: 12, reform: 1200 };
-export const BEATS = { raise: [0, 0.16], lift: [0.16, 0.34], rise: [0.34, 0.56], climb: [0.34, 0.48], glide: [0.56, 1] }; // (`climb`: the device's own rise, ahead of the picture's, so it is over the lens and out of the picture as the lens comes up under it)
+export const DEVICE = { rate: 6, wristRate: 18, time: 1.65, bare: 0.16, eye: 0.56, over: 0.55, overAhead: 0.1, lens: 0.22, seen: 2, follow: 12, reform: 1200 };
+export const BEATS = {
+  raise: [0, DEVICE.bare], lift: [DEVICE.bare, DEVICE.eye],
+  brace: [DEVICE.bare, .33], spring: [.33, .48], blades: [.38, DEVICE.eye],
+  rise: [DEVICE.eye, .76], climb: [DEVICE.eye, .69], glide: [.76, 1],
+};
+export const launchCues = [
+  [.20, 'beep1'], [.29, 'beep2'], [.38, 'beep3'],
+  [BEATS.blades[0], 'spin'], [.43, 'flap'], [DEVICE.eye, 'hello'], [.57, 'flap'],
+];
 const span = (out, [from, to]) => Math.max(0, Math.min(1, (out - from) / (to - from)));
 // How far through a beat `out` is, 0 to 1, eased: still at both ends.
 export const beat = (out, stretch) => { const t = span(out, stretch); return t * t * (3 - 2 * t); };
@@ -94,10 +102,10 @@ export function deviceOver(eye, ahead) {
 // and not over its own face.
 export function deviceReach(eye, look, left, low = 0.13) {
   const lift = 1 - look[1] * look[1] || 1e-6, up = [-look[0] * look[1] / Math.sqrt(lift), Math.sqrt(lift), -look[2] * look[1] / Math.sqrt(lift)];
-  return { to: [0, 1, 2].map((k) => eye[k] + look[k] * 0.3 - up[k] * low + left[k] * 0.05), pole: [left[0] * 1.4 - look[0] * 0.3, -0.35, left[2] * 1.4 - look[2] * 0.3] };
+  return { to: [0, 1, 2].map((k) => eye[k] + look[k] * 0.39 - up[k] * low + left[k] * 0.05), pole: [left[0] * 1.4 - look[0] * 0.3, -0.35, left[2] * 1.4 - look[2] * 0.3] };
 }
 // Its rotors open as it lifts off the band and fold as it comes down onto it.
-export const deviceUnfold = (out) => beat(out, BEATS.lift);
+export const deviceUnfold = (out) => beat(out, BEATS.blades);
 
 const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
@@ -114,7 +122,9 @@ export function deviceFlight(docked, lens, forward, out, left = [0, 0, 0], face 
   const from = [docked.x, docked.y, docked.z], to = [lens.x, lens.y, lens.z];
   const top = over ? [over.x, over.y, over.z] : [from[0], Math.max(from[1], to[1]) + DEVICE.over, from[2]];
   const lift = beat(out, BEATS.lift), climb = beat(out, BEATS.climb), glide = beat(out, BEATS.glide);
-  const hop = from.map((v, k) => v + (docked.n[k] * 0.05 + (k === 1 ? 0.1 : 0)) * lift);
+  const brace = beat(out, BEATS.brace), spring = beat(out, BEATS.spring);
+  const hop = from.map((v, k) => v + docked.n[k] * (.027 * brace + .025 * spring)
+    + (forward[k] * .16 + left[k] * .028 + (k === 1 ? .115 : 0)) * spring);
   const bow = Math.sin(Math.PI * climb) * 0.24;
   const up = hop.map((v, k) => v + (top[k] - v) * climb + left[k] * bow);
   const sway = Math.sin(Math.PI * glide) * Math.min(1, Math.hypot(to[0] - top[0], to[2] - top[2]) / 3) * 0.3; // (gliding out it lifts a little over the straight way, as a thing flown does)
@@ -122,13 +132,34 @@ export function deviceFlight(docked, lens, forward, out, left = [0, 0, 0], face 
   const level = [0, 1, 0], end = face || [-forward[0], -forward[1], -forward[2]];
   const n = unit(docked.n.map((v, k) => v + (level[k] - v) * lift).map((v, k) => v + (end[k] - v) * glide));
   const near = Math.hypot(to[0] - at[0], to[1] - at[1], to[2] - at[2]);
-  return { at, n, along: glide, unfold: deviceUnfold(out), hidden: !face && (out >= BEATS.glide[0] || (out > BEATS.rise[0] && near < DEVICE.lens)) };
+  const legs = brace * (1 - beat(out, BEATS.blades));
+  const flutter = span(out, [.36, .64]);
+  const flap = flutter === 1 ? 0 : Math.sin(2 * Math.PI * flutter) * Math.sin(Math.PI * flutter);
+  return { at, n, along: glide, legs, flap, unfold: deviceUnfold(out), hidden: !face && (out >= BEATS.glide[0] || (out > BEATS.rise[0] && near < DEVICE.lens)) };
 }
 
 // Hovering, seen from outside, it lies nearly flat as a quadcopter does: its
 // face up and tipped back a little from the way it looks, its rotors level,
 // its underside (the lens) down toward what it films.
 export const deviceHover = (forward) => unit([-forward[0] * 0.35, 1, -forward[2] * 0.35]);
+
+// Four pairs of jointed feet open under the case, press off the band and tuck away.
+export function drawDeviceLegs({ quad, box }, extension) {
+  for (const side of [-1, 1]) for (let leg = 0; leg < 4; leg++) {
+    const y = (leg - 1.5) * WRIST.h / 4;
+    const reach = extension * (.040 + (leg % 2) * .008);
+    const hip = [side * WRIST.w * .45, y, .016];
+    const knee = [hip[0] + side * reach, y * (1 + .45 * extension), .017];
+    const toe = [knee[0] + side * reach * .4, knee[1] * 1.12, .017 + .040 * extension];
+    for (const [a, b] of [[hip, knee], [knee, toe]]) {
+      const p = [a[0], a[1] - .003, a[2]], q = [a[0], a[1] + .003, a[2]];
+      const r = [b[0], b[1] + .003, b[2]], t = [b[0], b[1] - .003, b[2]];
+      quad(p, q, r, t, 0x94a9bc);
+      quad(t, r, q, p, 0xb4cbdc);
+    }
+    box(...toe, .009, .008, .006, 0x75dbea);
+  }
+}
 
 // Its rotors, in the wrist slab's own space (the face at z = 0 looking along
 // -z): an arm out from each corner, a hub, and a thin cross turned an eighth

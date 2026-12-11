@@ -57,7 +57,14 @@ test('its flight leaves the arm, climbs past the left of the head, meets the len
   assert.deepEqual(start.at, [docked.x, docked.y, docked.z]);
   assert.deepEqual(start.n, docked.n);
   assert.equal(start.unfold, 0);
+  const balanced = at(BEATS.spring[0]);
+  assert.equal(balanced.legs, 1);
+  assert.equal(balanced.unfold, 0);
+  assert.ok(balanced.at[1] > start.at[1]);
+  assert.ok(at(.43).flap > 0 && at(.57).flap < 0);
+  assert.equal(at(1).flap, 0);
   const lifted = at(BEATS.lift[1]);
+  assert.equal(lifted.legs, 0);
   assert.ok(lifted.at[1] > docked.y + 0.08 && !lifted.hidden && lifted.unfold === 1, 'off the band and open, in front of the eye');
   assert.ok(lifted.n[1] > 0.99, 'level, as a thing that flies by rotors is');
   for (let out = BEATS.rise[0]; out <= BEATS.climb[1]; out += 0.01) {
@@ -107,6 +114,6 @@ test('the page is served device.mjs, and the view and the sound know it', async 
   assert.match(view, /if \(deviceFlies\) third = deviceOut > DEVICE\.eye;/, 'the picture is the eye until the device rises, and behind the body until it has come back down');
   assert.match(view, /deviceOut < DEVICE\.bare \?/, 'the wrist is read once it is on the band');
   assert.match(view, /deviceArm\(deviceOut\)/, 'the arm comes up for it');
-  assert.match(await read('sfx.mjs'), /\n  device\(out = true\) \{/);
-  assert.match(await read('client.mjs'), /onDevice: \(out\) => sfx\.device\(out\)/);
+  assert.match(await read('sfx.mjs'), /\n  device\(cue\) \{/);
+  assert.match(await read('client.mjs'), /onDevice: \(cue\) => sfx\.device\(cue\)/);
 });

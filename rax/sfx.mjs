@@ -14,6 +14,7 @@ const note = (step, root = 392) =>
 // a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
+import { greetFromWrist } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
 import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
@@ -1166,13 +1167,36 @@ export class Sfx {
     this.noise(0.09, { at: 0.07, from: 900, to: 380, volume: 0.009 });
   }
   // 🛸 The wrist's screen leaving the forearm to be the camera, and coming back on to it (device.mjs; 2026-12-06, @jeffrey: "going into third person releases the drone"): small rotors spun up; spun down, and a click as it seats. (Every number here is a constant but the tape's speed, which is looked at first.)
-  device(out = true) {
-    const slow = this.rate || 1;
-    if (!(Number.isFinite(slow) && slow > 0)) return;
-    if (out) {
-      this.voice(240, 0.26, { type: 'sawtooth', slide: 2.6, volume: 0.011 });
-      this.noise(0.24, { from: 700, to: 3200, volume: 0.012 });
-    } else {
+  device(cue) {
+    if (cue === 'hello') return greetFromWrist(this);
+    if (!this.ready) return;
+    if (cue.startsWith('beep')) {
+      const pitch = { beep1: 780, beep2: 930, beep3: 1175 }[cue];
+      const now = this.audio.currentTime;
+      const at = Math.max(0, (this.nextWatchBeep || 0) - now);
+      this.voice(pitch, .105, { type: 'sine', at, volume: .066 });
+      this.nextWatchBeep = now + at + .14;
+    } else if (cue === 'flap') {
+      this.noise(.065, { from: 1550, to: 240, volume: .055 });
+      this.voice(140, .055, { type: 'triangle', slide: .42, volume: .04 });
+    } else if (cue === 'spin') {
+      const a = this.audio, t = a.currentTime, motor = a.createGain();
+      motor.gain.setValueAtTime(0, t);
+      motor.gain.linearRampToValueAtTime(.022 * MASTER, t + .24);
+      motor.gain.setValueAtTime(.022 * MASTER, t + .62);
+      motor.gain.exponentialRampToValueAtTime(.0001, t + 1);
+      motor.connect(this.output);
+      for (const [pitch, type] of [[115, 'sawtooth'], [119, 'triangle']]) {
+        const rotor = a.createOscillator();
+        rotor.type = type;
+        rotor.frequency.setValueAtTime(pitch, t);
+        rotor.frequency.exponentialRampToValueAtTime(pitch * 3.2, t + .48);
+        rotor.connect(motor);
+        rotor.start(t);
+        rotor.stop(t + 1);
+      }
+      this.noise(.7, { from: 460, to: 2700, volume: .018 });
+    } else if (cue === 'dock') {
       this.voice(620, 0.24, { type: 'sawtooth', slide: 0.4, volume: 0.01 });
       this.noise(0.2, { from: 2800, to: 600, volume: 0.01 });
       this.voice(1900, 0.03, { type: 'square', at: 0.3, slide: 0.6, volume: 0.012 });

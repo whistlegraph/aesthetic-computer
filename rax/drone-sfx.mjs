@@ -12,6 +12,7 @@ import { heard, sightBus, sightDrop, sightOpen } from './sound-sight.mjs';
 
 // What it says: [the words, how they sound]. Sounds are ARPAbet, a `|` between words.
 export const LINES = {
+  hello: ['hello', 'hh ah l ow'],
   approach: ['coming over', 'k ah m ih ng | ow v er'],
   giving: ['take this', 't ey k | dh ih s'],
   resupply: ['more ammo', 'm ao r | ae m ow'],
@@ -270,6 +271,16 @@ function lineBuffer(a, line) {
   }
   return buffer;
 }
+export function greetFromWrist(sfx) {
+  if (!sfx.ready || !sfx.audible()) return;
+  const a = sfx.audio, src = a.createBufferSource(), gain = a.createGain();
+  src.buffer = lineBuffer(a, 'hello');
+  gain.gain.value = .18;
+  src.connect(gain).connect(sfx.output);
+  src.onended = () => { src.disconnect(); gain.disconnect(); };
+  src.start();
+}
+
 // (The rest are drawn one at a time between frames once a drone is first heard, so none is drawn in the frame it is said.)
 let warming = false;
 function warm(a) {
