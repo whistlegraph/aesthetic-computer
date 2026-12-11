@@ -6256,7 +6256,8 @@ function paint($) {
   if (showMargins) {
     const t = nowCurtain / 1000;
     const cx = Math.floor(screen.width / 2);
-    const bottom = screen.height - safeBottom - 2;
+    // Lower the media tab into the bottom margin, leaving room for the home gesture.
+    const bottom = screen.height - safeBottom + Math.floor(safeBottom / 3) - 2;
     // The arrow keeps its touch target while the letters rise and settle.
     mimeBox = { x: cx - 22, y: bottom - 27, w: 45, h: 29 };
     const pen = $.pen;

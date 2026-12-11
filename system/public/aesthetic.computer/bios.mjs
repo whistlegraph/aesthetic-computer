@@ -2395,11 +2395,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
     const viewport = safeFrame?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
     const fullPaper = safeFrame && currentPiece?.endsWith("/disks/prompt") && !gap && !fixedWidth;
-    const paperHeight = fullPaper ? innerHeight - viewport.top : viewport.height;
-    const fit = projectPixelFrame(viewport.width, paperHeight, window.devicePixelRatio,
+    const paper = fullPaper ? { left: viewport.left, top: 0, width: viewport.width, height: innerHeight } : viewport;
+    const fit = projectPixelFrame(paper.width, paper.height, window.devicePixelRatio,
       density, gap, fixedWidth, fixedHeight, TikTok ? gap * 3 : 0);
     // Cover the last partial pixel at the glass while controls stay inside the safe rectangle.
-    if (fullPaper && fit.projectedHeight < paperHeight) {
+    if (fullPaper && fit.projectedHeight < paper.height) {
       fit.height++;
       fit.projectedHeight = fit.height * fit.subdivisions;
     }
@@ -2661,7 +2661,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     uiContextScaled = false;
     currentUiScale = 0;
 
-    place(gap, projectedWidth, projectedHeight, viewport);
+    place(gap, projectedWidth, projectedHeight, paper);
 
     if (debug) {
       debugCanvas.width = projectedWidth;
@@ -2682,7 +2682,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const margin = parseFloat(viewportStyle.getPropertyValue(property)) || 0;
       return margin > 0 ? Math.max(0, Math.ceil((edge - viewport + margin) / pixel)) : 0;
     };
-    const safeTop = safeGridInset("--ac-safe-top", -top, 0);
+    const safeTop = fullPaper
+      ? Math.max(0, Math.ceil((viewport.top - top) / pixel))
+      : safeGridInset("--ac-safe-top", -top, 0);
     const safeRight = safeGridInset("--ac-safe-right", left + projectedWidth, innerWidth);
     const safeBottom = fullPaper
       ? Math.max(0, Math.ceil((top + projectedHeight - viewport.bottom) / pixel))
