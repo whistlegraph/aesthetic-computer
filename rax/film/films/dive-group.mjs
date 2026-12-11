@@ -41,14 +41,14 @@ export default {
   fps: 60,
   captions: 'words',
   look: 'tape',
-  titleMark: { word: 'RAX', suffix: '' },
+  titleMark: { word: 'RAX', suffix: '.ac' },
   hour: 16.8,
   tagScale: 3,
   room: DIVE_ROOM,
   handles: ['jeffrey', 'prutti'],
   voices: { jeffrey: 'jeffrey', prutti: 'prutti' },
   lines: [
-    ['prutti', 'Hey, Jeffrey!'], ['prutti', 'Hahaha!'], ['jeffrey', 'Ha ha ha!'],
+    ['prutti', 'Hey, Jeffrey!'], ['jeffrey', 'Hey!'], ['prutti', 'Hahaha!'], ['jeffrey', 'Ha ha ha!'],
     ['prutti', "bro. that's like forty meters."],
     ['prutti', "you're not gonna do it."],
     ['jeffrey', "i'm gonna do it."],
@@ -59,7 +59,7 @@ export default {
   colors: {
     prutti: [[255, 214, 92], [250, 196, 70], [244, 178, 52], [236, 160, 40], [228, 142, 34], [214, 122, 30], [196, 104, 28]].map(([r, g, b]) => ({ r, g, b })),
   },
-  async direct({ cast, camera, wristRadio, mark, line, cue, ramp, wait, roll, fade, tags, weather }) {
+  async direct({ cast, camera, wristOpen, wristTap, mark, line, cue, ramp, wait, roll, fade, tags, weather }) {
     weather({ rain: 0, snow: 0, cloud: 0.15, wind: 3 });
     await camera.cut(DIVE_ROOM);
     const jeffrey = await cast('jeffrey', { room: DIVE_ROOM, at: JEFFREY, facing: 0 });
@@ -73,26 +73,33 @@ export default {
       await wait(0.9);
     }
 
-    const wristShot = { ...EYE, aperture: 5.6, focusDistance: 0.10 };
+    const wristShot = { ...EYE, aperture: 5.6, focusDistance: .32 };
     await lookAt(prutti, [64, 2.5, 0], 0.35);
-    wristRadio(prutti, 0);
+    wristOpen(prutti);
     camera.shot(wristShot);
     camera.open(0);
     await wait(1.1);
     await roll();
-    await wait(.65);
-    for (const volume of [.2, .5, .8]) {
-      wristRadio(prutti, volume);
-      await wait(.58);
-    }
-    wristRadio(prutti, null);
+    await wait(1.15);
+    await wristTap(prutti, 'radio', .6);
+    await wait(.45);
+    await wristTap(prutti, 'tune:kpbj', .65);
+    await wait(.45);
+    await wristTap(prutti, 'volume-up');
+    // Drift toward Jeffrey while the wrist is still up, then quicken after it drops.
+    prutti.control.fwd = -.13;
+    await wristTap(prutti, 'volume-up', .23);
+    await wristTap(prutti, 'volume-up', .23);
+    prutti.control.fwd = 0;
+    await wait(.48);
+    wristOpen(prutti, false);
     camera.shot({ ...wristShot, focusDistanceTo: 60, seconds: .65 });
     await wait(1.0);
     camera.shot(EYE);
     await lookAt(prutti, [jeffrey.me.x, jeffrey.me.y, jeffrey.me.z], .62);
     await Promise.all([
       prutti.walkTo(EDGE[0], EDGE[1] - .42, { pace: .8, turnFirst: .04, within: .12 }),
-      line(prutti, 'Hey, Jeffrey!', 'Hey, @jeffrey!'),
+      line(prutti, 'Hey, Jeffrey!', 'Hey, @jeffrey!').then(() => line(jeffrey, 'Hey!')),
     ]);
     camera.shot({ ...EYE, focusDistance: 4, focusDistanceTo: 40, seconds: .7 });
     await prutti.walkTo(EDGE[0], CLIFF.lip - .12, { pace: .68, within: .06, turnFirst: .18 });
@@ -103,8 +110,8 @@ export default {
     prutti.control.fwd = -0.22;
     for (let i = 0; i < 100 && prutti.me.z > EDGE[1] + 0.06; i++) await wait(1 / 60);
     prutti.control.fwd = 0;
-    const followJeffrey = watch(prutti, jeffrey);
-    const followPrutti = watch(jeffrey, prutti);
+    let followJeffrey = watch(prutti, jeffrey);
+    let followPrutti = watch(jeffrey, prutti);
     try {
       camera.shot(EYE);
       await wait(0.9);
@@ -114,28 +121,40 @@ export default {
       await line(jeffrey, "i'm gonna do it.");
       await wait(0.20);
       camera.shot({ ...EYE, aperture: 1.8, apertureTo: 4, focalLength: 84, focalLengthTo: 18, seconds: 0.45 });
-      await line(prutti, 'three. two. one!');
-
-      // Opposite strafe inputs carry both north while they face each other.
-      jeffrey.control.right = 1;
-      prutti.control.right = -1;
-      await wait(0.075);
-      tags(false);
+      const divers = [jeffrey, prutti];
+      followJeffrey(); followPrutti();
+      camera.shot({ kind: 'still', at: [4.1,2.45,-.85], look: [0,.9,-6.0], focalLength: 22, aperture: 5.6, within: false });
+      await Promise.all(divers.map(d => d.walkTo(d.me.x, -7.55, { pace: .72, within: .12 })));
+      await Promise.all(divers.map(d => lookAt(d, [d.me.x, d.me.y-.38, CLIFF.lip+1], .62)));
+      await ramp(.46,.16);
+      const count = line(prutti, 'three. two. one!');
+      await wait(1.9);
+      for (const d of divers) d.control.fwd = 1;
+      async function until(test, label, timeout = 3000) {
+        const start = Date.now();
+        while (!test()) { if (Date.now()-start > timeout) throw Error(label + ' ' + JSON.stringify(divers.map(d => [d.body().z,d.body().vz,d.body().footTrick,d.body().footFrames]))); await wait(.009); }
+      }
+      await until(() => divers.every(d => d.body().vz >= 8.7 && d.body().z > -6.7), 'run-up');
+      for (const d of divers) d.tuck(true);
+      await until(() => divers.every(d => d.body().footTrick === 'slide'), 'slide');
+      for (const d of divers) cue('slide',d);
+      await until(() => Math.max(...divers.map(d => d.body().z)) >= CLIFF.lip-.78, 'slide to lip');
+      for (const d of divers) d.jump();
       camera.shot(JEFFREY_EYE);
-      jeffrey.jump();
-      prutti.jump();
-      const shout = line(prutti, 'LETS GOOOOO!');
-      await ramp(0.50, 0.3);
-      jeffrey.control.right = 0;
-      prutti.control.right = 0;
-      await wait(0.46);
+      const shout = count.then(() => line(prutti, 'LETS GOOOOO!'));
+      await ramp(.30,.16);
+      await wait(.27);
       camera.shot(EYE);
-      await wait(0.48);
-      camera.shot(DRONE);
+      await until(() => divers.every(d => /flip/.test(d.body().footTrick) && d.body().footFrames >= 9), 'tuck');
+      camera.shot({ kind: 'still', at: [5,2.5,.8], look: [0,2,-3.5], aperture: 4, focalLength: 27, within: false });
+      for (const d of divers) { d.control.fwd=0; d.tuck(false); }
+      await until(() => divers.every(d => d.body().flipOpen), 'layout');
+      followJeffrey = watch(prutti, jeffrey); followPrutti = watch(jeffrey, prutti);
+      await until(() => divers.every(d => d.body().footFrames >= d.body().flipTicks), 'finish layout');
+      await wait(.16);
       await shout;
 
       // Let the shouted line finish before the two fall screams open their mouths.
-      const divers = [jeffrey, prutti];
       for (const diver of divers) cue('scream', diver);
       await ramp(0.05, 0.25);
       camera.shot(head('prutti'));
@@ -144,7 +163,8 @@ export default {
       await wait(1);
 
       camera.shot(DRONE);
-      await ramp(1, 0.3);
+      for (const diver of divers) diver.control.rag = true;
+      await ramp(.72,.3);
       const wet = new Set();
       for (let i = 0; i < 480 && wet.size < divers.length; i++) {
         for (const diver of divers) {
@@ -157,10 +177,13 @@ export default {
         }
         await wait(1 / 60);
       }
-      if (wet.size !== divers.length) throw Error('Both divers must reach the water');
+      if (wet.size !== divers.length) throw Error('Both divers must reach the water ' + JSON.stringify(divers.map(d => [d.body().x,d.body().y,d.body().z,d.body().vy,d.body().onGround,d.body().swimming,d.body().alive])));
       // Stay with both bodies as their momentum takes them below the waterline.
       camera.shot({ ...DRONE, up: -0.3, lookY: -0.95, side: -3.6 });
-      await wait(3.25);
+      await wait(.65);
+      for (const diver of divers) diver.control.rag = false;
+      await ramp(1,.2);
+      await wait(2.60);
       for (const diver of divers) {
         cue('breath', diver);
         diver.tuck(false);
@@ -168,12 +191,13 @@ export default {
       for (let i = 0; i < 240 && divers.some(d => d.me.y < DIVE_WATER.level + .20); i++) await wait(1 / 60);
       camera.shot(EYE);
       await wait(.5);
-      wristRadio(prutti, .8);
-      camera.shot({ ...wristShot, focusDistance: 2, focusDistanceTo: .10, seconds: .48 });
+      wristOpen(prutti);
+      camera.shot({ ...wristShot, focusDistance: 2, focusDistanceTo: .32, seconds: .48 });
       await wait(1.05);
-      wristRadio(prutti, 0);
+      await wristTap(prutti, 'radio');
+      await wristTap(prutti, 'tune:kpbj');
       await wait(.8);
-      wristRadio(prutti, null);
+      wristOpen(prutti, false);
       camera.shot(EYE);
       await wait(.42);
       camera.shot({ ...DRONE, side: -3.0, lookY: -.08, up: .42 });

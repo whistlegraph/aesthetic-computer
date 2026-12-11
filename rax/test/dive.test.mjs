@@ -66,3 +66,27 @@ test('a hard water entry carries speed underwater, and a held dive cannot cross 
   }
   assert.ok(enter(42) < enter(4) - 1);
 });
+
+test('a crouched slide stays on the cliff through takeoff, layout and a voluntary rag into the pool', () => {
+  const half = halfOf(DIVE_ROOM), fixed = roofBoxes(half, DIVE_ROOM);
+  let p = { ...spawn(0, 1, half), x: 1, z: -7.5 }, seq = 0;
+  const step = (fwd, buttons, rag = false) => {
+    p = move(p, { seq: ++seq, yaw: 0, pitch: 0, fwd, right: 0, buttons, rag }, [], seq / 60, fixed, false, null, half);
+  };
+  for (let i = 0; i < 12; i++) step(0, 0);
+  while (p.vz < 6.55 && seq < 30) step(1, 0);
+  while (p.z < -4.8 && seq < 80) {
+    const before = p.z;
+    step(1, 2);
+    assert.ok(p.onGround && p.z > before && p.footTrick === 'slide');
+  }
+  step(1, 3);
+  assert.ok(p.vy > 0);
+  while (!(p.footTrick === 'frontflip' && p.footFrames >= 9) && seq < 130) step(1, 2);
+  step(0, 0);
+  assert.ok(p.flipOpen);
+  while (!p.swimming && seq < 360) step(0, 0, true);
+  assert.ok(p.rag && p.swimming && p.alive);
+  for (let i = 0; i < 120; i++) step(0, 0);
+  assert.ok(!p.rag && Math.abs(p.y - DIVE_WATER.level - .48) < .1);
+});

@@ -93,7 +93,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wrist.mjs';
+import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
@@ -970,7 +970,7 @@ let useQueued = false,
   dropQueued = false,
   throwQueued = false, dropConsumed = false, keyXPressed = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
-let posturePressQueued = false;
+let posturePressQueued = false, wristRag = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
 let jumpQueued = false,
   audio,
@@ -1220,7 +1220,7 @@ function keepLook() {
 function raiseKeptWrist(kept) {
   if (!kept || wristXr || dock) return;
   wristOut = true; wristEntry = null;
-  wristTab = ['radio', 'scores', 'history', ...(debugClock ? ['time'] : [])].includes(kept.tab) ? kept.tab : 'radio';
+  wristTab = ['clock', 'xyz', 'radio', 'scores', 'history', ...(debugClock ? ['time'] : [])].includes(kept.tab) ? kept.tab : 'xyz';
   wristPage = Number.isInteger(kept.page) && kept.page >= 0 ? kept.page : 0;
   if (wristTab === 'scores') askScores();
   wristCursor = { x: clamp(Number(kept.x) || 0, -1, 1), y: clamp(Number(kept.y) || 0, -1, 1) }; wristCursorFor = true;
@@ -2488,7 +2488,7 @@ if (query.has('debug'))
     forward: view.aimForward(),
     floorAim,
     corrections: { ...corrections },
-    wristBounds: view.wristBounds(), wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
+    wristBounds: view.wristBounds(), wristButtons: deckOut() ? wristMenuPiece.buttons : [], wristVideo: replay?.held && !replay.whole ? reel.state : null, alive: player?.alive,
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
@@ -2893,7 +2893,7 @@ function dropPicture(keepMotion = false) {
   camera.stop(Error('Left the recording room'));
   studioMonitor.setTape('');
   monitorAsked = false;
-  replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'radio';
+  replayLog = []; pendingDeaths.clear(); replay = null; deathShow = null; lastTape = null; stains = []; waveScore = null; wristOut = false; wristEntry = null; wristTab = 'xyz';
   history = [];
   player = null;
   snapshot = null;
@@ -4429,7 +4429,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
   if (touch.scheme === 'tap' && !third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
-    touch.active = true; toggleWristPage('radio'); return;
+    touch.active = true; toggleWristPage('xyz'); return;
   }
   if (!typing() && !chalkMode && !radial.open && beginScreenFinger(e)) {
     touch.active = true;
@@ -4821,7 +4821,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (!e.repeat && !prompt.open && !radial.open) toggleWristPage('radio');
+    if (!e.repeat && !prompt.open && !radial.open) toggleWristPage('xyz');
     return;
   }
   const dollar = e.key === '$' && !prompt.open;
@@ -5436,7 +5436,7 @@ let lastTape = null, wristOut = false, wristEntry = null;
 let wristCursor = { x: 0, y: 0 }, wristCursorFor = false;
 // 📋 The wrist's menu: what its buttons are now. Up with a tape kept (a death's, after standing again), its replay and the last whole game; with none, the game; while one plays, a way back to the menu.
 // 📑 They are tabs (2026-11-29, @jeffrey: "the scores etc can all be tabs after respawn, which can start in that screen"): replay (the death's tape, played when pressed again), scores (the room's kills and deaths, on the face) and game (the room's last whole game). Standing again after a death, the wrist comes up by itself on replay.
-let wristTab = 'radio', wristPage = 0;
+let wristTab = 'xyz', wristPage = 0;
 // 📋 Everyone who has been in rax, as the server keeps them (scores.mjs): asked for when the scores tab opens, and again every few seconds while it is open.
 let scoreRoster = null, scoresAskedAt = -Infinity;
 const askScores = (now = performance.now()) => { if (now - scoresAskedAt >= 5000) { scoresAskedAt = now; send({ type: 'scores' }); } };
@@ -5544,8 +5544,7 @@ function wristButtons() {
     ...(!replay.whole && replay.cuts?.length ? [{ id: 'download', label: replay.saving ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
-  // (2026-12-03, @jeffrey: "get rid of front, orbit, scores, and builds tabs in the wrist panel": the wrist opens on the radio; $ / start / right on the pad still open the builds.)
-  return [{ id: 'radio', label: 'radio' }, ...(room === STAGE ? [{ id: 'episode', label: 'VHS' }, { id:'camera-os', label:'Camera OS' }] : []), ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
+  return wristApps;
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0, wornMenuAt = -Infinity;
@@ -5570,14 +5569,12 @@ function wristMenuNow() {
     if (wristPage > 0) rows.push({ id: 'prev', label: 'previous', x0: -0.92, x1: -0.05, y1: -0.09, y0: -0.43 });
     if (wristPage < last) rows.push({ id: 'next', label: 'next', x0: 0.05, x1: 0.92, y1: -0.09, y0: -0.43 });
   }
-  if (tab === 'radio') {
-    rows.push({ id: 'volume-down', label: 'vol -', x0: .03, x1: .46, y0: -.42, y1: -.17 },
-      { id: 'volume-up', label: 'vol +', x0: .49, x1: .92, y0: -.42, y1: -.17 });
-    for (const [i, station] of wristStations.entries()) {
-      const x0 = i % 2 ? .03 : -.92, y1 = i < 2 ? .10 : -.17;
-      rows.push({ id: 'tune:' + station.id, label: station.label, selected: station === radioChannel,
-        x0, x1: x0 + .89, y1, y0: y1 - .25 });
-    }
+  if (tab === 'radio') rows.push(...wristRadioRows(wristStations, radioChannel));
+  if (tab === 'clock') {
+    const tools = [...(room === STAGE ? [{ id: 'episode', label: 'VHS' }, { id: 'camera-os', label: 'Camera OS' }] : []),
+      ...(lastTape?.log?.length ? [{ id: 'replay', label: 'replay' }] : []), { id: 'scores', label: 'scores' }, { id: 'rag', label: wristRag ? 'Stand' : 'Rag' }, ...(debugClock ? [{ id: 'time', label: 'time' }] : [])];
+    const width = 1.84 / tools.length;
+    tools.forEach((tool, i) => rows.push({ ...tool, x0: -.92 + i * width, x1: -.94 + (i + 1) * width, y0: -.42, y1: -.04 }));
   }
   if (tab === 'time' && debugClock) {
     for (const [i, rate] of DEBUG_RATES.entries()) {
@@ -5592,7 +5589,7 @@ function wristMenuNow() {
   const station = selected?.id === 'ac' ? 'rax-radio' : selected?.id;
   const status = fromTower ? 'tower ' + selected.label : preview ? preview.channel.label : !radioChannel ? 'off' : !wristVolume ? radioChannel.label
     : sfx.radioRetry?.get('wrist' + radioChannel.id) > performance.now() ? 'retrying' : 'tuning';
-  wristMenuPiece.set({ items: wristButtons(), rows, tab,
+  wristMenuPiece.set({ items: wristButtons(), rows, tab, xyz: wristXYZ(player),
     radioStatus: tab === 'radio' ? status + (fromTower ? '' : ' ' + wristVolume + '%') : '',
     radioWave: sfx.radioWave(preview, performance.now(), deckOut() && !ff1Player ? 20 : 10),
     radioNow: selected ? (nowPlaying?.station === station ? nowPlaying : { loading: !!nowRequest }) : null,
@@ -5612,7 +5609,10 @@ function pressWrist() {
 // What a button of it does, by its id (the piece says which was pressed).
 function wristAction(id) {
   const hit = { id };
-  sfx.ringBack?.();
+  if (id === 'volume-up' || id === 'volume-down') sfx.ringMove(Math.round(wristVolume/10) + (id === 'volume-up' ? 1 : -1));
+  else if (id.startsWith('tune:')) sfx.ringPick(wristStations.findIndex(s => id === 'tune:' + s.id));
+  else sfx.ringBack?.();
+  if (id === 'rag') { wristRag = !wristRag; stowDeck(); return true; }
   if (id === 'camera-os') { stowDeck(); return episodeCommand('/episode monitor'); }
   if (id === 'episode') {
     stowDeck();
@@ -5634,7 +5634,7 @@ function wristAction(id) {
     try { localStorage.setItem('rax:wrist-radio', radioChannel?.id || ''); } catch {}
   }
   else if (id === 'scores') { wristPage = wristTab === 'scores' ? wristPage + 1 : 0; wristTab = 'scores'; askScores(); } // 📋 (pressed again: the next page of them, wrist.mjs)
-  else if (id === 'radio' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
+  else if (id === 'xyz' || id === 'clock' || id === 'radio' || id === 'front' || id === 'orbit' || (debugClock && id === 'time')) wristTab = id;
   else if (debugClock && id.startsWith('rate:')) send({ type: 'debug-rate', rate: Number(id.slice(5)) });
   else if (id === 'history') { wristPage = 0; wristTab = 'history'; historyPending = !handleHistory.length; send({ type: 'handle-history' }); }
   else if (id === 'prev') wristPage = Math.max(0, wristPage - 1);
@@ -5660,7 +5660,7 @@ function finishWristHold(now) {
 }
 function toggleWristPage(tab) {
   if (!standingBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
-  if (deckOut() && (tab === 'radio' || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
+  if (deckOut() && (tab === 'xyz' || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
   if (replay?.held) replay = null;
   wristEntry = null;
   wristOut = true;
@@ -5670,7 +5670,7 @@ function watchTape(source) {
   if (deckOut()) { stowDeck(); return true; }
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
-  wristTab = 'radio';
+  wristTab = 'xyz';
   // ⌚ The wrist comes up on a hold, from the keys and from a pad alike, with the same bar filling as it is held (HOLD_MS.wrist); let go early and it goes back down (2026-12-06, @jeffrey: "why does wrist come up on toggle on controller as opposed to hold"; earlier the same day R had been made a tap to match LB, the wrong way round).
   wristEntry = { at: performance.now(), pad: source === 'pad' }; sfx.sleeve();
   return true;
@@ -7383,6 +7383,8 @@ function step(now, xr) {
     pendingScheme = null;
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
+    if (!player?.alive || player.bike || flat()) wristRag = false;
+    if (!typing() && (keys.has('KeyJ') || wristRag)) c.rag = true;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)
     const onAir = radioChannel?.id === 'ac' && !player?.phones ? wristVolume : 0;

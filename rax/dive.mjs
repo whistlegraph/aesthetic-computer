@@ -191,7 +191,7 @@ function boulder(quad, texture, [cx, cy, cz], [w, h, d], seed) {
     quad(...f.map((i) => c[i]), shade(tone, k), { texture, uv });
 }
 
-export function paintDive({ box: draw, quad }) {
+export function paintDive({ box: draw, quad }, surface = true) {
   const texture = keyOf('fn:cliff:256');
   const stand = (b, color, dark, top = color) => draw((b.xMin + b.xMax) / 2, (b.yMin + b.yMax) / 2, (b.zMin + b.zMax) / 2, b.xMax - b.xMin, b.yMax - b.yMin, b.zMax - b.zMin, color, dark, top);
   const { half: h, lip, far, water: W } = CLIFF, deep = W.bottom;
@@ -228,11 +228,11 @@ export function paintDive({ box: draw, quad }) {
   boulder(quad, texture, [6.4, 0.14, -5.6], [0.6, 0.28, 0.5], 1);
   // The water: deep and green, a metre at a time in two shades so close they read as one, with glints.
   const y = W.level, step = 2;
-  for (let x = -h; x < h; x += step) for (let z = lip; z < far; z += step) {
+  if (surface) for (let x = -h; x < h; x += step) for (let z = lip; z < far; z += step) {
     const tint = hash2(x, z, 12) < 0.5 ? WATER : 0x1f504d;
     quad([x, y, z], [x, y, z + step], [x + step, y, z + step], [x + step, y, z], tint);
   }
-  for (let i = 0; i < 30; i++) {
+  if (surface) for (let i = 0; i < 30; i++) {
     const x = -h + 1 + ((i * 5.3) % (2 * h - 2)), z = lip + 1 + ((i * 3.7) % (far - lip - 2));
     quad([x, y + 0.02, z], [x + 0.25, y + 0.02, z + 0.08], [x + 1, y + 0.02, z + 0.04], [x + 0.7, y + 0.02, z], GLINT);
   }

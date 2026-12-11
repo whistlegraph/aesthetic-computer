@@ -96,7 +96,7 @@ export class Actor {
     if (!this.me || this.ws?.readyState !== WebSocket.OPEN) return;
     const c = this.control;
     for (let i = 0; i < count; i++) {
-      this.sent.push({ seq: ++this.seq, fwd: c.fwd, right: c.right, yaw: c.yaw, pitch: c.pitch, buttons: (c.jump || c.up ? 1 : 0) | (c.crouch ? 2 : 0), duck: c.down, bike: c.bike, use: !!c.use, fire: !!c.rocket });
+      this.sent.push({ seq: ++this.seq, fwd: c.fwd, right: c.right, yaw: c.yaw, pitch: c.pitch, buttons: (c.jump || c.up ? 1 : 0) | (c.crouch ? 2 : 0), rag: !!c.rag, duck: c.down, bike: c.bike, use: !!c.use, fire: !!c.rocket });
       c.jump = false; c.bike = false; c.use = false; c.rocket = false;
     }
     this.sent = this.sent.slice(-12);

@@ -95,6 +95,20 @@ export function carried(pose, from, me) {
   return { ...pose, x, y, z, on: at(pose.on[0], pose.on[1], pose.on[2]), n, yaw: Math.atan2(-n[0], -n[2]), pitch: Math.atan2(n[1], Math.hypot(n[0], n[2])) };
 }
 // 📋 The wrist's menu (2026-11-29, @jeffrey: "the replay cam when dying … needs to be on wrist too … after respawn"): a row of buttons along the foot of the face, pressed with its pointer. Each is placed by its share of the face (x and y from -1 to 1, y up), so the page that hit-tests the pointer and the view that draws them agree. `items`: [{ id, label }].
+export const wristApps = [{ id: 'clock', label: 'Clock' }, { id: 'xyz', label: 'XYZ' }, { id: 'radio', label: 'Radio' }];
+export function wristRadioRows(stations, selected) {
+  const rows = [{ id: 'volume-down', label: 'vol -', x0: .03, x1: .46, y0: -.42, y1: -.17 },
+    { id: 'volume-up', label: 'vol +', x0: .49, x1: .92, y0: -.42, y1: -.17 }];
+  for (const [i, station] of stations.entries()) {
+    const x0 = i % 2 ? .03 : -.92, y1 = i < 2 ? .10 : -.17;
+    rows.push({ id: 'tune:' + station.id, label: station.label, selected: station === selected,
+      x0, x1: x0 + .89, y1, y0: y1 - .25 });
+  }
+  return rows;
+}
+export function wristXYZ(p) {
+  return ['x', 'y', 'z'].map(axis => Number.isFinite(p?.[axis]) ? (Math.round(p[axis] * 10) / 10).toFixed(1) : '--');
+}
 export function wristMenu(items) {
   const n = items.length, gap = n >= 5 ? 0.04 : 0.08, w = n ? (1.84 - gap * (n - 1)) / n : 0;
   return items.map((it, k) => ({ ...it, x0: -0.92 + k * (w + gap), x1: -0.92 + k * (w + gap) + w, y0: -0.92, y1: -0.5 }));
@@ -145,7 +159,7 @@ export function wristCrosshair(pressure, rect) {
 export function raisedWrist(eye, forward, right, up, sx, sy, magnification = 1, cursor = null, frame = null) {
   // Bring the glass inside the bend of the raised upper arm. Its projected
   // size is set below, independently of this distance.
-  const depth = 0.10;
+  const depth = frame?.depth ?? 0.10;
   // 🎯 In the middle of the view, as large as it fits (2026-11-30, @jeffrey: "center it on viewport so its more visible … rather than the top left"): up to nine tenths of the width and seven tenths of the height, so it is always whole on the screen.
   const base = Math.min((sx > sy ? 0.9 : 0.86) * 2 * depth / (sx * WRIST.w), 0.7 * 2 * depth / (sy * WRIST.h));
   const maxScale = frame ? Math.min(frame.w * depth / (sx * (WRIST.w + 0.014)), frame.h * depth / (sy * (WRIST.h + 0.014))) : Infinity;
@@ -213,7 +227,7 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now)+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? (data.radioNow.loading ? 'loading' : data.radioNow.title || '') + '/' + (data.radioNow.artist || '') : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${scoresSig}|${data.tab === 'scores' ? `${data.lifetimeDeaths ?? ''}/${data.scoresOf || ''}/${data.scorePage || 0}` : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: (now = performance.now()) => `${data.tab === 'radio' ? rozFrame(now)+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? (data.radioNow.loading ? 'loading' : data.radioNow.title || '') + '/' + (data.radioNow.artist || '') : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${data.tab === 'xyz' ? data.xyz?.join(',') : ''}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${scoresSig}|${data.tab === 'scores' ? `${data.lifetimeDeaths ?? ''}/${data.scoresOf || ''}/${data.scorePage || 0}` : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
@@ -222,9 +236,17 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
       wipe(...rgbOf(GROUND));
       if (data.tab === 'radio') paintRozWallpaper(screen);
       // 🕰️ The time, small, at the top right: a watch is still a watch with its menu up.
-      if (data.time && !(data.tab === 'scores' && Number.isFinite(data.lifetimeDeaths)) && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
+      if (data.time && data.tab !== 'clock' && data.tab !== 'xyz' && !(data.tab === 'scores' && Number.isFinite(data.lifetimeDeaths)) && data.tab !== 'history' && data.tab !== 'front' && data.tab !== 'orbit' && !data.playback) { const t = `${String(data.time.h).padStart(2, '0')}:${String(data.time.m).padStart(2, '0')}`; words(0x8b90a0, t, W - text.width(t, size) - 4, 3); }
       const title = (label, color = 0xffe066) => words(color, label, 4, 3);
-      if (data.tab === 'scores') {
+      if (data.tab === 'xyz') {
+        const values = data.xyz || wristXYZ(null), axes = ['X', 'Y', 'Z'];
+        const scale = Math.max(1, Math.min(Math.floor(H * .21 / text.height()), Math.floor(W * .84 / Math.max(...values.map(v => text.width('X ' + v))))));
+        axes.forEach((axis, i) => words([0xff858b, 0x83edab, 0x93bbff][i], axis + ' ' + values[i], Math.round(W * .08), Math.round(H * (.04 + i * .22)), scale));
+      } else if (data.tab === 'clock') {
+        const clock = [data.time?.h || 0, data.time?.m || 0].map(v => String(v).padStart(2, '0')).join(':');
+        const scale = Math.max(1, Math.min(Math.floor(H * .31 / text.height()), Math.floor(W * .82 / text.width(clock))));
+        words(PALE, clock, Math.round((W - text.width(clock, scale)) / 2), Math.round(.06 * H), scale);
+      } else if (data.tab === 'scores') {
         // 📑 Kills and deaths, most kills first, this body's own line in white. The list is everyone who has been in rax (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax"; it was the six best of the bodies seated in this room), so it is in pages: as many lines as the face holds, the page and how many there are beside the heading, and the tab pressed again turns to the next (client.mjs wristAction).
         const heading = data.scoresOf || 'room';
         let rowLimit = foot, lifetime = null, right = 0;

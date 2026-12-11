@@ -18,6 +18,7 @@ export function command(raw) {
     pitch: clamp(raw.pitch, -85, 85),
     ...(raw.freeWalk === true ? { freeWalk: true } : {}),
     buttons,
+    ...(raw.rag === true ? { rag: true } : {}),
     ...(raw.posturePress === true ? { posturePress:true } : {}),
     ...((buttons & 1) && typeof raw.jumpPressed === 'boolean' ? { jumpPressed: raw.jumpPressed } : {}),
     fire: raw.fire === true,

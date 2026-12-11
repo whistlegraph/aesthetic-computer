@@ -307,7 +307,7 @@ export function resolveObstacles(s, cfg) {
   if (!cfg?.obstacles?.length) return;
   const r = cfg.playerRadius ?? 0.4;
   const eyeY = s.y;
-  const feetY = s.y - cfg.eyeHeight;
+  const feetY = s.y - (cfg.eyeHeight + ((cfg.crouchEyeHeight ?? cfg.eyeHeight) - cfg.eyeHeight) * (s.crouchT || 0));
   for (const o of cfg.obstacles) {
     if (typeof o.yMax === "number" && feetY > o.yMax) continue;
     if (typeof o.yMin === "number" && eyeY  < o.yMin) continue;

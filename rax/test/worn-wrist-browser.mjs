@@ -32,7 +32,13 @@ try {
     }
     await page.keyboard.down('w');await page.waitForTimeout(240);await page.keyboard.up('w');await closed();
     await page.keyboard.press('Tab');
-    await page.waitForFunction(()=>raxDebug().wristOpen && raxDebug().wristBounds && raxDebug().wristTab==='radio');
+    await page.waitForFunction(()=>raxDebug().wristOpen && raxDebug().wristBounds && raxDebug().wristTab==='xyz');
+    const bounds = await page.evaluate(() => raxDebug().wristBounds);
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bounds.x + bounds.w*.81, y: bounds.y + bounds.h*.85 }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.detach();
+    await page.waitForFunction(() => raxDebug().wristTab === 'radio');
     const match=app.rooms.get(STAGE).match;
     match.setStageScheme('flying-heads');match.openingWaveAt=match.tick+3600;
     const seat=await page.evaluate(()=>raxDebug().seat),body=match.seats[seat].player;

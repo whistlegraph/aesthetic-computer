@@ -331,5 +331,12 @@
   "scream": false,
   "seconds": 1.44,
   "mouth": "00104430004430000444322211110"
+ },
+ "8114d1909faa": {
+  "voice": "jeffrey",
+  "text": "Hey!",
+  "scream": false,
+  "seconds": 0.64,
+  "mouth": "004444432210"
  }
 }

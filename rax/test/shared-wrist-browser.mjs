@@ -68,6 +68,9 @@ try {
   await own.waitForFunction(() => raxDebug().wristTab === 'history');
   await displays(own, 'history', false);
   await own.keyboard.press('Escape');
+  // The third-person camera is the watch itself. Dock it before observing the worn face.
+  await own.keyboard.press('v');
+  await own.waitForFunction(() => !raxDebug().third);
   const observer = await enter();
   await observer.evaluate(
     (p) => {
@@ -94,7 +97,7 @@ try {
     assert.equal(latest.tab,'history'); assert.equal(latest.image,record.wristFace.image);
   } finally {late.close();}
   await own.keyboard.press('Tab');
-  await displays(observer, 'radio', true);
+  await displays(observer, 'xyz', true);
   await own.keyboard.press('Escape');
   await own.bringToFront();
   await own.waitForTimeout(2200);

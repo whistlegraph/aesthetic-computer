@@ -627,6 +627,8 @@ function wheelLand(before, next, half) {
 }
 
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline) {
+  if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
+    cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
   const WALLS = wallsOf(half);
   if ((player.trampoline || player.trampolineBeat) && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
     player = {...player};
@@ -940,6 +942,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.pitch = 0;
     next.freeWalk = true;
   }
+  if (cmd.rag && !flat && !next.bike && !next.boat && !next.balloon) next.rag = true;
+  else delete next.rag;
   if (poolRoom) floatInPool(player, next, cmd, DT, water);
   else if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; }
   if (flat) {

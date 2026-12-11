@@ -386,17 +386,17 @@ import { countdownPixels } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
-import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiece as makeWristPiece, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
-import { DIVE_ROOM, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
+import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { HALL, PANES, inHall, eyeInHall, hallHides, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
-import { Gore } from './gore.mjs';
+import { Gore, pose as ragPose } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
 const inviteCode = joinCode('https://rax.ac/', ErrorCorrectLevel.L);
@@ -1203,7 +1203,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
   let laklokBelfry = null; // 🔔
-  let diveCliff = null; // 🤿
+  let diveBasin = null, diveCliff = null; // 🤿
   // 🪞 The hall of mirrors (mirrors.mjs): its inside, its outside by which panes are broken, a broken pane's black wall, the cells of the unfolded hall every thing in it is drawn again in while the eye is inside, and the glass falling.
   let hallHere = false, hallInside = null, hallOutside = null, hallOutsideKey = '', hallShards = [], hallShardsAt = 0, hallCopies = null, hallTwin = false;
   const hallBroken = new Map(), hallCellsFor = new Map(), hallHoles = new Map(), hallCuts = new WeakMap();
@@ -1779,6 +1779,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       shoe: model(({ tri, hull }) => { swathe(tri, SOFT.shoe, 0x23262f); hull(0, 0.045, 0.045, 0.13, 0.09, 0.27); }),
       fist: model(({ tri }) => swathe(tri, SOFT.fist, handInk)),
       hand: model(({ tri }) => swathe(tri, SOFT.hand, handInk)),
+      get pointingHand() {
+        const palm = p => sdOval(p, [0, 0, .043], [.037, .024, .052]);
+        const index = p => sdTube(p, [0, .007, .068], [0, 0, .138], .013, .007);
+        const thumb = p => sdTube(p, [.022, 0, .038], [.037, .001, .076], .016, .010);
+        const shape = swell(p => smin(smin(palm(p), index(p), .008), thumb(p), .006), [0, 0, .012], [0, 0, .13], 9, 3);
+        const mesh = model(({ tri }) => swathe(tri, shape, handInk));
+        Object.defineProperty(this, 'pointingHand', { value: mesh });
+        return mesh;
+      },
       'gib-torso': model(({ tri, box }) => { swathe(tri, SOFT.torso, torsoInk, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
       'gib-head': model(({ tri, box }) => { swathe(tri, SOFT.head, faceInk, [0, -1.59, 0]); box(0, -0.2, 0, 0.16, 0.02, 0.14, RED, DARK, RED); }), // (the neck)
       'gib-limb': model(({ tri, box }) => { swathe(tri, SOFT.limb, armInk, [0, 0.225, 0]); box(0, 0.21, 0, 0.1, 0.02, 0.1, RED, DARK, RED); }),
@@ -1995,6 +2004,43 @@ export async function createView(canvas, onSubmit, onRainHits) {
     })])),
   };
   const gore = new Gore();
+  const livingDolls = new Map();
+  function drawLivingDoll(p, i, fig, base, now, worldTime, firstPerson) {
+    let live = livingDolls.get(i);
+    if (!live || now-live.seen > 350) {
+      const sim = new Gore(), origin = p.onGround ? 0 : 6;
+      const doll = sim.ragdoll(ragPose({ x: 0, base: origin, z: 0, yaw: p.yaw }), { x: 0, y: 0, z: 0 }, i);
+      // Give the unsupported limbs their takeoff momentum around the hips.
+      for (const [j, joint] of Object.values(doll.points).entries()) {
+        joint.was.x -= .016*Math.sin(1.7*j+i);
+        joint.was.z -= .018*Math.cos(1.3*j-i);
+      }
+      live = { sim, doll, seen: now, clock: worldTime, owed: 0 };
+      livingDolls.set(i, live);
+    }
+    live.seen = now;
+    live.owed += Math.min(.1, Math.max(0, worldTime-live.clock));
+    live.clock = worldTime;
+    while (live.owed >= 1/120) {
+      live.owed -= 1/120;
+      // The server moves the swimmer. The living joints trail the same moving pelvis.
+      const ps = live.doll.points, lift = p.onGround ? 0 : 6.8 - ps.pelvis.at.y;
+      for (const pt of Object.values(ps)) { pt.at.y += lift; pt.was.y += lift; }
+      for (const [n, name] of ['handL','handR','footL','footR'].entries()) {
+        const at = ps[name].at, phase = worldTime*7 + i*1.8 + n*2.3;
+        at.x += .00065*Math.cos(phase); at.y += .0008*Math.sin(phase*1.3);
+      }
+      live.sim.stepDoll(live.doll, 1/120, [], 0);
+    }
+    const pelvis = live.doll.points.pelvis.at;
+    const dy = p.onGround ? base : base + .8 - pelvis.y;
+    for (const g of live.sim.draws()) {
+      if (firstPerson && (g.part === 'head' || g.part === 'torso')) continue;
+      const args = [p.x + g.x-pelvis.x, dy+g.y, p.z+g.z-pelvis.z, g.yaw, g.pitch, g.scale, g.roll];
+      if (fig[g.part]) draw(fig[g.part], ...args);
+      if (g.part === 'head') draw(eyeFor(p, i, now, null), ...args);
+    }
+  }
   // (A target's box is bigger than its straw man: blood would hang in the air beside it.)
   let goreFrom = null, goreList = [];
   const goreSolids = (list) => (list === goreFrom ? goreList : (goreFrom = list, goreList = list.filter((o) => !o.target)));
@@ -3452,20 +3498,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const skizzed = (pixels, cols, rows, now) => (skizz > 0 ? wristSkizz(pixels, cols, rows, skizz, now, !!reducedMotion?.matches) : pixels);
   const skizzSig = (now) => (skizz > 0 ? `:skizz${Math.floor(now / (reducedMotion?.matches ? 250 : 33))}` : '');
   let wristShown = null, wristMenuShown = null, wristMenuTab = null; // (🧩 wristMenuShown: the menu's piece, while this body's wrist is up: wrist.mjs wristPiece)
-  let filmRadioFace = null;
+  let filmFace = null;
   function wristFace(mine, out, far, zoom, now, frame) {
-    if (frame?.filmRadio) {
-      const { level } = frame.filmRadio;
-      if (filmRadioFace?.level !== level) {
-        const rows = [
-          { id: 'station', label: 'KPBJ', x0: -.94, x1: -.05, selected: level > 0 },
-          { id: 'volume', label: 'vol +', x0: .02, x1: .94, selected: level > .2 },
-        ].map(button => ({ ...button, y0: -.70, y1: -.06 }));
-        const radio = makeWristPiece().set({ tab: 'radio', radioStatus: level ? 'KPBJ ' + Math.round(level * 100) + '%' : 'radio off', rows });
-        const { cols, rows: height, pixels } = wristPiecePixels(radio, WRIST_MENU_COLS);
-        filmRadioFace = { level, model: gridModel(pixels, cols, height, WRIST.w, WRIST.h, -WRIST.h / 2, null) };
+    if (frame?.wearable) {
+      const piece = frame.wearable.piece, sig = piece.sig(now);
+      if (filmFace?.sig !== sig) {
+        const { pixels, cols, rows } = wristPiecePixels(piece, 192);
+        filmFace = { sig, model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) };
       }
-      return filmRadioFace.model;
+      return filmFace.model;
     }
     if (frame) { const shared=remoteWrist(frame,far,zoom); if (shared) return shared; }
     const blink = Math.floor(now / 500) % 2 === 0, tape = mine && wristShown?.kind === 'tape' ? wristShown : null;
@@ -4934,7 +4975,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const submerged = immersion(waterLevel, eye.y);
-    if (lensNow) lensNow.water = submerged;
+    if (lensNow) {
+      lensNow.water = submerged;
+      if (roomKey === DIVE_ROOM) Object.assign(lensNow, { poolEye: [eye.x, eye.y-waterLevel, eye.z, 1],
+        poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
+    }
     if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
     grade = grade.trim();
     if (canvas.style.filter !== grade) canvas.style.filter = grade;
@@ -5207,7 +5252,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF;
       const kind = `${half}:${bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
-      if (cliff) draw(diveCliff ||= model(paintDive));
+      if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else {
         if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
         draw(arenas.get(kind));
@@ -6350,6 +6395,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🎬 (A film looking out of this body's eyes, film/camera.mjs `eye`, sees it as a body sees itself: set back from the eye, no head, no name, its hands up in the picture.)
       const filmEye = !far && !!globalThis.raxFilmEye && members.find((m) => m.seat === i)?.handle?.toLowerCase() === globalThis.raxFilmEye;
       const whole = !filmEye && !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
+      if (!far && p.rag) {
+        drawLivingDoll(p, i, fighterFor(i, members.find(m => m.seat === i)?.colors), base, now, worldTime, !whole);
+        continue;
+      }
+      if (!far && !p.rag) livingDolls.delete(i);
       if (glassDrawing && !whole) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
       if (whole || filmEye || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
@@ -6450,6 +6500,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
         const hipDeg = (skating ? deckYaw * 180 / Math.PI + 82 : p.yaw) - rig.hip * 180 / Math.PI, hipRight = direction(hipDeg - 90), legYaw = hipDeg * Math.PI / 180;
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
+        let touchGlass = null;
         for (const side of [-1, 1]) {
           // (An arm swings by the stride's own count, against its own side's leg; going backwards it swings the other way round.)
           // Opposite hand and foot reach together, phased by metres climbed so tapes keep the motion.
@@ -6605,11 +6656,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const kept = flesh[side === 1 ? 'girdleR' : 'girdleL'];
             if (kept) { kept[0] = rise; kept[1] = fwd; }
           }
+          let fingertip = null, touchWrist = null;
+          if (side === 1 && touchGlass && filmEye && p.filmWrist) {
+            const { cursor, down } = p.filmWrist;
+            const [tl, tr, , bl] = wristCorners(touchGlass, down ? .0015 : .012);
+            fingertip = tl.map((v,k) => v + (tr[k]-v)*(cursor.x+1)/2 + (bl[k]-v)*(1-cursor.y)/2);
+            const back = projector.right.map((v,k) => .80*v - .49*projector.up[k] - .35*projector.forward[k]);
+            const span = .145 / Math.hypot(...back);
+            touchWrist = fingertip.map((v,k) => v + back[k]*span);
+            for (let k=0; k<3; k++) to[k] = touchWrist[k];
+          }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
+          if (touchWrist) for (let k=0; k<3; k++) wrist[k] = touchWrist[k];
           const lockK = filmEye ? up : side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
           const fw = projector.forward;
           const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor,
-            filmEye ? { x: -.03, y: -.15, w: 1.55, h: 1.3 } : wristFrame) : null;
+            filmEye ? { x: -.04, y: -.12, w: 1.82, h: 1.5, depth: .32 } : wristFrame) : null;
           if (raised) {
             // Roll the forearm through the turn, settling square to the eye.
             const twist = 0.48 * Math.sin(Math.PI * lockK);
@@ -6625,7 +6687,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          if (attached) {
+          if (fingertip) {
+            bone(f.pointingHand, wrist, fingertip);
+          } else if (attached) {
             const { x, y, z, yaw, pitch } = grip.pose;
             draw(closedHand(f, grip.socket), x, y, z, yaw, pitch);
           } else {
@@ -6641,6 +6705,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const normal = raised && fw.map((v, k) => -v * Math.cos(turn) + projector.right[k] * Math.sin(turn));
             const pose = raised ? mixPose(worn, poseAt(raised.center, normal), lockK) : worn;
             pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
+            if (filmEye && p.filmWrist && lockK > .92) touchGlass = pose;
+            if (!far && !xr && p.filmRadioPower > .03) {
+              const at = projector.project(pose.x, pose.y, pose.z, .08);
+              if (at && Math.abs(at.x)<1.6 && Math.abs(at.y)<1.6)
+                warbleSeen.push([at.x, at.y, -Math.min(.8, .34/Math.max(.2,at.depth)), .48*p.filmRadioPower]);
+            }
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             // 🛸 With the device out this body's forearm is bare, here and in a tape of it; the device itself is drawn on its way, and not once it is behind the lens.
             // (Another body's device: told out, it leaves this forearm for the place told and hovers there, following; no longer told, it comes back. Shot down, it is gone at once and the forearm is bare until it has rebuilt, the last of which is seen: the casing grows back. An arm brought up to be read has its screen all the same.)
@@ -6680,7 +6750,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               glassAlone = false;
-            } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, p.filmWrist ? { filmRadio: p.filmWrist, tab: 'radio' } : !mine && !far && !replaying && wristFrames?.get(i));
+            } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, p.filmWrist ? { wearable: p.filmWrist, tab: p.filmWrist.tab } : !mine && !far && !replaying && wristFrames?.get(i));
             glassHold = held;
             if (seen?.out > DEVICE.bare) {
               const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f), deviceOver({ x: eyeAt[0], y: eyeAt[1], z: eyeAt[2] }, [direction(p.yaw).x, direction(p.yaw).z]));
@@ -11040,6 +11110,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🌊 In first person the cups are either side of the eye: the air at the left and right of the view is pushed by each ear.
     if ((me?.phones || ears?.debug) && !third && orbit <= 0 && !xr) for (const [x, push] of [[-1.02, earsEased.left], [1.02, earsEased.right]]) if (push > .03) warbleSeen.unshift([x, -.1, 1.15, push]);
+    // Use the wrist speaker's displacement field for each voiced syllable.
+    if (!xr && !reducedMotion?.matches) for (const p of players) {
+      if (!p?.mouth || !p.episodeRole) continue;
+      const dir = direction(p.yaw, p.pitch), amp = Math.min(1, p.mouth / 4);
+      const at = projector.project(p.x + .17*dir.x, p.y-.10, p.z + .17*dir.z, .08);
+      if (at && Math.abs(at.x)<1.55 && Math.abs(at.y)<1.55)
+        warbleSeen.push([at.x, at.y, Math.min(.9,.68/Math.max(.35,at.depth)), amp*Math.min(1,3/at.depth)]);
+    }
     // 🌊 The radio blaring from the watch warbles the air about the wrist, as headphones do about the head.
     if (blareEased.level > .03 && !xr) {
       const w = wristDrawn || wristSeen, at = w && Number.isFinite(w.x) ? projector.project(w.x, w.y, w.z, 0.05) : null;

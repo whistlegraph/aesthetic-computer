@@ -22,6 +22,8 @@ try {
   // A ledger update must not grow the readings next to the heartbeat.
   const profileStats = () => page.evaluate(() =>
     document.querySelector('#game').raxStats.hudRegions.find(r => r.id === 'profile-stats')?.w ?? 0);
+  const entered = await page.evaluate(() => raxDebug().tick);
+  await page.waitForFunction(t => raxDebug().tick > t + 42, entered);
   const widthBefore = await profileStats();
   const room = [...app.rooms.values()].find(room => room.clients.size);
   const [socket] = room.clients.keys();
@@ -36,10 +38,14 @@ try {
     await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + u * r.w, y: r.y + v * r.h }] });
     await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
-  await tap(.61, .85);
+  await tap(.18, .85);
+  await page.waitForFunction(() => raxDebug().wristTab === 'clock');
+  const scores = await page.waitForFunction(() => raxDebug().wristButtons.find(b => b.id === 'scores'));
+  const b = await scores.jsonValue();
+  await tap((2+b.x0+b.x1)/4, (2-b.y0-b.y1)/4);
   await page.waitForFunction(() => raxDebug().wristTab === 'scores');
   await finger.detach();
-  console.log('Ledger update leaves the heartbeat HUD unchanged and Scores opens directly on the wrist.');
+  console.log('Ledger update leaves the heartbeat HUD unchanged and Scores opens from the wrist clock.');
 } finally {
   await browser?.close(); await app.close();
   await rm(stateDir, { recursive: true, force: true });

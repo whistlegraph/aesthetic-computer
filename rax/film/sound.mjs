@@ -296,6 +296,28 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     const at = blocking.who(c.who, c.t);
     if (at) place(out, splash(), c.t, () => [at[0], at[1] - 1.2, at[2]], SPLASH, camera);
   }
+  for (const c of sheet.cues.filter(c => c.kind === 'slide')) {
+    const at = blocking.who(c.who,c.t), jump = sheet.cues.find(e => e.who === c.who && e.kind === 'jump' && e.t >= c.t);
+    const length = Math.max(.10, (jump?.t ?? c.t+.30)-c.t), grain = noise(at?.[0] > 0 ? 29 : 61);
+    const grit = new Float32Array(Math.ceil(length*SR));
+    let low = 0;
+    for (let i=0; i<grit.length; i++) {
+      const t=i/SR, progress=t/length;
+      low += (1-Math.exp(-2*Math.PI*(930-760*progress)/SR))*(grain()-low);
+      grit[i] = low * Math.min(1,t/.018,(length-t)/.035) * (.8+.2*Math.cos(t*39));
+    }
+    place(out, toRms(grit,.13), c.t, t => { const p=blocking.who(c.who,t); return p && [p[0],p[1]-.9,p[2]]; }, SCUFF, camera);
+  }
+  for (const c of sheet.cues.filter(c => c.kind === 'tap')) {
+    const level = sheet.cues.find(e => e.kind === 'radio-level' && e.who === c.who && Math.abs(e.t-c.t)<.018)?.level || 0;
+    const hz = c.button === 'volume-up' ? 440 * 2**level : c.button === 'radio' ? 523.25 : level ? 784 : 392;
+    const click = new Float32Array(Math.round(.14 * SR));
+    for (let i = 0; i < click.length; i++) {
+      const t = i/SR, phase = 2*Math.PI*hz*t;
+      click[i] = .19 * Math.min(1,t/.004) * Math.exp(-32*t) * (Math.sin(phase) + .22*Math.sin(2*phase));
+    }
+    place(out, click, c.t, t => wrist(blocking.who(c.who,t)), RADIO, camera);
+  }
   air(out, camera, seconds);
   // Two low-pass stages darken the room as the lens sinks. Crossfade the surface
   // itself, so a head bob or a cut across the waterline never clicks.

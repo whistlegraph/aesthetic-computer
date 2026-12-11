@@ -184,6 +184,7 @@ export function director(film, set) {
         if (facing !== null) body.yaw = actor.control.yaw = facing;
         await sleep(120);
       }
+      actor.body = () => set.app.rooms.get(room).match.seats[actor.seat].player;
       return actor;
     },
     // 🛗 An actor rides and the camera rides with them: the page travels the
@@ -230,9 +231,25 @@ export function director(film, set) {
     },
     // 💥 A sound the world makes, here and now, at an actor (sound.mjs knows 'splash', and 'scream': rax's
     // own fall scream from their mouth, held until their next splash). A scream opens their mouth wide.
-    wristRadio(actor, level) {
-      set.tell({ op: 'wrist', who: actor.handle, state: level == null ? null : { level } });
-      if (level != null) sound.cues.push({ t: since(), kind: 'radio-level', who: actor.handle, level });
+    wristOpen(actor, open = true) {
+      set.tell({ op: 'wrist', who: actor.handle, action: open ? 'open' : 'close', metadata: sound.radioNow?.() });
+      if (open && !sound.cues.some(c => c.who === actor.handle && c.kind === 'radio-level'))
+        sound.cues.push({ t: since(), kind: 'radio-level', who: actor.handle, level: 0 });
+    },
+    async wristTap(actor, button, seconds = .48) {
+      const who = actor.handle;
+      const send = (action, extra) => set.tell({ op: 'wrist', who, action, ...extra });
+      send('aim', { button, ms: seconds * 1000 });
+      await sleep((seconds + .12) * 1000);
+      send('touch');
+      await sleep(180);
+      const pressed = set.heard(d => d.op === 'wrist-pressed' && d.who === who, 2500, button);
+      send('lift');
+      const hit = await pressed;
+      if (hit.button !== button) throw Error('Wrist hit ' + hit.button + ' while tapping ' + button);
+      sound.cues.push({ t: since(), kind: 'tap', who, button });
+      sound.cues.push({ t: since(), kind: 'radio-level', who, level: hit.level });
+      await sleep(150);
     },
     cue(kind, actor = null) {
       sound.cues.push({ t: since(), kind, who: actor?.handle ?? null });
@@ -264,16 +281,35 @@ export function director(film, set) {
 // 📻 A station, live, into a file from now until stop(): what a carrier's wrist plays through the take
 // (sound.mjs). The file runs up to `stoppedAt`, so the roll is found counting back from its end (its
 // first bytes land late and in a burst, while it is filling up).
-function listen(url, file) {
+function listen(url, file, onWave) {
   const ffmpeg = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg';
-  const child = spawn(ffmpeg, ['-y', '-loglevel', 'error', '-i', url, '-c', 'copy', '-f', 'mp3', file], { stdio: ['pipe', 'ignore', 'pipe'] });
+  const child = spawn(ffmpeg, ['-y', '-loglevel', 'error', '-i', url, '-c', 'copy', '-f', 'mp3', file,
+    '-vn', '-ar', '8000', '-ac', '2', '-f', 's16le', 'pipe:3'], { stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
   const radio = { file, firstAt: 0, error: '' };
+  let samples = Buffer.alloc(0), wave = null, revision = 0;
+  child.stdio[3].on('data', bytes => {
+    samples = Buffer.concat([samples, bytes]);
+    while (samples.length >= 2048) {
+      const channels = [[], []];
+      for (let ear=0; ear<2; ear++) for (let bin=0; bin<32; bin++) {
+        let low=0, high=0;
+        for (let j=0; j<16; j++) {
+          const v = samples.readInt16LE(4*(bin*16+j)+2*ear);
+          low=Math.min(low,v); high=Math.max(high,v);
+        }
+        channels[ear].push(Math.round(15*high/32768), Math.round(15*low/32768));
+      }
+      wave = { channels, revision: ++revision }; samples=samples.subarray(2048);
+    }
+  });
+  const waveTimer = setInterval(() => { if (wave) onWave?.(wave); }, 100);
   // What was on: the station's own now-playing (rax's /radio-now), kept with the take for its credits.
   fetch(url.replace(/\/([a-z0-9-]+)\.mp3$/, '/radio-now/$1')).then((r) => r.json()).then((now) => { radio.now = now; }, () => {});
   child.stderr.on('data', (d) => { radio.error += d; });
   const poll = setInterval(async () => { if (!radio.firstAt) try { if ((await stat(file)).size > 0) radio.firstAt = Date.now(); } catch {} }, 40);
+  radio.cancel = () => { clearInterval(poll); clearInterval(waveTimer); if (child.exitCode == null && !child.killed) child.kill(); };
   radio.stop = async () => {
-    clearInterval(poll);
+    clearInterval(poll); clearInterval(waveTimer);
     const gone = once(child, 'exit');
     try { child.stdin.end('q'); } catch {}
     await Promise.race([gone, sleep(4000)]);
@@ -362,7 +398,9 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
     await film.set?.({ app: set.app, tower: set.app.tower, store: set.app.store });
     // 📻 The station on the carrier's wrist, recording from well before the roll (it takes a while to fill).
     const station = film.radio && stationURL(film.radio.station);
-    if (station) { await mkdir(set.out, { recursive: true }); d.radio = listen(station, join(set.out, `${set.take}.radio.mp3`)); }
+    if (station) { await mkdir(set.out, { recursive: true }); d.radio = listen(station, join(set.out, `${set.take}.radio.mp3`), wave => {
+      if (set.connected()) set.tell({ op: 'radio-wave', who: film.radio.who, wave });
+    }); d.sound.radioNow = () => d.radio.now; }
     const url = set.pageURL(film.room || 'lobby');
     log(`camera page → ${url}`);
     // A window of its own, so the page is in front and drawing.
@@ -407,6 +445,7 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
     log(`take → ${mp4}`);
     return mp4;
   } finally {
+    d.radio?.cancel();
     for (const a of d.actors) a.leave();
     await d.browser?.close();
     await set.close();
