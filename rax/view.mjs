@@ -2005,9 +2005,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   };
   const gore = new Gore();
   const livingDolls = new Map();
-  function drawLivingDoll(p, i, fig, base, now, worldTime, firstPerson) {
+  function livingRagPose(p, i, base, now, worldTime) {
     let live = livingDolls.get(i);
-    if (!live || now-live.seen > 350) {
+    if (!live || live.life !== p.life || now-live.seen > 350) {
       const sim = new Gore(), origin = p.onGround ? 0 : 6;
       const doll = sim.ragdoll(ragPose({ x: 0, base: origin, z: 0, yaw: p.yaw }), { x: 0, y: 0, z: 0 }, i);
       // Give the unsupported limbs their takeoff momentum around the hips.
@@ -2015,7 +2015,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         joint.was.x -= .016*Math.sin(1.7*j+i);
         joint.was.z -= .018*Math.cos(1.3*j-i);
       }
-      live = { sim, doll, seen: now, clock: worldTime, owed: 0 };
+      live = { sim, doll, life: p.life, seen: now, clock: worldTime, owed: 0 };
       livingDolls.set(i, live);
     }
     live.seen = now;
@@ -2034,12 +2034,28 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const pelvis = live.doll.points.pelvis.at;
     const dy = p.onGround ? base : base + .8 - pelvis.y;
-    for (const g of live.sim.draws()) {
-      if (firstPerson && (g.part === 'head' || g.part === 'torso')) continue;
-      const args = [p.x + g.x-pelvis.x, dy+g.y, p.z+g.z-pelvis.z, g.yaw, g.pitch, g.scale, g.roll];
-      if (fig[g.part]) draw(fig[g.part], ...args);
-      if (g.part === 'head') draw(eyeFor(p, i, now, null), ...args);
+    const origin = [p.x - pelvis.x, dy, p.z - pelvis.z];
+    const point = v => [v.x + origin[0], v.y + origin[1], v.z + origin[2]];
+    const joints = Object.fromEntries(Object.entries(live.doll.points).map(([name, joint]) => [name, point(joint.at)]));
+    const [torso, head] = live.sim.draws();
+    const t = p.ragAmount ?? 1, weight = t * t * (3 - 2*t);
+    function blendFrame(part, x, y, z, yaw, pitch, roll) {
+      const pos = point(part);
+      return [x + (pos[0]-x)*weight, y + (pos[1]-y)*weight, z + (pos[2]-z)*weight,
+        yaw + wrapRad(part.yaw-yaw)*weight, pitch + wrapRad(part.pitch-pitch)*weight,
+        roll + wrapRad(part.roll-roll)*weight];
     }
+    function blendLimb(index, root, bend, tip) {
+      const side = index % 2 ? 'R' : 'L', arm = index < 2;
+      const a = joints[(arm ? 'shoulder' : 'hip') + side], c = joints[(arm ? 'hand' : 'foot') + side];
+      for (let k = 0; k < 3; k++) {
+        const flex = bend[k] - (root[k] + tip[k]) / 2;
+        bend[k] += ((a[k] + c[k]) / 2 + flex*.22 - bend[k])*weight;
+        root[k] += (a[k]-root[k])*weight;
+        tip[k] += (c[k]-tip[k])*weight;
+      }
+    }
+    return { torso, head, blendFrame, blendLimb };
   }
   // (A target's box is bigger than its straw man: blood would hang in the air beside it.)
   let goreFrom = null, goreList = [];
@@ -3503,7 +3519,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (frame?.wearable) {
       const piece = frame.wearable.piece, sig = piece.sig(now);
       if (filmFace?.sig !== sig) {
-        const { pixels, cols, rows } = wristPiecePixels(piece, 192);
+        const { pixels, cols, rows } = wristPiecePixels(piece, RAISED_MENU_COLS);
         filmFace = { sig, model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) };
       }
       return filmFace.model;
@@ -6172,7 +6188,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         lockedHead = {name:'Office soldier',hp:soldier.hp,max:soldier.max,x:soldier.x,y:soldier.y-.4,z:soldier.z};
       }
     }
-    const posedLimb = (flesh, limb, a, b, c) => {
+    const posedLimb = (loose, flesh, limb, a, b, c) => {
+      loose?.blendLimb(limb, a, b, c);
       fleshLimb(flesh, limb, a, b, c);
       if (!casting || Math.hypot(a[0] - eye.x, a[2] - eye.z) > shadowReach * zoom) return;
       const width = limb < 2 ? 0.12 : 0.15;
@@ -6395,11 +6412,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🎬 (A film looking out of this body's eyes, film/camera.mjs `eye`, sees it as a body sees itself: set back from the eye, no head, no name, its hands up in the picture.)
       const filmEye = !far && !!globalThis.raxFilmEye && members.find((m) => m.seat === i)?.handle?.toLowerCase() === globalThis.raxFilmEye;
       const whole = !filmEye && !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
-      if (!far && p.rag) {
-        drawLivingDoll(p, i, fighterFor(i, members.find(m => m.seat === i)?.colors), base, now, worldTime, !whole);
-        continue;
-      }
-      if (!far && !p.rag) livingDolls.delete(i);
+      const loose = !far && (p.ragAmount ?? p.rag) ? livingRagPose(p, i, base, now, worldTime) : null;
+      if (!far && !loose) livingDolls.delete(i);
       if (glassDrawing && !whole) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
       if (whole || filmEye || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
@@ -6435,7 +6449,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
-        fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
+        const torso = loose?.blendFrame(loose.torso, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
+        if (torso) fleshPose(flesh, ...torso);
+        else fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
         const headed = i === seat && !far && (wristIn > 0 || deviceCam < 1) && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
@@ -6466,17 +6482,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             camera.draw(eyeFor(p,i,now,face),x,y,z,trunkYaw,nod);
           }
         }
-        const headLean = writing ? rig.lean : rig.lean * .55 + headNod(p), headTilt = writing ? rig.tilt : rig.tilt * .6;
+        let headLean = writing ? rig.lean : rig.lean * .55 + headNod(p), headTilt = writing ? rig.tilt : rig.tilt * .6;
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         // Hips stay across the deck. Look over the leading shoulder into the landing.
-        const headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
+        let headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
         // 🦒 The head turns about the top of the neck, not about the feet (gait.mjs headOnNeck): leaned less than the trunk, it stays on it.
         const [nx, nb, nz] = headOnNeck(p.x, base, p.z, { yaw: trunkYaw, lean: rig.lean, tilt: rig.tilt }, { yaw: headYaw, lean: headLean, tilt: headTilt });
-        const hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
+        let hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
+        if (loose) [hx, hb, hz, headYaw, headLean, headTilt] = loose.blendFrame(loose.head, hx, hb, hz, headYaw, headLean, headTilt);
         if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt, false);
-        castActor(boxesOf(f.head), nx, nb, nz, headYaw, headLean, 1, headTilt);
-        castActor(boxesOf(f.torso), p.x, base, p.z, trunkYaw, rig.lean, 1, rig.tilt);
+        castActor(boxesOf(f.head), hx, hb, hz, headYaw, headLean, 1, headTilt);
+        castActor(boxesOf(f.torso), flesh.ox, flesh.oy, flesh.oz, flesh.yaw, torso?.[4] ?? rig.lean, 1, torso?.[5] ?? rig.tilt);
         if (p.wings !== undefined && !p.bike) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
         if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt, false);
@@ -6518,18 +6535,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
               hip, knee:[root.x,root.y-LEG[0],root.z], ankle:[root.x,root.y-LEG[0]-LEG[1],root.z],
             };
             const leg = kickingLeg(rest,ahead,kickAge,!whole);
-            posedLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
+            posedLimb(loose, flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
             drawActor(f.shoe,leg.ankle[0],leg.ankle[1]-.075,leg.ankle[2],yaw,leg.shoePitch);
           } else if (p.sitting) {
             const joint = (lateral, forward, y) => [p.x + right.x*lateral + ahead.x*forward, y, p.z + right.z*lateral + ahead.z*forward];
             const hip = joint(.13*side, 0, base+.74);
             const knee = joint(.33*side, .24, floorY+.17);
             const ankle = joint(-.11*side, .32, floorY+.1+(side > 0 ? .045 : 0));
-            posedLimb(flesh, side === 1 ? 3 : 2, hip, knee, ankle);
+            posedLimb(loose, flesh, side === 1 ? 3 : 2, hip, knee, ankle);
             drawActor(f.shoe, ankle[0], ankle[1]-.05, ankle[2], yaw-side*1.1);
           } else if (stand.legs) {
             const leg = stand.legs[side === 1 ? 1 : 0];
-            posedLimb(flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
+            posedLimb(loose, flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
             drawActor(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, Math.min(0.9, Math.max(0, leg.lift) * 3.2));
           } else {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
@@ -6557,7 +6574,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               want[2] += wall.z * 0.33;
             }
             const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
-            posedLimb(flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
+            posedLimb(loose, flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
             drawActor(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
           }
           const real = !far && riders.get(i)?.hands.find((h) => h.side === (side === 1 ? 'right' : 'left'))?.fingers[0][0];
@@ -6658,10 +6675,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           let fingertip = null, touchWrist = null;
           if (side === 1 && touchGlass && filmEye && p.filmWrist) {
-            const { cursor, down } = p.filmWrist;
+            const { cursor, down, reach = 0 } = p.filmWrist;
+            // Rest below the right bezel. Only the fingertip travels over the glass.
+            const u = 1.22 + (cursor.x - 1.22)*reach, v = -1.40 + (cursor.y + 1.40)*reach;
             const [tl, tr, , bl] = wristCorners(touchGlass, down ? .0015 : .012);
-            fingertip = tl.map((v,k) => v + (tr[k]-v)*(cursor.x+1)/2 + (bl[k]-v)*(1-cursor.y)/2);
-            const back = projector.right.map((v,k) => .80*v - .49*projector.up[k] - .35*projector.forward[k]);
+            fingertip = tl.map((edge,k) => edge + (tr[k]-edge)*(u+1)/2 + (bl[k]-edge)*(1-v)/2);
+            const back = projector.right.map((v,k) => .43*v - .83*projector.up[k] - .12*projector.forward[k]);
             const span = .145 / Math.hypot(...back);
             touchWrist = fingertip.map((v,k) => v + back[k]*span);
             for (let k=0; k<3; k++) to[k] = touchWrist[k];
@@ -6671,13 +6690,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const lockK = filmEye ? up : side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
           const fw = projector.forward;
           const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor,
-            filmEye ? { x: -.04, y: -.12, w: 1.82, h: 1.5, depth: .32 } : wristFrame) : null;
+            filmEye ? { x: 0, y: -.04, w: 1.98, h: 1.72, depth: .44 } : wristFrame) : null;
           if (raised) {
             // Roll the forearm through the turn, settling square to the eye.
             const twist = 0.48 * Math.sin(Math.PI * lockK);
             for (let k = 0; k < 3; k++) {
               const arc = projector.up[k] * twist;
-              elbow[k] += (raised.elbow[k] - elbow[k]) * lockK - arc * 0.12;
+              // Route the supporting sleeve under the lower-left bezel while reading.
+              const elbowAt = filmEye ? raised.center[k] - projector.right[k] * (WRIST.w*.74*raised.scale + .08)
+                - projector.up[k] * (WRIST.h*.82*raised.scale + .13) + fw[k]*.18 : raised.elbow[k];
+              elbow[k] += (elbowAt - elbow[k]) * lockK - arc * 0.12;
               wrist[k] += (raised.wrist[k] - wrist[k]) * lockK + arc * 0.05;
             }
           }
@@ -6685,7 +6707,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // Aim can extend beyond the resting arm length. End the sleeve at
           // the authored cuff so the glove stays joined at every pitch.
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
-          posedLimb(flesh, side === 1 ? 1 : 0, S, elbow, wrist);
+          posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
           if (fingertip) {
             bone(f.pointingHand, wrist, fingertip);
@@ -6705,11 +6727,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const normal = raised && fw.map((v, k) => -v * Math.cos(turn) + projector.right[k] * Math.sin(turn));
             const pose = raised ? mixPose(worn, poseAt(raised.center, normal), lockK) : worn;
             pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
-            if (filmEye && p.filmWrist && lockK > .92) touchGlass = pose;
+            if (filmEye && p.filmWrist && !mirrorDrawing && !bankDrawing && !deckReceiver) {
+              p.filmWrist.speaker = [pose.x, pose.y, pose.z];
+              if (lockK > .92) touchGlass = pose;
+            }
             if (!far && !xr && p.filmRadioPower > .03) {
               const at = projector.project(pose.x, pose.y, pose.z, .08);
               if (at && Math.abs(at.x)<1.6 && Math.abs(at.y)<1.6)
-                warbleSeen.push([at.x, at.y, -Math.min(.8, .34/Math.max(.2,at.depth)), .48*p.filmRadioPower]);
+                warbleSeen.push([at.x, at.y, -Math.min(.8, .34/Math.max(.2,at.depth)), .48*p.filmRadioPower*(1-(camera?.flat || 0))]);
             }
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             // 🛸 With the device out this body's forearm is bare, here and in a tape of it; the device itself is drawn on its way, and not once it is behind the lens.

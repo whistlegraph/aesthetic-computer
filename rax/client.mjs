@@ -77,7 +77,7 @@ import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, ful
 import { Radial, ringGeometry } from './radial.mjs';
 import { TouchPad, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
-import { Sfx, SpatialTones, wristStations, radioPreview } from './sfx.mjs';
+import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
@@ -4429,7 +4429,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
   if (touch.scheme === 'tap' && !third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
-    touch.active = true; toggleWristPage('xyz'); return;
+    touch.active = true; toggleWristPage(); return;
   }
   if (!typing() && !chalkMode && !radial.open && beginScreenFinger(e)) {
     touch.active = true;
@@ -4821,7 +4821,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (!e.repeat && !prompt.open && !radial.open) toggleWristPage('xyz');
+    if (!e.repeat && !prompt.open && !radial.open) toggleWristPage();
     return;
   }
   const dollar = e.key === '$' && !prompt.open;
@@ -5609,7 +5609,7 @@ function pressWrist() {
 // What a button of it does, by its id (the piece says which was pressed).
 function wristAction(id) {
   const hit = { id };
-  if (id === 'volume-up' || id === 'volume-down') sfx.ringMove(Math.round(wristVolume/10) + (id === 'volume-up' ? 1 : -1));
+  if (id === 'volume-up' || id === 'volume-down') sfx.voice(wristBlipHz(wristVolume + (id === 'volume-up' ? 10 : -10)), .13, { volume: .048, type: 'sine', place: view.wristSpeaker() });
   else if (id.startsWith('tune:')) sfx.ringPick(wristStations.findIndex(s => id === 'tune:' + s.id));
   else sfx.ringBack?.();
   if (id === 'rag') { wristRag = !wristRag; stowDeck(); return true; }
@@ -5658,19 +5658,18 @@ function finishWristHold(now) {
   else sfx.sleeve(true);
   wristEntry = null;
 }
-function toggleWristPage(tab) {
+function toggleWristPage(tab = null) {
   if (!standingBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
-  if (deckOut() && (tab === 'xyz' || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
+  if (deckOut() && (tab === null || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
   if (replay?.held) replay = null;
   wristEntry = null;
   wristOut = true;
-  wristAction(tab);
+  if (tab !== null) wristAction(tab);
 }
 function watchTape(source) {
   if (deckOut()) { stowDeck(); return true; }
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
-  wristTab = 'xyz';
   // ⌚ The wrist comes up on a hold, from the keys and from a pad alike, with the same bar filling as it is held (HOLD_MS.wrist); let go early and it goes back down (2026-12-06, @jeffrey: "why does wrist come up on toggle on controller as opposed to hold"; earlier the same day R had been made a tap to match LB, the wrong way round).
   wristEntry = { at: performance.now(), pad: source === 'pad' }; sfx.sleeve();
   return true;
@@ -8057,7 +8056,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,

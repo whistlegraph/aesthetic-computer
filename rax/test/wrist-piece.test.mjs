@@ -1,7 +1,7 @@
 // 🧩 The wrist's menu as a piece painted on the face (wrist.mjs wristPiece).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wristPiece, wristPointer, wristPiecePixels, wristDetail, WRIST_MENU_COLS, WRIST_EVENTS } from '../wrist.mjs';
+import { wristPiece, wristPointer, wristXYZ, wristPiecePixels, wristDetail, WRIST_MENU_COLS, WRIST_EVENTS } from '../wrist.mjs';
 import { painter } from '../panel.mjs';
 import { SCREEN_TIERS, screenRows } from '../screen-lod.mjs';
 
@@ -243,4 +243,9 @@ test('the title stays readable through silence, and a long title reveals its end
     piece.paint(g);
     assert(lines.some(l => l.label.startsWith('ending here')));
   }
+});
+
+test('XYZ codes preserve sign, tenths and digits beyond the three-place field', () => {
+  assert.deepEqual(wristXYZ({x:5.8, y:-39.52, z:-.01}), ['+005.8','-039.5','+000.0']);
+  assert.deepEqual(wristXYZ({x:-1024.1}), ['-1024.1','---.-','---.-']);
 });

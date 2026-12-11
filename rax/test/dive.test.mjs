@@ -85,8 +85,17 @@ test('a crouched slide stays on the cliff through takeoff, layout and a voluntar
   while (!(p.footTrick === 'frontflip' && p.footFrames >= 9) && seq < 130) step(1, 2);
   step(0, 0);
   assert.ok(p.flipOpen);
+  step(0, 0, true);
+  const partial = p.ragAmount;
+  assert.ok(partial > 0 && partial < 1);
+  step(0, 0);
+  assert.ok(p.ragAmount > 0 && p.ragAmount < partial);
   while (!p.swimming && seq < 360) step(0, 0, true);
   assert.ok(p.rag && p.swimming && p.alive);
+  assert.equal(p.ragAmount, 1);
+  step(0, 0);
+  assert.ok(!p.rag && p.ragAmount > 0 && p.ragAmount < 1);
   for (let i = 0; i < 120; i++) step(0, 0);
+  assert.ok(!p.ragAmount);
   assert.ok(!p.rag && Math.abs(p.y - DIVE_WATER.level - .48) < .1);
 });

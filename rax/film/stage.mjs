@@ -32,10 +32,11 @@ const shadowed = (ctx, s, cx, top, unit, color) => {
 // `world()` answers { room, players, members } as the client has them now;
 // `travel(room)` moves the watcher to another room.
 export function stage({ canvas, world, travel, weather }) {
-  let shot = null, shotAt = 0, last = null, lastFrame = performance.now();
+  let shot = null, cut = 0, shotAt = 0, last = null, lastFrame = performance.now();
   let fade = { from: 0, to: 0, at: 0, seconds: 0 }; // black over the picture, 0 … 1
   let card = null, caption = null, captionAt = null, captionMoved = 0, counter = null, cross = false, flash = null; // (cross, flash: the fall screen's crosshair and white hit)
   let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0, tape = null, captionMode = 'line';
+  let focus = 0, submerged = 0, lastWet = -Infinity;
   let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
   const wrists = new Map();
   const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
@@ -67,7 +68,7 @@ export function stage({ canvas, world, travel, weather }) {
     if (d.op === 'shot') {
       shot = d.shot;
       shotAt = now;
-      if (!d.shot.smooth || d.cut) last = null; // a cut lands at once
+      if (!d.shot.smooth || d.cut) { last = null; cut++; } // a cut lands at once
     }
     if (d.op === 'room') travel(d.room, d.ride || null);
     if (d.op === 'fade') fade = { from: fadeNow(now), to: d.to, at: now, seconds: d.seconds || 0 };
@@ -97,19 +98,19 @@ export function stage({ canvas, world, travel, weather }) {
         wrists.set(who, watch);
       }
       if (d.action === 'open') {
-        watch.open = true; watch.tab = 'xyz'; watch.metadata = d.metadata;
+        watch.open = true; watch.reach = 0; watch.speaker = null; watch.metadata = d.metadata;
         watch.cursor = { x: .93, y: -.84 }; watch.move = null; watch.down = false;
       } else if (d.action === 'close') watch.open = false;
       else if (d.action === 'aim') {
         const b = watch.piece.buttons.find(b => b.id === d.button);
-        if (b) watch.move = { from: watch.cursor, to: { x: (b.x0+b.x1)/2, y: (b.y0+b.y1)/2 }, at: now, ms: d.ms };
+        if (b) { watch.reaching = true; watch.move = { from: watch.cursor, to: { x: (b.x0+b.x1)/2, y: (b.y0+b.y1)/2 }, at: now, ms: d.ms }; }
       } else if (d.action === 'touch') {
         if (watch.move) watch.cursor = watch.move.to;
-        watch.move = null; watch.down = true; watch.pressed = null;
+        watch.contact = (now - rolledAt) / 1000; watch.move = null; watch.down = true; watch.pressed = null;
         wristPointer(watch.piece, 'touch', watch.cursor);
       } else if (d.action === 'lift') {
-        wristPointer(watch.piece, 'lift', watch.cursor); watch.down = false;
-        tell({ op: 'wrist-pressed', who, button: watch.pressed, level: watch.station ? watch.volume / 100 : 0 });
+        wristPointer(watch.piece, 'lift', watch.cursor); watch.down = false; watch.reaching = false;
+        tell({ op: 'wrist-pressed', who, button: watch.pressed, contact: watch.contact, released: (now - rolledAt) / 1000, volume: watch.volume, level: watch.station ? watch.volume / 100 : 0 });
       }
     }
     if (d.op === 'speak') speaking.set(String(d.who).toLowerCase(), { mouth: d.mouth || '', at: now });
@@ -167,6 +168,7 @@ export function stage({ canvas, world, travel, weather }) {
         const signal = watch?.station && watch.wave;
         p.filmRadioPower = signal ? Math.max(...signal.channels[0]) / 15 * watch.volume/100 : 0;
         if (watch?.open) {
+          watch.reach += ((watch.reaching ? 1 : 0) - watch.reach) * (1-Math.exp(-dt * (watch.reaching ? 17 : 13)));
           if (watch.move) {
             const move = watch.move, t = Math.min(1, (now - move.at) / move.ms), k = t*t*(3-2*t);
             watch.cursor = { x: move.from.x + (move.to.x-move.from.x)*k, y: move.from.y + (move.to.y-move.from.y)*k };
@@ -184,6 +186,13 @@ export function stage({ canvas, world, travel, weather }) {
       if (!shot) return null;
       last = pose(shot, (now - shotAt) / 1000, find, last, dt) || last;
       globalThis.raxFilmEye = shot.kind === 'eye' ? String(shot.who).replace(/^@/, '').toLowerCase() : null; // 👁️ (whose eyes the camera is in: view.mjs draws that body as its own)
+      const reading = wrists.get(globalThis.raxFilmEye)?.open;
+      focus += ((reading ? 1 : 0)-focus) * (1-Math.exp(-dt*10));
+      if (last) {
+        last.flat = focus;
+        submerged = immersion(waterLevelIn(w.room), last.y);
+        if (submerged > .48) lastWet = now;
+      }
       // 👁️ One the camera looks out of is not drawn this frame (their own head and arms would fill the lens).
       for (const m of w.members || []) {
         const who = m.handle?.toLowerCase();
@@ -198,13 +207,16 @@ export function stage({ canvas, world, travel, weather }) {
       frames++;
       if (!ctx) return;
       if (recorder?.state === 'recording') {
-        const w = world(), at = {}, tricks = {}, r = (v) => Math.round(v * 1000) / 1000;
+        const w = world(), at = {}, wristsAt = {}, tricks = {}, rag = {}, r = (v) => Math.round(v * 1000) / 1000;
         for (const m of w.members || []) {
           const p = m.handle && m.seat >= 0 && (w.players?.[m.seat] || hidden.get(m.handle.toLowerCase()));
+          const watch = wrists.get(m.handle?.toLowerCase());
+          if (watch?.open && watch.speaker && shot?.who === m.handle.toLowerCase() && shot.kind === 'eye') wristsAt[m.handle.toLowerCase()] = watch.speaker.map(r);
+          if (p?.ragAmount) rag[m.handle.toLowerCase()] = r(p.ragAmount);
           if (p?.rag || p?.footTrick) tricks[m.handle.toLowerCase()] = p.rag ? 'rag' : p.flipOpen ? 'layout' : p.footTrick;
           if (p) at[m.handle.toLowerCase()] = [r(p.x), r(p.y), r(p.z), r(p.yaw), r(p.pitch || 0)]; // (🗣️ the look too: sound.mjs sends a voice the way its face goes)
         }
-        blocking.push({ t: r((now - rolledAt) / 1000), lens: last?.aperture ? [last.focalLength, last.aperture, last.focusDistance].map(r) : null, water: last ? r(immersion(waterLevelIn(w.room), last.y)) : 0, camera: last && [r(last.x), r(last.y), r(last.z), r(last.yaw), r(last.pitch)], at, tricks });
+        blocking.push({ t: r((now - rolledAt) / 1000), lens: last?.aperture ? [last.focalLength, last.aperture, last.focusDistance].map(r) : null, water: last ? r(immersion(waterLevelIn(w.room), last.y)) : 0, camera: last && [r(last.x), r(last.y), r(last.z), r(last.yaw), r(last.pitch)], cut, at, wrists: wristsAt, tricks, ...(Object.keys(rag).length && {rag}) });
       }
       const W = out.width, H = out.height, u = Math.max(1, Math.round(H / 360));
       // The world, cropped to the film's shape.
@@ -272,7 +284,7 @@ export function stage({ canvas, world, travel, weather }) {
         if (counter.label) shadowed(ctx, run < 1 ? (counter.to > counter.from ? 'going up' : 'going down') : counter.label, W / 2, 80 * u, u * 2, '#c9cedb');
         if (t > counter.seconds + (counter.hold ?? 1.5)) counter = null;
       }
-      tape?.draw(out, (now - rolledAt) / 1000);
+      tape?.draw(out, (now - rolledAt) / 1000, focus, submerged, Math.min(4,(now-lastWet)/1000));
     },
   };
 }

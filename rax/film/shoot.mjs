@@ -247,8 +247,8 @@ export function director(film, set) {
       send('lift');
       const hit = await pressed;
       if (hit.button !== button) throw Error('Wrist hit ' + hit.button + ' while tapping ' + button);
-      sound.cues.push({ t: since(), kind: 'tap', who, button });
-      sound.cues.push({ t: since(), kind: 'radio-level', who, level: hit.level });
+      sound.cues.push({ t: hit.contact, kind: 'tap', who, button, volume: hit.volume, level: hit.level });
+      sound.cues.push({ t: hit.released, kind: 'radio-level', who, level: hit.level });
       await sleep(150);
     },
     cue(kind, actor = null) {

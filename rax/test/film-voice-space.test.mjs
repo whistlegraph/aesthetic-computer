@@ -1,7 +1,7 @@
 // 🗣️ A voice in a take comes from the front of a face, goes the way the face looks, and reaches the lens's near ear first (sound.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { place, talker, earLag, mouth, facing } from '../film/sound.mjs';
+import { timeline, place, talker, earLag, mouth, facing } from '../film/sound.mjs';
 
 const SR = 48000, n = SR / 2;
 const burst = () => { const x = new Float32Array(SR / 10); let s = 1; for (let i = 0; i < x.length; i++) { s = (s * 16807) % 2147483647; x[i] = s / 2147483647 - 0.5; } return x; };
@@ -59,4 +59,14 @@ test('the eye shot stands in a body\'s eyes, turns with its look eased, and bobs
   for (let i = 0; i < 120; i++) { last = pose(shot, i / 60, find, last, 1 / 60); ys.push(last.y); }
   const bob = Math.max(...ys) - Math.min(...ys);
   assert.ok(bob > 0.01 && bob < 0.04, `a step's bob ${bob}`);
+});
+
+test('a cut changes ears in one frame without generating wind; the raised wrist moves with the hand', () => {
+  const row = (t, cut, x) => ({t, cut, camera:[x,1,0,0,0], at:{p:[x,1,0,0]}, wrists:{p:[x+.1,1.2,.3]}});
+  const take = timeline([row(0,1,0), row(.1,1,.5), row(.2,2,-4), row(.3,2,-4)]);
+  assert.equal(take.cameraSpeed(.05), 5);
+  assert.equal(take.cameraSpeed(.15), 0);
+  assert.equal(take.camera(.15)[0], .5);
+  assert.equal(take.camera(.2)[0], -4);
+  assert.deepEqual(take.wrist('p',.05), [.35,1.2,.3]);
 });

@@ -25,6 +25,7 @@ import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { wristBlipHz } from '../sfx.mjs';
 import { VOICES } from './voices.mjs';
 
 export const STATION = 'https://rax.ac/rax-radio.mp3';
@@ -70,7 +71,7 @@ function noise(seed) {
 }
 
 // 🎬 The blocking, asked for at any second: the camera's pose and each handle's [x, y, z, yaw, pitch], between frames.
-function timeline(frames) {
+export function timeline(frames) {
   const rows = frames.filter((f) => f.camera);
   if (!rows.length) throw Error('the blocking has no camera in it');
   const find = (t) => {
@@ -85,7 +86,24 @@ function timeline(frames) {
   return {
     end: rows.at(-1).t,
     water(t) { const [a, b, k] = find(t); return (a.water || 0) * (1 - k) + (b.water || 0) * k; },
-    camera(t) { const [a, b, k] = find(t), c = mix(a.camera, b.camera, k); c[3] = yawMix(a.camera[3], b.camera[3], k); return c; },
+    camera(t) {
+      const [a, b, k] = find(t);
+      if (a.cut !== b.cut) return k < 1 ? a.camera : b.camera;
+      const c = mix(a.camera, b.camera, k);
+      c[3] = yawMix(a.camera[3], b.camera[3], k);
+      return c;
+    },
+    cameraSpeed(t) {
+      const [a, b] = find(t), dt = b.t - a.t;
+      if (dt <= 0 || a.cut !== b.cut) return 0;
+      const speed = Math.hypot(...a.camera.slice(0, 3).map((v, i) => b.camera[i]-v)) / dt;
+      return speed <= 60 ? speed : 0; // Older takes have no cut markers.
+    },
+    wrist(handle, t) {
+      const [a, b, k] = find(t), p = a.wrists?.[handle], q = b.wrists?.[handle];
+      if (p && q && a.cut === b.cut) return mix(p, q, k);
+      return (k < 1 ? p : q) || wrist(this.who(handle, t));
+    },
     who(handle, t) {
       const [a, b, k] = find(t), p = a.at[handle], q = b.at[handle] || p;
       if (!p) return null;
@@ -188,20 +206,19 @@ export function scuff(seed = 5) {
 }
 
 // 🌬️ Air: a whisper all the time, and wind with the drone's speed.
-function air(out, camera, seconds) {
+function air(out, blocking) {
   const [L, R] = out, n = L.length, rl = noise(11), rr = noise(23);
-  let ll = 0, lr = 0, speed = 0, prev = camera(0);
+  let ll = 0, lr = 0, speed = 0;
   const a = 1 - Math.exp((-2 * Math.PI * 520) / SR);
   for (let b = 0; b < n; b += BLOCK) {
-    const t = b / SR, c = camera(t), v = Math.hypot(c[0] - prev[0], c[1] - prev[1], c[2] - prev[2]) / (BLOCK / SR);
-    prev = c;
-    speed += (Math.min(60, v) - speed) * 0.02; // (about a fifth of a second to follow)
-    const wind = Math.min(1, Math.max(0, (speed - 4) / 22)) ** 1.3;
-    const g = 0.006 + 0.32 * wind;
+    const t = b / SR, v = blocking.cameraSpeed(t);
+    speed += (v - speed) * .015;
+    const wind = Math.min(1, Math.max(0, (speed - 4) / 25)) ** 1.3;
+    const g = (0.008 + 0.065 * wind) * (1 - blocking.water(t));
     for (let i = b; i < Math.min(n, b + BLOCK); i++) {
       const gust = 1 + 0.35 * Math.sin((i / SR) * 2.3) * Math.sin((i / SR) * 0.7 + 1);
       ll += a * (rl() - ll); lr += a * (rr() - lr);
-      L[i] += ll * g * gust * 3; R[i] += lr * g * gust * 3;
+      L[i] += ll * g * gust; R[i] += lr * g * gust;
     }
   }
 }
@@ -264,7 +281,12 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     if (slowed) radio = onClock(radio, offset, 0, n, clock); // (in slow motion the wrist plays slow too)
     const levels = sheet.cues.filter(c => c.kind === 'radio-level' && c.who === sheet.radio.who);
     const volume = t => levels.length ? (levels.findLast(c => c.t <= t)?.level || 0) : 1;
-    place(out, radio, slowed ? 0 : -offset, (t) => wrist(blocking.who(sheet.radio.who, t)), RADIO, camera, (t) => volume(t) * (1 - 0.5 * talk(t)));
+    const taps = sheet.cues.filter(c => c.kind === 'tap' && c.who === sheet.radio.who && c.button.startsWith('volume-'));
+    const tapDip = t => taps.reduce((gain, c) => {
+      const age = t - c.t;
+      return Math.min(gain, 1 - .45 * Math.max(0, Math.min(1, (age+.012)/.012, (.15-age)/.08)));
+    }, 1);
+    place(out, radio, slowed ? 0 : -offset, t => blocking.wrist(sheet.radio.who, t), RADIO, camera, t => volume(t) * tapDip(t) * (1 - 0.5 * talk(t)));
     log(`radio: ${(radio.length / SR).toFixed(1)} s off the station, from @${sheet.radio.who}'s wrist (${offset.toFixed(2)} s in at the roll${offset < 0 ? ': it starts late' : ''})`);
   }
   // 😱 A scream: rax's own (scream.mp3), from the mouth, sliding down in pitch as the fall goes on
@@ -304,21 +326,21 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     for (let i=0; i<grit.length; i++) {
       const t=i/SR, progress=t/length;
       low += (1-Math.exp(-2*Math.PI*(930-760*progress)/SR))*(grain()-low);
-      grit[i] = low * Math.min(1,t/.018,(length-t)/.035) * (.8+.2*Math.cos(t*39));
+      grit[i] = .35 * low * Math.min(1,t/.018,(length-t)/.035) * (.8+.2*Math.cos(t*39));
     }
-    place(out, toRms(grit,.13), c.t, t => { const p=blocking.who(c.who,t); return p && [p[0],p[1]-.9,p[2]]; }, SCUFF, camera);
+    place(out, grit, c.t, t => { const p=blocking.who(c.who,t); return p && [p[0],p[1]-1.26,p[2]]; }, SCUFF, camera);
   }
   for (const c of sheet.cues.filter(c => c.kind === 'tap')) {
-    const level = sheet.cues.find(e => e.kind === 'radio-level' && e.who === c.who && Math.abs(e.t-c.t)<.018)?.level || 0;
-    const hz = c.button === 'volume-up' ? 440 * 2**level : c.button === 'radio' ? 523.25 : level ? 784 : 392;
+    const level = c.level ?? sheet.cues.find(e => e.kind === 'radio-level' && e.who === c.who && e.t >= c.t-.005 && e.t < c.t+.35)?.level ?? 0;
+    const hz = c.button.startsWith('volume-') ? wristBlipHz(c.volume ?? 100*level) : c.button === 'radio' ? 523.25 : level ? 784 : 392;
     const click = new Float32Array(Math.round(.14 * SR));
     for (let i = 0; i < click.length; i++) {
       const t = i/SR, phase = 2*Math.PI*hz*t;
-      click[i] = .19 * Math.min(1,t/.004) * Math.exp(-32*t) * (Math.sin(phase) + .22*Math.sin(2*phase));
+      click[i] = .22 * Math.min(1,t/.005) * Math.exp(-24*t) * (Math.sin(phase) + .22*Math.sin(2*phase));
     }
-    place(out, click, c.t, t => wrist(blocking.who(c.who,t)), RADIO, camera);
+    place(out, click, c.t, t => blocking.wrist(c.who,t), RADIO, camera);
   }
-  air(out, camera, seconds);
+  air(out, blocking);
   // Two low-pass stages darken the room as the lens sinks. Crossfade the surface
   // itself, so a head bob or a cut across the waterline never clicks.
   if (frames.some(f => f.water > 0)) {
@@ -365,7 +387,11 @@ export async function mixTake(mp4, { log = console.log } = {}) {
   const rawIn = ['-f', 'f32le', '-ar', String(SR), '-ac', '2', '-i', raw];
   const probe = spawnSync(FFMPEG, ['-hide_banner', '-nostats', ...rawIn, '-af', 'loudnorm=I=-14:TP=-1.5:LRA=14:print_format=json', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 24 });
   const m = JSON.parse(/\{[^{}]*"input_i"[^{}]*\}/.exec(probe.stderr || '')?.[0] || '{}');
-  const norm = m.input_i ? `loudnorm=I=-14:TP=-1.5:LRA=14:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true` : 'loudnorm=I=-14:TP=-1.5:LRA=14';
+  if (probe.status !== 0 || m.input_i == null || m.input_tp == null) throw Error('Could not measure take loudness');
+  // A fixed gain preserves quiet passages. FFmpeg loudnorm silently switches to
+  // dynamic mode if its target loudness would exceed its peak or range target.
+  const gainDb = Math.min(-14 - Number(m.input_i), -1.5 - Number(m.input_tp));
+  const norm = 'volume=' + (Number.isFinite(gainDb) ? gainDb : 0) + 'dB';
   const mixed = `${base}.mixed.mp4`;
   execFileSync(FFMPEG, ['-y', '-v', 'error', '-i', mp4, ...rawIn, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', `${norm},aresample=48000`, '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', mixed]);
   rmSync(raw);

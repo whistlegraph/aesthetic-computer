@@ -944,6 +944,11 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   }
   if (cmd.rag && !flat && !next.bike && !next.boat && !next.balloon) next.rag = true;
   else delete next.rag;
+  const from = player.ragAmount ?? (player.rag ? 1 : 0);
+  if (next.rag || from > 0) {
+    next.ragAmount = clamp(from + (next.rag ? DT / .42 : -DT / .60), 0, 1);
+    if (!next.ragAmount) delete next.ragAmount;
+  }
   if (poolRoom) floatInPool(player, next, cmd, DT, water);
   else if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; }
   if (flat) {

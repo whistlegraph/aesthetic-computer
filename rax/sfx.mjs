@@ -1,6 +1,8 @@
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
+// Each ten-percent step raises the watch's confirmation by two semitones.
+export const wristBlipHz = volume => 523.25 * 2 ** (Math.min(100, Math.max(0, volume)) / 60);
 const GORE_VOICES = 14; // 🩸 gore's sounds at once, at most (goreOut)
 // Small synth cues, no samples. Everything sits on one pentatonic scale so
 // ring moves, picks and build progress play as a melody rather than beeps.

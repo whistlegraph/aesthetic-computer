@@ -97,17 +97,22 @@ export function carried(pose, from, me) {
 // 📋 The wrist's menu (2026-11-29, @jeffrey: "the replay cam when dying … needs to be on wrist too … after respawn"): a row of buttons along the foot of the face, pressed with its pointer. Each is placed by its share of the face (x and y from -1 to 1, y up), so the page that hit-tests the pointer and the view that draws them agree. `items`: [{ id, label }].
 export const wristApps = [{ id: 'clock', label: 'Clock' }, { id: 'xyz', label: 'XYZ' }, { id: 'radio', label: 'Radio' }];
 export function wristRadioRows(stations, selected) {
-  const rows = [{ id: 'volume-down', label: 'vol -', x0: .03, x1: .46, y0: -.42, y1: -.17 },
-    { id: 'volume-up', label: 'vol +', x0: .49, x1: .92, y0: -.42, y1: -.17 }];
+  const rows = [{ id: 'volume-down', label: 'vol -', x0: .03, x1: .46, y0: -.46, y1: -.15 },
+    { id: 'volume-up', label: 'vol +', x0: .49, x1: .92, y0: -.46, y1: -.15 }];
   for (const [i, station] of stations.entries()) {
-    const x0 = i % 2 ? .03 : -.92, y1 = i < 2 ? .10 : -.17;
+    const x0 = i % 2 ? .03 : -.92, y1 = i < 2 ? .18 : -.15;
     rows.push({ id: 'tune:' + station.id, label: station.label, selected: station === selected,
-      x0, x1: x0 + .89, y1, y0: y1 - .25 });
+      x0, x1: x0 + .89, y1, y0: y1 - .31 });
   }
   return rows;
 }
 export function wristXYZ(p) {
-  return ['x', 'y', 'z'].map(axis => Number.isFinite(p?.[axis]) ? (Math.round(p[axis] * 10) / 10).toFixed(1) : '--');
+  return ['x', 'y', 'z'].map(axis => {
+    if (!Number.isFinite(p?.[axis])) return '---.-';
+    const tenths = Math.round(p[axis] * 10);
+    const [whole, fraction] = (Math.abs(tenths) / 10).toFixed(1).split('.');
+    return (tenths < 0 ? '-' : '+') + whole.padStart(3, '0') + '.' + fraction;
+  });
 }
 export function wristMenu(items) {
   const n = items.length, gap = n >= 5 ? 0.04 : 0.08, w = n ? (1.84 - gap * (n - 1)) / n : 0;
@@ -240,8 +245,20 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
       const title = (label, color = 0xffe066) => words(color, label, 4, 3);
       if (data.tab === 'xyz') {
         const values = data.xyz || wristXYZ(null), axes = ['X', 'Y', 'Z'];
-        const scale = Math.max(1, Math.min(Math.floor(H * .21 / text.height()), Math.floor(W * .84 / Math.max(...values.map(v => text.width('X ' + v))))));
-        axes.forEach((axis, i) => words([0xff858b, 0x83edab, 0x93bbff][i], axis + ' ' + values[i], Math.round(W * .08), Math.round(H * (.04 + i * .22)), scale));
+        const cellH = foot / 3, margin = Math.round(W*.055);
+        const glyphH = text.height(), widest = Math.max(...values.map(v => v.length));
+        const scale = Math.max(1, Math.min(Math.floor((cellH-1) / glyphH), Math.floor(W*.75 / (widest*text.width('0 ')))));
+        const axisScale = Math.max(1, scale - 1), cellW = Math.ceil(Math.max(...'0123456789+-'.split('').map(ch => text.width(ch, scale))) + scale);
+        axes.forEach((axis, i) => {
+          const color = [0xffa0a5, 0x93e9c0, 0xadc9ff][i];
+          const y = Math.floor(i*cellH + (cellH-text.height(scale))/2);
+          words(color, axis, margin, y + text.height(scale) - text.height(axisScale), axisScale);
+          const digits = values[i], right = W - margin;
+          for (let n = 0; n < digits.length; n++) {
+            const ch = digits[n], x = right - (digits.length-n)*cellW;
+            words(PALE, ch, x + Math.floor((cellW-text.width(ch, scale))/2), y, scale);
+          }
+        });
       } else if (data.tab === 'clock') {
         const clock = [data.time?.h || 0, data.time?.m || 0].map(v => String(v).padStart(2, '0')).join(':');
         const scale = Math.max(1, Math.min(Math.floor(H * .31 / text.height()), Math.floor(W * .82 / text.width(clock))));
@@ -350,7 +367,7 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
         ink(...rgbOf(accent)).box(x0, y0, on || over ? x1 - x0 : Math.min(5 * size, x1 - x0), size);
         if (over) ink(255, 255, 255).box(x0, y1 - size, x1 - x0, size);
         let label = b.label;
-        const scale = Math.max(1, Math.min(size + (W >= 320 ? 1 : 0),
+        const scale = Math.max(1, Math.min(
           Math.floor((y1 - y0 - 2) / text.height()), Math.floor((x1 - x0 - 2) / Math.max(1, text.width(label)))));
         while (label.length > 1 && text.width(label, scale) > x1 - x0 - 2) label = label.slice(0, -1);
         const icon = tab && W >= 192 && y1 - y0 >= text.height(scale) + 8 * size;

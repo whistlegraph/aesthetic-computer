@@ -16,6 +16,7 @@ precision highp float;
 uniform sampler2D frame;   // this frame, as composed
 uniform sampler2D last;    // what the tube showed last frame
 uniform vec2 size;
+uniform float focus, underwater, dryAge;
 uniform float time;        // seconds since the roll
 out vec4 outColor;
 
@@ -29,7 +30,7 @@ void main() {
   // The glass bulges a little: the picture is drawn from a slightly pinched place, overscanned as a set overscans it, so its corners reach the
   // frame's corners and the curve never shows black past the picture's edge (2026-12-11, @jeffrey: "the edges are still black … after the tv bubbling").
   vec2 c = uv * 2.0 - 1.0;
-  c *= (1.0 + 0.018 * dot(c, c)) / (1.0 + 0.036);
+  c *= mix((1.0 + 0.018 * dot(c, c)) / 1.036, 1.0, focus);
   uv = clamp(c * 0.5 + 0.5, 0.0, 1.0);
   float px = 1.0 / size.x, rows = size.y / 480.0, k = size.x / 1080.0; // (the tape has about 480 lines however big the film is; widths are as at 1080 across)
   float line = floor(uv.y * 480.0);
@@ -38,7 +39,29 @@ void main() {
   jitter += sin(time * 1.3 + uv.y * 9.0) * 0.6 * px * rows;
   float tear = smoothstep(0.028, 0.0, uv.y);
   jitter += tear * (0.012 + 0.03 * hash(vec2(line, floor(time * 60.0))));
-  vec2 at = uv + vec2(jitter, 0.0);
+  vec2 at = uv + vec2(jitter * (1.0-focus*.94), 0.0);
+  float rim = 0.0;
+  float drying = (1.0-smoothstep(.45, 2.3, dryAge)) * (1.0-underwater);
+  if (drying > .001) {
+    // A draining film, followed by individual beads sliding down the glass.
+    float front = 1.08 - dryAge*2.6 + .035*sin(uv.x*14.0) + .017*cos(uv.x*37.0);
+    float edge = exp(-50.0*abs(uv.y-front));
+    at.y += .009*edge*drying;
+    vec2 grid = vec2(8.0, 8.0*size.y/size.x);
+    for (int i=0; i<2; i++) {
+      float layer = float(i);
+      vec2 pos = uv*grid + vec2(layer*3.6, layer*8.1 + dryAge*(1.1+.85*layer));
+      vec2 cell = floor(pos);
+      vec2 drop = fract(pos) - vec2(.23+.54*hash(cell+13.0), .24+.48*hash(cell+7.0));
+      drop.y *= .70;
+      float r = length(drop), radius = .09 + .13*hash(cell+4.0);
+      float bead = (1.0-smoothstep(radius*.65,radius,r))*step(.57,hash(cell+5.0));
+      at -= drying * bead * drop/grid*.70;
+      rim += bead*smoothstep(radius*.35,radius,r)*max(0.0,drop.y/radius);
+    }
+    rim = (rim + edge*.22)*drying;
+  }
+  at = clamp(at, 0.0, 1.0);
   // Brightness: a little soft, then sharpened back, so every edge rings.
   float y0 = yiq(at).x;
   float soft = 0.5 * y0 + 0.25 * (yiq(at - vec2(2.0 * k * px, 0.0)).x + yiq(at + vec2(2.0 * k * px, 0.0)).x);
@@ -60,7 +83,10 @@ void main() {
   // The tube: a bloom off the bright parts, and the last frame still glowing under this one.
   vec3 glow = vec3(0.0);
   for (int j = 0; j < 8; j++) { float a = float(j) * 0.7854; vec2 o = vec2(cos(a), sin(a)) * (j % 2 == 0 ? 8.0 : 16.0) * k / size; glow += max(texture(frame, at + o).rgb - 0.6, 0.0); }
-  color += glow * 0.12;
+  // Submerged surfaces keep broad tonal bands and a restrained reflected highlight.
+  vec3 band = floor(color*18.0+.5)/18.0;
+  color = mix(color, band, underwater*.53);
+  color += glow * mix(.12, .025, underwater) + rim*vec3(.08,.11,.13);
   vec3 before = texture(last, gl_FragCoord.xy / size).rgb;
   color = max(color, before * 0.6);
   color = mix(color, before, 0.08);
@@ -109,13 +135,14 @@ export function createTape(width, height) {
   let k = 0;
   return {
     canvas,
-    draw(from, seconds) {
+    draw(from, seconds, focus = 0, underwater = 0, dryAge = 4) {
       gl.viewport(0, 0, width, height);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, source);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, from);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, screens[1 - k]);
       gl.uniform1f(at('time'), seconds);
+      gl.uniform1f(at('focus'), focus); gl.uniform1f(at('underwater'), underwater); gl.uniform1f(at('dryAge'), dryAge);
       gl.bindFramebuffer(gl.FRAMEBUFFER, buffers[k]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       // (and the same onto the glass the recorder watches)

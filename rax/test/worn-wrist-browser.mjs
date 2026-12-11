@@ -21,7 +21,7 @@ try {
     await page.addInitScript(() => localStorage.setItem('rax-stats', '1'));
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + flags);
+    await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug&room=' + encodeURIComponent(STAGE) + flags);
     await page.waitForFunction(() => window.raxDebug?.().alive && document.querySelector('#game')?.raxStats);
     const closed=()=>page.waitForFunction(()=>!raxDebug().wristOpen && !raxDebug().wristBounds &&
       !document.querySelector('#game').raxStats.hudRegions.some(r=>r.id==='worn-wrist'));
@@ -39,6 +39,9 @@ try {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await touch.detach();
     await page.waitForFunction(() => raxDebug().wristTab === 'radio');
+    await page.keyboard.press('Tab'); await closed();
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => raxDebug().wristOpen && raxDebug().wristTab === 'radio');
     const match=app.rooms.get(STAGE).match;
     match.setStageScheme('flying-heads');match.openingWaveAt=match.tick+3600;
     const seat=await page.evaluate(()=>raxDebug().seat),body=match.seats[seat].player;

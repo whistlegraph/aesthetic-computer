@@ -3,7 +3,7 @@ import { CLIFF, DIVE_ROOM, DIVE_WATER } from '../../dive.mjs';
 import { aim, turn } from '../camera.mjs';
 
 // Stand a stride back from the lip to build outward speed before takeoff.
-const JEFFREY = [-1, CLIFF.lip - 0.95], EDGE = [1, JEFFREY[1]], START = [5.8, -7.3];
+const JEFFREY = [-1, CLIFF.lip - 0.95], EDGE = [1, JEFFREY[1]], START = [9.2, -10.3];
 const EYE = { kind: 'eye', who: 'prutti', aperture: 4, focusOn: 'jeffrey', focalLength: 18, shake: 0.5, float: 1.1, turn: 9, within: false };
 
 const JEFFREY_EYE = { ...EYE, who: 'jeffrey', focusOn: 'prutti' };
@@ -73,34 +73,36 @@ export default {
       await wait(0.9);
     }
 
-    const wristShot = { ...EYE, aperture: 5.6, focusDistance: .32 };
+    const wristShot = { ...EYE, aperture: 5.6, focusDistance: .44 };
     await lookAt(prutti, [64, 2.5, 0], 0.35);
+    tags(false);
     wristOpen(prutti);
     camera.shot(wristShot);
     camera.open(0);
     await wait(1.1);
     await roll();
-    await wait(1.15);
-    await wristTap(prutti, 'radio', .6);
-    await wait(.45);
-    await wristTap(prutti, 'tune:kpbj', .65);
-    await wait(.45);
-    await wristTap(prutti, 'volume-up');
-    // Drift toward Jeffrey while the wrist is still up, then quicken after it drops.
-    prutti.control.fwd = -.13;
-    await wristTap(prutti, 'volume-up', .23);
-    await wristTap(prutti, 'volume-up', .23);
-    prutti.control.fwd = 0;
-    await wait(.48);
-    wristOpen(prutti, false);
-    camera.shot({ ...wristShot, focusDistanceTo: 60, seconds: .65 });
-    await wait(1.0);
+    await wait(.65);
+    const approach = prutti.walkTo(EDGE[0], EDGE[1] - .42, { pace: .46, within: .12, turnFirst: .75 });
+    const tuning = async () => {
+      await wristTap(prutti, 'radio', .55);
+      await wait(.18);
+      await wristTap(prutti, 'tune:kpbj', .49);
+      await wristTap(prutti, 'volume-up', .35);
+      await wristTap(prutti, 'volume-up', .21);
+      await wristTap(prutti, 'volume-up', .20);
+      await wait(.18);
+      wristOpen(prutti, false);
+      camera.shot({ ...wristShot, focusDistanceTo: 4, seconds: .65 });
+    };
+    const greeting = async () => {
+      await wait(2.63);
+      await line(prutti, 'Hey, Jeffrey!', 'Hey, @jeffrey!');
+      await line(jeffrey, 'Hey!');
+    };
+    await Promise.all([approach, tuning(), greeting()]);
+    tags(true, 3);
     camera.shot(EYE);
-    await lookAt(prutti, [jeffrey.me.x, jeffrey.me.y, jeffrey.me.z], .62);
-    await Promise.all([
-      prutti.walkTo(EDGE[0], EDGE[1] - .42, { pace: .8, turnFirst: .04, within: .12 }),
-      line(prutti, 'Hey, Jeffrey!', 'Hey, @jeffrey!').then(() => line(jeffrey, 'Hey!')),
-    ]);
+    await lookAt(prutti, [jeffrey.me.x, jeffrey.me.y, jeffrey.me.z], .36);
     camera.shot({ ...EYE, focusDistance: 4, focusDistanceTo: 40, seconds: .7 });
     await prutti.walkTo(EDGE[0], CLIFF.lip - .12, { pace: .68, within: .06, turnFirst: .18 });
     await lookAt(prutti, [EDGE[0], DIVE_WATER.level, CLIFF.lip + 17], 0.7);
@@ -184,25 +186,27 @@ export default {
       for (const diver of divers) diver.control.rag = false;
       await ramp(1,.2);
       await wait(2.60);
-      for (const diver of divers) {
-        cue('breath', diver);
-        diver.tuck(false);
-      }
-      for (let i = 0; i < 240 && divers.some(d => d.me.y < DIVE_WATER.level + .20); i++) await wait(1 / 60);
-      camera.shot(EYE);
-      await wait(.5);
+      for (const diver of divers) diver.tuck(false);
+      // First-person during the ascent: the wet watch breaks the surface with its wearer.
+      for (let i = 0; i < 240 && prutti.me.y < DIVE_WATER.level - 3; i++) await wait(1 / 60);
+      camera.shot({ ...wristShot, focusDistance: 2, focusDistanceTo: .44, seconds: .52 });
       wristOpen(prutti);
-      camera.shot({ ...wristShot, focusDistance: 2, focusDistanceTo: .32, seconds: .48 });
-      await wait(1.05);
-      await wristTap(prutti, 'radio');
-      await wristTap(prutti, 'tune:kpbj');
-      await wait(.8);
-      wristOpen(prutti, false);
-      camera.shot(EYE);
-      await wait(.42);
-      camera.shot({ ...DRONE, side: -3.0, lookY: -.08, up: .42 });
-      await Promise.all([line(prutti, 'Hahaha!', null), wait(.35).then(() => line(jeffrey, 'Ha ha ha!', null))]);
-      await wait(.35);
+      for (let i = 0; i < 240 && divers.some(d => d.me.y < DIVE_WATER.level + .12); i++) await wait(1 / 60);
+      for (const diver of divers) cue('breath', diver);
+      await wait(.60);
+      const switchOff = async () => {
+        await wristTap(prutti, 'tune:kpbj', .48);
+        await wait(.12);
+        wristOpen(prutti, false);
+        await wait(.22);
+        camera.shot({ ...DRONE, side: -3.0, lookY: -.08, up: .42 });
+      };
+      const laugh = async () => {
+        await wait(.84);
+        await Promise.all([line(prutti, 'Hahaha!', null), wait(.25).then(() => line(jeffrey, 'Ha ha ha!', null))]);
+      };
+      await Promise.all([switchOff(), laugh()]);
+      await wait(.28);
       cue('rax-theme');
       await mark('', 3.2);
       await fade(1, 0.8);
