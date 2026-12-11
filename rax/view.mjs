@@ -4058,6 +4058,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     projector.warpStrength = warpStrength;
     projector.immersive = !!xr;
+    const darkOutline = daylight && (darkScheme?.matches ?? hostDark ?? false);
+    const textTheme = daylight ? (darkOutline ? 'dark' : 'light') : null;
     projector.marks = !xr;
     const ledges = scheme?.ledges || null;
     const start = performance.now(),
@@ -4364,6 +4366,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
     function meshPlate(id, mesh) {
       if (debugPlates && mesh.length) textPlate(id, hudBounds(mesh, layoutWidth, layoutHeight));
     }
+    function labelOverlay(mesh, width, height, opacity = 1) {
+      if (textTheme && mesh.length) {
+        const {x,y,w,h} = hudBounds(mesh,width,height);
+        // Some meshes group labels at opposite corners. Keep the world visible between them.
+        if (w*h < width*height*.12) {
+          const pad = hud.unit;
+          const plate = model(({rect}) => rect(width/2-x-w-pad,height/2-y-h-pad,.08,
+            w+2*pad,h+2*pad,darkOutline ? 0x101010 : 0xfafafa));
+          projector.overlay(plate,width,height,false,opacity);
+        }
+      }
+      projector.overlay(mesh,width,height,false,opacity,textTheme);
+    }
     function hudOverlay(id, mesh, width, height, textBacking = true) {
       if (mesh.length) {
         if (camera?.face || stats) {
@@ -4373,7 +4388,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (stats && textBacking) textPlate(id, bounds);
         } else if (focusObject || goal?.at || heads.length || eyes.length || tags.length || tapTo) markerObstacles.push(hudBounds(mesh, width, height));
       }
-      projector.overlay(mesh, width, height);
+      if (textBacking) labelOverlay(mesh, width, height);
+      else projector.overlay(mesh, width, height);
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
     mouseLookRect = null;
@@ -4901,9 +4917,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
     const worldScale = [1, .85, .72, .6][qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
-    lensNow = projector.card ? { daylight, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
+    lensNow = projector.card ? { daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { daylight, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;
@@ -7260,7 +7276,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         rows.push(colourRow(hintSpans((hold?.throwControl || throwHint) + ' throw', THEME.text)));
       if (daylightHintUntil > now && !prompt.open && !saying) {
         rows.length = 0;
-        rows.push(colourRow(hintSpans('{\\} daylight ' + (daylight ? 'on' : 'off'), PAPER)));
+        rows.push(colourRow(hintSpans('{\\} outline ' + (daylight ? 'on' : 'off'), PAPER)));
       }
       // 🔘 (On a screen the controls would take more than a quarter of across, they are their keys alone: briefRow.)
       const brief = !prompt.open && !saying && Math.max(0, ...rows.map((row) => smallSpanWidth(row, unit))) > width * (crib ? 0.8 : 0.26); // (❓ the crib sheet asked for with ? keeps its words while it fits: it is the keys' own list, whatever hand is in use; a pad's buttons are said where they apply)
@@ -8135,7 +8151,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
-    if (statusPane?.mesh) projector.overlay(statusPane.mesh, W, H);
+    if (statusPane?.mesh) labelOverlay(statusPane.mesh, W, H);
     // 👥 Who else is in the room, top right: each in their seat's colour, those only looking on in grey, under a count. Room asked of the pack, so the stats stand under it and nothing else lies on it.
     if ((!bare || idleCamera) && !xr && !radial) { // (🎥 the idle camera clears the screen of all but the code to join by)
       const mine = self?.handle?.toLowerCase() || null;
@@ -8194,7 +8210,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const m = model(painter => paintClock(painter, clockBox.x - W / 2, H / 2 - clockBox.y));
         if (stats || drawWorldNames || markers.length) clockInk = hudBounds(m, W, H);
         if (stats) textPlate('clock', clockInk);
-        projector.overlay(m, W, H);
+        labelOverlay(m, W, H);
       }
       if (haveJoinPatch) {
         const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
@@ -10927,7 +10943,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           mesh = mesh.slice(); // The corner mesh is cached at its preferred position.
           for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= dx; mesh[i + 1] -= dy; }
         }
-        projector.overlay(mesh, W, H, false, opacity);
+        labelOverlay(mesh, W, H, opacity);
         blocked.push(at);
         if (stats && !(warpLabel && id === 'target-hint')) textPlate(id, at);
         return hudPack.claim(id, at);
@@ -11105,7 +11121,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
     }
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ daylight, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
+    else if (host.present({ daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);

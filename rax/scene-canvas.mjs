@@ -1,3 +1,4 @@
+import { inkIndex, lightInks, darkInks } from './outline.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 // A depth-buffered triangle sink for browsers that decline both GPU contexts.
 // The projector supplies clipped geometry, vertex colours and perspective UVs.
@@ -100,7 +101,7 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ clear, daylight = false, bankReady=false, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
+  present({ clear, daylight = false, darkOutline = false, bankReady=false, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
@@ -226,7 +227,7 @@ export class CanvasScene {
         }
       }
     }
-    if (daylight) this.drawDaylight();
+    if (daylight) this.drawDaylight(darkOutline);
     if (spatial) this.warpWorld(waves);
     if (lens) this.gradeReplay(lens, clear);
     if (lens?.flight > 0 || flight > 0) this.drawFlight(lens?.flight || flight, lens?.time);
@@ -234,21 +235,30 @@ export class CanvasScene {
     this.context.putImageData(this.image, 0, 0);
   }
 
-  drawDaylight() {
+  drawDaylight(dark) {
     const {width, height, data} = this.image;
-    const near = this.worldNear;
+    const near = this.worldNear, inks = dark ? darkInks : lightInks;
+    const pair = (i, a, b, d) => {
+      const da = near[i+a], db = near[i+b];
+      if (da < 0 || db < 0) return 0; // HUD and screens carry no world depth.
+      return smoothstep(.055, .24, (2*d-da-db)/Math.max(d,.0001));
+    };
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const i = y * width + x, p = i * 4, d = near[i];
       if (d < 0) continue; // HUD and screen pixels
-      const alongX = near[x ? i - 1 : i] + near[x + 1 < width ? i + 1 : i];
-      const alongY = near[y ? i - width : i] + near[y + 1 < height ? i + width : i];
-      const crease = Math.max(Math.abs(alongX - 2*d), Math.abs(alongY - 2*d)) / Math.max(d, .0001);
-      const ink = smoothstep(.035, .12, crease);
-      const value = .2126 * data[p] + .7152 * data[p+1] + .0722 * data[p+2];
-      const tone = 255 * (.12 + .82 * Math.sqrt(value / 255));
-      data[p] = (tone + .88 * (data[p] - value)) * (1-ink) + 9 * ink;
-      data[p+1] = (tone + .88 * (data[p+1] - value)) * (1-ink) + 11 * ink;
-      data[p+2] = (tone + .88 * (data[p+2] - value)) * (1-ink) + 14 * ink;
+      const left = x ? -1 : 0, right = x+1 < width ? 1 : 0;
+      const up = y ? -width : 0, down = y+1 < height ? width : 0;
+      const sides = Math.max(pair(i,left,right,d), pair(i,up,down,d));
+      const corners = pair(i,left+up,right+down,d) + pair(i,right+up,left+down,d);
+      const coverage = .62*sides + .19*corners;
+      const ink = inks[inkIndex(data[p], data[p+1], data[p+2])];
+      const luma = .2126*data[p] + .7152*data[p+1] + .0722*data[p+2];
+      const value = Math.sqrt(luma/255);
+      const tone = 255*(dark ? .065 + .28*value : .35 + .61*value);
+      for (let ch=0; ch<3; ch++) {
+        const face = tone + .32*(data[p+ch]-luma);
+        data[p+ch] = face + coverage*(ink[ch]-face);
+      }
     }
   }
 

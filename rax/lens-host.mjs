@@ -1,3 +1,4 @@
+import { outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
 // The world is drawn flat (a pinhole's picture, wider than the screen) into
@@ -269,7 +270,7 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f }
 // lens: 0 (none) to 1 (all of it); fovea: how much of the wide picture, from
 // its middle out, the sharp texture holds (0: there is none).
 const LENS = `
-struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32 }
+struct Lens { sx: f32, sy: f32, wide: f32, lens: f32, fovea: f32, idle: f32, dither: f32, time: f32, shade: vec3f, glaze: f32, blur: vec2f, focus: f32, dof: f32, haze: vec3f, mist: f32, detailCenter: vec2f, scan: f32, reading: f32, ring: vec4f, flight: f32, qualityLevel: f32, radio: vec2f, screenBounds: vec4f, glassBounds: vec4f, grain: f32, pivot: f32, reach: f32, unit: f32, slide: vec3f, chroma: f32, bang: vec4f, radioSource: vec4f, radioProject: vec4f, warble: array<vec4f, 4>, warbleBass: vec4f, lamp: vec4f, lampColor: vec4f, hudPixel: f32, bokeh: f32, lost: vec2f, daylight: f32, darkOutline: f32 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
 @group(0) @binding(2) var<uniform> u: Lens;
@@ -305,6 +306,7 @@ fn nearness(at: vec2f, within: bool) -> f32 {
   return 2. * g * g;
 }
 // 🌫️ How much air is between the eye and a pixel's surface: none nearer than some forty metres, all of it by a kilometre, read straight off the stored root (whose steps are finest far off, where this is wanted). The cleared sky is all air. A screen has none, so it reads at any distance. (2026-11-29, @jeffrey: "i think distant elements could have some depth of field smoothing / atmospheric smoothing too")
+${outlineShader(true)}
 fn air(at: vec2f, within: bool) -> f32 {
   let m = maskAt(at, within, atmosphere);
   let g = m.g + m.a / 255.;
@@ -638,15 +640,17 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   var rgb: vec3f;
   if (u.daylight > .5) {
     let p = select(farBent, sharpBent, within);
-    let px = max(px0 * max(u.hudPixel, 1.), 1. / vec2f(select(textureDimensions(picture), textureDimensions(middle), within)));
+    let px = 1. / vec2f(select(textureDimensions(picture),textureDimensions(middle),within));
     let d = nearness(p, within);
-    let alongX = nearness(p + vec2f(px.x, 0.), within) + nearness(p - vec2f(px.x, 0.), within);
-    let alongY = nearness(p + vec2f(0., px.y), within) + nearness(p - vec2f(0., px.y), within);
-    let crease = max(abs(alongX - 2. * d), abs(alongY - 2. * d)) / max(d, .0001);
-    let base = look(p, within);
-    let value = dot(base, vec3f(.2126, .7152, .0722));
-    rgb = vec3f(.12 + .82 * sqrt(clamp(value, 0., 1.))) + (base - value) * .88;
-    rgb = mix(rgb, vec3f(.035, .045, .055), smoothstep(.035, .12, crease));
+    let sides = max(outlinePair(p,vec2f(px.x,0.),d,within), outlinePair(p,vec2f(0.,px.y),d,within));
+    let corners = outlinePair(p,px,d,within) + outlinePair(p,vec2f(px.x,-px.y),d,within);
+    let coverage = .62*sides + .19*corners;
+    let base = look(p,within);
+    let luma = dot(base,vec3f(.2126,.7152,.0722));
+    let value = sqrt(clamp(luma,0.,1.));
+    let dark = u.darkOutline > .5;
+    rgb = vec3f(select(.35 + .61 * value, .065 + .28 * value, dark)) + (base - luma)*.32;
+    rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {
     rgb = soft(select(farBent, sharpBent, within), px0, within, length(in.at), glide);
@@ -1091,7 +1095,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
-      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight)])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline)])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];

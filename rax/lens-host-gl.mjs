@@ -1,3 +1,4 @@
+import { outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
 // The same two passes as lens-host.mjs, in WebGL 2, from the same triangle
@@ -276,7 +277,7 @@ uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focu
 uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per dioptre (lens-host.mjs filmBlur)
 uniform vec2 blur;
 uniform float qualityLevel;
-uniform bool daylight;
+uniform bool daylight, darkOutline;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it may move
 uniform vec4 screenBounds, glassBounds;
@@ -314,6 +315,7 @@ float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turne
 // 🌫️ The smear, the focus and the air (lens-host.mjs nearness, air and soft, line for line: the why is there). 2026-11-29.
 float rooted(vec2 p, bool within) { vec4 m = within ? textureLod(middleMask, turned(p), 0.) : textureLod(farMask, turned(p), 0.); return m.g + m.a / 255.; }
 float nearness(vec2 p, bool within) { float g = rooted(p, within); return 2. * g * g; }
+${outlineShader(false)}
 float air(vec2 p, bool within) {
   vec4 m = within ? textureLod(middleAir, turned(p), 0.) : textureLod(farAir, turned(p), 0.);
   float g = m.g + m.a / 255.;
@@ -607,15 +609,17 @@ void main() {
   vec3 rgb;
   if (daylight) {
     vec2 p = within ? sharpBent : farBent;
-    vec2 px = max(px0 * max(hudPixel, 1.), 1. / vec2(within ? textureSize(middle,0) : textureSize(picture,0)));
+    vec2 px = 1. / vec2(within ? textureSize(middle,0) : textureSize(picture,0));
     float d = nearness(p, within);
-    float alongX = nearness(p + vec2(px.x, 0.), within) + nearness(p - vec2(px.x, 0.), within);
-    float alongY = nearness(p + vec2(0., px.y), within) + nearness(p - vec2(0., px.y), within);
-    float crease = max(abs(alongX - 2. * d), abs(alongY - 2. * d)) / max(d, .0001);
-    vec3 base = look(p, within);
-    float value = dot(base, vec3(.2126, .7152, .0722));
-    rgb = vec3(.12 + .82 * sqrt(clamp(value, 0., 1.))) + (base - value) * .88;
-    rgb = mix(rgb, vec3(.035, .045, .055), smoothstep(.035, .12, crease));
+    float sides = max(outlinePair(p,vec2(px.x,0.),d,within), outlinePair(p,vec2(0.,px.y),d,within));
+    float corners = outlinePair(p,px,d,within) + outlinePair(p,vec2(px.x,-px.y),d,within);
+    float coverage = .62*sides + .19*corners;
+    vec3 base = look(p,within);
+    float luma = dot(base,vec3(.2126,.7152,.0722));
+    float value = sqrt(clamp(luma,0.,1.));
+    bool dark = darkOutline;
+    rgb = vec3((dark ? .065 + .28 * value : .35 + .61 * value)) + (base - luma)*.32;
+    rgb = mix(rgb,outlineInk(base,dark),coverage);
     if (masked(p, within) > .5) { rgb = base; }
   } else {
     rgb = soft(within ? sharpBent : farBent, px0, within, length(at), glide);
@@ -765,7 +769,7 @@ export class LensScene3DGL {
     }
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['daylight', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -1050,6 +1054,7 @@ export class LensScene3DGL {
     gl.uniform2f(u.radio, l.radio?.delay || 0, l.radio?.uneven || 0);
     gl.uniform1f(u.pivot, l.pivot || 0); gl.uniform1f(u.reach, l.reach > 0 ? l.reach * this.canvas.width : 1e4); gl.uniform1f(u.unit, (l.unit || 1 / 320) * this.canvas.width);
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
+    gl.uniform1i(u.darkOutline, l.darkOutline ? 1 : 0);
     gl.uniform1i(u.daylight, l.daylight ? 1 : 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);

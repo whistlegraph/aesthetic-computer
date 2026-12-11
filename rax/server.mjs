@@ -203,7 +203,7 @@ const assets = new Map([
     'mirrors', // 🪞 the hall of mirrors: its panes, drawing and shards
     'solids',
     'sky',
-    'sky-dome',
+    'sky-dome', 'outline',
     'shadow',
     'flags', // 🏳️ a flag by each name: where they connect from (bin/flags.mjs)
     'ywft-bold', 'ywft-hud', // 🔤 YWFT Processing Bold as pixels, for the big words (bin/ywft-font.mjs)

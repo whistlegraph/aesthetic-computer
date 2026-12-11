@@ -148,7 +148,7 @@ export class Projector {
     if (runs.length && runs[runs.length - 1] === first) runs[runs.length - 1] = end;
     else runs.push(first, end);
   }
-  overlay(vertices, width, height, translucent = false, opacity = 1) {
+  overlay(vertices, width, height, translucent = false, opacity = 1, textTheme = null) {
     if (this.immersive || this.worldOnly) return;
     const scene = this.scene, out = scene.vertices;
     const count = Math.min(Math.floor(vertices.length / 18), scene.maxTriangles - scene.triangleCount);
@@ -164,6 +164,15 @@ export class Projector {
       out[at++] = vertices[k] * sx;
       out[at++] = vertices[k + 1] * sy;
       out[at++] = 0.00001 + vertices[k + 2] - under;
+      if (textTheme) {
+        const r = vertices[k+3], mark = 2*Math.floor(r*.5+.25);
+        const foreground = Math.max(r-mark,vertices[k+4],vertices[k+5]) >= .38;
+        const ink = foreground === (textTheme === 'dark') ? .985 : .045;
+        out[at++] = ink + mark + tint;
+        out[at++] = ink;
+        out[at++] = ink;
+        continue;
+      }
       out[at++] = vertices[k + 3] + tint;
       out[at++] = vertices[k + 4];
       out[at++] = vertices[k + 5];
