@@ -6623,10 +6623,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       dronesWere = now;
     }
     for (const d of eyes) {
-      if (filmingEye && d.id === filmingEye) continue;
-      // 🪞 (Your own drone, where its own eye would not see it, is seen in the hall of mirrors' glass only: drawn into the unfolded cells and nowhere else.)
-      if (d.mirrorOnly && !hallCopies) continue;
-      const twinWas = hallTwin; if (d.mirrorOnly) hallTwin = true;
+      const reflectionOnly = d.mirrorOnly || (filmingEye && d.id === filmingEye);
+      if (reflectionOnly && !hallCopies && !glassDrawing) continue;
+      const twinWas = hallTwin;
+      if (reflectionOnly && hallCopies) hallTwin = true;
+      const drawPart = reflectionOnly && glassDrawing ? glassOnly : draw;
       try {
       const yawR = (d.yaw * Math.PI) / 180, ahead = direction(d.yaw), side = direction(d.yaw - 90);
       const along = (d.vx || 0) * ahead.x + (d.vz || 0) * ahead.z, across = (d.vx || 0) * side.x + (d.vz || 0) * side.z;
@@ -6648,12 +6649,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const suspended = d.suspension || d.cableAnchor; // Older takes named the rim as the mount.
       const bodyY = suspended ? d.y + 0.42 : y;
       if (suspended) {
-        draw(cameraSlings, x, d.y, z, yawR, 0, 1, 0, false);
-        draw(suspendedCamera, x, d.y, z, yawR, -d.pitch * Math.PI / 180, 1, -(d.roll || 0), false);
+        drawPart(cameraSlings, x, d.y, z, yawR, 0, 1, 0, false);
+        drawPart(suspendedCamera, x, d.y, z, yawR, -d.pitch * Math.PI / 180, 1, -(d.roll || 0), false);
       }
-      draw(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, bodyY, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
-      if (d.boost > 0.04) draw(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
-      if (d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: bodyY + 0.45, z: d.z, at: d, country: d.country });
+      drawPart(droneFor(Math.floor(now / 40) % 2,undefined,d.lostFans), x, bodyY, z, yawR, lean, 1, -bank - (d.roll || 0) + (d.lostFans ? damagedFlight(d.lostFans,now/1000).bank : 0));
+      if (d.boost > 0.04) drawPart(dronePlumes(d.boost), x, y, z, yawR, lean, 1, -bank - (d.roll || 0), false);
+      if (!reflectionOnly && d.name) tags.push({ drone: true, label: d.name, color: 0x87dcdb, x: d.x, y: bodyY + 0.45, z: d.z, at: d, country: d.country });
       } finally { hallTwin = twinWas; }
     }
     filmActors = null;
