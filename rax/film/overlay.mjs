@@ -40,8 +40,20 @@ function writeEach(rect, string, cx, top, unit, style, first = 0) {
 
 // 🎤 How many of a line's letters (spaces aside) its voice has said, `seconds` into it: along the clip's mouth (voices.mjs, how open the jaw is every
 // 40 ms), so a letter lights as the jaw works through it: a long open vowel takes its time and a pause holds. Fractional: the letter being said.
-export function spokenLetters(mouth, seconds, text) {
-  const letters = text.replace(/\s/g, '').length, open = [...mouth].map(Number);
+// With the clip's word times (voices.mjs wordsOf), each word's letters light evenly between its own start and end instead, and a pause holds.
+export function spokenLetters(mouth, seconds, text, words = null) {
+  const letters = text.replace(/\s/g, '').length, list = text.split(' ').filter(Boolean);
+  if (words?.length === list.length) {
+    let done = 0;
+    for (let i = 0; i < list.length; i++) {
+      const [start, end] = words[i];
+      if (seconds <= start) return done;
+      if (seconds < end) return done + (list[i].length * (seconds - start)) / (end - start);
+      done += list[i].length;
+    }
+    return letters;
+  }
+  const open = [...mouth].map(Number);
   const total = open.reduce((a, v) => a + v, 0);
   if (!total) return letters;
   const at = Math.max(0, seconds / 0.04), whole = Math.min(open.length, Math.floor(at));
@@ -49,6 +61,36 @@ export function spokenLetters(mouth, seconds, text) {
   for (let i = 0; i < whole; i++) done += open[i];
   if (whole < open.length) done += open[whole] * (at - whole);
   return Math.min(letters, (done / total) * letters);
+}
+
+// 🧩 A line's words in groups to show one at a time (--captions words), each up long enough to read: a word the voice is through in less than
+// `min` seconds takes the next one with it (as long as the two fit a line), so a quick "not gonna do" goes up together and a long "meters." alone
+// (2026-12-11, @jeffrey: "some words show up very quick"). When the voice reaches each letter comes from the mouth, as spokenLetters has it.
+export function captionChunks(text, mouth, { min = 0.4, fit = 17, times = null } = {}) {
+  const words = text.split(' ').filter(Boolean), n = words.join('').length, timed = times?.length === words.length;
+  const open = [...(mouth || '')].map(Number), total = open.reduce((a, v) => a + v, 0), end = timed ? times.at(-1)[1] : open.length * 0.04;
+  const timeOf = (k) => {
+    if (!total) return 0;
+    const want = (k / n) * total;
+    let done = 0;
+    for (let i = 0; i < open.length; i++) {
+      if (open[i] > 0 && done + open[i] >= want) return (i + (want - done) / open[i]) * 0.04;
+      done += open[i];
+    }
+    return end;
+  };
+  const chunks = [];
+  let from = 0;
+  words.forEach((word, i) => {
+    const last = chunks.at(-1), at = timed ? times[i][0] : timeOf(from);
+    if (last && at - last.at < min && last.text.length + 1 + word.length <= fit) { last.text += ' ' + word; last.letters += word.length; }
+    else chunks.push({ text: word, from, letters: word.length, at });
+    from += word.length;
+  });
+  // (The last group is up until the line goes, a quarter second after the voice: if even that is too quick, it joins the one before.)
+  const tail = chunks.at(-1), before = chunks.at(-2);
+  if (before && end + 0.25 - tail.at < min && before.text.length + 1 + tail.text.length <= fit) { before.text += ' ' + tail.text; before.letters += tail.letters; chunks.pop(); }
+  return chunks;
 }
 
 export function shadowed(rect, s, cx, top, unit, color, alpha = 1) {
@@ -109,14 +151,17 @@ function paintMark(rect, W, H, u, t, alpha, sub) {
 
 // A caption's shape in a W×H frame: its lines, the height of their block, its widest line, its letter size, and where a first-person line sits
 // (the top of its block, high in a portrait frame) before anything moves it (stage.mjs dodges a name tag in the way).
-export function captionShape(caption, W, H) {
-  const u = Math.max(1, Math.round(Math.min(W, H) / 360)), size = u * 2, fit = Math.max(8, Math.floor(((W * 0.92) / size - 4) / 6));
-  const lines = wrap(caption, fit), step = 12 * size, block = (lines.length - 1) * step + 10 * size;
+// (In `words` mode one group of words is up at a time, larger: the block is its longest group, or longest word.)
+export function captionShape(caption, W, H, mode = 'line', chunks = null) {
+  const u = Math.max(1, Math.round(Math.min(W, H) / 360)), size = u * (mode === 'words' ? 3 : 2), fit = Math.max(8, Math.floor(((W * 0.92) / size - 4) / 6));
+  const longest = (list) => list.reduce((a, b) => (b.length > a.length ? b : a), '');
+  const lines = mode === 'words' ? [longest(chunks?.map((c) => c.text) ?? caption.split(' '))] : wrap(caption, fit);
+  const step = 12 * size, block = (lines.length - 1) * step + 10 * size;
   const widest = Math.max(...lines.map((line) => (line.length * 6 + 4) * size));
-  return { u, size, lines, step, block, widest, high: Math.round(H * 0.28 - block / 2) };
+  return { u, size, fit, lines, step, block, widest, high: Math.round(H * 0.28 - block / 2) };
 }
 
-export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null, captionAt = null, captionInks = null, captionSaid = null, cross = false, flash = 0 } = {}) {
+export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null, captionAt = null, captionInks = null, captionSaid = null, captionMode = 'line', captionChunks: groups = null, cross = false, flash = 0 } = {}) {
   const u = Math.max(1, Math.round(Math.min(W, H) / 360));
   // 👁️ The fall screen: a body's own crosshair in the middle, and the white of a hit.
   if (cross) crosshair(rect, Math.round(W / 2), Math.round(H / 2), 2 * u);
@@ -129,7 +174,20 @@ export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null
     if (card.sub) shadowed(rect, card.sub, W / 2, H / 2 + size * 5, u * 2, PAPER, card.alpha);
   }
   if (caption) {
-    const { size, lines, step, block, widest, high } = captionShape(caption, W, H);
+    const words = captionMode === 'words' && captionSaid != null, shape = captionShape(caption, W, H, words ? 'words' : 'line', groups), { size, step, block, high } = shape;
+    const n = caption.replace(/\s/g, '').length;
+    // 💬 `words` mode (--captions words): only the word the voice is in is up, the last held through the line's tail, none before the voice starts
+    // (2026-12-11, @jeffrey: "only show on screen words being said actively"). A line with no voice under it is up whole.
+    let lines = shape.lines, from = 0;
+    if (words) {
+      let start = 0, pick = null;
+      if (groups?.length) for (const group of groups) { if (captionSaid > group.from) pick = [group.text, group.from]; }
+      else for (const word of caption.split(' ').filter(Boolean)) { if (captionSaid > start) pick = [word, start]; start += word.length; }
+      lines = pick ? [pick[0]] : [];
+      from = pick ? pick[1] : 0;
+    }
+    if (!lines.length) return;
+    const widest = Math.max(...lines.map((line) => (line.length * 6 + 4) * size));
     // 💬 Where: `captionAt` [x, top] is under the speaker's face (stage.mjs), kept inside the picture and above the bottom fifth (a Short's own title and buttons);
     // without one (the voice the lens is in, a first-person line, or a speaker out of the picture), high in a portrait picture, a little over its upper third,
     // over a face in front rather than on it (2026-12-11, @jeffrey: "more like higher when its first person speaking"); the foot of a landscape one, as subtitles were.
@@ -141,20 +199,26 @@ export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null
     // lights them as it says them (`captionSaid`, spokenLetters): one not yet said is dim paper, the one being said rises and flashes toward white,
     // and one said keeps its colour (2026-12-11, @jeffrey: "colored based on the handle … feeling like of the users' handles … highlight / animate
     // the characters as words are being said").
-    const n = caption.replace(/\s/g, '').length;
+    const ink = (k) => (captionInks?.length ? captionInks[Math.min(captionInks.length - 1, Math.floor((k / n) * captionInks.length))] : PAPER);
     const style = (k) => {
-      const ink = captionInks?.length ? captionInks[Math.min(captionInks.length - 1, Math.floor((k / n) * captionInks.length))] : PAPER;
-      if (captionSaid == null) return [ink, 1, 0];
+      if (captionSaid == null) return [ink(k), 1, 0];
       const d = captionSaid - k;
       if (d <= 0) return [PAPER, 0.38, 0];
-      if (d >= 1) return [ink, 1, 0];
+      if (d >= 1) return [ink(k), 1, 0];
       const pop = Math.sin(Math.PI * d);
-      return [ink.map((v) => Math.round(v + (255 - v) * 0.55 * pop)), 1, Math.round(pop * 1.5 * size)];
+      return [ink(k).map((v) => Math.round(v + (255 - v) * 0.55 * pop)), 1, Math.round(pop * 1.5 * size)];
     };
-    let k = 0;
+    // 🟦 Behind them, not a black bar but one in the speaker's own colour, its deepest shade halved, on a hard offset shadow; each letter casts
+    // a sharp shadow of its own (2026-12-11, @jeffrey: "more colored background colors / sharp shadows over black bars behind captions").
+    const deepest = captionInks?.length ? captionInks.reduce((a, c) => (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 < a[0] * 0.3 + a[1] * 0.59 + a[2] * 0.11 ? c : a)) : null;
+    const back = deepest ? deepest.map((v) => Math.round(v * 0.5)) : INK, shade = back.map((v) => Math.round(v * 0.3));
+    const drop = Math.max(1, Math.round(size / 2));
+    let k = from;
     lines.forEach((line, i) => {
-      const top = Math.round(first + i * step), width = (line.length * 6 + 4) * size;
-      rect(Math.round(cx - width / 2), top - 4 * u, width, (14 * size) / 2 + 6 * u, INK, 0.72);
+      const top = Math.round(first + i * step), width = (line.length * 6 + 4) * size, x = Math.round(cx - width / 2), y = top - 4 * u, h = (14 * size) / 2 + 6 * u;
+      rect(x + size, y + size, width, h, shade, 0.9);
+      rect(x, y, width, h, back, deepest ? 0.92 : 0.72);
+      writeEach(rect, line, cx + drop, top + drop, size, (j) => [shade, style(j)[1], style(j)[2]], k);
       k = writeEach(rect, line, cx, top, size, style, k);
     });
   }

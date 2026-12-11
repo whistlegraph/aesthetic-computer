@@ -4,7 +4,7 @@
 // frame with titles and captions, and records it.
 import { pose } from './camera.mjs';
 import { glyphRows } from '../handle-font.mjs';
-import { paintOverlay, spokenLetters, captionShape } from './overlay.mjs';
+import { paintOverlay, spokenLetters, captionShape, captionChunks } from './overlay.mjs';
 import { createTape } from './tape.mjs';
 
 // AC's font_1 on a 2D canvas: 6 columns, 10 rows, one square per pixel.
@@ -32,7 +32,7 @@ export function stage({ canvas, world, travel, weather }) {
   let shot = null, shotAt = 0, last = null, lastFrame = performance.now();
   let fade = { from: 0, to: 0, at: 0, seconds: 0 }; // black over the picture, 0 … 1
   let card = null, caption = null, captionAt = null, captionMoved = 0, counter = null, cross = false, flash = null; // (cross, flash: the fall screen's crosshair and white hit)
-  let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0, tape = null;
+  let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0, tape = null, captionMode = 'line';
   let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
   const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
   const unseen = new Set(), hidden = new Map(); // 👁️ handles the camera is looking out of (not drawn), and their bodies this frame (for the blocking)
@@ -81,6 +81,7 @@ export function stage({ canvas, world, travel, weather }) {
       ctx.imageSmoothingEnabled = false;
       // 📼 A film with `look: 'tape'` is recorded through tape.mjs: each composed frame goes through it, and the recorder records what comes out.
       tape = null;
+      captionMode = d.captions === 'words' ? 'words' : 'line'; // (💬 --captions words: only the word being said)
       if (d.look === 'tape') try { tape = createTape(...d.size); } catch (error) { tell({ op: 'note', text: `no tape: ${error.message}` }); }
       const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
       recorder = new MediaRecorder((tape?.canvas || out).captureStream(d.fps || 60), { mimeType: type, videoBitsPerSecond: d.bitrate || 16e6 });
@@ -158,6 +159,7 @@ export function stage({ canvas, world, travel, weather }) {
       // The fade, a title card and a caption (overlay.mjs), as this frame shows them: kept for the recorder too, so a bake lays the same words over the same frame.
       if (card && (now - card.at) / 1000 >= card.seconds) card = null;
       if (caption?.seconds && (now - caption.at) / 1000 >= caption.seconds) caption = null;
+      if (caption?.mouth && captionMode === 'words' && !caption.chunks) caption.chunks = captionChunks(caption.text, caption.mouth, { fit: captionShape(caption.text, W, H, 'words').fit, times: caption.words }); // (🧩 its words in groups, each up long enough to read)
       const hit = flash ? Math.max(0, 1 - (now - flash.at) / (flash.seconds * 1000)) : 0;
       if (flash && !hit) flash = null;
       // 💬 The words go where the voice is (2026-12-11, @jeffrey: "more like middle of screen … from the first person voice and the character … spatial localized"):
@@ -166,13 +168,13 @@ export function stage({ canvas, world, travel, weather }) {
       let place = null;
       const speaker = caption?.who && String(caption.who).toLowerCase();
       if (speaker && speaker !== globalThis.raxFilmEye) {
-        const p = find(speaker), at = p && globalThis.raxProjector?.project(p.x, p.y - 0.3, p.z);
+        const p = find(speaker), at = p && globalThis.raxProjector?.project(p.x, p.y - 0.36, p.z); // (under the chin, clear of the mouth even as a letter rises)
         if (at && Math.abs(at.x) < 1.05 && at.y > -1.1 && at.y < 1.05) place = [(W - w) / 2 + ((at.x + 1) / 2) * w, (H - h) / 2 + ((1 - at.y) / 2) * h];
       }
       // 🏷️ A first-person line (or one whose speaker is out of the picture) sits high in a portrait frame, and steps above any name tag in its way:
       // a tag floats 0.45 m over a body's eyes (view.mjs: feet + 2.15), the same size however far off, so it is projected and kept clear of.
       if (!place && caption && H > W) {
-        const shape = captionShape(caption.text, W, H), u = shape.u, gap = 4 * u, eye = globalThis.raxFilmEye;
+        const shape = captionShape(caption.text, W, H, captionMode, caption.chunks), u = shape.u, gap = 4 * u, eye = globalThis.raxFilmEye;
         let top = shape.high;
         for (const m of world().members || []) {
           const who = m.handle?.toLowerCase();
@@ -181,7 +183,7 @@ export function stage({ canvas, world, travel, weather }) {
           if (!at || Math.abs(at.x) > 1.1 || Math.abs(at.y) > 1.1) continue;
           const tx = (W - w) / 2 + ((at.x + 1) / 2) * w, ty = (H - h) / 2 + ((1 - at.y) / 2) * h, half = (who.length + 1) * 20 * (W / 1080);
           if (Math.abs(tx - W / 2) > shape.widest / 2 + half) continue;
-          const tagTop = ty - 12 * u, tagLow = ty + 12 * u;
+          const tagTop = ty - 22 * u, tagLow = ty + 12 * u; // (the tag's letters stand above its point)
           if (tagLow < top - gap || tagTop > top + shape.block + gap) continue;
           top = tagTop - gap - shape.block >= 18 * u ? tagTop - gap - shape.block : tagLow + gap; // (above it, or below it when there is no room above)
         }
@@ -191,9 +193,9 @@ export function stage({ canvas, world, travel, weather }) {
       else if (!captionAt) captionAt = place;
       else { const e = 1 - Math.exp(-Math.min(0.1, (now - captionMoved) / 1000) * 10); captionAt = [captionAt[0] + (place[0] - captionAt[0]) * e, captionAt[1] + (place[1] - captionAt[1]) * e]; }
       captionMoved = now;
-      const said = caption?.mouth ? spokenLetters(caption.mouth, (now - caption.at) / 1000, caption.text) : null; // (🎤 how far through its letters the voice is)
+      const said = caption?.mouth ? spokenLetters(caption.mouth, (now - caption.at) / 1000, caption.text, caption.words) : null; // (🎤 how far through its letters the voice is)
       const over = { fade: fadeNow(now), caption: caption?.text || null, captionAt: caption && captionAt ? captionAt.map(Math.round) : null,
-        captionInks: caption?.colors || null, captionSaid: said, cross, flash: hit * hit,
+        captionInks: caption?.colors || null, captionSaid: said, captionMode, captionChunks: caption?.chunks || null, cross, flash: hit * hit,
         card: card && { title: card.title, sub: card.sub, ...(card.mark ? { mark: true, t: (now - card.at) / 1000 } : {}), alpha: Math.max(0, Math.min(1, (now - card.at) / (card.mark ? 120 : 250), (card.seconds * 1000 - (now - card.at)) / 250)) } };
       globalThis.raxFilmOverlay = over;
       paintOverlay((x, y, w, h, [r, g, b], a = 1) => { ctx.fillStyle = `rgba(${r},${g},${b},${a})`; ctx.fillRect(x, y, w, h); }, W, H, over);
