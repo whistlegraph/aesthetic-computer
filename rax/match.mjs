@@ -348,6 +348,7 @@ export class Match {
     this.officeSolids = boxes.filter(b => b.office);
     this.officeCover = this.officeSolids.filter(b => b.office === 'wall' || b.office === 'furniture');
     this.waveSolids = boxes.filter(b => b.wavePlatform);
+    this.partitionCover = boxes.filter(b => b.belfry || (b.dive && !b.water));
     // 🪞 The hall of mirrors' walls (mirrors.mjs): rounds meet them as they meet the block, and break the glass on them.
     this.hallSolids = boxes.filter(b => b.hallWall);
     this.glass ??= new Map(); // a broken pane's index → the tick it broke
@@ -895,6 +896,7 @@ export class Match {
   // What a round meets besides the block and the things in the room: the office's walls under the roof, the wave's decks, the hall of mirrors' walls.
   roundSolids(from) {
     if (this.officeSolids.length && from.y < 0) return this.officeSolids;
+    if (this.partitionCover?.length) return this.partitionCover;
     return this.hallSolids?.length ? this.hallSolids : this.waveSolids;
   }
   // 🪞 A round at a wall of the hall of mirrors: the pane it meets there breaks, if it is whole (mirrors.mjs). Glass heals after GLASS_HEAL seconds.
@@ -1454,9 +1456,10 @@ export class Match {
       }
       // 🌐 Over an open side, into the room beside (server.mjs takes it on, there or on another host).
       const side = b.dead ? null : b.x > this.half ? 'east' : b.x < -this.half ? 'west' : b.z > this.half ? 'north' : b.z < -this.half ? 'south' : null;
-      if (side && this.open?.includes(side)) {
+      const place = !b.dead && this.routeRound?.(b);
+      if (place || (side && this.open?.includes(side))) {
         // (Who fired it, and from where: its first room, however many seams it has crossed.)
-        this.outbound.push({ side, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces,
+        this.outbound.push({ side, place, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, bounces: b.bounces,
           by: b.by ?? this.nameOf?.(b.owner) ?? null, from: b.from ?? (b.owner >= 0 ? { seat: b.owner } : null) });
         b.dead = true;
       }

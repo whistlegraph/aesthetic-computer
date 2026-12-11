@@ -72,7 +72,10 @@ Origin and registered partitions share live player positions, spectator drones a
 bullets in flight at 15 Hz when their centres are within the 240 m horizon. A
 new partition gets its position from its cube. The same offset places its
 landmarks and its moving bodies in the observer’s view, including across a
-linked satellite. Each room still resolves its own collisions.
+linked satellite. A flying bullet transfers to the nearest placed room as it
+passes the midpoint. The receiving match resolves collisions in its own coordinates
+and returns the score credit to the shooter. A room with no running match drops
+a round sent to it. The railgun beam resolves in the firing room.
 
 ## Moving
 

@@ -39,6 +39,27 @@ export function sightOffset(here, there, horizon) {
   const x = there.x - here.x, y = there.y - here.y, z = there.z - here.z;
   return x*x + y*y + z*z <= horizon*horizon ? { x, y, z } : null;
 }
+// In open space the nearest placed room simulates the round. Its local
+// coordinates change at the bisector; its world position and velocity do not.
+export function roundRouter(room, home, horizon) {
+  const here = latticeCentre(room, home);
+  if (!here) return null;
+  const neighbours = [];
+  for (const to of [home, ...centres.keys()]) {
+    if (to === room) continue;
+    const offset = sightOffset(here, latticeCentre(to, home), horizon);
+    if (offset) neighbours.push({ to, ...offset });
+  }
+  return p => {
+    let nearest = p.x*p.x + p.y*p.y + p.z*p.z, next = null;
+    for (const place of neighbours) {
+      const x = p.x - place.x, y = p.y - place.y, z = p.z - place.z;
+      const distance = x*x + y*y + z*z;
+      if (distance < nearest) { nearest = distance; next = place; }
+    }
+    return next;
+  };
+}
 // Whether a cube may hold a partition: not one of the origin's neighbourhood.
 export const clearOfOrigin = (c) => !same(outside(c), outside(ORIGIN));
 
