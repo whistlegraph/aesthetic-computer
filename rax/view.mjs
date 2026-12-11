@@ -7058,7 +7058,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🚁 A drone: its keys at the foot for INTRO_MS after it is one (the three short rows, each key lit while down), and the way into a body while there is one to take. What it aims at or is locked on to says its keys under the crosshair.
       const droneRows = spectator && sayHere ? [
         ...(now - (dronedAt ?? now) < INTRO_MS && input !== 'touch' ? legendRows(input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND) : []),
-        ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] or [L3] take body' : '{q} take body', THEME.text))] : []),
+        ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] take body' : '{q} take body', THEME.text))] : []),
       ] : [];
       if (spectator && sayHere && trainingMenu) {
         if (trainingMenu.open) {
@@ -8102,11 +8102,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
           ? {x:W-hud.safeX-w,y:badgeTop,w,h} : null;
-        // ↔️ A framed label keeps three clear columns between its border and the mark's first and last letters, and stands out past the code by as much each side when the code is the narrower (2026-12-06, @jeffrey: "the borders … come up so close to the first r and ending c").
-        // (The bare "rax.ac" lost its frame for a few hours and has it again, 2026-12-06, @jeffrey: "can the rax.ac label still have rounded borders".)
-        const labelWidth = width + (brand ? 2 * Math.ceil(Math.max(0, (brand.w + 8) * unit - width) / (2 * unit)) * unit : 0);
         const day = paletteName === 'day';
-        const qrSlot = slot(labelWidth, height);
+        const qrSlot = slot(width, height);
         const fits = qrSlot && (login || (qrSlot.x >= W / 2 && qrSlot.y + height <= H * 0.65));
         const label = fits || login ? caption : 'play now at rax.ac';
         const at = fits ? qrSlot : slot(addressRow ? width : (smallWidth(label) + 2) * unit, captionH);
@@ -8127,7 +8124,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
             const letter = day ? 0x1a1326 : PAPER, letterShadow = day ? 0xcdbbe6 : INK;
             const deep = c => day ? (Math.round((c >> 16 & 255) * .68) << 16) | (Math.round((c >> 8 & 255) * .68) << 8) | Math.round((c & 255) * .68) : c; // (a neon reads on the pale plate two thirds as bright)
-            const codeLeft = left + (at.w - width) / 2; // (the code, centred over a wider label)
+            const codeLeft = left;
             const backing = model(({ quad }) => {
               const x0 = -left - unit, x1 = -(left + at.w) + unit, bottom = labelFoot + unit, z = .000004;
               quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - unit, z], [x1, captionTop - unit, z], plate);
@@ -8648,7 +8645,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪑 The seat let go after three idle minutes (room.mjs expireIdleSeats): said once on a small badge in the middle of the picture, a little over the crosshair, with the key that takes it back under it. It was a line of chat from "rax" up the left side (2026-12-05, @jeffrey: "i dont like rax seat released message formatting or placement or design", "more front and center", "a border and border radius").
     if (seatNotice && !bare && !xr && !radial && seatNotice.out < 1) {
       const { unit } = hud, pad = 5 * unit;
-      const back = input === 'pad' ? '[L3] return' : input === 'touch' ? '' : '{q} return';
+      const back = input === 'pad' ? 'hold [Y] return' : input === 'touch' ? '' : '{q} return';
       const title = [{ text: 'seat released', color: 0xffdb99 }];
       const under = [{ text: 'idle 3 min' + (back ? '   ' : ''), color: THEME.dim }, ...(back ? hintSpans(back, PAPER) : [])];
       const w = Math.ceil(Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit)) / unit) * unit + 2 * pad, h = 28 * unit;

@@ -5206,7 +5206,7 @@ function pinchBoom(amount) {
   if (amount > 0 && boomLength <= BOOM_NEAR + 0.001) { chooseThird(false); boomLength = BOOM_MIN; sfx.ringMove(0); pinchCaught = true; }
   keepBoom();
 }
-// 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (Q, or Y held on a pad) and take the body again (Q, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
+// 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (Q, or Y held on a pad) and take the body again (Q, a Y hold, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
 const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,note:'',departAt:-Infinity};
 function trainingAvailable() {
   return room===STAGE && seat<0 && snapshot && ['practice',TRAINING].includes(snapshot.stageScheme) &&
@@ -5248,7 +5248,7 @@ canvas.addEventListener('pointerdown',e=>{
   if (!trainingMenu.open) trainingInput('open');
   else {trainingMenu.row=hit.row;trainingInput(hit.row<2 && selfMember?.signedIn ? hit.left?'down':'up' : 'choose');}
 },true);
-let droneWanted = false, cameraHeldAt = null;
+let droneWanted = false, cameraHeldAt = null, cameraAdjusted = false;
 const keyY = { down: false, pressed: false, released: false }; // 🅨 (Y on the keys is Y on the pad: tap for a vehicle or the camera, held for the drone)
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
 // 🪑 In a headset: the room on a table (immersive.mjs tableEye), or null for life size. B or Y on a controller, or a poke at the wrist slate, changes it.
@@ -6483,7 +6483,6 @@ function step(now, xr) {
   if (padFocused && (padMoved || (padButtons & ~lastPadButtons))) useControls('pad');
   lastPadButtons = padButtons;
   if (padButtons || gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY || keys.size) inputAt = now;
-  if (seat < 0 && selfMember?.canTakeBody && gamepad.zoomClick && !dock && !typing()) takeBody();
   const buildReady = buildBodyReady();
   if (seat >= 0 && !buildReady) {
     if (prompt.open || radial.open) closeBuild();
@@ -6536,17 +6535,30 @@ function step(now, xr) {
   // if a frame spans the threshold, the seat changes, or the pad disconnects.
   if (keyY.down || keyY.pressed || keyY.released) gamepad = { ...gamepad, camera: gamepad.camera || keyY.pressed, cameraHeld: gamepad.cameraHeld || keyY.down, cameraRelease: gamepad.cameraRelease || keyY.released };
   keyY.pressed = keyY.released = false;
-  if (gamepad.camera && !typing() && !radial.open) cameraHeldAt = now;
+  if (gamepad.camera && !typing() && !radial.open) {
+    cameraHeldAt = now;
+    cameraAdjusted = false;
+  }
   if (cameraHeldAt !== null) {
     if (typing() || radial.open || !(gamepad.cameraHeld || gamepad.cameraRelease)) cameraHeldAt = null;
     else {
       const canSwitch = seat >= 0 ? !!(selfMember?.handle || snapshot?.stowedDrones?.includes(seat)) : !!selfMember?.canTakeBody;
       const held = now - cameraHeldAt >= HOLD_MS.drone;
-      if (canSwitch && (gamepad.cameraHeld || held)) {
+      const cameraOpen = seat >= 0 ? bodyCameraControls() : !dock && !replay && !xr && !down && !prompt.open && !wristControls();
+      if (gamepad.cameraHeld && cameraOpen && (cameraAdjusted || Math.abs(gamepad.fwd) > 0.15)) {
+        cameraAdjusted = true;
+        const dt = Math.min(.1, elapsed);
+        if (seat >= 0) stickCameraZoom(-gamepad.fwd, dt, now, heldKind() === 'shoot');
+        else wheelZoom = clamp(wheelZoom + gamepad.fwd * 1.55 * dt, 0, 1);
+        gamepad = { ...gamepad, fwd: 0, right: 0 };
+      }
+      if (!cameraAdjusted && canSwitch && (gamepad.cameraHeld || held)) {
         holdBusy = true;
         holdOn(seat >= 0 ? 'drone' : 'body', cameraHeldAt, HOLD_MS.drone, now);
       }
-      if (held) {
+      if (cameraAdjusted) {
+        if (gamepad.cameraRelease) cameraHeldAt = null;
+      } else if (held && gamepad.cameraRelease) {
         cameraHeldAt = null;
         if (canSwitch) { if (seat >= 0) takeDrone(); else takeBody(); }
       } else if (gamepad.cameraRelease) {

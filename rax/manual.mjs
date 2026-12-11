@@ -49,7 +49,7 @@ export const manual = {
         ['Enter a screen as a drone', 'F', 'X'],
         ['Warp to a targeted drone', 'B', 'B'],
         ['Change camera', 'V', 'Tap Y away from a vehicle'],
-        ['Zoom through first person into gun sights', 'Scroll in or out', 'Hold L3 + right stick up or down'],
+        ['Zoom through first person into gun sights', 'Scroll in or out', 'Hold Y + left stick up or down'],
         ['Open wrist radio', 'Tab', 'LB'],
       ],
       entries: [
@@ -63,7 +63,7 @@ export const manual = {
         { title: 'Locking onto a target', text: 'Press Caps Lock or tap RB to track the nearest target, even behind you or beyond pickup range. With a gun in hand, the lock prefers balloons and other enemies. Squeeze RT to fire. After a balloon pops, the lock can pick up the next one.' },
         { title: 'Cleaning the marble', text: 'Jump onto the mint CLEAN pad beside the chalk sticks to wipe the shared rooftop drawing surface. New marks can go down as soon as you land.' },
         { title: 'First-person wrist', text: 'Your left hand rests until you raise the wrist. Other players can see the selected face on the watch. After a death, you look down as the replay opens on your wrist. It stays open as you come back. Close it to return to your previous view. On the radio home face, small amber-to-red lights point toward enemies within 14 metres. The radio draws its left channel in cyan and its right in pink over a faded $roz background. Press Tab or LB to bring it closer. The second line shows the track title and scrolls long names. Choose Scores for room kills and deaths and your signed-in lifetime death count.' },
-        { title: 'Watching from a drone', text: 'A player has a body and can grab a string. Tap RB to toggle auto-lock. Hold RB for 180 ms to target a nearby enemy, or another drone when no enemy is in reach. A orbits a locked target. Point at a nearby drone in the same room and press B on the keyboard or controller. You arrive just behind it facing its way. The other pilot keeps flying. With open space in the reticle and no lock, B takes you home. If your drone crashes or gets shot down, you watch the impact for two seconds before returning home. Only body deaths make wrist tapes. Signed in with an AC handle, press Q or L3 as a drone to take your body.' },
+        { title: 'Watching from a drone', text: 'A player has a body and can grab a string. Tap RB to toggle auto-lock. Hold RB for 180 ms to target a nearby enemy, or another drone when no enemy is in reach. A orbits a locked target. Point at a nearby drone in the same room and press B on the keyboard or controller. You arrive just behind it facing its way. The other pilot keeps flying. With open space in the reticle and no lock, B takes you home. If your drone crashes or gets shot down, you watch the impact for two seconds before returning home. Only body deaths make wrist tapes. Signed in with an AC handle, hold and release Y or press Q as a drone to take your body. Hold Y and push the left stick up to zoom in or down to zoom out.' },
       ],
     },
     {

@@ -273,7 +273,7 @@ function controlAction(key, c) {
     case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear ? 'hold to drop' : c.fists ? 'kick' : !c.stage ? 'paint' : null;
     case 'Y': return c.vehicle || 'camera';
     case 'v': return 'camera';
-    case 'L3': return c.docked ? 'zoom' : c.drone ? (c.canTake ? 'take body' : null) : c.third ? 'camera distance' : 'sprint';
+    case 'L3': return c.docked ? 'zoom' : c.drone ? null : c.third ? 'camera distance' : 'sprint';
     case 'BACK': return 'full screen';
     case 'START': return 'wrist history';
     case 'LB': case 'r': case 'tab': return !c.drone ? 'wrist' : null;
