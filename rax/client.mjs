@@ -6801,6 +6801,7 @@ function step(now, xr) {
     if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else { screamStep = -1; sfx.fallScream(null); }
   sfx.otherFalls(sheetOpen && room !== STAGE && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
+  sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;

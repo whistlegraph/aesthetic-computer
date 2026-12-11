@@ -280,5 +280,35 @@
     1.04
    ]
   ]
+ },
+ "41cee730c32c": {
+  "voice": "prutti",
+  "text": "everybody ready?",
+  "scream": false,
+  "seconds": 1.04,
+  "mouth": "03414224443234434310",
+  "words": [
+   [
+    0.04,
+    0.52
+   ],
+   [
+    0.52,
+    0.76
+   ]
+  ]
+ },
+ "e5992729daad": {
+  "voice": "female:2",
+  "text": "no.",
+  "scream": false,
+  "seconds": 0.88,
+  "mouth": "014444432222210",
+  "words": [
+   [
+    0.08,
+    0.56
+   ]
+  ]
  }
 }

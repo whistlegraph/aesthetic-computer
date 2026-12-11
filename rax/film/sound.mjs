@@ -9,7 +9,7 @@
 //   📻 radio: RAX RADIO as it was on air while the take was shot (shoot.mjs
 //      records the station), from the wrist of whoever carries it, through a
 //      wrist speaker's small cone, ducked under the dialogue.
-//   💥 cues: a splash where the director called one.
+//   💥 cues: a splash where the director called one, and a jump wherever an actor jumped.
 //   🌬️ air: a little all the time, and wind as the drone flies fast.
 //
 // A source is quieter with distance, softer with distance (the air takes the
@@ -40,6 +40,7 @@ const FFPROBE = existsSync('/opt/homebrew/bin/ffprobe') ? '/opt/homebrew/bin/ffp
 const VOICE = { ref: 1.2, power: 0.6, level: 1 };
 const RADIO = { ref: 1, power: 0.9, level: 0.95 };
 const SPLASH = { ref: 1.5, power: 0.8, level: 1.1 };
+const HUP = { ref: 1.2, power: 0.6, level: 0.9 }, SCUFF = { ref: 1, power: 0.7, level: 0.8 };
 
 // 🎚️ Decode any audio to mono floats at SR.
 function decode(file, { start = 0, seconds = null } = {}) {
@@ -53,7 +54,7 @@ const toRms = (x, target) => { const k = target / Math.max(1e-6, rms(x)); for (l
 // RBJ biquads, run in place.
 function biquad(x, type, f, q = Math.SQRT1_2) {
   const w = (2 * Math.PI * f) / SR, c = Math.cos(w), a = Math.sin(w) / (2 * q);
-  const [b0, b1, b2] = type === 'lowpass' ? [(1 - c) / 2, 1 - c, (1 - c) / 2] : [(1 + c) / 2, -(1 + c), (1 + c) / 2];
+  const [b0, b1, b2] = type === 'lowpass' ? [(1 - c) / 2, 1 - c, (1 - c) / 2] : type === 'bandpass' ? [a, 0, -a] : [(1 + c) / 2, -(1 + c), (1 + c) / 2];
   const a0 = 1 + a, a1 = -2 * c, a2 = 1 - a;
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
   for (let i = 0; i < x.length; i++) {
@@ -166,6 +167,25 @@ function splash(seed = 7) {
   return x;
 }
 
+// 🐇 A jump, as rax hears a body leave the ground (sfx.mjs hop): a short voiced "hup", a saw going up a third of an octave in under a tenth of a
+// second through the formants of a closed, round vowel, from the mouth; and from the feet, the scuff of the push off the ground.
+export function hup(seed = 3) {
+  const n = Math.round(SR * 0.14), saw = new Float32Array(n), out = new Float32Array(n), f0 = 250 * (0.97 + 0.06 * ((seed * 0.618) % 1));
+  let phase = 0;
+  for (let i = 0; i < n; i++) { phase += (f0 * 1.55 ** Math.min(1, i / SR / 0.085)) / SR; saw[i] = 2 * (phase % 1) - 1; }
+  for (const [hz, q, level] of [[520, 5, 1], [980, 7, 0.55], [2400, 9, 0.18]]) {
+    const band = biquad(saw.slice(), 'bandpass', hz * 1.12, q);
+    for (let i = 0; i < n; i++) out[i] += band[i] * level;
+  }
+  for (let i = 0; i < n; i++) { const t = i / SR; out[i] *= t < 0.01 ? t / 0.01 : Math.exp(-(t - 0.01) / 0.025); }
+  return toRms(out, 0.07);
+}
+export function scuff(seed = 5) {
+  const n = Math.round(SR * 0.09), x = new Float32Array(n), rnd = noise(seed);
+  for (let i = 0; i < n; i++) { const t = i / SR; x[i] = rnd() * Math.min(1, t / 0.003) * Math.exp(-t / 0.025); }
+  return toRms(biquad(biquad(x, 'lowpass', 2200), 'highpass', 300), 0.05);
+}
+
 // 🌬️ Air: a whisper all the time, and wind with the drone's speed.
 function air(out, camera, seconds) {
   const [L, R] = out, n = L.length, rl = noise(11), rr = noise(23);
@@ -257,7 +277,12 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     }
     place(out, out1, c.t, (t) => mouth(blocking.who(c.who, t)), VOICE, camera, undefined, (t) => facing(blocking.who(c.who, t)));
   }
-  // 💥 Cues.
+  // 💥 Cues. A jump: its "hup" from the jumper's mouth the way they face, the push off from their feet (eyes less 1.65 m).
+  sheet.cues.filter((c) => c.kind === 'jump').forEach((c, i) => {
+    place(out, hup(3 + i), c.t, (t) => mouth(blocking.who(c.who, t)), HUP, camera, undefined, (t) => facing(blocking.who(c.who, t)));
+    const at = blocking.who(c.who, c.t);
+    if (at) place(out, scuff(5 + i), c.t + 0.01, () => [at[0], at[1] - 1.65, at[2]], SCUFF, camera);
+  });
   for (const c of sheet.cues.filter((c) => c.kind === 'splash')) {
     const at = blocking.who(c.who, c.t);
     if (at) place(out, splash(), c.t, () => [at[0], at[1] - 1.2, at[2]], SPLASH, camera);

@@ -173,6 +173,9 @@ export function director(film, set) {
     async cast(handle, { room = 'lobby', at = null, facing = null } = {}) {
       const actor = new Actor({ base: set.base, handle });
       actors.push(actor);
+      // 🐇 Every jump is heard (sound.mjs: a "hup" from the mouth and the push off the ground from the feet), as rax plays one for a body leaving the ground.
+      const jump = actor.jump.bind(actor);
+      actor.jump = () => { sound.cues.push({ t: since(), kind: 'jump', who: actor.handle }); jump(); };
       await actor.enter(room);
       if (at || facing !== null) {
         // The director sets a mark by hand: the stage is ours.

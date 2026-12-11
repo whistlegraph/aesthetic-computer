@@ -774,7 +774,8 @@ export class Sfx {
     return true;
   }
   // 🐇 A jump's own sound, the other way up from a fall's: a short voiced "hup" that goes up as the body does. The same throat as the scream (a saw through formants), but a closed, round vowel, a third of an octave upward in a tenth of a second, and no shake on it.
-  hop() {
+  // (`at`: where in the world, for anyone else's jump: otherHops. Your own is in your head.)
+  hop(at = null) {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = 250 * (0.97 + Math.random() * 0.06);
     o.type = 'sawtooth';
@@ -788,8 +789,21 @@ export class Sfx {
       band.type = 'bandpass'; band.frequency.setValueAtTime(hz, t); band.frequency.linearRampToValueAtTime(hz * 1.25, t + 0.09); band.Q.value = q; lift.gain.value = level;
       o.connect(band).connect(lift).connect(g);
     }
-    g.connect(this.output);
+    g.connect(at ? this.positionedOutput(at, 3) : this.output);
     o.start(t); o.stop(t + 0.13);
+  }
+  // 🐇 Everyone else's jumps, heard where they jump (2026-12-11, @jeffrey: "i wanna hear jump sounds ingame"): a body seen on the ground, then
+  // going up off it (rising faster than 4 m/s, as your own hop asks), hops there.
+  otherHops(players, ownSeat) {
+    const was = (this.grounded ||= new Map());
+    if (!players) { was.clear(); return; }
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      if (i === ownSeat || !p?.alive) { was.delete(i); continue; }
+      const down = !!(p.onGround || p.swimming || p.boat);
+      if (was.get(i) === true && !down && (p.vy || 0) > 4 && !p.bike) this.hop({ x: p.x, y: p.y, z: p.z });
+      was.set(i, down);
+    }
   }
   // 😱 One note of a falling body's scream. A saw through two formants (an open "ah": 800 and 1250 Hz) with a quick shake on its pitch, so it is a voice and not a tone. `step` picks the note from a falling arpeggio (a minor seventh, two octaves of it), and `depth` (0 at the roof, 1 at the street) brings the whole thing down an octave and makes it louder.
   scream(step, depth = 0) {
