@@ -89,7 +89,7 @@ import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
-import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { unifontLine } from './unifont.mjs';
@@ -8105,7 +8105,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(m, W, H);
       }
       if (haveJoinPatch) {
-        projector.overlay(inviteMesh.backing,W,H);
+        const fuzz = inviteMesh.backing; // (a few frames of the label's static, in turn: hud.mjs labelFuzz)
+        projector.overlay(fuzz[Math.floor(now / 110) % fuzz.length],W,H);
         projector.overlay(inviteMesh.mesh,W,H);
       }
     }
@@ -8133,7 +8134,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (checkRow) {
           let line = '';
           for (const ch of checkRow) {
-            if (line && smallWidth(line + ch) * unit > metrics.size - 2 * unit) {
+            if (line && smallWidth(line + ch) * unit > metrics.width - 2 * unit) {
               checkLines.push(line.trimEnd()); line = '';
             }
             line += ch;
@@ -8142,7 +8143,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // (Under the code: two clear rows, the mark, two, the address, two, the border. The mark stood one row under the code and three over the address, 2026-12-05, @jeffrey: "could vertically move down a bit so it has nice vertical centering in its region".)
         const captionH = (firstRowH + 10 * checkLines.length + 3 + (brand ? 1 : 0)) * unit + addressHeight;
-        const width = metrics.size + 2 * unit, height = 6 * unit + metrics.size + captionH; // (the code in its frame, two clear rows, the label in its own)
+        const width = metrics.width + 2 * unit, height = 6 * unit + metrics.size + captionH; // (the code in its frame, two clear rows, the label in its own)
         const badgeGap = 4 * unit;
         const badgeTop = chartTop + (clockBox || statusPane?.bounds ? badgeGap - 2 * unit : 0);
         const slot = (w,h) => w <= W-2*hud.safeX && badgeTop+h <= H-hud.safeY
@@ -8157,7 +8158,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (login) pairAt = { rect: at };
           else inviteRect = at;
           chartTop = Math.max(chartTop, at.y + at.h + badgeGap);
-          const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit, day].join(':');
+          const key = [login ? pair.url : 'invite', label, addressRow, checkRow, W, H, at.x, at.y, at.w, fits ? metrics.module : 0, unit, day, !!reducedMotion?.matches].join(':');
           if (inviteMesh?.key !== key) {
             const left = at.x - W / 2, top = H / 2 - at.y;
             // 🏷️ Two pieces (2026-12-05, @jeffrey: "so it looks rounded … then the black section under can be its own little label"): the code in a frame of its four colours with its corners off, and under it, two rows clear, the mark and the address on a dark label of their own, its corners off too.
@@ -8165,15 +8166,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // (The label, in its frame: a border row, two clear, the mark, two, the address and its shadow, two, a border row. 2026-12-05, @jeffrey: "the text inside … vertically centered again … its own polychrome border".)
             const labelFoot = captionTop - captionH - (fits ? 2 * unit : 0);
             // 🌗 By day the label is a pale plate with dark letters (2026-12-06, @jeffrey: "needs a light mode … rn it looks too dark behind"), and the frames' four colours are deeper there. The night's four moved off the plain cyan and gold toward the mark's own neon.
-            const plate = day ? [0xf6eeff, 0xf6eeff, 0xe6d9f8, 0xe6d9f8] : [0x2b1040, 0x2b1040, 0x170a24, 0x170a24];
+            // 📺 One flat plate under glitch fuzz (hud.mjs labelFuzz), no longer fading to near black at its top; each letter's shadow is its own colour turned down, a glitch's ghost, not black (2026-12-10, @jeffrey: "i dont like the black fade or edge having black … it should be more like glitch fuzz / raxfuzz").
+            const plate = day ? 0xf3eafd : 0x200c32;
             const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
-            const letter = day ? 0x1a1326 : PAPER, letterShadow = day ? 0xcdbbe6 : INK;
+            const letter = day ? 0x1a1326 : PAPER, ghost = c => mixInk(plate, c, day ? .3 : .35);
             const deep = c => day ? (Math.round((c >> 16 & 255) * .68) << 16) | (Math.round((c >> 8 & 255) * .68) << 8) | Math.round((c & 255) * .68) : c; // (a neon reads on the pale plate two thirds as bright)
             const codeLeft = left;
-            const backing = model(({ quad }) => {
-              const x0 = -left - unit, x1 = -(left + at.w) + unit, bottom = labelFoot + unit, z = .000004;
-              quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - unit, z], [x1, captionTop - unit, z], plate);
-            });
+            const innerLeft = left + unit, innerTop = captionTop - unit, quiet = [];
+            const hush = (x0, x1, y0, y1) => quiet.push([Math.floor((x0 - innerLeft) / unit) - 1, Math.floor((innerTop - y1) / unit), Math.ceil((x1 - innerLeft) / unit) + 1, Math.ceil((innerTop - y0) / unit)]); // (a box round some letters and their ghosts, in the label's own cells: a cell clear to each side, none over and under, so the static shows between the rows)
+            const hushSmall = (text, x, y) => { const w = smallWidth(text) * unit; hush(x - w / 2, x + w / 2 + unit, y - 8 * unit, y + unit); };
             const mesh = model(({ rect, small }) => {
               const paint = flip(rect);
               // A one-pixel outline with only the four outer corner pixels missing.
@@ -8193,12 +8194,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (brand && label === caption) {
                 const paint = flip(rect), x0 = left + Math.round((at.w - brand.w * unit) / 2), y0 = y - brand.h * unit; // (its top two rows under the code)
                 for (const p of brand.pixels) {
-                  paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, .000002, unit, unit, day ? letterShadow : 0x080b12);
+                  paint(x0 + (p.x + 1) * unit, y0 + (brand.h - p.y - 2) * unit, .000002, unit, unit, ghost(deep(parseInt(p.color.slice(1), 16))));
                 }
                 for (const p of brand.pixels) paint(x0 + p.x * unit, y0 + (brand.h - p.y - 1) * unit, 0, unit, unit, deep(parseInt(p.color.slice(1), 16)));
+                hush(x0, x0 + (brand.w + 1) * unit, y0 - unit, y0 + brand.h * unit);
               } else {
-                small(label, cx + unit, y - unit, 0.000002, unit, letterShadow);
+                small(label, cx + unit, y - unit, 0.000002, unit, ghost(letter));
                 small(label, cx, y, 0, unit, letter);
+                hushSmall(label, cx, y);
               }
               let rowY = y - firstRowH * unit;
               if (addressRow) {
@@ -8209,18 +8212,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
                   const glyph = addressRow[i], width = smallWidth(glyph) * addressUnit;
                   const x = pen + width / 2;
                   const ink = day ? (i === 0 ? 0xd4267f : i <= 2 ? 0x0c8f6c : 0x2c6fd6) : i === 0 ? 0xff83c6 : i <= 2 ? 0x80f4cf : 0xa9dfff;
-                  small(glyph, x + unit, rowY - unit, .000002, addressUnit, day ? letterShadow : 0x151222);
+                  small(glyph, x + unit, rowY - unit, .000002, addressUnit, ghost(ink));
                   small(glyph, x, rowY, 0, addressUnit, ink);
+                  hushSmall(glyph, x, rowY);
                   pen += width;
                 }
                 rowY -= 10 * unit;
               }
               for (const line of checkLines) {
-                small(line, cx + unit, rowY - unit, .000002, unit, letterShadow);
+                small(line, cx + unit, rowY - unit, .000002, unit, ghost(letter));
                 small(line, cx, rowY, 0, unit, letter);
+                hushSmall(line, cx, rowY);
                 rowY -= 10 * unit;
               }
             });
+            const cols = at.w / unit - 2, rows = (captionTop - labelFoot) / unit - 2;
+            const backing = Array.from({ length: reducedMotion?.matches ? 1 : 6 }, (_, frame) => model(({ quad, rect }) => {
+              const x0 = -left - unit, x1 = -(left + at.w) + unit, bottom = labelFoot + unit, z = .000004, paint = flip(rect);
+              quad([x1, bottom, z], [x0, bottom, z], [x0, captionTop - unit, z], [x1, captionTop - unit, z], plate);
+              for (const [x, y, w, ink] of labelFuzz(cols, rows, { frame, day, plate, sides: [sideL, sideR, sideUnder, sideOver], quiet }))
+                paint(innerLeft + x * unit, innerTop - (y + 1) * unit, .0000035, w * unit, unit, ink);
+            }));
             inviteMesh = { key, backing, mesh };
           }
           return true;

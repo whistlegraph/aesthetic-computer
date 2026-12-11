@@ -68,7 +68,7 @@ try {
       assert.deepEqual([face.x, grid.height-face.y-face.h, clock.y, right(badge)], [4,4,4,4], name);
       const frameUnit=1;
       assert.equal(m.module,1);
-      assert.equal(badge.w,cells.length+2*4+2*frameUnit);
+      assert.equal(badge.w,cells.length+2*m.marginX+2*frameUnit);
       assert.equal(badge.y-(clock.y+clock.h),4);
       assert(chart.y>=badge.y+badge.h+4);
       assert(badge.h<badge.w*(login?1.8:1.5),'compact caption '+name);
@@ -76,9 +76,9 @@ try {
       const shot=await page.screenshot(process.env.RAX_JOIN_CAPTURE ? {path:process.env.RAX_JOIN_CAPTURE+'-'+tag+'.png'} : {});
       const img=PNG.sync.read(shot);
       const left=bounds.x+(badge.x+frameUnit)*scale, top=bounds.y+(badge.y+frameUnit)*scale;
-      for(let y=-4;y<cells.length+4;y++) for(let x=-4;x<cells.length+4;x++){
-        const px=Math.floor((left+(x+4.5)*m.module*scale)*dpr);
-        const py=Math.floor((top+(y+4.5)*m.module*scale)*dpr);
+      for(let y=-m.margin;y<cells.length+m.margin;y++) for(let x=-m.marginX;x<cells.length+m.marginX;x++){
+        const px=Math.floor((left+(x+m.marginX+.5)*m.module*scale)*dpr);
+        const py=Math.floor((top+(y+m.margin+.5)*m.module*scale)*dpr);
         const i=4*(py*img.width+px), shade=(img.data[i]+img.data[i+1]+img.data[i+2])/3;
         assert(cells[y]?.[x] ? shade<120 : shade>135,tag+' module '+[x,y,shade,px,py]);
       }

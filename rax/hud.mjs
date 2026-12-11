@@ -24,23 +24,55 @@ export function compactQr(cells, cssPerUnit, deviceScale = 1) {
   return { module: pitch, size: (cells.length + 2 * QR_MARGIN) * pitch };
 }
 
-// The room's corner patch is read from across the room. Its quiet zone is two modules inside its frame: it was the full four, and the card stood wider and taller than it needed (2026-12-05, @jeffrey: "lose a few pixels in width / height of margin of qr code to make the whole thing a little tighter").
+// The room's corner patch is read from across the room. Its quiet zone is two modules over and under the code inside its frame: it was the full four, and the card stood wider and taller than it needed (2026-12-05, @jeffrey: "lose a few pixels in width / height of margin of qr code to make the whole thing a little tighter"). Left and right it is three, so the label under it, as wide as the code's frame, has room beside the rax.ac mark (2026-12-10, @jeffrey: "extra thickness so the label left and right can have more margin … in the white of the qr code").
 export function joinPatchQr(cells, unit = 1) {
-  const margin = 2;
-  return { module: unit, margin, size: (cells.length + 2 * margin) * unit };
+  const margin = 2, marginX = 3;
+  return { module: unit, margin, marginX, size: (cells.length + 2 * margin) * unit, width: (cells.length + 2 * marginX) * unit };
 }
 
-export function drawQr(rect, cells, left, top, { module, size, margin = QR_MARGIN }) {
-  rect(left, top - size, 0.000002, size, size, 0xffffff);
+// `size` is the white's height; `width` and `marginX` default to it and `margin` for a square code.
+export function drawQr(rect, cells, left, top, { module, size, width = size, margin = QR_MARGIN, marginX = margin }) {
+  rect(left, top - size, 0.000002, width, size, 0xffffff);
   cells.forEach((row, y) => {
     for (let col = 0; col < row.length;) {
       if (!row[col]) { col++; continue; }
       const start = col++;
       while (col < row.length && row[col]) col++;
-      rect(left + (start + margin) * module, top - (y + margin + 1) * module,
+      rect(left + (start + marginX) * module, top - (y + margin + 1) * module,
         0, (col - start) * module, module, 0x000000);
     }
   });
+}
+
+// 📺 The join card's label is glitch fuzz on a flat plate, not a plate fading to black (2026-12-10, @jeffrey: "i dont like the black fade or edge having black … it should be more like glitch fuzz / raxfuzz"). Its static is dashes, as a wrist's face skizzes (wrist.mjs wristSkizz), with now and then a row torn across. Away from the letters a dash is one of the frame's four colours turned down, or a fleck of snow; in `quiet`, the boxes round the letters, only the plate's own near tones, so the letters keep their contrast.
+// `cols` by `rows`: the label inside its frame. `quiet`: [x0, y0, x1, y1] in its cells, rows counted down from the top, ends exclusive. `frame`: which static. → [[x, y, w, colour]], one row each.
+const mixInk = (a, b, k) => { // (view.mjs has its own, the same)
+  const at = shift => Math.round((a >> shift & 255) * (1 - k) + (b >> shift & 255) * k);
+  return (at(16) << 16) | (at(8) << 8) | at(0);
+};
+export function labelFuzz(cols, rows, { frame = 0, day = false, plate, sides, quiet = [] }) {
+  const hash = (n, m) => {
+    let h = (Math.imul(n | 0, 374761393) + Math.imul(m | 0, 668265263) + Math.imul(frame + 1, 2246822519)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  // (By night the near tones stay as dark as the plate, a little bluer or redder; by day a little deeper. A loud dash is a side's colour near half way.)
+  const soft = day ? sides.map(c => mixInk(plate, c, .12)) : [mixInk(plate, 0x000000, .25), mixInk(plate, sides[2], .04), mixInk(plate, sides[1], .03)];
+  const loud = sides.map(c => mixInk(plate, c, day ? .35 : .5));
+  const snow = mixInk(plate, 0xffffff, day ? 1 : .5);
+  const near = (x, y, w) => quiet.some(([x0, y0, x1, y1]) => x < x1 && x + w > x0 && y >= y0 && y < y1);
+  const tone = (x, y, w, r1, r2) => near(x, y, w) ? soft[Math.floor(r1 * soft.length)] : r2 < .08 ? snow : loud[Math.floor(r1 * loud.length)];
+  const dashes = [];
+  for (let n = 0, count = Math.round(cols * rows * .09); n < count; n++) {
+    const x = Math.floor(hash(n, 1) * cols), y = Math.floor(hash(n, 2) * rows);
+    const w = Math.min(cols - x, 1 + Math.floor(hash(n, 3) ** 2 * 4));
+    dashes.push([x, y, w, tone(x, y, w, hash(n, 4), hash(n, 5))]);
+  }
+  if (hash(0, 6) < .6) { // (a row torn across)
+    const y = Math.floor(hash(0, 7) * rows), w = Math.max(2, Math.round(cols * (.3 + .5 * hash(0, 8)))), x = Math.floor(hash(0, 9) * (cols - w + 1));
+    dashes.push([x, y, w, tone(x, y, w, hash(0, 10), 1)]);
+  }
+  return dashes;
 }
 
 // Keep the HUD on the world pixel grid, including the curved-corner inset.
