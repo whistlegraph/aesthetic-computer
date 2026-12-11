@@ -270,6 +270,7 @@ export class AcServer extends EventEmitter {
       blocks.push({ type: "text", text: this.developerInstructions });
     }
     if (this.controls?.has("ac_surface")) blocks.push({type:"text", text:harnessText("live-surface")});
+    if (this.controls?.has("memory_note")) blocks.push({type:"text", text:harnessText("person-memory")});
     // The GUI's direct AC session supplies no developer instructions. Give it
     // the same prose contract as the TUI and native Codex/Claude bridges.
     if (!this.developerInstructions.includes(PIECE_REPLY)) blocks.push({type:'text',text:PIECE_REPLY});
@@ -307,6 +308,7 @@ export class AcServer extends EventEmitter {
       this.developerInstructions,
       WORKSPACE_INSTRUCTIONS,
       this.controls?.has("ac_surface") && harnessText("live-surface"),
+      this.controls?.has("memory_note") && harnessText("person-memory"),
       toolboxInstructions(),
       contextMap(new URL("../context", import.meta.url).pathname),
       harnessText("interface-model", {model: this.model}),

@@ -432,6 +432,9 @@ const DELETE = [
   ["app-devices", (sub) => ({ user: { $in: [sub, `sotce-${sub}`] } })],
   ["easel-transcripts-private", (sub) => ({ owner: sub })],
   ["aesel-harness-metrics-private", (sub) => ({ _id: sub })],
+  // Aesel's synced memory: ciphertext only the person's own key opens.
+  ["aesel-memory-private", (sub) => ({ user: sub })],
+  ["aesel-memory-state-private", (sub) => ({ _id: sub })],
   ["walkieware-threads", (sub) => ({ owner: sub })],
   ["whistlegraph-roblox-rooms", (sub) => ({ _id: sub })],
   ["tells", (sub) => ({ $or: [{ to: sub }, { from: sub }] })],

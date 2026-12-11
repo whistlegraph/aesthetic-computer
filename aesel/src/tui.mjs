@@ -78,6 +78,7 @@ import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
 import { findEngines } from "./local-engines.mjs";
 import { publishAnonymously, publishPiece, publishedCommand } from "./publish.mjs";
 import { dialogue as forgetDialogue, forgetMe } from "./forget-me.mjs";
+import { sessionMemory, withMemoryControls, memoryCommand, recallReceipt } from "./memory-context.mjs";
 import { printer, printerOutput } from "./printer.mjs";
 import { syncPictureWip, pictureWipAddress } from "./picture-wip.mjs";
 import { publishPicture, publishedPicture } from "./publish-picture.mjs";
@@ -827,6 +828,10 @@ if ((option("--checkpoint") || process.env.AESEL_KEEP_PREVIEW === '1') && deskto
 // id the Slab marker carries, so a transcript and a rock can be matched up.
 const transcript = new Transcript({ sessionId: slabSession.sessionId, private: profile.private });
 transcript.meta({ cwd, engine: backend.id, model, handle: session.handle || "", pro, ...(!desktopRestored ? {subject: ""} : {}) });
+// What the person and Aesel say is kept for later sessions, sealed with the
+// person's own key here and in the cloud. A signed-out or private session
+// keeps nothing and sends nothing.
+const memories = sessionMemory({ session, sessionId: slabSession.sessionId, private: profile.private, token: () => session.token() });
 
 // Messages from other sessions arrive here, on a socket named in the marker,
 // never through the keyboard. The socket is optional: a path too long to bind
@@ -876,6 +881,7 @@ function openEngine({ resume = "" } = {}) {
     developerInstructions: [
       developerInstructions(),
       ...(["claude", "codex"].includes(backend.id) ? [harnessText("live-surface")] : []),
+      ...(["claude", "codex"].includes(backend.id) && memories.available ? [harnessText("person-memory")] : []),
       handoff,
     ].filter(Boolean).join("\n\n"),
     surfaceInstructions: [utilitextPrompt(getDetail()), handoff].filter(Boolean).join("\n\n"),
@@ -894,7 +900,7 @@ function openEngine({ resume = "" } = {}) {
     preview: () => networked && state.medium === "piece",
     artifacts,
     settings: args => harnessSettings.call(args),
-    controls: surfaceControls,
+    controls: sessionControls,
     waitForBraincells,
     token: async () => {
       if (!session.signedIn) return null;
@@ -962,7 +968,9 @@ const harnessSettings=createSettingsController({
  },
 });
 const surfaceControls = createSurfaceControls({session});
-const harnessBridge=await serveSettings(args=>harnessSettings.call(args), {surfaceControls});
+// The memory tools travel with the surface tools, so every engine lists them.
+const sessionControls = withMemoryControls(surfaceControls, memories, {sessionId: slabSession.sessionId});
+const harnessBridge=await serveSettings(args=>harnessSettings.call(args), {surfaceControls: sessionControls});
 markStartup('local-services');
 let engine = openEngine({ resume: resumeThreadId });
 markStartup('engine-created');
@@ -1746,6 +1754,7 @@ startNativeGamepad();
   // Both before the marker goes: a sender that finds the socket path in a
   // marker and no marker at all should be told the same thing — nobody home.
   await inbox.close().catch(() => {});
+  await Promise.resolve(memories.flush(1500)).catch(() => {}); memories.close();
   sounds.close();
   shape.close();
   slabSession.close({preserve: Boolean(restartArgs)});
@@ -2467,7 +2476,7 @@ function handleNotification({ method, params = {} }) {
       // The turn's words, whole, now that there are no more of them.
       for (const id of turnAssistant) {
         const entry = state.entries.find((candidate) => candidate.id === id);
-        if (entry?.text) transcript.event("assistant", { text: entry.text, final: true });
+        if (entry?.text) { transcript.event("assistant", { text: entry.text, final: true }); memories.remember("assistant", entry.text, { cwd }); }
       }
       turnAssistant = [];
       transcript.event("turn", {
@@ -3456,8 +3465,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /inbox · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
@@ -3500,6 +3509,14 @@ async function submitInput(submittedText, submittedMessages = null) {
         `Profile · ${profile.name} · private ${profile.private ? "on" : "off"} · ${profile.reason}\n` +
           `Per directory in ~/.config/aesel/profiles.json:\n${exampleConfig()}`,
       );
+      return redraw();
+    }
+    if (command === "/memory") {
+      const memory = memories.current();
+      const said = await memoryCommand(memory, rest, { confirm: forgetTalk.ask, sync: memories.sync() });
+      const saidId = addEntry("notice", said);
+      // The key phrase is shown, not kept: it leaves the screen and the saved session after two minutes.
+      if (said.startsWith("Memory key · ") && said.includes("\n")) setTimeout(() => { state.entries = state.entries.filter((entry) => entry.id !== saidId); saveDesktopIdle(); redraw(); }, 120000).unref();
       return redraw();
     }
     if (command === "/inbox") {
@@ -3791,6 +3808,11 @@ async function startTurn(text, { from = "", recovery = false } = {}) {
     if (about) flash(`sent about ${about.name}`);
     if (recoveryRequest) recoveryRequest.about = about;
     transcript.event("user", { text, ...(about ? { about: about.path } : {}) });
+    // Earlier sessions are searched before this message joins them.
+    const recalled = memories.recall(text);
+    if (recoveryRequest) recoveryRequest.memory = recalled.context;
+    if (recalled.context) flash(recallReceipt(recalled));
+    memories.remember("user", text, { cwd });
     // The first thing asked is what the session was about.
     if (!subject) {
       subject = text.slice(0, 140);
@@ -3827,7 +3849,7 @@ async function startTurn(text, { from = "", recovery = false } = {}) {
       if (recoveryRequest) recoveryRequest.repairDirectory = directory;
     }
     if(recoveryRequest)recoveryRequest.submitted=true;
-    await engine.startTurn(text+aboutContext(about)+runtimeFeedbackContext(observed)+directJobs.takeContext()+pixels.context,{images:pixels.images,cadence:cadence?.length?cadence:null});
+    await engine.startTurn(text+aboutContext(about)+runtimeFeedbackContext(observed)+directJobs.takeContext()+pixels.context+(recoveryRequest?.memory||''),{images:pixels.images,cadence:cadence?.length?cadence:null});
     if (directory) repairDirectory = null;
   } catch (error) {
     state.busy = false;
@@ -3856,6 +3878,7 @@ async function steerTurn(text, submittedMessages) {
     if(entry)delete entry.awaitingTurn;else addEntry('user',line);
   }
   transcript.event('user', {text, steered:true});
+  memories.remember('user', text, { cwd });
   return true;
 }
 
