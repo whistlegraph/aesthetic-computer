@@ -2219,13 +2219,20 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // can advertise a Macintosh user agent and keep the handheld density.
   const ipadAsMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
   const defaultDensity = window.acElectron || (Platform.Desktop && !ipadAsMac) ? 1 : 2;
+  // 🖥️ In the Mac app a pixel is a whole number of the screen's own pixels,
+  // never under one CSS pixel: whole sizes on a 1× screen, and halves too on
+  // a Retina one (1.5, 2.5…), each a step of ⌘+ ⌘− (2026-12-10, @jeffrey:
+  // "can the mac app maybe support like 1.5 and 2.5 x scaling too … with cmd
+  // + and -"). projectPixelFrame rounds to the screen's pixels either way, so
+  // a half moved to a 1× screen draws at the next whole size.
   const wholePixelDensity = /AestheticMac/.test(navigator.userAgent);
   const DENSITY_MAX = 32;
+  const screenPixels = () => Math.max(1, Math.round(window.devicePixelRatio || 1));
 
   function normalizeDensity(value) {
     if (!wholePixelDensity) return value;
     return Number.isFinite(value)
-      ? Math.max(1, Math.min(DENSITY_MAX, Math.round(value)))
+      ? Math.max(1, Math.min(DENSITY_MAX, Math.round(value * screenPixels()) / screenPixels()))
       : defaultDensity;
   }
 
@@ -4919,7 +4926,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // Reset to default
       newDensity = DENSITY_DEFAULT;
     } else if (wholePixelDensity) {
-      newDensity = normalizeDensity(current + direction);
+      newDensity = normalizeDensity(current + direction / screenPixels()); // (one of the screen's pixels a step)
     } else {
       const dpr = window.devicePixelRatio;
       const currentStep = Math.max(1, Math.round(current * dpr));
