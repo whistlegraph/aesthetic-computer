@@ -4770,13 +4770,6 @@ document.addEventListener('keydown', (e) => {
     if (headset.controls?.modes.includes(mode)) { e.preventDefault(); void headset.enter(mode); return; }
   }
   void sfx.wake();
-  if (sheetOpen && seat < 0 && !dock && !held && !film && !inHeadset && !typing() && !radial.open &&
-      (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
-    e.preventDefault();
-    stickOwnsAim = false;
-    wheelZoom = e.key === '0' ? 0 : clamp(wheelZoom + (e.key === '-' ? -0.2 : 0.2), -1, 1);
-    return;
-  }
   // ⌘+ / ⌘− / ⌘0 under the prompt: its pixel density is ours (we lay our
   // pixels on its grid), so hand them up and the new grid comes back down.
   if (hosted && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
@@ -4784,8 +4777,9 @@ document.addEventListener('keydown', (e) => {
     keys.clear(); toHost({ type: 'rax:sheet:density', step: e.key === '0' ? 0 : e.key === '-' ? -1 : 1 });
     return;
   }
-  // (Standing alone in the Mac app there is no page over us and a web view has no zoom of its own on those keys: they are the picture's own density, as [ and ] are. In a browser they are left to the browser.)
-  if (!hosted && window.webkit?.messageHandlers && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
+  // A standalone desktop pane changes its own pixel grid. Browsers keep their zoom shortcuts.
+  const nativePane = query.has('desktop') || window.webkit?.messageHandlers || /\bElectron\//.test(navigator.userAgent);
+  if (!hosted && nativePane && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
     e.preventDefault();
     const step = e.key === '0' ? 0 : e.key === '-' ? -1 : 1;
     keys.clear(); view.density?.(-step); sfx.shutter?.(-step); // (⌘+ is larger pixels, as it is under the prompt: a step down in density)
