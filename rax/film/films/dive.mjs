@@ -1,68 +1,191 @@
-// 🤿 "dive": a crew at the cliff (dive.mjs), shot the way a skate video is:
-// one take, no cuts, a drone that never leaves the one doing it. It opens
-// close on kip's face, the crew talking him into it, swings round over his
-// shoulder to the drop, and tracks him off the edge, through the flip and
-// down into the water, then settles on the crew as they lose it. A first
-// try at the crew videos @jeffrey wants the avatars to make (2026-12-08).
-import { DIVE_ROOM } from '../../dive.mjs';
+// 🤿 "dive": a crew at the cliff (dive.mjs), shot like the best part of a
+// skate video: one drone and a fast lens that never cuts. It opens out over
+// the drop on kip's face, soft until the autofocus finds him, racks back to
+// nova on the ledge behind him and forward again as he answers, looks down
+// the forty metres in a dolly zoom, turns with him for the run-up, follows
+// him off the edge, through the flip and into the water, and climbs the face
+// back up to the crew yelling down at him; on the way down it cuts into his
+// eyes for the fall screen (crosshair, scream, the white of the hit). Every
+// word is spoken (voices.mjs)
+// and the only music is the radio on rue's wrist (KPBJ), live as the take is shot
+// (sound.mjs hears it from where he stands, so it falls away with the fall
+// and comes back with the climb). @jeffrey's first crew video (2026-12-08);
+// voices, focus pulls and the radio 2026-12-10.
+import { DIVE_ROOM, DIVE_WATER } from '../../dive.mjs';
+import { aim, turn } from '../camera.mjs';
 
 const LIP = -4;
+// Kip at the very edge, facing out over it. Nova back on the ledge behind
+// him, far enough off the drone's line to him (0.8 m, to the right of his
+// head) that the rack has her to land on. Rue off to the side, the radio on
+// his wrist.
+const KIP = [0.1, -4.15], NOVA = [0.55, -7.3], RUE = [2.2, -6.0];
+// The drone hangs out over the drop, under two metres off kip's face, looking back at the ledge.
+const HOVER = [0.3, 1.72, -2.4];
+const close = { kind: 'still', at: HOVER, look: 'kip', focalLength: 50, aperture: 1.4 };
+// Straight up behind kip's head, steep (68°), so the line on past him clears the lip and goes down the drop.
+const behind = (d) => [KIP[0], 1.6 + 0.927 * d, KIP[1] - 0.375 * d];
+// 👀 One of the crew keeps their eyes on someone (their head and aim turn after them, eased) until `stop()`.
+function watch(actor, who) {
+  const timer = setInterval(() => {
+    const me = actor.me, them = who.me;
+    if (!me || !them) return;
+    const want = aim(me, them);
+    actor.control.yaw = (actor.control.yaw + turn(actor.control.yaw, want.yaw) * 0.25 + 360) % 360;
+    actor.control.pitch += (Math.max(-85, Math.min(85, want.pitch)) - actor.control.pitch) * 0.25;
+  }, 1000 / 30);
+  return () => clearInterval(timer);
+}
+
 export default {
   name: 'dive',
   size: [1280, 720],
   fps: 60,
+  hour: 16.8,
+  tagScale: 6, // (names over heads six HUD pixels to each of theirs, as big as the subtitles: readable on a phone)
+  // 📹 Handycam: every shot held by hand, a little jitter and more of a slow sway and roll (camera.mjs shake, float).
+  hand: { shake: 1.4, float: 2.5 }, // late afternoon: low sun across the ledge and down the face
   room: DIVE_ROOM,
   handles: ['kip', 'nova', 'rue'],
-  async direct({ cast, camera, card, caption, wait, roll, fade }) {
+  // 🗣️ ElevenLabs stock voices through AC's say (voices.mjs makes the lines before a shoot).
+  voices: { kip: 'male:3', nova: 'female:2', rue: 'male:1' },
+  lines: [
+    ['nova', "you're not gonna do it."],
+    ['kip', "i'm gonna do it."],
+    ['rue', "bro. that's like forty meters."],
+    ['kip', 'ok. ok ok ok.'],
+    ['rue', 'send it!', { scream: true }],
+    ['nova', 'three. two. one!'],
+    ['rue', 'LETS GOOOOO!', { scream: true }],
+    ['nova', 'first try!!', { scream: true }],
+  ],
+  // 📻 Rue's wrist is tuned to KPBJ (one of the wrist's stations), recorded live off it as the take is shot.
+  radio: { who: 'rue', station: 'kpbj' },
+  async direct({ cast, camera, card, mark, tags, line, cue, hud, flash, unseen, ramp, wait, roll, fade, weather }) {
+    weather({ rain: 0, snow: 0, cloud: 0.15, wind: 3 }); // (a clear evening, whatever Los Angeles is doing)
     await camera.cut(DIVE_ROOM);
-    // Kip back from the edge for a run-up; nova and rue at the lip, looking over.
-    const kip = await cast('kip', { room: DIVE_ROOM, at: [0, -6.9], facing: 0 });
-    const nova = await cast('nova', { room: DIVE_ROOM, at: [-1.7, LIP - 0.5], facing: 30 });
-    const rue = await cast('rue', { room: DIVE_ROOM, at: [1.8, LIP - 0.6], facing: 320 });
+    const kip = await cast('kip', { room: DIVE_ROOM, at: KIP, facing: 0 });
+    const nova = await cast('nova', { room: DIVE_ROOM, at: NOVA, facing: 10 });
+    const rue = await cast('rue', { room: DIVE_ROOM, at: RUE, facing: 320 });
     await camera.sees('rue');
-    const say = async (line, seconds) => { caption(line); await wait(seconds); };
+    const aside = () => {}; // (a walk that stops short is no matter)
 
-    // 1. Close on kip's face (the drone in front of him, low), the crew talking.
-    camera.shot({ kind: 'follow', who: 'kip', back: -1.15, up: 0.05, side: 0.25, zoom: 1.5, smooth: 3 });
+    // 1. Out over the drop on kip's face, 65 mm wide open: it opens soft and the autofocus hunts for him.
+    camera.shot({ ...close, autofocus: { from: 0.35, hunt: 0.9, lag: 0.25 } });
     fade(1, 0);
     await wait(0.6);
     await roll();
-    fade(0, 0.8);
-    await wait(0.9);
-    await say('nova: hey bro you gonna jump it?', 2.2);
-    kip.control.pitch = -35; // (a look down at the drop)
-    await say('kip: ...', 1.4);
-    await say('rue: send it!!', 1.4);
+    fade(0, 0.9);
+    await wait(1.7);
+    // 2. Nova, back on the ledge behind him: the focus goes to her as she speaks, and back to him as he answers.
+    camera.shot({ ...close, focusOn: 'kip', focusOnTo: 'nova', seconds: 0.7, ease: 'inOut' }, { cut: false });
+    const doubt = watch(nova, kip);
+    nova.emote('point', 1.8); // 🙋 (emotes.mjs: along her eyes, at him)
+    await line(nova, "you're not gonna do it.");
+    doubt();
+    camera.shot({ ...close, focusOn: 'nova', focusOnTo: 'kip', seconds: 0.5, ease: 'inOut' }, { cut: false });
+    await wait(0.25);
+    await line(kip, "i'm gonna do it.");
+
+    // 3. He looks over. The drone rises behind him for a dolly zoom down the drop: far and long (90 mm),
+    // coming in close and wide (25 mm), so he holds his size and the water falls away under him.
+    kip.control.pitch = -45;
+    camera.shot({ kind: 'move', from: behind(3.6), to: behind(1.0), look: 'kip', lookY: -0.9, focalLength: 90, focalLengthTo: 25, aperture: 2.8, seconds: 3.4, ease: 'inOut' });
+    await wait(0.6);
+    await line(rue, "bro. that's like forty meters.");
+    await wait(0.5);
+
+    // 4. He looks up from it. The drone swings out in front of him, low over the drop, the ledge and sky
+    // behind him: he talks himself into it, and rue yells from off to the side.
     kip.control.pitch = 0;
-    // 2. Round over his shoulder, the drop past him: one move, no cut.
-    camera.shot({ kind: 'follow', who: 'kip', back: 1.3, up: 0.35, side: 0.6, zoom: 1.25, smooth: 1.6 });
-    await say('kip: ok ok ok', 1.6);
-    await say('nova: 3 . . 2 . . 1', 1.8);
-    caption('');
-    // 3. He goes: the drone pulls back and tracks him off the lip, through the flip and down.
-    // (within: false: the basin runs out to z 24, past the 7.6 m fence a shot keeps by default, so a fenced drone stops at the lip's edge of the room and he falls away from it.)
-    // (smooth 14: falling at up to 30 m/s, a drone that catches up at 6 a second hangs ~7 m above him by the water and the flip reads as a speck.)
-    camera.shot({ kind: 'follow', who: 'kip', back: 3, up: 1.1, side: 1.1, zoom: 1, smooth: 14, within: false });
+    camera.shot({ kind: 'follow', who: 'kip', back: -1.25, up: -0.4, side: 0.45, focalLength: 35, aperture: 1.4, smooth: 3, within: false });
+    await wait(0.5);
+    await line(kip, 'ok. ok ok ok.');
+    await wait(0.2);
+    rue.emote('cheer', 1.6);
+    await line(rue, 'send it!');
+    // 5. Round behind him for the count, the drop ahead.
+    camera.shot({ kind: 'follow', who: 'kip', back: 1.5, up: 0.35, side: 0.6, focalLength: 28, aperture: 2, smooth: 3 });
+    await wait(0.5);
+    nova.emote('clap', 2.2);
+    await line(nova, 'three. two. one!');
+
+    // 6. He goes, and the world slows (ramp: the room's own clock, so every body and the radio slow with it):
+    // a bullet-time arc round him, in front, from his right to his left, through a double gainer (two
+    // backflips thrown while still going forward) that opens, halfway round the second, into a layout with a
+    // full twist (footwork.mjs). Back to real time for the drop, into his eyes, and the water.
+    // (The direction only counts on the tick a flip is thrown, so a light tap back throws each backflip and
+    // 0.2 forward, under the .25 that would throw one, keeps him going out over the water.)
+    const until = async (test, seconds) => { for (let i = 0; i < seconds * 120 && !test(); i++) await wait(1 / 120); };
+    camera.shot({ kind: 'orbit', around: 'kip', radius: 3.4, above: -0.5, lookY: -0.7, phase: 75, sweep: -150, seconds: 4.8, ease: 'inOut', focalLength: 24, aperture: 2, within: false });
     kip.control.yaw = 0;
     kip.control.fwd = 1;
-    for (let i = 0; i < 300 && (kip.at?.z ?? -9) < LIP + 0.35; i++) await wait(1 / 60);
     kip.jump();
-    // The drone dives after him: closer and longer, no cut, so the flip fills the frame on the way down.
-    camera.shot({ kind: 'follow', who: 'kip', back: 2.2, up: 0.6, side: 0.9, zoom: 1.5, smooth: 10, within: false }, { cut: false });
-    await wait(0.22);
-    kip.tuck(true); // (forward held: a front flip)
-    await wait(0.9);
-    kip.tuck(false);
+    const slowing = ramp(0.3, 0.45);
+    // The crew run to the edge to watch him go.
+    // The crew run to the edge to watch him go, and from there their eyes follow him all the way down.
+    const eyes = [];
+    // (Right up to the edge, a quarter metre back from it: so from the water forty metres down they show from the chest up over it.)
+    nova.walkTo(-0.9, LIP - 0.15, { pace: 0.8, turnFirst: 0.2, within: 0.12 }).then(() => eyes.push(watch(nova, kip)), aside);
+    rue.walkTo(1.0, LIP - 0.15, { pace: 0.8, turnFirst: 0.2, within: 0.12 }).then(() => eyes.push(watch(rue, kip)), aside);
+    await until(() => (kip.me?.y ?? 0) >= 2.8, 2);
+    kip.tuck(true);
+    kip.control.fwd = -0.3; // (the first backflip)
+    await until(() => kip.me?.footTrick === 'backflip', 2);
+    kip.control.fwd = 0.2;
+    const first = kip.me?.footStartSeq;
+    await until(() => (kip.me?.footFrames ?? 0) >= 24, 5);
+    kip.control.fwd = -0.3; // (the second, thrown as the first comes round)
+    await until(() => kip.me?.footStartSeq !== first || (kip.me?.footFrames ?? 0) >= 40, 3);
+    kip.control.fwd = 0.2;
+    await until(() => kip.me?.footStartSeq !== first && (kip.me?.footFrames ?? 0) >= 15, 4);
+    kip.tuck(false); // (open: a layout, slower round)
+    kip.control.right = 0.6; // (and a twist, to his right)
+    await until(() => !!kip.me?.flipOpen, 1);
+    kip.control.right = 0;
+    await until(() => (kip.me?.footFrames ?? 0) >= (kip.me?.flipTicks ?? 0) - 3, 5);
+    await slowing;
+    await ramp(1, 0.35);
+    cue('scream', kip); // 😱 rax's own fall scream, from his mouth, until the water
+    // 👁️ The fall screen: into his eyes (his body not drawn), the crosshair up, the water rushing at the
+    // lens: a look fixed below and ahead of him, so it is the water that moves.
+    unseen(kip);
+    hud({ crosshair: true });
+    camera.shot({ kind: 'follow', who: 'kip', back: 0, up: 0, ahead: 5, lookY: -9, focalLength: 16, aperture: 8, shake: 1.6, within: false });
+    for (let i = 0; i < 360 && !kip.me?.swimming; i++) await wait(1 / 60); // (the rest of the forty metres: well under a second)
     kip.control.fwd = 0;
-    nova.face([0, 8]); rue.face([0, 8]);
-    for (let i = 0; i < 360 && !kip.me?.swimming; i++) await wait(1 / 60); // (forty metres: about three seconds in the air)
+    // The hit: white, the crosshair gone, and out to the drone over the splash.
+    flash(0.45);
+    hud({ crosshair: false });
+    unseen(kip, false);
+    cue('splash', kip);
+    camera.shot({ kind: 'follow', who: 'kip', back: 2.6, up: 1.6, side: -1.2, zoom: 1, smooth: 3, within: false });
+    await wait(0.9);
+
+    // 7. From the water: the camcorder held at the surface, looking up the face at the crew forty metres
+    // over, small against the sky; then the long zoom, the rocker held at one speed up to 650 mm as rue yells, a
+    // touch past and pulled back, and across to nova. (At that length a camcorder steadies itself: less shake.)
+    // (Out on the water, twenty metres from the edge: the line up to them clears the stairs on the face, and the lip shows them from the waist up.)
+    const SURFACE = [0.4, DIVE_WATER.level + 0.45, 16];
+    const long = { kind: 'still', at: SURFACE, look: 'rue', lookY: -0.2, aperture: 2.8, shake: 0.35, float: 0.8, within: false };
+    camera.shot({ ...long, focalLength: 24, shake: 1.2, float: 2 });
+    await wait(1.0);
+    camera.shot({ ...long, focalLength: 24, focalLengthTo: 650, seconds: 2.6, ease: 'linear', autofocus: { hunt: 0.4, lag: 0.25 } }, { cut: false });
     await wait(0.5);
-    // 4. In the water: the drone settles low over it, the crew at the top losing it.
-    camera.shot({ kind: 'follow', who: 'kip', back: 3.6, up: 1.8, side: -1.4, zoom: 1, smooth: 1.2, within: false });
-    await say('rue: LETS GOOOOO', 1.6);
-    await say('nova: clean!!', 1.4);
-    caption('');
-    await card('dive', 'kip  -  first try', 2.4);
+    tags(false); // (names off as the lens closes in: from below at 650 mm a name over a head lands on the face)
+    rue.emote('cheer', 3); // (both arms up as he yells down at the water, nova clapping beside him)
+    nova.emote('clap', 3);
+    const lets = line(rue, 'LETS GOOOOO!');
+    await wait(2.2);
+    camera.shot({ ...long, focalLength: 650, focalLengthTo: 560, seconds: 0.4, ease: 'out', autofocus: { hunt: 0.3, lag: 0.2 } }, { cut: false });
+    await lets;
+    camera.shot({ ...long, lookTo: 'nova', focalLength: 560, seconds: 0.7, ease: 'inOut' }, { cut: false });
+    nova.emote('point', 2.4); // (down at him in the water)
+    rue.emote('wave', 3.4); // (and rue waves down at the camera)
+    await line(nova, 'first try!!');
+    await card('dive', '', 1.5);
+    await mark('', 3.2); // 🟥🟩🟦 (the rax mark typed on as the game draws it: overlay.mjs paintMark)
     await fade(1, 0.8);
+    for (const stop of eyes) stop();
   },
 };

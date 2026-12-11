@@ -43,6 +43,8 @@ export class Actor {
       if (d.type === 'identity') this.owner = d.token;
       if (d.type === 'tower') this.tower = d;
       if (d.type === 'arrival') { this.control.yaw = d.yaw; this.control.pitch = d.pitch || 0; }
+      if (d.type === 'debug-rate' && d.rate > 0) this.rate = d.rate; // (the room's clock, slowed for a film's slow motion)
+      if (d.type === 'welcome' && d.simulationRate > 0) this.rate = d.simulationRate;
       if (d.type === 'said') this.said.push(d);
       if (d.type === 'snapshot') {
         const p = this.seat >= 0 ? d.players[this.seat] : null;
@@ -65,15 +67,19 @@ export class Actor {
     if (!this.me) throw Error(`@${this.handle} was seated but never appeared`);
     this.control.yaw = this.me.yaw || 0;
     clearInterval(this.timer);
+    // One command for each tick the room steps: as many a second as its clock runs (a slowed room takes fewer).
     const dt = 1000 / HZ;
-    let stepped = performance.now();
+    let last = performance.now(), owed = 0;
+    this.rate ||= 1;
     this.timer = setInterval(() => {
       const now = performance.now();
-      const due = Math.floor((now - stepped) / dt);
+      owed += (now - last) * this.rate;
+      last = now;
+      const due = Math.floor(owed / dt);
       if (!due) return;
-      stepped += due * dt;
+      owed -= due * dt;
       this.tick(Math.min(12, due));
-    }, dt);
+    }, dt / 2);
     return this;
   }
   leave() {
@@ -174,6 +180,8 @@ export class Actor {
     this.control.fwd = 0;
   }
   say(text) { this.send({ type: 'say', text }); }
+  // 🙋 An emote (../emotes.mjs: wave, cheer, point, clap), held `seconds` or its own length.
+  emote(name, seconds) { this.send({ type: 'emote', name, ...(seconds ? { seconds } : {}) }); }
   // 🏢 Make a floor number this handle's own.
   async take(number) {
     const reply = this.until((d) => d.type === 'elevator-result', 6000, 'the elevator');

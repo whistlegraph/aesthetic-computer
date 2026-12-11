@@ -12,8 +12,9 @@ node rax/film/shoot.mjs tower --open   # …and open the camera page in Chrome
 production data), prints a camera-page URL, and waits for that page. Open it
 in a Chrome window that stays visible and in front: a browser stops drawing a
 tab it thinks nobody can see, and `shoot` fails any take with a stall in it.
-The take lands in `rax/film/out/<film>-<time>.mp4` (1280 × 720, 60 fps, no
-sound yet).
+The take lands in `rax/film/out/<film>-<time>.mp4` (1280 × 720, 60 fps;
+`--size 1080x1920` shoots a vertical one for Shorts). A film with lines or a
+radio comes out with sound (see Sound, below); any other film is picture only.
 
 `--chrome` drives a camera page of its own (Playwright), so no hand is
 needed; on Linux run it under `xvfb-run` (a headless Linux Chrome has no GPU).
@@ -33,13 +34,62 @@ A film is a module in `films/` (see `films/tower.mjs`):
     `await a.flyTo(x, y, z, { pace })` (y at the eyes)
   - `await a.walkTo(x, z, { pace })`, `a.face(bearing | [x, z])`, `a.jump()`,
     `a.say(text)`, `await a.ride('home' | 89 | '@handle' | 'g')`,
-    `await a.take(89)`
+    `await a.take(89)`, 🙋 `a.emote('wave' | 'cheer' | 'point' | 'clap', seconds)`
+    (`../emotes.mjs`: the room holds it on the body, so every page sees the
+    arms do it; `point` points along where the actor looks)
   - `d.camera.shot({ kind: 'still' | 'move' | 'follow' | 'orbit', … })`
     (`camera.mjs` lists every field), `await d.camera.cut(room)`,
     `d.camera.open()`, `await d.camera.sees(handle)`
-  - `await d.card(title, sub, seconds)`, `d.caption(text)`,
+  - `await d.card(title, sub, seconds)`, 🟥🟩🟦 `await d.mark(sub, seconds)`
+    (the rax mark typed on as the game draws it: `overlay.mjs` paintMark),
+    `d.tags(on, scale)` (names over heads, `scale` HUD pixels to each of
+    theirs), `d.caption(text)`,
     `d.counter(from, to, { label })`, `await d.fade(to, seconds)`
+  - 🗣️ `await d.line(actor, text)`: one of the film's `lines`, spoken in the
+    actor's voice with its words as a subtitle and their mouth moving with
+    it (a jaw pose every 40 ms from the voice's loudness, drawn by view.mjs
+    as the Origin episode's are); the director waits it out.
+    💥 `d.cue('splash', actor)`: a sound the world makes there, now.
+    `d.cue('scream', actor)`: rax's own fall scream from that mouth (wide
+    open), sliding down in pitch, cut off at that actor's next splash.
+  - 👁️ The fall screen: `d.hud({ crosshair: true })` puts a body's crosshair
+    in the middle of the frame (off with `false`); `d.flash(seconds)` whites
+    the frame out and lets it go, for a hit.
+    `d.unseen(actor)` stops drawing an actor while the camera looks out
+    of their eyes (`d.unseen(actor, false)` brings them back).
+  - ⏱️ `await d.ramp(rate, seconds)`: slow motion in the world itself. The
+    room's clock (the server runs with `debugClock: 'film'`) eases to `rate`
+    (1 is real time, 0.3 under a third), so every body slows and the actors
+    send one command per room tick. The camera keeps real time. sound.mjs
+    plays the radio and the scream on the room's clock, so slowed they sound
+    lower, as tape does.
+  - `d.weather({ rain, snow, cloud, wind })`: the sky for the take.
   - `await d.roll()` starts the recording; returning from `direct` ends it.
+
+## Sound
+
+Everything a film hears comes from something in the world, heard from the
+lens (`films/dive.mjs` uses all of it):
+
+- `voices: { handle: 'male:3' }` and `lines: [[handle, text, { scream }]]`.
+  `node rax/film/voices.mjs <film>` makes the lines before a shoot, in
+  ElevenLabs's stock voices through aesthetic.computer's `/api/say`, into
+  `voices/` (kept in git, so a shoot never waits on the network).
+- `hand: { shake, float }`: laid under every shot, for a film held by hand
+  all through (a shot's own `shake` or `float` wins).
+- `tagScale`: names over heads that many HUD pixels to each of theirs, from
+  the first frame (3 reads on a phone at 1080x1920).
+- `radio: { who, station }`: that actor's wrist plays a station (`rax-radio`,
+  the default, `kpbj` or `r8dio`, or any stream's address). `shoot` records the
+  station live from before the roll to the wrap, and keeps what was on air
+  (`radio.now`) in the take's sound sheet.
+- The camera page logs the camera's pose and everyone's place every frame
+  (`<take>.blocking.json`); the director logs each line and cue
+  (`<take>.sound.json`). `sound.mjs` mixes them: each source quieter and
+  softer with distance, panned against the lens, late by the time sound takes
+  to arrive; the radio through a wrist speaker, ducked under talk; wind with
+  the drone's speed; −14 LUFS. `node rax/film/sound.mjs <take>.mp4` mixes a
+  take again.
 
 ## Parts
 
@@ -49,6 +99,8 @@ A film is a module in `films/` (see `films/tower.mjs`):
 | `actor.mjs` | a scripted player over rax's own socket |
 | `stage.mjs` | the camera page: director's camera, titles, recorder |
 | `shoot.mjs` | the private server, the director's commands, the transcode |
+| `voices.mjs` | a film's spoken lines, made before the shoot |
+| `sound.mjs` | a take's sound, heard from the camera |
 
 The client loads `stage.mjs` only at `?film`, and only `shoot.mjs` serves it.
 A camera page joins with `watch=1`, which looks on without a seat.

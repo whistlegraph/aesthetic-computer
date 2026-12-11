@@ -7,7 +7,7 @@
 //   { kind: 'still',  at: [x, y, z], look }
 //   { kind: 'move',   from: [x, y, z], to: [x, y, z], look, seconds, ease }
 //   { kind: 'follow', who, back, up, side, look }    behind an actor's shoulders
-//   { kind: 'orbit',  around, radius, height, period, phase }
+//   { kind: 'orbit',  around, radius, height | above, period, phase }
 // `look`, `who` and `around` are a handle (the actor's head), 'ball', or a point.
 // Any shot takes `zoom` (1 is the room's own lens), `zoomTo` with `seconds`,
 // and `smooth` (how quickly the camera catches up, per second; 0 is locked).
@@ -65,16 +65,18 @@ const wobble = (t, seed, f) => Math.sin(t * f + seed) + 0.6 * Math.sin(t * f * 2
 // that, it waits a beat (`lag`), sets off the wrong way (`hunt`), turns, runs
 // past the subject and settles back, as an underdamped spring (`speed`,
 // `damping`). It starts from where the last shot's lens was, or from
-// infinity, or from `from` metres.
-export function autofocus(af, wanted, previous, dt) {
-  const o = af === true ? {} : af;
-  const speed = o.speed ?? 7, damping = o.damping ?? 0.32, band = o.band ?? 0.025, lag = o.lag ?? 0.12, hunt = o.hunt ?? 0.55;
+// infinity, or from `from` metres. Its precision goes with the lens: the blur of a focus error grows with
+// the square of the focal length, so past 50 mm the band it holds in and the first wrong-way kick shrink
+// by that square (at 650 mm a 50 mm lens's "sharp enough" is a smear).
+export function autofocus(af, wanted, previous, dt, focalLength = 50) {
+  const o = af === true ? {} : af, fine = Math.min(1, (50 / Math.max(1, focalLength)) ** 2);
+  const speed = o.speed ?? 7, damping = o.damping ?? 0.32, band = (o.band ?? 0.025) * fine, lag = o.lag ?? 0.12, hunt = o.hunt ?? 0.55;
   let { at, rate, held, wait } = previous?.af ?? { at: o.from > 0 ? 1 / o.from : previous?.focusDistance > 0 ? 1 / previous.focusDistance : 0.005, rate: 0, held: false, wait: lag };
   if (held && Math.abs(wanted - at) > band * 2.5) { held = false; wait = lag; }
   if (!held) {
     if (wait > 0) {
       wait -= dt;
-      if (wait <= 0) rate = -Math.sign(wanted - at) * hunt * speed * Math.min(1, Math.abs(wanted - at) + 0.15); // (off the wrong way first)
+      if (wait <= 0) rate = -Math.sign(wanted - at) * hunt * speed * Math.min(1, Math.abs(wanted - at) + 0.15 * fine); // (off the wrong way first)
     } else {
       for (let left = dt; left > 1e-6; left -= 1 / 240) {
         const step = Math.min(left, 1 / 240);
@@ -113,7 +115,7 @@ export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
     if (!centre) return previous;
     const turned = shot.sweep != null ? shot.sweep * k : (360 * t) / (shot.period ?? 20);
     const angle = ((shot.phase ?? 0) + turned) * RAD, r = shot.radius ?? 6;
-    at = { x: centre.x + Math.sin(angle) * r, y: (shot.height ?? 3), z: centre.z + Math.cos(angle) * r };
+    at = { x: centre.x + Math.sin(angle) * r, y: shot.above != null ? centre.y + shot.above : (shot.height ?? 3), z: centre.z + Math.cos(angle) * r }; // (`above`: so high over a subject that moves up and down; `height`: over the ground)
     look ||= raised(centre, shot.lookY);
   }
   if (!at) return previous;
@@ -158,7 +160,7 @@ export function pose(shot, t, find = () => null, previous = null, dt = 1 / 60) {
   else if (shot.focusOn != null) dioptres = range(target(shot.focusOn, find), target(shot.focusOnTo, find));
   else if (want.aperture && look) dioptres = range(look, toward);
   if (dioptres != null && shot.autofocus) {
-    want.af = autofocus(shot.autofocus, dioptres, previous, dt);
+    want.af = autofocus(shot.autofocus, dioptres, previous, dt, want.focalLength || 50);
     dioptres = want.af.at;
   }
   if (dioptres != null) want.focusDistance = 1 / Math.max(0.005, dioptres);

@@ -30,12 +30,15 @@ const shadowed = (ctx, s, cx, top, unit, color) => {
 export function stage({ canvas, world, travel, weather }) {
   let shot = null, shotAt = 0, last = null, lastFrame = performance.now();
   let fade = { from: 0, to: 0, at: 0, seconds: 0 }; // black over the picture, 0 … 1
-  let card = null, caption = null, counter = null;
+  let card = null, caption = null, counter = null, cross = false, flash = null; // (cross, flash: the fall screen's crosshair and white hit)
   let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0;
+  let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
+  const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
+  const unseen = new Set(), hidden = new Map(); // 👁️ handles the camera is looking out of (not drawn), and their bodies this frame (for the blocking)
   const find = (handle) => {
     const w = world(), who = String(handle).replace(/^@/, '').toLowerCase();
     const m = (w.members || []).find((x) => x.handle?.toLowerCase() === who && x.seat >= 0);
-    return (m && w.players?.[m.seat]) || null;
+    return (m && (w.players?.[m.seat] || hidden.get(who))) || null;
   };
   const url = new URL('./control', import.meta.url);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -55,7 +58,7 @@ export function stage({ canvas, world, travel, weather }) {
   socket.addEventListener('message', async (event) => {
     const d = JSON.parse(event.data), now = performance.now();
     if (d.op === 'weather') weather?.(d.weather); // 🌦️ the sky the director asks for: { rain, snow, cloud, wind, gust, from } (weather.mjs)
-    if (d.op === 'tags') globalThis.raxBareTags = !d.on; // names over heads and bikes, on or off
+    if (d.op === 'tags') { globalThis.raxBareTags = !d.on; globalThis.raxTagScale = d.scale > 0 ? Math.round(d.scale) : 1; } // names over heads and bikes, on or off, and how many HUD pixels to each of theirs
     if (d.op === 'shot') {
       shot = d.shot;
       shotAt = now;
@@ -65,6 +68,10 @@ export function stage({ canvas, world, travel, weather }) {
     if (d.op === 'fade') fade = { from: fadeNow(now), to: d.to, at: now, seconds: d.seconds || 0 };
     if (d.op === 'card') card = d.title ? { ...d, at: now } : null;
     if (d.op === 'caption') caption = d.text ? { ...d, at: now } : null;
+    if (d.op === 'hud') cross = !!d.crosshair;
+    if (d.op === 'flash') flash = { at: now, seconds: d.seconds || 0.35 };
+    if (d.op === 'unseen') { const who = String(d.who).toLowerCase(); d.on ? unseen.add(who) : unseen.delete(who); }
+    if (d.op === 'speak') speaking.set(String(d.who).toLowerCase(), { mouth: d.mouth || '', at: now });
     if (d.op === 'counter') counter = { ...d, at: now };
     if (d.op === 'roll') {
       out = document.createElement('canvas');
@@ -78,6 +85,7 @@ export function stage({ canvas, world, travel, weather }) {
       recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       recorder.onstop = async () => {
         const blob = new Blob(chunks, { type: 'video/webm' });
+        try { await fetch(new URL(`./blocking?name=${encodeURIComponent(take)}`, import.meta.url), { method: 'POST', body: JSON.stringify(blocking) }); } catch {}
         try {
           const r = await fetch(new URL(`./take?name=${encodeURIComponent(take)}`, import.meta.url), { method: 'POST', body: blob });
           tell({ op: 'uploaded', ok: r.ok, bytes: blob.size });
@@ -86,6 +94,8 @@ export function stage({ canvas, world, travel, weather }) {
         }
       };
       recorder.start(500);
+      rolledAt = performance.now();
+      blocking = [];
       tell({ op: 'rolling' });
     }
     if (d.op === 'wrap' && recorder?.state === 'recording') recorder.stop();
@@ -97,14 +107,42 @@ export function stage({ canvas, world, travel, weather }) {
     camera(now) {
       const dt = Math.min(0.1, (now - lastFrame) / 1000);
       lastFrame = now;
+      // 👄 The cast's faces carry a mouth (view.mjs draws one for a body with an episode role), open as far
+      // as the line they are saying is loud now, and shut between lines. Set every frame, on the very
+      // bodies drawn this frame.
+      const w = world();
+      hidden.clear();
+      for (const m of w.members || []) {
+        const p = m.handle && m.seat >= 0 && w.players?.[m.seat];
+        if (!p) continue;
+        const said = speaking.get(m.handle.toLowerCase()), i = said ? Math.floor((now - said.at) / 40) : -1;
+        if (said && i >= said.mouth.length) speaking.delete(m.handle.toLowerCase());
+        p.episodeRole ||= 'film';
+        p.mouth = said && i >= 0 ? Number(said.mouth[i] || 0) : 0;
+      }
       if (!shot) return null;
       last = pose(shot, (now - shotAt) / 1000, find, last, dt) || last;
+      // 👁️ One the camera looks out of is not drawn this frame (their own head and arms would fill the lens).
+      for (const m of w.members || []) {
+        const who = m.handle?.toLowerCase();
+        if (!who || !unseen.has(who) || !(m.seat >= 0) || !w.players?.[m.seat]) continue;
+        hidden.set(who, w.players[m.seat]);
+        w.players[m.seat] = null;
+      }
       return last;
     },
     // Called after the world is drawn: compose and record this frame.
     frame(now) {
       frames++;
       if (!ctx) return;
+      if (recorder?.state === 'recording') {
+        const w = world(), at = {}, r = (v) => Math.round(v * 1000) / 1000;
+        for (const m of w.members || []) {
+          const p = m.handle && m.seat >= 0 && (w.players?.[m.seat] || hidden.get(m.handle.toLowerCase()));
+          if (p) at[m.handle.toLowerCase()] = [r(p.x), r(p.y), r(p.z), r(p.yaw)];
+        }
+        blocking.push({ t: r((now - rolledAt) / 1000), camera: last && [r(last.x), r(last.y), r(last.z), r(last.yaw), r(last.pitch)], at });
+      }
       const W = out.width, H = out.height, u = Math.max(1, Math.round(H / 360));
       // The world, cropped to the film's shape.
       const scale = Math.max(W / canvas.width, H / canvas.height);
@@ -115,8 +153,10 @@ export function stage({ canvas, world, travel, weather }) {
       // The fade, a title card and a caption (overlay.mjs), as this frame shows them: kept for the recorder too, so a bake lays the same words over the same frame.
       if (card && (now - card.at) / 1000 >= card.seconds) card = null;
       if (caption?.seconds && (now - caption.at) / 1000 >= caption.seconds) caption = null;
-      const over = { fade: fadeNow(now), caption: caption?.text || null,
-        card: card && { title: card.title, sub: card.sub, alpha: Math.max(0, Math.min(1, (now - card.at) / 250, (card.seconds * 1000 - (now - card.at)) / 250)) } };
+      const hit = flash ? Math.max(0, 1 - (now - flash.at) / (flash.seconds * 1000)) : 0;
+      if (flash && !hit) flash = null;
+      const over = { fade: fadeNow(now), caption: caption?.text || null, cross, flash: hit * hit,
+        card: card && { title: card.title, sub: card.sub, ...(card.mark ? { mark: true, t: (now - card.at) / 1000 } : {}), alpha: Math.max(0, Math.min(1, (now - card.at) / (card.mark ? 120 : 250), (card.seconds * 1000 - (now - card.at)) / 250)) } };
       globalThis.raxFilmOverlay = over;
       paintOverlay((x, y, w, h, [r, g, b], a = 1) => { ctx.fillStyle = `rgba(${r},${g},${b},${a})`; ctx.fillRect(x, y, w, h); }, W, H, over);
       // The elevator's own readout while the camera rides: the floor passing now.

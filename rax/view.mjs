@@ -86,6 +86,8 @@ import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, sta
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
+import { emoteArm, emoteWeight } from './emotes.mjs';
+import { breathe as spineBreathe, bend as spineBend, newSpine } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -389,7 +391,7 @@ import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
-import { DIVE_ROOM, paintDive } from './dive.mjs'; // 🤿 the cliff over deep water
+import { DIVE_ROOM, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { HALL, PANES, inHall, eyeInHall, hallHides, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition } from './partitions.mjs';
@@ -721,6 +723,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   textures.register('masonry', masonryTexture);
   textures.register('cloudbed',cloudTexture);
   textures.register('cloudhaze',cloudHazeTexture);
+  textures.register('cliff', cliffTexture); // 🪨 the dive's rock (dive.mjs)
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
   //   metal: brushed, streaks along it, a few scratches   cloth: a weave, two threads over two   flesh: mottled, with darker pores   bone: nearly plain, a fine grain
   {
@@ -1826,6 +1829,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const TRUNK_REST = Float32Array.from(TRUNK_P), TRUNK_FACING = Float32Array.from(TRUNK_N), TRUNK_COUNT = TRUNK_REST.length / 3;
   const FLESH_COUNT = TRUNK_COUNT + FLESH_LIMBS.reduce((n, l) => n + l.count, 0);
   const fleshScratch = new Float64Array(12);
+  // 🫁 Each trunk breathes and bends on a spine (spine.mjs): `breathe` each frame from its rig, `bend` for each point of its skin before it is turned.
+  const fleshBreathe = spineBreathe, fleshBend = spineBend;
   // (A point of the trunk as the trunk is leaned and rolled, in the body's own turned frame: draw's roll, then its pitch, project.mjs.)
   const trunkTurn = (fl, x, y, z, out, at) => { const rx = x * fl.cr - y * fl.sr, ry = x * fl.sr + y * fl.cr; out[at] = rx; out[at + 1] = ry * fl.cp - z * fl.sp; out[at + 2] = ry * fl.sp + z * fl.cp; };
   const fleshShade = (fl, at, nx, ny, nz) => { const d = nx * SOFT_LIGHT[0] + ny * SOFT_LIGHT[1] + nz * SOFT_LIGHT[2], s = Math.min(1, 0.7 + 0.34 * Math.max(0, d)); const ink = fl.inks || fl.ink, i = fl.inks ? at : 0; fl.C[at] = ink[i] * s; fl.C[at + 1] = ink[i + 1] * s; fl.C[at + 2] = ink[i + 2] * s; };
@@ -1879,7 +1884,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const { color, torsoInk } = figure;
     let fl = fleshes.get(key);
     if (fl) return fl;
-    fl = { P: new Float32Array(FLESH_COUNT * 3), C: new Float32Array(FLESH_COUNT * 3), joints: new Float64Array(48), on: new Uint8Array(4), limbAt: [], ink: rgb(color), ox: 0, oy: 0, oz: 0, yaw: 0, cy: 1, sy: 0, cp: 1, sp: 0, cr: 1, sr: 0 };
+    fl = { P: new Float32Array(FLESH_COUNT * 3), C: new Float32Array(FLESH_COUNT * 3), joints: new Float64Array(48), on: new Uint8Array(4), limbAt: [], ink: rgb(color), ox: 0, oy: 0, oz: 0, yaw: 0, cy: 1, sy: 0, cp: 1, sp: 0, cr: 1, sr: 0,
+      ...newSpine() };
     let at = TRUNK_COUNT * 3;
     for (const form of FLESH_LIMBS) { fl.limbAt.push(at); at += form.count * 3; }
     const rows = TRUNK_ROWS.map((row) => row.slice());
@@ -1931,14 +1937,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // (The skin's points and their light, from the pose; a limb not given this frame, the arm on a gun through one's own eye, say, is folded away into its root inside the trunk.)
   function fleshWrite(fl) {
     const P = fl.P, J = fl.joints;
+    const B = fleshScratch;
     for (let i = 0; i < TRUNK_COUNT * 3; i += 3) {
-      trunkTurn(fl, TRUNK_REST[i], TRUNK_REST[i + 1], TRUNK_REST[i + 2], P, i);
-      trunkTurn(fl, TRUNK_FACING[i], TRUNK_FACING[i + 1], TRUNK_FACING[i + 2], fleshScratch, 0);
-      fleshShade(fl, i, fleshScratch[0], fleshScratch[1], fleshScratch[2]);
+      fleshBend(fl, TRUNK_REST[i], TRUNK_REST[i + 1], TRUNK_REST[i + 2], TRUNK_FACING[i], TRUNK_FACING[i + 1], TRUNK_FACING[i + 2], B, 0, B, 3);
+      trunkTurn(fl, B[0], B[1], B[2], P, i);
+      trunkTurn(fl, B[3], B[4], B[5], B, 6);
+      fleshShade(fl, i, B[6], B[7], B[8]);
     }
     for (let k = 0; k < 4; k++) {
       const form = FLESH_LIMBS[k], o = k * 12, side = k % 2 === 1 ? 1 : -1;
-      trunkTurn(fl, form.root[0] * (fl.on[k] ? Math.sign(J[o + 3]) || side : side), form.root[1], form.root[2], J, o);
+      fleshBend(fl, form.root[0] * (fl.on[k] ? Math.sign(J[o + 3]) || side : side), form.root[1], form.root[2], 0, 1, 0, B, 0, null, 0);
+      trunkTurn(fl, B[0], B[1], B[2], J, o);
+
       if (fl.on[k]) { fleshLimbRings(fl, k); continue; }
       for (let at = fl.limbAt[k], end = at + form.count * 3; at < end; at += 3) { P[at] = J[o]; P[at + 1] = J[o + 1]; P[at + 2] = J[o + 2]; }
     }
@@ -2295,8 +2305,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const blinking = (now, seat) => (now + seat * 1700) % 4200 < 130;
   // Where a player's eyes point: up/down with their aim; your own also glance
   // with your turning. Squint when just hurt, shut on a blink.
+  // 🙇 A head nods with where its body looks (2026-12-10, @jeffrey: "their heads would look via their cursor looking down"): the neck takes six tenths of the aim's pitch, down to
+  // about 49° and up to 26°, the eyes the rest (eyeFor), and looking far down rounds the upper back too (fleshBreathe's `look`).
+  const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
   function eyeFor(p, i, now, faceState) {
-    const dy = Math.max(-1, Math.min(1, (p.pitch || 0) / 60)) * 0.045;
+    const dy = Math.max(-1, Math.min(1, ((p.pitch || 0) + headNod(p) * 180 / Math.PI) / 60)) * 0.045;
+
     const dx = faceState && i === faceState.seat ? Math.max(-1, Math.min(1, (faceState.turn || 0) * 1.4)) * 0.035 : 0;
     const hurt = faceState && i === faceState.seat && (now - faceState.hurtAt) < 600;
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
@@ -6314,6 +6328,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
         fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
+        fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
         const headed = i === seat && !far && (wristIn > 0 || deviceCam < 1) && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
         if (!whole && !headed && !writing && !xr && !wristIn && p.pitch < -48 && !replaying && nearZoom < 1.1) {
@@ -6343,7 +6358,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             camera.draw(eyeFor(p,i,now,face),x,y,z,trunkYaw,nod);
           }
         }
-        const headLean = writing ? rig.lean : rig.lean * .55, headTilt = writing ? rig.tilt : rig.tilt * .6;
+        const headLean = writing ? rig.lean : rig.lean * .55 + headNod(p), headTilt = writing ? rig.tilt : rig.tilt * .6;
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         // Hips stay across the deck. Look over the leading shoulder into the landing.
@@ -6487,6 +6502,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const held = [at0.x + fw[0] * 0.46 + rt[0] * 0.31 * side, at0.y - 0.42 + fw[1] * 0.46 + step, at0.z + fw[2] * 0.46 + rt[2] * 0.31 * side], low = [right.x * side, -0.8, right.z * side];
             for (let k = 0; k < 3; k++) { to[k] += (held[k] - to[k]) * ready; pole[k] += (low[k] - pole[k]) * ready; }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
+          // 🙋 An emote holds the arms (emotes.mjs): the hand where it says from the shoulder, the elbow its way, eased in and out; the room's clock says how far in it is.
+          const emote = p.emote && !far && !flail && !wall && !p.bike ? p.emote : null;
+          if (emote) {
+            const t = worldTime - emote.at / HZ, w = emoteWeight(t, (emote.until - emote.at) / HZ) * (1 - up);
+            const sight = direction(p.lookYaw ?? p.yaw, p.lookPitch ?? p.pitch), A = [ahead.x, 0, ahead.z], O = [right.x * side, 0, right.z * side], U = [0, 1, 0];
+            const arm = w > 0 ? emoteArm(emote.name, side, t, [sight.x * A[0] + sight.z * A[2], sight.x * O[0] + sight.z * O[2], sight.y]) : null;
+            if (arm) for (let k = 0; k < 3; k++) {
+              to[k] += (S[k] + A[k] * arm.hand[0] + O[k] * arm.hand[1] + U[k] * arm.hand[2] - to[k]) * w;
+              pole[k] += (A[k] * arm.pole[0] + O[k] * arm.pole[1] + U[k] * arm.pole[2] - pole[k]) * w;
+            }
+          }
           const grip = side === 1 && !flail && !far && !riders.get(i) && gripOf.get(i);
           const began = p[side === -1 ? 'punchL' : 'punchR'];
           const age = worldTime - began / HZ;
@@ -7494,6 +7520,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(m, W, H);
       if (tags.length && orbit <= 0.5) drawWorldNames = (blocks) => {
+        const unit = hud.unit * (globalThis.raxTagScale || 1); // 🎬 a film's names can stand bigger than the HUD's (film/stage.mjs `tags`)
         const daylight = sun(skyPhase), cloud = weather?.cloud || 0;
         const wet = Math.max(weather?.rain || 0, weather?.snow || 0);
         const light = Math.max(0.68, 0.82 + 0.18 * daylight - 0.08 * cloud - 0.06 * wet);

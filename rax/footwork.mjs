@@ -5,10 +5,15 @@ import { endWings, flap, flutter, glide, wingAir } from './wings.mjs';
 export const FOOTWORK = Object.freeze({
   landingWindow: 14, jumpBuffer: 5, slideSpeed: 6.5, slideTicks: 33,
   wallSpeed: 4, wallTicks: 27, backflipTicks: 51, tuckedTurnTicks: 30,
+  layoutSlow: 1.8, // 🤸 Let go of crouch mid-flip: the body opens out straight (a layout) and, opened, turns this much slower, as an open body does; a direction held as it opens twists it once round its own length
+  layoutHold: 8, // (tucked at least this many ticks before letting go: a quick tap of crouch is the tucked flip it always was)
+  gainerSpeed: 3, // (a backflip thrown while still going forward this fast, m/s along the facing, is a gainer)
   hopChain: 1, // 🦘 How many landing jumps chain: 1 is a plain jump every time; 3 brings the double and the triple back (off for now, 2026-12-06, @jeffrey: "get rid of the double jump triple jump tricks for now").
 });
 
 const isFlip = name => name === 'backflip' || name === 'frontflip' || name === 'sideflip';
+const flipName = p => (p.footTrick === 'backflip' && p.flipGainer ? 'gainer' : p.footTrick); // (a backflip going forwards is a gainer)
+const opened = p => (!p.flipOpen ? '' : p.flipOpen.twist ? ' full twist' : ' layout'); // (said after the flip's name)
 
 function endPose(p) {
   delete p.flipSeries;
@@ -16,6 +21,8 @@ function endPose(p) {
   delete p.flipAngle;
   delete p.flipHeading;
   delete p.flipTicks;
+  delete p.flipOpen;
+  delete p.flipGainer;
   delete p.footTrick;
   delete p.footFrames;
   delete p.footStartSeq;
@@ -92,6 +99,7 @@ export function prepareFootwork(p, cmd, cfg, dt) {
   const jump = cmd.jumpPressed ?? !!((buttons & 1) && !(p.footButtons & 1));
   const crouch = !!(buttons & 2);
   const crouchStart = crouch && !(p.footButtons & 2);
+  const crouchEnd = !crouch && !!(p.footButtons & 2) && !cmd.noInput;
   if (!cmd.noInput) {
     if (buttons) p.footButtons = buttons;
     else delete p.footButtons;
@@ -146,6 +154,17 @@ export function prepareFootwork(p, cmd, cfg, dt) {
     const turnDone = turning && p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks);
     const forward = cmd.fwd || 0, side = cmd.right || 0;
     const directed = Math.hypot(forward, side) > .25;
+    // 🤸 Tucked and turning, crouch let go: the body opens into a layout. Opened, it turns slower (the rest of
+    // the turn stretched, never past the water or the ground), and with a direction held it twists once round
+    // its own length on the way: a layout, a full twist; thrown backwards while going forwards, a gainer.
+    if (turning && !turnDone && crouchEnd && !p.flipOpen && !p.layout && p.footFrames >= FOOTWORK.layoutHold) {
+      const height = Math.max(0, p.y - cfg.eyeHeight - cfg.groundY);
+      const flight = Math.floor((p.vy + Math.sqrt(p.vy * p.vy + 2 * cfg.gravity * height)) / cfg.gravity / dt) - 1;
+      const ticks = p.flipTicks || FOOTWORK.backflipTicks, left = ticks - p.footFrames;
+      const stretched = Math.max(left, Math.min(flight - 1, Math.round(left * FOOTWORK.layoutSlow)));
+      p.flipOpen = { at: p.footFrames, t0: p.footFrames / ticks, twist: directed ? Math.sign(side) || 1 : 0 };
+      p.flipTicks = p.footFrames + stretched;
+    }
     if (crouch && directed && !p.layout && !cmd.noInput && (!turning || turnDone)) {
       const height = Math.max(0, p.y - cfg.eyeHeight - cfg.groundY);
       const seconds = (p.vy + Math.sqrt(p.vy * p.vy + 2 * cfg.gravity * height)) / cfg.gravity;
@@ -156,7 +175,7 @@ export function prepareFootwork(p, cmd, cfg, dt) {
         if (turning) {
           const prior = p.flipSeries;
           p.flipSeries = { count: (prior?.count || 0) + 1,
-            kind: prior && prior.kind !== p.footTrick ? 'flip' : p.footTrick };
+            kind: prior && prior.kind !== flipName(p) ? 'flip' : flipName(p) };
         }
         const sideways = Math.abs(side) > Math.abs(forward);
         startPose(p, sideways ? 'sideflip' : forward > 0 ? 'frontflip' : 'backflip', cmd);
@@ -164,6 +183,9 @@ export function prepareFootwork(p, cmd, cfg, dt) {
         p.flipHeading = (cmd.yaw ?? p.yaw) * Math.PI / 180 - p.flipAngle;
         if (sideways) p.flipSide = Math.sign(side); else delete p.flipSide;
         p.flipTicks = Math.max(6, Math.min(FOOTWORK.tuckedTurnTicks, remaining));
+        delete p.flipOpen;
+        const along = p.vx * Math.sin(p.flipHeading + p.flipAngle) + p.vz * Math.cos(p.flipHeading + p.flipAngle);
+        if (p.footTrick === 'backflip' && along >= FOOTWORK.gainerSpeed) p.flipGainer = true; else delete p.flipGainer;
         endChain(p);
       }
     }
@@ -202,10 +224,11 @@ export function landFootwork(p, prevGround) {
   if (p.flipSeries) {
     const complete = p.footFrames >= (p.flipTicks || FOOTWORK.backflipTicks) - 1;
     const count = p.flipSeries.count + Number(complete);
-    const kind = complete && p.flipSeries.kind !== p.footTrick ? 'flip' : p.flipSeries.kind;
+    const kind = (complete && p.flipSeries.kind !== flipName(p) ? 'flip' : p.flipSeries.kind) + opened(p);
     const prefix = ['', '', 'double ', 'triple '][count] ?? (count + '× ');
     finishPose(p, prefix + kind);
   } else if (p.footTrick === 'backflip' && p.footFrames < (p.flipTicks || FOOTWORK.backflipTicks) - 4) endPose(p);
+  else if (isFlip(p.footTrick)) finishPose(p, flipName(p) + opened(p));
   else if (p.footTrick) finishPose(p);
   delete p.wallSpent;
   endWings(p);

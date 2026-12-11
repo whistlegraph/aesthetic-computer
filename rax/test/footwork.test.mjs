@@ -236,3 +236,36 @@ test('spectator interpolation never spins a completed rotation backwards into th
   const pose=interpolate(history,52,0);
   assert.ok(pose.footFrames<=2 || pose.footFrames>=32);
 });
+
+test('a held tuck let go mid-flip opens into a layout that turns slower; a direction held as it opens twists it once; thrown backwards going forwards it is a gainer', async () => {
+  const { flipTurn, flipTwist } = await import('../trick-hud.mjs');
+  const launch = body({ y: 2.45, vy: 25, onGround: false, vz: 6 });
+  // Tucked a few ticks: a quick tap keeps the tucked flip it always was.
+  let tap = walk(launch, { fwd: 1, buttons: 2, seq: 1 });
+  tap = repeat(tap, 3, { fwd: 1, buttons: 2, seq: 2 });
+  tap = walk(tap, { fwd: 1, buttons: 0, seq: 3 });
+  assert.equal(tap.flipOpen, undefined);
+  // Held, then let go with the stick to the side: opened, slower, twisting.
+  let p = walk(launch, { fwd: 1, buttons: 2, seq: 1 });
+  p = repeat(p, 14, { fwd: 0, buttons: 2, seq: 2 });
+  const tucked = p.flipTicks, turned = flipTurn(p).pitch;
+  p = walk(p, { fwd: 0, right: 1, buttons: 0, seq: 3 });
+  assert.equal(p.flipOpen?.twist, 1);
+  assert.ok(p.flipTicks > tucked, `the rest of the turn is stretched (${tucked} → ${p.flipTicks} ticks)`);
+  assert.ok(Math.abs(flipTurn(p).pitch - turned) < 0.5, 'no jump in the turn as it opens');
+  p = repeat(p, 8, { fwd: 0, buttons: 0, seq: 4 });
+  assert.ok(Math.abs(flipTwist(p)) > 0, 'twisting');
+  p = land(p, { fwd: 0, buttons: 0, seq: 5 });
+  assert.equal(p.footAward.name, 'frontflip full twist');
+  // Let go with no direction: a layout, no twist.
+  let q = walk(launch, { fwd: 1, buttons: 2, seq: 1 });
+  q = repeat(q, 14, { fwd: 0, buttons: 2, seq: 2 });
+  q = walk(q, { fwd: 0, buttons: 0, seq: 3 });
+  assert.equal(q.flipOpen?.twist, 0);
+  assert.equal(land(q, { fwd: 0, buttons: 0, seq: 4 }).footAward.name, 'frontflip layout');
+  // A backflip thrown while still going forward is a gainer.
+  let g = walk(launch, { fwd: -0.3, buttons: 2, seq: 1 });
+  assert.equal(g.flipGainer, true);
+  g = repeat(g, 3, { fwd: 0.2, buttons: 0, seq: 2 });
+  assert.equal(land(g, { fwd: 0.2, buttons: 0, seq: 3 }).footAward.name, 'gainer');
+});

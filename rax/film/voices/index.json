@@ -1,0 +1,58 @@
+{
+ "2b2e52169f0a": {
+  "voice": "female:2",
+  "text": "you're not gonna do it.",
+  "scream": false,
+  "seconds": 1.6,
+  "mouth": "03344444433202444422144434433420"
+ },
+ "ba1e3e2ebfd6": {
+  "voice": "male:3",
+  "text": "i'm gonna do it.",
+  "scream": false,
+  "seconds": 1.2,
+  "mouth": "1443324434314444330"
+ },
+ "c3abd75d9cac": {
+  "voice": "male:1",
+  "text": "bro. that's like forty meters.",
+  "scream": false,
+  "seconds": 2.56,
+  "mouth": "12113444443111000000000320013430000002444444444444333110"
+ },
+ "d64c4083a722": {
+  "voice": "male:3",
+  "text": "ok. ok ok ok.",
+  "scream": false,
+  "seconds": 1.92,
+  "mouth": "044412442110000000004431444442134433002110"
+ },
+ "095efc93f55f": {
+  "voice": "male:1",
+  "text": "send it!",
+  "scream": true,
+  "seconds": 0.96,
+  "mouth": "00000444444310"
+ },
+ "8bb4239c2a1a": {
+  "voice": "female:2",
+  "text": "three. two. one!",
+  "scream": false,
+  "seconds": 2.48,
+  "mouth": "00033444443321000000000001444433332110000000012244441111110"
+ },
+ "a82b1ed98339": {
+  "voice": "male:1",
+  "text": "LETS GOOOOO!",
+  "scream": true,
+  "seconds": 2,
+  "mouth": "0011232310000100134334444444444444321110"
+ },
+ "0d8379881bd7": {
+  "voice": "female:2",
+  "text": "first try!!",
+  "scream": true,
+  "seconds": 1.44,
+  "mouth": "00034442000011144443343221110"
+ }
+}

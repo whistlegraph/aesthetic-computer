@@ -206,6 +206,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Q | press | Become a drone. As a drone: take a body. |
 | B | press | Board or leave a vehicle. |
 | T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
+| /wave, /cheer, /point, /clap | chat | An emote: the body does it with its arms, and everyone in the room sees it. /point points where you look. Nothing is said in chat. |
 | Tab, `$` | press | Tab toggles the wrist radio. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |

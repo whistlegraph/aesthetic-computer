@@ -10,16 +10,18 @@
 // out/<film>-<time>.mp4 beside the recording the page sends back.
 import http from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { attachSocketRoute } from '../../lith/socket-routing.mjs';
 import { Actor } from './actor.mjs';
+import { spoken } from './voices.mjs';
+import { mixTake, stationURL } from './sound.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,6 +35,7 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
     listHandles: async () => film.handles || [],
     // The cast signs in by name: a token is the handle it plays.
     verifyIdentity: async (token) => ({ handle: token, sub: `film-${token}` }),
+    debugClock: 'film', // ⏱️ (the director can slow the room's clock: ramp())
     ...(film.offline ? { resolveHandleColors: async () => null } : {}),
   });
   await app.ready;
@@ -60,6 +63,16 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
       await writeFile(path, Buffer.concat(parts));
       res.writeHead(200).end('ok');
       takes.get(name)?.(path);
+      return;
+    }
+    // 🔊 Where the camera and everyone stood, each frame of the take (stage.mjs): sound.mjs hears the take from it.
+    if (req.method === 'POST' && url.pathname === '/film/blocking') {
+      const name = (url.searchParams.get('name') || 'take').replace(/[^a-z0-9-]/gi, '');
+      const parts = [];
+      for await (const chunk of req) parts.push(chunk);
+      await mkdir(out, { recursive: true });
+      await writeFile(join(out, `${name}.blocking.json`), Buffer.concat(parts));
+      res.writeHead(200).end('ok');
       return;
     }
     return app.handle(req, res);
@@ -113,6 +126,10 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
 // What a screenplay's `direct` is handed: the cast, the camera, the titles.
 export function director(film, set) {
   const actors = [];
+  // 🔊 What the take hears, by the second from the roll: each line spoken and each cue (sound.mjs mixes them).
+  const sound = { rolledAt: 0, cues: [] };
+  let clockRate = 1; // ⏱️ (the room's clock as the director last set it: ramp())
+  const since = () => (sound.rolledAt ? (Date.now() - sound.rolledAt) / 1000 : 0);
   const until = async (test, ms, what) => {
     const end = Date.now() + ms;
     while (!test()) {
@@ -122,7 +139,8 @@ export function director(film, set) {
   };
   const camera = {
     // Call a shot (camera.mjs lists them). The camera keeps it until the next.
-    shot: (shot, { cut = true } = {}) => set.tell({ op: 'shot', shot: { within: 7.6, ...shot }, cut }),
+    // (A film's `hand` lies under every shot: `{ shake, float }` for a camera held by hand all through.)
+    shot: (shot, { cut = true } = {}) => set.tell({ op: 'shot', shot: { within: 7.6, ...film.hand, ...shot }, cut }),
     // Go to black, and (given a room) move the camera page there and wait for it.
     async cut(room, { seconds = 0.25 } = {}) {
       set.tell({ op: 'fade', to: 1, seconds });
@@ -163,21 +181,86 @@ export function director(film, set) {
       return trip;
     },
     wait: (seconds) => sleep(seconds * 1000),
+    // ⏱️ Slow motion, in the world itself: the room's clock (server.mjs, debugClock 'film') eased from where it
+    // is to `to` (1 is real time, 0.25 a quarter speed) over `seconds`, stepped twenty times a second. Every
+    // body and splash slows; the camera, whose hands are real, keeps its own time. sound.mjs plays the room's
+    // sounds on the room's clock.
+    async ramp(to, seconds = 0.4) {
+      const from = clockRate, steps = Math.max(1, Math.round(seconds * 20)), say = actors.find((a) => a.ws);
+      for (let i = 1; i <= steps; i++) {
+        const k = i / steps, e = k * k * (3 - 2 * k), r = Math.round((from + (to - from) * e) * 1000) / 1000;
+        say?.send({ type: 'debug-rate', rate: r });
+        sound.cues.push({ t: since(), kind: 'rate', rate: r });
+        if (i < steps) await sleep((seconds * 1000) / steps);
+      }
+      clockRate = to;
+    },
     fade: async (to, seconds = 0.4) => { set.tell({ op: 'fade', to, seconds }); await sleep(seconds * 1000); },
     async card(title, sub = '', seconds = 2.5) { set.tell({ op: 'card', title, sub, seconds }); await sleep(seconds * 1000); },
+    // 🟥🟩🟦 The rax mark, typed on as the game draws it (overlay.mjs paintMark), with a line under it.
+    async mark(sub = '', seconds = 3) { set.tell({ op: 'card', title: 'rax', mark: true, sub, seconds }); await sleep(seconds * 1000); },
     caption: (text, seconds = 0) => set.tell({ op: 'caption', text, seconds }),
+    // 🗣️ An actor says one of the film's lines (voices.mjs made it before the shoot): the words go up as a
+    // subtitle, their mouth moves with the voice, the voice plays from where they stand (sound.mjs), and
+    // the director waits it out.
+    async line(actor, text) {
+      const clip = spoken(film, actor.handle, text);
+      sound.cues.push({ t: since(), kind: 'line', who: actor.handle, text, key: clip.key, seconds: clip.seconds });
+      set.tell({ op: 'caption', text, seconds: clip.seconds + 0.25 });
+      set.tell({ op: 'speak', who: actor.handle, mouth: clip.mouth }); // 👄 (their jaw moves with it on the camera page)
+      await sleep(clip.seconds * 1000);
+    },
+    // 💥 A sound the world makes, here and now, at an actor (sound.mjs knows 'splash', and 'scream': rax's
+    // own fall scream from their mouth, held until their next splash). A scream opens their mouth wide.
+    cue(kind, actor = null) {
+      sound.cues.push({ t: since(), kind, who: actor?.handle ?? null });
+      if (actor && kind === 'scream') set.tell({ op: 'speak', who: actor.handle, mouth: '3444444344444443'.repeat(8) });
+      if (actor && kind === 'splash') set.tell({ op: 'speak', who: actor.handle, mouth: '0' });
+    },
+    // 👁️ The fall screen: `hud({ crosshair })` puts a body's crosshair in the middle of the frame;
+    // `flash(seconds)` whites the frame out and lets it go (a hit).
+    hud: ({ crosshair = false } = {}) => set.tell({ op: 'hud', crosshair }),
+    flash: (seconds = 0.35) => set.tell({ op: 'flash', seconds }),
+    // `unseen(actor)` stops drawing an actor while the camera looks out of their eyes; `unseen(actor, false)` brings them back.
+    unseen: (actor, on = true) => set.tell({ op: 'unseen', who: actor.handle, on }),
     // 🌦️ The sky from now on, in place of Los Angeles's: { rain, snow, cloud (0–1), wind, gust (m/s), from (bearing) }. Call again to change it mid-take.
     weather: (w) => set.tell({ op: 'weather', weather: w }),
-    // 🏷️ Names over heads and bikes: tags(false) takes them off.
-    tags: (on = true) => set.tell({ op: 'tags', on }),
+    // 🏷️ Names over heads and bikes: tags(false) takes them off; tags(true, 2) draws each of their pixels two HUD pixels wide.
+    tags: (on = true, scale = film.tagScale || 1) => set.tell({ op: 'tags', on, scale }),
     counter: (from, to, { seconds = 1.6, label = '', hold = 1.5 } = {}) => set.tell({ op: 'counter', from, to, seconds, label, hold }),
     async roll() {
       const rolling = set.heard((d) => d.op === 'rolling', 5000, 'roll');
       set.tell({ op: 'roll', size: film.size || [1280, 720], fps: film.fps || 60, bitrate: film.bitrate, take: set.take });
       await rolling;
+      sound.rolledAt = Date.now();
     },
     actors,
+    sound,
   };
+}
+
+// 📻 A station, live, into a file from now until stop(): what a carrier's wrist plays through the take
+// (sound.mjs). The file runs up to `stoppedAt`, so the roll is found counting back from its end (its
+// first bytes land late and in a burst, while it is filling up).
+function listen(url, file) {
+  const ffmpeg = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg';
+  const child = spawn(ffmpeg, ['-y', '-loglevel', 'error', '-i', url, '-c', 'copy', '-f', 'mp3', file], { stdio: ['pipe', 'ignore', 'pipe'] });
+  const radio = { file, firstAt: 0, error: '' };
+  // What was on: the station's own now-playing (rax's /radio-now), kept with the take for its credits.
+  fetch(url.replace(/\/([a-z0-9-]+)\.mp3$/, '/radio-now/$1')).then((r) => r.json()).then((now) => { radio.now = now; }, () => {});
+  child.stderr.on('data', (d) => { radio.error += d; });
+  const poll = setInterval(async () => { if (!radio.firstAt) try { if ((await stat(file)).size > 0) radio.firstAt = Date.now(); } catch {} }, 40);
+  radio.stop = async () => {
+    clearInterval(poll);
+    const gone = once(child, 'exit');
+    try { child.stdin.end('q'); } catch {}
+    await Promise.race([gone, sleep(4000)]);
+    if (child.exitCode === null) child.kill('SIGKILL');
+    radio.stoppedAt = Date.now();
+    if (!radio.firstAt) throw Error(`the station sent nothing (${url}): ${radio.error.trim()}`);
+    return radio;
+  };
+  return radio;
 }
 
 const transcode = (webm, mp4, fps) => new Promise((ok, fail) => {
@@ -253,6 +336,9 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
   const d = director(film, set);
   try {
     await film.set?.({ app: set.app, tower: set.app.tower, store: set.app.store });
+    // 📻 The station on the carrier's wrist, recording from well before the roll (it takes a while to fill).
+    const station = film.radio && stationURL(film.radio.station);
+    if (station) { await mkdir(set.out, { recursive: true }); d.radio = listen(station, join(set.out, `${set.take}.radio.mp3`)); }
     const url = set.pageURL(film.room || 'lobby');
     log(`camera page → ${url}`);
     // A window of its own, so the page is in front and drawing.
@@ -273,10 +359,12 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
       await sleep(300);
     }
     log('camera is up; action');
+    if (film.tagScale) d.tags(true); // (names over heads at the film's own size from the first frame)
     const uploaded = new Promise((ok) => set.takes.set(set.take, ok));
     set.watchStalls();
     await film.direct(d);
     const stall = set.stalled();
+    const radio = await d.radio?.stop();
     await d.browser?.record?.stop();
     set.tell({ op: 'wrap' });
     const answer = await set.heard((m) => m.op === 'uploaded', 60000, 'the take');
@@ -284,6 +372,14 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
     const webm = await uploaded;
     const mp4 = await transcode(webm, webm.replace(/\.webm$/, '.mp4'), film.fps || 60);
     if (stall > 600) throw Error(`the camera page stopped drawing for ${(stall / 1000).toFixed(1)} s (keep its Chrome window visible and in front); the broken take is ${mp4}`);
+    // 🔊 A film with lines or a radio is heard as well as seen (sound.mjs; run it again on the take to remix).
+    if (film.lines?.length || radio) {
+      await writeFile(mp4.replace(/\.mp4$/, '.sound.json'), JSON.stringify({
+        film: film.name, blocking: `${set.take}.blocking.json`, cues: d.sound.cues,
+        radio: radio && { file: basename(radio.file), who: film.radio.who, station, now: radio.now || null, rolled: (radio.stoppedAt - d.sound.rolledAt) / 1000 },
+      }, null, 1));
+      await mixTake(mp4, { log });
+    }
     log(`take → ${mp4}`);
     return mp4;
   } finally {

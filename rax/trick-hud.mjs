@@ -71,13 +71,30 @@ export function trickResult(state, p, seat, now) {
 
 // Rotate each body part about the character's hip in its facing plane. The
 // projector applies Z roll, then X pitch, then Y yaw to its mesh.
+const FLIP_EASE = 0.35; // (0: an even turn; 1: smoothstep, from rest to rest)
 // 🤸 How far over a flip is (0 … 1), and which way: a backflip turns over the body's right side, a sideflip over its front (2026-12-03). null when no flip is on.
 export function flipTurn(p) {
   if (!['backflip', 'frontflip', 'sideflip'].includes(p?.footTrick)) return null;
-  const t = Math.max(0, Math.min(1, p.footFrames / (p.flipTicks || FOOTWORK.backflipTicks)));
+  const ticks = p.flipTicks || FOOTWORK.backflipTicks, o = p.flipOpen;
+  // (Opened into a layout at `o.at`, `o.t0` of the way round: the rest of the turn runs over the stretched ticks.)
+  const t = Math.max(0, Math.min(1, o && ticks > o.at ? o.t0 + (1 - o.t0) * (p.footFrames - o.at) / (ticks - o.at) : p.footFrames / ticks));
   if (!t || t === 1) return null;
-  const eased = t * t * (3 - 2 * t);
+  // (Only a hint of easing: a body keeps turning, so a flip starts and ends at about two thirds of its speed, not
+  // at rest, and flips linked one into the next flow on without a stop between them, 2026-12-10, seen in slow motion.)
+  const eased = t + FLIP_EASE * (t * t * (3 - 2 * t) - t);
   return p.footTrick !== 'sideflip' ? { pitch: (p.footTrick === 'frontflip' ? 2 : -2) * Math.PI * eased, roll: 0 } : { pitch: 0, roll: 2 * Math.PI * eased * (p.flipSide || 1) };
+}
+// 🌀 A layout's twist: how far round its own length the opened body has turned (radians), 0 when it is not twisting.
+export function flipTwist(p) {
+  const o = p?.flipOpen, ticks = p?.flipTicks;
+  if (!o?.twist || !flipTurn(p) || !(ticks > o.at)) return 0;
+  const u = Math.max(0, Math.min(1, (p.footFrames - o.at) / (ticks - o.at)));
+  return 2 * Math.PI * o.twist * u * u * (3 - 2 * u);
+}
+// Turn about the upright body's own length (the vertical through the hip), before it is tilted into the flip.
+function spin(x, y, z, a) {
+  const s = Math.sin(a), c = Math.cos(a);
+  return [x * c + z * s, y, -x * s + z * c];
 }
 // A positive body roll sends the head right. Projector.camera measures a positive
 // roll by raising its right axis, so a pilot banking right uses the opposite sign.
@@ -123,8 +140,9 @@ function bodyRotation(p) {
   const hasHeading = Number.isFinite(p.flipHeading);
   const dx = hasHeading ? Math.sin(p.flipHeading) : side ? -fz : fx;
   const dz = hasHeading ? Math.cos(p.flipHeading) : side ? fx : fz;
-  const s = Math.sin(hasHeading ? Math.abs(angle) : angle), c = Math.cos(angle);
+  const s = Math.sin(hasHeading ? Math.abs(angle) : angle), c = Math.cos(angle), twist = flipTwist(p);
   return (x,y,z) => {
+    if (twist) [x,y,z] = spin(x,y,z,twist);
     if (layout) [x,y,z] = tilt(x,y,z,fx,fz,ls,lc);
     return tilt(x,y,z,dx,dz,s,c);
   };
@@ -139,8 +157,8 @@ function flipRotation(p) {
   const hasHeading = Number.isFinite(p.flipHeading);
   const dx = hasHeading ? Math.sin(p.flipHeading) : side ? -fz : fx;
   const dz = hasHeading ? Math.cos(p.flipHeading) : side ? fx : fz;
-  const s = Math.sin(hasHeading ? Math.abs(angle) : angle), c = Math.cos(angle);
-  return (x, y, z) => tilt(x, y, z, dx, dz, s, c);
+  const s = Math.sin(hasHeading ? Math.abs(angle) : angle), c = Math.cos(angle), twist = flipTwist(p);
+  return twist ? (x, y, z) => tilt(...spin(x, y, z, twist), dx, dz, s, c) : (x, y, z) => tilt(x, y, z, dx, dz, s, c);
 }
 // 👁️ The first-person eye in a flip: where it is and which way it faces, turned
 // about the hip by exactly the turn that turns the body (backflipPose), so the

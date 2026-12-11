@@ -42,6 +42,7 @@ import { RACK_RETURN_SECONDS } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
+import { EMOTES, EMOTE_MOST } from './emotes.mjs';
 import { WINGS, endWings, wingHit } from './wings.mjs';
 import { BIKE, bikeYaw, clearBikeTricks, rideable, boardable } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
@@ -2336,6 +2337,15 @@ export class Match {
     p.vx = p.vy = p.vz = 0;
     p.respawnAt = Math.max(p.respawnAt, this.tick + HZ * 4);
     this.emit('gib', {seat:p.seat, attacker:-1, kind:'landing', ...p.landingDeath});
+  }
+
+  // 🙋 An emote on a body (emotes.mjs), sent with it to everyone: which one, and from which tick to which. Only a body that is up; a new one takes the place of the last.
+  emote(seat, name, seconds) {
+    const p = this.seats[seat]?.player;
+    if (!p?.alive || !Object.hasOwn(EMOTES, name)) return false;
+    const held = Math.max(0.5, Math.min(EMOTE_MOST, Number(seconds) || EMOTES[name].seconds));
+    p.emote = { name, at: this.tick, until: this.tick + Math.round(held * HZ) };
+    return true;
   }
 
   // 🪽 A body that is down stays down while its page shows the death from heaven (death-show.mjs), until it asks to stand (`on` false) or LINGER_MOST has gone by.

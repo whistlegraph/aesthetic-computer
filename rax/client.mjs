@@ -1044,6 +1044,7 @@ const partChat = partitionChat({ token: () => (accountExpected() ? accountToken(
 if (new URLSearchParams(location.search).has('debug')) window.raxPartitionChat = partChat;
 const connection = new Connection();
 let simulationRate = 1, debugClock = false;
+const filmRate = (rate) => Number.isFinite(rate) && rate >= 0.05 && rate <= 1; // 🎞️ (a film's clock, server.mjs debugClock 'film': any rate, for a ramp into slow motion)
 let rateChangedAt = 0, simulationAtChange = 0, timeWarpAt = -Infinity;
 const simulationTime = now => simulationAtChange + (now - rateChangedAt) * simulationRate;
 function setSimulationRate(rate, now) {
@@ -3025,12 +3026,12 @@ function connect(adopt = null) {
       towerChannel = wristStations.find(s => s.id === data.towerStation) || null;
     if (data.type === 'welcome') {
       wristFrames.clear();
-      debugClock = DEBUG_RATES.includes(data.simulationRate);
+      debugClock = DEBUG_RATES.includes(data.simulationRate) || filmRate(data.simulationRate);
       setSimulationRate(debugClock ? data.simulationRate : 1, messageAt);
     }
-    if (data.type === 'debug-rate' && debugClock && DEBUG_RATES.includes(data.rate) && data.rate !== simulationRate) {
+    if (data.type === 'debug-rate' && debugClock && (DEBUG_RATES.includes(data.rate) || filmRate(data.rate)) && data.rate !== simulationRate) {
       setSimulationRate(data.rate, messageAt);
-      if (!reducedMotion.matches) timeWarpAt = messageAt;
+      if (!reducedMotion.matches && DEBUG_RATES.includes(data.rate)) timeWarpAt = messageAt; // (a film's ramp steps many times a second: no lurch for each)
     }
     if (data.type === 'seat-idle') {
       seatIdleAt = performance.now(); // (said on its own plate at the foot of the screen: view.mjs seatNotice)

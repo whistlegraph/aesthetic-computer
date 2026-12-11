@@ -37,7 +37,9 @@ test('a body leaps off the ledge, lands in the water alive, swims to the steps a
 });
 
 test('the cliff draws', () => {
-  let boxes = 0, quads = 0;
-  paintDive({ box: () => boxes++, quad: () => quads++ });
-  assert.ok(boxes > diveBoxes().length - 1 && quads > 30);
+  // The steel (steps, rails) stands as built, box for box; the rock is sheets of textured faces.
+  let boxes = 0, quads = 0, worn = 0;
+  paintDive({ box: () => boxes++, quad: (a, b, c, d, color, wear) => { quads++; if (wear?.texture != null) worn++; } });
+  assert.equal(boxes, diveBoxes().filter((b) => b.dive === 'step' || b.dive === 'rail').length);
+  assert.ok(quads > 1000 && worn > 1000, `${quads} faces, ${worn} of rock`);
 });

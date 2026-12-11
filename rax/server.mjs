@@ -1,3 +1,4 @@
+import { emoteOf } from './emotes.mjs';
 import { readFace } from './wrist-share.mjs';
 import { MovementInput } from './movement-input.mjs';
 import { movementPeer } from '../lith/rax-movement-peer.mjs';
@@ -180,6 +181,8 @@ const assets = new Map([
     'park',
     'bop',
     'footwork', 'trick-hud',
+    'emotes', // 🙋 a body's emotes: which there are and how they hold the arms (match.mjs, view.mjs)
+    'spine', // 🫁 a body's trunk breathing and bending on its spine (view.mjs)
     'wings', // 🦋 the butterfly-wing backpack: its flight, hits and drawing
     'phones', // 🎧 the headphones: the loudness that throws a head, its cord and its drawing
     'rax-mark', // 🟥🟩🟦 the rax mark, its X the axes (the invite's caption, view.mjs)
@@ -2372,7 +2375,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       if (data?.type === 'debug-rate') {
-        if (debugClock && DEBUG_RATES.includes(data.rate) && data.rate !== simulationRate) {
+        // (A film's clock, debugClock 'film' (rax/film/shoot.mjs), takes any rate down to a twentieth, so a take can ramp into slow motion and out.)
+        const allowed = DEBUG_RATES.includes(data.rate) || (debugClock === 'film' && Number.isFinite(data.rate) && data.rate >= 0.05 && data.rate <= 1);
+        if (debugClock && allowed && data.rate !== simulationRate) {
           simulationRate = data.rate;
           for (const client of wss.clients) send(client, { type: 'debug-rate', rate: simulationRate });
         }
@@ -2579,6 +2584,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 💬 Room chat: a seated player's line goes to everyone in the room.
       // Printable ASCII (the room's font), short, filtered like AC's chat,
       // slowed to a line or so a second, and never stored.
+      // 🙋 An emote (emotes.mjs): asked for outright, or said in chat as /wave, /cheer, /point or /clap.
+      if ((data?.type === 'emote' || (data?.type === 'say' && emoteOf(data.text))) && member.seat >= 0) {
+        if (now - (member.emoteAt || 0) < 300) return;
+        member.emoteAt = now;
+        room.match.emote(member.seat, data.type === 'emote' ? data.name : emoteOf(data.text), data.type === 'emote' ? data.seconds : undefined);
+        return;
+      }
       if (data?.type === 'say' && member.seat >= 0 && typeof data.text === 'string') {
         if (now - saidAt < 700) return;
         saidAt = now;
