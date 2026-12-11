@@ -7329,7 +7329,13 @@ function paint($) {
   }
   if (profile && !profile.btn.disabled) {
     const pos = welcomePos(screen);
-    if (editingMargins) pos.bottom += Math.max($.system.prompt.input.paste?.btn.box.h || 0, $.system.prompt.input.copy?.btn.box.h || 0) + 4;
+    // While typing, the handle rises only over a Copy or Paste button that is drawn there; with neither (a
+    // desktop keyboard, nothing to copy yet) it stays put in the corner (2026-12-10, @jeffrey: "when tapping
+    // prompt.mjs curtain to unlock it the handle moves up … can it stay on bottom left … and not add margin?").
+    const input = $.system.prompt.input;
+    const drawn = (b) => (b && !b.btn.disabled && !input.poe ? b.btn.box.h : 0);
+    const under = editingMargins ? Math.max(drawn(input.paste), drawn(input.copy)) : 0;
+    if (under) pos.bottom += under + 4;
     profile.reposition(pos);
     if (
       profileAction === "resend-verification" ||
