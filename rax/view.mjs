@@ -29,6 +29,7 @@ import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, trampolineShadow
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
 import { ErrorCorrectLevel } from './qr.mjs';
+import { iphoneDisplay, iphonePixelSize } from './ac/lib/iphone-display.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
@@ -2499,6 +2500,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const tv = tvWindow();
       return Math.max(0.5, Math.min(8, Math.min(tv.innerWidth, tv.innerHeight) / 360));
     }
+    if (iphoneDisplay) return iphonePixelSize;
     return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1;
   };
   const frameChart = createFrameChart();
@@ -2921,11 +2923,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The host owns the logical pixel grid. The same device-pixel budget
     // resolves the world inside it when embedded, standalone, or reloaded.
     const devicePixels = Math.round((devicePixelRatio || 1) * cssWidth / cols);
-    const most = smoothWorld && !(grid && paperParked) ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
+    const most = smoothWorld && !iphoneDisplay && !(grid && paperParked) ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
     const texel = map ? Math.max(1, Math.round(map.width / map.targetW)) : 1;
     let fine = Math.max(1, Math.floor(most));
     while (map && fine > 1 && texel % fine) fine--;
-    const density = readingDisplay && backend !== 'canvas2d'
+    const density = readingDisplay && !iphoneDisplay && backend !== 'canvas2d'
       ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : fine;
     worldFine = readingDisplay ? 1 : Math.min(2, fine);
     const readingScale = map && readingDisplay ? Math.max(1, Math.round(cols * density / map.targetW)) : fine;

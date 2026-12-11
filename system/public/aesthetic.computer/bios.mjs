@@ -13,6 +13,7 @@ import * as Decay from "./lib/decay.mjs";
 // 📦 All Imports
 import * as Loop from "./lib/loop.mjs";
 import * as perf from "./lib/perf.mjs";
+import { iphoneDisplay, iphonePixelSize } from "./lib/iphone-display.mjs";
 import { projectPixelFrame } from "./lib/pixel-frame.mjs";
 import { Pen } from "./lib/pen.mjs";
 import { Box } from "./lib/geo.mjs";
@@ -2218,7 +2219,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // Desktop browsers share Electron's starting pixel size. Touch iPads
   // can advertise a Macintosh user agent and keep the handheld density.
   const ipadAsMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
-  const defaultDensity = window.acElectron || (Platform.Desktop && !ipadAsMac) ? 1 : 2;
+  const defaultDensity = iphoneDisplay ? iphonePixelSize : window.acElectron || (Platform.Desktop && !ipadAsMac) ? 1 : 2;
   // 🖥️ In the Mac app a pixel is a whole number of the screen's own pixels,
   // never under one CSS pixel: whole sizes on a 1× screen, and halves too on
   // a Retina one (1.5, 2.5…), each a step of ⌘+ ⌘− (2026-12-10, @jeffrey:
@@ -2244,13 +2245,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // The frame a window of this size gets: the buffer's size, and the CSS box
   // that buffer projects into. A piece with a fixed resolution keeps its
   // buffer and only the box moves.
-  function project(gap) {
-    return projectPixelFrame(window.innerWidth, window.innerHeight, window.devicePixelRatio,
-      density, gap, fixedWidth, fixedHeight, TikTok ? gap * 3 : 0);
+  // Some app web views still expose safe-area insets inside the fitted viewport.
+  const safeFrame = iphoneDisplay ? document.createElement("div") : null;
+  if (safeFrame) {
+    safeFrame.style.cssText = "position:fixed;inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none";
+    document.body.append(safeFrame);
   }
 
   // All layers share one scale and an origin on the physical pixel grid.
-  function place(gap, boxWidth, boxHeight) {
+  function place(gap, boxWidth, boxHeight, viewport) {
     const layers = [
       canvas,
       webglCompositeCanvas,
@@ -2265,8 +2268,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     const full = gap === 0 && fixedWidth === undefined;
     const dpr = window.devicePixelRatio;
     const align = css => Math.round(css * dpr) / dpr;
-    wrapper.style.top = (full ? 0 : align(TikTok ? 12 : (window.innerHeight - boxHeight) / 2)) + "px";
-    wrapper.style.left = (full ? 0 : align((window.innerWidth - boxWidth) / 2)) + "px";
+    wrapper.style.top = align(viewport.top + (full ? 0 : TikTok ? 12 : (viewport.height - boxHeight) / 2)) + "px";
+    wrapper.style.left = align(viewport.left + (full ? 0 : (viewport.width - boxWidth) / 2)) + "px";
     wrapper.style.width = boxWidth + "px";
     wrapper.style.height = boxHeight + "px";
     for (const layer of layers) {
@@ -2390,7 +2393,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       fixedWidth = width;
       fixedHeight = height;
     }
-    const fit = project(gap);
+    const viewport = safeFrame?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    const fit = projectPixelFrame(viewport.width, viewport.height, window.devicePixelRatio,
+      density, gap, fixedWidth, fixedHeight, TikTok ? gap * 3 : 0);
     width = fit.width;
     height = fit.height;
     subdivisions = fit.subdivisions;
@@ -2649,7 +2654,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     uiContextScaled = false;
     currentUiScale = 0;
 
-    place(gap, projectedWidth, projectedHeight);
+    place(gap, projectedWidth, projectedHeight, viewport);
 
     if (debug) {
       debugCanvas.width = projectedWidth;

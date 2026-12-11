@@ -75,6 +75,7 @@ import { createAgentSurface } from './agent.mjs';
 import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
+import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
 import { TouchPad, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview } from './sfx.mjs';
@@ -4226,11 +4227,12 @@ const canBike = () => !!player && rideable(fixedBoxes(), flat(), player);
 const insetProbe = Object.assign(document.createElement('div'), { ariaHidden: 'true' });
 insetProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom,0px);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none;';
 document.body.append(insetProbe);
-let fullscreenInsets = null, homeInset = 0;
+let fullscreenInsets = null, homeInset = 0, rightInset = 0;
 const fullscreenDisplay = matchMedia('(display-mode: fullscreen)');
 function readDisplayInsets() {
   const css = getComputedStyle(insetProbe);
   homeInset = parseFloat(css.height) || 0;
+  rightInset = parseFloat(css.paddingRight) || 0;
   let host = window;
   try { if (window.top.document) host = window.top; } catch {}
   // The native Mac window can go borderless without entering DOM fullscreen.
@@ -4238,13 +4240,14 @@ function readDisplayInsets() {
     Math.abs(host.innerWidth - screen.width) <= 1 && Math.abs(host.innerHeight - screen.height) <= 1;
   const full = ff1Player || fullscreenDisplay.matches || document.fullscreenElement || document.webkitFullscreenElement ||
     host.document.fullscreenElement || host.document.webkitFullscreenElement || borderless;
-  fullscreenInsets = full ? {
-    x: Math.max(parseFloat(css.paddingLeft) || 0, parseFloat(css.paddingRight) || 0),
+  fullscreenInsets = full || iphoneDisplay ? {
+    x: Math.max(parseFloat(css.paddingLeft) || 0, rightInset),
     y: Math.max(parseFloat(css.paddingTop) || 0, homeInset),
   } : null;
 }
 readDisplayInsets();
 window.addEventListener('resize',readDisplayInsets);
+window.visualViewport?.addEventListener('resize',readDisplayInsets);
 document.addEventListener('fullscreenchange',readDisplayInsets);
 document.addEventListener('webkitfullscreenchange',readDisplayInsets);
 fullscreenDisplay.addEventListener('change',readDisplayInsets);
@@ -4261,7 +4264,7 @@ const shownButtons = (includeShortcut = true) => {
   const mode = activeTouchMode();
   if (!mode) return [];
   const keyboardUp = mode === 'typing';
-  const caps = touchButtons(mode, canvas.clientWidth, keyboardUp ? visibleHeight() : canvas.clientHeight, {
+  const caps = touchButtons(mode, canvas.clientWidth - rightInset, keyboardUp ? visibleHeight() : canvas.clientHeight, {
     context: mode === 'typing' && prompt.open && !prompt.busy ? [ringCap] : [],
     inset: keyboardUp && visibleHeight() < canvas.clientHeight ? 0 : bottomInset(),
   });
