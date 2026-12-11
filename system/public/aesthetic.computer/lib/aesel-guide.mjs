@@ -10,7 +10,7 @@
 
 import { placeMarker } from "./hud-pack.mjs";
 import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
-import { HOP, SPELL, HOLD, glyphWidth, spell, drawBubble, captionLayout, pointer } from "./december-baby.mjs?v=3b7e47196cfc"; // (stamped: an older cached copy lacks these exports)
+import { HOP, SPELL, HOLD, glyphWidth, spell, drawBubble, captionLayout, pointer } from "./december-baby.mjs?v=b5f4cfe4e41e"; // (stamped: an older cached copy lacks these exports)
 
 const RGB = PALETTE.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
 const MOUTH = { x: 23, y: 18 }; // facing right, in frame pixels
@@ -108,12 +108,20 @@ const pieceHints = {
   mime: "to browse media",
   give: "to support AC",
   mail: "to open your inbox",
-  rax: "to go downstairs",
   wallet: "to see your balance",
   handle: "to choose your handle",
   profile: "to see your profile",
   login: "to sign in",
   signup: "to get a handle",
+};
+
+// The rax mark's pink r, yellow from its confetti a, and the three axis inks.
+const pink = [255, 95, 240], yellow = [255, 230, 0], red = [255, 58, 58];
+const raxColors = {
+  rax: [pink, yellow, red],
+  Random: [pink],
+  Access: [yellow],
+  XYZ: [red, [70, 255, 70], [91, 140, 255]],
 };
 
 // 🪄 The tour, as the drone keeps it.
@@ -210,7 +218,8 @@ export function paint($, regions, home) {
     const last = targets.findIndex((t) => t.id === state.target?.id);
     const next = targets[(last + 1) % targets.length];
     const hint = pieceHints[next.piece];
-    state.saying = `Enter ${next.piece}${hint ? " " + hint : ""}.`;
+    state.saying = next.piece === "rax" ? "Enter rax for Random Access XYZ"
+      : `Enter ${next.piece}${hint ? " " + hint : ""}.`;
     state.stop += 1;
     state.from = state.at;
     state.target = next;
@@ -253,7 +262,8 @@ export function paint($, regions, home) {
     pointer($, x, y, size.w, size.h, target, now);
     const held = now - state.since - HOP;
     const width = (ch) => glyphWidth($.text, ch);
-    const layout = captionLayout(screen, state.saying, width, landing, regions, held, target.piece);
+    const layout = captionLayout(screen, state.saying, width, landing, regions, held, target.piece,
+      target.piece === "rax" ? raxColors : undefined);
     if (layout) {
       const { page, bx, by, pageTime, elapsed } = layout;
       drawBubble($, layout.spot, landing);

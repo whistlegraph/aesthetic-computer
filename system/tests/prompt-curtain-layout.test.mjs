@@ -149,6 +149,33 @@ test("Aesel comes up a hole in the caret, stands clear of what it names, and goe
   assert.equal(aesel.isAway(), false);
 });
 
+test("Aesel matches rax to its initials and colors each axis across wrapped lines", t => {
+  let now = 0, ink;
+  t.mock.method(performance, "now", () => now);
+  const rows = new Set(), accents = [], letters = [];
+  const pen = { box() { return pen; }, write(ch, { y }) {
+    if (ink === "9,13,23") return;
+    rows.add(y);
+    letters.push(ch);
+    if (ink !== "248,248,235") accents.push([ch, ink]);
+  } };
+  const api = { screen: { width: 104, height: 160 }, box() {}, paste() {},
+    ink(...rgb) { ink = rgb.join(); return pen; }, text: { box: () => ({ box: { width: 4 } }) } };
+  const target = { id: "rax", piece: "rax", x: 80, y: 135, w: 16, h: 16 };
+  const frame = () => aesel.paint(api, [target], { x: 6, y: 18, w: 7, h: 9 });
+  aesel.rest();
+  frame();
+  now = 600; frame();
+  now = 2600;
+  assert.equal(frame(), "rax");
+  assert.ok(rows.size > 1);
+  assert.equal(letters.join(""), "EnterraxforRandomAccessXYZ");
+  const pink = "255,95,240", yellow = "255,230,0", red = "255,58,58";
+  assert.deepEqual(accents, [["r", pink], ["a", yellow], ["x", red], ["R", pink],
+    ["A", yellow], ["X", red], ["Y", "70,255,70"], ["Z", "91,140,255"]]);
+  aesel.rest();
+});
+
 test("the docked fairy marks only the selected autocomplete result and follows navigation", () => {
   const ac = new Autocomplete();
   ac.visible = true;

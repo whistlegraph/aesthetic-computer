@@ -46,7 +46,7 @@ import { describeCrossing } from './solids.mjs';
 import { gainInk, hopFoot } from './hop-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
-import { targetBox, shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
+import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
 import { phase, stepOf, skyAt, STEPS, blend as blendInk } from './sky.mjs';
 import { skyDome } from './sky-dome.mjs';
 import { decorFor, COLS as DECOR_COLS, ROWS as DECOR_ROWS } from './bike-decor.mjs';
@@ -2400,7 +2400,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let snow = null, snowAt = 0; // The room's falling snow.
   let orbitAngle = 0, spinAt = null, flightTurn = null;
   let orbitWas = 0, wasHoming = false; // (which way the far view is going: home to the prompt's corner, or in)
-  let previewObject, previewBounds;
   let orbitZoom = 1; // The curtain view's picture scale (below 1 shrinks it).
   let motes = null, motesAt = 0; // the air's own motes
   const rainImpacts = new Float32Array(520 * 3);
@@ -4570,28 +4569,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // A late frame or a resumed tab should advance at most one visible step.
       if (spinAt !== null) orbitAngle += Math.min(50, Math.max(0, now - spinAt)) * (1 - landed) / 3200;
       const a = orbitAngle;
-      // Freeze the preview framing through the flight, even as the room's live items arrive.
-      if (orbit === 1 || orbitWas === 0) {
-        const prop = roof && (objects.find(o => o.item === 'shoot' && o.geometry?.boxes?.length &&
-          (!items || items.some(it => it.id === o.id && it.holder < 0))) || objects.find(o => !o.item && o.geometry?.boxes?.length));
-        if (prop !== previewObject) {
-          previewObject = prop;
-          previewBounds = prop ? targetBox(prop) : null;
-        }
-      }
-      const b = roof && previewBounds;
-      const radius = b ? Math.max(.15, (b.xMax - b.xMin) / 2, (b.yMax - b.yMin) / 2, (b.zMax - b.zMin) / 2) : half;
-      const height = roof ? radius * (b ? 1.6 : 2.4) : PLANET * 10, reach = roof ? radius * 3.5 : PLANET;
+      // Players arrive around the mat. Keep the rooftop rim visible around their landing area.
+      const spawnCourt = roof && roomKey === STAGE && BARE_STAGE;
+      const height = roof ? half * 2.4 : PLANET * 10, reach = roof ? half * 3.5 : PLANET;
       const tan = aspect < 1 ? Math.min(Math.sqrt(3), 1 / aspect) : 1;
-      const natural = (roof ? radius / Math.hypot(height, reach) : PLANET / Math.sqrt(height * (height + 2 * PLANET))) * layoutHeight / (2 * tan);
-      // The first part of the peel tracks the pickup while the eye backs away.
-      // Only then turn toward the player and bring the lens to playing scale.
-      const blend = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
-      const handoff = b ? blend((landing - .27) / .73) : landed;
-      const pullback = b ? 1 + 3.5 * blend(landing / .7) : 1;
-      orbitZoom = Math.pow((8 * cornerScale) / natural, 1 - handoff);
-      const anchor = b ? { x: (b.xMin + b.xMax) / 2, y: (b.yMin + b.yMax) / 2, z: (b.zMin + b.zMax) / 2 } : { x: 0, y: ground, z: 0 };
-      const far = { x: anchor.x + Math.sin(a) * reach * pullback, y: anchor.y + height * pullback, z: anchor.z - Math.cos(a) * reach * pullback };
+      const natural = (roof ? half / Math.hypot(height, reach) : PLANET / Math.sqrt(height * (height + 2 * PLANET))) * layoutHeight / (2 * tan);
+      orbitZoom = Math.pow((8 * cornerScale) / natural, 1 - landed);
+      const anchor = spawnCourt ? { x: BOWL_TRAMPOLINE.x, y: BOWL_TRAMPOLINE.height, z: BOWL_TRAMPOLINE.z }
+        : { x: 0, y: roof ? 0 : ground, z: 0 };
+      const far = { x: anchor.x + Math.sin(a) * reach, y: anchor.y + height, z: anchor.z - Math.cos(a) * reach };
       const px = layoutWidth / Math.max(1, canvas.clientWidth);
       // Anchor the subject inside the paper's safe corner in render pixels.
       const paperScale = grid ? grid.pixel * px : px;
@@ -4610,7 +4596,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         eye = far;
         aim = centre;
       } else {
-        const e = handoff;
+        const e = landed;
         const f = direction(me0.yaw, 0);
         const behind = { x: me0.x - f.x * 3.2, y: me0.y + 1.4, z: me0.z - f.z * 3.2 };
         if (!me && flyTo && (!camera || !spectator)) {
@@ -5546,6 +5532,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     projector.kept = !!scanner; // 🔭 (the room's things keep their own colours in a drone's scan: lens-host.mjs)
     for (const object of objects) {
       if (object.item) {
+        if (orbit >= 0.94 && object.item === 'shoot') continue;
         const it = poses.get(object.id) || (!items && { x: object.x, y: object.y || 0, z: object.z, holder: -1 });
         if (!it) continue;
         // 🦋 A wing bag lying loose lies open, face up, breathing; worn, it is drawn on the back (wornWings).

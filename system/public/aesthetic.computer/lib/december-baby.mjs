@@ -101,6 +101,8 @@ export function glyphWidth(text, ch) {
   return cw;
 }
 
+const captionInk = [248, 248, 235], pieceInk = [140, 230, 110];
+
 // ✨ Letters fly from the fairy's mouth to their place in the caption.
 // `avoid` holds regions a letter in flight should not cross.
 export function spell($, lines, { bx, by, mouthX, mouthY, elapsed, stagger, flight, width, avoid = [] }) {
@@ -117,12 +119,12 @@ export function spell($, lines, { bx, by, mouthX, mouthY, elapsed, stagger, flig
         if (travel === 1 || !avoid.some(r => px < r.x + r.w + 4 && px + cw + 1 > r.x - 4 &&
             py < r.y + r.h + 4 && py + 9 > r.y - 4)) {
           $.ink(9, 13, 23).write(ch, { x: px + 1, y: py + 1 }, undefined, undefined, false, "MatrixChunky8");
-          const face = l.highlights?.has(column) ? [140, 230, 110] : [248, 248, 235];
+          const face = l.highlights?.get(column) ?? captionInk;
           $.ink(...face).write(ch, { x: px, y: py }, undefined, undefined, false, "MatrixChunky8");
         }
       }
       lx += cw;
-      column++;
+      column += ch.length;
     }
   });
 }
@@ -403,14 +405,14 @@ export function drawBubble($, spot, landing) {
   }
 }
 
-export function captionLayout(screen, message, width, landing, regions, held, piece) {
+export function captionLayout(screen, message, width, landing, regions, held, piece, wordColors) {
   const occupied = [...regions, landing];
   // Three pixels for the tail, one for the border, and four of paper round the words on every side (2026-12-03, @jeffrey: "needs proper padding, uniform with the text on all sides").
   const PAD = 4, inset = 3 + 1 + PAD;
   const gap = 5;
   const maxWidth = Math.min(screen.width - 2 * (inset + gap) - 1, 144);
   for (const wrap of [maxWidth, Math.floor(maxWidth * 0.67), Math.floor(maxWidth * 0.45)]) {
-    const lines = wrapCaption(message, width, wrap, piece);
+    const lines = wrapCaption(message, width, wrap, piece, wordColors);
     if (!lines.length) continue;
     const w = Math.max(...lines.map(line => line.width)) + 1 + 2 * inset; // includes the shadow
     for (let rows = lines.length; rows > 0; rows--) {
@@ -428,7 +430,7 @@ export function captionLayout(screen, message, width, landing, regions, held, pi
   return null;
 }
 
-function wrapCaption(message, width, maxWidth, piece) {
+function wrapCaption(message, width, maxWidth, piece, wordColors) {
   const lines = [];
   let line = "", used = 0, highlights;
   const finish = () => { if (line) lines.push({ text: line, width: used, highlights }); line = ""; used = 0; highlights = undefined; };
@@ -438,10 +440,14 @@ function wrapCaption(message, width, maxWidth, piece) {
       if (line && used + width(" ") + wordWidth > maxWidth) finish();
       if (line) { line += " "; used += width(" "); }
       const isPiece = piece && (word === piece || word === piece + ".");
+      const colors = wordColors?.[word];
+      let wordColumn = 0;
       for (const ch of word) {
+        const color = colors?.[wordColumn] ?? (isPiece && ch !== "." ? pieceInk : undefined);
+        wordColumn++;
         if (used + width(ch) > maxWidth) finish();
         if (width(ch) <= maxWidth) {
-          if (isPiece && ch !== ".") (highlights ??= new Set()).add(line.length);
+          if (color) (highlights ??= new Map()).set(line.length, color);
           line += ch;
           used += width(ch);
         }
