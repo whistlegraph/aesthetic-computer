@@ -76,7 +76,7 @@ import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
 import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
-import { TouchPad, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
+import { TouchPad, TOUCH_LOOK_GAIN, updateLookLine, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
 import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
@@ -1327,6 +1327,11 @@ let signal = { since: null, shown: false, cutAt: null }, socketAt = 0, openedAft
 const controller = new Controller();
 const radial = new Radial();
 const touch = new TouchPad(query.has('sticks') ? 'sticks' : 'tap');
+const lookLine = document.createElement('span');
+lookLine.id = 'rax-touch-look';
+lookLine.hidden = true;
+lookLine.setAttribute('aria-hidden', 'true');
+document.body.append(lookLine);
 // Use the touch HUD before the first gesture on a phone.
 touch.active = !!window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia?.('(any-pointer: fine)').matches;
 // 🎥 On a phone the body is seen from behind to begin with (2026-12-01, @jeffrey: "default to a 3rd person view"): a tap order is easier to follow with the body in the picture. A pinch brings the camera in, all the way to the eye.
@@ -6741,6 +6746,7 @@ function step(now, xr) {
     padFloorRepeat = now + (gamepad.dup || gamepad.ddown ? 300 : 140);
   } else if (!gamepad.floorDirection || !riding) padFloorRepeat = 0;
   const pad = touch.sample(canvas.clientWidth, canvas.clientHeight, now, !deckOut());
+  updateLookLine(lookLine, touch.fingerInput && !prompt.open && sheetOpen && !away && !down ? touch.look : null);
   if (touch.look?.flight && seat < 0 && sheetOpen && !down && !away && !resting && !document.hidden && !typing() && !radial.open && !dock && !deckOut()) pad.fwd = 1;
   if (pad.run && !radial.open) runToward(pad.run.x, pad.run.y, now);
   if (!touch.pinch) pinchCaught = false;
@@ -7005,7 +7011,7 @@ function step(now, xr) {
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
   const cameraStick = false; // (🦘 the left stick held in no longer moves the camera: 2026-12-06, @jeffrey: "we need to remove L3 as camera distance function now too". It is the jump. The wheel, a pinch and Y are the camera's.)
   if (!prompt.open) {
-    const dragScale = touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25;
+    const dragScale = touch.fingerInput && !wristInput ? TOUCH_LOOK_GAIN : touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25;
     yaw = (yaw - pad.dx * dragScale + 360) % 360;
     pitch = clamp(pitch - pad.dy * dragScale, -85, 85);
     if (stickOwnsAim && !gunHeld) { wheelZoom = 0; stickOwnsAim = false; }

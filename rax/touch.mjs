@@ -38,6 +38,17 @@ export function touchButtons(mode, width, height, { context = [], inset = 0 } = 
 }
 // 👆 How long a finger stays put before it is a hold: the body runs toward it while it is down (tap scheme).
 export const HOLD_MS = 320;
+export const TOUCH_LOOK_GAIN = 0.45; // degrees per CSS pixel
+
+export function updateLookLine(line, look) {
+  const dx = look ? look.x - look.sx : 0;
+  const dy = look ? look.y - look.sy : 0;
+  const length = Math.hypot(dx, dy);
+  line.hidden = length < 3;
+  if (line.hidden) return;
+  line.style.width = length + 'px';
+  line.style.transform = `translate(${look.sx}px, ${look.sy}px) rotate(${Math.atan2(dy, dx)}rad)`;
+}
 // 📱 Two schemes. 'tap' (the default, 2026-12-01, @jeffrey: "its all just tap to do everything"): one finger dragged turns the eye, a tap is an order (go there, take that, shoot that, press that), a finger held still runs the body toward it and steers it as it slides, and two fingers pinch the camera in and out of third person. 'sticks' (?sticks): the first finger walks, the second looks.
 export class TouchPad {
   constructor(scheme = 'tap') {
@@ -64,8 +75,9 @@ export class TouchPad {
     return buttons.find(b => x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 3 && y <= b.y + b.h + 3);
   }
   // Returns the button the touch landed on, if any.
-  down({ pointerId: id, clientX: x, clientY: y }, width, height, now, menu = false, buttons = [], flight = false) {
+  down({ pointerId: id, clientX: x, clientY: y, pointerType }, width, height, now, menu = false, buttons = [], flight = false) {
     this.active = true;
+    this.fingerInput = pointerType === 'touch';
     const hit = this.buttonAt(buttons, x, y);
     if (hit) {
       this.pressed.set(id, hit);
