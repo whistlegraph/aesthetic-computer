@@ -10,7 +10,7 @@
 
 import { placeMarker } from "./hud-pack.mjs";
 import { SIZE, BASELINE, ALPHABET, PALETTE, FRAMES } from "./aesel-guide-sprite.mjs?v=4d1d53915fce";
-import { HOP, SPELL, HOLD, glyphWidth, spell, drawBubble, captionLayout, pointer } from "./december-baby.mjs?v=b5f4cfe4e41e"; // (stamped: an older cached copy lacks these exports)
+import { HOP, SPELL, HOLD, glyphWidth, spell, drawBubble, captionLayout } from "./december-baby.mjs?v=b5f4cfe4e41e"; // (stamped: an older cached copy lacks these exports)
 
 const RGB = PALETTE.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
 const MOUTH = { x: 23, y: 18 }; // facing right, in frame pixels
@@ -165,19 +165,23 @@ export function socket($, home, occupied = false) {
   }
 }
 
-function place(target, screen, size, u) {
-  const b = target, gap = 8 * u, centre = b.x + b.w / 2;
-  let left = centre < screen.width / 2;
-  let x = left ? b.x - size.w - gap : b.x + b.w + gap;
-  if (x < 4 || x + size.w > screen.width - 4) { left = !left; x = left ? b.x - size.w - gap : b.x + b.w + gap; }
-  let y = Math.round(b.y + b.h - size.h); // standing level with its foot
-  if (x < 4 || x + size.w > screen.width - 4) {
-    x = Math.round(centre - size.w / 2); // no room beside: above it, or below
-    y = b.y - size.h - gap - 12 > 30 ? b.y - size.h - gap : b.y + b.h + gap + 12;
+// A few staggered pinpricks on the control's rim while its caption is up.
+function glisten($, target, held, u) {
+  for (let i = 0; i < 3; i++) {
+    const cycle = held / 1300 + i / 3;
+    const phase = cycle % 1;
+    if (phase >= 0.48) continue;
+    const pulse = Math.sin(Math.PI * phase / 0.48);
+    const along = (0.17 + i * 0.37 + Math.floor(cycle) * 0.23) % 1;
+    const side = (i + Math.floor(cycle)) % 4;
+    const x = Math.round(target.x + (side === 1 ? 1 : side === 3 ? 0 : along) * (target.w - 1));
+    const y = Math.round(target.y + (side === 0 ? 0 : side === 2 ? 1 : along) * (target.h - 1));
+    if (pulse > 0.75) {
+      $.ink(239, 186, 255, Math.round(160 * pulse))
+        .box(x - u, y, 3 * u, u).box(x, y - u, u, 3 * u);
+    }
+    $.ink(255, 247, 211, Math.round(255 * pulse)).box(x, y, u, u);
   }
-  x = Math.max(4, Math.min(screen.width - size.w - 4, x));
-  y = Math.max(30, Math.min(screen.height - size.h - 4, y)); // clear of the corner label
-  return { x, y };
 }
 
 function draw($, name, left, bodyX, bodyY, u, shade = 1) {
@@ -227,17 +231,20 @@ export function paint($, regions, home) {
     state.mood = next.id === "signup" ? "wave" : MOODS[state.stop % MOODS.length];
   }
   const target = (state.target = targets.find((t) => t.id === state.target.id) || state.target); // follow moving buttons
-  const preferred = place(target, screen, size, u);
-  const landing = placeMarker(screen.width, screen.height, { x: preferred.x - 2 * u, y: preferred.y - 2 * u, w: size.w + 4 * u, h: size.h + 4 * u }, regions);
+  // Start at the control's centre so the packer finds the nearest clear spot around it.
+  const landing = placeMarker(screen.width, screen.height, {
+    x: Math.round(target.x + (target.w - size.w) / 2),
+    y: Math.round(target.y + (target.h - size.h) / 2), ...size,
+  }, regions, 2 * u);
   if (!landing) { rest($); return null; }
-  const to = { x: landing.x + 2 * u, y: landing.y + 2 * u };
+  const to = landing;
   const t = Math.min(1, (now - state.since) / HOP), e = ease(t);
   const dist = Math.hypot(to.x - state.from.x, to.y - state.from.y);
   const leaping = t < 1 && dist > screen.width * 0.4;
   const lift = leaping ? Math.sin(Math.PI * t) * Math.min(state.from.y * 0.5, 30 * u, 12 + dist * 0.2) : 0;
   const x = Math.round(lerp(state.from.x, to.x, e));
   const runY = Math.round(lerp(state.from.y, to.y, e) - lift);
-  const y = $.display?.safeTop ? Math.max($.display.safeTop + 6 * u, runY) : runY;
+  const y = $.display?.safeTop ? Math.max($.display.safeTop + 2 * u, runY) : runY;
   state.at = to;
   const landed = t >= 1;
   if (landed) state.from = to;
@@ -259,12 +266,12 @@ export function paint($, regions, home) {
   draw($, name, state.left, x, y, u);
 
   if (landed) {
-    pointer($, x, y, size.w, size.h, target, now);
     const held = now - state.since - HOP;
     const width = (ch) => glyphWidth($.text, ch);
     const layout = captionLayout(screen, state.saying, width, landing, regions, held, target.piece,
       target.piece === "rax" ? raxColors : undefined);
     if (layout) {
+      glisten($, target, held, u);
       const { page, bx, by, pageTime, elapsed } = layout;
       drawBubble($, layout.spot, landing);
       const count = page.reduce((n, l) => n + [...l.text].length, 0);

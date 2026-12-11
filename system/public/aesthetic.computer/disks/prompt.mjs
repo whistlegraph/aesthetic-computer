@@ -97,7 +97,7 @@ import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=2535eb5c28e1";
 import * as decemberBaby from "../lib/december-baby.mjs?v=b5f4cfe4e41e";
-import * as aeselGuide from "../lib/aesel-guide.mjs?v=541004b2f27b";
+import * as aeselGuide from "../lib/aesel-guide.mjs?v=5e9f22d19668";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
@@ -6303,7 +6303,9 @@ function paint($) {
       ink(...palette[0], 245).box(cx + i, y, 1, 1);
     }
     mimeMarkTop = onIPhone ? arrowY - 3 : Math.min(bottom - 20, bottom - 14 - Math.ceil(10 * rise));
-    curtain?.claim("mimes", { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w, h: bottom - mimeMarkTop + 1 }, "browse all media", "mime");
+    const mark = onIPhone ? { x: cx - 3, y: mimeMarkTop, w: 8, h: 5 }
+      : { x: mimeBox.x, y: mimeMarkTop, w: mimeBox.w, h: bottom - mimeMarkTop + 1 };
+    curtain?.claim("mimes", mark, "browse all media", "mime");
     curtainAnimating = true;
   } else {
     mimeReveal = 0;
