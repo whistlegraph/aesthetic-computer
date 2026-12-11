@@ -2836,8 +2836,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       let lastWidth = window.innerWidth;
       let lastHeight = window.innerHeight;
       let lastDpr = window.devicePixelRatio;
+      let lastSafeFrame = safeFrame?.getBoundingClientRect();
       function resizeFrame() {
+        const bounds = safeFrame?.getBoundingClientRect();
         if (
+          bounds?.top === lastSafeFrame?.top && bounds?.left === lastSafeFrame?.left &&
+          bounds?.width === lastSafeFrame?.width && bounds?.height === lastSafeFrame?.height &&
           lastDpr === window.devicePixelRatio &&
           lastWidth === window.innerWidth &&
           lastHeight === window.innerHeight
@@ -2861,6 +2865,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           return;
         }
 
+        lastSafeFrame = bounds;
         lastWidth = window.innerWidth;
         lastHeight = window.innerHeight;
         lastDpr = window.devicePixelRatio;
@@ -2955,6 +2960,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         curReframeDelay = REFRAME_DELAY;
       }
       window.addEventListener("resize", resizeFrame);
+      if (safeFrame) new ResizeObserver(resizeFrame).observe(safeFrame);
       // Moving between monitors can change DPR without resizing the CSS viewport.
       function watchPixelRatio() {
         matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", () => {
