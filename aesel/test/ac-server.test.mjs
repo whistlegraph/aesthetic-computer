@@ -57,6 +57,33 @@ const say = (text) => [
   { type: "message_delta", delta: { stop_reason: "end_turn" } },
 ];
 
+test('live surface questions use one installed tool and a workspace edit restores the coding tools', async t => {
+  const {createSurfaceControls} = await import('../src/surface-controls.mjs');
+  const controls = createSurfaceControls({session:{signedIn:false}});
+  t.after(() => controls.close());
+  let extensionsRead = 0;
+  const requests = [];
+  const reply = serving(say('ok'));
+  const engine = new AcServer({
+    workspace:true, controls, token:async () => 'fixture',
+    developerInstructions:'Keep replies brief.',
+    extensions:{async tools() { extensionsRead++; return []; }},
+    fetch:async (_url, init) => { requests.push(JSON.parse(init.body)); return reply(); },
+  });
+  for (const ask of ['connect to my AC pane', 'what’s our FPS?', 'which renderer?']) {
+    await engine.startTurn(ask);
+    assert.deepEqual(requests.at(-1).tools.map(tool => tool.name), ['ac_surface'], ask);
+    assert.match(requests.at(-1).system[0].text, /Keep replies brief/);
+    assert.match(requests.at(-1).system[0].text, /use ac_surface first/);
+  }
+  assert.equal(extensionsRead, 0);
+  await engine.startTurn('Connect to Rax and patch the renderer');
+  assert.ok(requests.at(-1).tools.some(tool => tool.name === 'bash'));
+  assert.equal(extensionsRead, 1);
+  await engine.startTurn('Which renderer?');
+  assert.ok(requests.at(-1).tools.some(tool => tool.name === 'bash'), 'an ambiguous follow-up keeps its workspace context');
+});
+
 test('Jev steers one following round, never persists its cue, and discards changed-source advice', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ac-jev-'));
   t.after(() => rm(dir, {recursive:true,force:true}));
@@ -489,7 +516,7 @@ test("pro offers a selected medium's artifact tools, so an edit becomes a new ve
 test("a tool receipt and a partial response retain the same hosted ledger ID", async () => {
   const id = "66810e49-245d-416c-960a-d27c3d3fe944";
   const events = [
-    {type:"message_start", message:{model:"served",usage:{input_tokens:7,cache_read_input_tokens:24}}},
+    {type:"message_start", message:{id:"message-id",model:"served",usage:{input_tokens:7,cache_read_input_tokens:24}}},
     {type:"content_block_start",index:0,content_block:{type:"tool_use",id:"settings-1",name:"aesel_settings"}},
     {type:"content_block_delta",index:0,delta:{type:"input_json_delta",partial_json:'{"action":"read"}'}},
     {type:"content_block_stop",index:0},
@@ -507,6 +534,8 @@ test("a tool receipt and a partial response retain the same hosted ledger ID", a
   assert.equal(tool.tool, "aesel_settings");
   assert.equal(tool.roundId, id);
   assert.equal(response.responseId, id);
+  assert.equal(response.providerResponseId, "message-id");
+  assert.equal(response.totalTokens, 31);
   assert.equal(response.roundId, id);
   assert.equal(response.complete, false);
   assert.equal(response.cacheRead, 24);

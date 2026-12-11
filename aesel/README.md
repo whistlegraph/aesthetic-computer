@@ -304,6 +304,8 @@ service keeps 200 revisions per account. The example is
 
 ## The RAX cockpit
 
+In Aesel chat, ask “connect to my AC Pane” to link the agent badge for your signed-in handle. Ask “connect to Rax” to reach your signed-in Rax tab. Press Enter in that tab to approve. You can then ask “what’s our FPS?” or “which renderer?” across turns. The tab supplies the measurement. Escape in Rax releases the connection.
+
 `/fly`, or the pink RAX on the status line, gives the terminal to the RAX
 cockpit: a screen for flying your own drone in rax. Aesel dials the rax
 server's agent lane with your AC sign-in. The rax tab you have open as the
@@ -509,6 +511,8 @@ One transcript per session, whichever engine wrote it, lands under
 `~/.local/share/aesel/transcripts/<session>/` as `events.jsonl` + `meta.json`.
 
 ### Comparing local TUI tool usage
+
+Local `response_receipt` events record fresh input, cache reads, cache writes, output and the provider’s reported price when available. A missing price means unknown. libaesel harness runs keep the same receipts in `runs/<run>/run.json`.
 
 Run `ac metrics` to summarize this seat's existing TUI transcripts. `ac metrics --enable` collects additional local turn totals, tool outcomes, and repeated-call counts in new or reified non-private sessions. `ac metrics --disable` turns off that additional collection on the next launch. The report skips private sessions by default. `--include-private` explicitly includes their existing records in a local report.
 

@@ -911,7 +911,11 @@ function drawerRows(state,columns,rows,useColor) {
     const selected=start+i===index;
     const value=[p.backend,p.model,p.effort,'apply'][p.row];
     const text=clipText(`${selected?'›':' '} ${option.id===value?'●':'○'} ${option.label}`,width);
-    return paint(useColor,selected?'block bold':['handle','soft','highlight','status'][p.row],text.padEnd(width));
+    const tone = selected ? 'block bold' : ['handle','soft','highlight','status'][p.row];
+    const label = useColor && p.row === 1 && text.endsWith(option.label)
+      ? text.slice(0, -option.label.length) + modelInk(option.label, selected ? palette.block : pageBackground, selected ? color.block : "\x1b[49m" + color.ground + color.soft)
+      : text;
+    return paint(useColor,tone,label + ' '.repeat(Math.max(0,width-text.length)));
   })];
 }
 
@@ -1501,7 +1505,14 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   // already been read, rather than the title, the handle, the piece, the
   // status, or the thing being typed.
   const controls=modelControls(state,width);
-  const controlLine=controls.length?' '+controls.map(c=>paint(useColor,c.selected||state.hover===c.action?'block bold':c.tone+' bold',c.text.padEnd(c.width))).join(''):pathLine;
+  const controlLine=controls.length?' '+controls.map(c=>{
+    const selected = c.selected || state.hover === c.action;
+    const label = (state.settings || state.providerSettings)?.model;
+    const text = useColor && c.action === 'settings:1' && label && c.text.includes(label)
+      ? c.text.replace(label, () => modelInk(label, selected ? palette.block : pageBackground, selected ? color.block : "\x1b[49m" + color.ground + color.soft))
+      : c.text;
+    return paint(useColor,selected?'block bold':c.tone+' bold',text + ' '.repeat(Math.max(0,c.width-c.text.length)));
+  }).join(''):pathLine;
   const desktop = state.desktop || state.desktopProsePrompt;
   const lines = [...body, desktop ? "" : rule, desktop ? "" : titleLine, desktop ? "" : controlLine, prompt, desktop ? "" : help];
   return lines
@@ -1751,7 +1762,11 @@ function paintDropdown(rows, state, width, height, useColor, shape) {
   for (let j = 0; j < g.count; j += 1) {
     const item = g.items[g.start + j];
     const selected = g.start + j === g.index;
-    const label = item.label.padEnd(g.labelWidth);
+    const rowGround = selected ? palette.block : ground;
+    const modelLabel = useColor && state.dropdown?.level === "model" && item.id
+      ? modelInk(item.label, rowGround, bg(rowGround) + exact(selected ? palette.text : inks.text))
+      : item.label;
+    const label = modelLabel + " ".repeat(Math.max(0, g.labelWidth - item.label.length));
     const text = item.header ? ` ${label}${g.detailWidth ? `  ${item.detail || ""}` : ""}` : ` ${selected ? "›" : " "} ${label}${g.detailWidth ? `  ${item.detail || ""}` : ""}`;
     const brand = item.brand && engineBrand(item.brand);
     place(g.top + 1 + j, cell(text, selected ? "block" : item.header ? "highlight" : item.muted ? "muted" : "text", brand && { ...brand, name: item.brandName }));
@@ -1930,6 +1945,19 @@ function brandPaint(text, brand, tone) {
   return `${mark}${ink}${word}${color.reset}${color.ground}`;
 }
 
+// Keep model IDs copyable. Only the maker's word takes its brand treatment.
+function modelInk(label, ground, restore) {
+  if (!/^(?:(?:openai|anthropic)\/)?(?:gpt|claude|opus|sonnet|haiku|fable)\b/i.test(label)) return label;
+  const ink = rgb => exact(ground ? readableRGB(rgb, ground, {truecolor}) : rgb);
+  return label.replace(/[a-z]+|\d+(?:[.-]\d+)*|[^a-z\d]+/gi, word => {
+    if (/^gpt$/i.test(word)) return bg([0, 0, 0]) + exact([255, 255, 255]) + word + restore;
+    if (/^claude$/i.test(word)) return ink(engineBrand("claude").ink) + word + restore;
+    if (/^\d/.test(word)) return ink([110, 211, 238]) + word + restore;
+    if (/^[a-z]/i.test(word) && !/^(openai|anthropic)$/i.test(word)) return ink([214, 165, 255]) + word + restore;
+    return word;
+  });
+}
+
 function statusFact(name, text, state, useColor) {
   if (!useColor) return text;
   if (name === "workspace" || name === "score") {
@@ -1937,7 +1965,8 @@ function statusFact(name, text, state, useColor) {
   }
   // The engine and the model in their maker's colours (brand.mjs).
   if (name === "model") {
-    const model = brandPaint(text, modelBrand(text), "soft");
+    const styled = modelInk(text, followsSlab ? pageBackground : palette.background, "\x1b[49m" + color.ground + color.soft);
+    const model = styled === text ? brandPaint(text, modelBrand(text), "soft") : paint(true, "soft", styled);
     return state.busy && (state.mascotMs || 0) % BREATH_MS < BREATH_MS / 2 ? "\x1b[1m" + model + "\x1b[22m" : model;
   }
   if (name === "engine") return brandPaint(text, engineBrand(state.providerSettings?.backend), "edit");

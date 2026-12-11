@@ -90,3 +90,20 @@ test("archive survives invalid, stale and out-of-order collections and keeps a d
   assert.throws(()=>archive(JSON.stringify(weekSnapshot(now-100,root)),dir,now),/backwards/);
   assert.equal(readFileSync(join(dir,"latest.json"),"utf8"),raw);
 });
+
+test("late Codex receipts and replayed provider response IDs count once", t=>{
+  const root=temporary(t), dir=join(root,'session');mkdirSync(dir);
+  writeFileSync(join(dir,'meta.json'),JSON.stringify({session_id:'session',engine:'codex'}));
+  const round={kind:'response_receipt',provider:'codex',turnId:'first',roundId:'one',providerResponseId:'a',totalTokens:100,complete:true,cacheRead:60};
+  writeFileSync(join(dir,'events.jsonl'),[
+    {kind:'turn',status:'started',id:'first'},round,{...round,roundId:'alternate-local-id'},
+    {kind:'turn',status:'completed',id:'first',tokens:100},
+    {kind:'turn',status:'started',id:'next'},
+    {...round,roundId:'two',providerResponseId:'b',totalTokens:70,cacheRead:55},
+    {...round,turnId:'next'},
+  ].map((e,i)=>JSON.stringify({ts:i+1,...e})).join('\n'));
+  const report=aggregate({root});
+  assert.equal(report.totals.tokens,170);
+  assert.equal(report.coverage.responses,2);
+  assert.equal(report.coverage.cacheReadTokens,115);
+});

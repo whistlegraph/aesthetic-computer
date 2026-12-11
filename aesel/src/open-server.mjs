@@ -35,6 +35,7 @@ export class OpenServer extends AcServer {
     super({
       ...options,
       model: model || DEFAULT_OPEN_MODEL,
+      provider: "openrouter",
       endpoint: OPENROUTER,
       apiKey,
       models: OPEN_MODELS,

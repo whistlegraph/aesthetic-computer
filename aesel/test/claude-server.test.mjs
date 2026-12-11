@@ -248,9 +248,10 @@ test('missing unsaved Claude session recovers only with explicit aesel handoff',
 // the requested model would describe wrongly.
 test("a finished turn reports what it spent, keyed to the model that ran", async (t) => {
   const engine = bridge(t);
-  const spent = [];
+  const spent = [], receipts = [];
   const completed = new Promise((resolve) => {
     engine.on("notification", ({ method, params }) => {
+      if (method === "inference/receipt") receipts.push(params);
       if (method === "turn/usage") spent.push(params);
       if (method === "turn/completed") resolve(params.turn.status);
     });
@@ -262,6 +263,8 @@ test("a finished turn reports what it spent, keyed to the model that ran", async
   assert.equal(await completed, "completed");
 
   assert.equal(spent.length, 1);
+  assert.equal(receipts.length, 1);
+  assert.deepEqual([receipts[0].scope,receipts[0].totalTokens,receipts[0].model],["turn-model",19500,"claude-fable-5-1"]);
   assert.equal(spent[0].model, "claude-fable-5-1");
   assert.equal(spent[0].usage.outputTokens, 300);
 

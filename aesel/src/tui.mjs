@@ -4,7 +4,8 @@ import {bothNames} from "./env.mjs";
 import {requireAccountEntry} from "./account-entry.mjs";
 import {isOffline} from "./account-access.mjs";
 import {PIECE_VISUAL,PIECE_RESPONSIVE,PIECE_CLOCK,PIECE_SOUND,PIECE_PERFORMANCE,PIECE_REPLY} from './piece-prompt.mjs';
-import {createSettingsController,serveSettings,isHarnessRequest,HARNESS_INSTRUCTIONS,PIECE_INSTRUCTIONS} from './harness-settings.mjs';
+import {createSettingsController,serveSettings,isHarnessRequest,isLiveSurfaceRequest,HARNESS_INSTRUCTIONS,PIECE_INSTRUCTIONS} from './harness-settings.mjs';
+import {createSurfaceControls} from './surface-controls.mjs';
 import {notebookBindings,bindingRequest,editNotebookBinding} from './notebook-bindings.mjs';
 import {writeFileSync as writeBindingFile,renameSync as renameBindingFile,statSync as statBindingFile} from 'node:fs';
 import {conceptRequest} from './concept-request.mjs';
@@ -860,7 +861,12 @@ function openEngine({ resume = "" } = {}) {
     model,
     effort,
     recoveryInstructions: conversationHandoff([...archivedConversation, ...state.entries]) || "Continue the currently selected aesel artifact. This new aesel thread has no recorded user conversation yet.",
-    developerInstructions: [developerInstructions(), handoff].filter(Boolean).join("\n\n"),
+    developerInstructions: [
+      developerInstructions(),
+      ...(["claude", "codex"].includes(backend.id) ? [harnessText("live-surface")] : []),
+      handoff,
+    ].filter(Boolean).join("\n\n"),
+    surfaceInstructions: [utilitextPrompt(getDetail()), handoff].filter(Boolean).join("\n\n"),
     // Pro runs the user's own settings, skills, hooks and MCP servers; the
     // Claude bridge reads this, Codex keeps its pins either way.
     passthrough: profile.passthrough,
@@ -873,6 +879,7 @@ function openEngine({ resume = "" } = {}) {
     preview: () => networked && state.medium === "piece",
     artifacts,
     settings: args => harnessSettings.call(args),
+    controls: surfaceControls,
     waitForBraincells,
     token: async () => {
       if (!session.signedIn) return null;
@@ -939,7 +946,8 @@ const harnessSettings=createSettingsController({
   saveDesktopIdle();redraw();
  },
 });
-const harnessBridge=await serveSettings(args=>harnessSettings.call(args));
+const surfaceControls = createSurfaceControls({session});
+const harnessBridge=await serveSettings(args=>harnessSettings.call(args), {surfaceControls});
 markStartup('local-services');
 let engine = openEngine({ resume: resumeThreadId });
 markStartup('engine-created');
@@ -1729,6 +1737,7 @@ startNativeGamepad();
   transcript.event("engine", { status: "closed", engine: backend.id, model: state.model || model });
   transcript.close();
   engine.close();
+  surfaceControls.close();
   await harnessBridge.close();
   draftBroadcast.close();
   if (restartArgs && updateReload && frameDiff.lines?.length && !desktopSessionPath && process.env.TERM !== "dumb") {
@@ -2279,7 +2288,7 @@ function handleNotification({ method, params = {} }) {
   }
   state.lastRequestEventAt = Date.now();
   const eventTurn=params.turnId||params.turn?.id;
-  if(method!=='turn/started'&&eventTurn&&completedTurns.has(eventTurn))return;
+  if(method!=='turn/started'&&method!=='thread/tokenUsage/updated'&&eventTurn&&completedTurns.has(eventTurn))return;
   if (['item/agentMessage/delta','item/started','item/completed'].includes(method)||(method==='turn/progress'&&params.bytes>0)) turnRecovery.progress();
   if (method === "serverRequest/resolved") {
     approvalQueue.resolve(params.requestId, engine);
@@ -2321,9 +2330,11 @@ function handleNotification({ method, params = {} }) {
       recordTurnUsage(state, params.usage || {});
       break;
     }
-    case "thread/tokenUsage/updated":
-      recordCodexUsage(state, params);
+    case "thread/tokenUsage/updated": {
+      const receipt = recordCodexUsage(state, params, params.model || state.model || model);
+      if (receipt) transcript.event("response_receipt", receipt);
       break;
+    }
     case "turn/progress":
       state.status = params.phase || "working";
       if (["connecting", "waiting", "composing"].includes(state.status)) {
@@ -2452,6 +2463,7 @@ function handleNotification({ method, params = {} }) {
           costUSD: state.turnActivity.pricedReports ? state.turnActivity.usd : null,
           partiallyPriced: Boolean(state.turnActivity.pricedReports && state.turnActivity.unpricedReports),
         }),
+        ...(Number.isFinite(params.turn?.costUSD) && {costUSD: params.turn.costUSD}),
         ...(failure ? { error: failure.message || JSON.stringify(failure) } : {}),
       });
       // Whatever the turn wrote goes out now rather than on the coalescing
@@ -3781,7 +3793,9 @@ async function startTurn(text, { from = "", recovery = false } = {}) {
   try {
     journalFinalMessages();
     await transcriptPending;
-    const needsCanvas=state.medium==='piece'&&!pro&&!isHarnessRequest(text);
+    const liveSurface = !about && backend.id !== "relay" && (engine.isSurfaceTurn?.(text)
+      ?? isLiveSurfaceRequest(text, {allowMetricQuestion:!engine.turns}));
+    const needsCanvas=state.medium==='piece'&&!pro&&!isHarnessRequest(text)&&!liveSurface;
     const observed=needsCanvas?readRuntimeFeedback(cwd,{channel:live.channel,revision:createHash('sha256').update(live.source()).digest('hex')}):null;
     let pixels={images:[],context:''};
     if(needsCanvas){

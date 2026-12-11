@@ -81,7 +81,7 @@ export class JevAdvisor {
       const probability = answer.probabilities?.[answer.choice];
       return { choice: answer.choice,
         cue: Number.isFinite(probability) && probability >= .8 && answer.choice !== 'continue' ? cues[answer.choice] : '',
-        elapsedMs: Math.round(performance.now() - started), model: result.model, usage: result.usage };
+        elapsedMs: Math.round(performance.now() - started), model: result.model, usage: result.usage, responseId: result.id };
     } catch {
       if (signal?.aborted) signal.throwIfAborted();
       return null;

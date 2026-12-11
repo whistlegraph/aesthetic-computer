@@ -43,18 +43,25 @@ export function createSettingsController({read,normalize,open,apply,isBusy,reify
   });},
  };
 }
-export async function serveSettings(call){
+export async function serveSettings(call, {surfaceControls} = {}){
  // Short path also fits macOS's 104-byte Unix-socket limit.
  const root=process.platform==='win32' ? null : await mkdtemp(join(tmpdir(),'aesel-'));
  const socket=root ? join(root,'settings.sock') : `\\\\.\\pipe\\aesel-settings-${randomUUID()}`;
  const removeRoot=async()=>{if(root)await rm(root,{recursive:true,force:true});};
  const server=createServer(async(req,res)=>{
   const send=(status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
-  if(req.method!=='POST'||req.url!=='/settings'){send(404,{error:'Unknown control'});return;}
+  const surface = surfaceControls && ['/surface/tools', '/surface/call'].includes(req.url);
+  if(req.method!=='POST'||(req.url!=='/settings'&&!surface)){send(404,{error:'Unknown control'});return;}
   try{
    let body='';for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>4096)throw Error('Settings request too large');}
-   const args=validateSettingsRequest(JSON.parse(body));
-   send(200,await call(args));
+   const args=JSON.parse(body);
+   if (req.url === '/surface/tools') {
+    const tools = await surfaceControls.tools();
+    send(200, tools.map(({name, description, input_schema}) => ({name, description, inputSchema:input_schema})));
+   } else if (req.url === '/surface/call') {
+    if (!surfaceControls.has(args?.name)) throw Error('Unknown surface tool');
+    send(200, await surfaceControls.run(args.name, args.input ?? {}));
+   } else send(200,await call(validateSettingsRequest(args)));
   }catch(error){send(400,{error:error.message});}
  });
  server.requestTimeout=10000;server.headersTimeout=10000;

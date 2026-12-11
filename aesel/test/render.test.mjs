@@ -781,3 +781,16 @@ test("approval mouse targets follow the choices available to this request", () =
   assert.deepEqual(state.approvalHits.map(hit => hit.key), ["approval:y","approval:n"]);
   for (const hit of state.approvalHits) assert.equal(headerAction(state,60,16,hit.left,hit.y),hit.key);
 });
+
+test("GPT and Claude model labels distinguish maker, version and name in the status line", async () => {
+  const { proStatus } = await import("../src/render.mjs");
+  for (const [label, parts] of [["GPT-6.2 Astra", ["GPT", "6.2", "Astra"]], ["anthropic/claude-sonnet-5.5", ["claude", "5.5", "sonnet"]]]) {
+    const state = { model: label, layout: {status: ["model"]} };
+    const rich = proStatus(state, 80, true).line;
+    const plain = proStatus(state, 80, false).line;
+    assert.equal(rich.replace(/\x1b\[[0-9;]*m/g, ""), plain);
+    const inks = parts.map(part => rich.slice(0, rich.indexOf(part)).match(/\x1b\[[0-9;]*m$/)?.[0]);
+    assert.ok(inks.every(Boolean));
+    assert.equal(new Set(inks).size, 3);
+  }
+});

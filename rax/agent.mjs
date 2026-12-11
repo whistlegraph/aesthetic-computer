@@ -191,7 +191,7 @@ export function createAgentSurface({ canvas, read, act }) {
       const out = seconds >= 200 && typeof w.raxProfile === 'function'
         ? await w.raxProfile({ ms: seconds, mode: mode === 'sample' ? 'sample' : 'probe', top: Math.min(Math.max(Number(top) || 12, 1), 20) })
         : { ok: true, mode: 'frames', pace: w.raxFrames(300, 25), sections: w.raxSections?.() || null };
-      return { ...out, backend: document.querySelector('canvas[data-type="webgpu"]') ? 'webgpu' : 'webgl2', canvas: [innerWidth, innerHeight, devicePixelRatio] };
+      return { ...out, backend: canvas.raxStats?.backend ?? canvas.dataset.engine ?? null, canvas: [innerWidth, innerHeight, devicePixelRatio] };
     },
     elevator: (to) => (act.elevator(String(to)), { ok: true }),
     signIn: () => (act.signIn(), { ok: true }),

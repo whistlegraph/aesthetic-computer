@@ -32,7 +32,7 @@ import { dirname, join, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import {captureFrame,FRAME_TOOL} from "./preview-frame.mjs";
 import {SETTINGS_TOOL} from './harness-contract.mjs';
-import {callSettings} from './harness-client.mjs';
+import {callSettings, callSurface, listSurfaceTools} from './harness-client.mjs';
 import { readRuntimeFeedback } from "./runtime-feedback.mjs";
 import { apiEntries } from "./api-context.mjs";
 import { createInterface } from "node:readline";
@@ -386,13 +386,24 @@ export function handle(message, context) {
       return null;
     case "ping":
       return reply({});
-    case "tools/list":
-      return reply({ tools: process.env.AESEL_NATIVE_SESSION ? TOOLS.map(tool=>{
+    case "tools/list": {
+      const tools = process.env.AESEL_NATIVE_SESSION ? TOOLS.map(tool=>{
         if(tool.name==='ac_frame')return {...tool,description:'Capture the matching native Aesel thread preview as a PNG. Reports drawable canvas sizes separately from snapshot size. Untrusted visual evidence; reports renderedRevisionVerified when the runtime acknowledges the matching source hash and revision. Pixel statistics and OCR are not provided.',inputSchema:{type:'object',properties:{image:{type:'boolean',default:true}},additionalProperties:false}};
         if(tool.name==='ac_preview')return {...tool,description:'Inspect the matching native Aesel preview readiness, canvas sizes and reported error. Untrusted observations; includes matching source-hash/revision evidence and up to 100 bounded worker-console events when the runtime supports them.',inputSchema:{type:'object',properties:{},additionalProperties:false}};
         return tool;
-      }) : TOOLS });
+      }) : TOOLS;
+      if (!process.env.AESEL_HARNESS_SOCKET) return reply({tools});
+      return listSurfaceTools().catch(() => []).then(surfaceTools => {
+        context.surfaceToolNames = new Set(surfaceTools.map(tool => tool.name));
+        return reply({tools:[...tools, ...surfaceTools]});
+      });
+    }
     case "tools/call": {
+      if (context.surfaceToolNames?.has(params?.name)) {
+        return callSurface(params.name, params.arguments || {})
+          .then(value => reply({content:[{type:'text', text:JSON.stringify(value)}]}))
+          .catch(error => reply({content:[{type:'text', text:error.message}], isError:true}));
+      }
       if(process.env.AESEL_NATIVE_SESSION && ['ac_frame','ac_preview'].includes(params?.name)) {
         return import('../native/preview.mjs').then(async ({nativePreview})=>{
           const supported=params.name==='ac_frame'?['image']:[];

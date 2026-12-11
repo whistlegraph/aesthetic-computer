@@ -17,6 +17,7 @@ export class LocalServer extends AcServer {
     super({
       ...options,
       model,
+      provider: server,
       endpoint: `${localBase(server, env)}/v1/messages`,
       // The servers ask for no key; the header is there because the loop always sends one.
       apiKey: "local",

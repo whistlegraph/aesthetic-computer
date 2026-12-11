@@ -18,6 +18,7 @@ import { planMime, postMime } from "./mime.mjs";
 
 export * from "./harness-factory.mjs";
 export { ACSession } from "./ac-session.mjs";
+export { createSurfaceControls } from "./surface-controls.mjs";
 export { printer, printerOutput } from "./printer.mjs";
 export * as utilitext from "./utilitext.mjs";
 
@@ -45,7 +46,7 @@ export function hosted(session = new ACSession(), { note = () => {}, client = "a
       const body = await response.json().catch(() => ({}));
       throw new Error(body?.error?.message || body?.error || `inference failed (HTTP ${response.status})`);
     }
-    return streamText(response);
+    return streamText(response, {model: request.model});
   }
   async function paint(plan) {
     const { hostedPictureImage } = await import("./picture-image.mjs");

@@ -36,6 +36,10 @@ try {
   const first = await state();
   assert.equal(first.room, 'origin'); // (🧭 home, world.mjs HOME_ROOM; the old plaza is ~plaza)
   assert.equal(first.you.handle, 'jeffrey');
+  const renderer = await page.locator('#game').getAttribute('data-engine');
+  assert.ok(['webgpu', 'webgl2', 'canvas2d'].includes(renderer));
+  const perf = await page.evaluate(() => window.rax.perf());
+  assert.equal(perf.backend, renderer);
   // (🏠 world.mjs ONE_ROOM: while the world is one room the plaza has no way out; what is asked of ways below holds when it opens again)
   const open = first.nearby.some((t) => t.kind === 'way');
   for (const t of first.nearby) assert.ok(t.name && Number.isFinite(t.distance) && t.where && t.compass, `a near thing is named and placed: ${JSON.stringify(t)}`);
@@ -118,6 +122,6 @@ try {
   console.log(`✔ rax by words and calls: state, mirror, turn, walk, walkTo, say${way ? `, and through the ${way.name}` : ''}`);
 } finally {
   await browser.close();
-  app.server.close();
+  await app.close();
   await rm(dir, { recursive: true, force: true });
 }

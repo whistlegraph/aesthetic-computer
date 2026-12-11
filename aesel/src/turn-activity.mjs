@@ -1,3 +1,4 @@
+import {usageCounts, usageReceipt} from "./usage-receipt.mjs";
 // The live tool feed is disposable. What stays on the page is the turn's trail
 // (what kinds of work it did, counted) and its measured totals.
 const TOOL_TYPES = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall']);
@@ -151,18 +152,32 @@ export function recordTurnUsage(state, usage) {
   addUsage(state, measured);
 }
 
-export function recordCodexUsage(state, params) {
-  if (params.threadId !== state.spend.thread || !params.tokenUsage?.total) return;
-  const total = measuredUsage(params.tokenUsage.total);
+export function recordCodexUsage(state, params, model) {
+  const {threadId, turnId, tokenUsage, responseId} = params;
+  if (threadId !== state.spend.thread || !turnId || !tokenUsage?.total) return;
+  const total = measuredUsage(tokenUsage.total);
   const before = state.spend.codexUsage;
-  state.spend.codexUsage = total;
+  // Replayed or out-of-order lifetime counters cannot advance the meter.
+  if (!total.metered || (before && total.tokens <= before.tokens)) return;
+  const counts = usageCounts(tokenUsage.total, {inclusiveInput: true});
+  state.spend.codexUsage = {...total, counts};
   state.spend.tokens = total.tokens;
-  if (!state.turnActivity || params.turnId !== state.turnActivity.id) return;
-  // On resume the first reading includes earlier turns. Only `last` belongs
-  // to this response; subsequent cumulative updates can be differenced.
-  const delta = before ? { ...total, tokens: Math.max(0, total.tokens - before.tokens), reasoning: Math.max(0, total.reasoning - before.reasoning) }
-    : measuredUsage(params.tokenUsage.last || {});
-  addUsage(state, delta);
+  const last = usageCounts(tokenUsage.last, {inclusiveInput: true});
+  if (!before && last.totalTokens === null) return; // resume baseline only
+  const delta = {...last};
+  if (before) {
+    delta.totalTokens = total.tokens - before.tokens;
+    for (const key of ["input", "output", "cacheRead", "cacheWrite"]) {
+      if (counts[key] !== null && Number.isFinite(before.counts?.[key])) delta[key] = Math.max(0, counts[key] - before.counts[key]);
+    }
+  }
+  if (state.turnActivity?.id === turnId) {
+    const reasoning = before ? Math.max(0, total.reasoning - before.reasoning) : measuredUsage(tokenUsage.last).reasoning;
+    addUsage(state, {tokens: delta.totalTokens, metered: true, reasoning, usd: delta.costUSD || 0});
+  }
+  // Codex normally reports only the lifetime watermark, without a response ID.
+  return usageReceipt({provider: "codex", model, threadId, turnId, providerResponseId: responseId,
+    roundId: responseId || `codex-${threadId}-${total.tokens}`}, delta);
 }
 
 export function turnUsageText(turn) {

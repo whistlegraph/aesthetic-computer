@@ -7,11 +7,16 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { Transcript, defaultRoot } from "./transcript.mjs";
 
-const tools = new Set(("bash search lookup_file read_file edit_file write_file aesel_settings ac_api ac_frame ac_preview ac_outline ac_symbol ac_references edit_piece write_piece read_piece artifact_create").split(" "));
+const tools = new Set(("ac_surface read_tool_result bash search lookup_file read_file edit_file write_file aesel_settings ac_api ac_frame ac_preview ac_outline ac_symbol ac_references edit_piece write_piece read_piece artifact_create").split(" "));
 const programs = new Set(("rg grep sed cat head tail ls find fd git jq node npm pnpm bun python python3 swift ffmpeg make ac").split(" "));
 const engines = new Set(["ac","claude","codex","open","openai"]);
 const origins = new Set(["aesel","packed","host","extension","unresolved"]);
 const numeric = value => Number.isFinite(value) && value >= 0;
+function tokenCount(receipt) {
+  if (numeric(receipt.totalTokens)) return receipt.totalTokens;
+  const fields = [receipt.input,receipt.output,receipt.cacheRead,receipt.cacheWrite].filter(numeric);
+  return fields.length ? fields.reduce((sum,value) => sum+value,0) : null;
+}
 const bump = (object, key) => { object[key] = (object[key] || 0) + 1; };
 const toolName = name => tools.has(name) ? name : "other";
 
@@ -43,7 +48,7 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
   const coverage = { sessionsScanned: 0, sessionsWithTurns: 0, privateSkipped: 0, responses: 0, pricedResponses: 0,
     cacheReadTokens: 0, cacheWriteTokens: 0, responsesWithCacheRead: 0, responsesWithCacheWrite: 0, incompleteResponses: 0,
     turnsWithPartialUSD: 0, legacyToolCalls: 0, detailedToolCalls: 0 };
-  const threads = [];
+  const threads = [], countedResponses = new Set();
   let thread;
   function addTool(name, origin, elapsed, bytes, outcome, repeated) {
     const key = origin + "/" + name;
@@ -61,13 +66,26 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
   function finish(t) {
     if (!t || t.start < since || t.start >= until || (engineFilter && t.engine !== engineFilter) || (versionFilter && t.version !== versionFilter)) return false;
     const end = t.end || {}, totals = [all, byEngine[t.engine] ||= bucket(), byVersion[t.version] ||= bucket()];
-    const responses = [...t.responses.values()];
+    const responses = [];
+    let replayTokens = 0, replayUSD = 0;
+    for (const receipt of t.responses.values()) {
+      const id = receipt.providerResponseId || receipt.responseId || (receipt.provider === "codex" && receipt.roundId);
+      if (id) {
+        const key = JSON.stringify([receipt.provider, id]);
+        if (countedResponses.has(key)) {
+          replayTokens += tokenCount(receipt) || 0;
+          replayUSD += numeric(receipt.costUSD) ? receipt.costUSD : 0;
+          continue;
+        }
+        countedResponses.add(key);
+      }
+      responses.push(receipt);
+    }
     const cost = responses.filter(r => numeric(r.costUSD));
-    const tokenFields = ["input","output","cacheRead","cacheWrite"];
-    const tokenRows = responses.filter(r => tokenFields.some(k => numeric(r[k])));
-    const tokens = numeric(end.tokens) ? end.tokens : tokenRows.length ? tokenRows.reduce((n,r) =>
-      n + tokenFields.reduce((s,k) => s + (numeric(r[k]) ? r[k] : 0),0),0) : null;
-    const usd = numeric(end.costUSD) ? end.costUSD : cost.length ? cost.reduce((n,r) => n+r.costUSD,0) : null;
+    const tokenRows = responses.map(tokenCount).filter(numeric);
+    const fromReceipts = tokenRows.length ? tokenRows.reduce((a,b) => a+b,0) : null;
+    const tokens = numeric(end.tokens) ? Math.max(end.tokens-replayTokens, fromReceipts ?? 0) : fromReceipts;
+    const usd = numeric(end.costUSD) ? Math.max(0,end.costUSD-replayUSD) : cost.length ? cost.reduce((n,r) => n+r.costUSD,0) : null;
     coverage.responses += responses.length; coverage.pricedResponses += cost.length;
     if (end.partiallyPriced || (cost.length && cost.length < responses.length)) coverage.turnsWithPartialUSD++;
     const mixes = new Map();
@@ -100,9 +118,9 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
       const label = !mix?.size ? "no linked tool" : mix.size === 1 ? [...mix][0] : "mixed tools";
       const group = byMix[label] ||= { responses:0, pricedResponses:0, reportedUSD:0,
         tokenSamples:0, tokens:0, outputTokens:0, cacheReadTokens:0, cacheWriteTokens:0, elapsed:[] };
-      if (tokenFields.some(k => numeric(r[k]))) {
+      if (numeric(tokenCount(r))) {
         group.tokenSamples++;
-        group.tokens += tokenFields.reduce((sum,k) => sum + (numeric(r[k]) ? r[k] : 0),0);
+        group.tokens += tokenCount(r);
         if (numeric(r.output)) group.outputTokens += r.output;
         if (numeric(r.cacheRead)) group.cacheReadTokens += r.cacheRead;
         if (numeric(r.cacheWrite)) group.cacheWriteTokens += r.cacheWrite;
@@ -135,17 +153,22 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
       if (!data || data.mtimeMs < since) continue;
     }
     thread = threadName ? {...bucket(), name:threadName(meta.session_id), tools:0} : null;
+    const turns = [], latestById = new Map();
     let t, engine = engines.has(meta.engine) ? meta.engine : "other", submit, seen = false;
     for (const e of Transcript.read(meta.session_id, root)) {
       if (t && e.kind !== "turn" && e.kind !== "user" && e.ts < until) t.lastAt = e.ts;
       if (e.kind === "engine" && engines.has(e.engine)) { engine = e.engine; if (e.status === "closed") submit = null; }
       else if (e.kind === "user" && !e.steered) submit = e.ts;
       else if (e.kind === "turn" && e.status === "started") {
-        seen = finish(t) || seen; t = blankTurn(e,engine,submit); submit = null;
+        t = blankTurn(e,engine,submit); submit = null;
+        turns.push(t); latestById.set(t.id,t);
       } else if (t && e.kind === "turn" && (!e.id || e.id === t.id)) {
-        t.end = e; seen = finish(t) || seen; t = null;
-      } else if (t && e.turnId === t.id && e.kind === "response_receipt" && e.roundId) t.responses.set(e.roundId,e);
-      else if (t && e.turnId === t.id && e.kind === "tool_receipt" && e.toolId) t.details.set(e.toolId,e);
+        t.end = e; t = null;
+      } else if (e.kind === "response_receipt" && e.roundId) {
+        // Codex can send its final reading after turn/completed.
+        const target = latestById.get(e.turnId);
+        target?.responses.set(e.providerResponseId ? JSON.stringify([e.provider, e.providerResponseId]) : e.roundId,e);
+      } else if (t && e.turnId === t.id && e.kind === "tool_receipt" && e.toolId) t.details.set(e.toolId,e);
       else if (t && (e.kind === "tool_call" || e.kind === "tool_result") && typeof e.id === "string") {
         const pair = t.calls.get(e.id) || {};
         if (e.kind === "tool_call") pair.start ??= e;
@@ -153,7 +176,8 @@ export function aggregate({ root = defaultRoot(), since = -Infinity, until = Inf
         t.calls.set(e.id,pair);
       }
     }
-    if (finish(t) || seen) {
+    for (const turn of turns) seen = finish(turn) || seen;
+    if (seen) {
       coverage.sessionsWithTurns++;
       if (thread) threads.push(thread);
     }

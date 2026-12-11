@@ -1,9 +1,11 @@
 import {EDIT_PIECE,applyPieceEdits} from './piece-edits.mjs';
 import {withNetworkDeadline, isTransientNetworkError} from "./network.mjs";
+import {usageCounts, usageReceipt} from "./usage-receipt.mjs";
 import {bundledContext} from './piece-context.mjs';
 import {PIECE_VISUAL,PIECE_RESPONSIVE,PIECE_CLOCK,PIECE_SOUND,PIECE_PERFORMANCE,PIECE_REPLY} from './piece-prompt.mjs';
-import {CREATE_ARTIFACT, SETTINGS_TOOL,PIECE_INSTRUCTIONS} from './harness-contract.mjs';
+import {CREATE_ARTIFACT, SETTINGS_TOOL,PIECE_INSTRUCTIONS,isLiveSurfaceRequest} from './harness-contract.mjs';
 import {captureFrame,FRAME_TOOL} from "./preview-frame.mjs";
+import {completedWorkspaceHandoff, READ_EVIDENCE, readToolResult} from "./workspace-handoff.mjs";
 // The Aesthetic Computer bridge — inference without a vendor CLI.
 //
 // The other two bridges spawn `claude` or `codex` and speak a line protocol to
@@ -108,6 +110,7 @@ export class AcServer extends EventEmitter {
     resumeThreadId = "",
     model = DEFAULT_AC_MODEL,
     developerInstructions = "",
+    surfaceInstructions = developerInstructions,
     toolMetrics = false,
     // How the bridge reaches the piece on disk and the token that pays for the
     // turn. Both are injected so this file can be tested without either.
@@ -126,6 +129,7 @@ export class AcServer extends EventEmitter {
     // with the person's own key instead of aesthetic.computer's relay, and in
     // a repository hand the model file and shell tools as well.
     endpoint = "",
+    provider = endpoint ? "direct" : "ac",
     apiKey = "",
     models = AC_MODELS,
     fallbackModel = DEFAULT_AC_MODEL,
@@ -154,6 +158,7 @@ export class AcServer extends EventEmitter {
     super();
     this.cwd = cwd;
     this.endpoint = endpoint;
+    this.provider = provider;
     this.apiKey = apiKey;
     this.workspace = workspace;
     this.sessionId = environment.AESEL_SESSION_ID;
@@ -178,6 +183,7 @@ export class AcServer extends EventEmitter {
     // aesthetic.computer runs its default.
     this.automatic = !model && !endpoint;
     this.developerInstructions = developerInstructions;
+    this.surfaceInstructions = surfaceInstructions;
     this.piece = piece;
     this.artifacts = artifacts;
     this.settings = settings;
@@ -199,6 +205,7 @@ export class AcServer extends EventEmitter {
     // The conversation. Held here because there is no process holding it for us
     // — closing aesel loses it, which is honest: nothing was written anywhere.
     this.messages = [];
+    this.workspaceHandoff = [];
     this.controller = null;
   }
 
@@ -235,6 +242,7 @@ export class AcServer extends EventEmitter {
     if (this.developerInstructions) {
       blocks.push({ type: "text", text: this.developerInstructions });
     }
+    if (this.controls?.has("ac_surface")) blocks.push({type:"text", text:harnessText("live-surface")});
     // The GUI's direct AC session supplies no developer instructions. Give it
     // the same prose contract as the TUI and native Codex/Claude bridges.
     if (!this.developerInstructions.includes(PIECE_REPLY)) blocks.push({type:'text',text:PIECE_REPLY});
@@ -256,6 +264,7 @@ export class AcServer extends EventEmitter {
     return [{type:"text",text:[
       this.developerInstructions,
       WORKSPACE_INSTRUCTIONS,
+      this.controls?.has("ac_surface") && harnessText("live-surface"),
       toolboxInstructions(),
       contextMap(new URL("../context", import.meta.url).pathname),
       harnessText("interface-model", {model: this.model}),
@@ -302,6 +311,7 @@ export class AcServer extends EventEmitter {
   async newThread() {
     this.threadId = randomUUID();
     this.messages = [];
+    this.workspaceHandoff = [];
     return { model: this.model };
   }
 
@@ -349,7 +359,14 @@ export class AcServer extends EventEmitter {
     return this.editRevision;
   }
 
+  isSurfaceTurn(text) {
+    return this.controls?.has("ac_surface") && isLiveSurfaceRequest(text, {
+      allowMetricQuestion: !this.messages.length || this.surfaceOnly === true,
+    });
+  }
+
   async startTurn(text, {cadence=null, images=[]}={}) {
+    this.surfaceOnly = !images.length && this.isSurfaceTurn(text);
     text = withCadence(text, cadence);
     this.toolInputs = this.toolMetrics ? new Set() : null;
     this.jev?.beginTurn();
@@ -363,6 +380,7 @@ export class AcServer extends EventEmitter {
       {type:"text", text},
       ...images.map(({mimeType, data}) => ({type:"image", source:{type:"base64", media_type:mimeType, data}})),
     ] : text;
+    this.workspaceHandoff = this.workspace ? completedWorkspaceHandoff(this.messages) : [];
     this.messages.push({ role: "user", content });
     if (this.routing) {
       let source = "";
@@ -437,20 +455,12 @@ export class AcServer extends EventEmitter {
   }
 
   // One request, streamed. Returns why the model stopped.
-  async #round(advise = true) {
-    const started = Date.now();
-    const controller = this.controller = new AbortController();
-    this.emit("notification", { method: "turn/progress", params: { phase: "connecting" } });
-    const token = this.apiKey || await this.token?.();
-    if (!token) {
-      throw new Error("Hosted inference needs an Aesthetic Computer handle — run /login.");
-    }
-
+  async #toolsForRound(previewing) {
+    if (this.surfaceOnly) return (await this.controls.tools()).filter(tool => tool.name === "ac_surface");
     this.artifactContext = this.workspace ? '' : await this.artifacts?.context() || '';
     this.workspaceArtifact = this.workspace ? await this.artifacts?.context().catch(() => '') || '' : '';
     // The preview tools only when something runs the piece: offered with no
     // preview, they answer "nothing observed" and the model reads that as success.
-    const previewing = !this.workspace && this.previewing;
     const tools = this.workspace ? [...WORKSPACE_TOOLS, CLOSE_TOOL, ...(()=>{const api=TOOLS.find(t=>t.name==='ac_api');return api?[{name:api.name,description:api.description,input_schema:api.inputSchema}]:[];})(), ...(await this.extensions?.tools().catch(() => []) ?? []), ...(this.workspaceArtifact ? await this.artifacts.tools() : [])] : [...(this.artifactContext ? await this.artifacts.tools() : [WRITE_PIECE,...(this.layeredEdits?[EDIT_PIECE]:[])]),
       ...(previewing ? [{name:PREVIEW_TOOL.name,description:PREVIEW_TOOL.description,input_schema:PREVIEW_TOOL.inputSchema}] : [])];
     if (this.artifacts?.create) tools.push({name: CREATE_ARTIFACT.name, description: CREATE_ARTIFACT.description, input_schema: CREATE_ARTIFACT.inputSchema});
@@ -461,9 +471,27 @@ export class AcServer extends EventEmitter {
       if(previewing && this.frameCapture)tools.push({name:FRAME_TOOL.name,description:FRAME_TOOL.description+' Hosted mode returns local analysis/OCR only; pixels are not sent to this hosted model.',input_schema:{...FRAME_TOOL.inputSchema,properties:{...FRAME_TOOL.inputSchema.properties,image:{type:'boolean',enum:[false]}}}});
       tools.push({name:api.name,description:api.description,input_schema:api.inputSchema});
     }
+    return tools;
+  }
+
+  async #round(advise = true) {
+    const started = Date.now();
+    const controller = this.controller = new AbortController();
+    this.emit("notification", { method: "turn/progress", params: { phase: "connecting" } });
+    const token = this.apiKey || await this.token?.();
+    if (!token) {
+      throw new Error("Hosted inference needs an Aesthetic Computer handle — run /login.");
+    }
+
+    const previewing = !this.surfaceOnly && !this.workspace && this.previewing;
+    const tools = await this.#toolsForRound(previewing);
     const feedback=previewing?this.runtimeFeedback():null;
     this.#noteCheck(feedback);
-    const messages=this.workspace?elideOldResults(this.messages):[...this.messages];
+    const prefix = this.workspaceHandoff;
+    if (prefix.length && !this.surfaceOnly) tools.push(READ_EVIDENCE);
+    const messages = this.workspace
+      ? [...prefix, ...elideOldResults(this.messages.slice(prefix.length))]
+      : [...this.messages];
     if (this.pendingTriage) {
       const advice = this.pendingTriage;
       this.pendingTriage = null;
@@ -481,10 +509,12 @@ export class AcServer extends EventEmitter {
       if(last?.role==='user')messages[messages.length-1]={...last,content:[...(Array.isArray(last.content)?last.content:[{type:'text',text:last.content}]),diagnostic]};
       else messages.push({role:'user',content:[diagnostic]});
     }
-    if (this.workspace) await warmToolbox();
+    if (this.workspace && !this.surfaceOnly) await warmToolbox();
     const body = JSON.stringify({
       ...(this.automatic ? {} : {model: this.model}),
-      system: this.#system,
+      system: this.surfaceOnly
+        ? [{type:"text", text:[this.surfaceInstructions, harnessText("live-surface")].filter(Boolean).join("\n\n"), cache_control:{type:"ephemeral"}}]
+        : this.#system,
       messages,
       tools,
       // A workspace turn writes whole files; the relay allows it up to 32,000.
@@ -540,7 +570,7 @@ export class AcServer extends EventEmitter {
     // each is cumulative for its own field, so later values replace rather than
     // add. The interface turns this into watt-hours; see energy.mjs.
     const usage = {};
-    let charged = null, complete = false, servedModel = null;
+    let charged = null, complete = false, servedModel = null, providerResponseId = null;
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -569,6 +599,7 @@ export class AcServer extends EventEmitter {
             continue;
           }
 
+          if (event.type === "message_start") providerResponseId = event.message?.id || null;
           const reportedModel = event.message?.model || event.model;
           if (typeof reportedModel === "string" && reportedModel) {
             servedModel = reportedModel;
@@ -643,12 +674,10 @@ export class AcServer extends EventEmitter {
       if (!finished || (partials.size && !(stop === "max_tokens" && this.outputContinuations))) throw new Error("Inference stream ended before the response completed. Saved checkpoints are preserved.");
       complete = true;
     } finally {
-      const count = key => Number.isFinite(usage[key]) ? usage[key] : null;
       this.emit("notification", { method: "inference/receipt", params: {
-        turnId: this.turnId, roundId, responseId, model: servedModel || this.model,
-        elapsedMs: Date.now() - started, complete, braincells: charged,
-        input: count("input_tokens"), output: count("output_tokens"), cacheRead: count("cache_read_input_tokens"),
-        cacheWrite: count("cache_creation_input_tokens"), costUSD: count("cost"),
+        ...usageReceipt({provider: response.headers?.get?.("x-aesel-provider") || this.provider, threadId: this.threadId, turnId: this.turnId,
+          roundId, responseId, providerResponseId, model: servedModel || this.model, complete}, usageCounts(usage)),
+        elapsedMs: Date.now() - started, braincells: charged,
       } });
       await reader.cancel?.().catch(() => {});
       reader.releaseLock?.();
@@ -689,8 +718,14 @@ export class AcServer extends EventEmitter {
       const revision = createHash('sha256').update(readFileSync(this.piece.file)).digest('hex');
       const recommendation = await this.jev.advise({ feedback: before, blocks, results, signal: controller.signal });
       controller.signal.throwIfAborted();
-      if (recommendation?.usage) this.emit('notification', { method: 'turn/usage', params: {
-        model: recommendation.model || '~typesafe/jev-latest', usage: recommendation.usage } });
+      if (recommendation?.usage) {
+        const model = recommendation.model || '~typesafe/jev-latest';
+        this.emit('notification', {method: 'turn/usage', params: {model, usage: recommendation.usage}});
+        this.emit('notification', {method: 'inference/receipt', params: usageReceipt({
+          provider: 'openrouter', model, threadId: this.threadId, turnId: this.turnId,
+          roundId: recommendation.responseId || randomUUID(), providerResponseId: recommendation.responseId,
+        }, usageCounts(recommendation.usage, {inclusiveInput: true}))});
+      }
       let current;
       try { current = createHash('sha256').update(readFileSync(this.piece.file)).digest('hex'); } catch {}
       if (recommendation?.cue && revision === current) {
@@ -731,6 +766,16 @@ export class AcServer extends EventEmitter {
   async #runTool(block, onSpawn, onExit) {
     const signal = this.controller?.signal;
     const itemId = `tool-${block.id}`;
+    if (this.surfaceOnly && block.name !== "ac_surface") {
+      return {type:"tool_result", tool_use_id:block.id, is_error:true, content:"Use ac_surface for this live surface request."};
+    }
+    if (this.workspaceHandoff.length && block.name === READ_EVIDENCE.name) {
+      try {
+        return {type: "tool_result", tool_use_id: block.id, content: readToolResult(this.messages, block.input || {})};
+      } catch (error) {
+        return {type: "tool_result", tool_use_id: block.id, is_error: true, content: error.message};
+      }
+    }
     if(this.controls?.has(block.name)) {
       try {
         signal?.throwIfAborted();

@@ -13,6 +13,7 @@ export class OpenAIServer extends AcServer {
     super({
       ...options,
       model: model || DEFAULT_OPENAI_MODEL,
+      provider: "openai",
       endpoint: OPENAI_RESPONSES,
       apiKey,
       fetch: openaiFetch(fetch, { maxOutputTokens }),

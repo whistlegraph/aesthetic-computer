@@ -44,6 +44,25 @@ test('MCP settings call reaches the live session without editing the workspace',
  assert.equal(JSON.parse(reply.result.content[0].text).status,'opened');assert.equal(f.opened,1);
 });
 
+test('the Claude and Codex AC server lists and calls the running session’s surface control', async t => {
+ const {createSurfaceControls} = await import('../src/surface-controls.mjs');
+ const surfaceControls = createSurfaceControls({session:{signedIn:false}});
+ const bridge = await serveSettings(() => {}, {surfaceControls});
+ t.after(async () => { surfaceControls.close(); await bridge.close(); });
+ const previous = process.env.AESEL_HARNESS_SOCKET;
+ process.env.AESEL_HARNESS_SOCKET = bridge.socket;
+ t.after(() => {
+  if (previous === undefined) delete process.env.AESEL_HARNESS_SOCKET;
+  else process.env.AESEL_HARNESS_SOCKET = previous;
+ });
+ const context = {cwd:'/tmp'};
+ const listed = await handle({id:1,method:'tools/list'},context);
+ const tool = listed.result.tools.find(tool => tool.name === 'ac_surface');
+ assert.equal(tool.inputSchema.type,'object');
+ const result = await handle({id:2,method:'tools/call',params:{name:tool.name,arguments:{surface:'pane',action:'status'}}},context);
+ assert.equal(JSON.parse(result.result.content[0].text).status,'signed-out');
+});
+
 test('obvious harness requests skip canvas capture but ordinary piece requests keep it',()=>{
  for(const text of ['open settings','show me your settings','switch to Codex','switch provider','which model are you using in your settings?','what is your provider?','which model are you using?','reify','please reload aesel']) {
   assert.equal(isHarnessRequest(text),true,text);

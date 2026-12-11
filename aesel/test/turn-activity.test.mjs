@@ -68,3 +68,17 @@ test('missing usage stays absent and a new turn clears old tools and totals', ()
   assert.equal(state.turnActivity.tokens,0);
   assert.equal(state.turnActivity.feed.length,0);
 });
+
+test('Codex resume writes only fresh round usage and ignores repeated watermarks', () => {
+  const state={};beginTurnActivity(state,'t','s');
+  const update=(total,last)=>recordCodexUsage(state,{threadId:'s',turnId:'t',tokenUsage:{total,last}},'gpt');
+  const first={inputTokens:800,cachedInputTokens:600,outputTokens:200,totalTokens:1000};
+  const last={inputTokens:80,cachedInputTokens:60,outputTokens:20,totalTokens:100};
+  const receipt=update(first,last);
+  assert.deepEqual([receipt.threadId,receipt.turnId,receipt.model,receipt.input,receipt.cacheRead,receipt.output,receipt.totalTokens],['s','t','gpt',20,60,20,100]);
+  assert.equal(update(first,last),undefined);
+  const next=update({inputTokens:1000,cachedInputTokens:750,outputTokens:250,totalTokens:1250},last);
+  assert.deepEqual([next.input,next.cacheRead,next.output,next.totalTokens,next.costUSD],[50,150,50,250,null]);
+  assert.equal(update(first,last),undefined);
+  assert.equal(state.turnActivity.tokens,350);
+});

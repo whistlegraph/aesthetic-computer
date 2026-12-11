@@ -32,6 +32,13 @@ export function validateSettingsRequest(value){
  if(value.autopublish!==undefined&&typeof value.autopublish!=='boolean')throw Error('Invalid auto-publish setting');
  return value;
 }
+// Compound requests such as "connect to Rax and patch the renderer" keep all tools.
+export function isLiveSurfaceRequest(text, {allowMetricQuestion = true} = {}) {
+ const ask = String(text).trim().toLowerCase().replace(/[?.!]+$/, '').replace(/^(?:please |and )/, '');
+ return /^(?:connect|attach|link)(?: me)? (?:to )?(?:(?:my|the|our) )?(?:ac pane|rax(?: tab)?)$/.test(ask)
+  || (allowMetricQuestion && /^(?:(?:what(?:['’]?s| is)|which) (?:our |my |the )?)?(?:fps|frame rate|renderer(?: type)?)$/.test(ask));
+}
+
 // Obvious harness-only requests do not need a canvas capture before inference.
 // This only skips visual context; the model still interprets the requested action.
 export function isHarnessRequest(text){

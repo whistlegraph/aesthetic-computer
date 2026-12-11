@@ -80,11 +80,11 @@ export function toResponsesRequest(body, { maxOutputTokens = 0, reasoning = null
 // OpenAI counts cached tokens inside input_tokens; Anthropic (and energy.mjs)
 // count them apart.
 export function toUsage(usage = {}) {
-  const cached = usage.input_tokens_details?.cached_tokens || 0;
+  const cached = usage?.input_tokens_details?.cached_tokens;
   return {
-    input_tokens: Math.max(0, (usage.input_tokens || 0) - cached),
-    output_tokens: usage.output_tokens || 0,
-    ...(cached ? { cache_read_input_tokens: cached } : {}),
+    ...(Number.isFinite(usage?.input_tokens) && {input_tokens: Math.max(0, usage.input_tokens - (cached || 0))}),
+    ...(Number.isFinite(usage?.output_tokens) && {output_tokens: usage.output_tokens}),
+    ...(Number.isFinite(cached) && {cache_read_input_tokens: cached}),
   };
 }
 

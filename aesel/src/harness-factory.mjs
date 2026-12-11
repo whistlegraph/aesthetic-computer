@@ -15,8 +15,10 @@
 // the answer itself, image/png is an art-directed prompt sent to an image model,
 // audio/wav is a score this machine synthesizes. Inference is AC hosted, paid
 // in braincells by the @handle running it; nothing else needs installing.
+import {randomUUID} from "node:crypto";
+import {usageReceipt, usageCounts} from "./usage-receipt.mjs";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, cpSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -234,35 +236,50 @@ export async function ownProblems(harness, output) {
 }
 
 // Hosted inference streams Anthropic-style server-sent events; keep the text.
-export async function streamText(response) {
+export async function streamText(response, {model} = {}) {
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let tail = "", text = "", usage = {};
+  const responseId = response.headers?.get?.("x-aesel-response-id");
+  const provider = response.headers?.get?.("x-aesel-provider") || "ac";
+  let providerResponseId, complete = false;
+  const receipt = () => usageReceipt({provider, model, responseId, providerResponseId,
+    roundId: responseId || providerResponseId || randomUUID(), complete}, usageCounts(usage));
   const calls = new Map();
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    tail += decoder.decode(value, { stream: true });
-    const lines = tail.split("\n");
-    tail = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      let event;
-      try { event = JSON.parse(line.slice(5)); } catch { continue; }
-      if (event.type === "content_block_delta" && event.delta?.type === "text_delta") text += event.delta.text;
-      if (event.type === "content_block_start" && event.content_block?.type === "tool_use") {
-        calls.set(event.index, { block: event.content_block, json: "" });
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      tail += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
+      const lines = tail.split("\n");
+      tail = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        let event;
+        try { event = JSON.parse(line.slice(5)); } catch { continue; }
+        if (event.type === "content_block_delta" && event.delta?.type === "text_delta") text += event.delta.text;
+        if (event.type === "content_block_start" && event.content_block?.type === "tool_use") {
+          calls.set(event.index, { block: event.content_block, json: "" });
+        }
+        if (event.delta?.type === "input_json_delta" && calls.has(event.index)) calls.get(event.index).json += event.delta.partial_json;
+        if (event.type === "message_start") {
+          Object.assign(usage, event.message?.usage);
+          model = event.message?.model || model;
+          providerResponseId = event.message?.id;
+        }
+        if (event.type === "message_stop" || event.delta?.stop_reason) complete = true;
+        if (event.type === "message_delta") Object.assign(usage, event.usage);
+        if (event.type === "error") throw new Error(event.error?.message || "inference failed");
       }
-      if (event.delta?.type === "input_json_delta" && calls.has(event.index)) calls.get(event.index).json += event.delta.partial_json;
-      if (event.type === "message_start") Object.assign(usage, event.message?.usage);
-      if (event.type === "message_delta") Object.assign(usage, event.usage);
-      if (event.type === "error") throw new Error(event.error?.message || "inference failed");
+      if (done) break;
     }
-  }
-  const tools = [...calls.values()].map(({block, json}) => ({ ...block, input: json ? JSON.parse(json) : block.input }));
-  return tools.length ? { text, usage, tools } : { text, usage };
+    const tools = [...calls.values()].map(({block, json}) => ({ ...block, input: json ? JSON.parse(json) : block.input }));
+    return { text, usage, receipt: receipt(), ...(tools.length && {tools}) };
+  } catch (error) {
+    error.receipt = {...receipt(), complete: false};
+    throw error;
+  } finally { reader.releaseLock?.(); }
 }
 
-const stamp = (date = new Date()) => date.toISOString().replace(/[:.]/g, "-").slice(0, 19);
+const stamp = (date = new Date()) => date.toISOString().replace(/[:.]/g, "-").slice(0, 23);
 
 // One run: ask, check, repair once, make the file, write it all down.
 // `infer(request) → {text, usage}` and `paint(plan) → {bytes}` are injected so
@@ -270,15 +287,31 @@ const stamp = (date = new Date()) => date.toISOString().replace(/[:.]/g, "-").sl
 export async function runHarness(harness, inputs, { infer, paint, cwd = process.cwd(), onstep = () => {}, now = new Date() } = {}) {
   const goal = OUTPUTS[harness.output];
   const content = inputContent(harness, inputs, { cwd });
-  const dir = path.join(harness.dir, "runs", stamp(now));
-  mkdirSync(dir, { recursive: true });
+  const root = path.join(harness.dir, "runs");
+  mkdirSync(root, {recursive: true});
+  const dir = mkdtempSync(path.join(root, stamp(now) + "-"));
+  const runId = randomUUID();
   let answer = "", body = "", problems = [], rounds = 0;
-  const usage = [];
+  const usage = [], receipts = new Map();
+  const record = {harness: harness.name, output: harness.output, model: harness.model, at: now.toISOString(),
+    inputs: {texts: inputs.texts || [], images: inputs.images || [], files: inputs.files || []}, usage, file: null};
+  function saveRecord() {
+    writeFileSync(path.join(dir, "run.json.tmp"), JSON.stringify(record, null, 2) + "\n", {mode: 0o600});
+    renameSync(path.join(dir, "run.json.tmp"), path.join(dir, "run.json"));
+  }
+  function saveReceipt(receipt) {
+    const key = JSON.stringify([receipt.provider, receipt.providerResponseId || receipt.responseId || receipt.roundId]);
+    receipts.set(key, {...receipt, turnId: receipt.turnId || runId});
+    record.receipts = [...receipts.values()];
+    saveRecord();
+  }
   try {
     for (; rounds < 2; rounds++) {
       onstep(rounds ? `repairing: ${problems[0]}` : `asking ${harness.model}`);
       const reply = await infer(harnessRequest(harness, content, { previous: answer, problems }));
       answer = reply.text; usage.push(reply.usage || {});
+      saveReceipt(reply.receipt || usageReceipt({provider: reply.provider || null, model: reply.model || harness.model,
+        roundId: reply.responseId || randomUUID(), responseId: reply.responseId}, usageCounts(reply.usage)));
       body = extract(harness.output, answer);
       problems = builtInProblems(harness.output, body);
       if (!problems.length) problems = await ownProblems(harness, { mime: harness.output, text: body, inputs });
@@ -286,7 +319,8 @@ export async function runHarness(harness, inputs, { infer, paint, cwd = process.
     }
   } catch (error) {
     // A request that never answered leaves nothing to look at; keep runs/ tidy.
-    if (!answer) rmSync(dir, { recursive: true, force: true });
+    if (error.receipt) saveReceipt(error.receipt);
+    if (!receipts.size) rmSync(dir, { recursive: true, force: true });
     throw error;
   }
   writeFileSync(path.join(dir, "answer.md"), answer);
@@ -298,17 +332,20 @@ export async function runHarness(harness, inputs, { infer, paint, cwd = process.
     if (goal.as === "image") {
       onstep(`painting with ${harness.image.model}`);
       const reference = inputs.images?.length && harness.image.provider === "openai" ? imagePng(path.resolve(cwd, inputs.images[0])) : null;
-      ({ bytes } = await paint({ ...harness.image, prompt: body, reference }));
+      const painted = await paint({ ...harness.image, prompt: body, reference });
+      bytes = painted.bytes;
+      const image = painted.provenance;
+      if (image?.usage) saveReceipt(usageReceipt({provider: image.provider, model: image.model,
+        providerResponseId: image.requestId, roundId: image.requestId || randomUUID()},
+        usageCounts(image.usage, {inclusiveInput: image.provider === "openai"})));
       writeFileSync(path.join(dir, "prompt.txt"), body + "\n");
     }
     if (goal.as === "score") writeFileSync(path.join(dir, "score.json"), body + "\n");
     output = path.join(dir, `output.${goal.ext}`);
     writeFileSync(output, bytes);
   }
-  const record = { harness: harness.name, output: harness.output, model: harness.model, at: now.toISOString(),
-    inputs: { texts: inputs.texts || [], images: inputs.images || [], files: inputs.files || [] },
-    rounds: rounds + (problems.length ? 0 : 1), problems, usage, file: output && path.relative(harness.dir, output) };
-  writeFileSync(path.join(dir, "run.json"), JSON.stringify(record, null, 2) + "\n");
+  Object.assign(record, {rounds: rounds + (problems.length ? 0 : 1), problems, file: output && path.relative(harness.dir, output)});
+  saveRecord();
   return { ...record, dir, file: output };
 }
 

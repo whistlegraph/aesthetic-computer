@@ -89,6 +89,17 @@ test("streamed text and usage are gathered from server-sent events", async () =>
   assert.deepEqual(usage, { input_tokens: 5, output_tokens: 2 });
 });
 
+test("malformed streamed tool arguments retain the reported input usage", async () => {
+  const response = sse(
+    { type: "message_start", message: { id: "partial", usage: { input_tokens: 11 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", name: "render" } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{" } },
+  );
+  await assert.rejects(streamText(response), error =>
+    error instanceof SyntaxError && error.receipt?.complete === false
+    && error.receipt.providerResponseId === "partial" && error.receipt.input === 11);
+});
+
 test("a run repairs once, then writes the file its goal names", async () => {
   const dir = scratch();
   const harness = newHarness(path.join(dir, "my-poster"), { inputs: ["text"], output: "image/svg+xml" });
@@ -147,4 +158,30 @@ test("a request that never answers leaves no empty run folder", async () => {
   const harness = newHarness(path.join(dir, "quiet"), { output: "text/plain" });
   await assert.rejects(runHarness(harness, { texts: ["x"] }, { infer: async () => { throw new Error("could not reach aesthetic.computer"); } }), /could not reach/);
   assert.equal(existsSync(path.join(harness.dir, "runs")) ? (await import("node:fs")).readdirSync(path.join(harness.dir, "runs")).length : 0, 0);
+});
+
+test("libaesel keeps distinct response receipts through repair and preserves a paid first round on failure", async () => {
+  const harness = newHarness(path.join(scratch(), "receipts"), {output:"application/json"});
+  const response = () => new Response([
+    {type:"message_start",message:{id:"provider-id",model:"served",usage:{input_tokens:10,cache_read_input_tokens:75}}},
+    {type:"content_block_delta",delta:{type:"text_delta",text:"invalid JSON"}},
+    {type:"message_delta",delta:{stop_reason:"end_turn"},usage:{output_tokens:2,cost:0.01}},
+  ].map(event=>"data: "+JSON.stringify(event)).join("\n"), {headers:{"x-aesel-response-id":"relay-id","x-aesel-provider":"openrouter"}});
+  const run = await runHarness(harness,{texts:["private prompt"]},{infer:()=>streamText(response())});
+  assert.equal(run.rounds,2);
+  assert.equal(run.receipts.length,1);
+  const [r] = run.receipts;
+  assert.deepEqual([r.provider,r.model,r.responseId,r.providerResponseId,r.totalTokens,r.costUSD],["openrouter","served","relay-id","provider-id",87,.01]);
+  assert.ok(r.turnId && r.complete);
+  assert.doesNotMatch(JSON.stringify(r),/private prompt|invalid JSON/);
+  const failed = newHarness(path.join(scratch(),"failed-repair"),{output:"application/json"});
+  let calls = 0;
+  await assert.rejects(runHarness(failed,{texts:["x"]},{infer:()=>{
+    if (calls++) throw new Error("connection dropped"); return streamText(response());
+  }}),/connection dropped/);
+  const {readdirSync}=await import("node:fs");
+  const root=path.join(failed.dir,"runs");
+  const saved=JSON.parse(readFileSync(path.join(root,readdirSync(root)[0],"run.json"),"utf8"));
+  assert.equal(saved.receipts[0].totalTokens,87);
+  assert.equal(saved.file,null);
 });
