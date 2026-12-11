@@ -83,7 +83,7 @@ a keyboard in the touch-opened ring hands the prompt over to the keyboard.
 
 Aim a drone at another drone in the same room and press **B** on the keyboard or gamepad. You can also hold RB to target a nearby drone when no enemy is in reach, then press B. Your camera warps behind the other pilot, or beside it if that space is occupied, and takes its heading and pitch. Each pilot keeps control of their own drone. If the target leaves during the warp, you stay put. Aim into open space with no lock and press B to warp home.
 
-A signed-in drone can take its handle’s body from another room with L3, P, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
+A signed-in drone can take its handle’s body from another room with L3, Q, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
 
 Screen focus fits the panel between occupied HUD rectangles. Debug outlines the HUD in cyan and the screen frame in yellow. Add `?seams=1` to see the server room boundaries in debug.
 
@@ -555,7 +555,7 @@ session, two-client presence and measured ping; it requires the operator's AC lo
 
 AC OS opens the Origin camera with `/rax 3d` in Aesel. The browser opens the same camera at `/rax/spectate`. Both read the public watch stream and share the rooftop mesh, actor models and camera in `spectator-scene.mjs`. The browser uses WebGPU and the checked-in WebAssembly projector. Rebuild it with `rax/wasm/build.sh` and a wasm32-capable Clang and wasm-ld. AC OS compiles the same projector into its native runtime and draws with GLES. Older images project in JavaScript. See [the Input Decree](INPUT.md) for controls.
 
-After 180 seconds without player input, the server releases the seat and the screen becomes a spectator. A parked body also expires after 180 seconds without player input, even while its drones are watching. Press P or use the controller’s take-body action to play again.
+After 180 seconds without player input, the server releases the seat and the screen becomes a spectator. A parked body also expires after 180 seconds without player input, even while its drones are watching. Press Q or use the controller’s take-body action to play again.
 
 
 One verified AC handle occupies at most one player slot in a room. A second

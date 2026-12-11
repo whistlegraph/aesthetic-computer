@@ -121,7 +121,7 @@ export const LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'],
-    [['v', 'KeyV'], ['y', 'KeyY'], ' camera / ', ['p', 'KeyP'], ' drone'],
+    [['v', 'KeyV'], ['y', 'KeyY'], ' camera / ', ['q', 'KeyQ'], ' drone'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' hold: drop'],
     [['caps', 'CapsLock'], ' lock on'],
@@ -6565,7 +6565,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               seen.out = deviceStep(seen.out, told ? 1 : 0, camDt, { rate: TRY.device ?? DEVICE.rate, still: !!reducedMotion?.matches });
               if (!told && seen.out <= 0) { devicesSeen.delete(i); seen = null; }
             }
-            // 🚁 A body left standing while its owner looks on as a drone (Y held, P, or the seat let go) has its watch out with them: that is the drone (2026-12-09, @jeffrey: "holding y to switch to drone now should like remove watch right").
+            // 🚁 A body left standing while its owner looks on as a drone (Y held, Q, or the seat let go) has its watch out with them: that is the drone (2026-12-09, @jeffrey: "holding y to switch to drone now should like remove watch right").
             const parkedOut = !far && !replaying && !!members?.find((m) => m?.seat === i)?.idle;
             const away = (!far && i === seat && deviceOut > DEVICE.bare) || (seen && seen.out > DEVICE.bare) || (downLeft > 0 && !lockK) || parkedOut;
             if (!away) bone(wristBand, worn.on, elbow);
@@ -7057,7 +7057,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🚁 A drone: its keys at the foot for INTRO_MS after it is one (the three short rows, each key lit while down), and the way into a body while there is one to take. What it aims at or is locked on to says its keys under the crosshair.
       const droneRows = spectator && sayHere ? [
         ...(now - (dronedAt ?? now) < INTRO_MS && input !== 'touch' ? legendRows(input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND) : []),
-        ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] or [L3] take body' : '{p} take body', THEME.text))] : []),
+        ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] or [L3] take body' : '{q} take body', THEME.text))] : []),
       ] : [];
       if (spectator && sayHere && trainingMenu) {
         if (trainingMenu.open) {
@@ -8647,7 +8647,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪑 The seat let go after three idle minutes (room.mjs expireIdleSeats): said once on a small badge in the middle of the picture, a little over the crosshair, with the key that takes it back under it. It was a line of chat from "rax" up the left side (2026-12-05, @jeffrey: "i dont like rax seat released message formatting or placement or design", "more front and center", "a border and border radius").
     if (seatNotice && !bare && !xr && !radial && seatNotice.out < 1) {
       const { unit } = hud, pad = 5 * unit;
-      const back = input === 'pad' ? '[L3] return' : input === 'touch' ? '' : '{p} return';
+      const back = input === 'pad' ? '[L3] return' : input === 'touch' ? '' : '{q} return';
       const title = [{ text: 'seat released', color: 0xffdb99 }];
       const under = [{ text: 'idle 3 min' + (back ? '   ' : ''), color: THEME.dim }, ...(back ? hintSpans(back, PAPER) : [])];
       const w = Math.ceil(Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit)) / unit) * unit + 2 * pad, h = 28 * unit;

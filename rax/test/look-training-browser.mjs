@@ -36,7 +36,7 @@ try {
   await page.mouse.click(width / 2, height / 2); // (the first click: sound and the mouse)
   const shot = (step) => page.screenshot({ path: join(out, `${name}-${step}.png`) });
   await delay(800);
-  await page.keyboard.press('KeyP'); // (back to a drone)
+  await page.keyboard.press('KeyQ'); // (back to a drone)
   await page.waitForFunction(() => window.raxDebug?.().seat === -1, null, { timeout: 8000 }).catch(() => errors.push('never a drone'));
   await delay(1200); await shot('1-drone');
   await page.keyboard.press('KeyT');

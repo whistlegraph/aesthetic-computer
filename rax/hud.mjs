@@ -232,7 +232,7 @@ const KEY_CONTROLS = {
   KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
   Space: 'space', ShiftLeft: 'shift', ShiftRight: 'shift', ControlLeft: 'ctrl', AltLeft: 'alt', AltRight: 'alt', KeyC: 'c', CapsLock: 'caps',
   KeyE: 'e', KeyF: 'f', KeyQ: 'q', KeyX: 'x', KeyZ: 'z', KeyV: 'v',
-  KeyB: 'b', KeyO: 'o', KeyP: 'p', KeyR: 'r', Tab: 'tab', Enter: 'enter',
+  KeyB: 'b', KeyO: 'o', KeyR: 'r', Tab: 'tab', Enter: 'enter',
   Escape: 'esc', BracketLeft: '[', BracketRight: ']',
 };
 
@@ -285,8 +285,7 @@ function controlAction(key, c) {
     case 'shift': case 'ctrl': return c.drone ? null : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
     case 'b': return c.drone ? (c.peer ? 'warp to drone' : 'warp home') : c.vehicle || null;
     case 'o': return c.drone && c.locked ? 'orbit' : null;
-    case 'p': return c.drone ? (c.canTake ? 'take body' : null) : 'drone';
-    case 'q': return !c.drone && c.item ? 'drop' : null;
+    case 'q': return c.drone ? (c.canTake ? 'take body' : null) : 'drone';
     case 'e': case 'f':
       if (c.drone && key === 'e') return 'boost';
       return c.docked ? 'leave screen' : c.screen ? 'enter screen' : c.drone ? 'full screen' :

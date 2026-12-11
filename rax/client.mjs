@@ -2310,7 +2310,7 @@ const engaged = () => locked() || keyboardMode;
 const CONTROL_KEYS = [
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ControlLeft', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'KeyC', 'KeyV', 'KeyX', 'KeyY',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'KeyB', 'KeyE', 'KeyF', 'KeyP', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
+  'KeyB', 'KeyE', 'KeyF', 'KeyQ', 'KeyZ', 'BracketLeft', 'BracketRight', 'Delete', 'Backspace',
 ];
 let lastStamp, stampAt = -Infinity;
 // The renderer samples its own ink at most eight times a second. Send only changes.
@@ -4938,8 +4938,8 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !deckOut() && !dock) startWarp(aimedWarpPeer()); // 🌀 (as B does on a pad)
   if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
-  if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeBody();
-  else if (seat >= 0 && (selfMember?.handle || snapshot?.stowedDrones?.includes(seat)) && e.code === 'KeyP' && !e.repeat && !typing() && !dock) takeDrone();
+  if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyQ' && !e.repeat && !typing() && !dock) takeBody();
+  else if (seat >= 0 && (selfMember?.handle || snapshot?.stowedDrones?.includes(seat)) && e.code === 'KeyQ' && !e.repeat && !typing() && !dock) takeDrone();
   // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
     if (wristControls()) { if (deckOut()) pressWrist(); }
@@ -5206,7 +5206,7 @@ function pinchBoom(amount) {
   if (amount > 0 && boomLength <= BOOM_NEAR + 0.001) { chooseThird(false); boomLength = BOOM_MIN; sfx.ringMove(0); pinchCaught = true; }
   keepBoom();
 }
-// 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (P, or Y held on a pad) and take the body again (P, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
+// 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (Q, or Y held on a pad) and take the body again (Q, L3, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
 const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,note:'',departAt:-Infinity};
 function trainingAvailable() {
   return room===STAGE && seat<0 && snapshot && ['practice',TRAINING].includes(snapshot.stageScheme) &&
