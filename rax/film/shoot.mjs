@@ -214,22 +214,26 @@ export function director(film, set) {
     fade: async (to, seconds = 0.4) => { set.tell({ op: 'fade', to, seconds }); await sleep(seconds * 1000); },
     async card(title, sub = '', seconds = 2.5) { set.tell({ op: 'card', title, sub, seconds }); await sleep(seconds * 1000); },
     // 🟥🟩🟦 The rax mark, typed on as the game draws it (overlay.mjs paintMark), with a line under it.
-    async mark(sub = '', seconds = 3) { set.tell({ op: 'card', title: 'rax', mark: true, sub, seconds }); await sleep(seconds * 1000); },
+    async mark(sub = '', seconds = 3) { set.tell({ op: 'card', title: 'rax', mark: true, titleMark: film.titleMark, sub, seconds }); await sleep(seconds * 1000); },
     caption: (text, seconds = 0) => set.tell({ op: 'caption', text, seconds }),
     // 🗣️ An actor says one of the film's lines (voices.mjs made it before the shoot): the words go up as a
     // subtitle, their mouth moves with the voice, the voice plays from where they stand (sound.mjs), and
     // the director waits it out.
-    async line(actor, text) {
+    async line(actor, text, caption = text) {
       const colors = await inksOf(actor.handle);
       const clip = spoken(film, actor.handle, text);
       sound.cues.push({ t: since(), kind: 'line', who: actor.handle, text, key: clip.key, seconds: clip.seconds });
       // (💬 the stage puts the words where the voice is, under that face, in that handle's colours, each letter lighting as the mouth says it)
-      set.tell({ op: 'caption', text, seconds: clip.seconds + 0.25, who: actor.handle, colors, mouth: clip.mouth, words: clip.words });
+      if (caption) set.tell({ op: 'caption', text: caption, seconds: clip.seconds + 0.25, who: actor.handle, colors, mouth: clip.mouth, words: clip.words });
       set.tell({ op: 'speak', who: actor.handle, mouth: clip.mouth }); // 👄 (their jaw moves with it on the camera page)
       await sleep(clip.seconds * 1000);
     },
     // 💥 A sound the world makes, here and now, at an actor (sound.mjs knows 'splash', and 'scream': rax's
     // own fall scream from their mouth, held until their next splash). A scream opens their mouth wide.
+    wristRadio(actor, level) {
+      set.tell({ op: 'wrist', who: actor.handle, state: level == null ? null : { level } });
+      if (level != null) sound.cues.push({ t: since(), kind: 'radio-level', who: actor.handle, level });
+    },
     cue(kind, actor = null) {
       sound.cues.push({ t: since(), kind, who: actor?.handle ?? null });
       if (actor && (kind === 'scream' || kind === 'underwaterCry')) set.tell({ op: 'speak', who: actor.handle, mouth: '3444444344444443'.repeat(8) });

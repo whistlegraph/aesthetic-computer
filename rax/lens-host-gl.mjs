@@ -273,6 +273,7 @@ precision highp float;
 in vec2 at;
 uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan, filmGrain;
+uniform float water;
 uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per dioptre (lens-host.mjs filmBlur)
 uniform vec2 blur;
 uniform float qualityLevel;
@@ -500,6 +501,9 @@ void main() {
   vec2 straight = r > 0. ? q * (t / r) : q; // (the flat picture's place)
   // The texture's picture is the screen's flat one, at wide times the scale.
   vec2 ndc = straight * vec2(sx, sy) * wide;
+  if (water > 0.) {
+    ndc += water * vec2(.014 * sin(ndc.y * 13. + time * 2.1) + .005 * sin(ndc.x * 9. - time), .009 * cos(ndc.x * 11. + time * 1.9));
+  }
   vec2 farAt = clamp(vec2(ndc.x * .5 + .5, .5 - ndc.y * .5), vec2(0.), vec2(1.));
   vec4 far = textureLod(picture, turned(farAt), 0.);
   // 👁️ Near the middle the sharp texture has it (a texel in from its edge, so none of its border is read).
@@ -694,6 +698,10 @@ void main() {
       rgb=mix(rgb,ring.rgb,step(.5,neighbor)*ring.a);
     }
   }
+  if (water > 0.) {
+    float metres = 1. / max(.02, nearness(within ? sharpAt : farAt, within));
+    rgb = mix(rgb, vec3(.013, .081, .12), water * (1. - exp(-.13 * metres)));
+  }
   outColor=vec4(rgb,1.);
 }`;
 
@@ -750,7 +758,7 @@ export class LensScene3DGL {
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
-      'blur', 'focus', 'dof', 'bokeh', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
+      'blur', 'focus', 'dof', 'bokeh', 'water', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.buffer = gl.createBuffer();
@@ -1034,6 +1042,7 @@ export class LensScene3DGL {
     gl.uniform1f(u.pivot, l.pivot || 0); gl.uniform1f(u.reach, l.reach > 0 ? l.reach * this.canvas.width : 1e4); gl.uniform1f(u.unit, (l.unit || 1 / 320) * this.canvas.width);
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
+    gl.uniform1f(u.water, l.water || 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);

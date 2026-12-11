@@ -262,7 +262,9 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     for (let i = 0; i < radio.length; i++) radio[i] = Math.tanh(radio[i] * 1.8) / 1.8;
     const talk = talking(sheet.cues);
     if (slowed) radio = onClock(radio, offset, 0, n, clock); // (in slow motion the wrist plays slow too)
-    place(out, radio, slowed ? 0 : -offset, (t) => wrist(blocking.who(sheet.radio.who, t)), RADIO, camera, (t) => 1 - 0.5 * talk(t));
+    const levels = sheet.cues.filter(c => c.kind === 'radio-level' && c.who === sheet.radio.who);
+    const volume = t => levels.length ? (levels.findLast(c => c.t <= t)?.level || 0) : 1;
+    place(out, radio, slowed ? 0 : -offset, (t) => wrist(blocking.who(sheet.radio.who, t)), RADIO, camera, (t) => volume(t) * (1 - 0.5 * talk(t)));
     log(`radio: ${(radio.length / SR).toFixed(1)} s off the station, from @${sheet.radio.who}'s wrist (${offset.toFixed(2)} s in at the roll${offset < 0 ? ': it starts late' : ''})`);
   }
   // 😱 A scream: rax's own (scream.mp3), from the mouth, sliding down in pitch as the fall goes on
@@ -312,6 +314,20 @@ export async function mixTake(mp4, { log = console.log } = {}) {
           second[ch] += k * (first[ch] - second[ch]);
           out[ch][i] = dry * (1 - wet) + 0.7 * wet * second[ch];
         }
+      }
+    }
+  }
+  for (const cue of sheet.cues.filter(c => c.kind === 'rax-theme')) {
+    // A short D–A–C–D ident. Each mallet strike rings into the next letter.
+    for (const [beat, hz] of [[0, 293.665], [.32, 440], [.64, 523.251], [.98, 587.33]]) {
+      const start = Math.round((cue.t + beat) * SR);
+      for (let i = 0; i < 1.45 * SR && start + i < n; i++) {
+        const t = i / SR, phase = 2 * Math.PI * hz * t;
+        const note = .115 * (1 - Math.exp(-t * 175)) * Math.exp(-3.6 * t)
+          * (Math.sin(phase) + .28 * Math.sin(2 * phase) + .22 * Math.sin(phase / 2));
+        out[0][start + i] += note;
+        out[1][start + i] += note * .92;
+        if (start + i + 5100 < n) out[1][start + i + 5100] += note * .16;
       }
     }
   }

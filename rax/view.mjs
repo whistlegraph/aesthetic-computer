@@ -386,7 +386,7 @@ import { countdownPixels } from './shout.mjs';
 
 import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerLines } from './caller.mjs';
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
-import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
+import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiece as makeWristPiece, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
@@ -2337,7 +2337,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let gap = p.yaw - b.yaw; gap -= Math.round(gap / 360) * 360;
     if (Math.abs(gap) > 150) { b.yaw = p.yaw - Math.sign(gap) * 150; gap = Math.sign(gap) * 150; } // (never more than a head can follow)
     const slack = square ? 0 : 35, over = gap > slack ? gap - slack : gap < -slack ? gap + slack : 0, w = 2 * Math.PI * (square ? 5 : 1.6);
-    b.v += (w * w * over - 2 * w * b.v) * dt; b.yaw += b.v * dt;
+    const c = b.v - w * over, decay = Math.exp(-w * dt);
+    b.yaw += over + (c * dt - over) * decay;
+    b.v = (b.v - w * c * dt) * decay;
     return b.yaw;
   }
   const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
@@ -3450,7 +3452,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const skizzed = (pixels, cols, rows, now) => (skizz > 0 ? wristSkizz(pixels, cols, rows, skizz, now, !!reducedMotion?.matches) : pixels);
   const skizzSig = (now) => (skizz > 0 ? `:skizz${Math.floor(now / (reducedMotion?.matches ? 250 : 33))}` : '');
   let wristShown = null, wristMenuShown = null, wristMenuTab = null; // (🧩 wristMenuShown: the menu's piece, while this body's wrist is up: wrist.mjs wristPiece)
+  let filmRadioFace = null;
   function wristFace(mine, out, far, zoom, now, frame) {
+    if (frame?.filmRadio) {
+      const { level } = frame.filmRadio;
+      if (filmRadioFace?.level !== level) {
+        const rows = [
+          { id: 'station', label: 'KPBJ', x0: -.94, x1: -.05, selected: level > 0 },
+          { id: 'volume', label: 'vol +', x0: .02, x1: .94, selected: level > .2 },
+        ].map(button => ({ ...button, y0: -.70, y1: -.06 }));
+        const radio = makeWristPiece().set({ tab: 'radio', radioStatus: level ? 'KPBJ ' + Math.round(level * 100) + '%' : 'radio off', rows });
+        const { cols, rows: height, pixels } = wristPiecePixels(radio, WRIST_MENU_COLS);
+        filmRadioFace = { level, model: gridModel(pixels, cols, height, WRIST.w, WRIST.h, -WRIST.h / 2, null) };
+      }
+      return filmRadioFace.model;
+    }
     if (frame) { const shared=remoteWrist(frame,far,zoom); if (shared) return shared; }
     const blink = Math.floor(now / 500) % 2 === 0, tape = mine && wristShown?.kind === 'tape' ? wristShown : null;
     const own = mine ? wristFaces.get('me') : null, detail = mine && wristMenuShown
@@ -4918,7 +4934,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const submerged = immersion(waterLevel, eye.y);
-    if (submerged) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
+    if (lensNow) lensNow.water = submerged;
+    if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
     grade = grade.trim();
     if (canvas.style.filter !== grade) canvas.style.filter = grade;
     section(0);
@@ -6517,7 +6534,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // ⌚ The left arm comes up to be read (2026-11-29): with its deck out (the room says whose: `decks`; this body's own as soon as it is asked for, and for as long as the eye is in at it) the forearm is brought across in front of the chest, the elbow out and low, the screen on it turned up to the wearer's own eye. It comes up and goes down over a fifth of a second or so.
           let up = 0;
           if (side === -1 && !flail) {
-            const mine = !far && i === seat, out = !far && (decks.includes(i) || (mine && deckIn && !replaying));
+            const mine = !far && i === seat, out = !far && (p.filmWrist || decks.includes(i) || (mine && deckIn && !replaying));
             rig.raise = (rig.raise || 0) + ((out ? 1 : 0) - (rig.raise || 0)) * Math.min(1, (rig.dt || 0.016) * 9);
             up = Math.max(rig.raise, mine && !replaying ? wristIn : 0); up = up * up * (3 - 2 * up);
             const { to: read, pole: low } = readingArm({ x: p.x, z: p.z, base, eyeHeight: CFG.eyeHeight, ahead, right });
@@ -6589,9 +6606,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (kept) { kept[0] = rise; kept[1] = fwd; }
           }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
-          const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
+          const lockK = filmEye ? up : side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
           const fw = projector.forward;
-          const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor, wristFrame) : null;
+          const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor,
+            filmEye ? { x: -.03, y: -.15, w: 1.55, h: 1.3 } : wristFrame) : null;
           if (raised) {
             // Roll the forearm through the turn, settling square to the eye.
             const twist = 0.48 * Math.sin(Math.PI * lockK);
@@ -6662,7 +6680,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               glassAlone = false;
-            } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, !mine && !far && !replaying && wristFrames?.get(i));
+            } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, p.filmWrist ? { filmRadio: p.filmWrist, tab: 'radio' } : !mine && !far && !replaying && wristFrames?.get(i));
             glassHold = held;
             if (seen?.out > DEVICE.bare) {
               const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f), deviceOver({ x: eyeAt[0], y: eyeAt[1], z: eyeAt[2] }, [direction(p.yaw).x, direction(p.yaw).z]));

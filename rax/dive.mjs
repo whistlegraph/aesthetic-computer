@@ -33,7 +33,7 @@ export const CLIFF = Object.freeze({
   far: 24, // the basin's north wall (z): past the room's block, so a forty-metre fall with a run at it lands in water and not on a wall (below y 0 the basin's walls are the only ones)
   top: 0.4, // the ledge's walkable top is this thick: under it the face is a wall
   // (Way down, @jeffrey 2026-12-08: "can the cliff / water be wayyyyy higher": forty metres, a dam's height.)
-  water: Object.freeze({ water: true, level: -40, bottom: -47 }),
+  water: Object.freeze({ water: true, level: -40, bottom: -96 }),
   steps: Object.freeze({ wide: 1.3, rise: 0.3, run: 0.24, rail: 0.9 }),
 });
 export const DIVE_WATER = CLIFF.water;
