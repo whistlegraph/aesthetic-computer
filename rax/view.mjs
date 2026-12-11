@@ -87,7 +87,7 @@ import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs'
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
 import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { emoteArm, emoteWeight } from './emotes.mjs';
-import { breathe as spineBreathe, bend as spineBend, newSpine } from './spine.mjs';
+import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -2307,6 +2307,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // with your turning. Squint when just hurt, shut on a blink.
   // 🙇 A head nods with where its body looks (2026-12-10, @jeffrey: "their heads would look via their cursor looking down"): the neck takes six tenths of the aim's pitch, down to
   // about 49° and up to 26°, the eyes the rest (eyeFor), and looking far down rounds the upper back too (fleshBreathe's `look`).
+  const wrapRad = (a) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
+  const attachedGrip = (grip) => !!(grip?.socket && grip.reach === 1);
+  // (Each body's drawn yaw, in degrees, chasing its aim: still within 35° of it, then round on a critically damped spring; at once when `square`.)
+  const bodyYaws = new Map();
+  function bodyYawOf(key, p, now, square) {
+    let b = bodyYaws.get(key);
+    if (!b || now - b.at > 500) { b = { yaw: p.yaw, v: 0, at: now }; bodyYaws.set(key, b); if (bodyYaws.size > 96) bodyYaws.delete(bodyYaws.keys().next().value); }
+    const dt = Math.min(0.05, Math.max(0, (now - b.at) / 1000)); b.at = now;
+    let gap = p.yaw - b.yaw; gap -= Math.round(gap / 360) * 360;
+    if (Math.abs(gap) > 150) { b.yaw = p.yaw - Math.sign(gap) * 150; gap = Math.sign(gap) * 150; } // (never more than a head can follow)
+    const slack = square ? 0 : 35, over = gap > slack ? gap - slack : gap < -slack ? gap + slack : 0, w = 2 * Math.PI * (square ? 5 : 1.6);
+    b.v += (w * w * over - 2 * w * b.v) * dt; b.yaw += b.v * dt;
+    return b.yaw;
+  }
   const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
   function eyeFor(p, i, now, faceState) {
     const dy = Math.max(-1, Math.min(1, ((p.pitch || 0) + headNod(p) * 180 / Math.PI) / 60)) * 0.045;
@@ -6275,6 +6289,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         p = {...p, yaw:boardShoulderYaw(p)};
         base += boardDeckHeight(p.monowheel) - boardCrouch(p); // (🧎 B held on a skateboard: the trunk sinks, the legs fold to the deck)
       }
+      // 👀 A head turns before its body (2026-12-10, @jeffrey: "heads don't really turn left or right"): where a body looks, its head looks at once, and the body comes round
+      // after it only once the head has turned past 35° on it, on a spring, as people turn eyes, then head, then trunk. Facing where it goes when it moves, or where its gun
+      // points when it holds one; not through its own eye, nor on a bike, a board, a wall, a balloon or mid-trick. (Its look stays the aim's: `lookYaw`.)
+      const aimYaw = p.yaw;
+      if (!p.bike && !p.monowheel && !p.balloon && !Number.isFinite(p.climbYaw) && (far || i !== seat || third)) {
+        const held = !far && (gripOf.get(i) || items?.some(it => it.holder === i && it.kind === 'shoot'));
+        const turned = bodyYawOf(far ? `far:${far.name || i}` : i, p, now, !!held || !!p.footTrick || Math.hypot(p.vx || 0, p.vz || 0) > 0.8);
+        if (turned !== p.yaw) p = { ...p, yaw: turned, lookYaw: p.lookYaw ?? aimYaw };
+      }
+      const gaze = Math.max(-1.3, Math.min(1.3, wrapRad((aimYaw - p.yaw) * Math.PI / 180)));
       const yaw = p.yaw * Math.PI / 180;
       // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
       { const hop = !far && p.bike && !p.monowheel ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
@@ -6349,7 +6373,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         // Hips stay across the deck. Look over the leading shoulder into the landing.
-        const headYaw = skating ? deckYaw + headLead * Math.PI / 180 : trunkYaw;
+        const headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
         // 🦒 The head turns about the top of the neck, not about the feet (gait.mjs headOnNeck): leaned less than the trunk, it stays on it.
         const [nx, nb, nz] = headOnNeck(p.x, base, p.z, { yaw: trunkYaw, lean: rig.lean, tilt: rig.tilt }, { yaw: headYaw, lean: headLean, tilt: headTilt });
         const hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
@@ -6526,6 +6550,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (grip) {
             const grasp = grip.wrist || [grip.x, grip.y - 0.05, grip.z];
             for (let k = 0; k < 3; k++) to[k] += (grasp[k] - to[k]) * grip.reach;
+          }
+          // 🦴 The shoulder rides its collarbone (spine.mjs girdle): up as the arm goes up, forward as the hand goes ahead; the top of the trunk over it goes too.
+          if (!attachedGrip(grip)) {
+            const [rise, fwd] = girdle(to[0] - S[0], to[1] - S[1], to[2] - S[2], ahead.x, ahead.z, flesh.rc || 0);
+            S[0] += ahead.x * fwd; S[1] += rise; S[2] += ahead.z * fwd;
+            const kept = flesh[side === 1 ? 'girdleR' : 'girdleL'];
+            if (kept) { kept[0] = rise; kept[1] = fwd; }
           }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
           const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;

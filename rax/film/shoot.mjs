@@ -25,7 +25,7 @@ import { mixTake, stationURL } from './sound.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PAGE_MODULES = ['stage.mjs', 'camera.mjs', 'overlay.mjs'];
+const PAGE_MODULES = ['stage.mjs', 'camera.mjs', 'overlay.mjs', 'tape.mjs'];
 
 // A film's own rax, with the routes the camera page needs.
 export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}) {
@@ -96,6 +96,7 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
           else if (drewAt) stalled = Math.max(stalled, now - drewAt);
           state = d;
         }
+        if (d.op === 'note') console.log(`stage: ${d.text}`);
         for (const l of [...listeners]) if (l.test(d)) { listeners.delete(l); l.resolve(d); }
       });
       ws.on('close', () => { if (page === ws) page = null; });
@@ -230,7 +231,7 @@ export function director(film, set) {
     counter: (from, to, { seconds = 1.6, label = '', hold = 1.5 } = {}) => set.tell({ op: 'counter', from, to, seconds, label, hold }),
     async roll() {
       const rolling = set.heard((d) => d.op === 'rolling', 5000, 'roll');
-      set.tell({ op: 'roll', size: film.size || [1280, 720], fps: film.fps || 60, bitrate: film.bitrate, take: set.take });
+      set.tell({ op: 'roll', size: film.size || [1280, 720], fps: film.fps || 60, bitrate: film.bitrate, take: set.take, look: film.look });
       await rolling;
       sound.rolledAt = Date.now();
     },
@@ -327,10 +328,11 @@ async function cameraPage(url, { size = [1280, 720], cache = null, record = null
   return browser;
 }
 
-export async function shoot(name, { open = false, chrome = false, cache = null, record = false, capture = null, size = null, port = 8798, log = console.log } = {}) {
+export async function shoot(name, { open = false, chrome = false, cache = null, record = false, capture = null, size = null, look = undefined, port = 8798, log = console.log } = {}) {
   const film = { ...(await import(`./films/${name}.mjs`)).default };
   // (`size`: shoot the film at another frame than its own, e.g. 1080x1920 for a vertical Short; the take is named for it.)
   if (size) { film.size = size; film.name = `${film.name}-${size.join('x')}`; }
+  if (look !== undefined) film.look = look === 'none' ? null : look; // (--look tape, or --look none for a clean take of a film that has one)
   const set = await studio(film, { port });
   set.take = `${film.name}-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`;
   const d = director(film, set);
@@ -391,12 +393,13 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [name, ...flags] = process.argv.slice(2);
-  if (!name) { console.error('usage: shoot.mjs <film> [--open | --chrome [--cache dir] [--record [--capture 480x270]]] [--size 1080x1920] [--port n]'); process.exit(2); }
+  if (!name) { console.error('usage: shoot.mjs <film> [--open | --chrome [--cache dir] [--record [--capture 480x270]]] [--size 1080x1920] [--look tape|none] [--port n]'); process.exit(2); }
   const capture = flags.includes('--capture') ? flags[flags.indexOf('--capture') + 1].split('x').map(Number) : null;
   const size = flags.includes('--size') ? flags[flags.indexOf('--size') + 1].split('x').map(Number) : null;
   const port = flags.includes('--port') ? Number(flags[flags.indexOf('--port') + 1]) : 8798;
   const cache = flags.includes('--cache') ? resolve(flags[flags.indexOf('--cache') + 1]) : null;
-  shoot(name, { open: flags.includes('--open'), chrome: flags.includes('--chrome'), record: flags.includes('--record'), capture, size, cache, port }).then(() => process.exit(0), (error) => {
+  const look = flags.includes('--look') ? flags[flags.indexOf('--look') + 1] : undefined;
+  shoot(name, { open: flags.includes('--open'), chrome: flags.includes('--chrome'), record: flags.includes('--record'), capture, size, look, cache, port }).then(() => process.exit(0), (error) => {
     console.error(`cut: ${error.message}`);
     process.exit(1);
   });

@@ -77,3 +77,21 @@ test('breathe follows the rig: lean rounds the spine, a run deepens the breath, 
   for (let i = 40; i < 160; i++) breathe(t, rig, -1.35, i * 1000 / 60);
   assert.ok(Math.abs(t.gut) < 0.0005, `still ${t.gut}`); // (and it settles)
 });
+
+test('a shoulder rides its collarbone: still with the arm down, up with it overhead, forward with a reach, and the trunk over it follows', async () => {
+  const { girdle, CLAVICLE } = await import('../spine.mjs');
+  const [hangUp, hangOn] = girdle(0, -1, 0, 1, 0);
+  assert.ok(near(hangUp, 0) && near(hangOn, 0));
+  const [overUp] = girdle(0, 1, 0, 1, 0);
+  assert.ok(overUp > 0.04 && overUp < CLAVICLE * Math.sin(0.5), `overhead ${overUp}`); // (about 20° of collarbone, never more than ~29°)
+  const [, reachOn] = girdle(1, 0, 0, 1, 0);
+  assert.ok(reachOn > 0.03 && reachOn < 0.06, `reach ${reachOn}`);
+  const [, backOn] = girdle(-0.3, -0.95, 0, 1, 0);
+  assert.ok(backOn < 0, 'a hand swung back takes the shoulder back');
+  const s = { ...newSpine(), breathing: true };
+  s.girdleR[0] = 0.05; s.girdleR[1] = 0.02;
+  const right = at(s, 0.17, 1.22, 0, 1, 0, 0), left = at(s, -0.17, 1.22, 0, -1, 0, 0), belly = at(s, 0.17, 0.9, 0.1);
+  assert.ok(right[1] > 1.22 + 0.03 && right[2] > 0.01, `right shoulder ${right}`);
+  assert.ok(near(left[1], 1.22) && near(left[2], 0), 'the other shoulder stays');
+  assert.ok(near(belly[1], 0.9) && near(belly[2], 0.1), 'and the belly');
+});

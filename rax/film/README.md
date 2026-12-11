@@ -13,8 +13,10 @@ production data), prints a camera-page URL, and waits for that page. Open it
 in a Chrome window that stays visible and in front: a browser stops drawing a
 tab it thinks nobody can see, and `shoot` fails any take with a stall in it.
 The take lands in `rax/film/out/<film>-<time>.mp4` (1280 × 720, 60 fps;
-`--size 1080x1920` shoots a vertical one for Shorts). A film with lines or a
-radio comes out with sound (see Sound, below); any other film is picture only.
+`--size 1080x1920` shoots a vertical one for Shorts; `--look tape` records
+it through the tape, below, and `--look none` without it). A film with lines
+or a radio comes out with sound (see Sound, below); any other film is picture
+only.
 
 `--chrome` drives a camera page of its own (Playwright), so no hand is
 needed; on Linux run it under `xvfb-run` (a headless Linux Chrome has no GPU).
@@ -79,6 +81,13 @@ lens (`films/dive.mjs` uses all of it):
   all through (a shot's own `shake` or `float` wins).
 - `tagScale`: names over heads that many HUD pixels to each of theirs, from
   the first frame (3 reads on a phone at 1080x1920).
+- `look: 'tape'`: every frame, words and all, is recorded through
+  `tape.mjs`, one WebGL2 fragment shader: a camcorder tape on a tube. Rows
+  jostled by tracking, colour smeared wide and late (YIQ, as NTSC carries it),
+  ringing sharpened edges, the head-switching tear along the bottom, then the
+  tube's persistence, bloom, shadow mask, curve and corners, with the prompt
+  glaze's scanline crawl and rolling bar. Without WebGL2 the stage says so and
+  the take is clean.
 - `radio: { who, station }`: that actor's wrist plays a station (`rax-radio`,
   the default, `kpbj` or `r8dio`, or any stream's address). `shoot` records the
   station live from before the roll to the wrap, and keeps what was on air

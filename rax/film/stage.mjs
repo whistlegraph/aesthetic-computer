@@ -5,6 +5,7 @@
 import { pose } from './camera.mjs';
 import { glyphRows } from '../handle-font.mjs';
 import { paintOverlay } from './overlay.mjs';
+import { createTape } from './tape.mjs';
 
 // AC's font_1 on a 2D canvas: 6 columns, 10 rows, one square per pixel.
 function write(ctx, string, cx, top, unit, color) {
@@ -31,7 +32,7 @@ export function stage({ canvas, world, travel, weather }) {
   let shot = null, shotAt = 0, last = null, lastFrame = performance.now();
   let fade = { from: 0, to: 0, at: 0, seconds: 0 }; // black over the picture, 0 … 1
   let card = null, caption = null, counter = null, cross = false, flash = null; // (cross, flash: the fall screen's crosshair and white hit)
-  let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0;
+  let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0, tape = null;
   let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
   const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
   const unseen = new Set(), hidden = new Map(); // 👁️ handles the camera is looking out of (not drawn), and their bodies this frame (for the blocking)
@@ -78,8 +79,11 @@ export function stage({ canvas, world, travel, weather }) {
       [out.width, out.height] = d.size;
       ctx = out.getContext('2d');
       ctx.imageSmoothingEnabled = false;
+      // 📼 A film with `look: 'tape'` is recorded through tape.mjs: each composed frame goes through it, and the recorder records what comes out.
+      tape = null;
+      if (d.look === 'tape') try { tape = createTape(...d.size); } catch (error) { tell({ op: 'note', text: `no tape: ${error.message}` }); }
       const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
-      recorder = new MediaRecorder(out.captureStream(d.fps || 60), { mimeType: type, videoBitsPerSecond: d.bitrate || 16e6 });
+      recorder = new MediaRecorder((tape?.canvas || out).captureStream(d.fps || 60), { mimeType: type, videoBitsPerSecond: d.bitrate || 16e6 });
       chunks = [];
       take = d.take;
       recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
@@ -173,6 +177,7 @@ export function stage({ canvas, world, travel, weather }) {
         if (counter.label) shadowed(ctx, run < 1 ? (counter.to > counter.from ? 'going up' : 'going down') : counter.label, W / 2, 80 * u, u * 2, '#c9cedb');
         if (t > counter.seconds + (counter.hold ?? 1.5)) counter = null;
       }
+      tape?.draw(out, (now - rolledAt) / 1000);
     },
   };
 }

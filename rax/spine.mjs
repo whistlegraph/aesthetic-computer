@@ -19,7 +19,7 @@ export const tidalAt = (perMinute) => { if (perMinute <= TIDAL[0][0]) return TID
 // A second-order spring, x chasing `target` at `hz` with `damping` (1 critical) under a `force`, stepped at 240 Hz.
 export const spring2 = (x, v, target, hz, damping, force, dt) => { const w = 2 * Math.PI * hz; for (let left = dt; left > 1e-6; left -= 1 / 240) { const h = Math.min(left, 1 / 240); v += (w * w * (target - x) - 2 * damping * w * v + force) * h; x += v * h; } return [x, v]; };
 // A body's spine and breath, still: what breathe moves and bend reads.
-export const newSpine = () => ({ breathing: false, ab: 0, rc: 0, flex: 0, flexV: 0, side: 0, sideV: 0, twist: 0, gut: 0, gutV: 0, lastBase: 0, lastVy: 0, t: NaN });
+export const newSpine = () => ({ breathing: false, ab: 0, rc: 0, flex: 0, flexV: 0, side: 0, sideV: 0, twist: 0, gut: 0, gutV: 0, lastBase: 0, lastVy: 0, t: NaN, girdleR: [0, 0], girdleL: [0, 0] });
 
 // This frame's breath and bend for a body (`s`, newSpine), from its gait rig (lean, tilt, phase, amp, bpm, breathPhase: gait.mjs), where it stands (`base`), the time (ms) and how far down it looks (radians).
 export function breathe(fl, rig, base, now, look = 0) {
@@ -39,12 +39,14 @@ export function breathe(fl, rig, base, now, look = 0) {
   }
   fl.lastBase = base;
   fl.breathing = true;
+  if (fl.girdleR) fl.girdleR[0] = fl.girdleR[1] = fl.girdleL[0] = fl.girdleL[1] = 0; // (each arm, as it is posed this frame, says where its shoulder went: girdle below)
 }
 // A point of the trunk, and the way it faces, from where it rests to where the breath and the spine put it, in the trunk's own frame (y up from the feet, z ahead): into out[at…] and faces[fat…].
 export const bend = (fl, x, y, z, nx, ny, nz, out, at, faces, fat) => {
   if (!fl.breathing) { out[at] = x; out[at + 1] = y; out[at + 2] = z; if (faces) { faces[fat] = nx; faces[fat + 1] = ny; faces[fat + 2] = nz; } return; }
   const wa = Math.exp(-(((y - 0.9) / 0.075) ** 2)), wr = Math.exp(-(((y - 1.1) / 0.1) ** 2)), g = Math.max(0, Math.min(1, (y - 1.14) / 0.14)), wg = g * g * (3 - 2 * g);
-  const front = Math.max(0, nz), belly = fl.ab * wa, ribs = fl.rc * wr;
+  const front = Math.max(0, nz), belly = fl.ab * wa, ribs = fl.rc * wr, shoulder = x > 0 ? fl.girdleR : fl.girdleL;
+  if (shoulder && (shoulder[0] || shoulder[1])) { const ws = smoothstep((Math.abs(x) - 0.04) / 0.13) * smoothstep((y - 1.06) / 0.16); y += shoulder[0] * ws; z += shoulder[1] * ws; } // (the top of the trunk over a shoulder goes with it)
   x += nx * (0.004 * belly + 0.005 * ribs);
   z += front * (0.008 * belly + 0.007 * ribs + fl.gut * wa);
   y += 0.004 * ribs * front + 0.006 * fl.rc * wg;
@@ -59,3 +61,16 @@ export const bend = (fl, x, y, z, nx, ny, nz, out, at, faces, fat) => {
     faces[fat] = bx; faces[fat + 1] = by * cth - az * sth; faces[fat + 2] = by * sth + az * cth;
   }
 };
+
+const smoothstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+// 🦴 The shoulder girdle (2026-12-10, @jeffrey: "shoulders don't move much"): a shoulder rides on its collarbone, a rod about 0.15 m from the breastbone, so it moves
+// with its arm. Lifted past about 20° the arm takes the collarbone up with it, a seventh as far again (the shoulder blade turning up under it: the scapulohumeral
+// rhythm, Inman et al. 1944; about 20° of collarbone at the arm straight up, Ludewig et al. 2009), and a hand out ahead (or swung ahead in a stride) takes it forward.
+// `dx, dy, dz` is from the shoulder to where its hand is going, `ax, az` the way the body faces; gives [up, ahead] in metres for the shoulder, and a breath lifts it too.
+export const CLAVICLE = 0.15;
+export function girdle(dx, dy, dz, ax, az, breath = 0) {
+  const length = Math.hypot(dx, dy, dz) || 1, elevation = Math.acos(Math.max(-1, Math.min(1, -dy / length))), forward = (dx * ax + dz * az) / length;
+  const lift = 0.14 * Math.max(0, elevation - 0.35), reach = 0.3 * forward;
+  return [CLAVICLE * Math.sin(lift) + 0.006 * breath, CLAVICLE * Math.sin(reach)];
+}
