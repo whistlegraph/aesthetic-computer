@@ -66,6 +66,14 @@ A handle's home becomes a cube it holds, as a floor number is held today.
 - **In words.** `rax.state()` gives the same four numbers, and `rax.walkTo`
   takes a face (`east`, `up`, `north` and their opposites).
 
+## Visibility
+
+Origin and registered partitions share live player positions, spectator drones and
+bullets in flight at 15 Hz when their centres are within the 240 m horizon. A
+new partition gets its position from its cube. The same offset places its
+landmarks and its moving bodies in the observer’s view, including across a
+linked satellite. Each room still resolves its own collisions.
+
 ## Moving
 
 - **Across a face.** Walking off an edge enters the next cube, as crossing a

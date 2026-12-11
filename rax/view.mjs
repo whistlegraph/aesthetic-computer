@@ -392,8 +392,7 @@ import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's to
 import { DIVE_ROOM, paintDive } from './dive.mjs'; // 🤿 the cliff over deep water
 import { MIRRORS_ROOM, HALL, inHall, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
 import { ballOf } from './planet.mjs';
-import { PARTITIONS, partition } from './partitions.mjs';
-import { middle as cubeMiddle } from './lattice.mjs';
+import { PARTITIONS, latticeCentre, sightOffset } from './partitions.mjs';
 import { Gore } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
@@ -515,7 +514,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HORIZON, HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 const identitySprite = name => {
@@ -5127,18 +5126,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (glassDrawing) projector.draw(g.live, GLASS.x, 0, GLASS.z);
       }
       if (roomKey === LAKLOK) draw(laklokBelfry ||= model(paintLaklok)); // 🔔 (laklok.mjs: the belfry on the roof, one still model)
-      // 🧭 What stands in the lattice beside this room (partitions.mjs): from home, each partition's tower where its cube is; from a partition, home's roof and tower where the origin is. Still things, to fly to.
+      // Landmarks use the same offsets as bodies seen from the other partitions.
       if (!scheme && !(orbit > 0.02)) {
-        const far = (W, bowl, part) => { const k = `${W}:${bowl ? 'bowl' : 'open'}:tower`; if (!arenas.has(k)) arenas.set(k, buildArena(PALETTES[paletteName], W, false, true, bowl)); if (bowl && BARE_STAGE) return [arenas.get(k)]; /* (🪨 the bare roof is a disc in the clouds: no tower under it) */ const c = `${W}:${paletteName}:shaftFar`; if (!arenas.has(c)) arenas.set(c, buildCity(PALETTES[paletteName], W, 'shaftFar')); return [arenas.get(k), arenas.get(c)]; };
-        if (roomKey === STAGE) for (const part of PARTITIONS) {
-          const m = cubeMiddle(part.cube);
+        const far = (W, bowl) => { const k = `${W}:${bowl ? 'bowl' : 'open'}:tower`; if (!arenas.has(k)) arenas.set(k, buildArena(PALETTES[paletteName], W, false, true, bowl)); if (bowl && BARE_STAGE) return [arenas.get(k)]; /* (🪨 the bare roof is a disc in the clouds: no tower under it) */ const c = `${W}:${paletteName}:shaftFar`; if (!arenas.has(c)) arenas.set(c, buildCity(PALETTES[paletteName], W, 'shaftFar')); return [arenas.get(k), arenas.get(c)]; };
+        const here = latticeCentre(roomKey, STAGE);
+        if (here) for (const part of PARTITIONS) {
+          if (part.key === roomKey) continue;
+          const m = sightOffset(here, latticeCentre(part.key, STAGE), HORIZON);
+          if (!m) continue;
           if (part.key === DIVE_ROOM) { draw(diveCliff ||= model(paintDive), m.x, m.y, m.z); continue; }
           if (part.key === MIRRORS_ROOM) { draw(hallOutside ||= model((b) => paintHallOutside(b)), m.x, m.y, m.z); continue; } // 🪞
           for (const made of far(WORLD, false)) draw(made, m.x, m.y, m.z);
           if (part.key === LAKLOK) draw(laklokBelfry ||= model(paintLaklok), m.x, m.y, m.z);
-        } else if (partition(roomKey)) {
-          const m = cubeMiddle(partition(roomKey).cube);
-          for (const made of far(STAGE_HALF, PLAIN_ROOF)) draw(made, -m.x, -m.y, -m.z);
+        }
+        const home = roomKey !== STAGE && sightOffset(here, latticeCentre(STAGE, STAGE), HORIZON);
+        if (home) {
+          for (const made of far(STAGE_HALF, PLAIN_ROOF)) draw(made, home.x, home.y, home.z);
         }
       }
       // 🏙️ Round a roof, when the room is not the small thing behind the prompt: the city, a shape at a time. The shaft under the roof is not drawn at all while the eye is over the roof (it cannot be seen from there: only from the fire escape, in the air beside it, or from the street).

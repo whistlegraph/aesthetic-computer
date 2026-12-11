@@ -30,6 +30,15 @@ export const PARTITIONS = Object.freeze([
 // The partition a room's key or one of its words names, or null.
 export const partition = (room) => PARTITIONS.find((p) => p.key === room || p.words.includes(room)) || null;
 export const partitionKey = (room) => partition(room)?.key || null;
+// Render landmarks and live activity in the same frame, wherever the observer stands.
+const centres = new Map(PARTITIONS.map(part => [part.key, middle(part.cube)]));
+const originCentre = middle(ORIGIN);
+export const latticeCentre = (room, home) => room === home ? originCentre : centres.get(room);
+export function sightOffset(here, there, horizon) {
+  if (!here || !there) return null;
+  const x = there.x - here.x, y = there.y - here.y, z = there.z - here.z;
+  return x*x + y*y + z*z <= horizon*horizon ? { x, y, z } : null;
+}
 // Whether a cube may hold a partition: not one of the origin's neighbourhood.
 export const clearOfOrigin = (c) => !same(outside(c), outside(ORIGIN));
 

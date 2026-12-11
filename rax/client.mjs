@@ -2660,6 +2660,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   }
   passage = receipt;
   beyond = new Map(); // (the next room tells them in its own metres)
+  farShots = [];
   drones = new Map();
   crashed = null; warp = null;
   park = null;
@@ -8080,7 +8081,7 @@ function step(now, xr) {
     nadeEffects: (then || snapshot)?.nadeEffects,
     // 🎞️ (In the replay the rounds are the ones that flew then, each where it was at that moment: a round is told with its speed, so between two tellings it is carried along it.)
     bullets: then ? (then.bullets || []).map((b) => { const t = ((archived ? episodePicture.tick : shown) - then.tick) / HZ; return { id: `then-${b.id}`, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; }) : [...rounds.step(simNow, solids(), (snapshot?.tick || 0) / HZ, half(), openEdges(), platformSlab()),
-      ...farShots.map((b) => { const t = Math.min(0.12, (simNow - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],
+      ...farShots.filter(b => simNow - b.at < 1500).map((b) => { const t = Math.min(0.12, (simNow - b.at) / 1000); return { id: b.id, x: b.x + b.vx * t, y: b.y + b.vy * t, z: b.z + b.vz * t, vx: b.vx, vy: b.vy, vz: b.vz, flown: true }; })],
     since: (now - latestAt) * simulationRate / 1000,
     holding: seat >= 0 ? objects.find((o) => snapshot?.items?.some((it) => it.id === o.id && it.holder === seat)) || null : null,
     status: sheetOpen ? status : '',

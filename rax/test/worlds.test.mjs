@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
-import { PROTOCOL } from '../world.mjs';
+import { PROTOCOL, HOME_ROOM } from '../world.mjs';
+import { partitionKey } from '../partitions.mjs';
 import { connectBuilder } from '../aesel.mjs';
 
 const wait = async (f, what = 'it', ms = 4000) => {
@@ -18,7 +19,7 @@ const wait = async (f, what = 'it', ms = 4000) => {
   assert.fail(`waited too long for ${what}`);
 };
 
-async function twoHosts(t, { builderToken, deaths } = {}) {
+async function twoHosts(t, { builderToken, deaths, satelliteRoom = 'e1n0' } = {}) {
   const ports = {};
   const fetchPassage = async (host, receipt) => {
     const r = await fetch(`http://127.0.0.1:${ports[host]}/passage?receipt=${encodeURIComponent(receipt)}`);
@@ -27,12 +28,12 @@ async function twoHosts(t, { builderToken, deaths } = {}) {
   const accounts = { 'walker-token': { handle: 'walker', sub: 'acct-walker' }, 'other-token': { handle: 'other', sub: 'acct-other' } };
   const common = { listHandles: async () => ['walker', 'other'], verifyIdentity: async (token) => { if (accounts[token]) return accounts[token]; throw Error('no'); }, fetchPassage };
   const dirs = [await mkdtemp(join(tmpdir(), 'rax-home-')), await mkdtemp(join(tmpdir(), 'rax-sat-'))];
-  const sat = createRaxServer({ ...common, stateDir: dirs[1], onlyRooms: ['e1n0'], selfHost: 'sat.test', homeHost: 'home.test', linkFrom: ['127.0.0.1'] });
+  const sat = createRaxServer({ ...common, stateDir: dirs[1], onlyRooms: [satelliteRoom], selfHost: 'sat.test', homeHost: 'home.test', linkFrom: ['127.0.0.1'] });
   await sat.ready;
   sat.server.listen(0, '127.0.0.1');
   await once(sat.server, 'listening');
   ports['sat.test'] = sat.server.address().port;
-  const home = createRaxServer({ ...common, stateDir: dirs[0], roomHosts: { e1n0: 'sat.test' }, selfHost: 'home.test', homeHost: 'home.test', builderToken, deaths,
+  const home = createRaxServer({ ...common, stateDir: dirs[0], roomHosts: { [satelliteRoom]: 'sat.test' }, selfHost: 'home.test', homeHost: 'home.test', builderToken, deaths,
     linkURL: (host) => `ws://127.0.0.1:${ports[host]}/link` });
   await home.ready;
   home.server.listen(0, '127.0.0.1');
@@ -124,6 +125,30 @@ test('someone in the plaza sees someone in the block kept on the other host, acr
   const there = seen(a.messages, '@other'), here = seen(b.messages, '@walker');
   assert.ok(Math.abs(there[3] - 10) < 0.3, `from the plaza the other is 16 m east of where they stand there (x ${there[3]})`);
   assert.ok(Math.abs(here[3] + 10) < 0.3, `and the reverse (x ${here[3]})`);
+});
+
+test('placed rooms share moving bodies and rounds in world coordinates across hosts', async (t) => {
+  const tower = partitionKey('laklok'), cliff = partitionKey('dive');
+  const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: tower });
+  const origin = await connect('home.test', HOME_ROOM, 'walker-token');
+  const remote = await connect('sat.test', tower, 'other-token');
+  const west = await connect('home.test', cliff, '', { watch: '1' });
+  const arena = await connect('home.test', 'unplaced-test', '', { watch: '1' });
+  await wait(() => bodyOf(home, HOME_ROOM, 'walker') && bodyOf(sat, tower, 'other'), 'both players seated');
+  function latest(client) { return client.messages.findLast(m => m.type === 'beyond'); }
+  function seen(client, handle) { return latest(client)?.people.find(p => p[1] === handle); }
+  const actor = bodyOf(sat, tower, 'other');
+  Object.assign(actor, { x: -2, z: 1, vx: 0, vz: 0 });
+  await wait(() => seen(origin, '@other')?.[3] === 62 && seen(west, '@other')?.[3] === 126, 'tower seen from both rooms');
+  bodyOf(sat, tower, 'other').x = 2;
+  await wait(() => seen(origin, '@other')?.[3] === 66 && seen(west, '@other')?.[3] === 130, 'updated position');
+  await wait(() => seen(remote, '@walker'), 'visibility in reverse');
+  const match = sat.rooms.get(tower).match;
+  match.takeRound({ x: 0, y: 8, z: 0, vx: 2, vy: 0, vz: 0 });
+  await wait(() => latest(origin)?.shots?.some(row => row[1] >= 64 && row[1] <= 66 && row[4] === 2), 'round visible from Origin');
+  assert.ok(!seen(arena, '@other') && !seen(arena, '@walker'));
+  remote.ws.close();
+  await wait(() => !seen(origin, '@other') && !seen(west, '@other'), 'departed player cleared');
 });
 
 test('a link is answered only from the addresses it is told', async (t) => {
