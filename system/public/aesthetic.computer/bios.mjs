@@ -2219,11 +2219,17 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // can advertise a Macintosh user agent and keep the handheld density.
   const ipadAsMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
   const defaultDensity = window.acElectron || (Platform.Desktop && !ipadAsMac) ? 1 : 2;
-  let density = resolution.density !== undefined
-    ? resolution.density
-    : (window.acPACK_DENSITY !== undefined
-        ? window.acPACK_DENSITY
-        : defaultDensity);
+  const wholePixelDensity = /AestheticMac/.test(navigator.userAgent);
+  const DENSITY_MAX = 32;
+
+  function normalizeDensity(value) {
+    if (!wholePixelDensity) return value;
+    return Number.isFinite(value)
+      ? Math.max(1, Math.min(DENSITY_MAX, Math.round(value)))
+      : defaultDensity;
+  }
+
+  let density = normalizeDensity(resolution.density ?? window.acPACK_DENSITY ?? defaultDensity);
 
   // Full-bleed everywhere: no gap unless a piece asks for one with resolution().
   const startGap = 0;
@@ -4902,7 +4908,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // 🔍 Density Keyboard Controls (Cmd/Ctrl + / - / 0)
   // Uses standard zoom keys - browser may also zoom, but density will change too
   const DENSITY_MIN = 0.5;
-  const DENSITY_MAX = 32;
   const DENSITY_STEP = 0.5;
   const DENSITY_DEFAULT = defaultDensity; // ⌘0 returns here.
 
@@ -4913,6 +4918,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (direction === 0) {
       // Reset to default
       newDensity = DENSITY_DEFAULT;
+    } else if (wholePixelDensity) {
+      newDensity = normalizeDensity(current + direction);
     } else {
       const dpr = window.devicePixelRatio;
       const currentStep = Math.max(1, Math.round(current * dpr));
@@ -5191,8 +5198,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       reelPlayback();
       // The feed is the prompt's next screen: it takes the prompt's pixel
       // size, here only (nothing is saved, the prompt owns the setting).
-      const hostDensity = e.data.density;
-      if (typeof hostDensity === "number" && hostDensity > 0 && hostDensity !== density) {
+      const hostDensity = normalizeDensity(e.data.density);
+      if (Number.isFinite(e.data.density) && e.data.density > 0 && hostDensity !== density) {
         density = hostDensity;
         window.acPACK_DENSITY = hostDensity;
         frame();
@@ -5219,8 +5226,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       send({ type: "mime:reel:stick", content: { dy: e.data.dy, end: e.data.end === true } });
       return;
     }
-    if (e.data && e.data.type === 'ac-density-change' && typeof e.data.density === 'number') {
-      const newDensity = e.data.density;
+    if (e.data && e.data.type === 'ac-density-change' && Number.isFinite(e.data.density)) {
+      const newDensity = normalizeDensity(e.data.density);
       if (newDensity !== density) {
         density = newDensity;
         window.acPACK_DENSITY = newDensity;
