@@ -232,8 +232,8 @@ export function director(film, set) {
     // own fall scream from their mouth, held until their next splash). A scream opens their mouth wide.
     cue(kind, actor = null) {
       sound.cues.push({ t: since(), kind, who: actor?.handle ?? null });
-      if (actor && kind === 'scream') set.tell({ op: 'speak', who: actor.handle, mouth: '3444444344444443'.repeat(8) });
-      if (actor && kind === 'splash') set.tell({ op: 'speak', who: actor.handle, mouth: '0' });
+      if (actor && (kind === 'scream' || kind === 'underwaterCry')) set.tell({ op: 'speak', who: actor.handle, mouth: '3444444344444443'.repeat(8) });
+      if (actor && (kind === 'splash' || kind === 'breath')) set.tell({ op: 'speak', who: actor.handle, mouth: '0' });
     },
     // 👁️ The fall screen: `hud({ crosshair })` puts a body's crosshair in the middle of the frame;
     // `flash(seconds)` whites the frame out and lets it go (a hit).

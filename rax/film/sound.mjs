@@ -84,6 +84,7 @@ function timeline(frames) {
   const yawMix = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
   return {
     end: rows.at(-1).t,
+    water(t) { const [a, b, k] = find(t); return (a.water || 0) * (1 - k) + (b.water || 0) * k; },
     camera(t) { const [a, b, k] = find(t), c = mix(a.camera, b.camera, k); c[3] = yawMix(a.camera[3], b.camera[3], k); return c; },
     who(handle, t) {
       const [a, b, k] = find(t), p = a.at[handle], q = b.at[handle] || p;
@@ -265,12 +266,18 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     log(`radio: ${(radio.length / SR).toFixed(1)} s off the station, from @${sheet.radio.who}'s wrist (${offset.toFixed(2)} s in at the roll${offset < 0 ? ': it starts late' : ''})`);
   }
   // 😱 A scream: rax's own (scream.mp3), from the mouth, sliding down in pitch as the fall goes on
-  // (as sfx.mjs bends it), cut off at that body's next splash.
+  // (as sfx.mjs bends it). A submerged cry lasts from impact until the next breath.
   for (const c of sheet.cues.filter((c) => c.kind === 'scream')) {
-    const end = sheet.cues.find((e) => e.kind === 'splash' && e.who === c.who && e.t > c.t)?.t ?? c.t + 3.5;
+    const impact = sheet.cues.find((e) => e.kind === 'splash' && e.who === c.who && e.t > c.t)?.t ?? c.t + 3.5;
+    const through = sheet.cues.some(e => e.kind === 'underwaterCry' && e.who === c.who && Math.abs(e.t - impact) < 0.05);
+    const end = through ? sheet.cues.find(e => e.kind === 'breath' && e.who === c.who && e.t >= impact)?.t ?? impact + 1.5 : impact;
     const raw = toRms(decode(SCREAM), 0.14), n = Math.round((end - c.t) * SR), out1 = new Float32Array(n);
     let at = 0;
-    for (let i = 0; i < n && at + 1 < raw.length; i++) {
+    for (let i = 0; i < n; i++) {
+      if (at + 1 >= raw.length) {
+        if (!through) break;
+        at = raw.length * 0.45;
+      }
       const k = i / n, j = Math.floor(at);
       out1[i] = (raw[j] + (raw[j + 1] - raw[j]) * (at - j)) * Math.min(1, (n - i) / (0.04 * SR));
       at += (1.1 - 0.25 * k) * clock(c.t + i / SR); // (a little high at the edge, lower as the water comes up; slowed with the room)
@@ -288,6 +295,26 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     if (at) place(out, splash(), c.t, () => [at[0], at[1] - 1.2, at[2]], SPLASH, camera);
   }
   air(out, camera, seconds);
+  // Two low-pass stages darken the room as the lens sinks. Crossfade the surface
+  // itself, so a head bob or a cut across the waterline never clicks.
+  if (frames.some(f => f.water > 0)) {
+    const first = [0, 0], second = [0, 0];
+    let wet = 0;
+    for (let b = 0; b < n; b += BLOCK) {
+      const target = blocking.water(b / SR);
+      for (let i = b; i < Math.min(n, b + BLOCK); i++) {
+        wet += (target - wet) * 0.0006;
+        const corner = 1800 - 1100 * wet + 160 * Math.sin(i / SR * 5);
+        const k = 1 - Math.exp(-2 * Math.PI * corner / SR);
+        for (let ch = 0; ch < 2; ch++) {
+          const dry = out[ch][i];
+          first[ch] += k * (dry - first[ch]);
+          second[ch] += k * (first[ch] - second[ch]);
+          out[ch][i] = dry * (1 - wet) + 0.7 * wet * second[ch];
+        }
+      }
+    }
+  }
   // In and out with the picture's own fades: a breath in at the roll, out over the last second.
   for (let i = 0; i < n; i++) {
     const t = i / SR, k = Math.min(1, t / 0.3, (seconds - t) / 1.0);

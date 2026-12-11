@@ -97,7 +97,7 @@ import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer } from './wris
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
-import { DIVE_ROOM } from './dive.mjs'; // 🤿 the cliff over deep water
+import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
@@ -6794,13 +6794,13 @@ function step(now, xr) {
     }
   }
   // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
-  if (seat >= 0 && player?.alive !== false && room !== STAGE && platformSlab() && player && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
+  if (seat >= 0 && player?.alive !== false && room !== STAGE && (room === DIVE_ROOM || platformSlab()) && player && !player.swimming && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
     const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     const depth = Math.min(1, -player.y / TOWER_DROP);
     if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
-  } else { screamStep = -1; sfx.fallScream(null); }
-  sfx.otherFalls(sheetOpen && room !== STAGE && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
+  } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
+  sfx.otherFalls(sheetOpen && room !== STAGE && (room === DIVE_ROOM || platformSlab()) ? snapshot?.players : null, seat, TOWER_DROP);
   sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
@@ -7744,6 +7744,7 @@ function step(now, xr) {
   {
     const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
+    sfx.waterAt(at && sheetOpen ? immersion(waterLevelIn(room), at.y) : 0);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;

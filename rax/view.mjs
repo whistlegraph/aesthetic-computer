@@ -391,7 +391,7 @@ import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
-import { DIVE_ROOM, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
+import { DIVE_ROOM, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { HALL, PANES, inHall, eyeInHall, hallHides, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition } from './partitions.mjs';
@@ -2243,6 +2243,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 💦 Into the water: a body that goes from falling to swimming throws up a splash, a column and a ring of spray as big as the fall was fast (@jeffrey 2026-12-08: "when splashing we should have water splash!").
   const SPRAY = [0xffffff, 0xd8f1f4, 0x9fd3dc, 0x5fa8b6].map((c) => model(({ box }) => box(0, 0, 0, 0.16, 0.16, 0.16, c, c, c)));
   const swimmingWas = new Map();
+  const bubble = model(({ tri }) => {
+    const ring = Array.from({ length: 8 }, (_, i) => [0.046 * Math.cos(i * Math.PI / 4), 0, 0.046 * Math.sin(i * Math.PI / 4)]);
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      tri([0, 0.05, 0], b, a, i < 3 ? 0xc2f5ee : 0x74b9bf);
+      tri([0, -0.05, 0], a, b, 0x3b7788);
+    }
+  });
+  function breatheBubbles(p, surface, born) {
+    const facing = direction(p.yaw);
+    for (let i = 0; i < 5 && sparkles.length < 400; i++) {
+      const x = p.x + facing.x * 0.16 + (Math.random() - 0.5) * 0.45;
+      const z = p.z + facing.z * 0.16 + (Math.random() - 0.5) * 0.45;
+      const y = p.y - Math.random() * 0.55, vy = 0.7 + Math.random() * 0.65;
+      sparkles.push({ x, y, z, vy, vx: Math.random() - 0.5, vz: Math.random() - 0.5,
+        spin: 1.6, born, life: Math.min(2200, (surface - y) / vy * 1000), fall: 0, model: bubble });
+    }
+  }
   function splash(x, y, z, speed) {
     const born = performance.now(), hard = Math.min(1, Math.max(0.25, speed / 25)), count = Math.round(30 + 90 * hard);
     for (let i = 0; i < count && sparkles.length < 400; i++) {
@@ -3992,14 +4010,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
     revealing = reveal;
-    for (const p of players) {
+    const waterLevel = waterLevelIn(roomKey);
+    for (const [index, p] of players.entries()) {
       if (!p) continue;
-      const key = p.seat ?? p.handle ?? p.id;
+      const key = p.seat ?? p.handle ?? p.id ?? index;
       // (The fall's speed is measured from where the body was drawn last, since one seen over the network carries no velocity and in the water it is damped at once.)
       const was = swimmingWas.get(key), at = performance.now();
       const fell = was ? Math.max(was.fell, (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000)) : 0;
       if (p.swimming && was && !was.swimming && fell > 2) splash(p.x, p.y - 0.5, p.z, fell);
-      swimmingWas.set(key, { swimming: !!p.swimming, y: p.y, at, fell: p.swimming ? 0 : Math.max(0, (was ? (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000) : 0)) });
+      let bubbleAt = was?.bubbleAt ?? 0;
+      if (p.alive && p.swimming && p.y < waterLevel && at >= bubbleAt) {
+        breatheBubbles(p, waterLevel, at);
+        bubbleAt = at + 85;
+      }
+      swimmingWas.set(key, { bubbleAt, swimming: !!p.swimming, y: p.y, at, fell: p.swimming ? 0 : Math.max(0, (was ? (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000) : 0)) });
     }
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
@@ -4893,6 +4917,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let grade = !projector.card && idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
     if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
+    const submerged = immersion(waterLevel, eye.y);
+    if (submerged) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
     grade = grade.trim();
     if (canvas.style.filter !== grade) canvas.style.filter = grade;
     section(0);
@@ -6327,6 +6353,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const setBack = !whole ? 1 : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
         if (setBack) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = (EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight) * setBack, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight * setBack; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
+        const swimmingUnder = p.swimming && p.y < waterLevel;
         const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
@@ -6412,7 +6439,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const reachBeat = wall ? side * Math.sin(p.y * 4.4) : 0;
           const swing = Math.sin(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
           const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 : swing * stride * 0.85 - (rig.ground ? 0 : 0.35);
-          const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
+          const armPitch = swimmingUnder ? -2.65 + 0.35 * Math.sin(now / 230 + side) : flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
           // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is where it was put down on the ground, or in the air on its way to its next step (gait.mjs); the knee bends the way the hips face. The shoe is flat while it stands, turned as it was set down, and toes down as it comes off the ground.
           const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
           const kickAge = worldTime - p.kickTick / HZ;
@@ -6475,7 +6502,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 💪 An arm: from the shoulder to the hand, which swings as it did; the elbow gives a little, behind it and out from the body, so the arm hangs bent as an arm does.
           const shoulder = onTrunk(0.27 * side, 1.27), S = [shoulder.x, shoulder.y, shoulder.z], hang = ARM[0] + ARM[1] - 0.05;
           const to = [S[0] - Math.sin(trunkYaw) * Math.sin(armPitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(armPitch) * hang, S[2] - Math.cos(trunkYaw) * Math.sin(armPitch) * hang + right.z * 0.04 * side];
-          const pole = flail ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side];
+          const pole = (swimmingUnder || flail) ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side];
           if (skating) {
             const lift = .08 * side * (p.monowheel.lean || 0);
             to[0] = S[0] + right.x * side * .34 + ahead.x * .13;
@@ -6506,7 +6533,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // 🙌 Out of its own eye, a body's empty hands are held up where it sees them: low at the left and the right of the picture, the elbows down and out, riding its step a little (2026-11-29, @jeffrey: "if no gun is held then hands still appear … on left and right of screen … in fps pov"). They go where the eye looks, as a held thing does. The left one gives way to the wrist as that comes up.
           let ready = 0;
-          if (!skating && !whole && !far && (filmEye || (i === seat && me && me.alive !== false)) && !flail && !wall && !xr) {
+          if (!skating && !whole && !far && (filmEye || (i === seat && me && me.alive !== false)) && !flail && !swimmingUnder && !wall && !xr) {
             // 🖥️ (In at a screen they go down out of the picture, as the gun does, and come back up as the eye leaves it: 2026-11-30, @jeffrey: the arm was drawn over the screen.)
             const lowered = docked || deviceOut > 0; // (🎬 and while the device goes out or comes back, device.mjs BEATS: down out of the picture before the picture leaves the eye, so it does not leave them hanging in it; back up once it is on the arm)
             rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((lowered ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (lowered ? 14 : 7));
@@ -6790,7 +6817,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(
         s.model,
         s.x + (s.vx * Math.cos(curl) - s.vz * Math.sin(curl)) * t,
-        s.y + s.vy * t - (s.fall ? s.fall / 2 : 1.2) * t * t,
+        s.y + s.vy * t - ((s.fall ?? 2.4) / 2) * t * t,
         s.z + (s.vx * Math.sin(curl) + s.vz * Math.cos(curl)) * t,
         curl,
         curl,

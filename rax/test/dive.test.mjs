@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, move, roofBoxes, halfOf, placeFor, worldPlace } from '../world.mjs';
 import { fromWord, key } from '../lattice.mjs';
+import { floatInPool } from '../basement.mjs';
 import { clearOfOrigin, partition } from '../partitions.mjs';
 import { DIVE_ROOM, DIVE_WORDS, DIVE_WATER, diveSpawn, diveBoxes, paintDive } from '../dive.mjs';
 
@@ -42,4 +43,26 @@ test('the cliff draws', () => {
   paintDive({ box: () => boxes++, quad: (a, b, c, d, color, wear) => { quads++; if (wear?.texture != null) worn++; } });
   assert.equal(boxes, diveBoxes().filter((b) => b.dive === 'step' || b.dive === 'rail').length);
   assert.ok(quads > 1000 && worn > 1000, `${quads} faces, ${worn} of rock`);
+});
+
+test('a hard water entry carries speed underwater, and a held dive cannot cross the bed', () => {
+  const dt = 1 / 60, water = DIVE_WATER;
+  function enter(speed) {
+    let body = { y: water.level + 1.35, vy: -speed }, lowest = body.y;
+    function step(buttons) {
+      const next = { ...body };
+      floatInPool(body, next, { buttons }, dt, water);
+      body = next;
+      lowest = Math.min(lowest, body.y);
+    }
+    for (let i = 0; i < 120; i++) step(0);
+    assert.ok(Math.abs(body.y - water.level - 0.48) < 0.02);
+    const trough = lowest;
+    for (let i = 0; i < 600; i++) step(2);
+    assert.ok(body.y > water.bottom && body.y < water.level - 4);
+    for (let i = 0; i < 180; i++) step(0);
+    assert.ok(Math.abs(body.y - water.level - 0.48) < 0.02);
+    return trough;
+  }
+  assert.ok(enter(42) < enter(4) - 1);
 });

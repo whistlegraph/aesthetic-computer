@@ -5,6 +5,7 @@
 import { pose } from './camera.mjs';
 import { glyphRows } from '../handle-font.mjs';
 import { paintOverlay, spokenLetters, captionShape, captionChunks } from './overlay.mjs';
+import { immersion, waterLevelIn } from '../dive.mjs';
 import { createTape } from './tape.mjs';
 
 // AC's font_1 on a 2D canvas: 6 columns, 10 rows, one square per pixel.
@@ -147,7 +148,7 @@ export function stage({ canvas, world, travel, weather }) {
           const p = m.handle && m.seat >= 0 && (w.players?.[m.seat] || hidden.get(m.handle.toLowerCase()));
           if (p) at[m.handle.toLowerCase()] = [r(p.x), r(p.y), r(p.z), r(p.yaw), r(p.pitch || 0)]; // (🗣️ the look too: sound.mjs sends a voice the way its face goes)
         }
-        blocking.push({ t: r((now - rolledAt) / 1000), camera: last && [r(last.x), r(last.y), r(last.z), r(last.yaw), r(last.pitch)], at });
+        blocking.push({ t: r((now - rolledAt) / 1000), water: last ? r(immersion(waterLevelIn(w.room), last.y)) : 0, camera: last && [r(last.x), r(last.y), r(last.z), r(last.yaw), r(last.pitch)], at });
       }
       const W = out.width, H = out.height, u = Math.max(1, Math.round(H / 360));
       // The world, cropped to the film's shape.
@@ -156,6 +157,8 @@ export function stage({ canvas, world, travel, weather }) {
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, W, H);
       try { ctx.drawImage(canvas, (W - w) / 2, (H - h) / 2, w, h); } catch {}
+      const water = blocking.at(-1)?.water;
+      if (water > 0) { ctx.fillStyle = `rgba(10, 84, 91, ${water * 0.38})`; ctx.fillRect(0, 0, W, H); }
       // The fade, a title card and a caption (overlay.mjs), as this frame shows them: kept for the recorder too, so a bake lays the same words over the same frame.
       if (card && (now - card.at) / 1000 >= card.seconds) card = null;
       if (caption?.seconds && (now - caption.at) / 1000 >= caption.seconds) caption = null;
