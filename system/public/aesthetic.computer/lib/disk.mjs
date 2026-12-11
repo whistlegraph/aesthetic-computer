@@ -13199,6 +13199,7 @@ async function makeFrame({ data: { type, content } }) {
       height: content.innerHeight,
       subdivisions: content.subdivisions,
       safeTop: content.safeTop || 0,
+      safeBottom: content.safeBottom || 0,
       raxCornerSize: content.raxCornerSize,
       pixelRatio: content.pixelRatio, // For the `hd()` native-resolution layer.
     };

@@ -5593,6 +5593,7 @@ class MediaPreviewBox {
 // 🎨 Paint
 function paint($) {
   const safeTop = $.display?.safeTop || 0;
+  const safeBottom = $.display?.safeBottom || 0;
   const prompt = $.system.prompt.input?.prompt;
   if (prompt) prompt.top = PROMPT_TEXT_ORIGIN.y + safeTop;
   const darkPaper = theme === "default" ? updatePromptWeather($) : $.dark;
@@ -5736,9 +5737,10 @@ function paint($) {
 
   const { screen, ink, history, net, help } = $;
   $.system.prompt.input.enterBottom = theme === "default" && !making && $.system.prompt.input.canType
-    ? 4 + ($.display?.raxCornerSize ?? Math.min(32, Math.floor(screen.width * .3), Math.floor(screen.height * .36))) : 6;
+    ? 4 + ($.display?.raxCornerSize ?? Math.min(32, Math.floor(screen.width * .3), Math.floor(screen.height * .36))) : 6 + safeBottom;
   const curtain = curtainClear ? createPack(screen.width, screen.height) : null;
   if (safeTop) curtain?.claim("status-bar", { x: 0, y: 0, w: screen.width, h: safeTop });
+  if (safeBottom) curtain?.claim("home-indicator", { x: 0, y: screen.height - safeBottom, w: screen.width, h: safeBottom });
   let releaseSlot;
   const updating = !!(versionInfo?.deploying || $.system.update.ready);
   const debugChart = $.hud?.frameChartBounds?.();
@@ -6254,7 +6256,7 @@ function paint($) {
   if (showMargins) {
     const t = nowCurtain / 1000;
     const cx = Math.floor(screen.width / 2);
-    const bottom = screen.height - 2;
+    const bottom = screen.height - safeBottom - 2;
     // The arrow keeps its touch target while the letters rise and settle.
     mimeBox = { x: cx - 22, y: bottom - 27, w: 45, h: 29 };
     const pen = $.pen;
@@ -7329,6 +7331,7 @@ function paint($) {
   }
   if (profile && !profile.btn.disabled) {
     const pos = welcomePos(screen);
+    pos.bottom += safeBottom;
     // While typing, the handle rises only over a Copy or Paste button that is drawn there; with neither (a
     // desktop keyboard, nothing to copy yet) it stays put in the corner (2026-12-10, @jeffrey: "when tapping
     // prompt.mjs curtain to unlock it the handle moves up … can it stay on bottom left … and not add margin?").

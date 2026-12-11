@@ -2196,7 +2196,7 @@ class TextInput {
 
     // Copy Button
     if (!this.copy.btn.disabled && !this.poe) {
-      this.copy.reposition({ left: 6, bottom: 6, screen: frame });
+      this.copy.reposition({ left: 6, bottom: 6 + ($.display?.safeBottom || 0), screen: frame });
       this.copy.btn.publishToDom($, "copy", this.#coatedCopy);
       $.layer(2);
       this.copy.paint(
@@ -2211,7 +2211,7 @@ class TextInput {
 
     // Paste Button
     if (!this.paste.btn.disabled && !this.poe) {
-      this.paste.reposition({ left: 6, bottom: 6, screen: frame });
+      this.paste.reposition({ left: 6, bottom: 6 + ($.display?.safeBottom || 0), screen: frame });
       this.paste.btn.publishToDom($, "paste");
       $.layer(2);
       this.paste.paint(

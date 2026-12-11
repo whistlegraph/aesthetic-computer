@@ -2394,8 +2394,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       fixedHeight = height;
     }
     const viewport = safeFrame?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
-    const fit = projectPixelFrame(viewport.width, viewport.height, window.devicePixelRatio,
+    const fullPaper = safeFrame && currentPiece?.endsWith("/disks/prompt") && !gap && !fixedWidth;
+    const paperHeight = fullPaper ? innerHeight - viewport.top : viewport.height;
+    const fit = projectPixelFrame(viewport.width, paperHeight, window.devicePixelRatio,
       density, gap, fixedWidth, fixedHeight, TikTok ? gap * 3 : 0);
+    // Cover the last partial pixel at the glass while controls stay inside the safe rectangle.
+    if (fullPaper && fit.projectedHeight < paperHeight) {
+      fit.height++;
+      fit.projectedHeight = fit.height * fit.subdivisions;
+    }
     width = fit.width;
     height = fit.height;
     subdivisions = fit.subdivisions;
@@ -2677,7 +2684,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     };
     const safeTop = safeGridInset("--ac-safe-top", -top, 0);
     const safeRight = safeGridInset("--ac-safe-right", left + projectedWidth, innerWidth);
-    const safeBottom = safeGridInset("--ac-safe-bottom", top + projectedHeight, innerHeight);
+    const safeBottom = fullPaper
+      ? Math.max(0, Math.ceil((top + projectedHeight - viewport.bottom) / pixel))
+      : safeGridInset("--ac-safe-bottom", top + projectedHeight, innerHeight);
     const raxCornerSize = Math.min(32 + safeRight + safeBottom, Math.floor(width * .3), Math.floor(height * .36));
     window.acFrameGrid = {
       pixel, left, top, safeTop, safeRight, safeBottom, raxCornerSize,
@@ -3040,7 +3049,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       content: {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
-        subdivisions, safeTop, raxCornerSize,
+        subdivisions, safeTop, safeBottom: fullPaper ? safeBottom : 0, raxCornerSize,
         pixelRatio: window.devicePixelRatio, // For the worker's `hd()` layer.
         width,  // Include the new screen dimensions so the worker can update immediately
         height,
@@ -16133,6 +16142,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       notepatGMGain?.disconnect(); notepatGMGain = null; notepatGMContext = null;
       notepatGMAnalyser?.disconnect(); notepatGMAnalyser = null; notepatGMAmplitude = 0;
       pendingImmediateSounds.clear();
+      if (safeFrame && !!currentPiece?.endsWith("/disks/prompt") !== !!content.path?.endsWith("/disks/prompt")) needsReframe = true;
       currentPiece = content.path;
       keyboardMaxChars = 256; // Reset to default on each piece load
 
