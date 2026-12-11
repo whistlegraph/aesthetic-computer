@@ -73,18 +73,23 @@ export const takeoffCards = [
 export const takeoffCard = out => out >= DEVICE.eye ? -1 : takeoffCards.findLastIndex(card => out >= card.at);
 const launchCues = [
   ...takeoffCards.map(({ at, cue }, i) => [at, cue, takeoffCards[i - 1]?.cue]),
-  [BEATS.blades[0], 'spin'], [BEATS.blades[0], 'vent'], [.43, 'flap'],
+  [BEATS.spring[0], 'letGo'], [BEATS.blades[0], 'spin'], [BEATS.blades[0], 'vent'], [.43, 'flap'],
   [DEVICE.eye, 'hello', 'lift'], [.57, 'flap'],
-];
+].sort(([a], [b]) => a - b);
 export function soundDeviceTravel(from, to, play) {
   if (to > from) {
     for (const [at, cue] of launchCues) if (from < at && at <= to) play(cue);
   } else if (to < from) {
+    if (from > BEATS.climb[1] && to <= BEATS.climb[1]) play('holdOn');
+    if (from > DEVICE.eye && to <= DEVICE.eye) play('brake');
     for (let i = launchCues.length - 1; i >= 0; i--) {
       const [at, , back] = launchCues[i];
       if (back && to < at && at <= from) play(back);
     }
-    if (from > DEVICE.bare && to <= DEVICE.bare) play('dock');
+    if (from > DEVICE.bare && to <= DEVICE.bare) {
+      play('dock');
+      play('goodbye');
+    }
   }
 }
 const span = (out, [from, to]) => Math.max(0, Math.min(1, (out - from) / (to - from)));

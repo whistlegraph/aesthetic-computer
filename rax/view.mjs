@@ -1660,7 +1660,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
-  let deviceOut = 0, deviceAsked = false, ventAt = -Infinity;
+  let deviceOut = 0, deviceAsked = false, ventAt = -Infinity, returningToWrist = false;
   // 🛸 The others' devices as they are drawn here, by seat: { out, at, f } (how far out, where, and the way its camera looks), each flown off its body's forearm and back by this page's own clock from the place the room last told (client.mjs `devices`); and a plate under each in its body's colour.
   const devicesSeen = new Map(), deviceBellies = new Map();
   const deviceBelly = (i) => { const c = seatColor(i); if (!deviceBellies.has(c)) deviceBellies.set(c, model(({ box }) => box(0, 0, 0.047, WRIST.w * 0.86, WRIST.h * 0.86, 0.01, c, c, c))); return deviceBellies.get(c); };
@@ -4336,13 +4336,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
     if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - hud.safeY - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
-    const zoomUnit = layoutWidth >= 420 * hud.unit ? 2 * hud.unit : hud.unit;
-    const zoomWidth = 48 * zoomUnit;
+    const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const rangeView = deviceOut > 0 || wheelDevice > 0 || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
     let wristRange = null;
     const zoomBox = (zoomClicked || nearZoom > 1.01 || rangeView) && !bare && !radial && !xr && !deckIn
-      ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('999 ft 11 in')) * zoomUnit, 10 * zoomUnit) : null;
+      ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('999 ft 11 in')) * hud.unit, 10 * hud.unit) : null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
     const W = layoutWidth, H = layoutHeight;
     let clockInk = null;
@@ -4479,6 +4478,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
     const deviceFlies = !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
     const deviceGoal = deviceFlies && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
+    if (returningToWrist && me && seat >= 0) {
+      if (deviceFlies && me.alive) deviceOut = 1;
+      returningToWrist = false;
+    }
     const previousOut = deviceOut;
     const scrubbing = wheelDevice != null && deviceFlies && !deckIn && !wristPreview && !replaying && me.alive;
     deviceAsked = scrubbing ? wheelDevice > DEVICE.eye : deviceGoal === 1;
@@ -10032,7 +10035,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (box) projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - unit, unit, { tiny: true, shadow: INK })), W, H);
     }
     if (zoomBox && (wristRange != null || nearZoom > 1.01 || zoomClicked)) {
-      const unit = zoomUnit, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
+      const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
       // More resolution near the wrist, where motion is measured in inches.
       const distance = wristRange != null;
       const part = distance ? -Math.min(1, Math.log1p(wristRange) / Math.log(16))
@@ -11363,6 +11366,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // third-person offset included (2026-11-03).
     cameraUp() { return projector.up; },
     // 🛸 Where this page's device is while it is out: the camera's own place and the way it looks, for the room to be told (client.mjs). Nothing while it is docked, coming in, or shot down.
+    returnToWrist(on) { returningToWrist = on; },
     deviceProgress() { return deviceOut; },
     device() {
       const f = projector.forward;

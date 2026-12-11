@@ -59,13 +59,13 @@ try {
   await page.waitForFunction(() => raxDebug().deviceProgress === 1 && raxDebug().third);
   assert.ok((await state()).range > .3048);
   await shot('-drone');
-  const cues = ['clasp', 'brace', 'rotors', 'lift', 'spin', 'vent', 'flap', 'hello', 'flap'];
+  const cues = ['clasp', 'brace', 'rotors', 'letGo', 'lift', 'spin', 'vent', 'flap', 'hello', 'flap'];
   assert.deepEqual(await page.evaluate(() => launchSounds), ['clasp', 'brace', 'clasp', ...cues.slice(1)]);
   await page.evaluate(() => { launchSounds.length = 0; });
   // One fast inward event spends its remainder in ADS, through the entire flight.
   await wheel(500);
   await page.waitForFunction(() => raxDebug().fov > 1.45 && raxDebug().deviceProgress === 0);
-  assert.deepEqual(await page.evaluate(() => launchSounds), ['lift', 'rotors', 'brace', 'clasp', 'dock']);
+  assert.deepEqual(await page.evaluate(() => launchSounds), ['holdOn', 'brake', 'lift', 'rotors', 'brace', 'clasp', 'dock', 'goodbye']);
   await shot('-ads');
   await wheel(-65);
   await page.waitForFunction(() => raxDebug().fov === 1 && raxDebug().deviceProgress === 0);
@@ -75,6 +75,27 @@ try {
   await page.waitForFunction(() => raxDebug().seat < 0);
   assert.deepEqual(await page.evaluate(() => launchSounds), cues);
   await page.waitForFunction(() => document.querySelector('#game').raxStats.wristRange > 0);
+  await page.evaluate(() => { launchSounds.length = 0; });
+  await page.keyboard.press('KeyQ');
+  await page.waitForFunction(() => raxDebug().seat >= 0 && launchSounds.includes('goodbye'));
+  assert.deepEqual(await page.evaluate(() => launchSounds), ['holdOn', 'brake', 'lift', 'rotors', 'brace', 'clasp', 'dock', 'goodbye']);
+  await page.waitForFunction(() => raxDebug().deviceProgress === 0);
+  await wheel(-182);
+  await page.waitForFunction(() => raxDebug().deviceProgress === 1);
+  await wheel(182);
+  await page.waitForFunction(() => raxDebug().deviceProgress === 0);
+  const levels = await page.evaluate(async () => {
+    async function rms(work) {
+      const rate = 24000, audio = new OfflineAudioContext(1, rate * 2, rate);
+      const sound = { ready: true, audio, environmentOutput: () => audio.destination };
+      raxSfx.drone.call(sound, 1, work);
+      const samples = (await audio.startRendering()).getChannelData(0).subarray(rate);
+      return Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
+    }
+    return [await rms(0), await rms(1)];
+  });
+  assert.ok(levels[0] > .005 && levels[1] > 2 * levels[0], 'audible hover and distinct thrust');
+  console.log('Rendered hover and thrust RMS:', levels);
   assert.deepEqual(errors, []);
   console.log('Scroll held, reversed and released the watch. Drone key launched before the seat handoff. Both played every cue once.');
 } finally {

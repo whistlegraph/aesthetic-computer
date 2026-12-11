@@ -11,7 +11,7 @@ import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck } from './episode-deck.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
-import { DEVICE, outsideView } from './device.mjs';
+import { DEVICE, deviceUnfold, outsideView } from './device.mjs';
 import { sightFrame, heardBodies } from './sound-sight.mjs';
 import { padCommand, setPadColour, padColour, colourOf, padNames, adoptPadColour } from './pad-colour.mjs';
 import { boardObject } from './board-models.mjs';
@@ -556,10 +556,19 @@ function focusStep(elapsed) {
   // LT takes ownership of a zoom left by the wheel. Its release returns to 1x.
   if (lt && !ltCancelled) wheelZoom = 0;
   if (wheelCamera && (!canLaunchFromWrist() || (!ltCancelled && lt) || keys.has('KeyZ') || aimMouse)) wheelCamera = null;
-  if (wheelCamera && wheelCamera.position && Math.abs(wheelCamera.position) <= 20 && performance.now() - wheelCamera.at >= 140) {
-    wheelCamera.position = 0;
-    wheelCamera.lift = 0;
-    eyeClick(performance.now());
+  if (wheelCamera?.settleTo != null && performance.now() - wheelCamera.at >= 320) {
+    const goal = wheelCamera.settleTo;
+    const gap = goal - wheelCamera.position;
+    const step = goal === 0 && Math.abs(gap) <= 20 ? 17 : 3.6;
+    wheelCamera.position += gap * (1 - Math.exp(-Math.min(.1, elapsed) * step));
+    if (Math.abs(goal - wheelCamera.position) < .4) {
+      wheelCamera.position = goal;
+      wheelCamera.settleTo = null;
+      if (goal === 0) eyeClick(performance.now());
+    }
+    wheelCamera.lift = clamp(-wheelCamera.position / WRIST_SCROLL, 0, 1);
+    wheelZoom = clamp(wheelCamera.position / ADS_SCROLL, 0, 1);
+    third = wheelCamera.lift > DEVICE.eye;
   }
   const pressure = Math.max(ltCancelled ? 0 : lt, Number(keys.has('KeyZ') || aimMouse), wheelZoom); // (🖱️ the right button held is Z: aimMouse)
   const pullback = !reading && !dock && seat >= 0 && launchingDrone;
@@ -947,7 +956,7 @@ let yaw = 0,
   waveBeatTick = 0,
   trainingCueAt = -Infinity,
   eventId = 0;
-let walkCameraChosen = false, wheelCamera = null, launchingDrone = false, launchedEye = null;
+let walkCameraChosen = false, wheelCamera = null, launchingDrone = false, launchedEye = null, bodyRequest = null;
 function canLaunchFromWrist() {
   return bodyCameraControls() && (!player.bike || player.monowheel) && !deviceDownLeft(seat)
     && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player))));
@@ -3073,6 +3082,10 @@ function connect(adopt = null) {
       launchedEye = null;
       if (data.seat < 0) seatActiveAt = null;
       else if (data.type === 'welcome' || data.seat !== seat || seatActiveAt === null) seatActiveAt = Date.now(); // (🪑 a seat newly given starts its time afresh, as room.mjs `assign` has it)
+      const returning = data.type === 'role' && seat < 0 && data.seat >= 0 && bodyRequest === socket;
+      view.returnToWrist(returning);
+      if (returning) chooseThird(false);
+      bodyRequest = null;
       launchingDrone = false;
       wheelCamera = null;
       seat = data.seat;
@@ -5197,6 +5210,10 @@ function scrollBodyCamera(delta) {
   const outer = -WRIST_SCROLL - BOOM_SCROLL * Math.log(BOOM_MAX / BOOM_NEAR);
   const position = clamp(wheelCamera.position + delta, outer, ADS_SCROLL);
   wheelCamera.position = position;
+  // Release at the first-person notch to center the lens. At the balance
+  // point let momentum finish the trip. Every other partial pose can idle.
+  const halfway = Math.abs(position / WRIST_SCROLL + .5) <= .035;
+  wheelCamera.settleTo = halfway ? (delta < 0 ? -WRIST_SCROLL : 0) : position !== 0 && Math.abs(position) <= 20 ? 0 : null;
   wheelCamera.at = performance.now();
   wheelCamera.lift = clamp(-position / WRIST_SCROLL, 0, 1);
   wheelZoom = clamp(position / ADS_SCROLL, 0, 1);
@@ -6023,6 +6040,7 @@ function takeBody() {
   if (inHeadset && !xrBody) return; // (👻 a headset holds no body, but at its stop `in your body`)
   addressVisit = null;
   keepDrone(false);
+  bodyRequest = ws;
   send({ type: 'take-body' });
 }
 // 🔋 The machine's battery, where the browser tells it (Chrome does; Safari and the Mac app's web view do not): shown on your line of the HUD.
@@ -7972,9 +7990,11 @@ function step(now, xr) {
   liftWas = { lift, at: now };
   // 🚁 Your own drone is heard while you look on; anyone else's when it is near.
   {
-    const eye = seat < 0 && !held ? freecam : displayed || player, flying = seat < 0 && !held && sheetOpen && snapshot;
-    let near = flying ? 0.8 : 0, work = flying ? Math.min(1, Math.hypot(freecam.vx || 0, freecam.vy || 0, freecam.vz || 0) / 16) : 0;
-    sfx.drone(near, Math.max(work, boostPressure));
+    const audible = sheetOpen && snapshot && !held && !down && !replay && !document.hidden && !dock;
+    const flying = audible && seat < 0;
+    const blades = audible && seat >= 0 ? deviceUnfold(view.deviceProgress()) : 0;
+    const speed = flying ? Math.hypot(freecam.vx || 0, freecam.vy || 0, freecam.vz || 0) : 0;
+    sfx.drone(flying ? 1 : blades * .8, flying ? Math.max(Math.min(1, speed / 16), boostPressure) : blades * .3, flying ? droneRoll : 0);
   }
   if (held && ((seat >= 0 && player) || now > held.until)) {
     if (crossing) {

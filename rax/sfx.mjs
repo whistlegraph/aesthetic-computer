@@ -15,7 +15,7 @@ const note = (step, root = 392) =>
 // a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
-import { greetFromWrist } from './drone-sfx.mjs';
+import { speakFromWrist } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
 import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
@@ -1169,7 +1169,7 @@ export class Sfx {
   }
   // 🛸 The wrist's screen leaving the forearm to be the camera, and coming back on to it (device.mjs; 2026-12-06, @jeffrey: "going into third person releases the drone"): small rotors spun up; spun down, and a click as it seats. (Every number here is a constant but the tape's speed, which is looked at first.)
   device(cue) {
-    if (cue === 'hello') return greetFromWrist(this);
+    if (['letGo', 'hello', 'holdOn', 'goodbye'].includes(cue)) return speakFromWrist(this, cue);
     if (!this.ready) return;
     const card = takeoffCards.find(card => card.cue === cue);
     if (card) {
@@ -1179,11 +1179,14 @@ export class Sfx {
     } else if (cue === 'flap') {
       this.noise(.065, { from: 1550, to: 240, volume: .055 });
       this.voice(140, .055, { type: 'triangle', slide: .42, volume: .04 });
+    } else if (cue === 'brake') {
+      this.voice(380, .48, { type: 'sawtooth', slide: .34, volume: .048 });
+      this.noise(.32, { from: 2450, to: 420, volume: .052 });
     } else if (cue === 'spin') {
       const a = this.audio, t = a.currentTime, motor = a.createGain();
       motor.gain.setValueAtTime(0, t);
-      motor.gain.linearRampToValueAtTime(.022 * MASTER, t + .24);
-      motor.gain.setValueAtTime(.022 * MASTER, t + .62);
+      motor.gain.linearRampToValueAtTime(.040 * MASTER, t + .24);
+      motor.gain.setValueAtTime(.040 * MASTER, t + .62);
       motor.gain.exponentialRampToValueAtTime(.0001, t + 1);
       motor.connect(this.output);
       for (const [pitch, type] of [[115, 'sawtooth'], [119, 'triangle']]) {
@@ -1195,12 +1198,12 @@ export class Sfx {
         rotor.start(t);
         rotor.stop(t + 1);
       }
-      this.noise(.7, { from: 460, to: 2700, volume: .018 });
+      this.noise(.7, { from: 460, to: 3100, volume: .036 });
     } else if (cue === 'dock') {
-      this.voice(620, 0.24, { type: 'sawtooth', slide: 0.4, volume: 0.01 });
+      this.voice(155, .105, { type: 'triangle', slide: .48, volume: .085 });
       this.noise(0.2, { from: 2800, to: 600, volume: 0.01 });
       this.voice(1900, 0.03, { type: 'square', slide: 0.6, volume: 0.012 });
-      this.noise(0.018, { from: 3600, to: 1400, volume: 0.028 });
+      this.noise(0.018, { from: 3600, to: 1400, volume: .062 });
     }
   }
   noise(duration, { volume = 0.03, at = 0, from = 1800, to = 300, place = null } = {}) {
@@ -1280,9 +1283,9 @@ export class Sfx {
       soft.Q.value = 0.5;
       air.connect(band).connect(soft).connect(out);
       air.start();
-      hum.type = 'sine';
+      hum.type = 'triangle';
       hum.frequency.value = 86;
-      humGain.gain.value = 0.03;
+      humGain.gain.value = .28;
       hum.connect(humGain).connect(out);
       hum.start();
       // The blades' beat: a slow, soft tremble in the loudness.
@@ -1299,13 +1302,13 @@ export class Sfx {
     // Working harder it opens up (more of the air is heard) and its hum rises a little.
     const spin = Math.min(1, Math.abs(roll));
     r.pan?.pan.setTargetAtTime(Math.max(-1, Math.min(1, -roll)) * 0.6, t, 0.06);
-    r.flutter.frequency.setTargetAtTime(11 + 17 * spin, t, 0.08);
-    r.band.frequency.setTargetAtTime(320 + 380 * w + spin * 520, t, 0.14);
-    r.soft.frequency.setTargetAtTime(700 + 600 * w, t, 0.4);
-    r.hum.frequency.setTargetAtTime(86 + 34 * w + 52 * spin, t, 0.12);
-    // (Barely there: a hush at a hover, a little more when it works. It was eight times this and filled the room.)
-    r.out.gain.setTargetAtTime(n ? (0.006 + 0.008 * w + 0.007 * spin) * n * n * MASTER : 0, t, 0.3);
-    r.depth.gain.setTargetAtTime(n ? 0.0006 * n * n * MASTER : 0, t, 0.3);
+    r.flutter.frequency.setTargetAtTime(19 + 13 * w + 12 * spin, t, 0.08);
+    r.band.frequency.setTargetAtTime(520 + 1650 * w + spin * 520, t, 0.14);
+    r.soft.frequency.setTargetAtTime(1050 + 1900 * w, t, 0.4);
+    r.hum.frequency.setTargetAtTime(138 + 114 * w + 36 * spin, t, 0.12);
+    // The pilot hears the blade beat at idle and a brighter air rush under thrust.
+    r.out.gain.setTargetAtTime(n ? (.034 + .052 * w + .014 * spin) * n * n * MASTER : 0, t, 0.3);
+    r.depth.gain.setTargetAtTime(n ? (.006 + .007 * w) * n * n * MASTER : 0, t, 0.3);
   }
   // 🛞 The edge, heard (2026-11-29, @jeffrey: "a bit of a squeel from the player so we know when we are dangerously close to edge sonically"): a shoe's squeal, one held voice, silent until the feet are near a roof's edge and then higher, louder and more unsteady the nearer they are. `near` is 0 to 1; asked every frame, and it lets go by itself if it is not asked.
   edge(near = 0) {

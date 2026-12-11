@@ -12,6 +12,9 @@ import { heard, sightBus, sightDrop, sightOpen } from './sound-sight.mjs';
 
 // What it says: [the words, how they sound]. Sounds are ARPAbet, a `|` between words.
 export const LINES = {
+  letGo: ['let go', 'l eh t | g ow'],
+  holdOn: ['hold on', 'hh ow l d | aa n'],
+  goodbye: ['goodbye', 'g uh d | b ay'],
   hello: ['hello', 'hh ah l ow'],
   approach: ['coming over', 'k ah m ih ng | ow v er'],
   giving: ['take this', 't ey k | dh ih s'],
@@ -271,14 +274,30 @@ function lineBuffer(a, line) {
   }
   return buffer;
 }
-export function greetFromWrist(sfx) {
-  if (!sfx.ready || !sfx.audible()) return;
-  const a = sfx.audio, src = a.createBufferSource(), gain = a.createGain();
-  src.buffer = lineBuffer(a, 'hello');
+// A fast scroll can cross both speech cues in one frame. Finish each phrase
+// in order and discard old-direction speech when the user turns back.
+const wristSpeech = new WeakMap();
+export function speakFromWrist(sfx, line) {
+  if (!sfx.ready) return;
+  const a = sfx.audio, now = a.currentTime;
+  const returning = line === 'holdOn' || line === 'goodbye';
+  let speech = wristSpeech.get(a);
+  if (!speech) wristSpeech.set(a, speech = { sources: new Set(), end: 0 });
+  if (speech.returning !== returning) {
+    for (const src of speech.sources) src.stop();
+    speech.sources.clear();
+    speech.end = now;
+  } else if (speech.last === line && now < speech.end + .5) return;
+  speech.returning = returning;
+  speech.last = line;
+  const start = Math.max(now, speech.end), src = a.createBufferSource(), gain = a.createGain();
+  src.buffer = lineBuffer(a, line);
   gain.gain.value = .18;
   src.connect(gain).connect(sfx.output);
-  src.onended = () => { src.disconnect(); gain.disconnect(); };
-  src.start();
+  speech.sources.add(src);
+  src.onended = () => { speech.sources.delete(src); src.disconnect(); gain.disconnect(); };
+  src.start(start);
+  speech.end = start + src.buffer.duration + .045;
 }
 
 // (The rest are drawn one at a time between frames once a drone is first heard, so none is drawn in the frame it is said.)
