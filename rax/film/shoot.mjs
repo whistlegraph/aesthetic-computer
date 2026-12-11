@@ -133,6 +133,16 @@ export function director(film, set) {
   const sound = { rolledAt: 0, cues: [] };
   let clockRate = 1; // ⏱️ (the room's clock as the director last set it: ramp())
   const since = () => (sound.rolledAt ? (Date.now() - sound.rolledAt) / 1000 : 0);
+  // 🎨 Each speaker's handle colours, a letter each as AC keeps them (a film's own `colors` first, then aesthetic.computer's),
+  // asked for once at the top so a line never waits on them: the subtitles are in them.
+  const inks = new Map();
+  const inksOf = (handle) => {
+    const h = String(handle).toLowerCase();
+    if (!inks.has(h)) inks.set(h, Promise.resolve(film.colors?.[h] ?? (film.offline ? null : handleColors(h)))
+      .then((colors) => colors?.map(({ r, g, b }) => [r, g, b]) ?? null, () => null));
+    return inks.get(h);
+  };
+  for (const h of film.handles || []) inksOf(h);
   const until = async (test, ms, what) => {
     const end = Date.now() + ms;
     while (!test()) {
@@ -207,9 +217,11 @@ export function director(film, set) {
     // subtitle, their mouth moves with the voice, the voice plays from where they stand (sound.mjs), and
     // the director waits it out.
     async line(actor, text) {
+      const colors = await inksOf(actor.handle);
       const clip = spoken(film, actor.handle, text);
       sound.cues.push({ t: since(), kind: 'line', who: actor.handle, text, key: clip.key, seconds: clip.seconds });
-      set.tell({ op: 'caption', text, seconds: clip.seconds + 0.25, who: actor.handle }); // (💬 the stage puts the words where the voice is: under that face)
+      // (💬 the stage puts the words where the voice is, under that face, in that handle's colours, each letter lighting as the mouth says it)
+      set.tell({ op: 'caption', text, seconds: clip.seconds + 0.25, who: actor.handle, colors, mouth: clip.mouth });
       set.tell({ op: 'speak', who: actor.handle, mouth: clip.mouth }); // 👄 (their jaw moves with it on the camera page)
       await sleep(clip.seconds * 1000);
     },

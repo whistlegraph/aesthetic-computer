@@ -4,7 +4,7 @@
 // frame with titles and captions, and records it.
 import { pose } from './camera.mjs';
 import { glyphRows } from '../handle-font.mjs';
-import { paintOverlay } from './overlay.mjs';
+import { paintOverlay, spokenLetters, captionShape } from './overlay.mjs';
 import { createTape } from './tape.mjs';
 
 // AC's font_1 on a 2D canvas: 6 columns, 10 rows, one square per pixel.
@@ -162,18 +162,38 @@ export function stage({ canvas, world, travel, weather }) {
       if (flash && !hit) flash = null;
       // 💬 The words go where the voice is (2026-12-11, @jeffrey: "more like middle of screen … from the first person voice and the character … spatial localized"):
       // under the speaker's face as the lens sees it now, eased after it so a held camera's shake does not shake them; the voice the lens is in (an `eye` shot's),
-      // or one out of the picture, in the middle of it (overlay.mjs).
+      // or one out of the picture, high in it (overlay.mjs).
       let place = null;
       const speaker = caption?.who && String(caption.who).toLowerCase();
       if (speaker && speaker !== globalThis.raxFilmEye) {
         const p = find(speaker), at = p && globalThis.raxProjector?.project(p.x, p.y - 0.3, p.z);
         if (at && Math.abs(at.x) < 1.05 && at.y > -1.1 && at.y < 1.05) place = [(W - w) / 2 + ((at.x + 1) / 2) * w, (H - h) / 2 + ((1 - at.y) / 2) * h];
       }
+      // 🏷️ A first-person line (or one whose speaker is out of the picture) sits high in a portrait frame, and steps above any name tag in its way:
+      // a tag floats 0.45 m over a body's eyes (view.mjs: feet + 2.15), the same size however far off, so it is projected and kept clear of.
+      if (!place && caption && H > W) {
+        const shape = captionShape(caption.text, W, H), u = shape.u, gap = 4 * u, eye = globalThis.raxFilmEye;
+        let top = shape.high;
+        for (const m of world().members || []) {
+          const who = m.handle?.toLowerCase();
+          if (!who || m.seat < 0 || who === eye) continue;
+          const p = world().players?.[m.seat], at = p && globalThis.raxProjector?.project(p.x, p.y + 0.45, p.z);
+          if (!at || Math.abs(at.x) > 1.1 || Math.abs(at.y) > 1.1) continue;
+          const tx = (W - w) / 2 + ((at.x + 1) / 2) * w, ty = (H - h) / 2 + ((1 - at.y) / 2) * h, half = (who.length + 1) * 20 * (W / 1080);
+          if (Math.abs(tx - W / 2) > shape.widest / 2 + half) continue;
+          const tagTop = ty - 12 * u, tagLow = ty + 12 * u;
+          if (tagLow < top - gap || tagTop > top + shape.block + gap) continue;
+          top = tagTop - gap - shape.block >= 18 * u ? tagTop - gap - shape.block : tagLow + gap; // (above it, or below it when there is no room above)
+        }
+        place = [W / 2, top];
+      }
       if (!place) captionAt = null;
       else if (!captionAt) captionAt = place;
       else { const e = 1 - Math.exp(-Math.min(0.1, (now - captionMoved) / 1000) * 10); captionAt = [captionAt[0] + (place[0] - captionAt[0]) * e, captionAt[1] + (place[1] - captionAt[1]) * e]; }
       captionMoved = now;
-      const over = { fade: fadeNow(now), caption: caption?.text || null, captionAt: caption && captionAt ? captionAt.map(Math.round) : null, cross, flash: hit * hit,
+      const said = caption?.mouth ? spokenLetters(caption.mouth, (now - caption.at) / 1000, caption.text) : null; // (🎤 how far through its letters the voice is)
+      const over = { fade: fadeNow(now), caption: caption?.text || null, captionAt: caption && captionAt ? captionAt.map(Math.round) : null,
+        captionInks: caption?.colors || null, captionSaid: said, cross, flash: hit * hit,
         card: card && { title: card.title, sub: card.sub, ...(card.mark ? { mark: true, t: (now - card.at) / 1000 } : {}), alpha: Math.max(0, Math.min(1, (now - card.at) / (card.mark ? 120 : 250), (card.seconds * 1000 - (now - card.at)) / 250)) } };
       globalThis.raxFilmOverlay = over;
       paintOverlay((x, y, w, h, [r, g, b], a = 1) => { ctx.fillStyle = `rgba(${r},${g},${b},${a})`; ctx.fillRect(x, y, w, h); }, W, H, over);

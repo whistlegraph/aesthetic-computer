@@ -22,6 +22,35 @@ function write(rect, string, cx, top, unit, color, alpha = 1) {
     left += 6 * unit;
   }
 }
+// The same, a letter at a time: `style(k)` for the k-th letter that is not a space gives [color, alpha, lift] (lift: drawn that many pixels higher).
+function writeEach(rect, string, cx, top, unit, style, first = 0) {
+  let left = Math.round(cx - ((string.length * 6 - 1) * unit) / 2), k = first;
+  for (const raw of string) {
+    if (raw !== ' ') {
+      const [color, alpha, lift] = style(k++);
+      const rows = glyphRows[raw.toLowerCase()] || glyphRows[raw] || glyphRows['?'] || [];
+      rows.forEach((bits, row) => {
+        for (let col = 0; col < 6; col++) if (bits & (1 << col)) rect(left + col * unit, top - lift + row * unit, unit, unit, color, alpha);
+      });
+    }
+    left += 6 * unit;
+  }
+  return k;
+}
+
+// 🎤 How many of a line's letters (spaces aside) its voice has said, `seconds` into it: along the clip's mouth (voices.mjs, how open the jaw is every
+// 40 ms), so a letter lights as the jaw works through it: a long open vowel takes its time and a pause holds. Fractional: the letter being said.
+export function spokenLetters(mouth, seconds, text) {
+  const letters = text.replace(/\s/g, '').length, open = [...mouth].map(Number);
+  const total = open.reduce((a, v) => a + v, 0);
+  if (!total) return letters;
+  const at = Math.max(0, seconds / 0.04), whole = Math.min(open.length, Math.floor(at));
+  let done = 0;
+  for (let i = 0; i < whole; i++) done += open[i];
+  if (whole < open.length) done += open[whole] * (at - whole);
+  return Math.min(letters, (done / total) * letters);
+}
+
 export function shadowed(rect, s, cx, top, unit, color, alpha = 1) {
   const d = Math.max(1, Math.round(unit / 3));
   write(rect, s, cx + d, top + d, unit, INK, alpha);
@@ -78,7 +107,16 @@ function paintMark(rect, W, H, u, t, alpha, sub) {
   if (sub && t > 1.4) shadowed(rect, sub, W / 2, top + (m.h + 6) * k, u * 2, PAPER, alpha * Math.min(1, (t - 1.4) / 0.3));
 }
 
-export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null, captionAt = null, cross = false, flash = 0 } = {}) {
+// A caption's shape in a W×H frame: its lines, the height of their block, its widest line, its letter size, and where a first-person line sits
+// (the top of its block, high in a portrait frame) before anything moves it (stage.mjs dodges a name tag in the way).
+export function captionShape(caption, W, H) {
+  const u = Math.max(1, Math.round(Math.min(W, H) / 360)), size = u * 2, fit = Math.max(8, Math.floor(((W * 0.92) / size - 4) / 6));
+  const lines = wrap(caption, fit), step = 12 * size, block = (lines.length - 1) * step + 10 * size;
+  const widest = Math.max(...lines.map((line) => (line.length * 6 + 4) * size));
+  return { u, size, lines, step, block, widest, high: Math.round(H * 0.28 - block / 2) };
+}
+
+export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null, captionAt = null, captionInks = null, captionSaid = null, cross = false, flash = 0 } = {}) {
   const u = Math.max(1, Math.round(Math.min(W, H) / 360));
   // 👁️ The fall screen: a body's own crosshair in the middle, and the white of a hit.
   if (cross) crosshair(rect, Math.round(W / 2), Math.round(H / 2), 2 * u);
@@ -91,18 +129,33 @@ export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null
     if (card.sub) shadowed(rect, card.sub, W / 2, H / 2 + size * 5, u * 2, PAPER, card.alpha);
   }
   if (caption) {
-    const size = u * 2, fit = Math.max(8, Math.floor(((W * 0.92) / size - 4) / 6));
-    const lines = wrap(caption, fit), step = 12 * size, block = (lines.length - 1) * step + 10 * size;
+    const { size, lines, step, block, widest, high } = captionShape(caption, W, H);
     // 💬 Where: `captionAt` [x, top] is under the speaker's face (stage.mjs), kept inside the picture and above the bottom fifth (a Short's own title and buttons);
-    // without one, the middle of a portrait picture, or the foot of a landscape one, as subtitles were.
-    const widest = Math.max(...lines.map((line) => (line.length * 6 + 4) * size)), margin = 6 * u;
+    // without one (the voice the lens is in, a first-person line, or a speaker out of the picture), high in a portrait picture, a little over its upper third,
+    // over a face in front rather than on it (2026-12-11, @jeffrey: "more like higher when its first person speaking"); the foot of a landscape one, as subtitles were.
+    const margin = 6 * u;
     const first = captionAt ? Math.max(margin * 3, Math.min(H * 0.78 - block, captionAt[1]))
-      : H > W ? Math.round(H * 0.6 - block / 2) : H - 30 * u - (lines.length - 1) * step;
+      : H > W ? high : H - 30 * u - (lines.length - 1) * step;
     const cx = captionAt ? Math.max(margin + widest / 2, Math.min(W - margin - widest / 2, captionAt[0])) : W / 2;
+    // 🎨 The letters in the speaker's handle colours, spread along the line as they run along the handle (AC's own, a colour a letter); the voice
+    // lights them as it says them (`captionSaid`, spokenLetters): one not yet said is dim paper, the one being said rises and flashes toward white,
+    // and one said keeps its colour (2026-12-11, @jeffrey: "colored based on the handle … feeling like of the users' handles … highlight / animate
+    // the characters as words are being said").
+    const n = caption.replace(/\s/g, '').length;
+    const style = (k) => {
+      const ink = captionInks?.length ? captionInks[Math.min(captionInks.length - 1, Math.floor((k / n) * captionInks.length))] : PAPER;
+      if (captionSaid == null) return [ink, 1, 0];
+      const d = captionSaid - k;
+      if (d <= 0) return [PAPER, 0.38, 0];
+      if (d >= 1) return [ink, 1, 0];
+      const pop = Math.sin(Math.PI * d);
+      return [ink.map((v) => Math.round(v + (255 - v) * 0.55 * pop)), 1, Math.round(pop * 1.5 * size)];
+    };
+    let k = 0;
     lines.forEach((line, i) => {
       const top = Math.round(first + i * step), width = (line.length * 6 + 4) * size;
       rect(Math.round(cx - width / 2), top - 4 * u, width, (14 * size) / 2 + 6 * u, INK, 0.72);
-      write(rect, line, cx, top, size, PAPER);
+      k = writeEach(rect, line, cx, top, size, style, k);
     });
   }
 }
