@@ -1,8 +1,9 @@
 // 🛸 The device (device.mjs): when it is out, how it gets there, and where it is on the way.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Sfx } from '../sfx.mjs';
 import { readFile } from 'node:fs/promises';
-import { DEVICE, BEATS, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors } from '../device.mjs';
+import { DEVICE, BEATS, droneBearing, wristDistance, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors } from '../device.mjs';
 
 test('the device is out behind the body and docked everywhere else', () => {
   assert.equal(deviceTarget({ third: true }), 1);
@@ -117,4 +118,24 @@ test('the page is served device.mjs, and the view and the sound know it', async 
   assert.match(view, /deviceArm\(deviceOut\)/, 'the arm comes up for it');
   assert.match(await read('sfx.mjs'), /\n  device\(cue\) \{/);
   assert.match(await read('client.mjs'), /onDevice: \(cue\) => sfx\.device\(cue\)/);
+});
+
+test('the wrist blip follows the wearer and preserves elevation and range', () => {
+  const band = { x: 2, y: 1, z: 3 };
+  assert.deepEqual(droneBearing(band, [2, 2, 3], 0), { distance: 1, right: 0, forward: 0, up: 1 });
+  assert.equal(droneBearing(band, [1, 1, 3], 0).right, 1);
+  assert.equal(droneBearing(band, [2, 1, 4], 90).right, 1);
+  assert.equal(droneBearing(band, [2, 0, 3], 0).up, -1);
+  assert.equal(wristDistance(.0254), '1 in');
+  assert.equal(wristDistance(.3048), '1 ft');
+  assert.equal(wristDistance(.6096 + .0254), '2 ft 1 in');
+});
+
+test('rapidly reversing the drawings and docking starts each sound on its contact frame', () => {
+  const hits = [];
+  const sound = { ready: true, audio: { currentTime: 1 }, voice: (pitch, duration, options) => hits.push(options.at ?? 0),
+    noise: (duration, options) => hits.push(options.at ?? 0) };
+  for (const cue of ['clasp', 'brace', 'rotors', 'lift', 'rotors', 'brace', 'clasp', 'dock']) Sfx.prototype.device.call(sound, cue);
+  assert.equal(hits.length, 11);
+  assert.ok(hits.every(delay => delay === 0));
 });

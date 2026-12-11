@@ -1173,10 +1173,7 @@ export class Sfx {
     if (!this.ready) return;
     const card = takeoffCards.find(card => card.cue === cue);
     if (card) {
-      const now = this.audio.currentTime;
-      const at = Math.max(0, (this.nextWatchBeep || 0) - now);
-      this.voice(card.pitch, .095, { type: 'sine', at, volume: .066 });
-      this.nextWatchBeep = now + at + .075;
+      this.voice(card.pitch, .095, { type: 'sine', volume: .066 });
     } else if (cue === 'vent') {
       this.noise(.18, { from: 5700, to: 680, volume: .040 });
     } else if (cue === 'flap') {
@@ -1202,8 +1199,8 @@ export class Sfx {
     } else if (cue === 'dock') {
       this.voice(620, 0.24, { type: 'sawtooth', slide: 0.4, volume: 0.01 });
       this.noise(0.2, { from: 2800, to: 600, volume: 0.01 });
-      this.voice(1900, 0.03, { type: 'square', at: 0.3, slide: 0.6, volume: 0.012 });
-      this.noise(0.018, { at: 0.3, from: 3600, to: 1400, volume: 0.028 });
+      this.voice(1900, 0.03, { type: 'square', slide: 0.6, volume: 0.012 });
+      this.noise(0.018, { from: 3600, to: 1400, volume: 0.028 });
     }
   }
   noise(duration, { volume = 0.03, at = 0, from = 1800, to = 300, place = null } = {}) {

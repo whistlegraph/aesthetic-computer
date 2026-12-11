@@ -32,43 +32,49 @@ try {
     raxSfx.device = cue => { launchSounds.push(cue); play(cue); };
   });
   const wheel = dy => page.mouse.wheel(0, dy);
-  await wheel(120);
-  await wheel(120);
-  await page.waitForFunction(() => raxDebug().fov > 2.45);
-  await wheel(-120);
-  await wheel(-120);
-  assert.equal(await page.evaluate(() => raxDebug().deviceProgress), 0);
-  await page.waitForTimeout(200);
-  for (let i = 0; i < 6; i++) { await wheel(-10); await page.waitForTimeout(50); }
+  const state = () => page.evaluate(() => ({ ...raxDebug(), range: document.querySelector('#game').raxStats.wristRange }));
+  const shot = async suffix => {
+    if (process.env.RAX_LAUNCH_SHOT) await page.screenshot({ path: process.env.RAX_LAUNCH_SHOT.replace('.png', suffix + '.png') });
+  };
+  await wheel(240);
+  await page.waitForFunction(() => raxDebug().fov === 2.5);
+  await wheel(-235);
+  await page.waitForFunction(() => raxDebug().deviceProgress === 0 && raxDebug().fov === 1);
+  await wheel(-60);
   await page.waitForFunction(() => Math.abs(raxDebug().deviceProgress - .165) < .000001);
   assert.deepEqual(await page.evaluate(() => launchSounds), []);
-  assert.ok(await page.evaluate(() => raxDebug().fov <= 1.02));
-  if (process.env.RAX_LAUNCH_SHOT) await page.screenshot({ path: process.env.RAX_LAUNCH_SHOT.replace('.png', '-hand.png') });
-  for (let i = 0; i < 4; i++) { await wheel(-10); await page.waitForTimeout(50); }
-  await page.waitForFunction(() => Math.abs(raxDebug().deviceProgress - .275) < .000001 && !raxDebug().third);
-  const held = await page.evaluate(() => raxDebug().deviceProgress);
-  await page.waitForTimeout(350);
-  assert.equal(await page.evaluate(() => raxDebug().deviceProgress), held);
-  if (process.env.RAX_LAUNCH_SHOT) await page.screenshot({ path: process.env.RAX_LAUNCH_SHOT });
+  await shot('-hand');
+  await wheel(-40);
+  await page.waitForFunction(() => Math.abs(raxDebug().deviceProgress - .275) < .000001);
+  await page.waitForTimeout(250);
+  assert.ok(Math.abs((await state()).deviceProgress - .275) < .000001);
+  assert.ok((await state()).range > 0);
+  await shot('-wrist');
   await wheel(20);
   await page.waitForFunction(() => raxDebug().deviceProgress < .23);
-  await wheel(-60);
-  if (process.env.RAX_LAUNCH_SHOT) {
-    await page.waitForFunction(() => raxDebug().deviceProgress >= .43);
-    await page.screenshot({ path: process.env.RAX_LAUNCH_SHOT.replace('.png', '-leap.png') });
-  }
+  await wheel(-85);
+  await page.waitForFunction(() => raxDebug().deviceProgress > .44);
+  await shot('-lift');
+  await wheel(-260);
   await page.waitForFunction(() => raxDebug().deviceProgress === 1 && raxDebug().third);
+  assert.ok((await state()).range > .3048);
+  await shot('-drone');
   const cues = ['clasp', 'brace', 'rotors', 'lift', 'spin', 'vent', 'flap', 'hello', 'flap'];
   assert.deepEqual(await page.evaluate(() => launchSounds), ['clasp', 'brace', 'clasp', ...cues.slice(1)]);
   await page.evaluate(() => { launchSounds.length = 0; });
-  await page.keyboard.press('KeyV');
-  await page.waitForFunction(() => raxDebug().deviceProgress === 0);
+  // One fast inward event spends its remainder in ADS, through the entire flight.
+  await wheel(500);
+  await page.waitForFunction(() => raxDebug().fov > 1.45 && raxDebug().deviceProgress === 0);
   assert.deepEqual(await page.evaluate(() => launchSounds), ['lift', 'rotors', 'brace', 'clasp', 'dock']);
+  await shot('-ads');
+  await wheel(-65);
+  await page.waitForFunction(() => raxDebug().fov === 1 && raxDebug().deviceProgress === 0);
   await page.evaluate(() => { launchSounds.length = 0; });
   await page.keyboard.press('KeyQ');
   await page.waitForFunction(() => raxDebug().deviceProgress > .1 && raxDebug().seat >= 0);
   await page.waitForFunction(() => raxDebug().seat < 0);
   assert.deepEqual(await page.evaluate(() => launchSounds), cues);
+  await page.waitForFunction(() => document.querySelector('#game').raxStats.wristRange > 0);
   assert.deepEqual(errors, []);
   console.log('Scroll held, reversed and released the watch. Drone key launched before the seat handoff. Both played every cue once.');
 } finally {

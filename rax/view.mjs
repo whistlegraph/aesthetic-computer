@@ -1,5 +1,5 @@
 import {drawDrone} from "./spectator-models.mjs";
-import { DEVICE, BEATS, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
+import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -1686,6 +1686,34 @@ export async function createView(canvas, onSubmit, onRainHits) {
     box(0, 0, 0, .018, .012, .013, 0xd2e4e4);
     box(.006, .004, .002, .010, .010, .010, 0xe8f6f4);
   });
+  const beaconFaces = new Map();
+  function drawBeacon(worn, bearing, now) {
+    const x = Math.round(bearing.right * 5), y = Math.round(bearing.forward * 5);
+    const elevation = Math.abs(bearing.up) < .22 ? 0 : Math.sign(bearing.up);
+    const ring = reducedMotion?.matches ? 4 : 2 + Math.floor(now / 180) % 4;
+    const key = [x, y, elevation, ring].join(',');
+    let face = beaconFaces.get(key);
+    if (!face) {
+      face = screen(model(({ box }) => {
+        const dot = (x, y, size, color, depth = -.002) => box(-x * .005, y * .005, depth, size * .005, size * .005, .001, color);
+        box(0, 0, .003, .084, .067, .009, 0x102c30);
+        for (let k = 0; k < 20; k++) {
+          const a = Math.PI * k / 10;
+          dot(Math.cos(a) * ring, Math.sin(a) * ring, .7, 0x337a72);
+        }
+        dot(0, 0, 1, 0x9cc5bf);
+        dot(0, 6, 1, 0xe1fff0);
+        dot(x, y, 1.7, 0x8fffd4, -.004);
+        if (elevation) {
+          dot(6.5, elevation * 1.4, 1, 0xf2ffdf);
+          dot(5.5, 0, 1, 0xf2ffdf);
+          dot(7.5, 0, 1, 0xf2ffdf);
+        }
+      }));
+      beaconFaces.set(key, face);
+    }
+    draw(face, worn.x, worn.y, worn.z, worn.yaw, worn.pitch, 1);
+  }
   const legMeshes = [];
   function drawLegs(amount, air) {
     const step = Math.round(amount * 12);
@@ -3970,7 +3998,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, devicePreview = 0, sheetCursor = null,
+    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentPlate = null, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -4308,10 +4336,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
     if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - hud.safeY - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
-    const zoomWidth = 60 * hud.unit;
+    const zoomUnit = layoutWidth >= 420 * hud.unit ? 2 * hud.unit : hud.unit;
+    const zoomWidth = 48 * zoomUnit;
     const zoomClicked = zoomClickAge < 330;
-    const zoomBox = !(input === 'pad' && trigger && !trigger.scan) && (zoomClicked || nearZoom > 1.01) && !bare && !radial && !xr
-      ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('9.9x')) * hud.unit, 10 * hud.unit) : null;
+    const rangeView = deviceOut > 0 || wheelDevice > 0 || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
+    let wristRange = null;
+    const zoomBox = (zoomClicked || nearZoom > 1.01 || rangeView) && !bare && !radial && !xr && !deckIn
+      ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('999 ft 11 in')) * zoomUnit, 10 * zoomUnit) : null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
     const W = layoutWidth, H = layoutHeight;
     let clockInk = null;
@@ -4449,8 +4480,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const deviceFlies = !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
     const deviceGoal = deviceFlies && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
     const previousOut = deviceOut;
-    deviceAsked = deviceGoal === 1;
-    deviceOut = deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
+    const scrubbing = wheelDevice != null && deviceFlies && !deckIn && !wristPreview && !replaying && me.alive;
+    deviceAsked = scrubbing ? wheelDevice > DEVICE.eye : deviceGoal === 1;
+    deviceOut = scrubbing ? wheelDevice : deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
     const venting = deviceFlies && !replaying && previousOut < BEATS.blades[0] && deviceOut >= BEATS.blades[0];
     if (venting) ventAt = now;
     if (deviceFlies && !replaying && me?.alive) soundDeviceTravel(previousOut, deviceOut, cue => onDevice?.(cue));
@@ -6710,6 +6742,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // 🎧 (The pair hear the watch over Bluetooth, phones.mjs phonesLink: no cord from the cup to the wrist.)
             const mine = !far && i === seat && !replaying;
             const fly = mine && deviceOut > DEVICE.bare ? deviceFlight(pose, projector.eye, projector.forward, deviceOut, [-right.x, 0, -right.z], null, lensOver || deviceOver(me, [projector.forward[0], projector.forward[2]])) : null;
+            const pilotWrist = !far && !replaying && droneBody >= 0 && i === droneBody;
+            let beaconTarget = fly?.at;
+            if (pilotWrist && droneLocation) beaconTarget = [droneLocation.x, droneLocation.y, droneLocation.z];
+            if (!beaconTarget && parkedOut && !downLeft) {
+              const handle = members.find(m => m?.seat === i)?.handle?.toLowerCase();
+              const peer = handle && eyes.find(d => !d.own && d.room === roomKey && d.name?.toLowerCase().endsWith('@' + handle));
+              if (peer) beaconTarget = [peer.x, peer.y, peer.z];
+            }
+            if (beaconTarget && !downLeft) {
+              const bearing = droneBearing(worn, beaconTarget, aimYaw);
+              drawBeacon(worn, bearing, now);
+              if (mine || pilotWrist) wristRange = bearing.distance;
+            } else if (mine && deviceOut > 0 && !downLeft) wristRange = 0;
             if (fly && venting && !reducedMotion?.matches) {
               for (let j = 0; j < 6; j++) {
                 const side = j % 2 ? 1 : -1, speed = side * (.18 + .035 * j);
@@ -6739,6 +6784,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             glassHold = held;
             if (seen?.out > DEVICE.bare) {
               const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f), deviceOver({ x: eyeAt[0], y: eyeAt[1], z: eyeAt[2] }, [direction(p.yaw).x, direction(p.yaw).z]));
+              if (!beaconTarget) drawBeacon(worn, droneBearing(worn, g.at, aimYaw), now);
               const air = { ...poseAt(g.at, g.n), scale: 1 + (DEVICE.seen - 1) * g.along };
               if (seen.out > DEVICE.bare) drawDeviceLine(i, worn.on, g, eye, [-seen.f[2], 0, seen.f[0]], floorY);
               if (away) drawWatch(air, false, false, i);
@@ -9898,8 +9944,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🔎 How far the lens is closed, at the bottom of the screen in the middle while it is (it stood under the reticle, in the way of the aim, until 2026-11-27): a bar that
     // fills as the trigger (or Z) is pressed home, and the power beside it. An
     // analog control shows how much of it is in use (2026-11-27).
-    if (gunSight && Math.abs(gunSight.x) < 1 && Math.abs(gunSight.y) < 1 && !radial && !deckIn && !wristRect) {
-      const { unit } = hud, label = '[LT] ' + (nearZoom > 1.01 ? nearZoom.toFixed(1)+'x' : 'aim');
+    if (!zoomBox && gunSight && Math.abs(gunSight.x) < 1 && Math.abs(gunSight.y) < 1 && !radial && !deckIn && !wristRect) {
+      const { unit } = hud, label = '[LT] aim';
       const spans = hintSpans(label, 0x9bdace), w = Math.ceil(smallSpanWidth(spans, unit)), h = 10*unit;
       const sx = (1+gunSight.x)*W/2, sy = (1-gunSight.y)*H/2;
       const box = placeMarker(W,H,{ x:sx+7*unit,y:sy+3*unit,w,h },hudPack.taken,2*unit);
@@ -9985,19 +10031,23 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 11 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
       if (box) projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - unit, unit, { tiny: true, shadow: INK })), W, H);
     }
-    if (zoomBox && !gunSight) {
-      const { unit } = hud, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
-      const part = Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
-      const said = zoomClicked ? '1.0x' : `${nearZoom.toFixed(1)}x`;
-      const lensInk = zoomClicked && (zoomClickAge < 90 || zoomClickAge > 160) ? 0xffffff : 0x00ffff;
-      // (Room asked of the pack: bottom centre, clear of whatever else stands there.)
+    if (zoomBox && (wristRange != null || nearZoom > 1.01 || zoomClicked)) {
+      const unit = zoomUnit, top = 2.5; // (a trigger pressed home: screen-lod.mjs MAX_FOCUS_ZOOM; L3 at a screen doubles the lens past it, and the bar stays full)
+      // More resolution near the wrist, where motion is measured in inches.
+      const distance = wristRange != null;
+      const part = distance ? -Math.min(1, Math.log1p(wristRange) / Math.log(16))
+        : Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
+      const said = distance ? wristDistance(wristRange) : nearZoom.toFixed(1) + 'x';
+      const lensInk = distance ? 0x8fffd4 : 0x00ffff;
       const wide = zoomWidth, tall = 3 * unit, at = zoomBox;
       const x = at.x - W / 2, y = H / 2 - at.y - at.h + 3 * unit;
       const m = model(({ rect: worldRect, small }) => {
         const rect = flip(worldRect);
         rect(x + unit, y - unit, 0.000002, wide, tall, INK);
         rect(x, y, 0.000001, wide, tall, 0x2c3040);
-        rect(x, y, 0, zoomClicked ? unit * 2 : Math.round((wide * part) / unit) * unit, tall, lensInk);
+        const center = x + wide / 2, fill = Math.round(Math.abs(part) * wide / (2 * unit)) * unit;
+        if (fill) rect(part < 0 ? center - fill : center, y, 0, fill, tall, lensInk);
+        rect(center, y - unit, -.000001, unit, tall + 2 * unit, PAPER);
         const tx = x + wide + (4 + smallWidth(said) / 2) * unit, ty = y + 5 * unit;
         small(said, tx + unit, ty - unit, 0.000002, unit, INK);
         small(said, tx, ty, 0, unit, lensInk);
@@ -11142,7 +11192,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
-      wristDisplays, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
+      wristDisplays, wristRange, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
       bare,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',

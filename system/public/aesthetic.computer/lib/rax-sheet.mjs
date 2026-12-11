@@ -54,17 +54,6 @@ let fold, underside, caretHome, liftedInk;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 let foldLoop = 0, foldStep = -1, foldTravel = 0, foldSide = 32, maskSide = 0;
-let activePlayers = 0, presenceTimer;
-async function refreshPresence() {
-  if (document.hidden || fold?.style.display !== "block") return;
-  try {
-    const response = await fetch("/rax/origin-presence");
-    const data = response.ok && await response.json();
-    activePlayers = Number.isInteger(data.active) ? data.active : 0;
-  } catch { activePlayers = 0; }
-  foldStep = -1;
-  if (fold.style.display === "block" && !foldLoop) animateFold(performance.now());
-}
 
 function drawFold() {
   const c = document.createElement("canvas");
@@ -88,16 +77,6 @@ function animateFold(now) {
     if (fold.width !== side) fold.width = fold.height = side;
     const ctx = fold.getContext("2d");
     ctx.putImageData(new ImageData(paintCorner(side, lift, { now, motion }), side, side), 0, 0);
-    if (activePlayers > 0) {
-      ctx.save();
-      ctx.font = "bold 7px monospace";
-      ctx.textAlign = "right";
-      ctx.fillStyle = "#181818";
-      ctx.fillRect(0, side - 9, side - 1, 9);
-      ctx.fillStyle = "white";
-      ctx.fillText(activePlayers + (activePlayers === 1 ? " player" : " players"), side - 2, side - 2, side - 2);
-      ctx.restore();
-    }
   }
   if (!reducedMotion.matches && fold.style.display !== "none" && !document.hidden)
     foldLoop = requestAnimationFrame(animateFold);
@@ -149,15 +128,6 @@ function placeFold(g, visible, t) {
   const turning = visible && t > 0 && t < 1;
   underside.style.display = turning ? "block" : "none";
   fold.style.display = visible && !turning ? "block" : "none";
-  if (visible && !turning && !presenceTimer) {
-    refreshPresence();
-    presenceTimer = setInterval(refreshPresence, 15000);
-  } else if ((!visible || turning) && presenceTimer) {
-    clearInterval(presenceTimer);
-    presenceTimer = null;
-    activePlayers = 0;
-    foldStep = -1;
-  }
   foldTravel = t;
   if (!visible) {
     cancelAnimationFrame(foldLoop); foldLoop = 0;

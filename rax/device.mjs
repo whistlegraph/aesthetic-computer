@@ -169,6 +169,20 @@ export function deviceFlight(docked, lens, forward, out, left = [0, 0, 0], face 
 // Hovering, seen from outside, it lies nearly flat as a quadcopter does: its
 // face up and tipped back a little from the way it looks, its rotors level,
 // its underside (the lens) down toward what it films.
+// The band's display is head-up: top is forward, right is the wearer's right.
+export function droneBearing(wrist, drone, yaw) {
+  const dx = drone[0] - wrist.x, dy = drone[1] - wrist.y, dz = drone[2] - wrist.z;
+  const flat = Math.hypot(dx, dz), distance = Math.hypot(flat, dy);
+  const azimuth = yaw * Math.PI / 180 - Math.atan2(dx, dz);
+  return { distance, right: distance ? Math.sin(azimuth) * flat / distance : 0,
+    forward: distance ? Math.cos(azimuth) * flat / distance : 0,
+    up: distance ? dy / distance : 0 };
+}
+export function wristDistance(metres) {
+  const inches = Math.round(metres / .0254);
+  return inches < 12 ? inches + ' in' : Math.floor(inches / 12) + ' ft' + (inches % 12 ? ' ' + inches % 12 + ' in' : '');
+}
+
 export const deviceHover = (forward) => unit([-forward[0] * 0.35, 1, -forward[2] * 0.35]);
 
 // Four pairs of jointed feet open under the case, press off the band and tuck away.
