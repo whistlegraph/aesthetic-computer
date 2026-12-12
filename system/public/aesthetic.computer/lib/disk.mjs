@@ -9282,6 +9282,23 @@ async function load(
     return false;
   }
 
+  // 🖌️ A brush needs a painting to work on. With none stored, the prompt
+  //    comes up holding `new`, one Enter from a blank painting. 2026-12-12
+  if (
+    !Array.isArray(loadedModule) &&
+    (loadedModule.system?.startsWith("nopaint") ||
+      typeof loadedModule.brush === "function" ||
+      typeof loadedModule.lift === "function" ||
+      typeof loadedModule.filter === "function") &&
+    !store["painting"] &&
+    !(await store.retrieve("painting", "local:db"))
+  ) {
+    loading = false;
+    leaving = false;
+    $commonApi.jump("prompt~new");
+    return false;
+  }
+
   // 🧩 Piece code has been loaded...
   //    Now we can instantiate the piece.
 
@@ -15304,13 +15321,11 @@ async function makeFrame({ data: { type, content } }) {
         // System specific preloaders.
         //if ($commonApi?.system?.name === "nopaint" || currentText === "prompt") {
 
-        // Create a new painting if one doesn't already exist.
+        // Load the stored painting, if there is one. None is made here:
+        // the prompt stays blank until `new` makes a painting, and a brush
+        // entered without one is sent to `new` first (see load). 2026-12-12
         if (!store["painting"]) {
-          store["painting"] =
-            (await retrieve("painting", "local:db")) ||
-            painting.api.painting(screen.width, screen.height, ($) => {
-              $.wipe(64);
-            });
+          store["painting"] = (await retrieve("painting", "local:db")) || null;
 
           store["painting:resolution-lock"] = await retrieve(
             "painting:resolution-lock",
@@ -15322,11 +15337,12 @@ async function makeFrame({ data: { type, content } }) {
             "local:db",
           );
 
-          addUndoPainting(store["painting"]);
+          if (store["painting"]) addUndoPainting(store["painting"]);
+          else delete store["painting"];
         }
 
         const sys = $commonApi.system;
-        sys.painting = store["painting"];
+        sys.painting = store["painting"] || null;
         if (!Object.hasOwn(store, "painting:piece")) {
           store["painting:piece"] = await retrieve("painting:piece", "local:db");
         }

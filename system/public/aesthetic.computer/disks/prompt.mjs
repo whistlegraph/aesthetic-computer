@@ -4544,6 +4544,10 @@ async function route($, text) {
     }
     return true;
   } else if (slug === "flip" || slug === "flop") {
+    if (!system.painting) {
+      jump("prompt~new"); // No painting to turn yet: offer `new` first.
+      return true;
+    }
     // Direct pixel remapping — paste() with negative scale is broken in grid().
     const w = system.painting.width,
       h = system.painting.height;
@@ -4617,6 +4621,10 @@ async function route($, text) {
     makeFlash($);
     return true;
   } else if (slug === "right" || slug === "left") {
+    if (!system.painting) {
+      jump("prompt~new"); // No painting to turn yet: offer `new` first.
+      return true;
+    }
     // Direct pixel remapping — grid() rotation draws overlapping boxes.
     const w = system.painting.width, h = system.painting.height;
     const nw = h, nh = w; // Swapped dimensions for 90° rotation.
