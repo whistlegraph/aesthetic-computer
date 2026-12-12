@@ -43,20 +43,20 @@ test("hotlinks in a room are places to click: the sender, a handle, a painting a
   const plain = renderFrame(state, 60, 16, false).split("\n");
   // The session's status bar stays, without the folder, the file and the model;
   // the typing line is the last row and says what the keys do until something is typed.
-  assert.match(plain[14], /^ 💬 Laer · @me\s+$/, "the status bar keeps the handle and nothing of the folder or model");
+  assert.match(plain[14], /^ @me\s+💬 Laer $/, "the status bar keeps the handle and nothing of the folder or model");
   assert.doesNotMatch(plain[14], /studio|Fable|banana/);
   assert.match(plain[15], /^Message Laer Klokken · Tab room · Esc back\s*$/, "sixty columns take the shorter hint");
   assert.match(renderFrame(state, 80, 16, false).split("\n")[15], /^Message Laer Klokken · Enter send · Tab room · ↑↓ scroll · Esc back\s*$/);
   assert.deepEqual(state.cursorCell, { row: 16, col: 1 });
-  assert.equal(headerAction(state, 60, 16, 13, 15), "profile", "the handle on the status bar still opens the profile");
-  assert.equal(headerAction(state, 60, 16, 2, 15), "messages", "the room name on the status bar leaves the room");
+  assert.equal(headerAction(state, 60, 16, 3, 15), "profile", "the handle on the status bar still opens the profile");
+  assert.equal(headerAction(state, 60, 16, 56, 15), "messages", "the room name on the status bar leaves the room");
   assert.equal(headerAction(state, 60, 16, 30, 15), "");
   chat.edit("hej ");
   const typed = renderFrame(state, 60, 16, false).split("\n");
   assert.match(typed[15], /^hej \s*$/);
   assert.deepEqual(state.cursorCell, { row: 16, col: 5 });
   chat.notice = "Sending…";
-  assert.match(renderFrame(state, 60, 16, false).split("\n")[14], /^ 💬 Laer · @me · Sending…\s*$/);
+  assert.match(renderFrame(state, 60, 16, false).split("\n")[14], /^ @me · Sending…\s+💬 Laer $/);
   chat.notice = "";
   chat.cursor = 0; chat.edit("", 4);
   const row = plain.findIndex(line => line.includes("#k3d")) + 1;
@@ -153,12 +153,12 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       assert.match(closed[0], /🥚 finch/);
       // Pro keeps the way in on its status bar; studio, with none, under the egg.
       if (profile === "pro") {
-        assert.match(closed[15], /^ @me · 💬 Messages/);
+        assert.match(closed[15], /^ @me\s+💬 Messages $/);
         assert.doesNotMatch(closed[1], /💬/);
-        assert.equal(headerAction(state, width, 16, 9, 16), "messages");
+        assert.equal(headerAction(state, width, 16, width - 4, 16), "messages");
         assert.equal(headerAction(state, width, 16, 3, 16), "profile");
-        // With a model on the bar, the way in stands to its right.
-        assert.match(renderFrame({ ...state, model: "glm" }, 80, 16, false).split("\n")[15], /glm · 💬 Messages/);
+        // The way in holds the right of the bar, past the model.
+        assert.match(renderFrame({ ...state, model: "glm" }, 80, 16, false).split("\n")[15], /^ @me · glm\s+💬 Messages $/);
         assert.notEqual(headerAction(state, width, 16, width - 2, 2), "messages");
       } else {
         assert.match(closed[1], /💬 Messages $/);
@@ -171,10 +171,10 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       assert.ok(frame.split("\n").every(row => textWidth(row) === width));
       assert.match(frame, /\[Laer Klokken\] Aesthetic Network/);
       // In the room the name moves to the status bar, and pressing it leaves.
-      assert.match(frame.split("\n")[14], /^ 💬 Laer/);
+      assert.match(frame.split("\n")[14], /💬 Laer $/);
       assert.match(frame.split("\n")[1], /^\[Laer Klokken\]/);
       assert.doesNotMatch(frame, /💬 Messages/);
-      assert.equal(headerAction(state, width, 16, 3, 15), "messages");
+      assert.equal(headerAction(state, width, 16, width - 4, 15), "messages");
       assert.notEqual(headerAction(state, width, 16, width - 2, 2), "messages");
       assert.equal(headerAction(state, width, 16, 17, 2), "room:system");
       assert.equal(cleanText(frame), frame);

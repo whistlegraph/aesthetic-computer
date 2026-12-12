@@ -575,6 +575,10 @@ if [ ! -d "$KEEP/$LOCK/node_modules" ]; then
 fi
 ln -sfn "$KEEP/$LOCK/node_modules" "$R/aesel/web/node_modules"
 # pack.mjs writes beside the copy it packs: $R/system/public.
+# The commit's words for the status bar's build ticker: the archive has no history to ask.
+T=$(git show -s --format=%ct "$SHA")
+AESEL_PACK_SUBJECT="$(git show -s --format=%s "$SHA")" AESEL_PACK_AUTHOR="$(git show -s --format=%an "$SHA")" AESEL_PACK_DATE="$(git show -s --format=%cI "$SHA")" \\
+AESEL_PACK_TODAY="$(git rev-list --count --since=$((T-86400)) "$SHA" -- aesel/package.json)" \\
 AESEL_PACK_COMMIT="$SHA" node "$R/aesel/bin/pack.mjs" > "$R/pack.log" || { cat "$R/pack.log"; exit 1; }
 head -1 "$R/pack.log"
 for f in aesel.tar.gz aesel.json; do test -s "$R/system/public/$f" || { echo "pack made no $f"; exit 1; }; done

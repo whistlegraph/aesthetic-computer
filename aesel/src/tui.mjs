@@ -75,6 +75,7 @@ import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
 import { DraftBroadcast } from "./draft-broadcast.mjs";
 import { terminalSound } from "./terminal-sound.mjs";
+import { TICK_MS } from "./build-ticker.mjs";
 import { applyUpdate, checkForUpdate, currentBuild, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
 import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
 import { findEngines } from "./local-engines.mjs";
@@ -1243,6 +1244,7 @@ function danceTick() {
 // frames draw it: redraw starts the tick while the letterhead is in view, a
 // change of mood brings a slow tick forward, and once the letterhead has
 // scrolled away the next frame starts nothing.
+let buildTickTimer = null;
 let letterheadTimer = null;
 let letterheadDue = 0;
 const letterheadStartedAt = Date.now();
@@ -1348,6 +1350,12 @@ function redraw(immediate = false) {
       const pace = LETTERHEAD_PACE[letterheadMood(view)];
       if (letterheadTimer && letterheadDue - Date.now() > pace) { clearTimeout(letterheadTimer); letterheadTimer = null; }
       if (!letterheadTimer) { letterheadDue = Date.now() + pace; letterheadTimer = setTimeout(letterheadTick, pace); letterheadTimer.unref?.(); }
+    }
+    // The build ticker on the status bar steps a cell at a time (build-ticker.mjs):
+    // one more frame while it is in view, on its own beat, never a second timer.
+    if (view.buildTicking && !closing && !buildTickTimer && process.env.AESEL_TICKER !== "off") {
+      buildTickTimer = setTimeout(() => { buildTickTimer = null; if (!closing) redraw(); }, TICK_MS - Date.now() % TICK_MS);
+      buildTickTimer.unref?.();
     }
     const output = frameDiff.update(frame, process.stdout.columns);
     if (process.env.AESEL_DESKTOP) {

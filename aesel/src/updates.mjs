@@ -64,14 +64,24 @@ export function localEdit(root, since, slack = 60_000) {
   return newest;
 }
 
+// What the status bar's build ticker scrolls (build-ticker.mjs): the commit
+// the build was made from, in the words the site's release badge reads.
+function buildNote(hash, { date, author, subject, today } = {}) {
+  if (!subject && !author) return null;
+  // "Jeffrey Alan Scudder @jeffrey" is signed with its handle: the handle is the name here.
+  author = String(author || "").match(/(@[\w.-]+)\s*$/)?.[1] || author;
+  return { hash: hash.slice(0, 7), date: date || "", author: String(author || ""), message: String(subject || ""), today: Number(today) || 0 };
+}
+
 export async function currentBuild(root = ROOT) {
   try {
     const stamp = join(root, "install.json");
-    let hash, updatedAt;
+    let hash, updatedAt, note = null;
     if (existsSync(stamp)) {
       const release = JSON.parse(readFileSync(stamp, "utf8"));
       hash = release.commit;
       updatedAt = release.packedAt;
+      if (/^[a-f0-9]{40}$/.test(hash || "")) note = buildNote(hash, release);
       // Source saved over the install after it was packed: the commit no
       // longer describes what is running, and "updated 14h ago" would hide a
       // change made a minute ago. Mark the hash and date it from the edit.
@@ -82,8 +92,18 @@ export async function currentBuild(root = ROOT) {
     } else {
       const result = await run("git", ["-C", root, "show", "-s", "--format=%H %cI", "HEAD"], { timeout: 2000 });
       [hash, updatedAt] = result.stdout.trim().split(" ");
+      // A checkout reads its own history: the commit, and how many Aesel
+      // releases the day before it holds, this one included.
+      try {
+        const [said, counted] = await Promise.all([
+          run("git", ["-C", root, "show", "-s", "--format=%an%x00%s", "HEAD"], { timeout: 2000 }),
+          run("git", ["-C", root, "rev-list", "--count", "--since=24.hours.ago", "HEAD", "--", "package.json"], { timeout: 2000 }),
+        ]);
+        const [author, subject] = said.stdout.trim().split("\0");
+        note = buildNote(hash, { date: updatedAt, author, subject, today: counted.stdout.trim() });
+      } catch {}
     }
-    if (/^[a-f0-9]{40}$/.test(hash || "")) return { buildCommit: hash.slice(0, 7), buildUpdatedAt: updatedAt };
+    if (/^[a-f0-9]{40}$/.test(hash || "")) return { buildCommit: hash.slice(0, 7), buildUpdatedAt: updatedAt, ...(note ? { buildNote: note } : {}) };
   } catch {}
   return {};
 }
