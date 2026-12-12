@@ -2183,7 +2183,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     : listed;
   const status = scored;
   // 💬 holds one place on the right, past the model and what the machine is
-  // doing and left of the meter and the build: Messages on the way in, Laer
+  // doing and left of the meter and the build: Laer on the way in, and lit
   // once inside a room. Short of room it keeps its icon and gives up its word.
   const rooms = state.chatStatus !== undefined ? [laerLabel, "💬"] : messagesOnStatus(state) ? [messagesLabel, "💬"] : [];
   const printer = state.canPrinter ? "🖨️" : "";

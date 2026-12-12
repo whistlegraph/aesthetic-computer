@@ -3298,7 +3298,7 @@ async function submitInput(submittedText, submittedMessages = null) {
     }
     if (command === "/quit" || command === "/exit") return finish();
     if (command === "/close") return closeOut();
-    if (command === "/messages" && state.chat) return toggleMessages();
+    if ((command === "/laer" || command === "/messages") && state.chat) return toggleMessages();
     if (command === "/about") {
       state.about = !state.about;
       state.aboutScroll = 0;
@@ -3500,8 +3500,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /messages · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /messages · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /laer · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /laer · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
