@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # tangled-add-key.sh — register this machine's SSH public key with Tangled.
 #
-# Tangled stores SSH keys as sh.tangled.publicKey records in the account's
-# ATProto repo; the appview picks them up from the firehose and the knot
-# starts accepting the key within a minute or two. This writes that record
-# directly, which is what the tangled.org settings page does under the hood.
+# Tangled's Rust knot reads org.tangled.key.sshKey records from the
+# account's ATProto repository. Register this key for Git authentication.
 #
 #   toolchain/fleet/tangled-add-key.sh            # name = this machine's hostname
 #   toolchain/fleet/tangled-add-key.sh blueberry  # explicit name
@@ -33,11 +31,19 @@ while IFS='=' read -r k v; do
   esac
 done < "$ENV_FILE"
 : "${BSKY_SERVICE:?missing in $ENV_FILE}" "${BSKY_IDENTIFIER:?missing}" "${BSKY_APP_PASSWORD:?missing}"
-PUB="$(tr -d '\n' < "$KEY")"
+PUB="$(cat "$KEY")"
+if [[ "$PUB" == *$'\n'* || ! "$PUB" =~ ^(ssh-|ecdsa-|sk-) ]]; then
+  echo "expected one OpenSSH public key at $KEY" >&2
+  exit 1
+fi
+COLLECTION=org.tangled.key.sshKey
+ssh-keygen -lf "$KEY" >/dev/null
 
 # Already registered? (public read)
-if curl -sS -m 20 "$BSKY_SERVICE/xrpc/com.atproto.repo.listRecords?repo=$DID&collection=sh.tangled.publicKey&limit=100" \
-   | jq -e --arg k "$PUB" '.records[] | select(.value.key == $k)' >/dev/null; then
+registered=$(curl -fsS -m 20 "$BSKY_SERVICE/xrpc/com.atproto.repo.listRecords?repo=$DID&collection=$COLLECTION&limit=100")
+if jq -e --arg k "$PUB" 'any(.records[].value;
+     (.publicKey | split(" ")[:2]) == ($k | split(" ")[:2]) and
+     ((.usages // ["auth", "sign"]) | index("auth")) != null)' <<<"$registered" >/dev/null; then
   echo "key already registered on Tangled (nothing to do)"
   exit 0
 fi
@@ -52,8 +58,8 @@ SDID="$(jq -r '.did // empty' <<<"$SESS")"
 
 OUT="$(curl -sS -m 20 -X POST "$BSKY_SERVICE/xrpc/com.atproto.repo.createRecord" \
   -H 'content-type: application/json' -H "authorization: Bearer $JWT" \
-  -d "$(jq -nc --arg did "$DID" --arg key "$PUB" --arg name "$NAME" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        '{repo:$did,collection:"sh.tangled.publicKey",record:{"$type":"sh.tangled.publicKey",key:$key,name:$name,createdAt:$now}}')")"
+  -d "$(jq -nc --arg did "$DID" --arg c "$COLLECTION" --arg key "$PUB" --arg name "$NAME" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{repo:$did,collection:$c,record:{"$type":$c,publicKey:$key,usages:["auth"],name:$name,createdAt:$now}}')")"
 URI="$(jq -r '.uri // empty' <<<"$OUT")"
 [ -n "$URI" ] || { echo "createRecord failed: $(jq -c '{error,message}' <<<"$OUT")" >&2; exit 1; }
 echo "registered '$NAME' → $URI"

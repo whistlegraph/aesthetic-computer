@@ -1315,7 +1315,14 @@ async function boot({
   // `prompt:noglaze` skips the glaze post-effect — a quick way to isolate the
   // glaze's (GPU) cost from everything else when diagnosing frame rate.
   promptGlazeEnabled = !colon?.includes("noglaze");
-  promptGlazeType = colon?.includes("webgpu") ? "prompt-webgpu" : "prompt";
+  const ua = globalThis.navigator?.userAgent || "";
+  let useWebGPU = colon?.includes("webgpu");
+  if (promptGlazeEnabled && !useWebGPU && ua.includes("Linux") && ua.includes("Electron/")) {
+    // SwiftShader takes hundreds of milliseconds per frame for the paper effect.
+    const adapter = await globalThis.navigator.gpu?.requestAdapter().catch(() => null);
+    useWebGPU = adapter?.info?.isFallbackAdapter === false;
+  }
+  promptGlazeType = useWebGPU ? "prompt-webgpu" : "prompt";
   glaze({ on: promptGlazeEnabled, day: !dark, type: promptGlazeType });
   // if (vscode) console.log("🟣 Running `prompt` in the VSCode extension.");
 
