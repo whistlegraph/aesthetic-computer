@@ -3158,10 +3158,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }));
     return seams.get(key);
   };
-  const drawSeams = (neighbours, dx, dy, dz, ink, skip = null, width = SPAN) => {
+  const drawSeams = (neighbours, dx, dy, dz, ink, skip = null, crossingFrom = null) => {
+    const width = SPAN;
     for (const [side, sx, sz] of [['east', 1, 0], ['west', -1, 0], ['north', 0, 1], ['south', 0, -1]]) {
-      if ((neighbours && !neighbours[side]) || skip?.(sx, sz)) continue;
-      projector.draw(seamPanel(width, ink), dx + sx * width / 2, dy, dz + sz * width / 2, sx ? Math.PI / 2 : 0);
+      const destination = neighbours?.[side];
+      if (!destination || skip?.(sx, sz)) continue;
+      projector.draw(seamPanel(width, destination === crossingFrom ? SEAM.crossing : ink), dx + sx * width / 2, dy, dz + sz * width / 2, sx ? Math.PI / 2 : 0);
     }
   };
   // ⚽ The ball: a small sphere in black and white patches, turned by how
@@ -5324,17 +5326,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 📼 (What the room is made of is kept while a tape is to be drawn on the wrist this frame: the tape is of this room.)
     roomParts.length = 0;
     roomRec = deathScenery?.parts || ((wristShown?.live && !wristShown.live.scenery && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) || (face && me && !bare) ? roomParts : null); // (📷 … and while the portrait's camera is on your head: its background is this room)
-    if (seam?.shown && orbit < 1 && !park?.neighbours && !realPlace && !basement && !ledges && roomKey !== DIVE_ROOM) {
-      if (!scheme && PLAIN_ROOF && half === STAGE_HALF) {
-        // Follow the roof's 32-sided rim with matching chords.
-        const sides = 32, radius = half * Math.cos(Math.PI / sides);
-        const panel = seamPanel(2 * half * Math.sin(Math.PI / sides), SEAM.rest);
-        for (let i = 0; i < sides; i++) {
-          const angle = (i + 0.5) * 2 * Math.PI / sides;
-          projector.draw(panel, radius * Math.sin(angle), 0, radius * Math.cos(angle), angle);
-        }
-      } else drawSeams(null, 0, 0, 0, SEAM.rest, null, 2 * half);
-    }
     if (realPlace) { for (const key of realPlace.keys) textures.hint(key, 0); draw(realPlace.model); } // (its pictures are the ground under the eye: always at their sharpest)
     else if (basement) draw(cellar);
     else if (ledges) draw(ledgesFor(ledges));
@@ -5343,7 +5334,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(groundFor('here', park.neighbours, park.plaza, field));
       if (park.plaza && !park.one) draw(cellar, 0, -DEPTH, 0); // (🏠 one room: no stair, nothing under the floor)
       // Both rooms draw the fence on their common boundary.
-      if (orbit < 1 && seam?.shown) drawSeams(park.neighbours, 0, 0, 0, seam?.crossing ? SEAM.crossing : SEAM.rest);
+      if (orbit < 1 && seam?.shown) drawSeams(park.neighbours, 0, 0, 0, SEAM.rest, null, seam.crossingFrom);
     }
     else if (half === WORLD && scheme) draw(arena);
     else {

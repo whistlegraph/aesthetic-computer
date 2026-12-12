@@ -302,7 +302,7 @@ const BACK = { east: 'west', west: 'east', north: 'south', south: 'north' };
 let held = null;
 // 🫧 The walk over a seam now under way, and when the last one ended: how
 // long the body was between two rooms goes in the connection's log.
-let crossing = null, crossedAt = -Infinity;
+let crossing = null, crossedFrom = null, crossedAt = -Infinity;
 // ⚽ The park's ball as last heard, in this room's metres, and when.
 let balls = [];
 let sentSeq = 0; // The newest command handed to the socket.
@@ -8039,6 +8039,7 @@ function step(now, xr) {
       logNet(player ? `crossed ${crossing.from} → ${crossing.to} in ${ms} ms` : `crossing ${crossing.from} → ${crossing.to} gave up after ${ms} ms`, player ? { good: true } : { bad: true });
       console.info(`🫧 rax seam ${crossing.from} → ${crossing.to}: ${ms} ms${player ? '' : ' (no seat)'}`);
       if (player) send({ type: 'seam', from: crossing.from, ms });
+      crossedFrom = player ? crossing.from : null;
       crossing = null;
       crossedAt = now;
     }
@@ -8117,7 +8118,7 @@ function step(now, xr) {
     trickConfirmed: (sayTrick(snapshot?.players?.[seat] ?? null), snapshot?.players?.[seat] ?? null),
     basement: room === BASEMENT,
     half: half(),
-    seam: { crossing: !!held || now - crossedAt < 400, shown: query.get('seams') !== '0' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=0 hides them
+    seam: { crossingFrom: crossing?.from ?? (now - crossedAt < 400 ? crossedFrom : null), shown: query.get('seams') !== '0' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=0 hides them
     weather, windSeconds: worldClock / 1000,
     filmingEye: feedCamera?.id,
     eyes: [...(crew?.cameras || []),
