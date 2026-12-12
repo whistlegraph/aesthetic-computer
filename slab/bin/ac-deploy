@@ -9,6 +9,7 @@
 //                              .githooks/post-commit started carries; then
 //                              prove what production is serving
 //   ac-deploy aesel            release Aesel alone from the knot's main
+//   ac-deploy aesel --push     push committed main and release that exact revision
 //   ac-deploy aesel --verify   only prove what Aesel release is served
 //   ac-deploy products         ship only the private products (the vault's
 //                              pushed main) onto the core lith already runs:
@@ -95,14 +96,49 @@ if (!process.env.GIT_SSH && !process.env.GIT_SSH_COMMAND &&
     spawnSync("git", ["-C", ROOT, "config", "--get", "core.sshCommand"]).status !== 0) {
   process.env.GIT_SSH_COMMAND = "ssh -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPersist=90s -o ControlPath=~/.ssh/ac-deploy-%C";
 }
-// A knot fetch, capped at 30 s a try, tried three times 2 s and 4 s apart.
-async function knotFetch(...args) {
+// Bound the Git operation and its SSH transport together. Killing Git alone
+// can leave an SSH child holding a Knot operation open after Aesel exits.
+function runKnotGit(args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", ["-C", ROOT, ...args], {
+      detached: true, stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "", timedOut = false;
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", chunk => { stderr = (stderr + chunk).slice(-8192); });
+    const stop = () => {
+      if (child.pid) {
+        try { process.kill(-child.pid, "SIGKILL"); }
+        catch (error) { if (error.code !== "ESRCH") throw error; }
+      }
+    };
+    const interrupt = () => { stop(); process.exit(130); };
+    const terminate = () => { stop(); process.exit(143); };
+    process.once("SIGINT", interrupt);
+    process.once("SIGTERM", terminate);
+    process.once("exit", stop);
+    const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+    child.once("error", reject);
+    child.once("close", code => {
+      clearTimeout(timer);
+      process.off("exit", stop);
+      process.off("SIGTERM", terminate);
+      process.off("SIGINT", interrupt);
+      if (timedOut) reject(new Error(`git ${args[0]} timed out after ${timeoutMs / 1000}s`));
+      else if (code !== 0) reject(new Error(stderr.trim() || `git ${args[0]} exited ${code}`));
+      else resolve();
+    });
+  });
+}
+
+async function knotGit(...args) {
   for (let attempt = 1; ; attempt++) {
-    try { return await promisify(execFile)("git", args, { timeout: 30000, killSignal: "SIGKILL" }); }
+    try { return await runKnotGit(args, args[0] === "push" ? 90000 : 30000); }
     catch (error) {
-      if (attempt === 3) throw error;
-      say("…", `fetch from ${args[1]} failed (try ${attempt}); again in ${attempt * 2} s`);
-      await new Promise((r) => setTimeout(r, attempt * 2000));
+      if (attempt === 3 || !/too many concurrent operations|timed out|connection (reset|closed)|remote end hung up/i.test(error.message)) throw error;
+      const delay = 5 * attempt + Math.floor(Math.random() * 4);
+      say("…", `git ${args[0]}: ${error.message.split("\n")[0]}; retrying in ${delay}s`);
+      await new Promise(resolve => setTimeout(resolve, delay * 1000));
     }
   }
 }
@@ -259,12 +295,13 @@ async function verify(sha) {
 
 // The Aesel release as served: the manifest's version is main's, and the
 // tarball it names hashes to what the manifest says.
-async function verifyAesel(sha) {
+async function verifyAesel(sha, exactCommit) {
   const want = JSON.parse(git("show", `${sha}:aesel/package.json`)).version;
   const manifest = JSON.parse(await production("/aesel.json"));
   let ok = true;
   if (manifest.version === want) say("✓", `aesel.json ${manifest.version}`);
   else { ok = false; say("✕", `aesel.json ${manifest.version}, expected ${want}`); }
+  if (exactCommit && manifest.commit !== sha) { ok = false; say("✕", `aesel.json commit ${manifest.commit}, expected ${sha}`); }
   const tarball = await production(manifest.tarball, "bytes");
   const sum = createHash("sha256").update(tarball).digest("hex");
   if (sum === manifest.sha256 && tarball.length === manifest.bytes) say("✓", `${manifest.tarball} ${(tarball.length / 1024).toFixed(0)} KB · sha256 matches`);
@@ -401,14 +438,8 @@ async function purgeEdge(raxPages = null) { // (given rax's pages, only their ad
 // is left at the commit it had, with the newer pages over it; the next full
 // deploy resets it to the knot's main, which holds the same bytes.
 const RAX_HOSTS = { "aesthetic.computer": "/rax/", "prompt.ac": "/rax/", "rax.ac": "/" };
-async function pushRaxMain(sha) {
-  // Keep the Knot transport warm between edits. An explicit SSH override wins.
-  const args = ["-C", ROOT];
-  const custom = spawnSync("git", [...args, "config", "--get", "core.sshCommand"]).status === 0;
-  if (!custom && !process.env.GIT_SSH && !process.env.GIT_SSH_COMMAND) {
-    args.push("-c", "core.sshCommand=ssh -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPersist=90s -o ControlPath=~/.ssh/ac-deploy-%C");
-  }
-  await runAsync("git", [...args, "push", "origin", `${sha}:refs/heads/main`]);
+async function pushReleaseMain(sha) {
+  await knotGit("push", "origin", `${sha}:refs/heads/main`);
   say("✓", `main pushed · ${elapsed()}`);
 }
 
@@ -479,7 +510,7 @@ async function releaseRax(sha) {
   const ssh = (script, input) => spawnSync("ssh", [...sshOptions, script], { input, maxBuffer: 256 << 20, stdio: ["pipe", "pipe", "inherit"] });
   try {
     const readCore = runAsync("ssh", [...sshOptions, "git -C /opt/ac rev-parse HEAD"]);
-    const [coreResult, pushResult] = await Promise.allSettled([readCore, pushMain ? pushRaxMain(sha) : null]);
+    const [coreResult, pushResult] = await Promise.allSettled([readCore, pushMain ? pushReleaseMain(sha) : null]);
     if (pushResult.status === "rejected") throw pushResult.reason;
     if (coreResult.status === "rejected") throw coreResult.reason;
     const core = coreResult.value.stdout.trim();
@@ -499,7 +530,7 @@ async function releaseRax(sha) {
     const restart = !there && changed.some(([, file]) => server.has(file));
     const files = changed.map(([, file]) => file).filter((file) => file.startsWith("rax/"));
     if (!files.length) { say("·", `no rax pages changed since ${core.slice(0, 10)}`); return []; }
-    const tar = execFileSync("git", ["-C", ROOT, "archive", "--format=tar", sha, "--", ...files], { maxBuffer: 256 << 20 });
+    const tar = execFileSync("git", ["-C", ROOT, "--literal-pathspecs", "archive", "--format=tar", "--prefix=rax/", `${sha}:rax`, "--", ...files.map(file => file.slice(4))], { maxBuffer: 256 << 20 });
     // (…and its commit, for the page to say which build it is: rax/server.mjs /health `version`.)
     const record = Buffer.from(git("show", "-s", "--format=%H%n%cI%n%an%n%s", sha)).toString("base64");
     // `--wait-round`: first wait for a fresh round reset with nobody in (an empty world never makes one, so it is asked for, not assumed; 2026-12-03, @jeffrey: "i like dropping everyone").
@@ -613,7 +644,7 @@ async function follow() {
 whoami();
 const followed = waiting ? await follow() : null;
 const pushMain = process.argv.includes("--push");
-if (pushMain && (!raxOnly || verifyOnly)) fail("--push is for ac-deploy rax --push");
+if (pushMain && ((!raxOnly && !aeselOnly) || verifyOnly)) fail("--push requires a rax or aesel release");
 let sha, earlyVault = null;
 const fullDeploy = !verifyOnly && !raxOnly && !aeselOnly && !productsOnly;
 if (fullDeploy) openLithConnection();
@@ -633,20 +664,21 @@ if (followed) {
   say("✓", `knot main is ${sha.slice(0, 10)}, just pushed by the commit hook`);
 } else {
   // ⏩ The knot fetch runs in its own process while the vault is checked here.
-  const fetching = knotFetch("-C", ROOT, "fetch", "-q", "origin", "main");
+  const fetching = knotGit("fetch", "-q", "origin", "main");
   if (fullDeploy) earlyVault = cleanVault();
-  try { await fetching; } catch { fail("could not fetch main from the knot with this checkout's credentials"); }
+  try { await fetching; } catch (error) { fail(`could not fetch main from the knot: ${error.message}`); }
   // (origin/main, not FETCH_HEAD: sessions share this checkout, and another's fetch rewrites FETCH_HEAD.)
   try { sha = git("rev-parse", "refs/remotes/origin/main"); } catch { fail("fetched the knot's main but cannot read origin/main"); }
 }
 
 if (aeselOnly) {
   if (!verifyOnly) {
+    if (pushMain) await pushReleaseMain(sha);
     const version = JSON.parse(git("show", `${sha}:aesel/package.json`)).version;
     say("→", `releasing Aesel ${version} from ${sha.slice(0, 10)} (lith's checkout stays put)`);
     releaseAesel(sha);
   }
-  process.exit((await verifyAesel(sha)) ? 0 : 1);
+  process.exit((await verifyAesel(sha, !verifyOnly)) ? 0 : 1);
 }
 
 if (raxOnly) {
