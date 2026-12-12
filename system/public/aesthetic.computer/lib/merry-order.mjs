@@ -55,12 +55,13 @@ export function merryHudLine(tour, width, step) {
   let rich = slash+"pink"+slash+styled, plain = prefix, used = prefix.length;
   for (const entry of order) {
     const duration = uniform ? "" : entry.duration + "-";
-    const word = duration + entry.piece;
+    const label = entry.label || entry.piece;
+    const word = duration + label;
     const separator = used + word.length + 1 > Math.max(12, Math.floor((width - 8)/5)) ? "\n" : " ";
     if (separator === "\n") used = 0;
     plain += separator + word;
     rich += separator + (duration ? slash+"cyan"+slash+duration : "")
-      + slash+(entry === active ? "yellow" : "lightgray")+slash+entry.piece;
+      + slash+(entry === active ? "yellow" : "lightgray")+slash+label;
     used += word.length + 1;
   }
   return {rich, plain};

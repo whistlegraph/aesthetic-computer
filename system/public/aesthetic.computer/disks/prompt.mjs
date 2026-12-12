@@ -1960,14 +1960,19 @@ async function route($, text) {
           console.log(`🎒 merry: expanding ^${name} → ${bag.items.length} pieces`);
           for (const it of bag.items) {
             const code = it.code || it.name;
-            if (code) out.push(durPrefix + code + durSuffix);
+            if (!code) continue;
+            const sigil = {tape:"!", painting:"#", kidlisp:"$"}[it.type] || "";
+            const address = sigil && !code.startsWith(sigil) ? sigil + code : code;
+            // Posted media keep their shareable address. Recipes have catalog names.
+            const label = sigil ? address : it.name?.trim().replace(/\s+/g, "-");
+            out.push({token:durPrefix + address + durSuffix, label});
           }
           continue;
         }
         console.warn(`🎒 merry: no bag named ^${name} (or empty) — skipping`);
         continue;
       }
-      out.push(param);
+      out.push({token:param});
     }
     return out;
   };
@@ -2009,8 +2014,8 @@ async function route($, text) {
     const defaultDuration = 5;
     const pipeline = [];
 
-    pieceParams.forEach((raw) => {
-      const param = raw.trim();
+    pieceParams.forEach(({token, label}) => {
+      const param = token.trim();
       if (!param) return;
 
       let piece = param;
@@ -2037,7 +2042,7 @@ async function route($, text) {
       }
 
       if (piece && !isNaN(duration) && duration > 0) {
-        pipeline.push({ piece, duration });
+        pipeline.push({ piece, duration, label });
       }
     });
 

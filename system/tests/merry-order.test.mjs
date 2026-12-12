@@ -47,3 +47,12 @@ test("the native shuffle label keeps timing and the active ink through the rearr
   tour.tempoHover=true;
   assert.ok(merryHudLine(tour,300,5).rich.includes("\\yellow\\:bpm20"));
 });
+
+test("bag HUD shows the catalog name and preserves a posted tape address", () => {
+  const pipeline = [{piece:"video~scrub~break~2", duration:8, label:"one-bar-break"},
+    {piece:"!abc", duration:8, label:"!abc"}];
+  const tour = {pipeline, currentIndex:0, shuffle:true, loop:true};
+  const line = merryHudLine(tour,300,2);
+  assert.equal(line.plain, "mo8* one-bar-break !abc");
+  assert.ok(line.rich.includes("\\yellow\\one-bar-break"));
+});
