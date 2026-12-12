@@ -12,8 +12,8 @@
 //     at an integer scale that keeps about 120 columns on a television.
 //   - Block elements (U+2580-259F) are filled rectangles. Aesel draws its
 //     pictures and QR codes from them, and they must meet with no seams.
-//   - Aesel's own dark ground under every cell and in the margin, whatever
-//     the system theme is, the way OSC 11 dresses a desktop terminal window.
+//   - A black ground whatever the system theme is, and the outer cells run
+//     on to the screen's edges, so no band shows around the interface.
 //   - Escape goes to Aesel (it stops a turn). Ctrl+Escape goes to the prompt.
 
 export const system = "world"; // keeps Escape from the system's jump to prompt
@@ -21,8 +21,11 @@ export const system = "world"; // keeps Escape from the system's jump to prompt
 // The launcher sets HOME, PATH, the runtime and the sign-in, then runs `aesel`.
 const LAUNCH = "/mnt/aesel/tui.sh";
 
-// aesel/src/render.mjs `palette`: background, text, prompt.
-const GROUND = [70, 50, 100];
+// The ground is the terminal's own black: Aesel paints its purple itself,
+// cell by cell, once a session is open. (src/pty.c drops OSC 11, by which
+// Aesel would name the window's ground; black is what a default cell is.)
+// TEXT and CURSOR are aesel/src/render.mjs `palette` text and prompt.
+const GROUND = [0, 0, 0];
 const TEXT = [255, 255, 255];
 const CURSOR = [200, 30, 100];
 
@@ -43,6 +46,7 @@ let started = false;
 let shift = false, ctrl = false, alt = false;
 let blink = 0;
 let exitCode = -1;
+let looked = null;
 
 function layout(w, h) {
   scale = Math.max(1, Math.floor(w / 960));
@@ -156,14 +160,18 @@ function paint({ wipe, ink, box, write, system, screen }) {
     const py = oy + y * ch;
     const row = y * pc * CELL;
 
-    // Grounds, one box for each run of a colour.
+    // Grounds, one box for each run of a colour. The screen is rarely a
+    // whole number of cells, so the outer cells run on to its edges: no band
+    // of another colour is left around the interface.
+    const top = y === 0 ? 0 : py, bottom = y === pr - 1 ? h : py + ch;
     let from = 0, key = background(g, row);
     for (let x = 1; x <= pc; x++) {
       const k = x < pc ? background(g, row + x * CELL) : -1;
       if (k === key) continue;
       if (key !== GROUND_KEY) {
+        const left = from === 0 ? 0 : ox + from * cw, right = x === pc ? w : ox + x * cw;
         ink((key >> 16) & 255, (key >> 8) & 255, key & 255);
-        box(ox + from * cw, py, (x - from) * cw, ch);
+        box(left, top, right - left, bottom - top);
       }
       from = x;
       key = k;
@@ -199,6 +207,19 @@ function paint({ wipe, ink, box, write, system, screen }) {
       if (!known || !narrow(cp)) flush(); // drawn alone: its width is not a cell
     }
     flush();
+  }
+
+  // A look from another machine: write a new word into /tmp/aesel-tui-look
+  // and the cells on screen are written to /tmp/aesel-tui-grid.json, which a
+  // script can draw. There is no screenshot on this OS yet.
+  if (blink % 30 === 0) {
+    const asked = system.readFile?.("/tmp/aesel-tui-look");
+    if (asked && asked !== looked) {
+      looked = asked;
+      system.writeFile("/tmp/aesel-tui-grid.json", JSON.stringify({
+        asked, w, h, cols: pc, rows: pr, cw, ch, ox, oy, cursor: [pty.cursorX || 0, pty.cursorY || 0], cells: Array.from(g),
+      }));
+    }
   }
 
   // The cursor: a block in the prompt's pink, the glyph under it in white.
