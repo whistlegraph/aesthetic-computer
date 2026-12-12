@@ -47,6 +47,7 @@ let shift = false, ctrl = false, alt = false;
 let blink = 0;
 let exitCode = -1;
 let looked = null;
+let typed = null;
 
 function layout(w, h) {
   scale = Math.max(1, Math.floor(w / 960));
@@ -91,6 +92,117 @@ function block(box, cp, x, y) {
   return true;
 }
 
+// Emoji are AC's own: the 16x16 colour atlas that laer-klokken draws from
+// (disks/common/emoji-atlas, Noto Color Emoji), which is two cells of this
+// font exactly. Each glyph is sixteen RGBA colours and 256 four-bit pixels.
+const EMOJI_DIRS = ["/lib/emoji-atlas", "/mnt/aesel/emoji"];
+const EMOJI_BYTES = 16 * 4 + 128;
+let emojiIndex = null, emojiAtlas = null;
+const emojiRuns = new Map(); // atlas index -> [x, y, length, r, g, b, a, ...]
+
+function loadEmoji(system) {
+  for (const dir of EMOJI_DIRS) {
+    const keys = system.readFile?.(dir + "/keys.txt");
+    const bytes = system.readFileBytes?.(dir + "/atlas.bin");
+    if (!keys || !bytes || !bytes.byteLength) continue;
+    emojiAtlas = new Uint8Array(bytes);
+    emojiIndex = new Map();
+    keys.trim().split(" ").forEach((key, index) => {
+      emojiIndex.set(key, index);
+      const bare = key.replaceAll("\ufe0f", "");
+      if (!emojiIndex.has(bare)) emojiIndex.set(bare, index);
+    });
+    return;
+  }
+}
+
+function drawEmoji(ink, box, index, x, y) {
+  let runs = emojiRuns.get(index);
+  if (!runs) {
+    runs = [];
+    const palette = index * EMOJI_BYTES, pixels = palette + 64;
+    for (let py = 0; py < 16; py++) {
+      let from = 0, last = -1;
+      for (let px = 0; px <= 16; px++) {
+        const pair = px < 16 ? emojiAtlas[pixels + ((py * 16 + px) >> 1)] : 0;
+        const c = px < 16 ? (px & 1 ? pair & 15 : pair >> 4) : -1;
+        if (c === last) continue;
+        const at = palette + last * 4;
+        if (last >= 0 && emojiAtlas[at + 3] > 24) runs.push(from, py, px - from, emojiAtlas[at], emojiAtlas[at + 1], emojiAtlas[at + 2], emojiAtlas[at + 3]);
+        from = px;
+        last = c;
+      }
+    }
+    emojiRuns.set(index, runs);
+  }
+  for (let i = 0; i < runs.length; i += 7) {
+    ink(runs[i + 3], runs[i + 4], runs[i + 5], runs[i + 6]);
+    box(x + runs[i] * scale, y + runs[i + 1] * scale, runs[i + 2] * scale, scale);
+  }
+}
+
+// The terminal in src/pty.c gives every code point one cell. A program
+// counts an emoji as two columns, and counts its joiners, selectors and skin
+// tones as none, so a row holding one is redrawn here at the columns the
+// program meant. (When pty.c learns widths, this goes.)
+const ZWJ = 0x200d, VS16 = 0xfe0f;
+const joins = (cp) => cp === VS16 || cp === ZWJ || cp === 0x20e3 || (cp >= 0x1f3fb && cp <= 0x1f3ff) || (cp >= 0xe0020 && cp <= 0xe007f);
+const hasWide = (g, row, pc) => {
+  for (let x = 0, i = row; x < pc; x++, i += CELL) if (g[i] >= 0x1f000 || g[i] === VS16 || g[i] === ZWJ) return true;
+  return false;
+};
+
+function paintWideRow(g, row, pc, py, top, bottom, w, ink, box, write, opts) {
+  const items = []; // [column, width, cell offset, atlas index or -1]
+  let col = 0;
+  for (let x = 0; x < pc; ) {
+    const i = row + x * CELL, cp = g[i];
+    if (cp === VS16 || cp === ZWJ) { x++; continue; }
+    let n = 1, key = cp > 32 ? String.fromCodePoint(cp) : "";
+    if (cp >= 0x1f000 || (x + 1 < pc && g[i + CELL] === VS16)) {
+      while (x + n < pc) {
+        const next = g[row + (x + n) * CELL], prev = g[row + (x + n - 1) * CELL];
+        const flag = cp >= 0x1f1e6 && cp <= 0x1f1ff && n === 1 && next >= 0x1f1e6 && next <= 0x1f1ff;
+        if (!joins(next) && prev !== ZWJ && !flag) break;
+        key += String.fromCodePoint(next);
+        n++;
+      }
+      let index = emojiIndex?.get(key);
+      if (index === undefined) index = emojiIndex?.get(key.replaceAll("\ufe0f", ""));
+      if (index === undefined) index = emojiIndex?.get(String.fromCodePoint(cp));
+      items.push(col, 2, i, index === undefined ? -2 : index);
+      col += 2;
+      x += n;
+      continue;
+    }
+    items.push(col, 1, i, -1);
+    col++;
+    x++;
+  }
+  for (let k = 0; k < items.length; k += 4) {
+    const c = items[k], span = items[k + 1], i = items[k + 2];
+    if (c >= pc) break;
+    const key = background(g, i);
+    if (key === GROUND_KEY) continue;
+    const left = c === 0 ? 0 : ox + c * cw, right = c + span >= pc ? w : ox + (c + span) * cw;
+    ink((key >> 16) & 255, (key >> 8) & 255, key & 255);
+    box(left, top, right - left, bottom - top);
+  }
+  for (let k = 0; k < items.length; k += 4) {
+    const c = items[k], i = items[k + 2], index = items[k + 3], cp = g[i];
+    if (c >= pc) break;
+    if (cp <= 32) continue;
+    const x = ox + c * cw;
+    if (index >= 0) { drawEmoji(ink, box, index, x, py); continue; }
+    const fk = foreground(g, i);
+    ink((fk >> 16) & 255, (fk >> 8) & 255, fk & 255);
+    if (block(box, cp, x, py)) continue;
+    opts.x = x;
+    opts.y = py;
+    write(index === -2 || !inFont(cp) ? "?" : String.fromCodePoint(cp), opts);
+  }
+}
+
 const pack = (r, g, b) => (r << 16) | (g << 8) | b;
 const GROUND_KEY = pack(...GROUND);
 
@@ -117,6 +229,7 @@ function spawn(system) {
 
 function boot({ system, screen }) {
   [cols, rows] = layout(screen.width, screen.height);
+  if (!emojiAtlas) loadEmoji(system);
   // Coming back from the prompt: the session kept running, so attach to it.
   if (system.pty.active && globalThis.__terminalLastCmd === LAUNCH) {
     system.pty.resize(cols, rows);
@@ -164,6 +277,7 @@ function paint({ wipe, ink, box, write, system, screen }) {
     // whole number of cells, so the outer cells run on to its edges: no band
     // of another colour is left around the interface.
     const top = y === 0 ? 0 : py, bottom = y === pr - 1 ? h : py + ch;
+    if (hasWide(g, row, pc)) { paintWideRow(g, row, pc, py, top, bottom, w, ink, box, write, opts); continue; }
     let from = 0, key = background(g, row);
     for (let x = 1; x <= pc; x++) {
       const k = x < pc ? background(g, row + x * CELL) : -1;
@@ -212,6 +326,16 @@ function paint({ wipe, ink, box, write, system, screen }) {
   // A look from another machine: write a new word into /tmp/aesel-tui-look
   // and the cells on screen are written to /tmp/aesel-tui-grid.json, which a
   // script can draw. There is no screenshot on this OS yet.
+  // And a hand: the first line of /tmp/aesel-tui-type is a word that marks
+  // the request as new, the rest is typed into the session as it is.
+  if (blink % 15 === 0) {
+    const order = system.readFile?.("/tmp/aesel-tui-type");
+    const cut = order ? order.indexOf("\n") : -1;
+    if (cut > 0 && order.slice(0, cut) !== typed) {
+      typed = order.slice(0, cut);
+      pty.write(order.slice(cut + 1));
+    }
+  }
   if (blink % 30 === 0) {
     const asked = system.readFile?.("/tmp/aesel-tui-look");
     if (asked && asked !== looked) {

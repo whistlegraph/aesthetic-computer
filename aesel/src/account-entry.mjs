@@ -5,6 +5,7 @@ import {LETTERHEAD_FRAME_MS, keyRGB, tileCells, tilePixels} from './mascot.mjs';
 import {engineBrand} from './brand.mjs';
 import {terminalTruecolor} from './contrast.mjs';
 import {currentVersion} from './updates.mjs';
+import {qrBlock} from './qr.mjs';
 import {INKS, MASTHEAD, TITLE_DOT, TITLE_MARK, currentMasthead, subtitle, wordmark, footnote} from './masthead.mjs';
 
 // The door: the first thing a new person sees after the installer, and what
@@ -73,14 +74,14 @@ export function gateLook({color = false, truecolor = false} = {}) {
     // engines on this computer (local-engines.mjs) the choice is a table: the
     // @handle and its allowance first, then each engine their own sign-in or
     // key pays for, by number, none of which needs an account.
-    explain(state, error, engines = [], disclosure = '') {
+    explain(state, error, engines = [], disclosure = '', phone = false) {
       if (state === 'handle') return `  ${tone('green', '✓')} Signed in. Last step: pick your @handle, your name on ${ac}.\n`
         + `    ${faint('Letters and digits, joined by single dots or underscores; 16 at most.')}\n\n`;
       const lead = state === 'offline' ? `  ${tone('red', '✗')} ${error.message}\n    ${faint('Signing in needs the network.')}\n\n`
         : state === 'unverified' ? `  ${tone('red', '✗')} ${error.message}\n\n`
         : `  Sign in with your ${ac} @handle to start${engines.length ? ', or use an engine already here' : ''}.\n  ${faint('New here? The same page makes you one.')}\n\n`;
       const agreement = disclosure && state !== 'offline' ? terms(disclosure) : '';
-      const enter = state === 'offline' ? 'try again' : 'sign in, in your browser';
+      const enter = state === 'offline' ? 'try again' : phone ? 'sign in with your phone' : 'sign in, in your browser';
       if (!engines.length) return `${lead}${agreement}  ${key('Enter')} ${enter}    ${key('q')} quit\n`
         + `  ${faint('Or bring your own engine: Claude Code, Codex, or an OPENROUTER_API_KEY.')}\n`;
       const row = (name, plain, label, what) => `  ${mark(name)}${' '.repeat(7 - name.length)}${label}${what ? ' '.repeat(Math.max(1, 20 - plain.length)) + faint(what) : ''}\n`;
@@ -89,6 +90,16 @@ export function gateLook({color = false, truecolor = false} = {}) {
         + row('q', 'quit', 'quit', '');
     },
     prompt: state => state === 'handle' ? `  ${tone('pink', '@')}` : `  ${tone('pink', '›')} `,
+    // No browser here: the sign-in link as a QR code for a phone, and the
+    // page and code to type for anyone who cannot scan it.
+    scan: ({url, code, page}) => {
+      let block = '';
+      try { block = qrBlock(url).lines.map(line => `    ${line}\n`).join(''); } catch {}
+      const where = String(page || url).replace(/^https?:\/\//, '').replace(/\?.*$/, '');
+      return `\n  Scan with your phone to sign in:\n\n${block}\n`
+        + `  ${block ? 'Or open' : 'Open'} ${bold}${where}${off}${code ? ` and enter ${bold}${tone('pink', code)}${off}` : ''}\n`
+        + `  ${faint('Waiting for your phone…')}\n`;
+    },
     opening: url => `\n  Opening your browser to sign in. If it does not open, this link works anywhere:\n  ${faint(url)}\n  ${faint('Waiting for the browser…')}\n`,
     done: text => `  ${tone('green', '✓')} ${text}\n`,
     problem: text => `  ${tone('red', '✗')} ${text}\n`,
@@ -123,6 +134,7 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
     return terminal.question(prompt);
   });
   const look = gateLook({color: !!output.isTTY && !env.NO_COLOR && env.TERM !== 'dumb', truecolor: terminalTruecolor(env)});
+  const phone = !!session.device && typeof session.loginDevice === 'function';
   let greeted = false;
   let found = null;
   let agreed = false;
@@ -170,7 +182,7 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
           greeted = true;
         }
         found ??= state === 'handle' ? [] : await Promise.resolve(engines).catch(() => []);
-        put(look.explain(state, error, found, disclosure));
+        put(look.explain(state, error, found, disclosure, phone));
       }
       let answer;
       const timer = playing();
@@ -184,7 +196,9 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
       if (engine) { put(look.done(`Opening Aesel on ${engine.name}, no account needed.`)); return {backend: engine.id}; }
       try {
         if (answer === '/login' || (!answer && (state === 'sign-in' || state === 'unverified'))) {
-          await session.login({onUrl:url=>put(look.opening(url))});
+          // undefined: the account service has no device link, so the browser it is.
+          const handle = phone ? await session.loginDevice({onCode: shown => put(look.scan(shown))}) : undefined;
+          if (handle === undefined) await session.login({onUrl:url=>put(look.opening(url))});
           agreed = !!disclosure;
         }
         else if (answer.startsWith('/handle ')) await claim(answer.slice(8));
