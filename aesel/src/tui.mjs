@@ -100,7 +100,9 @@ import { Artifacts, MEDIA, mediaTypesText, asksMediaTypes } from './artifacts.mj
 import { desktopSnapshot, readDesktopSession, writeDesktopSession, restoreDesktopEngine, writeDesktopControl, readDesktopIntent } from "./desktop-session.mjs";
 import { archiveThread, replaceWork } from './new-work.mjs';
 import { FrameDiff } from './frame-diff.mjs';
-import { selfEditInstructions } from "./self-edit.mjs";
+import { selfEditInstructions, deployCheckout } from "./self-edit.mjs";
+import { bareCommand } from "./bare-command.mjs";
+import { toolFacts } from "./tool-facts.mjs";
 import { Transcript } from "./transcript.mjs";
 import {markStartup,flushStartupTrace} from './startup-trace.mjs';
 import {Appearance} from './appearance.mjs';
@@ -678,6 +680,8 @@ function proInstructions() {
   return [
     harnessText("pro-identity", { cwd }),
     selfEditInstructions(cwd, aeselRoot),
+    // One call per round is the largest cost a long session has.
+    harnessText("pro-batch-commands"),
     // What Aesel is for. Without this a model asked for "a jumping game" built
     // an HTML page, served it and read screenshots — nothing anyone could open
     // on Aesthetic Computer.
@@ -703,7 +707,7 @@ function proInstructions() {
     // Maintainer-only. Named when @jeffrey is working in the monorepo and
     // nowhere else: a piece author has nothing to deploy, and a model that
     // hears of a deploy command reaches for it.
-    ...(session.handle === "jeffrey" && existsSync(path.join(cwd, "slab/bin/ac-deploy"))
+    ...(session.handle === "jeffrey" && (existsSync(path.join(cwd, "slab/bin/ac-deploy")) || deployCheckout())
       ? [harnessText("pro-deploy")]
       : []),
   ].filter(Boolean).join("\n");
@@ -936,6 +940,8 @@ function openEngine({ resume = "" } = {}) {
 
 let harnessPanelPending=false;
 let reifyPending=false, reifyTimer=null;
+// When each tool call began, for the duration its result records.
+const toolStarted = new Map();
 const harnessSettings=createSettingsController({
  read:()=>({provider:backend.id,model:state.model||model,selectedModel:model,effort,autopublish:autopublish.enabled,
   medium:state.medium,busy:state.busy,account:session.handle?`@${session.handle}`:null,
@@ -1758,7 +1764,9 @@ startNativeGamepad();
   sounds.close();
   shape.close();
   slabSession.close({preserve: Boolean(restartArgs)});
-  transcript.event("engine", { status: "closed", engine: backend.id, model: state.model || model });
+  transcript.event("engine", { status: "closed", engine: backend.id, model: state.model || model,
+    // Why it closed, so a reader does not take a reify for a crash.
+    reason: restartArgs ? "reify" : code === 143 ? "terminated" : code === 75 ? "handoff" : code ? "error" : "quit", code });
   transcript.close();
   engine.close();
   surfaceControls.close();
@@ -2394,6 +2402,7 @@ function handleNotification({ method, params = {} }) {
       if (summary) {
         recordToolActivity(state, params.item, false, {detail: pro});
         if (!process.env.AESEL_DESKTOP && params.item.id) updateEntry("tool-"+params.item.id,"tool",toolBufferLine(params.item,"running"));
+        if (params.item.id) toolStarted.set(params.item.id, Date.now());
         transcript.event("tool_call", { id: params.item.id, name: summary.kind, ...(toolMetrics && { itemType: params.item.type }), input: summary.text });
       }
       break;
@@ -2421,7 +2430,8 @@ function handleNotification({ method, params = {} }) {
         const outcome = item.error || item.isError || String(item.status || "").startsWith("failed") || (Number.isFinite(item.exitCode) && item.exitCode !== 0) ? "failed"
           : item.exitCode === 0 || ["done","completed","success"].includes(item.status) ? "ok" : null;
         if (!process.env.AESEL_DESKTOP && item.id) updateEntry("tool-"+item.id,"tool",toolBufferLine(item,outcome==="failed"?"failed":"done"));
-        transcript.event("tool_result", { id: item.id, name: summary.kind, ...(toolMetrics && { itemType: item.type, outcome }), summary: `${summary.text}${suffix}` });
+        transcript.event("tool_result", { id: item.id, name: summary.kind, ...(toolMetrics && { itemType: item.type, outcome }), summary: `${summary.text}${suffix}`, ...toolFacts(item, toolStarted.get(item.id)) });
+        toolStarted.delete(item.id);
       }
       break;
     }
@@ -2476,7 +2486,7 @@ function handleNotification({ method, params = {} }) {
       // The turn's words, whole, now that there are no more of them.
       for (const id of turnAssistant) {
         const entry = state.entries.find((candidate) => candidate.id === id);
-        if (entry?.text) { transcript.event("assistant", { text: entry.text, final: true }); memories.remember("assistant", entry.text, { cwd }); }
+        if (entry?.text) { transcript.event("assistant", { text: entry.text, final: id === turnAssistant.at(-1) }); memories.remember("assistant", entry.text, { cwd }); }
       }
       turnAssistant = [];
       transcript.event("turn", {
@@ -3240,7 +3250,9 @@ function enqueueUserMessage(text) {
 async function submitInput(submittedText, submittedMessages = null) {
   if (desktopHandoff || finishing) return;
   const fromEditor = submittedText === undefined;
-  const text = trimSubmittedInput(fromEditor ? state.input : submittedText);
+  const typedText = trimSubmittedInput(fromEditor ? state.input : submittedText);
+  // "restart" typed bare is the window's own command; it never costs a turn.
+  const text = (!state.question && bareCommand(typedText)) || typedText;
   if (fromEditor) {
     state.input = "";
     state.cursor = 0;

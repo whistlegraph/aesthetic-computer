@@ -26,7 +26,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -50,6 +50,20 @@ export function installed() {
   return existsSync(stampPath);
 }
 
+// The newest save under src/ later than the release, or 0. A minute of slack
+// covers the unpack itself.
+export function localEdit(root, since, slack = 60_000) {
+  let newest = 0;
+  try {
+    for (const name of readdirSync(join(root, "src"))) {
+      if (!/\.(mjs|js|py|txt)$/.test(name)) continue;
+      const at = statSync(join(root, "src", name)).mtimeMs;
+      if (at > since + slack && at > newest) newest = at;
+    }
+  } catch {}
+  return newest;
+}
+
 export async function currentBuild(root = ROOT) {
   try {
     const stamp = join(root, "install.json");
@@ -58,6 +72,13 @@ export async function currentBuild(root = ROOT) {
       const release = JSON.parse(readFileSync(stamp, "utf8"));
       hash = release.commit;
       updatedAt = release.packedAt;
+      // Source saved over the install after it was packed: the commit no
+      // longer describes what is running, and "updated 14h ago" would hide a
+      // change made a minute ago. Mark the hash and date it from the edit.
+      const edited = localEdit(root, Math.max(Date.parse(updatedAt) || 0, statSync(stamp).mtimeMs));
+      if (edited && /^[a-f0-9]{40}$/.test(hash || "")) {
+        return { buildCommit: `${hash.slice(0, 7)}+`, buildUpdatedAt: new Date(edited).toISOString(), buildEdited: true };
+      }
     } else {
       const result = await run("git", ["-C", root, "show", "-s", "--format=%H %cI", "HEAD"], { timeout: 2000 });
       [hash, updatedAt] = result.stdout.trim().split(" ");

@@ -521,7 +521,9 @@ export class ClaudeServer extends EventEmitter {
     }
     counts.totalTokens = Math.max(counts.totalTokens || 0,
       (counts.input || 0) + (counts.output || 0) + (counts.cacheRead || 0) + (counts.cacheWrite || 0));
-    this.responseUsage.set(id, {model: model || prior?.model, counts});
+    // When the response was first seen: receipts are written together at the
+    // end of the turn, and this keeps each one's own moment.
+    this.responseUsage.set(id, {model: model || prior?.model, counts, at: prior?.at || Date.now()});
   }
 
   #assistant(message) {
@@ -675,8 +677,8 @@ export class ClaudeServer extends EventEmitter {
     const receipts = [];
     for (const [providerResponseId, response] of this.responseUsage) {
       const model = response.model || (perModel.length === 1 ? perModel[0][0] : this.model);
-      receipts.push(usageReceipt({provider: "anthropic", model, threadId: this.threadId,
-        turnId: id, providerResponseId}, response.counts));
+      receipts.push({...usageReceipt({provider: "anthropic", model, threadId: this.threadId,
+        turnId: id, providerResponseId}, response.counts), ...(response.at && {observedAt: response.at})});
     }
     // Older CLI versions supply counters only in the result. Keep the scope
     // explicit: one per-model summary may cover several inference responses.

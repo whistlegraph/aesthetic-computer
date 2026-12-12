@@ -227,3 +227,21 @@ test("an update reports its progress as the download lands, then unpacks and swa
   assert.deepEqual(seen.map((f) => Math.round(f * 100)), [0, Math.round(85 * half / r.bytes.length), 85, 85, 90, 100]);
   assert.equal(readFileSync(join(root, "src/tui.mjs"), "utf8"), "// new");
 });
+
+test("an install with source saved after the release marks its build as edited", async () => {
+  const { currentBuild } = await import("../src/updates.mjs");
+  const { mkdtempSync, mkdirSync, writeFileSync, utimesSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "aesel-build-"));
+  mkdirSync(join(root, "src"));
+  const packed = new Date(Date.now() - 3_600_000);
+  writeFileSync(join(root, "install.json"), JSON.stringify({ commit: "a".repeat(40), packedAt: packed.toISOString() }));
+  utimesSync(join(root, "install.json"), packed, packed);
+  writeFileSync(join(root, "src/tui.mjs"), "");
+  utimesSync(join(root, "src/tui.mjs"), packed, packed);
+  assert.deepEqual(await currentBuild(root), { buildCommit: "aaaaaaa", buildUpdatedAt: packed.toISOString() });
+  const saved = new Date(Date.now() - 60_000);
+  utimesSync(join(root, "src/tui.mjs"), saved, saved);
+  assert.deepEqual(await currentBuild(root), { buildCommit: "aaaaaaa+", buildUpdatedAt: saved.toISOString(), buildEdited: true });
+});

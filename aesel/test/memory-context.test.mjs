@@ -236,5 +236,5 @@ test("the terminal sends recall through startTurn's message and never through it
   const instructions = source.slice(source.indexOf("function developerInstructions"), source.indexOf("function openEngine"));
   assert.ok(!/memories\.recall|recallContext/.test(instructions));
   assert.equal(source.match(/memories\.recall\(/g).length, 1);
-  assert.match(source, /transcript\.event\("assistant", \{ text: entry\.text, final: true \}\); memories\.remember\("assistant"/);
+  assert.match(source, /transcript\.event\("assistant", \{ text: entry\.text, final: id === turnAssistant\.at\(-1\) \}\); memories\.remember\("assistant"/);
 });
