@@ -1211,7 +1211,7 @@ function eggLabel(state, useColor = false) {
 }
 
 // The rooms are Laer, on the way in and once inside; inside, the name is lit.
-const messagesLabel = "💬 Laer", laerLabel = messagesLabel;
+const messagesLabel = "💬 Laer-Klokken", laerLabel = messagesLabel;
 const chatLine = value => cleanText(value).replace(/[\n\u0080-\u009f]/g, " ");
 const rightLabel = (value, width) => " ".repeat(Math.max(0, width - 1 - textWidth(value))) + value;
 
@@ -2185,7 +2185,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // 💬 holds one place on the right, past the model and what the machine is
   // doing and left of the meter and the build: Laer on the way in, and lit
   // once inside a room. Short of room it keeps its icon and gives up its word.
-  const rooms = state.chatStatus !== undefined ? [laerLabel, "💬"] : messagesOnStatus(state) ? [messagesLabel, "💬"] : [];
+  const rooms = state.chatStatus !== undefined || messagesOnStatus(state) ? [laerLabel, "💬 Laer", "💬"] : [];
   const printer = state.canPrinter ? "🖨️" : "";
   // RAX: the cockpit for flying your drone in rax (rax-cockpit.mjs), a tag
   // flush right beside the printer, there whenever the floor is free.

@@ -46,7 +46,7 @@ test("hotlinks in a room are places to click: the sender, a handle, a painting a
   // says what the keys do until something is typed.
   const outside = renderFrame({ ...state, chat: { open: false } }, 60, 16, false).split("\n");
   assert.equal(plain[15], outside[15], "the status bar is the session's own, unchanged by the room");
-  assert.match(plain[15], /^ @me.*💬 Laer $/);
+  assert.match(plain[15], /^ @me.*💬 Laer-Klokken $/);
   assert.equal(plain[14].trim(), "");
   assert.match(plain[13], /^Message Laer Klokken · Tab room · Esc back\s*$/, "sixty columns take the shorter hint");
   assert.match(renderFrame(state, 80, 16, false).split("\n")[13], /^Message Laer Klokken · Enter send · Tab room · ↑↓ scroll · Esc back\s*$/);
@@ -59,7 +59,7 @@ test("hotlinks in a room are places to click: the sender, a handle, a painting a
   assert.match(typed[13], /^hej \s*$/);
   assert.deepEqual(state.cursorCell, { row: 14, col: 5 });
   chat.notice = "Sending…";
-  assert.match(renderFrame(state, 60, 16, false).split("\n")[15], /Sending….*💬 Laer $/);
+  assert.match(renderFrame(state, 60, 16, false).split("\n")[15], /Sending….*💬 Laer(-Klokken)? $/);
   chat.notice = "";
   chat.cursor = 0; chat.edit("", 4);
   const row = plain.findIndex(line => line.includes("#k3d")) + 1;
@@ -156,15 +156,15 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       assert.match(closed[0], /🥚 finch/);
       // Pro keeps the way in on its status bar; studio, with none, under the egg.
       if (profile === "pro") {
-        assert.match(closed[15], /^ @me\s+💬 Laer $/);
+        assert.match(closed[15], /^ @me\s+💬 Laer-Klokken $/);
         assert.doesNotMatch(closed[1], /💬/);
         assert.equal(headerAction(state, width, 16, width - 4, 16), "messages");
         assert.equal(headerAction(state, width, 16, 3, 16), "profile");
         // The way in holds the right of the bar, past the model.
-        assert.match(renderFrame({ ...state, model: "glm" }, 80, 16, false).split("\n")[15], /^ @me · glm\s+💬 Laer $/);
+        assert.match(renderFrame({ ...state, model: "glm" }, 80, 16, false).split("\n")[15], /^ @me · glm\s+💬 Laer-Klokken $/);
         assert.notEqual(headerAction(state, width, 16, width - 2, 2), "messages");
       } else {
-        assert.match(closed[1], /💬 Laer $/);
+        assert.match(closed[1], /💬 Laer-Klokken $/);
         assert.equal(headerAction(state, width, 16, width - 2, 2), "messages");
       }
       chat.show("clock");
@@ -174,7 +174,7 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       assert.ok(frame.split("\n").every(row => textWidth(row) === width));
       assert.match(frame, /\[Laer Klokken\] Aesthetic Network/);
       // In the room the name moves to the status bar, and pressing it leaves.
-      assert.match(frame.split("\n")[15], /💬 Laer $/);
+      assert.match(frame.split("\n")[15], /💬 Laer(-Klokken)? $/);
       assert.match(frame.split("\n")[1], /^\[Laer Klokken\]/);
       assert.doesNotMatch(frame, /💬 Messages/);
       assert.equal(headerAction(state, width, 16, width - 4, 16), "messages");
