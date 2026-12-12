@@ -1,0 +1,19 @@
+{
+  "format": "ac.oskiewar.game",
+  "version": 1,
+  "manifest": {
+    "slug": "pulse-catch",
+    "title": "Pulse Catch",
+    "mode": "own",
+    "runtime": "ac-game-1",
+    "entry": "game.mjs",
+    "author": "",
+    "description": "Tap the drifting target. A silent canvas and worker baseline."
+  },
+  "files": {
+    "game.mjs": {
+      "type": "text/javascript",
+      "text": "let score = 0, held = false;\nfunction target(a) {\n  const t = a.now() + score, w = a.view().width;\n  return {x: w * (.5 + .29 * Math.sin(t * 1.2)), y: 575 + 195 * Math.cos(t * 1.7)};\n}\nexport function sim(a) {\n  const p = a.pointer(), q = target(a);\n  if (p.down && !held && Math.hypot(p.x - q.x, p.y - q.y) < 95) score++;\n  held = p.down;\n}\nexport function paint(a) {\n  const q = target(a);\n  a.wipe(18, 28, 46);\n  for (let i = 3; i >= 1; i--) a.circle(q.x, q.y, i * 30, 45 + i * 30, 210 - i * 28, 180);\n  a.circle(q.x, q.y, 12, 255, 245, 165);\n  a.write('PULSE CATCH', 35, 40, 42, 126, 236, 204);\n  a.write('Tap the target  /  ' + score, 35, 105, 27, 240, 233, 203);\n}\n"
+    }
+  }
+}

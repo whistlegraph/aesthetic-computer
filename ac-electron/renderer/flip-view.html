@@ -802,7 +802,7 @@
     webviewEl.addEventListener('did-navigate', (e) => {
       const piece = extractPieceName(e.url);
       console.log('[flip] Navigated to piece:', piece);
-      ipcRenderer.invoke('set-current-piece', piece);
+      ipcRenderer.invoke('set-current-piece', piece, e.url);
       syncMasterVolume();
     });
     
@@ -819,7 +819,7 @@
           webviewEl.src = `${base}/prompt?desktop`;
           return;
         }
-        ipcRenderer.invoke('set-current-piece', piece);
+        ipcRenderer.invoke('set-current-piece', piece, e.url);
         syncMasterVolume();
       }
     });
@@ -1076,7 +1076,7 @@
     
     // Mark this as the main window and set initial piece
     ipcRenderer.invoke('set-main-window');
-    ipcRenderer.invoke('set-current-piece', 'prompt');
+    ipcRenderer.invoke('set-current-piece', 'prompt', webviewEl.src);
     
     volumeSlider.addEventListener('input', () => {
       updateVolumeUI(volumeSlider.value);

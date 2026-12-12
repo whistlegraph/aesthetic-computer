@@ -24,7 +24,7 @@ let currentTime = 0, duration = 0, bufferedTime = 0;
 let scrubber = createScrubber();
 let bars = new Array(32).fill(0);
 let frequencyData = [];
-let playBtn, backBtn, scrubBox;
+let playBtn, scrubBox;
 let trackBtns = [];
 
 function loadTrack(key, send, ui, screen, opts = {}) {
@@ -54,11 +54,14 @@ function loadTrack(key, send, ui, screen, opts = {}) {
   bars.fill(0);
   frequencyData = [];
   playBtn = new ui.TextButton("PLAY", { center: "x", screen, y: 0 });
-  backBtn = new ui.TextButton("TRACKS", { x: 6, y: 0, screen });
   mode = "player";
 }
 
-function boot({ params, send, ui, screen, hud, jump, system }) {
+function boot({ params, send, ui, screen, hud, jump, system, gpuFrame }) {
+  if (gpuFrame) {
+    gpuFrame.paints = true;
+    gpuFrame.probe();
+  }
   hud.label();
 
   // ac-electron drag-drop: a file dropped on the Dock icon takes priority
@@ -117,12 +120,7 @@ function paintPlayer({ wipe, ink, screen, line }) {
   wipe(20, 15, 30);
 
   const m = 6;
-  let y = 6;
-
-  // Back button
-  backBtn.reposition({ x: m, y });
-  backBtn.paint({ ink }, [[40, 30, 55], [80, 70, 100], [150, 130, 170]]);
-  y += backBtn.height + 6;
+  let y = 22;
 
   // Title
   ink(200, 180, 220).write(trackTitle, { x: m, y });
@@ -215,19 +213,6 @@ function act({ event: e, screen, send, ui, jump, system }) {
   }
 
   // Player mode
-  backBtn?.act(e, {
-    push: () => {
-      if (hasStarted) send({ type: "stream:stop", content: { id: STREAM_ID } });
-      isPlaying = false; hasStarted = false; currentTime = 0; duration = 0;
-      scrubber.reset(); bars.fill(0);
-      mode = "select";
-      // Rebuild track buttons
-      trackBtns = trackKeys.map(
-        (key) => new ui.TextButton(KNOWN_TRACKS[key].title, { x: 6, y: 0, screen }),
-      );
-    },
-  });
-
   playBtn?.act(e, { push: () => togglePlay(send) });
 
   if (scrubBox && e.is("touch") && duration > 0) {

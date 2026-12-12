@@ -78,7 +78,7 @@ let tapeLoadMessage = ""; // Status message
 // Video-backed tape (kind:"mp4") playback state. When true the clip plays via
 // a DOM <video> in the #underlay (managed by bios) rather than the frame path.
 let isMp4Tape = false;
-let playbackBackBtn = null;
+
 let timelineGrab = null;
 let timeline = null;
 
@@ -114,14 +114,9 @@ function paintTimeline(api, ink, screen, rec, review) {
     height = 14;
     top = screen.height - height;
   } else if (!review) {
-    const position = { left: 4, bottom: 3, screen };
-    playbackBackBtn ??= new api.ui.TextButton("Back", position);
-    playbackBackBtn.reposition(position, "Back");
-    height = playbackBackBtn.height + 6;
+    height = 16;
     top = screen.height - height;
-    left = 10 + playbackBackBtn.width;
     ink(16, 16, 18, 225).box(0, top, screen.width, height);
-    playbackBackBtn.paint(api);
     const duration = tapeInfo?.totalDuration;
     if (duration > 0) {
       const total = tapeTime(duration);
@@ -254,7 +249,7 @@ let lastSentTapeVolume = -1;
 let jamScrubbing = false; // This pane is being performed (drives scrub focus)
 let stickyGrabProgress = 0; // Where the finger grabbed the tape (sticky drag)
 let stickyTargetProgress = null; // Finger-pinned position while dragging
-let lastCursorScrub = false; // Tracks cursor mode swaps (precise ↔ active)
+let lastCursorScrub = null; // Tracks cursor mode swaps (precise ↔ active)
 
 const CONTROL_RAIL_HEIGHT = 28;
 const JAM_ARM_TIMEOUT = 8000; // A never-loading sibling can't hold us hostage
@@ -304,12 +299,12 @@ async function handleAudioContextAndPlay(sound, rec, triggerRender) {
 // 🛰️ Join the local jam: open the shared channel, heartbeat readiness,
 // prune silent peers. postMessage-family (BroadcastChannel) — works across
 // Electron panes and browser tabs on the same origin alike.
-function jamJoin() {
+function jamJoin(waitForBand = true) {
   if (typeof BroadcastChannel === "undefined" || jamChannel) return;
   jamId = Math.random().toString(36).slice(2, 9);
   jamPeers = new Map();
   jamReady = false;
-  jamArmed = true;
+  jamArmed = waitForBand;
   jamArmedAt = 0;
   jamStartAt = 0;
   jamChannel = new BroadcastChannel("ac-tape-jam");
@@ -462,7 +457,37 @@ function meta({ params = [] } = {}) {
 }
 
 // 🥾 Boot (Runs once before first paint and sim)
-function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
+function synthSpec(rest) {
+    const style =
+      rest.includes("break") || rest.includes("beat")
+        ? "break"
+        : rest.includes("house")
+          ? "house"
+          : rest.includes("dub")
+            ? "dub"
+            : rest.includes("sine") || rest.includes("line")
+              ? "sine"
+              : rest.includes("kick")
+                ? "kick"
+                : rest.includes("hat") || rest.includes("hats")
+                  ? "hat"
+                  : rest.includes("snare")
+                    ? "snare"
+                    : rest.includes("acid")
+                      ? "acid"
+                      : rest.includes("arp")
+                        ? "arp"
+                        : rest.includes("bell") || rest.includes("bells")
+                          ? "bell"
+                          : "bed";
+    const nums = rest.map(parseFloat).filter((n) => Number.isFinite(n));
+    let duration = nums[0] || 8; // Four bars by default, break included
+    if (rest.includes("bar")) duration = 2;
+    const fps = nums[1] || 30;
+    return { duration, fps, style };
+}
+
+function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system }) {
   tapeRequest?.abort();
   tapeRequest = null;
   isLoadingTape = false;
@@ -516,7 +541,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
   isMp4Tape = false;
   timelineGrab = null;
   timeline = null;
-  playbackBackBtn = null;
+  lastCursorScrub = null;
   isSynthTape = false;
   synthAuto = false;
   autoScript = null;
@@ -644,32 +669,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
     // exercise, reported to the console.
     const rest = params.slice(1);
     synthAuto = rest.includes("auto");
-    const style =
-      rest.includes("break") || rest.includes("beat")
-        ? "break"
-        : rest.includes("house")
-          ? "house"
-          : rest.includes("dub")
-            ? "dub"
-            : rest.includes("sine") || rest.includes("line")
-              ? "sine"
-              : rest.includes("kick")
-                ? "kick"
-                : rest.includes("hat") || rest.includes("hats")
-                  ? "hat"
-                  : rest.includes("snare")
-                    ? "snare"
-                    : rest.includes("acid")
-                      ? "acid"
-                      : rest.includes("arp")
-                        ? "arp"
-                        : rest.includes("bell") || rest.includes("bells")
-                          ? "bell"
-                          : "bed";
-    const nums = rest.map(parseFloat).filter((n) => Number.isFinite(n));
-    let duration = nums[0] || 8; // Four bars by default, break included
-    if (rest.includes("bar")) duration = 2;
-    const fps = nums[1] || 30;
+    const { duration, fps, style } = synthSpec(rest);
     isSynthTape = true;
     isLoadingTape = true;
     tapeLoadPhase = "synth";
@@ -678,8 +678,15 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud }) {
     hud?.label(`synthtape ${style}${synthAuto ? " auto" : ""}`);
     // 📱 QR so a phone can scan in and join the band on this same tape.
     hud?.qr?.(`https://aesthetic.computer/video~scrub~${style}`);
-    jamJoin(); // Sibling AC windows coordinate volume + a synchronized drop.
-    send({ type: "tape:play-synth", content: { duration, fps, style } });
+    const tour = system?.merry;
+    const touring = tour?.running;
+    jamJoin(!touring); // A merry already owns its downbeat.
+    const index = touring ? tour.currentIndex + 1 : 0;
+    const next = touring && (tour.pipeline[index] || (tour.loop && (tour.nextOrder || tour.pipeline)[0]));
+    const parts = next && next.piece.split("~");
+    const warm = parts && parts[0] === "video" && ["scrub","synth"].includes(parts[1]) ? synthSpec(parts.slice(2)) : null;
+    const cutAt = touring ? Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.bpm ? tour.bpm / 60 : 1) : null;
+    send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt } });
   } else {
     // Try to restore cached video from IndexedDB
     store.retrieve("tape", "local:db", (data) => {
@@ -1528,11 +1535,6 @@ function act({
   if (e.is("tape:info-reply") || e.is("tape:audio-context-state")) {
     receive(e);
     return;
-  }
-  if (playbackBackBtn && !timelineGrab) {
-    let back = false;
-    playbackBackBtn.act(e, { push: () => { back = true; jump("prompt"); } });
-    if (back || playbackBackBtn.down) return;
   }
   if (timelineGrab || (rec.presenting && !isPrinting && e.is("touch") && timeline &&
     e.y >= timeline.top && e.y <= timeline.bottom && e.x >= timeline.left - 3 && e.x <= timeline.right + 3)) {
@@ -3429,6 +3431,7 @@ function leave({ send, rec }) {
   if (!postedTapeCode) cancelTapeDraft(send);
   // End the presentation properly — otherwise rec.presenting stays true
   // and the bottom progress bar cursor haunts the next piece (prompt).
+  if (isSynthTape) send({type: "tape:leave-synth"});
   rec?.unpresent?.();
   jamLeave(); // Tell sibling windows we're gone; stop heartbeating.
   isScrubbing = false;
@@ -3453,7 +3456,7 @@ function leave({ send, rec }) {
   scrubMoved = false;
   scrubAudioSpeed = 1;
   isMp4Tape = false;
-  playbackBackBtn = null;
+  lastCursorScrub = null;
   timelineGrab = null;
   timeline = null;
   synthAuto = false;

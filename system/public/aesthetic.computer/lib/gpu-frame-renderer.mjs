@@ -128,8 +128,12 @@ function tessellator(canvas, size) {
 export async function createFrameRenderer(canvas) {
   // No WebGPU adapter (Electron on Linux, older browsers): the same frame through WebGL2.
   const wantGl = typeof window !== "undefined" && window.acGpuFrameBackend === "webgl2";
-  const adapter = !wantGl && typeof navigator !== "undefined" && navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
-  if (!adapter) return createGlFrameRenderer(canvas);
+  let adapter = !wantGl && typeof navigator !== "undefined" && navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
+  if (!wantGl && (!adapter || adapter.info?.isFallbackAdapter)) {
+    const compat = await navigator.gpu?.requestAdapter({featureLevel:"compatibility"}).catch(() => null);
+    if (compat && !compat.info?.isFallbackAdapter) adapter = compat;
+  }
+  if (!adapter || adapter.info?.isFallbackAdapter) return createGlFrameRenderer(canvas);
   const timestamps = adapter.features.has("timestamp-query");
   const device = await adapter.requestDevice({requiredFeatures:timestamps?["timestamp-query"]:[]});
   const context = canvas.getContext("webgpu");

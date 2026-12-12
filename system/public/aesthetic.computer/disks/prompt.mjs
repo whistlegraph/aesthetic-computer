@@ -2216,8 +2216,7 @@ async function route($, text) {
           merryState.elapsedTime = 0;
           merryState.progress = 0;
           merryState.pieceProgress = 0;
-          merryState.currentPieceStart = null;
-          merryState.startTime = getUTCTime();
+          merryState.startTime = merryState.currentPieceStart ?? getUTCTime();
           needsPaint();
           startMerryPiece(0);
           return;
@@ -2251,8 +2250,7 @@ async function route($, text) {
 
       if (system.merry) {
         // Only reset piece start if we're not continuing from UTC sync
-        if (!system.merry.currentPieceStart || index !== system.merry.currentIndex) {
-          system.merry.currentPieceStart = getUTCTime();
+        if (index !== system.merry.currentIndex) {
           system.merry.pieceProgress = 0;
         }
         system.merry.currentIndex = index;
@@ -2263,7 +2261,7 @@ async function route($, text) {
 
       startMerryPaintTicker();
 
-      deadline = now + remainingDuration;
+      deadline = (playing.currentPieceStart ?? now) + duration * 1000;
       advance = () => {
         if (system.merry !== playing || !playing.running) return;
         playing.elapsedTime += duration;

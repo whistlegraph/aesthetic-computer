@@ -9,6 +9,7 @@
     <script>
       // Direct play links never flash the surrounding landing page.
       if (/^\/oskie\/[a-f0-9]{32}\/?$/.test(location.pathname) ||
+          new URLSearchParams(location.search).has("score") ||
           new URLSearchParams(location.search).has("example") ||
           new URLSearchParams(location.search).has("game") ||
           new URLSearchParams(location.search).has("live"))
@@ -719,6 +720,7 @@
       </footer>
     </main>
     <script type="module">
+      import { sets } from "/oskie/scores/sets.mjs";
       import { validateGame, starterEngineGame } from "/oskie/format.mjs";
       import { sandboxDocument } from "/oskie/runtime.mjs";
       import { loadEngineSources, engineSandboxDocument } from "/oskie/engine-runtime.mjs";
@@ -781,6 +783,20 @@
         $("sign-in").hidden = true;
         say("Stopped.");
       }
+      // The game is an opaque document. Give it AC's own cursor images while
+      // keeping its network policy closed.
+      let cursorSheet;
+      function gameCursors() {
+        return cursorSheet ??= Promise.all(["precise","active"].map(async name => {
+          const response = await fetch("/aesthetic.computer/cursors/" + name + ".svg");
+          if (!response.ok) throw Error("Cursor unavailable");
+          return "url(data:image/svg+xml;base64," + btoa(await response.text()) + ") 12 12";
+        })).then(([precise,active]) => `<style>@media (any-pointer:fine) {
+          html,body,canvas {cursor:${precise},crosshair}
+          canvas[style*="cursor: default"],canvas[style*="cursor: crosshair"] {cursor:${precise},crosshair!important}
+          canvas[style*="cursor: pointer"] {cursor:${active},pointer!important}
+        }</style>`).catch(() => "");
+      }
       async function play(value) {
         stop();
         disposed = false;
@@ -792,7 +808,8 @@
         $("game").hidden = false;
         $("error").hidden = true;
         const starting = generation;
-        const engineSources = game.manifest.runtime === "oskiewar-1" ? await loadEngineSources(game.manifest) : undefined;
+        const [cursorStyle, engineSources] = await Promise.all([gameCursors(),
+          game.manifest.runtime === "oskiewar-1" ? loadEngineSources(game.manifest) : undefined]);
         if (starting !== generation) return;
         $("title").textContent = game.manifest.title;
         $("identity").textContent = game.manifest.author || "";
@@ -867,14 +884,14 @@
           "load",
           () =>
             frameElement.contentWindow?.postMessage(
-              { type: "start", bundle: game, engineSources, pixelScale, profile, cue, renderer: new URLSearchParams(location.search).get("renderer"), account: shared(account) },
+              { type: "start", bundle: cue && score ? {...game, files:{...game.files, "sound.mjs":{type:"text/javascript",text:"export function start() {}"}}} : game, engineSources, pixelScale, profile, cue, renderer: new URLSearchParams(location.search).get("renderer"), account: shared(account) },
               "*",
               [channel.port2],
             ),
           { once: true },
         );
         const nonce = crypto.randomUUID().replaceAll("-", "");
-        iframe.srcdoc = engineSources ? engineSandboxDocument(nonce) : sandboxDocument(nonce);
+        iframe.srcdoc = (engineSources ? engineSandboxDocument(nonce) : sandboxDocument(nonce)).replace("</head>", cursorStyle + "</head>");
         $("stage").replaceChildren(iframe);
         say("Starting…");
         // Only an authenticated project preview can receive a frame.
@@ -1139,6 +1156,15 @@
           cursor = data.nextCursor;
         } while (cursor);
         throw Error(missing);
+      }
+      const score = query.get("score");
+      if (score !== null) {
+        try {
+          if (!Object.values(sets).some(names => names.includes(score))) throw Error("Unknown score");
+          const res = await fetch("/oskie/scores/" + score + ".oskie", {credentials:"omit"});
+          if (!res.ok) throw Error("Score unavailable");
+          await play({bundle: await res.json(), revision: "score-" + score});
+        } catch (error) { fail(error); }
       }
       const game = query.get("game");
       const example = query.get("example") ?? (EXAMPLES.includes(game) ? game : null);

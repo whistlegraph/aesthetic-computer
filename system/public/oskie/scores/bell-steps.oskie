@@ -1,0 +1,19 @@
+{
+  "format": "ac.oskiewar.game",
+  "version": 1,
+  "manifest": {
+    "slug": "bell-steps",
+    "title": "Bell Steps",
+    "mode": "own",
+    "runtime": "ac-game-1",
+    "entry": "game.mjs",
+    "author": "",
+    "description": "Tap the lit bell to unlock audio and follow a four-note sequence."
+  },
+  "files": {
+    "game.mjs": {
+      "type": "text/javascript",
+      "text": "const notes = [261.63, 329.63, 392, 523.25], pattern = [0, 2, 1, 3];\nlet score = 0, held = false, beat = -1, unlocked = false;\nexport function sim(a) {\n  const p = a.pointer(), w = a.view().width;\n  if (p.down && !held) {\n    unlocked = true;\n    const key = Math.floor(p.x * 4 / w);\n    if (p.y > 320 && p.y < 850 && key >= 0 && key < 4) {\n      a.tone(notes[key], .13);\n      if (key === pattern[score % 4]) score++;\n    }\n  }\n  held = p.down;\n  const step = Math.floor(a.now() * 2);\n  if (unlocked && step !== beat) a.tone(notes[pattern[step % 4]], .07);\n  beat = step;\n}\nexport function paint(a) {\n  const width = a.view().width / 4;\n  a.wipe(43, 20, 49);\n  a.write('BELL STEPS', 35, 40, 42, 255, 190, 141);\n  a.write('Tap the lit bell  /  ' + score, 35, 105, 27, 246, 225, 222);\n  for (let i = 0; i < 4; i++) {\n    const lit = i === pattern[score % 4];\n    a.box(i * width + 5, 320, width - 10, 530, lit ? 254 : 103, lit ? 170 : 62, lit ? 83 : 105);\n    a.write(String(i + 1), i * width + 18, 755, 38, 42, 18, 45);\n  }\n}\n"
+    }
+  }
+}

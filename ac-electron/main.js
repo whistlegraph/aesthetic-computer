@@ -2822,14 +2822,18 @@ ipcMain.handle('set-tray-title', (event, text) => {
 });
 
 // Update the current piece name (called when webview navigates)
-ipcMain.handle('set-current-piece', (event, pieceName) => {
+ipcMain.handle('set-current-piece', (event, pieceName, guestUrl) => {
   currentPiece = pieceName || 'prompt';
   console.log('[main] Current piece updated:', currentPiece);
   updateTrayTitle();
   // Reflect the current piece in the native window title bar.
   try {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (win && !win.isDestroyed()) win.setTitle(currentPiece);
+    if (win && !win.isDestroyed() && guestUrl) {
+      const host = new URL(guestUrl).hostname;
+      const local = /^(localhost|127(?:\.\d+){3}|\[::1\]|local\.aesthetic\.computer)$/.test(host) || host.endsWith('.local');
+      win.setTitle((local ? '🏠 ' : '🌐 ') + currentPiece);
+    }
   } catch (_) {}
   return currentPiece;
 });

@@ -431,6 +431,146 @@
           "name": "12 suspended home · svalbard"
         }
       ]
+    },
+    "oskie-cuts": {
+      "title": "Oskie Cuts",
+      "items": [
+        {
+          "type": "piece",
+          "code": "prism-bore"
+        },
+        {
+          "type": "piece",
+          "code": "lantern-swarm"
+        },
+        {
+          "type": "piece",
+          "code": "tidal-glass"
+        },
+        {
+          "type": "piece",
+          "code": "chrome-fan"
+        },
+        {
+          "type": "piece",
+          "code": "coil-bloom"
+        },
+        {
+          "type": "piece",
+          "code": "paper-flight"
+        },
+        {
+          "type": "piece",
+          "code": "gold-orbit"
+        },
+        {
+          "type": "piece",
+          "code": "violet-steps"
+        },
+        {
+          "type": "piece",
+          "code": "lime-lattice"
+        }
+      ]
+    },
+    "undertow": {
+      "title": "Undertow",
+      "items": [
+        {
+          "type": "piece",
+          "code": "bathysphere"
+        },
+        {
+          "type": "piece",
+          "code": "kelp-organ"
+        },
+        {
+          "type": "piece",
+          "code": "comb-jelly"
+        },
+        {
+          "type": "piece",
+          "code": "black-smoker"
+        },
+        {
+          "type": "piece",
+          "code": "manta-fold"
+        },
+        {
+          "type": "piece",
+          "code": "drowned-nave"
+        },
+        {
+          "type": "piece",
+          "code": "siphon-chain"
+        },
+        {
+          "type": "piece",
+          "code": "brine-mirror"
+        },
+        {
+          "type": "piece",
+          "code": "whale-fall"
+        }
+      ]
+    },
+    "satin": {
+      "title": "Satin",
+      "items": [
+        {
+          "type": "piece",
+          "code": "lilt"
+        },
+        {
+          "type": "piece",
+          "code": "halo"
+        },
+        {
+          "type": "piece",
+          "code": "sway"
+        },
+        {
+          "type": "piece",
+          "code": "silk"
+        },
+        {
+          "type": "piece",
+          "code": "cove"
+        },
+        {
+          "type": "piece",
+          "code": "glow"
+        }
+      ]
+    },
+    "oskie-profile": {
+      "title": "Oskie profile",
+      "items": [
+        {
+          "type": "piece",
+          "code": "pulse-catch"
+        },
+        {
+          "type": "piece",
+          "code": "profile-rest"
+        },
+        {
+          "type": "piece",
+          "code": "bell-steps"
+        },
+        {
+          "type": "piece",
+          "code": "profile-rest"
+        },
+        {
+          "type": "piece",
+          "code": "gate-run"
+        },
+        {
+          "type": "piece",
+          "code": "profile-rest"
+        }
+      ]
     }
   }
 }

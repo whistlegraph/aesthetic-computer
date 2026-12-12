@@ -1,0 +1,19 @@
+{
+  "format": "ac.oskiewar.game",
+  "version": 1,
+  "manifest": {
+    "slug": "gate-run",
+    "title": "Gate Run",
+    "mode": "own",
+    "runtime": "oskiewar-1",
+    "entry": "game.mjs",
+    "author": "",
+    "description": "Steer through a moving line of gates. Exercises the WebGL renderer."
+  },
+  "files": {
+    "game.mjs": {
+      "type": "text/javascript",
+      "text": "let lane = 1, score = 0, lastGate = -1;\nconst gateLane = n => [1, 0, 2, 1, 2, 0][n % 6];\nexport function sim(a) {\n  const p = a.pointer(), keys = a.keys();\n  if (p.down) lane = Math.min(2, Math.max(0, Math.floor(p.x * 3 / a.view().width)));\n  if (keys.includes('ArrowLeft')) lane = 0;\n  if (keys.includes('ArrowUp')) lane = 1;\n  if (keys.includes('ArrowRight')) lane = 2;\n  const crossed = Math.floor(a.now() / 2) - 1;\n  if (crossed > lastGate) { if (lane === gateLane(crossed)) score++; lastGate = crossed; }\n}\nexport function boot(a) {\n  a.defineObject('pillar','(ink 255 187 61) (slab -12 -200 -12 12 0 12)');\n}\nexport function paint(a) {\n  const t = a.now(), index = Math.floor(t / 2), offset = t % 2;\n  a.wipe(17, 35, 53);\n  a.camera({position:[0,1000,-1000],target:[0,1760,430],fov:65});\n  for (let i = 0; i < 3; i++) {\n    const x = (i - 1) * 270, c = 36 + i * 15;\n    a.face(x-132,1800,-400,x+132,1800,-400,x+132,1800,2200,c,80,93);\n    a.face(x-132,1800,-400,x+132,1800,2200,x-132,1800,2200,c,80,93);\n  }\n  for (let i = 0; i < 4; i++) {\n    const x = (gateLane(index+i)-1)*270, z = (2-offset+i*2)*240;\n    for (const side of [-1,1]) a.object('pillar',{}, {x:x+side*80,y:1800,z});\n  }\n  a.object('monowheel',{distance:t*240,speed:240},{x:(lane-1)*270,y:1775,z:0,heading:0});\n  a.write('GATE RUN',35,40,42,255,199,88);\n  a.write('Tap a lane  /  ' + score,35,105,27,232,245,246);\n}\n"
+    }
+  }
+}
