@@ -51,6 +51,45 @@ void pty_color_to_rgb(int color_index, int bold, uint8_t *r, uint8_t *g, uint8_t
     *b = ansi_colors[idx][2];
 }
 
+// A cleared cell takes the background in force (BCE), its RGB included, so a
+// program that paints its own ground by erasing gets that ground.
+static ACPtyCell blank_cell(const ACPty *pty) {
+    ACPtyCell c = {' ', PTY_COLOR_DEFAULT_FG, pty->cur_bg, 0, 1};
+    c.bg_r = pty->cur_bg_r; c.bg_g = pty->cur_bg_g; c.bg_b = pty->cur_bg_b;
+    return c;
+}
+
+// Column widths, the table Aesel's renderer counts by (aesel/src/render.mjs
+// ZERO and WIDE): a program lays its lines out by this, so the grid has to
+// place by it too.
+static int in_ranges(uint32_t cp, const uint32_t (*r)[2], int n) {
+    for (int i = 0; i < n; i++) if (cp >= r[i][0] && cp <= r[i][1]) return 1;
+    return 0;
+}
+static int cp_width(uint32_t cp) {
+    static const uint32_t zero[][2] = {
+        {0x0300, 0x036f}, {0x200b, 0x200f}, {0x20d0, 0x20f0}, {0xfe00, 0xfe0f},
+    };
+    static const uint32_t wide[][2] = {
+        {0x1100, 0x115f}, {0x231a, 0x231b}, {0x2329, 0x232a}, {0x23e9, 0x23ec},
+        {0x23f0, 0x23f0}, {0x23f3, 0x23f3}, {0x25fd, 0x25fe}, {0x2614, 0x2615},
+        {0x2648, 0x2653}, {0x267f, 0x267f}, {0x2693, 0x2693}, {0x26a1, 0x26a1},
+        {0x26aa, 0x26ab}, {0x26bd, 0x26be}, {0x26c4, 0x26c5}, {0x26ce, 0x26ce},
+        {0x26d4, 0x26d4}, {0x26ea, 0x26ea}, {0x26f2, 0x26f3}, {0x26f5, 0x26f5},
+        {0x26fa, 0x26fa}, {0x26fd, 0x26fd}, {0x2705, 0x2705}, {0x270a, 0x270b},
+        {0x2728, 0x2728}, {0x274c, 0x274c}, {0x274e, 0x274e}, {0x2753, 0x2755},
+        {0x2757, 0x2757}, {0x2795, 0x2797}, {0x27b0, 0x27b0}, {0x27bf, 0x27bf},
+        {0x2b1b, 0x2b1c}, {0x2b50, 0x2b50}, {0x2b55, 0x2b55}, {0x2e80, 0x303e},
+        {0x3041, 0x33ff}, {0x3400, 0x4dbf}, {0x4e00, 0x9fff}, {0xa000, 0xa4cf},
+        {0xa960, 0xa97f}, {0xac00, 0xd7a3}, {0xf900, 0xfaff}, {0xfe10, 0xfe19},
+        {0xfe30, 0xfe6f}, {0xff00, 0xff60}, {0xffe0, 0xffe6}, {0x1f000, 0x1faff},
+        {0x20000, 0x3fffd},
+    };
+    if (cp < 0x300) return 1;
+    if (in_ranges(cp, zero, sizeof(zero) / sizeof(zero[0]))) return 0;
+    return in_ranges(cp, wide, sizeof(wide) / sizeof(wide[0])) ? 2 : 1;
+}
+
 void pty_clear(ACPty *pty) {
     for (int y = 0; y < pty->rows; y++) {
         for (int x = 0; x < pty->cols; x++) {
@@ -91,7 +130,12 @@ static void scroll_down(ACPty *pty) {
 }
 
 static void put_char(ACPty *pty, uint32_t ch) {
-    if (pty->cursor_x >= pty->cols) {
+    int width = cp_width(ch);
+    // A joiner or a variation selector takes no column; a cell holds one code
+    // point, so it is dropped and the glyph before it stands as it is.
+    if (width == 0) return;
+    // A two-column glyph that would straddle the right edge wraps whole.
+    if (pty->cursor_x + width > pty->cols) {
         pty->cursor_x = 0;
         pty->cursor_y++;
         if (pty->cursor_y > pty->scroll_bottom) {
@@ -102,15 +146,43 @@ static void put_char(ACPty *pty, uint32_t ch) {
     if (pty->cursor_y < 0) pty->cursor_y = 0;
     if (pty->cursor_y < pty->rows && pty->cursor_x < pty->cols) {
         ACPtyCell *c = &pty->grid[pty->cursor_y][pty->cursor_x];
+        uint8_t fg = pty->cur_fg, bg = pty->cur_bg;
+        uint8_t fr = pty->cur_fg_r, fgg = pty->cur_fg_g, fb = pty->cur_fg_b;
+        uint8_t br = pty->cur_bg_r, bgg = pty->cur_bg_g, bb = pty->cur_bg_b;
+        // Inverse and dim are settled here, in colours, so every piece that
+        // reads the grid shows them without knowing the attributes.
+        if (pty->cur_attr & PTY_ATTR_INVERSE) {
+            uint8_t s;
+            s = fg; fg = bg; bg = s;
+            s = fr; fr = br; br = s; s = fgg; fgg = bgg; bgg = s; s = fb; fb = bb; bb = s;
+        }
+        if (pty->cur_attr & PTY_ATTR_DIM) {
+            uint8_t r, g, b, r2, g2, b2;
+            if (fg == 255) { r = fr; g = fgg; b = fb; } else pty_color_to_rgb(fg, pty->cur_bold, &r, &g, &b);
+            if (bg == 255) { r2 = br; g2 = bgg; b2 = bb; } else pty_color_to_rgb(bg, 0, &r2, &g2, &b2);
+            fg = 255;
+            fr = (uint8_t)((r * 3 + r2 * 2) / 5); fgg = (uint8_t)((g * 3 + g2 * 2) / 5); fb = (uint8_t)((b * 3 + b2 * 2) / 5);
+        }
         c->ch = ch;
-        c->fg = pty->cur_fg;
-        c->bg = pty->cur_bg;
-        c->bold = pty->cur_bold;
-        c->fg_r = pty->cur_fg_r; c->fg_g = pty->cur_fg_g; c->fg_b = pty->cur_fg_b;
-        c->bg_r = pty->cur_bg_r; c->bg_g = pty->cur_bg_g; c->bg_b = pty->cur_bg_b;
+        c->fg = fg;
+        c->bg = bg;
+        // The slot pieces read as "bold": bit 0 bold, then underline, strike, italic.
+        c->bold = (pty->cur_bold ? 1 : 0)
+                | (pty->cur_attr & PTY_ATTR_UNDERLINE ? 2 : 0)
+                | (pty->cur_attr & PTY_ATTR_STRIKE ? 4 : 0)
+                | (pty->cur_attr & PTY_ATTR_ITALIC ? 8 : 0);
+        c->fg_r = fr; c->fg_g = fgg; c->fg_b = fb;
+        c->bg_r = br; c->bg_g = bgg; c->bg_b = bb;
         c->dirty = 1;
+        // The second column of a wide glyph: no character of its own (0), the
+        // same ground, so a piece draws the glyph across both.
+        if (width == 2 && pty->cursor_x + 1 < pty->cols) {
+            ACPtyCell *n = c + 1;
+            *n = *c;
+            n->ch = 0;
+        }
     }
-    pty->cursor_x++;
+    pty->cursor_x += width;
     pty->grid_dirty = 1;
 }
 
@@ -140,10 +212,30 @@ static void handle_sgr(ACPty *pty, int *params, int count) {
             pty->cur_fg = PTY_COLOR_DEFAULT_FG;
             pty->cur_bg = PTY_COLOR_DEFAULT_BG;
             pty->cur_bold = 0;
+            pty->cur_attr = 0;
         } else if (p == 1) {
             pty->cur_bold = 1;
+        } else if (p == 2) {
+            pty->cur_attr |= PTY_ATTR_DIM;
+        } else if (p == 3) {
+            pty->cur_attr |= PTY_ATTR_ITALIC;
+        } else if (p == 4) {
+            pty->cur_attr |= PTY_ATTR_UNDERLINE;
+        } else if (p == 7) {
+            pty->cur_attr |= PTY_ATTR_INVERSE;
+        } else if (p == 9) {
+            pty->cur_attr |= PTY_ATTR_STRIKE;
         } else if (p == 22) {
             pty->cur_bold = 0;
+            pty->cur_attr &= ~PTY_ATTR_DIM;
+        } else if (p == 23) {
+            pty->cur_attr &= ~PTY_ATTR_ITALIC;
+        } else if (p == 24) {
+            pty->cur_attr &= ~PTY_ATTR_UNDERLINE;
+        } else if (p == 27) {
+            pty->cur_attr &= ~PTY_ATTR_INVERSE;
+        } else if (p == 29) {
+            pty->cur_attr &= ~PTY_ATTR_STRIKE;
         } else if (p >= 30 && p <= 37) {
             pty->cur_fg = p - 30;
         } else if (p == 39) {
@@ -204,7 +296,7 @@ static void erase_in_line(ACPty *pty, int mode) {
     else if (mode == 1) end = pty->cursor_x + 1; // start to cursor
     // mode == 2: entire line
     for (int x = start; x < end; x++) {
-        pty->grid[y][x] = (ACPtyCell){' ', pty->cur_fg, pty->cur_bg, 0, 1};
+        pty->grid[y][x] = blank_cell(pty);
     }
     pty->grid_dirty = 1;
 }
@@ -215,20 +307,20 @@ static void erase_in_display(ACPty *pty, int mode) {
         erase_in_line(pty, 0);
         for (int y = pty->cursor_y + 1; y < pty->rows; y++) {
             for (int x = 0; x < pty->cols; x++)
-                pty->grid[y][x] = (ACPtyCell){' ', pty->cur_fg, pty->cur_bg, 0, 1};
+                pty->grid[y][x] = blank_cell(pty);
         }
     } else if (mode == 1) {
         // Start to cursor
         for (int y = 0; y < pty->cursor_y; y++) {
             for (int x = 0; x < pty->cols; x++)
-                pty->grid[y][x] = (ACPtyCell){' ', pty->cur_fg, pty->cur_bg, 0, 1};
+                pty->grid[y][x] = blank_cell(pty);
         }
         erase_in_line(pty, 1);
     } else if (mode == 2 || mode == 3) {
         // Entire screen
         for (int y = 0; y < pty->rows; y++) {
             for (int x = 0; x < pty->cols; x++)
-                pty->grid[y][x] = (ACPtyCell){' ', pty->cur_fg, pty->cur_bg, 0, 1};
+                pty->grid[y][x] = blank_cell(pty);
         }
     }
     pty->grid_dirty = 1;
@@ -298,7 +390,7 @@ static void handle_csi(ACPty *pty, char final) {
             for (int x = pty->cursor_x; x < pty->cols - n; x++)
                 pty->grid[y][x] = pty->grid[y][x + n];
             for (int x = pty->cols - n; x < pty->cols; x++)
-                pty->grid[y][x] = (ACPtyCell){' ', pty->cur_fg, pty->cur_bg, 0, 1};
+                pty->grid[y][x] = blank_cell(pty);
         }
         pty->grid_dirty = 1;
         break;
@@ -353,7 +445,7 @@ static void handle_csi(ACPty *pty, char final) {
             for (int x = pty->cols - 1; x >= pty->cursor_x + n; x--)
                 pty->grid[y][x] = pty->grid[y][x - n];
             for (int x = pty->cursor_x; x < pty->cursor_x + n && x < pty->cols; x++)
-                pty->grid[y][x] = (ACPtyCell){' ', pty->cur_fg, pty->cur_bg, 0, 1};
+                pty->grid[y][x] = blank_cell(pty);
         }
         pty->grid_dirty = 1;
         break;
@@ -363,7 +455,7 @@ static void handle_csi(ACPty *pty, char final) {
         int y = pty->cursor_y;
         if (y >= 0 && y < pty->rows) {
             for (int x = pty->cursor_x; x < pty->cursor_x + n && x < pty->cols; x++)
-                pty->grid[y][x] = (ACPtyCell){' ', pty->cur_fg, pty->cur_bg, 0, 1};
+                pty->grid[y][x] = blank_cell(pty);
         }
         pty->grid_dirty = 1;
         break;
@@ -427,6 +519,9 @@ static void process_byte(ACPty *pty, uint8_t b) {
             pty->saved_fg = pty->cur_fg;
             pty->saved_bg = pty->cur_bg;
             pty->saved_bold = pty->cur_bold;
+            pty->saved_attr = pty->cur_attr;
+            pty->saved_fg_rgb[0] = pty->cur_fg_r; pty->saved_fg_rgb[1] = pty->cur_fg_g; pty->saved_fg_rgb[2] = pty->cur_fg_b;
+            pty->saved_bg_rgb[0] = pty->cur_bg_r; pty->saved_bg_rgb[1] = pty->cur_bg_g; pty->saved_bg_rgb[2] = pty->cur_bg_b;
             pty->state = 0;
         } else if (b == '8') {
             // Restore cursor
@@ -435,6 +530,9 @@ static void process_byte(ACPty *pty, uint8_t b) {
             pty->cur_fg = pty->saved_fg;
             pty->cur_bg = pty->saved_bg;
             pty->cur_bold = pty->saved_bold;
+            pty->cur_attr = pty->saved_attr;
+            pty->cur_fg_r = pty->saved_fg_rgb[0]; pty->cur_fg_g = pty->saved_fg_rgb[1]; pty->cur_fg_b = pty->saved_fg_rgb[2];
+            pty->cur_bg_r = pty->saved_bg_rgb[0]; pty->cur_bg_g = pty->saved_bg_rgb[1]; pty->cur_bg_b = pty->saved_bg_rgb[2];
             pty->state = 0;
         } else if (b == 'M') {
             // Reverse Index (scroll down)
@@ -458,6 +556,7 @@ static void process_byte(ACPty *pty, uint8_t b) {
             pty->cur_fg = PTY_COLOR_DEFAULT_FG;
             pty->cur_bg = PTY_COLOR_DEFAULT_BG;
             pty->cur_bold = 0;
+            pty->cur_attr = 0;
             pty->scroll_top = 0;
             pty->scroll_bottom = pty->rows - 1;
             pty->state = 0;
@@ -478,7 +577,17 @@ static void process_byte(ACPty *pty, uint8_t b) {
 
     case 3: // OSC
         if (b == 0x07 || b == 0x1B) {
-            // BEL or ESC terminates OSC — ignore the content
+            // BEL or ESC ends the string. Titles and links are dropped; a
+            // program asking for the default colours (OSC 10 and 11, "?")
+            // is told them, so it can tell this is a dark terminal.
+            pty->osc_buf[pty->osc_len] = '\0';
+            if (pty->master_fd >= 0 && !strcmp(pty->osc_buf, "11;?")) {
+                static const char reply[] = "\x1b]11;rgb:0000/0000/0000\x1b\\";
+                if (write(pty->master_fd, reply, sizeof(reply) - 1) < 0) { /* the child is gone */ }
+            } else if (pty->master_fd >= 0 && !strcmp(pty->osc_buf, "10;?")) {
+                static const char reply[] = "\x1b]10;rgb:c0c0/c0c0/c0c0\x1b\\";
+                if (write(pty->master_fd, reply, sizeof(reply) - 1) < 0) { /* the child is gone */ }
+            }
             pty->state = (b == 0x1B) ? 1 : 0;
         } else if (b == '\\' && pty->osc_len > 0 && pty->osc_buf[pty->osc_len - 1] == 0x1B) {
             // ST (ESC \) terminates OSC

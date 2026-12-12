@@ -17,11 +17,20 @@
 #define PTY_COLOR_DEFAULT_FG 7   // white
 #define PTY_COLOR_DEFAULT_BG 0   // black
 
+// Attributes beside bold. Inverse and dim are resolved into a cell's colours
+// as it is written; underline, strike and italic ride in its bold slot
+// (bit 1, 2, 3) for a piece to draw.
+#define PTY_ATTR_DIM       1
+#define PTY_ATTR_ITALIC    2
+#define PTY_ATTR_UNDERLINE 4
+#define PTY_ATTR_INVERSE   8
+#define PTY_ATTR_STRIKE    16
+
 typedef struct {
-    uint32_t ch;     // Unicode codepoint
+    uint32_t ch;     // Unicode codepoint; 0 = second column of a wide glyph
     uint8_t  fg;     // foreground color index (0-15, 16=default, 255=truecolor)
     uint8_t  bg;     // background color index (0-15, 16=default, 255=truecolor)
-    uint8_t  bold;   // bold attribute
+    uint8_t  bold;   // bit 0 bold, 1 underline, 2 strike, 3 italic
     uint8_t  dirty;  // changed since last read
     uint8_t  fg_r, fg_g, fg_b;  // truecolor foreground (when fg==255)
     uint8_t  bg_r, bg_g, bg_b;  // truecolor background (when bg==255)
@@ -46,6 +55,7 @@ typedef struct {
 
     // Current text attributes
     uint8_t cur_fg, cur_bg, cur_bold;
+    uint8_t cur_attr;    // PTY_ATTR_* in force
     uint8_t cur_fg_r, cur_fg_g, cur_fg_b;  // truecolor fg (when cur_fg==255)
     uint8_t cur_bg_r, cur_bg_g, cur_bg_b;  // truecolor bg (when cur_bg==255)
 
@@ -64,7 +74,8 @@ typedef struct {
 
     // Saved cursor position (for ESC 7 / ESC 8)
     int saved_x, saved_y;
-    uint8_t saved_fg, saved_bg, saved_bold;
+    uint8_t saved_fg, saved_bg, saved_bold, saved_attr;
+    uint8_t saved_fg_rgb[3], saved_bg_rgb[3];
 
     // Raw line mode: bytes bypass the terminal emulator and accumulate here;
     // pty_next_line() hands them out one whole line at a time.

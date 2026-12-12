@@ -267,7 +267,7 @@ export class ACSession extends EventEmitter {
   // phone or in this machine's browser. Resolves to the @handle (null when
   // the account has none), or undefined when the tenant has the device grant
   // switched off, so /login can fall back to the loopback flow.
-  async loginDevice({ timeoutMs = 10 * 60_000, onCode, wait = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
+  async loginDevice({ timeoutMs = 10 * 60_000, onCode, signal, wait = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
     if (!this.device) return undefined; // beside a browser, the browser signs in (see browserless)
     if (this.signingIn) throw new Error("a sign-in is already waiting on the browser");
     this.signingIn = true;
@@ -283,6 +283,7 @@ export class ACSession extends EventEmitter {
       let pause = (grant.interval || 5) * 1000;
       for (;;) {
         await wait(pause);
+        if (signal?.aborted) throw new Error("sign-in cancelled");
         if (this.now() > until) throw new Error("sign-in timed out");
         const exchange = await this.fetch(`https://${this.authDomain}/oauth/token`, form({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: grant.device_code, client_id: DEVICE_CLIENT_ID }));
         if (exchange.ok) return await this.#adopt(await exchange.json(), DEVICE_CLIENT_ID);

@@ -16,7 +16,7 @@ function templateImageUrl() {
 }
 const CONFIG_MARKER = '{"handle":"","piece":"notepat","sub":"","email":""}';
 const CONFIG_PAD = 4096;
-const BOOT_PIECES = ["notepat", "prompt", "chat", "laer-klokken"];
+const BOOT_PIECES = ["aesel-tui", "notepat", "prompt", "chat", "laer-klokken"];
 const VARIANTS = [
   { id: "c", label: "C" },
   { id: "cl", label: "Common Lisp" },

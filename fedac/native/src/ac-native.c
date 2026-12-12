@@ -4236,6 +4236,13 @@ int main(int argc, char *argv[]) {
         rt->jump_param_count = 1;
     }
     char piece_path_buf[256];
+    // A drive nobody has personalised (no handle, and the placeholder's piece
+    // or none) opens Aesel, whose door signs a person in from their phone.
+    // An image without Aesel's parts keeps the old start.
+    if (!rt->handle[0] && (!rt->piece[0] || strcmp(rt->piece, "notepat") == 0) &&
+        access("/pieces/aesel-tui.mjs", R_OK) == 0 && access("/bin/bun", X_OK) == 0) {
+        snprintf(rt->piece, sizeof(rt->piece), "%s", "aesel-tui");
+    }
     if (rt->piece[0]) {
         snprintf(piece_path_buf, sizeof(piece_path_buf), "/pieces/%s.mjs", rt->piece);
         if (access(piece_path_buf, R_OK) == 0) {

@@ -143,76 +143,11 @@ function drawEmoji(ink, box, index, x, y) {
   }
 }
 
-// The terminal in src/pty.c gives every code point one cell. A program
-// counts an emoji as two columns, and counts its joiners, selectors and skin
-// tones as none, so a row holding one is redrawn here at the columns the
-// program meant. (When pty.c learns widths, this goes.)
-const ZWJ = 0x200d, VS16 = 0xfe0f;
-const joins = (cp) => cp === VS16 || cp === ZWJ || cp === 0x20e3 || (cp >= 0x1f3fb && cp <= 0x1f3ff) || (cp >= 0xe0020 && cp <= 0xe007f);
-// The emoji Aesel counts as two columns (WIDE in aesel/src/render.mjs): the
-// astral ones and these below U+10000. Any other symbol is one column there,
-// with or without a variation selector, so it is one cell here.
-const WIDE_BMP = new Set([0x231a, 0x231b, 0x2329, 0x232a, 0x23e9, 0x23ea, 0x23eb, 0x23ec, 0x23f0, 0x23f3, 0x25fd, 0x25fe,
-  0x2614, 0x2615, 0x267f, 0x2693, 0x26a1, 0x26aa, 0x26ab, 0x26bd, 0x26be, 0x26c4, 0x26c5, 0x26ce, 0x26d4, 0x26ea, 0x26f2,
-  0x26f3, 0x26f5, 0x26fa, 0x26fd, 0x2705, 0x270a, 0x270b, 0x2728, 0x274c, 0x274e, 0x2753, 0x2754, 0x2755, 0x2757, 0x2795,
-  0x2796, 0x2797, 0x27b0, 0x27bf, 0x2b1b, 0x2b1c, 0x2b50, 0x2b55]);
-for (let cp = 0x2648; cp <= 0x2653; cp++) WIDE_BMP.add(cp);
-const wide = (cp) => cp >= 0x1f000 || WIDE_BMP.has(cp);
-const hasWide = (g, row, pc) => {
-  for (let x = 0, i = row; x < pc; x++, i += CELL) if (wide(g[i]) || g[i] === VS16 || g[i] === ZWJ) return true;
-  return false;
-};
-
-function paintWideRow(g, row, pc, py, top, bottom, w, ink, box, write, opts) {
-  const items = []; // [column, width, cell offset, atlas index or -1]
-  let col = 0;
-  for (let x = 0; x < pc; ) {
-    const i = row + x * CELL, cp = g[i];
-    if (cp === VS16 || cp === ZWJ) { x++; continue; }
-    let n = 1, key = cp > 32 ? String.fromCodePoint(cp) : "";
-    if (wide(cp)) {
-      while (x + n < pc) {
-        const next = g[row + (x + n) * CELL], prev = g[row + (x + n - 1) * CELL];
-        const flag = cp >= 0x1f1e6 && cp <= 0x1f1ff && n === 1 && next >= 0x1f1e6 && next <= 0x1f1ff;
-        if (!joins(next) && prev !== ZWJ && !flag) break;
-        key += String.fromCodePoint(next);
-        n++;
-      }
-      let index = emojiIndex?.get(key);
-      if (index === undefined) index = emojiIndex?.get(key.replaceAll("\ufe0f", ""));
-      if (index === undefined) index = emojiIndex?.get(String.fromCodePoint(cp));
-      items.push(col, 2, i, index === undefined ? -2 : index);
-      col += 2;
-      x += n;
-      continue;
-    }
-    items.push(col, 1, i, -1);
-    col++;
-    x++;
-  }
-  for (let k = 0; k < items.length; k += 4) {
-    const c = items[k], span = items[k + 1], i = items[k + 2];
-    if (c >= pc) break;
-    const key = background(g, i);
-    if (key === GROUND_KEY) continue;
-    const left = c === 0 ? 0 : ox + c * cw, right = c + span >= pc ? w : ox + (c + span) * cw;
-    ink((key >> 16) & 255, (key >> 8) & 255, key & 255);
-    box(left, top, right - left, bottom - top);
-  }
-  for (let k = 0; k < items.length; k += 4) {
-    const c = items[k], i = items[k + 2], index = items[k + 3], cp = g[i];
-    if (c >= pc) break;
-    if (cp <= 32) continue;
-    const x = ox + c * cw;
-    if (index >= 0) { drawEmoji(ink, box, index, x, py); continue; }
-    const fk = foreground(g, i);
-    ink((fk >> 16) & 255, (fk >> 8) & 255, fk & 255);
-    if (block(box, cp, x, py)) continue;
-    opts.x = x;
-    opts.y = py;
-    write(index === -2 || !inFont(cp) ? "?" : String.fromCodePoint(cp), opts);
-  }
-}
+// src/pty.c places by the width table Aesel counts with: a wide glyph holds
+// two cells, the second with no character (0), and joiners and variation
+// selectors are dropped. So an emoji is its one code point here, drawn from
+// the atlas across both cells; two regional indicators in a row are a flag.
+const flagLetter = (cp) => cp >= 0x1f1e6 && cp <= 0x1f1ff;
 
 const pack = (r, g, b) => (r << 16) | (g << 8) | b;
 const GROUND_KEY = pack(...GROUND);
@@ -288,7 +223,6 @@ function paint({ wipe, ink, box, write, system, screen }) {
     // whole number of cells, so the outer cells run on to its edges: no band
     // of another colour is left around the interface.
     const top = y === 0 ? 0 : py, bottom = y === pr - 1 ? h : py + ch;
-    if (hasWide(g, row, pc)) { paintWideRow(g, row, pc, py, top, bottom, w, ink, box, write, opts); continue; }
     let from = 0, key = background(g, row);
     for (let x = 1; x <= pc; x++) {
       const k = x < pc ? background(g, row + x * CELL) : -1;
@@ -312,7 +246,10 @@ function paint({ wipe, ink, box, write, system, screen }) {
       opts.x = ox + at * cw;
       opts.y = py;
       write(run, opts);
-      if (bold) { opts.x += 1; write(run, opts); }
+      if (bold & 1) { opts.x += 1; write(run, opts); }
+      // Underline and strike, a line a pixel of the font thick under the run.
+      if (bold & 2) box(ox + at * cw, py + ch - 2 * scale, run.length * cw, scale);
+      if (bold & 4) box(ox + at * cw, py + (ch >> 1), run.length * cw, scale);
     };
     for (let x = 0; x < pc; x++) {
       const i = row + x * CELL;
@@ -323,6 +260,24 @@ function paint({ wipe, ink, box, write, system, screen }) {
         flush();
         ink((fk >> 16) & 255, (fk >> 8) & 255, fk & 255);
         block(box, cp, ox + x * cw, py);
+        continue;
+      }
+      if (x + 1 < pc && g[i + CELL] === 0) { // a wide glyph, on this cell and the next
+        flush();
+        let key = String.fromCodePoint(cp), span = 2;
+        if (flagLetter(cp) && x + 3 < pc && flagLetter(g[i + 2 * CELL]) && emojiIndex?.has(key + String.fromCodePoint(g[i + 2 * CELL]))) {
+          key += String.fromCodePoint(g[i + 2 * CELL]);
+          span = 4; // the flag stands on the first letter's cells; the second's stay clear
+        }
+        const index = emojiIndex?.get(key);
+        if (index !== undefined) drawEmoji(ink, box, index, ox + x * cw, py);
+        else {
+          ink((fk >> 16) & 255, (fk >> 8) & 255, fk & 255);
+          opts.x = ox + x * cw;
+          opts.y = py;
+          write(inFont(cp) ? key : "?", opts);
+        }
+        x += span - 1;
         continue;
       }
       const known = inFont(cp);
