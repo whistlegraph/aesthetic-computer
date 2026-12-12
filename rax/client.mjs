@@ -1704,7 +1704,7 @@ const devicesDown = new Map(), deviceDownLeft = (who, now = performance.now()) =
 let joiningUntil = 0;
 // 🔐 Signing in is a state of its own, not seven seconds on a clock: from the socket opening until the room gives this page its seat, shows it the gate, or says the check failed (`auth`). The room says when the check is slow (it has just restarted and knows nobody yet). Until one of those the page is neither a body nor a drone, and says which it is waiting for (the goal, below).
 let authState = null, authTries = 0, joinAt = 0;
-const signingIn = () => seat < 0 && !gate && authState !== 'failed' && accountExpected() && !droneWanted && !selfMember?.canTakeBody && !query.has('film') && ws?.readyState === WebSocket.OPEN && performance.now() - joinAt < 40000;
+const signingIn = () => seat < 0 && !gate && authState !== 'failed' && accountExpected() && !selfMember?.canTakeBody && !query.has('film') && ws?.readyState === WebSocket.OPEN && performance.now() - joinAt < 40000;
 const joining = () => !addressVisit && seat < 0 && (performance.now() < joiningUntil || signingIn());
 // 🪪 What the seat waits for: 'account' (nobody is signed in) or 'handle'
 // (signed in, no handle yet). Until then the visitor flies over and looks.
@@ -2969,7 +2969,7 @@ function connect(adopt = null) {
   // 🔐 Signed in on this page: fetch the token while the socket opens, and
   // ask the server to keep the seat for the handle (no guest name first).
   const account = accountExpected() ? accountToken() : null;
-  url.search = new URLSearchParams({ room, protocol: PROTOCOL, stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(account && (droneWanted || addressVisit) ? { drone: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
+  url.search = new URLSearchParams({ room, protocol: PROTOCOL, stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
   unseat(false, stale === room); // 🧊 (back after an outage: the last picture stays until the room's welcome)
   // Entering from the paper already has a camera flight into the roof.
   flightStarted = sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
@@ -4991,7 +4991,7 @@ document.addEventListener('keydown', (e) => {
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !deckOut() && !dock) startWarp(aimedWarpPeer()); // 🌀 (as B does on a pad)
   if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
   if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyQ' && !e.repeat && !typing() && !dock) takeBody();
-  else if (seat >= 0 && (selfMember?.handle || snapshot?.stowedDrones?.includes(seat)) && e.code === 'KeyQ' && !e.repeat && !typing() && !dock) takeDrone();
+  else if (canChooseDrone() && e.code === 'KeyQ' && !e.repeat && !typing() && !dock) takeDrone();
   // F and E interact with the wrist, a piece, or the held item. Caps Lock controls targeting.
   if (seat >= 0 && (e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
     if (wristControls()) { if (deckOut()) pressWrist(); }
@@ -5295,13 +5295,12 @@ function pinchBoom(amount) {
   if (amount > 0 && boomLength <= BOOM_NEAR + 0.001) { chooseThird(false); boomLength = BOOM_MIN; sfx.ringMove(0); pinchCaught = true; }
   keepBoom();
 }
-// 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (Q, or Y held on a pad) and take the body again (Q, a Y hold, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
 const trainingSettings = { weapon: 'SMG', goal: 3 };
 function wristCanTrain() {
   return selfMember?.signedIn && room === STAGE && seat >= 0 && player?.alive &&
     ['practice', TRAINING].includes(snapshot?.stageScheme);
 }
-let droneWanted = false, cameraHeldAt = null, cameraAdjusted = false;
+let cameraHeldAt = null, cameraAdjusted = false;
 const keyY = { down: false, pressed: false, released: false }; // 🅨 (Y on the keys is Y on the pad: tap for a vehicle or the camera, held for the drone)
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
 // 🪑 In a headset: the room on a table (immersive.mjs tableEye), or null for life size. B or Y on a controller, or a poke at the wrist slate, changes it.
@@ -5419,7 +5418,7 @@ function stepXRStops(xr) {
     // (A body that walks on another screen stays that screen's: its controller goes on moving it, and the headset rides in its head. Only a handle with no body anywhere is given one here.)
     xrBody = !!stop.own;
     xrRide0 = [...xr.offset];
-    if (xrBody && seat < 0 && ownBodySeat() < 0) { keepDrone(false); send({ type: 'take-body' }); }
+    if (xrBody && seat < 0 && ownBodySeat() < 0) { send({ type: 'take-body' }); }
     if (!stop.table) xrTable = null;
     if (at) {
       // (The head's own offset is taken off, so the eye itself is where it is meant to be.)
@@ -6022,8 +6021,6 @@ function holdOn(label, since, ms, now = performance.now()) {
   if (step !== holdStep) { holdStep = step; if (step < 5) sfx.ringMove(step * 2); else sfx.ringPick(4); }
   return progress >= 1;
 }
-try { droneWanted = localStorage.getItem('rax-drone') === '1'; } catch {}
-const keepDrone = (on) => { droneWanted = on; try { on ? localStorage.setItem('rax-drone', '1') : localStorage.removeItem('rax-drone'); } catch {} };
 let localIdleBody = false;
 if (ff1Player && !secondPlayer) {
   window.addEventListener('rax-local-idle', () => {
@@ -6034,8 +6031,11 @@ if (ff1Player && !secondPlayer) {
     if (localIdleBody) { localIdleBody = false; takeBody(); }
   });
 }
+function canChooseDrone() {
+  return seat >= 0 && !selfMember?.signedIn && !!(selfMember?.handle || snapshot?.stowedDrones?.includes(seat));
+}
 function takeDrone() {
-  if (seat<0 || !(selfMember?.handle || snapshot?.stowedDrones?.includes(seat))) return false;
+  if (!canChooseDrone()) return false;
   if (canLaunchFromWrist() && view.deviceProgress() < 1) {
     releaseAim();
     launchingDrone = true;
@@ -6045,8 +6045,8 @@ function takeDrone() {
 }
 function enterDrone() {
   launchingDrone = false;
+  if (!canChooseDrone()) return false;
   if (selfMember?.handle) {
-    keepDrone(true);
     if (view.deviceProgress() === 1) launchedEye = { pose: view.device(), seat, room, at: performance.now() };
   }
   send({ type: 'take-drone' });
@@ -6055,7 +6055,6 @@ function enterDrone() {
 function takeBody() {
   if (inHeadset && !xrBody) return; // (👻 a headset holds no body, but at its stop `in your body`)
   addressVisit = null;
-  keepDrone(false);
   bodyRequest = ws;
   send({ type: 'take-body' });
 }
@@ -6537,7 +6536,7 @@ function step(now, xr) {
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
     cameraStick: false, fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
-    vehicle: vehicleAction(), signedIn: !!selfMember?.handle, canTake: !!selfMember?.canTakeBody,
+    vehicle: vehicleAction(), canChooseDrone: canChooseDrone(), signedIn: !!selfMember?.handle, canTake: !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
   const heldPadControls = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D^', 'Dv', 'D<', 'D>']
     .filter((_, i) => i === 6 ? gamepad.lt > 0.06 : i === 7 ? gamepad.rt > 0.06 : controller.previous[i]);
@@ -6649,7 +6648,7 @@ function step(now, xr) {
   if (cameraHeldAt !== null) {
     if (typing() || radial.open || !(gamepad.cameraHeld || gamepad.cameraRelease)) cameraHeldAt = null;
     else {
-      const canSwitch = seat >= 0 ? !!(selfMember?.handle || snapshot?.stowedDrones?.includes(seat)) : !!selfMember?.canTakeBody;
+      const canSwitch = seat >= 0 ? canChooseDrone() : !!selfMember?.canTakeBody;
       const held = now - cameraHeldAt >= HOLD_MS.drone;
       const cameraOpen = seat >= 0 ? bodyCameraControls() : !dock && !replay && !xr && !down && !prompt.open && !wristControls();
       if (gamepad.cameraHeld && cameraOpen && (cameraAdjusted || Math.abs(gamepad.fwd) > 0.15)) {

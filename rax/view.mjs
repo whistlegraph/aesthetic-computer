@@ -125,7 +125,7 @@ export const LEGEND = {
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'],
-    [['v', 'KeyV'], ['y', 'KeyY'], ' camera / ', ['q', 'KeyQ'], ' drone'],
+    [['v', 'KeyV'], ['y', 'KeyY'], ' camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' hold: drop'],
     [['caps', 'CapsLock'], ' lock on'],
@@ -144,7 +144,6 @@ export const LEGEND = {
     '[A] or [L3] jump / [Y] ride or camera',
     'behind: [VIEW] distance',
     'zoom in: eye, then gun sights',
-    'hold [Y] drone',
     '[RT] use / hold [X] drop',
     '[RB] auto-lock on/off / go in',
     '[B] crouch / hold to sit',

@@ -317,7 +317,7 @@ function controlAction(key, c) {
     case 'shift': case 'ctrl': return c.drone ? null : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
     case 'b': return c.drone ? (c.peer ? 'warp to drone' : 'warp home') : c.vehicle || null;
     case 'o': return c.drone && c.locked ? 'orbit' : null;
-    case 'q': return c.drone ? (c.canTake ? 'take body' : null) : 'drone';
+    case 'q': return c.drone ? (c.canTake ? 'take body' : null) : (c.canChooseDrone ? 'drone' : null);
     case 'e': case 'f':
       if (c.drone && key === 'e') return 'boost';
       return c.docked ? 'leave screen' : c.screen ? 'enter screen' : c.drone ? 'full screen' :
@@ -346,7 +346,7 @@ export function heldControlHints(memory, now, input, controls, context) {
     let long = null;
     if (key === 'RB' && !context.docked) long = [180, 'target nearest'];
     if (key === 'START') long = [HOLD_MS.leave, 'to prompt'];
-    if (key === 'Y' && (context.drone ? context.canTake : context.signedIn)) long = [HOLD_MS.drone, context.drone ? 'take body' : 'become drone'];
+    if (key === 'Y' && (context.drone ? context.canTake : context.canChooseDrone)) long = [HOLD_MS.drone, context.drone ? 'take body' : 'become drone'];
     memory.controls.set(key, { action, held: true, since: now, last: now, long });
   }
   const rows = new Map();
