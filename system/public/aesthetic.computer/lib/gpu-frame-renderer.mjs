@@ -275,11 +275,12 @@ export async function createFrameRenderer(canvas) {
       device.queue.submit([encoder.finish()]);
       if (measure) {
         timingPending=true; nextTiming=sampleTime+500;
+        const frameStats = { width: canvas.width, height: canvas.height, vertexBytes: bytes };
         const result=timestamps ? readback.mapAsync(GPUMapMode.READ).then(()=>{
           const times=new BigUint64Array(readback.getMappedRange());
           const ms=Number(times[1]-times[0])/1e6;
-          readback.unmap(); if (ms>=0) reportTime("GPU",ms);
-        }) : device.queue.onSubmittedWorkDone().then(()=>reportTime("Queue",performance.now()-sampleTime));
+          readback.unmap(); if (ms>=0) reportTime("GPU", ms, frameStats);
+        }) : device.queue.onSubmittedWorkDone().then(()=>reportTime("Queue", performance.now() - sampleTime, frameStats));
         result.catch(()=>{}).finally(()=>{ timingPending=false; });
       }
       return count;

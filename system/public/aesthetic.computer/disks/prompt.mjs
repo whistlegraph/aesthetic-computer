@@ -95,6 +95,7 @@ function editingOnIOS(input) {
 import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
+import { shuffledMerry } from "../lib/merry-order.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
@@ -1889,6 +1890,7 @@ async function route($, text) {
     console.log(`🎄 Merry stop requested (${reason})`);
     merryState.running = false;
 
+    clearTimeout(merryState.advanceTimer);
     if (merryState.paintInterval != null) {
       clearInterval(merryState.paintInterval);
       merryState.paintInterval = null;
@@ -1972,7 +1974,7 @@ async function route($, text) {
 
   const activateMerry = async (
     pieceParams,
-    { markAsTaping = false, flashOnSuccess = true, loop = false, originalCommand = "", fadeDuration = 0 } = {}
+    { markAsTaping = false, flashOnSuccess = true, loop = false, originalCommand = "", fadeDuration = 0, shuffle = false, bpm = null } = {}
   ) => {
     if (!pieceParams || pieceParams.length === 0) {
       flashColor = [255, 0, 0];
@@ -2047,6 +2049,18 @@ async function route($, text) {
       return false;
     }
 
+    if (shuffle) {
+      const candidate = shuffledMerry(pipeline);
+      if (!candidate) {
+        clearMerryLoader();
+        notice("SHUFFLE NEEDS DISTINCT NEIGHBOURS AND ENDS", ["yellow", "red"]);
+        return false;
+      }
+      if (pipeline.some((entry,i) => i > 0 && entry.piece === pipeline[i-1].piece)) {
+        pipeline.splice(0, pipeline.length, ...candidate);
+      }
+    }
+
     // 🎄⏰ Resync clock with UTC server before starting pipeline
     if (clock?.resync) {
       clock.resync();
@@ -2076,7 +2090,9 @@ async function route($, text) {
     } catch (e) { /* audio not ready — non-fatal */ }
 
     // Helper function to get UTC-synced time
-    const getUTCTime = () => clock?.time?.()?.getTime?.() || Date.now();
+    const utc = () => clock?.time?.()?.getTime?.() || Date.now();
+    let clockAt = performance.now(), scoreAt = utc(), rate = bpm ? bpm / 60 : 1;
+    const getUTCTime = () => bpm ? scoreAt + (performance.now() - clockAt) * rate : utc();
 
     const totalDuration = pipeline.reduce((sum, p) => sum + p.duration, 0);
     
@@ -2088,7 +2104,7 @@ async function route($, text) {
     
     // Calculate how far into the current cycle we are (based on UTC epoch)
     // This means all devices will calculate the same position in the cycle
-    const cyclePosition = now % totalDurationMs;
+    const cyclePosition = shuffle || bpm ? 0 : now % totalDurationMs;
     
     // Calculate the start of the current cycle (when it began in UTC)
     const cycleStartTime = now - cyclePosition;
@@ -2124,6 +2140,8 @@ async function route($, text) {
       paintInterval: null,
       loop,
       cycleCount: 0,
+      shuffle, bpm,
+      nextOrder: shuffle ? shuffledMerry(pipeline) : null,
       originalCommand, // Store for backspace editing
       getUTCTime, // Store the helper for use in setTimeout calculations
       fadeDuration, // Crossfade duration in seconds (0 = no fade)
@@ -2164,14 +2182,36 @@ async function route($, text) {
       merryState.paintInterval = intervalHandle;
     };
 
+    const playing = system.merry;
+    if (bpm) send({type:"merry:address",content:{command:originalCommand}});
+    let deadline = null, advance;
+    function scheduleAdvance() {
+      clearTimeout(playing.advanceTimer);
+      if (deadline !== null && playing.running)
+        playing.advanceTimer = setTimeout(advance, Math.max(0, (deadline - getUTCTime()) / rate));
+    }
+    if (bpm) playing.setBpm = value => {
+      if (!Number.isFinite(value) || value < 20 || value > 400 || value === playing.bpm) return;
+      scoreAt = getUTCTime(); clockAt = performance.now(); rate = value / 60;
+      playing.bpm = value;
+      playing.originalCommand = playing.originalCommand.replace(/^\S+/, token =>
+        token.replace(/:bpm\d+(?:\.\d+)?/, ":bpm"+value));
+      scheduleAdvance(); needsPaint();
+    };
     const startMerryPiece = (index) => {
-      if (!system.merry || !system.merry.running) {
+      if (system.merry !== playing || !playing.running) {
         return;
       }
 
       if (index >= pipeline.length) {
         const merryState = system.merry;
         if (merryState?.loop && merryState.running) {
+          if (merryState.shuffle) {
+            merryState.previousOrder = pipeline.slice();
+            pipeline.splice(0, pipeline.length, ...merryState.nextOrder);
+            merryState.nextOrder = shuffledMerry(pipeline);
+            merryState.reshuffledAt = performance.now();
+          }
           merryState.cycleCount = (merryState.cycleCount || 0) + 1;
           merryState.elapsedTime = 0;
           merryState.progress = 0;
@@ -2223,40 +2263,15 @@ async function route($, text) {
 
       startMerryPaintTicker();
 
-      // 🎄 Trigger a visual flash on the progress bar when transitioning (instead of sound)
-      // Only flash if we're actually transitioning (not on initial UTC-synced start)
-      if (system.merry && remainingDuration === duration * 1000) {
-        system.merry.transitionFlash = {
-          active: true,
-          startTime: getUTCTime(),
-          duration: 150, // Flash duration in ms
-        };
-      }
-
-      // In fade mode, the merry-fade host piece handles all rendering via
-      // paintApi.kidlisp() — no jump() needed. The host reads system.merry
-      // timing state each frame and crossfades between $code pieces.
-      if (system.merry.fadeDuration > 0) {
-        // Only set up the next-piece timer; don't jump.
-        setTimeout(() => {
-          if (system.merry && system.merry.running) {
-            system.merry.elapsedTime += duration;
-            system.merry.currentPieceStart = getUTCTime();
-            startMerryPiece(index + 1);
-          }
-        }, remainingDuration);
-      } else {
-        setTimeout(() => {
-          if (system.merry && system.merry.running) {
-            system.merry.elapsedTime += duration;
-            // Reset piece start for next piece (it will start fresh)
-            system.merry.currentPieceStart = getUTCTime();
-            startMerryPiece(index + 1);
-          }
-        }, remainingDuration);
-
-        jump(piece);
-      }
+      deadline = now + remainingDuration;
+      advance = () => {
+        if (system.merry !== playing || !playing.running) return;
+        playing.elapsedTime += duration;
+        playing.currentPieceStart = deadline;
+        startMerryPiece(index + 1);
+      };
+      scheduleAdvance();
+      if (!playing.fadeDuration) jump(piece);
     };
 
     // Start at the calculated index (may be > 0 due to UTC sync)
@@ -2462,7 +2477,7 @@ async function route($, text) {
     slugWithoutColon.startsWith("merryo.") ||
     slugWithoutColon.startsWith("mo.") ||
     slugWithoutColon === "mo" ||
-    /^mo\d+$/.test(slugWithoutColon)
+    /^mo\d+\*?$/.test(slugWithoutColon)
   ) {
     // Freeze URL updates while merry runs so piece swaps don't rewrite the address bar.
     try {
@@ -2484,7 +2499,7 @@ async function route($, text) {
     //   mo.05 a b c             -> 0.05s (50ms) each, loops
     //   mo1 a b c               -> 1s each, loops
     //   mo10 a b c              -> 10s each, loops
-    const isMoIntegerSeconds = /^mo\d+$/.test(slugWithoutColon);
+    const isMoIntegerSeconds = /^mo\d+\*?$/.test(slugWithoutColon);
     let loop =
       slugWithoutColon === "merryo" ||
       slugWithoutColon.startsWith("merryo.") ||
@@ -2515,9 +2530,14 @@ async function route($, text) {
     
     // 🎄✨ Parse :fade option from colon params (e.g., merryo:fade, mo1:fade.5)
     const slugColonParts = slug.split(":").slice(1); // Everything after the first colon segment
-    let fadeDuration = 0;
+    let fadeDuration = 0, bpm = null;
     const nonFadeColonParts = [];
     for (const part of slugColonParts) {
+      if (/^bpm\d+(?:\.\d+)?$/.test(part)) {
+        bpm = Number(part.slice(3));
+        if (bpm < 20 || bpm > 400) { notice("BPM 20–400", ["yellow","red"]); return true; }
+        continue;
+      }
       const fadeMatch = part.match(/^fade(\.\d+)?$/);
       if (fadeMatch) {
         fadeDuration = fadeMatch[1] ? parseFloat("0" + fadeMatch[1]) : 0.3;
@@ -2542,6 +2562,8 @@ async function route($, text) {
       markAsTaping: false,
       flashOnSuccess: true,
       loop,
+      bpm,
+      shuffle: /^mo(?:\d+|\.\d+)\*$/.test(slugWithoutColon),
       originalCommand: text, // Store the full original text (already has proper format)
       fadeDuration,
     });

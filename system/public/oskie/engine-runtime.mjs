@@ -1,3 +1,4 @@
+import { createOskieWebGPU } from "./webgpu-scene.mjs";
 // Host the original Oskiewar engine in an opaque frame. Its implementation
 // stays in the private product; this adapter only supplies the browser host.
 // An own game runs on the engine alone (oskiewar-engine.js). An overlay runs on
@@ -18,7 +19,7 @@ export async function loadEngineSources(manifest) {
   })));
 }
 
-export function engineBootstrap() {
+export function engineBootstrap(makeWebGPU) {
   let port, running = false, leaving = false;
   addEventListener("pagehide", () => { leaving = true; running = false; }, {once: true});
   const report = error => {
@@ -54,15 +55,38 @@ export function engineBootstrap() {
       canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none;image-rendering:pixelated";
       document.body.style.cssText = "margin:0;overflow:hidden;background:#080c16";
       document.body.append(canvas);
-      const output = canvas.getContext("2d"), surface = new OffscreenCanvas(1280, 720);
+      const output = canvas.getContext("2d");
+      let surface = new OffscreenCanvas(1280, 720);
       const backdrop = new OffscreenCanvas(1280, 720), ctx = backdrop.getContext("2d");
       const textSurface = new OffscreenCanvas(1280, 720), textContext = textSurface.getContext("2d");
-      const renderer = new WebGLOskiewarScene3D(surface, {maxTriangles: 65536});
+      let renderer;
+      const profile = event.data.profile === true;
+      if (event.data.renderer === "webgpu") {
+        try {
+          const {OskiewarScene3D} = await import(sceneURL);
+          renderer = await makeWebGPU(surface, new OskiewarScene3D({maxTriangles: 2048}),
+            WebGLOskiewarScene3D.prototype, profile);
+        } catch (error) { console.warn("Oskie WebGPU:", error.message); }
+      }
+      const neutralSound = {low:0,high:0,peak:0,sampleTime:.00001};
+      let audioSample, audioRelayMs, outputOffsetMs, sampleToSubmitMs;
+      const concert = event.data.cue === true;
+      const fallback = () => {
+        surface = new OffscreenCanvas(canvas.width || 1, canvas.height || 1);
+        renderer = new WebGLOskiewarScene3D(surface, {maxTriangles: 65536});
+        renderer.backend = "WebGL2";
+      };
+      if (!renderer) fallback();
+      if (leaving) { renderer.destroy(); return; }
+      if (renderer.lost) renderer.lost.then(() => {
+        if (leaving) return;
+        renderer.destroy(); fallback(); resize();
+      });
       let view, time = 0, ticks = 0, paints = 0, audio;
       const sfx = createOskiewarSfx({closeContext: true});
       addEventListener("pagehide", () => {
         renderer.destroy();
-        renderer.gl.getExtension("WEBGL_lose_context")?.loseContext();
+        renderer.gl?.getExtension("WEBGL_lose_context")?.loseContext();
         for (const layer of [canvas, backdrop, textSurface]) layer.width = 0;
         sfx.destroy();
         if (audio && audio.state !== "closed") void audio.close();
@@ -87,6 +111,10 @@ export function engineBootstrap() {
       globalThis.__oskiewarKeys = new Set();
       globalThis.__oskiewarTouch = {pointer: {x: 0, y: 0, active: false, down: false}};
       addEventListener("keydown", event => {
+        if (concert && /^(Digit[1-3]|Key[RGH])$/.test(event.code)) {
+          if (!event.repeat) port.postMessage({type:"fx-key",code:event.code});
+          event.preventDefault(); return;
+        }
         globalThis.__oskiewarKeys.add(event.code);
         if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) event.preventDefault();
       });
@@ -156,7 +184,7 @@ export function engineBootstrap() {
         ac:()=>({fighters:[],player:account ? {handle:account.handle,colors:account.colors || [],anonymous:false} : {handle:"",colors:[],anonymous:true},moodHandle:"",mood:"",source:"oskie"}),
         drum:sfx.drum,
         synth:tone, oscillator:noOp, oscillatorStop:noOp, skateAudio:noOp,
-        wipe:(r,g,b)=>box(0,0,view.width,1080,r,g,b), box,
+        wipe:(r,g,b)=> concert ? box(0,0,view.width,1080,8+r*.13,4+g*.065,13+b*.15) : box(0,0,view.width,1080,r,g,b), box,
         line:(x,y,x2,y2,width,r,g,b)=>{ctx.strokeStyle=rgb(r,g,b);ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();},
         triangle:(x,y,x2,y2,x3,y3,r,g,b)=>{ctx.fillStyle=rgb(r,g,b);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineTo(x3,y3);ctx.fill();},
         triangle3d:(...values)=>renderer.triangle3d(...values),
@@ -174,15 +202,25 @@ export function engineBootstrap() {
       if (piece.fault()) throw Error(piece.fault());
       running = true;
       let previous = performance.now(), accumulator = 0;
+      let cued = event.data.cue === true;
+      let sampleStart, sampleFrames = 0, renderMs = 0;
       function frame(stamp) {
         if (!running) return;
         try {
-          accumulator += Math.min(.1, (stamp - previous) / 1000); previous = stamp;
+          const renderStart = profile ? performance.now() : 0;
+          const speed = concert && Number.isFinite(audioSample?.bpm) ? Math.max(20,Math.min(400,audioSample.bpm))/180 : 1;
+          accumulator += Math.min(.1, (stamp - previous) / 1000)*speed; previous = stamp;
           while (accumulator >= 1/60) { time += 1/60; ticks++; piece.sim(); accumulator -= 1/60; }
           textContext.clearRect(0, 0, view.width, 1080);
           renderer.beginFrame(); piece.paint(); paints++;
           if (piece.fault()) throw Error(piece.fault());
-          renderer.present();
+          renderer.present(audioSample || (concert ? neutralSound : undefined));
+          if (audioSample) {
+            const submitted = performance.timeOrigin + performance.now();
+            audioRelayMs = submitted - (audioSample.sentAt ?? audioSample.received);
+            sampleToSubmitMs = (audioSample.graphTime-audioSample.sampleTime)*1000 + submitted - audioSample.received;
+            outputOffsetMs = submitted - audioSample.outputAt;
+          }
           // Text is the final stratum in the original host, above depth-tested
           // world and HUD geometry. Rebuild the captured canvas so old text
           // cannot stick to the backdrop when a game doesn't wipe every frame.
@@ -191,10 +229,43 @@ export function engineBootstrap() {
           output.drawImage(surface, 0, 0);
           output.drawImage(textSurface, 0, 0);
           if (["default","none","crosshair","pointer"].includes(globalThis.__oskiewarCursor)) canvas.style.cursor=globalThis.__oskiewarCursor;
-          requestAnimationFrame(frame);
+          if (profile) {
+            if (sampleStart === undefined || cued) {
+              sampleStart = stamp;
+              port.postMessage({type: "first-frame", backend: renderer.backend, audioRelayMs, sampleToSubmitMs, outputOffsetMs, audioFrame: audioSample?.frame, bass:audioSample?.low, treble:audioSample?.high, gpuMs: renderer.gpuMs, triangles: renderer.scene.triangleCount, width: canvas.width, height: canvas.height});
+            } else {
+              sampleFrames++;
+              renderMs += performance.now() - renderStart;
+              const elapsed = stamp - sampleStart;
+              if (elapsed >= 250) {
+                port.postMessage({type: "frame-stats", frames: sampleFrames, elapsed, renderMs,
+                  backend: renderer.backend, audioRelayMs, sampleToSubmitMs, outputOffsetMs, audioFrame: audioSample?.frame, bass:audioSample?.low, treble:audioSample?.high, gpuMs: renderer.gpuMs, triangles: renderer.scene.triangleCount, width: canvas.width, height: canvas.height});
+                sampleStart = stamp;
+                sampleFrames = 0;
+                renderMs = 0;
+              }
+            }
+          }
+          if (!cued) requestAnimationFrame(frame);
         } catch (error) { report(error); }
       }
       port.onmessage = async ({data}) => {
+        if (concert && (data.type === "audio" || data.type === "play") && data.audio) {
+          const a = data.audio;
+          if ([a.low,a.high,a.peak,a.sampleTime,a.received,a.graphTime,a.outputAt,a.frame].every(Number.isFinite))
+            audioSample = a;
+        }
+        if (data.type === "audio" && cued && data.refresh && running && audioSample) {
+          frame(performance.now());
+          return;
+        }
+        if (data.type === "play" && cued) {
+          cued = false;
+          previous = performance.now();
+          sampleStart = undefined;
+          requestAnimationFrame(frame);
+          return;
+        }
         if (data.type === "account") { account = data.account?.handle ? data.account : null; publishAccount(); return; }
         if (data.type !== "capture" || !running) return;
         // (At most 1280 wide, so a sharp screen's frame still fits the preview's limit.)
@@ -210,6 +281,6 @@ export function engineBootstrap() {
 }
 
 export function engineSandboxDocument(nonce) {
-  const source = `(${engineBootstrap.toString()})()`.replace(/<\//g, "<\\/");
+  const source = `(${engineBootstrap.toString()})(${createOskieWebGPU.toString()})`.replace(/<\//g, "<\\/");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' blob:; worker-src blob:; img-src blob: data:; media-src blob:; font-src blob:; style-src 'unsafe-inline'; connect-src blob:; base-uri 'none'; form-action 'none'"></head><body><script nonce="${nonce}">${source}</script></body></html>`;
 }

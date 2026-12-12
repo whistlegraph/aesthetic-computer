@@ -1,3 +1,4 @@
+import { merryHudLine } from "./merry-order.mjs";
 import { createFrameChart } from "./frame-chart.mjs";
 import { pieceFromFactory } from "./piece-factory.mjs";
 import { HUD_DEFAULT_OFFSET, HUD_TEXT_INSET_Y } from "./prompt-layout.mjs";
@@ -2777,6 +2778,7 @@ let videoSwitching = false;
 let preloadPromises = {};
 let inFocus;
 const frameChart = createFrameChart();
+let merryLabelCache;
 const fpsHud = { on: false, reelPaintAt: -Infinity, gc: 0, lastGcAt: 0, sentinel: null, native: null, box: null };
 
 // ⏱️ Where the worker's time goes, for the fps HUD: each second, how much of
@@ -2936,6 +2938,24 @@ function heatRows() {
 function fpsHudMeters() {
   const rows = [], w = workTime.last, native = fpsHud.native;
   const mb = (n) => n >= 1024 ? `${(n / 1024).toFixed(1)}G` : `${Math.round(n)}M`;
+  const now = performance.now();
+  const guest = fpsHud.oskie;
+  const timing = $commonApi.gpuFrame.timing;
+  if (guest && now - fpsHud.oskieAt < 1400) {
+    rows.push(guest.backend === "WebGPU" ? "WebGPU" : "WebGL2", guest.width + "x" + guest.height, guest.triangles + " tris");
+    if (guest.backend === "WebGPU") {
+      rows.push((Number.isFinite(guest.gpuMs) ? guest.gpuMs.toFixed(2) : "–") + " ms GPU");
+    }
+    if (guest.frames > 0 && guest.elapsed > 0) {
+      rows.push(Math.round(1000 * guest.frames / guest.elapsed) + " game fps",
+        (guest.renderMs / guest.frames).toFixed(2) + " ms CPU");
+    } else rows.push("– game fps", "– ms CPU");
+    if (guest.fx) rows.push((guest.audioMs == null ? "–" : guest.audioMs.toFixed(1)) + " ms aud", guest.fx);
+  } else if (timing?.frame && now - fpsHud.gpuAt < 1800) {
+    rows.push("WebGPU", timing.frame.width + "x" + timing.frame.height,
+      timing.ms.toFixed(2) + " ms " + timing.kind,
+      Math.round(timing.frame.vertexBytes / 1024) + " KiB verts");
+  }
   if (w) {
     rows.push({ label: "wk", value: w.busy, text: `${Math.round(w.busy * 100)}%` });
     rows.push({ label: "pnt", value: w.paintMs / 16.7, text: `${w.paintMs.toFixed(1)}` });
@@ -12221,6 +12241,23 @@ async function makeFrame({ data: { type, content } }) {
 
   // 📊 Twice a second while the readout is up: the page's collections and
   // long frames, and memory / CPU when the host can see its processes.
+  if (type === "merry:tempo") {
+    const tour = $commonApi.system?.merry;
+    if (tour?.running && tour.bpm) {
+      if (Number.isFinite(content.bpm)) {
+        tour.setBpm(content.bpm);
+        send({type:"merry:tempo-applied",content:{bpm:tour.bpm, command:tour.originalCommand}});
+      }
+      if (typeof content.hover === "boolean") tour.tempoHover = content.hover;
+      noPaint = false;
+    }
+    return;
+  }
+  if (type === "oskie-render-sample") {
+    fpsHud.oskie = content;
+    fpsHud.oskieAt = performance.now();
+    return;
+  }
   if (type === "fps:stats") {
     fpsHud.native = content.native || null; // The graph shows long frames itself.
     fpsHud.gc = 0;
@@ -12389,7 +12426,11 @@ async function makeFrame({ data: { type, content } }) {
     return;
   }
   if (type === "gpu-frame-ready") { Object.assign($commonApi.gpuFrame,{available:true,backend:content?.backend,software:content?.software,timing:null}); return; }
-  if (type === "gpu-frame-timing") { $commonApi.gpuFrame.timing=content; return; }
+  if (type === "gpu-frame-timing") {
+    $commonApi.gpuFrame.timing = content;
+    fpsHud.gpuAt = performance.now();
+    return;
+  }
   if (type === "gpu-frame-unavailable") { Object.assign($commonApi.gpuFrame,{available:false,backend:null,software:false,timing:null}); return; }
 
   if (type === "gpu-forms-removed") {
@@ -15941,10 +15982,24 @@ async function makeFrame({ data: { type, content } }) {
       // codes and all — whenever it changes. The shell's DOM corner label
       // then shows exactly what aesthetic.computer shows, kidlisp source
       // included, instead of re-deriving a label from the slug.
+      const tour = $api.system.merry;
+      if (tour?.running && tour.pipeline.length && !hideLabel) {
+        const step = tour.previousOrder ? Math.min(tour.pipeline.length,
+          Math.floor(Math.max(0, performance.now() - tour.reshuffledAt) / 230 * tour.pipeline.length)) : 0;
+        const index = tour.displayPiece || tour.currentIndex;
+        if (merryLabelCache?.tour !== tour || merryLabelCache.index !== index || merryLabelCache.step !== step ||
+            merryLabelCache.hover !== tour.tempoHover || merryLabelCache.bpm !== tour.bpm || merryLabelCache.cycle !== tour.cycleCount || merryLabelCache.width !== screen.width) {
+          merryLabelCache = {tour, index, step, hover:tour.tempoHover, bpm:tour.bpm, cycle: tour.cycleCount, width: screen.width, ...merryHudLine(tour, screen.width, step)};
+        }
+        if (currentHUDTxt !== merryLabelCache.rich || !forceTinyHudLabel) {
+          $api.hud.tinyLabel(true);
+          $api.hud.label(merryLabelCache.rich, undefined, 0, merryLabelCache.plain);
+        }
+      } else merryLabelCache = undefined;
       if (shellHTMLMode) shellLabelSync();
 
       // System info label (addressability).
-      let label;
+      let label, tempoRegion;
       const piece = currentHUDTxt?.split("~")[0];
 
 
@@ -16627,6 +16682,12 @@ async function makeFrame({ data: { type, content } }) {
           1,
           Math.round(hudAnimationState.labelHeight || bufferH || currentHUDTextHeight || currentHUDTextBoxHeight || h || 1),
         );
+        if (tour?.bpm && merryLabelCache) {
+          const before = merryLabelCache.plain.split(":bpm",1)[0];
+          const face = selectedLayout.typeface;
+          tempoRegion = {x: currentHUDLeftPad + Math.max(0,currentHUDScrub) + measureLineWidth(before,face),
+            y: Math.max(0,HUD_TEXT_INSET_Y-2), w: measureLineWidth(":bpm"+tour.bpm,face), h:hudBlockHeight+4, bpm:tour.bpm};
+        }
         currentHUDButton.box.x = finalX;
         currentHUDButton.box.y = finalY;
         currentHUDButton.box.w = hitboxWidth;
@@ -16661,7 +16722,7 @@ async function makeFrame({ data: { type, content } }) {
         const merry = $api.system.merry;
 
         // Calculate progress based on elapsed time (use UTC-synced clock if available)
-        const now = $commonApi.clock?.time?.()?.getTime?.() || Date.now();
+        const now = merry.getUTCTime?.() ?? Date.now();
         if (merry.startTime && merry.currentPieceStart) {
           const totalElapsed = (now - merry.startTime) / 1000; // in seconds
           const pieceElapsed = (now - merry.currentPieceStart) / 1000;
@@ -17225,6 +17286,7 @@ async function makeFrame({ data: { type, content } }) {
         const finalY = currentHUDOffset.y + hudAnimationState.slideOffset.y + qrYOffset;
 
         sendData.label = {
+          tempoRegion,
           x: finalX,
           y: finalY,
           opacity: hudAnimationState.opacity,

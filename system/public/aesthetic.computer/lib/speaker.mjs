@@ -1,3 +1,4 @@
+import { NotepatGlitch, Reverb } from "./sound/notepat-fx.mjs";
 /* global currentFrame, sampleRate, currentTime */
 
 // import * as sine from "./sound/sine.js";
@@ -108,10 +109,8 @@ class SpeakerProcessor extends AudioWorkletProcessor {
   #reverbRight;
 
   // Glitch effect state
-  #glitchHoldCounter = 0;
+  #glitch = new NotepatGlitch();
   #glitchHoldSamples = 1;
-  #glitchHeldLeft = 0;
-  #glitchHeldRight = 0;
   
   // VST Bridge Mode - sends samples to plugin instead of Web Audio output
   #vstBridgeEnabled = false;
@@ -929,35 +928,9 @@ class SpeakerProcessor extends AudioWorkletProcessor {
 
       // 🧩 Apply glitch (sample-hold + bitcrush) if enabled
       if (glitchEnabled) {
-        if (this.#glitchHoldCounter <= 0) {
-          const jitter = glitchJitter ? (Math.random() - 0.5) * glitchJitter * 0.6 : 0;
-          const rateSwing = (Math.random() * 0.3 - 0.15) * (0.4 + glitchJitter); // gentle wobble
-          const holdSamples = Math.max(
-            1,
-            Math.floor(this.#glitchHoldSamples * (1 + jitter + rateSwing)),
-          );
-          this.#glitchHoldCounter = holdSamples;
-          // Occasionally refresh the held sample for a soft flutter
-          if (Math.random() < 0.08 + glitchJitter * 0.15) {
-            this.#glitchHeldLeft = output[0][s];
-            this.#glitchHeldRight = output[1][s];
-          }
-        }
-        this.#glitchHoldCounter -= 1;
-
-        const crushLevels = 2 ** Math.max(4, glitchCrush);
-        const crushedLeft = Math.round(this.#glitchHeldLeft * crushLevels) / crushLevels;
-        const crushedRight = Math.round(this.#glitchHeldRight * crushLevels) / crushLevels;
-
-        // Mild flutter only; avoid crunchy skips
-        const skipChance = 0.001 + glitchJitter * 0.01;
-        const skipMix = Math.random() < skipChance ? 0.2 : 0;
-        const wetMix = glitchMix * (0.15 + Math.random() * 0.25);
-
-        output[0][s] = output[0][s] * (1 - wetMix) + crushedLeft * wetMix;
-        output[1][s] = output[1][s] * (1 - wetMix) + crushedRight * wetMix;
-        output[0][s] *= 1 - skipMix;
-        output[1][s] *= 1 - skipMix;
+        this.#glitch.process(output[0][s], output[1][s], this.#glitchHoldSamples, glitchCrush, glitchJitter, glitchMix);
+        output[0][s] = this.#glitch.left;
+        output[1][s] = this.#glitch.right;
       }
 
       // 🏠 Apply room reverb if enabled
@@ -1310,64 +1283,3 @@ class SpeakerProcessor extends AudioWorkletProcessor {
 registerProcessor("speaker-processor", SpeakerProcessor);
 
 // Multi-tap reverb for richer room sound - EXTREME settings
-class Reverb {
-  constructor(sampleRate, delayTime, feedback, mix) {
-    this.sampleRate = sampleRate;
-    this.delayTime = delayTime;
-    this.feedback = feedback;
-    this.mix = mix;
-
-    // Multiple delay taps for big hall reverb sound
-    this.tapDelays = [
-      Math.floor(delayTime * 0.23 * sampleRate),  // ~28ms - first reflection
-      Math.floor(delayTime * 0.41 * sampleRate),  // ~49ms - early reflection
-      Math.floor(delayTime * 0.67 * sampleRate),  // ~80ms - early reflection  
-      Math.floor(delayTime * sampleRate),          // ~120ms - main delay
-      Math.floor(delayTime * 1.43 * sampleRate),  // ~172ms - late reflection
-      Math.floor(delayTime * 1.97 * sampleRate),  // ~236ms - reverb tail
-      Math.floor(delayTime * 2.71 * sampleRate),  // ~325ms - long tail
-      Math.floor(delayTime * 3.47 * sampleRate),  // ~416ms - very long tail
-    ];
-    
-    // Tap gains (decreasing for natural decay, but still loud)
-    this.tapGains = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
-    
-    // Create delay buffers for each tap
-    const maxDelay = Math.max(...this.tapDelays);
-    this.delayBuffer = new Float32Array(maxDelay + 1);
-    this.bufferIndex = 0;
-    this.bufferSize = maxDelay + 1;
-  }
-
-  processSample(inputSample) {
-    // Sum contributions from all delay taps
-    let wetSample = 0;
-    for (let i = 0; i < this.tapDelays.length; i++) {
-      const readIndex = (this.bufferIndex - this.tapDelays[i] + this.bufferSize) % this.bufferSize;
-      wetSample += this.delayBuffer[readIndex] * this.tapGains[i];
-    }
-    
-    // Normalize wet signal
-    wetSample *= 0.25;
-    
-    // ADDITIVE mix: keep dry at full volume, ADD wet reverb on top
-    // mix controls how much reverb is added (0 = no reverb, 1 = full reverb added)
-    let outputSample = inputSample + wetSample * this.mix;
-    
-    // Soft limiter to prevent clipping/peaking
-    // Using tanh-style soft clip for musical compression
-    if (outputSample > 0.95) {
-      outputSample = 0.95 + 0.05 * Math.tanh((outputSample - 0.95) * 10);
-    } else if (outputSample < -0.95) {
-      outputSample = -0.95 + 0.05 * Math.tanh((outputSample + 0.95) * 10);
-    }
-    
-    // Write input + feedback to buffer (more feedback = longer decay)
-    this.delayBuffer[this.bufferIndex] = inputSample + wetSample * this.feedback;
-    
-    // Advance buffer index
-    this.bufferIndex = (this.bufferIndex + 1) % this.bufferSize;
-    
-    return outputSample;
-  }
-}

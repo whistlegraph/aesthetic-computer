@@ -12,68 +12,21 @@ export function boot({ colon, params, jump }) {
   // or is an integer (whole seconds).
   // URL routing converts /mo.1:a:b:c to /mo~.1:a:b:c
   // parse.mjs also converts /mo1~a~b~c to /mo~1~a~b~c
-  let uniformDuration = null;
-  let pieces = [];
-  let fadeOption = ""; // e.g., ":fade" or ":fade.5"
-
-  // Extract :fade option from colon params before processing pieces
-  const filteredColon = [];
-  if (colon && colon.length > 0) {
-    for (const part of colon) {
-      const fadeMatch = part.match(/^fade(\.\d+)?$/);
-      if (fadeMatch) {
-        fadeOption = ":" + part; // Preserve as colon param for prompt
-      } else {
-        filteredColon.push(part);
-      }
-    }
+  const [first, ...timedColon] = (params?.[0] || "").split(":");
+  const timing = /^(?:\d+|\.\d+)\*?$/.test(first) ? first : null;
+  const options = [], pieces = [];
+  for (const part of [...(colon || []), ...(timing ? timedColon : [])]) {
+    if (/^(?:fade(?:\.\d+)?|bpm\d+(?:\.\d+)?)$/.test(part)) options.push(part);
+    else if (part) pieces.push(part);
   }
-
-  const firstParam = params && params.length > 0 ? params[0] : null;
-  const hasTimingParam =
-    typeof firstParam === "string" &&
-    (firstParam.startsWith(".") || /^\d+$/.test(firstParam));
-
-  if (hasTimingParam) {
-    if (firstParam.startsWith(".")) {
-      const parsed = parseFloat("0" + firstParam); // ".1" -> 0.1
-      if (!isNaN(parsed) && parsed > 0) {
-        uniformDuration = parsed;
-      }
-    } else {
-      const parsed = parseInt(firstParam, 10); // "1" -> 1
-      if (Number.isFinite(parsed) && parsed > 0) {
-        uniformDuration = parsed;
-      }
-    }
-
-    pieces.push(...filteredColon);
-    if (params.length > 1) {
-      pieces.push(...params.slice(1));
-    }
-  } else {
-    // No timing specified, use colon and params directly as pieces
-    pieces.push(...filteredColon);
-    if (params && params.length > 0) {
-      pieces.push(...params);
-    }
-  }
-
+  pieces.push(...(timing ? params.slice(1) : params || []));
   if (pieces.length === 0) {
     jump("prompt~merryo");
     return;
   }
 
-  // Build args with uniform duration if specified
-  let args;
-  if (uniformDuration !== null) {
-    args = pieces.map(piece => `${uniformDuration}-${piece}`);
-  } else {
-    args = pieces;
-  }
-
-  // Jump to prompt with merryo command, forwarding :fade if present
-  jump("prompt~merryo" + fadeOption + " " + args.join(" ") + "~!autorun");
+  const command = timing && Number(timing.replace(/\*$/, "")) > 0 ? "mo" + timing : "merryo";
+  jump("prompt~" + [command, ...options].join(":") + " " + pieces.join(" ") + "~!autorun");
 }
 
 export const nohud = true;

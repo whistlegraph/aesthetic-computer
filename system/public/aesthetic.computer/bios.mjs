@@ -1726,7 +1726,21 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // "ac:fps-hud" carries it across reloads, frames and windows (the storage
   // event updates the others live).
   const fpsHud = { on: false };
-  const reportFrameTime = (kind,ms) => { if (fpsHud.on) send({type:"gpu-frame-timing",content:{kind,ms}}); };
+  const reportFrameTime = (kind, ms, frame) => {
+    if (fpsHud.on) send({type: "gpu-frame-timing", content: {kind, ms, frame}});
+  };
+  window.acOskieRenderSample = sample => {
+    if (!fpsHud.on) return;
+    if (sample == null) { send({type: "oskie-render-sample", content: null}); return; }
+    const {backend, width, height, triangles, gpuMs, elapsed, renderMs, frames} = sample;
+    if (!["WebGPU", "WebGL2"].includes(backend) ||
+        ![width, height, triangles].every(n => Number.isSafeInteger(n) && n >= 0)) return;
+    send({type: "oskie-render-sample", content: {backend, width, height, triangles,
+      gpuMs: Number.isFinite(gpuMs) ? gpuMs : null, elapsed: Number(elapsed) || 0,
+      renderMs: Number(renderMs) || 0, frames: Number(frames) || 0,
+      audioMs: Number.isFinite(sample.sampleToSubmitMs) ? sample.sampleToSubmitMs : null,
+      fx: typeof sample.fx === "string" ? sample.fx.slice(0,16) : ""}});
+  };
   function setFpsHud(on, persist = true) {
     on = !!on;
     if (on === fpsHud.on) return;
@@ -7042,6 +7056,84 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   
   let contentFrame, contentHudLabel;
+  let tempoRegion, tempoDrag, tempoRequest, tempoHover = false, tempoClickUntil = 0, cursorNode, oldCursor;
+  function tempoAt(e) {
+    if (!tempoRegion) return false;
+    const host = wrapper.getBoundingClientRect();
+    const x = (e.clientX-host.left)/host.width, y = (e.clientY-host.top)/host.height;
+    const r = tempoRegion;
+    return x >= r.x && x <= r.x+r.w && y >= r.y && y <= r.y+r.h;
+  }
+  function tempoHighlight(on, target) {
+    if (on === tempoHover && (!on || target === cursorNode)) return;
+    if (cursorNode) cursorNode.style.cursor = oldCursor;
+    cursorNode = on && target?.style ? target : null;
+    if (cursorNode) { oldCursor = cursorNode.style.cursor; cursorNode.style.cursor = "move"; }
+    tempoHover = on;
+    send({type:"merry:tempo",content:{hover:on}});
+  }
+  function editTempo(bpm) {
+    bpm = Math.max(20,Math.min(400,Math.round(bpm)));
+    if ((!tempoRegion && !tempoDrag) || bpm === tempoRequest) return;
+    tempoRequest = bpm;
+    send({type:"merry:tempo",content:{bpm}});
+  }
+  let tempoAddressTimer;
+  function merryAddress(command) {
+    if (!/^mo(?:\d+|\.\d+)\*?:/i.test(command || "") || checkPackMode()) return;
+    const path = "/" + command.trim().split(/\s+/).map(word => encodeURIComponent(word).replace(/%3A/gi,":")).join("~");
+    frozenUrlPath = path + location.search + location.hash;
+    performHistoryRewrite(frozenUrlPath,false);
+  }
+  let tempoWheelTime = 0, tempoWheelDelta = 0;
+  addEventListener("wheel", e => {
+    if (!tempoAt(e) || e.ctrlKey) return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const now = performance.now();
+    if (now-tempoWheelTime > 180) { tempoRequest=tempoRegion.bpm; tempoWheelDelta=0; }
+    tempoWheelTime=now;
+    tempoWheelDelta -= e.deltaY * (e.deltaMode===1 ? 16 : e.deltaMode===2 ? 100 : 1);
+    const quantum=e.shiftKey ? 48 : 12, steps=Math.trunc(tempoWheelDelta/quantum);
+    if (steps) { tempoWheelDelta-=steps*quantum; editTempo((tempoRequest ?? tempoRegion.bpm)+steps); }
+    tempoHighlight(true,e.target);
+  },{capture:true,passive:false});
+  addEventListener("pointerdown", e => {
+    tempoClickUntil = 0;
+    if (e.button !== 0 || !tempoAt(e)) return;
+    e.preventDefault();e.stopImmediatePropagation();
+    tempoRequest = tempoRegion.bpm;
+    tempoDrag = {id:e.pointerId,x:e.clientX,y:e.clientY,bpm:tempoRegion.bpm,target:e.target,axis:null};
+    e.target.setPointerCapture?.(e.pointerId);
+    tempoHighlight(true,e.target);
+  },true);
+  addEventListener("pointermove", e => {
+    if (tempoDrag && tempoDrag.id === e.pointerId) {
+      e.preventDefault();e.stopImmediatePropagation();
+      const dx=e.clientX-tempoDrag.x, up=tempoDrag.y-e.clientY;
+      if (!tempoDrag.axis && Math.max(Math.abs(dx),Math.abs(up))>=3)
+        tempoDrag.axis = Math.abs(up)>Math.abs(dx) ? "y" : "x";
+      if (tempoDrag.axis) editTempo(tempoDrag.bpm+(tempoDrag.axis==="y"?up:dx)/(e.shiftKey?8:2));
+    } else tempoHighlight(tempoAt(e),e.target);
+  },true);
+  const endTempoDrag = e => {
+    if (!tempoDrag || tempoDrag.id !== e.pointerId) return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if (e.type === "pointerup" && tempoDrag.axis) {
+      const distance=tempoDrag.axis==="y" ? tempoDrag.y-e.clientY : e.clientX-tempoDrag.x;
+      editTempo(tempoDrag.bpm+distance/(e.shiftKey?8:2));
+    }
+    if (tempoDrag.target.hasPointerCapture?.(e.pointerId)) tempoDrag.target.releasePointerCapture(e.pointerId);
+    tempoDrag=null;tempoClickUntil=performance.now()+350;
+    tempoHighlight(tempoAt(e),e.target);
+  };
+  addEventListener("pointerup",endTempoDrag,true);
+  addEventListener("pointercancel",endTempoDrag,true);
+  addEventListener("click",e=>{
+    if (tempoAt(e) || (performance.now()<tempoClickUntil && e.detail>0)) {
+      e.preventDefault();e.stopImmediatePropagation();tempoClickUntil=0;
+    }
+  },true);
+
   let ticketWrapper;
   let underlayFrame;  // const bakedCan = document.createElement("canvas", {
   //  willReadFrequently: true,
@@ -16592,6 +16684,17 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       window.acReleaseLayout = content;
       return;
     }
+    if (type === "merry:address") { merryAddress(content.command); return; }
+    if (type === "merry:tempo-applied") {
+      clearTimeout(tempoAddressTimer);
+      tempoAddressTimer=setTimeout(()=>{if(frozenUrlPath)merryAddress(content.command)},140);
+      if(contentHudLabel){
+        const caption=contentHudLabel.getAttribute("aria-label");
+        if(caption)contentHudLabel.setAttribute("aria-label",caption.replace(/:bpm\d+(?:\.\d+)?/,":bpm"+content.bpm));
+      }
+      dispatchEvent(new CustomEvent("ac-merry-tempo",{detail:content}));
+      return;
+    }
     if (type === "fps:hud:box") {
       window.acReleaseMeter = content;
       Glaze.hud?.(content); // A cached, older glaze module has no hud yet.
@@ -16728,6 +16831,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
 
       contentHudLabel = contentFrame.querySelector("[data-ac-hud-label]");
+      // A persistent stage can retain the native bitmap through a piece handoff.
+      const slot = contentHudLabel?.dataset.acHudSlot;
+      const retained = slot && document.getElementById(slot);
+      if (retained?.hasAttribute?.("data-ac-hud-label") && wrapper.contains(retained)) {
+        retained.setAttribute("aria-label", contentHudLabel.getAttribute("aria-label") || "Return to prompt");
+        contentHudLabel.remove();
+        contentHudLabel = retained;
+      }
 
       // Evaluate any added scripts inside of contentFrame.
       // TODO: This should only evaluate new scripts, as they are added...
@@ -21918,6 +22029,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     buildOverlay("label", content.label);
     // A DOM piece can place the real HUD bitmap above an interactive iframe.
     // The ordinary label painter still owns its pixels, animations and font.
+    const tempo = content.label?.tempoRegion;
+    if (tempo) {
+      tempoRegion = {x:(content.label.x+tempo.x)/content.width,y:(content.label.y+tempo.y)/content.height,
+        w:tempo.w/content.width,h:tempo.h/content.height,bpm:tempo.bpm};
+    } else if (!tempoDrag) { tempoRegion=null; if(tempoHover)tempoHighlight(false); }
+    window.acMerryTempoBounds = tempoRegion;
     if (contentHudLabel) {
       const label = content.label;
       const bitmap = window.overlayCanvasCache.label?.canvas;
