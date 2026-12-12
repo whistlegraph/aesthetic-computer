@@ -4537,7 +4537,10 @@ if (!desktopSessionPath) {
 }
 // The feed check also covers a release that has yet to reach this machine.
 void lookForUpdate(installed());
-setInterval(() => void lookForUpdate(installed()), installed() ? 30 * 60 * 1000 : 60 * 1000).unref();
+// An install asks once a minute, so a release reaches an open terminal about as
+// soon as it is out (the manifest is a few hundred bytes); a checkout asks the
+// site at most every half hour (servedAskedAt) and only says it is behind.
+setInterval(() => void lookForUpdate(installed()), 60 * 1000).unref();
 // Every save that reaches the phone is a candidate for the public URL too, and
 // so is the blank. That reverses an earlier rule — an untouched session used to
 // leave nothing behind, out there or in the workspace — because the address on
