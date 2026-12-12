@@ -73,7 +73,7 @@ import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
 import { DraftBroadcast } from "./draft-broadcast.mjs";
 import { terminalSound } from "./terminal-sound.mjs";
-import { applyUpdate, checkForUpdate, currentCommit, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
+import { applyUpdate, checkForUpdate, currentBuild, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
 import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
 import { findEngines } from "./local-engines.mjs";
 import { publishAnonymously, publishPiece, publishedCommand } from "./publish.mjs";
@@ -4454,7 +4454,7 @@ if (process.platform === "linux" && installed() && existsSync("/ac-native")) {
     .catch(error => { addEntry("error", error.message); redraw(); });
 }
 if (!desktopSessionPath) {
-  void currentCommit().then(hash => { state.buildCommit = hash; redraw(); });
+  void currentBuild().then(build => { Object.assign(state, build); redraw(); });
 }
 // The feed check also covers a release that has yet to reach this machine.
 void lookForUpdate(installed());

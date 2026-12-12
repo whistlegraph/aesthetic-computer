@@ -1069,6 +1069,18 @@ export function letterheadMood(state) {
   return turn?.feed?.length || turn?.tools?.size || (last?.kind === "assistant" && last.text) ? "tv" : "think";
 }
 
+function buildLabel(state, width) {
+  if (!state.buildCommit) return "";
+  const age = ago(state.buildUpdatedAt);
+  const label = `${state.buildCommit} · updated ${age}`;
+  return age && label.length <= width ? label : state.buildCommit;
+}
+
+function paintBuild(label, state, useColor) {
+  if (!state.buildCommit || !label.startsWith(state.buildCommit)) return paint(useColor, "muted", label);
+  return paint(useColor, "highlight", state.buildCommit) + paint(useColor, "muted", label.slice(state.buildCommit.length));
+}
+
 function introRows(state, width, useColor) {
   const { title: wordmark, sup, slogan, ink, spelled } = state.masthead || MASTHEAD;
   const mood = letterheadMood(state);
@@ -1497,10 +1509,10 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     ? " Ctrl-C interrupts"
     : proLayout(state) ? " /help \u00b7 /inbox \u00b7 /mode \u00b7 /ask \u00b7 ctrl-c quit"
     : process.env.AESEL_DESKTOP ? "" : " /settings \u00b7 /login \u00b7 /publish \u00b7 /open \u00b7 /qr \u00b7 ctrl-c quit";
-  const releaseFact = deploymentLabel(state) || state.buildCommit || "";
+  const releaseFact = deploymentLabel(state) || buildLabel(state, width - MASCOT_ROW_WIDTH - 18);
   const footerRoom=width-MASCOT_ROW_WIDTH-3-(releaseFact ? releaseFact.length+1 : 0);
   const caption=clipText(helpText,Math.max(1,footerRoom));
-  const help=state.desktopProsePrompt ? "" : ` ${paint(useColor,"muted",caption)}${" ".repeat(Math.max(1,footerRoom-textWidth(caption)+1))}${releaseFact ? paint(useColor,"muted",releaseFact)+" " : ""}${process.env.AESEL_DESKTOP==='1'?' '.repeat(MASCOT_ROW_WIDTH):guy} `;
+  const help=state.desktopProsePrompt ? "" : ` ${paint(useColor,"muted",caption)}${" ".repeat(Math.max(1,footerRoom-textWidth(caption)+1))}${releaseFact ? paintBuild(releaseFact, state, useColor)+" " : ""}${process.env.AESEL_DESKTOP==='1'?' '.repeat(MASCOT_ROW_WIDTH):guy} `;
   // Bottom-heavy, so the top of the frame is nothing but scrollback. A preview
   // window or a prompt rock landing over these rows covers lines that have
   // already been read, rather than the title, the handle, the piece, the
@@ -2008,7 +2020,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // flush right beside the printer, there whenever the floor is free.
   const rax = state.canRax && width >= 48 ? "RAX" : "";
   const update = updateLabel(state.update);
-  const release = clipText(update || deploymentLabel(state) || state.buildCommit || "", Math.max(8, width - 16));
+  const release = clipText(update || deploymentLabel(state) || buildLabel(state, width - 25), Math.max(8, width - 16));
   const releaseSpace = release ? textWidth(release) + 1 : 0;
   const printerSpace = (printer ? textWidth(printer) + 1 : 0) + (rax ? textWidth(rax) + 1 : 0);
   const separator = shape.separator ?? " · ";
@@ -2106,7 +2118,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
       x = paintedWidth(line);
       while (spans.length && spans.at(-1).x + spans.at(-1).width > x) spans.pop();
     }
-    line += " ".repeat(Math.max(1, meterEnd + 1 - x)) + paint(useColor, update ? "highlight" : "muted", release);
+    line += " ".repeat(Math.max(1, meterEnd + 1 - x)) + (update ? paint(useColor, "highlight", release) : paintBuild(release, state, useColor));
     if (update && state.update.kind !== "installing") spans.push({ name: "update", x: meterEnd + 1, width: textWidth(release) });
     controlsStart += releaseSpace;
     x = controlsStart;

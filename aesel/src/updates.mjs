@@ -50,14 +50,21 @@ export function installed() {
   return existsSync(stampPath);
 }
 
-export async function currentCommit(root = ROOT) {
+export async function currentBuild(root = ROOT) {
   try {
     const stamp = join(root, "install.json");
-    const hash = existsSync(stamp)
-      ? JSON.parse(readFileSync(stamp, "utf8")).commit
-      : (await run("git", ["-C", root, "rev-parse", "HEAD"], { timeout: 2000 })).stdout.trim();
-    return /^[a-f0-9]{40}$/.test(hash || "") ? hash.slice(0, 7) : "";
-  } catch { return ""; }
+    let hash, updatedAt;
+    if (existsSync(stamp)) {
+      const release = JSON.parse(readFileSync(stamp, "utf8"));
+      hash = release.commit;
+      updatedAt = release.packedAt;
+    } else {
+      const result = await run("git", ["-C", root, "show", "-s", "--format=%H %cI", "HEAD"], { timeout: 2000 });
+      [hash, updatedAt] = result.stdout.trim().split(" ");
+    }
+    if (/^[a-f0-9]{40}$/.test(hash || "")) return { buildCommit: hash.slice(0, 7), buildUpdatedAt: updatedAt };
+  } catch {}
+  return {};
 }
 
 export function currentVersion(root = ROOT) {
