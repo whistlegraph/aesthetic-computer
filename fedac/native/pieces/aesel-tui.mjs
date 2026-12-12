@@ -19,7 +19,9 @@
 export const system = "world"; // keeps Escape from the system's jump to prompt
 
 // The launcher sets HOME, PATH, the runtime and the sign-in, then runs `aesel`.
-const LAUNCH = "/mnt/aesel/tui.sh";
+// The image's launcher; a build from before it shipped one runs the drive's.
+const LAUNCH = "aesel-tui"; // the name this piece's session goes by
+const LAUNCHES = ["/scripts/aesel-tui.sh", "/mnt/aesel/tui.sh"];
 
 // The ground is the terminal's own black: Aesel paints its purple itself,
 // cell by cell, once a session is open. (src/pty.c drops OSC 11, by which
@@ -147,8 +149,17 @@ function drawEmoji(ink, box, index, x, y) {
 // program meant. (When pty.c learns widths, this goes.)
 const ZWJ = 0x200d, VS16 = 0xfe0f;
 const joins = (cp) => cp === VS16 || cp === ZWJ || cp === 0x20e3 || (cp >= 0x1f3fb && cp <= 0x1f3ff) || (cp >= 0xe0020 && cp <= 0xe007f);
+// The emoji Aesel counts as two columns (WIDE in aesel/src/render.mjs): the
+// astral ones and these below U+10000. Any other symbol is one column there,
+// with or without a variation selector, so it is one cell here.
+const WIDE_BMP = new Set([0x231a, 0x231b, 0x2329, 0x232a, 0x23e9, 0x23ea, 0x23eb, 0x23ec, 0x23f0, 0x23f3, 0x25fd, 0x25fe,
+  0x2614, 0x2615, 0x267f, 0x2693, 0x26a1, 0x26aa, 0x26ab, 0x26bd, 0x26be, 0x26c4, 0x26c5, 0x26ce, 0x26d4, 0x26ea, 0x26f2,
+  0x26f3, 0x26f5, 0x26fa, 0x26fd, 0x2705, 0x270a, 0x270b, 0x2728, 0x274c, 0x274e, 0x2753, 0x2754, 0x2755, 0x2757, 0x2795,
+  0x2796, 0x2797, 0x27b0, 0x27bf, 0x2b1b, 0x2b1c, 0x2b50, 0x2b55]);
+for (let cp = 0x2648; cp <= 0x2653; cp++) WIDE_BMP.add(cp);
+const wide = (cp) => cp >= 0x1f000 || WIDE_BMP.has(cp);
 const hasWide = (g, row, pc) => {
-  for (let x = 0, i = row; x < pc; x++, i += CELL) if (g[i] >= 0x1f000 || g[i] === VS16 || g[i] === ZWJ) return true;
+  for (let x = 0, i = row; x < pc; x++, i += CELL) if (wide(g[i]) || g[i] === VS16 || g[i] === ZWJ) return true;
   return false;
 };
 
@@ -159,7 +170,7 @@ function paintWideRow(g, row, pc, py, top, bottom, w, ink, box, write, opts) {
     const i = row + x * CELL, cp = g[i];
     if (cp === VS16 || cp === ZWJ) { x++; continue; }
     let n = 1, key = cp > 32 ? String.fromCodePoint(cp) : "";
-    if (cp >= 0x1f000 || (x + 1 < pc && g[i + CELL] === VS16)) {
+    if (wide(cp)) {
       while (x + n < pc) {
         const next = g[row + (x + n) * CELL], prev = g[row + (x + n - 1) * CELL];
         const flag = cp >= 0x1f1e6 && cp <= 0x1f1ff && n === 1 && next >= 0x1f1e6 && next <= 0x1f1ff;
@@ -221,7 +232,7 @@ function background(g, i) {
 }
 
 function spawn(system) {
-  system.pty.spawn(LAUNCH, [], cols, rows);
+  system.pty.spawn(LAUNCHES.find((path) => system.readFile?.(path)) || LAUNCHES[0], [], cols, rows);
   globalThis.__terminalLastCmd = LAUNCH;
   started = true;
   grid = null;

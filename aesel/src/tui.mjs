@@ -52,6 +52,7 @@ import { aboutMap, conversationHandoff } from "./about.mjs";
 import { InputDecoder, mouseEvent, MOUSE_ON, MOUSE_OFF } from "./mouse.mjs";
 import { selectedText } from "./selection.mjs";
 import { fetchHandleColors, handleCharacterColors } from "./handle-colors.mjs";
+import { AgentLink } from "./agent-link.mjs";
 import { ACSession, SITE, USER_AGENT } from "./ac-session.mjs";
 import { Audience } from "./audience.mjs";
 import { AutoPublisher } from "./autopublish.mjs";
@@ -2714,9 +2715,11 @@ function publishTurn() {
 }
 
 let coloredAccount='';
+const agentLink = new AgentLink({ onchange: (agents) => { state.agents = agents; redraw(); } });
 function refreshAccount(announce = false) {
   const previous = state.account;
   state.account = session.label();
+  agentLink.watch(state.account.startsWith("@") ? state.account : null);
   if(coloredAccount!==state.account){
     coloredAccount=state.account;const account=state.account;
     state.handleColors=account.startsWith('@')?handleCharacterColors(account):null;

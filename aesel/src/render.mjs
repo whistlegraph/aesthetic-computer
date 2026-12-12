@@ -1,4 +1,5 @@
 import { chatRooms } from "./network-chat.mjs";
+import { AGENT_MARK } from "./agent-link.mjs";
 import { hotlinks } from "./chat-media.mjs";
 import {syntaxSpans,syntaxLine} from "./syntax.mjs";
 import {toolTrail} from "./turn-activity.mjs";
@@ -2184,8 +2185,11 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   // The saved revision rides right after the piece's name, here on the line
   // you look at rather than up on the preview card.
   const version = route && state.pieceVersion ? ` v${state.pieceVersion}` : "";
+  // 🤖 while an agent is linked to the handle (agent-link.mjs), as the prompt
+  // and rax mark it.
+  const agent = state.agents > 0 && account.startsWith("@") ? ` ${AGENT_MARK}` : "";
   const plain = {
-    handle: account + route + version,
+    handle: account + route + version + agent,
     workspace: state.workspace ? `📁 ${clipText(fishPath(state.workspace), Math.max(8, Math.floor(width / 3)))}` : "",
     score: state.scorePath ? (shape.scoreIcon || "📄") : "",
     model,
@@ -2243,7 +2247,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     } else if (name === "handle" && text.startsWith("@")) {
       fact = coloredHandle(account, breathingHandle(account, state), useColor)
         + (route ? paint(useColor, "highlight", route) : "")
-        + (version ? paint(useColor, "muted", version) : "");
+        + (version ? paint(useColor, "muted", version) : "") + agent;
     } else {
       fact = statusFact(name, text, state, useColor);
     }

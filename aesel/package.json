@@ -1,6 +1,6 @@
 {
   "name": "aesel",
-  "version": "0.8.117",
+  "version": "0.8.118",
   "description": "Make and host MIMEs easily, for free, with Aesel.",
   "private": true,
   "type": "module",
