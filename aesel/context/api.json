@@ -440,7 +440,7 @@
    "source": "lib/graph.mjs:1911",
    "examples": [
     "disks/$.mjs:114  mask({ x: 0, y: listY, width: screen.width, height: listHeight });",
-    "disks/chat.mjs:1587  mask({",
+    "disks/chat.mjs:1596  mask({",
     "disks/clocks.mjs:152  mask({"
    ]
   },
@@ -452,7 +452,7 @@
    "source": "lib/graph.mjs:1917",
    "examples": [
     "disks/$.mjs:134  unmask();",
-    "disks/chat.mjs:2573  unmask();",
+    "disks/chat.mjs:2582  unmask();",
     "disks/clocks.mjs:205  unmask(); // End masking"
    ]
   },
