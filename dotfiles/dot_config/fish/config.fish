@@ -18,7 +18,11 @@ switch (uname)
 end
 
 if status is-interactive
-    # Commands to run in interactive sessions can go here
+    # New terminals start in the aesthetic-computer repo (only when they
+    # would otherwise start in ~, so editors / `foot -D dir` keep their cwd).
+    if test "$PWD" = "$HOME"; and test -d ~/aesthetic-computer; and test $SHLVL -le 1
+        cd ~/aesthetic-computer
+    end
 end
 
 # begin starship

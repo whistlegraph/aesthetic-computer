@@ -1,0 +1,9 @@
+.menuband-key {
+    border: 1px solid #26232a;
+    border-radius: 2px;
+    padding: 0;
+}
+
+.menuband-key:hover, .menuband-key:focus, .menuband-key:active {
+    border-color: white;
+}

@@ -4,11 +4,11 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 
 const serverSource = readFileSync(new URL("../netlify/functions/ask.js", import.meta.url), "utf8");
-function server() {
+function server(env = {}) {
   const requests = [];
   const context = vm.createContext({
     exports: {}, require: () => ({ stream: (handler) => handler }),
-    process: { env: { OPENAI_API_KEY: "synthetic-test-key" } },
+    process: { env: { OPENAI_API_KEY: "synthetic-test-key", ...env } },
     console: { log() {}, error() {} },
     AbortController, ReadableStream, TextEncoder, TextDecoder,
     setTimeout: () => 1, clearTimeout() {},
@@ -51,6 +51,23 @@ test("a valid anonymous conversation retains content and defaults a missing hint
   assert.deepEqual(f.requests[0].payload.messages, [{ role: "user", content: "synthetic prompt" }]);
   assert.equal(f.requests[0].payload.model, "gpt-4o-mini");
   await new Response(result.body).text();
+});
+
+test("in dev, ASK_LOCAL_URL takes every ask to the local model with no key", async () => {
+  const f = server({ CONTEXT: "dev", ASK_LOCAL_URL: "http://127.0.0.1:11434/v1/", OPENAI_API_KEY: "" });
+  const result = await f.request({ messages: [{ by: "user", text: "synthetic prompt" }], hint: "code:claude-opus-4-20250514" });
+  assert.equal(result.statusCode, 200);
+  assert.equal(f.requests[0].url, "http://127.0.0.1:11434/v1/chat/completions");
+  assert.equal(f.requests[0].payload.model, "qwen2.5-coder:7b");
+  assert.equal(f.requests[0].payload.max_tokens, 4096); // not the anonymous ceiling
+  await new Response(result.body).text();
+});
+
+test("outside dev, ASK_LOCAL_URL is ignored", async () => {
+  const f = server({ ASK_LOCAL_URL: "http://127.0.0.1:11434/v1" });
+  await new Response((await f.request({ messages: [{ by: "user", text: "synthetic prompt" }] })).body).text();
+  assert.equal(f.requests[0].url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(f.requests[0].payload.model, "gpt-4o-mini");
 });
 
 const clientSource = readFileSync(new URL("../public/aesthetic.computer/lib/ask.mjs", import.meta.url), "utf8")

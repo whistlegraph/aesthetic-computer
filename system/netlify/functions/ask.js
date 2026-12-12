@@ -7,6 +7,15 @@ const dev = process.env.CONTEXT === "dev";
 // — but it demos itself on the cheap tier. The expensive models are the thing a
 // handle buys, because `hint` is caller-supplied and was, until now, the only
 // thing deciding how much a stranger could spend of ours.
+// 🏠 A model on this machine. In dev, setting ASK_LOCAL_URL to an
+// OpenAI-compatible base (Ollama: http://127.0.0.1:11434/v1) sends every ask
+// there instead of to a paid provider, whatever the hint says — so `make` and
+// friends run offline with no client change. Dev only: production ignores it.
+const LOCAL_URL = dev ? (process.env.ASK_LOCAL_URL || "").replace(/\/+$/, "") : "";
+const LOCAL_MODEL = process.env.ASK_LOCAL_MODEL || "qwen2.5-coder:7b";
+// A local model that has gone idle is reloaded from disk before it answers.
+const LOCAL_TIMEOUT_MS = 120000;
+
 const ANONYMOUS_MODEL = "gpt-4o-mini";
 const ANONYMOUS_MAX_TOKENS = 512;
 const AUTH_TIMEOUT_MS = 3000;
@@ -389,6 +398,7 @@ exports.handler = stream(async (event) => {
       console.log("🌡 Temperature:", temperature);
     }
     
+    if (LOCAL_URL) model = LOCAL_MODEL;
     console.log("🔧 Final model from hint:", model);
 
     // 🔑 Who is asking. The origin allowlist above is a browser convention, not
@@ -438,7 +448,11 @@ exports.handler = stream(async (event) => {
     }
     const overBudget = Boolean(spent?.exhausted);
 
-    if (!handle || overBudget) {
+    if (LOCAL_URL) {
+      // Nothing is being bought, so there is no tier to drop to and no
+      // allowance to spend.
+      console.log(`🏠 ${model} at ${LOCAL_URL}`);
+    } else if (!handle || overBudget) {
       if (model !== ANONYMOUS_MODEL) {
         const why = overBudget
           ? `@${handle} over budget (${spent.used}/${spent.budget} today)`
@@ -465,13 +479,13 @@ exports.handler = stream(async (event) => {
     const isClaudeModel = model.includes("claude");
     
     // Operational metadata only; conversation text does not belong in logs.
-    console.log(`🤖 Model: ${model} ${isClaudeModel ? '(Anthropic)' : '(OpenAI)'} · ${messages.length} messages`);
+    console.log(`🤖 Model: ${model} ${LOCAL_URL ? '(local)' : isClaudeModel ? '(Anthropic)' : '(OpenAI)'} · ${messages.length} messages`);
     
     if (isClaudeModel) {
       return handleClaudeRequest(messages, model, temperature, top_p, max_tokens, origin, handle);
     } else {
       // OpenAI request
-      if (!process.env.OPENAI_API_KEY) {
+      if (!LOCAL_URL && !process.env.OPENAI_API_KEY) {
         console.error("OPENAI_API_KEY not configured");
         return {
           statusCode: 500,
@@ -508,15 +522,15 @@ exports.handler = stream(async (event) => {
 
       // Add timeout and connection error handling
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
+      const timeoutId = setTimeout(() => controller.abort(), LOCAL_URL ? LOCAL_TIMEOUT_MS : 30000);
 
       let res;
       try {
-        res = await fetch("https://api.openai.com/v1/chat/completions", {
+        res = await fetch(`${LOCAL_URL || "https://api.openai.com/v1"}/chat/completions`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+            ...(LOCAL_URL ? {} : { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }),
           },
           body: JSON.stringify(payload),
           signal: controller.signal,
@@ -601,7 +615,7 @@ exports.handler = stream(async (event) => {
                       const maxTokens = max_tokens;
                       // 🪙 See the Claude path — same reasoning, same numbers,
                       // different spelling of the usage object.
-                      if (handle) {
+                      if (handle && !LOCAL_URL) {
                         import("../../backend/ai-budget.mjs")
                           .then(({ recordUsage }) => recordUsage(handle, totalTokens, { model }))
                           .catch(() => {});
