@@ -247,7 +247,11 @@ app.on('open-file', (event, filePath) => {
 // a fresh app.
 const acDropSingleLock = app.requestSingleInstanceLock();
 if (!acDropSingleLock) {
+  // The lock call has already handed this launch's argv to the running app.
+  // Stop here: app.quit() alone lets the rest of this file run, which built a
+  // tray and opened the link in a window that flashed and vanished.
   app.quit();
+  return;
 } else {
   app.on('second-instance', (_event, argv) => {
     // `--preview <url>` from a relaunch (slab requesting a preview): open a
@@ -817,9 +821,11 @@ const initialPiece = pieceArg?.replace('--piece=', '') || 'prompt';
 // (used by slab to render dynamic/web previews and tile them with terminals).
 function parsePreviewArg(list) {
   const eq = list.find((a) => a.startsWith('--preview='));
-  if (eq) return eq.slice('--preview='.length);
   const i = list.indexOf('--preview');
-  return i >= 0 ? list[i + 1] : undefined;
+  const value = eq ? eq.slice('--preview='.length) : i >= 0 ? list[i + 1] : undefined;
+  // A bare `--preview` followed by another switch has no URL: taking the
+  // switch as one opened a window on file:///…/--allow-file-access-from-files.
+  return value && !value.startsWith('-') ? value : undefined;
 }
 // Parse from the FULL argv, not the sliced `args`: a packaged app's argv is
 // [exePath, --preview, url] (slice(2) would drop --preview), whereas dev is
