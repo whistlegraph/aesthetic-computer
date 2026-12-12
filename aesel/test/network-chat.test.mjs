@@ -21,10 +21,27 @@ test("hotlinks in a room are places to click: the sender, a handle, a painting a
   const asked = [];
   const media = { rows(url, cells, rows) { asked.push([url, cells, rows]); return url.endsWith("k3d.png") ? ["\x1b[38;2;1;2;3m\x1b[48;2;4;5;6m▀▀▀▀\x1b[0m", "\x1b[38;2;1;2;3m\x1b[48;2;4;5;6m▀▀▀▀\x1b[0m"] : null; } };
   const { chat, sockets } = fixture(t, media);
-  const state = { chat, eggName: "finch", entries: [], input: "", account: "@me", profile: { name: "pro" } };
+  const state = { chat, eggName: "finch", entries: [], input: "", account: "@me", profile: { name: "pro" }, workspace: "/home/me/studio", modelLabel: "Claude Fable 5.1", providerSettings: { backend: "claude", model: "claude-fable-5-1" }, media: { glyph: "🖼", name: "banana.png" } };
   chat.show("clock");
   sockets[0].join([{ from: "@tester", text: "see #k3d by @jeffrey at https://example.com/x" }, { from: "anon", text: "nothing here" }]);
   const plain = renderFrame(state, 60, 16, false).split("\n");
+  // The session's status bar stays, without the folder, the file and the model;
+  // the typing line is the last row and says what the keys do until something is typed.
+  assert.match(plain[14], /^ @me\s+$/, "the status bar keeps the handle and nothing of the folder or model");
+  assert.doesNotMatch(plain[14], /studio|Fable|banana/);
+  assert.match(plain[15], /^Message Laer Klokken · Tab room · Esc back\s*$/, "sixty columns take the shorter hint");
+  assert.match(renderFrame(state, 80, 16, false).split("\n")[15], /^Message Laer Klokken · Enter send · Tab room · ↑↓ scroll · Esc back\s*$/);
+  assert.deepEqual(state.cursorCell, { row: 16, col: 1 });
+  assert.equal(headerAction(state, 60, 16, 2, 15), "profile", "the handle on the status bar still opens the profile");
+  assert.equal(headerAction(state, 60, 16, 30, 15), "");
+  chat.edit("hej ");
+  const typed = renderFrame(state, 60, 16, false).split("\n");
+  assert.match(typed[15], /^hej \s*$/);
+  assert.deepEqual(state.cursorCell, { row: 16, col: 5 });
+  chat.notice = "Sending…";
+  assert.match(renderFrame(state, 60, 16, false).split("\n")[14], /^ @me · Sending…\s*$/);
+  chat.notice = "";
+  chat.cursor = 0; chat.edit("", 4);
   const row = plain.findIndex(line => line.includes("#k3d")) + 1;
   assert.ok(row > 3, "the message is in the feed");
   const at = (needle) => plain[row - 1].indexOf(needle) + 1;
