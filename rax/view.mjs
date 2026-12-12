@@ -2911,7 +2911,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const smoothWorld = backend !== 'canvas2d' && !consoleDisplay && displayOptions.get('smooth') !== '0';
   let worldFine = 1; // world pixels to a grid pixel, 1 or 2 (resizeGrid)
   const earsEased = { left: 0, right: 0, bass: 0 }, blareEased = { level: 0, bass: 0 }, warbleSeen = []; // 🌊 (headphones' warble: lens-host.mjs)
-  // 📄 The prompt's paper lies over the world: what shows in its corner is drawn on the paper's own pixels, no finer, as the prompt is (2026-12-04, @jeffrey: "in the page flip corner view can we make sure the pixels match and aren't higher resolution in webgpu too"). Lifted, the world takes its finer picture again.
+  // A sheet transition can change the viewport. Resize once on each edge.
   let paperParked = true;
   function resizeGrid(cols, rows, cssWidth) {
     pointerBox = canvas.getBoundingClientRect();
@@ -2920,14 +2920,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The final composite can resolve a small screen more finely. World targets,
     // HUD geometry and hit testing retain the room's original pixel grid.
     const map = host.mapRaster;
-    // The host owns the logical pixel grid. The same device-pixel budget
-    // resolves the world inside it when embedded, standalone, or reloaded.
+    // An AC host supplies the pixel grid for flight, the room and its HUD.
+    // Only standalone Rax chooses a finer output resolution.
     const devicePixels = Math.round((devicePixelRatio || 1) * cssWidth / cols);
-    const most = smoothWorld && !iphoneDisplay && !(grid && paperParked) ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
+    const most = smoothWorld && !iphoneDisplay && !grid ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
     const texel = map ? Math.max(1, Math.round(map.width / map.targetW)) : 1;
     let fine = Math.max(1, Math.floor(most));
     while (map && fine > 1 && texel % fine) fine--;
-    const density = readingDisplay && !iphoneDisplay && backend !== 'canvas2d'
+    const density = readingDisplay && !grid && !iphoneDisplay && backend !== 'canvas2d'
       ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : fine;
     worldFine = readingDisplay ? 1 : Math.min(2, fine);
     const readingScale = map && readingDisplay ? Math.max(1, Math.round(cols * density / map.targetW)) : fine;
