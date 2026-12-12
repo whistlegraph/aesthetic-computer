@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
         assert len(picture) == 2 and all(line.count('▀') == 8 for line in picture), picture
         assert '#k3d' in plain() and 'https://example.com/x' in plain()
         assert all(sum(2 if c in "🥚💬" else 1 for c in line) == 32 for line in plain().splitlines())
-        assert '💬' in plain().splitlines()[-2] and '💬' not in plain().splitlines()[1]
+        assert '💬' in plain().splitlines()[-1] and '💬' not in plain().splitlines()[1]
         save('messages-narrow')
         os.write(master, b'clock draft\t')
         wait_for(lambda: 'chat-system history' in plain())

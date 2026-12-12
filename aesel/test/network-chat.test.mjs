@@ -41,22 +41,25 @@ test("hotlinks in a room are places to click: the sender, a handle, a painting a
   chat.show("clock");
   sockets[0].join([{ from: "@tester", text: "see #k3d by @jeffrey at https://example.com/x" }, { from: "anon", text: "nothing here" }]);
   const plain = renderFrame(state, 60, 16, false).split("\n");
-  // The session's status bar stays, without the folder, the file and the model;
-  // the typing line is the last row and says what the keys do until something is typed.
-  assert.match(plain[14], /^ @me\s+💬 Laer $/, "the status bar keeps the handle and nothing of the folder or model");
-  assert.doesNotMatch(plain[14], /studio|Fable|banana/);
-  assert.match(plain[15], /^Message Laer Klokken · Tab room · Esc back\s*$/, "sixty columns take the shorter hint");
-  assert.match(renderFrame(state, 80, 16, false).split("\n")[15], /^Message Laer Klokken · Enter send · Tab room · ↑↓ scroll · Esc back\s*$/);
-  assert.deepEqual(state.cursorCell, { row: 16, col: 1 });
-  assert.equal(headerAction(state, 60, 16, 3, 15), "profile", "the handle on the status bar still opens the profile");
-  assert.equal(headerAction(state, 60, 16, 56, 15), "messages", "the room name on the status bar leaves the room");
-  assert.equal(headerAction(state, 60, 16, 30, 15), "");
+  // Nothing at the bottom moves for a room: the status bar is the session's own,
+  // word for word, on the last row, and the typing line stays above it and
+  // says what the keys do until something is typed.
+  const outside = renderFrame({ ...state, chat: { open: false } }, 60, 16, false).split("\n");
+  assert.equal(plain[15], outside[15], "the status bar is the session's own, unchanged by the room");
+  assert.match(plain[15], /^ @me.*💬 Laer $/);
+  assert.equal(plain[14].trim(), "");
+  assert.match(plain[13], /^Message Laer Klokken · Tab room · Esc back\s*$/, "sixty columns take the shorter hint");
+  assert.match(renderFrame(state, 80, 16, false).split("\n")[13], /^Message Laer Klokken · Enter send · Tab room · ↑↓ scroll · Esc back\s*$/);
+  assert.deepEqual(state.cursorCell, { row: 14, col: 1 });
+  assert.equal(headerAction(state, 60, 16, 3, 16), "profile", "the handle on the status bar still opens the profile");
+  assert.equal(headerAction(state, 60, 16, 56, 16), "messages", "the room name on the status bar leaves the room");
+  assert.equal(headerAction(state, 60, 16, 30, 14), "");
   chat.edit("hej ");
   const typed = renderFrame(state, 60, 16, false).split("\n");
-  assert.match(typed[15], /^hej \s*$/);
-  assert.deepEqual(state.cursorCell, { row: 16, col: 5 });
+  assert.match(typed[13], /^hej \s*$/);
+  assert.deepEqual(state.cursorCell, { row: 14, col: 5 });
   chat.notice = "Sending…";
-  assert.match(renderFrame(state, 60, 16, false).split("\n")[14], /^ @me · Sending…\s+💬 Laer $/);
+  assert.match(renderFrame(state, 60, 16, false).split("\n")[15], /Sending….*💬 Laer $/);
   chat.notice = "";
   chat.cursor = 0; chat.edit("", 4);
   const row = plain.findIndex(line => line.includes("#k3d")) + 1;
@@ -171,10 +174,10 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       assert.ok(frame.split("\n").every(row => textWidth(row) === width));
       assert.match(frame, /\[Laer Klokken\] Aesthetic Network/);
       // In the room the name moves to the status bar, and pressing it leaves.
-      assert.match(frame.split("\n")[14], /💬 Laer $/);
+      assert.match(frame.split("\n")[15], /💬 Laer $/);
       assert.match(frame.split("\n")[1], /^\[Laer Klokken\]/);
       assert.doesNotMatch(frame, /💬 Messages/);
-      assert.equal(headerAction(state, width, 16, width - 4, 15), "messages");
+      assert.equal(headerAction(state, width, 16, width - 4, 16), "messages");
       assert.notEqual(headerAction(state, width, 16, width - 2, 2), "messages");
       assert.equal(headerAction(state, width, 16, 17, 2), "room:system");
       assert.equal(cleanText(frame), frame);

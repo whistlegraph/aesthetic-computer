@@ -1280,12 +1280,16 @@ function chatMessageRows(message, width, useColor, chat) {
   return rows;
 }
 
-// A room keeps the session's status bar, less the folder, the file and the
-// model — the room is not about them — with the room's own word where they
-// were, and the typing line under it on the last row, in the bar's colour.
+// A room changes nothing at the bottom of the page: the typing line and the
+// status bar stay where the session has them, with the same facts. The room's
+// own word (a notice, how to post) joins the bar ahead of the activity.
 export function chatShape(state) {
   const layout = state.layout || {};
-  return { ...layout, bottom: ["status", "bar"], status: ["handle", "chat", "activity"], bar: layout.bar || [95, 70, 135], separator: layout.separator ?? " · " };
+  const listed = layout.status || ["handle", "workspace", "media", "model", "activity"];
+  const status = listed.includes("chat") ? listed
+    : listed.includes("activity") ? listed.flatMap((name) => name === "activity" ? ["chat", name] : [name]) : [...listed, "chat"];
+  const bottom = layout.bottom?.includes("bar") && layout.bottom.includes("status") ? layout.bottom : ["gap", "bar", "gap", "status"];
+  return { ...layout, bottom, status, bar: layout.bar || [95, 70, 135], separator: layout.separator ?? " · " };
 }
 
 // What the status bar says for the room: a notice, the link under the mouse,
@@ -1325,7 +1329,7 @@ function networkChatFrame(state, width, height, useColor) {
   const hints = [`Message ${chatRooms[chat.room]} · Enter send · Tab room · ↑↓ scroll · Esc back`, `Message ${chatRooms[chat.room]} · Tab room · Esc back`, `Message ${chatRooms[chat.room]}`];
   const hint = hints.find(text => textWidth(text) <= width - 1) || hints.at(-1);
   const inner = chars.length ? `${start > 0 ? "‹" : ""}${shown.join("")}` : `${ink(palette.muted)}${clipText(hint, width - 1)}`;
-  state.cursorCell = { row: height, col: 1 + (start > 0 ? 1 : 0) + textWidth(shown.slice(0, at).join("")) };
+  state.cursorCell = { row: height - shape.bottom.length + shape.bottom.indexOf("bar") + 1, col: 1 + (start > 0 ? 1 : 0) + textWidth(shown.slice(0, at).join("")) };
   const bar = `${barBg}${ink(palette.text)}${fit(inner, width)}${useColor ? color.reset : ""}`;
   const statusBar = proStatus({ ...state, chatStatus: chatStatus(state) }, width, useColor, shape);
   const status = statusBar.line;
@@ -1334,7 +1338,7 @@ function networkChatFrame(state, width, height, useColor) {
     rightLabel(eggLabel(state, useColor), width),
     roomTabs(chat).map(tab => paint(useColor, tab.room === chat.room ? "highlight bold" : "muted", tab.label)).join(" "),
     ...feed.map(row => row.text),
-    ...shape.bottom.map(name => name === "bar" ? bar : status),
+    ...shape.bottom.map(name => name === "bar" ? bar : name === "status" ? status : ""),
   ];
   return lines.map(line => (useColor ? color.ground : "") + fit(line, width) + (useColor ? color.reset : "")).join("\n");
 }
@@ -2234,7 +2238,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   const reserve = (spend ? textWidth(spend) + 3 : 0) + (rooms.length ? 4 : 0) + printerSpace + releaseSpace;
   const measure = () => [...keep].reduce((n, name) => (plain[name] ? n + textWidth(plain[name]) + (n ? textWidth(separator) : 0) : n), 1) + reserve;
   // The file in focus is never cut: it is what the card is showing.
-  for (const name of ["engine", "score", "workspace", "model", "mode", "inbox", "chat", ...(printer && !state.recoveryNotice ? [] : ["handle"])]) {
+  for (const name of ["engine", "score", "workspace", "model", "mode", "inbox", ...(state.chatStatus ? ["media"] : []), "chat", ...(printer && !state.recoveryNotice ? [] : ["handle"])]) {
     if (measure() <= width - 1) break;
     keep.delete(name);
   }
