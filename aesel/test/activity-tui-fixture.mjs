@@ -4,6 +4,20 @@ import {join,dirname} from 'node:path';
 import {BACKENDS} from '../src/backends.mjs';
 import {FrameDiff} from '../src/frame-diff.mjs';
 const root=dirname(process.env.AESEL_TEST_LOG);
+// Exercise the public-room UI without reaching a public socket.
+globalThis.WebSocket = class {
+  constructor(url) {
+    this.room = new URL(url).hostname.split(".")[0];
+    queueMicrotask(() => this.frame("connected", { messages: [{ from: "@tester", text: this.room + " history" }], capabilities: { maxChars: 128 } }));
+  }
+  frame(type, content) { this.onmessage?.({ data: JSON.stringify({ type, content: JSON.stringify(content) }) }); }
+  send(raw) {
+    const { type, content } = JSON.parse(raw);
+    if (type !== "chat:message" || content.token !== "fixture" || content.sub !== "fixture-harness") throw Error("Bad fixture post");
+    this.frame("message", { from: "@tester", sub: content.sub, text: content.text });
+  }
+  close() {}
+};
 const draw=FrameDiff.prototype.update;
 FrameDiff.prototype.update=function(frame,columns){
   writeFileSync(join(root,'frame.json'),JSON.stringify({frame,columns}));

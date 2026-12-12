@@ -67,6 +67,7 @@ import { backendFor, backendMenu, DEFAULT_BACKEND, hostedModel } from "./backend
 import {HOSTED_MODEL_INFO} from './open-models.mjs';
 import {ownKeyBackends} from './open-key.mjs';
 import { GENRES, genreFor } from "./genres.mjs";
+import { NetworkChat } from "./network-chat.mjs";
 import { Inbox } from "./inbox.mjs";
 import { LivePiece, pieceDirectory } from "./live.mjs";
 import { exampleConfig, resolveProfile } from "./profile.mjs";
@@ -391,6 +392,7 @@ const logicalId = (validThreadId(desktopRestored?.logicalThreadId) && desktopRes
 const state = {
   sessionId: logicalId,
   eggName: proxEggName(logicalId),
+  chat: process.env.AESEL_DESKTOP ? null : new NetworkChat({ session, redraw }),
   threadCode: savedThreadCode(logicalId),
   aeselVersion,
   masthead: currentMasthead(),
@@ -1749,6 +1751,7 @@ startNativeGamepad();
   }
   await transcriptPending.catch(() => {});
   closing = true;
+  state.chat?.close();
   slabPalette.close();
   turnRecovery.reset();clearTimeout(reconnectTimer);
   performanceAbort?.abort();
@@ -3276,6 +3279,7 @@ async function submitInput(submittedText, submittedMessages = null) {
     }
     if (command === "/quit" || command === "/exit") return finish();
     if (command === "/close") return closeOut();
+    if (command === "/messages" && state.chat) return toggleMessages();
     if (command === "/about") {
       state.about = !state.about;
       state.aboutScroll = 0;
@@ -3477,8 +3481,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /messages · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /messages · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
@@ -3997,8 +4001,44 @@ function copyText(text, success) {
   child.stdin.end(text);
 }
 
+function toggleMessages() {
+  if (!state.chat || (state.approval && !state.chat.open)) return;
+  if (state.chat.open) state.chat.close();
+  else {
+    state.about = false;
+    state.settings = null;
+    state.dropdown = null;
+    state.selection = null;
+    state.chat.show();
+  }
+  redraw();
+}
+
+function chatText(text) {
+  return cleanText(text).replace(/[\n\u0080-\u009f]/g, " ");
+}
+
+function chatKey(input) {
+  const chat = state.chat;
+  const length = Array.from(chat.draft).length;
+  if (input === "\x1b" || input === "\x03") return toggleMessages();
+  if (input === "\t") chat.show(chat.room === "clock" ? "system" : "clock");
+  else if (input === "\r" || input === "\n") return void chat.send();
+  else if (input === "\x1b[A") chat.scrollBy(1);
+  else if (input === "\x1b[B") chat.scrollBy(-1);
+  else if (input === "\x1b[D") chat.cursor = Math.max(0, chat.cursor - 1);
+  else if (input === "\x1b[C") chat.cursor = Math.min(length, chat.cursor + 1);
+  else if (input === "\x01" || input === "\x1b[H") chat.cursor = 0;
+  else if (input === "\x05" || input === "\x1b[F") chat.cursor = length;
+  else if ((input === "\x7f" || input === "\b") && chat.cursor && !chat.pending) { chat.cursor--; chat.edit("", 1); }
+  else if (input === "\x1b[3~") chat.edit("", 1);
+  else if (input >= " " && !input.startsWith("\x1b")) chat.edit(chatText(input));
+  redraw(true);
+}
+
 function handleKey(input) {
   lastEditorInput = Date.now();
+  if (state.chat?.open) return chatKey(input);
   if (input !== "\x1b" && state.quitUntil) { state.quitUntil = 0; clearTimeout(quitTimer); }
   // A playing core has the keys until Esc; Ctrl-G hands them back to it.
   if (playing?.pad && !state.approval && !state.settings && !state.about) {
@@ -4176,7 +4216,10 @@ function decodeKeys(buffer) {
     if (token === "\x1b[200~") {
       pasteBuffer = "";
     } else if (token === "\x1b[201~") {
-      if (pasteBuffer !== null) insertText(pasteBuffer);
+      if (pasteBuffer !== null) {
+        if (state.chat?.open) state.chat.edit(chatText(pasteBuffer));
+        else insertText(pasteBuffer);
+      }
       pasteBuffer = null;
       redraw();
     } else if (pasteBuffer !== null) {
@@ -4185,6 +4228,7 @@ function decodeKeys(buffer) {
       const mouse = mouseEvent(token);
       if (mouse) {
         if ((!mouseEnabled && !desktopSessionPath) || splashing) continue;
+        if (state.chat?.open && mouse.wheel) { state.chat.scrollBy(-3 * mouse.wheel); redraw(); continue; }
         if (state.about && mouse.wheel) { scrollAbout(mouse.wheel * 3); continue; }
         if (mouse.wheel) { if(state.settings)handleKey(mouse.wheel>0?"\x1b[B":"\x1b[A");else scrollTranscript(-mouse.wheel * 3); continue; }
         // In pro the interface selects text itself: a press in the transcript
@@ -4193,7 +4237,7 @@ function decodeKeys(buffer) {
         // A press on the letterhead is a click on it, not the start of a selection.
         const action = headerAction(state, process.stdout.columns || 80, process.stdout.rows || 24, mouse.x, mouse.y);
         const onLetterhead = state.approval || action.startsWith("ask-option:") || ["braincells", "update", "session-id", "aesel", "asterisk", "model", "workspace"].includes(action);
-        if (pro && !state.dropdown && !state.settings && !state.about && !onLetterhead) {
+        if (pro && !state.chat?.open && action !== "messages" && !state.dropdown && !state.settings && !state.about && !onLetterhead) {
           const transcriptRows = (process.stdout.rows || 24) - ((state.layout?.bottom || ["gap", "bar", "gap", "status"]).length);
           if (mouse.press && mouse.y <= transcriptRows) {
             state.selection = { anchor: [mouse.x, mouse.y], head: [mouse.x, mouse.y], active: true };
@@ -4244,6 +4288,8 @@ function decodeKeys(buffer) {
           }
           continue;
         }
+        if (mouse.click && action === "messages") { toggleMessages(); continue; }
+        if (mouse.click && action.startsWith("room:") && action.slice(5) !== state.chat.room) { state.chat.show(action.slice(5)); continue; }
         if (mouse.click && action === "session-id") copyThreadId();
         if (mouse.click && action === "about") { if (desktopSessionPath) void requestDesktop("home"); else { state.about = !state.about; state.aboutScroll = 0; redraw(); } }
         if (mouse.click && action === "braincells") { openOutside(BRAINCELLS_PAGE, "the braincells page"); continue; }
@@ -4434,7 +4480,7 @@ async function lookForUpdate(force = false) {
 // place with the thread intact. AESEL_AUTO_UPDATE=0 keeps the old banner and
 // leaves it to /update; so does the desktop shell, which runs its own swap.
 let autoUpdating = false;
-const windowBusy = () => drainingInput || pasteBuffer !== null || inputDecoder.pending || utf8Decoder.lastNeed || Date.now() - lastEditorInput < 1000 || state.question || state.approval || turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
+const windowBusy = () => state.chat?.open || drainingInput || pasteBuffer !== null || inputDecoder.pending || utf8Decoder.lastNeed || Date.now() - lastEditorInput < 1000 || state.question || state.approval || turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
 async function autoUpdate(update, { asked = false } = {}) {
   if (autoUpdating) return;
   if (!asked && !automaticUpdates) return announceUpdate(update.version, "release");

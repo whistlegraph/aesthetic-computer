@@ -1,3 +1,4 @@
+import { chatRooms } from "./network-chat.mjs";
 import {syntaxSpans,syntaxLine} from "./syntax.mjs";
 import {toolTrail} from "./turn-activity.mjs";
 import {drawerOptions,drawerIndex} from "./provider-picker.mjs";
@@ -1198,7 +1199,7 @@ function walletPauseRows(width, height, elapsed, useColor, choices, nowMs, hits,
 }
 
 function eggLabel(state, useColor = false) {
-  if (!state.eggName || state.approval) return "";
+  if (!state.eggName || (state.approval && !state.chat?.open)) return "";
   const name = state.threadCode || state.eggName;
   const sigil = state.threadCode ? "&" : "";
   const hover = state.hover === "session-id";
@@ -1206,11 +1207,63 @@ function eggLabel(state, useColor = false) {
     + coloredHandle(name, null, useColor, hover);
 }
 
+const messagesLabel = "💬 Messages";
+const chatLine = value => cleanText(value).replace(/[\n\u0080-\u009f]/g, " ");
+const rightLabel = (value, width) => " ".repeat(Math.max(0, width - 1 - textWidth(value))) + value;
+
+function messagesButton(state, width, useColor) {
+  return rightLabel(paint(useColor, state.hover === "messages" || state.chat.open ? "block bold" : "highlight", messagesLabel), width);
+}
+
+function roomTabs(chat) {
+  let x = 1;
+  return Object.entries(chatRooms).map(([room, name]) => {
+    const label = room === chat.room ? `[${name}]` : name;
+    const tab = { room, label, x };
+    x += label.length + 1;
+    return tab;
+  });
+}
+
+function networkChatFrame(state, width, height, useColor) {
+  const chat = state.chat;
+  const history = [];
+  const available = height - 6;
+  for (let i = chat.messages.length - 1 - chat.scroll; i >= 0 && history.length < available; i--) {
+    const message = chat.messages[i];
+    const sender = chatLine(message.from || "anon");
+    const count = message.count > 0 ? ` ×${Number(message.count) + 1}` : "";
+    const lines = wrapText(`${sender}  ${chatLine(message.text)}${count}`, width - 2);
+    history.unshift(...lines.map(line => " " + line));
+  }
+  if (!history.length && chat.ready) history.push(" No messages yet.");
+  const feed = history.slice(-available);
+  while (feed.length < available) feed.unshift("");
+
+  const chars = Array.from(chat.draft);
+  const before = chars.slice(0, chat.cursor);
+  let used = 0, first = before.length;
+  while (first && used + textWidth(before[first - 1]) <= width - 4) used += textWidth(before[--first]);
+  const prompt = " › " + before.slice(first).join("") + chars.slice(chat.cursor).join("");
+  state.cursorCell = { row: height - 1, col: 4 + used };
+  state.letterhead = [];
+  const status = chat.notice || (state.approval ? "Esc to review the Aesel approval." : "") || (state.account?.startsWith("@") ? `Post publicly as ${state.account}` : "Sign in with /login to post.");
+  const lines = [
+    rightLabel(eggLabel(state, useColor), width), messagesButton(state, width, useColor),
+    roomTabs(chat).map(tab => paint(useColor, tab.room === chat.room ? "highlight bold" : "muted", tab.label)).join(" "),
+    ...feed, " " + paint(useColor, "soft", clipText(chatLine(status), width - 2)), prompt,
+    " " + paint(useColor, "muted", width >= 49 ? "Enter send · Tab room · ↑↓ scroll · Esc close" : "Enter send · Tab room · Esc back"),
+  ];
+  return lines.map(line => (useColor ? color.ground : "") + fit(line, width) + (useColor ? color.reset : "")).join("\n");
+}
+
 export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   const width = Math.max(32, columns);
   const height = Math.max(10, rows);
   const ground = useColor ? color.ground : "";
   const reset = useColor ? color.reset : "";
+
+  if (state.chat?.open) return networkChatFrame(state, width, height, useColor);
 
   let headerCache;
   const header = () => headerCache ??= frameHeader(state, width, useColor);
@@ -1223,7 +1276,8 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   const shape = { bottom: ["gap", "bar", "gap", "status"], status: ["handle", "workspace", "media", "model", "activity"], bar: [95, 70, 135], prompt: "", separator: " · ", ...(state.layout || {}) };
   const egg = eggLabel(state);
   const reload = !pro && !state.approval && !state.settings && !state.about && !state.dropdown ? updateLabel(state.update) : "";
-  const eggRows = egg || reload ? 1 : 0;
+  const bubble = egg && state.chat && !state.settings && !state.about && !state.dropdown;
+  const eggRows = (egg || reload ? 1 : 0) + (bubble ? 1 : 0);
   const transcriptRows = (pro ? height - shape.bottom.length : height - 5) - eggRows;
   // The QR code keeps its own column on the right, so the transcript is
   // narrowed rather than overdrawn. A code is an image, not text: it needs its
@@ -1385,6 +1439,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     return band >= 0 ? `${row} ${qr.lines[band]}` : row;
   });
 
+  if (bubble) body.unshift(messagesButton(state, width, useColor));
   if (egg || reload) {
     const button = clipText(reload, Math.max(0,width-textWidth(egg)-3));
     body.unshift(paint(useColor,state.hover === "update" ? "block bold" : "highlight",button) + " ".repeat(Math.max(0,width-textWidth(egg)-textWidth(button)-1)) + eggLabel(state, useColor));
@@ -2196,6 +2251,15 @@ export function transcriptLineCount(state, columns = 80, rows = 24, useColor = t
 // Terminal mouse coordinates are one-based, like the displayed header row.
 export function headerAction(state, columns, rows, x, y) {
   if (columns < 32 || rows < 10) return "";
+  if (state.chat && (state.chat.open || (!state.settings && !state.about && !state.dropdown && !state.approval)) && state.eggName &&
+      y === 2 && x >= columns - textWidth(messagesLabel) && x < columns) return "messages";
+  if (state.chat?.open) {
+    if (y === 3) {
+      const tab = roomTabs(state.chat).find(tab => x >= tab.x && x < tab.x + tab.label.length);
+      if (tab) return "room:" + tab.room;
+    }
+    return "";
+  }
   if (state.approval) return state.approvalHits?.find(hit => hit.y === y && x >= hit.left && x <= hit.right)?.key || "";
   if (state.walletPausedAt && !state.settings && !state.about && !state.dropdown && state.topUpHits?.some(hit => hit.y === y && x >= hit.left && x <= hit.right)) return "braincells";
   if (!state.settings && !state.about && !state.dropdown) {
