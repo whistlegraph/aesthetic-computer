@@ -1208,12 +1208,13 @@ function eggLabel(state, useColor = false) {
     + coloredHandle(name, null, useColor, hover);
 }
 
-const messagesLabel = "💬 Messages";
+// The corner button names the room once you are in it: Laer is the chat.
+const messagesLabel = state => state.chat?.open ? "💬 Laer" : "💬 Messages";
 const chatLine = value => cleanText(value).replace(/[\n\u0080-\u009f]/g, " ");
 const rightLabel = (value, width) => " ".repeat(Math.max(0, width - 1 - textWidth(value))) + value;
 
 function messagesButton(state, width, useColor) {
-  return rightLabel(paint(useColor, state.hover === "messages" || state.chat.open ? "block bold" : "highlight", messagesLabel), width);
+  return rightLabel(paint(useColor, state.hover === "messages" || state.chat.open ? "block bold" : "highlight", messagesLabel(state)), width);
 }
 
 function roomTabs(chat) {
@@ -2333,7 +2334,7 @@ function statusAction(state, columns, x, shape) {
 export function headerAction(state, columns, rows, x, y) {
   if (columns < 32 || rows < 10) return "";
   if (state.chat && (state.chat.open || (!state.settings && !state.about && !state.dropdown && !state.approval)) && state.eggName &&
-      y === 2 && x >= columns - textWidth(messagesLabel) && x < columns) return "messages";
+      y === 2 && x >= columns - textWidth(messagesLabel(state)) && x < columns) return "messages";
   if (state.chat?.open) {
     if (y === 3) {
       const tab = roomTabs(state.chat).find(tab => x >= tab.x && x < tab.x + tab.label.length);

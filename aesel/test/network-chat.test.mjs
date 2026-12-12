@@ -158,6 +158,10 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       assert.equal(frame.split("\n").length, 16);
       assert.ok(frame.split("\n").every(row => textWidth(row) === width));
       assert.match(frame, /\[Laer Klokken\] Aesthetic Network/);
+      assert.match(frame.split("\n")[1], /💬 Laer $/);
+      assert.doesNotMatch(frame, /💬 Messages/);
+      assert.equal(headerAction(state, width, 16, width - 2, 2), "messages");
+      assert.notEqual(headerAction(state, width, 16, width - textWidth("💬 Messages"), 2), "messages");
       assert.equal(headerAction(state, width, 16, 17, 3), "room:system");
       assert.equal(cleanText(frame), frame);
       assert.match(frame, /消息 hej/);
