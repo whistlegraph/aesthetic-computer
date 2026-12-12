@@ -1376,6 +1376,15 @@ oskiewar.com, midi.oskiewar.com {
     }
     encode zstd gzip
 
+    # The public homepage opens the AC piece. Preserve standalone launch flags
+    # and authorization callbacks at the registered root.
+    @oskiewarHome {
+        host oskiewar.com
+        path /
+        expression `{http.request.uri.query} == "" || {http.request.uri.query}.matches("^(utm_[^&]+|gclid=[^&]*|fbclid=[^&]*)(&(utm_[^&]+|gclid=[^&]*|fbclid=[^&]*))*$")`
+    }
+    redir @oskiewarHome https://aesthetic.computer/oskiewar 302
+
     # Meet-style durable round URLs: live while a publisher is present, demo
     # playback after the round ends. Redirect old QR routes to the raw ID.
     @oskiewarwatchmatch path_regexp oskiewarwatchmatch ^/watch/([^/]+)/?$

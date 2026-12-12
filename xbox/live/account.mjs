@@ -10,7 +10,7 @@
 // keeps only its own furniture around it — here, the handle step):
 //
 //   redirect — auth0-spa-js `loginWithRedirect` to hi.aesthetic.computer. The
-//            panel offers "log in" / "i'm new" and the page navigates. An SSO
+//            login button opens the hosted page directly. An SSO
 //            session there is also the only thing that can recognise somebody
 //            who signed in on aesthetic.computer.
 //   native — a form in this page. Auth0 mails a six digit code, the code buys
@@ -64,7 +64,7 @@ const claimTrouble = {
   error: "the server choked on it, try again",
 };
 
-export default function mountAccount({ sfx = () => {}, probe = true } = {}) {
+export default function mountAccount({ sfx = () => {}, probe = true, checkSharedSession = false } = {}) {
   const otp = otpSignIn({ domain: DOMAIN, clientId: CLIENT });
 
   const account = globalThis.__oskiewarAccount;
@@ -181,6 +181,7 @@ export default function mountAccount({ sfx = () => {}, probe = true } = {}) {
   function working(yes) {
     busy = yes;
     go.disabled = yes;
+    viaWeb.disabled = yes;
     field.readOnly = yes;
     panel.classList.toggle("working", yes);
   }
@@ -213,6 +214,7 @@ export default function mountAccount({ sfx = () => {}, probe = true } = {}) {
     // asking. (mac-test.html reads this every time it samples a pad.)
     globalThis.__oskiewarAccountOpen = true;
     dress(asked === "handle" ? "handle" : NATIVE_DOOR ? "email" : "login", message);
+    if (asked === "login" && !NATIVE_DOOR && !message) void redirect();
   }
 
   // The game's side of the contract. An accessor rather than a polled value so
@@ -288,6 +290,12 @@ export default function mountAccount({ sfx = () => {}, probe = true } = {}) {
     return spa;
   }
 
+  async function leaveForLogin(client, authorizationParams, appState) {
+    // The shell reads this tab's address before initializing route-specific gameplay.
+    try { sessionStorage.setItem("oskiewar:login-return", appState.returnTo); } catch {}
+    await client.loginWithRedirect({ authorizationParams, appState });
+  }
+
   // The first session check, and the only place the two doors meet. A native
   // session is preferred because it is this page's own and needs no network to
   // establish. Failing that we ask hi.aesthetic.computer silently — a shell on
@@ -329,8 +337,23 @@ export default function mountAccount({ sfx = () => {}, probe = true } = {}) {
         if (redirectPending && !profile.handle) ask("handle", "you're in — now pick a name");
       } else if (redirectPending) {
         throw new Error("missing sign-in session");
+      } else if (checkSharedSession && !NATIVE_DOOR && !showing) {
+        // A top-level prompt=none lets the shared AC session answer even in
+        // browsers that partition iframe cookies. Ask only once in this tab.
+        const key = "oskiewar:asked-hi";
+        if (!sessionStorage.getItem(key)) {
+          sessionStorage.setItem(key, "1");
+          await leaveForLogin(client, { prompt: "none" }, {
+            quiet: true, returnTo: returnUrl.pathname + returnUrl.search + returnUrl.hash,
+          });
+        }
       }
-    } catch {
+    } catch (error) {
+      if (redirectPending && error?.appState?.quiet) {
+        const back = new URL(error.appState.returnTo || "/", location.origin);
+        if (back.origin === location.origin) history.replaceState(null, "", back.href);
+        return;
+      }
       if (redirectPending) {
         // The panel reopens on whichever door this device has, with the
         // reason, rather than sending them straight back round the redirect
@@ -345,7 +368,7 @@ export default function mountAccount({ sfx = () => {}, probe = true } = {}) {
       if (redirectPending) {
         const clean = new URL(location.href);
         for (const key of ["code", "state", "error", "error_description", "iss"])
-          clean.searchParams.delete(key);
+          if (clean.searchParams.has(key)) clean.searchParams.delete(key);
         history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
       }
       account.ready = true;
@@ -451,16 +474,16 @@ export default function mountAccount({ sfx = () => {}, probe = true } = {}) {
   // person lands back where they pressed, except from the title screen, which
   // is the apex.
   async function redirect(signup = false) {
+    if (busy) return;
+    working(true);
     try {
       const client = await spaClient();
-      await client?.loginWithRedirect({
-        authorizationParams: { redirect_uri: location.origin,
-          ...(signup ? { screen_hint: "signup" } : {}) },
-        appState: { returnTo:
-          (globalThis.__oskiewarTouch?.screen === "title" ? "/" : location.pathname) +
-          location.search + location.hash },
-      });
+      const path = globalThis.__oskiewarTouch?.screen === "title" ? "/" : location.pathname;
+      await leaveForLogin(client, {
+        redirect_uri: location.origin, ...(signup ? { screen_hint: "signup" } : {}),
+      }, { returnTo: path + location.search + location.hash });
     } catch {
+      working(false);
       say("couldn't open the web sign-in page" + (NATIVE_DOOR ? " — try a code instead" : ""), true);
     }
   }

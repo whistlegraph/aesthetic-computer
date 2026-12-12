@@ -8,13 +8,14 @@ const source = readFileSync(new URL('../account.mjs', import.meta.url), 'utf8')
   .replace('export default function mountAccount', 'function mountAccount');
 
 function fixture({ url = 'https://oskiewar.com/', callback, native = null,
-  handle = 'tester', failNative = false, userAgent = '' } = {}) {
+  handle = 'tester', failNative = false, userAgent = '', checkSharedSession = false, storage = new Map() } = {}) {
   const elements = new Map();
   const calls = [];
   let signed = false;
   const location = new URL(url);
   const account = { ready: false, signedIn: false, handle: '', colors: [] };
   const context = vm.createContext({
+    checkSharedSession, sessionStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v) },
     URL, console, location, navigator: { userAgent },
     dispatchEvent: event => calls.push(["change", event.detail]),
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
@@ -47,7 +48,7 @@ function fixture({ url = 'https://oskiewar.com/', callback, native = null,
     fetch: async url => ({ ok: true, json: async () =>
       url.includes('/handle?') ? { handle } : { colors: [] } }),
   });
-  const door = vm.runInContext(source + '\nmountAccount()', context);
+  const door = vm.runInContext(source + '\nmountAccount({ checkSharedSession })', context);
   return { door, account, calls, location, context, elements };
 }
 
@@ -134,23 +135,41 @@ test('web sign-in remembers the current room and query', async () => {
 });
 
 
-test('a browser asked to log in gets the hosted door: log in and i\'m new both leave for the AC page', async () => {
-  const f = fixture({ url: 'https://oskiewar.com/daffo394' });
+test('the game and the login card open hosted sign-in directly, once per request', async () => {
+  for (const entry of ['game', 'card']) {
+    const f = fixture({ url: 'https://oskiewar.com/daffo394' });
+    await f.door.ready;
+    if (entry === 'game') f.context.__oskiewarAccountDoor = 'login';
+    else await f.elements.get('#logout').handlers.click();
+    f.context.__oskiewarAccountDoor = 'login';
+    await new Promise(resolve => setImmediate(resolve));
+    const redirects = f.calls.filter(call => call[0] === 'redirect');
+    assert.equal(redirects.length, 1);
+    assert.equal(redirects[0][1].authorizationParams.screen_hint, undefined);
+    assert.equal(redirects[0][1].appState.returnTo, '/daffo394');
+  }
+});
+
+test('a new tab checks AC once and carries its original room address', async () => {
+  const options = { checkSharedSession: true, storage: new Map(), url: 'https://oskiewar.com/daffo394?map=station#play' };
+  const first = fixture(options);
+  await first.door.ready;
+  const redirect = first.calls.find(call => call[0] === 'redirect')[1];
+  assert.equal(redirect.authorizationParams.prompt, 'none');
+  assert.equal(redirect.appState.returnTo, '/daffo394?map=station#play');
+  const reload = fixture(options);
+  await reload.door.ready;
+  assert.ok(!reload.calls.some(call => call[0] === 'redirect'));
+});
+
+test('a quiet no-session return restores the room without opening the login panel', async () => {
+  const f = fixture({ url: 'https://oskiewar.com/?error=login_required&state=fixture',
+    callback: async () => { throw Object.assign(new Error('login_required'), {
+      appState: { quiet: true, returnTo: '/daffo394?map=station#play' } }); } });
   await f.door.ready;
-  f.context.__oskiewarAccountDoor = 'login';
-  assert.equal(f.elements.get('#account-panel').hidden, false);
-  assert.equal(f.elements.get('#account-go').textContent, 'log in');
-  assert.equal(f.elements.get('#account-redirect').textContent, "i'm new");
-  assert.equal(f.elements.get('#account-redirect').hidden, false);
-  assert.equal(f.elements.get('#account-field').hidden, true);
-  await f.elements.get('#account-form').handlers.submit({ preventDefault() {} });
-  await new Promise(resolve => setImmediate(resolve));
-  const [, login] = f.calls.find(call => call[0] === 'redirect');
-  assert.equal(login.authorizationParams.screen_hint, undefined);
-  assert.equal(login.appState.returnTo, '/daffo394');
-  await f.elements.get('#account-redirect').handlers.click();
-  const [, signup] = f.calls.filter(call => call[0] === 'redirect')[1];
-  assert.equal(signup.authorizationParams.screen_hint, 'signup');
+  assert.equal(f.location.href, 'https://oskiewar.com/daffo394?map=station#play');
+  assert.equal(f.account.signedIn, false);
+  assert.equal(f.elements.get('#account-panel').hidden, true);
 });
 
 test('the handle door still asks for a name in the field', async () => {

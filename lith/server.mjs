@@ -1517,7 +1517,7 @@ app.get("/oskie/engine/:file", (req, res) => {
 // (GAME-SPEC.md "Inside the engine"), with no module drawn over it. Built from
 // the installed game, so it is always the build oskiewar.com runs.
 let oskiewarCartridge = null;
-app.get("/oskie/examples/oskiewar.oskie", (req, res) => {
+app.get(["/oskie/war.oskie", "/oskie/examples/oskiewar.oskie"], (req, res) => {
   try {
     const path = join(__dirname, "..", "xbox", "live", "oskiewar-fight.js");
     const enginePath = join(__dirname, "..", "xbox", "live", "oskiewar-engine.js");
@@ -1533,7 +1533,7 @@ app.get("/oskie/examples/oskiewar.oskie", (req, res) => {
         files: { "oskiewar-fight.js": { type: "text/javascript", text: fight } } }) };
     }
     res.set({ "Content-Type": "application/vnd.aesthetic.oskie+json", "Cache-Control": "no-cache",
-      "Content-Disposition": 'inline; filename="oskiewar.oskie"' });
+      "Content-Disposition": req.path === "/oskie/war.oskie" ? 'inline; filename="war.oskie"' : 'inline; filename="oskiewar.oskie"' });
     res.send(oskiewarCartridge.body);
   } catch (error) {
     res.sendStatus(error?.code === "ENOENT" ? 404 : 500);
