@@ -47,6 +47,8 @@ let scale = 1, cw = GW, ch = GH, ox = 0, oy = 0;
 let started = false;
 let shift = false, ctrl = false, alt = false;
 let blink = 0;
+let fps = 0, frames = 0, fpsAt = 0, paintMax = 0, profile = "";
+let cpuTotal = 0, cpuIdle = 0, heatZone, battery;
 let exitCode = -1;
 let looked = null;
 let typed = null;
@@ -187,6 +189,7 @@ function boot({ system, screen }) {
 }
 
 function paint({ wipe, ink, box, write, system, screen }) {
+  const began = Date.now();
   const w = screen.width, h = screen.height;
   wipe(GROUND[0], GROUND[1], GROUND[2]);
   blink++;
@@ -311,6 +314,44 @@ function paint({ wipe, ink, box, write, system, screen }) {
       }));
     }
   }
+
+  // The profiler: one small line in the top left, in the band above the first
+  // row where there is one. Frames a second and the slowest paint of the last
+  // second, then what the machine says of itself, read once a second: the
+  // processor's share and heat, and the draw in watts on battery (a battery
+  // that is not discharging reports none, so on the mains it says so).
+  const now = Date.now();
+  frames++;
+  if (now - fpsAt >= 1000) {
+    fps = Math.round((frames * 1000) / (now - fpsAt));
+    const facts = [`${fps} fps`, `paint ${paintMax} ms`];
+    const stat = system.readFile?.("/proc/stat")?.split("\n")[0].trim().split(/\s+/).slice(1).map(Number);
+    if (stat?.length > 4) {
+      const total = stat.reduce((n, v) => n + v, 0), idle = stat[3] + stat[4];
+      if (cpuTotal && total > cpuTotal) facts.push(`cpu ${Math.round(100 * (1 - (idle - cpuIdle) / (total - cpuTotal)))}%`);
+      cpuTotal = total; cpuIdle = idle;
+    }
+    if (heatZone === undefined) {
+      heatZone = null;
+      for (let z = 0; z < 8 && heatZone === null; z++) if (system.readFile?.(`/sys/class/thermal/thermal_zone${z}/type`)?.includes("x86_pkg_temp")) heatZone = z;
+      for (const name of ["BAT0", "BAT1"]) if (battery === undefined && system.readFile?.(`/sys/class/power_supply/${name}/capacity`)) battery = name;
+    }
+    const heat = heatZone === null ? NaN : parseInt(system.readFile?.(`/sys/class/thermal/thermal_zone${heatZone}/temp`));
+    if (heat > 0) facts.push(`${Math.round(heat / 1000)}\u00b0C`);
+    if (battery) {
+      const at = `/sys/class/power_supply/${battery}/`;
+      const watts = parseInt(system.readFile?.(at + "power_now")) / 1e6, full = parseInt(system.readFile?.(at + "capacity"));
+      facts.push(watts > 0 ? `${watts.toFixed(1)} W` : "mains");
+      if (full >= 0) facts.push(`bat ${full}%`);
+    }
+    profile = facts.join("  ");
+    frames = 0; fpsAt = now; paintMax = 0;
+  }
+  if (profile) {
+    if (oy < 10) ink(0, 0, 0).box(0, 0, profile.length * 6 + 8, 11);
+    ink(120, 200, 140).write(profile, { x: 4, y: 1, font: "font_1", size: 1 });
+  }
+  paintMax = Math.max(paintMax, Date.now() - began);
 
   // The cursor: a block in the prompt's pink, the glyph under it in white.
   if (pty.cursorVisible !== false && (blink >> 5) % 2 === 0) {

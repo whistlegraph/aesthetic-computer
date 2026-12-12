@@ -53,6 +53,7 @@ import { InputDecoder, mouseEvent, MOUSE_ON, MOUSE_OFF } from "./mouse.mjs";
 import { selectedText } from "./selection.mjs";
 import { fetchHandleColors, handleCharacterColors } from "./handle-colors.mjs";
 import { AgentLink } from "./agent-link.mjs";
+import { clickAt, focusKey, focusTargets, isTab } from "./focus-ring.mjs";
 import { ACSession, SITE, USER_AGENT } from "./ac-session.mjs";
 import { Audience } from "./audience.mjs";
 import { AutoPublisher } from "./autopublish.mjs";
@@ -4055,6 +4056,23 @@ function chatKey(input) {
   redraw(true);
 }
 
+// The focus ring (focus-ring.mjs): Tab reaches by keyboard what a click
+// reaches. Its target wears the pointer's hover, and Enter sends the click.
+let keyboardClick = false;
+function ringKey(input) {
+  if (!state.focusRing && !isTab(input)) return false;
+  const columns = process.stdout.columns || 80, rows = process.stdout.rows || 24;
+  const step = focusKey(state.focusRing, input, () => focusTargets((x, y) => headerAction(state, columns, rows, x, y), columns, rows));
+  state.focusRing = step.ring;
+  state.hover = step.ring ? step.ring.targets[step.ring.index].action : "";
+  if (step.press) {
+    const press = clickAt(step.press);
+    setImmediate(() => { keyboardClick = true; try { handleKeys(Buffer.from(press)); } finally { keyboardClick = false; state.hover = ""; redraw(); } });
+  }
+  if (step.handled) redraw();
+  return step.handled;
+}
+
 function handleKey(input) {
   lastEditorInput = Date.now();
   if (state.chat?.open) return chatKey(input);
@@ -4151,6 +4169,7 @@ function handleKey(input) {
     if (input === "\x1b") return void answerApproval("n");
   }
   if (answerApproval(input)) return;
+  if (!state.approval && !state.question && ringKey(input)) return;
 
   if (input === "\u0003") {
     if(turnRecovery.active||recoveryPaused){cancelRecovery();return;}
@@ -4247,7 +4266,7 @@ function decodeKeys(buffer) {
     } else {
       const mouse = mouseEvent(token);
       if (mouse) {
-        if ((!mouseEnabled && !desktopSessionPath) || splashing) continue;
+        if ((!mouseEnabled && !desktopSessionPath && !keyboardClick) || splashing) continue;
         if (state.chat?.open && mouse.wheel) { state.chat.scrollBy(-3 * mouse.wheel); redraw(); continue; }
         if (state.about && mouse.wheel) { scrollAbout(mouse.wheel * 3); continue; }
         if (mouse.wheel) { if(state.settings)handleKey(mouse.wheel>0?"\x1b[B":"\x1b[A");else scrollTranscript(-mouse.wheel * 3); continue; }

@@ -3739,16 +3739,19 @@ static JSValue js_read_file(JSContext *ctx, JSValueConst this_val, int argc, JSV
     if (!fp) { JS_FreeCString(ctx, path); return JS_NULL; }
     fseek(fp, 0, SEEK_END);
     long sz = ftell(fp);
-    if (sz <= 0) { fclose(fp); JS_FreeCString(ctx, path); return JS_NULL; }
     if (sz > 65536) {
         fseek(fp, -65536, SEEK_END);
         sz = 65536;
     } else {
         rewind(fp);
+        // A file the kernel writes as it is read (/proc/stat, /proc/loadavg)
+        // has no size to seek to: read what it gives, up to the cap.
+        if (sz <= 0) sz = 65536;
     }
     char *buf = malloc(sz + 1);
     if (!buf) { fclose(fp); JS_FreeCString(ctx, path); return JS_NULL; }
     long rd = (long)fread(buf, 1, sz, fp);
+    if (rd <= 0) { free(buf); fclose(fp); JS_FreeCString(ctx, path); return JS_NULL; }
     buf[rd] = 0;
     fclose(fp);
     JS_FreeCString(ctx, path);
