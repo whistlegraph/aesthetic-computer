@@ -4,7 +4,7 @@ Run `./install.sh` from this directory on GNOME Shell 51. The installer installs
 
 Enable Slab in the GNOME Extensions app or run `gnome-extensions enable slab@aesthetic.computer`. If GNOME has yet to discover the extension, sign out and back in first.
 
-To update, run `./install.sh` again. Each build is installed in its own directory, and the installer turns Slab off and on so the running shell loads it. A new login is needed only the first time, or when `extension.js` (the loader) itself changes; the installer says which.
+To update, run `./install.sh` again. Each build is installed in its own directory, and the installer turns Slab off and on so the running shell loads it. The first time, or when `extension.js` (the loader) itself changes, the running shell cannot do that. Then either sign out and back in, or press Alt+F2, enter `lg`, and enter the `import(...)` line the installer prints: `hot-load.js` hands the shell Slab through a fresh path, so nothing has to close.
 
 Press **Super + Alt + T** (Windows + Option + T) to tile terminal, Aesel and Aesthetic Computer windows on the current workspace. Each display gets its own grid below the top bar. Rows expand to fill the display, and windows stay close to their previous positions. Fullscreen and minimized windows keep their positions. A short notice confirms how many windows were tiled.
 

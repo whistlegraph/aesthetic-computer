@@ -19,7 +19,7 @@ glib-compile-schemas --strict --dry-run "$source_dir/schemas"
 build=$(cd -- "$source_dir" && cat -- "${modules[@]}" | sha256sum | cut -c1-12)
 install -d -- "$destination/schemas" "$destination/build/$build"
 install -m 644 -- "${modules[@]/#/$source_dir/}" "$destination/build/$build/"
-install -m 644 -- "$source_dir"/{metadata.json,sessions.py} "$destination/"
+install -m 644 -- "$source_dir"/{metadata.json,sessions.py} "$here/hot-load.js" "$destination/"
 install -m 644 -- "$source_dir"/schemas/*.gschema.xml "$destination/schemas/"
 glib-compile-schemas --strict "$destination/schemas"
 ln -sfnT -- "$prox" "$destination/prox-mcp.mjs"
@@ -62,11 +62,23 @@ if changed:
 PY
 fi
 
+# The running shell has this loader if it started after the loader was written,
+# or if hot-load.js gave it Slab through a fresh path.
 shell=$(pgrep -o -u "$(id -u)" -x gnome-shell || true)
-if [ -n "$shell" ] && [ "$(stat -c %Y "/proc/$shell")" -gt "$(stat -c %Y "$destination/extension.js")" ] &&
-    gnome-extensions info "$uuid" 2>/dev/null | grep -q 'Enabled: Yes'; then
+info=$(gnome-extensions info "$uuid" 2>/dev/null || true)
+loaded=no
+if [ -n "$shell" ] && [ "$(stat -c %Y "/proc/$shell")" -gt "$(stat -c %Y "$destination/extension.js")" ]; then loaded=yes; fi
+case "$info" in *"Path: "*/slab-hot-*) loaded=yes ;; esac
+if [ "$loaded" = yes ] && printf '%s' "$info" | grep -q 'Enabled: Yes'; then
     gnome-extensions disable "$uuid" && gnome-extensions enable "$uuid"
     echo 'Reloaded Slab in the running shell.'
 else
-    echo 'Sign out and back in once to load it; later updates reload in place.'
+    cat <<EOF
+The running shell does not have this Slab yet. Either sign out and back in, or
+press Alt+F2, enter lg, and enter this line (Escape closes it):
+
+  import('file://$destination/hot-load.js')
+
+Later updates reload in place.
+EOF
 fi
