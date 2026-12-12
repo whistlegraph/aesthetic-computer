@@ -1,3 +1,4 @@
+import { createScreenFx } from "./screen-fx.mjs";
 import { createOskieWebGPU } from "./webgpu-scene.mjs";
 // Host the original Oskiewar engine in an opaque frame. Its implementation
 // stays in the private product; this adapter only supplies the browser host.
@@ -19,7 +20,7 @@ export async function loadEngineSources(manifest) {
   })));
 }
 
-export function engineBootstrap(makeWebGPU) {
+export function engineBootstrap(makeWebGPU, makeScreenFx) {
   let port, running = false, leaving = false;
   addEventListener("pagehide", () => { leaving = true; running = false; }, {once: true});
   const report = error => {
@@ -61,11 +62,13 @@ export function engineBootstrap(makeWebGPU) {
       const textSurface = new OffscreenCanvas(1280, 720), textContext = textSurface.getContext("2d");
       let renderer;
       const profile = event.data.profile === true;
-      if (event.data.renderer === "webgpu") {
+      const requestedFx=game.files["screen-effect.txt"]?.text?.trim();
+      const effect=["sonar","refraction","phosphor"].includes(requestedFx) ? requestedFx : null;
+      if (event.data.renderer === "webgpu" || (effect && event.data.renderer !== "webgl2")) {
         try {
           const {OskiewarScene3D} = await import(sceneURL);
           renderer = await makeWebGPU(surface, new OskiewarScene3D({maxTriangles: 2048}),
-            WebGLOskiewarScene3D.prototype, profile);
+            WebGLOskiewarScene3D.prototype, profile, effect, makeScreenFx);
         } catch (error) { console.warn("Oskie WebGPU:", error.message); }
       }
       const neutralSound = {low:0,high:0,peak:0,sampleTime:.00001};
@@ -214,7 +217,7 @@ export function engineBootstrap(makeWebGPU) {
           textContext.clearRect(0, 0, view.width, 1080);
           renderer.beginFrame(); piece.paint(); paints++;
           if (piece.fault()) throw Error(piece.fault());
-          renderer.present(audioSample || (concert ? neutralSound : undefined));
+          renderer.present(audioSample || (concert ? neutralSound : effect ? {low:0,high:0,peak:0,sampleTime:time} : undefined));
           if (audioSample) {
             const submitted = performance.timeOrigin + performance.now();
             audioRelayMs = submitted - (audioSample.sentAt ?? audioSample.received);
@@ -232,14 +235,14 @@ export function engineBootstrap(makeWebGPU) {
           if (profile) {
             if (sampleStart === undefined || cued) {
               sampleStart = stamp;
-              port.postMessage({type: "first-frame", backend: renderer.backend, audioRelayMs, sampleToSubmitMs, outputOffsetMs, audioFrame: audioSample?.frame, bass:audioSample?.low, treble:audioSample?.high, gpuMs: renderer.gpuMs, triangles: renderer.scene.triangleCount, width: canvas.width, height: canvas.height});
+              port.postMessage({type: "first-frame", backend: renderer.backend, screenEffect:renderer.screenEffect, audioRelayMs, sampleToSubmitMs, outputOffsetMs, audioFrame: audioSample?.frame, bass:audioSample?.low, treble:audioSample?.high, gpuMs: renderer.gpuMs, triangles: renderer.scene.triangleCount, width: canvas.width, height: canvas.height});
             } else {
               sampleFrames++;
               renderMs += performance.now() - renderStart;
               const elapsed = stamp - sampleStart;
               if (elapsed >= 250) {
                 port.postMessage({type: "frame-stats", frames: sampleFrames, elapsed, renderMs,
-                  backend: renderer.backend, audioRelayMs, sampleToSubmitMs, outputOffsetMs, audioFrame: audioSample?.frame, bass:audioSample?.low, treble:audioSample?.high, gpuMs: renderer.gpuMs, triangles: renderer.scene.triangleCount, width: canvas.width, height: canvas.height});
+                  backend: renderer.backend, screenEffect:renderer.screenEffect, audioRelayMs, sampleToSubmitMs, outputOffsetMs, audioFrame: audioSample?.frame, bass:audioSample?.low, treble:audioSample?.high, gpuMs: renderer.gpuMs, triangles: renderer.scene.triangleCount, width: canvas.width, height: canvas.height});
                 sampleStart = stamp;
                 sampleFrames = 0;
                 renderMs = 0;
@@ -281,6 +284,6 @@ export function engineBootstrap(makeWebGPU) {
 }
 
 export function engineSandboxDocument(nonce) {
-  const source = `(${engineBootstrap.toString()})(${createOskieWebGPU.toString()})`.replace(/<\//g, "<\\/");
+  const source = `(${engineBootstrap.toString()})(${createOskieWebGPU.toString()},${createScreenFx.toString()})`.replace(/<\//g, "<\\/");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' blob:; worker-src blob:; img-src blob: data:; media-src blob:; font-src blob:; style-src 'unsafe-inline'; connect-src blob:; base-uri 'none'; form-action 'none'"></head><body><script nonce="${nonce}">${source}</script></body></html>`;
 }

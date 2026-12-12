@@ -1,15 +1,16 @@
 // Embedded with the engine bootstrap so the game keeps its opaque origin.
 // The existing triangle sink writes the same interleaved projected face data for both APIs.
-export async function createOskieWebGPU(canvas, scene, faceSink, profile) {
+export async function createOskieWebGPU(canvas, scene, faceSink, profile, effect, makeScreenFx) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) return null;
   const timed = profile && adapter.features.has("timestamp-query");
   const device = await adapter.requestDevice({requiredFeatures: timed ? ["timestamp-query"] : []});
-  let context, buffer, color, depth, queries, resolved, readback, audioBuffer, closed = false;
+  let context, buffer, color, depth, queries, resolved, readback, audioBuffer, post, closed = false;
   function destroy() {
     if (closed) return;
     closed = true;
     for (const resource of [color, depth, buffer, queries, resolved, readback, audioBuffer]) resource?.destroy();
+    post?.destroy();
     context?.unconfigure();
     device.destroy();
   }
@@ -28,7 +29,7 @@ export async function createOskieWebGPU(canvas, scene, faceSink, profile) {
         let shade = mix(vec3f(0.09,0.028,0.19),vec3f(0.64,0.045,0.20), luma);
         let ridge = smoothstep(0.57,0.94,sin(v.position.y * 0.18 + audio.w * 11.0));
         let lit = shade + vec3f(0.05,0.67,0.57) * ridge * audio.y + vec3f(0.32,0.025,0.09)*audio.z;
-        return vec4f(mix(v.ink,lit,select(0.0,0.88,audio.w > 0.0)),1.0);
+        return vec4f(${effect ? "v.ink" : "mix(v.ink,lit,select(0.0,0.88,audio.w > 0.0))"},1.0);
       }
     `});
     const pipeline = await device.createRenderPipelineAsync({layout: "auto",
@@ -41,8 +42,9 @@ export async function createOskieWebGPU(canvas, scene, faceSink, profile) {
     audioBuffer = device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     const audioGroup = device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
       entries:[{binding:0,resource:{buffer:audioBuffer}}]});
+    if(effect) post=await makeScreenFx(device,format,effect,audioBuffer);
     context = canvas.getContext("webgpu");
-    context.configure({device, format, alphaMode: "premultiplied"});
+    context.configure({device, format, alphaMode: "premultiplied",usage:GPUTextureUsage.RENDER_ATTACHMENT | (post ? GPUTextureUsage.COPY_SRC : 0)});
     if (timed) {
       queries = device.createQuerySet({type: "timestamp", count: 2});
       resolved = device.createBuffer({size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC});
@@ -50,7 +52,7 @@ export async function createOskieWebGPU(canvas, scene, faceSink, profile) {
     }
     let pending = false, lastQuery = -Infinity;
     return {
-      backend: "WebGPU", scene, lost: device.lost, destroy,
+      backend: "WebGPU", screenEffect:effect, scene, lost: device.lost, destroy,
       setLogicalSize: faceSink.setLogicalSize, triangle3d: faceSink.triangle3d,
       grow() {
         const vertices = new Float32Array(scene.vertices.length * 2);
@@ -84,15 +86,17 @@ export async function createOskieWebGPU(canvas, scene, faceSink, profile) {
         const encoder = device.createCommandEncoder();
         const now = timed && !pending ? performance.now() : 0;
         const measure = timed && !pending && now - lastQuery >= 250;
+        const output=context.getCurrentTexture();
         const pass = encoder.beginRenderPass({
-          colorAttachments: [{view: color.createView(), resolveTarget: context.getCurrentTexture().createView(),
+          colorAttachments: [{view: color.createView(), resolveTarget: post ? post.view(width,height) : output.createView(),
             clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "discard"}],
           depthStencilAttachment: {view: depth.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard"},
-          ...(measure ? {timestampWrites: {querySet: queries, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1}} : {})});
+          ...(measure ? {timestampWrites: {querySet: queries, beginningOfPassWriteIndex: 0, ...(post ? {} : {endOfPassWriteIndex:1})}} : {})});
         if (data.byteLength) {
           pass.setPipeline(pipeline); pass.setBindGroup(0,audioGroup); pass.setVertexBuffer(0, buffer); pass.draw(scene.triangleCount * 3);
         }
         pass.end();
+        post?.draw(encoder,output,measure ? {querySet:queries,endOfPassWriteIndex:1} : null);
         if (measure) { encoder.resolveQuerySet(queries, 0, 2, resolved, 0); encoder.copyBufferToBuffer(resolved, 0, readback, 0, 16); }
         device.queue.submit([encoder.finish()]);
         if (measure) {
