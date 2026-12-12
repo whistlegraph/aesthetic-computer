@@ -241,7 +241,7 @@ export function clipSpans(spans, columns) {
 
 // Draw centred at cx (screen-right), top row at y. rect must be the
 // overlay-flipped rect so faces and glyphs share one x axis.
-export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, shadow = 0x181818, step = 0.000001, tiny = false, centerCaps = false } = {}) {
+export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, shadow = 0x181818, step = 0.000001, tiny = false, inlineCaps = false } = {}) {
   // tiny: MatrixChunky8 (proportional) instead of font_1.
   if (tiny && small) {
     let left = cx - smallSpanWidth(spans, unit) / 2;
@@ -305,10 +305,11 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
     }
     return;
   }
-  const inlineText = centerCaps ? spans.map((span) => span.text || '').join('').trim().toLowerCase() : '';
-  const lineInk = inlineText ? textInkBox(inlineText) : null;
-  let left = cx - spanWidth(spans, unit) / 2;
-  for (const s of spans) {
+  // A caption follows its key with a three-pixel gap on the shared grid.
+  const captionGap = (index) => inlineCaps && spans[index - 1]?.cap && spans[index].text?.startsWith(' ') ? 4 * unit : 0;
+  let left = cx - (spanWidth(spans, unit) - spans.reduce((sum, _, i) => sum + captionGap(i), 0)) / 2;
+  for (const [i, s] of spans.entries()) {
+    left -= captionGap(i);
     if (s.art) { left += (s.art.rows[0].length + 2) * unit; continue; } // (drawn only in the small rows)
     if (s.badge && DPAD.test(s.badge)) { drawDpad(rect, s.badge, left, y + unit, unit, z, step, shadow, s.lit); left += 8 * unit; continue; }
     if (s.badge) {
@@ -373,7 +374,7 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
       // An outline a unit thick on a dark ground; the name in the middle.
       // (font_1's row r of a name drawn at y - unit lies from y - r to y - r + 1, in units.)
       const ink = textInkBox(s.cap), bw = capWidth(s.cap) * unit, bh = (ink.bottom - ink.top + 5) * unit;
-      const capY = lineInk ? y + (ink.top + ink.bottom - lineInk.top - lineInk.bottom) * unit / 2 : y - unit;
+      const capY = inlineCaps ? y : y - unit;
       const bottom = capY - (ink.bottom + 1) * unit;
       const line = s.lit ? THEME.verb : THEME.dim;
       if (shadow !== null) rect(left + unit, bottom - unit, z + 3 * step, bw, bh, shadow);
