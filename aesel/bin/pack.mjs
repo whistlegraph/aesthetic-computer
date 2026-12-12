@@ -102,7 +102,12 @@ for (const name of NAMES) {
   if (name !== "aesel") copyFileSync(OUT, join(PUBLIC, `${name}.tar.gz`));
   writeFileSync(
     join(PUBLIC, `${name}.json`),
-    JSON.stringify({ version, commit, sha256, bytes: bytes.length, tarball: `/${name}.tar.gz` }, null, 2) + "\n",
+    // The address carries the hash, so each release is its own entry at the
+    // edge. The bare address is kept four hours there, and a release that
+    // nobody purges for (one an install started, aesel-self-release.mjs: lith
+    // holds no purge credentials) would otherwise hand updaters the old
+    // tarball under the new manifest, which they refuse.
+    JSON.stringify({ version, commit, sha256, bytes: bytes.length, tarball: `/${name}.tar.gz?v=${sha256.slice(0, 12)}` }, null, 2) + "\n",
   );
 }
 
