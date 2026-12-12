@@ -311,6 +311,10 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
   const extraPad = inlineCaps ? unit : 0;
   const extraWidth = spans.reduce((width, span) => width + (span.cap ? 2 * extraPad : 0), 0);
   let left = cx - (spanWidth(spans, unit) + extraWidth - spans.reduce((sum, _, i) => sum + captionGap(i), 0)) / 2;
+  if (inlineCaps) {
+    left = Math.round(left / unit) * unit;
+    y = Math.round(y / unit) * unit;
+  }
   for (const [i, s] of spans.entries()) {
     left -= captionGap(i);
     if (s.art) { left += (s.art.rows[0].length + 2) * unit; continue; } // (drawn only in the small rows)
