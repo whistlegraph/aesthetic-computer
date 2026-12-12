@@ -1,12 +1,16 @@
+import { ChatMedia } from "./chat-media.mjs";
+
 // The connected frame contains this room's history and posting limit. Later
 // frames update that same 500-message window (including edits and deletions).
 export const chatRooms = { clock: "Laer Klokken", system: "Aesthetic Network" };
 
 export class NetworkChat {
-  constructor({ session, redraw, connect = url => new WebSocket(url) }) {
+  // `media` draws the pictures messages name (chat-media.mjs); null shows none.
+  constructor({ session, redraw, connect = url => new WebSocket(url), media = new ChatMedia({ onchange: redraw }) }) {
     this.session = session;
     this.redraw = redraw;
     this.connect = connect;
+    this.media = media;
     this.room = "clock";
     this.drafts = { clock: "", system: "" };
     this.open = false;

@@ -4290,6 +4290,7 @@ function decodeKeys(buffer) {
         }
         if (mouse.click && action === "messages") { toggleMessages(); continue; }
         if (mouse.click && action.startsWith("room:") && action.slice(5) !== state.chat.room) { state.chat.show(action.slice(5)); continue; }
+        if (mouse.click && action.startsWith("open:")) { openOutside(action.slice(5), "the link"); continue; }
         if (mouse.click && action === "session-id") copyThreadId();
         if (mouse.click && action === "about") { if (desktopSessionPath) void requestDesktop("home"); else { state.about = !state.about; state.aboutScroll = 0; redraw(); } }
         if (mouse.click && action === "braincells") { openOutside(BRAINCELLS_PAGE, "the braincells page"); continue; }

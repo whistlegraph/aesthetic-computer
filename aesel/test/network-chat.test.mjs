@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { NetworkChat } from "../src/network-chat.mjs";
 import { cleanText, headerAction, renderFrame, textWidth } from "../src/render.mjs";
 
-function fixture(t) {
+function fixture(t, media = null) {
   const sockets = [];
   const session = { token: async () => "test-token", read: () => ({ access_token: "test-token", user: { sub: "test-user" } }) };
-  const chat = new NetworkChat({ session, redraw() {}, connect(url) {
+  const chat = new NetworkChat({ session, redraw() {}, media, connect(url) {
     const socket = { url, sent: [], close() {}, send(frame) { this.sent.push(JSON.parse(frame)); },
       frame(type, content) { this.onmessage({ data: JSON.stringify({ type, content: JSON.stringify(content) }) }); },
       join(messages = []) { this.frame("connected", { messages, capabilities: { maxChars: 12 } }); } };
@@ -16,6 +16,47 @@ function fixture(t) {
   t.after(() => chat.close());
   return { chat, sockets, session };
 }
+
+test("hotlinks in a room are places to click: the sender, a handle, a painting and an address, each opening its page", t => {
+  const asked = [];
+  const media = { rows(url, cells, rows) { asked.push([url, cells, rows]); return url.endsWith("k3d.png") ? ["\x1b[38;2;1;2;3m\x1b[48;2;4;5;6m▀▀▀▀\x1b[0m", "\x1b[38;2;1;2;3m\x1b[48;2;4;5;6m▀▀▀▀\x1b[0m"] : null; } };
+  const { chat, sockets } = fixture(t, media);
+  const state = { chat, eggName: "finch", entries: [], input: "", account: "@me", profile: { name: "pro" } };
+  chat.show("clock");
+  sockets[0].join([{ from: "@tester", text: "see #k3d by @jeffrey at https://example.com/x" }, { from: "anon", text: "nothing here" }]);
+  const plain = renderFrame(state, 60, 16, false).split("\n");
+  const row = plain.findIndex(line => line.includes("#k3d")) + 1;
+  assert.ok(row > 3, "the message is in the feed");
+  const at = (needle) => plain[row - 1].indexOf(needle) + 1;
+  assert.equal(headerAction(state, 60, 16, at("@tester"), row), "open:https://aesthetic.computer/@tester", "the sender opens their profile");
+  assert.equal(headerAction(state, 60, 16, at("#k3d") + 3, row), "open:https://aesthetic.computer/painting#k3d");
+  assert.equal(headerAction(state, 60, 16, at("@jeffrey"), row), "open:https://aesthetic.computer/@jeffrey");
+  assert.equal(headerAction(state, 60, 16, at("https://example.com/x") + 20, row), "open:https://example.com/x");
+  assert.equal(headerAction(state, 60, 16, at("see"), row), "", "a plain word is nothing");
+  assert.equal(headerAction(state, 60, 16, 2, row + 1), "", "anon is no handle");
+  assert.deepEqual(asked, [], "without colour no picture is asked for");
+  state.hover = "open:https://example.com/x";
+  assert.match(renderFrame(state, 60, 16, false), /Open https:\/\/example.com\/x · click/);
+  state.hover = "";
+  const colored = renderFrame(state, 60, 16, true);
+  assert.deepEqual(asked, [["https://aesthetic.computer/media/paintings/k3d.png", 32, 6]]);
+  assert.match(colored, /\x1b\]8;;https:\/\/aesthetic.computer\/painting#k3d\x07\x1b\[4m/, "a hotlink is an OSC 8 hyperlink");
+  assert.match(colored, /\x1b\]8;;https:\/\/example.com\/x\x07/);
+  const rows = cleanText(colored).split("\n");
+  assert.equal(rows.length, 16);
+  assert.ok(rows.every(line => textWidth(line) === 60), "half blocks and hyperlinks keep every row to the width");
+  const pictureRow = rows.findIndex(line => line.includes("▀▀▀▀")) + 1;
+  assert.equal(pictureRow, rows.findIndex(line => line.includes("#k3d")) + 2, "the picture sits under its message");
+  assert.equal(headerAction(state, 60, 16, 4, pictureRow), "open:https://aesthetic.computer/painting#k3d", "the picture opens the painting");
+  assert.equal(headerAction(state, 60, 16, 4, pictureRow + 1), "open:https://aesthetic.computer/painting#k3d");
+  assert.equal(headerAction(state, 60, 16, 9, pictureRow), "", "beside the picture is nothing");
+  // A televised message carries its broadcast's address.
+  sockets[0].frame("message", { from: "📺 Guest", via: "youtube", text: "hello", link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
+  const tv = cleanText(renderFrame(state, 80, 16, false));
+  assert.match(tv, /Guest  hello https:\/\/www.youtube.com\/watch\?v=dQw4w9WgXcQ/);
+  const tvRow = tv.split("\n").findIndex(line => line.includes("Guest")) + 1;
+  assert.equal(headerAction(state, 80, 16, 20, tvRow), "open:https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+});
 
 test("room switches isolate history, drafts, and in-flight credentials", async t => {
   const { chat, sockets, session } = fixture(t);

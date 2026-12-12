@@ -1,4 +1,5 @@
 import { chatRooms } from "./network-chat.mjs";
+import { hotlinks } from "./chat-media.mjs";
 import {syntaxSpans,syntaxLine} from "./syntax.mjs";
 import {toolTrail} from "./turn-activity.mjs";
 import {drawerOptions,drawerIndex} from "./provider-picker.mjs";
@@ -1225,20 +1226,64 @@ function roomTabs(chat) {
   });
 }
 
+// A picture in a room is a few rows of half blocks, never wider than this.
+const PICTURE_ROWS = 6, PICTURE_CELLS = 32, PICTURES_PER_MESSAGE = 2;
+const LINK_TONE = { handle: "handle", prompt: "prompt", painting: "highlight", kidlisp: "highlight", clock: "highlight", tape: "highlight" };
+
+// One message as rows: its text with every hotlink underlined and addressed,
+// then its pictures. Each row carries where its links are, for the mouse.
+function chatMessageRows(message, width, useColor, media) {
+  const sender = chatLine(message.from || "anon");
+  const count = message.count > 0 ? ` ×${Number(message.count) + 1}` : "";
+  let body = chatLine(message.text);
+  // A televised message carries a walk-back link to its broadcast.
+  if (/^https:\/\//.test(message.link || "") && !body.includes(message.link)) body += ` ${message.link}`;
+  const lead = sender.length + 2;
+  const text = `${sender}  ${body}${count}`;
+  const links = hotlinks(body).map(link => ({ ...link, start: link.start + lead, end: link.end + lead }));
+  if (/^@[a-z0-9]/i.test(sender)) links.unshift({ start: 0, end: sender.length, type: "handle", text: sender, url: `https://aesthetic.computer/${sender}` });
+  const spans = links.map(link => ({ ...link, tone: LINK_TONE[link.type] || "soft" }));
+  const rows = [];
+  let cursor = 0;
+  for (const line of wrapText(text, width - 2)) {
+    const start = Math.max(cursor, text.indexOf(line, cursor));
+    cursor = start + line.length;
+    const painted = syntaxLine(text, spans, start, cursor, (role, value, span) => {
+      if (!span) return value;
+      const inked = useColor && span.type === "handle" ? handleInk(span.text, value) : paint(useColor, role, value);
+      return useColor ? `\x1b]8;;${preferApp(span.url)}\x07\x1b[4m${inked}\x1b[24m\x1b]8;;\x07` : inked;
+    });
+    const hits = spans.filter(span => span.start < cursor && span.end > start).map(span => {
+      const from = Math.max(start, span.start), to = Math.min(cursor, span.end);
+      const left = 2 + textWidth(text.slice(start, from));
+      return { left, right: left + textWidth(text.slice(from, to)) - 1, url: span.url };
+    });
+    rows.push({ text: " " + painted, hits });
+  }
+  if (useColor && media) {
+    const pictures = [...new Set(links.filter(link => link.media).map(link => link.media))].slice(0, PICTURES_PER_MESSAGE);
+    for (const picture of pictures) {
+      const url = links.find(link => link.media === picture).url;
+      const drawn = media.rows(picture, Math.min(width - 4, PICTURE_CELLS), PICTURE_ROWS);
+      for (const row of drawn || []) rows.push({ text: "  " + row, hits: [{ left: 3, right: 2 + textWidth(row), url }] });
+    }
+  }
+  return rows;
+}
+
 function networkChatFrame(state, width, height, useColor) {
   const chat = state.chat;
   const history = [];
   const available = height - 6;
   for (let i = chat.messages.length - 1 - chat.scroll; i >= 0 && history.length < available; i--) {
-    const message = chat.messages[i];
-    const sender = chatLine(message.from || "anon");
-    const count = message.count > 0 ? ` ×${Number(message.count) + 1}` : "";
-    const lines = wrapText(`${sender}  ${chatLine(message.text)}${count}`, width - 2);
-    history.unshift(...lines.map(line => " " + line));
+    history.unshift(...chatMessageRows(chat.messages[i], width, useColor, chat.media));
   }
-  if (!history.length && chat.ready) history.push(" No messages yet.");
+  if (!history.length && chat.ready) history.push({ text: " No messages yet.", hits: [] });
   const feed = history.slice(-available);
-  while (feed.length < available) feed.unshift("");
+  while (feed.length < available) feed.unshift({ text: "", hits: [] });
+  // The feed starts on the fourth row, under the egg, the bubble and the tabs.
+  state.chatHits = feed.flatMap((row, index) => row.hits.map(hit => ({ ...hit, y: 4 + index })));
+  const hovered = state.hover?.startsWith("open:") ? state.hover.slice(5) : "";
 
   const chars = Array.from(chat.draft);
   const before = chars.slice(0, chat.cursor);
@@ -1247,11 +1292,11 @@ function networkChatFrame(state, width, height, useColor) {
   const prompt = " › " + before.slice(first).join("") + chars.slice(chat.cursor).join("");
   state.cursorCell = { row: height - 1, col: 4 + used };
   state.letterhead = [];
-  const status = chat.notice || (state.approval ? "Esc to review the Aesel approval." : "") || (state.account?.startsWith("@") ? `Post publicly as ${state.account}` : "Sign in with /login to post.");
+  const status = chat.notice || (hovered ? `Open ${hovered} · click` : "") || (state.approval ? "Esc to review the Aesel approval." : "") || (state.account?.startsWith("@") ? `Post publicly as ${state.account}` : "Sign in with /login to post.");
   const lines = [
     rightLabel(eggLabel(state, useColor), width), messagesButton(state, width, useColor),
     roomTabs(chat).map(tab => paint(useColor, tab.room === chat.room ? "highlight bold" : "muted", tab.label)).join(" "),
-    ...feed, " " + paint(useColor, "soft", clipText(chatLine(status), width - 2)), prompt,
+    ...feed.map(row => row.text), " " + paint(useColor, "soft", clipText(chatLine(status), width - 2)), prompt,
     " " + paint(useColor, "muted", width >= 49 ? "Enter send · Tab room · ↑↓ scroll · Esc close" : "Enter send · Tab room · Esc back"),
   ];
   return lines.map(line => (useColor ? color.ground : "") + fit(line, width) + (useColor ? color.reset : "")).join("\n");
@@ -2258,7 +2303,8 @@ export function headerAction(state, columns, rows, x, y) {
       const tab = roomTabs(state.chat).find(tab => x >= tab.x && x < tab.x + tab.label.length);
       if (tab) return "room:" + tab.room;
     }
-    return "";
+    const link = state.chatHits?.find(hit => hit.y === y && x >= hit.left && x <= hit.right);
+    return link ? "open:" + link.url : "";
   }
   if (state.approval) return state.approvalHits?.find(hit => hit.y === y && x >= hit.left && x <= hit.right)?.key || "";
   if (state.walletPausedAt && !state.settings && !state.about && !state.dropdown && state.topUpHits?.some(hit => hit.y === y && x >= hit.left && x <= hit.right)) return "braincells";

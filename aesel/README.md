@@ -499,6 +499,18 @@ machine is free, queues if it is busy, and with `"urgency": "urgent"` interrupts
 the running turn and goes first. `/inbox` shows the pending count and the last
 few delivered. Nothing on this path types into the terminal.
 
+`💬 Messages`, under the egg in the top-right corner, and `/messages` open the
+public rooms: Laer Klokken first, Tab for Aesthetic Network. Enter posts as the
+signed-in account, Esc returns to the draft. `network-chat.mjs` speaks to
+`wss://chat-{clock,system}.aesthetic.computer` with the web chat's frames.
+`chat-media.mjs` reads a message the way the web chat does — @handles, URLs,
+'prompts', #paintings, $kidlisp, *clocks, !tapes, r8dio — and gives each an
+address: underlined as an OSC 8 hyperlink and opened by a click (`ac-link.mjs`
+picks the app or the browser). A painting code or an image address is also a
+picture: fetched once, decoded (PNG natively, anything else through sips,
+ImageMagick or ffmpeg when the machine has one), shrunk to a few rows of half
+blocks under its message and kept, so a frame pastes what was already drawn.
+
 `/agents` (alias `/fleet`) is the small interface for other sessions. Aesel has
 no subagent loop of its own; `agents.mjs` is a client for the Slab prox daemon
 on `127.0.0.1:7773`, which already lists, launches, messages and closes Claude,

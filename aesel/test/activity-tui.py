@@ -78,6 +78,13 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
         assert '💬 Messages' in plain().splitlines()[1]
         os.write(master, b'\x1b[<0;30;2M')
         wait_for(lambda: 'chat-clock history' in plain())
+        # The painting named in the history arrives as rows of half blocks under its message.
+        wait_for(lambda: '▀' in plain())
+        picture = [line for line in plain().splitlines() if '▀' in line]
+        assert len(picture) == 2 and all(line.count('▀') == 8 for line in picture), picture
+        assert '#k3d' in plain() and 'https://example.com/x' in plain()
+        assert all(sum(2 if c in "🥚💬" else 1 for c in line) == 32 for line in plain().splitlines())
+        save('messages-narrow')
         os.write(master, b'clock draft\t')
         wait_for(lambda: 'chat-system history' in plain())
         assert 'clock draft' not in plain()

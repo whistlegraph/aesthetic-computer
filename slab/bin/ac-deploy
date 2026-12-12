@@ -391,7 +391,9 @@ systemctl restart lith`);
 
 // The same purge deploy.fish does, with the same credential search: the
 // process env first, then the vault env files; Global API Key before token.
-async function purgeEdge(raxPages = null) { // (given rax's pages, only their addresses are let go, in the zones rax is served from)
+// Given rax's pages, only their addresses are let go, in the zones rax is served
+// from; given { files }, exactly those addresses on aesthetic.computer.
+async function purgeEdge(raxPages = null) {
   const vault = join(ROOT, "aesthetic-computer-vault");
   const files = ["lith/.env", ".devcontainer/envs/devcontainer.env", "oven/deploy.env", "nanos/conductor.env", "help/deploy.env", "at/deploy.env"].map((f) => join(vault, f));
   const lookup = (name) => {
@@ -406,7 +408,8 @@ async function purgeEdge(raxPages = null) { // (given rax's pages, only their ad
   const email = lookup("CLOUDFLARE_EMAIL"), apiKey = lookup("CLOUDFLARE_API_KEY"), token = lookup("CLOUDFLARE_API_TOKEN");
   const headers = { "content-type": "application/json", ...(email && apiKey ? { "X-Auth-Email": email, "X-Auth-Key": apiKey } : token ? { Authorization: `Bearer ${token}` } : {}) };
   if (!headers["X-Auth-Key"] && !headers.Authorization) { say("·", "no Cloudflare credentials — edge not purged (its TTL still bounds staleness)"); return; }
-  const zonesToPurge = raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "prompt.ac", "rax.ac"];
+  const exact = Array.isArray(raxPages?.files) ? raxPages.files : null;
+  const zonesToPurge = exact ? ["aesthetic.computer"] : raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "prompt.ac", "rax.ac"];
   await Promise.all(zonesToPurge.map(async zoneName => {
     try {
       const zones = await (await fetch(`https://api.cloudflare.com/client/v4/zones?name=${zoneName}`, { headers })).json();
@@ -414,7 +417,7 @@ async function purgeEdge(raxPages = null) { // (given rax's pages, only their ad
       if (!zone) { say("·", `purge ${zoneName}: zone not found`); return; }
       // (rax.ac is also p2, p3 and p4.rax.ac, the other views of a split screen: rax/pair-desk.mjs `apart`. A view left with an older page than the first would not be the same rax.)
       const names = zoneName === "rax.ac" ? ["rax.ac", "p2.rax.ac", "p3.rax.ac", "p4.rax.ac"] : [zoneName];
-      const urls = raxPages?.flatMap(page => names.flatMap(name => [...new Set([RAX_HOSTS[zoneName], "/rax/"])].map(prefix => `https://${name}${prefix}${page}`)));
+      const urls = exact || raxPages?.flatMap(page => names.flatMap(name => [...new Set([RAX_HOSTS[zoneName], "/rax/"])].map(prefix => `https://${name}${prefix}${page}`)));
       const batches = [];
       if (urls) {
         for (let i = 0; i < urls.length; i += 30) batches.push({ files: urls.slice(i, i + 30) });
@@ -677,6 +680,9 @@ if (aeselOnly) {
     const version = JSON.parse(git("show", `${sha}:aesel/package.json`)).version;
     say("→", `releasing Aesel ${version} from ${sha.slice(0, 10)} (lith's checkout stays put)`);
     releaseAesel(sha);
+    // The edge keeps the tarball four hours; an updater reading the new manifest
+    // against the old tarball refuses the checksum until both are let go.
+    await purgeEdge({ files: ["https://aesthetic.computer/aesel.json", "https://aesthetic.computer/aesel.tar.gz"] });
   }
   process.exit((await verifyAesel(sha, !verifyOnly)) ? 0 : 1);
 }

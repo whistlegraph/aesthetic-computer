@@ -3,12 +3,14 @@ import {appendFileSync,writeFileSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {BACKENDS} from '../src/backends.mjs';
 import {FrameDiff} from '../src/frame-diff.mjs';
+import {samplePNG} from './png-fixture.mjs';
 const root=dirname(process.env.AESEL_TEST_LOG);
-// Exercise the public-room UI without reaching a public socket.
+// Exercise the public-room UI without reaching a public socket. The history
+// names a painting, whose picture is served from here, and a web address.
 globalThis.WebSocket = class {
   constructor(url) {
     this.room = new URL(url).hostname.split(".")[0];
-    queueMicrotask(() => this.frame("connected", { messages: [{ from: "@tester", text: this.room + " history" }], capabilities: { maxChars: 128 } }));
+    queueMicrotask(() => this.frame("connected", { messages: [{ from: "@tester", text: this.room + " history #k3d https://example.com/x" }], capabilities: { maxChars: 128 } }));
   }
   frame(type, content) { this.onmessage?.({ data: JSON.stringify({ type, content: JSON.stringify(content) }) }); }
   send(raw) {
@@ -17,6 +19,14 @@ globalThis.WebSocket = class {
     this.frame("message", { from: "@tester", sub: content.sub, text: content.text });
   }
   close() {}
+};
+const realFetch=globalThis.fetch;
+globalThis.fetch=async function(url,...rest){
+  if(String(url).startsWith("https://aesthetic.computer/media/paintings/")){
+    const png=samplePNG(8,4);
+    return {ok:true,status:200,headers:new Map([["content-type","image/png"]]),arrayBuffer:async()=>png.buffer.slice(png.byteOffset,png.byteOffset+png.byteLength)};
+  }
+  return realFetch.call(this,url,...rest);
 };
 const draw=FrameDiff.prototype.update;
 FrameDiff.prototype.update=function(frame,columns){
