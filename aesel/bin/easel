@@ -1,0 +1,23 @@
+#!/bin/bash
+# `easel` — the name this program had before 0.8.107, kept so that an install
+# from then still works after it updates: its `ac` and `aesel` links point at
+# bin/easel, and its updater (src/updates.mjs) refuses an archive without it.
+# The same terminal program as `aesel`, `a`, `aes` and `ac`.
+set -euo pipefail
+script_path="${BASH_SOURCE[0]}"
+launch_directory="$PWD"
+[[ "$script_path" == /* ]] || script_path="$PWD/$script_path"
+while [[ -L "$script_path" ]]; do
+    cd -P "${script_path%/*}"
+    script_directory="$PWD"
+    link_target="$(command -p readlink "$script_path")"
+    if [[ "$link_target" == /* ]]; then script_path="$link_target";
+    else script_path="$script_directory/$link_target"; fi
+done
+cd "$launch_directory"
+if [[ "${1:-}" == app ]]; then
+    shift
+    exec "${script_path%/*}/aesel-desktop" "$@"
+fi
+# Stay in this shell until the shared launcher execs the selected runtime.
+source "${script_path%/*}/launch"
