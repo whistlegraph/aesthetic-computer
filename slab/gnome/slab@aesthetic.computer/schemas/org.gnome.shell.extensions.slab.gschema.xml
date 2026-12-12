@@ -1,0 +1,28 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.slab" path="/org/gnome/shell/extensions/slab/">
+    <key name="slab-tile" type="as">
+      <default>['&lt;Super&gt;&lt;Alt&gt;t']</default>
+      <summary>Tile terminal and Aesthetic Computer windows</summary>
+    </key>
+    <key name="slab-focus-left" type="as">
+      <default>['&lt;Super&gt;&lt;Alt&gt;Left']</default>
+      <summary>Focus the session window to the left</summary>
+    </key>
+    <key name="slab-focus-right" type="as">
+      <default>['&lt;Super&gt;&lt;Alt&gt;Right']</default>
+      <summary>Focus the session window to the right</summary>
+    </key>
+    <key name="slab-focus-up" type="as">
+      <default>['&lt;Super&gt;&lt;Alt&gt;Up']</default>
+      <summary>Focus the session window to the top</summary>
+    </key>
+    <key name="slab-focus-down" type="as">
+      <default>['&lt;Super&gt;&lt;Alt&gt;Down']</default>
+      <summary>Focus the session window to the bottom</summary>
+    </key>
+    <key name="auto-tile" type="b">
+      <default>false</default>
+      <summary>Retile when the set of visible session windows changes</summary>
+    </key>
+  </schema>
+</schemalist>

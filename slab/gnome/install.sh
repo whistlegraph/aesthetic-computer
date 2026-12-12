@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -eu
+
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+uuid=slab@aesthetic.computer
+source_dir="$here/$uuid"
+destination="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
+prox=$(realpath -e -- "$here/../bin/prox-mcp.mjs")
+modules=(slab.js layout.js panel.js polygon.js)
+
+# Validate the complete build before updating a previous installation.
+for required in metadata.json extension.js sessions.py "${modules[@]}"; do
+    test -f "$source_dir/$required" || { echo "Missing $source_dir/$required" >&2; exit 1; }
+done
+glib-compile-schemas --strict --dry-run "$source_dir/schemas"
+
+# The shell never forgets a module it has imported, so each build gets a
+# directory named for its contents and extension.js imports the current one.
+build=$(cd -- "$source_dir" && cat -- "${modules[@]}" | sha256sum | cut -c1-12)
+install -d -- "$destination/schemas" "$destination/build/$build"
+install -m 644 -- "${modules[@]/#/$source_dir/}" "$destination/build/$build/"
+install -m 644 -- "$source_dir"/{metadata.json,sessions.py} "$destination/"
+install -m 644 -- "$source_dir"/schemas/*.gschema.xml "$destination/schemas/"
+glib-compile-schemas --strict "$destination/schemas"
+ln -sfnT -- "$prox" "$destination/prox-mcp.mjs"
+# Leave the loader's timestamp alone unless it changed: it tells us below
+# whether the running shell already has this loader.
+cmp -s -- "$source_dir/extension.js" "$destination/extension.js" ||
+    install -m 644 -- "$source_dir/extension.js" "$destination/extension.js"
+printf '%s\n' "$build" > "$destination/current.tmp"
+mv -f -- "$destination/current.tmp" "$destination/current"
+find "$destination/build" -mindepth 1 -maxdepth 1 ! -name "$build" -exec rm -rf -- {} +
+rm -f -- "$destination"/{layout,panel,polygon}.js
+printf 'Installed Slab build %s in %s\n' "$build" "$destination"
+
+shell=$(pgrep -o -u "$(id -u)" -x gnome-shell || true)
+if [ -n "$shell" ] && [ "$(stat -c %Y "/proc/$shell")" -gt "$(stat -c %Y "$destination/extension.js")" ] &&
+    gnome-extensions info "$uuid" 2>/dev/null | grep -q 'Enabled: Yes'; then
+    gnome-extensions disable "$uuid" && gnome-extensions enable "$uuid"
+    echo 'Reloaded Slab in the running shell.'
+else
+    echo 'Sign out and back in once to load it; later updates reload in place.'
+fi
