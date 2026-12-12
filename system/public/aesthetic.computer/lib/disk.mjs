@@ -4225,6 +4225,11 @@ const $commonApi = {
       startRecord: function (fullText) {
         const sys = $commonApi.system;
         sys.nopaint.record = []; // Clear any existing recording.
+        // No painting yet (none is made until `new`): nothing to record.
+        if (!sys.painting?.pixels) {
+          sys.nopaint.recording = false;
+          return;
+        }
         sys.nopaint.recording = true;
         sys.nopaint.addToRecord({
           label: fullText || "start",
