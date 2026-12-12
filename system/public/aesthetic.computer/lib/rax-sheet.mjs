@@ -276,6 +276,7 @@ function ensure() {
     height: "100%",
     border: "0",
     zIndex: "-1", // An underlay: beneath the stage, over the page's backdrop.
+    display: away ? "none" : "",
     background: paper(),
     clipPath: "inset(50%)",
     colorScheme: "normal",
@@ -781,7 +782,11 @@ export function raxSheet({ action, value } = {}) {
   if (action === "warm") warm();
   else if (action === "show") show(value);
   else if (action === "hide") hide();
-  else if (action === "ready") ensure();
+  else if (action === "ready") {
+    // Warm the room for a landing without drawing it behind the flight scene.
+    if (!visiting) offstage(true);
+    ensure();
+  }
   else if (action === "visit") visit(value);
   else if (action === "theme") theme(value);
   // The crosshair's breadth as the pointer nears: the room scales with it.

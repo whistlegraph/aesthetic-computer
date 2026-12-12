@@ -21247,8 +21247,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "render") window.acInputLatencyProbe?.received(content.inputLatencySequence);
-    if (type === "render" && content.paintChanged === true) lastPaintAt = performance.now();
-    meterFrameReturned(type === "render" && content.paintChanged === true);
+    // A GPU display list can animate without changing any CPU pixels.
+    const paintedFrame = type === "render" && (content.paintChanged === true ||
+      !!(content.gpuFrame && frameRenderer && pendingGpuFrame));
+    if (paintedFrame) lastPaintAt = performance.now();
+    meterFrameReturned(paintedFrame);
     if (heatOn && type === "render") paintHeat(content);
     // The new frame is drawn below by the time the next display frame comes.
     if (type === "render" && content.paintChanged === true && lcdHold()) requestAnimationFrame(lcdRelease);
