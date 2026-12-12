@@ -270,6 +270,7 @@ let chatMaxChars = 128; // Default chat char limit; overridable via options.maxC
 let showEmoji = false;
 let inputHidden = false; // 📺 options.hideInput — TV/kiosk mode drops the whole footer
 let messagesNeedLayout = true;
+let reframePending = false;
 let tapState = null;
 let inputTypefaceName; // Store the typeface name for text input
 let userSelectedFont = "font_1"; // Current user's selected chat font
@@ -970,6 +971,7 @@ async function boot(
 
   // console.log("💬 Chat booting...");
   scroll = store["chat:scroll"] || 0; // Memoize scroll.
+  reframePending = false;
   
   // 🔤 Load saved font preference
   userSelectedFont = store["chat:font"] || "font_1";
@@ -1575,10 +1577,17 @@ function paint(
   }
 
   if (messagesNeedLayout) {
+    const previousHeight = totalScrollHeight;
     totalScrollHeight = computeMessagesHeight(api, client, typefaceName, currentRowHeight);
+    chatHeight = computeScrollbarHeight(api, bottomMargin);
+    if (reframePending) {
+      if (previousHeight > 0) scroll *= totalScrollHeight / previousHeight;
+      boundScroll();
+      store["chat:scroll"] = scroll;
+      reframePending = false;
+    }
     // Always layout with regular bottomMargin so messages don't jump
     computeMessagesLayout(api, client, typefaceName, currentRowHeight, bottomMargin);
-    chatHeight = computeScrollbarHeight(api, bottomMargin);
     messagesNeedLayout = false;
   }
   
@@ -3536,14 +3545,10 @@ function act(
   options,
 ) {
   const client = otherChat || chat;
-  const typefaceName = options?.typeface;
   if (helpRoom && communityButton) {
     communityButton.act(e, { push: () => jump("laklok") });
   }
   if (options?.allowDelete === false) deleteAllowed = false;
-
-  // Calculate rowHeight based on the typeface being used
-  const currentRowHeight = typefaceName === "unifont" ? 17 : (typeface.blockHeight + 1);
 
   // Calculate dynamic bottom margin based on selected font
   const selectedFontConfig = CHAT_FONTS[userSelectedFont] || CHAT_FONTS["font_1"];
@@ -3961,22 +3966,8 @@ function act(
   // }
 
   if (e.is("reframed")) {
-    const lastScrollHeight = totalScrollHeight;
-    const lastScroll = scroll;
-
-    totalScrollHeight = computeMessagesHeight(api, client, typefaceName, currentRowHeight);
-    computeMessagesLayout(api, client, typefaceName, currentRowHeight, bottomMargin);
-    chatHeight = computeScrollbarHeight(api, bottomMargin);
-
-    // Keep the reader's place in proportion — but a window that is resized
-    // before the first layout has no height to be in proportion to, and
-    // 0 / 0 here once left `scroll` NaN for the rest of the session.
-    scroll = lastScrollHeight > 0
-      ? (lastScroll / lastScrollHeight) * totalScrollHeight
-      : lastScroll;
-    boundScroll();
-    store["chat:scroll"] = scroll;
-    messagesNeedLayout = true; // Lay out again from the bounded scroll.
+    reframePending = true;
+    messagesNeedLayout = true;
   }
 
   // TODO: ChatToDisk: The chat module will need some kind of "focus" in order

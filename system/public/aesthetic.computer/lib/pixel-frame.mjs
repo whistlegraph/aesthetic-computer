@@ -18,8 +18,11 @@ export function projectPixelFrame(viewWidth, viewHeight, dpr, density, gap, fixe
   } else {
     const requested = Number.isFinite(density) && density > 0 ? density : 1;
     step = Math.max(1, Math.round(requested * dpr));
-    width = Math.max(1, Math.floor(availableWidth / step));
-    height = Math.max(1, Math.floor(availableHeight / step) - extraRows);
+    // On an edge-to-edge canvas the viewport clips the last partial pixel.
+    const columns = gap === 0 ? Math.ceil(viewWidth * dpr / step) : Math.floor(availableWidth / step);
+    const rows = gap === 0 ? Math.ceil(viewHeight * dpr / step) : Math.floor(availableHeight / step);
+    width = Math.max(1, columns);
+    height = Math.max(1, rows - extraRows);
   }
   return {
     width, height, subdivisions: step / dpr,

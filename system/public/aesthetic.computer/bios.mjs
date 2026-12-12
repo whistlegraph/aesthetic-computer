@@ -1533,6 +1533,28 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   gpuFrameCanvas.style.display = "none";
   gpuFrameCanvas.style.imageRendering = "pixelated";
   let frameRenderer = null, frameRendererRequest = null, pendingGpuFrame = null;
+  function presentGpuFrame(frame, { width, height }, overlay) {
+    if (width !== canvas.width || height !== canvas.height) return false;
+    if (gpuFrameCanvas.width !== width) gpuFrameCanvas.width = width;
+    if (gpuFrameCanvas.height !== height) gpuFrameCanvas.height = height;
+    try {
+      frameRenderer.render(frame.buffer, overlay, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig, fpsHud.on ? reportFrameTime : null);
+      if (canvas.style.visibility !== "hidden") canvas.style.visibility = "hidden";
+      if (gpuFrameCanvas.style.display === "none") gpuFrameCanvas.style.display = "block";
+      if (webgpuCanvas.style.display !== "none") webgpuCanvas.style.display = "none";
+      if (webglCompositeCanvas.style.display !== "none") webglCompositeCanvas.style.display = "none";
+      markReframePixelsReceived("gpu-frame", width, height);
+      if (freezeFrameFrozen) {
+        reframeDrawn = true;
+        reframeDrawnAt = performance.now();
+      }
+      return true;
+    } catch (error) {
+      console.warn("GPU frame render failed:", error?.message || error);
+      disableFrameRenderer();
+      return false;
+    }
+  }
   function disableFrameRenderer(renderer = frameRenderer) {
     if (renderer !== frameRenderer) return;
     frameRenderer = null;
@@ -2399,11 +2421,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     const paper = fullPaper ? { left: viewport.left, top: 0, width: viewport.width, height: innerHeight } : viewport;
     const fit = projectPixelFrame(paper.width, paper.height, window.devicePixelRatio,
       density, gap, fixedWidth, fixedHeight, TikTok ? gap * 3 : 0);
-    // Cover the last partial pixel at the glass while controls stay inside the safe rectangle.
-    if (fullPaper && fit.projectedHeight < paper.height) {
-      fit.height++;
-      fit.projectedHeight = fit.height * fit.subdivisions;
-    }
     width = fit.width;
     height = fit.height;
     subdivisions = fit.subdivisions;
@@ -2460,8 +2477,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     const wasWebgpuVisible = webgpuCanvas.style.display !== "none";
     if (wasWebglVisible) webglCompositeCanvas.style.display = "none";
     if (wasWebgpuVisible) webgpuCanvas.style.display = "none";
-            if (gpuFrameCanvas.style.display !== "none") gpuFrameCanvas.style.display = "none";
-
     // Resize the original canvas
     canvas.width = width;
     canvas.height = height;
@@ -2469,8 +2484,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // Resize WebGPU canvas to match
     webgpuCanvas.width = width;
     webgpuCanvas.height = height;
-    gpuFrameCanvas.width = width;
-    gpuFrameCanvas.height = height;
+    // Keep the presented GPU frame until its replacement is ready to draw.
+    // place() fits the old surface to the window during the worker round trip.
 
     // Resize WebGL composite and overlay canvases to match
     webglCompositeCanvas.width = width;
@@ -2896,7 +2911,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // Capture freeze frame before reframing to prevent black flicker
         // Skip during tape playback — the freeze frame would cover the video
         // underlay with stale opaque content, causing a black screen.
-        if (!underlayFrame && imageData && imageData.data && imageData.data.buffer && imageData.data.buffer.byteLength > 0) {
+        if (gpuFrameCanvas.style.display === "none" && !underlayFrame && imageData && imageData.data && imageData.data.buffer && imageData.data.buffer.byteLength > 0) {
           densityFade?.cancel();
           densityFade = null;
           densityTransition = false;
@@ -21575,7 +21590,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       presentReelMeter(content);
     }
     pixelsDidChange = content.paintChanged || false;
-    if (!content.gpuFrame && gpuFrameCanvas.style.display !== "none") gpuFrameCanvas.style.display = "none";
+    if (!content.gpuFrame && (!awaitingReframePixels || pixelsDidChange) && gpuFrameCanvas.style.display !== "none") gpuFrameCanvas.style.display = "none";
     if (window.acNativeWindowColor && content.windowColor) {
       reportNativeWindowColor(content.windowColor);
     }
@@ -22068,13 +22083,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // 🧊 A GPU frame for this paint: draw it, the CPU buffer over it, and show that canvas.
           if (content.gpuFrame && frameRenderer && pendingGpuFrame) {
             const frame = pendingGpuFrame; pendingGpuFrame = null;
-            if (canvas.style.visibility !== "hidden") canvas.style.visibility = "hidden";
-            if (gpuFrameCanvas.style.display === "none") gpuFrameCanvas.style.display = "block";
-            if (webgpuCanvas.style.display !== "none") webgpuCanvas.style.display = "none";
-            if (webglCompositeCanvas.style.display !== "none") webglCompositeCanvas.style.display = "none";
             if (overlayCan.style.display !== "none") overlayCan.style.display = "none";
-            try { frameRenderer.render(frame.buffer, frame.overlay ? { pixels: imageData.data, width: imageData.width, height: imageData.height } : null, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig, fpsHud.on ? reportFrameTime : null); }
-            catch (error) { console.warn("GPU frame render failed:", error?.message || error); disableFrameRenderer(); }
+            presentGpuFrame(frame, content, frame.overlay ? { pixels: imageData.data, width: imageData.width, height: imageData.height } : null);
             skipImmediateOverlays = true;
           } else if (content.webgpuEnabled && (!content.reelFrame || content.reelGpuReveal)) {
             // Switch backend if piece requests a specific one
@@ -22734,12 +22744,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // the same screen of chat is a few hundred kilobytes.)
     if (content.gpuFrame && frameRenderer && pendingGpuFrame && !pixelsDidChange) {
       const frame = pendingGpuFrame; pendingGpuFrame = null;
-      if (canvas.style.visibility !== "hidden") canvas.style.visibility = "hidden";
-      if (gpuFrameCanvas.style.display === "none") gpuFrameCanvas.style.display = "block";
-      if (webgpuCanvas.style.display !== "none") webgpuCanvas.style.display = "none";
-      if (webglCompositeCanvas.style.display !== "none") webglCompositeCanvas.style.display = "none";
-      try { frameRenderer.render(frame.buffer, null, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig, fpsHud.on ? reportFrameTime : null); gpuShown = true; }
-      catch (error) { console.warn("GPU frame render failed:", error?.message || error); disableFrameRenderer(); }
+      gpuShown = presentGpuFrame(frame, content, null);
     }
 
     if (
