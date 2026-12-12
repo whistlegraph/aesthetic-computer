@@ -107,6 +107,7 @@ try {
     await page.waitForTimeout(450);
     const rest = await state();
     assert.ok(rest.deviceProgress === 0 && rest.fov === 1 && !rest.third, 'a click across the eye stays in it');
+    assert.notEqual(await page.evaluate(() => document.querySelector('#game').raxStats.zoomStage), 'docking', 'in the eye the lens is said, not a docking');
   }
   const levels = await page.evaluate(async () => {
     async function rms(work) {
