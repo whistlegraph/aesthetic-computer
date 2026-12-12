@@ -584,7 +584,22 @@ ACDisplay *drm_init(void) {
     d->connector_id = conn->connector_id;
     d->mode = conn->modes[0];
     if (hdmi_only) {
-        for (int i = 0; i < conn->count_modes; i++) {
+        // AC_HDMI_MODE=native asks for the sink's own mode: a 4K panel's
+        // 3840x2160, at the 30 Hz that HDMI 1.4 carries. The television then
+        // shows our pixels as they are instead of rescaling 1080p itself.
+        // Without it, or when the sink names no preferred mode, 1080p60.
+        const char *want = getenv("AC_HDMI_MODE");
+        int found = 0;
+        if (want && strcmp(want, "native") == 0) {
+            for (int i = 0; i < conn->count_modes; i++) {
+                drmModeModeInfo *m = &conn->modes[i];
+                if ((m->type & DRM_MODE_TYPE_PREFERRED) &&
+                    !(m->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN))) {
+                    d->mode = *m; found = 1; break;
+                }
+            }
+        }
+        for (int i = 0; !found && i < conn->count_modes; i++) {
             drmModeModeInfo *m = &conn->modes[i];
             if (m->hdisplay == 1920 && m->vdisplay == 1080 && m->vrefresh == 60 &&
                 !(m->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN))) {

@@ -3965,6 +3965,12 @@ int main(int argc, char *argv[]) {
             if (fscanf(saved_scale, "%d", &s) == 1 && s >= 1 && s <= 16) pixel_scale = s;
             fclose(saved_scale);
         }
+        // A television at its own 4K mode (AC_HDMI_MODE=native): draw at half,
+        // so pieces get a 1920x1080 screen and each of their pixels is exactly
+        // four of the panel's. Software painting at 3840x2160 is too slow.
+        const char *hdmi_mode = getenv("AC_HDMI_MODE");
+        if (hdmi_mode && strcmp(hdmi_mode, "native") == 0 && display->width >= 3000)
+            pixel_scale = 2;
         const char *scale_env = getenv("AC_PIXEL_SCALE");
         if (scale_env) {
             char *end;
