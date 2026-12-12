@@ -1,25 +1,18 @@
-// Desktop, 2024.12.27 → 2026.01.12
+// Desktop, 2024.12.27 → 2026.12.11
 // Download page for the Aesthetic Computer desktop app.
-// Redesigned with animation, better colors, and responsive layout.
-// Fetches real release info from GitHub.
+// Offers only the builds silo's release manifest lists, so no button 404s.
 // Detects if running inside Electron app and shows update status.
 
-// Download URLs (fallback — silo's platform redirect serves the current release)
-const DOWNLOADS = {
-  mac: `https://silo.aesthetic.computer/desktop/download/mac`,
-  win: `https://silo.aesthetic.computer/desktop/download/win`,
-  linux: `https://silo.aesthetic.computer/desktop/download/linux`,
-};
+import { Android, MacOS, iOS } from "../lib/platform.mjs";
 
-// GitHub release info
-let releaseInfo = {
-  version: "loading...",
-  publishedAt: null,
-  macUrl: DOWNLOADS.mac,
-  winUrl: DOWNLOADS.win,
-  linuxUrl: DOWNLOADS.linux,
-  loaded: false,
-};
+const PLATFORMS = [
+  { name: "mac", label: "Mac" },
+  { name: "win", label: "Windows" },
+  { name: "linux", label: "Linux" },
+];
+
+// The current release; `urls` holds a download per platform that has a build.
+let releaseInfo = { version: null, publishedAt: null, urls: {}, loaded: false };
 
 // Electron app info (if running in desktop app)
 let electronApp = null;
@@ -43,20 +36,31 @@ async function fetchReleaseInfo() {
     if (!response.ok) throw new Error("Failed to fetch release");
     const data = await response.json();
 
-    releaseInfo.version = data.version || "0.1.0";
+    releaseInfo.version = data.version || null;
     releaseInfo.publishedAt = data.publishedAt ? new Date(data.publishedAt) : null;
-    releaseInfo.macUrl = data.platforms?.mac?.url || DOWNLOADS.mac;
-    releaseInfo.winUrl = data.platforms?.win?.url || DOWNLOADS.win;
-    releaseInfo.linuxUrl = data.platforms?.linux?.url || DOWNLOADS.linux;
+    for (const { name } of PLATFORMS) {
+      const url = data.platforms?.[name]?.url;
+      if (url) releaseInfo.urls[name] = url;
+    }
     releaseInfo.loaded = true;
 
     // Check update status if running in Electron
     checkUpdateStatus();
   } catch (err) {
     console.warn("Could not fetch release info:", err);
-    releaseInfo.version = "0.1.0";
-    releaseInfo.loaded = true;
+    releaseInfo.loaded = true; // With no manifest there is nothing to offer.
   }
+  if (currentScreen) createButtons(currentScreen);
+}
+
+// What the line above the buttons says to a browser visitor.
+function statusLine() {
+  if (!releaseInfo.loaded) return "...";
+  const offered = PLATFORMS.filter((p) => releaseInfo.urls[p.name]);
+  if (!offered.length) return "No download right now";
+  if (releaseInfo.urls[platform]) return `${platformLabel} detected`;
+  if (platform) return `No ${platformLabel} build yet`;
+  return `For ${offered.map((p) => p.label).join(" + ")}`; // A phone or tablet.
 }
 
 // Compare semver versions
@@ -117,24 +121,22 @@ async function boot($) {
     }
   }
   
-  // Detect platform
-  if (typeof navigator !== "undefined") {
-    const ua = navigator.userAgent.toLowerCase();
-    const plat = navigator.platform?.toLowerCase() || "";
-    
-    if (plat.includes("mac") || ua.includes("mac")) {
-      platform = "mac";
-      platformLabel = "macOS";
-    } else if (plat.includes("win") || ua.includes("win")) {
-      platform = "win";
-      platformLabel = "Windows";
-    } else if (plat.includes("linux") || ua.includes("linux")) {
-      platform = "linux";
-      platformLabel = "Linux";
-    } else {
-      platform = "mac";
-      platformLabel = "macOS";
-    }
+  // Detect platform. A phone names a desktop system in its user agent too
+  // (iPhone: "like Mac OS X", Android: "Linux"), so rule phones out first.
+  const ua = globalThis.navigator?.userAgent || "";
+  if (iOS || Android) {
+    platform = null;
+  } else if (MacOS) {
+    platform = "mac";
+    platformLabel = "macOS";
+  } else if (/Windows/i.test(ua)) {
+    platform = "win";
+    platformLabel = "Windows";
+  } else if (/Linux|X11/i.test(ua) && !/CrOS/i.test(ua)) {
+    platform = "linux";
+    platformLabel = "Linux";
+  } else {
+    platform = null;
   }
   
   createButtons(screen);
@@ -154,11 +156,7 @@ function createButtons(screen) {
   const btnY = isCompact ? 110 : 150;
   const btnGap = isMobile ? 8 : 14;
   
-  const platforms = [
-    { name: "mac", label: "Mac" },
-    { name: "win", label: "Windows" },
-    { name: "linux", label: "Linux" },
-  ];
+  const platforms = PLATFORMS.filter((p) => releaseInfo.urls[p.name]);
   
   // Calculate total width to center all buttons
   const charWidth = 6;
@@ -202,7 +200,7 @@ function paint($) {
   
   // Subtitle with subtle pulse
   const subAlpha = 180 + wave(pulsePhase * 0.05) * 40;
-  ink(200, 180, 220, subAlpha / 255).write("DESKTOP", { x: cx, y, center: "x" });
+  ink(200, 180, 220, subAlpha).write("DESKTOP", { x: cx, y, center: "x" });
   y += spacing;
   
   // Version info - different display for Electron vs browser
@@ -219,7 +217,8 @@ function paint($) {
       ink(100, 80, 140).write(`v${currentVer}`, { x: cx, y, center: "x" });
     }
   } else {
-    const versionText = releaseInfo.loaded ? `v${releaseInfo.version}` : "...";
+    const versionText = !releaseInfo.loaded ? "..." :
+      releaseInfo.version ? `v${releaseInfo.version}` : "";
     ink(100, 80, 140).write(versionText, { x: cx, y, center: "x" });
   }
   y += spacing + 4;
@@ -230,8 +229,12 @@ function paint($) {
     ink(100 * detectPulse, 200 * detectPulse, 255 * detectPulse);
     write("Running in Desktop App", { x: cx, y, center: "x" });
   } else {
-    ink(100 * detectPulse, 200 * detectPulse, 150 * detectPulse);
-    write(`${platformLabel} detected`, { x: cx, y, center: "x" });
+    if (releaseInfo.urls[platform] || !releaseInfo.loaded) {
+      ink(100 * detectPulse, 200 * detectPulse, 150 * detectPulse);
+    } else {
+      ink(220 * detectPulse, 170 * detectPulse, 90 * detectPulse);
+    }
+    write(statusLine(), { x: cx, y, center: "x" });
   }
   
   // Platform buttons
@@ -286,12 +289,7 @@ function act({ event: e, jump, net: { web }, screen }) {
       hoverPlatform = b.name;
     }
     
-    // Get the appropriate download URL from release info
-    const url = b.name === "mac" ? releaseInfo.macUrl :
-                b.name === "win" ? releaseInfo.winUrl :
-                releaseInfo.linuxUrl;
-    
-    b.btn.btn.act(e, () => web(url));
+    b.btn.btn.act(e, () => web(releaseInfo.urls[b.name]));
   });
   
   // Escape to go back
