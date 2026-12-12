@@ -4185,7 +4185,7 @@ function handleKey(input) {
   } else if (input === "\x1b[D") state.cursor = Math.max(0, state.cursor - 1);
   else if (input === "\x1b[C") state.cursor = Math.min(Array.from(state.input).length, state.cursor + 1);
   else if (input === "\x7f" || input === "\b") {
-    if (state.cursor > 0) keyClock.erase();
+    if (state.cursor > 0) { keyClock.erase(); sounds.play("erase"); }
     if (state.cursor === 0 && state.subject) state.subject = null;
     else if (state.cursor > 0) {
       const characters = Array.from(state.input);
@@ -4194,6 +4194,7 @@ function handleKey(input) {
     }
   } else if (input === "\x1b[3~") {
     const characters = Array.from(state.input);
+    if (state.cursor < characters.length) sounds.play("erase");
     characters.splice(state.cursor, 1);
     state.input = characters.join("");
   } else if (!input.startsWith("\x1b")) {
