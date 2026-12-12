@@ -112,15 +112,20 @@ test('presence uses verified AC handles, survives match reset and clears departe
   }
 });
 
-test('duplicate handle: the newest session takes the seat over; the older one watches and cannot play, build, or take a second slot', async () => {
+test('duplicate handle: a mirror watches until it takes the seat over; the older one watches and cannot play, build, or take a second slot', async () => {
   const app=createRaxServer({verifyIdentity:async token=>({handle:token==='another'?'another':'jeffrey',sub:'unused'}),resolveHandleColors:async()=>null});
   await app.ready;app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
-  const url=`ws://127.0.0.1:${app.server.address().port}/play?room=watch&protocol=${PROTOCOL}`;
+  const url=`ws://127.0.0.1:${app.server.address().port}/play?room=watch&mirror=1&protocol=${PROTOCOL}`;
   const sockets=[];const wait=async f=>{for(let i=0;i<200;i++){if(f())return;await delay(10);}throw Error('role timeout');};
   const connect=async token=>{const ws=new WebSocket(url,{headers:{authorization:'Bearer '+token}});ws.messages=[];ws.on('message',raw=>ws.messages.push(JSON.parse(raw)));sockets.push(ws);await once(ws,'open');return ws;};
   try {
     const a=await connect('same');await wait(()=>app.rooms.get('watch').members[0]?.handle==='jeffrey');
-    const b=await connect('same');await wait(()=>a.messages.some(m=>m.type==='role'&&m.seat===-1));
+    const b=await connect('same');
+    await wait(()=>b.messages.some(m=>m.type==='presence' && m.self?.canTakeBody));
+    assert.equal(app.rooms.get('watch').match.seats.filter(Boolean).length,1);
+    assert.equal(a.messages.some(m=>m.type==='role' && m.seat===-1),false);
+    b.send(JSON.stringify({type:'take-body'}));
+    await wait(()=>a.messages.some(m=>m.type==='role'&&m.seat===-1));
     assert.ok(b.messages.some(m=>m.type==='role'&&m.seat===0),'the newer session holds seat 0');
     assert.equal(app.rooms.get('watch').match.seats.filter(Boolean).length,1);
     a.send(JSON.stringify({type:'input',commands:[{seq:1,fwd:1,right:1,yaw:90,pitch:0,buttons:1}]}));

@@ -2149,6 +2149,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       const person = handle.toLowerCase();
       const incumbent = room.counterpart(person, member, true);
       const takeover = !!incumbent;
+      const mirror = incumbent && url.searchParams.get('mirror') === '1' && !watching && !waiting;
+      if (mirror) {
+        // Keep the controlling screen last in the seat election. An explicit
+        // take-body promotes the requesting connection in the same way.
+        connections.delete(incumbent);
+        connections.add(incumbent);
+        member.following = true;
+        member.selfFlown = true;
+      }
       member.handle = handle;
       member.accountId = account.sub;
       send(ws, { type: 'pad-colour', colour: scores.padOf(handle) }); // 🎨 the colour this handle's pad is drawn in (scores.mjs setPad)
@@ -2181,7 +2190,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // room asked for by name or a game's arena, though: nobody arrives there
       // except by asking, so the body comes to it instead — assign() below
       // seats this newest screen, and the older one looks on.)
-      if (incumbent && room !== incumbent.room && !passageAsked && worldPlace(key) && room.counterpart(person) === member) {
+      if (incumbent && room !== incumbent.room && (mirror || (!passageAsked && worldPlace(key) && room.counterpart(person) === member))) {
         const body = incumbent.room.match.seats[incumbent.seat]?.player;
         if (body) relocate(incumbent.room.key, bodyPose(body));
       }
