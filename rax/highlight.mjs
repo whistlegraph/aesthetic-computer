@@ -307,7 +307,10 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
   }
   // A caption follows its key with a three-pixel gap on the shared grid.
   const captionGap = (index) => inlineCaps && spans[index - 1]?.cap && spans[index].text?.startsWith(' ') ? 4 * unit : 0;
-  let left = cx - (spanWidth(spans, unit) - spans.reduce((sum, _, i) => sum + captionGap(i), 0)) / 2;
+  // Inline keycaps leave two clear pixels between glyph ink and outline.
+  const extraPad = inlineCaps ? unit : 0;
+  const extraWidth = spans.reduce((width, span) => width + (span.cap ? 2 * extraPad : 0), 0);
+  let left = cx - (spanWidth(spans, unit) + extraWidth - spans.reduce((sum, _, i) => sum + captionGap(i), 0)) / 2;
   for (const [i, s] of spans.entries()) {
     left -= captionGap(i);
     if (s.art) { left += (s.art.rows[0].length + 2) * unit; continue; } // (drawn only in the small rows)
@@ -373,14 +376,14 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
     if (s.cap) {
       // An outline a unit thick on a dark ground; the name in the middle.
       // (font_1's row r of a name drawn at y - unit lies from y - r to y - r + 1, in units.)
-      const ink = textInkBox(s.cap), bw = capWidth(s.cap) * unit, bh = (ink.bottom - ink.top + 5) * unit;
+      const ink = textInkBox(s.cap), bw = capWidth(s.cap) * unit + 2 * extraPad, bh = (ink.bottom - ink.top + 5) * unit + 2 * extraPad;
       const capY = inlineCaps ? y : y - unit;
-      const bottom = capY - (ink.bottom + 1) * unit;
+      const bottom = capY - (ink.bottom + 1) * unit - extraPad;
       const line = s.lit ? THEME.verb : THEME.dim;
       if (shadow !== null) rect(left + unit, bottom - unit, z + 3 * step, bw, bh, shadow);
       rect(left, bottom, z + 2 * step, bw, bh, line);
       rect(left + unit, bottom + unit, z + step, bw - 2 * unit, bh - 2 * unit, 0x15171e);
-      text(s.cap, left + (2 - ink.left) * unit + ((s.cap.length * 6 - 1) * unit) / 2, capY, z, unit, s.lit ? THEME.verb : THEME.text, true);
+      text(s.cap, left + extraPad + (2 - ink.left) * unit + ((s.cap.length * 6 - 1) * unit) / 2, capY, z, unit, s.lit ? THEME.verb : THEME.text, true);
       left += bw + unit;
       continue;
     }
