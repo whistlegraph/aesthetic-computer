@@ -6,7 +6,7 @@ uuid=slab@aesthetic.computer
 source_dir="$here/$uuid"
 destination="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
 prox=$(realpath -e -- "$here/../bin/prox-mcp.mjs")
-modules=(slab.js layout.js panel.js polygon.js fonts.js)
+modules=(slab.js layout.js panel.js polygon.js fonts.js egg.js)
 
 # Validate the complete build before updating a previous installation.
 for required in metadata.json extension.js sessions.py "${modules[@]}"; do
@@ -32,6 +32,35 @@ mv -f -- "$destination/current.tmp" "$destination/current"
 find "$destination/build" -mindepth 1 -maxdepth 1 ! -name "$build" -exec rm -rf -- {} +
 rm -f -- "$destination"/{layout,panel,polygon}.js
 printf 'Installed Slab build %s in %s\n' "$build" "$destination"
+
+# Claude Code sessions write their own markers through hooks (skip with --no-hooks).
+# Existing hooks are kept; a session started before this picks them up when restarted.
+if [ "${1:-}" != --no-hooks ] && [ -d "$HOME/.claude" ]; then
+    hook="${SLAB_HOME:-$HOME/.local/share/slab}/hooks/claude-hook.py"
+    install -D -m 755 -- "$here/claude-hook.py" "$hook"
+    python3 - "$HOME/.claude/settings.json" "$hook" <<'PY'
+import json, os, sys
+path, hook = sys.argv[1:]
+try:
+    settings = json.load(open(path))
+except FileNotFoundError:
+    settings = {}
+hooks = settings.setdefault("hooks", {})
+changed = False
+for event, word in dict(UserPromptSubmit="prompt", PostToolUse="working", Notification="awaiting",
+                        Stop="complete", SessionEnd="end").items():
+    entries = hooks.setdefault(event, [])
+    if not any(hook in h.get("command", "") for e in entries for h in e.get("hooks", [])):
+        entries.append(dict(hooks=[dict(type="command", command=f"{hook} {word}")]))
+        changed = True
+if changed:
+    with open(path + ".slab-tmp", "w") as f:
+        json.dump(settings, f, indent=2)
+        f.write("\n")
+    os.replace(path + ".slab-tmp", path)
+    print("Added Slab hooks to", path)
+PY
+fi
 
 shell=$(pgrep -o -u "$(id -u)" -x gnome-shell || true)
 if [ -n "$shell" ] && [ "$(stat -c %Y "/proc/$shell")" -gt "$(stat -c %Y "$destination/extension.js")" ] &&

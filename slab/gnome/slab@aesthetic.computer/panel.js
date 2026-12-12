@@ -7,6 +7,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {setTerminalFont, terminalFont} from './fonts.js';
+import {eggs} from './egg.js';
 import {polygon} from './polygon.js';
 
 function launchAesel() {
@@ -29,6 +30,7 @@ export function enablePanel(slab, tile) {
     let stopped = false;
     const button = new PanelMenu.Button(0.5, 'Slab');
     const icon = polygon();
+    const overlay = eggs(() => slab.windows());
     const label = new St.Label({y_align: Clutter.ActorAlign.CENTER, visible: false});
     const box = new St.BoxLayout({style: 'spacing: 4px;'});
     box.add_child(icon.area);
@@ -111,10 +113,12 @@ export function enablePanel(slab, tile) {
                 if (line === null)
                     throw new Error('Session monitor stopped');
                 current = JSON.parse(line);
+                overlay.set(current);
                 renderSessions();
                 read();
             } catch (error) {
                 current = [];
+                overlay.set(current);
                 problem = error.message;
                 renderSessions();
                 console.error(error);
@@ -134,6 +138,7 @@ export function enablePanel(slab, tile) {
     return () => {
         stopped = true;
         icon.stop();
+        overlay.stop();
         cancel.cancel();
         monitor.get_stdin_pipe().close(null);
         if (prox) prox.force_exit();

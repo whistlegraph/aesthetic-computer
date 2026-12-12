@@ -23,4 +23,14 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/slab@aesthetic.compu
     set org.gnome.shell.extensions.slab terminal-fonts "['Terminus 12px', 'Unifont 16px']"
 ```
 
-The panel publishes live local markers to the Prox ledger and starts the loopback Prox service for Aesel’s `/agents`. Local list, find, message delivery and desktop pokes are supported. This Fedora build does not run the macOS fleet ledger server or render its animated rocks, and the polygon has no subagent beads.
+The panel publishes live local markers to the Prox ledger and starts the loopback Prox service for Aesel’s `/agents`. Local list, find, message delivery and desktop pokes are supported. This Fedora build does not run the macOS fleet ledger server and the polygon has no subagent beads.
+
+## Prox eggs
+
+Each session's terminal window wears its egg in the top right corner, with the session's name under it. The egg is Slab's flat rock sigil, drawn from the same seed as on a Mac. It turns while the session works, turns the other way while it awaits input, and rests otherwise. The 3D stones, their sounds and their cards are not in this build.
+
+GNOME Terminal runs every window in one process, so Slab finds a session's window by showing the session's name in the window title for two seconds when the session first appears. A session in a background tab at that moment gets no egg until Slab is reloaded.
+
+## Claude Code
+
+`./install.sh` adds hooks to `~/.claude/settings.json` (existing hooks are kept) and installs `claude-hook.py` in `~/.local/share/slab/hooks`. Each Claude Code session then writes its own marker: working on a prompt or tool use, awaiting on a permission question, complete when the turn ends. Sessions started before the install join when they are restarted. Use `./install.sh --no-hooks` to leave Claude Code alone.

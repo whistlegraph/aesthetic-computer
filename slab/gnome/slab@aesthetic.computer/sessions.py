@@ -135,8 +135,49 @@ def tint(active, markers):
                 os.close(active.pop(path)[0])
 
 
+def ancestors(pid):
+    # The shell binds a session to a terminal that has one window per process (foot) by PID.
+    result = []
+    try:
+        while pid > 1 and len(result) < 12:
+            pid = int((Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[1])
+            result.append(pid)
+    except (OSError, ValueError, IndexError):
+        pass
+    return result
+
+
+def probe(probing, markers, names):
+    """GNOME Terminal is one process for every window, so show each new session's
+    name in its window title for a moment (title stack push, set, pop). The shell
+    reads the title and learns which window holds the session."""
+    now = time.monotonic()
+    for marker in markers:
+        sid = marker["session_id"]
+        path = terminal(marker)
+        started = probing.get(sid)
+        if not path or started == 0 or (started and now - started < 2):
+            continue
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            try:
+                os.write(fd, b"\x1b[23;2t" if started else f"\x1b[22;2t\x1b]2;{token(names[sid])}\x07".encode())
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+        probing[sid] = 0 if started else now
+    for sid in probing.keys() - {m["session_id"] for m in markers}:
+        del probing[sid]
+
+
+def token(name):
+    return f"◍ {name} · slab"
+
+
 def run():
     active = {}
+    probing = {}
     previous = None
     try:
         while True:
@@ -150,10 +191,13 @@ def run():
                     row["name"] = base + "-" + row["id"][:4] if row["name"] == base else row["name"] + "x"
                 seen.add(row["name"])
             tint(active, markers)
+            probe(probing, markers, {e["id"]: e["name"] for e in entries})
             if entries != previous:
                 publish(entries)
                 previous = entries
-                print(json.dumps([dict(name=e["name"], host=HOST, status=e["status"], agentType=e["agentType"]) for e in entries]), flush=True)
+                pids = {m["session_id"]: ancestors(int(m["agent_pid"])) for m in markers}
+                print(json.dumps([dict(id=e["id"], name=e["name"], host=HOST, status=e["status"], agentType=e["agentType"],
+                                       seed=e["seed"], token=token(e["name"]), pids=pids[e["id"]]) for e in entries]), flush=True)
             # Parent closes its stdin pipe on disable or if the shell exits.
             if select.select([sys.stdin], [], [], 1)[0] and not sys.stdin.buffer.read(1):
                 break
