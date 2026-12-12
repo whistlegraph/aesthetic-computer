@@ -739,6 +739,7 @@
         health = "waiting",
         generation = 0,
         local = false;
+      const pixelScale = new URLSearchParams(location.search).get("pixelScale") === "2" ? 2 : 1;
       const headers = token ? { Authorization: "Preview " + token } : {};
       const say = (text, error = false) => {
         $("status").textContent = text;
@@ -850,7 +851,7 @@
           "load",
           () =>
             frameElement.contentWindow?.postMessage(
-              { type: "start", bundle: game, engineSources, account: shared(account) },
+              { type: "start", bundle: game, engineSources, pixelScale, account: shared(account) },
               "*",
               [channel.port2],
             ),

@@ -216,10 +216,11 @@ export function gameWorker() {
 export function frameBootstrap(workerSource) {
   const canvas = document.createElement("canvas");
   canvas.style.cssText =
-    "width:100%;height:100%;display:block;touch-action:none";
+    "width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated";
   document.body.append(canvas);
   document.body.style.cssText = "margin:0;overflow:hidden;background:#230f3c";
-  let worker,
+  let pixelScale = 1,
+    worker,
     port,
     audio,
     keys = new Set(),
@@ -303,16 +304,19 @@ export function frameBootstrap(workerSource) {
     pointer.down = false;
     sendInput();
   });
+  const width = () => Math.max(1, Math.round(innerWidth / pixelScale));
+  const height = () => Math.max(1, Math.round(innerHeight / pixelScale));
   addEventListener("resize", () =>
     worker?.postMessage({
       type: "size",
-      width: Math.max(1, innerWidth),
-      height: Math.max(1, innerHeight),
+      width: width(),
+      height: height(),
     }),
   );
   addEventListener("message", (e) => {
     if (e.source !== parent || e.data?.type !== "start" || port || !e.ports[0])
       return;
+    pixelScale = e.data.pixelScale === 2 ? 2 : 1;
     port = e.ports[0];
     worker = new Worker(
       URL.createObjectURL(
@@ -354,9 +358,9 @@ export function frameBootstrap(workerSource) {
     port.onmessage = ({ data: d }) => {
       if (d.type === "capture") worker.postMessage(d);
     };
-    canvas.width = Math.min(1280, Math.max(1, innerWidth));
+    canvas.width = Math.min(1280, width());
     canvas.height = Math.round(
-      (canvas.width * Math.max(1, innerHeight)) / Math.max(1, innerWidth),
+      (canvas.width * height()) / width(),
     );
     const offscreen = canvas.transferControlToOffscreen();
     worker.postMessage(

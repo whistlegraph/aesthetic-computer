@@ -32,6 +32,7 @@ export function engineBootstrap() {
     port = event.ports[0];
     try {
       const {bundle: game, engineSources} = event.data;
+      const pixelScale = event.data.pixelScale === 2 ? 2 : 1;
       // 🔑 Who is playing: a handle and its colours, or nobody. The page holds
       // the sign-in; only the name comes in here, never a token.
       let account = event.data.account?.handle ? event.data.account : null;
@@ -50,7 +51,7 @@ export function engineBootstrap() {
       if (leaving) return;
       document.fonts.add(font);
       const canvas = document.createElement("canvas");
-      canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
+      canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none;image-rendering:pixelated";
       document.body.style.cssText = "margin:0;overflow:hidden;background:#080c16";
       document.body.append(canvas);
       const output = canvas.getContext("2d"), surface = new OffscreenCanvas(1280, 720);
@@ -71,9 +72,10 @@ export function engineBootstrap() {
         // The display's own pixels (a 1920 ceiling and CSS pixels drew a 2560
         // screen soft), within a budget of about 2560 × 1600.
         const css = Math.max(1, innerWidth) * Math.max(1, innerHeight);
-        const scale = Math.min(devicePixelRatio || 1, Math.sqrt(4096000 / css));
+        const scale = Math.min((devicePixelRatio || 1) / pixelScale, Math.sqrt(4096000 / css));
         canvas.width = Math.max(1, Math.round(innerWidth * scale));
         canvas.height = Math.max(1, Math.round(innerHeight * scale));
+        output.imageSmoothingEnabled = false;
         surface.width = canvas.width; surface.height = canvas.height;
         backdrop.width = canvas.width; backdrop.height = canvas.height;
         textSurface.width = canvas.width; textSurface.height = canvas.height;
