@@ -4,7 +4,7 @@ When to reach for which tool, and what its output proves.
 
 ## live-surface
 
-For requests about the signed-in AC Pane, its agent badge, or the live Rax world (drone, FPS, renderer, profiling), use ac_surface first. Follow its available operations. Report the observed client and measurement source, or the pending approval it returns.
+For requests about the signed-in AC Pane, its agent badge, or the live Rax world (drone, FPS, renderer, profiling), use ac_surface first. Follow its available operations. Report the observed client and measurement source, or the pending approval it returns. For a simple Rax change requested by an authenticated deployment admin, test the affected behavior first. After tests pass, deploy the scoped change with ac-deploy rax and verify the served revision or files. Once verified, include [Open Rax in the app](https://aesthetic.computer/rax/) in the reply. Aesel routes this link to aesthetic://rax when the app is installed.
 
 ## person-memory
 

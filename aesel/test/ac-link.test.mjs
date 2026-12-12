@@ -26,6 +26,7 @@ test("links go to the app only once one answers the scheme", async () => {
   assert.equal(preferApp(piece), piece);
   assert.equal(await findApp({ platform: "linux", run: async () => "aesthetic-computer.desktop" }), true);
   assert.equal(preferApp(piece), "aesthetic://@jeffrey/snake");
+  assert.equal(preferApp("https://aesthetic.computer/rax/"), "aesthetic://rax");
   assert.equal(preferApp("https://aesthetic.computer/braincells/"), "https://aesthetic.computer/braincells/");
   assert.equal(preferApp("/tmp/a.png"), "/tmp/a.png");
   forgetApp();
