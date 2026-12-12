@@ -132,12 +132,18 @@ end
 # 🔌 One SSH connection for the whole deploy: every ssh and scp below (and in
 # the products helper) rides it, ~50 ms a call instead of ~450 ms for a new
 # handshake. Closed on exit (cleanup_release).
-set -g DEPLOY_SSH_SOCK /tmp/acd-%C
+#
+# The socket is this deploy's own ($fish_pid). It used to be one path per host,
+# so a second deploy from this machine rode the first one's connection, and
+# when either exited its `-O exit` below cut the other off mid-release
+# (ssh status 255). The keepalive holds the connection through the release's
+# quiet stretches (a handoff, the database probe) and notices a dead one.
+set -g DEPLOY_SSH_SOCK /tmp/acd-$fish_pid-%C
 function ssh --wraps ssh
-    command ssh -o ControlMaster=auto -o ControlPath=$DEPLOY_SSH_SOCK -o ControlPersist=120 $argv
+    command ssh -o ControlMaster=auto -o ControlPath=$DEPLOY_SSH_SOCK -o ControlPersist=120 -o ServerAliveInterval=10 -o ServerAliveCountMax=6 $argv
 end
 function scp --wraps scp
-    command scp -o ControlMaster=auto -o ControlPath=$DEPLOY_SSH_SOCK -o ControlPersist=120 $argv
+    command scp -o ControlMaster=auto -o ControlPath=$DEPLOY_SSH_SOCK -o ControlPersist=120 -o ServerAliveInterval=10 -o ServerAliveCountMax=6 $argv
 end
 function cleanup_release --on-event fish_exit
     if string match -qr '^/run/ac-deploy/notice\.[a-zA-Z0-9]+$' -- "$DEPLOY_NOTICE"
@@ -472,6 +478,13 @@ if test "$DEPLOY_LEGACY" != 1; and test -z "$RAX_RELEASE_RESET"
     end
     set -l probe aesthetic.computer
     set -q LITH_PROBE_HOST; and set probe $LITH_PROBE_HOST
+    # lith takes the whole script before running any of it, ignores the hangup
+    # a lost connection sends, and leaves its exit status where a later
+    # connection can read it. Streamed into `bash -s`, a drop stopped the
+    # release wherever it stood: checked out but not restarted, or restarted
+    # but not purged. Output goes to a log as well, for the part nobody saw.
+    set -l release_result /run/ac-deploy/release.$fish_pid.(random)
+    set -l release_runner "install -d -m 755 /run/ac-deploy && find /run/ac-deploy -name 'release.*' -mmin +120 -delete; f=\$(mktemp /run/ac-deploy/release-script.XXXXXX) && cat > \"\$f\" && trap '' HUP PIPE && { bash \"\$f\"; echo \$? > $release_result; } 2>&1 | tee -p $release_result.log; rm -f \"\$f\"; exit \$(cat $release_result)"
     begin
         for pair in "REMOTE_DIR $REMOTE_DIR" "TARGET_BRANCH $TARGET_BRANCH" "ORIGIN_HEAD $ORIGIN_HEAD" "PREVIOUS_HEAD $PREVIOUS_HEAD" \
                 "DEPLOY_NOTICE $DEPLOY_NOTICE" "PRODUCT_REMOTE_STAGE $PRODUCT_REMOTE_STAGE" "ENV_STAGED $env_staged" "AMXD_RUN $amxd_run" \
@@ -486,8 +499,28 @@ if test "$DEPLOY_LEGACY" != 1; and test -z "$RAX_RELEASE_RESET"
         bash_export CF_KEY "$cf_key"
         bash_export CF_TOKEN "$cf_token"
         command cat $REPO_ROOT/lith/release.sh
-    end | ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "bash -s"
+    end | ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "$release_runner"
     set -l release_status $pipestatus[-1]
+    # 255 is ssh's own: the connection went, not the release. lith has the whole
+    # script and keeps running it, so ask a fresh connection how it ended.
+    if test $release_status -eq 255
+        echo -e "$YELLOW ! Lost the connection to lith mid-release; it carries on there. Waiting for its result...$NC"
+        command ssh -o ControlPath=$DEPLOY_SSH_SOCK -O exit "$LITH_USER@$TARGET_HOST" 2>/dev/null
+        set -l ended ""
+        for try in (seq 1 180)
+            set ended (command ssh -o BatchMode=yes -o ConnectTimeout=8 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "cat '$release_result' 2>/dev/null" 2>/dev/null)
+            string match -qr '^[0-9]+$' -- "$ended"; and break
+            set ended ""
+            sleep 5
+        end
+        if test -n "$ended"
+            set release_status $ended
+            echo -e "$GREEN-> The release finished on lith with status $ended. Its output after the drop is in $release_result.log there.$NC"
+        else
+            echo -e "$RED x No result from lith after 15 minutes; the release may still be running. Check with ac-deploy --verify.$NC"
+        end
+    end
+    command ssh -o BatchMode=yes -o ConnectTimeout=5 -i "$SSH_KEY" "$LITH_USER@$TARGET_HOST" "rm -f '$release_result'" 2>/dev/null
     if test $release_status -ne 0
         echo -e "$RED x lith/release.sh exited $release_status.$NC"
         exit 1
