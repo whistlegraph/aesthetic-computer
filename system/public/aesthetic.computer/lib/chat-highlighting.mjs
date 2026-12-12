@@ -239,6 +239,16 @@ export function parseMessageElements(message) {
     });
   }
 
+  // A bare sack address uses the same color and tap action as a piece link.
+  const sackAddress = /(?<=^|[\s([{"“])sack~([a-z0-9]{1,12})(?=[.,!?;:]*(?:$|[\s)\]}"”]))/gi;
+  for (const match of message.matchAll(sackAddress)) {
+    const [text, code] = match;
+    const start = match.index;
+    const end = start + text.length;
+    if (elements.some(el => el.start < end && start < el.end)) continue;
+    elements.push({ type: "prompt-content", text, start, end, jumpTo: "sack~" + code });
+  }
+
   // Sort elements by start position to ensure proper ordering
   elements.sort((a, b) => a.start - b.start);
 
@@ -451,6 +461,11 @@ export function getElementAction(element, fullMessage, allElements) {
       break;
       
     case "prompt-content":
+      if (element.jumpTo) {
+        result.description = "Open piece";
+        result.jumpTarget = element.jumpTo;
+        break;
+      }
       result.description = "Run command";
       if (element.text.startsWith(">")) {
         result.jumpTarget = "prompt " + element.text.slice(1);
