@@ -373,7 +373,7 @@ export function drawSpans({ rect, text, small }, spans, cx, y, unit, { z = 0, sh
       // An outline a unit thick on a dark ground; the name in the middle.
       // (font_1's row r of a name drawn at y - unit lies from y - r to y - r + 1, in units.)
       const ink = textInkBox(s.cap), bw = capWidth(s.cap) * unit, bh = (ink.bottom - ink.top + 5) * unit;
-      const capY = lineInk ? y + Math.round((ink.top + ink.bottom - lineInk.top - lineInk.bottom) / 2) * unit : y - unit;
+      const capY = lineInk ? y + (ink.top + ink.bottom - lineInk.top - lineInk.bottom) * unit / 2 : y - unit;
       const bottom = capY - (ink.bottom + 1) * unit;
       const line = s.lit ? THEME.verb : THEME.dim;
       if (shadow !== null) rect(left + unit, bottom - unit, z + 3 * step, bw, bh, shadow);
