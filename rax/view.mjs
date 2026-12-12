@@ -9510,6 +9510,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     reticleFoot = null;
     let reticleTop = null;
+    const offerWidth = objectHintSpans ? spanWidthOf(objectHintSpans, 1) : 0;
+    const offerUnit = offerWidth ? Math.min(2 * hud.unit, Math.max(1, Math.floor((W - 8 * hud.unit) / offerWidth))) : hud.unit;
     const contextualAim = lockedOn || screenCursor || objectHintSpans || goal?.tag === 'clock' || flight?.forecast?.landingGain != null;
     if ((gunEquipped || contextualAim) && !freeCursor && !sheetFlying && (!scanning || lockCursor || screenCursor) && !replaying && wristIn < 0.3 && (me?.alive || reticle || spectator) && !radial && (!bare || reticle) && !onPanel && scheme?.hud?.reticle !== false) {
       const { unit } = hud;
@@ -9761,7 +9763,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const moved = !(lockCursor || screenCursor);
           if (objectHintSpans && !sheetAim) offerAt = { x: cx + (moved ? cx0 : 0), y: under + (moved ? cy0 : 0) };
           reticleTop = { x: cx + (moved ? cx0 : 0), y: (box ? box.top : half) + (moved ? cy0 : 0) };
-          reticleFoot = { x: cx + (moved ? cx0 : 0), y: under + (moved ? cy0 : 0) - (objectHintSpans ? 12 : 2) * unit };
+          reticleFoot = { x: cx + (moved ? cx0 : 0), y: under + (moved ? cy0 : 0) - (objectHintSpans ? 12 * offerUnit : 2 * unit) };
         }
         capture = !afraid;
         const L = (x, y, w, h) => {
@@ -9859,7 +9861,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const hintOpacity = warpLabel ? peerWarpAmount : 1;
     const targetHintMesh = hintOpacity >= 1/16 && (offerAt || showCrossRows) && model(({ rect, text, small }) => {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
-      if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK, inlineCaps: true });
+      if (offerAt) {
+        const edge = Math.max(0, (W - offerWidth * offerUnit) / 2 - 4 * unit);
+        const x = Math.max(-edge, Math.min(edge, offerAt.x));
+        drawSpans(pen, objectHintSpans, x, offerAt.y - offerUnit, offerUnit, { shadow: INK, inlineCaps: true });
+      }
       if (showCrossRows) {
         const foot = reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
         crossRows.forEach((row, i) => drawSpans(pen, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }));
