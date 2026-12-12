@@ -37,18 +37,18 @@ test("the clickable printer icon follows the braincell balance and the handle le
   assert.equal(headerAction(state, 80, 24, icon.x + 1, 24), "printer");
 });
 
-test("the RAX tag sits flush right before the printer, clicks through, and gives way first", async () => {
+test("the raX tag sits flush right before the printer, clicks through, and gives way first", async () => {
   const { proStatus, headerAction } = await import("../src/render.mjs");
   const state = {profile: {name: "pro"}, account: "@tester", providerSettings: {backend: "ac"}, braincells: 100, canPrinter: true, canRax: true};
   const {line, spans} = proStatus(state, 80, false);
-  assert.match(line, /^ @tester .*100 🧠 RAX 🖨️$/);
+  assert.match(line, /^ @tester .*100 🧠 raX 🖨️$/);
   assert.equal(line.length, proStatus({...state, canRax: false}, 80, false).line.length, "the line keeps its width");
   const tag = spans.find(span => span.name === "rax");
   for (const dx of [1, 2, 3]) assert.equal(headerAction(state, 80, 24, tag.x + dx, 24), "rax");
   assert.equal(headerAction(state, 80, 24, spans.find(span => span.name === "printer").x + 1, 24), "printer");
-  assert.match(proStatus({...state, canPrinter: false}, 80, false).line, /100 🧠 RAX$/);
-  assert.doesNotMatch(proStatus(state, 40, false).line, /RAX/, "a narrow line has no room for it");
-  assert.doesNotMatch(proStatus({...state, canRax: false}, 80, false).line, /RAX/);
+  assert.match(proStatus({...state, canPrinter: false}, 80, false).line, /100 🧠 raX$/);
+  assert.doesNotMatch(proStatus(state, 40, false).line, /raX/, "a narrow line has no room for it");
+  assert.doesNotMatch(proStatus({...state, canRax: false}, 80, false).line, /raX/);
 });
 
 test("Codex usage distinguishes zero, missing, expired and nonstandard quota windows", async () => {

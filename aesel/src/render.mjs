@@ -2018,7 +2018,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   const printer = state.canPrinter ? "🖨️" : "";
   // RAX: the cockpit for flying your drone in rax (rax-cockpit.mjs), a tag
   // flush right beside the printer, there whenever the floor is free.
-  const rax = state.canRax && width >= 48 ? "RAX" : "";
+  const rax = state.canRax && width >= 48 ? "raX" : "";
   const update = updateLabel(state.update);
   const release = clipText(update || deploymentLabel(state) || buildLabel(state, width - 25), Math.max(8, width - 16));
   const releaseSpace = release ? textWidth(release) + 1 : 0;
@@ -2128,7 +2128,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     const ink = [28, 24, 44];
     const accent = state.hover === "rax" ? [255, 215, 95] : [0, 215, 175];
     const badge = useColor
-      ? `\x1b[1m${bg(ink)}${exact([255, 95, 175])}RA${bg(accent)}${exact(ink)}X${color.reset}${color.ground}`
+      ? `\x1b[1m${bg(ink)}${exact([255, 95, 175])}ra${bg(accent)}${exact(ink)}X${color.reset}${color.ground}`
       : rax;
     line += " ".repeat(controlsStart + 1 - x) + badge;
     spans.push({name: "rax", x: controlsStart + 1, width: textWidth(rax)});
