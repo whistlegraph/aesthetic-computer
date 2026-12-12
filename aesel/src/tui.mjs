@@ -683,7 +683,7 @@ function acCommand() {
 function proInstructions() {
   return [
     harnessText("pro-identity", { cwd }),
-    selfEditInstructions(cwd, aeselRoot),
+    selfEditInstructions(cwd, aeselRoot, { maintainer: session.handle === "jeffrey" }),
     // One call per round is the largest cost a long session has.
     harnessText("pro-batch-commands"),
     // What Aesel is for. Without this a model asked for "a jumping game" built

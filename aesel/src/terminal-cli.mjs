@@ -29,10 +29,18 @@ if(['--help','-h','help'].includes(args[0])){
   if(args.length>2)fail('use --ac-os [aesel|room|3d|gun|enemy]');
   const {openNative}=await import('./ac-os.mjs');
   try{openNative(args[1]);}catch(error){fail(error.message);}
+}else if(args[0]==='deploy' && args[1]==='self'){
+  // An install releasing its own edits: no checkout, signed by this machine's key.
+  if(args.length!==3)fail('usage: aesel deploy self "what changed"');
+  const {deploySelf}=await import('./deploy-self.mjs');
+  try {await deploySelf(args[2],{onProgress:(stage,detail)=>out(stage+(detail?' '+detail:''))});} catch(error){fail(error.message);}
 }else if(args[0]==='deploy'){
-  if(args.length>2)fail('usage: a deploy [commit]');
+  if(args.length>2)fail('usage: a deploy [commit]  ·  aesel deploy self "what changed"');
   const {deployPiece}=await import('./deploy-piece.mjs');
   try {await deployPiece(args[1],{onProgress:(stage,sha)=>out(stage+(sha?' '+sha:''))});} catch(error){fail(error.message);}
+}else if(args[0]==='device'){
+  const {deviceCommand}=await import('./device-cli.mjs');
+  try {await deviceCommand(args.slice(1),{out});} catch(error){fail(error.message);}
 }else if(args[0]==='thread'){
   if(args.length!==2)fail("usage: a thread '&code'");
   const {ACSession}=await import('./ac-session.mjs');

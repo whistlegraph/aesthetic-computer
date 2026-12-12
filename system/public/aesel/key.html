@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Aesel key</title>
+<style>
+  :root { color-scheme: light dark; --ink: #1c1524; --ground: #f6f1fa; --soft: #6b5a7c; --go: #46326e; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #efe8f7; --ground: #1a1422; --soft: #a694ba; --go: #c9b3f2; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--ground); color: var(--ink); font: 18px/1.45 system-ui, sans-serif; }
+  main { width: min(26rem, 100vw - 3rem); }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .6rem; }
+  p { margin: 0 0 1.2rem; color: var(--soft); }
+  code { font: inherit; color: var(--ink); }
+  button { font: inherit; font-weight: 600; width: 100%; padding: .9rem 1rem; border: 0; border-radius: .7rem; background: var(--go); color: var(--ground); cursor: pointer; }
+  button[disabled] { opacity: .5; cursor: default; }
+  #note { min-height: 1.5em; margin-top: 1rem; }
+</style>
+<main>
+  <h1 id="title">Aesel key</h1>
+  <p id="about"></p>
+  <button id="go" hidden></button>
+  <p id="note" role="status"></p>
+</main>
+<script type="module">
+  // Two jobs, chosen by the link's fragment (which is never sent to a server
+  // or kept in its logs):
+  //   #approve=CODE   let a waiting machine release, proven by a passkey
+  //   #passkey=TICKET add a passkey (phone, Touch ID, Windows Hello, YubiKey)
+  const API = "/api/aesel-devices";
+  const $ = (id) => document.getElementById(id);
+  const b64u = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const bytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const say = (text) => { $("note").textContent = text; };
+  async function call(method, body, query = "") {
+    const response = await fetch(API + query, { method, cache: "no-store", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "The key service answered " + response.status + ".");
+    return result;
+  }
+  function ready(title, about, label, act) {
+    $("title").textContent = title; $("about").textContent = about;
+    const button = $("go"); button.textContent = label; button.hidden = false;
+    button.onclick = async () => {
+      button.disabled = true; say("");
+      try { say(await act()); button.hidden = true; }
+      catch (error) { say(error.name === "NotAllowedError" ? "Cancelled. Nothing changed." : error.message); button.disabled = false; }
+    };
+  }
+  const params = new URLSearchParams(location.hash.slice(1));
+  const code = params.get("approve"), ticket = params.get("passkey");
+  history.replaceState(null, "", location.pathname);
+
+  try {
+    if (!window.PublicKeyCredential) throw new Error("This browser has no passkeys. Open the link on a phone or in a current browser.");
+    if (code) {
+      const waiting = await call("GET", null, "?code=" + encodeURIComponent(code));
+      if (!waiting.passkeys.length) throw new Error("No passkey is registered yet. On an enrolled machine run: aesel device passkey");
+      ready(`Let “${waiting.label}” release?`, `Device ${waiting.id} is asking to release Aesel as @jeffrey. Approve only if you just ran aesel device on that machine.`, "Approve with passkey", async () => {
+        const got = await navigator.credentials.get({ publicKey: { challenge: bytes(waiting.challenge), rpId: waiting.rpId, userVerification: "required",
+          allowCredentials: waiting.passkeys.map((id) => ({ type: "public-key", id: bytes(id) })) } });
+        const done = await call("POST", { action: "approve", code, assertion: { id: b64u(got.rawId), clientDataJSON: b64u(got.response.clientDataJSON),
+          authenticatorData: b64u(got.response.authenticatorData), signature: b64u(got.response.signature) } });
+        return `${done.enrolled} is enrolled. You can close this page.`;
+      });
+    } else if (ticket) {
+      const options = await call("GET", null, "?ticket=" + encodeURIComponent(ticket));
+      ready("Add a passkey", "This passkey will be able to approve machines that release Aesel as @jeffrey. It stays on this device or security key.", "Create passkey", async () => {
+        const made = await navigator.credentials.create({ publicKey: { challenge: bytes(options.challenge), rp: { id: options.rpId, name: "Aesthetic Computer" },
+          user: { id: new TextEncoder().encode(options.user.id), name: "@jeffrey (Aesel releases)", displayName: "@jeffrey" },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -8 }, { type: "public-key", alg: -257 }],
+          authenticatorSelection: { residentKey: "preferred", userVerification: "required" }, attestation: "none",
+          excludeCredentials: options.exclude.map((id) => ({ type: "public-key", id: bytes(id) })) } });
+        const key = made.response.getPublicKey();
+        if (!key) throw new Error("This authenticator did not share its public key. Try another browser.");
+        const where = made.authenticatorAttachment === "cross-platform" ? "security key" : (navigator.userAgentData?.platform || navigator.platform || "device");
+        const done = await call("POST", { action: "register", ticket, label: where, credential: { id: b64u(made.rawId), clientDataJSON: b64u(made.response.clientDataJSON),
+          authenticatorData: b64u(made.response.getAuthenticatorData()), publicKey: b64u(key), algorithm: made.response.getPublicKeyAlgorithm() } });
+        return `Passkey ${done.passkey} added. You can close this page.`;
+      });
+    } else {
+      $("about").textContent = "Open this page from the link that aesel device prints.";
+    }
+  } catch (error) { $("title").textContent = "Aesel key"; say(error.message); }
+</script>
+</html>

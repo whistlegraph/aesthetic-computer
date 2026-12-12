@@ -302,6 +302,33 @@ service keeps 200 revisions per account. The example is
 `media/oskie/bell-garden.oskie.mjs`; play it at
 `aesthetic.computer/oskie~bell-garden`.
 
+## Releasing from an install
+
+A maintainer's Aesel can release its own edits from a machine that has no
+checkout: `aesel deploy self "what changed"`. It compares the install with the
+commit it was packed from (`install.json`), sends only the files that differ,
+and the server commits them on main, bumps the version and packs the release
+on lith. A file that main changed since the install is refused, not merged:
+update Aesel, redo the edit, release again.
+
+A release reaches every install, so signing in is not enough. Each request is
+signed by a key made on the machine (`~/.local/share/aesel/device-key.json`),
+and the server takes it only from a machine that was enrolled:
+
+```
+aesel device                 ask to enroll this machine, then wait
+aesel device approve CODE    approve another machine, from an enrolled one
+aesel device passkey         a one-time link that adds a passkey or YubiKey
+aesel device list            enrolled machines and passkeys
+aesel device revoke ID       take one away (a lost laptop, a lost stick)
+ac-deploy device CODE        approve the first machine, from a maintainer checkout
+```
+
+A passkey approves a waiting machine at the link `aesel device` prints, with
+no sign-in on that page: the passkey is the proof. The key file is as safe as
+the disk it is on. On AC OS it rides the unencrypted stick, so revoke that
+machine if the stick is lost.
+
 ## The RAX cockpit
 
 In Aesel chat, ask “connect to my AC Pane” to link the agent badge for your signed-in handle. Ask “connect to Rax” to reach your signed-in Rax tab. Press Enter in that tab to approve. You can then ask “what’s our FPS?” or “which renderer?” across turns. The tab supplies the measurement. Escape in Rax releases the connection.
