@@ -604,6 +604,7 @@ function home() {
   post({ type: "rax:sheet", open: false }); // Park the guest: no input, no sound.
   leaveHistory();
   window.focus();
+  if (visiting) { visiting = false; offstage(true); } // The stage is the piece's own again.
 }
 
 addEventListener("resize", () => {
@@ -670,6 +671,7 @@ addEventListener("message", (e) => {
     // This module can load after bios last reported focus: ask the window.
     if (!document.hasFocus() && state === "parked") resting = true;
     post({ type: "rax:sheet", open: state === "open" || toward === "open", grid: grid(), rest: resting, away, ...(dark === null ? {} : { dark }) });
+    if (away) frame.style.display = "none"; // (loaded under a piece that is not the prompt: uni's `ready`)
     // A server restart reloads the guest without moving the host's paper.
     // Restore the completed transition too: otherwise its HUD stays hidden
     // and the native frame meter is still attached to the discarded document.
@@ -729,6 +731,18 @@ function offstage(on) {
   if (said) post({ type: "rax:sheet", away });
 }
 
+// 🌌 The space outside rax (the uni piece) is paper over the world too. It
+// loads the guest while its ship is moored (`ready`), drops into a room when
+// the ship lands (`visit`), and has the stage back when the player leaves:
+// Escape, the corner block and Back all return to uni, not the prompt.
+let visiting = false;
+function visit(room) {
+  ensure();
+  visiting = true;
+  offstage(false);
+  show(room);
+}
+
 // The Mac app reasserts its own cursor on every mouse event; tell it when the
 // world hides the pointer, or the two fight and it flickers (2026-11-08).
 function nativeCursorHidden(on) {
@@ -760,12 +774,15 @@ window.acRaxSheet = { aim, get traveling() { return state !== "open"; }, get cor
 //   { action: "show" }   drop the paper into the world (value: a room to go to)
 //   { action: "hide" }   bring the paper back
 //   { action: "theme" }  the prompt is dark (true) or light (false)
+// And from uni: { action: "ready" } loads the guest, { action: "visit" } drops in (value: a room).
 export function raxSheet({ action, value } = {}) {
   // 🪟 This page is in a window in the world (rax/ac-window.mjs): it opens no world of its own.
   if (window.frameElement?.dataset?.raxWindow) return;
   if (action === "warm") warm();
   else if (action === "show") show(value);
   else if (action === "hide") hide();
+  else if (action === "ready") ensure();
+  else if (action === "visit") visit(value);
   else if (action === "theme") theme(value);
   // The crosshair's breadth as the pointer nears: the room scales with it.
   else if (action === "caret") caretHome = value;

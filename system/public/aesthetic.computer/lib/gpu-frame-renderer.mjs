@@ -6,8 +6,10 @@
 // carry an atlas (gpu-text.mjs): GLYPH ops are quads that sample it, tinted,
 // in the same buffer and the same draw, so text keeps its place in the
 // drawing order. Runs in bios on its own canvas, sized like the main canvas.
+import { skyWGSL, skyGLSL } from "./gpu-sky.mjs";
 import { readFrame } from "./gpu-frame.mjs";
 import { sceneCamera, placeMesh, projectMesh, FaceList } from "./kidlisp-mesh.mjs";
+import { splatsWebGPU, splatsWebGL } from "./gpu-splats.mjs";
 
 const SEGMENTS = 24;                       // an oval's polygon
 const FLOATS_PER_VERTEX = 9;               // x y z r g b a u v — z is depth: 0 for 2D (always in front), (0,1] for placed faces; u < 0 is plain colour, else a place in the atlas
@@ -15,6 +17,7 @@ const FLOATS_PER_VERTEX = 9;               // x y z r g b a u v — z is depth: 
 // A frame's ops as triangles: positions in canvas pixels, colour, and a place
 // in the atlas or the large image. Shared by the WebGPU and WebGL2 renderers.
 function tessellator(canvas, size) {
+  const splats = [];
   let vertices = new Float32Array(1 << 18), count = 0;
   const need = (n) => { if ((count + n) * FLOATS_PER_VERTEX > vertices.length) { const next = new Float32Array(Math.max(vertices.length * 2, (count + n) * FLOATS_PER_VERTEX)); next.set(vertices.subarray(0, count * FLOATS_PER_VERTEX)); vertices = next; } };
   const vert = (x, y, r, g, b, a, z = 0) => { let i = count * FLOATS_PER_VERTEX; vertices[i] = x; vertices[i + 1] = y; vertices[i + 2] = z; vertices[i + 3] = r / 255; vertices[i + 4] = g / 255; vertices[i + 5] = b / 255; vertices[i + 6] = a / 255; vertices[i + 7] = -1; vertices[i + 8] = -1; count++; };
@@ -27,8 +30,26 @@ function tessellator(canvas, size) {
     const ex = dx / len * 0.5, ey = dy / len * 0.5;    // extend half a pixel so endpoints are covered
     quad(x1 - ex + nx + 0.5, y1 - ey + ny + 0.5, x2 + ex + nx + 0.5, y2 + ey + ny + 0.5, x2 + ex - nx + 0.5, y2 + ey - ny + 0.5, x1 - ex - nx + 0.5, y1 - ey - ny + 0.5, r, g, b, a);
   };
+  // Interpolate the world ray between the four screen corners.
+  function skyQuad(yaw,pitch,focal,horizon,kind,palette) {
+    if (!focal) return;
+    const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+    const w = canvas.width, h = canvas.height;
+    const corner = (x,y) => {
+      const right = (x-w/2)/focal, up = (horizon-y)/Math.abs(focal);
+      const forward = cp-up*sp;
+      vert(x,y,(forward*sy+right*cy)*255,(sp+up*cp)*255,(forward*cy-right*sy)*255,255,1);
+      vertices[count*FLOATS_PER_VERTEX-2]=kind;
+      vertices[count*FLOATS_PER_VERTEX-1]=palette;
+    };
+    need(6);
+    corner(0,0); corner(w,0); corner(w,h); corner(0,0); corner(w,h); corner(0,h);
+  }
   const visit = {
     clear: null,
+    splats(offset,instances) { if (instances) splats.push({before:count,offset,instances}); },
+    panorama(yaw,pitch,focal,horizon) { skyQuad(yaw,pitch,focal,horizon,-2,0); },
+    sky(yaw,pitch,focal,horizon,palette,phase) { skyQuad(yaw,pitch,focal,horizon,-3-phase,palette); },
     line: strokeLine,
     box: (x, y, w, h, fill, r, g, b, a) => {
       if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
@@ -74,7 +95,7 @@ function tessellator(canvas, size) {
     corner(x, y, u1, v1); corner(x2, y2, u2, v2); corner(x, y2, u1, v2);
   };
   let clearColor = { r: 0, g: 0, b: 0, a: 1 };
-  visit.clear = (r, g, b, a) => { clearColor = { r: r / 255, g: g / 255, b: b / 255, a: 1 }; count = 0; };
+  visit.clear = (r, g, b, a) => { clearColor = { r: r / 255, g: g / 255, b: b / 255, a: 1 }; count = 0; splats.length = 0; };
   // The 3D layer: the projector (kidlisp-mesh.mjs) turns placed meshes into
   // triangles, far to near, through the same vertex buffer. The camera is in
   // canvas pixels; meshes come from the frame's table.
@@ -88,9 +109,11 @@ function tessellator(canvas, size) {
   };
 
   return {
+    splats,
     get vertices() { return vertices; },
     get clearColor() { return clearColor; },
     build(frame, meshTable) {
+      splats.length = 0;
       count = 0; clearColor = { r: 0, g: 0, b: 0, a: 1 }; placed = 0;
       if (meshTable) meshes = meshTable;
       faceList.reset();
@@ -107,7 +130,8 @@ export async function createFrameRenderer(canvas) {
   const wantGl = typeof window !== "undefined" && window.acGpuFrameBackend === "webgl2";
   const adapter = !wantGl && typeof navigator !== "undefined" && navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
   if (!adapter) return createGlFrameRenderer(canvas);
-  const device = await adapter.requestDevice();
+  const timestamps = adapter.features.has("timestamp-query");
+  const device = await adapter.requestDevice({requiredFeatures:timestamps?["timestamp-query"]:[]});
   const context = canvas.getContext("webgpu");
   if (!context) return null;
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -132,7 +156,15 @@ export async function createFrameRenderer(canvas) {
       o.uv = uv;
       return o;
     }
+    ${skyWGSL}
     @fragment fn fs(@location(0) c: vec4f, @location(1) uv: vec2f) -> @location(0) vec4f {
+      if (uv.x <= -3.0) { return vec4f(skyField(normalize(c.rgb),uv.y,-3.0-uv.x,1.2/min(u.resolution.x,u.resolution.y)),1.0); }
+      if (uv.x < -1.5) {
+        let ray = normalize(c.rgb);
+        let lon = atan2(ray.x, ray.z) * 0.159154943 + 0.5;
+        let lat = 0.5 - asin(clamp(ray.y, -1.0, 1.0)) * 0.318309886;
+        return textureSampleLevel(big, s, vec2f(fract(lon), lat), 0.0);
+      }
       let t = textureSampleLevel(atlas, s, uv, 0.0);
       let l = textureSampleLevel(big, s, uv - vec2f(2.0, 0.0), 0.0);   // u >= 2: the large image
       if (uv.x < 0.0) { return c; }
@@ -182,19 +214,28 @@ export async function createFrameRenderer(canvas) {
   let overlayTexture = null, overlayBind = null, overlaySize = { w: 0, h: 0 };
 
   let vertexBuffer = null, vertexCapacity = 0;
+  let clouds = null;
+  // Sample asynchronously only while a caller is showing timings. One pair
+  // of timestamps and one staging buffer suffice, even when readback is slow.
+  let queries, resolved, readback, timingPending=false, nextTiming=0;
   return {
     device,
     backend: "webgpu",
+    software: adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter ?? false,
     // overlay: {pixels, width, height} of the CPU buffer, or null.
     // meshTable: the frame builder's mesh map, for PLACE ops.
     // atlas: {pixels, width, height} for GLYPH ops, uploaded when it is a new object.
-    render(frame, overlay, meshTable, atlas, big) {
+    render(frame, overlay, meshTable, atlas, big, reportTime) {
       configure();
       if (!configured.w) return;
       if (atlas?.pixels && atlas !== atlasSource) { atlasSource = atlas; setAtlas(atlas.pixels, atlas.width, atlas.height); }
       if (big?.pixels && big !== bigSource) { bigSource = big; setBig(big.pixels, big.width, big.height); }
       const count = tess.build(frame, meshTable), vertices = tess.vertices, clearColor = tess.clearColor;
       const bytes = count * FLOATS_PER_VERTEX * 4;
+      if (tess.splats.length) {
+        clouds ??= splatsWebGPU(device,format,blend,uniform);
+        clouds.upload(frame,tess.splats);
+      }
       if (bytes > vertexCapacity) { vertexBuffer?.destroy(); vertexCapacity = Math.max(bytes, 1 << 16); vertexBuffer = device.createBuffer({ size: vertexCapacity, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); }
       if (bytes) device.queue.writeBuffer(vertexBuffer, 0, vertices.buffer, 0, bytes);
       device.queue.writeBuffer(uniform, 0, new Float32Array([canvas.width, canvas.height, 0, 0]));
@@ -209,15 +250,41 @@ export async function createFrameRenderer(canvas) {
         device.queue.writeTexture({ texture: overlayTexture }, overlay.pixels, { bytesPerRow: overlay.width * 4 }, [overlay.width, overlay.height]);
         drawOverlay = true;
       }
+      const sampleTime = reportTime && !timingPending ? performance.now() : 0;
+      const measure = !!sampleTime && sampleTime>=nextTiming;
+      if (measure && timestamps && !queries) {
+        queries=device.createQuerySet({type:"timestamp",count:2});
+        resolved=device.createBuffer({size:16,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC});
+        readback=device.createBuffer({size:16,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      }
       const encoder = device.createCommandEncoder();
-      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: clearColor }], depthStencilAttachment: { view: depthView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" } });
-      if (count) { pass.setPipeline(pipeline); pass.setBindGroup(0, bindGroup); pass.setVertexBuffer(0, vertexBuffer, 0, bytes); pass.draw(count); }
+      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: clearColor }], depthStencilAttachment: { view: depthView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+        ...(measure && timestamps ? {timestampWrites:{querySet:queries,beginningOfPassWriteIndex:0,endOfPassWriteIndex:1}} : {}) });
+      const sceneDraw = (start,end) => {
+        if (end<=start) return;
+        pass.setPipeline(pipeline); pass.setBindGroup(0,bindGroup); pass.setVertexBuffer(0,vertexBuffer,0,bytes); pass.draw(end-start,1,start);
+      };
+      let start = 0;
+      for (const batch of tess.splats) { sceneDraw(start,batch.before); clouds.draw(pass,batch); start=batch.before; }
+      sceneDraw(start,count);
       if (drawOverlay) { pass.setPipeline(overlayPipeline); pass.setBindGroup(0, overlayBind); pass.draw(6); }
       pass.end();
+      if (measure && timestamps) {
+        encoder.resolveQuerySet(queries,0,2,resolved,0); encoder.copyBufferToBuffer(resolved,0,readback,0,16);
+      }
       device.queue.submit([encoder.finish()]);
+      if (measure) {
+        timingPending=true; nextTiming=sampleTime+500;
+        const result=timestamps ? readback.mapAsync(GPUMapMode.READ).then(()=>{
+          const times=new BigUint64Array(readback.getMappedRange());
+          const ms=Number(times[1]-times[0])/1e6;
+          readback.unmap(); if (ms>=0) reportTime("GPU",ms);
+        }) : device.queue.onSubmittedWorkDone().then(()=>reportTime("Queue",performance.now()-sampleTime));
+        result.catch(()=>{}).finally(()=>{ timingPending=false; });
+      }
       return count;
     },
-    destroy() { vertexBuffer?.destroy(); overlayTexture?.destroy(); atlasTexture?.destroy(); bigTexture?.destroy(); depthTexture?.destroy(); device.destroy?.(); },
+    destroy() { queries?.destroy(); resolved?.destroy(); readback?.destroy(); clouds?.destroy(); vertexBuffer?.destroy(); overlayTexture?.destroy(); atlasTexture?.destroy(); bigTexture?.destroy(); depthTexture?.destroy(); device.destroy?.(); },
   };
 }
 
@@ -244,8 +311,16 @@ function createGlFrameRenderer(canvas) {
       color = vec4(c.rgb * c.a, c.a); at = uv;   // premultiplied for the blend below
     }`, `#version 300 es
     precision highp float;
-    uniform sampler2D atlas; uniform sampler2D big; in vec4 color; in vec2 at; out vec4 o;
+    uniform vec2 resolution; uniform sampler2D atlas; uniform sampler2D big; in vec4 color; in vec2 at; out vec4 o;
+    ${skyGLSL}
     void main() {
+      if (at.x <= -3.0) { o=vec4(skyField(normalize(color.rgb),at.y,-3.0-at.x,1.2/min(resolution.x,resolution.y)),1.0); return; }
+      if (at.x < -1.5) {
+        vec3 ray = normalize(color.rgb);
+        float lon = atan(ray.x, ray.z) * 0.159154943 + 0.5;
+        float lat = 0.5 - asin(clamp(ray.y, -1.0, 1.0)) * 0.318309886;
+        o = texture(big, vec2(fract(lon), lat)); return;
+      }
       if (at.x < 0.0) { o = color; return; }
       vec4 t = at.x >= 2.0 ? texture(big, at - vec2(2.0, 0.0)) : texture(atlas, at);   // u >= 2: the large image
       o = vec4(color.rgb * t.rgb, color.a) * t.a;
@@ -284,6 +359,7 @@ function createGlFrameRenderer(canvas) {
   const white = new Uint8Array([255, 255, 255, 255]);
   upload(0, white, 1, 1); upload(1, white, 1, 1);
   let atlasSource = null, bigSource = null, capacity = 0;
+  let clouds = null;
   const lost = new Promise((resolve) => canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); resolve(); }, { once: true }));
   return {
     device: { lost },
@@ -298,14 +374,24 @@ function createGlFrameRenderer(canvas) {
       gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+      if (tess.splats.length) {
+        clouds ??= splatsWebGL(gl,program);
+        clouds.upload(frame,tess.splats);
+      }
       if (count) {
-        gl.useProgram(scene); gl.uniform2f(resolution, canvas.width, canvas.height);
         gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         const floats = count * FLOATS_PER_VERTEX;
         if (floats > capacity) { capacity = Math.max(floats, 1 << 16); gl.bufferData(gl.ARRAY_BUFFER, capacity * 4, gl.DYNAMIC_DRAW); }
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices, 0, floats);
-        gl.drawArrays(gl.TRIANGLES, 0, count);
       }
+      const sceneDraw = (start,end) => {
+        if (end<=start) return;
+        gl.depthMask(true); gl.useProgram(scene); gl.uniform2f(resolution,canvas.width,canvas.height);
+        gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES,start,end-start);
+      };
+      let start=0;
+      for (const batch of tess.splats) { sceneDraw(start,batch.before); clouds.draw(canvas,batch); start=batch.before; }
+      sceneDraw(start,count);
       if (overlay?.pixels && overlay.width && overlay.height) {
         upload(2, overlay.pixels, overlay.width, overlay.height);
         gl.disable(gl.DEPTH_TEST); gl.useProgram(over); gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 6);

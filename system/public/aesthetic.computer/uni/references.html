@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>uni · Optical references</title>
+<style>
+  :root{color-scheme:dark;font:15px/1.45 system-ui,sans-serif;background:#080b10;color:#dbe3e9}
+  body{max-width:1760px;margin:0 auto;padding:clamp(12px,2vw,36px)}
+  h1{font-size:clamp(20px,2.1vw,32px);font-weight:500;margin:0 0 15px}
+  main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px}
+  figure{margin:0;min-width:0} iframe,img{width:100%;display:block;background:#000;border:0}
+  iframe{height:clamp(320px,62vh,790px)} img{height:clamp(140px,24vh,310px);object-fit:contain}
+  aside{display:grid;gap:14px} figcaption{margin-top:5px} small{color:#9daab5;display:block}
+  a{color:#c7dfe8;text-underline-offset:3px}
+  @media(max-width:850px){main{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr;gap:10px}iframe{height:50vh}img{height:20vh}}
+</style>
+<h1>uni and optical references</h1>
+<main>
+  <figure><iframe src="./index.html" title="Live uni cockpit" allow="gamepad"></iframe><figcaption><a href="./index.html">Fly uni</a></figcaption></figure>
+  <aside>
+    <figure><img src="./reference-cassini.jpg" alt="Saturn in silhouette with fine bright rings crossing a broad, faint halo.">
+      <figcaption><a href="https://science.nasa.gov/photojournal/in-saturns-shadow/">In Saturn’s Shadow</a> · backlit edges
+      <small>Cassini · NASA/JPL/Space Science Institute</small></figcaption></figure>
+    <figure><img src="./reference-lens.jpg" alt="Blue arcs curve around a pale central galaxy. Their width and brightness vary along the ring.">
+      <figcaption><a href="https://esawebb.org/images/potm2503a/">Einstein ring in SMACSJ0028.2-7537</a> · uneven arcs
+      <small>ESA/Webb, NASA &amp; CSA, G. Mahler. Acknowledgement: M. A. McDonald.</small></figcaption></figure>
+  </aside>
+</main>
+</html>

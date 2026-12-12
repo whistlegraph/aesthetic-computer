@@ -1,0 +1,354 @@
+// The ship's controls and HUD, shared by the AC piece (disks/uni.mjs) and the
+// standalone page (uni.mjs). The hand is rax's: its Controller reads the pad
+// (rax/INPUT.md, the drone), its drone axes fly, and a place is written in the
+// colours of its axes.
+import { GpuFrame } from "../lib/gpu-frame.mjs";
+import { bearing, berth, capturePad, clamp, land, RAD, reading, restored, rax, padPosition, speed, steer, themes, tick, wrap } from "./flight.mjs";
+import { label, rgb, shadowed } from "./atlas.mjs";
+import { drawSky } from "./sky.mjs";
+import { droneAxes } from "../lib/drone-controls.mjs";
+import { createFrameChart } from "../lib/frame-chart.mjs";
+import { Controller, TURN_RIM, TURN_BOOST, TURN_RAMP } from "../../../../rax/controller.mjs";
+import { AXIS } from "../../../../rax/symbols.mjs";
+
+export const flightKey = "uni:flight";
+export const keys = ["space","x","f","g","b","c","y","v","t","escape","w","s","a","d","e","arrowleft","arrowright","arrowup","arrowdown"];
+const mint = [166,214,198], dim = [148,170,187], peach = [255,191,153], panel = [13,22,39];
+// Type on the sky: paper with a dark shadow, or ink with a pale one on Light.
+const paper = { ink:[236,242,238], shade:[12,14,20], soft:dim, key:mint, axis:[AXIS.x,AXIS.y,AXIS.z].map(rgb) };
+const print = { ink:[32,40,52], shade:[244,246,240], soft:[82,96,110], key:[14,112,104],
+  axis:[AXIS.x,AXIS.y,AXIS.z].map(c=>rgb(c).map(v=>Math.round(v*.58))) };
+// The stick and arrow rates are rax's (INPUT.md 8.2).
+const STICK_YAW = 150, STICK_PITCH = 100, ARROW_YAW = 130, ARROW_PITCH = 90;
+const hintKeys = { keys:{main:"space",enter:"f",home:"b"}, pad:{main:"A",enter:"X",home:"B"}, touch:{} };
+
+function coordinates(position) {
+  const {yaw,pitch,range} = bearing(position);
+  const azimuth = ((Math.round(yaw*10)%3600+3600)%3600)/10;
+  const elevation = Math.round(pitch*10)/10;
+  const onAxis = Math.hypot(position[0],position[2]) <= range*Number.EPSILON;
+  return [onAxis ? "--" : azimuth.toFixed(1).padStart(5,"0")+"°",
+    range===0 ? "--" : (elevation<0?"":"+")+elevation.toFixed(1)+"°",range.toFixed(1)+"u"];
+}
+
+export class Cockpit {
+  // host: save(ship), visit(room), and optionally density(step) and debug().
+  constructor(saved, host) {
+    this.ship = restored(saved);
+    this.host = host;
+    this.save = () => host.save(this.ship);
+    this.frame = new GpuFrame();
+    this.controller = new Controller();
+    this.pads = [];       // standard pads, set by the host before each step
+    this.focused = true;
+    this.input = "keys";  // keys | pad | touch: whichever hand moved last names the hints
+    this.label = null;    // the AC corner label's word, drawn in this frame's list
+    this.held = new Set();
+    this.codes = new Set();
+    // The mouse outside is EVE's: the left button orbits the eye about the
+    // ship, the right one looks around from where the eye is (leaving heading
+    // and course alone), and the wheel moves the eye in and out.
+    this.orbit = {yaw:17,pitch:-13,distance:1.45};
+    this.gaze = {yaw:0,pitch:0};
+    this.centring = false;
+    this.hits = [];
+    this.chart = false;
+    this.drag = null;
+    this.throttle = null;
+    this.rim = 0;
+    this.entering = 0;
+    this.saved = 0;
+    this.scene = null;
+    this.profiler=false;
+    this.frameChart=createFrameChart();
+    this.backend="";
+    this.software=false;
+    this.lastBuild=0;
+    this.timing=null;
+    this.reportTime=(kind,ms)=>{ if(this.profiler) this.timing={kind,ms}; };
+  }
+
+  setProfiler(on) {
+    if (on===this.profiler) return;
+    this.profiler=on; this.timing=null; this.lastBuild=0; this.frameChart.reset();
+  }
+
+  // Back from the room: the ship is moored where the drone was last flown.
+  resume(eye) {
+    const {ship} = this;
+    const since = ship.groundVisit;
+    if (since && eye?.at >= since && (!ship.pad.room || ship.pad.room === eye.room)) {
+      capturePad(ship, {connected:true, you:eye, room:eye.room});
+    }
+    if (since) { delete ship.groundVisit; this.save(); }
+    this.entering = 0;
+    this.clearInput();
+  }
+
+  clearInput() {
+    this.held.clear(); this.codes.clear(); this.pads = [];
+    this.drag = null; this.throttle = null; this.rim = 0;
+  }
+
+  get inReach() { return !this.ship.docked && reading(this.ship).range <= berth; }
+
+  get status() {
+    const s = this.ship;
+    if (s.docked) return "Moored at Rax";
+    if (this.inReach) return "In reach of Rax";
+    return s.course ? "Returning to Rax" : "Free flight";
+  }
+
+  setTheme(theme) {
+    if (themes.includes(theme) && theme!==this.ship.theme) { this.ship.theme=theme; this.save(); }
+  }
+
+  // Into the room the ship is moored at. The host opens rax; `resume` follows.
+  enterRax() {
+    this.chart=false; this.clearInput(); this.ship.course=false;
+    this.ship.groundVisit=Date.now(); this.save();
+    this.entering=performance.now();
+    const room=this.ship.pad.room;
+    this.host.visit(/^[a-z0-9-]{1,32}$/.test(room || "") ? room : null);
+  }
+
+  action(id) {
+    const s=this.ship;
+    if (this.entering) return;
+    if (themes.includes(id)) { this.setTheme(id); return; }
+    if (id==="camera") {
+      s.camera=s.camera==="exterior"?"cockpit":"exterior";
+      this.drag=null; this.gaze.yaw=this.gaze.pitch=0; this.save(); return;
+    }
+    if (id==="chart") { this.chart=!this.chart; return; }
+    this.chart=false;
+    if (id==="enter") { if (s.docked || land(s)) this.enterRax(); return; }
+    if (id==="home") { if (!s.docked && !this.inReach) { s.course=!s.course; this.save(); } return; }
+    if (id!=="main") return;
+    if (s.docked) s.docked=false;
+    else if (land(s)) return this.enterRax();
+    else s.course=!s.course;
+    this.save();
+  }
+
+  key(key, down) {
+    if (!keys.includes(key)) return false;
+    const code = "Key"+key.toUpperCase();
+    if (!down) { this.held.delete(key); this.codes.delete(code); return true; }
+    if (this.held.has(key)) return true;
+    this.held.add(key);
+    this.input="keys";
+    if (key.length===1) this.codes.add(code);
+    if (key==="y" || key==="v") this.action("camera");
+    if (key==="escape") this.chart = false;
+    if (key==="c") this.action("chart");
+    if (key==="f" || key==="g") this.action("enter");
+    if (key==="b") this.action("home");
+    if ((key==="space" || key==="x") && !this.chart) this.action("main");
+    if (key==="t") this.setTheme(themes[(themes.indexOf(this.ship.theme)+1)%themes.length]);
+    return true;
+  }
+
+  // A look this frame. Moored, it turns the eye about the ship; in flight it steers.
+  look(yaw,pitch,eye=this.ship.docked) {
+    if (eye) {
+      this.orbit.yaw = wrap(this.orbit.yaw+yaw);
+      this.orbit.pitch = clamp(this.orbit.pitch+pitch,-75,75);
+    } else steer(this.ship,yaw,pitch);
+  }
+
+  zoom(delta) {
+    if (this.ship.camera==="exterior") this.orbit.distance = clamp(this.orbit.distance*Math.exp(delta*.001),.65,4.5);
+  }
+
+  // A pointer in frame pixels; `right` is the mouse's right button. A finger
+  // on the sky is the throttle too, as on rax's glass: it flies forward while
+  // it is down and steers as it drags.
+  point(kind,id,x,y,{right=false,touch=false}={}) {
+    if (kind==="down") {
+      this.input=touch?"touch":"keys";
+      const hit = this.hits.find(b => x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h);
+      if (hit) this.action(hit.id);
+      else if (!this.chart) {
+        const fly = touch && !this.ship.docked, outside = this.ship.camera==="exterior";
+        if (fly) this.throttle=id;
+        // From the seat a drag steers; a moored ship cannot turn, so it looks.
+        const mode = fly ? "steer" : right || (!outside && this.ship.docked) ? "gaze" : outside ? "orbit" : "steer";
+        this.drag = {id,x,y,mode};
+        this.centring = mode!=="gaze";
+      } else this.chart=false;
+    } else if (kind==="move" && this.drag?.id===id) {
+      const dx=x-this.drag.x, dy=y-this.drag.y, {mode}=this.drag;
+      if (mode==="orbit") this.look(dx*.5,dy*.45,true);
+      else if (mode==="gaze") {
+        this.gaze.yaw = clamp(this.gaze.yaw-dx*.3,-170,170);
+        this.gaze.pitch = clamp(this.gaze.pitch-dy*.3,-85,85);
+      } else this.look(-dx*.55,-dy*.5,false);
+      this.drag.x=x; this.drag.y=y;
+    } else if (kind==="up") {
+      if (this.drag?.id===id) this.drag = null;
+      if (this.throttle===id) this.throttle = null;
+    }
+  }
+
+  step(seconds, now=performance.now()) {
+    const held = this.held, dt = clamp(seconds,0,.08);
+    const g = this.controller.sample(this.pads,this.focused,now);
+    if (g.jump || g.prompt || g.cancel || g.cameraRelease || g.swap || g.fwd || g.right || g.lookX || g.lookY) this.input="pad";
+    if (g.cameraRelease) this.action("camera");
+    if (g.swap) this.action("chart");
+    if (g.density) this.host.density?.(g.density);
+    if (g.debug) this.host.debug?.();
+    if (this.chart) { if (g.cancel) this.chart=false; return; }
+    if (g.jump) this.action("main");
+    if (g.prompt) this.action("enter");
+    if (g.cancel) this.action("home");
+    if (this.entering && now-this.entering>20000) this.entering=0;
+    // An orbit or a steer brings a look-around back onto the ship.
+    if (this.centring) {
+      const k=Math.exp(-9*dt);
+      this.gaze.yaw*=k; this.gaze.pitch*=k;
+      if (Math.abs(this.gaze.yaw)+Math.abs(this.gaze.pitch)<.05) { this.gaze.yaw=this.gaze.pitch=0; this.centring=false; }
+    }
+    // Past the rim the turn grows, as rax's does; it falls back at once.
+    this.rim = g.lookRim>TURN_RIM ? this.rim+dt : 0;
+    const turn = g.lookX*STICK_YAW*(1+TURN_BOOST*Math.min(1,this.rim/TURN_RAMP))+
+      (Number(held.has("arrowright"))-Number(held.has("arrowleft")))*ARROW_YAW;
+    const tilt = -g.lookY*STICK_PITCH+(Number(held.has("arrowup"))-Number(held.has("arrowdown")))*ARROW_PITCH;
+    if (turn || tilt) { this.look(-turn*dt,tilt*dt); if (this.gaze.yaw || this.gaze.pitch) this.centring=true; }
+    const {forward,right} = droneAxes(this.codes,g.fwd,g.right);
+    tick(this.ship,seconds,{
+      thrust:clamp(forward+Number(this.throttle!==null),-1,1), strafe:clamp(right,-1,1),
+      boost:Math.max(Number(held.has("e")),g.rt||0),
+    });
+    // A reload in flight comes back near where the ship was.
+    if (!this.ship.docked && now-this.saved>1000) { this.saved=now; this.save(); }
+  }
+
+  // Where the paper's reticle starts when rax opens: on the cube.
+  get reticle() {
+    const at=this.scene?.rax, f=this.frame;
+    const inside=at && at[0]>8 && at[1]>8 && at[0]<this.width-8 && at[1]<this.height-8;
+    return {x:Math.round((inside?at[0]:this.width/2)-3),y:Math.round((inside?at[1]:this.height/2)-4),w:6,h:9};
+  }
+
+  button(id,text,x,y,w,h,active=false) {
+    const f = this.frame;
+    f.ink(...(active?mint:[28,44,59])); f.box(x,y,w,h);
+    if (!active) { f.ink(77,104,114); f.box(x,y,w,h,0); }
+    label(f,text,x+(w-text.length*6)/2,y+(h-10)/2,active?panel:paper.ink);
+    this.hits.push({id,x,y,w,h});
+  }
+
+  draw(w,h,now) {
+    const s=this.ship, f=this.frame, type=s.theme==="light"?print:paper;
+    const start=this.profiler?performance.now():0;
+    this.width=w; this.height=h;
+    this.hits.length=0;
+    f.reset();
+    const scene=this.scene=drawSky(f,s,this.orbit,this.gaze,w,h,now);
+    // The corner is the system's: AC's label keeps its place and its tap (back
+    // to the prompt); where the ship is reads on the row under it.
+    const m=6, top=this.label?20:m;
+    if (this.label) shadowed(f,this.label,m,m,type.ink,type.shade);
+    const fields=coordinates(s.position), width=fields.join(",").length*6;
+    let x=m;
+    for (const [i,field] of fields.entries()) {
+      if (i) { shadowed(f,",",x,top,type.soft,type.shade); x+=6; }
+      shadowed(f,field,x,top,type.axis[i],type.shade);
+      x+=field.length*6;
+    }
+    const arrowX=x+6, arrowY=top+5, rise=this.chart?-2:2;
+    f.ink(...type.soft); f.line(arrowX-2,arrowY-rise/2,arrowX,arrowY+rise/2); f.line(arrowX,arrowY+rise/2,arrowX+2,arrowY-rise/2);
+    this.hits.push({id:"chart",x:0,y:top-2,w:m+width+14,h:14});
+    this.drawHints(w,h,type);
+    if (this.chart) this.drawChart(w,h,top+12,m);
+    if (this.profiler) {
+      this.frameChart.sample(now);
+      const build=performance.now()-start;
+      this.lastBuild=this.lastBuild?this.lastBuild*.9+build*.1:build;
+      const rows=[this.backend==="webgpu"?(this.software?"WGPU (CPU)":"WGPU"):this.backend==="webgl2"?"WebGL2":"GPU frame",
+        "Build "+this.lastBuild.toFixed(1)+"ms"];
+      if(this.timing) rows.push(this.timing.kind+" "+this.timing.ms.toFixed(1)+"ms");
+      rows.push(scene.count+" faces",scene.batches+" draws");
+      const fit=this.frameChart.layout(rows,{screenW:w,screenH:h,top:w<220?top+14:m,margin:m});
+      this.frameChart.draw({
+        box:(x,y,bw,bh,c,layer,alpha=1)=>{ f.ink(...rgb(c),255*alpha); f.box(fit.left+x,fit.top+y,bw,bh); },
+        text:(str,x,y,c)=>label(f,str,fit.left+x,fit.top+y,rgb(c))
+      },rows,fit);
+    }
+    return f;
+  }
+
+  // One line at the foot: what the hand can do here, and each word takes a tap.
+  drawHints(w,h,type) {
+    const s=this.ship, f=this.frame, names=hintKeys[this.input];
+    let items;
+    if (this.entering) items=[{text:"entering rax"}];
+    else if (s.docked) items=[{id:"main",text:"lift off"},{id:"enter",text:"enter rax"}];
+    else if (this.inReach) items=[{id:"main",text:"land on rax"}];
+    else {
+      const range=reading(s).range;
+      items=[{id:"home",text:s.course?"cancel":"home"},{text:range.toFixed(1)+"u"},{text:speed(s).toFixed(1)+"u/s"}];
+    }
+    const wide=item=>((item.id && names[item.id] ? names[item.id].length+3 : 0)+item.text.length)*6;
+    const gap=12;
+    let total=items.reduce((sum,item)=>sum+wide(item),gap*(items.length-1));
+    while (total>w-12 && items.length>1) { total-=wide(items.pop())+gap; }
+    let x=Math.round((w-total)/2);
+    const y=h-16;
+    for (const item of items) {
+      const key=item.id && names[item.id], from=x;
+      if (key) { shadowed(f,"["+key+"]",x,y,type.key,type.shade); x+=(key.length+3)*6; }
+      shadowed(f,item.text,x,y,item.id?type.ink:type.soft,type.shade);
+      x+=item.text.length*6;
+      if (item.id) this.hits.push({id:item.id,x:from-4,y:y-5,w:x-from+8,h:20});
+      x+=gap;
+    }
+  }
+
+  drawChart(w,h,top,m) {
+    const f = this.frame, s = this.ship;
+    const cw = Math.min(w-2*m,254), x=m, y=top+2, bottom=Math.min(h-22,y+190);
+    if (bottom-y<60) return;
+    f.ink(...panel,244); f.box(x,y,cw,bottom-y);
+    label(f,this.status,x+6,y+5,mint);
+    const row=Math.min(18,Math.max(12,Math.floor((bottom-y-24)/5)));
+    const controls=bottom-2*row-3;
+    let mapTop=y+19;
+    if(controls-mapTop>42) {
+      const nav=reading(s);
+      const detail=s.docked && s.pad.room
+        ? "Drone XYZ "+[s.pad.x,s.pad.y,s.pad.z].map(n=>Number(n.toFixed(1))).join("/")
+        : (Math.round(s.yaw)%360+360)%360+"° HDG   "+nav.range.toFixed(1)+"u to Rax";
+      label(f,detail,x+6,mapTop,dim);
+      mapTop+=13;
+    }
+    const mapBottom=controls-14;
+    const points = [[0,0,0],rax.position,s.position,padPosition(s.pad)];
+    const xs = points.map(v=>v[0]), zs = points.map(v=>v[2]);
+    const left = Math.min(...xs), high = Math.max(...zs);
+    const scale = Math.max(0,Math.min((cw-64)/Math.max(1,Math.max(...xs)-left),(mapBottom-mapTop-10)/Math.max(1,high-Math.min(...zs))));
+    const project = v => [x+18+(v[0]-left)*scale,mapTop+4+(high-v[2])*scale];
+    const [ox,oy] = project(points[0]), [px,py] = project(s.position), [tx,ty] = project(padPosition(s.pad));
+    if (mapBottom>mapTop+10) {
+      f.ink(43,61,78); f.line(ox,mapTop,ox,mapBottom); f.line(x+5,oy,x+cw-5,oy);
+      f.ink(...peach); f.line(px,py,tx,ty);
+      const [sx,sy]=project(rax.position);
+      f.ink(...mint); f.box(sx-2,sy-2,5,5,0); label(f,rax.name,sx+5,sy-5,paper.ink);
+      const yaw = s.yaw*RAD, dx = Math.sin(yaw), dy = -Math.cos(yaw);
+      f.ink(...peach); f.tri(px+dx*5,py+dy*5,px-dx*3-dy*3,py-dy*3+dx*3,px-dx*3+dy*3,py-dy*3-dx*3);
+    }
+    const legend = cw>=164?["Azimuth","Elevation","Radius"]:["Az","El","Radius"];
+    if (controls-12>=y+15) {
+      let lx=x+6;
+      for (const [i,word] of legend.entries()) {
+        if (i) { label(f,",",lx,controls-12,dim); lx+=6; }
+        label(f,word,lx,controls-12,paper.axis[i]); lx+=word.length*6;
+      }
+    }
+    const themeWidth=Math.floor((cw-8)/themes.length);
+    themes.forEach((theme,i)=>this.button(theme,theme[0].toUpperCase()+theme.slice(1),x+4+i*themeWidth,controls,themeWidth-1,row-1,s.theme===theme));
+    this.button("camera",s.camera==="exterior"?"Cockpit view [Y]":"Exterior view [Y]",x+4,controls+row,cw-8,row-1);
+  }
+}

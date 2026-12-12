@@ -234,10 +234,11 @@ const assets = new Map([
   ['/episode-deck.mjs', ['episode-deck.mjs', 'text/javascript']],
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
   ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
-  ...['chunky-font', 'gamepad', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack'].map(name => [
+  ...['chunky-font', 'gamepad', 'drone-controls', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack'].map(name => [
     `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
   ]),
   ['/system/public/aesthetic.computer/lib/gamepad.mjs', ['../system/public/aesthetic.computer/lib/gamepad.mjs', 'text/javascript']],
+  ['/system/public/aesthetic.computer/lib/drone-controls.mjs', ['../system/public/aesthetic.computer/lib/drone-controls.mjs', 'text/javascript']],
   ['/system/public/aesthetic.computer/lib/note-colors.mjs', ['../system/public/aesthetic.computer/lib/note-colors.mjs', 'text/javascript']],
   ['/jszip.js', ['../system/public/aesthetic.computer/dep/jszip.min.js', 'text/javascript']],
   ['/qr.mjs', ['../system/public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs', 'text/javascript']],

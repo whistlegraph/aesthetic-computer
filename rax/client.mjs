@@ -68,6 +68,7 @@ import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
+import { droneAxes } from '../system/public/aesthetic.computer/lib/drone-controls.mjs';
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam, peerWarpPose, PeerWarpHint, FLOOR } from './freecam.mjs';
 import { bowlMirror } from './glass.mjs';
@@ -7307,8 +7308,7 @@ function step(now, xr) {
       if (droneThrust > 0 && !boostWasDown) sfx.boostPulse();
       const demand = keys.has('KeyE') ? 1 : droneThrust; // RT is the drone boost.
       boostPressure += (demand - boostPressure) * (1 - Math.exp(-Math.min(0.1, elapsed) * (demand > boostPressure ? 9 : 5)));
-      const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + gamepad.fwd + pad.fwd + (flown?.fwd || 0);
-      const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + gamepad.right + pad.right + (flown?.right || 0);
+      const { forward, right } = droneAxes(keys, gamepad.fwd + pad.fwd + (flown?.fwd || 0), gamepad.right + pad.right + (flown?.right || 0));
       const was = freecam;
       if (!crashed) freecam = moveFreecam(
         { ...freecam, yaw, pitch },

@@ -6,8 +6,9 @@
 //   X alone             X, on letting go (so a held X is never both)
 // 📜 What each button does is laid down in INPUT.md (The Rax Input Decree), and test/input-decree.test.mjs holds this file to it: BUTTON below is the standard mapping's indexes by name, and a change of binding changes that table, the decree, the legends (view.mjs) and the tests together (2026-11-29).
 // On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), hold X to drop a carried item, Y boards or leaves a vehicle in reach, otherwise changes camera (held: a drone), LB toggles the wrist, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, Start + Select held toggles debugging, START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. Their individual releases are consumed after the chord.
-import { BUTTON, ULTIMATE_2 } from '../system/public/aesthetic.computer/lib/gamepad.mjs';
-export { BUTTON, readGamepads } from '../system/public/aesthetic.computer/lib/gamepad.mjs';
+// (Through rax's own address for it, as chunky-font.mjs is: this file then loads with no import map, so a piece outside the rax page reads a pad as rax does. uni does.)
+import { BUTTON, ULTIMATE_2 } from './gamepad.mjs';
+export { BUTTON, readGamepads } from './gamepad.mjs';
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
 export const HOLD_MS = { wrist: 520, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 };
 // 🔫 A gun's trigger: the shot goes as the pressure passes TRIGGER_BREAK, and none goes again until it has come back under TRIGGER_RESET. One pair for the single shot and for an SMG's repeat (2026-11-29: the repeat went on from 0.5, the browser's own "pressed", below where a shot could begin).

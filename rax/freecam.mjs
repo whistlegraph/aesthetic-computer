@@ -1,10 +1,10 @@
 import {damagedFlight} from './drone-parts.mjs';
+import { droneResponse } from '../system/public/aesthetic.computer/lib/drone-controls.mjs';
 import { direction, clamp, droneSolidHit } from './world.mjs';
 import { PLANET } from './planet.mjs';
 // 🚁 The eye of someone looking on flies as a small drone does: it leans
 // into where it is asked to go and takes a moment to get there, and let go
 // it drifts to a hover. (Others see it as one: view.mjs draws the drone.)
-const PUSH = 5, DRIFT = 2.2; // how quickly it takes up a speed asked for, and loses one let go (per second)
 // air: what the air is doing where it is (air.mjs), metres a second. It holds
 // its place against most of a steady wind, as a drone does, and rides the rest:
 // a fifth of the wind across, a third of what rises and sinks: a slow float, as
@@ -50,7 +50,7 @@ export function moveFreecam(camera, input, seconds, air = null, hollow = true) {
   // kilometres tall); across, it flies as it does anywhere.
   const climb = 1 + Math.min(60, Math.max(0, camera.y - 20) / 40);
   const dt = Math.min(0.1, Math.max(0, seconds)), asked = Math.hypot(x, y, z) > 0.01;
-  const k = 1 - Math.exp(-dt * (asked ? PUSH : DRIFT));
+  const k = droneResponse(dt, asked);
   const ax = (air?.x || 0)*RIDE+r.x*(damage?.drift || 0), ay=(air?.y || 0)*HEAVE-(damage?.sink || 0), az=(air?.z || 0)*RIDE+r.z*(damage?.drift || 0);
   let vx = (camera.vx || 0) + (x * top + ax - (camera.vx || 0)) * k,
     // (Only the up and down asked for outright: flying ahead with the eye tipped

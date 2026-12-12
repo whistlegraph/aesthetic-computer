@@ -1,5 +1,11 @@
 // Density is expressed in CSS pixels. Choose the grid in device pixels first,
 // then convert the finished rectangle back to CSS for the browser.
+export function stepPixelDensity(current, direction, dpr) {
+  const pixels = Math.max(1, Math.round(current * dpr));
+  const step = Math.max(1, Math.round(0.5 * dpr));
+  return Math.max(0.5, Math.min(32, (pixels + direction * step) / dpr));
+}
+
 export function projectPixelFrame(viewWidth, viewHeight, dpr, density, gap, fixedWidth, fixedHeight, extraRows = 0) {
   const margin = Math.round(gap * dpr * dpr);
   const availableWidth = Math.max(1, Math.round(viewWidth * dpr) - margin);

@@ -4694,16 +4694,19 @@ const $commonApi = {
     paints: false, // the piece asks for its ordinary paint calls to be recorded and drawn by the GPU
     probed: false,
     sent: false,
+    displayListOnly: false,
     probe: () => { if ($commonApi.gpuFrame.probed) return; $commonApi.gpuFrame.probed = true; send({ type: "gpu-frame-probe" }); },
     // meshes: new entries for the renderer's table ({ id, verts, faces }), or null.
     // atlas: { pixels, width, height } for GLYPH ops when it changed (lib/gpu-text.mjs), or null.
     // big: { pixels, width, height } for BIG ops when it changed (lib/gpu-record.mjs), or null.
-    send: (buffer, overlay = false, meshes = null, atlas = null, big = null) => {
+    // A self-contained display list also supplies the HUD, so the worker can skip the CPU image copy.
+    send: (buffer, overlay = false, meshes = null, atlas = null, big = null, displayListOnly = false) => {
       const moved = [buffer.buffer];
       if (atlas) moved.push(atlas.pixels.buffer);
       if (big) moved.push(big.pixels.buffer);
       send({ type: "gpu-frame", content: { buffer, overlay, meshes, atlas, big } }, moved);
       $commonApi.gpuFrame.sent = true;
+      $commonApi.gpuFrame.displayListOnly = displayListOnly && !overlay;
     },
   },
   // WebGPU 2D Renderer API
@@ -12363,8 +12366,9 @@ async function makeFrame({ data: { type, content } }) {
     $commonApi.gpuReady = true;
     return;
   }
-  if (type === "gpu-frame-ready") { $commonApi.gpuFrame.available = true; return; }
-  if (type === "gpu-frame-unavailable") { $commonApi.gpuFrame.available = false; return; }
+  if (type === "gpu-frame-ready") { Object.assign($commonApi.gpuFrame,{available:true,backend:content?.backend,software:content?.software,timing:null}); return; }
+  if (type === "gpu-frame-timing") { $commonApi.gpuFrame.timing=content; return; }
+  if (type === "gpu-frame-unavailable") { Object.assign($commonApi.gpuFrame,{available:false,backend:null,software:false,timing:null}); return; }
 
   if (type === "gpu-forms-removed") {
     // Delete forms from the sent list that have been removed from the GPU scene.
@@ -18148,8 +18152,9 @@ async function makeFrame({ data: { type, content } }) {
         dirtyBox = undefined;
       }
 
+      const displayListOnly = recordedFrame || ($commonApi.gpuFrame.sent && $commonApi.gpuFrame.displayListOnly && !sendData.reelFrame);
       // 🌡️ Heat: send only what changed since the last frame sent.
-      if (HEAT_MODE && painted === true && !recordedFrame && !dirtyBox && !sendData.reelFrame &&
+      if (HEAT_MODE && painted === true && !displayListOnly && !dirtyBox && !sendData.reelFrame &&
           screen?.pixels && !screen.pixels.buffer?.detached) {
         const started = performance.now();
         if (heat.paintStart) heat.paintMs += (started - heat.paintStart - heat.paintMs) * 0.1;
@@ -18188,7 +18193,7 @@ async function makeFrame({ data: { type, content } }) {
       // Check to see if we have a dirtyBox to render from.
       const croppedBox = dirtyBox?.croppedBox?.(screen);
 
-      if (recordedFrame) {
+      if (displayListOnly) {
         // 🧊 The display list below is the frame; no pixels go.
       } else if (croppedBox?.w > 0 && croppedBox?.h > 0) {
         transferredPixels = dirtyBox.crop(screen);
@@ -18215,7 +18220,7 @@ async function makeFrame({ data: { type, content } }) {
       }
 
       // Optional messages to send.
-      if (painted === true && !recordedFrame) sendData.paintChanged = true;
+      if (painted === true && !displayListOnly) sendData.paintChanged = true;
       if (loading === true) sendData.loading = true;
 
       // A GPU frame was sent this paint: bios shows it instead of the CPU canvas.

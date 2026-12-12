@@ -20,7 +20,15 @@
 //   GLYPH  x y w h u v r g b a                   a w×h cell of the frame's atlas at (u, v), tinted: text (gpu-text.mjs)
 //   IMAGE  x y w h u v uw uh r g b a             the uw×uh texels of the atlas at (u, v), drawn w×h, tinted (gpu-record.mjs)
 //   BIG    x y w h u v uw uh r g b a             the same, from the frame's one large image (a backdrop too big for the atlas)
-export const OP = Object.freeze({ CLEAR: 1, LINE: 2, BOX: 3, OVAL: 4, TRI: 5, SHAPE: 6, CAMERA: 7, PLACE: 8, LIGHT: 9, GLYPH: 10, IMAGE: 11, BIG: 12 });
+//   PANORAMA yaw pitch focal horizon             radians and pixels, equirectangular BIG texture
+//   SKY yaw pitch focal horizon palette phase   direction field; palette -2 light, -1 dark, 0..1 ambient
+//   SPLATS count [view x y z, radii x y z, focal horizon, r g b a, axisV xyz, material] × count.
+// View +Y is up, +Z is forward. Focal and horizon are pixels. RGBA is 0..1.
+// Material zero is a raycast volume (a soft glow). A surface is one flat colour and uses the
+// radii slot for its first tangent: a triangle (2, centre at its centroid, tangents half of two
+// edges) or a parallelogram (5, centre and two half-extents).
+export const SPLAT_FLOATS = 16;
+export const OP = Object.freeze({ CLEAR: 1, LINE: 2, BOX: 3, OVAL: 4, TRI: 5, SHAPE: 6, CAMERA: 7, PLACE: 8, LIGHT: 9, GLYPH: 10, IMAGE: 11, BIG: 12, PANORAMA: 13, SPLATS: 14, SKY: 15 });
 
 export class GpuFrame {
   constructor(capacity = 1 << 16) {
@@ -37,10 +45,31 @@ export class GpuFrame {
   light(x, y, z) { this.grow(4); const o = this.buffer; let i = this.length; o[i++] = OP.LIGHT; o[i++] = x; o[i++] = y; o[i++] = z; this.length = i; this.ops++; }
   place(mesh, x, y, z, yaw = 0, pitch = 0, roll = 0, scale = 1) { this.grow(10); const o = this.buffer; let i = this.length; o[i++] = OP.PLACE; o[i++] = mesh; o[i++] = x; o[i++] = y; o[i++] = z; o[i++] = yaw; o[i++] = pitch; o[i++] = roll; o[i++] = scale; o[i++] = this.a; this.length = i; this.ops++; }
   reset() { this.length = 0; this.ops = 0; this.overlay = false; }
+  panorama(yaw, pitch, focal, horizon) {
+    this.grow(5);
+    const o = this.buffer, i = this.length;
+    o[i] = OP.PANORAMA; o[i+1] = yaw; o[i+2] = pitch; o[i+3] = focal; o[i+4] = horizon;
+    this.length += 5; this.ops++;
+  }
+  sky(yaw,pitch,focal,horizon,palette,phase) {
+    this.grow(7);
+    const i=this.length, o=this.buffer;
+    o[i]=OP.SKY; o[i+1]=yaw; o[i+2]=pitch; o[i+3]=focal; o[i+4]=horizon;
+    o[i+5]=palette; o[i+6]=phase; this.length+=7; this.ops++;
+  }
   grow(extra) {
     if (this.length + extra <= this.buffer.length) return;
     const next = new Float32Array(Math.max(this.buffer.length * 2, this.length + extra));
     next.set(this.buffer.subarray(0, this.length)); this.buffer = next;
+  }
+  splats(records) {
+    if (!records.length) return;
+    if (records.length % SPLAT_FLOATS) throw new RangeError("Incomplete splat record");
+    this.grow(2+records.length);
+    this.buffer[this.length++] = OP.SPLATS;
+    this.buffer[this.length++] = records.length/SPLAT_FLOATS;
+    this.buffer.set(records,this.length);
+    this.length += records.length; this.ops++;
   }
   ink(r, g, b, a = 255) { this.r = r; this.g = g; this.b = b; this.a = a; }
   // Fixed-arity writes (no rest arguments): an engine without a JIT allocates
@@ -72,6 +101,18 @@ export function readFrame(buffer, visit) {
   const n = buffer.length;
   while (i < n) {
     const op = buffer[i++];
+    if (op === OP.SPLATS) {
+      const count = buffer[i++];
+      if (!Number.isInteger(count) || count<0 || count>(n-i)/SPLAT_FLOATS) return i;
+      visit.splats?.(i,count);
+      i += count*SPLAT_FLOATS;
+      continue;
+    }
+    if (op === OP.SKY) {
+      visit.sky?.(buffer[i],buffer[i+1],buffer[i+2],buffer[i+3],buffer[i+4],buffer[i+5]);
+      i+=6; continue;
+    }
+    if (op === OP.PANORAMA) { visit.panorama?.(buffer[i], buffer[i + 1], buffer[i + 2], buffer[i + 3]); i += 4; continue; }
     if (op === OP.CLEAR) { visit.clear?.(buffer[i], buffer[i + 1], buffer[i + 2], buffer[i + 3]); i += 4; }
     else if (op === OP.LINE) { visit.line?.(buffer[i], buffer[i + 1], buffer[i + 2], buffer[i + 3], buffer[i + 4], buffer[i + 5], buffer[i + 6], buffer[i + 7], buffer[i + 8]); i += 9; }
     else if (op === OP.BOX) { visit.box?.(buffer[i], buffer[i + 1], buffer[i + 2], buffer[i + 3], buffer[i + 4], buffer[i + 5], buffer[i + 6], buffer[i + 7], buffer[i + 8]); i += 9; }

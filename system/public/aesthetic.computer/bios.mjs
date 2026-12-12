@@ -14,7 +14,7 @@ import * as Decay from "./lib/decay.mjs";
 import * as Loop from "./lib/loop.mjs";
 import * as perf from "./lib/perf.mjs";
 import { iphoneDisplay, iphonePixelSize } from "./lib/iphone-display.mjs";
-import { projectPixelFrame } from "./lib/pixel-frame.mjs";
+import { projectPixelFrame, stepPixelDensity } from "./lib/pixel-frame.mjs";
 import { Pen } from "./lib/pen.mjs";
 import { Box } from "./lib/geo.mjs";
 import { Keyboard } from "./lib/keyboard.mjs";
@@ -1704,6 +1704,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // "ac:fps-hud" carries it across reloads, frames and windows (the storage
   // event updates the others live).
   const fpsHud = { on: false };
+  const reportFrameTime = (kind,ms) => { if (fpsHud.on) send({type:"gpu-frame-timing",content:{kind,ms}}); };
   function setFpsHud(on, persist = true) {
     on = !!on;
     if (on === fpsHud.on) return;
@@ -4936,8 +4937,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   // 🔍 Density Keyboard Controls (Cmd/Ctrl + / - / 0)
   // Uses standard zoom keys - browser may also zoom, but density will change too
-  const DENSITY_MIN = 0.5;
-  const DENSITY_STEP = 0.5;
+
   const DENSITY_DEFAULT = defaultDensity; // ⌘0 returns here.
 
   function changeDensity(direction) {
@@ -4950,10 +4950,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     } else if (wholePixelDensity) {
       newDensity = normalizeDensity(current + direction / screenPixels()); // (one of the screen's pixels a step)
     } else {
-      const dpr = window.devicePixelRatio;
-      const currentStep = Math.max(1, Math.round(current * dpr));
-      const increment = Math.max(1, Math.round(DENSITY_STEP * dpr));
-      newDensity = Math.max(DENSITY_MIN, Math.min(DENSITY_MAX, (currentStep + direction * increment) / dpr));
+      newDensity = stepPixelDensity(current, direction, window.devicePixelRatio);
     }
     
     if (newDensity === current) return;
@@ -16674,12 +16671,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     // 🧊 GPU frames: a probe brings the renderer up and answers; a frame waits for its render message.
     if (type === "gpu-frame-probe") {
-      if (frameRenderer) { send({ type: "gpu-frame-ready" }); return; }
+      if (frameRenderer) { send({ type: "gpu-frame-ready",content:{backend:frameRenderer.backend,software:frameRenderer.software} }); return; }
       if (!frameRendererRequest) {
         frameRendererRequest = import("./lib/gpu-frame-renderer.mjs").then(({ createFrameRenderer }) => createFrameRenderer(gpuFrameCanvas)).then((renderer) => {
           frameRenderer = renderer;
           renderer?.device.lost.then(() => disableFrameRenderer(renderer));
-          send({ type: renderer ? "gpu-frame-ready" : "gpu-frame-unavailable" });
+          send({ type: renderer ? "gpu-frame-ready" : "gpu-frame-unavailable",content:{backend:renderer?.backend,software:renderer?.software} });
         }).catch((error) => { console.warn("GPU frame renderer unavailable:", error?.message || error); send({ type: "gpu-frame-unavailable" }); });
       }
       return;
@@ -16785,6 +16782,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     // *** 🏪 Store: Persist ***
     if (type === "store:persist") {
+      // This tab only (sessionStorage): what a piece shares with the rax world in the same tab.
+      if (content.method === "session") {
+        if (content.key === "uni:flight") {
+          try { sessionStorage.setItem(content.key, JSON.stringify(content.data)); } catch {}
+        }
+        return;
+      }
       // Local Storage
       if (content.method === "local") {
         try {
@@ -16825,6 +16829,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     // Store: Retrieve
     if (type === "store:retrieve") {
+      // (uni resumes a flight from it and reads rax's last drone pose, "rax-eye".)
+      if (content.method === "session") {
+        let data;
+        if (content.key === "uni:flight" || content.key === "rax-eye") {
+          try { data = JSON.parse(sessionStorage.getItem(content.key)); } catch {}
+        }
+        send({ type: "store:retrieved", content: { key: content.key, data } });
+        return;
+      }
       if (content.method === "local") {
         let data;
 
@@ -22037,7 +22050,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             if (webgpuCanvas.style.display !== "none") webgpuCanvas.style.display = "none";
             if (webglCompositeCanvas.style.display !== "none") webglCompositeCanvas.style.display = "none";
             if (overlayCan.style.display !== "none") overlayCan.style.display = "none";
-            try { frameRenderer.render(frame.buffer, frame.overlay ? { pixels: imageData.data, width: imageData.width, height: imageData.height } : null, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig); }
+            try { frameRenderer.render(frame.buffer, frame.overlay ? { pixels: imageData.data, width: imageData.width, height: imageData.height } : null, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig, fpsHud.on ? reportFrameTime : null); }
             catch (error) { console.warn("GPU frame render failed:", error?.message || error); disableFrameRenderer(); }
             skipImmediateOverlays = true;
           } else if (content.webgpuEnabled && (!content.reelFrame || content.reelGpuReveal)) {
@@ -22702,7 +22715,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (gpuFrameCanvas.style.display === "none") gpuFrameCanvas.style.display = "block";
       if (webgpuCanvas.style.display !== "none") webgpuCanvas.style.display = "none";
       if (webglCompositeCanvas.style.display !== "none") webglCompositeCanvas.style.display = "none";
-      try { frameRenderer.render(frame.buffer, null, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig); gpuShown = true; }
+      try { frameRenderer.render(frame.buffer, null, gpuFrameMeshes, gpuFrameAtlas, gpuFrameBig, fpsHud.on ? reportFrameTime : null); gpuShown = true; }
       catch (error) { console.warn("GPU frame render failed:", error?.message || error); disableFrameRenderer(); }
     }
 
