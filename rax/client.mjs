@@ -557,6 +557,7 @@ function focusStep(elapsed) {
   else if (!lt) ltCancelled = true;
   // LT takes ownership of a zoom left by the wheel. Its release returns to 1x.
   if (lt && !ltCancelled) wheelZoom = 0;
+  payBodyCamera(elapsed);
   if (wheelCamera && (!canLaunchFromWrist() || (!ltCancelled && lt) || keys.has('KeyZ') || aimMouse)) wheelCamera = null;
   if (wheelCamera?.settleTo != null && performance.now() - wheelCamera.at >= 320) {
     const goal = wheelCamera.settleTo;
@@ -965,7 +966,7 @@ let yaw = 0,
   trainingCueAt = -Infinity,
   eventId = 0;
 let takeoverAt = -Infinity;
-let walkCameraChosen = false, wheelCamera = null, launchingDrone = false, launchedEye = null, bodyRequest = null;
+let wheelCamera = null, launchingDrone = false, launchedEye = null, bodyRequest = null;
 function canLaunchFromWrist() {
   return bodyCameraControls() && (!player.bike || player.monowheel) && !deviceDownLeft(seat)
     && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player))));
@@ -977,7 +978,6 @@ function chooseThird(value) {
   wheelCamera = null;
   if (value) releaseAim();
   third = value;
-  walkCameraChosen = true;
 }
 let bowlPaint = null, platformPaint = null;
 let chalkStrokes = [[], []],
@@ -5218,6 +5218,27 @@ function bodyCameraControls() {
 // Signed wheel distance, in CSS pixels. The boom, wrist flight and lens share
 // their endpoints, so a wheel event can spend its remainder across either join.
 const WRIST_SCROLL = 120 / .33, ADS_SCROLL = 1 / .0045, BOOM_SCROLL = 250;
+// 🖱️ A notched wheel sends its whole step in one event, and the step is 48, 53, 100 or 120 pixels by browser and system, so the lens, the wrist and the launch jumped by thirds where two fingers on a trackpad glide (2026-12-12, @jeffrey: "too skippy and doesnt show all the steps nicely"). A notch is one size here whatever the hardware (three close the lens), and it is owed, not spent: focusStep pays it out over the next frames.
+const WHEEL_NOTCH = ADS_SCROLL / 3, WHEEL_EASE = 12, WHEEL_CREEP = 120; // (pixels a notch; the share of what is owed paid a second; the least paid a second, so the end of it arrives)
+let wheelOwed = 0, wheelOwedCamera = null; // (`wheelOwedCamera`: the scroll camera it is owed to: taken away by a key, a stick or a lock, the rest is dropped)
+function wheelNotches(e, pixels) {
+  if (e.ctrlKey || (e.deltaMode === 0 && (trackpadActive() || Math.abs(pixels) < 50))) return 0;
+  return Math.sign(pixels) * clamp(Math.round(Math.abs(pixels) / 100), 1, 4);
+}
+function oweBodyCamera(notches) {
+  if (wheelOwedCamera !== wheelCamera || wheelOwed * notches < 0) wheelOwed = 0; // (turned back, what was still to come is let go)
+  wheelOwed += notches * WHEEL_NOTCH;
+  wheelOwedCamera = wheelCamera;
+}
+function payBodyCamera(elapsed) {
+  if (!wheelOwed) return;
+  if (wheelOwedCamera !== wheelCamera || launchingDrone || !canLaunchFromWrist() || typing()) { wheelOwed = 0; return; }
+  const left = Math.abs(wheelOwed), dt = Math.min(.1, elapsed);
+  const pay = Math.sign(wheelOwed) * (left < .5 ? left : Math.min(left, Math.max(left * (1 - Math.exp(-dt * WHEEL_EASE)), WHEEL_CREEP * dt)));
+  wheelOwed -= pay;
+  scrollBodyCamera(pay);
+  wheelOwedCamera = wheelCamera;
+}
 function scrollBodyCamera(delta) {
   if (!Number.isFinite(delta) || !delta) return;
   if (!wheelCamera) {
@@ -5243,7 +5264,6 @@ function scrollBodyCamera(delta) {
   wheelCamera.at = performance.now();
   wheelCamera.lift = clamp(-position / WRIST_SCROLL, 0, 1);
   wheelZoom = clamp(position / ADS_SCROLL, 0, 1);
-  walkCameraChosen = true;
   third = wheelCamera.lift > DEVICE.eye;
   if (position < 0) {
     const boom = BOOM_NEAR * Math.exp(Math.max(0, -position - WRIST_SCROLL) / BOOM_SCROLL);
@@ -6184,7 +6204,9 @@ addEventListener('wheel', (e) => {
   if (watchingDeath() && !e.ctrlKey) { reel.scroll(e.deltaX, e.deltaY); return; }
   const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   if (!e.ctrlKey && !launchingDrone && canLaunchFromWrist()) {
-    scrollBodyCamera(e.deltaMode === 2 ? lines * canvas.clientHeight : lines);
+    const notches = wheelNotches(e, lines);
+    if (notches) oweBodyCamera(notches);
+    else { wheelOwed = 0; scrollBodyCamera(e.deltaMode === 2 ? lines * canvas.clientHeight : lines); }
     return;
   }
   wheelCamera = null;
@@ -7450,7 +7472,6 @@ function step(now, xr) {
     !player.bike && !player.balloon && !player.swimming && !player.boat && !player.skyEntry &&
     !flat() && !fixedCamera() && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))) &&
     !driven && !tapped && !pad.fwd && !pad.right;
-  if (unarmedWalk && !walkCameraChosen && (keyFwd || keyRight || gamepad.fwd || gamepad.right)) chooseThird(true);
   if (chalkTrail.points.length && (!playing || !third || !freeCursor || manualMove || !canMarkBowl())) chalkTrail.clear();
   const freeWalk = third && (unarmedWalk || chalkTrail.points.length>0);
   const firstSequence = seq;

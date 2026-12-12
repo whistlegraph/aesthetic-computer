@@ -90,6 +90,14 @@ try {
   await stand(5, 1);
   assert.equal(await page.evaluate(() => raxDebug().holding ?? null), null);
   assert.equal(await page.evaluate(() => raxDebug().third), false, 'an idle pad keeps the initial POV');
+  // The first empty-handed step keeps the eye: behind the body is chosen, never given (2026-12-12).
+  const stepFrom = await page.evaluate(() => raxDebug().tick);
+  await page.keyboard.down('w');
+  await page.waitForFunction(t => raxDebug().tick >= t + 20, stepFrom);
+  assert.equal(await page.evaluate(() => raxDebug().third), false, 'walking empty-handed keeps the initial POV');
+  await page.keyboard.up('w');
+  await page.keyboard.press('KeyV');
+  await page.waitForFunction(() => raxDebug().third);
   await page.keyboard.down('w');
   await page.waitForFunction(() => raxDebug().third && raxDebug().player.freeWalk);
   await page.keyboard.up('w');

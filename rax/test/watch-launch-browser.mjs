@@ -19,7 +19,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
   const errors = [];
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
-  await page.addInitScript(() => { window.acTOKEN = 'pilot'; });
+  await page.addInitScript(() => { window.acTOKEN = 'pilot'; window.raxPointerKind = 'trackpad'; }); // (two fingers: each event is spent as it comes, to the pixel)
   const slow = process.env.RAX_LAUNCH_SHOT ? '&device=2' : '';
   await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug' + slow);
   await page.waitForFunction(() => window.raxDebug?.().alive && raxDebug().seat >= 0);
@@ -86,6 +86,18 @@ try {
   await page.waitForFunction(() => raxDebug().deviceProgress === 1);
   await wheel(182);
   await page.waitForFunction(() => raxDebug().deviceProgress === 0);
+  // A mouse's notch is one size whatever the hardware calls it, and is paid out over frames.
+  await page.evaluate(() => { window.raxPointerKind = 'mouse'; });
+  const notch = (1 / .0045 / 3) / (120 / .33);
+  for (const [pixels, clicks] of [[-120, 1], [-100, 2], [-53, 3]]) {
+    await page.evaluate(() => { window.notchSteps = new Set(); const watch = () => { if (!notchSteps) return; notchSteps.add(raxDebug().deviceProgress); requestAnimationFrame(watch); }; watch(); });
+    await wheel(pixels);
+    await page.waitForFunction(at => Math.abs(raxDebug().deviceProgress - at) < .000001, notch * clicks);
+    const steps = await page.evaluate(() => { const n = notchSteps.size; notchSteps = null; return n; });
+    assert.ok(steps >= 3, `a notch is eased through ${steps} poses`); // (where it was, at least one pose on the way, where it ends: more at a full frame rate)
+  }
+  await wheel(300); // (three notches back)
+  await page.waitForFunction(() => raxDebug().deviceProgress === 0 && raxDebug().fov === 1);
   const levels = await page.evaluate(async () => {
     async function rms(work) {
       const rate = 24000, audio = new OfflineAudioContext(1, rate * 2, rate);
