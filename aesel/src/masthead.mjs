@@ -39,6 +39,19 @@ export const MASTHEAD = Object.freeze({
   spelled: Object.freeze({ sup: "terminal user interface" }),
 });
 
+// The title line's furniture, shared by the door and the thread letterhead so
+// the two read the same: a sparkle before the name, dots between the parts.
+export const TITLE_MARK = "✦";
+export const TITLE_DOT = " · ";
+
+// The wordmark as a title sets it: in capitals, like a sign over a door, with
+// the fifth letter left to the caller — it is the one that moves (5 while he
+// thinks, S once the work comes back). Any other title the site sends is
+// drawn as it came.
+export function wordmark(masthead, glyph = "5") {
+  return masthead.title === "Ae5el" ? `AE${glyph}EL` : masthead.title;
+}
+
 // Use the full subtitle when it fits and its initials on narrow terminals.
 export function subtitle(masthead, tone, width = Infinity) {
   const words = masthead.spelled?.sup;

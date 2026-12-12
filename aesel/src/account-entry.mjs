@@ -4,7 +4,7 @@ import {nativeTerminalPhase} from './native-terminal.mjs';
 import {LETTERHEAD_FRAME_MS, keyRGB, tileCells, tilePixels} from './mascot.mjs';
 import {engineBrand} from './brand.mjs';
 import {currentVersion} from './updates.mjs';
-import {INKS, MASTHEAD, currentMasthead, subtitle, footnote} from './masthead.mjs';
+import {INKS, MASTHEAD, TITLE_DOT, TITLE_MARK, currentMasthead, subtitle, wordmark, footnote} from './masthead.mjs';
 
 // The door: the first thing a new person sees after the installer, and what
 // greets anyone signed out. The letterhead donkey, the masthead (aesel.app's
@@ -61,9 +61,10 @@ export function gateLook({color = false, truecolor = false} = {}) {
     // He plays on the door as on the welcome screen: the set on, ears, tail and legs.
     frame: ms => draw(tilePixels(ms, 'tv')),
     letterhead(version, masthead = MASTHEAD) {
-      const {title, slogan, ink} = masthead;
+      const {slogan, ink} = masthead;
       const note = footnote(masthead);
-      const side = ['', `${bold}${tone(ink.title, title)}${off} ${subtitle(masthead, tone)}${version ? faint(`  v${version}`) : ''}`,
+      // The same sign the thread letterhead hangs: `✦ AE5EL · Terminal User Interface · v1.2.3`.
+      const side = ['', `${tone('pink', TITLE_MARK)} ${bold}${tone(ink.title, wordmark(masthead))}${off}${faint(TITLE_DOT)}${subtitle(masthead, tone)}${version ? faint(`${TITLE_DOT}v${version}`) : ''}`,
         slogan.replace('*', tone('pink', '*')), note && faint(note), ''];
       return `\n${donkey.map((row, i) => `  ${row}${side[i] ? `   ${side[i]}` : ''}`.trimEnd()).join('\n')}\n\n`;
     },

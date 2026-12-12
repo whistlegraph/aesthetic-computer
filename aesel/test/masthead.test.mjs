@@ -72,12 +72,12 @@ test("a fetched masthead is checked, then kept for the next open", async () => {
 test("the door and the thread letterhead draw the masthead they are given", () => {
   const masthead = { ...MASTHEAD, slogan: "A new line from the site." };
   const door = gateLook().letterhead("1.2.3", { ...masthead, asterisk: "https://aesel.app/#allowance" });
-  assert.match(door, /Ae5el Terminal User Interface {2}v1\.2\.3/, "the sup spelled out after it");
+  assert.match(door, /✦ AE5EL · Terminal User Interface · v1\.2\.3/, "the sparkle, the name in capitals, the sup spelled out, the version");
   assert.ok(gateLook({ color: true, truecolor: true }).letterhead("1.2.3", MASTHEAD).includes("\x1b[38;2;216;92;158m*"), "the asterisk in pink");
   assert.match(door, /A new line from the site\.\n.*\* aesel\.app\/#allowance/, "the fine print under the slogan");
   const state = { entries: [{ kind: "user", text: "hi" }], input: "", aeselVersion: "1.2.3", modelLabel: "m", workspace: "/tmp", status: "ready", masthead };
   const rows = cleanText(renderFrame(state, 80, 24, false)).split("\n");
-  const name = rows.findIndex(row => row.includes("Ae5el Terminal User Interface v1.2.3"));
+  const name = rows.findIndex(row => row.includes("✦ AE5EL · Terminal User Interface · v1.2.3"));
   assert.ok(name >= 0);
   assert.match(rows[name + 1], /A new line from the site\./, "the slogan sits under the name");
   assert.ok(cleanText(renderFrame({ ...state, masthead: undefined }, 80, 24, false)).includes(MASTHEAD.slogan), "the default without one");

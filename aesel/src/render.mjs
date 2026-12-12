@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { MASCOT_HEIGHT, MASCOT_ROW_WIDTH, TILE, TILE_INKS, mascotAt, mascotRow, cellOf, keyRGB, tileThought, tilePixels } from "./mascot.mjs";
-import { INKS, MASTHEAD, subtitle } from "./masthead.mjs";
+import { INKS, MASTHEAD, TITLE_DOT, TITLE_MARK, subtitle, wordmark } from "./masthead.mjs";
 import { engineBrand, modelBrand } from "./brand.mjs";
 import { rowSpan } from "./selection.mjs";
 import { handleCharacterColors, characterColors } from "./handle-colors.mjs";
@@ -1082,23 +1082,35 @@ function paintBuild(label, state, useColor) {
 }
 
 function introRows(state, width, useColor) {
-  const { title: wordmark, slogan, ink } = state.masthead || MASTHEAD;
+  const masthead = state.masthead || MASTHEAD;
+  const { slogan, ink } = masthead;
   const mood = letterheadMood(state);
   // At rest, one terminal cell changes every 2.4 seconds. During a turn the
   // same cell follows the donkey: 5 while thinking, S once work comes back.
-  const idleGlyph = "5sSs"[Math.floor(Math.max(0, state.letterheadMs || 0) / 2400) % 4];
+  const idleGlyph = "5S"[Math.floor(Math.max(0, state.letterheadMs || 0) / 2400) % 2];
   const glyph = mood === "sleep" ? idleGlyph : mood === "think" ? "5" : "S";
-  const title = wordmark === "Ae5el" ? `Ae${glyph}el` : wordmark;
+  const title = wordmark(masthead, glyph);
   const room = Math.max(8, width - TILE[0].length - 3);
-  const version = state.aeselVersion ? ` v${state.aeselVersion}` : "";
+  const version = state.aeselVersion ? `v${state.aeselVersion}` : "";
   const tone = (inkName, text) => useColor ? mastheadInk(inkName) + text : text;
-  const label = subtitle(state.masthead || MASTHEAD, tone, width - TILE[0].length / 2 - 5 - title.length - version.length);
-  const name = useColor ? `${mastheadInk(ink.title)}\x1b[1m${title}\x1b[22m ${label}${color.reset}${color.ground}` : `${title} ${label}`;
+  // The sparkle, the name, the subtitle and the version read as one sign:
+  // `✦ AE5EL · Terminal User Interface · v0.8.102`. Short of room the sign
+  // shortens the way a shop's does — the subtitle to its initials, the dots to
+  // spaces, and the version last of all — rather than being cut mid-word.
+  const avail = Math.max(0, width - TILE[0].length / 2 - 3);
+  const head = `${TITLE_MARK} ${title}`;
+  const spelled = masthead.spelled?.sup;
+  const full = Boolean(spelled) && spelled.length <= avail - textWidth(head) - 2 * TITLE_DOT.length - version.length;
+  const label = subtitle(masthead, tone, full ? Infinity : 0);
+  const sep = paint(useColor, "muted", full ? TITLE_DOT : " ");
+  const used = textWidth(head) + (full ? TITLE_DOT.length : 1) + textWidth(cleanText(label));
+  const tail = version && used + (full ? TITLE_DOT.length : 1) + version.length <= avail ? sep + paint(useColor, "muted", version) : "";
+  const name = `${tone("pink", TITLE_MARK)} ${useColor ? `${mastheadInk(ink.title)}\x1b[1m${title}\x1b[22m` : title}${useColor ? color.reset + color.ground : ""}${sep}${label}${useColor ? color.reset + color.ground : ""}`;
   // The slogan's asterisk in pink, as aesel.app draws it.
   const line = clipText(slogan, room);
   const lede = useColor ? line.replace("*", `${mastheadInk("pink")}*${color.text}`) : line;
   const facts = [
-    { name: "aesel", text: name + paint(useColor, "muted", version) },
+    { name: "aesel", text: name + tail },
     // The slogan's asterisk is a place to click: it opens the fine print.
     { name: (state.masthead || MASTHEAD).asterisk ? "asterisk" : "aesel", text: paint(useColor, "text", lede) },
     // The engine, the model and the folder are on the status line already.
