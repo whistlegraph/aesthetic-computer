@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { CLAUDE_FALLBACK, cachedCatalog, catalogFile, claudeCredential, claudeModels, family, loadCatalog, newestModel, preferNewer } from "../src/model-catalog.mjs";
+import { CLAUDE_FALLBACK, cachedCatalog, catalogFile, claudeCredential, claudeModels, credentialsFile, family, loadCatalog, newestModel, preferNewer, readLoginToken } from "../src/model-catalog.mjs";
 import { pickerModels } from "../src/provider-picker.mjs";
 
 const answer = (data, ok = true, status = 200) => async () => ({ ok, status, json: async () => ({ data }) });
@@ -18,6 +18,22 @@ test("the credential is resolved the way the SDK resolves it, and the keychain i
   assert.deepEqual(await claudeCredential({ env: { ANTHROPIC_AUTH_TOKEN: "a" }, keychain: async () => "t" }), { authorization: "Bearer a" });
   assert.deepEqual(await claudeCredential({ env: {}, keychain: async () => "t" }), { authorization: "Bearer t", "anthropic-beta": "oauth-2025-04-20" });
   assert.equal(await claudeCredential({ env: {}, keychain: async () => { throw new Error("no keychain"); } }), null);
+});
+
+test("the Claude Code login is read from its credentials file on every platform, so Linux lists live models too", async (context) => {
+  const home = mkdtempSync(join(tmpdir(), "claude-home-"));
+  context.after(() => rmSync(home, { recursive: true, force: true }));
+  assert.equal(credentialsFile({ HOME: home }), join(home, ".claude", ".credentials.json"));
+  assert.equal(credentialsFile({ HOME: home, CLAUDE_CONFIG_DIR: join(home, "cfg") }), join(home, "cfg", ".credentials.json"), "CLAUDE_CONFIG_DIR wins");
+  assert.equal(credentialsFile({}), "", "no home: no file");
+  assert.equal(await readLoginToken({ HOME: home }), "", "no file yet: nothing (and no keychain off a Mac)");
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(join(home, ".claude", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat-t", refreshToken: "r" } }));
+  assert.equal(await readLoginToken({ HOME: home }), "sk-ant-oat-t");
+  assert.deepEqual(await claudeCredential({ env: { HOME: home } }), { authorization: "Bearer sk-ant-oat-t", "anthropic-beta": "oauth-2025-04-20" }, "the default resolver reads the file");
+  writeFileSync(join(home, ".claude", ".credentials.json"), "not json");
+  assert.equal(await readLoginToken({ HOME: home }), "", "a broken file is no credential, not an error");
+  assert.equal(CLAUDE_FALLBACK[0].id, "claude-fable-5-2", "and the table a failed fetch leaves still opens on the newest Fable");
 });
 
 test("the Models API answer is filtered to Claude models and ordered newest first", async () => {

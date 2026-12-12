@@ -4,8 +4,9 @@
 // the picker then offers last season. So the list is fetched: Codex's from its
 // own app-server, Claude's from the Models API with whatever credential the
 // Claude CLI already holds on this machine — an API key in the environment, or
-// the login Claude Code keeps in the keychain. The answer is cached on disk
-// for a few hours so the drop-down opens at once, and a fetch that fails falls
+// the login Claude Code keeps (a credentials file in its config directory on
+// Linux and Windows, the keychain on a Mac). The answer is cached on disk for
+// a few hours so the drop-down opens at once, and a fetch that fails falls
 // back to the cache, then to a short table that is at least never empty.
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -20,24 +21,46 @@ export const CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
 // The table the picker shows when nothing can be asked. Ids as the API
 // names them today; the fetch replaces this the moment it works.
 export const CLAUDE_FALLBACK = [
+  { id: "claude-fable-5-2", displayName: "Claude Fable 5.2" },
+  { id: "claude-opus-5-5", displayName: "Claude Opus 5.5" },
+  { id: "claude-sonnet-5-5", displayName: "Claude Sonnet 5.5" },
   { id: "claude-fable-5-1", displayName: "Claude Fable 5.1" },
   { id: "claude-opus-5", displayName: "Claude Opus 5" },
   { id: "claude-sonnet-5", displayName: "Claude Sonnet 5" },
-  { id: "claude-opus-4-8", displayName: "Claude Opus 4.8" },
-  { id: "claude-opus-4-7", displayName: "Claude Opus 4.7" },
-  { id: "claude-sonnet-4-6", displayName: "Claude Sonnet 4.6" },
-  { id: "claude-haiku-4-5", displayName: "Claude Haiku 4.5" },
+  { id: "claude-haiku-5-5", displayName: "Claude Haiku 5.5" },
 ];
 
 // The credential the way the SDK resolves it: a key, a token, or the Claude
 // Code login this machine already holds. Nothing is stored; the token is read
 // for one request.
-export async function claudeCredential({ env = process.env, keychain = readKeychainToken } = {}) {
+export async function claudeCredential({ env = process.env, keychain = (e) => readLoginToken(e) } = {}) {
   if (env.ANTHROPIC_API_KEY) return { "x-api-key": env.ANTHROPIC_API_KEY };
   if (env.ANTHROPIC_AUTH_TOKEN) return { authorization: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` };
-  const token = await keychain().catch(() => "");
+  const token = await keychain(env).catch(() => "");
   if (token) return { authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" };
   return null;
+}
+
+// Where Claude Code keeps its sign-in: `.credentials.json` in its config
+// directory (CLAUDE_CONFIG_DIR, else ~/.claude), which is the only store on
+// Linux and Windows and also written on a Mac before the keychain is tried.
+// Until 0.8.101 only the keychain was read, so every Linux install skipped
+// the fetch and showed the stale table — without the newest Fable in it.
+export function credentialsFile(env = process.env) {
+  if (env.CLAUDE_CONFIG_DIR) return join(env.CLAUDE_CONFIG_DIR, ".credentials.json");
+  const home = env.HOME || env.USERPROFILE;
+  return home ? join(home, ".claude", ".credentials.json") : "";
+}
+
+export async function readLoginToken(env = process.env) {
+  const file = credentialsFile(env);
+  try {
+    if (file) {
+      const token = JSON.parse(readFileSync(file, "utf8"))?.claudeAiOauth?.accessToken;
+      if (token) return token;
+    }
+  } catch {}
+  return readKeychainToken();
 }
 
 async function readKeychainToken() {
