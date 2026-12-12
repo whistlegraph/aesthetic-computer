@@ -16,4 +16,11 @@ Turn on **Auto tile** in the Slab menu to arrange the grid as windows open and c
 
 The top bar shows the Slab polygon: one edge per live session, coloured by that session's status. One session is a line, two are parallel bars, and three or more form a polygon that turns faster as more sessions await input. With no sessions a slow rainbow line rests there. A ◉ count appears beside it when sessions await input. **Copy Prox handle** copies a session’s `host:name` address. **Focus window** lists the terminal and Aesthetic Computer windows on the current workspace.
 
+**Terminal font** sets the font of every GNOME Terminal profile, and open terminals redraw at once. The menu stays open so fonts can be tried in a row, and a font that was in use before Slab changed it joins the list. Pixel fonts are sharp only at their own pixel sizes, so entries are written like `Terminus 12px`. A font installed while terminals are open is not known to them: it appears once every GNOME Terminal window has been closed and one is opened again. To change the list:
+
+```sh
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/slab@aesthetic.computer/schemas \
+    set org.gnome.shell.extensions.slab terminal-fonts "['Terminus 12px', 'Unifont 16px']"
+```
+
 The panel publishes live local markers to the Prox ledger and starts the loopback Prox service for Aesel’s `/agents`. Local list, find, message delivery and desktop pokes are supported. This Fedora build does not run the macOS fleet ledger server or render its animated rocks, and the polygon has no subagent beads.

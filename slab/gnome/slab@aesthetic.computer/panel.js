@@ -6,6 +6,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import {setTerminalFont, terminalFont} from './fonts.js';
 import {polygon} from './polygon.js';
 
 function launchAesel() {
@@ -43,8 +44,30 @@ export function enablePanel(slab, tile) {
     button.menu.addAction('New Aesel window', launchAesel);
     const sessions = new PopupMenu.PopupSubMenuMenuItem('Copy Prox handle');
     const windows = new PopupMenu.PopupSubMenuMenuItem('Focus window');
+    const fonts = new PopupMenu.PopupSubMenuMenuItem('Terminal font');
     button.menu.addMenuItem(sessions);
     button.menu.addMenuItem(windows);
+    button.menu.addMenuItem(fonts);
+
+    // Choosing a font leaves the menu open, so several can be tried in a row.
+    function renderFonts() {
+        const now = terminalFont();
+        fonts.visible = now !== null;
+        fonts.menu.removeAll();
+        const known = settings.get_strv('terminal-fonts');
+        for (const font of new Set([...known, now].filter(Boolean))) {
+            const item = new PopupMenu.PopupMenuItem(font);
+            item.setOrnament(font === now ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
+            item.activate = () => {
+                // Keep a font Slab did not offer, so it can be chosen again.
+                if (now && !known.includes(now))
+                    settings.set_strv('terminal-fonts', [...known, now]);
+                setTerminalFont(font);
+                renderFonts();
+            };
+            fonts.menu.addMenuItem(item);
+        }
+    }
 
     function renderSessions() {
         sessions.menu.removeAll();
@@ -72,6 +95,7 @@ export function enablePanel(slab, tile) {
         if (!windows.menu.numMenuItems)
             windows.menu.addMenuItem(new PopupMenu.PopupMenuItem('No windows on this workspace', {reactive: false}));
         renderSessions();
+        renderFonts();
     });
 
     const monitor = Gio.Subprocess.new(['/usr/bin/python3', extension.path + '/sessions.py'],

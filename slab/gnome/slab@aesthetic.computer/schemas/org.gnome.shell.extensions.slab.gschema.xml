@@ -24,5 +24,9 @@
       <default>false</default>
       <summary>Retile when the set of visible session windows changes</summary>
     </key>
+    <key name="terminal-fonts" type="as">
+      <default>['Terminus 12px', 'Gohu GohuFont 11px', 'Terminus 14px', 'Gohu GohuFont 14px', 'Unifont 16px', 'Terminus 16px']</default>
+      <summary>Fonts offered in the Terminal font menu, as Pango font descriptions</summary>
+    </key>
   </schema>
 </schemalist>

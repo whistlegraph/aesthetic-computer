@@ -6,7 +6,7 @@ uuid=slab@aesthetic.computer
 source_dir="$here/$uuid"
 destination="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
 prox=$(realpath -e -- "$here/../bin/prox-mcp.mjs")
-modules=(slab.js layout.js panel.js polygon.js)
+modules=(slab.js layout.js panel.js polygon.js fonts.js)
 
 # Validate the complete build before updating a previous installation.
 for required in metadata.json extension.js sessions.py "${modules[@]}"; do
