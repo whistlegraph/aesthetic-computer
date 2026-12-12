@@ -1,4 +1,4 @@
-import { TRAINING, TRAINING_SIGN_IN, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
+import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
 import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
@@ -3055,10 +3055,9 @@ function connect(adopt = null) {
       }
     }
     if (data.type==='training-reply') {
-      if (data.message==='Training started') {trainingMenu.open=false;trainingMenu.departAt=performance.now();}
-      trainingMenu.note=data.message;
-      if (seat>=0 && data.message===TRAINING_SIGN_IN) streakNote={text:data.message,until:performance.now()+2200,color:0xffd069};
-      if (data.body) {trainingMenu.open=false;takeBody();}
+      if (data.message === 'Training started' && wristTab === 'train') stowDeck();
+      if (seat >= 0) streakNote = {text:data.message,until:performance.now()+2200,color:0xffd069};
+      if (data.body) takeBody();
       return;
     }
     if ((data.type === 'panels' || data.type === 'tower-station') && typeof data.towerStation === 'string')
@@ -4749,11 +4748,6 @@ document.addEventListener('keydown', (e) => {
   if (cribOpen && e.code === 'Escape' && !typing()) { e.preventDefault(); cribOpen = false; return; }
   // 🛸 An agent asking to fly: ⏎ lets it, esc says no; flying, esc takes the stick back (agent-flight.mjs).
   if (!e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && agentFlight.key(e.code)) { e.preventDefault(); return; }
-  if (trainingAvailable() && (trainingMenu.open || e.code==='KeyT') && !e.metaKey && !e.ctrlKey && !e.altKey) {
-    const action=trainingMenu.open?({Escape:'close',KeyT:'close',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'choose',NumpadEnter:'choose'}[e.code]):'open';
-    if (action && (!e.repeat || ['up','down'].includes(action))) trainingInput(action);
-    e.preventDefault();return;
-  }
   if (macMic?.enabled && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
       e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
@@ -5302,43 +5296,11 @@ function pinchBoom(amount) {
   keepBoom();
 }
 // 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (Q, or Y held on a pad) and take the body again (Q, a Y hold, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
-const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,note:'',departAt:-Infinity};
-function trainingAvailable() {
-  return selfMember?.signedIn && room===STAGE && seat<0 && snapshot && ['practice',TRAINING].includes(snapshot.stageScheme) &&
-    !down && sheetOpen && !dock && !radial.open && !prompt.open && !typing() && !deckOut() && !replay;
+const trainingSettings = { weapon: 'SMG', goal: 3 };
+function wristCanTrain() {
+  return selfMember?.signedIn && room === STAGE && seat >= 0 && player?.alive &&
+    ['practice', TRAINING].includes(snapshot?.stageScheme);
 }
-function trainingInput(action) {
-  const m=trainingMenu;
-  if (!selfMember?.signedIn) return;
-  if (action==='open') {
-    const ownSeat=members.find(p=>p?.seat>=0 && selfMember?.handle && p.handle===selfMember.handle)?.seat;
-    const previous=(snapshot.training?.eye===myEye && snapshot.training) || snapshot.trainingResults?.find(r=>r && r.eye===myEye) || snapshot.trainingResults?.[ownSeat];
-    if (previous) Object.assign(m,{weapon:previous.weapon,goal:previous.goal});
-    Object.assign(m,{open:true,row:2,note:'',restart:!!previous});
-    return;
-  }
-  if (action==='close') {m.open=false;return;}
-  if (action==='left' || action==='right') {m.row=(m.row+(action==='left'?3:1))%4;return;}
-  if (action==='choose' && m.row<2) {m.row++;return;}
-  const delta=action==='down'?-1:1;
-  const cycle=(arr,v)=>arr[(arr.indexOf(v)+delta+arr.length)%arr.length];
-  if (m.row===0) m.weapon=cycle(Object.keys(WEAPONS),m.weapon);
-  else if (m.row===1) m.goal=Math.min(99,Math.max(1,m.goal+delta));
-  else if (action==='choose') {
-    if (m.row===3 && !m.restart) {m.open=false;return;}
-    send({type:'drone-training',action:m.row===2?'start':'finish',weapon:m.weapon,goal:m.goal});
-    m.note='';
-    if (m.row===3) m.open=false;
-  }
-}
-canvas.addEventListener('pointerdown',e=>{
-  if (!trainingAvailable()) return;
-  const hit=view.trainingHit(e.offsetX,e.offsetY);
-  if (!hit) return;
-  e.preventDefault();e.stopImmediatePropagation();
-  if (!trainingMenu.open) trainingInput('open');
-  else {trainingMenu.row=hit.row;trainingInput(hit.row<2 && selfMember?.signedIn ? hit.left?'down':'up' : 'choose');}
-},true);
 let droneWanted = false, cameraHeldAt = null, cameraAdjusted = false;
 const keyY = { down: false, pressed: false, released: false }; // 🅨 (Y on the keys is Y on the pad: tap for a vehicle or the camera, held for the drone)
 // ⏳ A button that does its thing only when held shows how far along the hold is, and sounds it: a meter under the crosshair that fills, a note that climbs as it does, and a pick when it is done. `holdOn(label, since, ms)` is asked each frame the button is down; nothing asked, the meter is gone.
@@ -5634,7 +5596,7 @@ function wristButtons() {
     ...(!replay.whole && replay.cuts?.length ? [{ id: 'download', label: replay.saving ? 'saving tape...' : replay.posted ? `!${replay.posted.code}` : 'save tape' }] : []),
     { id: 'back', label: replay.whole ? 'wrist menu' : 'back to play' }
   ];
-  return wristApps;
+  return wristCanTrain() ? [...wristApps, {id:'train', label:'Train'}] : wristApps;
 }
 // 🧩 The menu is a piece of its own, painted on the wrist's face (wrist.mjs wristPiece; 2026-11-29, @jeffrey: "the wrist can run an ac piece dedicated for the in wrist menus"). The page tells it what to show and hears its presses (wristAction); the view paints it on the face's grid.
 let wristPresses = 0, wornMenuAt = -Infinity;
@@ -5667,6 +5629,17 @@ function wristMenuNow() {
       rows.push({ id: row.code ? 'restore:' + row.code : 'empty', label: row.label, x0: -0.92, x1: 0.92, y1: 0.96 - i * 0.34, y0: 0.64 - i * 0.34 });
     if (wristPage > 0) rows.push({ id: 'prev', label: 'previous', x0: -0.92, x1: -0.05, y1: -0.09, y0: -0.43 });
     if (wristPage < last) rows.push({ id: 'next', label: 'next', x0: 0.05, x1: 0.92, y1: -0.09, y0: -0.43 });
+  }
+  if (tab === 'train' && wristCanTrain()) {
+    const {weapon, goal} = trainingSettings;
+    rows.push(
+      {id:'train-weapon', label:weapon, x0:-.92, x1:.92, y0:.51, y1:.9},
+      {id:'train-less', label:'−', x0:-.92, x1:-.51, y0:.05, y1:.45},
+      {id:'train-more', label:'Goal ' + goal + ' +', x0:-.46, x1:.92, y0:.05, y1:.45},
+      {id:'train-start', label:snapshot.training?.seat === seat ? 'Restart' : 'Start', x0:-.92, x1:-.02, y0:-.42, y1:0},
+    );
+    if (snapshot.training?.seat === seat || snapshot.trainingResults?.[seat])
+      rows.push({id:'train-finish', label:'Finish', x0:.02, x1:.92, y0:-.42, y1:0});
   }
   if (tab === 'radio') rows.push(...wristRadioRows(wristStations, radioChannel));
   if (tab === 'clock') {
@@ -5711,6 +5684,22 @@ function wristAction(id) {
   if (id === 'volume-up' || id === 'volume-down') sfx.voice(wristBlipHz(wristVolume + (id === 'volume-up' ? 10 : -10)), .13, { volume: .048, type: 'sine', place: view.wristSpeaker() });
   else if (id.startsWith('tune:')) sfx.ringPick(wristStations.findIndex(s => id === 'tune:' + s.id));
   else sfx.ringBack?.();
+  if (id === 'train' || id.startsWith('train-')) {
+    if (!deckOut() || !wristCanTrain()) return false;
+    if (id === 'train') {
+      wristTab = 'train';
+      const previous = snapshot.training?.seat === seat ? snapshot.training : snapshot.trainingResults?.[seat];
+      if (previous) Object.assign(trainingSettings, {weapon:previous.weapon, goal:previous.goal});
+    } else if (id === 'train-weapon') {
+      const weapons = Object.keys(WEAPONS);
+      trainingSettings.weapon = weapons[(weapons.indexOf(trainingSettings.weapon) + 1) % weapons.length];
+    } else if (id === 'train-less' || id === 'train-more') {
+      trainingSettings.goal = clamp(trainingSettings.goal + (id === 'train-more' ? 1 : -1), 1, 99);
+    } else if (id === 'train-start' || id === 'train-finish') {
+      send({type:'drone-training', action:id === 'train-start' ? 'start' : 'finish', ...trainingSettings});
+    }
+    return true;
+  }
   if (id === 'rag') { wristRag = !wristRag; stowDeck(); return true; }
   if (id === 'camera-os') { stowDeck(); return episodeCommand('/episode monitor'); }
   if (id === 'episode') {
@@ -6540,13 +6529,6 @@ function step(now, xr) {
   const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
   keyXPressed = false;
 
-  if (!trainingAvailable()) trainingMenu.open=false;
-  else if (trainingMenu.open || (gamepad.dup && !gamepad.densityHeld)) {
-    const action=!trainingMenu.open?'open':gamepad.cancel?'close':gamepad.dup?'up':gamepad.ddown?'down':
-      gamepad.dleft?'left':gamepad.dright?'right':gamepad.select || gamepad.jump?'choose':null;
-    if (action) trainingInput(action);
-    gamepad=neutralPad();
-  }
   if (gamepad.zoomClick || (!gamepad.zoomHeld && !gamepad.zoomRelease)) boomSticked = false;
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
@@ -6845,7 +6827,7 @@ function step(now, xr) {
   } else {
     combatHoldAt = null;
   }
-  if (keyboardXTap && !trainingMenu.open) gamepad.prompt = true;
+  if (keyboardXTap) gamepad.prompt = true;
   // X in a drone operates a screen. General targeting belongs to RB.
   if (seat < 0 && gamepad.prompt && canLock && !prompt.open && !chalkMode) {
     if (dock) comeOut();
@@ -7177,7 +7159,7 @@ function step(now, xr) {
     if (!followed?.alive) followFlight = null;
     const handsOff = !addressVisit && sheetOpen && !dock && !lockOn && !nearing && !film && !held && !typing() && !radial.open && !inHeadset && !warp;
     const idle = handsOff && !following && now - inputAt > IDLE_MS;
-    const homeIdle = room === HOME_ROOM && myEye && handsOff && !deckOut() && !trainingMenu.open &&
+    const homeIdle = room === HOME_ROOM && myEye && handsOff && !deckOut() &&
       !followed?.alive && !ownLostFans && now - inputAt > FOLLOW_AFTER_MS;
     // (🪞 … and whether it flies itself at all, following or idle: a drone nobody is flying is not drawn on the screen its own handle walks on. 2026-12-06, @jeffrey: "my drone shouldnt be always following me".)
     const auto = following || idle || homeIdle || !!flown;
@@ -7802,7 +7784,7 @@ function step(now, xr) {
     }
   }
   const canOfferWarp = seat < 0 && connected && sheetOpen && !held && !crashed && !warp && !scheme() &&
-    !dock && !deckOut() && !radial.open && !prompt.open && !replay && !trainingMenu.open;
+    !dock && !deckOut() && !radial.open && !prompt.open && !replay;
   if (warpHintRoom !== room) peerWarpHint.update(null,false,now);
   warpHintRoom = room;
   const hoverPeer = canOfferWarp && focusObject?.peerWarp ? focusObject.id : null;
@@ -8238,8 +8220,8 @@ function step(now, xr) {
     items: (then || snapshot)?.items,
     stageScheme: (then || snapshot)?.stageScheme, training: (then || snapshot)?.training,
     trainingTick:(then || snapshot)?.tick, trainingPulse:!then && now-trainingCueAt<700,
-    trainingDepartAt:trainingMenu.departAt, pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,
-    trainingResult:(then || snapshot)?.trainingResults?.[seat], trainingMenu:trainingAvailable()?trainingMenu:null,
+    pilotOwnsScheme:!!myEye && (then || snapshot)?.training?.eye===myEye,
+    trainingResult:(then || snapshot)?.trainingResults?.[seat],
     balloons: then ? then.balloons : renderedBalloons,
     trampoline: then ? then.trampoline : snapshot?.trampoline && (seat >= 0 ? predictedTrampoline || snapshot.trampoline : sampleTrampoline(history, tick)),
     nadeEffects: (then || snapshot)?.nadeEffects,

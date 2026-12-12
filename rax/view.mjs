@@ -1,7 +1,7 @@
 import {drawDrone} from "./spectator-models.mjs";
 import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
-import { schemeHeadline, schemeLine, schemeSetupLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
+import { schemeHeadline, schemeLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
@@ -2541,7 +2541,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const tried = { jump: false, duck: false }; // (what the moving hints have seen done, this visit)
   // 🧭 (A drone's keys are timed from `dronedAt`; `crossRows` are what is locked on or aimed at says, under the crosshair, at `reticleFoot`, where the crosshair's own words end this frame.)
   let dronedAt = null, crossRows = null, reticleFoot = null;
-  let flightDash = null, boardDash = null, trainingHits = [], lastSetup = null;
+  let flightDash = null, boardDash = null;
   let cornerRect = null; // The prompt label, in buffer pixels from the top left.
   let sideBank = 0;
   let lastEye = null; // Where the camera stood last frame, for the cursor's aim ray.
@@ -3984,7 +3984,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     boomLength = 4, // how far back the third-person camera sits
     boomOrbit = 0, // 🎠 degrees the third-person camera is swung round the body from behind it (a free look: L3 held)
     shoulder = 1, // which shoulder it looks over: 1 right, -1 left, 0 straight behind
-    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, trainingMenu = null, trainingDepartAt = -Infinity, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
+    rockets = [], balloons = null, officePatrol = null, matPhase = null, trampoline = null, nadeEffects = [], stageScheme = 'practice', training = null, pilotOwnsScheme = false, trainingResult = null, trainingTick = 0, trainingPulse = false,
     status = '',
     members = [],
     self = null,
@@ -7339,19 +7339,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...(now - (dronedAt ?? now) < INTRO_MS && input !== 'touch' ? legendRows(input === 'pad' ? 'pad' : 'keys', held, consoleMode ? CONSOLE_DRONE_LEGEND : DRONE_LEGEND) : []),
         ...(self?.canTakeBody && !docked ? [colourRow(hintSpans(pad ? 'hold [Y] take body' : '{q} take body', THEME.text))] : []),
       ] : [];
-      if (spectator && sayHere && trainingMenu) {
-        if (trainingMenu.open) {
-          droneRows.length=0;
-          if (input!=='touch' && self?.signedIn) droneRows.push(colourRow(hintSpans(pad ?
-            '[DH] field / [DV] value / [A] choose' : '{left}{right} field / {up}{down} value / {enter} choose',THEME.dim)));
-        } else {
-          const row=droneRows.find(r=>r.some(s=>s.text?.includes('warp'))) || droneRows.at(-1) || [];
-          if (!droneRows.length) droneRows.push(row);
-          if (row.length) row.push({text:' / ',color:THEME.dim});
-          row.trainStart=row.length;
-          row.push(...colourRow(hintSpans(pad?'[D^] train':input==='touch'?'train':'{t} train',THEME.dim)));
-        }
-      }
       const targetHint = spectator ? (!localOffer && objectHint && (warpOffer || focusObject?.panel || focusObject?.screen || lockedOn) ? objectHint : null)
         : deckIn || wristPreview || !me || (scheme && !moded) ? null : hint;
       // (In at a screen, chalk and the lift are modes: their keys at the foot. Locked on, a thing to remove, a thing aimed at with the mouse free: under the crosshair.)
@@ -8905,7 +8892,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       hudOverlay('subtitle', m, W, H);
     }
     // 🧭 At the foot of the screen (introRows, set with the controls): the first line coming in (how to move and where every other key is), a drone's keys, and a mode's own (in at a screen, chalk, the lift).
-    trainingHits=[];
     if (introRows?.length && !bare && !xr) {
       const { unit } = hud;
       const wide = Math.ceil(Math.max(...introRows.map((row) => smallSpanWidth(row, unit))));
@@ -8927,12 +8913,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const at=slot ? hudPack.claim('intro',slot) : hudPack.reserve('intro','br',w,h);
       const base = H/2 - at.y - at.h;
       const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * rowStep, unit, { shadow: INK, tiny: true })));
-      introRows.forEach((row,i)=>{
-        if (row.trainStart==null) return;
-        const w=smallSpanWidth(row.slice(row.trainStart),unit);
-        const right=at.x+(at.w+smallSpanWidth(row,unit))/2;
-        trainingHits.push({x:right-w-2*unit,y:at.y+(i+1)*rowStep-7*unit,w:w+4*unit,h:rowStep,row:-1,W,H});
-      });
       hudOverlay('intro', m, W, H);
     }
     // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.
@@ -10046,29 +10026,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // ⇪ Caps lock is lock-on's mode (2026-12-02, @jeffrey: "when caps lock is enabled for lock on can it make a sound / be more of a mode"): while it is down, its key and the word stand at the top in the middle.
     const schemeText = schemeType(hud.unit); // (the HUD's own pixel and small type: it was a screen pixel, whatever the density, 2026-12-06)
-    if (trainingMenu?.open && !xr) {
-      const u=schemeText.unit, m=trainingMenu;
-      const line=schemeSetupLine(m,self?.signedIn,W-2*hud.safeX,u,input==='touch',schemeText.font);
-      const dash=hudPack.taken.find(r=>r.id==='drone-gauges');
-      const at=placeMarker(W,H,{x:Math.round((W-line.width)/2),y:Math.round((dash?.y ?? H*.88)-line.height-5*u),
-        w:line.width,h:line.height},hudPack.taken,2*u);
-      if (at) {
-        hudPack.claim('scheme-setup',at);
-        if (self?.signedIn) lastSetup={line,cx:(at.x+at.w/2)/W,y:at.y/H};
-        const left=at.x-W/2,top=H/2-at.y;
-        projector.overlay(model(({rect})=>{
-          const fill=flip(rect);
-          drawSchemeLine(fill,line,left,top,INK);
-          const focus=line.fields.find(f=>f.index===m.row);
-          if (focus) fill(left+focus.x,top-line.height+u,0,focus.w,u,THEME.head);
-        }),W,H);
-        const fields=line.fields.length ? line.fields : [{index:0,x:0,w:at.w}];
-        trainingHits=fields.map(f=>({x:at.x+f.x,y:at.y-2*u,w:f.w,h:at.h+4*u,row:f.index,W,H}));
-        if (self?.signedIn && m.note) {
-          projector.overlay(model(({small})=>shadowed(small,m.note,left+at.w/2,top+10*u,u,THEME.verb)),W,H);
-        }
-      }
-    }
     const activeDrill = !!training && (training.seat===seat || pilotOwnsScheme) && training.phase!=='victory';
     const result = trainingResult?.result;
     if (activeDrill && !replaying) lastDrillResult=null;
@@ -10078,35 +10035,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
       drillResultAt=now;
     }
     const resultNotice = canShowResult && now-drillResultAt<6000;
-    const travel=reducedMotion?.matches ? 1 : Math.min(1,Math.max(0,(now-trainingDepartAt)/480));
-    const movingSetup=lastSetup && travel<1;
-    if (!trainingMenu?.open && !xr && !replaying && !prompt?.open && (activeDrill || resultNotice || movingSetup)) {
+    if (!xr && !replaying && !prompt?.open && (activeDrill || resultNotice)) {
       const run=activeDrill?training:trainingResult;
       const heldGun=items?.some(it=>it.holder===training?.seat && it.kind==='shoot');
-      let line=lastSetup?.line;
-      if ((!movingSetup || travel>=.75) && run) {
-        const headline=schemeHeadline(run,resultNotice ? result : null,heldGun);
-        const key=[run.startedAt,run.endedAt,run.kills,headline.phase,headline.action].join('|');
-        if (key!==headlineKey) { headlineKey=key; headlineAt=now; }
-        line=schemeLine(run,headline,{
-          age:now-headlineAt, elapsedTicks:trainingTick-run.startedAt, result:resultNotice,
-          reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, ...schemeText,
-        });
-      }
+      const headline=schemeHeadline(run,resultNotice ? result : null,heldGun);
+      const key=[run.startedAt,run.endedAt,run.kills,headline.phase,headline.action].join('|');
+      if (key!==headlineKey) { headlineKey=key; headlineAt=now; }
+      const line=schemeLine(run,headline,{
+        age:now-headlineAt, elapsedTicks:trainingTick-run.startedAt, result:resultNotice,
+        reduced:reducedMotion?.matches, pulse:trainingPulse, width:W-2*hud.safeX, ...schemeText,
+      });
       const center=W/2+(reticleTop?.x || 0);
       const above=H/2-(reticleTop?.y ?? 7*hud.unit)-8*hud.unit-line.height;
-      const glide=travel*travel*(3-2*travel);
-      const cx=movingSetup ? lastSetup.cx*W+(center-lastSetup.cx*W)*glide : center;
-      const y=movingSetup ? lastSetup.y*H+(above-lastSetup.y*H)*glide : above;
       const box=hudPack.claim('scheme-line',{
-        x:Math.round(Math.max(hud.safeX,Math.min(cx-line.width/2,W-hud.safeX-line.width))),
-        y:Math.round(Math.max(hud.safeY,Math.min(y,H-hud.safeY-line.height))),
+        x:Math.round(Math.max(hud.safeX,Math.min(center-line.width/2,W-hud.safeX-line.width))),
+        y:Math.round(Math.max(hud.safeY,Math.min(above,H-hud.safeY-line.height))),
         w:line.width,h:line.height,
       });
       projector.overlay(model(({rect})=>drawSchemeLine(flip(rect),line,box.x-W/2,H/2-box.y,INK)),W,H);
     } else headlineKey=null;
     // 🔢 While a scheme runs, its count stands large in the top left and its clock in the top right (scheme-line.mjs schemeCorners).
-    if (activeDrill && !trainingMenu?.open && !xr && !replaying && !prompt?.open && !bare) {
+    if (activeDrill && !xr && !replaying && !prompt?.open && !bare) {
       const big = hud.unit * (W / hud.unit < 300 ? 2 : 3);
       const { count, clock } = schemeCorners(training, trainingTick - training.startedAt, big, trainingPulse && !reducedMotion?.matches, schemeText.font);
       hudPack.claim('corner-label', { x: 0, y: 0, w: Math.min(W / 2, 140 * hud.unit), h: hud.safeY + 11 * hud.unit }); // (the piece's own label and its hint stand there, outside the pack)
@@ -11483,13 +11432,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     headsetHit(cssX, cssY) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;
       return headsetRects.find(r => x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h)?.mode;
-    },
-    trainingHit(cssX,cssY) {
-      for (const b of trainingHits) {
-        const x=cssX*b.W/canvas.clientWidth-b.x, y=cssY*b.H/canvas.clientHeight-b.y;
-        if (x>=0 && x<b.w && y>=0 && y<b.h) return {row:b.row,left:x<b.w/2};
-      }
-      return null;
     },
     handleHit(cssX, cssY) {
       const x = cssX * layoutWidth / canvas.clientWidth, y = cssY * layoutHeight / canvas.clientHeight;

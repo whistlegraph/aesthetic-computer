@@ -2451,7 +2451,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (data?.type === 'drone-training') {
         const reply=(message,body=false)=>send(ws,{type:'training-reply',message,body});
         if (!member.signedIn) return reply(TRAINING_SIGN_IN);
-        if (key!==STAGE || !member.ready || waiting || member.seat>=0 || !member.eye || member.respawnAt>Date.now()) return;
+        if (key!==STAGE || !member.ready || waiting || !member.eye || member.respawnAt>Date.now()) return;
         const seat=room.trainerSeat(member);
         if (seat==null) return reply('Bring your player to the bowl');
         const match=room.match;
@@ -2463,7 +2463,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           return reply('Training finished');
         }
         if (data.action!=='start') return;
-        const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon},member.droneName,null,member.look && {...member.look,lostFans:member.lostFans},member.eye);
+        const started=match.startTraining(seat,{goal:data.goal,weapon:data.weapon},member.droneName,null,member.seat<0 && member.look && {...member.look,lostFans:member.lostFans},member.eye);
         if (!started) return reply('Training unavailable');
         return reply('Training started',room.parked.get(room.person(member))?.seat===seat);
       }
