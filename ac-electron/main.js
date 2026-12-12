@@ -2256,6 +2256,18 @@ function flipPanes(win) {
   }
 }
 
+function restoredPaneBounds(saved) {
+  if (!saved || !['x', 'y', 'width', 'height'].every(k => Number.isSafeInteger(saved[k])) ||
+      saved.width < 260 || saved.height < 220) return null;
+  const area = screen.getDisplayMatching(saved).workArea;
+  const width = Math.min(area.width, saved.width), height = Math.min(area.height, saved.height);
+  return {
+    x: Math.max(area.x, Math.min(saved.x, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(saved.y, area.y + area.height - height)),
+    width, height
+  };
+}
+
 async function openAcPaneWindowInternal(options = {}) {
   const { sourceWindow = null, index = 0 } = options;
   
@@ -2292,7 +2304,34 @@ async function openAcPaneWindowInternal(options = {}) {
   };
   // On PaperWM, use 'normal' type so the WM tiles it instead of floating
   if (isPaperWM) winOpts.type = 'normal';
+  const firstPane = !sourceWindow && ![...windows.values()].some(entry => entry.mode === 'ac-pane');
+  const saved = firstPane && restoredPaneBounds(preferences.paneBounds);
+  if (saved) Object.assign(winOpts, saved);
   const win = new BrowserWindow(winOpts);
+  if (firstPane) {
+    win.webContents.on('will-attach-webview', (_event, prefs) => {
+      prefs.additionalArguments = [...(prefs.additionalArguments || []), '--ac-remember-pane'];
+    });
+    if (saved && preferences.paneMaximized) win.maximize();
+    if (saved && preferences.paneFullscreen) win.setFullScreen(true);
+    let timer;
+    const remember = () => {
+      clearTimeout(timer);
+      if (win.isDestroyed() || win.isMinimized()) return;
+      const bounds = win.getNormalBounds();
+      if (bounds.width < 260 || bounds.height < 220) return;
+      preferences.paneBounds = bounds;
+      preferences.paneMaximized = win.isMaximized();
+      preferences.paneFullscreen = win.isFullScreen();
+      savePreferences();
+    };
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(remember, 250); };
+    for (const event of ['move', 'resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) {
+      win.on(event, schedule);
+    }
+    win.on('close', remember);
+    schedule();
+  }
   // Keep the native title bar showing the current piece (driven by
   // 'set-current-piece'), not the flip-view document <title> ("AC Pane").
   if (NATIVE_CHROME) win.on('page-title-updated', (e) => e.preventDefault());

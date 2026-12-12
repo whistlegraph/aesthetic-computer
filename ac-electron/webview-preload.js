@@ -9,6 +9,25 @@
 
 const { ipcRenderer } = require('electron');
 
+// AC keeps pixel density in sessionStorage. Give the primary pane a durable
+// default while allowing each additional pane its own session setting.
+if (process.argv.includes('--ac-remember-pane') && window === window.top &&
+    ['https://aesthetic.computer', 'http://localhost:8888'].includes(location.origin) &&
+    !new URLSearchParams(location.search).has('device')) {
+  const key = 'ac-desktop-pane-density';
+  const valid = value => value !== null && Number(value) >= 0.5 && Number(value) <= 32;
+  let last = localStorage.getItem(key);
+  if (!sessionStorage.getItem('ac-density') && valid(last)) sessionStorage.setItem('ac-density', last);
+  const remember = () => {
+    const value = sessionStorage.getItem('ac-density');
+    if (value !== last && valid(value)) { localStorage.setItem(key, value); last = value; }
+  };
+  const timer = setInterval(remember, 1000);
+  window.addEventListener('pagehide', remember);
+  window.addEventListener('unload', () => { clearInterval(timer); remember(); });
+}
+
+
 // The AC pen handler suppresses Chromium's default context menu on canvases.
 if (process.platform === 'linux') {
   window.addEventListener('contextmenu', event => {
