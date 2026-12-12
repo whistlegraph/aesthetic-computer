@@ -1,7 +1,13 @@
 // Embedded with the engine bootstrap so the game keeps its opaque origin.
 // The existing triangle sink writes the same interleaved projected face data for both APIs.
 export async function createOskieWebGPU(canvas, scene, faceSink, profile, effect, makeScreenFx) {
-  const adapter = await navigator.gpu?.requestAdapter();
+  let adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter || adapter.info?.isFallbackAdapter) {
+    // The GL backend can drive the hardware even when core WebGPU falls
+    // back to software. The scene needs only the compatibility feature set.
+    const compat = await navigator.gpu?.requestAdapter({featureLevel: "compatibility"});
+    if (compat && !compat.info?.isFallbackAdapter) adapter = compat;
+  }
   if (!adapter) return null;
   const timed = profile && adapter.features.has("timestamp-query");
   const device = await adapter.requestDevice({requiredFeatures: timed ? ["timestamp-query"] : []});

@@ -57,24 +57,39 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       document.body.style.cssText = "margin:0;overflow:hidden;background:#080c16";
       document.body.append(canvas);
       const output = canvas.getContext("2d");
-      let surface = new OffscreenCanvas(1280, 720);
-      const backdrop = new OffscreenCanvas(1280, 720), ctx = backdrop.getContext("2d");
-      const textSurface = new OffscreenCanvas(1280, 720), textContext = textSurface.getContext("2d");
+      let surface;
+      const backdrop = new OffscreenCanvas(1, 1), ctx = backdrop.getContext("2d");
+      const textSurface = new OffscreenCanvas(1, 1);
+      let textContext = textSurface.getContext("2d"), direct = false, hasText = false;
       let renderer;
       const profile = event.data.profile === true;
       const requestedFx=game.files["screen-effect.txt"]?.text?.trim();
-      const effect=["sonar","refraction","phosphor"].includes(requestedFx) ? requestedFx : null;
+      const effect=["sonar","refraction","phosphor","satin"].includes(requestedFx) ? requestedFx : null;
       if (event.data.renderer === "webgpu" || (effect && event.data.renderer !== "webgl2")) {
         try {
           const {OskiewarScene3D} = await import(sceneURL);
+          surface = effect ? document.createElement("canvas") : new OffscreenCanvas(1, 1);
           renderer = await makeWebGPU(surface, new OskiewarScene3D({maxTriangles: 2048}),
             WebGLOskiewarScene3D.prototype, profile, effect, makeScreenFx);
+          if (renderer && effect) {
+            // The post pass fills every pixel. Present it directly, with the
+            // original input canvas above it for games that draw text.
+            surface.style.cssText = canvas.style.cssText + ";position:absolute;inset:0;pointer-events:none";
+            canvas.style.position = "relative";
+            canvas.before(surface);
+            direct = true;
+            textContext = output;
+          }
         } catch (error) { console.warn("Oskie WebGPU:", error.message); }
       }
       const neutralSound = {low:0,high:0,peak:0,sampleTime:.00001};
       let audioSample, audioRelayMs, outputOffsetMs, sampleToSubmitMs;
       const concert = event.data.cue === true;
       const fallback = () => {
+        if (direct) surface.remove();
+        direct = false;
+        hasText = false;
+        textContext = textSurface.getContext("2d");
         surface = new OffscreenCanvas(canvas.width || 1, canvas.height || 1);
         renderer = new WebGLOskiewarScene3D(surface, {maxTriangles: 65536});
         renderer.backend = "WebGL2";
@@ -90,7 +105,7 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       addEventListener("pagehide", () => {
         renderer.destroy();
         renderer.gl?.getExtension("WEBGL_lose_context")?.loseContext();
-        for (const layer of [canvas, backdrop, textSurface]) layer.width = 0;
+        for (const layer of [canvas, surface, backdrop, textSurface]) layer.width = 0;
         sfx.destroy();
         if (audio && audio.state !== "closed") void audio.close();
       }, {once: true});
@@ -104,8 +119,10 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         canvas.height = Math.max(1, Math.round(innerHeight * scale));
         output.imageSmoothingEnabled = false;
         surface.width = canvas.width; surface.height = canvas.height;
-        backdrop.width = canvas.width; backdrop.height = canvas.height;
-        textSurface.width = canvas.width; textSurface.height = canvas.height;
+        if (!direct) {
+          backdrop.width = canvas.width; backdrop.height = canvas.height;
+          textSurface.width = canvas.width; textSurface.height = canvas.height;
+        }
         ctx.setTransform(canvas.width / view.width, 0, 0, canvas.height / 1080, 0, 0);
         textContext.setTransform(canvas.width / view.width, 0, 0, canvas.height / 1080, 0, 0);
         renderer.setLogicalSize(view.width, 1080);
@@ -170,8 +187,9 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         catch { return []; }
       };
       const rgb = (r = 255, g = r, b = r) => `rgb(${r},${g},${b})`;
-      const box = (x,y,w,h,r,g,b) => {ctx.fillStyle=rgb(r,g,b);ctx.fillRect(x,y,w,h);};
+      const box = (x,y,w,h,r,g,b) => {if (direct) return; ctx.fillStyle=rgb(r,g,b);ctx.fillRect(x,y,w,h);};
       const write = (text,x,y,size=32,r,g,b) => {
+        hasText = true;
         textContext.fillStyle=rgb(r,g,b);
         textContext.font=`${size}px "Comic Relief"`;
         textContext.textBaseline="alphabetic";
@@ -188,8 +206,8 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         drum:sfx.drum,
         synth:tone, oscillator:noOp, oscillatorStop:noOp, skateAudio:noOp,
         wipe:(r,g,b)=> concert ? box(0,0,view.width,1080,8+r*.13,4+g*.065,13+b*.15) : box(0,0,view.width,1080,r,g,b), box,
-        line:(x,y,x2,y2,width,r,g,b)=>{ctx.strokeStyle=rgb(r,g,b);ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();},
-        triangle:(x,y,x2,y2,x3,y3,r,g,b)=>{ctx.fillStyle=rgb(r,g,b);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineTo(x3,y3);ctx.fill();},
+        line:(x,y,x2,y2,width,r,g,b)=>{if (direct) return; ctx.strokeStyle=rgb(r,g,b);ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();},
+        triangle:(x,y,x2,y2,x3,y3,r,g,b)=>{if (direct) return; ctx.fillStyle=rgb(r,g,b);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineTo(x3,y3);ctx.fill();},
         triangle3d:(...values)=>renderer.triangle3d(...values),
         postEffects:undefined,frame:undefined,write,systemWrite:write,comicWrite:write,gameView:()=>view,
         downstreamGame:mod ? {manifest:game.manifest,files:game.files,mod,asset:fileURL} : null,
@@ -207,6 +225,17 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
       let previous = performance.now(), accumulator = 0;
       let cued = event.data.cue === true;
       let sampleStart, sampleFrames = 0, renderMs = 0;
+      let capturePending = false;
+      async function capture() {
+        // Copy a directly presented swap texture before it expires on presentation.
+        const shrink = Math.min(1, 1280 / canvas.width);
+        const small = new OffscreenCanvas(Math.max(1, Math.round(canvas.width * shrink)), Math.max(1, Math.round(canvas.height * shrink)));
+        const snapshot = small.getContext("2d");
+        if (direct) snapshot.drawImage(surface, 0, 0, small.width, small.height);
+        if (!direct || hasText) snapshot.drawImage(canvas, 0, 0, small.width, small.height);
+        const captured = await small.convertToBlob({type: "image/png"});
+        if (!leaving && captured.size < 650000) port.postMessage({type:"frame",bytes:await captured.arrayBuffer()});
+      }
       function frame(stamp) {
         if (!running) return;
         try {
@@ -214,7 +243,10 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
           const speed = concert && Number.isFinite(audioSample?.bpm) ? Math.max(20,Math.min(400,audioSample.bpm))/180 : 1;
           accumulator += Math.min(.1, (stamp - previous) / 1000)*speed; previous = stamp;
           while (accumulator >= 1/60) { time += 1/60; ticks++; piece.sim(); accumulator -= 1/60; }
-          textContext.clearRect(0, 0, view.width, 1080);
+          if (hasText) {
+            textContext.clearRect(0, 0, view.width, 1080);
+            hasText = false;
+          }
           renderer.beginFrame(); piece.paint(); paints++;
           if (piece.fault()) throw Error(piece.fault());
           renderer.present(audioSample || (concert ? neutralSound : effect ? {low:0,high:0,peak:0,sampleTime:time} : undefined));
@@ -227,10 +259,16 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
           // Text is the final stratum in the original host, above depth-tested
           // world and HUD geometry. Rebuild the captured canvas so old text
           // cannot stick to the backdrop when a game doesn't wipe every frame.
-          output.clearRect(0, 0, canvas.width, canvas.height);
-          output.drawImage(backdrop, 0, 0);
-          output.drawImage(surface, 0, 0);
-          output.drawImage(textSurface, 0, 0);
+          if (!direct) {
+            output.clearRect(0, 0, canvas.width, canvas.height);
+            output.drawImage(backdrop, 0, 0);
+            output.drawImage(surface, 0, 0);
+            if (hasText) output.drawImage(textSurface, 0, 0);
+          }
+          if (capturePending) {
+            capturePending = false;
+            void capture();
+          }
           if (["default","none","crosshair","pointer"].includes(globalThis.__oskiewarCursor)) canvas.style.cursor=globalThis.__oskiewarCursor;
           if (profile) {
             if (sampleStart === undefined || cued) {
@@ -271,11 +309,10 @@ export function engineBootstrap(makeWebGPU, makeScreenFx) {
         }
         if (data.type === "account") { account = data.account?.handle ? data.account : null; publishAccount(); return; }
         if (data.type !== "capture" || !running) return;
-        // (At most 1280 wide, so a sharp screen's frame still fits the preview's limit.)
-        const shrink = Math.min(1, 1280 / canvas.width), small = new OffscreenCanvas(Math.round(canvas.width * shrink), Math.round(canvas.height * shrink));
-        small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
-        const captured = await small.convertToBlob({type: "image/png"});
-        if (captured.size < 650000) port.postMessage({type:"frame",bytes:await captured.arrayBuffer()});
+        if (direct) {
+          capturePending = true;
+          if (cued) frame(performance.now());
+        } else await capture();
       };
       requestAnimationFrame(frame);
       port.postMessage({type:"ready"});

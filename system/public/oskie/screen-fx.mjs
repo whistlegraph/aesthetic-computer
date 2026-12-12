@@ -1,7 +1,7 @@
 // Integer texture reads keep this final pass on the game's pixel grid. History belongs
 // to the current game and is initialized anew on resize or at each cut.
 export async function createScreenFx(device,format,effect,audioBuffer) {
-  const modes=["sonar","refraction","phosphor"];
+  const modes=["sonar","refraction","phosphor","satin"];
   const mode=modes.indexOf(effect);
   if(mode<0)throw Error("Unknown Oskie screen effect");
   const shader=device.createShaderModule({code:`
@@ -39,6 +39,12 @@ export async function createScreenFx(device,format,effect,audioBuffer) {
         let dx=vec2i(2+i32(sound.y*7.0),0);
         ink.r=mix(ink.r,readScene(q+dx,size).r,.59);
         ink.b=mix(ink.b,readScene(q-dx,size).b,.60);
+      }else if(mode==3){
+        // The clock belongs to the score, so the sky continues through each cut.
+        let phase=t*0.22+uv.y*1.3+0.39*sin(uv.x*2.4+t*0.17);
+        let sky=vec3f(.55,.49,.60)+vec3f(.28,.20,.20)*cos(phase+vec3f(0.1,2.8,4.3));
+        let gleam=0.06*smoothstep(.62,1.0,sin(uv.y*6.0+1.7*sin(uv.x*2.0+t*.14)+t*.20));
+        ink=surface.rgb+(sky+gleam)*(1.0-surface.a);
       }else{
         let drift=vec2i(1+i32(sound.x*2.0),-1);
         let old=textureLoad(history,clamp(p-drift,vec2i(0),size-1),0).rgb;

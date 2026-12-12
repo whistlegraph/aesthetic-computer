@@ -1,16 +1,10 @@
 import { LAK_THEMES, temaTick } from "./common/laklok-tema.mjs";
-import { mix } from "../lib/sky-paper.mjs";
-import { layoutPixelControls, paintPixelDocument, pixelControlColors } from "../lib/ui/pixel-controls.mjs";
+import { sackPalette } from "./common/sack-palette.mjs";
+export { sackPalette };
+import { layoutPixelControls, paintPixelDocument } from "../lib/ui/pixel-controls.mjs";
 
 const hudHeight = 22; // AC owns the corner label and its pointer gestures here.
 let doc, layout, pending, place, palette;
-export function sackPalette(tema) {
-  return {
-    ...pixelControlColors,
-    bg: mix(tema.stripeA, [30, 19, 25], 0.52),
-    rule: mix(tema.stripeB, [255, 219, 170], 0.42),
-  };
-}
 let view = { scroll: 0, focus: 0 };
 
 export function meta({ params }) {
