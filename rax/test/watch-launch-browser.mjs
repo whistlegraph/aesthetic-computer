@@ -98,6 +98,16 @@ try {
   }
   await wheel(300); // (three notches back)
   await page.waitForFunction(() => raxDebug().deviceProgress === 0 && raxDebug().fov === 1);
+  // The eye is a stop: a click that would cross it ends in it, from the wrist's side and from the lens's.
+  for (const [off, click] of [[-40, 100], [30, -120], [-45, 240]]) {
+    await wheel(off); // (under a notch's size: spent to the pixel, so the camera stands off the notches' grid)
+    await page.waitForFunction(() => raxDebug().deviceProgress > 0 || raxDebug().fov > 1);
+    await wheel(click);
+    await page.waitForFunction(() => raxDebug().deviceProgress === 0 && raxDebug().fov === 1);
+    await page.waitForTimeout(450);
+    const rest = await state();
+    assert.ok(rest.deviceProgress === 0 && rest.fov === 1 && !rest.third, 'a click across the eye stays in it');
+  }
   const levels = await page.evaluate(async () => {
     async function rms(work) {
       const rate = 24000, audio = new OfflineAudioContext(1, rate * 2, rate);
