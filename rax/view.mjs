@@ -9859,7 +9859,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const hintOpacity = warpLabel ? peerWarpAmount : 1;
     const targetHintMesh = hintOpacity >= 1/16 && (offerAt || showCrossRows) && model(({ rect, text, small }) => {
       const pen = { rect: flip(rect), text, small }, { unit } = hud;
-      if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit, { shadow: INK, inlineCaps: true });
+      if (offerAt) drawSpans(pen, objectHintSpans, offerAt.x, offerAt.y, unit * 0.875, { shadow: INK, inlineCaps: true });
       if (showCrossRows) {
         const foot = reticleFoot || { x: 0, y: -Math.round(H * 0.12) };
         crossRows.forEach((row, i) => drawSpans(pen, row, foot.x, foot.y - i * 12 * unit, unit, { shadow: INK, tiny: true }));
