@@ -2433,7 +2433,7 @@ async function route($, text) {
     if (openExternalFromIframe(nelaUrl)) return true;
     jump(`out:${nelaUrl}`);
     return true;
-  } else if (slug === "aesel" || slug === "easel") {
+  } else if (slug === "aesel" || slug === "aesel") {
     jump("aesel");
     return true;
   } else if (slug === "menuband") {
@@ -2444,7 +2444,7 @@ async function route($, text) {
     return true;
   } else if (slug === "cli" || slug === "terminal") {
     // 🎨 The terminal editor answers to what people actually type looking for
-    // it. `easel` itself needs no branch — it is a piece, and the ordinary
+    // it. `aesel` itself needs no branch — it is a piece, and the ordinary
     // loader finds it.
     jump("out:https://aesel.app");
     return true;

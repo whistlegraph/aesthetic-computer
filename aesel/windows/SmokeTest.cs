@@ -43,8 +43,8 @@ internal static class SmokeTest
             var body = "{}"; var type = "application/json";
             if (uri.AbsolutePath == "/userinfo") body = "{\"sub\":\"auth0|windows-fixture\"}";
             else if (uri.AbsolutePath == "/handle") body = "{\"handle\":\"windows-fixture\"}";
-            else if (uri.AbsolutePath == "/api/easel-credits") body = "{\"remaining\":500,\"purchased\":0}";
-            else if (uri.AbsolutePath == "/api/easel-inference") {
+            else if (uri.AbsolutePath == "/api/aesel-credits") body = "{\"remaining\":500,\"purchased\":0}";
+            else if (uri.AbsolutePath == "/api/aesel-inference") {
                 rounds++; type = "text/event-stream";
                 object[] events = rounds == 1 ? [
                     new { type = "content_block_start", index = 0, content_block = new { type = "tool_use", id = "write-1", name = "write_piece" } },

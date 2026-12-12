@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {createHash} from 'node:crypto';
 import {RuntimeFeedback} from '../src/runtime-feedback.mjs';import {AcServer} from '../src/ac-server.mjs';import {callTool,codexMcpArgs,mcpConfig,TOOLS} from '../src/tools.mjs';import {AppServer} from '../src/app-server.mjs';
 const hash=s=>createHash('sha256').update(s).digest('hex');
-async function fixture(t){const cwd=await mkdtemp(join(tmpdir(),'easel-preview-'));t.after(()=>rm(cwd,{recursive:true,force:true}));const file=join(cwd,'piece.mjs'),source='export function paint() {}\n';await writeFile(file,source);return {cwd,file,source,feedback:new RuntimeFeedback(cwd)};}
+async function fixture(t){const cwd=await mkdtemp(join(tmpdir(),'aesel-preview-'));t.after(()=>rm(cwd,{recursive:true,force:true}));const file=join(cwd,'piece.mjs'),source='export function paint() {}\n';await writeFile(file,source);return {cwd,file,source,feedback:new RuntimeFeedback(cwd)};}
 function sse(events){return new Response(events.map(e=>`data: ${JSON.stringify(e)}\n\n`).join(''));}
 const done=[{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'Checked'}},{type:'message_delta',delta:{stop_reason:'end_turn'}}];
 test('ac_preview is a local read-only MCP tool and Codex launches the same server',async t=>{
@@ -35,7 +35,7 @@ test('Codex stdio launch is supported and Electron MCP children explicitly run a
  try {
   Object.defineProperty(process.versions,'electron',{value:'test',configurable:true});
   for(const server of Object.values(mcpConfig(process.cwd()).mcpServers)){assert.equal(server.command,process.execPath);assert.deepEqual(server.env,{ELECTRON_RUN_AS_NODE:'1'});}
-  const args=codexMcpArgs(process.cwd());assert.ok(args.includes('mcp_servers.ac.env.ELECTRON_RUN_AS_NODE="1"'));assert.ok(args.includes('mcp_servers.easel-media.env.ELECTRON_RUN_AS_NODE="1"'));
+  const args=codexMcpArgs(process.cwd());assert.ok(args.includes('mcp_servers.ac.env.ELECTRON_RUN_AS_NODE="1"'));assert.ok(args.includes('mcp_servers.aesel-media.env.ELECTRON_RUN_AS_NODE="1"'));
  }finally{if(original)Object.defineProperty(process.versions,'electron',original);else delete process.versions.electron;}
 });
 

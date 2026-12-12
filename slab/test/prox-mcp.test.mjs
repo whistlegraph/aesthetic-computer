@@ -376,32 +376,32 @@ test("adopt accepts Codex-backed rocks and refuses a different bound contact", a
   assert.match(foreign, /is bound to alex; use prox_unbind_notification/);
 });
 
-test("Easel namespace is exact, fleet ambiguity is preserved, and local stays local", async () => {
-  const home = await mkdtemp(join(tmpdir(), "prox-easel-test-"));
+test("Aesel namespace is exact, fleet ambiguity is preserved, and local stays local", async () => {
+  const home = await mkdtemp(join(tmpdir(), "prox-aesel-test-"));
   const dir = join(home, ".config", "slab", "ledger");
   await mkdir(join(dir, "peers"), { recursive: true });
-  const entry = (host, agentType, id) => ({ id, host, name: "old-piece", proxName: "bugo", proxNamespace: "easel", agentType, kind: "session", status: "complete", updated: Date.now() });
-  await writeFile(join(dir, "local.json"), JSON.stringify({host:"blueberry",entries:[entry("blueberry","easel","one"),entry("blueberry","codex","other")]}));
-  await writeFile(join(dir, "peers", "neo.json"), JSON.stringify({host:"neo",entries:[entry("neo","easel","two")]}));
-  assert.match(await callProx(home,"prox_find",{handle:"prox:easel:bugo"}),/2 match/);
-  const scoped = await callProx(home,"prox_find",{handle:"prox:easel:blueberry:bugo"});
+  const entry = (host, agentType, id) => ({ id, host, name: "old-piece", proxName: "bugo", proxNamespace: "aesel", agentType, kind: "session", status: "complete", updated: Date.now() });
+  await writeFile(join(dir, "local.json"), JSON.stringify({host:"blueberry",entries:[entry("blueberry","aesel","one"),entry("blueberry","codex","other")]}));
+  await writeFile(join(dir, "peers", "neo.json"), JSON.stringify({host:"neo",entries:[entry("neo","aesel","two")]}));
+  assert.match(await callProx(home,"prox_find",{handle:"prox:aesel:bugo"}),/2 match/);
+  const scoped = await callProx(home,"prox_find",{handle:"prox:aesel:blueberry:bugo"});
   assert.match(scoped,/1 match/); assert.match(scoped,/id: +one/);
-  assert.match(await callProx(home,"prox_find",{handle:"prox:easel:bug"}),/no rock resolves/);
+  assert.match(await callProx(home,"prox_find",{handle:"prox:aesel:bug"}),/no rock resolves/);
   assert.match(await callProx(home,"prox_find",{handle:"local:one"}),/1 match/);
   assert.match(await callProx(home,"prox_find",{handle:"local:two"}),/no rock resolves/);
-  assert.match(await callProx(home,"prox_poke",{handle:"prox:easel:bugo"}),/ambiguous/);
+  assert.match(await callProx(home,"prox_poke",{handle:"prox:aesel:bugo"}),/ambiguous/);
 });
 
-test("aesel and easel name the same agent type and namespace", async () => {
+test("aesel and aesel name the same agent type and namespace", async () => {
   const home = await mkdtemp(join(tmpdir(), "prox-aesel-test-"));
   const dir = join(home, ".config", "slab", "ledger");
   await mkdir(join(dir, "peers"), { recursive: true });
   const entry = (host, agentType, id) => ({ id, host, name: "old-piece", proxName: "bugo", proxNamespace: agentType, agentType, kind: "session", status: "complete", updated: Date.now() });
   // One writer that has flipped, one that has not.
   await writeFile(join(dir, "local.json"), JSON.stringify({host:"blueberry",entries:[entry("blueberry","aesel","one")]}));
-  await writeFile(join(dir, "peers", "neo.json"), JSON.stringify({host:"neo",entries:[entry("neo","easel","two")]}));
+  await writeFile(join(dir, "peers", "neo.json"), JSON.stringify({host:"neo",entries:[entry("neo","aesel","two")]}));
   assert.match(await callProx(home,"prox_find",{handle:"prox:aesel:bugo"}),/2 match/);
-  assert.match(await callProx(home,"prox_find",{handle:"prox:easel:bugo"}),/2 match/);
+  assert.match(await callProx(home,"prox_find",{handle:"prox:aesel:bugo"}),/2 match/);
   assert.match(await callProx(home,"prox_find",{handle:"aesel:blueberry:bugo"}),/1 match/);
   const listed = await callProx(home,"prox_list",{agent:"aesel",all:true});
   assert.match(listed,/blueberry/); assert.match(listed,/neo/);

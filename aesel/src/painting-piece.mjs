@@ -117,7 +117,7 @@ Rules:
   ].filter(Boolean).join('\n\n---\n\n');
 }
 
-// An Anthropic Messages request for /api/easel-inference: the words plus the
+// An Anthropic Messages request for /api/aesel-inference: the words plus the
 // painting as a bounded PNG. A repair round carries the last answer and what
 // was wrong with it.
 export function paintingPieceRequest({code, handle, width, height, png, analysis, guides, model = PIECE_MODEL, previous = '', problems = []}) {

@@ -8,7 +8,7 @@ export async function resolve(specifier, context, next) {
     if (specifier.startsWith('node:')) throw Error(`Phone import map has no shim for ${specifier}`);
     for (const name of ['revisions','preview-frame','jev-advisor']) if (specifier === `./${name}.mjs`) return {url:new URL(`aesel/phone/shim/${name}.mjs`, root).href,shortCircuit:true};
   }
-  // /easel/ is the phone's URL prefix; the tree on disk is aesel/.
-  if (specifier.startsWith('/easel/')) return {url:new URL(`aesel/${specifier.slice(7)}`, root).href,shortCircuit:true};
+  // /aesel/ is the phone's URL prefix; the tree on disk is aesel/.
+  if (specifier.startsWith('/aesel/')) return {url:new URL(`aesel/${specifier.slice(7)}`, root).href,shortCircuit:true};
   return next(specifier, context);
 }

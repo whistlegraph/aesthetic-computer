@@ -61,7 +61,7 @@ import pathlib,sys
 s=pathlib.Path(sys.argv[1]).read_text()
 handler=s.split('private func bumpBoundProx(',1)[1].split('/// Stable Loopboy bindings',1)[0]
 assert 'queueInbox(' in handler and 'pokeLocal(' in handler
-for forbidden in ['wakeTerminal(', 'wakeEasel(', 'typePromptWithCGEvents(', 'focusTerminal(', 'flyPrompt(', 'asyncAfter', 'screen']:
+for forbidden in ['wakeTerminal(', 'wakeAesel(', 'typePromptWithCGEvents(', 'focusTerminal(', 'flyPrompt(', 'asyncAfter', 'screen']:
  assert forbidden not in handler, forbidden
 assert 'loopboyWakeInFlight' not in s
 assert 'loopboyEvaluatedFingerprint' not in s

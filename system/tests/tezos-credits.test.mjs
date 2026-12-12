@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { InMemorySigner } from '@taquito/signer';
 import { b58cencode, prefix } from '@taquito/utils';
 import { tezosPayments, quoteAmount, displayPrice, ownershipPayload, verifyOwnership, matchingPayment, TEZOS_TREASURY } from '../backend/tezos-credits.mjs';
-import { createHandler } from '../netlify/functions/easel-tezos.mjs';
+import { createHandler } from '../netlify/functions/aesel-tezos.mjs';
 
 const time = new Date('2026-10-05T18:00:00Z');
 const head = { chain:'mainnet', chainId:'NetXdQprcVkpaWU', synced:true, level:103, quoteLevel:103, timestamp:time.toISOString(), quoteUsd:0.4 };

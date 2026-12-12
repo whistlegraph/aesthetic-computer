@@ -14,12 +14,11 @@ function run() {
   assert.equal(resolveFunctionName("chat", "messages"), "chat-messages");
   assert.equal(resolveFunctionName("verify-password"), "verify-builds-password");
   assert.equal(resolveFunctionName("ff1", "proxy/status", { "ff1-proxy": true }), "ff1-proxy");
-  const easel = { "easel-inference": true, "easel-checkout": true };
-  assert.equal(resolveFunctionName("aesel-inference", undefined, easel), "easel-inference");
-  assert.equal(resolveFunctionName("aesel-checkout", undefined, easel), "easel-checkout");
-  assert.equal(resolveFunctionName("easel-inference", undefined, easel), "easel-inference");
-  assert.equal(resolveFunctionName("aesel-nothing", undefined, easel), "aesel-nothing");
-  assert.equal(resolveFunctionName("aesel-live", undefined, { "aesel-live": true, "easel-live": true }), "aesel-live");
+  const aesel = { "aesel-inference": true, "aesel-checkout": true };
+  assert.equal(resolveFunctionName("aesel-inference", undefined, aesel), "aesel-inference");
+  assert.equal(resolveFunctionName("easel-inference", undefined, aesel), "aesel-inference");
+  assert.equal(resolveFunctionName("easel-checkout", undefined, aesel), "aesel-checkout");
+  assert.equal(resolveFunctionName("easel-nothing", undefined, aesel), "easel-nothing");
 
   console.log("✅ lith route resolution tests passed");
 }

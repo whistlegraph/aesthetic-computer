@@ -1,6 +1,6 @@
 // nes, 26.11.15
 // A NES cartridge in AC's own screen. `nes~<id>` follows an Aesel draft:
-// it asks /api/easel-live for the newest build and swaps the cartridge in as
+// it asks /api/aesel-live for the newest build and swaps the cartridge in as
 // each version lands, so the maker's phone and the watcher's see the same game.
 // `nes~<name>` plays a cartridge by name: an example that ships with AC
 // (nes-player/examples/<name>.nes, as `nes~catch`), else a ROM published to
@@ -63,7 +63,7 @@ function insert(bytes) {
 async function follow() {
   if (!live || live.gone) return;
   let wait = 750;
-  const ask = (query) => fetch(`${home}/api/easel-live?${query}`, { cache: "no-store", credentials: "omit" });
+  const ask = (query) => fetch(`${home}/api/aesel-live?${query}`, { cache: "no-store", credentials: "omit" });
   try {
     const res = await ask(`${live.id.length === 12 ? "code" : "id"}=${live.id}`);
     const meta = res.ok ? await res.json() : null;

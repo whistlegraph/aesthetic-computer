@@ -90,7 +90,7 @@ iPhone sessions retain their existing Documents location. Tokens use Keychain.
 ## Release: app and terminal together
 
 `./release-mac.sh` builds the Developer ID DMG: `AeselMac` unsandboxed
-(`MacDirect.entitlements`), the Easel TUI in `Contents/Resources/easel`, and
+(`MacDirect.entitlements`), the Aesel TUI in `Contents/Resources/aesel`, and
 Node from nodejs.org (checksum-verified) in `Contents/Helpers`. On launch the
 app links `~/.local/bin/aesel` (opens the app) and `aes` (the TUI), leaving any
 existing checkout link alone, and installs the Claude/Codex host once per

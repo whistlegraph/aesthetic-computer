@@ -3,7 +3,7 @@
 // the bridge builds internally. Nothing is copied or bundled — the phone runs
 // the same files the desktop does.
 //
-//   node easel/phone/serve.mjs [--port 8770] [--token]
+//   node aesel/phone/serve.mjs [--port 8770] [--token]
 //
 // `--token` mints a dev endpoint that hands the page the access token out of
 // ~/.ac-token, so a phone on the LAN can sign in before the real
@@ -45,7 +45,7 @@ const TYPES = {
 // Only these trees are reachable. The server sits on the repository root so the
 // unmodified bridge resolves, which is exactly the kind of convenience that
 // serves a vault by accident if it is not fenced.
-const ALLOWED = ["/easel/phone/", "/easel/src/", "/easel/context/"];
+const ALLOWED = ["/aesel/phone/", "/aesel/src/", "/aesel/context/"];
 
 function isPrivate(address = "") {
   const host = address.replace(/^::ffff:/, "");
@@ -72,7 +72,7 @@ function localAddresses() {
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host ?? "localhost"}`);
   let path = decodeURIComponent(url.pathname);
-  if (path === "/") path = "/easel/phone/index.html";
+  if (path === "/") path = "/aesel/phone/index.html";
 
   if (path === "/dev-token") {
     if (!SHARE_TOKEN) return send(response, 404, "text/plain", "dev token sharing is off");
@@ -101,8 +101,8 @@ const server = createServer(async (request, response) => {
   }
 
   try {
-    // /easel/ is the URL the phone and the app bundle know; the tree is aesel/.
-    const body = await readFile(join(ROOT, safe.replace(/^\/easel\//, "/aesel/")));
+    // /aesel/ is the URL the phone and the app bundle know; the tree is aesel/.
+    const body = await readFile(join(ROOT, safe.replace(/^\/aesel\//, "/aesel/")));
     send(response, 200, TYPES[extname(safe)] ?? "application/octet-stream", body);
   } catch {
     send(response, 404, "text/plain", `not found: ${safe}`);

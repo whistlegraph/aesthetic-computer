@@ -79,7 +79,7 @@ class LauncherTest(unittest.TestCase):
                 executable=Path(command[0])
                 self.assertTrue(executable.is_symlink())
                 self.assertEqual(executable,root/'bin'/name)
-                self.assertEqual(executable.resolve(),bench.ROOT/'bin'/('easel' if name=='ac' else name))
+                self.assertEqual(executable.resolve(),bench.ROOT/'bin'/('aesel' if name=='ac' else name))
                 self.assertEqual(env['AESEL_JS_RUNTIME'],'bun')
                 self.assertEqual(command[command.index('--backend')+1],'codex')
 

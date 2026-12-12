@@ -21,7 +21,7 @@ export const SITE = "https://aesthetic.computer";
 // Cloudflare fronts aesthetic.computer and rejects a bare user agent (1010).
 export const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/125.0 Safari/537.36 easel";
+  "(KHTML, like Gecko) Chrome/125.0 Safari/537.36 aesel";
 
 const base64url = (buffer) =>
   buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");

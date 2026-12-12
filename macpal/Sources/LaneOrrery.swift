@@ -94,7 +94,7 @@ func proxAgentColor(_ agent: String) -> UInt32 {
     switch agent {
     case "claude": return 0xD97757
     case "codex", "openai": return 0x10A37F
-    case "aesel", "easel": return 0x8B5CF6
+    case "aesel": return 0x8B5CF6
     default: return 0x9AA0A6
     }
 }

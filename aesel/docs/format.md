@@ -1,20 +1,20 @@
-# `.easel` transcript format, version 1
+# `.aesel` transcript format, version 1
 
-An `.easel` file is UTF-8 JSON Lines: one session header, followed by ordered
+An `.aesel` file is UTF-8 JSON Lines: one session header, followed by ordered
 messages, artifact references and selected progress events. Every line ends in
 LF, including the final line. It is plain text, appendable, and queryable with
 `jq`; it is not a ZIP archive or an opaque provider session.
 
 ```jsonl
-{"type":"session","format":"aesthetic.easel","version":1,"id":"demo-session","createdAt":"2026-09-15T12:00:00.000Z","metadata":{"medium":"sound","projectId":"project-one","title":"Bell phrase"},"consent":{"sharing":"private"},"provenance":{"application":"easel","version":"0.7"}}
+{"type":"session","format":"aesthetic.aesel","version":1,"id":"demo-session","createdAt":"2026-09-15T12:00:00.000Z","metadata":{"medium":"sound","projectId":"project-one","title":"Bell phrase"},"consent":{"sharing":"private"},"provenance":{"application":"aesel","version":"0.7"}}
 {"type":"message","id":"turn-one","seq":1,"at":"2026-09-15T12:00:01.000Z","role":"user","text":"Make a bell phrase","backend":"ac","model":"glm"}
 {"type":"artifact","id":"revision-one","seq":2,"at":"2026-09-15T12:00:04.000Z","artifactId":"sound-one","medium":"sound","revision":1}
 {"type":"message","id":"turn-two","seq":3,"at":"2026-09-15T12:00:05.000Z","role":"assistant","text":"The bell phrase is ready.","backend":"ac","model":"glm"}
 ```
 
 ```sh
-jq -r 'select(.type == "message") | "\(.role): \(.text)"' session.easel
-jq -c 'select(.type == "artifact")' session.easel
+jq -r 'select(.type == "message") | "\(.role): \(.text)"' session.aesel
+jq -c 'select(.type == "artifact")' session.aesel
 ```
 
 IDs are stable strings of 1–80 ASCII letters, digits, hyphens or underscores.
@@ -50,14 +50,14 @@ line after a crash; malformed complete lines remain errors.
 
 Before using Aesel, each signed-in account must acknowledge disclosure version 4: future user messages, assistant replies, and artifact revision references are shared with authorized AC staff for product improvement, with indefinite retention until owner deletion. Declining exits before creating a session or transmitting conversation content. Existing private messages are not backfilled. Account changes require a separate acknowledgment. The disclosure is available through `/sharing`; there is no optional private-use mode.
 
-A `.easel` journal remains on disk. Uploads use authenticated batches of at most 100 records / 256 KiB. Recognizable credentials are redacted on both client and server. Failed uploads remain queued; a new generation cannot start until its user message has been journaled and the pending upload succeeds. `/transcript export FILE.easel` exports the local transcript; `/transcript delete` deletes the uploaded copy, while future messages continue under required sharing.
+A `.aesel` journal remains on disk. Uploads use authenticated batches of at most 100 records / 256 KiB. Recognizable credentials are redacted on both client and server. Failed uploads remain queued; a new generation cannot start until its user message has been journaled and the pending upload succeeds. `/transcript export FILE.aesel` exports the local transcript; `/transcript delete` deletes the uploaded copy, while future messages continue under required sharing.
 
 New clients use consent disclosure version 4. Format readers retain support for historical versions 1–3, including older clients and queued uploads. Raw reads require an explicit server-side staff subject allowlist; absent configuration denies all reads. Owners can delete their uploaded transcripts but cannot read arbitrary company records. Expiration is a soft marker: records remain readable after 30 days until explicitly deleted.
 
 ## Company access and retention
 
 The endpoint uses AC's server-verified subject for ownership. It has no public
-read route. GET requires an explicit subject in `AESEL_TRANSCRIPT_STAFF_SUBS` (or the older `EASEL_TRANSCRIPT_STAFF_SUBS`)
+read route. GET requires an explicit subject in `AESEL_TRANSCRIPT_STAFF_SUBS` (or the older `AESEL_TRANSCRIPT_STAFF_SUBS`)
 (comma-separated Auth0 subjects); an email, handle, client-supplied owner field,
 or unverified staff claim cannot grant access. Staff reads require a named owner
 and session and return at most 100 records, with an `afterSeq` cursor. DELETE

@@ -1,6 +1,6 @@
 // One foreground connection; existing HTTP path remains the cold/offline fallback.
 export class MusicalInputSocket {
- constructor({token,onEvent=()=>{},WebSocketImpl=globalThis.WebSocket,url='wss://aesthetic.computer/api/easel-musical-stream',fetchImpl=(...args)=>globalThis.fetch(...args)}={}) {
+ constructor({token,onEvent=()=>{},WebSocketImpl=globalThis.WebSocket,url='wss://aesthetic.computer/api/aesel-musical-stream',fetchImpl=(...args)=>globalThis.fetch(...args)}={}) {
   Object.assign(this,{token,onEvent,WebSocketImpl,url,fetchImpl});this.pending=new Map();this.ready=false;this.enabled=true;
  }
  connect(){

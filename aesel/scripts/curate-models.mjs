@@ -2,7 +2,7 @@
 //
 // Staff use, on Lith with its environment, like grant-braincells.mjs. The
 // first model is the one the account opens on; Aesel shows only these, and
-// /api/easel-inference refuses any other. --clear lifts the lock.
+// /api/aesel-inference refuses any other. --clear lifts the lock.
 //
 //   node aesel/scripts/curate-models.mjs @dreamdealer sonnet,deepseek --by @jeffrey [--note "coding trial"]
 //   node aesel/scripts/curate-models.mjs @dreamdealer --show

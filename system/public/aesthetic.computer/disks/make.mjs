@@ -219,7 +219,7 @@ Generate animated, creative code only - no explanations.`;
 const SITE = "https://aesthetic.computer";
 const DEFAULT_MODEL = "anthropic/claude-sonnet-5.5";
 
-// One streamed reply from /api/easel-inference. Returns a function that stops it.
+// One streamed reply from /api/aesel-inference. Returns a function that stops it.
 function askAesel({ system, prompt, authorize, onChunk, onComplete, onError }) {
   const controller = new AbortController();
   (async () => {
@@ -228,10 +228,10 @@ function askAesel({ system, prompt, authorize, onChunk, onComplete, onError }) {
     const headers = { Authorization: `Bearer ${token}` };
     let model = DEFAULT_MODEL;
     try {
-      const credits = await (await fetch(`${SITE}/api/easel-credits`, { headers, signal: controller.signal })).json();
+      const credits = await (await fetch(`${SITE}/api/aesel-credits`, { headers, signal: controller.signal })).json();
       model = credits.curation?.default || model;
     } catch {}
-    const response = await fetch(`${SITE}/api/easel-inference`, {
+    const response = await fetch(`${SITE}/api/aesel-inference`, {
       method: "POST",
       signal: controller.signal,
       headers: { ...headers, "Content-Type": "application/json", "x-ac-client": "make" },

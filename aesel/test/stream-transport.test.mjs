@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
-import { relayInference } from "../../system/backend/easel-stream.mjs";
+import { relayInference } from "../../system/backend/aesel-stream.mjs";
 import { sendStream } from "../../lith/stream-response.mjs";
 
 const bytes = (text) => new TextEncoder().encode(text);

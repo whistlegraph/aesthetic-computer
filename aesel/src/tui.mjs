@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// EASEL_* still means what it meant; see env.mjs.
+// AESEL_* still means what it meant; see env.mjs.
 import {bothNames} from "./env.mjs";
 import {requireAccountEntry} from "./account-entry.mjs";
 import {isOffline} from "./account-access.mjs";
@@ -58,7 +58,7 @@ import { AutoPublisher } from "./autopublish.mjs";
 import { RuntimeFeedback, readRuntimeFeedback, runtimeFeedbackContext } from "./runtime-feedback.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { Diagnostics } from "./diagnostics.mjs";
-import { EASEL_HEIGHT, aeselFrame, aeselNextFrame, aeselWidth } from "./easel.mjs";
+import { AESEL_HEIGHT, aeselFrame, aeselNextFrame, aeselWidth } from "./aesel.mjs";
 import { Energy, energyReport } from "./energy.mjs";
 import {pickerModels,drawerKey,drawerIndex,normalizeSettings} from "./provider-picker.mjs";
 import { cachedCatalog, loadCatalog, newestModel, preferNewer } from "./model-catalog.mjs";
@@ -555,13 +555,13 @@ async function commandTranscript(rest) {
   try {
     if(rest.startsWith('export ')) {
       const destination=path.resolve(cwd,rest.slice(7).trim());
-      if(!/\.(easel|aesel)$/.test(destination))throw new Error('Use /transcript export FILE.easel.');
+      if(!/\.aesel$/.test(destination))throw new Error('Use /transcript export FILE.aesel.');
       await transcriptPending;
       const document=await transcriptJournal.export({redact:true});
       await writeExport(destination,document,{flag:'wx',mode:0o600});
       addEntry('notice',`Exported redacted transcript to ${destination}`);
     } else if(rest==='delete') {await transcriptPending;await transcriptJournal.deleteRemote();await transcriptJournal.enableSharing({userSub:sharingAcknowledgment.owner,acknowledged:true,disclosureVersion:DISCLOSURE_VERSION});transcriptSharing=true;addEntry('notice','Uploaded transcript deleted. Future messages will be shared under the required policy.');}
-    else addEntry('notice','/transcript export FILE.easel · /transcript delete removes the uploaded copy');
+    else addEntry('notice','/transcript export FILE.aesel · /transcript delete removes the uploaded copy');
   }catch(error){addEntry('error',errorText(error));}
   redraw();
 }
@@ -919,7 +919,7 @@ function openEngine({ resume = "" } = {}) {
     environment: {
       // The engine is this session's, not a rock of its own: Slab's Claude
       // hooks see this and leave the marker to Aesel. Under both spellings,
-      // since hooks that predate the rename look for EASEL_SESSION_ID.
+      // since hooks that predate the rename look for AESEL_SESSION_ID.
       ...bothNames({AESEL_SESSION_ID: slabSession.sessionId, AESEL_HARNESS_SOCKET: harnessBridge.socket}),
       SLAB_PROMPT_SESSION_ID: slabSession.sessionId,
       SLAB_TERMINAL_TTY: slabSession.tty,
@@ -962,7 +962,7 @@ const harnessSettings=createSettingsController({
  upgrade:()=>requestUpgrade(),
  retry:()=>requestRecoveryRetry(),
  open:()=>{
-  if(process.env.AESEL_DESKTOP){process.stdout.write('\x1b]777;easel-settings:open\x07');return 'opened';}
+  if(process.env.AESEL_DESKTOP){process.stdout.write('\x1b]777;aesel-settings:open\x07');return 'opened';}
   if(state.busy){harnessPanelPending=true;return 'queued';}
   openSettings();return 'opened';
  },
@@ -1164,11 +1164,11 @@ function dropdownKey(input) {
 let lastLayout = "", lastProvider = "", lastConversation = "", lastPrompt = "";
 if (process.env.AESEL_DESKTOP) {
   lastProvider = JSON.stringify({backend:backend.id,model:state.model||model,effort,busy:state.busy});
-  process.stdout.write(`\x1b]777;easel-provider:${lastProvider}\x07`);
+  process.stdout.write(`\x1b]777;aesel-provider:${lastProvider}\x07`);
 }
 let lastTranscriptLines = desktopRestored ? transcriptLineCount(state, process.stdout.columns || 80, process.stdout.rows || 24, process.env.NO_COLOR !== "1") : 0;
 let closing = false;
-// The startup easel owns the screen until it is done or dismissed. Declared
+// The startup aesel owns the screen until it is done or dismissed. Declared
 // here rather than beside the splash itself because redraw() reads it, and
 // redraw() can be called before that block is reached.
 let splashing = false;
@@ -1298,7 +1298,7 @@ function redraw(immediate = false) {
     const bindingKey=state.medium==='piece'?`${live.file}:${live.revision?.revision||''}`:'';
     if(bindingKey!==bindingSnapshotKey){bindingSnapshotKey=bindingKey;bindingSnapshot=state.medium==='piece'&&live.revision?.source?notebookBindings(live.revision.source,live.file):{revision:'',bindings:[]};}
     const provider = JSON.stringify({status:state.status,mode:state.mode,activity:publicActivity(state),notice:state.entries.findLast(e=>e.kind==='notice')?.text||'',feedPending:!!state.feedPending,notebookBindings:bindingSnapshot,backend:backend.id,model:state.model||model,effort,busy:state.busy,selectedModel:model,models:pickerModels({backend:backend.id,model,catalog:catalogFor(backend.id)||[]}),versions:desktopHistory});
-    if (provider !== lastProvider) { lastProvider = provider; process.stdout.write(`\x1b]777;easel-provider:${provider}\x07`); }
+    if (provider !== lastProvider) { lastProvider = provider; process.stdout.write(`\x1b]777;aesel-provider:${provider}\x07`); }
   }
   if (closing || drawing || splashing || cockpitOpen) return;
   // Stream bursts coalesce at 60 Hz; editing the prompt paints immediately.
@@ -1328,10 +1328,10 @@ function redraw(immediate = false) {
     retitle();
     if (process.env.AESEL_DESKTOP) {
       const prompt=JSON.stringify({text:state.input,cursor:state.cursor,status:state.status,activity:publicActivity(state),feedback:state.busy?requestFeedback(state):state.queued.length?'Gathering your messages':'',hidden:!!(state.approval||state.settings||state.about)});
-      if(prompt!==lastPrompt){lastPrompt=prompt;process.stdout.write(`\x1b]777;easel-prompt:${prompt}\x07`);}
-      if(pendingModelGlyphs || resetModelGlyphs){process.stdout.write(`\x1b]777;easel-output-stream:${JSON.stringify({delta:pendingModelGlyphs,reset:resetModelGlyphs})}\x07`);pendingModelGlyphs="";resetModelGlyphs=false;}
+      if(prompt!==lastPrompt){lastPrompt=prompt;process.stdout.write(`\x1b]777;aesel-prompt:${prompt}\x07`);}
+      if(pendingModelGlyphs || resetModelGlyphs){process.stdout.write(`\x1b]777;aesel-output-stream:${JSON.stringify({delta:pendingModelGlyphs,reset:resetModelGlyphs})}\x07`);pendingModelGlyphs="";resetModelGlyphs=false;}
       const conversation=JSON.stringify({hidden:!!(state.settings||state.about),entries:state.entries.filter(e=>notebookConversationEntry(e)&&e.id!=='feed-registration'&&!(e.kind==='error'&&(connectionFailure(e.text)||/^Live push failed: Incomplete or invalid JavaScript/.test(e.text)))&&(e.id!=='autopublish'||e.kind==='error')).map(e=>({id:e.id,kind:e.kind,at:e.at,text:e.kind==='error'?conciseFailure(e.text):e.text}))});
-      if(conversation!==lastConversation){lastConversation=conversation;process.stdout.write(`\x1b]777;easel-conversation:${conversation}\x07`);}
+      if(conversation!==lastConversation){lastConversation=conversation;process.stdout.write(`\x1b]777;aesel-conversation:${conversation}\x07`);}
     }
     const view = process.env.AESEL_DESKTOP && !state.settings && !state.about ? {...state,desktop:true,entries:[],desktopProsePrompt:!state.approval} : {...state,desktop:!!process.env.AESEL_DESKTOP};
     setPageBackground(slabPalette.background);
@@ -1351,7 +1351,7 @@ function redraw(immediate = false) {
     const output = frameDiff.update(frame, process.stdout.columns);
     if (process.env.AESEL_DESKTOP) {
       const layout = JSON.stringify(frameLayout(state, process.stdout.rows));
-      if (layout !== lastLayout) { lastLayout = layout; process.stdout.write(`\x1b]777;easel-layout:${layout}\x07`); }
+      if (layout !== lastLayout) { lastLayout = layout; process.stdout.write(`\x1b]777;aesel-layout:${layout}\x07`); }
     }
     if (output) process.stdout.write(output);
     // Pro leaves the terminal's own cursor on the bar, blinking as it does
@@ -1609,7 +1609,7 @@ async function refreshBraincells() {
   braincellsAt = Date.now();
   try {
     const token = await session.token();
-    const response = await fetch(`${SITE}/api/easel-credits`, { headers: { Authorization: `Bearer ${token}`, "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(15000) });
+    const response = await fetch(`${SITE}/api/aesel-credits`, { headers: { Authorization: `Bearer ${token}`, "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(15000) });
     if (!response.ok) return;
     const body = await response.json();
     if (closing || finishing || source !== engine || owner !== walletOwner() || wait !== walletWait) return;
@@ -1739,7 +1739,7 @@ async function finish(code = 0) {
       const snapshot = captureDesktop();
       await writeDesktopSession(localSessionPath, snapshot);
       if (restartArgs && reifyCheckpointPath !== localSessionPath) await writeDesktopSession(reifyCheckpointPath, snapshot);
-      if(desktopSessionPath) process.stdout.write('\x1b]777;easel-phase:closing\x07');
+      if(desktopSessionPath) process.stdout.write('\x1b]777;aesel-phase:closing\x07');
     } catch (error) {
       addEntry("error", `Cannot ${restartArgs ? "reify" : "quit"} safely: session state could not be saved (${error.message}).`);
       finishing = false;
@@ -2397,7 +2397,7 @@ function handleNotification({ method, params = {} }) {
     case "item/started": {
       observeToolActivity(state, method, params.item);
       noteMedia(params.item);
-      if (process.env.AESEL_DESKTOP && /(?:^|__)ac_frame(?:$|\s)/.test(String(params.item?.tool || ""))) process.stdout.write('\x1b]777;easel-camera:request\x07');
+      if (process.env.AESEL_DESKTOP && /(?:^|__)ac_frame(?:$|\s)/.test(String(params.item?.tool || ""))) process.stdout.write('\x1b]777;aesel-camera:request\x07');
       state.status = "tool";
       if (params.item?.type === "fileChange") state.status = "writing";
       if (isPlanTool(params.item)) state.plan = planFrom(params.item.input?.todos, state.plan);
@@ -2478,7 +2478,7 @@ function handleNotification({ method, params = {} }) {
       if (failure?.billing) addEntry("error", failure.message);
       else if (failure&&!connectionFailure(failure)) addEntry("error", conciseFailure(failure.message||JSON.stringify(failure)));
       if (params.turn?.status === "interrupted") slabSession.interrupted();
-      else if (params.turn?.status === "failed") slabSession.awaitingInput("easel turn failed");
+      else if (params.turn?.status === "failed") slabSession.awaitingInput("aesel turn failed");
       else slabSession.complete();
       // Native notification when the terminal is not frontmost. Short turns stay
       // quiet: if it finished in seconds you were probably still looking.
@@ -2576,7 +2576,7 @@ function showPendingApproval() {
   const pending = approvalQueue.current;
   state.approval = pending ? {id:pending.id, method:pending.method, subject:pending.subject, keys:Object.keys(pending.responses).filter(key=>["y","a","n"].includes(key)), choicesText:pending.choicesText} : null;
   if (state.approval) {
-    slabSession.awaitingInput("easel needs approval");
+    slabSession.awaitingInput("aesel needs approval");
     if (!process.env.AESEL_DESKTOP && notifiedApproval !== pending.id) { notifiedApproval = pending.id; void notifyNative({ title: "Aesel needs your approval", body: pending.subject || "", kind: "approval" }); }
     state.status = "approval";
   } else {
@@ -3853,7 +3853,7 @@ async function startTurn(text, { from = "", recovery = false } = {}) {
     let pixels={images:[],context:''};
     if(needsCanvas){
       state.activityStage="I'm checking the preview";redraw();
-      if(process.env.AESEL_DESKTOP)process.stdout.write('\x1b]777;easel-camera:request\x07');
+      if(process.env.AESEL_DESKTOP)process.stdout.write('\x1b]777;aesel-camera:request\x07');
       pixels=await inputPixels(cwd,{channel:live.channel,revision:createHash('sha256').update(live.source()).digest('hex'),images:backend.id!=='ac'});
       state.activityStage='';redraw();
     }
@@ -3958,7 +3958,7 @@ function insertText(value) {
 }
 
 async function applyNotebookBinding(request){
- const reply=value=>process.stdout.write(`\x1b]777;easel-binding-result:${JSON.stringify({request:request.request,...value})}\x07`);
+ const reply=value=>process.stdout.write(`\x1b]777;aesel-binding-result:${JSON.stringify({request:request.request,...value})}\x07`);
  if(state.medium!=='piece'||state.busy||desktopHandoff||finishing||liveOperation||manualPublishInFlight||live.sending){reply({error:'Wait for the current edit to finish.'});return;}
  state.busy=true;state.status='editing';redraw();
  try{
@@ -4069,7 +4069,7 @@ function handleKey(input) {
     const request=Number(previewVersion[2]);let result;
     try{if(state.medium!=='piece')throw Error('Version previews are available for code pieces.');const saved=live.history.list().find(v=>v.version===Number(previewVersion[1]));if(!saved)throw Error('Saved version not found.');if(saved.source.length>500000)throw Error('This version is too large to preview.');result={request,version:saved.version,source:saved.source,runtime:live.runtime.id};}
     catch(error){result={request,error:error.message};}
-    process.stdout.write('\x1b]777;easel-version-preview:'+JSON.stringify(result).replace(/\x1b/g,'\\u001b').replace(/\x07/g,'\\u0007')+'\x07');return;
+    process.stdout.write('\x1b]777;aesel-version-preview:'+JSON.stringify(result).replace(/\x1b/g,'\\u001b').replace(/\x07/g,'\\u0007')+'\x07');return;
   }
   if(process.env.AESEL_DESKTOP&&input.startsWith('\x1b[99;7;')){const request=bindingRequest(input);if(request)void applyNotebookBinding(request);return;}
   if(process.env.AESEL_DESKTOP&&input.startsWith('\x1b[99;6;')){
@@ -4114,7 +4114,7 @@ function handleKey(input) {
     state.scrollOffset = 0;
     return redraw();
   }
-  // The easel is a greeting, not a gate. Any key puts it away.
+  // The aesel is a greeting, not a gate. Any key puts it away.
   if (splashing) {
     splashing = false;
     clearTimeout(splashTimer);
@@ -4267,7 +4267,7 @@ function decodeKeys(buffer) {
           // kitty, WezTerm and Ghostty change the pointer on OSC 22; Terminal.app
           // ignores it, which costs nothing.
           if (!process.env.AESEL_DESKTOP) process.stdout.write(`\x1b]22;${action ? "pointer" : "default"}\x07`);
-          if (desktopSessionPath) process.stdout.write(`\x1b]777;easel-pointer:${action}\x07`);
+          if (desktopSessionPath) process.stdout.write(`\x1b]777;aesel-pointer:${action}\x07`);
           // ...so the menubar sets the hand for it. "dismiss" is a click
           // anywhere outside an open list: not a thing to point at.
           else slabSession.pointer(action && action !== "dismiss" ? "hand" : "arrow");
@@ -4326,7 +4326,7 @@ function decodeKeys(buffer) {
 
 process.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?2004h" + (mouseEnabled ? MOUSE_ON : ""));
 
-// 🎨 Stand the easel up. Each frame reads the live values rather than a
+// 🎨 Stand the aesel up. Each frame reads the live values rather than a
 // snapshot, so the address is written onto the canvas at whatever moment the
 // sign-in resolves — which is the honest thing to show, since that is exactly
 // when the piece's address starts answering.
@@ -4338,7 +4338,7 @@ function splashTick() {
   const lines = aeselFrame(elapsed, canvas, process.env.NO_COLOR === "1" ? null : aeselInk);
   // Measured, not counted: the painted lines carry escapes that take no columns.
   const pad = Math.max(0, Math.floor((columns - aeselWidth(canvas.piece, canvas.address)) / 2));
-  const gap = Math.max(0, Math.floor(((process.stdout.rows || 24) - EASEL_HEIGHT) / 2));
+  const gap = Math.max(0, Math.floor(((process.stdout.rows || 24) - AESEL_HEIGHT) / 2));
   const body = lines.map((line) => " ".repeat(pad) + line).join("\n");
   process.stdout.write(`\x1b[H\x1b[2J${color.ground}${"\n".repeat(gap)}${body}`);
 
@@ -4352,7 +4352,7 @@ function splashTick() {
   splashTimer.unref?.();
 }
 
-// Skip it on a screen too small to hold it — a clipped easel is worse than
+// Skip it on a screen too small to hold it — a clipped aesel is worse than
 // none — and whenever output is not a terminal at all.
 const splashStartedAt = Date.now();
 // Title-screen animation is disabled while launches go directly to a piece.
@@ -4597,7 +4597,7 @@ function bootFrame() {
   bootTimer.unref?.();
 }
 function bootDone() {
-  if(process.env.AESEL_DESKTOP) process.stdout.write('\x1b]777;easel-phase:ready\x07');
+  if(process.env.AESEL_DESKTOP) process.stdout.write('\x1b]777;aesel-phase:ready\x07');
   frameDiff.reset();
   clearTimeout(bootTimer);
   bootTimer = null;
@@ -4705,4 +4705,4 @@ try {
 }
 
 // The desktop may now request a checkpoint safely, including after a failed connection.
-if(process.env.AESEL_DESKTOP)process.stdout.write('\x1b]777;easel-agent-ready\x07');
+if(process.env.AESEL_DESKTOP)process.stdout.write('\x1b]777;aesel-agent-ready\x07');

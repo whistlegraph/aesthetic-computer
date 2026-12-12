@@ -12,13 +12,13 @@
 // Stripe (read-only, about four a second) unless --no-stripe; a lookup that
 // fails leaves that grant at the wallet's creation time, marked atKnown:false.
 // Live sessions use STRIPE_API_PRIV_KEY and test sessions
-// STRIPE_API_TEST_PRIV_KEY, as easel-checkout does.
+// STRIPE_API_TEST_PRIV_KEY, as aesel-checkout does.
 //
 // Idempotent: an opened wallet carries ledgerOpenedAt and is skipped. The
 // opening is one update guarded by the wallet's balance and ledgerSeq, so a
 // wallet that moves while it is being read is simply read again.
 import { connect, closePool } from "../database.mjs";
-import { CREDIT_PACK } from "../easel-paid-credits.mjs";
+import { CREDIT_PACK } from "../aesel-paid-credits.mjs";
 import { BOOK_COLLECTION, bookBalance, drainOutbox, openingEntries, staged, stripeSessionTimes } from "../braincell-book.mjs";
 
 const args = process.argv.slice(2);

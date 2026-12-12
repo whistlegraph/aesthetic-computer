@@ -193,11 +193,11 @@ trust_level = "trusted"
         if target.endswith('-launcher'):
             env['BUN_OPTIONS' if runtime=='bun' else 'NODE_OPTIONS']=('--preload=' if runtime=='bun' else '--import=')+shlex.quote(str(ROOT/'test/latency-fixture.mjs'))
             env['AESEL_JS_RUNTIME']=runtime
-            executable=ROOT/'bin/easel'
+            executable=ROOT/'bin/aesel'
             if launcher!='direct':
                 installed=root/'bin';installed.mkdir()
                 executable=installed/launcher
-                executable.symlink_to(ROOT/'bin'/('easel' if launcher=='ac' else launcher))
+                executable.symlink_to(ROOT/'bin'/('aesel' if launcher=='ac' else launcher))
             command=[str(executable),str(root),'--pro','--backend',backend,'--no-autopublish']
         else:
             command=[shutil.which(runtime),'--preload' if runtime=='bun' else '--import',str(ROOT/'test/latency-fixture.mjs'),str(ROOT/'src/launch.mjs'),
@@ -322,7 +322,7 @@ def startup_gates(summary):
 
 def source_hashes():
     files=[*sorted((ROOT/'src').rglob('*.mjs')),*sorted((ROOT/'src').glob('.tui-*.json')),
-        ROOT/'bin/easel',ROOT/'bin/a',ROOT/'bin/aes',ROOT/'bin/bench-tui.py',ROOT/'bin/build-tui.mjs',ROOT/'bin/build-bun.mjs',ROOT/'test/latency-fixture.mjs',
+        ROOT/'bin/aesel',ROOT/'bin/a',ROOT/'bin/aes',ROOT/'bin/bench-tui.py',ROOT/'bin/build-tui.mjs',ROOT/'bin/build-bun.mjs',ROOT/'test/latency-fixture.mjs',
         ROOT/'test/terminal_probe.py',ROOT/'package.json']
     files+=list((ROOT/'src').glob('.tui-bun.cjs*'))
     return {str(file.relative_to(ROOT)):hashlib.sha256(file.read_bytes()).hexdigest() for file in files}

@@ -40,7 +40,7 @@ test("a turn calls the lane for each tool use and reports in a line", async () =
   const { text, history } = await pilotTurn({ ask: "go to the trampoline", call, token: async () => "tok", site: "https://ac.test", model: "m", fetchImpl, onEvent: (e) => events.push(e.kind) });
   assert.equal(text, "On the trampoline, nobody near.");
   assert.deepEqual(calls, [["walkTo", "trampoline", { within: 1.5, seconds: 30 }]]);
-  assert.equal(bodies[0].url, "https://ac.test/api/easel-inference");
+  assert.equal(bodies[0].url, "https://ac.test/api/aesel-inference");
   assert.equal(bodies[0].headers.Authorization, "Bearer tok");
   assert.equal(bodies[0].headers["x-ac-client"], "aesel-rax");
   assert.equal(bodies[0].body.tools.length, PILOT_TOOLS.length);

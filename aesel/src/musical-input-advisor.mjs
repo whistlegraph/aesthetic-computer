@@ -1,7 +1,7 @@
 import {summarizeMusicalInput,MUSICAL_CHOICES} from './musical-decisions.mjs';
 // Incremental observations are replaceable snapshots, never a queue of stale work.
 export class MusicalInputAdvisor {
- constructor({fetchImpl=(...args)=>globalThis.fetch(...args),token,endpoint='https://aesthetic.computer/api/easel-musical-jev',onEvent=()=>{},timeoutMs=900}={}){Object.assign(this,{fetchImpl,token,endpoint,onEvent,timeoutMs});this.reset();}
+ constructor({fetchImpl=(...args)=>globalThis.fetch(...args),token,endpoint='https://aesthetic.computer/api/aesel-musical-jev',onEvent=()=>{},timeoutMs=900}={}){Object.assign(this,{fetchImpl,token,endpoint,onEvent,timeoutMs});this.reset();}
  reset(){this.controller?.abort();this.sessionId=globalThis.crypto.randomUUID();this.sequence=0;this.calls=0;this.cache=null;this.pending=null;this.lastSent=0;}
  observe(input){
   const features=summarizeMusicalInput(input),key=JSON.stringify(features);

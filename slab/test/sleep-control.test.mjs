@@ -44,7 +44,7 @@ fi`);
     SLAB_PMSET: join(bin, "pmset"),
     CLAUDE_STOP_LOG: join(root, "stop.log"),
     AESEL_SESSION_ID: "",
-    EASEL_SESSION_ID: "",
+    AESEL_SESSION_ID: "",
   };
   const run = (command, extra = {}) => exec(helper, [command], { env: { ...env, ...extra }, timeout: 10000 });
   const calls = async () => (await readFile(join(root, "calls"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean);

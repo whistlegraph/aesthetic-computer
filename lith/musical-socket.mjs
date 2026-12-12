@@ -9,7 +9,7 @@ export function attachMusicalSocket(server, {authenticate, decide, authMs=5000, 
   if(wss.clients.size>=64){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
   wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
  };
- const detach=attachSocketRoute(server,['/api/easel-musical-stream'],upgrade);
+ const detach=attachSocketRoute(server,['/api/aesel-musical-stream'],upgrade);
  wss.on('connection',ws=>{
   let subject,authenticating=false,active=null,queued=null,closed=false,alive=true;
   let messages=0,windowAt=Date.now();

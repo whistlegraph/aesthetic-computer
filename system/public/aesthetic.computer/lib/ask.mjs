@@ -1,6 +1,6 @@
 import { DEBUG } from "../disks/common/debug.mjs";
 
-// A Conversation asks Aesel's hosted inference (/api/easel-inference), the
+// A Conversation asks Aesel's hosted inference (/api/aesel-inference), the
 // route every model request on AC takes: the signed-in handle pays in
 // braincells, on its account's default model. (It asked /api/ask before,
 // which picked models from a caller-supplied hint.) Conversation is
@@ -18,7 +18,7 @@ let defaultModel = null; // the account's curated default, read once a page
 
 async function accountModel(headers, signal) {
   if (!defaultModel) {
-    defaultModel = fetch(`${SITE}/api/easel-credits`, { headers, signal })
+    defaultModel = fetch(`${SITE}/api/aesel-credits`, { headers, signal })
       .then((response) => (response.ok ? response.json() : {}))
       .then((body) => body.curation?.default || DEFAULT_MODEL)
       .catch(() => { defaultModel = null; return DEFAULT_MODEL; });
@@ -121,7 +121,7 @@ export class Conversation {
       if (!token) throw new Error("Sign in to ask: hosted inference needs a handle.");
       const headers = { Authorization: `Bearer ${token}` };
       const model = await accountModel(headers, signal);
-      return fetch(`${SITE}/api/easel-inference`, {
+      return fetch(`${SITE}/api/aesel-inference`, {
         method: "POST",
         signal,
         headers: { ...headers, "Content-Type": "application/json", "x-ac-client": "ask" },

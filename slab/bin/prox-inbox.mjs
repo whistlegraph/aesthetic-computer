@@ -4,7 +4,7 @@
 // Every session prox knows as `host:name` gets a mailbox on its own machine:
 //   $SLAB_HOME/inbox/<session_id>/
 //     messages.jsonl   pending, append-only; the session drains it at a turn boundary
-//     inbox.sock       present only while a live harness (Easel pro) is listening
+//     inbox.sock       present only while a live harness (Aesel pro) is listening
 //     log.jsonl        delivered, appended by whoever drained, last 500 lines kept
 //
 // Delivery on the owning machine goes socket-first (the harness acks the line

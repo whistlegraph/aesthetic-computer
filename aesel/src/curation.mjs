@@ -1,6 +1,6 @@
 // curation.mjs — the curator's locked model menu, as the AC site reports it.
 //
-// /api/easel-credits carries `curation: {models, default, by}` for an account a
+// /api/aesel-credits carries `curation: {models, default, by}` for an account a
 // curator has set up (aesel/scripts/curate-models.mjs). While it holds, AC
 // hosted shows only those models and opens on the default; the site refuses
 // any other model too, so this is the picker's half of a lock the server keeps.

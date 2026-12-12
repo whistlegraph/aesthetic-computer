@@ -430,8 +430,8 @@ async function loadFunction(file, bust = false) {
 // one at a time, as the eager loop did: two at once let screenshot.js
 // require() shell.mjs while shell.mjs was still being evaluated, and it
 // failed (a35af685e8, reverted). DEV keeps loading everything eagerly.
-// (easel-musical-jev and whistlegraph are imported again below for their sockets: loaded here, those imports find them done.)
-const PREWARM = ["index", "oskiewar-replays", "version", "session", "handle", "user", "easel-musical-jev", "whistlegraph"];
+// (aesel-musical-jev and whistlegraph are imported again below for their sockets: loaded here, those imports find them done.)
+const PREWARM = ["index", "oskiewar-replays", "version", "session", "handle", "user", "aesel-musical-jev", "whistlegraph"];
 let importChain = Promise.resolve();
 const pending = new Map(); // name → file, not yet imported
 function ensureFunction(name) {
@@ -1726,7 +1726,7 @@ function stopJobs() { jobsStopped = true; for (const timer of jobTimers) clearTi
 
 // Share authentication, concurrency guards and durable quotas with the HTTP lane.
 rax.attach(server);
-const musicalAPI = await import(pathToFileURL(join(SYSTEM, "netlify/functions/easel-musical-jev.mjs")).href);
+const musicalAPI = await import(pathToFileURL(join(SYSTEM, "netlify/functions/aesel-musical-jev.mjs")).href);
 const musicalSocket = attachMusicalSocket(server, {authenticate:musicalAPI.authenticateMusical, decide:musicalAPI.musicalDecision});
 const whistlegraph = await optionalProduct(new URL("./whistlegraph-socket.mjs", import.meta.url));
 let whistlegraphSocket;
@@ -1769,7 +1769,7 @@ if (!DEV) {
     if(reconcilingCredits)return;
     reconcilingCredits=true;
     try {
-      const paid=await import(pathToFileURL(join(SYSTEM,"backend","easel-paid-credits.mjs")).href);
+      const paid=await import(pathToFileURL(join(SYSTEM,"backend","aesel-paid-credits.mjs")).href);
       const {connect}=await import(pathToFileURL(join(SYSTEM,"backend","database.mjs")).href);
       const speech = await optionalProduct(pathToFileURL(join(SYSTEM,"backend","whistlegraph-speech-billing.mjs")));
       if (speech) await speech.speechBilling((await connect()).db).reconcile();

@@ -10,18 +10,18 @@
 //
 // Paths (each is AC's own endpoint, with its catalog, sign-in and billing):
 //   nopaint   POST /api/nopaint-inference   every catalog model at --size (OpenRouter, fal)
-//   easel     POST /api/easel-image         OpenAI gpt-image-2.x edits (reference image); fal Flare
+//   aesel     POST /api/aesel-image         OpenAI gpt-image-2.x edits (reference image); fal Flare
 //                                           only generates, so it is listed and skipped
 //
 // Options:
 //   --yes                spend: without it nothing is posted (the catalog GET is free)
-//   --paths nopaint,easel  which paths (default both)
+//   --paths nopaint,aesel  which paths (default both)
 //   --models a,b         only models whose id contains one of these
 //   --runs N             calls per model, canvas and note (default 1)
 //   --canvases N --notes N   how many of the fixed ones (default 2 and 2)
 //   --max N              skip models that cost more than N Braincells a call (default 25000)
-//   --size 256           the painting's size for nopaint (easel paints at 1024)
-//   --quality low        easel quality (low, medium, high)
+//   --size 256           the painting's size for nopaint (aesel paints at 1024)
+//   --quality low        aesel quality (low, medium, high)
 //   --out DIR            where results go (default tmp/visual-bench/<time>)
 //   --base URL           default https://aesthetic.computer
 //   --offline            plan from a catalog file (--catalog FILE) instead of asking
@@ -67,22 +67,22 @@ export const CANVASES = {
 export const canvas = (name, side = 256) => png(side, paint(side, CANVASES[name]));
 
 // ---- the paths ------------------------------------------------------------------
-// Easel's hosted models (system/backend/easel-images.mjs, hostedImageModels).
+// Aesel's hosted models (system/backend/aesel-images.mjs, hostedImageModels).
 // The test checks this list against that file.
-export const EASEL_MODELS = {
+export const AESEL_MODELS = {
   openai: ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2"],
   fal: ["openai/gpt-image-2.5/flare/text-to-image"], // FAL_FLARE in aesel/media/picture/illy.mjs
 };
-// What an Easel image costs, as system/backend/easel-image-credits.mjs prices one
+// What an Aesel image costs, as system/backend/aesel-image-credits.mjs prices one
 // that reports no usage: the output at its quality, the prompt, and the
 // reference at a fifth of its $0.05 bound; twice that at 200,000 Braincells a dollar.
 const OUTPUT_USD = { "gpt-image-2": [0.006, 0.053, 0.211], "gpt-image-2.5": [0.00588, 0.01317, 0.05268] };
-export function easelBraincells(model, quality = "low", prompt = "") {
+export function aeselBraincells(model, quality = "low", prompt = "") {
   const row = OUTPUT_USD[/gpt-image-2\.5/.test(model) ? "gpt-image-2.5" : "gpt-image-2"];
   const usd = row[{ low: 0, medium: 1, high: 2 }[quality]] + Math.ceil(Buffer.byteLength(prompt) * 1.25) * 5e-6 + 0.01;
   return Math.ceil(usd * 2 * 200_000);
 }
-export const easelPrompt = (note) => `Repaint this painting: ${note}. Keep it a painting, the same size and framing.`;
+export const aeselPrompt = (note) => `Repaint this painting: ${note}. Keep it a painting, the same size and framing.`;
 
 // Every model a path offers: { path, model, provider, braincells, quote?, skip? }.
 export async function models({ paths, fetch, base, size, quality, catalog }) {
@@ -95,8 +95,8 @@ export async function models({ paths, fetch, base, size, quality, catalog }) {
         ...(model.timing?.averageSeconds ? { typical: model.timing.averageSeconds } : {}) });
     }
   }
-  if (paths.includes("easel")) for (const [provider, ids] of Object.entries(EASEL_MODELS)) for (const model of ids)
-    list.push({ path: "easel", model, provider, braincells: easelBraincells(model, quality, easelPrompt(NOTES[0])),
+  if (paths.includes("aesel")) for (const [provider, ids] of Object.entries(AESEL_MODELS)) for (const model of ids)
+    list.push({ path: "aesel", model, provider, braincells: aeselBraincells(model, quality, aeselPrompt(NOTES[0])),
       ...(provider === "fal" ? { skip: "generates only; takes no image in" } : {}) });
   return list;
 }
@@ -106,8 +106,8 @@ export async function call(entry, { image, note, fetch, base, bearer, quality, s
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${bearer}`, "X-AC-Client": "visual-bench" };
   const body = entry.path === "nopaint"
     ? { requestId: randomUUID(), strength, seed: 1234, hint: note, image: image.toString("base64"), quote: entry.quote, model: entry.model }
-    : { jobId: randomBytes(16).toString("hex"), prompt: easelPrompt(note), provider: entry.provider, model: entry.model, size: "1024x1024", quality, reference: image.toString("base64") };
-  const response = await fetch(`${base}/api/${entry.path === "nopaint" ? "nopaint-inference" : "easel-image"}`, { method: "POST", headers, body: JSON.stringify(body) });
+    : { jobId: randomBytes(16).toString("hex"), prompt: aeselPrompt(note), provider: entry.provider, model: entry.model, size: "1024x1024", quality, reference: image.toString("base64") };
+  const response = await fetch(`${base}/api/${entry.path === "nopaint" ? "nopaint-inference" : "aesel-image"}`, { method: "POST", headers, body: JSON.stringify(body) });
   const value = await response.json().catch(() => ({}));
   const picture = entry.path === "nopaint" ? value.image : value.png;
   if (!response.ok || typeof picture !== "string") throw new Error(value.error || `HTTP ${response.status}`);
@@ -160,7 +160,7 @@ th{text-align:left;font-weight:600;padding-right:12px;max-width:200px;word-break
 // ---- the run ------------------------------------------------------------------------
 export async function bench(options) {
   const { fetch = globalThis.fetch, base = "https://aesthetic.computer", bearer = null, yes = false, runs = 1, size = 256, quality = "low",
-    paths = ["nopaint", "easel"], only = [], exact = false, max = 25000, notes = NOTES.slice(0, 2), canvases = Object.keys(CANVASES).slice(0, 2), out, catalog = null, say = console.log } = options;
+    paths = ["nopaint", "aesel"], only = [], exact = false, max = 25000, notes = NOTES.slice(0, 2), canvases = Object.keys(CANVASES).slice(0, 2), out, catalog = null, say = console.log } = options;
   const all = await models({ paths, fetch, base, size, quality, catalog });
   // only: parts of a model id, or (exact) whole ids.
   const chosen = all.filter((entry) => !only.length || (exact ? only.includes(entry.model) : only.some((part) => entry.model.includes(part))));
@@ -201,7 +201,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const list = (name, fallback) => value(name, null)?.split(",").map((item) => item.trim()).filter(Boolean) ?? fallback;
   await bench({
     yes: flag("yes"), bearer: value("bearer", process.env.AC_BEARER || null), base: value("base", "https://aesthetic.computer"),
-    paths: list("paths", ["nopaint", "easel"]), only: list("models", []), runs: Number(value("runs", 1)), max: Number(value("max", 25000)),
+    paths: list("paths", ["nopaint", "aesel"]), only: list("models", []), runs: Number(value("runs", 1)), max: Number(value("max", 25000)),
     size: Number(value("size", 256)), quality: value("quality", "low"),
     notes: list("note-list", NOTES.slice(0, Number(value("notes", 2)))), canvases: Object.keys(CANVASES).slice(0, Number(value("canvases", 2))),
     out: value("out", join("tmp", "visual-bench", new Date().toISOString().replace(/[:.]/g, "-"))),

@@ -75,7 +75,7 @@ Known Codex quirk: `additionalContext` is currently rendered as a visible
 developer message in the transcript (openai/codex#16933), so inbox messages
 show up on screen there rather than silently.
 
-## Easel pro
+## Aesel pro
 
-Easel's pro runtime takes messages over its socket; the hook drain isn't
-used there. Covered in Easel's own docs.
+Aesel's pro runtime takes messages over its socket; the hook drain isn't
+used there. Covered in Aesel's own docs.

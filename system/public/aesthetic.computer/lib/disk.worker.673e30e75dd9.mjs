@@ -12244,7 +12244,7 @@ var DEFAULT_MODEL = "anthropic/claude-sonnet-5.5";
 var defaultModel = null;
 async function accountModel(headers2, signal) {
   if (!defaultModel) {
-    defaultModel = fetch(`${SITE}/api/easel-credits`, { headers: headers2, signal }).then((response) => response.ok ? response.json() : {}).then((body) => body.curation?.default || DEFAULT_MODEL).catch(() => {
+    defaultModel = fetch(`${SITE}/api/aesel-credits`, { headers: headers2, signal }).then((response) => response.ok ? response.json() : {}).then((body) => body.curation?.default || DEFAULT_MODEL).catch(() => {
       defaultModel = null;
       return DEFAULT_MODEL;
     });
@@ -12320,7 +12320,7 @@ var Conversation = class {
       if (!token) throw new Error("Sign in to ask: hosted inference needs a handle.");
       const headers2 = { Authorization: `Bearer ${token}` };
       const model = await accountModel(headers2, signal);
-      return fetch(`${SITE}/api/easel-inference`, {
+      return fetch(`${SITE}/api/aesel-inference`, {
         method: "POST",
         signal,
         headers: { ...headers2, "Content-Type": "application/json", "x-ac-client": "ask" },

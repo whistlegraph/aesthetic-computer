@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AC_MODELS, DEFAULT_AC_MODEL } from "../src/ac-server.mjs";
 import { HOSTED_MODEL_INFO } from "../src/open-models.mjs";
-import { EASEL_MODELS, inferenceRequest, inferenceBudgetFailure } from "../../system/backend/easel-policy.mjs";
+import { AESEL_MODELS, inferenceRequest, inferenceBudgetFailure } from "../../system/backend/aesel-policy.mjs";
 const messages = [{ role: "user", content: "hello" }];
 
 test("hosted defaults remain inexpensive and each advertised model is explicitly allowed", () => {
@@ -11,11 +11,11 @@ test("hosted defaults remain inexpensive and each advertised model is explicitly
   assert.equal(AC_MODELS.flash, DEFAULT_AC_MODEL);
   assert.equal(AC_MODELS.opus, "anthropic/claude-opus-5.5");
   // The hosted provider offers every open model the OpenRouter bridge does.
-  for (const { id } of Object.values(HOSTED_MODEL_INFO)) assert.ok(Object.hasOwn(EASEL_MODELS, id), id);
+  for (const { id } of Object.values(HOSTED_MODEL_INFO)) assert.ok(Object.hasOwn(AESEL_MODELS, id), id);
   // Installed clients still name the older models; they stay allowed.
   for (const model of ["deepseek/deepseek-v4.1-flash", "openai/gpt-5.6-luna", "z-ai/glm-4.6", "qwen/qwen3-coder", "deepseek/deepseek-chat-v3.1"]) assert.equal(inferenceRequest({ model, messages }).model, model);
   for (const model of Object.values(AC_MODELS)) {
-    assert.ok(Object.hasOwn(EASEL_MODELS, model));
+    assert.ok(Object.hasOwn(AESEL_MODELS, model));
     assert.equal(inferenceRequest({ model, messages }).model, model);
   }
   assert.equal(inferenceRequest({ model: "anthropic/claude-sonnet-4.6", messages }).model, "anthropic/claude-sonnet-4.6");

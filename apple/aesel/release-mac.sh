@@ -39,7 +39,7 @@ publish() {
     # The feed goes up last, so it never names a DMG that is not there yet.
     "${s3[@]}" "$DIST/latest.json" "s3://releases-aesthetic-computer/aesel/mac/latest.json" \
         --content-type application/json --cache-control no-cache
-    # The same version for terminal-only installs (easel.sh, Linux).
+    # The same version for terminal-only installs (aesel.sh, Linux).
     node "$REPO/aesel/bin/pack.mjs"
     echo "published https://releases.aesthetic.computer/aesel/mac/$(basename "$DMG")"
 }

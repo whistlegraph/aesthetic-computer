@@ -24,7 +24,7 @@ async function display(metadata,bytes,signal){
     }else if(metadata.kind==='gameboy'&&['application/octet-stream','application/x-gameboy-rom','application/x-gameboy'].includes(mime)){
       const frame=document.createElement('iframe');frame.title=`Playable Game Boy, version ${metadata.version}`;frame.sandbox='allow-scripts allow-same-origin';frame.src='./gameboy.html';
       // Send ROM bytes only to our exact child window; the capability stays here.
-      const send=event=>{if(event.source===frame.contentWindow&&event.data?.type==='easel-gameboy-ready'){window.removeEventListener('message',send);frame.contentWindow.postMessage({type:'easel-gameboy-rom',bytes},'*');}};
+      const send=event=>{if(event.source===frame.contentWindow&&event.data?.type==='aesel-gameboy-ready'){window.removeEventListener('message',send);frame.contentWindow.postMessage({type:'aesel-gameboy-rom',bytes},'*');}};
       window.addEventListener('message',send);nextCleanup=()=>window.removeEventListener('message',send);signal.addEventListener('abort',()=>window.removeEventListener('message',send),{once:true});frame.addEventListener('load',()=>{if(signal.aborted)window.removeEventListener('message',send);});fragment.append(frame);
     }else if(metadata.kind==='nes'&&['application/octet-stream','application/x-nes-rom'].includes(mime)){
       // A NES draft plays in AC itself: the `nes` piece follows this same id.
@@ -39,7 +39,7 @@ async function display(metadata,bytes,signal){
 let watch;
 try{
   const id=new URLSearchParams(location.search).get('id') || new URLSearchParams(location.search).get('code');
-  watch=new LiveWatch({id,onFrame:display,onStatus:(metadata,sequence)=>{status.textContent=metadata.sequence>sequence?'Updating…':'Live draft';},onEnd:reason=>{clear();label.textContent='Easel preview';status.textContent='Waiting for the artifact…';const p=document.createElement('p');p.textContent='The preview will appear here when the maker connects.';artifact.append(p);},onError:message=>status.textContent=message});
+  watch=new LiveWatch({id,onFrame:display,onStatus:(metadata,sequence)=>{status.textContent=metadata.sequence>sequence?'Updating…':'Live draft';},onEnd:reason=>{clear();label.textContent='Aesel preview';status.textContent='Waiting for the artifact…';const p=document.createElement('p');p.textContent='The preview will appear here when the maker connects.';artifact.append(p);},onError:message=>status.textContent=message});
   watch.setVisible(!document.hidden);watch.start();
   document.addEventListener('visibilitychange',()=>{watch.setVisible(!document.hidden);if(document.hidden)player?.pause();});
   window.addEventListener('pagehide',()=>{watch.stop();clear();});

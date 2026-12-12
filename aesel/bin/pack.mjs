@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pack — build the tarball aesel.sh (and easel.sh) downloads.
+// pack — build the tarball aesel.sh (and aesel.sh) downloads.
 //
 // What travels: the source, the bin, the shell integration, the context bundle,
 // the licence, the README, and package.json. What does not: tests, the git
@@ -8,11 +8,8 @@
 // allowed to have, so the list is explicit rather than an exclusion glob that
 // quietly grows.
 //
-//   node aesel/bin/pack.mjs    → system/public/aesel.tar.gz (+ easel.tar.gz)
+//   node aesel/bin/pack.mjs    → system/public/aesel.tar.gz
 //
-// Every copy up to 0.8.3 polls easel.json and fetches easel.tar.gz, so the
-// release goes out under both names, byte for byte, and bin/easel stays in it:
-// that is the file an older updater checks for before it will install.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
@@ -26,7 +23,7 @@ const aesel = join(HERE, "..");
 const REPO = join(aesel, "..");
 const PUBLIC = join(REPO, "system", "public");
 const OUT = join(PUBLIC, "aesel.tar.gz");
-const NAMES = ["aesel", "easel"];
+const NAMES = ["aesel"];
 // Written into the tarball so an install can tell what it is. Its absence is
 // how a git checkout knows never to overwrite itself with a release.
 const STAMP = join(aesel, "install.json");

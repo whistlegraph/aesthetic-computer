@@ -11,7 +11,7 @@ enum ProxVocabulary {
     /// Names the dictionary cannot be trusted on. macOS knows `dool` as an old
     /// Scots word, so a spell check alone lets the one that started this
     /// through. Only words that are not everyday English belong here: `slab`
-    /// and `easel` need no guarding and would only invite false repairs.
+    /// and `aesel` need no guarding and would only invite false repairs.
     /// A seat adds its own, one per line, in `~/.config/slab/lexicon.txt`.
     private static let house: Set<String> = [
         "acin", "aesel", "aesthetivox", "amail", "botbop", "capur", "compushloy",

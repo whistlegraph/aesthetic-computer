@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {LivePiece} from '../src/live.mjs';
 import {replaceWork,archiveThread} from '../src/new-work.mjs';
 import {desktopSnapshot,readDesktopSession} from '../src/desktop-session.mjs';
-async function fixture(t){const cwd=await mkdtemp(join(tmpdir(),'easel-new-'));t.after(()=>rm(cwd,{recursive:true,force:true}));return cwd;}
+async function fixture(t){const cwd=await mkdtemp(join(tmpdir(),'aesel-new-'));t.after(()=>rm(cwd,{recursive:true,force:true}));return cwd;}
 test('fresh piece preserves old blank and revisions while replacing name, QR and channel',async t=>{
  const cwd=await fixture(t);const live=new LivePiece({cwd});live.create();await live.checkpoint();
  const file=live.file,source=live.source(),channel=live.channel,url=live.scanUrl,history=await live.history.list();

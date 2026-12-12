@@ -29,15 +29,15 @@ await context.route('**/*',async route=>{
     if(url.searchParams.has('kind'))return json(route,{handle,posts:[]});
     return json(route,{handle,mood:handle==='@alice'?{text:'Stars <img>',when:'2026-11-20T12:00:00Z'}:null});
   }
-  if(url.pathname==='/api/easel-credits')return json(route,{remaining:500,purchased:0});
-  if(url.pathname==='/api/easel-transcripts'){
+  if(url.pathname==='/api/aesel-credits')return json(route,{remaining:500,purchased:0});
+  if(url.pathname==='/api/aesel-transcripts'){
     assert.equal(url.searchParams.get('scope'),'mine');
     assert.equal(url.searchParams.has('owner'),false);
     assert.match(route.request().headers().authorization,/^Bearer test-(only|bob)-token$/);
     if(url.searchParams.has('sessionId'))return json(route,{records:[{type:'message',role:'user',text:'A saved field chime <img>'}],nextAfterSeq:null});
     return json(route,{threads:[{id:'thread-1',title:'Field chime',medium:'sound',createdAt:'2026-11-20T00:00:00.000Z'}],nextBefore:null});
   }
-  if(url.pathname==='/api/easel-inference'){
+  if(url.pathname==='/api/aesel-inference'){
     rounds++;
     const body=route.request().postDataJSON();
     assert(body.system && body.tools.some(t=>t.name==='write_piece'));

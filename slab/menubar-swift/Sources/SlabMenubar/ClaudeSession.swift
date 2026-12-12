@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// Generic alias — a tracked agent session is no longer Claude-specific
-/// (Codex and Easel sessions flow through the same markers + reducer).
+/// (Codex and Aesel sessions flow through the same markers + reducer).
 /// New code should
 /// prefer `AgentSession`; the old name stays valid so existing call sites
 /// (overlay, snapshot, menu) keep compiling.
@@ -76,7 +76,7 @@ struct ClaudeSession {
     var remoteHost: String = ""
 
     /// Which interface owns this session — "claude" (default), "codex", or
-    /// "easel" (Aesel; see `canonicalAgent`).
+    /// "aesel" (Aesel; see `canonicalAgent`).
     /// Read from the marker's `agent_type`; drives per-agent labels/tooltips
     /// in the menu. The state/color engine is agent-agnostic, so this is
     /// display-only.
@@ -84,23 +84,23 @@ struct ClaudeSession {
     /// Appearance prepared before Codex's one-time terminal-color probe.
     var terminalDark: Bool? = nil
 
-    /// Aesel was Easel. A writer that has flipped says "aesel"; inside Slab
-    /// the interface stays "easel", so every comparison here holds for both.
+    /// Aesel was Aesel. A writer that has flipped says "aesel"; inside Slab
+    /// the interface stays "aesel", so every comparison here holds for both.
     /// Every marker and ledger read passes through this.
-    static func canonicalAgent(_ type: String) -> String { type == "aesel" ? "easel" : type }
+    static func canonicalAgent(_ type: String) -> String { type == "aesel" ? "aesel" : type }
     var hostApp: String = ""
     var hostPid: Int = 0
     var hostWindowID: Int = 0
-    var isDesktopEasel: Bool {
-        agentType == "easel" && ["computer.aesthetic.easel", "computer.aesthetic.aesel.native"].contains(hostApp)
+    var isDesktopAesel: Bool {
+        agentType == "aesel" && ["computer.aesthetic.easel", "computer.aesthetic.aesel.native"].contains(hostApp)
     }
-    var overlayBindingKey: String { isDesktopEasel ? "easel-" + sessionId : (tty as NSString).lastPathComponent }
+    var overlayBindingKey: String { isDesktopAesel ? "aesel-" + sessionId : (tty as NSString).lastPathComponent }
 
-    /// Easel owns its UI while using Codex app-server as its current
+    /// Aesel owns its UI while using Codex app-server as its current
     /// provider bridge. Provider-thread operations therefore share Codex's
     /// transcript and resume path without presenting the Codex UI.
     var isCodexBacked: Bool {
-        agentType == "codex" || agentType == "easel"
+        agentType == "codex" || agentType == "aesel"
     }
 
     /// Optional hardware/platform destination for this prompt (for example
@@ -111,7 +111,7 @@ struct ClaudeSession {
 
     /// Where a phone can reach the piece this session is holding, as a bare
     /// host+path (`aesthetic.computer/prompt~…`) with no scheme. Only
-    /// Easel mints one, and only once its piece exists, so an empty
+    /// Aesel mints one, and only once its piece exists, so an empty
     /// string is the ordinary case and means "no scannable destination yet".
     /// The prompt rock turns this into a QR surface; everything else ignores it.
     var scanURL: String = ""
@@ -119,14 +119,14 @@ struct ClaudeSession {
     var artifactPreview: LocalArtifactPreview?
 
     /// The piece this session is writing, with its extension — `balozo.mjs`.
-    /// Only Easel sets it. It titles the piece's card, not the rock: the
+    /// Only Aesel sets it. It titles the piece's card, not the rock: the
     /// rock keeps its session name (see `SigilRenderer.name(for:)`).
     var piece: String = ""
     var piecePublishedAt: String = ""
     var pieceVersion: Int = 0
     var pieceChannel: String = ""
     var pieceRevision: String = ""
-    /// The @handle an Easel session acts as, and that handle's letter colours
+    /// The @handle an Aesel session acts as, and that handle's letter colours
     /// (one per character of `@handle`, the '@' included) — the same palette
     /// the Aesel desktop tints a route's handle with.
     var handle: String = ""
@@ -137,7 +137,7 @@ struct ClaudeSession {
     /// signed-in handle. Empty when the session is not signed in or holds no
     /// piece, and the plain name stands in.
     var pieceRoute: String {
-        guard agentType == "easel", artifactKind == "piece", !piece.isEmpty else { return "" }
+        guard agentType == "aesel", artifactKind == "piece", !piece.isEmpty else { return "" }
         let slug = (piece as NSString).deletingPathExtension
         if let at = scanURL.range(of: "/@") {
             let path = String(scanURL[scanURL.index(after: at.lowerBound)...])
@@ -164,7 +164,7 @@ struct ClaudeSession {
         if !slug.isEmpty { return slug }
         if !handle.isEmpty { return "@" + handle }
         var folder = URL(fileURLWithPath: cwd).standardizedFileURL
-        if [".aesel", ".easel"].contains(folder.lastPathComponent) { folder.deleteLastPathComponent() }
+        if [".aesel"].contains(folder.lastPathComponent) { folder.deleteLastPathComponent() }
         return folder.lastPathComponent == "/" ? "" : folder.lastPathComponent
     }
 
@@ -187,7 +187,7 @@ struct ClaudeSession {
 
     /// Human label for the owning interface.
     var agentLabel: String {
-        if agentType == "easel" { return "aesel" }
+        if agentType == "aesel" { return "aesel" }
         return agentType.isEmpty
             ? "Claude"
             : agentType.prefix(1).uppercased() + agentType.dropFirst()
@@ -279,9 +279,9 @@ enum ClaudeSessionReader {
                 // has overwritten it yet) — preserve so applyTerminalDecor
                 // paints the appearance-matched bg.
                 // (no-op: keep s.state == .blank)
-            } else if s.agentType == "easel" || s.agentType == "codex",
+            } else if s.agentType == "aesel" || s.agentType == "codex",
                       s.state == .complete || s.state == .awaiting || s.state == .interrupted {
-                // Easel receives app-server lifecycle events
+                // Aesel receives app-server lifecycle events
                 // directly, so its marker can state this transition without
                 // waiting for hook-derived side channels.
             } else if isInterrupted(sessionId: s.sessionId, markerPath: path) {
@@ -404,15 +404,15 @@ enum ClaudeSessionReader {
         }()
 
         // Hook-backed clients still derive most state from the side-channel
-        // markers. Easel receives direct app-server lifecycle events
+        // markers. Aesel receives direct app-server lifecycle events
         // and can publish exact idle/interrupted state itself.
         let agentType = ClaudeSession.canonicalAgent((obj["agent_type"] as? String) ?? "claude")
         let parsedState: ClaudeSession.State = {
             switch obj["state"] as? String {
             case "blank": return .blank
-            case "complete" where agentType == "easel": return .complete
-            case "awaiting" where agentType == "easel": return .awaiting
-            case "interrupted" where agentType == "easel" || agentType == "codex": return .interrupted
+            case "complete" where agentType == "aesel": return .complete
+            case "awaiting" where agentType == "aesel": return .awaiting
+            case "interrupted" where agentType == "aesel" || agentType == "codex": return .interrupted
             default: return .working
             }
         }()

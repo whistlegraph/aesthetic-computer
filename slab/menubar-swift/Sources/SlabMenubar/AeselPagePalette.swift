@@ -23,7 +23,7 @@ final class AeselPagePalette {
     }
 
     func sync(_ live: [ClaudeSession]) {
-        let ids = Set(live.filter { $0.agentType == "easel" && !$0.isDesktopEasel }.map(\.sessionId))
+        let ids = Set(live.filter { $0.agentType == "aesel" && !$0.isDesktopAesel }.map(\.sessionId))
         for id in Array(backgrounds.keys) where !ids.contains(id) {
             backgrounds.removeValue(forKey: id)
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(id + ".json.palette"))

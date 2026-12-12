@@ -15,7 +15,7 @@ const session = {
   token: async () => "test-bearer-secret",
 };
 async function setup(t) {
-  const cwd = await mkdtemp(join(tmpdir(), "easel-publish-picture-"));
+  const cwd = await mkdtemp(join(tmpdir(), "aesel-publish-picture-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const artifacts = new Artifacts(cwd);
   await artifacts.create("picture");
@@ -30,7 +30,7 @@ function server({
   repository.code=async()=>"vaf";
   const service=createPaintingWipService(repository);
   const calls = [],
-    slug = "auth0|test/painting-easel-test",
+    slug = "auth0|test/painting-aesel-test",
     code = "vaf";
   let recording;
   let uploaded,

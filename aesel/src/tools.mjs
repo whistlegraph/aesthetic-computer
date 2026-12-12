@@ -379,7 +379,7 @@ export function handle(message, context) {
       return reply({
         protocolVersion: params?.protocolVersion || "2025-06-18",
         capabilities: { tools: {} },
-        serverInfo: { name: `easel-${SERVER_NAME}`, version: "1" },
+        serverInfo: { name: `aesel-${SERVER_NAME}`, version: "1" },
       });
     case "notifications/initialized":
     case "notifications/cancelled":

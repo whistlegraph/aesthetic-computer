@@ -15,7 +15,7 @@ const owner='fixture-harness',dir=join(root,'.config/aesel/disclosures');mkdirSy
 writeFileSync(join(dir,createHash('sha256').update(owner).digest('hex')+'.json'),JSON.stringify({owner,version:DISCLOSURE_VERSION,acceptedAt:new Date().toISOString()}));
 ACSession.prototype.read=()=>({access_token:'fixture',user:{sub:owner,handle:'tester'}});ACSession.prototype.token=async()=>'fixture';ACSession.prototype.watch=function(){return this;};ACSession.prototype.unwatch=()=>{};
 Audience.prototype.watch=()=>{};Diagnostics.prototype.watch=async()=>{};
-globalThis.fetch=async url=>{if(String(url).endsWith('/api/easel-transcripts'))return {ok:true,json:async()=>({})};throw Error('Network disabled in harness fixture');};
+globalThis.fetch=async url=>{if(String(url).endsWith('/api/aesel-transcripts'))return {ok:true,json:async()=>({})};throw Error('Network disabled in harness fixture');};
 const log=value=>appendFileSync(process.env.AESEL_TEST_LOG,JSON.stringify(value)+'\n');
 class Engine extends EventEmitter{
  constructor(options){super();Object.assign(this,options);this.threadId='fixture';this.turns=0;}

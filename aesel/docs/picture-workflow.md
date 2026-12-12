@@ -22,10 +22,10 @@ use `OPENAI_API_KEY` when configured, otherwise AC sign-in and the hosted image
 allowance (five images per day). fal requires `FAL_KEY`. Failed paid requests are
 not automatically retried.
 
-`node easel/bin/build-picture-tools.mjs` rebuilds the portable AC renderer and
+`node aesel/bin/build-picture-tools.mjs` rebuilds the portable AC renderer and
 painting-state bundle from this repository. Focused tests:
 
 ```
-node --test easel/test/picture.test.mjs easel/test/artifacts.test.mjs easel/test/publish-picture.test.mjs
-node --test system/tests/painting-wip.test.mjs system/tests/easel-images.test.mjs
+node --test aesel/test/picture.test.mjs aesel/test/artifacts.test.mjs aesel/test/publish-picture.test.mjs
+node --test system/tests/painting-wip.test.mjs system/tests/aesel-images.test.mjs
 ```

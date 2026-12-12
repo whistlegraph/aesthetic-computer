@@ -5,12 +5,12 @@ import {mkdtemp,rm,readFile,stat,symlink,mkdir} from 'node:fs/promises';
 import{join}from'node:path';import{tmpdir}from'node:os';
 import {serializeTranscript,parseTranscript,validateRecord,redactTranscriptText} from '../src/transcript-format.mjs';
 import {TranscriptJournal} from '../src/transcript-journal.mjs';
-import {createTranscriptHandler,ensureTranscriptIndexes} from '../../system/backend/easel-transcripts.mjs';
+import {createTranscriptHandler,ensureTranscriptIndexes} from '../../system/backend/aesel-transcripts.mjs';
 const at='2026-09-15T12:00:00.000Z';
-const header={type:'session',format:'aesthetic.easel',version:1,id:'session-one',createdAt:at,metadata:{medium:'sound'},consent:{sharing:'company',id:'consent-one',acceptedAt:at,disclosureVersion:1},provenance:{application:'easel'}};
+const header={type:'session',format:'aesthetic.aesel',version:1,id:'session-one',createdAt:at,metadata:{medium:'sound'},consent:{sharing:'company',id:'consent-one',acceptedAt:at,disclosureVersion:1},provenance:{application:'aesel'}};
 const record={type:'message',id:'message-one',seq:1,at,role:'user',text:'make a bell',backend:'ac',model:'glm'};
-async function journalFixture(t,fetch=async()=>({ok:true})){const root=await mkdtemp(join(tmpdir(),'easel-transcript-'));t.after(()=>rm(root,{recursive:true,force:true}));let sub='auth0|user';const session={read:()=>({user:{sub}}),token:async()=>'test-access-token'};const journal=new TranscriptJournal({root,session,fetch,now:()=>at});await journal.init();return{root,journal,setSub:value=>sub=value};}
-test('.easel is ordered JSONL, strict except explicit partial-line recovery',()=>{
+async function journalFixture(t,fetch=async()=>({ok:true})){const root=await mkdtemp(join(tmpdir(),'aesel-transcript-'));t.after(()=>rm(root,{recursive:true,force:true}));let sub='auth0|user';const session={read:()=>({user:{sub}}),token:async()=>'test-access-token'};const journal=new TranscriptJournal({root,session,fetch,now:()=>at});await journal.init();return{root,journal,setSub:value=>sub=value};}
+test('.aesel is ordered JSONL, strict except explicit partial-line recovery',()=>{
  const bytes=serializeTranscript(header,[record]);assert.equal(bytes.split('\n').length,3);assert.deepEqual(parseTranscript(bytes).records,[record]);
  assert.throws(()=>parseTranscript(bytes+'{"type":'),/Incomplete/);assert.equal(parseTranscript(bytes+'{"type":',{recoverPartial:true}).records.length,1);
  assert.throws(()=>serializeTranscript(header,[record,record]),/unique/);
@@ -112,11 +112,11 @@ test('historical and indefinite-retention disclosures round-trip while unknown v
  }
  assert.throws(()=>serializeTranscript({...header,consent:{...header.consent,disclosureVersion:DISCLOSURE_VERSION+1}},[record]),/disclosure/);
 });
-test('both the easel and the aesel names parse; the journal still writes easel',()=>{
+test('both the aesel and the aesel names parse; the journal still writes aesel',()=>{
  const renamed={...header,format:'aesthetic.aesel',provenance:{application:'aesel'}};
  const parsed=parseTranscript(serializeTranscript(renamed,[record]));
  assert.equal(parsed.header.format,'aesthetic.aesel');assert.equal(parsed.header.provenance.application,'aesel');
- assert.equal(parseTranscript(serializeTranscript(header,[record])).header.format,'aesthetic.easel');
+ assert.equal(parseTranscript(serializeTranscript(header,[record])).header.format,'aesthetic.aesel');
  assert.throws(()=>parseTranscript(serializeTranscript({...header,format:'aesthetic.other'},[record])),/format/);
  assert.throws(()=>serializeTranscript({...header,provenance:{application:'other'}},[record]),/provenance/);
 });

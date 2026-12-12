@@ -154,7 +154,7 @@ enum AXTiler {
                 // NCC Circles (slab/ncc-circles) is a pane too; its columns fold
                 // away as the cell narrows.
                 + windowRefs(bundleId: "computer.aesthetic.ncc-circles", liveWindows: liveWindows)
-                + easelWindowRefs(liveWindows: liveWindows),
+                + aeselWindowRefs(liveWindows: liveWindows),
             chrome: windowRefs(bundleId: "com.google.Chrome", liveWindows: liveWindows),
             messengers: messengerBundleIDs.flatMap {
                 windowRefs(bundleId: $0, liveWindows: liveWindows)
@@ -184,7 +184,7 @@ enum AXTiler {
                          liveWindows: liveWindows, requireGeometry: false)
             + windowRefs(bundleId: "aesthetic.computer", liveWindows: liveWindows,
                          requireGeometry: false)
-            + easelWindowRefs(liveWindows: liveWindows, requireGeometry: false)
+            + aeselWindowRefs(liveWindows: liveWindows, requireGeometry: false)
             + windowRefs(bundleId: "computer.aesthetic.nopaint", liveWindows: liveWindows,
                          requireGeometry: false)
             + windowRefs(bundleId: "computer.aesthetic.airbrush", liveWindows: liveWindows,
@@ -222,15 +222,15 @@ enum AXTiler {
                    liveWindows: liveWindowList()).map(\.element)
     }
 
-    static func easelWindows() -> [AXUIElement] {
-        easelWindowRefs(liveWindows: liveWindowList()).map(\.element)
+    static func aeselWindows() -> [AXUIElement] {
+        aeselWindowRefs(liveWindows: liveWindowList()).map(\.element)
     }
 
-    private static func easelWindowRefs(liveWindows: [LiveWindow],
+    private static func aeselWindowRefs(liveWindows: [LiveWindow],
                                          requireGeometry: Bool = true) -> [Window] {
         AeselWindowIdentity.bundleIDs.flatMap { bundleID in
             windowRefs(bundleId: bundleID, liveWindows: liveWindows,
-                       requireGeometry: requireGeometry, requireEaselIdentity: true)
+                       requireGeometry: requireGeometry, requireAeselIdentity: true)
         }
     }
 
@@ -238,7 +238,7 @@ enum AXTiler {
                                    requireStandardSubrole: Bool = true,
                                    liveWindows: [LiveWindow],
                                    requireGeometry: Bool = true,
-                                   requireEaselIdentity: Bool = false,
+                                   requireAeselIdentity: Bool = false,
                                    apps explicitApps: [NSRunningApplication]? = nil) -> [Window] {
         // `bundleId` is the census/cache key; a bundle-less app (a wizard)
         // passes its processes explicitly under a synthetic key.
@@ -255,14 +255,14 @@ enum AXTiler {
         var identityCount = 0
         for app in apps {
             let el = AXUIElementCreateApplication(app.processIdentifier)
-            if requireEaselIdentity { AXUIElementSetMessagingTimeout(el, 0.2) }
+            if requireAeselIdentity { AXUIElementSetMessagingTimeout(el, 0.2) }
             var ref: CFTypeRef?
             guard AXUIElementCopyAttributeValue(el, kAXWindowsAttribute as CFString, &ref) == .success,
                   let list = ref as? [AXUIElement] else { continue }
             readSucceeded = true
             rawCount += list.count
             for w in list {
-                if requireEaselIdentity,
+                if requireAeselIdentity,
                    !AeselWindowIdentity.accepts(bundleID: bundleId,
                                                title: stringAttr(w, kAXTitleAttribute) ?? "") {
                     continue
@@ -355,7 +355,7 @@ enum AXTiler {
             }
         }
 
-        let cacheKey = "\(bundleId)|\(requireStandardSubrole ? 1 : 0)|g\(requireGeometry ? 1 : 0)|e\(requireEaselIdentity ? 1 : 0)"
+        let cacheKey = "\(bundleId)|\(requireStandardSubrole ? 1 : 0)|g\(requireGeometry ? 1 : 0)|e\(requireAeselIdentity ? 1 : 0)"
         let now = Date()
         cacheLock.lock()
         defer { cacheLock.unlock() }

@@ -7,7 +7,7 @@ import test from "node:test";
 import { SUMMARY_MAX, Transcript } from "../src/transcript.mjs";
 
 async function root(context) {
-  const dir = await mkdtemp(join(tmpdir(), "easel-transcript-"));
+  const dir = await mkdtemp(join(tmpdir(), "aesel-transcript-"));
   context.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }

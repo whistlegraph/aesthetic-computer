@@ -1,7 +1,7 @@
 // `fileURLToPath` over http(s) URLs.
 //
 // `ac-server.mjs` calls it on `import.meta.url` to find its own directory. In a
-// webview that URL is `https://host/easel/src/ac-server.mjs`, so the useful
+// webview that URL is `https://host/aesel/src/ac-server.mjs`, so the useful
 // answer is the pathname — which keeps every derived path fetchable, the same
 // convention the fs shim relies on.
 

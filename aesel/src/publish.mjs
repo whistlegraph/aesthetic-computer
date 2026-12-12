@@ -32,7 +32,7 @@ export function publishedCommand(item, handle) {
     const quote = command[0];
     if ((quote === "'" || quote === '"') && command.at(-1) === quote) command = command.slice(1, -1);
   }
-  if (!/^(?:(?:[^\s"';&|]+\/)?(?:ac|aesel|easel)|"[^"\n]+\/(?:ac|aesel|easel)"|'[^'\n]+\/(?:ac|aesel|easel)')\s+publish\s+\S/.test(command)) return null;
+  if (!/^(?:(?:[^\s"';&|]+\/)?(?:ac|aesel)|"[^"\n]+\/(?:ac|aesel)"|'[^'\n]+\/(?:ac|aesel)')\s+publish\s+\S/.test(command)) return null;
   const output = String(item.aggregatedOutput || "");
   const urls = output.split(/\r?\n/).map(line => /^https:\/\/aesthetic\.computer\/@([\w.-]+)\/([\w-]+)$/.exec(line.trim())).filter(Boolean);
   const match = urls.findLast(([, owner]) => owner === handle.replace(/^@/, ""));

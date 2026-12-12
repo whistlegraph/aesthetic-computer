@@ -19,7 +19,7 @@ import {
 } from "../src/media/gameboy.mjs";
 import { verifyROM } from "../media/gameboy/rom.mjs";
 async function project(t) {
-  const root = await mkdtemp(join(tmpdir(), "easel-gb-test-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-gb-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }

@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
         (runtime/'bin').mkdir()
         for source in (ROOT/'bin').iterdir():
             target=runtime/'bin'/source.name
-            if source.name in ['easel','a','aes']:shutil.copy2(source,target)
+            if source.name in ['aesel','a','aes']:shutil.copy2(source,target)
             else:target.symlink_to(source)
     else:
         (runtime/'bin').symlink_to(ROOT/'bin')
@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-restart-', dir='/tmp') as tmp:
     env.pop('HOME', None)
     if launcher:
         installed=root/'bin';installed.mkdir()
-        executable=installed/launcher;executable.symlink_to(runtime/'bin'/('easel' if launcher=='ac' else launcher))
+        executable=installed/launcher;executable.symlink_to(runtime/'bin'/('aesel' if launcher=='ac' else launcher))
         env['AESEL_JS_RUNTIME']=shutil.which(js_runtime)
         env.pop('NODE_OPTIONS',None)
         env['BUN_OPTIONS' if js_runtime=='bun' else 'NODE_OPTIONS']=('--preload=' if js_runtime=='bun' else '--import=')+shlex.quote(str(ROOT/'test/restart-tui-fixture.mjs'))

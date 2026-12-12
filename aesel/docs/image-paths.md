@@ -1,7 +1,7 @@
 # Image paths
 
 `src/image-path.mjs` is the browser-safe image request lifecycle used by Aesel's
-hosted picture tools and No Paint's web studio. `picture` uses `/api/easel-image`;
+hosted picture tools and No Paint's web studio. `picture` uses `/api/aesel-image`;
 `nopaint` uses `/api/nopaint-inference`. A surface supplies its authenticated
 request function. The selected path preserves its endpoint, timeout, request ID,
 model, quoted price and receipt. These endpoints have different allowances.
@@ -20,4 +20,4 @@ follow the operating system's appearance. Neither browser reads the host's
 private Slab state.
 
 The two browser modules are served through tracked file links in
-`system/public/easel/src/`; native/CLI installs include them in `src/`.
+`system/public/aesel/src/`; native/CLI installs include them in `src/`.

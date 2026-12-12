@@ -174,7 +174,7 @@ export class Socket {
       // exception — the `reload` and `left` branches either side of this one
       // both test for it. Parsing an object stringifies it to
       // "[object Object]" first, which is where `Unexpected identifier
-      // "object"` came from on every single Easel save.
+      // "object"` came from on every single Aesel save.
       const parsed = typeof content === "string" ? JSON.parse(content) : content;
 
       if (id === "development") {

@@ -170,7 +170,7 @@ export const TILE = [
   "..................................",
 ];
 // K is the frame of the canvas on his easel, the prompt block's pink, round a
-// screen of his own fur, so the easel reads as a little television. The frame
+// screen of his own fur, so the aesel reads as a little television. The frame
 // is half a cell wide, so its cells hold two inks, as the eye's does.
 export const TILE_INKS = { X: [120, 112, 165], E: [0, 0, 0], K: [200, 30, 100] };
 
@@ -233,7 +233,7 @@ export function tileThought(ms = 0, mood = "tv") {
   return null;
 }
 
-// A pixel is a tile ink (a TILE_INKS letter) or, on the easel's television,
+// A pixel is a tile ink (a TILE_INKS letter) or, on the aesel's television,
 // an [r, g, b]; the second is keyed "#rrggbb" so the two compare alike.
 const QUADRANTS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
 export const pixelKey = (p) => typeof p === "string" ? p : `#${p.map((v) => v.toString(16).padStart(2, "0")).join("")}`;

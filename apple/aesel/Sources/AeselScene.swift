@@ -364,7 +364,7 @@ struct AeselDonkey: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var frameIndex = 0
     private static let frames: [AeselImage] = {
-        guard let url = Bundle.main.url(forResource: "donkey-pencil-run-v2", withExtension: "png", subdirectory: "Session/easel/shared/assets"),
+        guard let url = Bundle.main.url(forResource: "donkey-pencil-run-v2", withExtension: "png", subdirectory: "Session/aesel/shared/assets"),
               let sheet = ApplePlatform.cgImage(at: url) else { return [] }
         let cell = sheet.width / 4
         return (0..<8).compactMap { index in

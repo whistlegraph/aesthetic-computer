@@ -8,7 +8,7 @@ cat >> "$probeDir/check.swift" <<'SWIFT'
 enum Paths { static let activePromptsDir = "/unused" }
 let now = Date()
 let id = "aesel-native-" + UUID().uuidString
-var marker: [String: Any] = ["session_id": id, "agent_type": "easel", "host_app": NativeAeselSession.bundleID,
+var marker: [String: Any] = ["session_id": id, "agent_type": "aesel", "host_app": NativeAeselSession.bundleID,
     "agent_pid": 123, "host_pid": 123, "host_window_id": 456, "state": "working",
     "updated": ISO8601DateFormatter().string(from: now), "source": "never copy", "provider_session_id": "never copy"]
 var layout: [String: Any] = ["sessionId": id, "visible": true, "x": 90.0, "y": 2.0, "size": 28.0,

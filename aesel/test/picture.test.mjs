@@ -15,7 +15,7 @@ import { create, run } from "../src/media/picture.mjs";
 import { encode, decode } from "../media/picture/png.mjs";
 import { plan, generate } from "../media/picture/illy.mjs";
 async function project(t) {
-  const root = await mkdtemp(join(tmpdir(), "easel-picture-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-picture-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await create({ root, name: "Test" });
   return root;

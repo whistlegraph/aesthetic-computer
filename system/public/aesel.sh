@@ -6,8 +6,8 @@
 # aesel.app's home page carries this same script at its top, in an HTML
 # comment (aesel/bin/site-installer.mjs puts it there); on its own it is
 # https://aesthetic.computer/aesel.sh.
-# (aesthetic.computer/easel.sh is this same script under the name it had first; the
-# only difference is that it fetches easel.tar.gz, the same bytes as
+# (aesthetic.computer/aesel.sh is this same script under the name it had first; the
+# only difference is that it fetches aesel.tar.gz, the same bytes as
 # aesel.tar.gz under the old name.)
 #
 # What this does, in order, so that reading it takes less time than running it:
@@ -16,7 +16,7 @@
 #      build into ~/.local/share/aesel/node (checksum-verified)
 #   2. downloads one tarball from aesthetic.computer and unpacks it to
 #      ~/.local/share/aesel/app
-#   3. links `aesel`, `aes`, `ac` and `easel` into ~/.local/bin, and `a` too
+#   3. links `aesel`, `aes`, `ac` and `aesel` into ~/.local/bin, and `a` too
 #      when nothing else on this machine answers to `a`
 #   4. if ~/.local/bin is not on your PATH, adds it for the shell you ran this
 #      from and says where: fish_add_path in fish, otherwise one marked line in
@@ -44,12 +44,12 @@
 
 set -eu
 
-# AESEL_* first; EASEL_* is the same setting under the old name.
-SITE="${AESEL_SITE:-${EASEL_SITE:-https://aesthetic.computer}}"
+# AESEL_* first; AESEL_* is the same setting under the old name.
+SITE="${AESEL_SITE:-https://aesthetic.computer}"
 # Its own folder, not ~/.local/share/aesel itself: that is where history and
 # transcripts live, and an install replaces its folder whole.
-PREFIX="${AESEL_PREFIX:-${EASEL_PREFIX:-$HOME/.local/share/aesel/app}}"
-BIN="${AESEL_BIN:-${EASEL_BIN:-$HOME/.local/bin}}"
+PREFIX="${AESEL_PREFIX:-$HOME/.local/share/aesel/app}"
+BIN="${AESEL_BIN:-$HOME/.local/bin}"
 TARBALL=aesel.tar.gz
 # Match the runtime APIs used by the desktop harness, including util.parseEnv.
 MIN_NODE=22
@@ -430,7 +430,7 @@ report download true
 step aesel "Unpacking Aesel"
 mkdir -p "$TMP/unpack"
 tar -xzf "$TMP/aesel.tar.gz" -C "$TMP/unpack" || die "Could not unpack the download."
-[ -f "$TMP/unpack/bin/easel" ] || die "That download does not look like Aesel."
+[ -f "$TMP/unpack/bin/aesel" ] || die "That download does not look like Aesel."
 report unpack true
 
 # `aesel` is the command. `a` is a shortcut, taken only when nothing else here
@@ -440,7 +440,7 @@ report unpack true
 a_holder() {
   a_link="$1/a"
   if [ -L "$a_link" ]; then
-    case "$(readlink "$a_link")" in */aesel/*/a|*/easel/*/a|*/aesel/bin/a|*/easel/bin/a|*Aesel*.app/*/bin/a) return 0 ;; esac
+    case "$(readlink "$a_link")" in */aesel/*/a|*/aesel/bin/a|*Aesel*.app/*/bin/a) return 0 ;; esac
   fi
   if [ -e "$a_link" ] || [ -L "$a_link" ]; then printf '%s' "$a_link"; return 0; fi
   a_found=$(command -v a 2>/dev/null || true)
@@ -462,7 +462,7 @@ rm -rf "$PREFIX.old"
 [ -d "$PREFIX" ] && mv "$PREFIX" "$PREFIX.old"
 mv "$TMP/unpack" "$PREFIX"
 # Whatever the old folder held that a release does not ship comes along. An
-# older easel.sh installed into the folder history was kept in, so a plain
+# older aesel.sh installed into the folder history was kept in, so a plain
 # swap would take someone's history with it.
 if [ -d "$PREFIX.old" ]; then
   for entry in "$PREFIX.old"/* "$PREFIX.old"/.[!.]*; do
@@ -477,12 +477,11 @@ VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PR
 ok aesel "$VERSION" "$SIZE, $(tilde "$PREFIX")"
 
 step commands "Adding the aesel command"
-chmod +x "$PREFIX/bin/easel" "$PREFIX/bin/aesel" "$PREFIX/bin/easel-desktop" "$PREFIX/bin/a" "$PREFIX/bin/aes"
-ln -sfn "$PREFIX/bin/easel" "$BIN/easel"
+chmod +x "$PREFIX/bin/aesel" "$PREFIX/bin/aesel-desktop" "$PREFIX/bin/a" "$PREFIX/bin/aes"
 ln -sfn "$PREFIX/bin/aesel" "$BIN/aesel"
 [ -n "$A_HOLDER" ] || ln -sfn "$PREFIX/bin/a" "$BIN/a"
 ln -sfn "$PREFIX/bin/aes" "$BIN/aes"
-ln -sfn "$PREFIX/bin/easel" "$BIN/ac"
+ln -sfn "$PREFIX/bin/aesel" "$BIN/ac"
 report links true
 if [ -n "$A_HOLDER" ]; then
   ok commands "aesel aes" "$(tilde "$BIN")"

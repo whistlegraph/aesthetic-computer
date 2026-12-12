@@ -13,7 +13,7 @@ enum TerminalWindowBindings {
 
         // A successful probe is authoritative, including an empty response.
         // Desktop Aesel bindings are refreshed separately by snapshotWindows.
-        var bindings = retained.filter { $0.key.hasPrefix("easel-") }
+        var bindings = retained.filter { $0.key.hasPrefix("aesel-") }
         for line in output.split(separator: "\n") {
             let fields = line.split(separator: "|")
             guard fields.count == 2,

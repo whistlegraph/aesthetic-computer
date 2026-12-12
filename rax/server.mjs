@@ -1705,7 +1705,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   // to them alone. Refreshed every minute and after each build.
   async function braincellsWith(token) {
     try {
-      const r = await fetch('https://aesthetic.computer/api/easel-credits', { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) });
+      const r = await fetch('https://aesthetic.computer/api/aesel-credits', { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) });
       if (!r.ok) return null;
       const b = await r.json();
       return Number.isFinite(b.remaining) ? { remaining: b.remaining + (Number.isFinite(b.purchased) ? b.purchased : 0), limit: b.limit } : null;
@@ -1719,7 +1719,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       return;
     }
     try {
-      const r = await fetch('https://aesthetic.computer/api/easel-credits', {
+      const r = await fetch('https://aesthetic.computer/api/aesel-credits', {
         headers: { authorization: `Bearer ${member.token}` },
         signal: AbortSignal.timeout(6000),
       });

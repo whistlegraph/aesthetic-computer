@@ -6,7 +6,7 @@ half of "why don't recent pieces show up on mime".
 
 ## What happens today
 
-`publish` — from Easel (`aesel/src/publish.mjs`) or the web prompt
+`publish` — from Aesel (`aesel/src/publish.mjs`) or the web prompt
 (`bios.mjs:21213`) — does three things and no more:
 
 1. `GET /presigned-upload-url/<ext>/piece-<slug>.<ext>/user`
@@ -29,7 +29,7 @@ short-code records, most of them `mcp_test_*` fixtures, newest 2026-08-13. Zero
 handle-owned publishes, ever. `publish` has never been visible anywhere but the
 piece's own URL.
 
-This is not an Easel bug. Easel mirrors the web prompt exactly, and the gap is
+This is not an Aesel bug. Aesel mirrors the web prompt exactly, and the gap is
 in the path both share.
 
 ## Why it isn't a one-line fix

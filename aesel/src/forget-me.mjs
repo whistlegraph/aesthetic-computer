@@ -169,11 +169,9 @@ async function account({ session, ask, say, fetch, site, cwd, home, now }) {
 
 // ── This computer ──
 
-// Mirrors paths.mjs, without its lookups: those move an old Easel folder to
-// its new name on the way, and a list of what to erase should move nothing.
+// Mirrors paths.mjs: the places Aesel writes on this computer.
 function places({ env, home, tokenFile }) {
   const share = dataDir({ env, home });
-  const oldShare = join(home, ".local", "share", "easel");
   const cache = env.XDG_CACHE_HOME || join(home, ".cache");
   // The program and what it runs on stay; erasing those is uninstalling.
   const program = new Set(["app", "node", "toolchains"]);
@@ -185,13 +183,10 @@ function places({ env, home, tokenFile }) {
     [`${tokenFile}.lock`, "your sign-in's lock"],
     [env.AESEL_CONFIG_DIR, "settings and this computer's device id"],
     [join(home, ".config", "aesel"), "settings and this computer's device id"],
-    [join(home, ".config", "easel"), "settings, from before the rename"],
     ...children(share, (name) => !program.has(name)).map((path) => [path, "history, transcripts and saved state"]),
     [env.AESEL_HISTORY_DIR, "saved piece versions"],
     [transcriptsDir({ env, home }), "session logs"],
-    ...children(oldShare, (name) => ["history", "transcripts"].includes(name)).map((path) => [path, "history, from before the rename"]),
     [join(cache, "aesel"), "caches"],
-    [join(cache, "easel"), "caches, from before the rename"],
   ];
 }
 
@@ -249,7 +244,7 @@ async function computer({ ask, say, env, home, cwd, tokenFile, eraseAt }) {
     say("Aesel keeps nothing on this computer.");
     return { erased: [] };
   }
-  const workspace = [".aesel", ".easel"].map((name) => join(cwd, name)).find((path) => existsSync(path));
+  const workspace = [".aesel"].map((name) => join(cwd, name)).find((path) => existsSync(path));
   say(
     `Aesel keeps these on this computer:\n${listing(found, home)}\n` +
       "The program itself stays; uninstalling it is separate." +

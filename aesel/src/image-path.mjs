@@ -1,7 +1,7 @@
 // Browser-safe image paths shared by Aesel's picture tools and painting surfaces.
 // Each path keeps its server's model catalog, authorization and billing contract.
 export const imagePaths = Object.freeze({
-  picture: Object.freeze({ endpoint: "/api/easel-image", timeout: 330000, id: "jobId" }),
+  picture: Object.freeze({ endpoint: "/api/aesel-image", timeout: 330000, id: "jobId" }),
   nopaint: Object.freeze({ endpoint: "/api/nopaint-inference", timeout: 200000, id: "requestId" }),
 });
 

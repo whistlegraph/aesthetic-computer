@@ -19,7 +19,7 @@ import { freshenFeed } from "../../backend/mime-feed-engine.mjs";
 import { safe, musical, tuned, share, streamFrom, glyphAction } from "./sketch-lib.mjs";
 import { drawSketch } from "../../backend/aesel-sketch.mjs";
 import { checkBudget, recordUsage } from "../../backend/ai-budget.mjs";
-import { usageBraincells } from "../../backend/easel-paid-credits.mjs";
+import { usageBraincells } from "../../backend/aesel-paid-credits.mjs";
 import { recordSpend } from "../../backend/braincell-ledger.mjs";
 
 const COLLECTION = "sketches";

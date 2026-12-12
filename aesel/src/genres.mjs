@@ -1,4 +1,4 @@
-// genres.mjs — the two surfaces Easel can stand up.
+// genres.mjs — the two surfaces Aesel can stand up.
 
 import { stamp } from "./runtimes.mjs";
 

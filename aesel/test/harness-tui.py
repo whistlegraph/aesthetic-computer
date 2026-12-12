@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-harness-') as tmp:
   send('read settings');wait_for(lambda:any(r['event']=='read' for r in rows()));assert rows()[-1]['result']['provider']=='codex'
   send('fail switch');wait_for(lambda:b'Fixture provider unavailable' in output)
   old=len(rows());send('read settings');wait_for(lambda:len(rows())>old);assert rows()[-1]['result']['provider']=='codex'
-  send('open settings');wait_for(lambda:b'easel-settings:open' in output)
+  send('open settings');wait_for(lambda:b'aesel-settings:open' in output)
   assert piece.read_text()==source
   send('/quit');wait_for(lambda:child.poll() is not None);assert child.returncode==0
   print('PASS real TUI: prompt routing, queued provider handoff, failed-switch rollback, direct Settings open, artwork unchanged')

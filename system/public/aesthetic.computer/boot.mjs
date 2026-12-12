@@ -17,7 +17,7 @@ if (window.self === window.top && urlQuery.nogap) {
 
 // `aesthetic.computer` Bootstrap, 23.02.16.19.23
 
-// Temporary Easel draft codes open the current live artifact.
+// Temporary Aesel draft codes open the current live artifact.
 const draftCode = /^#~([a-f0-9]{12})$/i.exec(window.location.hash);
 if (draftCode) {
   window.location.replace(`https://aesthetic.computer/watch/?code=${draftCode[1].toLowerCase()}`);

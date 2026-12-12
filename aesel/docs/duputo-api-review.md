@@ -17,7 +17,7 @@ The main problem was unavailable tools, not an agent refusing to consult AC's AP
 
 Counts: nine orchestration calls, eight shell commands, six rejected AC MCP calls, one patch. The eight shell commands comprise the starter read, four repository-location calls, two targeted runtime-source reads and one syntax check. The six fallback shell calls between the first rejection and editing took about 31 seconds. There was no repeated identical API lookup or repeated edit/test loop in this turn.
 
-The rejected API answers were already present in the installed `context/api.json`: polygon `shape`, `circle` signature and `line` overloads. The source hunt therefore duplicated information Easel shipped. That does not establish that every desired drawing operation was fully documented.
+The rejected API answers were already present in the installed `context/api.json`: polygon `shape`, `circle` signature and `line` overloads. The source hunt therefore duplicated information Aesel shipped. That does not establish that every desired drawing operation was fully documented.
 
 The agent did not claim visual verification passed. It attempted both diagnostics and pixel capture, then disclosed their rejection. No frame evidence reached the model, so this review cannot establish that the resulting animation looked correct or ran without runtime errors. A syntax check only established parse validity.
 
@@ -31,7 +31,7 @@ The schema was generated locally with `codex app-server generate-json-schema --e
 
 **Inference:** the unhandled elicitation route likely produced the six apparent user rejections. The rollout does not retain the actual server-to-client approval requests, so it does not prove that causal chain or that the user personally declined anything. Capture sanitized method/mode/request-ID diagnostics to confirm it. Do not describe an integration rejection as a human decision.
 
-**A second concrete gap:** `ac_examples` searches the workspace's top-level pieces outside the monorepo. In a standalone Easel workspace it does not automatically search bundled AC reference examples. `ac_outline` and `ac_symbol` also intentionally stay within the workspace. The guidance to use them instead of reading runtime libraries is not a complete fallback for an installed app.
+**A second concrete gap:** `ac_examples` searches the workspace's top-level pieces outside the monorepo. In a standalone Aesel workspace it does not automatically search bundled AC reference examples. `ac_outline` and `ac_symbol` also intentionally stay within the workspace. The guidance to use them instead of reading runtime libraries is not a complete fallback for an installed app.
 
 **Example quality:** the generated `line` examples include comments containing the word “line”, rather than three useful line calls. The builder's textual symbol matching can produce irrelevant examples. The actual `line` signature was sufficient here, but cleaner call-site selection would reduce further digging.
 

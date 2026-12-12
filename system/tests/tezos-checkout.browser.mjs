@@ -26,7 +26,7 @@ try {
     offers:[{id:'braincells-600k-v1',credits:600_000,usd:3},{id:'braincells-1m-v1',credits:1_000_000,usd:5}],
     recipient:'tz1gkf8EexComFBJvjtT1zdsisdah791KwBE', payload:'05010000000474657374' };
   let phase = 'confirming';
-  await page.route('**/api/easel-tezos', async route => {
+  await page.route('**/api/aesel-tezos', async route => {
     assert.equal(route.request().headers().authorization, `Bearer ${secret}`);
     const request = route.request().postDataJSON();
     if (request.action === 'quote') {

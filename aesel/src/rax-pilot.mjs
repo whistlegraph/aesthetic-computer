@@ -99,7 +99,7 @@ export async function pilotTurn({ ask, history = [], call, token, site = SITE, m
   const messages = [...history, { role: "user", content: ask }];
   let said = "";
   for (let step = 0; step < maxSteps; step++) {
-    const response = await fetchImpl(`${site}/api/easel-inference`, {
+    const response = await fetchImpl(`${site}/api/aesel-inference`, {
       method: "POST", signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}`, "x-ac-client": "aesel-rax" },
       body: JSON.stringify({ model, system: PILOT_SYSTEM, messages, tools: PILOT_TOOLS, max_tokens: 1024 }),

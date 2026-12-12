@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sync-context — copy the Aesthetic Computer authoring guides into easel/context/.
+// sync-context — copy the Aesthetic Computer authoring guides into aesel/context/.
 //
 // aesel tells the model how to write an AC piece by naming the repo's guides and
 // asking it to read them. That works inside the monorepo and nowhere else: the

@@ -130,16 +130,13 @@ function used({ put, root }) {
   put(".ac-token", JSON.stringify({ user: {} }));
   put(".config/aesel/device-id", "device");
   put(".config/aesel/provider.json", "{}");
-  symlinkSync(join(root, ".config/aesel"), join(root, ".config/easel"));
   put(".local/share/aesel/history/piece/v1.mjs");
   put(".local/share/aesel/transcripts/s1/events.jsonl");
-  put(".local/share/aesel/journal/j1.easel");
+  put(".local/share/aesel/journal/j1.aesel");
   put(".local/share/aesel/masthead.json", "{}");
   put(".local/share/aesel/app/bin/aesel", "program");
   put(".local/share/aesel/node/bin/node", "runtime");
   put(".local/share/aesel/toolchains/gbdk/lcc", "toolchain");
-  put(".local/share/easel/bin/easel", "old program");
-  put(".local/share/easel/history/old.mjs");
   put(".cache/aesel/appearance/x.json");
   put("project/main.mjs", "my piece");
   put("project/.aesel/session.json", "{}");
@@ -154,14 +151,13 @@ test("signed out, it lists exactly what Aesel keeps here, erases only that, and 
   const result = await forgetMe({ session, ...talk, cwd, env: { HOME: h.root }, home: h.root, now: NOW });
 
   const listed = talk.said.find((line) => line.startsWith("Aesel keeps these"));
-  for (const path of ["~/.ac-token", "~/.config/aesel", "~/.config/easel", "~/.local/share/aesel/history", "~/.local/share/aesel/transcripts", "~/.local/share/aesel/journal", "~/.local/share/aesel/masthead.json", "~/.local/share/easel/history", "~/.cache/aesel"]) {
+  for (const path of ["~/.ac-token", "~/.config/aesel", "~/.config/aesel", "~/.local/share/aesel/history", "~/.local/share/aesel/transcripts", "~/.local/share/aesel/journal", "~/.local/share/aesel/masthead.json", "~/.local/share/aesel/history", "~/.cache/aesel"]) {
     assert.ok(listed.includes(`  ${path}  `), `${path} is listed`);
     assert.equal(h.has(path.slice(2)), false, `${path} is erased`);
   }
-  assert.match(listed, /~\/\.config\/easel {2}a link to the new folder/);
   assert.match(listed, /~\/project\/\.aesel, the notes Aesel keeps beside this one/);
-  assert.equal(result.erased.length, 9);
-  for (const kept of [".local/share/aesel/app/bin/aesel", ".local/share/aesel/node/bin/node", ".local/share/aesel/toolchains/gbdk/lcc", ".local/share/easel/bin/easel", "project/main.mjs", "project/.aesel/session.json"]) {
+  assert.equal(result.erased.length, 7);
+  for (const kept of [".local/share/aesel/app/bin/aesel", ".local/share/aesel/node/bin/node", ".local/share/aesel/toolchains/gbdk/lcc", "project/main.mjs", "project/.aesel/session.json"]) {
     assert.ok(h.has(kept), `${kept} stays`);
   }
   for (const program of ["app", "node", "toolchains"]) assert.ok(!listed.includes(`aesel/${program}`));
@@ -190,7 +186,7 @@ test("no answer but erase erases anything, and inside a running Aesel the erase 
   try { onExit(); } finally { process.stdout.write = write; }
   assert.ok(!h.has(".config/aesel/device-id"));
   assert.ok(h.has("project/main.mjs"));
-  assert.match(printed, /Erased 8 things Aesel kept on this computer\./);
+  assert.match(printed, /Erased 6 things Aesel kept on this computer\./);
 });
 
 test("a folder that holds the workspace or home is never on the list", (t) => {

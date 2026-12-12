@@ -1,4 +1,4 @@
-// Only completed conversational text enters .easel exports; no tools, account
+// Only completed conversational text enters .aesel exports; no tools, account
 // objects, provider state, file paths, or hidden prompts are copied from the UI.
 import { createHash } from 'node:crypto';
 export function transcriptMessages(entry, {backend,model} = {}) {

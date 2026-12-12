@@ -9,7 +9,7 @@ export function startNativeGamepad(){
  child.on('error',()=>{});
  createInterface({input:child.stdout}).on('line',line=>{
   if(line.length>16000)return;
-  try{const pads=JSON.parse(line);if(Array.isArray(pads))process.stdout.write(`\x1b]777;easel-gamepad:${JSON.stringify(pads)}\x07`);}catch{}
+  try{const pads=JSON.parse(line);if(Array.isArray(pads))process.stdout.write(`\x1b]777;aesel-gamepad:${JSON.stringify(pads)}\x07`);}catch{}
  });
  const close=()=>{child.kill();};process.once('exit',close);
  return close;

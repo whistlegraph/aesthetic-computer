@@ -20,9 +20,9 @@
 //     auto-publish takes it from there. Nothing is watching a Map, so the write
 //     handler publishes directly — which is also what makes the preview live.
 
-import { AcServer, AC_MODELS, DEFAULT_AC_MODEL } from "/easel/src/ac-server.mjs";
-import { publishPiece } from "/easel/src/publish.mjs";
-import * as vfs from "/easel/phone/shim/fs.mjs";
+import { AcServer, AC_MODELS, DEFAULT_AC_MODEL } from "/aesel/src/ac-server.mjs";
+import { publishPiece } from "/aesel/src/publish.mjs";
+import * as vfs from "/aesel/phone/shim/fs.mjs";
 
 const SITE = "https://aesthetic.computer";
 const AUTH_DOMAIN = "hi.aesthetic.computer";
@@ -32,10 +32,10 @@ const STORE = "aesel.phone.v1";
 // for. They are fetched rather than bundled so a guide edit reaches the phone
 // on reload, the same way it reaches the desktop on restart.
 const GUIDES = [
-  "/easel/context/pieces.md",
-  "/easel/context/screen.md",
-  "/easel/context/hand.md",
-  "/easel/context/kidlisp.md",
+  "/aesel/context/pieces.md",
+  "/aesel/context/screen.md",
+  "/aesel/context/hand.md",
+  "/aesel/context/kidlisp.md",
 ];
 
 const el = (id) => document.getElementById(id);

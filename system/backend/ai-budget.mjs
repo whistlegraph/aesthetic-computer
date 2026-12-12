@@ -26,7 +26,7 @@ const COLLECTION = "ai-usage";
 // Tokens per handle per UTC day.
 //
 // 25,000 was the first guess and it was sized for chat: one question to
-// /api/ask and one answer. Easel's bridge is an agentic loop carrying six
+// /api/ask and one answer. Aesel's bridge is an agentic loop carrying six
 // thousand tokens of Aesthetic Computer guides, and against that a
 // 25,000-token day was three questions — measured, not estimated. The first
 // real session spent 6,786 tokens filling the screen with red, and the second

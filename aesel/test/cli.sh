@@ -3,14 +3,14 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CLI="$PROJECT_DIR/bin/easel"
-TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/easel-test.XXXXXX")"
+CLI="$PROJECT_DIR/bin/aesel"
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/aesel-test.XXXXXX")"
 WORK_DIR="$TEST_ROOT/work space"
 TEST_BIN="$TEST_ROOT/bin"
 
 cleanup() {
     case "$TEST_ROOT" in
-        "${TMPDIR:-/tmp}"/easel-test.*|/private/tmp/easel-test.*)
+        "${TMPDIR:-/tmp}"/aesel-test.*|/private/tmp/aesel-test.*)
             rm -rf "$TEST_ROOT"
             ;;
     esac
@@ -35,7 +35,7 @@ expected_version="$(node -p "require('$PROJECT_DIR/package.json').version")"
 assert_contains "$output" "aesel $expected_version"
 
 output="$(AESEL_DRY_RUN=1 "$CLI" "$WORK_DIR")"
-assert_contains "$output" 'interface=easel'
+assert_contains "$output" 'interface=aesel'
 assert_contains "$output" "directory=$WORK_DIR"
 
 assert_contains "$output" 'js_runtime=node'
@@ -47,16 +47,17 @@ if AESEL_DRY_RUN=1 AESEL_JS_RUNTIME="$TEST_ROOT/missing-runtime" "$CLI" "$WORK_D
 fi
 
 output="$(AESEL_DRY_RUN=1 "$TEST_BIN/ac" "$WORK_DIR")"
-assert_contains "$output" 'interface=easel'
+assert_contains "$output" 'interface=aesel'
 assert_contains "$output" "directory=$WORK_DIR"
 
 # The Mac bundle must still work on a machine with no Node on PATH.
 BUNDLE="$TEST_ROOT/Example App.app/Contents"
 mkdir -p "$BUNDLE/Resources/aesel/bin" "$BUNDLE/Helpers"
-cp "$PROJECT_DIR/bin/easel" "$BUNDLE/Resources/aesel/bin/easel"
+cp "$PROJECT_DIR/bin/aesel" "$BUNDLE/Resources/aesel/bin/aesel"
+cp "$PROJECT_DIR/bin/launch" "$BUNDLE/Resources/aesel/bin/launch"
 ln -s "$PROJECT_DIR/src" "$BUNDLE/Resources/aesel/src"
 ln -s "$(command -v node)" "$BUNDLE/Helpers/node"
-output="$(PATH=/usr/bin:/bin "$BUNDLE/Resources/aesel/bin/easel" --version)"
+output="$(PATH=/usr/bin:/bin "$BUNDLE/Resources/aesel/bin/aesel" --version)"
 assert_contains "$output" "aesel $expected_version"
 
 # Installed aliases may be relative symlink chains and may live in paths with
@@ -79,7 +80,7 @@ done
 
 if command -v bun >/dev/null 2>&1; then
     # Bun resolves the real launcher itself, including alias chains and spaces.
-    for entry in "$CLI" "$TEST_BIN/ac" "$TEST_BIN/aesel" "$TEST_BIN/a" "$TEST_BIN/aes" "$BUNDLE/Resources/aesel/bin/easel"; do
+    for entry in "$CLI" "$TEST_BIN/ac" "$TEST_BIN/aesel" "$TEST_BIN/a" "$TEST_BIN/aes" "$BUNDLE/Resources/aesel/bin/aesel"; do
         output="$(AESEL_JS_RUNTIME=bun AESEL_DRY_RUN=1 "$entry" --private --model test-model "$WORK_DIR")"
         assert_contains "$output" 'js_runtime=bun'
         assert_contains "$output" "directory=$WORK_DIR"
@@ -148,12 +149,6 @@ output="$(AESEL_DRY_RUN=1 AESEL_AUTOPUBLISH=1 "$CLI" "$WORK_DIR")"
 assert_contains "$output" 'autopublish=on'
 
 output="$(AESEL_DRY_RUN=1 AESEL_AUTOPUBLISH=1 "$CLI" --no-autopublish "$WORK_DIR")"
-assert_contains "$output" 'autopublish=off'
-
-# The names from before the rename still work, and the new name wins.
-output="$(EASEL_DRY_RUN=1 EASEL_AUTOPUBLISH=1 "$CLI" "$WORK_DIR")"
-assert_contains "$output" 'autopublish=on'
-output="$(AESEL_DRY_RUN=1 AESEL_AUTOPUBLISH=0 EASEL_AUTOPUBLISH=1 "$CLI" "$WORK_DIR")"
 assert_contains "$output" 'autopublish=off'
 
 output="$(AESEL_DRY_RUN=1 "$CLI" "$WORK_DIR")"

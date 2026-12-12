@@ -34,7 +34,7 @@ def check_resume(name, *, pro=False, missing_file=False, saved_versions=()):
         checkpoint.write_text(json.dumps(snapshot))
         log = root / 'events.jsonl'
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('AESEL_', 'EASEL_', 'SLAB_')) and key not in ('HOME', 'NODE_OPTIONS')}
+               if not key.startswith(('AESEL_', 'AESEL_', 'SLAB_')) and key not in ('HOME', 'NODE_OPTIONS')}
         env.update(TERM='xterm-256color', NO_COLOR='1', SLAB_HOME=str(root / 'slab'),
                    AESEL_TEST_LOG=str(log), AESEL_HISTORY_DIR=str(root / 'history'),
                    AESEL_TRANSCRIPTS=str(root / 'transcripts'),

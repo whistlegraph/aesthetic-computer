@@ -278,11 +278,11 @@ else
 fi
 
 say "-> Migrating Aesel transcript expiration to a soft marker..."
-m=$(sha256sum system/backend/easel-transcripts.mjs | cut -c1-64)
+m=$(sha256sum system/backend/aesel-transcripts.mjs | cut -c1-64)
 if [ "$m" = "$(cat .git/ac-transcripts-migrated 2>/dev/null)" ]; then
   echo '   already done for this version — skipped'
 else
-  (cd system && node --env-file=.env --input-type=module -e 'const {connect,closePool}=await import("./backend/database.mjs"); const {ensureTranscriptIndexes}=await import("./backend/easel-transcripts.mjs"); try { const {db}=await connect(); await ensureTranscriptIndexes(db); } finally { await closePool(); }') \
+  (cd system && node --env-file=.env --input-type=module -e 'const {connect,closePool}=await import("./backend/database.mjs"); const {ensureTranscriptIndexes}=await import("./backend/aesel-transcripts.mjs"); try { const {db}=await connect(); await ensureTranscriptIndexes(db); } finally { await closePool(); }') \
     && echo "$m" > .git/ac-transcripts-migrated || { echo -e "${RED} x Transcript retention migration failed.${NC}"; exit 1; }
 fi
 

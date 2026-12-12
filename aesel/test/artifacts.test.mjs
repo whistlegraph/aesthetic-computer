@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { Artifacts } from '../src/artifacts.mjs';
 async function fixture(t) {
-  const cwd = await mkdtemp(join(tmpdir(), 'easel-artifacts-'));
+  const cwd = await mkdtemp(join(tmpdir(), 'aesel-artifacts-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   return { cwd, store: new Artifacts(cwd) };
 }

@@ -421,7 +421,7 @@ function that uses it.)
   model}`, and `ai {model, braincells, strength, code, ms, typical}` (ms:
   the call as the page timed it; typical: the service's catalog average).
 - **Which model.** `toolchain/visual-bench/bench.mjs` times every image-edit
-  model AC reaches (No Paint's catalog, Easel's hosted images) on fixed
+  model AC reaches (No Paint's catalog, Aesel's hosted images) on fixed
   paintings and notes; `toolchain/nopaint/ai-bench.mjs` runs it on the
   tuning's models. Both print the plan and its Braincell cost and spend
   nothing without `--yes` and an operator's `AC_BEARER`. The page (`classic-steps.mjs`) makes the picture with Note Paint's

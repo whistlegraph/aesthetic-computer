@@ -73,7 +73,7 @@ enum SigilRenderer {
                 return routeName
             }
         }
-        // An Easel session used to take its piece's name here, so the rock
+        // An Aesel session used to take its piece's name here, so the rock
         // renamed itself the moment a piece was published (`bunido` became
         // `butterfly`) and again on every swap. A session is not its piece:
         // it can write several, and preview any. The rock keeps the one name

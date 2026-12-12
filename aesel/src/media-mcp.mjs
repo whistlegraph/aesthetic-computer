@@ -17,7 +17,7 @@ createInterface({input:process.stdin,crlfDelay:Infinity}).on('line',line=>{
     if(message.id===undefined)return;
     let result;
     try {
-      if(message.method==='initialize')result={protocolVersion:message.params?.protocolVersion||'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'easel-media',version:'1'}};
+      if(message.method==='initialize')result={protocolVersion:message.params?.protocolVersion||'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'aesel-media',version:'1'}};
       else if(message.method==='tools/list')result={tools};
       else if(message.method==='ping')result={};
       else if(message.method==='tools/call'){

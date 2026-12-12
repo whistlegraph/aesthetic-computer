@@ -8,11 +8,11 @@ const out=resolve(root,process.argv[2] || 'system/public/aesel/try');
 await mkdir(out,{recursive:true});
 const shims={'node:fs/promises':'absent','node:events':'events','node:fs':'fs','node:path':'path','node:url':'url','node:crypto':'crypto','node:os':'absent','node:http':'absent','node:child_process':'absent','node:readline':'absent'};
 const guides={};
-for(const name of ['pieces.md','screen.md','hand.md','kidlisp.md','api.json']) guides[`/easel/context/${name}`]=await readFile(resolve(root,'aesel/context',name),'utf8');
+for(const name of ['pieces.md','screen.md','hand.md','kidlisp.md','api.json']) guides[`/aesel/context/${name}`]=await readFile(resolve(root,'aesel/context',name),'utf8');
 const result=await build({
   entryPoints:[resolve(root,'aesel/web/app.mjs')],outfile:resolve(out,'app.js'),bundle:true,format:'iife',
   platform:'browser',target:['chrome90','firefox91','safari15.6'],minify:true,metafile:true,
-  define:{'import.meta.url':JSON.stringify('https://aesel.app/easel/src/browser.mjs')},
+  define:{'import.meta.url':JSON.stringify('https://aesel.app/aesel/src/browser.mjs')},
   banner:{js:`globalThis.__aeselGuides=${JSON.stringify(guides)};`},
   plugins:[{name:'phone-shims',setup(b){
     // The Node harness loads its parser lazily with createRequire. Browser
@@ -28,8 +28,8 @@ const result=await build({
       const name=shims[args.path];if(!name) throw new Error(`Unmapped browser dependency: ${args.path}`);
       return {path:resolve(root,`aesel/phone/shim/${name}.mjs`)};
     });
-    // /easel/ is the phone's URL prefix; the tree on disk is aesel/.
-    b.onResolve({filter:/^\/easel\//},args=>({path:resolve(root,'aesel',args.path.slice('/easel/'.length))}));
+    // /aesel/ is the phone's URL prefix; the tree on disk is aesel/.
+    b.onResolve({filter:/^\/aesel\//},args=>({path:resolve(root,'aesel',args.path.slice('/aesel/'.length))}));
     b.onResolve({filter:/^\.\/(revisions|preview-frame|jev-advisor)\.mjs$/},args=>({path:resolve(root,'aesel/phone/shim',args.path)}));
   }}],
 });

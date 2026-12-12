@@ -19,7 +19,7 @@ let client, intent = null, offers = [], busy = false, polling = false, usdPerTez
 const say = text => { $('status').textContent = text; };
 const tez = amount => amount.toLocaleString(undefined, { maximumFractionDigits:amount < 10 ? 2 : 1 });
 async function api(action, body = {}) {
-  const r = await fetch('/api/easel-tezos', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${secret}` },
+  const r = await fetch('/api/aesel-tezos', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${secret}` },
     body:JSON.stringify({ action, ...body }), signal:AbortSignal.timeout(25_000) });
   const result = await r.json();
   if (!r.ok) throw Object.assign(new Error(result.error || 'Checkout unavailable'), { status:r.status });
@@ -155,7 +155,7 @@ async function action(work) {
   finally { busy = false; for (const id of controls) $(id).disabled = false; $('pack').disabled = Boolean(intent?.sender); }
 }
 async function stripeCheckout(body) {
-  const response = await fetch('/api/easel-checkout', {
+  const response = await fetch('/api/aesel-checkout', {
     method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${buyer.token}` },
     body:JSON.stringify(body), signal:AbortSignal.timeout(25_000),
   });
@@ -190,7 +190,7 @@ async function showStripeReturn() {
 async function openCheckout(pack) {
   buyer = buyer?.token ? buyer : await signedIn();
   if (!buyer) { await showBuyer(); throw new Error('Sign in to buy braincells.'); }
-  const r = await fetch('/api/easel-tezos', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${buyer.token}` },
+  const r = await fetch('/api/aesel-tezos', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${buyer.token}` },
     body:JSON.stringify({ action:'create' }), signal:AbortSignal.timeout(25_000) });
   const created = await r.json();
   if (!r.ok) throw new Error(created.error || 'Checkout unavailable');
@@ -259,7 +259,7 @@ async function storefront() {
   const saved = sessionStorage.getItem('ac-tezos-store-pack');
   $('pack').value = STORE_OFFERS.some(offer => offer.id === saved) ? saved : 'braincells-1m-v1';
   $('pack').disabled = false;
-  fetch('/api/easel-tezos', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ action:'price' }) })
+  fetch('/api/aesel-tezos', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ action:'price' }) })
     .then(r => r.ok ? r.json() : null).then(price => {
       if (Number.isFinite(price?.usdPerTez) && price.usdPerTez > 0) { usdPerTez = price.usdPerTez; if (buyer?.handle) showPack(); }
     }).catch(() => {});

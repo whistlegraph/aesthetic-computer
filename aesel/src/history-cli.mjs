@@ -2,7 +2,7 @@
 // history — the sessions this machine has had, and a way back into one.
 //
 // `cr` reopens a Claude conversation and `cor` a Codex one; this is the same
-// door for Easel. Every session wrote a transcript (transcript.mjs), and its
+// door for Aesel. Every session wrote a transcript (transcript.mjs), and its
 // engine event names the thread the engine was running, so resuming is a
 // matter of reading that back and launching the interface with it: the same
 // directory, the same engine and model, the same mode, the old thread.
@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { Transcript, defaultRoot } from "./transcript.mjs";
 
-const EASEL = join(dirname(fileURLToPath(import.meta.url)), "..", "bin", "easel");
+const AESEL = join(dirname(fileURLToPath(import.meta.url)), "..", "bin", "aesel");
 const LIMIT = 20;
 
 // The last thread the engine reported is the one to resume; a session that
@@ -94,7 +94,7 @@ async function main() {
     process.stderr.write("Nothing chosen.\n");
     process.exit(1);
   }
-  const result = spawnSync(EASEL, launchArguments(chosen), { stdio: "inherit" });
+  const result = spawnSync(AESEL, launchArguments(chosen), { stdio: "inherit" });
   process.exit(result.status ?? 1);
 }
 

@@ -9,7 +9,7 @@
 // file, acks each line, and hands the harness one normalized message at a
 // time, already stamped the way the model should read it.
 //
-// No import from slab: Easel ships standalone as a tarball, so the contract is
+// No import from slab: Aesel ships standalone as a tarball, so the contract is
 // the directory layout and the JSON shape, not shared code. Anything that
 // goes wrong inside a socket handler is emitted as "error" rather than thrown,
 // because a malformed line from a peer must never take the session down.

@@ -8,14 +8,14 @@ import { exampleConfig, globMatch, resolveProfile } from "../src/profile.mjs";
 // A fake $HOME with a config and a couple of directories under it, so `~` in
 // a glob has something real to expand to.
 async function fixture(context, config = JSON.parse(exampleConfig())) {
-  const home = await mkdtemp(join(tmpdir(), "easel-profile-"));
+  const home = await mkdtemp(join(tmpdir(), "aesel-profile-"));
   context.after(() => rm(home, { recursive: true, force: true }));
-  await mkdir(join(home, ".config", "easel"), { recursive: true });
+  await mkdir(join(home, ".config", "aesel"), { recursive: true });
   await mkdir(join(home, "fuser", "app"), { recursive: true });
   await mkdir(join(home, "ac-worktrees", "fuser-vs"), { recursive: true });
   await mkdir(join(home, "art"), { recursive: true });
   if (config) {
-    await writeFile(join(home, ".config", "easel", "profiles.json"), JSON.stringify(config));
+    await writeFile(join(home, ".config", "aesel", "profiles.json"), JSON.stringify(config));
   }
   return { home, env: { HOME: home } };
 }
@@ -85,10 +85,10 @@ test("a missing or broken config falls back to defaults without throwing", async
   assert.equal(missing.name, "piece");
   assert.equal(missing.private, false);
 
-  await writeFile(join(home, ".config", "easel", "profiles.json"), "{ nope");
+  await writeFile(join(home, ".config", "aesel", "profiles.json"), "{ nope");
   assert.equal(resolveProfile({ cwd: join(home, "fuser", "app"), env }).private, false);
 
-  await writeFile(join(home, ".config", "easel", "profiles.json"), JSON.stringify({ private: "~/fuser/**", pro: [42, "~/fuser/**"] }));
+  await writeFile(join(home, ".config", "aesel", "profiles.json"), JSON.stringify({ private: "~/fuser/**", pro: [42, "~/fuser/**"] }));
   const partial = resolveProfile({ cwd: join(home, "fuser", "app"), env });
   assert.equal(partial.private, false, "a non-array list is ignored");
   assert.equal(partial.name, "pro", "the string entries of a mixed list still count");

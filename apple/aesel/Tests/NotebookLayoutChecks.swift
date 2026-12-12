@@ -26,7 +26,7 @@ final class Files: NSObject, WKURLSchemeHandler {
         window=NSWindow(contentRect:web.frame,styleMask:.borderless,backing:.buffered,defer:false)
         super.init();window.contentView=web;web.navigationDelegate=self
     }
-    func start(){web.load(URLRequest(url:URL(string:"aesel-bundle://app/easel/phone/notebook.html")!))}
+    func start(){web.load(URLRequest(url:URL(string:"aesel-bundle://app/aesel/phone/notebook.html")!))}
     func webView(_ webView: WKWebView,didFinish navigation: WKNavigation!) {
         Task { @MainActor in
             do {

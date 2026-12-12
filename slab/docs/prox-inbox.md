@@ -8,13 +8,13 @@ on this path types into a terminal. Module: `slab/bin/prox-inbox.mjs`
 
 ## paths
 
-`SLAB_HOME` defaults to `~/.local/share/slab` (same as Easel).
+`SLAB_HOME` defaults to `~/.local/share/slab` (same as Aesel).
 
 ```
 $SLAB_HOME/inbox/                       0700
   <session_id>/                         0700   session_id = ledger entry id (Claude session_id, Codex rollout id)
     messages.jsonl                      0600   pending queue, append-only
-    inbox.sock                                 optional; exists only while a harness listens (Easel pro)
+    inbox.sock                                 optional; exists only while a harness listens (Aesel pro)
     log.jsonl                           0600   delivered messages, appended by the drainer, last 500 lines
 ```
 

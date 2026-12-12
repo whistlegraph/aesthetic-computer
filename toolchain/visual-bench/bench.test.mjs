@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bench, canvas, models, quantile, summarize, EASEL_MODELS, easelBraincells, CANVASES } from "./bench.mjs";
+import { bench, canvas, models, quantile, summarize, AESEL_MODELS, aeselBraincells, CANVASES } from "./bench.mjs";
 
 const CATALOG = { models: [
   { id: "ac-openrouter:tencent/hy-image-v3.5-preview", provider: "openrouter", size: [256, 256], braincells: 4000, quote: "q-hy", available: true },
@@ -42,13 +42,13 @@ test("the fixed paintings are the same bytes every time, and valid 256 × 256 PN
   assert.notDeepEqual(canvas("shapes"), canvas("landscape"));
 });
 
-test("the easel models are the ones AC's easel-image endpoint takes", () => {
-  const source = readFileSync(new URL("../../system/backend/easel-images.mjs", import.meta.url), "utf8");
+test("the aesel models are the ones AC's aesel-image endpoint takes", () => {
+  const source = readFileSync(new URL("../../system/backend/aesel-images.mjs", import.meta.url), "utf8");
   const openai = JSON.parse(/openai: (\[[^\]]*\])/.exec(source)[1].replaceAll("'", '"'));
-  assert.deepEqual(EASEL_MODELS.openai, openai);
+  assert.deepEqual(AESEL_MODELS.openai, openai);
   const flare = /FAL_FLARE = "([^"]+)"/.exec(readFileSync(new URL("../../aesel/media/picture/illy.mjs", import.meta.url), "utf8"))[1];
-  assert.deepEqual(EASEL_MODELS.fal, [flare]);
-  assert.ok(easelBraincells("gpt-image-2", "low") < easelBraincells("gpt-image-2", "medium"));
+  assert.deepEqual(AESEL_MODELS.fal, [flare]);
+  assert.ok(aeselBraincells("gpt-image-2", "low") < aeselBraincells("gpt-image-2", "medium"));
 });
 
 test("without --yes nothing is posted, and the plan prices every call", async () => {
@@ -77,7 +77,7 @@ test("a run asks for a bearer, sends each model the paintings and notes one at a
   assert.equal(move.strength, 0.5);
   assert.equal(move.quote, "q-hy");
   assert.ok(Buffer.from(move.image, "base64").equals(canvas("landscape")) || Buffer.from(move.image, "base64").equals(canvas("shapes")));
-  const edit = posts.find((post) => post.url.endsWith("/api/easel-image")).body;
+  const edit = posts.find((post) => post.url.endsWith("/api/aesel-image")).body;
   assert.equal(edit.model, "gpt-image-2.5-flare");
   assert.match(edit.jobId, /^[0-9a-f]{32}$/);
   assert.ok(edit.reference && /make it night|go abstract/.test(edit.prompt));

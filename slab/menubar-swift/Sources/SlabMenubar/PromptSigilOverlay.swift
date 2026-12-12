@@ -2523,7 +2523,7 @@ final class PromptSigilOverlayController {
     /// `load` ignores an address it is already showing, so a piece is never
     /// restarted by the tick that merely re-states where it lives.
     private func syncPreview(for s: ClaudeSession) {
-        guard !s.isDesktopEasel, !s.scanURL.isEmpty || s.artifactPreview != nil else {
+        guard !s.isDesktopAesel, !s.scanURL.isEmpty || s.artifactPreview != nil else {
             // The session let go of its piece (or never had one). Take the card
             // away rather than leave the last frame standing as if it were current.
             if let pv = previews.removeValue(forKey: s.sessionId) {
@@ -2560,7 +2560,7 @@ final class PromptSigilOverlayController {
         if s.usesAeselStrip { next.piece = ""; next.version = 0 }
         next.paused = !pv.isOnScreen
         pv.setState(next)
-        if s.agentType == "easel", !s.isRemote, s.artifactPreview == nil {
+        if s.agentType == "aesel", !s.isRemote, s.artifactPreview == nil {
             pv.pollFrameRequests(cwd: s.cwd, channel: s.pieceChannel, revision: s.pieceRevision)
         }
     }
@@ -3040,7 +3040,7 @@ final class PromptSigilOverlayController {
     /// Reconcile the badge set with the live sessions. Off when `enabled` is
     /// false. Only sessions with a real local tty get a badge.
     /// The code this session's rock should be showing, or nil for the stone.
-    /// Every gate lives here: only Easel mints scan URLs, the URL has
+    /// Every gate lives here: only Aesel mints scan URLs, the URL has
     /// to exist, and it has to survive the generator — a payload too long for a
     /// QR, or one that would only fit at a module size no camera can resolve,
     /// comes back nil and the session keeps an ordinary rock.
@@ -3049,7 +3049,7 @@ final class PromptSigilOverlayController {
         // and the desktop shows no code; its card is the way in.
         // Aesel windows wear an ordinary rock, with no code on it: the preview
         // card top-left is the way to the piece.
-        guard s.agentType == "easel", !s.isDesktopEasel, !s.usesAeselStrip, false else { return nil }
+        guard s.agentType == "aesel", !s.isDesktopAesel, !s.usesAeselStrip, false else { return nil }
         let url = s.scanURL
         guard !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !unscannableURLs.contains(url) else { return nil }
@@ -3071,9 +3071,9 @@ final class PromptSigilOverlayController {
         installMouseMonitorsIfNeeded()
         installObservedObserverIfNeeded()
 
-        let live = sessions.filter { (!$0.tty.isEmpty || $0.isDesktopEasel) && $0.remoteHost.isEmpty }
+        let live = sessions.filter { (!$0.tty.isEmpty || $0.isDesktopAesel) && $0.remoteHost.isEmpty }
         aeselPalette.sync(live)
-        desktopSessions = Dictionary(uniqueKeysWithValues: live.filter(\.isDesktopEasel).map { ($0.overlayBindingKey, $0) })
+        desktopSessions = Dictionary(uniqueKeysWithValues: live.filter(\.isDesktopAesel).map { ($0.overlayBindingKey, $0) })
         pieceStripSessions = Dictionary(live.filter(\.usesAeselStrip).map { ($0.overlayBindingKey, $0) },
                                         uniquingKeysWith: { first, _ in first })
         let liveIds = Set(live.map { $0.sessionId })
@@ -3109,7 +3109,7 @@ final class PromptSigilOverlayController {
         for s in live {
             let bare = s.overlayBindingKey
             liveParticleTtys.insert(bare)
-            // An Easel session is holding a piece, and the client for
+            // An Aesel session is holding a piece, and the client for
             // that piece is a phone. When the marker says where to send it, the
             // rock trades its stone for a code the camera can take. Nil — an
             // older session, a piece that hasn't minted yet, another agent
@@ -3144,7 +3144,7 @@ final class PromptSigilOverlayController {
                 ?? ProxCreature.egg(id: s.sessionId, name: SigilRenderer.name(for: s),
                                     seed: SigilRenderer.seed(for: s.sessionId))
             let seed = creature.numericSeed
-            ov.setNameVisible(!s.isDesktopEasel && !s.usesAeselStrip)
+            ov.setNameVisible(!s.isDesktopAesel && !s.usesAeselStrip)
             ov.soundSeed = seed
             ov.setScanCode(scanCode)
             // Appearance survives prompts. Only growth, expression, or lighting
@@ -3378,7 +3378,7 @@ final class PromptSigilOverlayController {
         let desktopApps = Dictionary(uniqueKeysWithValues: NSWorkspace.shared.runningApplications
             .filter { AeselWindowIdentity.bundleIDs.contains($0.bundleIdentifier ?? "") }
             .map { ($0.processIdentifier, $0.bundleIdentifier ?? "") })
-        for key in binding.keys where key.hasPrefix("easel-") { binding.removeValue(forKey: key) }
+        for key in binding.keys where key.hasPrefix("aesel-") { binding.removeValue(forKey: key) }
         let transparentWindowIDs = PromptFocusHighlight.shared.transparentWindowIDs
         guard let infos = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
         else { return ([:], []) }
@@ -3416,7 +3416,7 @@ final class PromptSigilOverlayController {
     /// Missing, hidden or invalid data fails closed instead of guessing a corner.
     private func desktopRockGeometry(for session: ClaudeSession, overlay: PromptSigilOverlay,
                                      bounds: (CGFloat, CGFloat, CGFloat, CGFloat)) -> CGRect? {
-        let path = "\(NSHomeDirectory())/.local/share/slab/state/easel-layout/\(session.hostPid)-\(session.hostWindowID).json"
+        let path = "\(NSHomeDirectory())/.local/share/slab/state/aesel-layout/\(session.hostPid)-\(session.hostWindowID).json"
         let url = URL(fileURLWithPath: path)
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
               attrs[.type] as? FileAttributeType == .typeRegular,

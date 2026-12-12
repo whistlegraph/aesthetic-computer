@@ -38,12 +38,12 @@ export async function pictureState(current) {
     const bytes=await readFile(join(root,'composite.png'));
     if(hash(bytes)!==revision.hashes['composite.png'])throw new Error('Painting history hash mismatch.');
     const image=decode(bytes), canvas={width:image.width,height:image.height,pixels:new Uint8ClampedArray(image.data)};
-    if(!piece) {piece=createNoPaintPiece({seed:current.id,...canvas,role:current.parent?'fork':'easel'});piece.layers[0].timestamp=revision.createdAt;}
+    if(!piece) {piece=createNoPaintPiece({seed:current.id,...canvas,role:current.parent?'fork':'aesel'});piece.layers[0].timestamp=revision.createdAt;}
     else if(!sameNoPaintPixels(piece.composite,canvas)) {
       piece={...piece,width:canvas.width,height:canvas.height};
       const state=JSON.parse(await readFile(join(root,'picture.json'),'utf8'));
-      const layer=createNoPaintProposalLayer({piece,proposal:{kind:'easel',summary:revision.summary,brush:state.layers.at(-1)?.brush,score:state.layers.at(-1)?.score},pixels:canvas.pixels,pixelMode:'composite'});
-      layer.label=`easel~${version}`;layer.timestamp=revision.createdAt;
+      const layer=createNoPaintProposalLayer({piece,proposal:{kind:'aesel',summary:revision.summary,brush:state.layers.at(-1)?.brush,score:state.layers.at(-1)?.score},pixels:canvas.pixels,pixelMode:'composite'});
+      layer.label=`aesel~${version}`;layer.timestamp=revision.createdAt;
       piece=appendNoPaintLayer(piece,layer,canvas.pixels);
     }
   }
@@ -91,7 +91,7 @@ export async function pictureRecording(piece) {
   const steps=[];
   for(let i=0;i<piece.layers.length;i++) {
     const layer=piece.layers[i], p=layer.pixels;
-    const step=`${layer.timestamp || i} - ${layer.label || 'easel~'+i}`;
+    const step=`${layer.timestamp || i} - ${layer.label || 'aesel~'+i}`;
     steps.push({step});
     const {encode}=await import('../media/picture/png.mjs');
     zip.file(`${step}.png`,encode({width:p.width,height:p.height,data:Buffer.from(p.data)}));

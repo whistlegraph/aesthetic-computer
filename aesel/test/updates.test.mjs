@@ -19,7 +19,7 @@ function release(t, version = "9.9.9") {
   const dir = mkdtempSync(join(tmpdir(), "aesel-release-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const src = join(dir, "src");
-  for (const name of ["easel", "aesel", "easel-desktop", "a", "aes"]) put(join(src, "bin", name), "#!/bin/sh\n");
+  for (const name of ["aesel", "aesel-desktop", "a", "aes"]) put(join(src, "bin", name), "#!/bin/sh\n");
   put(join(src, "package.json"), JSON.stringify({ version }));
   put(join(src, "install.json"), JSON.stringify({ version }));
   put(join(src, "src/tui.mjs"), "// new");
@@ -49,7 +49,7 @@ test("a checkout is never an install, and never updates", async () => {
   assert.equal(installed(), false, "the repo copy must not carry an install stamp");
   const served = async () => ({
     ok: true,
-    json: async () => ({ version: "99.0.0", sha256: "f".repeat(64), tarball: "/easel.tar.gz" }),
+    json: async () => ({ version: "99.0.0", sha256: "f".repeat(64), tarball: "/aesel.tar.gz" }),
   });
   const update = await checkForUpdate({ fetch: served, force: true });
   assert.equal(update, null, "a checkout must refuse an update even when one exists");
@@ -66,26 +66,24 @@ test("the current version is readable", () => {
   assert.match(currentVersion(), /^\d+\.\d+\.\d+$/);
 });
 
-test("aesel.json first, easel.json when a site has only the old name", async () => {
+test("the manifest is asked for as aesel.json", async () => {
   const asked = [];
   const site = async (url) => {
     asked.push(url.split("/").pop());
-    return url.endsWith("/aesel.json")
-      ? { ok: false, status: 404 }
-      : { ok: true, status: 200, json: async () => ({ version: "1.0.0", sha256: "f".repeat(64), tarball: "/easel.tar.gz" }) };
+    return { ok: true, status: 200, json: async () => ({ version: "1.0.0", sha256: "f".repeat(64), tarball: "/aesel.tar.gz" }) };
   };
-  assert.equal((await fetchManifest({ fetch: site, site: "https://example.test" })).tarball, "/easel.tar.gz");
-  assert.deepEqual(asked, ["aesel.json", "easel.json"]);
+  assert.equal((await fetchManifest({ fetch: site, site: "https://example.test" })).tarball, "/aesel.tar.gz");
+  assert.deepEqual(asked, ["aesel.json"]);
 });
 
-// An easel.sh install shares its folder with history; the swap used to drop it.
+// An aesel.sh install shares its folder with history; the swap used to drop it.
 test("an update carries what the release does not ship into the new install", async (t) => {
   const r = release(t);
   const home = mkdtempSync(join(tmpdir(), "aesel-update-home-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const root = join(home, "easel");
+  const root = join(home, "aesel");
   put(join(root, "install.json"), "{}");
-  put(join(root, "bin/easel"), "old");
+  put(join(root, "bin/aesel"), "old");
   put(join(root, "src/tui.mjs"), "// old");
   put(join(root, "history/abc/v1.json"), "kept");
   put(join(root, ".update-check.json"), "{}");
@@ -103,9 +101,9 @@ test("an install reached through a symlink is swapped at its real path", async (
   const r = release(t);
   const home = mkdtempSync(join(tmpdir(), "aesel-update-link-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const real = join(home, "aesel"), link = join(home, "easel");
+  const real = join(home, "aesel"), link = join(home, "aesel-link");
   put(join(real, "install.json"), "{}");
-  put(join(real, "bin/easel"), "old");
+  put(join(real, "bin/aesel"), "old");
   symlinkSync(real, link);
   const fetch = async () => ({ ok: true, arrayBuffer: async () => r.bytes });
   await applyUpdate({ fetch, site: "https://example.test", root: link,
@@ -129,19 +127,14 @@ test("a slower window finishing an older release preserves the installed version
   assert.equal(readFileSync(join(root, "history/session.json"), "utf8"), "saved");
 });
 
-// aesel.sh and easel.sh are one script under two names; each fetches its own
-// tarball, installs beside history rather than over it, and carries anything
+// aesel.sh installs beside history rather than over it, and carries anything
 // an older install folder held.
-test("the installer is the same script under both names and keeps what it finds", (t) => {
-  const aesel = readFileSync(join(REPO, "system/public/aesel.sh"), "utf8");
-  const easel = readFileSync(join(REPO, "system/public/easel.sh"), "utf8");
-  assert.equal(easel, aesel.replace("TARBALL=aesel.tar.gz", "TARBALL=easel.tar.gz"));
-
+test("the installer keeps what it finds", (t) => {
   const r = release(t, "1.2.3");
   const home = join(r.dir, "home");
   writeFileSync(join(r.dir, "aesel.tar.gz"), r.bytes);
   const prefix = join(home, ".local/share/aesel/app");
-  put(join(prefix, "bin/easel"), "old");
+  put(join(prefix, "bin/aesel"), "old");
   put(join(prefix, "history/abc/v1.json"), "kept");
   // A PATH with nothing of this machine's own on it, so no `a` already here decides the test.
   const clean = `${dirname(process.execPath)}:/usr/bin:/bin`;
@@ -149,7 +142,7 @@ test("the installer is the same script under both names and keeps what it finds"
   execFileSync("sh", [join(REPO, "system/public/aesel.sh")], { env, stdio: "pipe" });
   assert.equal(readFileSync(join(prefix, "src/tui.mjs"), "utf8"), "// new");
   assert.equal(readFileSync(join(prefix, "history/abc/v1.json"), "utf8"), "kept");
-  for (const name of ["ac", "a", "aes", "aesel", "easel"]) assert.ok(existsSync(join(home, ".local/bin", name)), name);
+  for (const name of ["ac", "a", "aes", "aesel"]) assert.ok(existsSync(join(home, ".local/bin", name)), name);
   // It names `aesel` — macOS's own /usr/sbin/ac shadows `ac` — and gives the
   // full path when something else answers to `aesel` first.
   const bin = join(home, ".local/bin"), shadow = join(r.dir, "shadow");
@@ -198,7 +191,7 @@ test("an update reports its progress as the download lands, then unpacks and swa
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const root = join(home, "aesel");
   put(join(root, "install.json"), "{}");
-  put(join(root, "bin/easel"), "old");
+  put(join(root, "bin/aesel"), "old");
   const half = Math.floor(r.bytes.length / 2);
   const parts = [r.bytes.subarray(0, half), r.bytes.subarray(half)];
   const fetch = async () => ({ ok: true, headers: { get: (name) => name === "content-length" ? String(r.bytes.length) : null },
@@ -216,7 +209,7 @@ test("an update reports its progress as the download lands, then unpacks and swa
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const root = join(home, "aesel");
   put(join(root, "install.json"), "{}");
-  put(join(root, "bin/easel"), "old");
+  put(join(root, "bin/aesel"), "old");
   const half = Math.floor(r.bytes.length / 2);
   const parts = [r.bytes.subarray(0, half), r.bytes.subarray(half)];
   const fetch = async () => ({ ok: true, headers: { get: (name) => name === "content-length" ? String(r.bytes.length) : null },

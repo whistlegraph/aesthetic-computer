@@ -18,7 +18,7 @@ export function aboutMap() {
     "FLEET   /agents · list, send, poke, close, new sessions across machines",
     "OUTPUT  /open · /export FILE · Pieces: /publish · /qr",
     "ACCOUNT /login · /profile · /logout",
-    "PRIVACY /sharing · /transcript export FILE.easel",
+    "PRIVACY /sharing · /transcript export FILE.aesel",
     "THREAD  /model NAME · /backend NAME · /new",
     "",
     "Switch engines with recent conversation and the selected artifact.",

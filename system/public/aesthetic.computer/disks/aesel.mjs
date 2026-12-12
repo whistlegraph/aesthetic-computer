@@ -63,7 +63,7 @@ function transport() {
       const output = result;
       (async () => {
         try {
-          const response = await fetch("https://aesthetic.computer/api/easel-inference", {
+          const response = await fetch("https://aesthetic.computer/api/aesel-inference", {
             method: "POST", headers: { ...headers, "Content-Type": "application/json" },
             body, signal: controller.signal,
           });
@@ -102,7 +102,7 @@ async function readBraincells(api, state) {
   try {
     const token = await api.authorize();
     if (!token || desk !== state) return;
-    const response = await fetch("https://aesthetic.computer/api/easel-credits", { headers: { Authorization: `Bearer ${token}` } });
+    const response = await fetch("https://aesthetic.computer/api/aesel-credits", { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) return;
     const body = await response.json();
     const total = (Number(body.remaining) || 0) + (Number(body.purchased) || 0);

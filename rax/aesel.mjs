@@ -18,7 +18,7 @@ const { WebSocket } = createRequire(
 // item/agentMessage/delta events and the whole reply comes back as text.
 // The personal relay ran builds on a Claude subscription, and that access was
 // switched off (2026-11-22); RAX_BUILDER_ROUTE=relay goes back to it.
-const HOSTED = 'https://aesthetic.computer/api/easel-inference';
+const HOSTED = 'https://aesthetic.computer/api/aesel-inference';
 export async function hostedTurn({ token, model, instructions = '', content, signal, onEvent = () => {}, fetchImpl = fetch }) {
   const bearer = typeof token === 'function' ? await token() : token;
   if (!bearer) throw Object.assign(Error('Sign in to build'), { status: 401 });

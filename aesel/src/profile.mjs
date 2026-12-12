@@ -1,10 +1,10 @@
 // profile.mjs — decide how a session behaves from where it was opened.
 //
-// Easel began as a piece studio: open it anywhere, get a blank piece, a live
+// Aesel began as a piece studio: open it anywhere, get a blank piece, a live
 // channel, a QR on the rock and a public URL under your handle. "Pro" is the
 // same terminal harness pointed at ordinary work — a client repo, a server —
 // where none of that should happen: nothing publishes, no audience, and the
-// engine runs with the user's own settings and MCP servers instead of Easel's
+// engine runs with the user's own settings and MCP servers instead of Aesel's
 // isolation. "Private" is orthogonal: the Slab marker still says the session
 // exists and whether it is working, but carries no subject, so the menubar
 // writes no memoir of a client's brief.
@@ -13,7 +13,7 @@
 // config of globs at ~/.config/aesel/profiles.json — so a client directory can
 // be private for good rather than remembered per session. The matcher is a
 // few lines on purpose: `~`, `*` and `**` are all a path glob needs here, and a
-// dependency for it would be the only one Easel has.
+// dependency for it would be the only one Aesel has.
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";

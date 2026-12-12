@@ -62,7 +62,7 @@ struct AeselNotebook: AeselWebViewRepresentable {
         #if os(macOS)
         view.setValue(false, forKey: "drawsBackground")
         #endif
-        view.load(URLRequest(url: URL(string: "aesel-bundle://app/easel/phone/notebook.html")!))
+        view.load(URLRequest(url: URL(string: "aesel-bundle://app/aesel/phone/notebook.html")!))
         return view
     }
     func updateWebView(_ view: WKWebView, context: Context) {

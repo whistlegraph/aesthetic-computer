@@ -244,7 +244,7 @@ installed release to the boot drive and hands the display to AC OS.
 How it is built:
 
 - **Bridge**: `/bin/claude --print --input-format stream-json --output-format
-  stream-json`, the same headless protocol Easel's `claude-server.mjs` speaks,
+  stream-json`, the same headless protocol Aesel's `claude-server.mjs` speaks,
   with the same two load-bearing flags (`--permission-prompt-tool stdio`, so
   approvals come to the piece; `--setting-sources ""`, so the account's
   allow-lists and MCP servers stay out). `lib/aesel-bridge.mjs` is the
@@ -267,9 +267,9 @@ How it is built:
   ends the session.
 
 - **Hosted engine** (`/backend ac`, or boot with `aesel:ac[:glm|qwen|deepseek]`):
-  Easel's `ac-server.mjs` ported in `lib/aesel-ac.mjs` (`node --test
+  Aesel's `ac-server.mjs` ported in `lib/aesel-ac.mjs` (`node --test
   lib/aesel-ac.test.mjs`). POSTs the conversation to
-  `/api/easel-inference` with the AC token the `link` pairing wrote into
+  `/api/aesel-inference` with the AC token the `link` pairing wrote into
   `/mnt/config.json`, runs the one-tool agent loop (`write_piece`) on the
   device, and reads the server-sent-event stream frame by frame through
   `system.fetchPost(url, body, headers, { out, timeout })` — the new `out`

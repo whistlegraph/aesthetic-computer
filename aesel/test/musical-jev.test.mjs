@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {summarizeMusicalInput} from '../src/musical-decisions.mjs';
 import {MusicalInputAdvisor} from '../src/musical-input-advisor.mjs';
-import {createMusicalHandler,musicalBudget} from '../../system/backend/easel-musical-jev.mjs';
+import {createMusicalHandler,musicalBudget} from '../../system/backend/aesel-musical-jev.mjs';
 const input={transcript:'PRIVATE WORDS',words:[{atMs:0,durationMs:200}],sound:{frames:[{atMs:400,rms:.2,pitchHz:440},{atMs:600,rms:.2,pitchHz:660},{atMs:800,rms:.2,pitchHz:880}],onsetsMs:[400]}};
 const features=summarizeMusicalInput(input);
 const event={httpMethod:'POST',headers:{authorization:'test'},body:JSON.stringify({schema:'whistlegraph-input/v1',sessionId:crypto.randomUUID(),sequence:1,features})};

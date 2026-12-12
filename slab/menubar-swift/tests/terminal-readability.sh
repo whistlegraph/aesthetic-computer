@@ -45,7 +45,7 @@ for startupDark in [false, true] {
                 }
             }
         }
-        for agent in ["claude", "easel"] {
+        for agent in ["claude", "aesel"] {
             precondition(TerminalReadability.darkAppearance(
                 agentType: agent, startupDark: startupDark, seatDark: seatDark) == seatDark)
         }
@@ -113,7 +113,7 @@ func check(_ p: AppDelegate.Palette) {
 for state in ClaudeSession.State.allCases {
     for dark in [false, true] {
         for blink in [false, true] {
-            for agent in ["claude", "codex", "easel"] {
+            for agent in ["claude", "codex", "aesel"] {
                 let p = AppDelegate.statusDecor(for: state, dark: dark, blink: blink, agentType: agent).palette
                 for palette in [p, AppDelegate.loopboyTint(p, dark: dark, active: false),
                                 AppDelegate.loopboyTint(p, dark: dark, active: true)] {

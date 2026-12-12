@@ -66,7 +66,7 @@ final class SessionHost: NSObject {
 
         var guides: [String: String] = [:]
         for name in ["pieces.md", "screen.md", "hand.md", "kidlisp.md", "api.json"] {
-            let path = "/easel/context/\(name)"
+            let path = "/aesel/context/\(name)"
             if let root = Bundle.main.resourceURL,
                let text = try? String(contentsOf: root.appendingPathComponent("Session" + path), encoding: .utf8) {
                 guides[path] = text

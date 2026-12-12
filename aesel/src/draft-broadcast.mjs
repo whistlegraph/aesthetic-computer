@@ -447,7 +447,7 @@ export class DraftBroadcast {
       this.timeoutMs,
     );
     try {
-      const response = await this.fetch(`${this.site}/api/easel-live`, {
+      const response = await this.fetch(`${this.site}/api/aesel-live`, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,

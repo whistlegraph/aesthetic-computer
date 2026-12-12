@@ -16,5 +16,5 @@ export function mcpConfig(cwd,environment={}) {
     ...(environment.AESEL_NATIVE_SESSION?{AESEL_NATIVE_SESSION:environment.AESEL_NATIVE_SESSION}:{})};
   const server=file=>({command:process.execPath,...(Object.keys(env).length?{env}:{}),
     args:[fileURLToPath(new URL(file,import.meta.url)),'--cwd',cwd]});
-  return {mcpServers:{'easel-media':server('./media-mcp.mjs'),[SERVER_NAME]:server('./tools.mjs')}};
+  return {mcpServers:{'aesel-media':server('./media-mcp.mjs'),[SERVER_NAME]:server('./tools.mjs')}};
 }

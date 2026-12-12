@@ -6,7 +6,7 @@ export function accountThreads({root,token,valid}) {
   async function read(params) {
     const access=await token();
     if(!valid())throw Error('Account changed. Reload to open your threads.');
-    const url=new URL('https://aesthetic.computer/api/easel-transcripts');
+    const url=new URL('https://aesthetic.computer/api/aesel-transcripts');
     url.search=new URLSearchParams({scope:'mine',...params});
     const response=await fetch(url,{headers:{Authorization:'Bearer '+access},cache:'no-store'});
     if(!response.ok)throw Error(response.status===401?'Please sign in again.':'Account history is unavailable.');

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { curationMenu, curatedModel, readCuration, HOUSE_CURATION } from "../backend/aesel-curation.mjs";
-import { createHandler } from "../netlify/functions/easel-credits.mjs";
+import { createHandler } from "../netlify/functions/aesel-credits.mjs";
 const SONNET = "anthropic/claude-sonnet-5.5", PRO = "deepseek/deepseek-v4-pro";
 test("a curated menu keeps known models and a default among them", () => {
   assert.equal(curationMenu(null), null);

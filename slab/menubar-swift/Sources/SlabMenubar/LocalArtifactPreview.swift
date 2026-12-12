@@ -54,7 +54,7 @@ struct LocalArtifactPreview: Equatable {
         let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard info.isRegularFile == true, info.isSymbolicLink != true,
               let size = info.fileSize, size > 0, size <= sizeLimit else {
-            throw NSError(domain: "EaselPreview", code: 1,
+            throw NSError(domain: "AeselPreview", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Preview must be a regular file under \(sizeLimit / (1024 * 1024)) MB."])
         }
         return url
@@ -249,7 +249,7 @@ struct LocalArtifactPreview: Equatable {
         """
     }
 
-    /// Static waveform of the actual Easel PCM WAV; unsupported formats simply
+    /// Static waveform of the actual Aesel PCM WAV; unsupported formats simply
     /// retain their native audio controls. Never draw invented progress.
     static func waveform(_ data: Data) -> String? {
         guard data.count >= 44,

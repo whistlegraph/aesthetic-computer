@@ -51,5 +51,5 @@ To refresh bundled source, copy each `provenance.json` source to its recorded
 `file`, regenerate its SHA-256, review upstream changes, then run:
 
 ```sh
-node --test easel/test/sound.test.mjs
+node --test aesel/test/sound.test.mjs
 ```

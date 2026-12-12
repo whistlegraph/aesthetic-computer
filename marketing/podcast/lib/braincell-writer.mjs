@@ -19,14 +19,14 @@ export async function braincellText(prompt, {
   if (!token) throw new Error("The daily's AC session has no access token");
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   const base = "https://aesthetic.computer/api";
-  const balance = await fetch(`${base}/easel-credits`, { headers, signal: AbortSignal.timeout(15_000) });
+  const balance = await fetch(`${base}/aesel-credits`, { headers, signal: AbortSignal.timeout(15_000) });
   if (!balance.ok) throw new Error(`Cannot verify the daily's braincells (HTTP ${balance.status})`);
   const credits = await balance.json();
   if (credits.handle !== `@${expected}`) throw new Error(`Daily account mismatch: expected @${expected}`);
   if (![credits.remaining, credits.purchased].every(n => Number.isFinite(n) && n >= 0)) throw new Error("Daily braincell balance is unavailable");
   if (credits.remaining + credits.purchased <= 0) throw new Error(`@${expected} has no braincells available`);
 
-  const response = await fetch(`${base}/easel-inference`, {
+  const response = await fetch(`${base}/aesel-inference`, {
     method: "POST", headers, signal: AbortSignal.timeout(timeoutMs),
     // No `thinking` field: Sonnet via OpenRouter answers {type:"disabled"}
     // with a 400 (measured 2026-10-18), and the default is already no thinking.

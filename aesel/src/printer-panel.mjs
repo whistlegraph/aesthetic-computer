@@ -17,7 +17,7 @@ import { TILE_INKS } from "./mascot.mjs";
 // The letterhead donkey from the top of every Aesel thread (mascot.mjs TILE),
 // with a printer where his easel stands. Each text cell is 2x2 pixels, and
 // every edge falls on a cell boundary. X is his fur, E his eye, K the printer
-// in the easel's pink, P paper: a sheet waiting in the top, and one coming out
+// in the aesel's pink, P paper: a sheet waiting in the top, and one coming out
 // while a job goes through.
 const TILE = [
   "..............X.X.......PPPPPP....",

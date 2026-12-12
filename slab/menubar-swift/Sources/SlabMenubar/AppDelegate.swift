@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         "screen", "tmux", "less", "more", "view", "mandoc", "tail", "log", "top", "htop",
         "bash", "zsh", "sh", "fish", "node", "npm", "pnpm", "yarn", "bun", "deno", "turbo",
         "vite", "tsx", "ts-node", "nodemon", "esbuild", "git", "ssh", "python", "python3", "ruby",
-        "claude", "codex", "codex-slab", "ac", "aesthetic", "a", "aes", "aesel", "easel",
+        "claude", "codex", "codex-slab", "ac", "aesthetic", "a", "aes", "aesel",
     ].map { "\"\($0)\"" }.joined(separator: ", ") + "}"
 
     private var tileWindowObserver: TilePopulationObserver?
@@ -2416,7 +2416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     ) -> (palette: Palette, glyph: String) {
         // Codex-backed completion is a stronger attention cue than Claude's
         // calm slate: coral/red, distinct from approval/elicitation amber.
-        if (agentType == "codex" || agentType == "easel"), state == .complete {
+        if (agentType == "codex" || agentType == "aesel"), state == .complete {
             if dark {
                 return blink
                     ? (Palette(bg: (23500, 3200, 4200), text: (65535, 48000, 46000),
@@ -2431,7 +2431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                            bold: (21000, 300, 800), cursor: (62000, 5000, 5000)), "✓ complete")
         }
         let base = baseStatusDecor(for: state, dark: dark, blink: blink)
-        guard agentType == "codex" || agentType == "easel" else { return base }
+        guard agentType == "codex" || agentType == "aesel" else { return base }
         return (palette: codexTint(base.palette, dark: dark), glyph: base.glyph)
     }
 
@@ -2593,14 +2593,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         // Codex-backed interfaces share a settings-set family so their
         // slightly-cooler palette is provisioned independently of Claude's.
-        // Easel has its own: it borrowed Codex's until now, which put
+        // Aesel has its own: it borrowed Codex's until now, which put
         // the one interface that IS Aesthetic Computer in somebody else's
         // colours. `-aesthetic` is the prompt's own scheme, the same values
         // the harness paints itself with — and it names the palette rather
         // than the tool, which is still deciding what it is called.
         let agentSuffix: String
         switch agentType {
-        case "easel": agentSuffix = "-aesthetic"
+        case "aesel": agentSuffix = "-aesthetic"
         case "codex":          agentSuffix = "-codex"
         default:               agentSuffix = ""
         }
@@ -2627,7 +2627,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         func rgb(_ color: RGB?) -> [Int] { let c = color ?? (0, 0, 0); return [c.0, c.1, c.2].map { Int((Double($0) / 257.0).rounded()) } }
         var palettes: [String: Any] = [:]
         for status in states {
-            let p = Self.statusDecor(for: status, dark: dark, blink: blinkPhase, agentType: "easel").palette
+            let p = Self.statusDecor(for: status, dark: dark, blink: blinkPhase, agentType: "aesel").palette
             palettes[stateName(status)] = ["background": rgb(p.bg), "foreground": rgb(p.text), "bold": rgb(p.bold), "cursor": rgb(p.cursor)]
         }
         let payload: [String: Any] = ["version": 1, "enabled": state.themeByStatus, "dark": dark, "palettes": palettes]
@@ -2782,7 +2782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     cursor: msg)
             }
             palette = palette.readable
-            if s.agentType == "easel", let bg = palette.bg {
+            if s.agentType == "aesel", let bg = palette.bg {
                 PromptSigilOverlayController.shared.setAeselPageColor(sessionId: s.sessionId,
                     color: NSColor(calibratedRed: CGFloat(bg.0) / 65535,
                                    green: CGFloat(bg.1) / 65535, blue: CGFloat(bg.2) / 65535, alpha: 1))
@@ -3229,7 +3229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = fontSize
         let safeCwd = cwd.replacingOccurrences(of: "'", with: "'\\''")
         let shellCmd: String
-        if agentType == "easel" {
+        if agentType == "aesel" {
             let safeSid = providerSessionId.replacingOccurrences(of: "'", with: "'\\''")
             shellCmd = providerSessionId.isEmpty
                 ? "cd '\(safeCwd)' && aesthetic"
@@ -3822,7 +3822,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let acpane = AXTiler.windows(bundleId: "computer.aesthetic.app",
                                          requireStandardSubrole: false)
                 + AXTiler.windows(bundleId: "aesthetic.computer")
-                + AXTiler.easelWindows()
+                + AXTiler.aeselWindows()
             let all = iterm + term + acpane
             NSLog("🎲 [scatter] iterm=\(iterm.count) term=\(term.count) acpane=\(acpane.count)")
             // Read each window's current center so scatter can keep it near its

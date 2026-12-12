@@ -28,8 +28,8 @@
 // Reads credentials from the environment or from the vault's lith .env — never
 // takes them on the command line, where they would land in shell history.
 //
-//   node easel/bin/openrouter-probe.mjs            # mint, overrun, report, revoke
-//   node easel/bin/openrouter-probe.mjs --keep     # leave the probe key behind
+//   node aesel/bin/openrouter-probe.mjs            # mint, overrun, report, revoke
+//   node aesel/bin/openrouter-probe.mjs --keep     # leave the probe key behind
 //
 // Costs well under a cent: the cap is $0.0005 and the probe stops the moment it
 // has an answer, then revokes the key it minted.
@@ -80,8 +80,8 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   // This spends real money and mints a real key, so an unrecognised flag must
   // not fall through into a live run — which is exactly what `--help` did once.
   console.log("openrouter-probe — mint a $0.0005 key, overrun it, report, revoke.\n");
-  console.log("  node easel/bin/openrouter-probe.mjs         run it");
-  console.log("  node easel/bin/openrouter-probe.mjs --keep  leave the probe key behind");
+  console.log("  node aesel/bin/openrouter-probe.mjs         run it");
+  console.log("  node aesel/bin/openrouter-probe.mjs --keep  leave the probe key behind");
   process.exit(0);
 }
 
@@ -106,10 +106,10 @@ console.log(`minting a probe key with a $${LIMIT_USD} limit…`);
 const created = await api("/keys", {
   method: "POST",
   body: JSON.stringify({
-    name: `easel-probe-${Date.now()}`,
+    name: `aesel-probe-${Date.now()}`,
     limit: LIMIT_USD,
     // Tagged so a key left behind by a crashed run is identifiable later.
-    external: { user: "easel-probe" },
+    external: { user: "aesel-probe" },
   }),
 });
 

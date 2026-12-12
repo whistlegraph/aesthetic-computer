@@ -49,11 +49,11 @@ const SLAB_HOME = process.env.SLAB_HOME || join(homedir(), ".local", "share", "s
 const MARKER_DIRS = [join(SLAB_HOME, "state", "active-prompts"), join(SLAB_HOME, "state", "awaiting-prompts")];
 
 const shellQuote = (s) => `'${String(s).replaceAll("'", `'"'"'`)}'`;
-// Aesel was Easel. Either spelling names the same interface, and inside prox it
-// is "easel" until every writer has flipped (see aesel/src/slab-session.mjs):
-// a menubar that predates the rename launches and lists only "easel".
-const canonicalAgent = (agent) => (agent === "aesel" ? "easel" : agent);
-const isCodexBacked = (agent) => agent === "codex" || canonicalAgent(agent) === "easel";
+// Aesel was Aesel. Either spelling names the same interface, and inside prox it
+// is "aesel" until every writer has flipped (see aesel/src/slab-session.mjs):
+// a menubar that predates the rename launches and lists only "aesel".
+const canonicalAgent = (agent) => (agent === "aesel" ? "aesel" : agent);
+const isCodexBacked = (agent) => agent === "codex" || canonicalAgent(agent) === "aesel";
 
 async function findFile(root, suffix) {
   let entries;
@@ -143,13 +143,13 @@ function age(ms) {
 function resolve(rocks, handle) {
   if (!handle) return rocks;
   const h = handle.trim().toLowerCase();
-  if (/^(prox:)?(easel|aesel):/.test(h)) {
+  if (/^(prox:)?aesel:/.test(h)) {
     const parts = h.replace(/^prox:/, "").split(":").slice(1);
     if (parts.length < 1 || parts.length > 2 || parts.some(p => !p)) return [];
     const [host, name] = parts.length === 2 ? parts : [null, parts[0]];
     // Namespace references are exact. Colliding cached peer names remain
     // ambiguous; mutating callers already reject multiple matches.
-    return rocks.filter(r => r.agentType === "easel" &&
+    return rocks.filter(r => r.agentType === "aesel" &&
       (!host || (host === "local" ? r.self : r.host.toLowerCase() === host)) &&
       (r.proxName || r.name).toLowerCase() === name);
   }
@@ -249,7 +249,7 @@ async function toolList({ host, status, kind, agent, all } = {}) {
     host: r.host,
     name: r.name,
     status: r.status,
-    kind: r.agentType && r.agentType !== "claude" ? `${r.kind}·${r.agentType === "easel" ? "aesel" : r.agentType}` : r.kind,
+    kind: r.agentType && r.agentType !== "claude" ? `${r.kind}·${r.agentType === "aesel" ? "aesel" : r.agentType}` : r.kind,
     age: age(r.updated),
     subject: clip(r.subject, 64),
     alias: r.proxName ? `prox:aesel:${r.proxName}` : "",
@@ -524,7 +524,7 @@ async function toolDump({ handle, destination } = {}) {
   if (r.creature) await writeFile(join(out, "character.json"), JSON.stringify(r.creature, null, 2) + "\n", { mode: 0o600 });
 
   let resume;
-  if (agent === "easel") {
+  if (agent === "aesel") {
     resume = `#!/bin/sh
 set -eu
 bundle=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -577,8 +577,8 @@ async function toolLaunch({ host, agent, cwd, prompt = "", by, loopboyContact = 
   const wanted = String(host || "").trim().toLowerCase().replace(/\.local$/, "");
   if (!wanted) throw new Error("`host` is required (for example, poorslice).");
   const agentName = canonicalAgent(String(agent || "").trim().toLowerCase());
-  if (!new Set(["claude", "codex", "easel"]).has(agentName)) {
-    throw new Error("`agent` must be `claude`, `codex`, or `aesel` (or `easel`).");
+  if (!new Set(["claude", "codex", "aesel"]).has(agentName)) {
+    throw new Error("`agent` must be `claude`, `codex`, or `aesel`.");
   }
   if (String(prompt).length > 4000) throw new Error("`prompt` exceeds 4000 characters.");
   if (loopboy && loopboyContact) throw new Error("Use loopboy or legacy loopboyContact, not both");
@@ -815,14 +815,14 @@ const TOOLS = [
   {
     name: "prox_list",
     description:
-      "List the prompt rocks across the Slab fleet — every live Claude, Codex, or Easel session and headless agent the menubar advertises — as one compact table: host, name, status, kind, age, subject, alias. Finished rocks idle for more than a day are hidden by default (the footer counts them). Reads the local fleet ledger cache (no SSH).",
+      "List the prompt rocks across the Slab fleet — every live Claude, Codex, or Aesel session and headless agent the menubar advertises — as one compact table: host, name, status, kind, age, subject, alias. Finished rocks idle for more than a day are hidden by default (the footer counts them). Reads the local fleet ledger cache (no SSH).",
     inputSchema: {
       type: "object",
       properties: {
         host: { type: "string", description: "Only rocks on this machine (e.g. neo, blueberry, panda)." },
         status: { type: "string", description: "Filter by status: working | awaiting | complete | rendering | blank | interrupted. Disables the stale-rock hiding." },
         kind: { type: "string", description: "Filter by kind: session | agent." },
-        agent: { type: "string", description: "Filter by owning interface: claude | codex | aesel (easel is the same)." },
+        agent: { type: "string", description: "Filter by owning interface: claude | codex | aesel." },
         all: { type: "boolean", description: "Include finished rocks idle for more than 24h (hidden by default)." },
       },
     },
@@ -902,7 +902,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        handle: { type: "string", description: "A host:name, session id, or prox:aesel:name (prox:easel:name) resolving to exactly one rock." },
+        handle: { type: "string", description: "A host:name, session id, or prox:aesel:name resolving to exactly one rock." },
         prompt: { type: "string", description: "Continuation prompt, at most 1000 characters." },
         by: { type: "string", description: "Optional caller label recorded by the target." },
       },
@@ -937,12 +937,12 @@ const TOOLS = [
   {
     name: "prox_launch",
     description:
-      "Launch a new interactive Claude, Codex, or Easel prompt in Terminal.app on a Slab fleet host. SIDE EFFECT: opens a live agent session and may consume account usage. The target accepts only fixed allowlisted launchers, limits cwd to that user's home folder, and binds the endpoint to its tailnet IP; no arbitrary command is accepted.",
+      "Launch a new interactive Claude, Codex, or Aesel prompt in Terminal.app on a Slab fleet host. SIDE EFFECT: opens a live agent session and may consume account usage. The target accepts only fixed allowlisted launchers, limits cwd to that user's home folder, and binds the endpoint to its tailnet IP; no arbitrary command is accepted.",
     inputSchema: {
       type: "object",
       properties: {
         host: { type: "string", description: "Target Slab hostname, for example poorslice." },
-        agent: { type: "string", enum: ["claude", "codex", "aesel", "easel"], description: "Interface to launch (aesel and easel are the same)." },
+        agent: { type: "string", enum: ["claude", "codex", "aesel"], description: "Interface to launch." },
         cwd: { type: "string", description: "Optional absolute directory on the target. Defaults to its aesthetic-computer checkout and must stay under its home folder." },
         prompt: { type: "string", description: "Optional initial prompt, at most 4000 characters. Omit to open an idle TUI." },
         by: { type: "string", description: "Optional caller label recorded by the target." },

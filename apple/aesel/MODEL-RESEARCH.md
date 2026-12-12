@@ -8,7 +8,7 @@ Researched 2026-09-17. User selected Luna as the default and Opus as an explicit
 The earlier GLM-4.6 default remains available explicitly. Opus uses
 `anthropic/claude-opus-5`; both new IDs were confirmed in OpenRouter’s live model catalog.
 New phone threads use Luna; existing threads retain their saved model.
-The phone constructs that engine; AC's `/api/easel-inference` authenticates the
+The phone constructs that engine; AC's `/api/aesel-inference` authenticates the
 AC account, enforces its model allowlist/budget, and relays OpenRouter's Messages
 stream. It does not execute the installed Claude or Codex phone app.
 
@@ -96,6 +96,6 @@ do not use that estimate to charge credits. Paid usage needs provider token/cost
 receipts and a reservation ledger; see [credits exploration](CREDITS-EXPLORATION.md).
 
 Deployment verification: main commit `95f1c58231` was deployed to lith. Bounded
-production `/api/easel-inference` checks for Luna and Opus both returned HTTP 200,
+production `/api/aesel-inference` checks for Luna and Opus both returned HTTP 200,
 the expected upstream-reported model IDs, and `OK`. These are connectivity/stream
 checks, not a comparative evaluation of generated AC pieces.

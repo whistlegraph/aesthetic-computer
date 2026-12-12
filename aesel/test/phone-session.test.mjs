@@ -230,7 +230,7 @@ test('connected Claude and Codex require an AC account while keeping inference o
   const originalFetch = globalThis.fetch;
   const network = [];
   const previousGuides = globalThis.__aeselGuides;
-  globalThis.__aeselGuides = Object.fromEntries(['pieces.md','screen.md','hand.md','kidlisp.md','api.json'].map(name=>['/easel/context/'+name,'fixture guide']));
+  globalThis.__aeselGuides = Object.fromEntries(['pieces.md','screen.md','hand.md','kidlisp.md','api.json'].map(name=>['/aesel/context/'+name,'fixture guide']));
   globalThis.fetch = async url => { network.push(url); throw new Error('Unexpected AC request'); };
   try {
     for (const provider of ['claude', 'codex']) {
@@ -268,7 +268,7 @@ test('connected Claude and Codex require an AC account while keeping inference o
       await session.ask('AC still needs login');
       assert(events.some(e=>e.type==='bad' && e.text.includes('Sign in to Aesthetic Computer')));
     }
-    assert(!network.some(url=>url.includes('easel-inference')));
+    assert(!network.some(url=>url.includes('aesel-inference')));
   } finally { globalThis.fetch = originalFetch; globalThis.__aeselGuides = previousGuides; }
 });
 
@@ -335,7 +335,7 @@ test('transient account failures preserve saved sign-in and stay out of the note
 test('generation progress remains live while saved reply deltas stay compact',async()=>{
  const originalFetch=globalThis.fetch,values=new Map(),events=[];
  globalThis.fetch=async url=>{
-  if(!String(url).includes('easel-inference'))return Response.json({});
+  if(!String(url).includes('aesel-inference'))return Response.json({});
   return new Response([
    {type:'content_block_start',index:0,content_block:{type:'text',text:''}},
    {type:'content_block_delta',index:0,delta:{type:'text_delta',text:'Hello '}},
@@ -423,7 +423,7 @@ test('a new blank is public before its first prompt, with one upload per blank',
  globalThis.fetch=async(url,options={})=>{
   if(url.includes('/presigned-upload-url/'))return Response.json({uploadURL:'https://upload.test/blank'});
   if(options.method==='PUT'){uploaded=options.body;uploads.push(uploaded);return new Response('');}
-  if(url.includes('/api/easel-credits'))return Response.json({});
+  if(url.includes('/api/aesel-credits'))return Response.json({});
   return new Response(uploaded);
  };
  try {
@@ -448,7 +448,7 @@ test('a blank opened before account restoration publishes after verification',as
   if(url.includes('/handle?'))return Response.json({handle:'test'});
   if(url.includes('/presigned-upload-url/'))return Response.json({uploadURL:'https://upload.test/blank'});
   if(options.method==='PUT'){source=options.body;uploads++;return new Response('');}
-  if(url.includes('/api/easel-credits'))return Response.json({});
+  if(url.includes('/api/aesel-credits'))return Response.json({});
   return new Response(source);
  };
  try{

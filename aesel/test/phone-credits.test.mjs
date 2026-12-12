@@ -6,7 +6,7 @@ test('phone allowance adds daily and purchased braincells without persisting cre
   const events = [];
   const credits = createCredits({token:()=> 'account-token', emit:event=>events.push(event), site:'https://example.test',
     fetch:async (url, options) => {
-      assert.equal(url, 'https://example.test/api/easel-credits');
+      assert.equal(url, 'https://example.test/api/aesel-credits');
       assert.equal(options.headers.Authorization, 'Bearer account-token');
       return Response.json({remaining:1200,purchased:3000});
     }});

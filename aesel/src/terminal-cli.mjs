@@ -12,7 +12,7 @@ process.env.NODE_COMPILE_CACHE ||= join(process.env.XDG_CACHE_HOME||join(homedir
 module.enableCompileCache?.(process.env.NODE_COMPILE_CACHE);
 const root=dirname(fileURLToPath(import.meta.url));
 const version=JSON.parse(readFileSync(join(root,'../package.json'),'utf8')).version;
-const setting=name=>process.env[`AESEL_${name}`]||process.env[`EASEL_${name}`]||'';
+const setting=name=>process.env[`AESEL_${name}`]||'';
 const fail=message=>{process.stderr.write(`aesthetic: ${message}\n`);process.exit(1);};
 const out=value=>process.stdout.write(value+'\n');
 const args=process.argv.slice(2);
@@ -116,14 +116,14 @@ if(['--help','-h','help'].includes(args[0])){
   try{if(!statSync(directory).isDirectory())throw Error();directory=realpathSync(directory);}catch{fail(`directory does not exist: ${directory}`);}
   if(!pro&&!values.piece&&!values.genre)pro='on';
   if(setting('DRY_RUN')==='1'){
-    const dry={interface:'easel',directory,js_runtime:setting('JS_RUNTIME')||'node',resume:values.resume?'yes':'no',initial_prompt:values.prompt?'yes':'no',
+    const dry={interface:'aesel',directory,js_runtime:setting('JS_RUNTIME')||'node',resume:values.resume?'yes':'no',initial_prompt:values.prompt?'yes':'no',
       runtime:values.genre==='nopaint'?'mjs':values.runtime||'mjs',genre:values.genre||'choose',medium:values.medium||'none',
       autopublish:autopublish||(/^(1|on|true|yes)$/.test(setting('AUTOPUBLISH'))?'on':'off'),
       backend:backend||'remembered',model:values.model||(backend==='claude'?DEFAULT_CLAUDE_MODEL:''),pro:pro||'off',private:private_||'off'};
     for(const [key,value] of Object.entries(dry))out(`${key}=${value}`);
   }else{
     if(!process.stdin.isTTY||!process.stdout.isTTY)fail('an interactive terminal is required');
-    Object.assign(process.env,{AESTHETIC_CODE:'1',AESEL_VERSION:version,EASEL_VERSION:version});
+    Object.assign(process.env,{AESTHETIC_CODE:'1',AESEL_VERSION:version});
     const forward=['--cwd',directory];
     for(const key of ['resume','prompt','piece','runtime','genre','medium','model'])if(values[key])forward.push('--'+key,values[key]);
     if(backend)forward.push('--backend',backend);

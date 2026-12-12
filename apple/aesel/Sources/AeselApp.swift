@@ -39,7 +39,7 @@ struct AeselApp: App {
            let url = URL(string: text) {
             return url
         }
-        return URL(string: "aesel-bundle://app/easel/phone/host.html")!
+        return URL(string: "aesel-bundle://app/aesel/phone/host.html")!
     }
 }
 

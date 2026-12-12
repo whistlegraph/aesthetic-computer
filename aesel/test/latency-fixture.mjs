@@ -17,7 +17,7 @@ globalThis.fetch=async(url,options)=>{
   if(String(url).startsWith(endpoint+'/'))return fetch(url,options);
   if(String(url)==='https://hi.aesthetic.computer/userinfo')return {ok:true,json:async()=>({sub:'latency-fixture'})};
   if(String(url)==='https://aesthetic.computer/handle?for=latency-fixture')return {ok:true,json:async()=>({handle:'bench'})};
-  if(String(url).endsWith('/api/easel-transcripts'))return {ok:true,json:async()=>({})};
+  if(String(url).endsWith('/api/aesel-transcripts'))return {ok:true,json:async()=>({})};
   throw Error('External network disabled in latency fixture');
 };
 if(process.env.AESEL_BENCH_BACKEND==='ac'){

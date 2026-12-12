@@ -41,7 +41,7 @@ export class EventEmitter {
       try {
         fn(...args);
       } catch (error) {
-        console.error(`[easel] listener for ${name} threw`, error);
+        console.error(`[aesel] listener for ${name} threw`, error);
       }
     }
     return true;

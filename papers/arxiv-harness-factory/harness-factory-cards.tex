@@ -331,13 +331,13 @@ and no student needs an API key. The endpoint sets the edges of the factory:
 \item \textbf{Words and PNGs only.} The server refuses documents, audio,
 video and image URLs. An image must be a static base64 PNG, at most
 768$\times$768, at most 700,000 base64 characters, and at most 16 per request
-(\code{system/backend/easel-input-images.mjs}). Audio, video and PDFs cannot go
+(\code{system/backend/aesel-input-images.mjs}). Audio, video and PDFs cannot go
 \emph{in} yet. A \code{file} input is text.
 \item \textbf{Billing.} Every model is billed in braincells against a daily
 allowance that resets at midnight UTC; an exhausted handle gets a 429 with
-its count (\code{easel-policy.mjs}).
+its count (\code{aesel-policy.mjs}).
 \item \textbf{Five pictures a day.} Hosted image generation is capped at five
-per handle per day (\code{easel-image.mjs}). This
+per handle per day (\code{aesel-image.mjs}). This
 is the one goal a student should choose knowingly.
 \item \textbf{8,000 output tokens} per request, set by the factory.
 \end{itemize}
@@ -582,11 +582,11 @@ the first try. The classroom is the next step, and it is the real test.
 \noindent{\footnotesize\color{acgray}\textbf{Platter consulted.} \code{papers/SCORE.md};
 the public Platter index and the \code{sosoft-cycle2} sub-platter;
 \emph{Edit the Harness, Not the Model}, \emph{Keymaps as Social Software},
-\emph{Shipping the Easel} and their bibliographies; Aesel at
+\emph{Shipping the Aesel} and their bibliographies; Aesel at
 \code{d23575e7d3} (\code{harness-factory.mjs}, \code{harness-cli.mjs},
 \code{wav-score.mjs}, \code{media.mjs}, \code{mime.mjs}, the workshop and its
-tests); \code{MIME.md}, \code{easel-input-images.mjs},
-\code{easel-policy.mjs}, \code{easel-image.mjs}; and the four run folders.\par}
+tests); \code{MIME.md}, \code{aesel-input-images.mjs},
+\code{aesel-policy.mjs}, \code{aesel-image.mjs}; and the four run folders.\par}
 
 \balance
 \bibliographystyle{plainnat}

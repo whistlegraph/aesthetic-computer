@@ -17,8 +17,8 @@ const script = [
 function fetcher({ credit = credits(), stream = sse(script), calls = [] } = {}) {
   return async (url, init) => {
     calls.push({ url, init });
-    if (url.endsWith("/easel-credits")) return credit;
-    if (url.endsWith("/easel-inference")) return stream;
+    if (url.endsWith("/aesel-credits")) return credit;
+    if (url.endsWith("/aesel-inference")) return stream;
     throw new Error(`unexpected ${url}`);
   };
 }
@@ -27,7 +27,7 @@ test("writes the script through the daily's own braincells on Sonnet", async () 
   const calls = [];
   const text = await braincellText("write it", { file: "/x", handle: "@jeffrey", session, fetch: fetcher({ calls }) });
   assert.equal(text, "---\ntitle: a quiet night\n---\n\nThe oven hummed.");
-  const inference = calls.find((c) => c.url.endsWith("/easel-inference"));
+  const inference = calls.find((c) => c.url.endsWith("/aesel-inference"));
   const body = JSON.parse(inference.init.body);
   assert.equal(body.model, DAILY_BRAIN_MODEL);
   assert.equal(body.thinking, undefined, "Sonnet via OpenRouter 400s on an explicit thinking field");

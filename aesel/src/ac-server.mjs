@@ -28,7 +28,7 @@ import {completedWorkspaceHandoff, READ_EVIDENCE, readToolResult} from "./worksp
 // Aesthetic Computer guides and let the model open them, because a CLI has file
 // tools. This one has no file tools, so naming a path would be telling the model
 // about a document it cannot read. The bundled guides are inlined instead — the
-// same 24 KB that ships in easel/context, spent once per thread as cached
+// same 24 KB that ships in aesel/context, spent once per thread as cached
 // prefix rather than fetched per question.
 //
 // Piece writes and local preview diagnostics share the bounded tool loop.
@@ -578,7 +578,7 @@ export class AcServer extends EventEmitter {
       controller.signal.throwIfAborted();
       const slowConnection = setTimeout(() => this.emit("notification", {method:"turn/progress",params:{phase:this.endpoint?"waiting for the provider":"waiting for Aesthetic.Computer"}}), 8000);
       try {
-        response = await withNetworkDeadline(() => this.fetch(this.endpoint || `${this.site}/api/easel-inference`, {
+        response = await withNetworkDeadline(() => this.fetch(this.endpoint || `${this.site}/api/aesel-inference`, {
           method: "POST", signal: controller.signal, body,
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}`,
             ...(this.endpoint ? {"anthropic-version":"2023-06-01","HTTP-Referer":"https://aesthetic.computer","X-Title":"Aesel"} : {}) },

@@ -30,7 +30,7 @@ mock.module("../backend/aesel-sketch.mjs", { exports: { drawSketch: async (word,
 const { handler } = await import("../netlify/functions/aesel-sketch.mjs");
 const { handler: legacy } = await import("../netlify/functions/sketch.mjs");
 mock.module("@netlify/functions", { exports: { stream: fn => fn } });
-const { handler: authenticatedInference } = await import("../netlify/functions/easel-inference.mjs");
+const { handler: authenticatedInference } = await import("../netlify/functions/aesel-inference.mjs");
 const event = (word, source = "test", stream = "1") => ({ httpMethod: "GET",
   headers: { "client-ip": source }, queryStringParameters: { word, stream } });
 
@@ -89,7 +89,7 @@ test("signed-in Aesel sends Sonnet to OpenRouter even with a direct key configur
     authorize: async () => ({sub:"fixture"}), getHandleOrEmail: async () => "@fixture",
   } });
   t.mock.module("../backend/ai-budget.mjs", { exports: { checkBudget: async () => ({remaining:5, budget:5}) } });
-  t.mock.module("../backend/easel-paid-credits.mjs", { exports: { INFERENCE_DEADLINE_MS: 2000 } });
+  t.mock.module("../backend/aesel-paid-credits.mjs", { exports: { INFERENCE_DEADLINE_MS: 2000 } });
   t.mock.module("../backend/aesel-curation.mjs", { exports: { readCuration: async () => null, curatedModel: (_menu, model) => model } });
   const previous = {OPENROUTER_API_KEY:process.env.OPENROUTER_API_KEY, ANTHROPIC_CREDITS_KEY:process.env.ANTHROPIC_CREDITS_KEY};
   t.after(() => {

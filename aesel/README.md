@@ -25,12 +25,12 @@ shared sketch runnable. These are KidLisp codes, without named-piece version his
 
 `aesel` opens the TUI, which is pro mode: the terminal harness, and it is the
 name to give people. `aesel app` opens the native SwiftUI Mac GUI in
-[`apple/aesel`](../apple/aesel/README.md). `aes`, `ac` and `easel` are the same
+[`apple/aesel`](../apple/aesel/README.md). `aes`, `ac` and `aesel` are the same
 command (macOS ships its own `/usr/sbin/ac`, which often answers first), and
 the installers add `a` as a shortcut only where nothing else answers to it.
 The GUI is the ordinary, piece-first Aesel; both run on the same engine bridges.
 `aesel piece` (or `--piece FILE` / `--genre`) still opens the older piece TUI.
-Install these commands with `cd easel && ./install.sh`. Install the native Mac
+Install these commands with `cd aesel && ./install.sh`. Install the native Mac
 beta from https://aesel.app, or build it with Xcode using `apple/aesel/run.sh mac`.
 
 Both interfaces require a verified Aesthetic Computer login and an @handle,
@@ -50,7 +50,7 @@ engine bridge: a subprocess on stdio that the interface drives. A native
 local-inference engine can replace the bridge without changing the interface.
 
 Each live TUI publishes its own Slab marker, so the menubar and prox ledger can
-name, focus, wake, close, and track it as `easel`, including which
+name, focus, wake, close, and track it as `aesel`, including which
 @handle it acts as. The marker also carries the piece and its address, which the
 menubar draws as a scannable code on the session's prompt rock.
 
@@ -445,8 +445,8 @@ placement and reinstalling the menubar does not move what is already on screen,
 so the only honest check is a session that has never seen the old numbers.
 
 ```sh
-node easel/bin/design-loop.mjs            # restart Aesel, then shoot
-node easel/bin/design-loop.mjs --shot     # shoot what is already open
+node aesel/bin/design-loop.mjs            # restart Aesel, then shoot
+node aesel/bin/design-loop.mjs --shot     # shoot what is already open
 ```
 
 Edit an overlay, run `slab/menubar-swift/install.sh`, then run the loop.
@@ -465,10 +465,10 @@ the usual live/publish path. Finish or interrupt the current turn and let upload
 finish first. History persists in `~/.local/share/aesel/history/`, keyed by the
 piece's absolute file path; it is not yet shared between machines or accounts.
 
-Aesel was called Easel. Settings in `~/.config/easel`, history in
-`~/.local/share/easel` and the model cache in `~/.cache/easel` move to the aesel
-names on first run, with a link left at each old path; a workspace's `.easel/`
-and `.easel-media/` stay where they are and keep being used. Every `EASEL_*`
+Aesel was called Aesel. Settings in `~/.config/aesel`, history in
+`~/.local/share/aesel` and the model cache in `~/.cache/aesel` move to the aesel
+names on first run, with a link left at each old path; a workspace's `.aesel/`
+and `.aesel-media/` stay where they are and keep being used. Every `AESEL_*`
 variable still works as its `AESEL_*` twin. `src/paths.mjs` and `src/env.mjs`
 hold the rules.
 

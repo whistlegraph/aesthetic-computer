@@ -15,7 +15,7 @@
   }
   pause.addEventListener('click',async()=>{try{if(playing){await emulator.pause();playing=false;pause.textContent='Play';}else{await emulator.play();playing=true;pause.textContent='Pause';canvas.focus();}}catch{status.textContent='Could not resume Game Boy';}});
   const receive=async event=>{
-    if(event.source!==parent||event.data?.type!=='easel-gameboy-rom')return;
+    if(event.source!==parent||event.data?.type!=='aesel-gameboy-rom')return;
     window.removeEventListener('message',receive);
     const bytes=event.data.bytes;
     if(!(bytes instanceof ArrayBuffer)||bytes.byteLength<32768||bytes.byteLength>8*1024*1024){status.textContent='This ROM cannot be previewed.';return;}
@@ -35,5 +35,5 @@
   window.addEventListener('message',receive);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&loaded){release();emulator.pause();playing=false;pause.textContent='Play';}});
   window.addEventListener('pagehide',()=>{if(loaded)emulator.pause();});
-  parent.postMessage({type:'easel-gameboy-ready'},'*');
+  parent.postMessage({type:'aesel-gameboy-ready'},'*');
 })();

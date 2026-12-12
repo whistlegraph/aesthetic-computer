@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bookEntry, entryId, staged, bookRows, drainOutbox, walletDrift, openingEntries, recoverIssue, grantSource, stripeSessionTimes } from "../backend/braincell-book.mjs";
-import { fulfillGrant, reserve, settle, settleDurably, refundCheckout, revokeGrant, CREDIT_PACK } from "../backend/easel-paid-credits.mjs";
+import { fulfillGrant, reserve, settle, settleDurably, refundCheckout, revokeGrant, CREDIT_PACK } from "../backend/aesel-paid-credits.mjs";
 import { foldBraincells } from "../../toolchain/analytics/braincells-fold.mjs";
 
 // Just enough Mongo for the wallet's updates and the drain.

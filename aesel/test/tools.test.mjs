@@ -34,7 +34,7 @@ export { paint, act };
 `;
 
 function workspace() {
-  const root = mkdtempSync(path.join(tmpdir(), "easel-tools-"));
+  const root = mkdtempSync(path.join(tmpdir(), "aesel-tools-"));
   mkdirSync(path.join(root, "disks"));
   writeFileSync(path.join(root, "smiley.mjs"), PIECE);
   writeFileSync(path.join(root, "other.mjs"), `function paint({ circle }) { circle(1, 2, 3); }\nexport { paint };\n`);
@@ -132,7 +132,7 @@ test("the server runs on stdio and the config points the CLI at it", async () =>
   await new Promise((done) => child.on("close", done));
   const replies = Buffer.concat(out).toString().trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(replies.length, 2);
-  assert.equal(replies[0].result.serverInfo.name, "easel-ac");
+  assert.equal(replies[0].result.serverInfo.name, "aesel-ac");
   assert.match(replies[1].result.content[0].text, /notepat\.mjs — \d+ lines/);
 });
 

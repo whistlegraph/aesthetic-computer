@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {WebSocket} from 'ws';
 import {attachMusicalSocket} from './musical-socket.mjs';
-import {createMusicalHandler} from '../system/backend/easel-musical-jev.mjs';
+import {createMusicalHandler} from '../system/backend/aesel-musical-jev.mjs';
 import {MusicalInputSocket} from '../aesel/src/musical-input-socket.mjs';
 import {MusicalInputAdvisor} from '../aesel/src/musical-input-advisor.mjs';
 const input={transcript:'Private words',words:[],sound:{frames:[1,2,3].map(i=>({atMs:i*100,pitchHz:440,rms:.2})),onsetsMs:[]}};
@@ -17,7 +17,7 @@ async function fixture(t,overrides={}){
  const decide=createMusicalHandler({authenticate,budget:{consume:async()=>{quotas++;return true;}},evaluate:async()=>{calls++;return answer;}});
  const server=createServer();const binding=attachMusicalSocket(server,{authenticate,decide,...overrides});server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(()=>{binding.close();server.close();});
- return {url:`ws://127.0.0.1:${server.address().port}/api/easel-musical-stream`,counts:()=>({auths,calls,quotas})};
+ return {url:`ws://127.0.0.1:${server.address().port}/api/aesel-musical-stream`,counts:()=>({auths,calls,quotas})};
 }
 function inbox(ws){const messages=[],waiters=[];ws.on('message',d=>{const m=JSON.parse(d);const i=waiters.findIndex(w=>w.type===m.type);if(i>=0)waiters.splice(i,1)[0].resolve(m);else messages.push(m);});return type=>{const i=messages.findIndex(m=>m.type===type);if(i>=0)return Promise.resolve(messages.splice(i,1)[0]);return new Promise(resolve=>waiters.push({type,resolve}));};}
 async function client(url){const ws=new WebSocket(url),next=inbox(ws);await once(ws,'open');return {ws,next,send:m=>ws.send(JSON.stringify(m))};}

@@ -44,11 +44,11 @@ production must still have its operational credential. Verify database health
 on Lith before and after the release. The deployment rollback snapshot retains
 the previous environment.
 
-### Easel inference configuration
+### Aesel inference configuration
 
 Production loads `OPENROUTER_API_KEY` from
-`/etc/aesthetic-computer/easel-inference.env` through
-`/etc/systemd/system/lith.service.d/40-easel-inference.conf`. This separate,
+`/etc/aesthetic-computer/aesel-inference.env` through
+`/etc/systemd/system/lith.service.d/40-aesel-inference.conf`. This separate,
 root-only environment survives deploys that replace `/opt/ac/system/.env` with
 an older fleet copy. Keep it synchronized when rotating the key in the vault's
 `lith/.env`, then restart `lith`. The vault `lith/.env.keys` manifest also requires

@@ -350,7 +350,7 @@ final class ProxMemoirs {
             else { continue }
             var role = ""
             var content: Any?
-            if agentType == "codex" || agentType == "easel" {
+            if agentType == "codex" || agentType == "aesel" {
                 guard (obj["type"] as? String) == "response_item",
                       let payload = obj["payload"] as? [String: Any],
                       (payload["type"] as? String) == "message" else { continue }

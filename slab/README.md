@@ -2,7 +2,7 @@
 
 A desk for running many coding agents at once. Slab is a macOS menu bar app
 (plus a handful of hooks and scripts) that gives every Claude Code, Codex or
-Easel session on the machine a colour, a name, a stone, and a place on the
+Aesel session on the machine a colour, a name, a stone, and a place on the
 wall. Story page: <https://aesthetic.computer/slab>.
 
 What the menu bar does today:
@@ -13,7 +13,7 @@ What the menu bar does today:
 - **Title by task.** The window title becomes what the session is doing.
 - **Prompt rocks.** One 3D pixel stone per live prompt, parked top-right of
   its terminal. Shape = identity, spin = status, pet name in bubble letters,
-  a seeded percussion voice on hover, the session summary on click. Easel
+  a seeded percussion voice on hover, the session summary on click. Aesel
   rocks double as a scannable code for the piece being made.
   (`menubar-swift/Sources/SlabMenubar/PromptSigilOverlay.swift`)
 - **The wall.** ⌘⌥T tiles the agent terminals, ⌘⌥S scatters them, ⌘⌥ arrows

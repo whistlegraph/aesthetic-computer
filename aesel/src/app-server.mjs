@@ -89,7 +89,7 @@ export class AppServer extends EventEmitter {
 
     await this.request("initialize", {
       clientInfo: {
-        name: "easel",
+        name: "aesel",
         title: "aesel",
         version: VERSION,
       },

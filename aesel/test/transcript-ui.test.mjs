@@ -19,7 +19,7 @@ test('long messages preserve complete Unicode content in bounded transcript reco
  assert.equal(new Set(records.map(r=>r.id)).size,records.length);
 });
 test('final messages deduplicate across journal reopen and backend switches without upload',async t=>{
- const root=await mkdtemp(join(tmpdir(),'easel-ui-journal-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const root=await mkdtemp(join(tmpdir(),'aesel-ui-journal-'));t.after(()=>rm(root,{recursive:true,force:true}));
  let requests=0;const fetch=async()=>{requests++;throw new Error('no development uploads');};
  const first=new TranscriptJournal({root,fetch});await first.init();
  const a=transcriptMessages({id:'user.1',kind:'user',text:'keep dots purple'},{backend:'ac',model:'glm'})[0];

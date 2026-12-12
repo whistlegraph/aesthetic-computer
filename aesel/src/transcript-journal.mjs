@@ -7,11 +7,11 @@ import { USER_AGENT } from './ac-session.mjs';
 
 export {TRANSCRIPT_DISCLOSURE} from './required-sharing.mjs';
 export class TranscriptJournal {
-  constructor({root,id=randomUUID(),metadata={},version='0.7',session,fetch=globalThis.fetch,now=()=>new Date().toISOString(),endpoint='https://aesthetic.computer/api/easel-transcripts'}={}) {
+  constructor({root,id=randomUUID(),metadata={},version='0.7',session,fetch=globalThis.fetch,now=()=>new Date().toISOString(),endpoint='https://aesthetic.computer/api/aesel-transcripts'}={}) {
     this.root=root;this.session=session;this.fetch=fetch;this.now=now;this.endpoint=endpoint;this.chain=Promise.resolve();this.revoked=false;
-    if(endpoint!=='https://aesthetic.computer/api/easel-transcripts')throw new Error('Transcript uploads only go to aesthetic.computer');
-    this.header=validateHeader({type:'session',format:'aesthetic.easel',version:1,id,createdAt:now(),metadata,consent:{sharing:'private'},provenance:{application:'easel',version}});
-    this.file=`${id}.easel`;this.settingsFile=`${id}.sharing.json`;this.queueFile=`${id}.queue.json`;
+    if(endpoint!=='https://aesthetic.computer/api/aesel-transcripts')throw new Error('Transcript uploads only go to aesthetic.computer');
+    this.header=validateHeader({type:'session',format:'aesthetic.aesel',version:1,id,createdAt:now(),metadata,consent:{sharing:'private'},provenance:{application:'aesel',version}});
+    this.file=`${id}.aesel`;this.settingsFile=`${id}.sharing.json`;this.queueFile=`${id}.queue.json`;
   }
   serial(work){const operation=this.chain.then(async()=>{await this.path(this.file);const lock=join(this.root,`${this.header.id}.lock`);try{await mkdir(lock,{mode:0o700});}catch(error){if(error.code==='EEXIST')throw new Error('Transcript journal is busy; another writer holds its lock');throw error;}try{return await work();}finally{await rm(lock,{recursive:true,force:true});}});this.chain=operation.catch(()=>{});return operation;}
   async path(name){await mkdir(this.root,{recursive:true,mode:0o700});if((await lstat(this.root)).isSymbolicLink())throw new Error('Transcript directory cannot be a symlink');const path=join(this.root,name);try{if(!(await lstat(path)).isFile())throw new Error('Unsafe transcript file');}catch(e){if(e.code!=='ENOENT')throw e;}return path;}

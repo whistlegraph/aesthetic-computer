@@ -27,28 +27,28 @@
       window.addEventListener("error", event => hostError(event.message || "The session module could not load."));
       window.addEventListener("unhandledrejection", event => hostError(String(event.reason?.message || event.reason)));
     </script>
-    <script src="/easel/phone/shim/globals.js"></script>
+    <script src="/aesel/phone/shim/globals.js"></script>
     <script type="importmap">
       {
         "imports": {
-          "/easel/src/source-parser.mjs": "/easel/src/vendor/acorn.mjs",
-          "node:events": "/easel/phone/shim/events.mjs",
-          "node:fs": "/easel/phone/shim/fs.mjs",
-          "node:path": "/easel/phone/shim/path.mjs",
-          "node:url": "/easel/phone/shim/url.mjs",
-          "node:crypto": "/easel/phone/shim/crypto.mjs",
-          "node:os": "/easel/phone/shim/absent.mjs",
-          "node:http": "/easel/phone/shim/absent.mjs",
-          "node:child_process": "/easel/phone/shim/absent.mjs",
-          "node:readline": "/easel/phone/shim/absent.mjs",
-          "/easel/src/preview-frame.mjs": "/easel/phone/shim/preview-frame.mjs",
-          "/easel/src/jev-advisor.mjs": "/easel/phone/shim/jev-advisor.mjs",
-          "/easel/src/revisions.mjs": "/easel/phone/shim/revisions.mjs"
+          "/aesel/src/source-parser.mjs": "/aesel/src/vendor/acorn.mjs",
+          "node:events": "/aesel/phone/shim/events.mjs",
+          "node:fs": "/aesel/phone/shim/fs.mjs",
+          "node:path": "/aesel/phone/shim/path.mjs",
+          "node:url": "/aesel/phone/shim/url.mjs",
+          "node:crypto": "/aesel/phone/shim/crypto.mjs",
+          "node:os": "/aesel/phone/shim/absent.mjs",
+          "node:http": "/aesel/phone/shim/absent.mjs",
+          "node:child_process": "/aesel/phone/shim/absent.mjs",
+          "node:readline": "/aesel/phone/shim/absent.mjs",
+          "/aesel/src/preview-frame.mjs": "/aesel/phone/shim/preview-frame.mjs",
+          "/aesel/src/jev-advisor.mjs": "/aesel/phone/shim/jev-advisor.mjs",
+          "/aesel/src/revisions.mjs": "/aesel/phone/shim/revisions.mjs"
         }
       }
     </script>
     <script type="module">
-      import { createSession } from "/easel/phone/session.mjs";
+      import { createSession } from "/aesel/phone/session.mjs";
 
       const native = globalThis.webkit?.messageHandlers?.aesel;
       const post = (event) => {

@@ -131,10 +131,10 @@ const PAPER_MAP = {
     siteName: "edit-the-harness-26-arxiv",
     title: "Edit the Harness, Not the Model",
   },
-  "report-shipping-easel": {
-    base: "shipping-easel",
-    siteName: "shipping-the-easel-26-report",
-    title: "Shipping the Easel",
+  "report-shipping-aesel": {
+    base: "shipping-aesel",
+    siteName: "shipping-the-aesel-26-report",
+    title: "Shipping the Aesel",
   },
   "arxiv-inference-turnstile": {
     base: "inference-turnstile",

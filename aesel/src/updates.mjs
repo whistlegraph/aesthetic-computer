@@ -126,12 +126,10 @@ function noteCheck(now) {
   } catch {}
 }
 
-// aesel.json first. easel.json is the same manifest under the old name, which
-// every copy up to 0.8.3 polls, so it stays served; asking it second covers a
-// site (AESEL_SITE) that has not published the new name.
+// The release manifest the site serves.
 export async function fetchManifest({ fetch = globalThis.fetch, site = SITE } = {}) {
   let response;
-  for (const name of ["aesel.json", "easel.json"]) {
+  for (const name of ["aesel.json"]) {
     response = await fetch(`${site}/${name}`, {
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { "Cache-Control": "no-cache" },
@@ -176,8 +174,8 @@ export async function checkForUpdate({
 // terminal is about to launch.
 //
 // Anything in the install folder that the release does not ship is carried
-// into the new one before the old one goes. Installs made by easel.sh live in
-// ~/.local/share/easel, which is also where history and transcripts were kept,
+// into the new one before the old one goes. Installs made by aesel.sh live in
+// ~/.local/share/aesel, which is also where history and transcripts were kept,
 // and a swap that dropped the whole folder dropped them with it.
 // `onProgress(fraction)` hears the download as it lands (0 → 0.85), then the
 // unpack (0.9) and the swap (1); a server that sends no length reports only
@@ -188,7 +186,7 @@ export async function applyUpdate({ fetch = globalThis.fetch, site = SITE, manif
   const target = realpathSync(root);
   const release = manifest || (await fetchManifest({ fetch, site }));
 
-  const response = await fetch(`${site}${release.tarball || "/easel.tar.gz"}`, {
+  const response = await fetch(`${site}${release.tarball || "/aesel.tar.gz"}`, {
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) throw new Error(`download HTTP ${response.status}`);
@@ -221,7 +219,7 @@ export async function applyUpdate({ fetch = globalThis.fetch, site = SITE, manif
     mkdirSync(unpacked);
     await run("tar", ["-xzf", archive, "-C", unpacked]);
     progress(0.9);
-    if (!existsSync(join(unpacked, "bin", "easel"))) {
+    if (!existsSync(join(unpacked, "bin", "aesel"))) {
       throw new Error("that archive does not look like aesel");
     }
 

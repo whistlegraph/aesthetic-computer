@@ -64,7 +64,7 @@ export async function braincellsFor(sub, read = readBalance) {
 }
 async function readBalance(sub) {
   const [{ connect }, { balance }] = await Promise.all([
-    import("../../backend/database.mjs"), import("../../backend/easel-paid-credits.mjs")]);
+    import("../../backend/database.mjs"), import("../../backend/aesel-paid-credits.mjs")]);
   const connection = await connect();
   try { return Math.floor(await balance(sub, connection.db.collection("ac-credit-wallets"))); }
   finally { await connection.disconnect(); }

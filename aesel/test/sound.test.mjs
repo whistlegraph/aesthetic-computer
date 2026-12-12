@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {create,run,renderScore} from '../src/media/sound.mjs';
 import {readWavMono} from '../media/sound/pop/wav.mjs';
-const fixture=async t=>{const root=await mkdtemp(join(tmpdir(),'easel-sound-'));t.after(()=>rm(root,{recursive:true,force:true}));return root;};
+const fixture=async t=>{const root=await mkdtemp(join(tmpdir(),'aesel-sound-'));t.after(()=>rm(root,{recursive:true,force:true}));return root;};
 test('phrase renders actual bounded PCM, editable source and matching measured waveform',async t=>{const root=await fixture(t);const result=await create({root});assert.equal(result.preview.mime,'audio/wav');const wav=await readFile(join(root,'sound.wav'));assert.equal(wav.toString('ascii',0,4),'RIFF');assert.equal(wav.readUInt16LE(20),1);const{samples,sampleRate}=readWavMono(join(root,'sound.wav'));assert.equal(samples.length/sampleRate,4.8);assert.ok(result.analysis.rms>.02);assert.ok(result.analysis.peak<=.95);assert.equal(samples.at(-1),0);assert.equal(result.analysis.waveform.length,256);const previous=Buffer.from(wav);await run({root,action:'render'});assert.deepEqual(await readFile(join(root,'sound.wav')),previous);});
 test('pitch changes real waveform and effects change PCM; silence stays silent',()=>{const score={bpm:120,beats:2,notes:[{at:0,midi:69,duration:1,gain:.3}]};const a=renderScore(score).wav,b=renderScore({...score,notes:[{at:0,midi:81,duration:1,gain:.3}]}).wav;assert.notDeepEqual(a,b);assert.notDeepEqual(a,renderScore({...score,effects:[{type:'bitcrush',bits:3}]}).wav);const silent=renderScore({...score,notes:[]}).wav;assert.ok(silent.subarray(44).every(x=>x===0));
 // An octave doubles zero crossings over a sustained fundamental-rich section.

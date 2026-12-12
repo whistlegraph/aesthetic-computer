@@ -37,7 +37,7 @@ async function post(url, init, note, tries = 3) {
 export function hosted(session = new ACSession(), { note = () => {}, client = "aesel-harness" } = {}) {
   async function infer(request) {
     const token = await session.token();
-    const response = await post(`${SITE}/api/easel-inference`, {
+    const response = await post(`${SITE}/api/aesel-inference`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "User-Agent": USER_AGENT, "x-ac-client": client },
       body: JSON.stringify(request),

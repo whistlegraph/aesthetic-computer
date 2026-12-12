@@ -4225,6 +4225,11 @@ const $commonApi = {
       startRecord: function (fullText) {
         const sys = $commonApi.system;
         sys.nopaint.record = []; // Clear any existing recording.
+        // No painting yet (none is made until `new`): nothing to record.
+        if (!sys.painting?.pixels) {
+          sys.nopaint.recording = false;
+          return;
+        }
         sys.nopaint.recording = true;
         sys.nopaint.addToRecord({
           label: fullText || "start",
@@ -4694,16 +4699,19 @@ const $commonApi = {
     paints: false, // the piece asks for its ordinary paint calls to be recorded and drawn by the GPU
     probed: false,
     sent: false,
+    displayListOnly: false,
     probe: () => { if ($commonApi.gpuFrame.probed) return; $commonApi.gpuFrame.probed = true; send({ type: "gpu-frame-probe" }); },
     // meshes: new entries for the renderer's table ({ id, verts, faces }), or null.
     // atlas: { pixels, width, height } for GLYPH ops when it changed (lib/gpu-text.mjs), or null.
     // big: { pixels, width, height } for BIG ops when it changed (lib/gpu-record.mjs), or null.
-    send: (buffer, overlay = false, meshes = null, atlas = null, big = null) => {
+    // A self-contained display list also supplies the HUD, so the worker can skip the CPU image copy.
+    send: (buffer, overlay = false, meshes = null, atlas = null, big = null, displayListOnly = false) => {
       const moved = [buffer.buffer];
       if (atlas) moved.push(atlas.pixels.buffer);
       if (big) moved.push(big.pixels.buffer);
       send({ type: "gpu-frame", content: { buffer, overlay, meshes, atlas, big } }, moved);
       $commonApi.gpuFrame.sent = true;
+      $commonApi.gpuFrame.displayListOnly = displayListOnly && !overlay;
     },
   },
   // WebGPU 2D Renderer API
@@ -9279,6 +9287,23 @@ async function load(
     return false;
   }
 
+  // 🖌️ A brush needs a painting to work on. With none stored, the prompt
+  //    comes up holding `new`, one Enter from a blank painting. 2026-12-12
+  if (
+    !Array.isArray(loadedModule) &&
+    (loadedModule.system?.startsWith("nopaint") ||
+      typeof loadedModule.brush === "function" ||
+      typeof loadedModule.lift === "function" ||
+      typeof loadedModule.filter === "function") &&
+    !store["painting"] &&
+    !(await store.retrieve("painting", "local:db"))
+  ) {
+    loading = false;
+    leaving = false;
+    $commonApi.jump("prompt~new");
+    return false;
+  }
+
   // 🧩 Piece code has been loaded...
   //    Now we can instantiate the piece.
 
@@ -12363,8 +12388,9 @@ async function makeFrame({ data: { type, content } }) {
     $commonApi.gpuReady = true;
     return;
   }
-  if (type === "gpu-frame-ready") { $commonApi.gpuFrame.available = true; return; }
-  if (type === "gpu-frame-unavailable") { $commonApi.gpuFrame.available = false; return; }
+  if (type === "gpu-frame-ready") { Object.assign($commonApi.gpuFrame,{available:true,backend:content?.backend,software:content?.software,timing:null}); return; }
+  if (type === "gpu-frame-timing") { $commonApi.gpuFrame.timing=content; return; }
+  if (type === "gpu-frame-unavailable") { Object.assign($commonApi.gpuFrame,{available:false,backend:null,software:false,timing:null}); return; }
 
   if (type === "gpu-forms-removed") {
     // Delete forms from the sent list that have been removed from the GPU scene.
@@ -13199,6 +13225,7 @@ async function makeFrame({ data: { type, content } }) {
       height: content.innerHeight,
       subdivisions: content.subdivisions,
       safeTop: content.safeTop || 0,
+      safeBottom: content.safeBottom || 0,
       raxCornerSize: content.raxCornerSize,
       pixelRatio: content.pixelRatio, // For the `hd()` native-resolution layer.
     };
@@ -15299,13 +15326,11 @@ async function makeFrame({ data: { type, content } }) {
         // System specific preloaders.
         //if ($commonApi?.system?.name === "nopaint" || currentText === "prompt") {
 
-        // Create a new painting if one doesn't already exist.
+        // Load the stored painting, if there is one. None is made here:
+        // the prompt stays blank until `new` makes a painting, and a brush
+        // entered without one is sent to `new` first (see load). 2026-12-12
         if (!store["painting"]) {
-          store["painting"] =
-            (await retrieve("painting", "local:db")) ||
-            painting.api.painting(screen.width, screen.height, ($) => {
-              $.wipe(64);
-            });
+          store["painting"] = (await retrieve("painting", "local:db")) || null;
 
           store["painting:resolution-lock"] = await retrieve(
             "painting:resolution-lock",
@@ -15317,11 +15342,12 @@ async function makeFrame({ data: { type, content } }) {
             "local:db",
           );
 
-          addUndoPainting(store["painting"]);
+          if (store["painting"]) addUndoPainting(store["painting"]);
+          else delete store["painting"];
         }
 
         const sys = $commonApi.system;
-        sys.painting = store["painting"];
+        sys.painting = store["painting"] || null;
         if (!Object.hasOwn(store, "painting:piece")) {
           store["painting:piece"] = await retrieve("painting:piece", "local:db");
         }
@@ -18147,8 +18173,9 @@ async function makeFrame({ data: { type, content } }) {
         dirtyBox = undefined;
       }
 
+      const displayListOnly = recordedFrame || ($commonApi.gpuFrame.sent && $commonApi.gpuFrame.displayListOnly && !sendData.reelFrame);
       // 🌡️ Heat: send only what changed since the last frame sent.
-      if (HEAT_MODE && painted === true && !recordedFrame && !dirtyBox && !sendData.reelFrame &&
+      if (HEAT_MODE && painted === true && !displayListOnly && !dirtyBox && !sendData.reelFrame &&
           screen?.pixels && !screen.pixels.buffer?.detached) {
         const started = performance.now();
         if (heat.paintStart) heat.paintMs += (started - heat.paintStart - heat.paintMs) * 0.1;
@@ -18187,7 +18214,7 @@ async function makeFrame({ data: { type, content } }) {
       // Check to see if we have a dirtyBox to render from.
       const croppedBox = dirtyBox?.croppedBox?.(screen);
 
-      if (recordedFrame) {
+      if (displayListOnly) {
         // 🧊 The display list below is the frame; no pixels go.
       } else if (croppedBox?.w > 0 && croppedBox?.h > 0) {
         transferredPixels = dirtyBox.crop(screen);
@@ -18214,7 +18241,7 @@ async function makeFrame({ data: { type, content } }) {
       }
 
       // Optional messages to send.
-      if (painted === true && !recordedFrame) sendData.paintChanged = true;
+      if (painted === true && !displayListOnly) sendData.paintChanged = true;
       if (loading === true) sendData.loading = true;
 
       // A GPU frame was sent this paint: bios shows it instead of the CPU canvas.

@@ -577,8 +577,8 @@ ln -sfn "$KEEP/$LOCK/node_modules" "$R/aesel/web/node_modules"
 # pack.mjs writes beside the copy it packs: $R/system/public.
 AESEL_PACK_COMMIT="$SHA" node "$R/aesel/bin/pack.mjs" > "$R/pack.log" || { cat "$R/pack.log"; exit 1; }
 head -1 "$R/pack.log"
-for f in aesel.tar.gz easel.tar.gz aesel.json easel.json; do test -s "$R/system/public/$f" || { echo "pack made no $f"; exit 1; }; done
-for f in aesel.tar.gz easel.tar.gz aesel.json easel.json; do
+for f in aesel.tar.gz aesel.json; do test -s "$R/system/public/$f" || { echo "pack made no $f"; exit 1; }; done
+for f in aesel.tar.gz aesel.json; do
   cp "$R/system/public/$f" "$PUB/.$f.new" || exit 1
   mv -f "$PUB/.$f.new" "$PUB/$f" || exit 1
 done

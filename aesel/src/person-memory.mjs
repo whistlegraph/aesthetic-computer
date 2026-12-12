@@ -169,7 +169,7 @@ const WORDS = (
   "sky spark wave acorn birch bloom brook cedar cliff clover creek daisy dune fern field grove hill iris ivy lake " +
   "leaf lotus maple marsh meadow moss oak pebble petal pine pond reef river root sand seed shell stone tulip vine " +
   "willow wood garden apple bagel basil berry bread candy cherry cocoa fig grape honey lemon mango melon mint " +
-  "pear pepper toast walnut anchor basket boat book bottle brush button candle canvas easel kettle kite ladder " +
+  "pear pepper toast walnut anchor basket boat book bottle brush button candle canvas aesel kettle kite ladder " +
   "lantern marble mirror needle paper pencil pillow pocket ribbon rocket saddle sock spoon table thread ticket " +
   "tunnel velvet wagon window zipper igloo puzzle yarn "
 ).trim().split(" ");

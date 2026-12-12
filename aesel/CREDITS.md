@@ -16,7 +16,7 @@ of exact provider cost; checked against the [OpenRouter catalog](https://openrou
 on September 17, 2026. A request starting within the free allowance remains free.
 Image-generation purchases are not included in this release.
 
-`/api/easel-checkout` creates authenticated checkouts and receives signed Stripe
+`/api/aesel-checkout` creates authenticated checkouts and receives signed Stripe
 webhooks. The stable AC user ID owns the wallet, not a mutable handle. Server-side
 pack, amount, currency, mode, and payment-status checks precede fulfillment. A
 single Mongo conditional update grants each Checkout Session once. Return-page

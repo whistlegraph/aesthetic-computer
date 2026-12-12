@@ -49,7 +49,7 @@ struct LedgerEntry: Codable, Equatable {
     /// unlike the route registry, this originates in the live marker.
     var loopboyContact: String?
     /// Bare host+path a phone can scan to reach the piece this prompt is
-    /// holding. Only Easel mints one. Optional both because older
+    /// holding. Only Aesel mints one. Optional both because older
     /// fleet ledgers predate it and because most prompts never have one.
     var scanURL: String?
     var proxNamespace: String?
@@ -177,8 +177,8 @@ final class LedgerStore {
     /// home folder.
     private static func launchPrompt(_ body: [String: Any]) -> [String: Any] {
         let requestedAgent = ((body["agent"] as? String) ?? "").lowercased()
-        let agent = requestedAgent == "aesthetic" ? "easel" : ClaudeSession.canonicalAgent(requestedAgent)
-        guard agent == "claude" || agent == "codex" || agent == "easel" else {
+        let agent = requestedAgent == "aesthetic" ? "aesel" : ClaudeSession.canonicalAgent(requestedAgent)
+        guard agent == "claude" || agent == "codex" || agent == "aesel" else {
             return ["ok": false, "error": "agent must be claude, codex, or aesel"]
         }
 
@@ -232,12 +232,12 @@ final class LedgerStore {
         let binary: String
         if agent == "codex" {
             binary = "\(Paths.slabBin)/codex-slab"
-        } else if agent == "easel" {
+        } else if agent == "aesel" {
             // `aes` is the terminal Aesel under its new name (`aesel` itself
             // opens the native app and takes no flags); installs that predate
-            // it have only `easel`.
+            // it have only `aesel`.
             let aes = "\(Paths.home)/.local/bin/aes"
-            binary = fm.isExecutableFile(atPath: aes) ? aes : "\(Paths.home)/.local/bin/easel"
+            binary = fm.isExecutableFile(atPath: aes) ? aes : "\(Paths.home)/.local/bin/aesel"
         } else {
             binary = "\(Paths.home)/.local/bin/claude"
         }
@@ -263,7 +263,7 @@ final class LedgerStore {
             command = "cd \(shellQuote(cwd)) && exec \(shellQuote(binary))"
         }
         if !prompt.isEmpty {
-            command += agent == "easel"
+            command += agent == "aesel"
                 ? " --prompt \(shellQuote(prompt))"
                 : " \(shellQuote(prompt))"
         }
@@ -422,7 +422,7 @@ final class LedgerStore {
                 scanURL: s.scanURL.isEmpty ? nil : s.scanURL,
                 creature: creature)
         }
-        // The Easel address is the rock's own name, never the piece's, so
+        // The Aesel address is the rock's own name, never the piece's, so
         // `prox:aesel:<name>` keeps pointing at the same session however many
         // pieces it writes or previews. Provider identity stays stable for
         // resuming, and a collision choice is kept for as long as the session.
@@ -433,11 +433,11 @@ final class LedgerStore {
             (try? JSONDecoder().decode(Ledger.self,
                 from: Data(contentsOf: URL(fileURLWithPath: Self.peersDir + "/" + file))))?.entries ?? []
         }
-        var used = Set(peers.filter { ClaudeSession.canonicalAgent($0.proxNamespace ?? "") == "easel" }.compactMap(\.proxName))
-        let easelIndices = entries.indices.filter { entries[$0].agentType == "easel" }.sorted {
+        var used = Set(peers.filter { ClaudeSession.canonicalAgent($0.proxNamespace ?? "") == "aesel" }.compactMap(\.proxName))
+        let aeselIndices = entries.indices.filter { entries[$0].agentType == "aesel" }.sorted {
             entries[$0].id < entries[$1].id
         }
-        for index in easelIndices {
+        for index in aeselIndices {
             let session = sessions[index]
             let identity = session.providerSessionId.isEmpty ? session.sessionId : session.providerSessionId
             let base = entries[index].name
@@ -460,7 +460,7 @@ final class LedgerStore {
                 while used.contains(name) { name = collisionBase + "-" + suffix + "-" + String(ordinal); ordinal += 1 }
             }
             used.insert(name)
-            entries[index].proxNamespace = "easel"
+            entries[index].proxNamespace = "aesel"
             entries[index].proxName = name
             entries[index].proxIdentity = identity
         }

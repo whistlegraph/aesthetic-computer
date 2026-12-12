@@ -30,7 +30,7 @@ test("reification keeps Slab identity and a borrowed preview without restoring s
 });
 
 test("publishes the full Slab prompt lifecycle", async (context) => {
-  const root = await mkdtemp(join(tmpdir(), "easel-slab-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-slab-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const session = new SlabSession({
     cwd: "/project",
@@ -75,7 +75,7 @@ test("publishes the full Slab prompt lifecycle", async (context) => {
 });
 
 test("a private marker never carries the prompt, and pro and the inbox socket are advertised", async (context) => {
-  const root = await mkdtemp(join(tmpdir(), "easel-slab-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-slab-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const session = new SlabSession({
     cwd: "/client",
@@ -152,7 +152,7 @@ test("a pointer with nobody listening stays quiet", async (context) => {
 });
 
 test("previews any piece without taking it as the session's own", async (context) => {
-  const root = await mkdtemp(join(tmpdir(), "easel-slab-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-slab-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const session = new SlabSession({ cwd: "/project", pid: process.pid, tty: "ttys099", sessionId: "ac-preview", slabHome: root });
   const active = join(root, "state", "active-prompts", "ac-preview");
@@ -189,7 +189,7 @@ test("names a piece any way it is written", () => {
 });
 
 test("repo sessions advertise the source of an explicit preview", async (context) => {
-  const root = await mkdtemp(join(tmpdir(), "easel-slab-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-slab-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const session = new SlabSession({ cwd: "/project", tty: "ttys099", sessionId: "repo", slabHome: root, pro: true });
   context.after(() => session.close());

@@ -524,7 +524,7 @@ test("unrelated FAL_KEY cannot enable image overflow", async () => {
   let sanaCalls = 0,
     reservations = 0;
   const handler = createHandler({
-    env: { ...env, FAL_KEY: "unrelated-easel-key" },
+    env: { ...env, FAL_KEY: "unrelated-aesel-key" },
     now: () => Date.parse("2026-09-21T23:55:00Z"),
     reserveBudget: async () => {
       reservations++;

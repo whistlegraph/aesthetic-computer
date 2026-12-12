@@ -1,6 +1,6 @@
 // aesel-bridge.mjs — the Claude engine bridge, for a piece.
 //
-// This is aesel/src/claude-server.mjs with the process taken out. Easel's
+// This is aesel/src/claude-server.mjs with the process taken out. Aesel's
 // bridge owns a child process and an event emitter; a native piece has
 // neither. What it has is a raw PTY that hands it whole lines once a frame
 // (system.pty2.lines) and a write() for lines going the other way. So this
@@ -10,7 +10,7 @@
 // The protocol is Claude Code's headless stream-json —
 // `claude --print --input-format stream-json --output-format stream-json` —
 // and the two approval flags are load-bearing for the same reasons they are
-// in Easel: `--permission-prompt-tool stdio` makes this process the one that
+// in Aesel: `--permission-prompt-tool stdio` makes this process the one that
 // answers permission prompts (without it every prompt is auto-denied and the
 // model narrates that it lacks permission), and `--setting-sources ""` keeps
 // the account's allow-lists, hooks and MCP servers out of a session where the
@@ -242,7 +242,7 @@ export function uuid(random = Math.random) {
   return out;
 }
 
-// Easel's pronounceable piece names, without node:crypto.
+// Aesel's pronounceable piece names, without node:crypto.
 const CONSONANTS = "bdfgklmnprstvz";
 const VOWELS = "aeiou";
 export function randomSlug(random = Math.random) {

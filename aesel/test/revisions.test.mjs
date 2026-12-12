@@ -7,7 +7,7 @@ import { PieceRevisions, validatePieceSource } from "../src/revisions.mjs";
 import { LivePiece } from "../src/live.mjs";
 
 async function setup(t) {
-  const root = await mkdtemp(join(tmpdir(), "easel-revision-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-revision-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = join(root, "piece.mjs");
   return { root, file, history: new PieceRevisions(file, { root: join(root, "history") }) };

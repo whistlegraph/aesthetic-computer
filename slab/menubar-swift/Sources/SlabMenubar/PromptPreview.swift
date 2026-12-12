@@ -1,6 +1,6 @@
 // PROMPT PREVIEWS.
 //
-// The piece an Easel session is holding, running in the top-left of that
+// The piece an Aesel session is holding, running in the top-left of that
 // session's own terminal pane — opposite the rock, which carries the QR to the
 // same address. Two corners saying the same thing to two different readers: the
 // stone is for a phone across the desk, this is for the eyes already on the
@@ -44,7 +44,7 @@ import PDFKit
 import ACWaveform
 
 /// Where the file on disk stands against what the previewed address is serving.
-/// Mirrors `flow` in easel's `slab-session.mjs`; unknown strings read as `live`
+/// Mirrors `flow` in aesel's `slab-session.mjs`; unknown strings read as `live`
 /// so an older session never renders as a warning.
 enum PromptFlow: String {
     case live
@@ -801,12 +801,12 @@ final class PromptPreview {
         guard !channel.isEmpty, !revision.isEmpty, cwd.hasPrefix("/"),
               Date().timeIntervalSince(framePollAt) >= 0.25, frameCaptureID == nil else { return }
         framePollAt = Date()
-        // .aesel, or the .easel a workspace from before the rename keeps
+        // .aesel, or the .aesel a workspace from before the rename keeps
         // (aesel/src/paths.mjs chooses the same way).
         let root = URL(fileURLWithPath: cwd)
         let aesel = root.appendingPathComponent(".aesel", isDirectory: true)
         let base = FileManager.default.fileExists(atPath: aesel.path)
-            ? aesel : root.appendingPathComponent(".easel", isDirectory: true)
+            ? aesel : root.appendingPathComponent(".aesel", isDirectory: true)
         let requests = base.appendingPathComponent("frame-requests", isDirectory: true)
         let responses = base.appendingPathComponent("frame-responses", isDirectory: true)
         guard Self.frameDirectoryIsSafe(base), Self.frameDirectoryIsSafe(requests),

@@ -16,7 +16,7 @@ enum NativeAeselSession {
               let layout = object["layout"] as? [String: Any],
               let id = marker["session_id"] as? String, id.hasPrefix("aesel-native-"),
               UUID(uuidString: String(id.dropFirst("aesel-native-".count))) != nil,
-              ["easel", "aesel"].contains(marker["agent_type"] as? String ?? ""), // Aesel was Easel
+              ["aesel"].contains(marker["agent_type"] as? String ?? ""), // Aesel was Aesel
               marker["host_app"] as? String == bundleID,
               let pid = marker["agent_pid"] as? Int, pid > 0, pid <= Int(Int32.max),
               marker["host_pid"] as? Int == pid, ownsPID(pid),
@@ -68,7 +68,7 @@ enum NativeAeselSession {
         let directory = URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Containers/\(bundleID)/Data/Library/Application Support/\(bundleID)/slab/windows")
         let active = URL(fileURLWithPath: Paths.activePromptsDir)
-        let layouts = active.deletingLastPathComponent().appendingPathComponent("easel-layout")
+        let layouts = active.deletingLastPathComponent().appendingPathComponent("aesel-layout")
         var keep = Set<String>()
         var liveLayouts = Set<String>()
         let files = ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])

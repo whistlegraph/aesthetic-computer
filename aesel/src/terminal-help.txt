@@ -5,7 +5,7 @@ Usage: aesel [directory] [--runtime mjs|lisp|p5|l5]
                           [--autopublish | --no-autopublish]
                           [--pro] [--private]
        aesel app
-       (a, aes, ac and easel are the same command as aesel; aesel app opens the Mac app)
+       (a, aes, ac and aesel are the same command as aesel; aesel app opens the Mac app)
        aesel metrics [--json] [--days N] [--until ISO_DATE] [--engine ENGINE] [--version VERSION] [--include-private]
        aesel dash [--snapshot FILE] [--json]
        aesel metrics --snapshot

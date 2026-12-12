@@ -44,8 +44,8 @@ place at `tui.mjs:55` — `input`, `cursor`, `entries`, `approval`, `piece`,
 model/view seam already exists, and the view side is five hundred lines.
 
 The product ships as an 85 KB tarball behind `curl -fsSL
-https://aesthetic.computer/aesel.sh | sh` (or the older easel.sh), which checks for Node and unpacks to
-`~/.local/share/aesel/app`. `bin/easel` is bash, resolves its own symlink chain, and
+https://aesthetic.computer/aesel.sh | sh` (or the older aesel.sh), which checks for Node and unpacks to
+`~/.local/share/aesel/app`. `bin/aesel` is bash, resolves its own symlink chain, and
 refuses to start unless `[[ -t 0 && -t 1 ]]` — an interactive terminal is a hard
 precondition, not a preference.
 
@@ -72,7 +72,7 @@ import { randomUUID } from "node:crypto";
 ```
 
 No `child_process`, no `http`, no `net`. It POSTs to
-`/api/easel-inference`, parses the `data:` stream by hand, and runs its own
+`/api/aesel-inference`, parses the `data:` stream by hand, and runs its own
 agent loop — bounded at twelve rounds, because a looping model spends someone's
 daily budget on a loop. It touches the filesystem exactly twice: it reads four
 bundled guides out of `aesel/context/`, and it writes the piece. The tool set is
@@ -111,7 +111,7 @@ The assumptions are all in the shell around it:
    `"explorer"`. One of the two is a real bug, and it is three characters.
 4. `updates.mjs:154` — `execFile("tar", ["-xzf", …])`. Windows 10 and later ship
    bsdtar as `tar.exe`, so this probably works. Unverified.
-5. `bin/easel`, `install.sh` and `system/public/aesel.sh` (and its twin `easel.sh`) are shell scripts, and
+5. `bin/aesel`, `install.sh` and `system/public/aesel.sh` (and its twin `aesel.sh`) are shell scripts, and
    `install.sh` uses BSD `/usr/bin/sed -i ''`, which is macOS-only even among
    POSIX systems. An app bundle makes these moot for the GUI; they still have no
    Windows story for the `ac` command line.
@@ -154,7 +154,7 @@ might be a good one, but it has to be argued for as a product, not slipped in as
 a port. Nothing in the brief for this memo argues for it.
 
 So: **host a real terminal.** Concretely, xterm.js driven by node-pty, with the
-existing `bin/easel` running inside it unchanged. The TUI already asks only for
+existing `bin/aesel` running inside it unchanged. The TUI already asks only for
 things a competent emulator provides — alternate screen (`\x1b[?1049h`), hidden
 cursor, bracketed paste (`\x1b[?2004h`), `setRawMode(true)`,
 `stdout.columns/rows`, and a `resize` event. xterm.js does all of it.
@@ -290,7 +290,7 @@ run.
 
 **(c) Electron for desktop, a separate small SwiftUI app for iOS.** What is
 genuinely shared is not code — it is the protocol and the endpoints:
-`/api/easel-inference` with the Anthropic Messages shape, `POST /run` with
+`/api/aesel-inference` with the Anthropic Messages shape, `POST /run` with
 `{piece, source, codeChannel}`, the presigned publish grant, `~/.ac-token`'s
 Auth0 client id and PKCE flow, the `prompt~channel%20<channel>~!autorun` URL
 grammar with its load-bearing encoded space, and the fact that a piece is one
@@ -312,7 +312,7 @@ a shared layer that is wrong for both.
 ## 4. What iOS actually gets
 
 No subprocess means the `ac` bridge only, and that is a sharper limit than
-"hosted." `easel-inference.mjs` allowlists exactly three models —
+"hosted." `aesel-inference.mjs` allowlists exactly three models —
 `z-ai/glm-4.6`, `qwen/qwen3-coder`, `deepseek/deepseek-chat-v3.1` — with a
 comment saying why: *"Adding a frontier model here multiplies the cost of the
 free tier by about thirty."* It requires a token, resolves it to an `@handle`,
@@ -464,7 +464,7 @@ decide what the desktop app is.
 
 ## What I would build, in order
 
-1. A pane in ac-electron: xterm.js on node-pty, running `bin/easel` unchanged.
+1. A pane in ac-electron: xterm.js on node-pty, running `bin/aesel` unchanged.
    Nothing else. This is the whole of the interface question and it either works
    in a day or it reveals something this memo missed.
 2. `PromptPreview` and `PromptScanCode` redrawn as ordinary views beside that
@@ -476,7 +476,7 @@ decide what the desktop app is.
    native sessions without being changed.
 5. Windows only after somebody has watched `claude` run one command there.
 6. iOS as its own project, its own name, and the agent loop rewritten in Swift
-   against `/api/easel-inference`.
+   against `/api/aesel-inference`.
 
 ## What is not verified
 

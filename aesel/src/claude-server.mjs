@@ -304,7 +304,7 @@ export class ClaudeServer extends EventEmitter {
       args.push("--tools", "", "--mcp-config", JSON.stringify(this.clientMcp), "--allowedTools", "mcp__phone");
     } else if (this.tools) {
       args.push("--mcp-config", JSON.stringify(mcpConfig(this.cwd,this.environment)));
-      args.push("--allowedTools", `mcp__${SERVER_NAME}`, 'mcp__easel-media');
+      args.push("--allowedTools", `mcp__${SERVER_NAME}`, 'mcp__aesel-media');
     }
     if (this.developerInstructions) {
       args.push("--append-system-prompt", this.developerInstructions);

@@ -25,7 +25,7 @@ def main():
     if args.launcher and args.entry!='launch':parser.error('--launcher requires --entry launch')
     runtimes={name:str(Path(shutil.which(value) or value).resolve()) for name,value in [('node',args.node),('bun',args.bun)]}
     def fingerprints():
-        files=[*sorted((ROOT/'src').rglob('*.mjs')),ROOT/'bin/easel',ROOT/'bin/bench-tui.py',Path(__file__),ROOT/'test/latency-fixture.mjs']
+        files=[*sorted((ROOT/'src').rglob('*.mjs')),ROOT/'bin/aesel',ROOT/'bin/bench-tui.py',Path(__file__),ROOT/'test/latency-fixture.mjs']
         files += list((ROOT/'src').glob('.tui-bun*'))+[ROOT/'src/.tui-built.json']
         return {str(file.relative_to(ROOT)):hashlib.sha256(file.read_bytes()).hexdigest() for file in files if file.is_file()}
     before=fingerprints()

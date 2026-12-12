@@ -14,10 +14,10 @@ import Foundation
             return
         }
 
-        let keys: Set<String> = ["ttys003", "ttys004", "easel-desktop"]
+        let keys: Set<String> = ["ttys003", "ttys004", "aesel-desktop"]
         let visible: Set<Int> = [2734, 9000]
-        let wrong = ["ttys003": 2734, "ttys004": 2734, "easel-desktop": 9000]
-        let correct = ["ttys004": 2734, "easel-desktop": 9000]
+        let wrong = ["ttys003": 2734, "ttys004": 2734, "aesel-desktop": 9000]
+        let correct = ["ttys004": 2734, "aesel-desktop": 9000]
 
         check(TerminalWindowBindings.reconcile(previous: wrong,
             probeOutput: "/dev/ttys004|2734\n", liveKeys: keys, visibleWindowIDs: visible),
@@ -31,17 +31,17 @@ import Foundation
         check(TerminalWindowBindings.reconcile(previous: correct,
             probeOutput: "/dev/ttys003|2727\n/dev/ttys004|2734\n",
             liveKeys: keys, visibleWindowIDs: visible.union([2727])),
-            ["ttys003": 2727, "ttys004": 2734, "easel-desktop": 9000],
+            ["ttys003": 2727, "ttys004": 2734, "aesel-desktop": 9000],
             "restored windows must regain their own IDs even with identical rectangles")
 
         check(TerminalWindowBindings.reconcile(previous: correct,
             probeOutput: "/dev/ttys003|2734\n", liveKeys: keys, visibleWindowIDs: visible),
-            ["ttys003": 2734, "easel-desktop": 9000],
+            ["ttys003": 2734, "aesel-desktop": 9000],
             "switching selected tabs must remove the previous tab's rock")
 
         check(TerminalWindowBindings.reconcile(previous: correct,
             probeOutput: "", liveKeys: keys, visibleWindowIDs: visible),
-            ["easel-desktop": 9000], "successful empty probes must clear terminal bindings")
+            ["aesel-desktop": 9000], "successful empty probes must clear terminal bindings")
 
         check(TerminalWindowBindings.reconcile(previous: correct,
             probeOutput: nil, liveKeys: keys, visibleWindowIDs: visible), correct,
@@ -49,7 +49,7 @@ import Foundation
 
         check(TerminalWindowBindings.reconcile(previous: correct,
             probeOutput: nil, liveKeys: keys, visibleWindowIDs: [9000]),
-            ["easel-desktop": 9000], "failed probes must not retain off-screen windows")
+            ["aesel-desktop": 9000], "failed probes must not retain off-screen windows")
 
         check(TerminalWindowBindings.reconcile(previous: wrong,
             probeOutput: "/dev/ttys004|2734\n/dev/ttys999|2734\nbad|NaN\n",

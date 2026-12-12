@@ -17,7 +17,7 @@ Start with **AC credits**: non-transferable usage credit attached to an AC accou
 Existing foundations
 
 - `system/backend/ai-budget.mjs` tracks a daily per-handle token bucket in Mongo `ai-usage`. It checks before inference, increments after inference, and returns an unspent-looking balance marked `unknown` when lookup fails. aesel’s endpoint already rejects that unknown balance; callers must make that decision explicitly. This is useful subsidized-usage telemetry, not a purchased-balance ledger: concurrent calls can overspend, writes can be lost, and tokens from different models have different prices.
-- `system/netlify/functions/easel-inference.mjs` and `ask.js` already call that budget module. Integrate metering here on the server, not in the phone's JavaScript.
+- `system/netlify/functions/aesel-inference.mjs` and `ask.js` already call that budget module. Integrate metering here on the server, not in the phone's JavaScript.
 - `system/netlify/functions/news-toll.mjs` demonstrates authenticated Stripe checkout and signed webhooks. Reuse infrastructure conventions, but implement dedicated credit products and deduplication.
 - `tezos/contracts.json`, `tezos/keeps.mjs`, and the Keeps contracts provide an existing Tezos operational context. Keeps are art tokens, not an inference-credit system. Use a dedicated payment receiver rather than borrowing minter or contract-admin keys.
 

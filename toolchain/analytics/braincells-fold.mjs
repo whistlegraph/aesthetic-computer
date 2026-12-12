@@ -1,6 +1,6 @@
 // braincells-fold — turn raw Braincell records into the network report's
 // shape. Pure: braincells-report.mjs fetches, this folds, tests feed fixtures.
-import { BRAINCELLS_PER_USD, INFERENCE_MARKUP } from "../../system/backend/easel-paid-credits.mjs";
+import { BRAINCELLS_PER_USD, INFERENCE_MARKUP } from "../../system/backend/aesel-paid-credits.mjs";
 import { grantSource } from "../../system/backend/braincell-book.mjs";
 
 export const usd = cells => Math.round(cells / BRAINCELLS_PER_USD * 100) / 100;

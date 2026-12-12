@@ -13,11 +13,11 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#463264" />
     <title>Aesel</title>
-    <link rel="stylesheet" href="/easel/phone/style.css" />
+    <link rel="stylesheet" href="/aesel/phone/style.css" />
 
     <!-- Must run before any module: `ac-server.mjs` reads `process.env` at
          module scope, and an import map cannot supply a bare global. -->
-    <script src="/easel/phone/shim/globals.js"></script>
+    <script src="/aesel/phone/shim/globals.js"></script>
 
     <!-- The whole point of this file. `aesel/src/ac-server.mjs` is loaded
          unmodified — the same 426 lines the desktop app runs — and its Node
@@ -27,16 +27,16 @@
     <script type="importmap">
       {
         "imports": {
-          "/easel/src/source-parser.mjs": "/easel/src/vendor/acorn.mjs",
-          "node:events": "/easel/phone/shim/events.mjs",
-          "node:fs": "/easel/phone/shim/fs.mjs",
-          "node:path": "/easel/phone/shim/path.mjs",
-          "node:url": "/easel/phone/shim/url.mjs",
-          "node:crypto": "/easel/phone/shim/crypto.mjs",
-          "node:os": "/easel/phone/shim/absent.mjs",
-          "node:http": "/easel/phone/shim/absent.mjs",
-          "node:child_process": "/easel/phone/shim/absent.mjs",
-          "/easel/src/revisions.mjs": "/easel/phone/shim/revisions.mjs"
+          "/aesel/src/source-parser.mjs": "/aesel/src/vendor/acorn.mjs",
+          "node:events": "/aesel/phone/shim/events.mjs",
+          "node:fs": "/aesel/phone/shim/fs.mjs",
+          "node:path": "/aesel/phone/shim/path.mjs",
+          "node:url": "/aesel/phone/shim/url.mjs",
+          "node:crypto": "/aesel/phone/shim/crypto.mjs",
+          "node:os": "/aesel/phone/shim/absent.mjs",
+          "node:http": "/aesel/phone/shim/absent.mjs",
+          "node:child_process": "/aesel/phone/shim/absent.mjs",
+          "/aesel/src/revisions.mjs": "/aesel/phone/shim/revisions.mjs"
         }
       }
     </script>
@@ -85,6 +85,6 @@
       </div>
     </section>
 
-    <script type="module" src="/easel/phone/app.mjs"></script>
+    <script type="module" src="/aesel/phone/app.mjs"></script>
   </body>
 </html>

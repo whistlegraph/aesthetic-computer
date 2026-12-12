@@ -182,7 +182,7 @@ export const color = {
   block: bg(palette.block) + exact(palette.text),
 };
 
-// The easel splash paints the piece's name a hue per character. These are the
+// The aesel splash paints the piece's name a hue per character. These are the
 // palette's saturated entries in the order they read best left to right — warm
 // through pink into green — skipping `error` and the two purples, which are the
 // interface's own vocabulary and would make a name look like a status.
@@ -1653,7 +1653,7 @@ export function providerLabel(engine) {
 }
 
 // A path the way fish's prompt shows it: every directory on the way is its
-// first letter, the one you are in is whole — `~/a/c/easel` — so the end,
+// first letter, the one you are in is whole — `~/a/c/aesel` — so the end,
 // which is the part that tells you where you are, is never the part cut off.
 export function fishPath(path, home = process.env.HOME || "") {
   if (!path) return "";
@@ -1670,7 +1670,7 @@ export function fishPath(path, home = process.env.HOME || "") {
 
 // The window's title, in the menubar's own vocabulary — a mark, the name, the
 // place, the provider, and what the machine is doing when it is doing
-// something — so an Easel tab reads like a Claude or Codex tab from across
+// something — so an Aesel tab reads like a Claude or Codex tab from across
 // the room.
 export function windowTitle(state) {
   const provider = providerLabel(state.providerSettings?.backend);

@@ -1,4 +1,4 @@
-// OpenRouter alpha Decisions; shared by installed Easel and local experiments.
+// OpenRouter alpha Decisions; shared by installed Aesel and local experiments.
 export async function evaluateChoices({ state, questions }, {
   apiKey = process.env.OPENROUTER_API_KEY, fetchImpl = globalThis.fetch,
   signal = AbortSignal.timeout(1500),

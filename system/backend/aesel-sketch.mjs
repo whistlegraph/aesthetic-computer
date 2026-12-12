@@ -5,7 +5,7 @@
 // It runs the house's curated default model on AC's router account, as a
 // signed-in Aesel with no menu of its own does, so every word typed at the
 // prompt is a trial of that path.
-import { requestInference } from "./easel-provider.mjs";
+import { requestInference } from "./aesel-provider.mjs";
 import { curationMenu, HOUSE_CURATION } from "./aesel-curation.mjs";
 import { lineFault } from "../netlify/functions/sketch-lib.mjs";
 

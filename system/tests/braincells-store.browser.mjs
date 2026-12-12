@@ -26,7 +26,7 @@ try {
     offers:[{id:'braincells-600k-v1',credits:600_000,usd:3},{id:'braincells-1m-v1',credits:1_000_000,usd:5}],
     recipient:'tz1gkf8EexComFBJvjtT1zdsisdah791KwBE', payload:'05010000000474657374' };
   let phase = 'confirming';
-  await page.route('**/api/easel-tezos', async route => {
+  await page.route('**/api/aesel-tezos', async route => {
     const request = route.request().postDataJSON(), auth = route.request().headers().authorization;
     calls.push(request.action);
     if (request.action === 'price') return route.fulfill({ json:{ usdPerTez:0.4 } });
@@ -83,7 +83,7 @@ try {
   }
   await page.setViewportSize(devices['iPhone 13'].viewport);
   const usd = page.getByRole('button', { name:'Pay $5 USD with Stripe' });
-  await page.route('**/api/easel-checkout', async route => {
+  await page.route('**/api/aesel-checkout', async route => {
     assert.equal(route.request().headers().authorization, 'Bearer ac-access-token');
     const body = route.request().postDataJSON();
     if (body.sessionId) {

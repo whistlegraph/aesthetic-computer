@@ -3,7 +3,7 @@
 set -u
 
 # Aesel owns its engine's rock. Run before reading input or touching state.
-[[ -n "${AESEL_SESSION_ID:-}${EASEL_SESSION_ID:-}" ]] && exit 0
+[[ -n "${AESEL_SESSION_ID:-}" ]] && exit 0
 
 # A new fleet terminal font reaches this Mac on its first session after a
 # pull. Quiet, in the background, and a no-op once applied (see slab-font).

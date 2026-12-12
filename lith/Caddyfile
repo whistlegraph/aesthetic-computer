@@ -1045,23 +1045,18 @@
     # The installer and its tarball, served as files from both hosts. Must sit
     # above @promptac, which otherwise redirects every path to aesthetic.computer
     # and would turn `curl prompt.ac/aesel.sh` into a redirect.
-    # The easel.* names are the same files under the name they had first;
-    # installed copies poll easel.json, so both stay served.
     #
     # The install line names aesthetic.computer; prompt.ac (nine bytes shorter)
     # keeps serving the files for old copies of it, but nothing should depend on it.
     @aesel_install {
         host prompt.ac aesthetic.computer
-        path /aesel.sh /aesel.tar.gz /aesel.json /easel.sh /easel.tar.gz /easel.json
+        path /aesel.sh /aesel.tar.gz /aesel.json
     }
     handle @aesel_install {
         root * /opt/ac/system/public
         header /aesel.sh Content-Type "text/plain; charset=utf-8"
         header /aesel.tar.gz Content-Type "application/gzip"
         header /aesel.json Content-Type "application/json"
-        header /easel.sh Content-Type "text/plain; charset=utf-8"
-        header /easel.tar.gz Content-Type "application/gzip"
-        header /easel.json Content-Type "application/json"
         # A stale installer is worse than a slow one: it points at a tarball
         # that may no longer be there.
         header Cache-Control "public, max-age=300"
@@ -1588,7 +1583,7 @@ nopaint.art {
         redir https://notepaint.art{uri} 301
     }
     # Browser-safe Aesel modules shared with the painting path.
-    handle /easel/src/* {
+    handle /aesel/src/* {
         root * /opt/ac/system/public
         file_server
     }
@@ -1769,7 +1764,7 @@ notepaint.art {
         import lith_proxy
     }
     # Browser-safe Aesel modules shared with the painting path.
-    handle /easel/src/* {
+    handle /aesel/src/* {
         root * /opt/ac/system/public
         file_server
     }

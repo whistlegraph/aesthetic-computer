@@ -1,7 +1,7 @@
 // POSIX `join` and `dirname` over the three call sites in the `ac` bridge.
 //
 // The paths this sees are not really filesystem paths — they are the URL
-// pathnames the import map hands back, so `/easel/src/ac-server.mjs` rather
+// pathnames the import map hands back, so `/aesel/src/ac-server.mjs` rather
 // than `/Users/jas/…`. That is deliberate: it makes the virtual filesystem's
 // keys the same strings the page can fetch, so the guides load from the server
 // under exactly the path `bundledContext()` asks for.

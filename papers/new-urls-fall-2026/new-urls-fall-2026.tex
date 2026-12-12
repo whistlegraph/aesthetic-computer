@@ -107,7 +107,7 @@ Every address the \ac{} network learned to answer in the last thirty days, group
 \addr{GET}{/api/pruttivox?id=\ldots}{Speaks one of @prutti's chat messages in his consented voice clone, with per-word timing for karaoke. Renders are cached on Spaces.}{2026-09-08}{648e73a46e}{\live}
 \addr{POST}{/api/prompt-log}{Records every prompt anyone submits, misses included. Admin can search it and pull counts.}{2026-09-03}{18f1271a5b}{\live}
 \addr{GET/POST}{/api/mimechan}{An anonymous imageboard where the file's mimetype picks the board. Stored files are served under a sandbox policy.}{2026-09-02}{7f0af85c25}{\live}
-\addr{POST}{/api/easel-inference}{Rents AI inference to a signed-in handle so an Easel install needs no vendor CLI. Metered by a daily per-handle budget.}{2026-09-12}{34d2f33d3d}{\live}
+\addr{POST}{/api/aesel-inference}{Rents AI inference to a signed-in handle so an Aesel install needs no vendor CLI. Metered by a daily per-handle budget.}{2026-09-12}{34d2f33d3d}{\live}
 \addr{GET/POST}{/api/laklok-theme}{A census of which tema each laklok visitor wears. Both sister interfaces report on boot and on tap.}{2026-09-13}{b7037992a4}{\live}
 \addr{GET}{/api/mediascholar-status}{Public progress of the Mediascholar paper worker. Also answers at papers.aesthetic.computer.}{2026-09-05}{467553fedb}{\live}
 
@@ -128,7 +128,7 @@ Icons are the ones each host serves today. prompt.ac points its icon at a bucket
 \begin{minipage}[t]{0.315\linewidth}\vspace{0pt}
 
 \host{aesthetic.computer.png}{prompt.ac}{the short front door}
-\addr{GET}{prompt.ac/easel.sh\newline /easel.tar.gz\ \textperiodcentered\ /easel.json}{One-line installer for Easel, the terminal coding tool. The tarball and manifest are packed on lith at deploy; the updater reads the manifest.}{2026-09-11}{6e02494c08 f9e68d9576}{\live}
+\addr{GET}{prompt.ac/aesel.sh\newline /aesel.tar.gz\ \textperiodcentered\ /aesel.json}{One-line installer for Aesel, the terminal coding tool. The tarball and manifest are packed on lith at deploy; the updater reads the manifest.}{2026-09-11}{6e02494c08 f9e68d9576}{\live}
 \addr{GET}{prompt.ac/\textasciitilde\lt channel\gt}{The address a phone actually gets. Drops it straight into a live Aesthetic Code channel.}{2026-09-10}{cca4851c9e}{\live}
 \addr{GET}{prompt.ac/\lt piece\gt}{Dotless paths now boot the HTML prompt in place instead of bouncing to aesthetic.computer. The Cloudflare redirect rule was switched off.}{2026-09-01}{a3b530ee4d}{\live}
 

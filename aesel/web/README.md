@@ -9,8 +9,8 @@ uploaded conversations, the artifacts recorded in them, braincells, drafts in
 this browser and published pieces. People can read or delete each conversation
 there, or all of them. It is plain static files in `system/public/aesel/dash/`,
 so a normal lith deploy ships it with no build step. It reads
-`easel-transcripts?scope=mine` (with `view=summary` for counts and
-artifacts), `easel-credits` and the public `media-collection`. Sign-in uses the
+`aesel-transcripts?scope=mine` (with `view=summary` for counts and
+artifacts), `aesel-credits` and the public `media-collection`. Sign-in uses the
 same Auth0 client and needs `https://aesel.app/dash/` (and
 `http://localhost:8771/dash/` for local use) in its callback and logout URLs. All sign-ins and browser drafts use the original apex origin.
 

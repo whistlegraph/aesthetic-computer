@@ -459,23 +459,23 @@ test("in pro the model on the status line is the one thing to click, and it open
 
 test("the bottom line names the provider, abbreviates the path the way fish does, and says connecting", async () => {
   const { fishPath, providerLabel, proStatus, windowTitle } = await import("../src/render.mjs");
-  assert.equal(fishPath("/Users/jas/aesthetic-computer/easel", "/Users/jas"), "~/a/easel");
-  assert.equal(fishPath("/Users/jas/.config/easel", "/Users/jas"), "~/.c/easel");
+  assert.equal(fishPath("/Users/jas/aesthetic-computer/aesel", "/Users/jas"), "~/a/aesel");
+  assert.equal(fishPath("/Users/jas/.config/aesel", "/Users/jas"), "~/.c/aesel");
   assert.equal(fishPath("/Users/jas", "/Users/jas"), "~");
   assert.equal(fishPath("/opt/homebrew/bin", "/Users/jas"), "/o/h/bin");
   assert.equal(providerLabel("ac"), "aesthetic");
   const state = {
-    workspace: "/Users/jas/aesthetic-computer/easel", mode: "remote", status: "connecting", busy: false, input: "",
+    workspace: "/Users/jas/aesthetic-computer/aesel", mode: "remote", status: "connecting", busy: false, input: "",
     account: "@tester", model: "claude-sonnet-5", providerSettings: { backend: "ac", model: "claude-sonnet-5" },
     profile: { name: "pro" }, entries: [],
   };
   const { line, spans } = proStatus(state, 100, false);
-  assert.equal(line.trim(), "@tester · 📁 ~/a/easel · claude-sonnet-5 · connecting…");
+  assert.equal(line.trim(), "@tester · 📁 ~/a/aesel · claude-sonnet-5 · connecting…");
   assert.deepEqual(spans.map((span) => span.name), ["handle", "workspace", "model", "activity"]);
-  assert.equal(windowTitle(state), "🫏 aesel · ~/a/easel · aesthetic · ◌ connecting");
-  assert.equal(windowTitle({ ...state, status: "ready", busy: true }), "🫏 aesel · ~/a/easel · aesthetic · ● working");
-  assert.equal(windowTitle({ ...state, status: "ready" }), "🫏 aesel · ~/a/easel · aesthetic");
-  assert.equal(proStatus({ ...state, modelLabel: "Claude Opus 5.5", status: "ready" }, 100, false).line.trim(), "@tester · 📁 ~/a/easel · Claude Opus 5.5", "the proper name when the list knows it");
+  assert.equal(windowTitle(state), "🫏 aesel · ~/a/aesel · aesthetic · ◌ connecting");
+  assert.equal(windowTitle({ ...state, status: "ready", busy: true }), "🫏 aesel · ~/a/aesel · aesthetic · ● working");
+  assert.equal(windowTitle({ ...state, status: "ready" }), "🫏 aesel · ~/a/aesel · aesthetic");
+  assert.equal(proStatus({ ...state, modelLabel: "Claude Opus 5.5", status: "ready" }, 100, false).line.trim(), "@tester · 📁 ~/a/aesel · Claude Opus 5.5", "the proper name when the list knows it");
   assert.equal(proStatus({ ...state, status: "ready" }, 34, false).line.trim(), "@tester · claude-sonnet-5", "short of room, the place goes before the model");
 });
 

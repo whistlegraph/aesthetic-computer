@@ -1,4 +1,4 @@
-// The welcome letterhead moves: the easel is a television playing a KidLisp
+// The welcome letterhead moves: the aesel is a television playing a KidLisp
 // piece, and the donkey's ears, tail and legs keep the same clock.
 import assert from "node:assert/strict";
 import test from "node:test";

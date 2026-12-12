@@ -43,12 +43,12 @@ function resolveFunctionName(fn, rest, functions = {}) {
 
   if (ROUTE_ALIASES[fn]) return ROUTE_ALIASES[fn];
 
-  // Aesel was Easel: /api/aesel-* answers from the easel-* function of the
-  // same name. The easel-* routes stay (installed copies, the App Store build
-  // and Stripe's webhook all call them); a file named aesel-* would win.
-  if (fn?.startsWith("aesel-") && !functions[fn]) {
-    const legacy = `easel-${fn.slice(6)}`;
-    if (functions[legacy]) return legacy;
+  // Stripe's webhook and the App Store build are registered outside this
+  // repository under the name Aesel had first, so /api/easel-* still answers
+  // from the aesel-* function of the same name.
+  if (fn?.startsWith("easel-")) {
+    const current = `aesel-${fn.slice(6)}`;
+    if (functions[current]) return current;
   }
 
   if (fn === "news" && normalizedRest) {

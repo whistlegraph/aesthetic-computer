@@ -1,4 +1,4 @@
-// Local-only Vision OCR for a captured Easel display. No network or language correction.
+// Local-only Vision OCR for a captured Aesel display. No network or language correction.
 import Foundation
 import Vision
 import ImageIO

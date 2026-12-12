@@ -31,7 +31,7 @@ export class LiveWatch {
     let delay=750;
     try{
       const options={credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal};
-      const response=await this.fetch(`/api/easel-live?${this.id.length===12?"code":"id"}=${this.id}`,options);
+      const response=await this.fetch(`/api/aesel-live?${this.id.length===12?"code":"id"}=${this.id}`,options);
       if(response.status===404||response.status===410){this.sequence=0;this.onEnd('waiting');delay=3000;return;}
       if(!response.ok)throw new Error('Could not connect to this preview');
       const metadata=validateMetadata(await response.json(),this.id);
@@ -39,7 +39,7 @@ export class LiveWatch {
       if(metadata.status==='stopped'){this.sequence=0;this.onEnd('waiting');delay=3000;return;}
       this.onStatus(metadata,this.sequence);
       if(metadata.sequence>this.sequence){
-        const frame=await this.fetch(`/api/easel-live?id=${metadata.id}&frame=${metadata.sequence}`,options);
+        const frame=await this.fetch(`/api/aesel-live?id=${metadata.id}&frame=${metadata.sequence}`,options);
         if(frame.status===409){delay=250;return;}
         if(frame.status===404||frame.status===410){this.sequence=0;this.onEnd('waiting');delay=3000;return;}
         if(!frame.ok)throw new Error('Could not load the new version');

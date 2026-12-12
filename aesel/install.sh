@@ -3,16 +3,16 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# AESEL_* first; EASEL_* is the same setting under the old name.
-BIN_DIR="${AESEL_BIN_DIR:-${EASEL_BIN_DIR:-${HOME}/.local/bin}}"
-CONFIG_DIR="${AESEL_CONFIG_DIR:-${EASEL_CONFIG_DIR:-${HOME}/.config/aesel}}"
+# AESEL_* first; AESEL_* is the same setting under the old name.
+BIN_DIR="${AESEL_BIN_DIR:-${AESEL_BIN_DIR:-${HOME}/.local/bin}}"
+CONFIG_DIR="${AESEL_CONFIG_DIR:-${AESEL_CONFIG_DIR:-${HOME}/.config/aesel}}"
 FISH_CONFIG="${XDG_CONFIG_HOME:-${HOME}/.config}/fish/config.fish"
 ZSH_PROFILE="${ZDOTDIR:-${HOME}}/.zprofile"
 
-# The same move src/paths.mjs makes: an old ~/.config/easel becomes the new
+# The same move src/paths.mjs makes: an old ~/.config/aesel becomes the new
 # folder, with a link left where it was for any older copy still reading it.
 # Creating an empty ~/.config/aesel first would strand the old settings.
-OLD_CONFIG="${HOME}/.config/easel"
+OLD_CONFIG="${HOME}/.config/aesel"
 if [[ "$CONFIG_DIR" == "${HOME}/.config/aesel" && ! -e "$CONFIG_DIR" && -d "$OLD_CONFIG" && ! -L "$OLD_CONFIG" ]]; then
     mv "$OLD_CONFIG" "$CONFIG_DIR" && ln -s "$CONFIG_DIR" "$OLD_CONFIG"
 fi
@@ -23,7 +23,7 @@ fi
 a_holder() {
   a_link="$1/a"
   if [ -L "$a_link" ]; then
-    case "$(readlink "$a_link")" in */aesel/*/a|*/easel/*/a|*/aesel/bin/a|*/easel/bin/a|*Aesel*.app/*/bin/a) return 0 ;; esac
+    case "$(readlink "$a_link")" in */aesel/*/a|*/aesel/bin/a|*Aesel*.app/*/bin/a) return 0 ;; esac
   fi
   if [ -e "$a_link" ] || [ -L "$a_link" ]; then printf '%s' "$a_link"; return 0; fi
   a_found=$(command -v a 2>/dev/null || true)
@@ -40,17 +40,16 @@ a_holder() {
 
 mkdir -p "$BIN_DIR" "$CONFIG_DIR"
 A_HOLDER="$(a_holder "$BIN_DIR")"
-chmod +x "$PROJECT_DIR/bin/"{easel,aesel,easel-desktop,a,aes}
-ln -sfn "$PROJECT_DIR/bin/easel" "$BIN_DIR/easel"
+chmod +x "$PROJECT_DIR/bin/"{aesel,aesel-desktop,a,aes}
 ln -sfn "$PROJECT_DIR/bin/aesel" "$BIN_DIR/aesel"
 [[ -n "$A_HOLDER" ]] || ln -sfn "$PROJECT_DIR/bin/a" "$BIN_DIR/a"
 ln -sfn "$PROJECT_DIR/bin/aes" "$BIN_DIR/aes"
-ln -sfn "$PROJECT_DIR/bin/easel" "$BIN_DIR/ac"
+ln -sfn "$PROJECT_DIR/bin/aesel" "$BIN_DIR/ac"
 
 # The tool was called `aesthetic` before it was called Aesel, and that name
 # belongs to the platform helper it displaced. Take it back only if it is still
 # our own symlink — never touch a real file someone else put there.
-if [[ -L "$BIN_DIR/aesthetic" ]] && [[ "$(readlink "$BIN_DIR/aesthetic")" == *"/bin/aesthetic" || "$(readlink "$BIN_DIR/aesthetic")" == *"/bin/easel" ]]; then
+if [[ -L "$BIN_DIR/aesthetic" ]] && [[ "$(readlink "$BIN_DIR/aesthetic")" == *"/bin/aesthetic" || "$(readlink "$BIN_DIR/aesthetic")" == *"/bin/aesel" ]]; then
     rm -f "$BIN_DIR/aesthetic"
 fi
 
@@ -61,21 +60,21 @@ if [[ -f "$FISH_CONFIG" ]] && grep -Fq '# aesthetic-code:start' "$FISH_CONFIG"; 
     /usr/bin/sed -i '' '/# aesthetic-code:start/,/# aesthetic-code:end/d' "$FISH_CONFIG"
 fi
 
-if [[ -f "$FISH_CONFIG" ]] && ! grep -Fq '# easel:start' "$FISH_CONFIG"; then
+if [[ -f "$FISH_CONFIG" ]] && ! grep -Fq '# aesel:start' "$FISH_CONFIG"; then
     {
-        printf '\n# easel:start\n'
+        printf '\n# aesel:start\n'
         printf 'if test -f %q\n' "$PROJECT_DIR/shell/aesel.fish"
         printf '    source %q\n' "$PROJECT_DIR/shell/aesel.fish"
         printf 'end\n'
-        printf '# easel:end\n'
+        printf '# aesel:end\n'
     } >> "$FISH_CONFIG"
 fi
 
-if [[ -f "$ZSH_PROFILE" ]] && ! grep -Fq '# easel:path:start' "$ZSH_PROFILE"; then
+if [[ -f "$ZSH_PROFILE" ]] && ! grep -Fq '# aesel:path:start' "$ZSH_PROFILE"; then
     {
-        printf '\n# easel:path:start\n'
+        printf '\n# aesel:path:start\n'
         printf 'export PATH="$HOME/.local/bin:$PATH"\n'
-        printf '# easel:path:end\n'
+        printf '# aesel:path:end\n'
     } >> "$ZSH_PROFILE"
 fi
 

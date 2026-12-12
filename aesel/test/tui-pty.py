@@ -13,7 +13,7 @@ import termios
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-with tempfile.TemporaryDirectory(prefix="easel-pty-") as temporary:
+with tempfile.TemporaryDirectory(prefix="aesel-pty-") as temporary:
     folder = Path(temporary)
     piece = folder / "existing.mjs"
     piece_source = "export function paint({wipe}) { wipe(70,50,100); }\n"
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="easel-pty-") as temporary:
         send("\x1b")  # dismiss splash
         assert "make a piece" in send("/about\r")
         send("\x1b")
-        assert "make a piece" in send("\x1b[<0;3;21M")  # click EASEL
+        assert "make a piece" in send("\x1b[<0;3;21M")  # click AESEL
         send("\x1b")
         profile_result = send("\x1b[<0;10;21M")  # click @tester
         deadline = time.monotonic() + 2
@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory(prefix="easel-pty-") as temporary:
         for index in range(24):
             send(f"line {index}\r")
         result = send("\x1b[5~")
-        assert "lines above" in result and "EASEL" in result
+        assert "lines above" in result and "AESEL" in result
         result = send("\x1b[F")
         assert "line 23" in result
         send("/mouse off\r")

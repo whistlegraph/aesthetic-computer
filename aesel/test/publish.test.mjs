@@ -28,7 +28,7 @@ test("only a successful publish command attaches the signed-in handle's piece", 
 });
 
 async function piece(context, name = "smiley.mjs", source = SOURCE) {
-  const root = await mkdtemp(join(tmpdir(), "easel-publish-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-publish-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const file = join(root, name);
   await writeFile(file, source);

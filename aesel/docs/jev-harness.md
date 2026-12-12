@@ -116,7 +116,7 @@ TypeSafe documents the model's [typed decision primitives and limitations](https
 
 ## Whistlegraph musical input
 
-`POST /api/easel-musical-jev` accepts authenticated, replaceable observations:
+`POST /api/aesel-musical-jev` accepts authenticated, replaceable observations:
 `{schema:"whistlegraph-input/v1",sessionId,sequence,features}`. The fixed feature
 schema contains speech-presence flags, pitch-contour category, capped attack
 count, rhythm regularity and energy category. It accepts no transcript, PCM,
@@ -144,7 +144,7 @@ speed claim: the existing coding model still generates the piece.
 
 ### Persistent phone input
 
-Lith's existing DigitalOcean process serves `wss://aesthetic.computer/api/easel-musical-stream`.
+Lith's existing DigitalOcean process serves `wss://aesthetic.computer/api/aesel-musical-stream`.
 The phone opens it after sign-in and closes it while backgrounded. Authentication
 is the first JSON message (`{type:"authenticate",token}`), never a URL query;
 `ready` confirms the session. Sessions renew after ten minutes. A foreground

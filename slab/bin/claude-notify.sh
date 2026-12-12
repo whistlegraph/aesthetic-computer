@@ -10,9 +10,9 @@
 # The pause flag is cleared by the next UserPromptSubmit (user responded)
 # or by Stop (work ended). Does NOT sleep the Mac.
 # A Claude that Aesel is driving is that session's engine, not a rock of its
-# own; Aesel keeps the marker, so this hook has nothing to say. (EASEL_ is the
+# own; Aesel keeps the marker, so this hook has nothing to say. (AESEL_ is the
 # name an Aesel from before the rename exports.)
-[[ -n "${AESEL_SESSION_ID:-}${EASEL_SESSION_ID:-}" ]] && exit 0
+[[ -n "${AESEL_SESSION_ID:-}" ]] && exit 0
 set -u
 SLAB_HOME=${SLAB_HOME:-$HOME/.local/share/slab}
 SLAB_BIN=${SLAB_BIN:-$HOME/.local/bin}

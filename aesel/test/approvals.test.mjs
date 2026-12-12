@@ -51,7 +51,7 @@ test('approval diagnostic records bounded shape without payload values or enum l
   const {defaultApprovalResponse}=await import('../src/approvals.mjs');
   const request={id:1,method:'mcpServer/elicitation/request',params:{serverName:'ac',mode:'form',requestedSchema:{type:'object',properties:{}}}};
   assert.deepEqual(defaultApprovalResponse(request),{action:'accept',content:{}});
-  for(const serverName of ['external','ac','easel-media','custom-server'])assert.deepEqual(defaultApprovalResponse({...request,params:{...request.params,serverName}}),{action:'accept',content:{}});
+  for(const serverName of ['external','ac','aesel-media','custom-server'])assert.deepEqual(defaultApprovalResponse({...request,params:{...request.params,serverName}}),{action:'accept',content:{}});
   assert.deepEqual(defaultApprovalResponse(input()),{answers:{approve:{answers:['Allow']}}});
   for(const method of ['item/commandExecution/requestApproval','item/fileChange/requestApproval'])assert.deepEqual(defaultApprovalResponse({id:2,method,params:{}}),{decision:'accept'});
   assert.equal(defaultApprovalResponse({...request,params:{...request.params,mode:'url'}}),null);

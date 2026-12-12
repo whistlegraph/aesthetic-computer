@@ -581,11 +581,11 @@ tmp/nopaint-sheets/
 /.tmp-pr*/
 
 # Built by `node aesel/bin/pack.mjs` from aesel/ — derived, not source.
-system/public/easel.tar.gz
+system/public/aesel.tar.gz
 system/public/aesel.tar.gz
 # The feeds pack.mjs writes beside them: generated per deploy, never source.
 # Tracked copies went stale and a deploy step restored them over fresh ones.
-system/public/easel.json
+system/public/aesel.json
 system/public/aesel.json
 
 # Written beside a real install by the updater; a checkout never makes one.
@@ -608,7 +608,7 @@ slab/menubar-swift/dist/
 *.pre-trio
 *.pre-femrag
 *.before-*-20[0-9][0-9]*
-.easel-media/
+.aesel-media/
 .aesel-media/
 
 # App Review contact phone stays out of the public mirror.

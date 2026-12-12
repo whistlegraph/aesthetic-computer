@@ -6,7 +6,7 @@ import test from "node:test";
 import { benchmarkPiece } from "../src/perf.mjs";
 
 async function piece(t, source) {
-  const root = await mkdtemp(join(tmpdir(), "easel-perf-"));
+  const root = await mkdtemp(join(tmpdir(), "aesel-perf-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const file = join(root, "piece.mjs");
   await writeFile(file, source);

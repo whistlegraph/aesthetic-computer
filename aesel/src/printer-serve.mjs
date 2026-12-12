@@ -253,7 +253,7 @@ export async function serve(harness, launcher, { out = process.stdout, input = p
   // the waste tank what was spent. The print server takes levels on /supplies.
   const ink = async () => {
     try {
-      const response = await fetch(`${SITE}/api/easel-credits`, { headers: { Authorization: `Bearer ${await session.token()}`, "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(40000) });
+      const response = await fetch(`${SITE}/api/aesel-credits`, { headers: { Authorization: `Bearer ${await session.token()}`, "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(40000) });
       if (!response.ok) return;
       const body = await response.json();
       writeFileSync(path.join(spool, "menu.json"), JSON.stringify(body.curation?.models || []));

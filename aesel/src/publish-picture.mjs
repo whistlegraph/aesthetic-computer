@@ -142,7 +142,7 @@ export async function publishPicture({
     }
     if (wip.record.status === 'done' && !receipt) return { ...pictureWipAddress(wip.record,site), verified:false };
     // User paintings find their recording beside the PNG, using the same name.
-    const nameBase = `painting-easel-${current.id}-v${current.version}-${sha256.slice(0, 12)}`;
+    const nameBase = `painting-aesel-${current.id}-v${current.version}-${sha256.slice(0, 12)}`;
     if (!receipt) {
       onStep('uploading painting steps');
       const token=await session.token();

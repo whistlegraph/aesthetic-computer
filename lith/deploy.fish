@@ -741,8 +741,8 @@ ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "systemctl restart lith lith-mail rax-bu
 
 # Stop automatic transcript deletion immediately, even before the next API call.
 echo -e "$GREEN-> Migrating Aesel transcript expiration to a soft marker...$NC"
-# ⏩ (Once per version of easel-transcripts.mjs: its fingerprint is kept in .git.)
-if not ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "m=\$(sha256sum $REMOTE_DIR/system/backend/easel-transcripts.mjs | cut -c1-64) && if [ \"\$m\" = \"\$(cat $REMOTE_DIR/.git/ac-transcripts-migrated 2>/dev/null)\" ]; then echo '   already done for this version — skipped'; else cd $REMOTE_DIR/system && node --env-file=.env --input-type=module -e 'const {connect,closePool}=await import(\"./backend/database.mjs\"); const {ensureTranscriptIndexes}=await import(\"./backend/easel-transcripts.mjs\"); try { const {db}=await connect(); await ensureTranscriptIndexes(db); } finally { await closePool(); }' && echo \"\$m\" > $REMOTE_DIR/.git/ac-transcripts-migrated; fi"
+# ⏩ (Once per version of aesel-transcripts.mjs: its fingerprint is kept in .git.)
+if not ssh -i $SSH_KEY $LITH_USER@$TARGET_HOST "m=\$(sha256sum $REMOTE_DIR/system/backend/aesel-transcripts.mjs | cut -c1-64) && if [ \"\$m\" = \"\$(cat $REMOTE_DIR/.git/ac-transcripts-migrated 2>/dev/null)\" ]; then echo '   already done for this version — skipped'; else cd $REMOTE_DIR/system && node --env-file=.env --input-type=module -e 'const {connect,closePool}=await import(\"./backend/database.mjs\"); const {ensureTranscriptIndexes}=await import(\"./backend/aesel-transcripts.mjs\"); try { const {db}=await connect(); await ensureTranscriptIndexes(db); } finally { await closePool(); }' && echo \"\$m\" > $REMOTE_DIR/.git/ac-transcripts-migrated; fi"
     echo -e "$RED x Transcript retention migration failed.$NC"
     exit 1
 end
@@ -800,7 +800,7 @@ else
     # Every zone this deploy serves, not just the apex. prompt.ac is a separate
     # Cloudflare zone, so purging aesthetic.computer left its edge holding
     # whatever it had — including a cached 404 for a file that had since been
-    # built, which is exactly how prompt.ac/easel.tar.gz stayed missing after a
+    # built, which is exactly how prompt.ac/aesel.tar.gz stayed missing after a
     # deploy that produced it.
     # ⏩ One zone lookup, then every purge at once (was four lookups and four
     # purges one after another, ~1 s each).

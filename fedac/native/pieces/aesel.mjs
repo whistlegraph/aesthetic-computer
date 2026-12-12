@@ -204,7 +204,7 @@ function acTransport() {
     start(body, headers) {
       startedAt = LIVE.frame;
       stream.reset();
-      const ok = LIVE.system.fetchPost(`${SITE}/api/easel-inference`, body, JSON.stringify(headers), { out: STREAM_FILE, timeout: 600 });
+      const ok = LIVE.system.fetchPost(`${SITE}/api/aesel-inference`, body, JSON.stringify(headers), { out: STREAM_FILE, timeout: 600 });
       return ok === true;
     },
     poll() {

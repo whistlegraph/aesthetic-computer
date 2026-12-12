@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { MASTHEAD, fetchMasthead, footnote, readMasthead, saveMasthead, validMasthead } from "../src/masthead.mjs";
 import { gateLook } from "../src/account-entry.mjs";
 import { cleanText, headerAction, renderFrame } from "../src/render.mjs";
-import { easel, stamp } from "../bin/site-installer.mjs";
+import { stamp } from "../bin/site-installer.mjs";
 
 // aesel.app's masthead is said once, in system/public/aesel/masthead.json. The
 // TUI fetches it; these hold its offline default and the installer to it.
@@ -23,7 +23,6 @@ test("the TUI's built-in masthead is aesel.app's", () => {
 test("the installer's title and slogan are stamped from aesel.app's masthead", () => {
   const script = readFileSync(join(repo, "system/public/aesel.sh"), "utf8");
   assert.equal(stamp(script, site), script, "run node aesel/bin/site-installer.mjs");
-  assert.equal(readFileSync(join(repo, "system/public/easel.sh"), "utf8"), easel(script));
   const shout = stamp(script, { ...site, slogan: 'Say "$HOME" `now`!' });
   assert.match(shout, /^LEDE="Say \\"\\\$HOME\\" \\`now\\`!"$/m, "quoted for sh");
 });

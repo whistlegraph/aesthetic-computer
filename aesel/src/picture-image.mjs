@@ -1,7 +1,7 @@
 import { FAL_FLARE, models } from '../media/picture/illy.mjs';
 import { ACSession, SITE, USER_AGENT } from './ac-session.mjs';
 import { ImagePath } from './image-path.mjs';
-// The OpenAI image models AC hosts, paid in braincells (system/backend/easel-images.mjs).
+// The OpenAI image models AC hosts, paid in braincells (system/backend/aesel-images.mjs).
 export const HOSTED_OPENAI_IMAGES = models.openai;
 // The hosted path uses AC sign-in. Provider credentials stay on the server.
 export async function hostedPictureImage(plan,{reference,jobId,fetchImpl=fetch,session=new ACSession(),site=SITE}={}) {

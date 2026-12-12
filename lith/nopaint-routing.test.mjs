@@ -47,7 +47,7 @@ test('No Paint classic serves the complete archived export without crossing stud
   const html = await page.text();
   assert.match(html, /No Paint: Summer 2021/);
   for (const name of ['image-path', 'workspace-theme']) {
-    const response = await fetch(base + `/easel/src/${name}.mjs`);
+    const response = await fetch(base + `/aesel/src/${name}.mjs`);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /javascript/);
     assert.equal(await response.text(), await readFile(new URL(`../aesel/src/${name}.mjs`, import.meta.url), 'utf8'));

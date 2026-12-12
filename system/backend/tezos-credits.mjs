@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getPkhfromPk, verifySignature, validateAddress } from '@taquito/utils';
-import { CREDIT_PACK, fulfillGrant } from './easel-paid-credits.mjs';
+import { CREDIT_PACK, fulfillGrant } from './aesel-paid-credits.mjs';
 
 export const TEZOS_TREASURY = 'tz1gkf8EexComFBJvjtT1zdsisdah791KwBE'; // aesthetic.tez
 export const CONFIRMATIONS = 3;

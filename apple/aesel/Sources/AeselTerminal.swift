@@ -9,31 +9,31 @@ import Foundation
 enum AeselTerminal {
     static func install() {
         let bundle = Bundle.main.bundleURL
-        let easel = bundle.appendingPathComponent("Contents/Resources/aesel")
+        let aesel = bundle.appendingPathComponent("Contents/Resources/aesel")
         let node = bundle.appendingPathComponent("Contents/Helpers/node")
         let files = FileManager.default
         guard ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] == nil,
               files.isExecutableFile(atPath: node.path),
-              files.fileExists(atPath: easel.appendingPathComponent("bin/aes").path) else { return }
+              files.fileExists(atPath: aesel.appendingPathComponent("bin/aes").path) else { return }
         DispatchQueue.global(qos: .utility).async {
-            link(easel: easel)
-            installHost(easel: easel, node: node)
+            link(aesel: aesel)
+            installHost(aesel: aesel, node: node)
         }
     }
 
     /// Claim a command only when the name is free or already points into an
     /// app bundle. A working checkout's link or anyone's real file stays put.
-    private static func link(easel: URL) {
+    private static func link(aesel: URL) {
         let files = FileManager.default
         let bin = files.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
         try? files.createDirectory(at: bin, withIntermediateDirectories: true)
         for name in ["aesel", "aes", "a"] {
             let path = bin.appendingPathComponent(name).path
-            let target = easel.appendingPathComponent("bin/\(name)").path
+            let target = aesel.appendingPathComponent("bin/\(name)").path
             if let existing = try? files.destinationOfSymbolicLink(atPath: path) {
-                // An app-bundle link from before the rename (Resources/easel) is ours too.
+                // An app-bundle link from before the rename (Resources/aesel) is ours too.
                 guard existing != target, existing.contains(".app/Contents/Resources/aesel/")
-                        || existing.contains(".app/Contents/Resources/easel/") else { continue }
+                        || existing.contains(".app/Contents/Resources/aesel/") else { continue }
                 try? files.removeItem(atPath: path)
             } else if files.fileExists(atPath: path) {
                 continue
@@ -43,7 +43,7 @@ enum AeselTerminal {
     }
 
     /// Reinstall the launchd host when this app's version or location changes.
-    private static func installHost(easel: URL, node: URL) {
+    private static func installHost(aesel: URL, node: URL) {
         let files = FileManager.default
         let root = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Aesel Host")
         let stamp = root.appendingPathComponent("installed-by.json")
@@ -53,7 +53,7 @@ enum AeselTerminal {
            let previous = try? JSONDecoder().decode([String: String].self, from: data), previous == mark { return }
         let process = Process()
         process.executableURL = node
-        process.arguments = [easel.appendingPathComponent("native/install.mjs").path]
+        process.arguments = [aesel.appendingPathComponent("native/install.mjs").path]
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = loginPath()
         process.environment = environment

@@ -86,7 +86,7 @@ test("pro on the aesthetic provider carries the OpenRouter bridge's workspace lo
   for (const name of ["read_file", "search", "edit_file", "write_file", "bash", "close_session", "mcp__demo__ping"]) assert.ok(names.includes(name), name);
   assert.ok(!names.includes("write_piece"), "a repository session does not rewrite a piece");
   assert.equal(sent.max_tokens, 32000);
-  assert.deepEqual(urls, ["https://relay.test/api/easel-inference"], "only messages go to the relay");
+  assert.deepEqual(urls, ["https://relay.test/api/aesel-inference"], "only messages go to the relay");
 
   const piece = new BACKENDS.ac.Engine({ cwd: dir, token: async () => "tok" });
   await piece.connect();

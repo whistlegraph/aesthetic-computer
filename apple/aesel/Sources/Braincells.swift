@@ -3,14 +3,14 @@ import Observation
 import StoreKit
 
 /// Braincells bought through the App Store. StoreKit 2 signs each purchase;
-/// the app hands that signed transaction to AC (`/api/easel-iap`), which
+/// the app hands that signed transaction to AC (`/api/aesel-iap`), which
 /// verifies it with Apple and credits the account, and only then is the
 /// transaction finished. Anything unfinished is retried on the next launch.
 @Observable
 @MainActor
 final class Braincells {
     static let productID = "computer.aesthetic.easel.braincells.1m"
-    static let redeemURL = URL(string: "https://aesthetic.computer/api/easel-iap")!
+    static let redeemURL = URL(string: "https://aesthetic.computer/api/aesel-iap")!
 
     var product: Product?
     var busy = false

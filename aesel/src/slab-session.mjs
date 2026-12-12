@@ -253,7 +253,7 @@ export class SlabSession {
     this.#startHeartbeat();
   }
 
-  awaitingInput(message = "easel needs input") {
+  awaitingInput(message = "aesel needs input") {
     this.#stopHeartbeat();
     this.#remove(this.running);
     this.#writeText(this.awaiting, `${message}\n`);

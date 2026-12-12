@@ -18,7 +18,7 @@ export function codexModels({command='codex',args=['app-server','--listen','stdi
       if(m.id===1){send({method:'initialized',params:{}});send({id:2,method:'model/list',params:{limit:100}});}
       if(m.id===2){models.push(...(m.result?.data||[]));if(m.result?.nextCursor&&models.length<500)send({id:2,method:'model/list',params:{limit:100,cursor:m.result.nextCursor}});else finish();}
     });
-    send({id:1,method:'initialize',params:{clientInfo:{name:'easel-settings',version:'1'},capabilities:{}}});
+    send({id:1,method:'initialize',params:{clientInfo:{name:'aesel-settings',version:'1'},capabilities:{}}});
   });
 }
 function claudeChoices(p) {

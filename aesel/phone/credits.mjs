@@ -15,7 +15,7 @@ export function createCredits({ token, emit, site, fetch: request = (...args) =>
     const active = controller = new AbortController();
     const timer = setTimeout(() => active.abort(), 8000);
     try {
-      const response = await request(`${site}/api/easel-credits`, {
+      const response = await request(`${site}/api/aesel-credits`, {
         headers: { Authorization: `Bearer ${credential}` }, signal: active.signal,
       });
       if (!response.ok) throw new Error("Allowance unavailable");
@@ -37,7 +37,7 @@ export function createCredits({ token, emit, site, fetch: request = (...args) =>
   async function call(body) {
     const credential = token();
     if (!credential) throw new Error("Sign in to AC before buying braincells.");
-    const response = await request(`${site}/api/easel-checkout`, {
+    const response = await request(`${site}/api/aesel-checkout`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${credential}` },
       body: JSON.stringify(body),
     });

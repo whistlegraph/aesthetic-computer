@@ -16,13 +16,13 @@
 // It also stamps the installer's masthead. TITLE and LEDE in aesel.sh are
 // written from system/public/aesel/masthead.json, the name and slogan aesel.app
 // broadcasts (the TUI reads the same file over the network: src/masthead.mjs),
-// and easel.sh, the installer under its old name, is aesel.sh with the older
+// and aesel.sh, the installer under its old name, is aesel.sh with the older
 // tarball.
 //
-// node bin/site-installer.mjs          stamp aesel.sh, write easel.sh, copy into the page
+// node bin/site-installer.mjs          stamp aesel.sh, write aesel.sh, copy into the page
 // node bin/site-installer.mjs --check  exit 1 when any of the three is stale
 //
-// Edit the installer in system/public/aesel.sh, never in the page or easel.sh;
+// Edit the installer in system/public/aesel.sh, never in the page or aesel.sh;
 // edit the masthead in masthead.json.
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -33,7 +33,7 @@ import { validMasthead } from "../src/masthead.mjs";
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const scriptFile = join(repo, "system/public/aesel.sh");
 const pageFile = join(repo, "system/public/aesel/index.html");
-const easelFile = join(repo, "system/public/easel.sh");
+const aeselFile = join(repo, "system/public/aesel.sh");
 const mastheadFile = join(repo, "system/public/aesel/masthead.json");
 const END = "AESEL_PAGE";
 
@@ -95,12 +95,9 @@ export function stamp(script, masthead) {
   return script;
 }
 
-// The installer under its old name fetches the tarball under its old name.
-export const easel = script => script.replace(/^TARBALL=aesel\.tar\.gz$/m, "TARBALL=easel.tar.gz");
-
 if (import.meta.url === `file://${process.argv[1]}`) {
   const script = stamp(readFileSync(scriptFile, "utf8"), JSON.parse(readFileSync(mastheadFile, "utf8")));
-  const wanted = [[scriptFile, script], [easelFile, easel(script)], [pageFile, build(script, readFileSync(pageFile, "utf8"))]];
+  const wanted = [[scriptFile, script], [pageFile, build(script, readFileSync(pageFile, "utf8"))]];
   const stale = wanted.filter(([file, text]) => readFileSync(file, "utf8") !== text);
   const name = file => file.slice(repo.length + 1);
   if (process.argv.includes("--check")) {
@@ -108,11 +105,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.error(`Stale: ${stale.map(([file]) => name(file)).join(", ")}. Run node aesel/bin/site-installer.mjs`);
       process.exit(1);
     }
-    console.log("aesel.sh, easel.sh and aesel.app's page agree with masthead.json and each other.");
+    console.log("aesel.sh and aesel.app's page agree with masthead.json and each other.");
   } else if (stale.length) {
     for (const [file, text] of stale) writeFileSync(file, text);
     console.log(`Wrote ${stale.map(([file]) => name(file)).join(", ")}.`);
   } else {
-    console.log("aesel.sh, easel.sh and aesel.app's page were already current.");
+    console.log("aesel.sh and aesel.app's page were already current.");
   }
 }

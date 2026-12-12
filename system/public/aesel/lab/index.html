@@ -28,10 +28,10 @@ figcaption{margin-top:4px;min-height:22px}
 .frozen *{animation-play-state:paused!important;transition:none!important}
 .shadow{left:10px;top:915px;width:1200px;height:60px;border-radius:50%;background:radial-gradient(closest-side,#b9a3b855,#b9a3b800)}
 
-/* Fixed scenery: tower, easel, the canvas content, the cable and its socket on the easel's rear leg. */
+/* Fixed scenery: tower, aesel, the canvas content, the cable and its socket on the aesel's rear leg. */
 .set{left:253px;top:0;width:1024px;height:1024px}
 .tower{left:569px;top:102px;width:430px;height:181px}
-.easel{left:520px;top:288px;width:418px;height:670px}
+.aesel{left:520px;top:288px;width:418px;height:670px}
 .canvas{left:0;top:0;width:200px;height:300px;transform-origin:0 0;overflow:hidden;background:#fdf3e6}
 .slide{inset:0;transform:translateX(105%);transition:transform .7s cubic-bezier(.6,0,.3,1)}
 .slide.on{transform:none}.slide.off{transform:translateX(-105%)}.slide.reset{transition:none}
@@ -114,8 +114,8 @@ table{border-collapse:collapse;margin-top:14px}th,td{border:1px solid #b7a3bd;pa
 
 <script>
 // Geometry in 1024 source units, from aesel/art/aesel-mimes/layers (layers.json, arm.json).
-var QUAD = [[650, 397], [840, 375], [773, 730], [585, 724]];        // easel canvas corners: TL TR BR BL
-var SOCKET = [890, 800];                                             // on the easel's rear leg, where the cable plugs in
+var QUAD = [[650, 397], [840, 375], [773, 730], [585, 724]];        // aesel canvas corners: TL TR BR BL
+var SOCKET = [890, 800];                                             // on the aesel's rear leg, where the cable plugs in
 var SET = 253;                                                        // the scenery sits this far right of its source frame
 var POSE = {                                                         // at: where the pose's box lands on the stage
   sit:    { box: [75, 100, 604, 951], body: [75, 100, 604, 951], arm: [421, 652, 553, 761], pivot: [436, 738], hoof: [530, 675], at: [230, 100], k: 1 },
@@ -232,7 +232,7 @@ function preload(m) { ["body-" + m.pose, "arm-" + m.pose, "tool-" + m.tool].forE
 function Stage(box, cap) {
   var cablePath = "M889 270C850 340 925 420 889 500S850 640 905 715S915 770 " + (SOCKET[0] + 4) + " " + (SOCKET[1] - 8);
   box.innerHTML = '<div class="world' + (settled ? " settled" : "") + (frozen >= 0 ? " frozen" : "") + '"' + (frozen >= 0 ? ' style="--t:' + frozen + 'ms"' : "") + '><div class="scene"><div class="shadow"></div>' +
-    '<div class="set"><img class="tower" src="tower.webp" alt=""><img class="easel" src="easel.webp" alt=""><div class="canvas"></div>' +
+    '<div class="set"><img class="tower" src="tower.webp" alt=""><img class="aesel" src="aesel.webp" alt=""><div class="canvas"></div>' +
     '<svg class="cable" viewBox="0 0 1024 1024"><path class="wire" d="' + cablePath + '"/><path class="flow" d="' + cablePath + '"/>' +
     '<circle class="glow" cx="' + SOCKET[0] + '" cy="' + SOCKET[1] + '" r="16"/>' +
     '<g transform="translate(' + SOCKET[0] + " " + SOCKET[1] + ') rotate(18)"><rect x="-13" y="-11" width="26" height="22" rx="4" fill="#d9a441" stroke="#8a5a1c" stroke-width="2.5"/><circle r="5.5" fill="#5a3a12"/><circle cx="-8" cy="-6" r="1.5" fill="#8a5a1c"/><circle cx="8" cy="6" r="1.5" fill="#8a5a1c"/></g></svg></div>' +

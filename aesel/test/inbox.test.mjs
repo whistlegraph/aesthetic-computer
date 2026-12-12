@@ -38,7 +38,7 @@ const message = (extra = {}) => JSON.stringify({
   id: "m1",
   ts: 1_700_000_000_000,
   from: "neo:sip",
-  to: "blueberry:easel",
+  to: "blueberry:aesel",
   to_id: "s1",
   text: "the build finished",
   urgency: "queue",

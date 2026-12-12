@@ -1,4 +1,4 @@
-import {verifyAccount, requireHandle} from "/easel/src/account-access.mjs";
+import {verifyAccount, requireHandle} from "/aesel/src/account-access.mjs";
 // The headless half of a phone session: everything that is not a renderer.
 //
 // `app.mjs` draws the browser UI and `apple/aesel` draws a SwiftUI one. Both
@@ -15,14 +15,14 @@ import {verifyAccount, requireHandle} from "/easel/src/account-access.mjs";
 // Nothing here touches the DOM, so it runs the same in a visible page and in
 // the off-screen WKWebView the iOS app keeps for exactly this purpose.
 
-import { AcServer, DEFAULT_AC_MODEL } from "/easel/src/ac-server.mjs";
-import { fetchHandleColors, handleCharacterColors } from "/easel/src/handle-colors.mjs";
-import { isTransientNetworkError, withNetworkDeadline, httpError } from "/easel/src/network.mjs";
-import { publishPiece } from "/easel/src/publish.mjs";
-import * as vfs from "/easel/phone/shim/fs.mjs";
+import { AcServer, DEFAULT_AC_MODEL } from "/aesel/src/ac-server.mjs";
+import { fetchHandleColors, handleCharacterColors } from "/aesel/src/handle-colors.mjs";
+import { isTransientNetworkError, withNetworkDeadline, httpError } from "/aesel/src/network.mjs";
+import { publishPiece } from "/aesel/src/publish.mjs";
+import * as vfs from "/aesel/phone/shim/fs.mjs";
 import { readACHistory } from "./ac-history.mjs";
 import { createCredits } from "./credits.mjs";
-import {revisionSummary} from "/easel/src/revision-summary.mjs";
+import {revisionSummary} from "/aesel/src/revision-summary.mjs";
 import {migrateRevisionCheckpoints} from "./revision-history.mjs";
 import {validatePieceSource} from "./shim/revisions.mjs";
 import { NativeProvider } from "./native-provider.mjs";
@@ -34,11 +34,11 @@ export const MODEL_CHOICES = []; // Braincell routing is managed by AC.
 // Fetched rather than bundled, at the paths the bridge's own `bundledContext()`
 // builds, so editing a guide reaches the phone on reload.
 const GUIDES = [
-  "/easel/context/pieces.md",
-  "/easel/context/screen.md",
-  "/easel/context/hand.md",
-  "/easel/context/kidlisp.md",
-  "/easel/context/api.json",
+  "/aesel/context/pieces.md",
+  "/aesel/context/screen.md",
+  "/aesel/context/hand.md",
+  "/aesel/context/kidlisp.md",
+  "/aesel/context/api.json",
 ];
 
 const STARTER = `// A new piece.

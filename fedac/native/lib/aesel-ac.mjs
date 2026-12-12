@@ -23,7 +23,7 @@ export const SITE = "https://aesthetic.computer";
 export const DEFAULT_AC_MODEL = "deepseek/deepseek-v4.1-flash";
 
 // Names a person would type, mapped to what the endpoint allowlists
-// (system/backend/easel-policy.mjs). The server decides in the end; these
+// (system/backend/aesel-policy.mjs). The server decides in the end; these
 // exist so `/model opus` works. Default follows the server's.
 export const AC_MODELS = {
   flash: "deepseek/deepseek-v4.1-flash",

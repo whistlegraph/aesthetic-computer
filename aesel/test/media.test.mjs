@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { mediaPaths, mediaFile, watchMedia, itemText, mediaChanged, madeMedia, namedMedia, MEDIA_TYPES } from "../src/media.mjs";
 
-const root = mkdtempSync(path.join(tmpdir(), "easel-media-"));
+const root = mkdtempSync(path.join(tmpdir(), "aesel-media-"));
 const png = path.join(root, "frame.png");
 const mov = path.join(root, "reel.mov");
 const wav = path.join(root, "voice.wav");
@@ -74,7 +74,7 @@ test("takes one path whole, spaces included", () => {
 });
 
 test("follows a file that is rewritten in place or replaced by a rename", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "easel-watch-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "aesel-watch-"));
   const mp3 = path.join(dir, "now.mp3");
   writeFileSync(mp3, "one");
   utimesSync(mp3, new Date(1000), new Date(1000));

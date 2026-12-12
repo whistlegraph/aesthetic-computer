@@ -43,7 +43,7 @@ test("picture tools use the same lifecycle with their own server contract; obser
   const path = new ImagePath({ path: "picture", onchange: () => { throw Error("view gone"); },
     request: async (endpoint, body, timeout) => {
       calls++;
-      assert.equal(endpoint, "/api/easel-image");
+      assert.equal(endpoint, "/api/aesel-image");
       assert.equal(body.jobId, "picture-1");
       assert.equal(timeout, 330000);
       return { png: "image" };

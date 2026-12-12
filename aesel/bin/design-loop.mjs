@@ -22,9 +22,9 @@
 // point the camera at them. One command per iteration, and the picture that
 // comes back is the thing being designed.
 //
-//   node easel/bin/design-loop.mjs              # restart aesel, then shoot
-//   node easel/bin/design-loop.mjs --shot       # shoot what is already open
-//   node easel/bin/design-loop.mjs --out ~/x.jpg
+//   node aesel/bin/design-loop.mjs              # restart aesel, then shoot
+//   node aesel/bin/design-loop.mjs --shot       # shoot what is already open
+//   node aesel/bin/design-loop.mjs --out ~/x.jpg
 //
 // After an overlay edit the order is: install.sh in slab/menubar-swift, then
 // this. Reinstalling without restarting the session measures the old layout.
@@ -80,7 +80,7 @@ async function aeselSessions() {
   for (const name of names) {
     try {
       const marker = JSON.parse(await readFile(join(MARKERS, name), "utf8"));
-      if (marker.agent_type !== "easel" && marker.agent_type !== "aesel") continue;
+      if (marker.agent_type !== "aesel" && marker.agent_type !== "aesel") continue;
       out.push({ ...marker, id: marker.session_id || name });
     } catch { /* a marker mid-write is not an error, it is a retry */ }
   }
@@ -158,13 +158,13 @@ async function selfHost() {
   try { return JSON.parse(await readFile(LEDGER, "utf8")).host; } catch { return null; }
 }
 
-const out = opt("--out") || join(tmpdir(), `easel-design-${Date.now()}.jpg`);
+const out = opt("--out") || join(tmpdir(), `aesel-design-${Date.now()}.jpg`);
 
 if (flag("--help") || flag("-h")) {
   console.log([
     "design-loop — restart aesel and photograph its overlays",
     "",
-    "  node easel/bin/design-loop.mjs [--shot] [--out file.jpg] [--cwd dir]",
+    "  node aesel/bin/design-loop.mjs [--shot] [--out file.jpg] [--cwd dir]",
     "",
     "      --shot: skip the restart and shoot the session already open",
     "      --out:  where the JPEG lands (default: a temp file, path printed)",
@@ -184,14 +184,14 @@ if (!flag("--shot")) {
   const known = new Set((await aeselSessions()).map((s) => s.id));
 
   if (session) {
-    console.log(`⟲ closing ${host}:easel (${session.piece || session.id.slice(0, 8)})`);
+    console.log(`⟲ closing ${host}:aesel (${session.piece || session.id.slice(0, 8)})`);
     await prox("prox_close", { handle: session.id });
   } else {
     console.log("⟲ no aesel session open — launching a first one");
   }
 
   console.log("⟳ launching a fresh aesel");
-  await prox("prox_launch", { host, agent: "easel", cwd: opt("--cwd") || REPO, by: "easel:design-loop" });
+  await prox("prox_launch", { host, agent: "aesel", cwd: opt("--cwd") || REPO, by: "aesel:design-loop" });
 
   session = await waitForFreshSession(known);
   if (!session) throw new Error("the new aesel never reported a scan URL — nothing to photograph.");

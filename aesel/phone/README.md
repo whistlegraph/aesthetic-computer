@@ -23,11 +23,11 @@ it and what that costs.
 ## Running it
 
 ```sh
-node easel/phone/serve.mjs --port 8770 --token
+node aesel/phone/serve.mjs --port 8770 --token
 ```
 
-Serves the repository so the bridge's own paths resolve — `/easel/src/*.mjs` and
-`/easel/context/*.md` are fetched at the very paths `bundledContext()` builds.
+Serves the repository so the bridge's own paths resolve — `/aesel/src/*.mjs` and
+`/aesel/context/*.md` are fetched at the very paths `bundledContext()` builds.
 Only those three trees are reachable; the root is the repository, so the fence
 matters.
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # `aesel` — the terminal Aesel, and the name to give people. `aesel app` opens
 # the native Mac app instead. `a` (when the installer could take it), `aes`,
-# `ac` and `easel` are the same terminal program under other names.
+# `ac` and `aesel` are the same terminal program under other names.
 set -euo pipefail
 script_path="${BASH_SOURCE[0]}"
 launch_directory="$PWD"
@@ -16,8 +16,8 @@ done
 cd "$launch_directory"
 if [[ "${1:-}" == app ]]; then
     shift
-    exec "${script_path%/*}/easel-desktop" "$@"
+    exec "${script_path%/*}/aesel-desktop" "$@"
 fi
 # Stay in this shell until the shared launcher execs the selected runtime.
 # Sourcing also lets the Mac app use its bundled Node without a system install.
-source "${script_path%/*}/easel"
+source "${script_path%/*}/launch"

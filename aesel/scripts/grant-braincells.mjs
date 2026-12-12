@@ -9,7 +9,7 @@
 //   node aesel/scripts/grant-braincells.mjs @jeffrey 5000000 --by @jeffrey --reason "launch thank-you" [--id staff-2026-09-28]
 import { randomUUID } from "node:crypto";
 import { connect } from "../../system/backend/database.mjs";
-import { balance, fulfillGrant, withWallets } from "../../system/backend/easel-paid-credits.mjs";
+import { balance, fulfillGrant, withWallets } from "../../system/backend/aesel-paid-credits.mjs";
 import { validateHandle } from "../../system/public/aesthetic.computer/lib/text.mjs";
 
 const usage = "usage: node aesel/scripts/grant-braincells.mjs @handle <braincells> --by @issuer --reason <text> [--id grant-id]";
