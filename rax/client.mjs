@@ -8117,7 +8117,7 @@ function step(now, xr) {
     trickConfirmed: (sayTrick(snapshot?.players?.[seat] ?? null), snapshot?.players?.[seat] ?? null),
     basement: room === BASEMENT,
     half: half(),
-    seam: { crossing: !!held || now - crossedAt < 400, shown: statsShown && query.get('seams') === '1' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=1 opts in
+    seam: { crossing: !!held || now - crossedAt < 400, shown: query.get('seams') !== '0' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=0 hides them
     weather, windSeconds: worldClock / 1000,
     filmingEye: feedCamera?.id,
     eyes: [...(crew?.cameras || []),

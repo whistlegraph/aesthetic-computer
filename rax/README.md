@@ -85,7 +85,7 @@ Aim a drone at another drone in the same room and press **B** on the keyboard or
 
 A signed-in drone can take its handle’s body from another room with a Y hold, Q, or a tap on its own handle. The drone joins the body where it stands. After 25 idle seconds, a guest drone frames the room’s players and enemies. Moving or looking returns control. After 25 idle seconds on foot, the camera pulls back and circles the player. Any input returns to play.
 
-Screen focus fits the panel between occupied HUD rectangles. Debug outlines the HUD in cyan and the screen frame in yellow. Add `?seams=1` to see the server room boundaries in debug.
+Screen focus fits the panel between occupied HUD rectangles. Debug outlines the HUD in cyan and the screen frame in yellow. Room boundaries show a cyan grid. Add `?seams=0` to hide it.
 
 **Live dev strip:** set `RAX_DEV_LOG` to the transcript of the agent editing
 the game (a Claude Code or Codex `.jsonl`) and the server shows that agent's
