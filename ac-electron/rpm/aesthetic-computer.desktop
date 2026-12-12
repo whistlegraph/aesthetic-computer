@@ -8,3 +8,4 @@ StartupWMClass=Aesthetic Computer
 Comment=A runtime and social network for creative computing
 Categories=Graphics;Development;Education;
 Keywords=creative-coding;art;graphics;lisp;
+MimeType=x-scheme-handler/aesthetic;

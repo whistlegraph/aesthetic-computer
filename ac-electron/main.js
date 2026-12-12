@@ -298,6 +298,26 @@ function deepLinkToPiece(url) {
   return piece || 'prompt';
 }
 
+// The pane a link lands in: the focused one, else any pane on screen.
+function deepLinkPane() {
+  const pane = (entry) => entry?.mode === 'ac-pane' && entry.window && !entry.window.isDestroyed() ? entry.window : null;
+  const focused = focusedWindowId ? pane(windows.get(focusedWindowId)) : null;
+  if (focused) return focused;
+  for (const entry of windows.values()) {
+    const win = pane(entry);
+    if (win && win.isVisible()) return win;
+  }
+  return null;
+}
+
+// A piece may carry its own query or fragment (aesthetic://rax?room=origin).
+function deepLinkURL(piece) {
+  const base = getFocusedWindowMode() === 'production' ? 'https://aesthetic.computer' : 'http://localhost:8888';
+  const hash = piece.indexOf('#');
+  const path = hash < 0 ? piece : piece.slice(0, hash), fragment = hash < 0 ? '' : piece.slice(hash);
+  return `${base}/${path}${path.includes('?') ? '&' : '?'}nogap=true${fragment}`;
+}
+
 function findDeepLinkArg(argv) {
   return (argv || []).find((a) => typeof a === 'string' && /^aesthetic:\/\//i.test(a)) || null;
 }
@@ -307,12 +327,15 @@ function openDeepLink(url) {
   if (!piece) return;
   const run = () => {
     console.log('[ac-link] aesthetic:// →', piece);
-    const focused = getFocusedWindow?.();
-    if (focused && !focused.isDestroyed?.()) {
-      navigateTo(piece); // reuse the open window
-      try { if (focused.isMinimized()) focused.restore(); focused.focus(); } catch {}
+    // Only an AC pane can take a piece: a preview, a notepat or a kidlisp
+    // window has no shell listening for 'navigate', so a link sent to one was
+    // dropped without a sign (2026-12-12). No pane open → a fresh one.
+    const pane = deepLinkPane();
+    if (pane) {
+      pane.webContents.send('navigate', deepLinkURL(piece));
+      try { if (pane.isMinimized()) pane.restore(); pane.show(); pane.focus(); } catch {}
     } else {
-      openAcPaneWindow({ piece }); // headless menubar → open a fresh pane
+      openAcPaneWindow({ piece }); // headless menubar, or only other kinds of window → open a fresh pane
     }
   };
   if (app.isReady()) run();
