@@ -36,7 +36,7 @@ import {API_WORKFLOW} from "./api-context.mjs";
 import {harnessText} from "./harness-text.mjs";
 import {Agents} from "./agents.mjs";
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { writeFile as writeExport } from "node:fs/promises";
 import { TranscriptJournal } from "./transcript-journal.mjs";
@@ -1624,13 +1624,21 @@ async function refreshBraincells() {
 }
 
 // Become the new code without closing the window: shut down as a quit would,
-// then replace this process with a fresh one on the same thread.
+// then replace this process with a fresh one on the same thread. Windows has
+// no execve (Node 24 defines it and throws), so there the new code runs as a
+// child on the same console and this process exits with its code.
+const canReify = process.platform === "win32" || typeof process.execve === "function";
+function becomeNewCode(argv) {
+  if (process.platform !== "win32") return process.execve(process.execPath, [process.execPath, ...argv], process.env);
+  const child = spawnSync(process.execPath, argv, { stdio: "inherit", env: process.env, windowsHide: false });
+  process.exit(child.status ?? 1);
+}
 let restartArgs = null, updateReload = false;
 function requestReify({ update = false } = {}) {
   updateReload ||= update;
   if (desktopSessionPath) { void requestDesktop("restart"); return "queued"; }
   if (closing || finishing) throw new Error("Aesel is already closing");
-  if (typeof process.execve !== "function") throw new Error("This Node version cannot reify in place");
+  if (!canReify) throw new Error("This Node version cannot reify in place");
   reifyPending = true;
   const attempt = async () => {
     reifyTimer = null;
@@ -1685,7 +1693,7 @@ async function restartInPlace() {
     flash("wait for this turn and uploads to finish, then /restart");
     return redraw();
   }
-  if (typeof process.execve !== "function") {
+  if (!canReify) {
     addEntry("error", "This Node version cannot restart in place. Upgrade Node, then reopen Aesel.");
     return redraw();
   }
@@ -1804,9 +1812,9 @@ startNativeGamepad();
   // Keep the saved thread’s piece, including an untouched blank, resumable.
   // All durable saves/uploads above have settled; sockets must not delay desktop exit.
   if(desktopSessionPath) process.exit(code);
-  if (restartArgs && typeof process.execve === "function") {
+  if (restartArgs && canReify) {
     if (repairDirectory) process.env.AESEL_REPAIR_DIR = repairDirectory;
-    process.execve(process.execPath, [process.execPath, ...process.execArgv, fileURLToPath(new URL('./launch.mjs',import.meta.url)), ...restartArgs], process.env);
+    becomeNewCode([...process.execArgv, fileURLToPath(new URL('./launch.mjs',import.meta.url)), ...restartArgs]);
   }
 }
 

@@ -4,6 +4,7 @@ import {mkdir,readFile,writeFile,rename,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {wrapText} from './render.mjs';
 import {gateLook} from './account-entry.mjs';
+import {terminalTruecolor} from './contrast.mjs';
 import {DISCLOSURE_VERSION} from './transcript-format.mjs';
 export {DISCLOSURE_VERSION};
 // One sentence, because that is how long a thing you are asked to agree to
@@ -17,7 +18,7 @@ const account=session=>session.read()?.user?.sub;
 // by signing in on the door, where the same words sit over the Enter key
 // (account-entry.mjs). The words are the disclosure's own, undecorated.
 export const DISCLOSURE_COLUMNS=72;
-export function sharingLine({columns=80,useColor=true,truecolor=/truecolor|24bit/i.test(process.env.COLORTERM||'')}={}){
+export function sharingLine({columns=80,useColor=true,truecolor=terminalTruecolor()}={}){
  const look=gateLook({color:useColor,truecolor});
  const lines=wrapText(TRANSCRIPT_DISCLOSURE,Math.min(DISCLOSURE_COLUMNS,Math.max(20,(columns||80)-4)));
  return '\r\n'+lines.map(line=>'  '+look.faint(line)).join('\r\n')+'\r\n\r\n  Agree? '+look.key('Y')+' / '+look.key('N')+' ';

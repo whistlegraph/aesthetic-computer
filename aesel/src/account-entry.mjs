@@ -3,6 +3,7 @@ import {isOffline} from './account-access.mjs';
 import {nativeTerminalPhase} from './native-terminal.mjs';
 import {LETTERHEAD_FRAME_MS, keyRGB, tileCells, tilePixels} from './mascot.mjs';
 import {engineBrand} from './brand.mjs';
+import {terminalTruecolor} from './contrast.mjs';
 import {currentVersion} from './updates.mjs';
 import {INKS, MASTHEAD, TITLE_DOT, TITLE_MARK, currentMasthead, subtitle, wordmark, footnote} from './masthead.mjs';
 
@@ -121,7 +122,7 @@ export async function requireAccountEntry(session, {input=process.stdin, output=
     nativeTerminalPhase('gate');
     return terminal.question(prompt);
   });
-  const look = gateLook({color: !!output.isTTY && !env.NO_COLOR && env.TERM !== 'dumb', truecolor: /truecolor|24bit/i.test(env.COLORTERM || '')});
+  const look = gateLook({color: !!output.isTTY && !env.NO_COLOR && env.TERM !== 'dumb', truecolor: terminalTruecolor(env)});
   let greeted = false;
   let found = null;
   let agreed = false;

@@ -18,7 +18,7 @@ import { rowSpan } from "./selection.mjs";
 import { handleCharacterColors, characterColors } from "./handle-colors.mjs";
 import { aboutMap } from "./about.mjs";
 import { formatJoules } from "./energy.mjs";
-import {readableRGB, terminalRGB} from './contrast.mjs';
+import {readableRGB, terminalRGB, terminalTruecolor} from './contrast.mjs';
 import { preferApp } from './ac-link.mjs';
 import * as utilitext from "./utilitext.mjs";
 
@@ -61,7 +61,7 @@ export const palette = {
   typedInk: [132, 22, 84],
 };
 
-const truecolor = /truecolor|24bit/i.test(process.env.COLORTERM || "");
+const truecolor = terminalTruecolor();
 
 // xterm-256 approximation for terminals without 24-bit color (Terminal.app).
 // The dark purple ground has no faithful cube entry, so it is pinned to a

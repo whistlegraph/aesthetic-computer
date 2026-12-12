@@ -1,4 +1,9 @@
 // Contrast for surfaces Aesel paints itself. Slab owns the surrounding page.
+// True colour when the terminal says so, or is Windows Terminal, which has
+// it but never sets COLORTERM; without this its cells fall to the 256-colour
+// cube and stop matching the OSC 11 ground around them.
+export const terminalTruecolor = (env = process.env) =>
+  /truecolor|24bit/i.test(env.COLORTERM || '') || !!env.WT_SESSION;
 const levels = [0,95,135,175,215,255];
 export const terminalRGB = rgb => rgb.map(value => levels.reduce((best, next) =>
   Math.abs(next-value) < Math.abs(best-value) ? next : best));
