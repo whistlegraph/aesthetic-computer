@@ -16,6 +16,8 @@ Usage: aesel [directory] [--runtime mjs|lisp|p5|l5]
        aesel login | logout | whoami
        aesel publish <file> [slug]
        aesel deploy [commit]
+       aesel deploy self "what changed"
+       aesel device [request | approve CODE | passkey | list | revoke ID | forget]
        aesel colors <colour…>
        aesel mime <file> ["caption"]
        aesel run --task <task.json> --out <rundir> --live [--harness <dir>]

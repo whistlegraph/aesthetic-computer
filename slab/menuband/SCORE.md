@@ -321,6 +321,25 @@ slab/menuband/
 
 ## Build + run
 
+### Fedora (GNOME Shell 51)
+
+The `fedora/` extension adds a playable octave to the top bar. Click a piano
+key to play it through PipeWire. Open the arrow to choose octave 3, 4, or 5.
+While the menu is open, `Z S X D C V G B H N J M Q` play C through the next C
+in semitone steps. Escape closes the menu.
+
+From `slab/menuband/`, package and install it for the current user:
+
+```bash
+gnome-extensions pack fedora --force --out-dir=/tmp
+gnome-extensions install --force /tmp/menuband@aesthetic.computer.shell-extension.zip
+gnome-extensions enable menuband@aesthetic.computer
+```
+
+If GNOME reports that the installed extension does not exist, sign out and back
+in, then run the enable command. The instrument uses `pw-play` from Fedora's
+`pipewire-utils` package.
+
 ### Production (signed, launchd-managed)
 
 ```bash

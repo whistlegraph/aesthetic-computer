@@ -1,0 +1,8 @@
+{
+  "uuid": "menuband@aesthetic.computer",
+  "name": "Menu Band",
+  "description": "Play a chromatic piano in the GNOME top bar.",
+  "shell-version": ["51"],
+  "version": 1,
+  "url": "https://prompt.ac/menuband"
+}

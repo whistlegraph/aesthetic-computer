@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Aesel key</title>
+<link rel="stylesheet" href="/auth0/page.css">
+<body class="ac-page">
+<main class="ac-card">
+  <div class="ac-handle big" data-handle="@jeffrey">@jeffrey</div>
+  <h1 id="title">Aesel key</h1>
+  <p id="about"></p>
+  <button id="go" hidden></button>
+  <p id="note" class="ac-note" role="status"></p>
+</main>
+<script type="module">
+  // Two jobs, chosen by the link's fragment (which is never sent to a server
+  // or kept in its logs):
+  //   #approve=CODE   let a waiting machine release, proven by a passkey
+  //   #passkey=TICKET add a passkey (phone, Touch ID, Windows Hello, YubiKey)
+  import { paintHandles } from "/auth0/handle.mjs";
+  paintHandles();
+  const API = "/api/aesel-devices";
+  const $ = (id) => document.getElementById(id);
+  const b64u = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const bytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const say = (text, bad = false) => { $("note").textContent = text; $("note").classList.toggle("bad", bad); };
+  // Words with `code` in backticks, built as nodes: the machine's label comes from a request.
+  const words = (text) => text.split("`").map((part, index) => index % 2 ? Object.assign(document.createElement("code"), { textContent: part }) : part);
+  async function call(method, body, query = "") {
+    const response = await fetch(API + query, { method, cache: "no-store", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "The key service answered " + response.status + ".");
+    return result;
+  }
+  function ready(title, about, label, act) {
+    $("title").textContent = title; $("about").replaceChildren(...words(about));
+    const button = $("go"); button.textContent = label; button.hidden = false;
+    button.onclick = async () => {
+      button.disabled = true; say("");
+      try { say(await act()); button.hidden = true; }
+      catch (error) { say(error.name === "NotAllowedError" ? "Cancelled. Nothing changed." : error.message, true); button.disabled = false; }
+    };
+  }
+  const params = new URLSearchParams(location.hash.slice(1));
+  const code = params.get("approve"), ticket = params.get("passkey");
+  history.replaceState(null, "", location.pathname);
+
+  try {
+    if (!window.PublicKeyCredential) throw new Error("This browser has no passkeys. Open the link on a phone or in a current browser.");
+    if (code) {
+      const waiting = await call("GET", null, "?code=" + encodeURIComponent(code));
+      if (!waiting.passkeys.length) throw new Error("No passkey is registered yet. On an enrolled machine run: aesel device passkey");
+      ready(`Let “${waiting.label}” release Aesel?`, `Device \`${waiting.id}\` is asking. Approve only if you just ran \`aesel device\` on that machine.`, "Approve with passkey", async () => {
+        const got = await navigator.credentials.get({ publicKey: { challenge: bytes(waiting.challenge), rpId: waiting.rpId, userVerification: "required",
+          allowCredentials: waiting.passkeys.map((id) => ({ type: "public-key", id: bytes(id) })) } });
+        const done = await call("POST", { action: "approve", code, assertion: { id: b64u(got.rawId), clientDataJSON: b64u(got.response.clientDataJSON),
+          authenticatorData: b64u(got.response.authenticatorData), signature: b64u(got.response.signature) } });
+        return `${done.enrolled} is enrolled. You can close this page.`;
+      });
+    } else if (ticket) {
+      const options = await call("GET", null, "?ticket=" + encodeURIComponent(ticket));
+      ready("Add a passkey", "It will approve machines that release Aesel. It stays on this device or security key.", "Create passkey", async () => {
+        const made = await navigator.credentials.create({ publicKey: { challenge: bytes(options.challenge), rp: { id: options.rpId, name: "Aesthetic Computer" },
+          user: { id: new TextEncoder().encode(options.user.id), name: "@jeffrey (Aesel releases)", displayName: "@jeffrey" },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -8 }, { type: "public-key", alg: -257 }],
+          authenticatorSelection: { residentKey: "preferred", userVerification: "required" }, attestation: "none",
+          excludeCredentials: options.exclude.map((id) => ({ type: "public-key", id: bytes(id) })) } });
+        const key = made.response.getPublicKey();
+        if (!key) throw new Error("This authenticator did not share its public key. Try another browser.");
+        const where = made.authenticatorAttachment === "cross-platform" ? "security key" : (navigator.userAgentData?.platform || navigator.platform || "device");
+        const done = await call("POST", { action: "register", ticket, label: where, credential: { id: b64u(made.rawId), clientDataJSON: b64u(made.response.clientDataJSON),
+          authenticatorData: b64u(made.response.getAuthenticatorData()), publicKey: b64u(key), algorithm: made.response.getPublicKeyAlgorithm() } });
+        return `Passkey ${done.passkey} added. You can close this page.`;
+      });
+    } else {
+      $("about").replaceChildren(...words("Open this page from the link that `aesel device` prints."));
+    }
+  } catch (error) { $("title").textContent = "Aesel key"; say(error.message, true); }
+</script>
+</body>
+</html>

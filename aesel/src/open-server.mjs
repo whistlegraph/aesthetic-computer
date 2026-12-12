@@ -11,6 +11,7 @@ export {openRouterKey};
 
 import { AcServer } from "./ac-server.mjs";
 import { McpTools } from "./mcp-client.mjs";
+import { WebSearch, both } from "./web-search.mjs";
 
 const OPENROUTER = "https://openrouter.ai/api/v1/messages";
 
@@ -51,6 +52,9 @@ export class OpenServer extends AcServer {
 // carries exactly what OpenServer does.
 export class HostedServer extends AcServer {
   constructor({ pro = false, ...options } = {}) {
-    super({ ...options, ...proLoop({ pro, cwd: options.cwd }) });
+    const loop = proLoop({ pro, cwd: options.cwd });
+    super({ ...options, ...loop });
+    // An admin's pro session can also search the web: the relay decides who.
+    if (pro) this.extensions = both(new WebSearch({ token: this.token, site: this.site, fetch: this.fetch }), loop.extensions);
   }
 }

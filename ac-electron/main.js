@@ -247,7 +247,11 @@ app.on('open-file', (event, filePath) => {
 // a fresh app.
 const acDropSingleLock = app.requestSingleInstanceLock();
 if (!acDropSingleLock) {
+  // The lock call has already handed this launch's argv to the running app.
+  // Stop here: app.quit() alone lets the rest of this file run, which built a
+  // tray and opened the link in a window that flashed and vanished.
   app.quit();
+  return;
 } else {
   app.on('second-instance', (_event, argv) => {
     // `--preview <url>` from a relaunch (slab requesting a preview): open a
@@ -298,6 +302,26 @@ function deepLinkToPiece(url) {
   return piece || 'prompt';
 }
 
+// The pane a link lands in: the focused one, else any pane on screen.
+function deepLinkPane() {
+  const pane = (entry) => entry?.mode === 'ac-pane' && entry.window && !entry.window.isDestroyed() ? entry.window : null;
+  const focused = focusedWindowId ? pane(windows.get(focusedWindowId)) : null;
+  if (focused) return focused;
+  for (const entry of windows.values()) {
+    const win = pane(entry);
+    if (win && win.isVisible()) return win;
+  }
+  return null;
+}
+
+// A piece may carry its own query or fragment (aesthetic://rax?room=origin).
+function deepLinkURL(piece) {
+  const base = getFocusedWindowMode() === 'production' ? 'https://aesthetic.computer' : 'http://localhost:8888';
+  const hash = piece.indexOf('#');
+  const path = hash < 0 ? piece : piece.slice(0, hash), fragment = hash < 0 ? '' : piece.slice(hash);
+  return `${base}/${path}${path.includes('?') ? '&' : '?'}nogap=true${fragment}`;
+}
+
 function findDeepLinkArg(argv) {
   return (argv || []).find((a) => typeof a === 'string' && /^aesthetic:\/\//i.test(a)) || null;
 }
@@ -307,12 +331,15 @@ function openDeepLink(url) {
   if (!piece) return;
   const run = () => {
     console.log('[ac-link] aesthetic:// →', piece);
-    const focused = getFocusedWindow?.();
-    if (focused && !focused.isDestroyed?.()) {
-      navigateTo(piece); // reuse the open window
-      try { if (focused.isMinimized()) focused.restore(); focused.focus(); } catch {}
+    // Only an AC pane can take a piece: a preview, a notepat or a kidlisp
+    // window has no shell listening for 'navigate', so a link sent to one was
+    // dropped without a sign (2026-12-12). No pane open → a fresh one.
+    const pane = deepLinkPane();
+    if (pane) {
+      pane.webContents.send('navigate', deepLinkURL(piece));
+      try { if (pane.isMinimized()) pane.restore(); pane.show(); pane.focus(); } catch {}
     } else {
-      openAcPaneWindow({ piece }); // headless menubar → open a fresh pane
+      openAcPaneWindow({ piece }); // headless menubar, or only other kinds of window → open a fresh pane
     }
   };
   if (app.isReady()) run();
@@ -794,9 +821,11 @@ const initialPiece = pieceArg?.replace('--piece=', '') || 'prompt';
 // (used by slab to render dynamic/web previews and tile them with terminals).
 function parsePreviewArg(list) {
   const eq = list.find((a) => a.startsWith('--preview='));
-  if (eq) return eq.slice('--preview='.length);
   const i = list.indexOf('--preview');
-  return i >= 0 ? list[i + 1] : undefined;
+  const value = eq ? eq.slice('--preview='.length) : i >= 0 ? list[i + 1] : undefined;
+  // A bare `--preview` followed by another switch has no URL: taking the
+  // switch as one opened a window on file:///…/--allow-file-access-from-files.
+  return value && !value.startsWith('-') ? value : undefined;
 }
 // Parse from the FULL argv, not the sliced `args`: a packaged app's argv is
 // [exePath, --preview, url] (slice(2) would drop --preview), whereas dev is
@@ -2233,6 +2262,18 @@ function flipPanes(win) {
   }
 }
 
+function restoredPaneBounds(saved) {
+  if (!saved || !['x', 'y', 'width', 'height'].every(k => Number.isSafeInteger(saved[k])) ||
+      saved.width < 260 || saved.height < 220) return null;
+  const area = screen.getDisplayMatching(saved).workArea;
+  const width = Math.min(area.width, saved.width), height = Math.min(area.height, saved.height);
+  return {
+    x: Math.max(area.x, Math.min(saved.x, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(saved.y, area.y + area.height - height)),
+    width, height
+  };
+}
+
 async function openAcPaneWindowInternal(options = {}) {
   const { sourceWindow = null, index = 0 } = options;
   
@@ -2269,7 +2310,34 @@ async function openAcPaneWindowInternal(options = {}) {
   };
   // On PaperWM, use 'normal' type so the WM tiles it instead of floating
   if (isPaperWM) winOpts.type = 'normal';
+  const firstPane = !sourceWindow && ![...windows.values()].some(entry => entry.mode === 'ac-pane');
+  const saved = firstPane && restoredPaneBounds(preferences.paneBounds);
+  if (saved) Object.assign(winOpts, saved);
   const win = new BrowserWindow(winOpts);
+  if (firstPane) {
+    win.webContents.on('will-attach-webview', (_event, prefs) => {
+      prefs.additionalArguments = [...(prefs.additionalArguments || []), '--ac-remember-pane'];
+    });
+    if (saved && preferences.paneMaximized) win.maximize();
+    if (saved && preferences.paneFullscreen) win.setFullScreen(true);
+    let timer;
+    const remember = () => {
+      clearTimeout(timer);
+      if (win.isDestroyed() || win.isMinimized()) return;
+      const bounds = win.getNormalBounds();
+      if (bounds.width < 260 || bounds.height < 220) return;
+      preferences.paneBounds = bounds;
+      preferences.paneMaximized = win.isMaximized();
+      preferences.paneFullscreen = win.isFullScreen();
+      savePreferences();
+    };
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(remember, 250); };
+    for (const event of ['move', 'resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) {
+      win.on(event, schedule);
+    }
+    win.on('close', remember);
+    schedule();
+  }
   // Keep the native title bar showing the current piece (driven by
   // 'set-current-piece'), not the flip-view document <title> ("AC Pane").
   if (NATIVE_CHROME) win.on('page-title-updated', (e) => e.preventDefault());

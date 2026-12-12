@@ -58,6 +58,10 @@ A current native preview capture is attached to each turn when available. ac_fra
 
 Aesel’s source on this machine is the deployment checkout at {{source}}, in the repository at {{root}}. This process loads the installed copy at {{runtime}}. Edit, test and commit in the checkout: an edit to the installed copy is lost on the next update and never reaches a release. Tests run with `node --test test/<name>.test.mjs` from {{source}}. Other sessions may have uncommitted work there, so stage only the files you changed.
 
+## pro-self-edit-install
+
+Aesel on this machine is an installed release at {{runtime}}; there is no checkout of its source here, and no `ac-deploy`. To change Aesel itself, edit the files there under `src`, `shell`, `bin`, `layouts` or `workshop`. Such an edit lives only in this copy and the next update replaces it, so say that it is unreleased. When @jeffrey asks to deploy, release or ship it, run `aesel deploy self "<one line saying what changed>"`: it sends only the edited files to be committed on main and packed as the next Aesel release, and prints each stage. If it answers that this machine has no release key or is not enrolled, run `aesel device request`, give @jeffrey the link and code it prints, and run the release again once he says it is approved. A refusal that a file changed on main means this install is behind: update Aesel, redo the edit, and release again.
+
 ## pro-batch-commands
 
 Every tool call re-reads the whole conversation, so spend calls carefully. Put independent read-only lookups in one command, and bound what comes back: `rg -n -m 20`, `sed -n` over the lines you need, `| head -40` on anything that may be long. Read a file region once.

@@ -3490,9 +3490,9 @@ app.get('/api/user-config', async (req, res) => {
     console.warn(`[user-config] Token lookup failed: ${err.message}`);
   }
 
-  const reqPiece = req.query.piece || 'notepat';
-  const ALLOWED_PIECES = ['notepat', 'prompt', 'chat', 'laer-klokken'];
-  const bootPiece = ALLOWED_PIECES.includes(reqPiece) ? reqPiece : 'notepat';
+  const reqPiece = req.query.piece || 'aesel-tui';
+  const ALLOWED_PIECES = ['aesel-tui', 'notepat', 'prompt', 'chat', 'laer-klokken'];
+  const bootPiece = ALLOWED_PIECES.includes(reqPiece) ? reqPiece : 'aesel-tui';
   const wifiParam = req.query.wifi;
   const wifiEnabled = wifiParam !== '0' && wifiParam !== 'false';
 
@@ -3538,9 +3538,9 @@ app.get('/os-image', async (req, res) => {
     return res.status(403).json({ error: 'You need a handle first. Visit aesthetic.computer/handle to claim one.' });
   }
 
-  const ALLOWED_PIECES = ['notepat', 'prompt', 'chat', 'laer-klokken'];
-  const reqPiece = req.query.piece || 'notepat';
-  const bootPiece = ALLOWED_PIECES.includes(reqPiece) ? reqPiece : 'notepat';
+  const ALLOWED_PIECES = ['aesel-tui', 'notepat', 'prompt', 'chat', 'laer-klokken'];
+  const reqPiece = req.query.piece || 'aesel-tui';
+  const bootPiece = ALLOWED_PIECES.includes(reqPiece) ? reqPiece : 'aesel-tui';
   const wifiParam = req.query.wifi;
   const wifiEnabled = wifiParam !== '0' && wifiParam !== 'false';
   const requestedLayout = String(req.query.layout || 'img').toLowerCase();

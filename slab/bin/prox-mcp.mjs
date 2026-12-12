@@ -36,7 +36,7 @@ import { callerSessionId } from "../lib/prox-caller.mjs";
 const pexec = promisify(execFile);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const LEDGER_DIR = join(homedir(), ".config", "slab", "ledger");
+const LEDGER_DIR = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "slab", "ledger");
 const LOCAL_FILE = join(LEDGER_DIR, "local.json");
 const PEERS_DIR = join(LEDGER_DIR, "peers");
 const PORT = 5252; // the menubar's LedgerHTTPServer port on every machine
@@ -305,6 +305,10 @@ async function toolPoke({ handle, by }) {
     return [{ type: "text", text: `«${handle}» is ambiguous (${hits.map((r) => `${r.host}:${r.name}`).join(", ")}). Poke a specific host:name.` }];
   }
   const r = hits[0];
+  if (process.platform === "linux" && r.self && !r.ip) {
+    await pexec("notify-send", ["--app-name=Slab", "--", `Prox · ${r.name}`, "Session poked"], { timeout: 5000 });
+    return [{ type: "text", text: `Poked ${r.host}:${r.name} on the Fedora desktop.` }];
+  }
   if (!r.ip) throw new Error(`no tailnet ip known for ${r.host} — can't reach its ledger server.`);
   const self = (await readJson(LOCAL_FILE))?.host || hostname().split(".")[0];
   const poker = by || `${self}:prox`;

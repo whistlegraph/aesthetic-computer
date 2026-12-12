@@ -217,6 +217,19 @@ if [ -x /scripts/usb-midi-gadget.sh ]; then
     fi
 fi
 
+# Which screen is the main one. "display" in /mnt/config.json:
+#   "hdmi"         the television is the main screen, at 1080p60
+#   "hdmi-native"  the television at its own mode (4K at 30 Hz over HDMI 1.4);
+#                  ac-native draws a 4K one at half, a 1920x1080 screen
+# With neither, or with no television plugged in, the laptop's panel is the
+# main screen and HDMI mirrors it.
+if [ "$USB_MOUNTED" = "1" ] && [ -f /mnt/config.json ]; then
+    case "$(sed -n 's/.*"display"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' /mnt/config.json 2>/dev/null | head -n 1)" in
+        hdmi) export AC_HDMI_ONLY=1 ;;
+        hdmi-native) export AC_HDMI_ONLY=1 AC_HDMI_MODE=native ;;
+    esac
+fi
+
 # Run ac-native in a loop — if it crashes, restart; if clean exit, shutdown
 export LD_LIBRARY_PATH="/lib64:/usr/lib64:${LD_LIBRARY_PATH:-}"
 

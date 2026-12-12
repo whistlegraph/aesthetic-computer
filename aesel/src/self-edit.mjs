@@ -21,7 +21,7 @@ export function deployCheckout(home = process.env.HOME || homedir()) {
 }
 
 // Stop at the workspace's enclosing repository, including a linked worktree.
-export function selfEditInstructions(cwd, runtime, { home } = {}) {
+export function selfEditInstructions(cwd, runtime, { home, maintainer = false } = {}) {
   for (let dir = cwd; ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) {
       const source = join(dir, "aesel");
@@ -31,5 +31,8 @@ export function selfEditInstructions(cwd, runtime, { home } = {}) {
     if (dirname(dir) === dir) break;
   }
   const root = deployCheckout(home);
-  return root ? harnessText("pro-self-edit-checkout", { source: join(root, "aesel"), root, runtime }) : "";
+  if (root) return harnessText("pro-self-edit-checkout", { source: join(root, "aesel"), root, runtime });
+  // No source anywhere on this machine: the maintainer can still release what
+  // Aesel changes about itself, straight from the install (deploy-self.mjs).
+  return maintainer && existsSync(join(runtime, "install.json")) ? harnessText("pro-self-edit-install", { runtime }) : "";
 }

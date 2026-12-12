@@ -1,0 +1,9 @@
+{
+    "uuid": "slab@aesthetic.computer",
+    "name": "Slab",
+    "description": "Track local agent sessions and tile terminal and Aesthetic Computer windows.",
+    "shell-version": ["51"],
+    "settings-schema": "org.gnome.shell.extensions.slab",
+    "url": "https://aesthetic.computer/slab",
+    "version": 1
+}

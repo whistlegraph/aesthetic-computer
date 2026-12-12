@@ -11,6 +11,10 @@
 //   ac-deploy aesel            release Aesel alone from the knot's main
 //   ac-deploy aesel --push     push committed main and release that exact revision
 //   ac-deploy aesel --verify   only prove what Aesel release is served
+//   ac-deploy device CODE      enroll the machine that printed CODE (`aesel device`)
+//                              to release Aesel from its install, no checkout
+//   ac-deploy device passkey   a one-time link that adds a passkey (or YubiKey)
+//   ac-deploy device list      enrolled machines and passkeys
 //   ac-deploy products         ship only the private products (the vault's
 //                              pushed main) onto the core lith already runs:
 //                              pack, install, restart lith, purge the edge —
@@ -552,41 +556,14 @@ async function releaseRax(sha) {
   } finally { spawnSync("ssh", ["-o", `ControlPath=${socket}`, "-O", "exit", `root@${host}`], { stdio: "ignore" }); done(); }
 }
 
-// Packed on lith from a `git archive` of aesel/ at the commit, never from the
-// served checkout, so lith's tree and every other site stay where they are.
-// aesel/web's node_modules are kept per lockfile hash and reused.
-// The pack also bundles AC OS's aesel and rax pieces (aesel/bin/build-tui.mjs,
-// since 480ed30832), which import fedac/native/lib and a few rax/ modules, so
-// those come out of the archive too; leaving them out failed every release
-// from then on with esbuild's "Could not resolve".
+// The pack itself is lith/release-aesel.sh.
 function releaseAesel(sha) {
   const host = process.env.LITH_HOST || "lith.aesthetic.computer";
-  const script = `set -euo pipefail
-SHA=${sha}; R=/tmp/aesel-release-$SHA; PUB=/opt/ac/system/public; KEEP=/opt/ac-aesel-release
-cd /opt/ac && { git cat-file -e "$SHA^{commit}" 2>/dev/null || timeout 25 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=8 fetch -q origin main || { sleep 2; timeout 25 git fetch -q origin main; }; } && git cat-file -e "$SHA^{commit}"
-rm -rf "$R" && mkdir -p "$R/system/public" "$KEEP"
-git archive "$SHA" aesel fedac/native/pieces fedac/native/lib rax | tar -x -C "$R"
-LOCK=$(git show "$SHA:aesel/web/package-lock.json" | sha256sum | cut -c1-16)
-# Named node_modules inside a per-lockfile folder: esbuild finds its native
-# binary by walking up to a directory called exactly that.
-rm -rf "$KEEP"/node_modules-*
-if [ ! -d "$KEEP/$LOCK/node_modules" ]; then
-  (cd "$R/aesel/web" && npm ci --no-audit --no-fund --loglevel=error) && mkdir -p "$KEEP/$LOCK" && mv "$R/aesel/web/node_modules" "$KEEP/$LOCK/node_modules"
-fi
-ln -sfn "$KEEP/$LOCK/node_modules" "$R/aesel/web/node_modules"
-# pack.mjs writes beside the copy it packs: $R/system/public.
-AESEL_PACK_COMMIT="$SHA" node "$R/aesel/bin/pack.mjs" > "$R/pack.log" || { cat "$R/pack.log"; exit 1; }
-head -1 "$R/pack.log"
-for f in aesel.tar.gz aesel.json; do test -s "$R/system/public/$f" || { echo "pack made no $f"; exit 1; }; done
-for f in aesel.tar.gz aesel.json; do
-  cp "$R/system/public/$f" "$PUB/.$f.new" || exit 1
-  mv -f "$PUB/.$f.new" "$PUB/$f" || exit 1
-done
-rm -rf "$R"
-`;
+  // The same file lith runs for /api/aesel-self-release; here it is streamed over SSH.
+  const script = readFileSync(join(ROOT, "lith/release-aesel.sh"));
   const { key, done } = lithKey();
   try {
-    const run = spawnSync("ssh", ["-i", key, "-o", "BatchMode=yes", `root@${host}`, "bash", "-s"], { input: script, stdio: ["pipe", "inherit", "inherit"] });
+    const run = spawnSync("ssh", ["-i", key, "-o", "BatchMode=yes", `root@${host}`, "bash", "-s", "--", sha], { input: script, stdio: ["pipe", "inherit", "inherit"] });
     if (run.status !== 0) fail(`the Aesel pack on ${host} exited ${run.status}`);
   } finally { done(); }
 }
@@ -645,6 +622,20 @@ async function follow() {
 }
 
 whoami();
+// Aesel release keys (system/backend/aesel-device.mjs). A machine with no
+// checkout enrolls with `aesel device`; the first one has no enrolled machine
+// or passkey to approve it, so lith does, asked by a maintainer who can
+// already reach it.
+if (process.argv[2] === "device") {
+  const [word, value] = process.argv[3] === "passkey" || process.argv[3] === "list" ? [process.argv[3]] : ["approve", process.argv[3]];
+  if (word === "approve" && !/^[A-Za-z0-9_-]{22,64}$/.test(value || "")) fail("usage: ac-deploy device CODE | passkey | list   (the code is what `aesel device` printed)");
+  const host = process.env.LITH_HOST || "lith.aesthetic.computer";
+  const { key, done } = lithKey();
+  try {
+    const run = spawnSync("ssh", ["-i", key, "-o", "BatchMode=yes", `root@${host}`, `cd /opt/ac/system && node --env-file=.env backend/aesel-device-cli.mjs ${word}${value ? " " + value : ""}`], { stdio: "inherit" });
+    process.exit(run.status ?? 1);
+  } finally { done(); }
+}
 const followed = waiting ? await follow() : null;
 const pushMain = process.argv.includes("--push");
 if (pushMain && ((!raxOnly && !aeselOnly) || verifyOnly)) fail("--push requires a rax or aesel release");

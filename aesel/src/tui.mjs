@@ -52,6 +52,8 @@ import { aboutMap, conversationHandoff } from "./about.mjs";
 import { InputDecoder, mouseEvent, MOUSE_ON, MOUSE_OFF } from "./mouse.mjs";
 import { selectedText } from "./selection.mjs";
 import { fetchHandleColors, handleCharacterColors } from "./handle-colors.mjs";
+import { AgentLink } from "./agent-link.mjs";
+import { clickAt, focusKey, focusTargets, isTab } from "./focus-ring.mjs";
 import { ACSession, SITE, USER_AGENT } from "./ac-session.mjs";
 import { Audience } from "./audience.mjs";
 import { AutoPublisher } from "./autopublish.mjs";
@@ -74,6 +76,7 @@ import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
 import { DraftBroadcast } from "./draft-broadcast.mjs";
 import { terminalSound } from "./terminal-sound.mjs";
+import { TICK_MS } from "./build-ticker.mjs";
 import { applyUpdate, checkForUpdate, currentBuild, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
 import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
 import { findEngines } from "./local-engines.mjs";
@@ -681,7 +684,7 @@ function acCommand() {
 function proInstructions() {
   return [
     harnessText("pro-identity", { cwd }),
-    selfEditInstructions(cwd, aeselRoot),
+    selfEditInstructions(cwd, aeselRoot, { maintainer: session.handle === "jeffrey" }),
     // One call per round is the largest cost a long session has.
     harnessText("pro-batch-commands"),
     // What Aesel is for. Without this a model asked for "a jumping game" built
@@ -1242,6 +1245,7 @@ function danceTick() {
 // frames draw it: redraw starts the tick while the letterhead is in view, a
 // change of mood brings a slow tick forward, and once the letterhead has
 // scrolled away the next frame starts nothing.
+let buildTickTimer = null;
 let letterheadTimer = null;
 let letterheadDue = 0;
 const letterheadStartedAt = Date.now();
@@ -1347,6 +1351,12 @@ function redraw(immediate = false) {
       const pace = LETTERHEAD_PACE[letterheadMood(view)];
       if (letterheadTimer && letterheadDue - Date.now() > pace) { clearTimeout(letterheadTimer); letterheadTimer = null; }
       if (!letterheadTimer) { letterheadDue = Date.now() + pace; letterheadTimer = setTimeout(letterheadTick, pace); letterheadTimer.unref?.(); }
+    }
+    // The build ticker on the status bar steps a cell at a time (build-ticker.mjs):
+    // one more frame while it is in view, on its own beat, never a second timer.
+    if (view.buildTicking && !closing && !buildTickTimer && process.env.AESEL_TICKER !== "off") {
+      buildTickTimer = setTimeout(() => { buildTickTimer = null; if (!closing) redraw(); }, TICK_MS - Date.now() % TICK_MS);
+      buildTickTimer.unref?.();
     }
     const output = frameDiff.update(frame, process.stdout.columns);
     if (process.env.AESEL_DESKTOP) {
@@ -2714,9 +2724,11 @@ function publishTurn() {
 }
 
 let coloredAccount='';
+const agentLink = new AgentLink({ onchange: (agents) => { state.agents = agents; redraw(); } });
 function refreshAccount(announce = false) {
   const previous = state.account;
   state.account = session.label();
+  agentLink.watch(state.account.startsWith("@") ? state.account : null);
   if(coloredAccount!==state.account){
     coloredAccount=state.account;const account=state.account;
     state.handleColors=account.startsWith('@')?handleCharacterColors(account):null;
@@ -3287,7 +3299,7 @@ async function submitInput(submittedText, submittedMessages = null) {
     }
     if (command === "/quit" || command === "/exit") return finish();
     if (command === "/close") return closeOut();
-    if (command === "/messages" && state.chat) return toggleMessages();
+    if ((command === "/laer" || command === "/messages") && state.chat) return toggleMessages();
     if (command === "/about") {
       state.about = !state.about;
       state.aboutScroll = 0;
@@ -3489,8 +3501,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       addEntry(
         "notice",
         pro
-          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /messages · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
-          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /messages · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
+          ? "/ask [on|off] · /provider · /model [name] · /sound [on|off] · /mouse [on|off] · /layout · /laer · /inbox · /memory · /fly (the RAX cockpit) · /mode · /backend [id] · /login · /logout · /delete-erase-and-forget-me · /whoami · /handle [name] · /more · /less · /fit · /reify · /update · /new · /clear · /close · /quit   ctrl-c interrupts a running turn"
+          : "/about · /fly (the RAX cockpit) · /medium · /artifacts · /select UUID · /artifact · /export FILE · /sharing · /transcript · /profile · /laer · /inbox · /memory · /agents · /mode · /sound [on|off] · /mouse [on|off] · /performance [frames] · /energy · !command · /jobs · /kill [N] · /latest · /login · /logout · /delete-erase-and-forget-me · /whoami · /publish [file] · /printer NAME · /autopublish [on|off] · /ask [on|off] · /piece [name] · /preview [piece|file] · /play [file] [player] · /versions · /rollback vN · /runtime [id] · /frame [ocr] · /settings · /backend [id] · /model [name] · /effort · /handle [name] · /more · /less · /reify · /update · /open · /qr · /new · /clear · /quit   ctrl-c interrupts a running turn",
       );
       return redraw();
     }
@@ -4044,6 +4056,23 @@ function chatKey(input) {
   redraw(true);
 }
 
+// The focus ring (focus-ring.mjs): Tab reaches by keyboard what a click
+// reaches. Its target wears the pointer's hover, and Enter sends the click.
+let keyboardClick = false;
+function ringKey(input) {
+  if (!state.focusRing && !isTab(input)) return false;
+  const columns = process.stdout.columns || 80, rows = process.stdout.rows || 24;
+  const step = focusKey(state.focusRing, input, () => focusTargets((x, y) => headerAction(state, columns, rows, x, y), columns, rows));
+  state.focusRing = step.ring;
+  state.hover = step.ring ? step.ring.targets[step.ring.index].action : "";
+  if (step.press) {
+    const press = clickAt(step.press);
+    setImmediate(() => { keyboardClick = true; try { handleKeys(Buffer.from(press)); } finally { keyboardClick = false; state.hover = ""; redraw(); } });
+  }
+  if (step.handled) redraw();
+  return step.handled;
+}
+
 function handleKey(input) {
   lastEditorInput = Date.now();
   if (state.chat?.open) return chatKey(input);
@@ -4140,6 +4169,7 @@ function handleKey(input) {
     if (input === "\x1b") return void answerApproval("n");
   }
   if (answerApproval(input)) return;
+  if (!state.approval && !state.question && ringKey(input)) return;
 
   if (input === "\u0003") {
     if(turnRecovery.active||recoveryPaused){cancelRecovery();return;}
@@ -4185,7 +4215,7 @@ function handleKey(input) {
   } else if (input === "\x1b[D") state.cursor = Math.max(0, state.cursor - 1);
   else if (input === "\x1b[C") state.cursor = Math.min(Array.from(state.input).length, state.cursor + 1);
   else if (input === "\x7f" || input === "\b") {
-    if (state.cursor > 0) keyClock.erase();
+    if (state.cursor > 0) { keyClock.erase(); sounds.play("erase"); }
     if (state.cursor === 0 && state.subject) state.subject = null;
     else if (state.cursor > 0) {
       const characters = Array.from(state.input);
@@ -4194,6 +4224,7 @@ function handleKey(input) {
     }
   } else if (input === "\x1b[3~") {
     const characters = Array.from(state.input);
+    if (state.cursor < characters.length) sounds.play("erase");
     characters.splice(state.cursor, 1);
     state.input = characters.join("");
   } else if (!input.startsWith("\x1b")) {
@@ -4235,7 +4266,7 @@ function decodeKeys(buffer) {
     } else {
       const mouse = mouseEvent(token);
       if (mouse) {
-        if ((!mouseEnabled && !desktopSessionPath) || splashing) continue;
+        if ((!mouseEnabled && !desktopSessionPath && !keyboardClick) || splashing) continue;
         if (state.chat?.open && mouse.wheel) { state.chat.scrollBy(-3 * mouse.wheel); redraw(); continue; }
         if (state.about && mouse.wheel) { scrollAbout(mouse.wheel * 3); continue; }
         if (mouse.wheel) { if(state.settings)handleKey(mouse.wheel>0?"\x1b[B":"\x1b[A");else scrollTranscript(-mouse.wheel * 3); continue; }
@@ -4525,7 +4556,10 @@ if (!desktopSessionPath) {
 }
 // The feed check also covers a release that has yet to reach this machine.
 void lookForUpdate(installed());
-setInterval(() => void lookForUpdate(installed()), installed() ? 30 * 60 * 1000 : 60 * 1000).unref();
+// An install asks every ten seconds, so a release reaches an open terminal as
+// it comes out (the manifest is a few hundred bytes, behind the CDN); a checkout
+// asks the site at most every half hour (servedAskedAt) and only says it is behind.
+setInterval(() => void lookForUpdate(installed()), 10 * 1000).unref();
 // Every save that reaches the phone is a candidate for the public URL too, and
 // so is the blank. That reverses an earlier rule — an untouched session used to
 // leave nothing behind, out there or in the workspace — because the address on

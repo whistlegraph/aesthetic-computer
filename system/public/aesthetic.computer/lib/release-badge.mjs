@@ -66,6 +66,23 @@ export function createReleaseBadge() {
   };
 }
 
+// The hash's own colour: its first six hex digits as a hue, each letter
+// shaded on a slow wave with a bright band passing across. `i` is where the
+// letter stands in the line (the marquee's fourth word to `draw`), so the
+// band travels with the text. A terminal draws the same ink a cell at a time
+// (aesel/src/build-ticker.mjs).
+export function hashInk(hash, lit = true) {
+  const hex = (hash || "").replace(/[^0-9a-f]/gi, "").padEnd(6, "8").slice(0, 6);
+  const rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const peak = Math.max(...rgb, 1);
+  const base = rgb.map(v => lit ? 110 + Math.round(v / peak * 120) : 18 + Math.round(v / peak * 92));
+  return function ink(i, time) {
+    const band = Math.max(0, Math.cos((i * .9 - time / 160) * .5)) ** 6;
+    const shade = .7 + .3 * Math.sin(i * 1.7 + time / 900);
+    const [r, g, b] = base.map(v => Math.round(v * shade + ((lit ? 255 : Math.min(255, v * 2.1)) - v * shade) * band));
+    return (r << 16) | (g << 8) | b;
+  };
+}
 
 export const badgeHeight = 11;
 const glyphOf = ch => glyphs[ch] || glyphs["?"];
@@ -84,15 +101,9 @@ export function createVersionBadge() {
     const paper = behind ? (hover ? 0x6e4619 : 0x50320f) : hover ? 0x232a32 : dark ? 0x14191e : 0xfffdec;
     rect(0, 0, width, badgeHeight, border, 3);
     rect(1, 1, width - 2, badgeHeight - 2, paper, 2);
-    const hex = (hash || "").replace(/[^0-9a-f]/gi, "").padEnd(6, "8").slice(0, 6);
-    const rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
-    const peak = Math.max(...rgb, 1);
-    const base = rgb.map(v => lit ? 110 + Math.round(v / peak * 120) : 18 + Math.round(v / peak * 92));
+    const tint = hashInk(hash, Boolean(lit));
     function letter(ch, left, ink, i) {
-      const band = Math.max(0, Math.cos((i * .9 - time / 160) * .5)) ** 6;
-      const shade = .7 + .3 * Math.sin(i * 1.7 + time / 900);
-      const [r, g, b] = base.map(v => Math.round(v * shade + ((lit ? 255 : Math.min(255, v * 2.1)) - v * shade) * band));
-      const face = ink ?? ((r << 16) | (g << 8) | b);
+      const face = ink ?? tint(i, time);
       const [w, h, dx, dy, , rows] = glyphOf(ch);
       for (let row = 0; row < h; row++) {
         const y = 2 + ascent - h - dy + row;

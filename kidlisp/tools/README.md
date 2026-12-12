@@ -14,6 +14,15 @@ node tools/api-summary.mjs
 - Provides API balance reporting
 - Useful for documentation and feature planning
 
+### `local-llm-eval.mjs`
+**Local model check** - Runs the `make` prompt against a model on this machine
+```bash
+node tools/local-llm-eval.mjs [model]
+```
+- Needs an OpenAI-compatible server (Ollama on `127.0.0.1:11434` by default)
+- Reads each answer with the real KidLisp parser and flags unknown head words
+- Parse-only: it does not evaluate or render the result
+
 ### `get-source.mjs`
 **Source code extraction utility** - Retrieves KidLisp piece source code
 ```bash

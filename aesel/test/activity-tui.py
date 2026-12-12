@@ -75,8 +75,10 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
         assert 'draft while working' in plain()
         assert all(sum(2 if c in "🥚💬" else 1 for c in line) == 32 for line in plain().splitlines())
         save('working-narrow')
-        assert '💬 Messages' in plain().splitlines()[1]
-        os.write(master, b'\x1b[<0;30;2M')
+        # The way into the rooms is on the status bar, not the top right.
+        bar = plain().splitlines()[-1]
+        assert '💬' in bar and '💬' not in plain().splitlines()[1], bar
+        os.write(master, b'\x1b[<0;%d;16M' % (bar.index('💬') + 1))
         wait_for(lambda: 'chat-clock history' in plain())
         # The painting named in the history arrives as rows of half blocks under its message.
         wait_for(lambda: '▀' in plain())
@@ -84,6 +86,7 @@ with tempfile.TemporaryDirectory(prefix='aesel-activity-', dir='/tmp') as tmp:
         assert len(picture) == 2 and all(line.count('▀') == 8 for line in picture), picture
         assert '#k3d' in plain() and 'https://example.com/x' in plain()
         assert all(sum(2 if c in "🥚💬" else 1 for c in line) == 32 for line in plain().splitlines())
+        assert '💬' in plain().splitlines()[-1] and '💬' not in plain().splitlines()[1]
         save('messages-narrow')
         os.write(master, b'clock draft\t')
         wait_for(lambda: 'chat-system history' in plain())

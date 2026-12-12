@@ -3965,6 +3965,12 @@ int main(int argc, char *argv[]) {
             if (fscanf(saved_scale, "%d", &s) == 1 && s >= 1 && s <= 16) pixel_scale = s;
             fclose(saved_scale);
         }
+        // A television at its own 4K mode (AC_HDMI_MODE=native): draw at half,
+        // so pieces get a 1920x1080 screen and each of their pixels is exactly
+        // four of the panel's. Software painting at 3840x2160 is too slow.
+        const char *hdmi_mode = getenv("AC_HDMI_MODE");
+        if (hdmi_mode && strcmp(hdmi_mode, "native") == 0 && display->width >= 3000)
+            pixel_scale = 2;
         const char *scale_env = getenv("AC_PIXEL_SCALE");
         if (scale_env) {
             char *end;
@@ -4230,6 +4236,13 @@ int main(int argc, char *argv[]) {
         rt->jump_param_count = 1;
     }
     char piece_path_buf[256];
+    // A drive nobody has personalised (no handle, and the placeholder's piece
+    // or none) opens Aesel, whose door signs a person in from their phone.
+    // An image without Aesel's parts keeps the old start.
+    if (!rt->handle[0] && (!rt->piece[0] || strcmp(rt->piece, "notepat") == 0) &&
+        access("/pieces/aesel-tui.mjs", R_OK) == 0 && access("/bin/bun", X_OK) == 0) {
+        snprintf(rt->piece, sizeof(rt->piece), "%s", "aesel-tui");
+    }
     if (rt->piece[0]) {
         snprintf(piece_path_buf, sizeof(piece_path_buf), "/pieces/%s.mjs", rt->piece);
         if (access(piece_path_buf, R_OK) == 0) {

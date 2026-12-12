@@ -1,6 +1,6 @@
 {
   "name": "aesthetic-computer",
-  "version": "0.1.55",
+  "version": "0.1.57",
   "description": "Aesthetic Computer",
   "homepage": "https://aesthetic.computer",
   "author": "Aesthetic Computer <hi@aesthetic.computer>",
@@ -61,7 +61,10 @@
       {
         "from": "../aesel/src",
         "to": "ac-session",
-        "filter": ["ac-session.mjs", "account-access.mjs"]
+        "filter": [
+          "ac-session.mjs",
+          "account-access.mjs"
+        ]
       },
       {
         "from": "../tezos/ac-login.mjs",

@@ -10074,7 +10074,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // More resolution near the wrist, where motion is measured in inches.
       const lift = wheelDevice ?? deviceOut;
       const distance = (wristRange ?? 0) >= .0254/2;
-      const docking = !distance && nearZoom < 1.01 && (rangeView || lift > 0);
+      // (In the eye under the scroll's own camera, nothing is docking: the lens is said, 1.0x. 2026-12-12, @jeffrey: "when hitting 0 it shouldnt say 'docking' … it should give the 'fov'".)
+      const docking = !distance && nearZoom < 1.01 && (lift > 0 || (rangeView && wheelDevice == null));
       const stage = distance ? 'distance' : docking ? 'docking' : 'ads';
       const part = distance ? Math.min(1, Math.log1p(wristRange) / Math.log(16))
         : docking ? Math.min(1, lift / DEVICE.bare) : Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));

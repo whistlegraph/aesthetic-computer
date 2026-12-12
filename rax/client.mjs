@@ -5220,23 +5220,35 @@ function bodyCameraControls() {
 const WRIST_SCROLL = 120 / .33, ADS_SCROLL = 1 / .0045, BOOM_SCROLL = 250;
 // 🖱️ A notched wheel sends its whole step in one event, and the step is 48, 53, 100 or 120 pixels by browser and system, so the lens, the wrist and the launch jumped by thirds where two fingers on a trackpad glide (2026-12-12, @jeffrey: "too skippy and doesnt show all the steps nicely"). A notch is one size here whatever the hardware (three close the lens), and it is owed, not spent: focusStep pays it out over the next frames.
 const WHEEL_NOTCH = ADS_SCROLL / 3, WHEEL_EASE = 12, WHEEL_CREEP = 120; // (pixels a notch; the share of what is owed paid a second; the least paid a second, so the end of it arrives)
-let wheelOwed = 0, wheelOwedCamera = null; // (`wheelOwedCamera`: the scroll camera it is owed to: taken away by a key, a stick or a lock, the rest is dropped)
+let wheelOwed = 0, wheelOwedCamera = null, wheelOwedToEye = false; // (`wheelOwedCamera`: the scroll camera it is owed to: taken away by a key, a stick or a lock, the rest is dropped; `wheelOwedToEye`: what is owed ends in the eye, exactly)
+// Where on the scroll's one line the camera is: the lens closed is +ADS_SCROLL, the eye 0, the device out -WRIST_SCROLL, and the boom beyond.
+function bodyCameraPosition() {
+  if (wheelCamera) return wheelCamera.position;
+  const out = view.deviceProgress();
+  const boom = out === 1 && third ? BOOM_SCROLL * Math.log(Math.max(1, boomLength / BOOM_NEAR)) : 0;
+  return out ? -out * WRIST_SCROLL - boom : (focusZoom - 1) / (MAX_FOCUS_ZOOM - 1) * ADS_SCROLL;
+}
 function wheelNotches(e, pixels) {
   if (e.ctrlKey || (e.deltaMode === 0 && (trackpadActive() || Math.abs(pixels) < 50))) return 0;
   return Math.sign(pixels) * clamp(Math.round(Math.abs(pixels) / 100), 1, 4);
 }
 function oweBodyCamera(notches) {
   if (wheelOwedCamera !== wheelCamera || wheelOwed * notches < 0) wheelOwed = 0; // (turned back, what was still to come is let go)
-  wheelOwed += notches * WHEEL_NOTCH;
+  // 👁️ The eye is a stop no click goes past (2026-12-12, @jeffrey: "one click always hits at 0"): a click that would cross it, from the lens or from the wrist, ends in it, and the next one goes on from there.
+  const at = bodyCameraPosition(), from = at + wheelOwed, to = from + notches * WHEEL_NOTCH;
+  wheelOwedToEye = Math.abs(from) > .5 && from * to <= 0 || Math.abs(to) < .5;
+  wheelOwed = wheelOwedToEye ? -at : to - at;
   wheelOwedCamera = wheelCamera;
 }
 function payBodyCamera(elapsed) {
   if (!wheelOwed) return;
   if (wheelOwedCamera !== wheelCamera || launchingDrone || !canLaunchFromWrist() || typing()) { wheelOwed = 0; return; }
   const left = Math.abs(wheelOwed), dt = Math.min(.1, elapsed);
-  const pay = Math.sign(wheelOwed) * (left < .5 ? left : Math.min(left, Math.max(left * (1 - Math.exp(-dt * WHEEL_EASE)), WHEEL_CREEP * dt)));
-  wheelOwed -= pay;
-  scrollBodyCamera(pay);
+  const last = left < .5;
+  const pay = last ? (wheelOwedToEye ? -bodyCameraPosition() : wheelOwed) : Math.sign(wheelOwed) * Math.min(left, Math.max(left * (1 - Math.exp(-dt * WHEEL_EASE)), WHEEL_CREEP * dt));
+  wheelOwed = last ? 0 : wheelOwed - pay;
+  if (pay) scrollBodyCamera(pay);
+  if (last && wheelOwedToEye && wheelCamera) { wheelCamera.position = 0; wheelCamera.settleTo = null; wheelZoom = 0; eyeClick(performance.now()); } // (in the eye to the pixel, with its click)
   wheelOwedCamera = wheelCamera;
 }
 function scrollBodyCamera(delta) {

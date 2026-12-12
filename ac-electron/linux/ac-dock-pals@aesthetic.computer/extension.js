@@ -11,7 +11,7 @@ import Gio from 'gi://Gio';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
-import { FPS, FRAMES, drawIcon, loadSheet, look } from './draw.js';
+import { FPS, FRAMES, drawIcon, identity, loadSheet, look } from './draw.js';
 
 const AC_APP_IDS = new Set(['aesthetic-computer.desktop']);
 const AC_NAME = /^aesthetic[ .-]?computer$/i;
@@ -29,7 +29,7 @@ export default class AcDockPals extends Extension {
     this._original = Shell.App.prototype.create_icon_texture;
     Shell.App.prototype.create_icon_texture = function (size) {
       try {
-        if (ext._isAc(this)) return ext._makeIcon(size);
+        if (ext._isAc(this)) return ext._makeIcon(size, this);
       } catch (e) {
         logError(e, 'ac-dock-pals'); // a bad frame must never cost the dash
       }
@@ -65,15 +65,47 @@ export default class AcDockPals extends Extension {
     return !!this._sheet && this._interface.get_boolean('enable-animations');
   }
 
-  _makeIcon(size) {
+  // 🪪 The window an icon stands for. The shell gives each AC window an app
+  // of its own (its WM_CLASS is no desktop file's), so three windows are three
+  // icons: each takes its window's name (draw.js identity). The pinned
+  // launcher, and an app holding several windows, stay the plain icon.
+  _who(app) {
+    try {
+      const windows = app.get_windows();
+      return windows.length === 1 ? identity(windows[0].get_title()) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  _makeIcon(size, app) {
     const icon = new St.DrawingArea({ style: `width: ${size}px; height: ${size}px;` });
+    let who = this._who(app);
+    // A window's title moves with its piece: the icon follows it.
+    const watched = [];
+    const watch = () => {
+      for (const [window, id] of watched.splice(0)) window.disconnect(id);
+      try {
+        for (const window of app.get_windows()) {
+          watched.push([window, window.connect('notify::title', () => { who = this._who(app); icon.queue_repaint(); })]);
+        }
+      } catch {}
+      who = this._who(app);
+      icon.queue_repaint();
+    };
+    const windowsId = app.connect('windows-changed', watch);
+    watch();
+    icon.connect('destroy', () => {
+      for (const [window, id] of watched.splice(0)) window.disconnect(id);
+      app.disconnect(windowsId);
+    });
     icon.connect('repaint', (area) => {
       const cr = area.get_context();
       const [w, h] = area.get_surface_size();
       const dark = this._interface.get_string('color-scheme') === 'prefer-dark';
       const accent = this._interface.get_string('accent-color');
       cr.translate((w - Math.min(w, h)) / 2, (h - Math.min(w, h)) / 2);
-      drawIcon(cr, Math.min(w, h), look(dark, accent), this._sheet, this._animating() ? this._frame : 0);
+      drawIcon(cr, Math.min(w, h), look(dark, accent), this._sheet, this._animating() ? this._frame : 0, who);
       cr.$dispose();
     });
     icon.connect('notify::mapped', () => this._syncTimer());

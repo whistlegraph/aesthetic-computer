@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ACSession, CLIENT_ID } from "../src/ac-session.mjs";
+import { ACSession, CLIENT_ID, DEVICE_CLIENT_ID, browserless } from "../src/ac-session.mjs";
 
 const jsonResponse = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -154,16 +154,17 @@ test("signs in through the device link, waiting while it is pending", async (con
   const file = await scratch(context);
   const seen = { polls: 0, waits: [] };
   const session = new ACSession({
-    file, site: "https://example.test",
+    file, site: "https://example.test", device: true,
     openBrowser: (url) => { seen.opened = url; },
     fetch: async (url, options = {}) => {
       const sent = new URLSearchParams(options.body || "");
       if (url.endsWith("/oauth/device/code")) {
-        assert.equal(sent.get("client_id"), CLIENT_ID);
+        assert.equal(sent.get("client_id"), DEVICE_CLIENT_ID);
         return jsonResponse({ device_code: "dev", user_code: "WXYZ-1234", verification_uri_complete: "https://hi.example/activate?user_code=WXYZ-1234", interval: 2, expires_in: 600 });
       }
       if (url.endsWith("/oauth/token")) {
         assert.equal(sent.get("device_code"), "dev");
+        assert.equal(sent.get("client_id"), DEVICE_CLIENT_ID);
         seen.polls += 1;
         if (seen.polls === 1) return new Response(JSON.stringify({ error: "authorization_pending" }), { status: 403 });
         if (seen.polls === 2) return new Response(JSON.stringify({ error: "slow_down" }), { status: 403 });
@@ -177,19 +178,48 @@ test("signs in through the device link, waiting while it is pending", async (con
   let shown;
   const handle = await session.loginDevice({ onCode: (code) => { shown = code; }, wait: async (ms) => { seen.waits.push(ms); } });
   assert.equal(handle, "tester");
-  assert.deepEqual(shown, { url: "https://hi.example/activate?user_code=WXYZ-1234", code: "WXYZ-1234" });
+  assert.deepEqual(shown, { url: "https://hi.example/activate?user_code=WXYZ-1234", code: "WXYZ-1234", page: undefined });
   assert.equal(seen.opened, shown.url);
+  // The record names the application that issued it, so a renewal goes back to it.
+  assert.equal(JSON.parse(await readFile(file, "utf8")).client_id, DEVICE_CLIENT_ID);
   assert.deepEqual(seen.waits, [2000, 2000, 7000]);
   assert.equal(session.signedIn, true);
   assert.equal(session.signingIn, false);
 });
 
 test("the device link answers undefined where the grant is off, and names a refusal", async (context) => {
-  const off = new ACSession({ file: await scratch(context), openBrowser: () => {},
+  const off = new ACSession({ file: await scratch(context), device: true, openBrowser: () => {},
     fetch: async () => new Response(JSON.stringify({ error: "unauthorized_client" }), { status: 403 }) });
   assert.equal(await off.loginDevice(), undefined);
-  const declined = new ACSession({ file: await scratch(context), openBrowser: () => {},
+  const declined = new ACSession({ file: await scratch(context), device: true, openBrowser: () => {},
     fetch: async (url) => url.endsWith("/device/code") ? jsonResponse({ device_code: "d", user_code: "c", verification_uri: "https://hi.example/activate" })
       : new Response(JSON.stringify({ error: "access_denied" }), { status: 403 }) });
   await assert.rejects(declined.loginDevice({ wait: async () => {} }), /declined/);
+});
+
+test("a session from the device link renews as the application that issued it", async (context) => {
+  const file = await scratch(context);
+  await writeFile(file, JSON.stringify({ access_token: "old", refresh_token: "ref", expires_at: 1, client_id: DEVICE_CLIENT_ID, user: { handle: "tester" } }));
+  let renewedAs;
+  const session = new ACSession({ file, fetch: async (url, options = {}) => {
+    renewedAs = JSON.parse(options.body).client_id;
+    return jsonResponse({ access_token: "new", expires_in: 3600 });
+  } });
+  assert.equal(await session.token(), "new");
+  assert.equal(renewedAs, DEVICE_CLIENT_ID);
+});
+
+test("beside a browser the device link stands aside", async (context) => {
+  const session = new ACSession({ file: await scratch(context), device: false, fetch: async () => { throw new Error("no request expected"); } });
+  assert.equal(await session.loginDevice(), undefined);
+});
+
+test("only a machine with no browser signs in by phone unless asked", () => {
+  assert.equal(browserless({}, "linux"), true);
+  assert.equal(browserless({ DISPLAY: ":0" }, "linux"), false);
+  assert.equal(browserless({ WAYLAND_DISPLAY: "wayland-0" }, "linux"), false);
+  assert.equal(browserless({}, "darwin"), false);
+  assert.equal(browserless({}, "win32"), false);
+  assert.equal(browserless({ AESEL_LOGIN: "device" }, "darwin"), true);
+  assert.equal(browserless({ AESEL_LOGIN: "browser" }, "linux"), false);
 });

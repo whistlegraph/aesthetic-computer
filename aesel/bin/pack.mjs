@@ -37,7 +37,24 @@ await buildTui();
 
 // The stamp is part of the archive, so it is written before tarring and removed
 // after: a working checkout must not acquire one by having run this script.
-writeFileSync(STAMP, JSON.stringify({ version, commit, packedAt: new Date().toISOString() }, null, 2) + "\n");
+// The commit's own words ride along for the status bar's build ticker
+// (src/build-ticker.mjs): who, what, when, and how many Aesel releases went
+// out in the day before it. ac-deploy packs from an archive with no history,
+// so it hands them in; a pack from a checkout asks git. Missing, the ticker
+// shows the hash alone.
+const said = (name, ...git) => {
+  if (process.env[name] !== undefined) return process.env[name];
+  if (process.env.AESEL_PACK_COMMIT) return "";
+  try { return execFileSync("git", ["-C", REPO, ...git], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
+};
+const words = {
+  subject: said("AESEL_PACK_SUBJECT", "show", "-s", "--format=%s", commit).slice(0, 200),
+  author: said("AESEL_PACK_AUTHOR", "show", "-s", "--format=%an", commit).slice(0, 80),
+  date: said("AESEL_PACK_DATE", "show", "-s", "--format=%cI", commit),
+  today: Number(said("AESEL_PACK_TODAY", "rev-list", "--count", "--since=24.hours.ago", commit, "--", "aesel/package.json")) || 0,
+};
+const stamped = Object.fromEntries(Object.entries(words).filter(([, value]) => value));
+writeFileSync(STAMP, JSON.stringify({ version, commit, packedAt: new Date().toISOString(), ...stamped }, null, 2) + "\n");
 
 for (const entry of INCLUDE) {
   try {
@@ -85,7 +102,12 @@ for (const name of NAMES) {
   if (name !== "aesel") copyFileSync(OUT, join(PUBLIC, `${name}.tar.gz`));
   writeFileSync(
     join(PUBLIC, `${name}.json`),
-    JSON.stringify({ version, commit, sha256, bytes: bytes.length, tarball: `/${name}.tar.gz` }, null, 2) + "\n",
+    // The address carries the hash, so each release is its own entry at the
+    // edge. The bare address is kept four hours there, and a release that
+    // nobody purges for (one an install started, aesel-self-release.mjs: lith
+    // holds no purge credentials) would otherwise hand updaters the old
+    // tarball under the new manifest, which they refuse.
+    JSON.stringify({ version, commit, sha256, bytes: bytes.length, tarball: `/${name}.tar.gz?v=${sha256.slice(0, 12)}` }, null, 2) + "\n",
   );
 }
 

@@ -234,6 +234,10 @@ test("an install with source saved after the release marks its build as edited",
   writeFileSync(join(root, "src/tui.mjs"), "");
   utimesSync(join(root, "src/tui.mjs"), packed, packed);
   assert.deepEqual(await currentBuild(root), { buildCommit: "aaaaaaa", buildUpdatedAt: packed.toISOString() });
+  // A release packed with its commit's words hands them to the status bar's ticker.
+  writeFileSync(join(root, "install.json"), JSON.stringify({ commit: "a".repeat(40), packedAt: packed.toISOString(), subject: "aesel 9.9.9: words", author: "Jeffrey Alan Scudder", date: "2026-12-12T20:00:00Z", today: 4 }));
+  utimesSync(join(root, "install.json"), packed, packed);
+  assert.deepEqual((await currentBuild(root)).buildNote, { hash: "aaaaaaa", date: "2026-12-12T20:00:00Z", author: "Jeffrey Alan Scudder", message: "aesel 9.9.9: words", today: 4 });
   const saved = new Date(Date.now() - 60_000);
   utimesSync(join(root, "src/tui.mjs"), saved, saved);
   assert.deepEqual(await currentBuild(root), { buildCommit: "aaaaaaa+", buildUpdatedAt: saved.toISOString(), buildEdited: true });

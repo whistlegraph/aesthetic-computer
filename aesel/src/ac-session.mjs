@@ -16,6 +16,17 @@ import { basename, dirname, join } from "node:path";
 
 export const AUTH_DOMAIN = "hi.aesthetic.computer";
 export const CLIENT_ID = "LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt";
+// The device flow's own application ("Aesel", native). Auth0 allows the device
+// grant only on a native application, and CLIENT_ID is the site's single-page
+// one. A session it issues is renewed with it: the record keeps `client_id`.
+export const DEVICE_CLIENT_ID = "rOZt4ZHzqEhckKzyE7o6grZ5AoeYrXkc";
+
+// No browser can open on this machine (AC OS, a Linux console), so signing in
+// is a QR code approved on a phone. AESEL_LOGIN=device asks for it anywhere.
+// It is not the default beside a browser: ~/.ac-token is shared with apps
+// that renew it as CLIENT_ID and do not read `client_id` yet.
+export const browserless = (env = process.env, platform = process.platform) =>
+  env.AESEL_LOGIN === "device" || (platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY && env.AESEL_LOGIN !== "browser");
 export const CALLBACK_PORT = 44233;
 export const SITE = "https://aesthetic.computer";
 // Cloudflare fronts aesthetic.computer and rejects a bare user agent (1010).
@@ -66,8 +77,10 @@ export class ACSession extends EventEmitter {
     site = SITE,
     authDomain = AUTH_DOMAIN,
     now = Date.now,
+    device = browserless(),
   } = {}) {
     super();
+    this.device = device;
     this.file = file;
     this.fetch = fetch;
     this.openBrowser = openBrowser;
@@ -171,7 +184,7 @@ export class ACSession extends EventEmitter {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             grant_type: "refresh_token",
-            client_id: CLIENT_ID,
+            client_id: record.client_id || CLIENT_ID,
             refresh_token: record.refresh_token,
           }),
           signal: AbortSignal.timeout(8000),
@@ -221,7 +234,7 @@ export class ACSession extends EventEmitter {
   }
 
   // Fresh tokens become the signed-in account: who it is, their @handle, saved.
-  async #adopt(tokens) {
+  async #adopt(tokens, clientId) {
     const userResponse = await this.fetch(`https://${this.authDomain}/userinfo`, {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
@@ -242,6 +255,7 @@ export class ACSession extends EventEmitter {
       refresh_token: tokens.refresh_token,
       id_token: tokens.id_token,
       expires_at: this.now() + (tokens.expires_in || 3600) * 1000,
+      client_id: clientId, // absent for CLIENT_ID, the one every other reader assumes
       user: { email: user.email, name: user.name, sub: user.sub, picture: user.picture, handle },
     });
     this.emit("change", this.label());
@@ -253,24 +267,26 @@ export class ACSession extends EventEmitter {
   // phone or in this machine's browser. Resolves to the @handle (null when
   // the account has none), or undefined when the tenant has the device grant
   // switched off, so /login can fall back to the loopback flow.
-  async loginDevice({ timeoutMs = 10 * 60_000, onCode, wait = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
+  async loginDevice({ timeoutMs = 10 * 60_000, onCode, signal, wait = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
+    if (!this.device) return undefined; // beside a browser, the browser signs in (see browserless)
     if (this.signingIn) throw new Error("a sign-in is already waiting on the browser");
     this.signingIn = true;
     try {
       const form = (fields) => ({ method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
-      const asked = await this.fetch(`https://${this.authDomain}/oauth/device/code`, form({ client_id: CLIENT_ID, scope: "openid profile email offline_access" }));
+      const asked = await this.fetch(`https://${this.authDomain}/oauth/device/code`, form({ client_id: DEVICE_CLIENT_ID, scope: "openid profile email offline_access" }));
       const grant = await asked.json().catch(() => ({}));
       if (!asked.ok || !grant.device_code) return undefined;
       const url = grant.verification_uri_complete || grant.verification_uri;
-      onCode?.({ url, code: grant.user_code });
-      this.openBrowser(url);
+      onCode?.({ url, code: grant.user_code, page: grant.verification_uri });
+      this.openBrowser(url); // harmless where there is none
       const until = this.now() + Math.min(timeoutMs, (grant.expires_in || 900) * 1000);
       let pause = (grant.interval || 5) * 1000;
       for (;;) {
         await wait(pause);
+        if (signal?.aborted) throw new Error("sign-in cancelled");
         if (this.now() > until) throw new Error("sign-in timed out");
-        const exchange = await this.fetch(`https://${this.authDomain}/oauth/token`, form({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: grant.device_code, client_id: CLIENT_ID }));
-        if (exchange.ok) return await this.#adopt(await exchange.json());
+        const exchange = await this.fetch(`https://${this.authDomain}/oauth/token`, form({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: grant.device_code, client_id: DEVICE_CLIENT_ID }));
+        if (exchange.ok) return await this.#adopt(await exchange.json(), DEVICE_CLIENT_ID);
         const refusal = await exchange.json().catch(() => ({}));
         if (refusal.error === "authorization_pending") continue;
         if (refusal.error === "slow_down") { pause += 5000; continue; }

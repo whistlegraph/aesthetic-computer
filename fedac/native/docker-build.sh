@@ -687,6 +687,56 @@ if [ -z "$CLAUDE_BIN" ]; then
         [ -f "$p" ] && CLAUDE_BIN="$p" && break
     done
 fi
+# ── 2n′: Aesel's terminal interface (the aesel-tui piece) ──
+# Bun to run it, the Aesel release served now (it updates itself on the
+# drive afterwards; initramfs-scripts/aesel-tui.sh), and AC's 16x16 colour
+# emoji for the piece to draw. Each part is optional: a failed fetch leaves
+# the piece to fetch Aesel at first start, or to draw "?" for an emoji.
+BUN_VER=1.4.5
+BUN_SHA=dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463
+BUN_ZIP="/tmp/bun-${BUN_VER}-linux-x64-baseline.zip"
+if [ ! -s "$BUN_ZIP" ] || [ "$(sha256sum "$BUN_ZIP" | cut -d' ' -f1)" != "$BUN_SHA" ]; then
+    curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VER}/bun-linux-x64-baseline.zip" -o "$BUN_ZIP" 2>/dev/null || true
+fi
+if [ -s "$BUN_ZIP" ] && [ "$(sha256sum "$BUN_ZIP" | cut -d' ' -f1)" = "$BUN_SHA" ]; then
+    rm -rf /tmp/bun-unzip && mkdir -p /tmp/bun-unzip
+    (cd /tmp/bun-unzip && { unzip -q "$BUN_ZIP" 2>/dev/null || busybox unzip -q "$BUN_ZIP" 2>/dev/null \
+        || python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(".")' "$BUN_ZIP"; })
+    if [ -s /tmp/bun-unzip/bun-linux-x64-baseline/bun ]; then
+        cp /tmp/bun-unzip/bun-linux-x64-baseline/bun "$IROOT/bin/bun"
+        chmod +x "$IROOT/bin/bun"
+        for lib in $(ldd "$IROOT/bin/bun" 2>/dev/null | grep -oP '/\S+'); do
+            [ -f "$lib" ] && cp -nL "$lib" "$IROOT/lib64/" 2>/dev/null || true
+        done
+        log "  Bun ${BUN_VER}: $(du -sh "$IROOT/bin/bun" | cut -f1)"
+    else
+        log "  Bun: unzip failed — aesel-tui will not start on this image"
+    fi
+    rm -rf /tmp/bun-unzip
+else
+    log "  Bun: fetch or checksum failed — aesel-tui will not start on this image"
+fi
+mkdir -p "$IROOT/lib/aesel" "$IROOT/lib/emoji-atlas"
+AESEL_MANIFEST=$(curl -fsSL https://aesthetic.computer/aesel.json 2>/dev/null || true)
+AESEL_SHA=$(printf '%s' "$AESEL_MANIFEST" | jq -r '.sha256 // empty' 2>/dev/null || true)
+if [ -n "$AESEL_SHA" ] && curl -fsSL https://aesthetic.computer/aesel.tar.gz -o /tmp/aesel.tar.gz 2>/dev/null \
+    && [ "$(sha256sum /tmp/aesel.tar.gz | cut -d' ' -f1)" = "$AESEL_SHA" ]; then
+    cp /tmp/aesel.tar.gz "$IROOT/lib/aesel/aesel.tar.gz"
+    log "  Aesel $(printf '%s' "$AESEL_MANIFEST" | jq -r '.version'): $(du -sh "$IROOT/lib/aesel/aesel.tar.gz" | cut -f1)"
+else
+    log "  Aesel: fetch or checksum failed — aesel-tui fetches it at first start"
+fi
+EMOJI_SRC="$SRC/system/public/aesthetic.computer/disks/common/emoji-atlas"
+EMOJI_BIN=$(ls "$EMOJI_SRC"/atlas-*.bin 2>/dev/null | head -n 1)
+if [ -n "$EMOJI_BIN" ] && [ -f "$EMOJI_SRC/data.mjs" ]; then
+    cp "$EMOJI_BIN" "$IROOT/lib/emoji-atlas/atlas.bin"
+    # keys.txt: the atlas's keys, space-separated, in glyph order.
+    sed -n 's/^export const keys = "\(.*\)";$/\1/p' "$EMOJI_SRC/data.mjs" > "$IROOT/lib/emoji-atlas/keys.txt"
+    log "  Emoji atlas: $(($(stat -c %s "$IROOT/lib/emoji-atlas/atlas.bin") / 192)) glyphs"
+else
+    log "  Emoji atlas: not found in $EMOJI_SRC"
+fi
+
 if [ -n "$CLAUDE_BIN" ]; then
     cp "$CLAUDE_BIN" "$IROOT/bin/claude"
     chmod +x "$IROOT/bin/claude"
