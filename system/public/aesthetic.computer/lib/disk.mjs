@@ -2956,6 +2956,7 @@ function fpsHudMeters() {
       timing.ms.toFixed(2) + " ms " + timing.kind,
       Math.round(timing.frame.vertexBytes / 1024) + " KiB verts");
   }
+  if (fpsHud.tapeFps > 0) rows.push("WebGPU", Math.round(fpsHud.tapeFps) + " tape fps");
   if (w) {
     rows.push({ label: "wk", value: w.busy, text: `${Math.round(w.busy * 100)}%` });
     rows.push({ label: "pnt", value: w.paintMs / 16.7, text: `${w.paintMs.toFixed(1)}` });
@@ -12259,6 +12260,7 @@ async function makeFrame({ data: { type, content } }) {
     return;
   }
   if (type === "fps:stats") {
+    fpsHud.tapeFps = content.tapeFps || 0;
     fpsHud.native = content.native || null; // The graph shows long frames itself.
     fpsHud.gc = 0;
     return;

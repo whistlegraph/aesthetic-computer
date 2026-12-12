@@ -231,6 +231,10 @@ let scrubLastSimTime = 0;
 // tape so scrub feel can be tuned without recording anything. `auto` runs a
 // scripted gesture exercise that grades the physics (🧪 SYNTHSCRUB logs).
 let isSynthTape = false;
+let synthCutAt = null;
+function tapeClock(clock) {
+  return Number.isFinite(synthCutAt) ? Date.now() - synthCutAt : clock?.time?.()?.getTime?.() ?? Date.now();
+}
 
 // 🎚️ Player mixer + multi-window jam coordination (BroadcastChannel).
 // Every AC tape window heartbeats on a shared channel; volume auto-scales
@@ -542,7 +546,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
   timelineGrab = null;
   timeline = null;
   lastCursorScrub = null;
-  isSynthTape = false;
+  isSynthTape = false; synthCutAt = null;
   synthAuto = false;
   autoScript = null;
   autoSeg = null;
@@ -685,8 +689,8 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
     const next = touring && (tour.pipeline[index] || (tour.loop && (tour.nextOrder || tour.pipeline)[0]));
     const parts = next && next.piece.split("~");
     const warm = parts && parts[0] === "video" && ["scrub","synth"].includes(parts[1]) ? synthSpec(parts.slice(2)) : null;
-    const cutAt = touring ? Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.bpm ? tour.bpm / 60 : 1) : null;
-    send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt } });
+    synthCutAt = touring ? Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.bpm ? tour.bpm / 60 : 1) : null;
+    send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt:synthCutAt } });
   } else {
     // Try to restore cached video from IndexedDB
     store.retrieve("tape", "local:db", (data) => {
@@ -1209,7 +1213,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     if (tapeInfo?.totalDuration && frameCount % 20 === 0) {
       const pos = scratchDriven() ? scrubCurrentProgress : rec.presentProgress;
       const duration = tapeInfo.totalDuration * 1000;
-      const now = clock?.time?.()?.getTime?.() ?? Date.now();
+      const now = tapeClock(clock);
       const beat = BEAT_SEC * 1000;
       const phase = (now - pos * duration) / beat;
       const syncMs = Math.round((phase - Math.round(phase)) * beat);
@@ -1426,7 +1430,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
         if (Math.abs(scrubSpeed + 1) < 0.004) scrubSpeed = -1;
       } else {
         const durMs = totalDuration * 1000;
-        const nowMs = clock?.time?.()?.getTime?.() ?? Date.now();
+        const nowMs = tapeClock(clock);
         const beatMs = BEAT_SEC * 1000;
         let beatResid = (nowMs - scrubCurrentProgress * durMs) % beatMs;
         if (beatResid < 0) beatResid += beatMs;

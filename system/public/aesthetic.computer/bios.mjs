@@ -1810,6 +1810,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           long: hudStats.long,
           worstMs: Math.round(hudStats.worst),
           native,
+          tapeFps: synthGpu?.active && synthTiming?.fps || 0,
         },
       }); } catch {}
       hudStats.gc = hudStats.long = hudStats.worst = 0;
@@ -5540,10 +5541,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // the read head to `fromPosition`. `from` can't express this — in the
   // sample synth it sets the LOOP START boundary, which would trap the loop
   // in the tail of the tape instead of wrapping over the whole thing.
-  function startTapeAudioLoop(fromPosition) {
+  function startTapeAudioLoop(fromPosition, cutAt) {
     const id = "tape:audio_" + performance.now();
     playSfx(id, "tape:audio", { loop: true }).then(() => {
-      const pos = Math.max(0, Math.min(1, fromPosition || 0));
+      let pos = Math.max(0, Math.min(1, fromPosition || 0));
+      if (Number.isFinite(cutAt) && mediaRecorderDuration > 0) {
+        // Seek to where the merry will be when this quantum reaches the output.
+        const stamp = audioContext.getOutputTimestamp?.();
+        const queuedMs = stamp?.performanceTime ? Math.max(0, (audioContext.currentTime-stamp.contextTime)*1000 - (performance.now()-stamp.performanceTime)) : 0;
+        pos = (Math.max(0,Date.now()+queuedMs-cutAt) % mediaRecorderDuration) / mediaRecorderDuration;
+      }
       sfxPlaying[id]?.update({ samplePosition: pos, sampleSpeed: tapeVoiceSpeed });
     });
     return id;
@@ -18045,7 +18052,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           
           let f = 0;
           let playbackStart;
-          let firstFrame = true;
+          let firstFrame = true, firstTapeAudio = true;
           let playbackProgress = 0;
           let continuePlaying = true;
           let stopped = false;
@@ -18288,7 +18295,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 }
               });
               
-              tapeSoundId = startTapeAudioLoop(audioPosition);
+              tapeSoundId = startTapeAudioLoop(audioPosition, firstTapeAudio ? content?.synth?.cutAt : null);
+              firstTapeAudio = false;
             }
 
             // 🎞️ Sound-on-film: once the worklet reports its sample read head,
