@@ -4570,7 +4570,18 @@ watchFile(releasePath,{interval:600,persistent:false},refreshRelease);
 refreshRelease();
 const inboxReady=openInbox();
 try {
-  const connection = await engine.connect();
+  let connection;
+  try {
+    connection = await engine.connect();
+  } catch (error) {
+    const missingRollout = backend.id === "codex" && desktopRestored && resumeThreadId &&
+      error.message.includes(`no rollout found for thread id ${resumeThreadId}`);
+    if (!missingRollout) throw error;
+    handoff = conversationHandoff([...archivedConversation, ...state.entries]) || handoff;
+    engine.close();
+    engine = openEngine();
+    connection = await engine.connect();
+  }
   rememberThreadId(backend.id,engine.threadId,state.sessionId);
   await inboxReady;
   markStartup('engine-connected');flushStartupTrace();
