@@ -3139,28 +3139,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // you can see through: posts that stand and rungs that climb. Cyan at
   // rest, amber while your body is between the two rooms, dim on the blocks
   // around.
-  const SEAM = { rest: 0x4ff0ff, crossing: 0xffb000, far: 0x2f8f9c }, SEAM_STEP = 0.5, SEAM_HEIGHT = 3;
+  const SEAM = { rest: 0x4ff0ff, crossing: 0xffb000, far: 0x2f8f9c };
   const seams = new Map();
-  const seamFor = (ink, part) => {
-    const key = `${ink} ${part}`;
-    if (!seams.has(key))
-      seams.set(key, model(({ quad }) => {
-        const both = (a, b, c, d) => { quad(a, b, c, d, ink); quad(d, c, b, a, ink); };
-        const t = 0.02, W = SPAN / 2;
-        if (part === 'posts')
-          for (let x = -W; x <= W + 0.001; x += SEAM_STEP) both([x - t, 0, 0], [x + t, 0, 0], [x + t, SEAM_HEIGHT, 0], [x - t, SEAM_HEIGHT, 0]);
-        else
-          for (let y = 0; y < SEAM_HEIGHT - 0.001; y += SEAM_STEP) both([-W, y, 0], [W, y, 0], [W, y + 2 * t, 0], [-W, y + 2 * t, 0]);
-      }));
+  const seamPanel = (width, ink) => {
+    const key = width + ':' + ink;
+    if (!seams.has(key)) seams.set(key, model(({ quad }) => {
+      const strip = (l, r, low, high) => {
+        const a = [l, low, 0], b = [r, low, 0], c = [r, high, 0], d = [l, high, 0];
+        quad(a, b, c, d, ink);
+        quad(d, c, b, a, ink);
+      };
+      const half = width / 2, cols = Math.max(1, Math.round(width));
+      for (let i = 0; i <= cols; i++) {
+        const x = -half + width * i / cols;
+        strip(Math.max(-half, x - 0.045), Math.min(half, x + 0.045), 0, 3);
+      }
+      for (let y = 0; y <= 3; y++) strip(-half, half, Math.max(0, y - 0.045), Math.min(3, y + 0.045));
+    }));
     return seams.get(key);
   };
-  const drawSeams = (neighbours, dx, dy, dz, ink, now, skip = null) => {
-    const climb = ((now / 2400) % 1) * SEAM_STEP;
+  const drawSeams = (neighbours, dx, dy, dz, ink, skip = null, crossingFrom = null) => {
+    const width = SPAN;
     for (const [side, sx, sz] of [['east', 1, 0], ['west', -1, 0], ['north', 0, 1], ['south', 0, -1]]) {
-      if (!neighbours?.[side] || skip?.(sx, sz)) continue;
-      const x = dx + sx * SPAN / 2, z = dz + sz * SPAN / 2, turn = sx ? Math.PI / 2 : 0;
-      projector.draw(seamFor(ink, 'posts'), x, dy, z, turn);
-      projector.draw(seamFor(ink, 'rungs'), x, dy + climb, z, turn);
+      const destination = neighbours?.[side];
+      if (!destination || skip?.(sx, sz)) continue;
+      projector.draw(seamPanel(width, destination === crossingFrom ? SEAM.crossing : ink), dx + sx * width / 2, dy, dz + sz * width / 2, sx ? Math.PI / 2 : 0);
     }
   };
   // ⚽ The ball: a small sphere in black and white patches, turned by how
@@ -5331,7 +5334,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(groundFor('here', park.neighbours, park.plaza, field));
       if (park.plaza && !park.one) draw(cellar, 0, -DEPTH, 0); // (🏠 one room: no stair, nothing under the floor)
       // Both rooms draw the fence on their common boundary.
-      if (orbit < 1 && seam?.shown) drawSeams(park.neighbours, 0, 0, 0, seam?.crossing ? SEAM.crossing : SEAM.rest, now);
+      if (orbit < 1 && seam?.shown) drawSeams(park.neighbours, 0, 0, 0, SEAM.rest, null, seam.crossingFrom);
     }
     else if (half === WORLD && scheme) draw(arena);
     else {
@@ -5560,7 +5563,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (painted) draw(painted, b.dx, by, b.dz);
       // The seams between the blocks around, on their lines; the ones that
       // face this block are its own, drawn above.
-      if (!by && orbit < 1 && seam?.shown) drawSeams(b.neighbours, b.dx, 0, b.dz, SEAM.far, now, (sx, sz) => b.dx + sx * SPAN === 0 && b.dz + sz * SPAN === 0);
+      if (!by && orbit < 1 && seam?.shown) drawSeams(b.neighbours, b.dx, 0, b.dz, SEAM.far, (sx, sz) => b.dx + sx * SPAN === 0 && b.dz + sz * SPAN === 0);
     }
     for (const id of grounds.keys())
       if (id !== 'here' && !id.startsWith('grounds ') && !around.some((b) => b.id === id)) {
