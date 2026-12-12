@@ -3,6 +3,43 @@ export const characterColors=[[255,105,97],[255,170,80],[255,225,90],[150,225,90
 export function handleCharacterColors(handle,saved){return Array.from(handle).map((character,index)=>{const custom=saved?.[index];if(custom&&[custom.r,custom.g,custom.b].every(n=>Number.isFinite(n)&&n>=0&&n<=255))return[custom.r,custom.g,custom.b].map(Math.round);const ch=character.toLowerCase();return ch>='a'&&ch<='z'?characterColors[(ch.charCodeAt(0)-97)%10]:ch>='0'&&ch<='9'?characterColors[Number(ch)]:[220,180,255];});}
 export async function fetchHandleColors(handle,{fetch=globalThis.fetch.bind(globalThis)}={}){const r=await fetch('https://aesthetic.computer/api/handle-colors?handle='+encodeURIComponent(handle.replace(/^@/,'')),{signal:AbortSignal.timeout(5000)});if(!r.ok)throw new Error('Handle colors unavailable');const data=await r.json();return handleCharacterColors(handle,data.colors);}
 
+// The colours other people chose for their handles, asked for once each as
+// they come up (in a room, say), the way the web chat asks. saved(handle)
+// answers at once with what is known — undefined while asking, null when
+// they chose none (the character palette then) — and starts the ask on
+// first sight; `onchange` runs when an answer arrives. A refusal or a
+// timeout counts as none for a while, then may be asked again.
+export class HandleColorBook {
+  constructor({ fetch = globalThis.fetch.bind(globalThis), onchange = () => {}, retryMs = 10 * 60 * 1000 } = {}) {
+    this.fetch = fetch;
+    this.onchange = onchange;
+    this.retryMs = retryMs;
+    this.known = new Map(); // lower-case handle without @ → { colors: array | null, at: ms, failed }
+  }
+
+  saved(handle) {
+    const name = String(handle).replace(/^@/, "").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._]*$/.test(name)) return null;
+    const entry = this.known.get(name);
+    if (entry && (!entry.failed || Date.now() - entry.at < this.retryMs)) return entry.colors;
+    this.known.set(name, { colors: entry?.colors ?? undefined, at: Date.now(), failed: false, asking: true });
+    this.ask(name);
+    return entry?.colors;
+  }
+
+  async ask(name) {
+    let colors = null, failed = false;
+    try {
+      const response = await this.fetch(`https://aesthetic.computer/api/handle-colors?handle=${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      colors = Array.isArray(data?.colors) && data.colors.length ? data.colors : null;
+    } catch { failed = true; }
+    this.known.set(name, { colors, at: Date.now(), failed });
+    this.onchange();
+  }
+}
+
 // Colour words a person would type, as the site stores them.
 const NAMED = {
   red: [230, 50, 50], orange: [255, 140, 0], yellow: [250, 210, 40], lime: [150, 220, 50],

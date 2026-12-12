@@ -1,4 +1,5 @@
 import { ChatMedia } from "./chat-media.mjs";
+import { HandleColorBook } from "./handle-colors.mjs";
 
 // The connected frame contains this room's history and posting limit. Later
 // frames update that same 500-message window (including edits and deletions).
@@ -6,11 +7,13 @@ export const chatRooms = { clock: "Laer Klokken", system: "Aesthetic Network" };
 
 export class NetworkChat {
   // `media` draws the pictures messages name (chat-media.mjs); null shows none.
-  constructor({ session, redraw, connect = url => new WebSocket(url), media = new ChatMedia({ onchange: redraw }) }) {
+  // `colors` knows the colours people chose for their handles; null paints the palette.
+  constructor({ session, redraw, connect = url => new WebSocket(url), media = new ChatMedia({ onchange: redraw }), colors = new HandleColorBook({ onchange: redraw }) }) {
     this.session = session;
     this.redraw = redraw;
     this.connect = connect;
     this.media = media;
+    this.colors = colors;
     this.room = "clock";
     this.drafts = { clock: "", system: "" };
     this.open = false;

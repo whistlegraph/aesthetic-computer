@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { NetworkChat } from "../src/network-chat.mjs";
 import { cleanText, headerAction, renderFrame, textWidth } from "../src/render.mjs";
 
-function fixture(t, media = null) {
+function fixture(t, media = null, colors = null) {
   const sockets = [];
   const session = { token: async () => "test-token", read: () => ({ access_token: "test-token", user: { sub: "test-user" } }) };
-  const chat = new NetworkChat({ session, redraw() {}, media, connect(url) {
+  const chat = new NetworkChat({ session, redraw() {}, media, colors, connect(url) {
     const socket = { url, sent: [], close() {}, send(frame) { this.sent.push(JSON.parse(frame)); },
       frame(type, content) { this.onmessage({ data: JSON.stringify({ type, content: JSON.stringify(content) }) }); },
       join(messages = []) { this.frame("connected", { messages, capabilities: { maxChars: 12 } }); } };
@@ -16,6 +16,22 @@ function fixture(t, media = null) {
   t.after(() => chat.close());
   return { chat, sockets, session };
 }
+
+test("a handle in a room wears the colours its owner chose; the palette until they are known", t => {
+  const asked = [];
+  const saved = { tester: [{ r: 1, g: 2, b: 3 }, { r: 4, g: 5, b: 6 }, { r: 7, g: 8, b: 9 }, { r: 10, g: 11, b: 12 }, { r: 13, g: 14, b: 15 }, { r: 16, g: 17, b: 18 }, { r: 19, g: 20, b: 21 }] };
+  const colors = { saved(handle) { asked.push(handle); return saved[handle.replace(/^@/, "").toLowerCase()] ?? null; } };
+  const { chat, sockets } = fixture(t, null, colors);
+  const state = { chat, eggName: "finch", entries: [], input: "", account: "@me", profile: { name: "pro" } };
+  chat.show("clock");
+  sockets[0].join([{ from: "@tester", text: "hello @jeffrey" }]);
+  const frame = renderFrame(state, 60, 16, true);
+  assert.deepEqual(asked.filter(h => h === "@tester").length, 1, "the sender is looked up once per frame");
+  assert.ok(asked.includes("@jeffrey"), "a handle named in the message is looked up too");
+  assert.match(frame, /38;2;1;2;3m@\x1b\[38;2;4;5;6mt\x1b\[38;2;7;8;9me/, "the sender wears their own colours, @ included");
+  assert.doesNotMatch(frame, /38;2;1;2;3m@\x1b\[38;2;4;5;6mj/, "a handle without colours takes the palette");
+  assert.match(cleanText(frame), /@tester  hello @jeffrey/);
+});
 
 test("hotlinks in a room are places to click: the sender, a handle, a painting and an address, each opening its page", t => {
   const asked = [];

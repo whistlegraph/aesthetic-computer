@@ -98,8 +98,8 @@ export function coloredHandle(account,colors,useColor=true,hover=false){
 
 // A handle named in a reply, coloured the same way. A wrap can split one: the
 // tail of a split handle takes the tail of its colours.
-function handleInk(handle, value) {
-  const all = handleCharacterColors(handle), chars = Array.from(value);
+function handleInk(handle, value, saved) {
+  const all = handleCharacterColors(handle, saved), chars = Array.from(value);
   const rgb = value.startsWith('@') ? all : all.slice(all.length - chars.length);
   return chars.map((ch, i) => `${pageInk(rgb[i] || all.at(-1))}${ch}`).join('') + color.reset + color.ground;
 }
@@ -1232,7 +1232,8 @@ const LINK_TONE = { handle: "handle", prompt: "prompt", painting: "highlight", k
 
 // One message as rows: its text with every hotlink underlined and addressed,
 // then its pictures. Each row carries where its links are, for the mouse.
-function chatMessageRows(message, width, useColor, media) {
+function chatMessageRows(message, width, useColor, chat) {
+  const media = chat.media;
   const sender = chatLine(message.from || "anon");
   const count = message.count > 0 ? ` ×${Number(message.count) + 1}` : "";
   let body = chatLine(message.text);
@@ -1250,7 +1251,8 @@ function chatMessageRows(message, width, useColor, media) {
     cursor = start + line.length;
     const painted = syntaxLine(text, spans, start, cursor, (role, value, span) => {
       if (!span) return value;
-      const inked = useColor && span.type === "handle" ? handleInk(span.text, value) : paint(useColor, role, value);
+      // A handle in the colours its owner chose, once known (HandleColorBook); the character palette meanwhile.
+      const inked = useColor && span.type === "handle" ? handleInk(span.text, value, chat.colors?.saved(span.text)) : paint(useColor, role, value);
       return useColor ? `\x1b]8;;${preferApp(span.url)}\x07\x1b[4m${inked}\x1b[24m\x1b]8;;\x07` : inked;
     });
     const hits = spans.filter(span => span.start < cursor && span.end > start).map(span => {
@@ -1292,7 +1294,7 @@ function networkChatFrame(state, width, height, useColor) {
   const history = [];
   const available = height - 3 - shape.bottom.length;
   for (let i = chat.messages.length - 1 - chat.scroll; i >= 0 && history.length < available; i--) {
-    history.unshift(...chatMessageRows(chat.messages[i], width, useColor, chat.media));
+    history.unshift(...chatMessageRows(chat.messages[i], width, useColor, chat));
   }
   if (!history.length && chat.ready) history.push({ text: " No messages yet.", hits: [] });
   const feed = history.slice(-available);
