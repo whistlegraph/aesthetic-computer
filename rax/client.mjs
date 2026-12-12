@@ -5303,16 +5303,12 @@ function pinchBoom(amount) {
 // 🚁 Looking on by choice. A signed-in body's screen can step back to a drone (Q, or Y held on a pad) and take the body again (Q, a Y hold, or a tap on the handle). The choice is kept, so a page that left as a drone comes back as one, even when it is the only screen.
 const trainingMenu={open:false,row:0,weapon:'SMG',goal:3,note:'',departAt:-Infinity};
 function trainingAvailable() {
-  return room===STAGE && seat<0 && snapshot && ['practice',TRAINING].includes(snapshot.stageScheme) &&
+  return selfMember?.signedIn && room===STAGE && seat<0 && snapshot && ['practice',TRAINING].includes(snapshot.stageScheme) &&
     !down && sheetOpen && !dock && !radial.open && !prompt.open && !typing() && !deckOut() && !replay;
 }
 function trainingInput(action) {
   const m=trainingMenu;
-  if (!selfMember?.signedIn) {
-    if (action==='open') Object.assign(m,{open:true,note:''});
-    else if (['close','choose','left','right'].includes(action)) m.open=false;
-    return;
-  }
+  if (!selfMember?.signedIn) return;
   if (action==='open') {
     const ownSeat=members.find(p=>p?.seat>=0 && selfMember?.handle && p.handle===selfMember.handle)?.seat;
     const previous=(snapshot.training?.eye===myEye && snapshot.training) || snapshot.trainingResults?.find(r=>r && r.eye===myEye) || snapshot.trainingResults?.[ownSeat];
