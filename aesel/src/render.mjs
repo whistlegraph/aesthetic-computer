@@ -1210,7 +1210,8 @@ function eggLabel(state, useColor = false) {
     + coloredHandle(name, null, useColor, hover);
 }
 
-const messagesLabel = "💬 Messages", laerLabel = "💬 Laer";
+// The rooms are Laer, on the way in and once inside; inside, the name is lit.
+const messagesLabel = "💬 Laer", laerLabel = messagesLabel;
 const chatLine = value => cleanText(value).replace(/[\n\u0080-\u009f]/g, " ");
 const rightLabel = (value, width) => " ".repeat(Math.max(0, width - 1 - textWidth(value))) + value;
 
@@ -2276,7 +2277,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   const roomsText = rooms.find((text) => x + 2 + textWidth(text) <= roomsEnd);
   if (roomsText) {
     const at = roomsEnd - textWidth(roomsText);
-    line += " ".repeat(at - x) + paint(useColor, state.hover === "messages" ? "block bold" : "highlight", roomsText);
+    line += " ".repeat(at - x) + paint(useColor, state.hover === "messages" || state.chatStatus !== undefined ? "block bold" : "highlight", roomsText);
     spans.push({ name: "messages", x: at, width: textWidth(roomsText) });
     x = roomsEnd;
   }

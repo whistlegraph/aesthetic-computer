@@ -44,7 +44,7 @@ test("the status bar wears the ticker at the hash's width, with 💬 to its left
   const chat = { open: false, messages: [], draft: "", room: "clock", notice: "" };
   const state = { chat, eggName: "finch", entries: [], input: "", account: "@me", model: "glm", profile: { name: "pro" }, buildCommit: "6a24e31", buildNote: note, nowMs: 5_000_000 };
   const bar = () => renderFrame(state, 80, 16, false).split("\n")[15];
-  assert.match(bar(), /^ @me · glm\s+💬 Messages 6a24e31 $/);
+  assert.match(bar(), /^ @me · glm\s+💬 Laer 6a24e31 $/);
   assert.equal(state.buildTicking, true);
   const at = bar().indexOf("💬") + 1;
   assert.equal(headerAction(state, 80, 16, at + 1, 16), "messages");
@@ -52,7 +52,7 @@ test("the status bar wears the ticker at the hash's width, with 💬 to its left
   const later = bar();
   assert.equal(later.length, bar().length);
   assert.doesNotMatch(later, /6a24e31 $/, "the words have scrolled in");
-  assert.match(later, /💬 Messages .{7} $/u);
+  assert.match(later, /💬 Laer .{7} $/u);
   // A wide glyph in the subject never widens the slot.
   for (let step = 0; step < 200; step++) { state.nowMs += TICK_MS; assert.doesNotMatch(bar().slice(-9), /💬/); }
   // No words (an older install): the hash and its age, as before.
