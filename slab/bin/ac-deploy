@@ -409,7 +409,7 @@ async function purgeEdge(raxPages = null) {
   const headers = { "content-type": "application/json", ...(email && apiKey ? { "X-Auth-Email": email, "X-Auth-Key": apiKey } : token ? { Authorization: `Bearer ${token}` } : {}) };
   if (!headers["X-Auth-Key"] && !headers.Authorization) { say("·", "no Cloudflare credentials — edge not purged (its TTL still bounds staleness)"); return; }
   const exact = Array.isArray(raxPages?.files) ? raxPages.files : null;
-  const zonesToPurge = exact ? ["aesthetic.computer"] : raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "prompt.ac", "rax.ac"];
+  const zonesToPurge = exact ? ["aesthetic.computer"] : raxPages ? Object.keys(RAX_HOSTS) : ["aesthetic.computer", "rax.ac"];
   await Promise.all(zonesToPurge.map(async zoneName => {
     try {
       const zones = await (await fetch(`https://api.cloudflare.com/client/v4/zones?name=${zoneName}`, { headers })).json();
@@ -440,7 +440,7 @@ async function purgeEdge(raxPages = null) {
 // away is a full deploy's work, and this says so and stops. lith's checkout
 // is left at the commit it had, with the newer pages over it; the next full
 // deploy resets it to the knot's main, which holds the same bytes.
-const RAX_HOSTS = { "aesthetic.computer": "/rax/", "prompt.ac": "/rax/", "rax.ac": "/" };
+const RAX_HOSTS = { "aesthetic.computer": "/rax/", "rax.ac": "/" };
 async function pushReleaseMain(sha) {
   await knotGit("push", "origin", `${sha}:refs/heads/main`);
   say("✓", `main pushed · ${elapsed()}`);

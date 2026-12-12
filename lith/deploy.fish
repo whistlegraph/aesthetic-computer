@@ -797,14 +797,8 @@ echo -e "$GREEN-> Purging Cloudflare cache...$NC"
 if test -z "$CF_AUTH"
     echo -e "$YELLOW   No Cloudflare credentials found — skipping purge (Caddy short TTL still applies).$NC"
 else
-    # Every zone this deploy serves, not just the apex. prompt.ac is a separate
-    # Cloudflare zone, so purging aesthetic.computer left its edge holding
-    # whatever it had — including a cached 404 for a file that had since been
-    # built, which is exactly how prompt.ac/aesel.tar.gz stayed missing after a
-    # deploy that produced it.
-    # ⏩ One zone lookup, then every purge at once (was four lookups and four
-    # purges one after another, ~1 s each).
-    set -l CF_HOSTS aesthetic.computer prompt.ac rax.ac danzballet.studio laklok.com
+    # prompt.ac is inactive. Purge the zones currently serving releases.
+    set -l CF_HOSTS aesthetic.computer rax.ac danzballet.studio laklok.com
     set -l CF_ZONES (curl -s "https://api.cloudflare.com/client/v4/zones?per_page=50" $CF_AUTH -H "content-type: application/json" | string collect)
     set -l CF_OUT (mktemp -d)
     for CF_HOST in $CF_HOSTS

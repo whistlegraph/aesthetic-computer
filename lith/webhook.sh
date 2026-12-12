@@ -107,22 +107,19 @@ NEED_DP1_FEED_RESTART=false
 PURGE_URLS=()
 
 # Map a system/public/<host>/<rel> path to the public URL(s) it serves.
-# papers.aesthetic.computer is also reachable as papers.prompt.ac, so emit both.
 emit_urls_for() {
   local file="$1"
   case "$file" in
     rax/*.mjs)
       PURGE_URLS+=("https://aesthetic.computer/${file}")
       ;;
-    system/public/papers.aesthetic.computer/*)
-      local rel="${file#system/public/papers.aesthetic.computer/}"
-      PURGE_URLS+=("https://papers.aesthetic.computer/${rel}")
-      PURGE_URLS+=("https://papers.prompt.ac/${rel}")
-      ;;
-    system/public/aesthetic.computer/*)
-      local rel="${file#system/public/aesthetic.computer/}"
+    system/public/aesthetic.computer/*|system/public/prompt.ac/2018/*)
+      # Caddy serves the archived 2018 files on the active apex.
+      local rel="${file#system/public/*/}"
       PURGE_URLS+=("https://aesthetic.computer/${rel}")
       ;;
+    system/public/prompt.ac/*|system/public/*.prompt.ac/*)
+      ;; # Inactive domain.
     system/public/*)
       # Other subdomains — strip the host segment and emit one URL.
       local stripped="${file#system/public/}"

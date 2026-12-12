@@ -67,7 +67,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Look up routing metadata while the release runs. Only the verifying stage purges.
-cf_hosts=(aesthetic.computer prompt.ac danzballet.studio laklok.com)
+# prompt.ac is inactive and has no release cache to purge.
+cf_hosts=(aesthetic.computer danzballet.studio laklok.com)
 if [ -n "${CF_EMAIL:-}" ] && [ -n "${CF_KEY:-}" ]; then cf_headers=("X-Auth-Email: $CF_EMAIL" "X-Auth-Key: $CF_KEY")
 elif [ -n "${CF_TOKEN:-}" ]; then cf_headers=("Authorization: Bearer $CF_TOKEN")
 else cf_headers=(); fi
