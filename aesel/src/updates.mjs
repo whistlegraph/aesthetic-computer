@@ -140,7 +140,11 @@ function lastCheckedAt() {
   }
 }
 
+// Written at most once a minute: an open terminal asks every ten seconds.
+let notedAt = 0;
 function noteCheck(now) {
+  if (Math.abs(now - notedAt) < 60_000) return;
+  notedAt = now;
   try {
     writeFileSync(statePath, JSON.stringify({ at: now }) + "\n");
   } catch {}
