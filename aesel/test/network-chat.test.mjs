@@ -151,8 +151,16 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       state.profile = { name: profile };
       const closed = renderFrame(state, width, 16, false).split("\n");
       assert.match(closed[0], /🥚 finch/);
-      assert.match(closed[1], /💬 Messages $/);
-      assert.equal(headerAction(state, width, 16, width - 2, 2), "messages");
+      // Pro keeps the way in on its status bar; studio, with none, under the egg.
+      if (profile === "pro") {
+        assert.match(closed[15], /^ 💬 Messages · @me/);
+        assert.doesNotMatch(closed[1], /💬/);
+        assert.equal(headerAction(state, width, 16, 3, 16), "messages");
+        assert.notEqual(headerAction(state, width, 16, width - 2, 2), "messages");
+      } else {
+        assert.match(closed[1], /💬 Messages $/);
+        assert.equal(headerAction(state, width, 16, width - 2, 2), "messages");
+      }
       chat.show("clock");
       sockets.at(-1).join([{ from: "@tester", text: "消息\x1b[2J\nhej" }]);
       const frame = renderFrame(state, width, 16, false);

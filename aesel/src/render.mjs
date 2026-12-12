@@ -1212,6 +1212,10 @@ const messagesLabel = "💬 Messages", laerLabel = "💬 Laer";
 const chatLine = value => cleanText(value).replace(/[\n\u0080-\u009f]/g, " ");
 const rightLabel = (value, width) => " ".repeat(Math.max(0, width - 1 - textWidth(value))) + value;
 
+// Pro has a status bar, so the way into the rooms lives there; the other
+// layouts keep it under the egg.
+const messagesOnStatus = state => !!(proLayout(state) && state.chat && !state.chat.open && state.eggName && !state.settings && !state.about && !state.dropdown && !state.approval);
+
 function messagesButton(state, width, useColor) {
   return rightLabel(paint(useColor, state.hover === "messages" || state.chat.open ? "block bold" : "highlight", messagesLabel), width);
 }
@@ -1349,7 +1353,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   const shape = { bottom: ["gap", "bar", "gap", "status"], status: ["handle", "workspace", "media", "model", "activity"], bar: [95, 70, 135], prompt: "", separator: " · ", ...(state.layout || {}) };
   const egg = eggLabel(state);
   const reload = !pro && !state.approval && !state.settings && !state.about && !state.dropdown ? updateLabel(state.update) : "";
-  const bubble = egg && state.chat && !state.settings && !state.about && !state.dropdown;
+  const bubble = egg && !pro && state.chat && !state.settings && !state.about && !state.dropdown;
   const eggRows = (egg || reload ? 1 : 0) + (bubble ? 1 : 0);
   const transcriptRows = (pro ? height - shape.bottom.length : height - 5) - eggRows;
   // The QR code keeps its own column on the right, so the transcript is
@@ -2152,9 +2156,11 @@ function deploymentLabel(state) {
 export function proStatus(state, width, useColor, shape = state.layout || {}, position = null) {
   // The score is a page icon beside the folder, wherever the folder sits.
   const listed = shape.status || ["handle", "workspace", "media", "model", "activity"];
-  const status = state.scorePath && !listed.includes("score")
+  const scored = state.scorePath && !listed.includes("score")
     ? (listed.includes("workspace") ? listed.flatMap((n) => n === "workspace" ? [n, "score"] : [n]) : [...listed, "score"])
     : listed;
+  // The way into the rooms leads the bar, where 💬 Laer stands once inside.
+  const status = messagesOnStatus(state) && !scored.includes("messages") ? ["messages", ...scored] : scored;
   const printer = state.canPrinter ? "🖨️" : "";
   // RAX: the cockpit for flying your drone in rax (rax-cockpit.mjs), a tag
   // flush right beside the printer, there whenever the floor is free.
@@ -2188,6 +2194,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
       activity: state.quitUntil > Date.now() ? "Esc again to quit" : state.recoveryNotice || state.connectionNotice || (state.busy ? mascotRow(state.mascotMs ?? 0, true) : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
     inbox: queuedInbox ? `${queuedInbox} inbox queued` : "",
     // The open room's word (networkChatFrame): a notice, or how to post.
+    messages: messagesOnStatus(state) ? messagesLabel : "",
     laer: state.chatStatus !== undefined ? laerLabel : "",
     chat: state.chatStatus ? clipText(cleanText(state.chatStatus), Math.max(12, width - 20)) : "",
   };
@@ -2202,6 +2209,8 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   const reserve = (spend ? textWidth(spend) + 3 : 0) + printerSpace + releaseSpace;
   const measure = () => [...keep].reduce((n, name) => (plain[name] ? n + textWidth(plain[name]) + (n ? textWidth(separator) : 0) : n), 1) + reserve;
   // The file in focus is never cut: it is what the card is showing.
+  // Short of room, the way in keeps its icon and gives up its word first.
+  if (plain.messages && measure() > width - 1) plain.messages = "💬";
   for (const name of ["engine", "score", "workspace", "model", "mode", "inbox", "chat", ...(printer && !state.recoveryNotice ? [] : ["handle"])]) {
     if (measure() <= width - 1) break;
     keep.delete(name);
@@ -2221,7 +2230,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     }
     spans.push({ name, x, width: textWidth(text) });
     // The controls underline under the mouse: the model, and the media file.
-    const hovered = (name === "handle" && state.hover === "profile") || (name === "model" && state.hover === "model") || (name === "engine" && state.hover === "provider") || (name === "media" && state.hover === "media") || (name === "score" && state.hover === "score") || (name === "activity" && state.hover === "activity") || (name === "laer" && state.hover === "messages");
+    const hovered = (name === "handle" && state.hover === "profile") || (name === "model" && state.hover === "model") || (name === "engine" && state.hover === "provider") || (name === "media" && state.hover === "media") || (name === "score" && state.hover === "score") || (name === "activity" && state.hover === "activity") || ((name === "laer" || name === "messages") && state.hover === "messages");
     // While the machine works the handle breathes: bright, then muted, on the
     // dance clock — a pulse you can see from across the room.
     let fact;
@@ -2327,14 +2336,14 @@ export function transcriptLineCount(state, columns = 80, rows = 24, useColor = t
 // What a press on the status bar's row reaches: the handle opens the profile,
 // the model its settings, the engine the provider menu, the meter the wallet.
 function statusAction(state, columns, x, shape) {
-  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["update", "printer", "rax", "laer", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
-  return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name === "laer" ? "messages" : hit.name) : "";
+  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["update", "printer", "rax", "laer", "messages", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
+  return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name === "laer" || hit.name === "messages" ? "messages" : hit.name) : "";
 }
 
 // Terminal mouse coordinates are one-based, like the displayed header row.
 export function headerAction(state, columns, rows, x, y) {
   if (columns < 32 || rows < 10) return "";
-  if (state.chat && !state.chat.open && !state.settings && !state.about && !state.dropdown && !state.approval && state.eggName &&
+  if (state.chat && !proLayout(state) && !state.chat.open && !state.settings && !state.about && !state.dropdown && !state.approval && state.eggName &&
       y === 2 && x >= columns - textWidth(messagesLabel) && x < columns) return "messages";
   if (state.chat?.open) {
     if (y === 2) {
