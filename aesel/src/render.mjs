@@ -2159,8 +2159,12 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
   const scored = state.scorePath && !listed.includes("score")
     ? (listed.includes("workspace") ? listed.flatMap((n) => n === "workspace" ? [n, "score"] : [n]) : [...listed, "score"])
     : listed;
-  // The way into the rooms leads the bar, where 💬 Laer stands once inside.
-  const status = messagesOnStatus(state) && !scored.includes("messages") ? ["messages", ...scored] : scored;
+  // The way into the rooms stands to the right of the model's name, or at the
+  // end of the facts, ahead of what the machine is doing, when no model shows.
+  const after = scored.includes("model") ? "model" : scored.filter((n) => n !== "activity").at(-1);
+  const status = messagesOnStatus(state) && !scored.includes("messages")
+    ? (after ? scored.flatMap((n) => n === after ? [n, "messages"] : [n]) : ["messages", ...scored])
+    : scored;
   const printer = state.canPrinter ? "🖨️" : "";
   // RAX: the cockpit for flying your drone in rax (rax-cockpit.mjs), a tag
   // flush right beside the printer, there whenever the floor is free.

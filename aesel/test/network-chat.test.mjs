@@ -153,9 +153,12 @@ test("bubble and room hit targets follow the frame at wide and narrow terminal s
       assert.match(closed[0], /🥚 finch/);
       // Pro keeps the way in on its status bar; studio, with none, under the egg.
       if (profile === "pro") {
-        assert.match(closed[15], /^ 💬 Messages · @me/);
+        assert.match(closed[15], /^ @me · 💬 Messages/);
         assert.doesNotMatch(closed[1], /💬/);
-        assert.equal(headerAction(state, width, 16, 3, 16), "messages");
+        assert.equal(headerAction(state, width, 16, 9, 16), "messages");
+        assert.equal(headerAction(state, width, 16, 3, 16), "profile");
+        // With a model on the bar, the way in stands to its right.
+        assert.match(renderFrame({ ...state, model: "glm" }, 80, 16, false).split("\n")[15], /glm · 💬 Messages/);
         assert.notEqual(headerAction(state, width, 16, width - 2, 2), "messages");
       } else {
         assert.match(closed[1], /💬 Messages $/);
