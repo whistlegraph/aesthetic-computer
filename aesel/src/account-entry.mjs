@@ -4,7 +4,7 @@ import {nativeTerminalPhase} from './native-terminal.mjs';
 import {LETTERHEAD_FRAME_MS, keyRGB, tileCells, tilePixels} from './mascot.mjs';
 import {engineBrand} from './brand.mjs';
 import {currentVersion} from './updates.mjs';
-import {INKS, MASTHEAD, currentMasthead, footnote} from './masthead.mjs';
+import {INKS, MASTHEAD, currentMasthead, subtitle, footnote} from './masthead.mjs';
 
 // The door: the first thing a new person sees after the installer, and what
 // greets anyone signed out. The letterhead donkey, the masthead (aesel.app's
@@ -61,10 +61,9 @@ export function gateLook({color = false, truecolor = false} = {}) {
     // He plays on the door as on the welcome screen: the set on, ears, tail and legs.
     frame: ms => draw(tilePixels(ms, 'tv')),
     letterhead(version, masthead = MASTHEAD) {
-      const {title, sup, slogan, ink, spelled} = masthead;
+      const {title, slogan, ink} = masthead;
       const note = footnote(masthead);
-      // The sup spelled out in gray after it, and the slogan's asterisk in pink, as aesel.app has them.
-      const side = ['', `${bold}${tone(ink.title, title)}${off}${tone(ink.sup, sup)}${spelled?.sup ? faint(` ${spelled.sup}`) : ''}${version ? faint(`  v${version}`) : ''}`,
+      const side = ['', `${bold}${tone(ink.title, title)}${off} ${subtitle(masthead, tone)}${version ? faint(`  v${version}`) : ''}`,
         slogan.replace('*', tone('pink', '*')), note && faint(note), ''];
       return `\n${donkey.map((row, i) => `  ${row}${side[i] ? `   ${side[i]}` : ''}`.trimEnd()).join('\n')}\n\n`;
     },

@@ -39,6 +39,19 @@ export const MASTHEAD = Object.freeze({
   spelled: Object.freeze({ sup: "terminal user interface" }),
 });
 
+// Use the full subtitle when it fits and its initials on narrow terminals.
+export function subtitle(masthead, tone, width = Infinity) {
+  const words = masthead.spelled?.sup;
+  if (masthead.sup.toLowerCase() !== "tui" || words?.toLowerCase() !== "terminal user interface") {
+    return tone(masthead.ink.sup, words && words.length <= width ? words : masthead.sup);
+  }
+  const inks = ["pink", "green", "orange"];
+  const full = words.length <= width;
+  return ["Terminal", "User", "Interface"].map((word, i) =>
+    tone(inks[i], word[0]) + (full ? tone(masthead.ink.sup, word.slice(1)) : "")
+  ).join(full ? " " : "");
+}
+
 const URL = "https://aesel.app/masthead.json";
 const TIMEOUT_MS = 1500;
 const LIMITS = { title: 24, sup: 12, spoken: 48, slogan: 80 };

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { cleanText, headerAction, renderFrame, textWidth } from "../src/render.mjs";
 import { MASTHEAD } from "../src/masthead.mjs";
 
-const NAME = `${MASTHEAD.title}${MASTHEAD.sup} ${MASTHEAD.spelled.sup} v0.8.39`;
+const NAME = `${MASTHEAD.title} Terminal User Interface v0.8.39`;
 
 // The letterhead's parts are places to click, like the handle on the status
 // line: the donkey, the masthead and the slogan open Aesel's page, the model its settings,
@@ -51,7 +51,7 @@ test("the desktop app and a narrow window keep their own rules", () => {
   const narrow = { ...base, profile: { name: "pro" } };
   const frame = renderFrame(narrow, 32, 24, false);
   // The facts are clipped to the window, and what shows of them still clicks.
-  const name = find(frame, `${MASTHEAD.title}${MASTHEAD.sup} v0`);
+  const name = find(frame, `${MASTHEAD.title} TUI`);
   const donkey = find(frame, "\u2588");
   assert.equal(headerAction(narrow, 32, 24, 3, donkey.y), "aesel", "the donkey still clicks");
   assert.equal(headerAction(narrow, 32, 24, name.x + 2, name.y), "aesel");

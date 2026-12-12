@@ -68,10 +68,10 @@ test("the wordmark drifts at rest and responds to the thread's activity", () => 
   for (const useColor of [false, true]) {
     const title = extra => cleanText(renderFrame({ ...state, ...extra }, 80, 24, useColor));
     for (const [i, glyph] of [..."5sSs5"].entries()) {
-      assert.ok(title({letterheadMs: i * 24000}).includes(`Ae${glyph}eltui`));
+      assert.ok(title({letterheadMs: i * 2400}).includes(`Ae${glyph}el Terminal User Interface`));
     }
-    assert.ok(title({busy: true, letterheadMs: 24000}).includes("Ae5eltui"));
-    assert.ok(title({busy: true, turnActivity: {feed: [{}]}}).includes("AeSeltui"));
+    assert.ok(title({busy: true, letterheadMs: 2400}).includes("Ae5el Terminal User Interface"));
+    assert.ok(title({busy: true, turnActivity: {feed: [{}]}}).includes("AeSel Terminal User Interface"));
   }
 });
 
@@ -103,7 +103,7 @@ test("the door plays him while it waits, over his own rows and nowhere else", as
   const lines = screen.map((row) => (row || []).map((ch) => ch ?? " ").join(""));
   const top = lines.findIndex((line) => /Ae5el/.test(line)) - 1;
   assert.ok(top >= 0);
-  assert.match(lines[top + 1], /Ae5eltui/, "the words beside him are untouched");
+  assert.match(lines[top + 1], /Ae5el Terminal User Interface/, "the words beside him are untouched");
   assert.match(lines.slice(top + 5).join("\n"), /Enter/, "the keys are still under him");
   assert.equal(lines.slice(0, top).join("").trim(), "", "nothing drawn above him");
 });
