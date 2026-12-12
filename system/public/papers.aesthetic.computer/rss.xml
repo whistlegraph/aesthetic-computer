@@ -5,7 +5,7 @@
   <link rel="alternate" type="text/html" href="https://papers.aesthetic.computer/"/>
   <link rel="self" type="application/atom+xml" href="https://papers.aesthetic.computer/feed.xml"/>
   <id>https://papers.aesthetic.computer/</id>
-  <updated>2026-12-08T07:43:24.865Z</updated>
+  <updated>2026-12-12T20:41:41.570Z</updated>
   <author>
     <name>@jeffrey</name>
     <uri>https://prompt.ac/@jeffrey</uri>
@@ -16,66 +16,28 @@
     <title>Whistlegraph</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/whistlegraph-26-arxiv.pdf</id>
-    <updated>2026-12-08T07:43:24.865Z</updated>
+    <updated>2026-12-12T20:41:41.570Z</updated>
     <published>2026-03-21T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
     <summary type="text">Drawing, Singing, and the Graphic Score as Viral Form · arXiv 4pp — Whistlegraph explores drawing, singing, and score-making as forms that can spread like software. The paper links graphic notation to performance, remix, and browser-native sharing.</summary>
   </entry>
   <entry>
-    <title>oskie and rax, after the split</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/oskie-and-rax-26-report.pdf"/>
-    <id>https://papers.aesthetic.computer/oskie-and-rax-26-report.pdf</id>
-    <updated>2026-12-08T07:43:24.865Z</updated>
-    <published>2026-12-08T00:00:00.000Z</published>
+    <title>Free Versus Nonfree</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/free-vs-open-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/free-vs-open-26-arxiv.pdf</id>
+    <updated>2026-12-12T20:41:41.570Z</updated>
+    <published>2026-09-15T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
+    <summary type="text">Stallman&apos;s licensing map and where Aesthetic.Computer stands · 6pp — Free Versus Nonfree reconstructs Stallman&apos;s map of software licensing from his 1998 essay and its 2007 rewrite: one ethical line drawn by four freedoms, copyleft versus lax inside it, commerce as a separate axis. It then applies the map to this repository and finds it source-available, not yet free.</summary>
   </entry>
   <entry>
-    <title>Aesthetic Network Traffic Report</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf</id>
-    <updated>2026-12-08T07:43:24.791Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Taking Turf</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
-    <updated>2026-12-08T07:43:24.791Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>iOS So Far</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf</id>
-    <updated>2026-12-08T07:43:24.789Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>No Paint 3.0: The Full Shape</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf"/>
-    <id>https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf</id>
-    <updated>2026-12-08T07:43:24.756Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Close of August &apos;26</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/close-of-august-26-essay.pdf"/>
-    <id>https://papers.aesthetic.computer/close-of-august-26-essay.pdf</id>
-    <updated>2026-12-08T07:43:24.754Z</updated>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
-    <title>Paying for Strangers</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
-    <updated>2026-12-08T07:43:24.469Z</updated>
+    <title>Pick the Type First</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf</id>
+    <updated>2026-12-12T20:41:41.570Z</updated>
+    <published>2026-10-30T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -83,7 +45,8 @@
     <title>Edit the Harness, Not the Model</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/edit-the-harness-26-arxiv.pdf"/>
     <id>https://papers.aesthetic.computer/edit-the-harness-26-arxiv.pdf</id>
-    <updated>2026-12-08T07:43:24.468Z</updated>
+    <updated>2026-12-12T20:41:41.570Z</updated>
+    <published>2026-12-12T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -91,7 +54,65 @@
     <title>Shipping the Aesel</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/shipping-the-aesel-26-report.pdf"/>
     <id>https://papers.aesthetic.computer/shipping-the-aesel-26-report.pdf</id>
-    <updated>2026-12-08T07:43:24.468Z</updated>
+    <updated>2026-12-12T20:41:41.570Z</updated>
+    <published>2026-12-12T00:00:00.000Z</published>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Taking Turf</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/taking-turf-26-arxiv.pdf</id>
+    <updated>2026-12-12T20:41:41.408Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Aesthetic Network Traffic Report</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/aesthetic-network-traffic-26-arxiv.pdf</id>
+    <updated>2026-12-12T20:41:41.406Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>iOS So Far</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/ios-so-far-26-arxiv.pdf</id>
+    <updated>2026-12-12T20:41:41.400Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>No Paint 3.0: The Full Shape</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf"/>
+    <id>https://papers.aesthetic.computer/nopaint-3-full-shape-2026.pdf</id>
+    <updated>2026-12-12T20:41:41.322Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Close of August &apos;26</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/close-of-august-26-essay.pdf"/>
+    <id>https://papers.aesthetic.computer/close-of-august-26-essay.pdf</id>
+    <updated>2026-12-12T20:41:41.312Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>Paying for Strangers</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf"/>
+    <id>https://papers.aesthetic.computer/paying-for-strangers-26-arxiv.pdf</id>
+    <updated>2026-12-12T20:41:40.744Z</updated>
+    <category term="arXiv"/>
+    <author><name>@jeffrey</name></author>
+  </entry>
+  <entry>
+    <title>oskie and rax, after the split</title>
+    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/oskie-and-rax-26-report.pdf"/>
+    <id>https://papers.aesthetic.computer/oskie-and-rax-26-report.pdf</id>
+    <updated>2026-12-08T07:43:24.865Z</updated>
+    <published>2026-12-08T00:00:00.000Z</published>
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
   </entry>
@@ -192,15 +213,6 @@
     <author><name>@jeffrey</name></author>
   </entry>
   <entry>
-    <title>Pick the Type First</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/pick-the-type-first-26-arxiv.pdf</id>
-    <updated>2026-10-30T18:40:48.504Z</updated>
-    <published>2026-10-30T00:00:00.000Z</published>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-  </entry>
-  <entry>
     <title>KidLisp (ELS 2026)</title>
     <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/kidlisp-els-2026.pdf"/>
     <id>https://papers.aesthetic.computer/kidlisp-els-2026.pdf</id>
@@ -236,16 +248,6 @@
     <category term="arXiv"/>
     <author><name>@jeffrey</name></author>
     <summary type="text">Gaming and education, tested against the nom drills, KidLisp cards, and the oskiewar coach · 6pp — Eat the Right Answer reads three objects built inside Aesthetic.Computer against the games-and-learning literature: the nom family of muncher drills, whose June paper&apos;s prediction is tested against three months of commits; KidLisp cards, a program on a card handed to a UCLA cohort; and the oskiewar coach, a spectator process that never presses a button and keeps a ledger for a model. All three share a seam: a fixed engine, a swappable table, and a watcher on the outside. The drill has no watcher. That is the next table to write.</summary>
-  </entry>
-  <entry>
-    <title>Free Versus Nonfree</title>
-    <link rel="alternate" type="application/pdf" href="https://papers.aesthetic.computer/free-vs-open-26-arxiv.pdf"/>
-    <id>https://papers.aesthetic.computer/free-vs-open-26-arxiv.pdf</id>
-    <updated>2026-09-16T05:59:59.000Z</updated>
-    <published>2026-09-15T00:00:00.000Z</published>
-    <category term="arXiv"/>
-    <author><name>@jeffrey</name></author>
-    <summary type="text">Stallman&apos;s licensing map and where Aesthetic.Computer stands · 6pp — Free Versus Nonfree reconstructs Stallman&apos;s map of software licensing from his 1998 essay and its 2007 rewrite: one ethical line drawn by four freedoms, copyleft versus lax inside it, commerce as a separate axis. It then applies the map to this repository and finds it source-available, not yet free.</summary>
   </entry>
   <entry>
     <title>Stack of the Summer &apos;26</title>

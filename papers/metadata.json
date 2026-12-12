@@ -126,8 +126,8 @@
   },
   "arxiv-whistlegraph": {
     "created": "2026-03-21",
-    "revisions": 5687,
-    "updated": "2026-12-08T07:43:24.865Z"
+    "revisions": 5688,
+    "updated": "2026-12-12T20:41:41.570Z"
   },
   "arxiv-plork": {
     "created": "2026-03-21",
@@ -351,8 +351,8 @@
   },
   "arxiv-free-vs-open": {
     "created": "2026-09-15",
-    "revisions": 0,
-    "updated": "2026-09-16T05:59:59.000Z"
+    "revisions": 1,
+    "updated": "2026-12-12T20:41:41.570Z"
   },
   "arxiv-gaming-education": {
     "created": "2026-09-19",
@@ -361,8 +361,8 @@
   },
   "arxiv-harness-factory": {
     "created": "2026-10-30",
-    "revisions": 1,
-    "updated": "2026-10-30T18:40:48.504Z"
+    "revisions": 2,
+    "updated": "2026-12-12T20:41:41.570Z"
   },
   "arxiv-laptop-performance": {
     "created": "2026-11-02",
@@ -408,5 +408,15 @@
     "created": "2026-12-08",
     "revisions": 1,
     "updated": "2026-12-08T07:43:24.865Z"
+  },
+  "arxiv-harness-loop": {
+    "created": "2026-12-12",
+    "revisions": 1,
+    "updated": "2026-12-12T20:41:41.570Z"
+  },
+  "report-shipping-aesel": {
+    "created": "2026-12-12",
+    "revisions": 1,
+    "updated": "2026-12-12T20:41:41.570Z"
   }
 }
