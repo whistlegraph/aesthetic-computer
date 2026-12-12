@@ -86,6 +86,9 @@ let releaseLayoutKey = "";
 import { isIPhoneDisplay } from "../lib/iphone-display.mjs";
 import * as hostPlatform from "../lib/platform.mjs";
 const { AestheticIOSApp, Android, MacOS, MetaBrowser, iOS } = hostPlatform;
+// An already-cached platform module may predate the website-only flag.
+const Website = hostPlatform.Website ??
+  (!hostPlatform.Aesthetic && !/Electron/i.test(globalThis.navigator?.userAgent || ""));
 function editingOnIOS(input) {
   return (iOS || AestheticIOSApp) && input?.canType;
 }
@@ -97,7 +100,7 @@ import { commandDescriptions } from "../lib/prompt-commands.mjs";
 import { savePromptKidlisp } from "../lib/prompt-kidlisp.mjs";
 import { createPack, placeMarker } from "../lib/hud-pack.mjs?v=2535eb5c28e1";
 import * as decemberBaby from "../lib/december-baby.mjs?v=b5f4cfe4e41e";
-import * as aeselGuide from "../lib/aesel-guide.mjs?v=5e9f22d19668";
+import * as aeselGuide from "../lib/aesel-guide.mjs?v=280c4c723688";
 import { PROMPT_TEXT_ORIGIN } from "../lib/prompt-layout.mjs";
 import { nopaint_adjust } from "../systems/nopaint.mjs";
 import { parse } from "../lib/parse.mjs";
@@ -226,6 +229,12 @@ let login, // A login button in the center of the display.
   walletBtn, // Tezos wallet button (shown when connected)
   commitBtn, // Commit hash button (navigates to commits piece)
   notepatBtn; // 🎹 Notepat button (to the right of the commit button)
+
+// 🖥️ "get the mac app": a quiet link under the commit badge, for Mac browsers
+// only (macOS is the one desktop build there is to offer). An iPad calls
+// itself a Mac and a worker cannot count its touch points, so the link waits
+// for a mouse to move: only that proves a desktop. Taken once, it stays away.
+let macAppBtn, mouseSeen = false, macAppTaken = false;
 
 let clearBtn; // 🧹 "Blank" button (fixed top-right, appears at 32+ chars)
 let clearBtnConfirming = false; // Two-tap confirmation state
@@ -1279,6 +1288,7 @@ async function boot({
   if (store["prompt:theme"]) theme = store["prompt:theme"];
   if (store["prompt:flair"] === "off") flairEnabled = false; // default on
   if (store["prompt:guide"] === "drone") guideKind = "drone";
+  if (MacOS && Website) store.retrieve?.("prompt:mac-app").then((taken) => { macAppTaken = !!taken; });
   if (colon?.includes("drone")) guideKind = "drone";
   if (colon?.includes("donkey")) guideKind = "donkey";
   if (store["prompt:lang"]) lang = store["prompt:lang"];
@@ -7013,6 +7023,27 @@ function paint($) {
       versionCommit = null;
     }
 
+    if (MacOS && Website && mouseSeen && !macAppTaken && showLoginCurtain && flairEnabled && !net.iframe) {
+      macAppBtn ||= new $.ui.TextButtonSmall("get the mac app");
+      const mBox = macAppBtn.btn.box;
+      const badge = commitBtn?.btn.box; // Under the commit badge, or in its place.
+      mBox.x = screen.width - mBox.w - 6;
+      mBox.y = badge ? badge.y + badge.h + 3 : 6 + safeTop;
+      const slot = curtain ? placeMarker(screen.width, screen.height, mBox, curtain.taken) : mBox;
+      macAppBtn.btn.disabled = !slot;
+      if (slot) {
+        mBox.x = slot.x;
+        mBox.y = slot.y;
+        curtain?.claim("mac-app", mBox, ["this runs as\na mac app too", "want me in your dock?"], "desktop");
+        const rest = darkPaper ? [20, 24, 44, 170] : [255, 255, 255, 150];
+        const lit = darkPaper ? [44, 52, 96, 220] : [255, 255, 255, 230];
+        const text = darkPaper ? [170, 200, 255] : [40, 60, 120];
+        macAppBtn.paint($, [rest, rest, text, rest], [lit, lit, text, lit], undefined, [lit, lit, text, lit]);
+      }
+    } else if (macAppBtn) {
+      macAppBtn.btn.disabled = true;
+    }
+
   }
   if (showLoginCurtain) {
     // MOTD (Mood of the Day) - show above login/signup buttons with animation
@@ -8087,6 +8118,10 @@ function act({
     fairyIdleSince = performance.now();
     if (guide().isAway()) needsPaint();
   }
+  if (e.device === "mouse" && !mouseSeen) {
+    mouseSeen = true;
+    needsPaint();
+  }
   if (e.is("dark-mode") || e.is("light-mode"))
     glaze({ on: promptGlazeEnabled, day: !api.dark, type: promptGlazeType });
 
@@ -8094,7 +8129,7 @@ function act({
   // opens the prompt: a soft rising tone now, the chime on the release.
   {
     const inp = system.prompt.input;
-    const onButton = [login, signup, profile, commitBtn, raxBtn].some((b) => {
+    const onButton = [login, signup, profile, commitBtn, macAppBtn, raxBtn].some((b) => {
       const box = b?.btn?.box || b?.box;
       return box && !b?.btn?.disabled && box.contains?.(e);
     });
@@ -8698,6 +8733,7 @@ function act({
       (signup?.btn.disabled === false && signup?.btn.box.contains(e)) ||
       (profileInteractive && profile.btn.box.contains(e)) ||
       (commitBtn?.btn.disabled === false && commitBtn?.btn.box.contains(e)) ||
+      (macAppBtn?.btn.disabled === false && macAppBtn?.btn.box.contains(e)) ||
       (subscribersBtn?.btn.disabled === false && subscribersBtn?.btn.box.contains(e)) ||
       (notepatBtn?.btn.disabled === false && notepatBtn?.btn.box.contains(e)) ||
       (clearBtn?.disabled === false && clearBtn?.box.contains(e)) ||
@@ -8712,6 +8748,7 @@ function act({
     ((login?.btn.disabled === false && login?.btn.box.contains(e)) ||
       (signup?.btn.disabled === false && signup?.btn.box.contains(e)) ||
       (commitBtn?.btn.disabled === false && commitBtn?.btn.box.contains(e)) ||
+      (macAppBtn?.btn.disabled === false && macAppBtn?.btn.box.contains(e)) ||
       (notepatBtn?.btn.disabled === false && notepatBtn?.btn.box.contains(e)) ||
       (clearBtn?.disabled === false && clearBtn?.box.contains(e)) ||
       (subscribersBtn?.btn.disabled === false && subscribersBtn?.btn.box.contains(e)) ||
@@ -8819,6 +8856,21 @@ function act({
       push: () => {
         pushSound();
         jump("commits");
+      },
+      cancel: () => cancelSound(),
+    });
+  }
+
+  // 🖥️ Mac app link - the download page.
+  if (macAppBtn && !macAppBtn.btn.disabled) {
+    macAppBtn.btn.act(e, {
+      down: () => downSound(),
+      push: () => {
+        pushSound();
+        macAppTaken = true;
+        store["prompt:mac-app"] = true;
+        store.persist("prompt:mac-app");
+        jump("desktop");
       },
       cancel: () => cancelSound(),
     });
