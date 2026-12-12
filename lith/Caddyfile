@@ -1587,6 +1587,11 @@ nopaint.art {
         root * /opt/ac/system/public
         file_server
     }
+    # The same modules at the path private products still request.
+    handle /easel/src/* {
+        root * /opt/ac/system/public
+        file_server
+    }
     # The conductor rewrites / to /nopaint:<seed>. Reloads and shared
     # sessions must boot AC again instead of matching an archive record.
     @nopaint_session path /nopaint /nopaint/ /nopaint:* /nopaint~*
@@ -1765,6 +1770,11 @@ notepaint.art {
     }
     # Browser-safe Aesel modules shared with the painting path.
     handle /aesel/src/* {
+        root * /opt/ac/system/public
+        file_server
+    }
+    # The same modules at the path private products still request.
+    handle /easel/src/* {
         root * /opt/ac/system/public
         file_server
     }
