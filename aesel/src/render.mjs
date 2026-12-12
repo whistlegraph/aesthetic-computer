@@ -1208,13 +1208,12 @@ function eggLabel(state, useColor = false) {
     + coloredHandle(name, null, useColor, hover);
 }
 
-// The corner button names the room once you are in it: Laer is the chat.
-const messagesLabel = state => state.chat?.open ? "💬 Laer" : "💬 Messages";
+const messagesLabel = "💬 Messages", laerLabel = "💬 Laer";
 const chatLine = value => cleanText(value).replace(/[\n\u0080-\u009f]/g, " ");
 const rightLabel = (value, width) => " ".repeat(Math.max(0, width - 1 - textWidth(value))) + value;
 
 function messagesButton(state, width, useColor) {
-  return rightLabel(paint(useColor, state.hover === "messages" || state.chat.open ? "block bold" : "highlight", messagesLabel(state)), width);
+  return rightLabel(paint(useColor, state.hover === "messages" || state.chat.open ? "block bold" : "highlight", messagesLabel), width);
 }
 
 function roomTabs(chat) {
@@ -1279,7 +1278,7 @@ function chatMessageRows(message, width, useColor, chat) {
 // were, and the typing line under it on the last row, in the bar's colour.
 export function chatShape(state) {
   const layout = state.layout || {};
-  return { ...layout, bottom: ["status", "bar"], status: ["handle", "chat", "activity"], bar: layout.bar || [95, 70, 135], separator: layout.separator ?? " · " };
+  return { ...layout, bottom: ["status", "bar"], status: ["laer", "handle", "chat", "activity"], bar: layout.bar || [95, 70, 135], separator: layout.separator ?? " · " };
 }
 
 // What the status bar says for the room: a notice, the link under the mouse,
@@ -1293,15 +1292,16 @@ function networkChatFrame(state, width, height, useColor) {
   const chat = state.chat;
   const shape = chatShape(state);
   const history = [];
-  const available = height - 3 - shape.bottom.length;
+  const available = height - 2 - shape.bottom.length;
   for (let i = chat.messages.length - 1 - chat.scroll; i >= 0 && history.length < available; i--) {
     history.unshift(...chatMessageRows(chat.messages[i], width, useColor, chat));
   }
   if (!history.length && chat.ready) history.push({ text: " No messages yet.", hits: [] });
   const feed = history.slice(-available);
   while (feed.length < available) feed.unshift({ text: "", hits: [] });
-  // The feed starts on the fourth row, under the egg, the bubble and the tabs.
-  state.chatHits = feed.flatMap((row, index) => row.hits.map(hit => ({ ...hit, y: 4 + index })));
+  // The feed starts on the third row, under the egg and the tabs. The room's
+  // name, 💬 Laer, sits on the status bar and closes the room when pressed.
+  state.chatHits = feed.flatMap((row, index) => row.hits.map(hit => ({ ...hit, y: 3 + index })));
   state.letterhead = [];
 
   // The typing line, drawn the way the session's own bar is: the words from
@@ -1322,7 +1322,7 @@ function networkChatFrame(state, width, height, useColor) {
   const bar = `${barBg}${ink(palette.text)}${fit(inner, width)}${useColor ? color.reset : ""}`;
   const status = proStatus({ ...state, chatStatus: chatStatus(state) }, width, useColor, shape).line;
   const lines = [
-    rightLabel(eggLabel(state, useColor), width), messagesButton(state, width, useColor),
+    rightLabel(eggLabel(state, useColor), width),
     roomTabs(chat).map(tab => paint(useColor, tab.room === chat.room ? "highlight bold" : "muted", tab.label)).join(" "),
     ...feed.map(row => row.text),
     ...shape.bottom.map(name => name === "bar" ? bar : status),
@@ -2188,6 +2188,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
       activity: state.quitUntil > Date.now() ? "Esc again to quit" : state.recoveryNotice || state.connectionNotice || (state.busy ? mascotRow(state.mascotMs ?? 0, true) : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
     inbox: queuedInbox ? `${queuedInbox} inbox queued` : "",
     // The open room's word (networkChatFrame): a notice, or how to post.
+    laer: state.chatStatus !== undefined ? laerLabel : "",
     chat: state.chatStatus ? clipText(cleanText(state.chatStatus), Math.max(12, width - 20)) : "",
   };
   const muted = (text) => paint(useColor, "muted", text);
@@ -2220,7 +2221,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     }
     spans.push({ name, x, width: textWidth(text) });
     // The controls underline under the mouse: the model, and the media file.
-    const hovered = (name === "handle" && state.hover === "profile") || (name === "model" && state.hover === "model") || (name === "engine" && state.hover === "provider") || (name === "media" && state.hover === "media") || (name === "score" && state.hover === "score") || (name === "activity" && state.hover === "activity");
+    const hovered = (name === "handle" && state.hover === "profile") || (name === "model" && state.hover === "model") || (name === "engine" && state.hover === "provider") || (name === "media" && state.hover === "media") || (name === "score" && state.hover === "score") || (name === "activity" && state.hover === "activity") || (name === "laer" && state.hover === "messages");
     // While the machine works the handle breathes: bright, then muted, on the
     // dance clock — a pulse you can see from across the room.
     let fact;
@@ -2326,17 +2327,17 @@ export function transcriptLineCount(state, columns = 80, rows = 24, useColor = t
 // What a press on the status bar's row reaches: the handle opens the profile,
 // the model its settings, the engine the provider menu, the meter the wallet.
 function statusAction(state, columns, x, shape) {
-  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["update", "printer", "rax", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
-  return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name) : "";
+  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["update", "printer", "rax", "laer", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
+  return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name === "laer" ? "messages" : hit.name) : "";
 }
 
 // Terminal mouse coordinates are one-based, like the displayed header row.
 export function headerAction(state, columns, rows, x, y) {
   if (columns < 32 || rows < 10) return "";
-  if (state.chat && (state.chat.open || (!state.settings && !state.about && !state.dropdown && !state.approval)) && state.eggName &&
-      y === 2 && x >= columns - textWidth(messagesLabel(state)) && x < columns) return "messages";
+  if (state.chat && !state.chat.open && !state.settings && !state.about && !state.dropdown && !state.approval && state.eggName &&
+      y === 2 && x >= columns - textWidth(messagesLabel) && x < columns) return "messages";
   if (state.chat?.open) {
-    if (y === 3) {
+    if (y === 2) {
       const tab = roomTabs(state.chat).find(tab => x >= tab.x && x < tab.x + tab.label.length);
       if (tab) return "room:" + tab.room;
     }
