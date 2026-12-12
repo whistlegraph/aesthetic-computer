@@ -7026,7 +7026,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   let pixelsDidChange = false; // TODO: Can this whole thing be removed? 2021.11.28.03.50
 
   
-  let contentFrame;
+  let contentFrame, contentHudLabel;
   let ticketWrapper;
   let underlayFrame;  // const bakedCan = document.createElement("canvas", {
   //  willReadFrequently: true,
@@ -16227,6 +16227,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // Clear any DOM content that was added by a piece.
       contentFrame?.remove(); // Remove the contentFrame if it exists.
       contentFrame = undefined;
+      contentHudLabel = undefined;
 
       // Clear any ticket overlay that was added by a piece.
       ticketWrapper?.remove();
@@ -16711,6 +16712,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         contentFrame.innerHTML += content.content; // Add content to contentFrame.
       }
 
+      contentHudLabel = contentFrame.querySelector("[data-ac-hud-label]");
+
       // Evaluate any added scripts inside of contentFrame.
       // TODO: This should only evaluate new scripts, as they are added...
       // It should also run if new scripts are added with the `html` function.
@@ -16748,6 +16751,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       // Clear any DOM content that was added by a piece.
       contentFrame?.remove(); // Remove the contentFrame if it exists.
       contentFrame = undefined;
+      contentHudLabel = undefined;
       // Remove any event listeners added by the content frame.
       window?.acCONTENT_EVENTS.forEach((e) => e());
       window.acCONTENT_EVENTS = []; // And clear all events from the list.
@@ -21897,6 +21901,22 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     buildOverlay("bumperOverlay", content.bumperOverlay); // 🎪 Bumper ticker at the top
     buildOverlay("label", content.label);
+    // A DOM piece can place the real HUD bitmap above an interactive iframe.
+    // The ordinary label painter still owns its pixels, animations and font.
+    if (contentHudLabel) {
+      const label = content.label;
+      const bitmap = window.overlayCanvasCache.label?.canvas;
+      contentHudLabel.hidden = !(label?.img && bitmap && paintOverlays.label);
+      if (!contentHudLabel.hidden) {
+        if (bitmap.parentNode !== contentHudLabel) contentHudLabel.replaceChildren(bitmap);
+        const style = contentHudLabel.style;
+        style.left = (100 * label.x / content.width) + "%";
+        style.top = (100 * label.y / content.height) + "%";
+        style.width = (100 * label.img.width / content.width) + "%";
+        style.height = (100 * label.img.height / content.height) + "%";
+        style.opacity = label.opacity ?? 1;
+      }
+    }
     buildOverlay("qrOverlay", content.qrOverlay);
     buildOverlay("qrCornerLabel", content.qrCornerLabel);
     buildOverlay("qrFullscreenLabel", content.qrFullscreenLabel);

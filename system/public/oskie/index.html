@@ -494,9 +494,6 @@
         text-decoration: none;
         text-shadow: 1px 1px 0 #000, 0 0 3px rgba(0, 0, 0, 0.7);
       }
-      #ac-label .who {
-        color: #ffd166;
-      }
       /* 🔑 Sign in from a phone, over the game while nobody is signed in. */
       #sign-in {
         position: fixed;
@@ -884,7 +881,9 @@
       function storedWho() {
         try {
           const session = JSON.parse(atob(localStorage.getItem("session-aesthetic") || ""));
-          if (session?.account?.label) return { handle: session.account.label, sub: session.account.id };
+          // The desktop account label may be an email. Only the profile service
+          // supplies a public handle for this subject.
+          if (session?.account?.id) return { sub: session.account.id };
         } catch {}
         // Signed in to AC itself: Auth0 keeps its user in this origin's storage.
         try {
@@ -905,20 +904,20 @@
           }
         } catch {}
         handle = String(handle || "").replace(/^@/, "");
-        if (!handle) return null;
+        if (!handle || /[@\s]/.test(handle)) return null;
         let colors = [];
         try {
           const r = await fetch("/api/handle-colors?handle=" + encodeURIComponent(handle), { cache: "no-store" });
           const read = r.ok ? (await r.json())?.colors : null;
           if (Array.isArray(read)) colors = read;
         } catch {}
-        return { handle: "@" + handle.toUpperCase(), name: "@" + handle, colors };
+        return { handle: "@" + handle.toUpperCase(), colors };
       }
       function showAccount() {
         const text = new URLSearchParams(location.search).get("label");
         if (text) {
           $("ac-label").hidden = false;
-          $("ac-label").replaceChildren(text, ...(account ? [" ", Object.assign(document.createElement("span"), { className: "who", textContent: account.name })] : []));
+          $("ac-label").textContent = text;
         }
         port?.postMessage({ type: "account", account: shared(account) });
         const playing = !!document.documentElement.dataset.playing;
