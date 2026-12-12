@@ -19,7 +19,8 @@ export async function loadEngineSources(manifest) {
 }
 
 export function engineBootstrap() {
-  let port, running = false;
+  let port, running = false, leaving = false;
+  addEventListener("pagehide", () => { leaving = true; running = false; }, {once: true});
   const report = error => {
     running = false;
     port?.postMessage({type: "error", error: String(error?.message || error).slice(0, 2000)});
@@ -44,7 +45,10 @@ export function engineBootstrap() {
       // Match the face whose advances api.textWidth uses. Load before boot so
       // even the first frame has the same metrics as the original browser host.
       const font = new FontFace("Comic Relief", engineSources["ComicRelief-Regular.woff2"]);
-      document.fonts.add(await font.load());
+      const {createOskiewarSfx} = await import(blob(engineSources["oskiewar-sfx.mjs"]));
+      await font.load();
+      if (leaving) return;
+      document.fonts.add(font);
       const canvas = document.createElement("canvas");
       canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
       document.body.style.cssText = "margin:0;overflow:hidden;background:#080c16";
@@ -54,8 +58,14 @@ export function engineBootstrap() {
       const textSurface = new OffscreenCanvas(1280, 720), textContext = textSurface.getContext("2d");
       const renderer = new WebGLOskiewarScene3D(surface, {maxTriangles: 65536});
       let view, time = 0, ticks = 0, paints = 0, audio;
-      const {createOskiewarSfx} = await import(blob(engineSources["oskiewar-sfx.mjs"]));
-      const sfx = createOskiewarSfx();
+      const sfx = createOskiewarSfx({closeContext: true});
+      addEventListener("pagehide", () => {
+        renderer.destroy();
+        renderer.gl.getExtension("WEBGL_lose_context")?.loseContext();
+        for (const layer of [canvas, backdrop, textSurface]) layer.width = 0;
+        sfx.destroy();
+        if (audio && audio.state !== "closed") void audio.close();
+      }, {once: true});
       function resize() {
         view = {width: 1080 * innerWidth / Math.max(1, innerHeight), height: 1080};
         // The display's own pixels (a 1920 ceiling and CSS pixels drew a 2560
@@ -155,7 +165,9 @@ export function engineBootstrap() {
       // for an overlay oskiewar's fight. Compiled as a module; no eval / unsafe-eval.
       const inside = game.manifest.inside?.length ? game.manifest.inside.map(path => game.files[path].text) : [engineSources["oskiewar-fight.js"] ?? ""];
       const engineURL = blob(`export default function(host) { let {${Object.keys(host).join(",")}} = host;\n${engineSources["oskiewar-engine.js"]}\n${inside.join("\n")}\nreturn {boot, sim, paint, fault:()=>downstreamFault || (clientError ? "Engine stopped" : "")};\n}`);
-      const piece = (await import(engineURL)).default(host);
+      const {default: createPiece} = await import(engineURL);
+      if (leaving) return;
+      const piece = createPiece(host);
       piece.boot();
       if (piece.fault()) throw Error(piece.fault());
       running = true;

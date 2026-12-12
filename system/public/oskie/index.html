@@ -860,15 +860,18 @@
         iframe.srcdoc = engineSources ? engineSandboxDocument(nonce) : sandboxDocument(nonce);
         $("stage").replaceChildren(iframe);
         say("Starting…");
-        timer = setInterval(() => {
-          if (health === "running" && port && !capturing) {
-            capturing = true;
-            port.postMessage({ type: "capture" });
-            setTimeout(() => {
-              capturing = false;
-            }, 3000);
-          }
-        }, 5000);
+        // Only an authenticated project preview can receive a frame.
+        if (id && token && !local) {
+          timer = setInterval(() => {
+            if (health === "running" && port && !capturing) {
+              capturing = true;
+              port.postMessage({ type: "capture" });
+              setTimeout(() => {
+                capturing = false;
+              }, 3000);
+            }
+          }, 5000);
+        }
         showAccount();
       }
       // 🔑 Who is playing. A screen with nobody signed in shows a QR: scanned on a
@@ -1020,6 +1023,8 @@
         file(e.dataTransfer.files[0]).catch(fail);
       });
       addEventListener("pagehide", () => {
+        clearTimeout(pairTimer);
+        pairing = null;
         stop();
         if (localURL) URL.revokeObjectURL(localURL);
       });

@@ -363,7 +363,13 @@ export function frameBootstrap(workerSource) {
       { type: "start", canvas: offscreen, bundle: e.data.bundle },
       [offscreen],
     );
-    setInterval(sendInput, 100);
+    const inputTimer = setInterval(sendInput, 100);
+    addEventListener("pagehide", () => {
+      clearInterval(inputTimer);
+      worker.terminate();
+      port.close();
+      if (audio && audio.state !== "closed") void audio.close();
+    }, { once: true });
   });
 }
 export function sandboxDocument(nonce) {
