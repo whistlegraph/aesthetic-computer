@@ -1,0 +1,73 @@
+/* AC's small account pages: the ones a person lands on for one step and then
+   closes (approve a device, add a passkey, "signed in, close this window").
+   They wear the same card as the hi.aesthetic.computer sign-in, whose colours
+   and sizes come from card.css, so a step that begins on Auth0's page and ends
+   on one of ours does not change rooms on the way.
+
+     <link rel="stylesheet" href="https://aesthetic.computer/auth0/page.css">
+     <body class="ac-page"><main class="ac-card"> … </main></body>
+
+   Pieces: h1 · p · .ac-handle (per-character colours, see handle.mjs) ·
+   button / a.ac-button (.secondary for the quiet one) · .ac-note (the line
+   that reports what happened; .bad when it failed) · .ac-fine (small print) ·
+   code. No script is needed for any of it. */
+@import url("card.css");
+
+html { font-size: 18px; }
+body.ac-page {
+  margin: 0; min-height: 100svh; box-sizing: border-box; padding: 32px 16px;
+  display: grid; place-items: center;
+  background: #50465a var(--page-background-image) center / cover no-repeat fixed;
+  color: var(--font-default-color);
+  font: 1rem/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+.ac-card {
+  box-sizing: border-box; width: min(100%, 440px); padding: 40px;
+  background: var(--widget-background-color);
+  border: var(--box-border-width) solid var(--box-border-color);
+  border-radius: var(--border-radius-outer);
+  box-shadow: var(--shadow-component-outer);
+  text-align: center;
+}
+.ac-card > :first-child { margin-top: 0; }
+.ac-card > :last-child { margin-bottom: 0; }
+.ac-card h1 { margin: 0 0 16px; font-size: var(--title-font-size); line-height: 1.25; font-weight: 600; color: var(--title-font-color); text-wrap: balance; }
+.ac-card p { margin: 0 0 20px; text-wrap: pretty; }
+.ac-card a { color: var(--link-color); }
+.ac-card code { font: 0.95em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f3f0ea; border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
+.ac-card .ac-dot { color: var(--ac-pink); } /* the dot in Aesthetic.Computer */
+
+/* A handle, each character in the colour its owner chose (handle.mjs fills
+   the spans). Light colours sit on a white card, so every letter is inked
+   round like the handle the sign-in prints when a name is won. */
+.ac-handle { display: inline-flex; font-weight: 700; white-space: nowrap; line-height: 1; vertical-align: baseline; }
+.ac-handle { letter-spacing: 0.03em; }
+.ac-handle span { color: var(--ac-pink); -webkit-text-stroke: 0.1em #202019; paint-order: stroke fill; }
+.ac-handle.big { display: flex; justify-content: center; margin: 0 0 20px; font-size: 2.4rem; }
+.ac-handle.big span { text-shadow: 0.07em 0.07em 0 #202019; }
+
+.ac-card button, .ac-card .ac-button {
+  box-sizing: border-box; display: block; width: 100%; min-height: 56px; margin: 12px 0 0; padding: 12px 16px;
+  border: var(--button-border-width) solid var(--primary-color); border-radius: var(--button-border-radius);
+  background: var(--primary-color); color: var(--button-font-color);
+  font: inherit; font-weight: 600; line-height: 1.3; text-align: center; text-decoration: none; cursor: pointer;
+}
+.ac-card button.secondary, .ac-card .ac-button.secondary { background: #fff; color: var(--secondary-button-text-color); border-color: var(--secondary-button-border-color); }
+.ac-card button[disabled] { opacity: 0.55; cursor: default; }
+.ac-card a:focus-visible, .ac-card button:focus-visible { outline: 3px solid var(--base-focus-color); outline-offset: 3px; }
+.ac-card [hidden] { display: none !important; }
+
+.ac-note { min-height: 1.45em; margin: 20px 0 0 !important; font-weight: 600; }
+.ac-note:empty { display: none; }
+.ac-note.bad { color: #b3261e; }
+.ac-fine { margin: 20px 0 0 !important; font-size: 0.83rem; color: #5f5c56; }
+
+@media (max-width: 480px) {
+  body.ac-page { padding: 16px; }
+  .ac-card { padding: 28px 22px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ac-card button, .ac-card .ac-button { transition: transform 0.08s ease; }
+  .ac-card button:active:not([disabled]), .ac-card .ac-button:active { transform: scale(0.985); }
+}
