@@ -1864,6 +1864,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const standaloneDeck = !!splitAudio && splitQuery.get("deck") === "1";
   let deckPitch = 1;
   let splitAuthority;
+  function inheritSplitClock() {
+    const reading = splitAudio && window.parent.acSplitDeckClock;
+    if (reading?.id !== splitId || !Number.isFinite(reading?.offset)) return;
+    splitAuthority = "NET UTC";
+    send({type:"split:clock-offset", content:reading.offset});
+  }
+  if (splitAudio) {
+    window.parent.addEventListener("ac-split-clock", inheritSplitClock);
+    window.addEventListener("pagehide", () => window.parent.removeEventListener("ac-split-clock", inheritSplitClock), {once:true});
+  }
   if (splitAudio) window.addEventListener("pagehide", () => speakerProcessorNode?.disconnect(), {once:true});
   const reportFrameTime = (kind, ms, frame) => {
     if (fpsHud.on) send({type: "gpu-frame-timing", content: {kind, ms, frame}});
@@ -5678,7 +5688,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     const id = "tape:audio_" + performance.now();
     const tapeStartFrame = Number.isFinite(gridStart) ? Math.round(gridStart * audioContext.sampleRate) : undefined;
     playSfx(id, "tape:audio", { loop: true, tapeStartFrame, tapeRate, deckPitch:standaloneDeck ? deckPitch : undefined, volume: splitPeer ? 1 / splitCount : 1 }).then(() => {
-      if (tapeStartFrame !== undefined) return;
+      if (tapeStartFrame !== undefined || (standaloneDeck && splitAudio.deckZeroFrame() != null)) return;
       let pos = Math.max(0, Math.min(1, fromPosition || 0));
       if (Number.isFinite(cutAt) && mediaRecorderDuration > 0) {
         // Seek to where the merry will be when this quantum reaches the output.
@@ -14673,7 +14683,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const f = typeof content === "number" && content > 0 ? content : 1;
       if (standaloneDeck) deckPitch = f;
       if (tapeAudioId && sfxPlaying[tapeAudioId]) {
-        sfxPlaying[tapeAudioId].update(standaloneDeck ? {scrubPitch:f} : {pitch:f});
+        const edit = content === "release" ? {releasePitch:true} : {scrubPitch:f};
+        sfxPlaying[tapeAudioId].update(standaloneDeck ? edit : {pitch:f});
       }
       return;
     }
@@ -16129,6 +16140,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
     if (type === "disk-loaded") {
+      inheritSplitClock();
+      if (splitAudio && (content.clockShortcode || /(?:^|\/)clock(?:\.mjs)?$/.test(content.path))) startSound();
       accountActivity.load(content.path);
       window.acPieceReadsPad = !!content.readsPad; // 🎮 No stick cursor over a piece that reads the pad (lib/pad-cursor.mjs).
       // console.log(`🔍 BIOS: Received disk-loaded for "${content.text}", path="${content.path}"`);
@@ -16710,7 +16723,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       window.acReleaseLayout = content;
       return;
     }
-    if (type === "split:deck-clock") { window.acSplitDeckClock = content; return; }
+    if (type === "split:deck-clock") {
+      window.acSplitDeckClock = content;
+      window.dispatchEvent(new Event("ac-split-clock"));
+      return;
+    }
     if (type === "split:authority") { splitAuthority = content; return; }
     if (type === "merry:address") { merryAddress(content.command); return; }
     if (type === "merry:tempo-applied") {
@@ -18615,7 +18632,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               if (zero !== sentGrid || gridVoice !== tapeSoundId || sentDirection !== gridDirection) {
                 speakerProcessorNode.port.postMessage({type:"tape:grid", id:tapeSoundId, zero, direction:gridDirection});
                 sentDirection = gridDirection; sentGrid = zero; gridVoice = tapeSoundId;
-                if (zero !== null) splitAuthority = "NET UTC";
+                if (zero !== null) splitAuthority = window.parent.acSplitDeckClock?.id === splitId ? "NET UTC" : "LOCAL";
               }
             }
             let soundOnFilmProgress = null;

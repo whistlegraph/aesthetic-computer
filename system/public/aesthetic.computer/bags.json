@@ -20,6 +20,21 @@
           "type": "piece",
           "code": "split:edge~night-relay",
           "name": "Night Relay"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~*p6b6~|~!s-latch-4-60",
+          "name": "Latch"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~horizontal~*fap8~|~!s-pegs-6-60~|~!s-heel-4-60",
+          "name": "Pin Bells"
+        },
+        {
+          "type": "piece",
+          "code": "split:quad:edge~clock~{0.45}3d,f,c,2a,~|~clock~{0.35}4f,c,e,e,~|~clock~{0.40}4a,a,g,5c,~|~!s-heel-16-60",
+          "name": "Glass Choir"
         }
       ]
     },

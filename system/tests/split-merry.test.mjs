@@ -62,3 +62,67 @@ test("relocking chooses the next tape onset on the conductor even after a full c
   assert.deepEqual(nextMerryJoin(lane,120,grid,1100),{at:2000,beat:6,index:2,bpm:120});
   assert.deepEqual(nextMerryJoin(lane,120,grid,2500),{at:3000,beat:8,index:0,bpm:120});
 });
+
+test("clock panes inherit the conductor even when their private request finishes later", async () => {
+  const {createNetworkClock} = await import("../public/aesthetic.computer/lib/network-clock.mjs");
+  let local = 1000;
+  const conductor = createNetworkClock(() => local);
+  conductor.observe(1000, 1800, 1750); // Boot congestion skews the midpoint.
+  conductor.observe(1900, 1910, 1930);
+  conductor.observe(2000, 2100, 2120);
+  const clockPane = createNetworkClock(() => local);
+  clockPane.inherit(conductor.now() - local);
+  clockPane.observe(3050, 3060, 3198);
+  clockPane.inherit(NaN);
+  local += 6250;
+  assert.equal(conductor.now(), local + 25);
+  assert.equal(clockPane.now(), conductor.now());
+  assert.equal(clockPane.localTime(conductor.now()), local);
+});
+
+test("mixed tapes and *clock codes use one output group with only the tapes in deck mode", async () => {
+  const previous = globalThis.location;
+  globalThis.location = new URL("https://aesthetic.computer/");
+  let html;
+  try {
+    await boot({params:["*p6b6", "!tto"],clock:{resync:async()=>true,networkTime:Date.now},
+      send:()=>{},dom:{html:(parts,...values)=>{html=String.raw({raw:parts},...values);}}});
+    const urls = [...html.matchAll(/src="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll("&amp;","&"), location));
+    assert.deepEqual(urls.map(u=>u.pathname), ["/*p6b6","/!tto"]);
+    assert.deepEqual(urls.map(u=>u.searchParams.get("deck")), [null,"1"]);
+    assert.ok(urls[0].searchParams.get("splitmix"));
+    assert.equal(urls[0].searchParams.get("splitmix"), urls[1].searchParams.get("splitmix"));
+  } finally {leave(); if(previous) globalThis.location=previous; else delete globalThis.location;}
+});
+
+test("a late-loading chord voice enters the same inversion as its siblings", async () => {
+  const {nextClockOnset, releasedClockBend} = await import("../public/aesthetic.computer/lib/clock-performance.mjs");
+  const notes = [4,4,4,4].map(duration=>({duration}));
+  assert.deepEqual(nextClockOnset(notes,500,8000), {index:0,at:8000});
+  assert.deepEqual(nextClockOnset(notes,500,9501), {index:1,at:10000});
+  assert.deepEqual(nextClockOnset(notes,500,9999), {index:1,at:10000});
+  assert.deepEqual(nextClockOnset(notes,500,15999), {index:0,at:16000});
+  assert.equal(releasedClockBend(7,0), 7);
+  assert.ok(releasedClockBend(7,.2) < 0);
+  assert.equal(releasedClockBend(7,1), 0);
+});
+
+test("a tempo pull returns symmetrically and rejoins the written note on the UTC chord grid", async () => {
+  const {releasedClockDivisor, nextClockOnset} = await import("../public/aesthetic.computer/lib/clock-performance.mjs");
+  const notes = [4,4,4,4].map(duration=>({duration}));
+  for (const home of [.5, 1, 2]) {
+    let previous = home/2;
+    for (let ms=0; ms<=550; ms+=10) {
+      const faster = releasedClockDivisor(home/2, home, ms/1000);
+      const slower = releasedClockDivisor(home*2, home, ms/1000);
+      assert.ok(faster >= previous && faster <= home);
+      assert.ok(Math.abs(faster*slower-home*home)<1e-9);
+      previous = faster;
+    }
+    assert.equal(previous, home);
+    const utc = 9173;
+    const rejoined = nextClockOnset(notes, 500*previous, utc);
+    assert.deepEqual(rejoined, nextClockOnset(notes, 500*home, utc));
+    assert.ok(rejoined.at >= utc);
+  }
+});

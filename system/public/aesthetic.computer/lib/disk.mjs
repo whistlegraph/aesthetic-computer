@@ -1,3 +1,4 @@
+import { createNetworkClock, monotonicEpoch } from "./network-clock.mjs";
 import { merryHudLine } from "./merry-order.mjs";
 import { createFrameChart } from "./frame-chart.mjs";
 import { pieceFromFactory } from "./piece-factory.mjs";
@@ -2919,6 +2920,7 @@ let NPnoOnLeave = false;
 class Recorder {
   printProgress = 0;
   presentProgress = 0;
+  get audiblePitch() { return fpsHud.deckPitch; }
   printing = false; // Set by a callback from `bios`.
   printed = false; // "
   recording = false; // "
@@ -3180,14 +3182,11 @@ function isLeaving(set) {
 
 let docs; // Memorized by `requestDocs`.
 
-let baseTime = Date.now(); // Virtual clock base
-let baseReal = Date.now(); // Real time at last baseTime
+const networkClock = createNetworkClock();
+const networkTime = networkClock.now;
 let clockFetching = false;
 let clockRequest;
-let lastServerTime = undefined;
-const clockReadings = []; // Recent { rtt, offset } readings from /api/clock.
-let clockOffset = 0; // Smoothed offset from server
-const playbackClock = createPlaybackClock(() => baseTime + (Date.now() - baseReal));
+const playbackClock = createPlaybackClock(networkTime);
 
 // 🤖 Robo Class - For sending synthetic events through the act system
 // 🤖 Robo: synthetic pen/event dispatcher decoupled from the hardware pen.
@@ -3277,6 +3276,7 @@ const $commonApi = {
   hd, // 🖼️ Native-resolution Canvas2D layer (see the hd() definition above).
   clock: {
     offset: function () {
+      if (networkClock.inherited) return Promise.resolve(true);
       if (clockFetching) return clockRequest;
 
       // Skip API calls in OBJKT mode or SPIDER mode
@@ -3286,7 +3286,7 @@ const $commonApi = {
       }
 
       clockFetching = true;
-      const t0 = Date.now();
+      const t0 = monotonicEpoch();
 
       clockRequest = fetch("/api/clock", {cache:"no-store", signal:AbortSignal.timeout(4000)})
         .then((response) => {
@@ -3300,30 +3300,11 @@ const $commonApi = {
           }
 
           return response.text().then((serverTimeISO) => {
-            const t1 = Date.now();
+            const t1 = monotonicEpoch();
             const serverTime = new Date(serverTimeISO).getTime();
             if (!Number.isFinite(serverTime)) throw Error("Invalid network clock response");
 
-            // Assume serverTime is the midpoint of request
-            const rtt = t1 - t0;
-            const approxClientMidpoint = t0 + rtt / 2;
-            const targetOffset = serverTime - approxClientMidpoint;
-
-            // A reading is only as good as its round trip — the server's time
-            // fell somewhere inside it — so use the recent one with the
-            // shortest. Blending every reading in made each clock wobble, and
-            // the first fetch, queued behind boot, put clocks ~2 s off.
-            clockReadings.push({ rtt, offset: targetOffset });
-            if (clockReadings.length > 8) clockReadings.shift();
-            clockOffset = clockReadings.reduce((a, b) => (b.rtt < a.rtt ? b : a)).offset;
-
-            // Recompute base time to keep virtual time in sync
-            baseTime = Date.now() + clockOffset;
-            baseReal = Date.now();
-
-            // console.log('synced')
-
-            lastServerTime = serverTime;
+            networkClock.observe(t0, t1, serverTime);
             clockFetching = false;
             return true;
           });
@@ -3339,7 +3320,8 @@ const $commonApi = {
       return $commonApi.clock.offset();
     },
 
-    networkTime: () => baseTime + (Date.now() - baseReal),
+    networkTime,
+    localTime: networkClock.localTime,
 
     time: function () {
       return new Date(playbackClock.time());
@@ -12246,6 +12228,10 @@ async function makeFrame({ data: { type, content } }) {
       if (typeof content.hover === "boolean") tour.tempoHover = content.hover;
       noPaint = false;
     }
+    return;
+  }
+  if (type === "split:clock-offset") {
+    networkClock.inherit(content);
     return;
   }
   if (type === "oskie-render-sample") {

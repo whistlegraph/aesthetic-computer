@@ -117,6 +117,27 @@ function paintTimeline(ink, screen, rec, review) {
   timeline = { left: 0, right, top, bottom };
   const y = top + Math.floor(height / 2);
   const head = Math.round(right * progress);
+  if (deckMode && top > 1) {
+    const pitch = rec.audiblePitch ?? 1;
+    const bend = Math.max(-1, Math.min(1, Math.log2(Math.max(.5, pitch))));
+    const mid = Math.floor(top / 2);
+    const pull = Math.round(bend * mid * .88);
+    const string = ink(255, 163, 207, pull ? 230 : 115);
+    if (!pull) string.line(0, mid, right, mid);
+    else {
+      const grip = Math.max(1, Math.min(right - 1, Math.round(stringAnchor * right)));
+      for (const edge of [0, right]) {
+        let x = edge, y = mid;
+        for (let i = 1; i <= 12; i++) {
+          const t = i / 12;
+          const nextX = Math.round(edge + (grip - edge) * t);
+          const nextY = mid - Math.round(pull * t * (2 - t));
+          string.line(x, y, nextX, nextY);
+          x = nextX; y = nextY;
+        }
+      }
+    }
+  }
   ink(255, 51, 68).box(0, y - 1, screen.width, 3);
   ink(255).box(head, y - 4, 1, 9);
 }
@@ -197,6 +218,13 @@ let penX = null;
 let deckDirection = 1;
 let deckMode = false, dragAxis = null, downY = 0;
 let pitchSemitones = 0, downPitch = 0;
+let stringAnchor = .5, wheelPitchUntil = 0;
+function releaseDeckPitch(send) {
+  wheelPitchUntil = 0;
+  dragAxis = null;
+  pitchSemitones = 0;
+  send({type:"tape:audio-pitch", content:"release"});
+}
 function setDeckPitch(semitones, send) {
   pitchSemitones = Math.max(-12, Math.min(12, semitones));
   send({type:"tape:audio-pitch", content:2 ** (pitchSemitones / 12)});
@@ -507,7 +535,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
   deckDirection = 1;
   hud?.qr?.(null);
   deckMode = new URLSearchParams(location.search).get("deck") === "1";
-  dragAxis = null; pitchSemitones = 0;
+  dragAxis = null; pitchSemitones = 0; stringAnchor = .5; wheelPitchUntil = 0;
   synthAuto = false;
   autoScript = null;
   autoSeg = null;
@@ -1243,6 +1271,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     ? Math.min(0.25, (simNow - scrubLastSimTime) / 1000)
     : 1 / 60;
   scrubLastSimTime = simNow;
+  if (wheelPitchUntil && simNow >= wheelPitchUntil) releaseDeckPitch(send);
 
   // 🧪 Synthtape autopilot: drive the same scrub state the finger would,
   // segment by segment, and grade the resulting motion.
@@ -2636,6 +2665,8 @@ function act({
     // deltas bend the rate; when the gesture stops it springs back to 1×.
     if (e.is("scroll") && rec.presenting) {
       if (deckMode && Math.abs(e.y || 0) > Math.abs(e.x || 0)) {
+        if (!wheelPitchUntil) pitchSemitones = 12 * Math.log2(Math.max(.5, rec.audiblePitch || 1));
+        wheelPitchUntil = performance.now() + 100;
         setDeckPitch(pitchSemitones - e.y * 0.25, send);
         triggerRender();
         return;
@@ -2678,7 +2709,7 @@ function act({
           if (synthAuto) console.log(`🧪 STRIP DOWN fired (e.type=${e.type})`);
           dragAxis = null;
           downY = e.preciseY ?? e.y;
-          downPitch = pitchSemitones;
+          downPitch = 12 * Math.log2(Math.max(.5, rec.audiblePitch || 1));
           scrubMoved = false;
           isScrubbing = false;
           inertiaActive = false;
@@ -2716,6 +2747,8 @@ function act({
             if (!dragAxis && Math.max(Math.abs(dx), Math.abs(dy)) < 2) return;
             dragAxis ??= Math.abs(dy) > Math.abs(dx) ? "pitch" : "speed";
             if (dragAxis === "pitch") {
+              wheelPitchUntil = 0;
+              stringAnchor = Math.max(0, Math.min(1, x / Math.max(1, screen.width - 1)));
               if (brakeHolding) {
                 brakeHolding = isScrubbing = false;
                 sustained = true;
@@ -2777,7 +2810,7 @@ function act({
           triggerRender();
         },
         up: () => {
-          if (dragAxis === "pitch") { dragAxis = null; return true; }
+          if (dragAxis === "pitch") { releaseDeckPitch(send); return true; }
           dragAxis = null;
           if (stickyTargetProgress !== null) {
             scrubCurrentProgress = stickyTargetProgress;
@@ -2834,6 +2867,7 @@ function act({
           return true;
         },
         cancel: () => {
+          if (dragAxis === "pitch") { releaseDeckPitch(send); return; }
           if (!isScrubbing) return;
           isScrubbing = false;
           inertiaActive = false;

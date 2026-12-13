@@ -55,6 +55,14 @@ export default class Synth {
   #readPitch = 1;
   #pitchTarget = 1;
   #pitchFrames = 0;
+  #pitchSpring = false;
+  #pitchVelocity = 0;
+  #outgoingStretch;
+  #crossfadeLeft = 0;
+  #crossfadeLength = 1;
+  #outgoingHead = 0;
+  #outgoingSpeed = 1;
+  #outgoingPitch = 1;
   deckZeroFrame;
   deckDirection = 1;
   #gridErrorMs;
@@ -227,6 +235,7 @@ export default class Synth {
         this.#pitch = options.deckPitch;
         this.#clockedTape = true;
         this.#stretch = new TapeStretch(sampleRate, this.#sampleData.sampleRate);
+        this.#outgoingStretch = new TapeStretch(sampleRate, this.#sampleData.sampleRate);
       }
       this.#preserveDuration = options.preserveDuration || false;
 
@@ -854,7 +863,15 @@ export default class Synth {
       // Normal (non-granular) sample playback
       else {
         if (this.#stretch) {
-          if (this.#pitchFrames > 0) {
+          if (this.#pitchSpring) {
+            // A damped string returns on the audio clock, even between display frames.
+            this.#pitchVelocity += (360 * (1 - this.#pitch) - 22 * this.#pitchVelocity) / sampleRate;
+            this.#pitch += this.#pitchVelocity / sampleRate;
+            if (Math.abs(1 - this.#pitch) < .0001 && Math.abs(this.#pitchVelocity) < .002) {
+              this.#pitch = 1;
+              this.#pitchSpring = false;
+            }
+          } else if (this.#pitchFrames > 0) {
             this.#pitch += (this.#pitchTarget - this.#pitch) / this.#pitchFrames;
             this.#pitchFrames--;
           }
@@ -869,6 +886,12 @@ export default class Synth {
           }
           this.#readPitch = this.#sampleSpeed === 0 ? 0 : readPitch;
           value = this.#stretch.read(bufferData, this.#sampleIndex, this.#sampleSpeed, readPitch);
+          if (this.#crossfadeLeft > 0) {
+            const old = this.#outgoingStretch.read(bufferData, this.#outgoingHead, this.#outgoingSpeed, this.#outgoingPitch);
+            this.#outgoingHead += this.#outgoingSpeed;
+            const u = this.#crossfadeLeft-- / this.#crossfadeLength;
+            value += (old - value) * u * u * (3 - 2 * u);
+          }
         } else if (this.#pitch !== 1 && this.#sampleLoop) {
           // 🎼 Independent pitch: two read taps sweep a short window
           // BEHIND the main head (which still advances at #sampleSpeed,
@@ -1088,14 +1111,30 @@ export default class Synth {
     let error = target - this.#sampleIndex;
     error -= Math.round(error / length) * length;
     this.#gridErrorMs = error * 1000 / this.#sampleData.sampleRate;
+    // A displaced needle can be bars away. Pick up the current shared sample
+    // immediately, overlapping the outgoing grain to keep the splice quiet.
+    if (Math.abs(this.#gridErrorMs) > 40 || this.#sampleSpeed * cruise < 0) {
+      const outgoing = this.#stretch;
+      this.#stretch = this.#outgoingStretch;
+      this.#outgoingStretch = outgoing;
+      this.#outgoingHead = this.#sampleIndex;
+      this.#outgoingSpeed = this.#sampleSpeed;
+      this.#outgoingPitch = this.#readPitch;
+      this.#stretch.reset();
+      this.#crossfadeLeft = this.#crossfadeLength = Math.max(1, Math.round(.018 * sampleRate));
+      this.#sampleIndex = (target + length) % length;
+      this.#sampleSpeed = cruise;
+      this.#gridErrorMs = 0;
+      return;
+    }
     if (Math.abs(error) <= 0.5 && Math.abs(this.#sampleSpeed - cruise) < 0.001) {
       this.#sampleIndex = (target + length) % length;
       this.#sampleSpeed = cruise;
       return;
     }
-    const lean = clamp(this.#gridErrorMs * 0.006, -0.35, 0.35);
+    const lean = clamp(this.#gridErrorMs * 0.014, -0.45, 0.45);
     this.#sampleSpeed += (cruise + ratio * lean - this.#sampleSpeed) *
-      (1 - Math.exp(-blockSize / (sampleRate * 0.055)));
+      (1 - Math.exp(-blockSize / (sampleRate * 0.021)));
   }
 
   deckState() {
@@ -1113,16 +1152,23 @@ export default class Synth {
     this.#sampleSpeed = rate * this.#sampleData.sampleRate / sampleRate;
   }
 
-  update({ tone, volume, shift, scrubRate, recordBrake, sampleSpeed, samplePosition, sampleData, pitch, scrubPitch, duration = 0.1, ...expression }) {
+  update({ tone, volume, shift, scrubRate, recordBrake, sampleSpeed, samplePosition, sampleData, pitch, scrubPitch, releasePitch, duration = 0.1, ...expression }) {
     // 🎼 Live independent pitch factor (tempo-preserving shifter).
     if (typeof pitch === "number" && pitch > 0) {
+      this.#pitchSpring = false;
       this.#pitch = pitch;
       this.#pitchFrames = 0;
       if (pitch === 1) this.#pitchPhase = 0;
     }
     if (this.#stretch && Number.isFinite(scrubPitch) && scrubPitch > 0) {
+      this.#pitchSpring = false;
       this.#pitchTarget = scrubPitch;
       this.#pitchFrames = Math.round(.018 * sampleRate);
+    }
+    if (this.#stretch && releasePitch) {
+      this.#pitchFrames = 0;
+      this.#pitchVelocity = 0;
+      this.#pitchSpring = this.#pitch !== 1;
     }
     // 🐦 slide / vibrato / tremolo / drift / noise / lowpass / formant —
     // each replaces its setting; slide and a sweep-less lowpass glide from

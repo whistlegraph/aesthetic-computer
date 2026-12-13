@@ -1,3 +1,5 @@
+import { nextClockOnset, releasedClockBend, releasedClockDivisor } from "../lib/clock-performance.mjs";
+
 // Clock, 2025.6.27.12.00
 // Just a standard clock with melody support, UTC sync, and live keyboard playing.
 
@@ -243,9 +245,71 @@ const MAX_HISTORY_ITEMS = 1000; // Limit history to prevent memory issues
 //   isMutation: false,
 //   struck: false
 // }
-let tempoJustChanged = false; // Flag to track immediate tempo changes for overlapping sounds
-let lastTempoChangeTime = 0; // Track when tempo last changed to add tolerance
-let tempoChangeTolerance = 150; // Milliseconds to wait before allowing another tempo change restart
+let chordSplit = false;
+let timeReleaseAt = null, releaseDivisor = 1;
+function setClockDivisor(divisor, now) {
+  const ratio = divisor / currentTimeDivisor;
+  const retime = at => at > now ? now + (at - now) * ratio : at;
+  nextNoteTargetTime = retime(nextNoteTargetTime);
+  const section = melodyState?.currentSequenceState;
+  if (section) section.nextNoteTargetTime = retime(section.nextNoteTargetTime);
+  for (const track of (section || melodyState)?.trackStates || [])
+    track.nextNoteTargetTime = retime(track.nextNoteTargetTime);
+  currentTimeDivisor = targetTimeDivisor = utcTriggerDivisor = divisor;
+  baseTempo = divisor * 500;
+  if (melodyState) melodyState.baseTempo = baseTempo;
+}
+function rejoinClockScore(now) {
+  if (!melodyState) return;
+  // Leave any attack already queued at the device time to sound.
+  const after = now + (chordSplit ? 81 : 1);
+  let state = melodyState, origin = 0;
+  if (state.type === "sequential") {
+    const spans = state.sequences.map(seq => Math.max(...(seq.tracks || [seq.notes]).map(
+      notes => notes.reduce((total, n) => total + n.duration * baseTempo, 0))));
+    const period = spans.reduce((total, span, i) => total + span * state.sequences[i].loopCount, 0);
+    if (!(period > 0)) return;
+    origin = Math.floor(after / period) * period;
+    for (const [i, span] of spans.entries()) {
+      const length = span * state.sequences[i].loopCount;
+      if (after < origin + length) {
+        const loop = Math.floor((after - origin) / span);
+        initializeSequenceState(state, i, baseTempo, state.isFallback);
+        state.sequences[i].currentLoop = loop;
+        origin += loop * span;
+        break;
+      }
+      origin += length;
+    }
+    state = state.currentSequenceState;
+  }
+  if (state?.type === "single" && state.notes?.length) {
+    const entry = nextClockOnset(state.notes, baseTempo, after - origin);
+    state.index = entry.index;
+    if (state === melodyState) nextNoteTargetTime = entry.at;
+    else state.nextNoteTargetTime = origin + entry.at;
+  }
+  for (const track of state?.trackStates || []) {
+    const entry = nextClockOnset(track.track, baseTempo, after - origin);
+    track.noteIndex = entry.index;
+    track.nextNoteTargetTime = origin + entry.at;
+  }
+}
+let gestureAxis, dragX = 0, dragY = 0;
+let bend = 0, releaseBend = 0, bendReleaseAt = null;
+function bendClock(semitones, soundAPI) {
+  const next = Math.max(-12, Math.min(12, semitones));
+  if (next === bend) return;
+  bend = next;
+  const ratio = 2 ** (bend / 12);
+  for (const note of Object.values(activeSounds)) {
+    if (!note.synth?.update) continue;
+    const hz = (soundAPI.freq(note.tone) + (note.toneShift || 0)) * ratio;
+    if (note.waveType === "bubble") note.synth.update({radius:3000 / (2 * Math.PI * hz), duration:.018});
+    else if (note.waveType === "stample" || note.waveType === "sample") note.synth.update({sampleSpeed:hz / 440});
+    else note.synth.update({tone:hz, duration:.018});
+  }
+}
 let nowLineY = 0; // Y position of the NOW line (draggable, defaults to screen center)
 let isDraggingNowLine = false; // Whether user is currently dragging the NOW line
 
@@ -798,6 +862,11 @@ function getStampleByCode(code, { preload, sound }) {
 
 async function boot({ ui, clock, params, colon, hud, screen, typeface, api, speak, num, help, store, net, sound }) {
   hideOctave = api.query?.nolabel !== undefined;
+  chordSplit = !!new URLSearchParams(location.search).get("splitmix");
+  if (chordSplit) sound.preloadInstrument("gm1", "4C");
+  gestureAxis = null;
+  bend = 0; bendReleaseAt = timeReleaseAt = null; isDraggingNowLine = false;
+  nextNoteTargetTime = 0;
   try {
     console.log(`🎵 CLOCK BOOT STARTED - params:`, params, `colon:`, colon);
   
@@ -1220,6 +1289,7 @@ function paint({
   hud,
   typeface,
 }) {
+  nowLineY = Math.round(screen.height * (.5 - .35 * bend / 12));
   const syncedDate = clock.time(); // Get time once at the beginning
 
   // Black background for empty clock, gray for active melody
@@ -3684,6 +3754,7 @@ function createManagedSound(
   trackIndex = 0, // Track index for floating display positioning
   stampleCode = null, // Painting code for stample loading (e.g., "abc123" from {#abc123})
   sayText = null, // Text for say waveform (e.g., "hello" from {"hello"})
+  at, // Local epoch when a split piano note should reach the shared output.
 ) {
   // Prevent new sounds from being created after leave() is called
   if (isLeavingPiece) {
@@ -3691,9 +3762,12 @@ function createManagedSound(
     return null;
   }
 
+  if (chordSplit) waveType = "gm1"; // One piano voice per pane in a split arrangement.
+  const baseHz = sound.freq(tone) + (toneShift || 0);
+  const soundingHz = baseHz * 2 ** (bend / 12);
   if (waveType?.startsWith("sing:")) {
     hasFirstSynthFired = true;
-    soundClockGlyph(speakRef, waveType, sound.freq(tone) + (toneShift || 0), duration, volume);
+    soundClockGlyph(speakRef, waveType, soundingHz, duration, volume);
     return null;
   }
 
@@ -3757,8 +3831,7 @@ function createManagedSound(
   // Handle bubble waveform type specially using sound.bubble instead of sound.synth
   if (waveType === "bubble") {
     // Convert note to frequency for bubble radius calculation
-    const baseFreq = sound.freq(tone); // Get base frequency for the note
-    const finalFreq = baseFreq + (toneShift || 0); // Apply Hz shift
+    const finalFreq = soundingHz;
     
     // Calculate correct radius for the desired frequency using bubble physics
     // From bubble.mjs: phaseStep = (3.0 / radius) * timestep
@@ -3814,8 +3887,7 @@ function createManagedSound(
 
     if (sampleId) {
       // Get frequency for pitch adjustment
-      const baseFreq = sound.freq(tone);
-      const finalFreq = baseFreq + (toneShift || 0);
+      const finalFreq = soundingHz;
       
       synthInstance = sound.play(sampleId, {
         volume: volume,
@@ -3835,8 +3907,7 @@ function createManagedSound(
     // Pitch is applied via playback speed, not TTS prosody
     
     // Get frequency for pitch adjustment
-    const baseFreq = sound.freq(tone);
-    const finalFreq = baseFreq + (toneShift || 0);
+    const finalFreq = soundingHz;
     
     // Use actualDuration (in ms) for time stretching - this is the real note length
     // Don't use synthDuration as it's in seconds for struck notes or infinite for held notes
@@ -3863,12 +3934,12 @@ function createManagedSound(
     // Use normal synth for all other waveform types
     synthInstance = sound.synth({
       type: waveType || "sine",
-      tone: tone,
+      tone: soundingHz,
+      immediate: true, at,
       duration: synthDuration,
       attack: struck ? 0.0 : 0.01, // Very short attack for struck notes
       decay: struck ? 1 : 0.1, // Fast decay for struck notes - will fade over the full duration
       volume: volume,
-      toneShift: toneShift, // Pass through the Hz pitch shift
     });
   }
 
@@ -3898,7 +3969,8 @@ function createManagedSound(
   }
 
   // Calculate when this note should be released (using the shorter duration)
-  const releaseTime = performance.now() + actualDuration;
+  const onset = Number.isFinite(at) ? Math.max(performance.now(), at - performance.timeOrigin) : performance.now();
+  const releaseTime = onset + actualDuration;
 
   // Store the sound for lifecycle management (use performance.now() + random for unique IDs)
   const soundId = `${struck ? "struck_" : ""}${tone}_${performance.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -3908,7 +3980,7 @@ function createManagedSound(
     // Struck notes: track for timing but don't schedule manual release (they self-terminate)
     activeSounds[soundId] = {
       synth: synthInstance,
-      tone: tone,
+      tone: tone, toneShift,
       waveType: waveType,
       startTime: performance.now(),
       releaseTime: releaseTime, // When the note should naturally end
@@ -3925,7 +3997,7 @@ function createManagedSound(
   // For held notes, continue with normal lifecycle management
   activeSounds[soundId] = {
     synth: synthInstance,
-    tone: tone,
+    tone: tone, toneShift,
     waveType: waveType,
     startTime: performance.now(),
     releaseTime: releaseTime,
@@ -4433,61 +4505,39 @@ function act({ event: e, clock, sound, screen, ui, typeface, api }) {
   const timelineStartX = timelineX - timelineWidth / 2;
   const timelineEndX = timelineX + timelineWidth / 2;
 
-  // Handle unified dragging: cyan line position AND timing adjustment in one action
   if (e.is("touch")) {
-    // Allow dragging from anywhere on screen - no position restrictions
-    // Store initial position for relative dragging
     isDraggingNowLine = true;
+    gestureAxis = null;
+    dragX = 0; dragY = 0;
   }
-
-  if (e.is("draw") && isDraggingNowLine) {
-    // UNIFIED ACTION: Update both NOW line position AND timing simultaneously
-
-    // 1. Update NOW line position RELATIVELY based on drag delta (not absolute position)
-    const newY = nowLineY + e.delta.y;
-    nowLineY = Math.max(50, Math.min(screen.height - 50, newY)); // Keep within bounds
-
-    // 2. ALSO adjust timing based on the same drag movement
-    // Negative delta.y (moving up) decreases divisor (faster timing)
-    // Positive delta.y (moving down) increases divisor (slower timing)
-    const pixelMovement = e.delta.y * 0.01; // More sensitive pixel-to-timing conversion
-
-    // Apply movement directly to current divisor
-    const newDivisor = currentTimeDivisor + pixelMovement;
-
-    // Clamp to reasonable values (0.1s to 10.0s)
-    const clampedDivisor = Math.max(0.1, Math.min(10.0, newDivisor));
-
-    // Update if there's any change (pixel-by-pixel)
-    if (Math.abs(clampedDivisor - currentTimeDivisor) > 0.001) {
-      // Only trigger tempo change if enough time has passed since last change
-      const now = performance.now();
-      if (now - lastTempoChangeTime > tempoChangeTolerance) {
-        lastTempoChangeTime = now;
-        tempoJustChanged = true; // Flag for immediate timing adjustment
-      }
-
-      // Update the divisor values immediately
-      currentTimeDivisor = clampedDivisor;
-      targetTimeDivisor = clampedDivisor; // Update target to match - no lerping back
-      utcTriggerDivisor = clampedDivisor; // Update UTC trigger immediately
-
-      // Update timing
-      baseTempo = (currentTimeDivisor * 1000) / 2;
-
-      // Update melody state timing if it exists
-      if (melodyState) {
-        melodyState.baseTempo = baseTempo;
-      }
+  const wheel = e.is("scroll");
+  if (wheel || (isDraggingNowLine && e.is("draw"))) {
+    const dx = wheel ? e.x || 0 : e.delta.x;
+    const dy = wheel ? e.y || 0 : e.delta.y;
+    let axis;
+    if (wheel) axis = Math.abs(dy) > Math.abs(dx) ? "pitch" : "time";
+    else {
+      dragX += dx; dragY += dy;
+      if (Math.max(Math.abs(dragX), Math.abs(dragY)) >= 2)
+        gestureAxis ??= Math.abs(dragY) > Math.abs(dragX) ? "pitch" : "time";
+      axis = gestureAxis;
     }
-
-    // Stop any ongoing lerping when actively dragging
-    isLerpingToSync = false;
+    if (axis === "pitch") {
+      bendClock(bend - dy * (wheel ? .25 : 24 / Math.max(1, screen.height)), sound);
+      releaseBend = bend;
+      bendReleaseAt = wheel ? performance.now() + 100 : null;
+    } else if (axis === "time" && dx) {
+      const divisor = Math.max(.1, Math.min(10, currentTimeDivisor * 2 ** (-dx / Math.max(1, screen.width * .25))));
+      setClockDivisor(divisor, clock.time().getTime());
+      releaseDivisor = divisor;
+      timeReleaseAt = wheel ? performance.now() + 100 : null;
+    }
   }
-
-  // Stop dragging when touch ends
-  if (e.is("lift")) {
+  if (e.is("lift") || e.is("ui:cancel-interactions")) {
+    if (gestureAxis === "time") { releaseDivisor = currentTimeDivisor; timeReleaseAt = performance.now(); }
+    if (gestureAxis === "pitch") { releaseBend = bend; bendReleaseAt = performance.now(); }
     isDraggingNowLine = false;
+    gestureAxis = null;
   }
 
   // Handle screen resize/reframe - rebuild octave buttons
@@ -4706,8 +4756,9 @@ function act({ event: e, clock, sound, screen, ui, typeface, api }) {
     
     // Play the note with current settings
     sound.synth({
-      type: currentSettings.waveform,
-      tone: noteString,
+      type: chordSplit ? "gm1" : currentSettings.waveform,
+      tone: sound.freq(noteString) * 2 ** (bend / 12),
+      immediate: true,
       duration: 0.5, // Short duration for live playing
       volume: currentSettings.volume,
       attack: 0.01,
@@ -4779,6 +4830,20 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
   // Get current time for timing calculations
   const now = performance.now();
 
+  if (timeReleaseAt !== null && now >= timeReleaseAt) {
+    const utc = clock.time().getTime();
+    const divisor = releasedClockDivisor(releaseDivisor, originalTimeDivisor, (now - timeReleaseAt) / 1000);
+    setClockDivisor(divisor, utc);
+    if (divisor === originalTimeDivisor) {
+      timeReleaseAt = null;
+      rejoinClockScore(utc);
+    }
+  }
+  if (bendReleaseAt !== null && now >= bendReleaseAt) {
+    bendClock(releasedClockBend(releaseBend, (now - bendReleaseAt) / 1000), sound);
+    if (bend === 0) bendReleaseAt = null;
+  }
+
   // Early exit if we're leaving the piece to prevent new sounds
   if (isLeavingPiece) {
     return;
@@ -4831,7 +4896,11 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
   const seconds = time.getSeconds();
   const milliseconds = time.getMilliseconds();
 
-  function bleep(syncedTime) {
+  // Queue split piano attacks ahead of the output device's render quantum.
+  const lookahead = chordSplit ? 80 : 0;
+  const localDeadline = utc => chordSplit ? (clock.localTime?.(utc) ?? Date.now() + utc - clock.networkTime()) : undefined;
+
+  function bleep(syncedTime, at) {
     if (!melodyState) {
       // Boot hasn't completed yet - silently return
       return;
@@ -4962,6 +5031,7 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
             0, // Track index 0 for single track
             stampleCode, // Painting code for stample waveform
             sayText, // Text for say waveform
+            at,
           );
 
           // Add note to history buffer for visual timeline
@@ -5154,35 +5224,6 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
       }
     }
 
-    // Handle immediate tempo changes for overlapping sounds
-    if (tempoJustChanged) {
-      tempoJustChanged = false; // Reset the flag
-
-      // IMMEDIATE TEMPO RESPONSE: Allow overlapping sounds by adjusting timing immediately
-      if (
-        melodyState &&
-        melodyState.type === "single" &&
-        nextNoteTargetTime > 0
-      ) {
-        // Set next note to play very soon, creating overlap instead of waiting
-        nextNoteTargetTime = Math.min(nextNoteTargetTime, currentTimeMs + 50); // Max 50ms delay
-      } else if (
-        melodyState &&
-        melodyState.type === "parallel" &&
-        melodyState.trackStates
-      ) {
-        // Update all parallel tracks for immediate tempo response
-        melodyState.trackStates.forEach((trackState) => {
-          if (trackState.nextNoteTargetTime > 0) {
-            trackState.nextNoteTargetTime = Math.min(
-              trackState.nextNoteTargetTime,
-              currentTimeMs + 50,
-            );
-          }
-        });
-      }
-    }
-
     const hasContent = hasMelodyContent(melodyState);
     if (!hasContent && melodyState) {
       // Debug: why is hasMelodyContent returning false?
@@ -5202,6 +5243,11 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
     if (hasContent) {
       if (melodyState.type === "single") {
         // Single track timing - use simple direct timing
+        if (chordSplit && (!nextNoteTargetTime || currentTimeMs - nextNoteTargetTime > 160)) {
+          const entry = nextClockOnset(melodyState.notes, melodyState.baseTempo, currentTimeMs);
+          melodyState.index = entry.index;
+          nextNoteTargetTime = entry.at;
+        }
         if (nextNoteTargetTime === 0) {
           // Check if melody starts with rest notes - if so, skip ahead to first audible note
           let firstAudibleIndex = 0;
@@ -5315,7 +5361,7 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
         const MAX_CATCHUP_NOTES = 64; // Safety cap to prevent infinite loops
         while (
           nextNoteTargetTime > 0 &&
-          currentTimeMs >= nextNoteTargetTime &&
+          currentTimeMs + lookahead >= nextNoteTargetTime &&
           notesCaughtUp < MAX_CATCHUP_NOTES
         ) {
           // CRITICAL: Don't play notes until all samples are loaded (for {say} waveform)
@@ -5336,7 +5382,7 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
           // CRITICAL: Get the current note data BEFORE calling bleep (which advances the index)
           const currentNoteData = melodyState.notes[melodyState.index];
 
-          bleep(time);
+          bleep(chordSplit ? new Date(nextNoteTargetTime) : time, localDeadline(nextNoteTargetTime));
           anyTrackPlayed = true;
           notesCaughtUp++;
 
@@ -5578,6 +5624,11 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
           if (!trackState.track || trackState.track.length === 0) return;
 
           // Initialize timing for this track if not set
+          if (chordSplit && (!trackState.nextNoteTargetTime || currentTimeMs - trackState.nextNoteTargetTime > 160)) {
+            const entry = nextClockOnset(trackState.track, melodyState.baseTempo, currentTimeMs);
+            trackState.noteIndex = entry.index;
+            trackState.nextNoteTargetTime = entry.at;
+          }
           if (trackState.nextNoteTargetTime === 0) {
             // All tracks start from the same precise UTC second boundary
             const utcStartTime = Math.ceil(currentTimeMs / 1000) * 1000;
@@ -5608,7 +5659,7 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
           let parallelCatchup = 0;
           while (
             trackState.nextNoteTargetTime > 0 &&
-            currentTimeMs >= trackState.nextNoteTargetTime &&
+            currentTimeMs + lookahead >= trackState.nextNoteTargetTime &&
             parallelCatchup < 64
           ) {
             // CRITICAL: Don't play notes until all samples are loaded (for {say} waveform)
@@ -5747,13 +5798,14 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
                     trackIndex, // Pass actual track index for positioning
                     stampleCode, // Painting code for stample waveform
                     sayText, // Text for say waveform
+                    localDeadline(trackState.nextNoteTargetTime),
                   );
 
                   // Add note to history buffer for visual timeline
                   addNoteToHistory(
                     note,
                     noteOctave || octave,
-                    currentTimeMs,
+                    chordSplit ? trackState.nextNoteTargetTime : currentTimeMs,
                     synthDuration,
                     trackIndex,
                     waveType || "sine",
@@ -5804,12 +5856,12 @@ function sim({ sound, beep, clock, num, help, params, colon, screen, speak }) {
               // Instead of overwriting global timing with each track, use the track that started most recently
               // This prevents animation jitter when tracks have different durations
               if (!lastNoteStartTime || currentTimeMs >= lastNoteStartTime) {
-                lastNoteStartTime = currentTimeMs; // Use currentTimeMs for consistency with single track
+                lastNoteStartTime = chordSplit ? trackState.nextNoteTargetTime : currentTimeMs; // Use currentTimeMs for consistency with single track
                 lastNoteDuration = duration * melodyState.baseTempo;
               }
               
               // Also store track-specific timing for this track
-              trackState.lastNoteStartTime = currentTimeMs;
+              trackState.lastNoteStartTime = chordSplit ? trackState.nextNoteTargetTime : currentTimeMs;
               trackState.lastNoteDuration = duration * melodyState.baseTempo;
 
               // Advance to next note in this track

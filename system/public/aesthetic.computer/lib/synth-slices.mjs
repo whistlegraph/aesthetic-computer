@@ -4,6 +4,19 @@ import {groundGlass, renderGroundDrums} from "./ground-glass.mjs";
 // A zero rests the lead for a sixteenth; consecutive notes retrigger the chop.
 export const sliceScore = {
   ...groundGlass,
+  // Answer *p6b6's four-second A–D–E figure. Leave its attacks open,
+  // bring the low D in late, then walk F–E into the next A.
+  latch: {bars:2, part:"bass", notes:[
+    0,0,45,-1, 0,0,38,-1, 0,40,-1,0, 0,0,45,0,
+    0,0,38,-1, 0,41,-1,0, 0,0,38,-1, 0,40,-1,0,
+  ]},
+  // *fap8 strikes C, E, G one second apart. This bass answers on the
+  // offbeats and changes inversion on the second trip through the bells.
+  pegs: {bars:3, part:"bass", notes:[
+    0,0,36,-1, 0,0,43,0, 0,0,40,-1, 0,0,47,0,
+    0,0,43,-1, 0,0,38,0, 0,0,48,-1, 0,0,43,0,
+    0,0,40,-1, 0,0,36,0, 0,0,43,-1, 0,0,0,0,
+  ]},
   // Six half-bars per lane. The downbeat lives in the kit, the harmony in the keys.
   thud: {part:"kit", bass:38, drums:0},
   rim:  {part:"kit", bass:38, drums:1},

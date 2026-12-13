@@ -70,27 +70,34 @@ function connectFrames() {
       return context;
     };
     // One output timestamp and one network reading for every deck in the split.
-    let stampAt = -Infinity, zeroFrame;
+    let stampAt = -Infinity, zeroFrame, lastOffset;
     bridge.deckZeroFrame = () => {
       const net = window.acSplitDeckClock;
-      if (net?.id !== groupId || context?.state !== "running") return null;
-      if (performance.now() - stampAt > 2000) {
+      if (context?.state !== "running") return null;
+      const offset = net?.id === groupId ? net.offset : 0;
+      if (offset !== lastOffset || performance.now() - stampAt > 2000) {
         const stamp = context.getOutputTimestamp?.();
         if (context.currentTime < 0.2) return null;
         const stamped = stamp?.contextTime > 0 && stamp.performanceTime > 0;
         const outputTime = stamped ? stamp.contextTime : context.currentTime - (context.outputLatency || context.baseLatency || 0);
-        const utc = performance.timeOrigin + (stamped ? stamp.performanceTime : performance.now()) + net.offset;
+        const utc = performance.timeOrigin + (stamped ? stamp.performanceTime : performance.now()) + offset;
         const measured = Math.round((outputTime - utc / 1000) * context.sampleRate);
         // Output timestamps jitter by render quanta. Follow slow device drift
         // without nudging every locked deck on each noisy observation.
         const error = measured - zeroFrame;
-        if (zeroFrame === undefined || Math.abs(error) > context.sampleRate * 0.1) zeroFrame = measured;
+        if (zeroFrame === undefined || Math.abs(offset - lastOffset) > 2 || Math.abs(error) > context.sampleRate * 0.1) zeroFrame = measured;
         else zeroFrame += Math.round(error * 0.05);
+        lastOffset = offset;
         stampAt = performance.now();
       }
       return zeroFrame;
     };
     bridge.audioTimeAt = epoch => {
+      const net = window.acSplitDeckClock;
+      if (net?.id === groupId) {
+        const zero = bridge.deckZeroFrame();
+        if (zero != null) return (Math.round((epoch + net.offset) * context.sampleRate / 1000) + zero) / context.sampleRate;
+      }
       // Both worklets address the very same device frame for a UTC deadline.
       if (audioEpoch === undefined) {
         const stamp = context.getOutputTimestamp();
@@ -149,16 +156,23 @@ async function boot({params, colon, dom, notice, send, clock}) {
   const quad = colon?.includes("quad") || (bagName && panes.length === 4);
   if (quad && panes.length !== 4) { notice("SPLIT:QUAD NEEDS FOUR PANES"); return; }
   const linked = panes.every(lane => merry.test(lane[0]));
-  const decks = panes.every(words => generatedTapeRecipe(words[0]) || /^(?:video~)?![a-z0-9]+$/i.test(words.join("~")) ||
+  const tapeLanes = panes.map(words => generatedTapeRecipe(words[0]) || /^(?:video~)?![a-z0-9]+$/i.test(words.join("~")) ||
     /^video~(?:scrub|synth)(?:~|$)/.test(words.join("~")));
-  const id = linked || decks ? crypto.randomUUID() : null;
-  if (decks) {
-    const publishClock = async () => {
-      if (await clock.resync() && clockTimer === timer)
-        send({type:"split:deck-clock", content:{id, offset:clock.networkTime() - Date.now()}});
+  const clocked = panes.every(([first], i) =>
+    tapeLanes[i] || /^clock(?:[:~]|$)/i.test(first) || /^\*[a-z0-9]+$/i.test(first));
+  const id = linked || clocked ? crypto.randomUUID() : null;
+  if (clocked) {
+    const publishClock = async (samples = 1) => {
+      for (let i = 0; i < samples && clockTimer === timer; i++) {
+        if (await clock.resync() && clockTimer === timer) {
+          const offset = clock.networkTime() - (performance.timeOrigin + performance.now());
+          send({type:"split:deck-clock", content:{id, offset}});
+        }
+      }
     };
     const timer = clockTimer = setInterval(publishClock, 30000);
-    publishClock();
+    // Discard boot queue latency as soon as a shorter round trip arrives.
+    publishClock(3);
   }
   if (linked) {
     const free = token => token.split(":").includes("free");
@@ -220,7 +234,7 @@ async function boot({params, colon, dom, notice, send, clock}) {
     if (density) query.set("density", density);
     if (id) {
       query.set("splitmix", id);
-      if (decks) query.set("deck", "1");
+      if (clocked && tapeLanes[index]) query.set("deck", "1");
       query.set("lanes", String(panes.length));
     }
     return "/" + route + "?" + query.toString().replaceAll("&", "&amp;");

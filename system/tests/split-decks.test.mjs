@@ -225,3 +225,49 @@ test("the pitch meter follows the audible bend and record brake independently of
   for (let i=0; i<.28*hz; i++) deck.next(i%128);
   assert.equal(deck.deckState().audiblePitch,0);
 });
+
+test("a released pitch rings past unison and settles on the same sample timeline at any device rate", t => {
+  t.after(() => { globalThis.sampleRate = hz; });
+  for (const sampleRate of [44100, 48000, 96000]) {
+    globalThis.sampleRate = sampleRate;
+    for (const bend of [.5, 2]) {
+      const deck = player(new Float32Array(sampleRate), sampleRate);
+      deck.update({scrubPitch:bend});
+      for (let i=0; i<sampleRate*.02; i++) deck.next(i % 128);
+      deck.update({releasePitch:true});
+      let crossed = false;
+      for (let i=0; i<sampleRate; i++) {
+        deck.next(i % 128);
+        const pitch = deck.deckState().audiblePitch;
+        if ((pitch-1)*(bend-1)<0) crossed = true;
+        assert.equal(deck.deckState().rate, 1);
+      }
+      assert.ok(crossed);
+      assert.equal(deck.deckState().audiblePitch, 1);
+      assert.ok(Math.abs(deck.progress()-.02) < 2/sampleRate);
+    }
+  }
+});
+
+test("a needle displaced by bars crossfades onto the shared sample in one quantum", () => {
+  const pcm = Float32Array.from({length:4*hz}, (_, i) => Math.sin(2*Math.PI*139*i/hz));
+  for (const direction of [1, -1]) {
+    const deck = player(pcm);
+    deck.deckZeroFrame = 0;
+    deck.followDeckGrid(0,128);
+    for (let i=0; i<hz; i++) deck.next(i%128);
+    deck.deckZeroFrame = null;
+    deck.update({sampleSpeed:.5, samplePosition:.8});
+    for (let i=0; i<2048; i++) deck.next(i%128);
+    const prior = deck.next(0);
+    deck.deckDirection = direction;
+    deck.deckZeroFrame = -hz;
+    deck.followDeckGrid(hz,128);
+    assert.equal(deck.deckState().errorMs, 0);
+    assert.ok(Math.abs(deck.next(1)-prior)<.05, "continuous outgoing grain");
+    for (let i=1; i<hz*.1; i++) {
+      const sample = deck.next(i%128);
+      if (i>hz*.02) assert.equal(sample, pcm[2*hz+direction*i]);
+    }
+  }
+});
