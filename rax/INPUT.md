@@ -72,7 +72,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
-| LT | 6 | lt | analog | With an item, hold to aim and release for 1x. Nothing with empty hands. B cancels aim even with LT held. |
+| LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
 | START | 9 | start | release | Standalone: tap opens the wrist’s `$` tab, hold goes to the prompt. |

@@ -140,7 +140,7 @@ export const LEGEND = {
   ],
   pad: [
     '[LS] move / [RS] look',
-    '[A] jump / armed [LT] zoom',
+    '[A] jump / [LT] zoom',
     'empty: [RT] punch',
     '[A] or [L3] jump / [Y] ride or camera',
     'behind: [VIEW] distance',
@@ -8113,7 +8113,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       });
       projector.overlay(buttons, W, H);
     }
-    const codeURL = spectator && scanner && focusObject?.code && !radial && !bare
+    const codeURL = scanner && focusObject?.code && !radial && !bare
       ? `https://aesthetic.computer/$${focusObject.code}` : null;
     const codeTag = codeURL ? joinCode(codeURL) : null;
     const codeSize = codeTag && compactQr(codeTag, pixelScale, devicePixelRatio);
@@ -11350,7 +11350,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
-      wristDisplays, wristRange, zoomStage:zoomBox?.stage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
+      wristDisplays, wristRange, scanning, zoomStage:zoomBox?.stage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
       bare,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',

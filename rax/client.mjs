@@ -553,9 +553,8 @@ function focusStep(elapsed) {
   }
   const active = !typing() && !radial.open && !chalkMode;
   if (!reading && active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
-  const lt = (reading || dock || !emptyHandsOnFoot()) && gamepad.lt > 0.06 ? gamepad.lt : 0;
+  const lt = gamepad.lt > 0.06 ? gamepad.lt : 0;
   if (gamepad.lt <= .06) ltCancelled = false;
-  else if (!lt) ltCancelled = true;
   // LT takes ownership of a zoom left by the wheel. Its release returns to 1x.
   if (lt && !ltCancelled) wheelZoom = 0;
   payBodyCamera(elapsed);
@@ -6814,7 +6813,7 @@ function step(now, xr) {
     }
   }
   if (gamepad.cancel && !radial.open && !typing() && !chalkMode && !dock && !deckOut() && !lockOn &&
-      (wheelZoom || aimMouse || keys.has('KeyZ') || (!emptyHandsOnFoot() && gamepad.lt > 0.06 && !ltCancelled))) {
+      (wheelZoom || aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled))) {
     releaseAim();
     gamepad.cancel = false;
   }
@@ -7860,7 +7859,9 @@ function step(now, xr) {
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
   // 👂 A drone with its lens held sees where the sounds are (sound-sight.mjs): asked for here, before each sound below is set, so each can say its place.
-  if (sightFrame(seat < 0 && connected && sheetOpen && focusZoom > 1.05 && !dock && !replay, i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || null; })) heardBodies(snapshot?.players, seat);
+  const droneLens = (seat < 0 || (third && player?.alive)) && sheetOpen && focusZoom > 1.05 &&
+    !wristControls() && !spectatorShot && !touring && !dock && !nearing && !held && !film && !typing() && !replay;
+  if (sightFrame(droneLens && connected, i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || null; })) heardBodies(snapshot?.players, seat);
   const episodePicture = showDeck.sample(snapshot, now, HZ, sheetOpen && !document.hidden && !down && !replay && !!sfx.ready);
   const crew = episodePicture?.show;
   const feedCamera = !xr && episodePicture?.camera;
@@ -8214,7 +8215,7 @@ function step(now, xr) {
       : officePatrol && seat >= 0 && inTowerOffice(player) ? {
         text:officePatrol.phase === 'cleared' ? 'Office clear' : 'Office patrol', silent:true, whole:true,
         count:officePatrol.phase === 'active' ? String(officePatrol.soldiers.length) : '',
-        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'LT / RT punch' : 'click / E punch') : '',
+        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'RT punch' : 'click / E punch') : '',
         color:officePatrol.phase === 'cleared' ? 0xa6f5cf : 0xffce85 }
       : schemeAtHand ? { text: schemeAtHand.label + (schemeAtHand.mode === snapshot?.stageScheme ? ' · active' : pointerSource === 'pad' ? ' · RT' : freeCursor ? ' · click' : ' · E'), at: schemeAtHand.at, tag: schemeAtHand.label, verb: 'select', color: 0xabffe0, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }
@@ -8369,7 +8370,7 @@ function step(now, xr) {
     zoomClickAge: !third && !wristControls() ? now - wheelClickAt : Infinity,
     nearZoom: now - takeoverAt < 620 ? 1 - .18 * (1 - (now - takeoverAt) / 620) ** 2 : mirrorSeat >= 0 || crashed || spectatorShot || wristControls() ? 1 : focusZoom,
     wristMagnification,
-    scanner: seat < 0 && sheetOpen && !droneView && !spectatorShot && !touring && !dock && !nearing && !held && !film && !typing() && focusZoom > 1.05,
+    scanner: droneLens,
     steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)
     removeArmed:
       removeArmed && focusObject?.id === removeArmed.id && performance.now() - removeArmed.at < 2000 ? removeArmed.id : null,
