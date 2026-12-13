@@ -22,6 +22,12 @@
 #include <linux/input.h>
 #include <linux/fs.h>   // BLKRRPART for forced partition re-read (install)
 #include <sys/ioctl.h>
+#if defined(__has_include)
+#if __has_include(<linux/cec.h>)
+#include <linux/cec.h>
+#define AC_HAVE_CEC 1
+#endif
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 
@@ -205,6 +211,31 @@ static int bootpic_capture_to(const char *prefix);
 // ac_log is defined further down — bootpic_capture_to logs through it.
 void ac_log(const char *fmt, ...);
 
+// Ask the TV to go to standby over HDMI-CEC before the machine goes dark.
+// Sent from the unregistered address (15) to the TV (0), which the kernel
+// allows without claiming a logical address first. No adapter, no TV, or a
+// TV that ignores it: each is silent, and none can hold the shutdown (the
+// transmit gives up after 300 ms per adapter).
+static void ac_cec_standby(void) {
+#ifdef AC_HAVE_CEC
+    for (int i = 0; i < 4; i++) {
+        char path[16];
+        snprintf(path, sizeof path, "/dev/cec%d", i);
+        int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) continue;
+        struct cec_msg msg;
+        memset(&msg, 0, sizeof msg);
+        msg.msg[0] = 0xf0;              // from unregistered, to the TV
+        msg.msg[1] = CEC_MSG_STANDBY;
+        msg.len = 2;
+        int sent = ioctl(fd, CEC_TRANSMIT, &msg);
+        ac_log("[cec] standby on %s: %s", path, sent == 0 ? "queued" : strerror(errno));
+        if (sent == 0) usleep(300000);  // let it leave before the port loses power
+        close(fd);
+    }
+#endif
+}
+
 static void ac_poweroff(void) {
     // Off-pic: snap a final frame before the farewell animation. Runs
     // synchronously — the function is bounded by camera_open's retry
@@ -216,6 +247,7 @@ static void ac_poweroff(void) {
     // available (skipped during early-boot emergency poweroffs before main
     // initializes graphics).
     draw_shutdown_anim();
+    ac_cec_standby();
     sync();
     usleep(500000);
     sync();

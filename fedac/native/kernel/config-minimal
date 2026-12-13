@@ -2605,7 +2605,11 @@ CONFIG_BCMA_POSSIBLE=y
 #
 # CEC support
 #
-# CONFIG_MEDIA_CEC_SUPPORT is not set
+# HDMI-CEC, so shutdown can put the TV in standby (ac_cec_standby in
+# src/ac-native.c). i915 has no CEC on a native HDMI port: this reaches a TV
+# through a DisplayPort/USB-C to HDMI adapter that tunnels CEC over AUX.
+CONFIG_MEDIA_CEC_SUPPORT=y
+CONFIG_CEC_CORE=y
 # end of CEC support
 
 # Media/V4L2 — built-in UVC webcam support for the 'cap' piece (camera.c).
@@ -2655,7 +2659,7 @@ CONFIG_DRM_CLIENT_DEFAULT="fbdev"
 
 # CONFIG_DRM_LOAD_EDID_FIRMWARE is not set
 CONFIG_DRM_DISPLAY_HELPER=y
-# CONFIG_DRM_DISPLAY_DP_AUX_CEC is not set
+CONFIG_DRM_DISPLAY_DP_AUX_CEC=y
 # CONFIG_DRM_DISPLAY_DP_AUX_CHARDEV is not set
 CONFIG_DRM_DISPLAY_DP_HELPER=y
 CONFIG_DRM_DISPLAY_DSC_HELPER=y
