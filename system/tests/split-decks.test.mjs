@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import Synth from "../public/aesthetic.computer/lib/sound/synth.mjs";
 import {renderSlice, sliceScore} from "../public/aesthetic.computer/lib/synth-slices.mjs";
 import {boot, leave} from "../public/aesthetic.computer/disks/split.mjs";
@@ -135,13 +136,19 @@ test("a posted frame tape uses its last exposure when the final frame has a long
 test("Butterfly opens four posted tape addresses on the shared deck clock", async () => {
   let html;
   const previous = globalThis.location;
-  globalThis.location = new URL("https://aesthetic.computer/split:edge~butterfly");
+  const {bags} = JSON.parse(await readFile(new URL("../public/aesthetic.computer/bags.json", import.meta.url), "utf8"));
+  const address = bags.splits.items.find(item => item.name === "Butterfly").code;
+  globalThis.location = new URL("https://aesthetic.computer/" + address);
+  const [command, ...params] = address.split("~");
   try {
-    boot({params:["butterfly"], colon:["edge"], clock:{resync:async () => true, networkTime:Date.now},
+    boot({params, colon:command.split(":").slice(1), clock:{resync:async () => true, networkTime:Date.now},
       send:()=>{}, dom:{html:(parts,...values)=>{html=String.raw({raw:parts},...values);}}});
     await Promise.resolve();
     const paths = [...html.matchAll(/src="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll("&amp;", "&"), location));
-    assert.deepEqual(paths.map(u=>u.pathname), ["/!tto", "/!5mj", "/!psh", "/!2xz"]);
+    assert.match(html, /display:grid/);
+    assert.doesNotMatch(html, /<div class="split-edge"/);
+    assert.equal(paths.length, 4);
+    assert.deepEqual(paths.map(u=>u.pathname), bags.butterfly.items.map(tape => "/!" + tape.code));
     assert.ok(paths.every(u=>u.searchParams.get("deck") === "1"));
     assert.ok(paths[0].searchParams.get("splitmix"));
     assert.equal(new Set(paths.map(u=>u.searchParams.get("splitmix"))).size, 1);

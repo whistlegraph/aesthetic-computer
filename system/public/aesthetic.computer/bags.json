@@ -1,6 +1,105 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "splits": {
+      "title": "splits",
+      "description": "Play the complete arrangements.",
+      "color": "violet",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:quad:edge~butterfly",
+          "name": "Butterfly"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~ground-glass",
+          "name": "Ground Glass"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~night-relay",
+          "name": "Night Relay"
+        }
+      ]
+    },
+    "butterfly": {
+      "title": "butterfly",
+      "description": "Butterfly at 120 BPM. Voice, percussion, bass and kick, in pane order.",
+      "color": "magenta",
+      "items": [
+        {
+          "type": "tape",
+          "code": "tto"
+        },
+        {
+          "type": "tape",
+          "code": "5mj"
+        },
+        {
+          "type": "tape",
+          "code": "psh"
+        },
+        {
+          "type": "tape",
+          "code": "2xz"
+        }
+      ]
+    },
+    "butterfly-takes": {
+      "title": "butterfly-takes",
+      "description": "The four paper studies, followed by the animated instrumental lead.",
+      "color": "orange",
+      "items": [
+        {
+          "type": "tape",
+          "code": "p4w"
+        },
+        {
+          "type": "tape",
+          "code": "mhk"
+        },
+        {
+          "type": "tape",
+          "code": "or7"
+        },
+        {
+          "type": "tape",
+          "code": "snl"
+        },
+        {
+          "type": "tape",
+          "code": "2bx"
+        }
+      ]
+    },
+    "ground-glass": {
+      "title": "ground-glass",
+      "description": "Ground Glass in eight bars. Lead, rim, bass and kick.",
+      "color": "cyan",
+      "items": [
+        {
+          "type": "piece",
+          "code": "video~scrub~quill~16~60",
+          "name": "quill"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~reedrim~16~60",
+          "name": "reedrim"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~root~16~60",
+          "name": "root"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~heel~16~60",
+          "name": "heel"
+        }
+      ]
+    },
     "top": {
       "title": "top",
       "description": "Night Relay: eight melody cells in D minor.",

@@ -127,6 +127,8 @@ function boot({params, colon, dom, notice, send, clock}) {
   const layout = parsePanes(params);
   if (!layout) { notice("SPLIT NEEDS A PIECE ON EACH SIDE OF |"); return; }
   const {side, panes} = layout;
+  const quad = colon?.includes("quad");
+  if (quad && panes.length !== 4) { notice("SPLIT:QUAD NEEDS FOUR PANES"); return; }
   const linked = panes.every(lane => merry.test(lane[0]));
   const decks = panes.every(words => /^(?:video~)?![a-z0-9]+$/i.test(words.join("~")) ||
     /^video~(?:scrub|synth)(?:~|$)/.test(words.join("~")));
@@ -149,7 +151,7 @@ function boot({params, colon, dom, notice, send, clock}) {
     }
     function updateAddress() {
       const words = [side ? "vertical" : "horizontal", ...panes.flatMap((lane, i) => i ? ["|", ...lane] : lane)];
-      send({type:"rewrite-url-path", content:{path:(edge ? "/split:edge~" : "/split~") + words.map(encodeURIComponent).join("~")}});
+      send({type:"rewrite-url-path", content:{path:"/split" + (quad ? ":quad" : "") + (edge ? ":edge" : "") + "~" + words.map(encodeURIComponent).join("~")}});
     }
     group = new BroadcastChannel("ac-merry-" + id);
     const ready = new Set();
@@ -206,12 +208,14 @@ function boot({params, colon, dom, notice, send, clock}) {
   });
   dom.html`
     <style>
-      #content {position:absolute; inset:0; display:flex; flex-direction:${side ? "row" : "column"};
-        width:100%; height:100%; padding:0; margin:0; background:#121212; pointer-events:auto}
+      #content {position:absolute; inset:0; ${quad
+        ? "display:grid;grid-template:repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr));gap:" + (edge ? 1 : 0) + "px"
+        : "display:flex;flex-direction:" + (side ? "row" : "column")};
+        width:100%; height:100%; padding:0; margin:0; background:${quad && edge ? "#948eaa" : "#121212"}; pointer-events:auto}
       #content .split-label {position:absolute;left:4px;top:4px;z-index:1;pointer-events:none;
         font:10px monospace;color:#ccc;background:#333;padding:2px 6px}
       #content .split-label:last-child {${side ? "left:auto;right:4px" : "top:auto;bottom:4px"}}
-      #content .split-pane {display:flex; flex:1 1 0; min-width:0; min-height:0; box-sizing:border-box; padding:var(--inset)}
+      #content .split-pane {display:flex; flex:1 1 0; min-width:0; min-height:0; box-sizing:border-box; padding:var(--inset); background:#121212}
       #content .split-edge {flex:0 0 0; position:relative; z-index:1; pointer-events:none}
       #content .split-edge::after {content:""; position:absolute; inset:0;
         ${side ? "width" : "height"}:1px; background:#948eaa}
@@ -222,7 +226,7 @@ function boot({params, colon, dom, notice, send, clock}) {
       return `<div class="split-pane" style="--inset:${inset}px;--border:${border}px;--color:${color}">
         <iframe data-split-pane="${i+1}" id="${["split-top","split-bottom"][i] || "split-" + (i+1)}"
           title="Piece ${i+1}" allow="autoplay" src="${src}"></iframe></div>`;
-    }).join(edge ? '<div class="split-edge" aria-hidden="true"></div>' : "")}
+    }).join(edge && !quad ? '<div class="split-edge" aria-hidden="true"></div>' : "")}
     <script>(${connectFrames.toString()})()</script>
   `;
 }
