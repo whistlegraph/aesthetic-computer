@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CFG, HZ, move, slabOf, spawn, STAGE_HALF } from '../world.mjs';
-import { SHIP_SEA, shipBoxes, voyage, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, openWater, oceanGrid, surfAt, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
 import { Match } from '../match.mjs';
 import { reconcile } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
-import { paintWash, WASH_END } from '../bowl-wash.mjs';
+import { paintWash, spindrift, WASH_END } from '../bowl-wash.mjs';
 import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
 
 test('the ship sails on a shared great circle and floats a swimmer alongside', () => {
@@ -68,6 +68,45 @@ test('a swimmer leaps out of the sea on jump, and with wings on flaps up past th
 });
 
 const start = Date.UTC(2026,11,13)/1000;
+test('open sea normals follow the physical water and the mesh meets a swimmer',()=>{
+  const mesh=oceanGrid(), c=voyage(start+35), eps=.0001;
+  const vertices=mesh.update(c,{x:0,z:15});
+  assert.ok(vertices.every(Number.isFinite) && mesh.skin.every(Number.isFinite));
+  let samples=0;
+  for(let i=0;i<vertices.length;i+=6) {
+    const x=vertices[i],z=vertices[i+2];
+    if(Math.abs(Math.hypot(x,z)-20)>.0001) continue;
+    const slope={}, y=openWater(c,x,z,slope);
+    assert.ok(Math.abs(y-vertices[i+1])<1e-5);
+    assert.equal(waterSurface(c,x,z),y);
+    assert.ok(Math.abs((openWater(c,x+eps,z)-openWater(c,x-eps,z))/(2*eps)-slope.dx)<1e-6);
+    assert.ok(Math.abs((openWater(c,x,z+eps)-openWater(c,x,z-eps))/(2*eps)-slope.dz)<1e-6);
+    assert.ok(Math.abs(vertices[i+3]*2-1-slope.dx)<1e-5);
+    assert.ok(Math.abs(vertices[i+4]*2-1-slope.dz)<1e-5);
+    samples++;
+  }
+  assert.ok(samples>100);
+  assert.equal(mesh.update(voyage(start+36),{x:0,z:15}),vertices);
+});
+
+test('ordinary swell moves between breakers without looping at the wash boundary',()=>{
+  const heights=[], surf=[];
+  for(let i=0;i<300;i++) {
+    const c=voyage(start+15+i/10);
+    heights.push(waterSurface(c,0,24));
+    surf.push(surfAt(c,{x:0,y:2,z:16}));
+    assert.ok(surfAt(c,{x:0,y:2,z:0})<=.28);
+  }
+  assert.ok(Math.max(...heights)-Math.min(...heights)>2);
+  assert.ok(Math.max(...surf)-Math.min(...surf)>.45);
+  const before=voyage(start+SEA_PERIOD-.001), after=voyage(start+SEA_PERIOD+.001);
+  assert.ok(Math.abs(waterSurface(before,0,24)-waterSurface(after,0,24))<.03);
+  const plumes=[];
+  spindrift(before,()=>assert.fail('spray after breaker'));
+  spindrift(voyage(start+4),(...args)=>plumes.push(args));
+  assert.ok(plumes.length>0 && plumes.flat().every(Number.isFinite));
+});
+
 test('the barge has bounded pitch, roll and heave and an offshore camera stays level', () => {
   let tilt=0, low=0, high=0;
   for(let i=0;i<SEA_PERIOD*10;i++) {

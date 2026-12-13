@@ -71,7 +71,10 @@ export function ambientMix(s = {}) {
   const whistleFreq = (380 + 75 * wind) * (1 + 0.05 * drift), whistleQ = 4 + 10 * open;
   // 🏙️ The city under it: a low rumble of traffic, busier by day, fading as the ear climbs.
   const passing = 0.5 + 0.5 * Math.cos(T * 0.55 + Math.sin(T * 0.23));
-  const cityGain = (0.003 + 0.005 * passing) * (0.45 + 0.55 * day) * (1 - ease(height / 40)) * (1 - 0.5 * open * blow);
+  // At sea the same two noise bands carry the rolling low end of a
+  // swell and a much shorter, brighter wash as the crest passes.
+  const afloat=Number.isFinite(s.surf), swell=unit(s.surf);
+  const cityGain = afloat ? .005+.021*swell : (0.003 + 0.005 * passing) * (0.45 + 0.55 * day) * (1 - ease(height / 40)) * (1 - 0.5 * open * blow);
   // The diffuse rush underneath the player's directional movement air.
   const going = unit(hold(s.speed, [0, 200]) / 14), falling = unit(hold(s.fall, [0, 200]) / 25), rushed = Math.max(going * going, falling);
   const rushGain = 0.012 * rushed, rushFreq = CABIN_DEEP + (CABIN_FAST - CABIN_DEEP) * rushed;
@@ -89,12 +92,12 @@ export function ambientMix(s = {}) {
   const droneGain = (0.0035 + 0.002 * (1 - day)) * (1 + 0.3 * tension) * (0.85 + 0.15 * drift);
   return {
     tension: hold(tension, R.tension),
-    wind: { gain: hold(windGain, R.gain), freq: hold(windFreq, R.wind), q: hold(0.6 + 0.5 * gusty, R.q) },
+    wind: { gain: hold(windGain+.012*swell, R.gain), freq: hold(windFreq+420*swell, R.wind), q: hold(0.6 + 0.5 * gusty, R.q) },
     whistle: { gain: hold(whistleGain, R.gain), freq: hold(whistleFreq, R.whistle), q: hold(whistleQ, R.q), pan: hold(s.side, [-0.8, 0.8], 0) },
-    city: { gain: hold(cityGain, R.gain), freq: hold(110 + 60 * day, R.city) },
+    city: { gain: hold(cityGain, R.gain), freq: hold(afloat ? 115+140*swell : 110 + 60 * day, R.city) },
     rush: { gain: hold(rushGain, R.gain), freq: hold(rushFreq, R.rush) },
-    rain: { gain: hold(rainGain, R.gain), freq: hold(rainFreq, R.rain) },
-    drone: { gain: hold(droneGain, R.gain), freq: hold(droneFreq, R.drone) },
+    rain: { gain: hold(rainGain+.006*swell*swell, R.gain), freq: hold(rainFreq-1400*swell, R.rain) },
+    drone: { gain: hold(afloat ? 0 : droneGain, R.gain), freq: hold(droneFreq, R.drone) },
     rub: { gain: hold(0.006 * tension * tension, R.gain), freq: hold(droneFreq / Math.SQRT2, [26, 70]) },
   };
 }

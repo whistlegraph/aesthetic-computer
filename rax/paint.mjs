@@ -71,7 +71,7 @@ const AUDIT_INK = 0xff00ff;
 // (shadow.mjs): kept beside the model, and let go with it.
 const BOXES = new WeakMap();
 export const boxesOf = (made) => BOXES.get(made) || null;
-import { SKIN_FLOATS, setSkin } from './skin.mjs';
+import { SKIN_FLOATS, setSkin, OCEAN_SURFACE } from './skin.mjs';
 export { skinOf } from './skin.mjs';
 
 // Build pixel rectangles once for both typefaces. Identical horizontal runs
@@ -172,16 +172,18 @@ export function model(build, decorateRects) {
   const tri = (a, b, c, color, wear = null) => {
     const each = Array.isArray(color), ink = each ? null : colorOf(color);
     room(18);
-    if (wear && wear.texture >= 0) {
+    // The sea carries continuous slope and foam attributes in its colour slots.
+    const ocean = wear?.texture === OCEAN_SURFACE;
+    if (wear && (wear.texture >= 0 || ocean)) {
       skinRoom();
       const at = (n / 18) * SKIN_FLOATS, uv = wear.uv || [[0, 0], [1, 0], [1, 1]];
       skin[at] = wear.texture;
       for (let k = 0; k < 3; k++) { skin[at + 1 + k * 2] = uv[k][0]; skin[at + 2 + k * 2] = uv[k][1]; }
       skinned++;
     } else if (skin) { skinRoom(); skin[(n / 18) * SKIN_FLOATS] = -1; }
-    vertex(a[0], a[1], a[2], each ? colorOf(color[0]) : ink);
-    vertex(b[0], b[1], b[2], each ? colorOf(color[1]) : ink);
-    vertex(c[0], c[1], c[2], each ? colorOf(color[2]) : ink);
+    vertex(a[0], a[1], a[2], ocean ? color[0] : each ? colorOf(color[0]) : ink);
+    vertex(b[0], b[1], b[2], ocean ? color[1] : each ? colorOf(color[1]) : ink);
+    vertex(c[0], c[1], c[2], ocean ? color[2] : each ? colorOf(color[2]) : ink);
   };
   // (A quad's corners a, b, c, d take the texture's top-left, top-right,
   // bottom-right and bottom-left unless `uv` says otherwise.)

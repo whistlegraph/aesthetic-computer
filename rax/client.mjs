@@ -103,7 +103,7 @@ import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
-import { waterSurface, voyage } from './bowl-ship.mjs';
+import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
@@ -1628,7 +1628,7 @@ function solids() {
 // 👹 Each flying head has a little voice of its own, placed where the head is (SpatialTones: HRTF), so they are heard coming: from behind, from above, from which side. A buzzing chatter in short bursts, each head at its own pitch and its own pace.
 const headVoices = new Map();
 // 🌫️ What the world is doing at the ear, for the bed under everything (sfx.mjs ambientMix; 2026-11-29, @jeffrey: "also we need more dynamic ambient tones"): the air there and which side it comes from, the weather, how high and how open the ear is (out over a roof's edge, or in the clock tower's lee), the sun, the body's going, and the danger.
-function ambientState(at, f) {
+function ambientState(at, f, ocean) {
   const place = placeOf(room) || { x: 0, z: 0 }, day = sun(skyPhase());
   const air = weather && at.y >= 0 && !scheme() ? airAt(weather, at.x + place.x, at.y, at.z + place.z, Date.now() / 1000, { day }) : null;
   const wind = air ? Math.hypot(air.x, air.y, air.z) : 0, roof = platformSlab();
@@ -1637,7 +1637,8 @@ function ambientState(at, f) {
   const exposure = (roof ? 0.25 + 0.4 * Math.min(1, Math.max(0, at.y) / 15) + 0.35 * rim : 0.15) * (1 - 0.7 * lee);
   const body = seat >= 0 ? (player?.alive !== false ? player : null) : freecam;
   let near = Infinity; for (const [, x, y, z] of snapshot?.heads || []) near = Math.min(near, Math.hypot(x - at.x, y - at.y, z - at.z));
-  return { time: performance.now() / 1000, wind, gust: weather?.gust, rain: weather?.rain, snow: weather?.snow, height: at.y, exposure, day,
+  return { surf: ocean ? surfAt(ocean,at) : undefined,
+    time: performance.now() / 1000, wind, gust: weather?.gust, rain: weather?.rain, snow: weather?.snow, height: at.y, exposure, day,
     side: wind > 0.05 ? (air.x * f.z - air.z * f.x) / wind : 0, // (from the ear's right, as the panners hear it: forward × up)
     speed: body ? Math.hypot(body.vx || 0, body.vz || 0) : 0, fall: body && !body.onGround ? Math.abs(body.vy || 0) : 0,
     near, heads: snapshot?.heads?.length || 0, waiting: snapshot?.heads && snapshot.armed && !snapshot.boss && !snapshot.left ? 1 : 0,
@@ -8200,7 +8201,7 @@ function step(now, xr) {
         sfx.air(body ? Math.hypot(body.vx || 0, body.vz || 0) / 9 : 0, windTurn, body && !body.onGround ? Math.min(1, Math.abs(body.vy || 0) / 22 + 0.15) : 0,
           body?.spinRate ? body.spinRate / SPIN.top : 0, (body?.spinTurn || 0) * Math.PI / 180); // 🌀 (a spin's own air: sfx.mjs air)
       }
-      if (!document.hidden) sfx.ambient(ambientState(at, f)); // 🌫️ the bed under everything (sfx.mjs ambient)
+      if (!document.hidden) sfx.ambient(ambientState(at, f, ocean)); // 🌫️ the bed under everything (sfx.mjs ambient)
     }
   }
   // (Everyone but this page's own body is carried on through a quiet wire and eased back: presentation.mjs.)

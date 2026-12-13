@@ -27,7 +27,8 @@ import { ResidentGL, RESIDENT_VERTEX_GL } from './resident.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
-import { GLASS_SURFACE } from './skin.mjs';
+import { oceanShader } from './bowl-ship.mjs';
+import { GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { cloudShader } from './smoke.mjs';
 const SHADOW_NEAR = 0.002; // (scene3d-webgpu.mjs: nearer than this is the HUD's, never darkened)
@@ -106,6 +107,7 @@ ${flagstoneGroundShader(false)}
 ${marbleNormalShader(false)}
 ${glassShader(false)}
 ${cloudShader(false)}
+${oceanShader(false)}
 void main() {
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
   float bevel = 0.;
@@ -234,6 +236,7 @@ void main() {
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);
+  if (abs(vTex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(vTex.xy / invZ, c, eyePoint, up, east, lamp, sky, zenith, max(length(uvDX),length(uvDY))); }
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
@@ -524,15 +527,6 @@ void main() {
       float depth = 1. / max(.001, nearness(sampleAt,false));
       if (depth > hit) {
         vec2 wave = vec2(sin(atPlane.x*3.4 + atPlane.y*1.3 + poolR.w*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-poolR.w*1.7));
-        // The open sea has crossing swells. Break up the regular ripple
-        // pattern and filter out short waves toward the horizon.
-        if (poolEye.w > 1.5) {
-          float a = sin(.3*atPlane.x + .5*atPlane.y + poolR.w*.8);
-          float b = cos(.7*atPlane.x - .2*atPlane.y - poolR.w*.6 + a);
-          vec2 detail = vec2(sin(3.4*atPlane.x + 1.3*atPlane.y + poolR.w*2.2 + 3.*a + b),
-                             cos(4.3*atPlane.y - 1.7*atPlane.x - poolR.w*1.7 + 2.*b - a));
-          wave = detail*(1.-smoothstep(35.,150.,hit)) + vec2(a+b*.4,b-a*.3)*.65;
-        }
         float strength = min(1.,(depth-hit)*.8);
         vec2 bend = wave * (.022 / (1.+.08*hit)) * strength;
         vec2 nearby = clamp(sampleAt + bend*vec2(.5,-.5),vec2(0.),vec2(1.));

@@ -1,7 +1,7 @@
 // The wave and drain are in the same deck coordinates as the skaters.
-// Only a passing breaker needs a mesh. The open ocean stays in the lens.
+import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
-import { seaLevel, breaker, breakerRise } from './bowl-ship.mjs';
+import { openWater, breaker, breakerRise } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -29,34 +29,70 @@ export function paintDrain({quad,tri}) {
   }
 }
 
+// Use radial tangents to light the steep face and the run-up on the bank.
+// The moving texture follows the water up the face and over the rail.
+function surfaceRow(row,a,course) {
+  const u=Math.sin(a), v=Math.cos(a), angle=a-course.spin*Math.PI/180;
+  const dx=.5*Math.sin(angle), dz=.5*Math.cos(angle);
+  for(let i=0;i<row.length;i++) {
+    const {p,foam}=row[i], before=row[Math.max(0,i-1)].p, after=row[Math.min(row.length-1,i+1)].p;
+    const width=Math.hypot(after[0]-before[0],after[2]-before[2]);
+    const slope=(after[1]-before[1])/Math.max(.05,width);
+    const r=Math.hypot(p[0],p[2]);
+    row[i].field=[.5+slope*dx,.5+slope*dz,Math.min(1,Math.max(0,foam))];
+    row[i].uv=[u*r+course.ripples[0],v*r+course.ripples[1]+p[1]*.63];
+  }
+}
 function strip(quad,prev,row) {
   if(!prev) return;
   for(let i=1;i<row.length;i++) {
     const a=prev[i-1],b=prev[i],c=row[i],d=row[i-1];
     if(a.dry && b.dry && c.dry && d.dry) continue;
-    quad(a.p,b.p,c.p,d.p,[a.ink,b.ink,c.ink,d.ink]);
+    if(a.field) quad(a.p,b.p,c.p,d.p,[a.field,b.field,c.field,d.field],
+      {texture:OCEAN_SURFACE,uv:[a.uv,b.uv,c.uv,d.uv]});
+    else quad(a.p,b.p,c.p,d.p,[a.ink,b.ink,c.ink,d.ink]);
   }
 }
 
-export function paintWash({quad,tri},course) {
+// Wind shears spray from the moving lip. At the rail the plumes
+// continue into the bowl as the crest breaks against the hull.
+export function spindrift(course,emit) {
+  const t=course.wash.age, bow=-course.spin*Math.PI/180;
+  if(t<1 || t>7.5) return;
+  for(let i=0;i<128;i++) {
+    const age=(t+i*.618034)%1.25, launch=t-age;
+    const a=1.27*Math.sin(17.31*i), wave=breaker(launch,a);
+    if(wave.height<2 || wave.crest<WALK.outer-6) continue;
+    const x=Math.sin(bow+a), z=Math.cos(bow+a), lip=Math.max(WALK.outer,wave.crest);
+    const level=openWater(course,lip*x,lip*z)+breakerRise(wave,lip);
+    const r=lip-age*(6+2*Math.sin(7*i));
+    const y=level+age*(3.4+2*Math.cos(15*i))-4.9*age*age;
+    const strength=smooth(age/.18)*smooth((1.25-age)/.85)*smooth(wave.height/9);
+    emit(x*r,y,z*r,.9+2.9*age,i+age,strength);
+  }
+}
+
+export function paintWash({quad,tri},course,shaded=false) {
   const t=course.wash.age, bow=-course.spin*Math.PI/180;
   if(t>=WASH_END) return;
   // Steepen the approaching face as it reaches the bow. Its base disappears
   // below the sea plane on both sides. Whitecaps follow the broken ridge.
   if(t<8) {
     let prev;
-    for(let i=-32;i<=32;i++) {
-      const a=i/32*1.48, angle=bow+a, x=Math.sin(angle),z=Math.cos(angle);
+    for(let i=-56;i<=56;i++) {
+      const a=i/56*1.48, angle=bow+a, x=Math.sin(angle),z=Math.cos(angle);
       const wave=breaker(t,a), {crest,height}=wave;
       const row=[];
       for(const d of [-9,-6,-4,-2.5,-1.2,-.5,0,.65,1.7,3,5,8,12,17,23]) {
         const r=Math.max(WALK.outer-.12,crest+d);
         const delta=r-crest, rise=breakerRise(wave,r);
         const f=height ? (rise+.4)/height : 0, froth=Math.sin(27*a+4*d-5*t)+Math.sin(11*a+2*t);
-        const y=seaLevel(course,x*r,z*r)+rise;
+        const y=openWater(course,x*r,z*r)+rise;
         const ink=shade(1.1+4.4*f+.42*froth+(Math.abs(delta)<.9+.5*froth?3.8:0));
-        row.push({p:[x*r,y,z*r],ink});
+        const foam=smooth(height/5)*(.2*f+.12*froth*f+.78*Math.exp(-delta*delta/2.4));
+        row.push({p:[x*r,y,z*r],ink,foam});
       }
+      if(shaded) surfaceRow(row,a,course);
       strip(quad,prev,row); prev=row;
     }
   }
@@ -83,8 +119,9 @@ export function paintWash({quad,tri},course) {
       const wet=surge*retreat*smooth((WASH_END-t)*1.4);
       const y=h+wet*(Math.max(.066,pool/(1+h))+.83*edge+spill)-.075*(1-wet);
       const foam=4.7*edge+1.1*whirl+.64*ripples+2.6*(1-retreat);
-      row.push({p:[u,y,v],ink:shade(3.7+foam),dry:wet===0});
+      row.push({p:[u,y,v],ink:shade(3.7+foam),foam:.25+.128*foam+.08*spill,dry:wet===0});
     }
+    if(shaded) surfaceRow(row,a,course);
     strip(quad,prev,row); prev=row;
   }
   // Lace on the advancing front. Each fleck runs with the water rather

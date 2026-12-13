@@ -11,7 +11,7 @@ const dir=await mkdtemp(join(tmpdir(),'rax-bowl-view-')),app=createRaxServer({st
 const probe=`
 import {createView} from './view.mjs';
 import {Projector} from './project.mjs';
-import {skinOf} from './skin.mjs';
+import {skinOf,OCEAN_SURFACE} from './skin.mjs';
 import {nameOf} from './textures.mjs';
 import {skateCamera} from './skateboard.mjs';
 import {WALK} from './bowl-walk.mjs';
@@ -21,7 +21,7 @@ import {trackMotion} from './hop-preview.mjs';
 import {HudStrokes} from './hud-strokes.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas);
 const draw=Projector.prototype.draw;
-let found=null, watchingCourt=false, missing=0, feet;
+let seaY, found=null, watchingCourt=false, missing=0, feet;
 const look=Projector.prototype.look;
 Projector.prototype.look=function(points,...rest) {
   if(points?.length===5) feet=points[2].y;
@@ -35,6 +35,7 @@ Projector.prototype.veils=function(points) {
 };
 Projector.prototype.draw=function(mesh,...args) {
   const skin=skinOf(mesh);
+  if(skin?.[0]===OCEAN_SURFACE && seaY===undefined) seaY=mesh[1];
   if(!found && skin && mesh.length>1800) {
     const rings=new Set(),angles=new Set(), pipeHeights=new Set();
     let stoneFaces=0, jointDepth=0;
@@ -88,7 +89,7 @@ window.walkBank = (pitch) => {
   return {distance:Math.hypot(me.x-eye.x,me.y-eye.y,me.z-eye.z),out:view.deviceProgress(),watch:!!view.wristSpeaker()};
 };
 window.chaseBank = () => {
-  const x=0,z=12.5,me={...spawn(0),x,z,y:bowlHeight(x,z,STAGE_HALF)+1.7,alive:true,
+  const x=0,z=12.5,me={...spawn(0),wrist:true,x,z,y:bowlHeight(x,z,STAGE_HALF)+1.7,alive:true,
     yaw:180,lookYaw:180,lookPitch:-8,bike:true,monowheel:{type:'skateboard',speed:7,roll:0}};
   view.render({windSeconds:1800000050,roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,
     wheelDevice:1,shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:5});
@@ -98,7 +99,7 @@ window.chaseBank = () => {
 };
 window.pipeChase = progress => {
   const launchVy=12, z=.965*STAGE_HALF, t=2*launchVy*progress/CFG.gravity;
-  const me={...spawn(0),x:0,z,y:bowlHeight(0,z,STAGE_HALF)+CFG.eyeHeight+launchVy*t-CFG.gravity*t*t/2,
+  const me={...spawn(0),wrist:true,x:0,z,y:bowlHeight(0,z,STAGE_HALF)+CFG.eyeHeight+launchVy*t-CFG.gravity*t*t/2,
     vx:0,vz:0,vy:launchVy-CFG.gravity*t,alive:true,onGround:false,yaw:180*progress,bike:true,
     monowheel:{type:'skateboard',speed:13,roll:0,slope:1.2*Math.cos(Math.PI*progress),
       pipe:{launchVy,out:4,along:0,r:z,air:4}}};
@@ -144,8 +145,11 @@ window.debugJump = async board => {
   return {width,segments};
 };
 window.swell=async (age,position) => {
+  seaY=undefined;
   const board=position==='board';
   const camera=board?{x:-.8,y:1.15,z:-2,yaw:0,pitch:-25}:position==='sea'?{x:28,y:11,z:-24,yaw:-48,pitch:-14}:
+    position==='rim'?{x:0,y:5.8,z:15,yaw:15,pitch:-13}:
+    position==='swim'?{x:0,y:-2.1,z:24,yaw:12,pitch:0}:
     position==='deck'?{x:-2,y:1.65,z:-7,yaw:8,pitch:3}:
     {x:8,y:17,z:-17,yaw:-25,pitch:-40};
   for(let i=0;i<3;i++) {
@@ -154,6 +158,7 @@ window.swell=async (age,position) => {
       bikes:board?[['skateboard-1',-.8,CFG.eyeHeight,0,73,-1,0]]:[]});
     await new Promise(requestAnimationFrame);
   }
+  return {seaY,backend:canvas.raxStats?.backend};
 };
 window.bowlShot=async function(wave,close) {
   found=null;
@@ -167,9 +172,27 @@ try{
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined,args:['--enable-unsafe-webgpu']});
   const page=await browser.newPage({viewport:{width:640,height:400}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  // Compile the full WebGPU world shader even on machines where the
+  // renderer prefers WebGL to a software adapter.
+  if(process.env.RAX_BOWL_WGSL) await page.route('**/lens-host.mjs*',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,body:await response.text()+'\nglobalThis.bowlShader=world;'});
+  });
   await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:probe}));
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/?grain=0&lens=0&fovea=0'+(process.env.RAX_BOWL_GL?'&gl':''));
   await page.waitForFunction(()=>window.bowlShot).catch(e=>{throw Error(JSON.stringify(errors),{cause:e});});
+  if(process.env.RAX_BOWL_WGSL) {
+    const problems=await page.evaluate(async()=>{
+      const adapter=await navigator.gpu.requestAdapter(), device=await adapter.requestDevice();
+      try {
+        const shader=device.createShaderModule({code:window.bowlShader});
+        const info=await shader.getCompilationInfo();
+        return info.messages.filter(m=>m.type==='error').map(m=>[m.lineNum,m.message]);
+      } finally {device.destroy();}
+    });
+    assert.deepEqual(problems,[]);
+    console.log('WebGPU world shader compiled');
+  }
   for(const [wave,close] of [[false,false],[false,true],[true,false]]) {
     const shape=await page.evaluate(([w,c])=>bowlShot(w,c),[wave,close]);
     assert(shape);
@@ -208,10 +231,18 @@ try{
     assert(width===1.5 && segments>40,'wide motion strokes including contact rings');
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,board?'board.png':'hop.png')});
   }
-  const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[4,'sea'],[5.5,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
-    [[37,'board'],[4,'sea'],[8,'top'],[20,'top']];
+  const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[36,'sea'],[33,'rim'],[32,'swim'],[4,'sea'],[5.5,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
+    [[37,'board'],[35,'sea'],[36,'sea'],[4,'sea'],[8,'top'],[20,'top']];
+  let lastSea;
   for(const [age,pos] of phases) {
-    await page.evaluate(([t,p])=>swell(t,p),[age,pos]);
+    const {seaY,backend}=await page.evaluate(([t,p])=>swell(t,p),[age,pos]);
+    if(pos==='sea' && age>=35) {
+      assert.ok(Number.isFinite(seaY),'ocean submitted to the projector');
+      if(lastSea!==undefined) assert.ok(Math.abs(lastSea-seaY)>.01,'the displaced surface moves');
+      lastSea=seaY;
+      console.log('Ocean',backend,age,seaY);
+      if(process.env.RAX_BOWL_GL) assert.equal(backend,'webgl2');
+    }
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,'wash-'+age+'.png')});
   }
   assert.deepEqual(errors,[]);

@@ -22,7 +22,8 @@ import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
-import { GLASS_SURFACE } from './skin.mjs';
+import { oceanShader } from './bowl-ship.mjs';
+import { GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { Resident, RESIDENT_VERTEX } from './resident.mjs';
 import { cloudShader } from './smoke.mjs';
@@ -103,6 +104,7 @@ ${flagstoneGroundShader(true)}
 ${marbleNormalShader(true)}
 ${glassShader(true)}
 ${cloudShader(true)}
+${oceanShader(true)}
 @fragment fn fragment(in: Vertex) -> Painted {
   var c = in.color;
   var out: Painted;
@@ -242,6 +244,7 @@ ${cloudShader(true)}
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(in.tex.w - (${GLASS_SURFACE}.)) < .5) { c = glassPixel(in.tex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, layer.scale, vec2f(layer.shiftX, layer.shiftY), layer.lamp, layer.sky, layer.glassCrop); }
+  if (abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(in.tex.xy / invZ, c, eyePoint, layer.up, layer.east.xyz, layer.lamp, layer.sky, layer.zenith.rgb, max(length(uvDX),length(uvDY))); }
   // 🌫️ How near, in two bytes: the root in the green and the rest of it in the fourth. In one byte the far land came in steps, and the air drew them as stripes (2026-11-30).
   let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
   out.screen.g = floor(nv * 255.) / 255.;
@@ -547,15 +550,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
       let depth = 1. / max(.001, nearness(sampleAt,false));
       if (depth > hit) {
         var wave = vec2f(sin(atPlane.x*3.4 + atPlane.y*1.3 + u.poolR.w*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-u.poolR.w*1.7));
-        // The open sea has crossing swells. Break up the regular ripple
-        // pattern and filter out short waves toward the horizon.
-        if (u.poolEye.w > 1.5) {
-          let a = sin(.3*atPlane.x + .5*atPlane.y + u.poolR.w*.8);
-          let b = cos(.7*atPlane.x - .2*atPlane.y - u.poolR.w*.6 + a);
-          let detail = vec2f(sin(3.4*atPlane.x + 1.3*atPlane.y + u.poolR.w*2.2 + 3.*a + b),
-                             cos(4.3*atPlane.y - 1.7*atPlane.x - u.poolR.w*1.7 + 2.*b - a));
-          wave = detail*(1.-smoothstep(35.,150.,hit)) + vec2f(a+b*.4,b-a*.3)*.65;
-        }
         let strength = min(1.,(depth-hit)*.8);
         let bend = wave * (.022 / (1.+.08*hit)) * strength;
         let nearby = clamp(sampleAt + bend*vec2f(.5,-.5),vec2f(0.),vec2f(1.));

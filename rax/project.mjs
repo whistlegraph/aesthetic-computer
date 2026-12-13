@@ -2,7 +2,7 @@
 // reusable scene buffer. Every face and letter participates in the depth test.
 import { projectRadio } from './radio-field.mjs';
 import { bend, sight, hidden, depthRange, lensWide, widest, ballOf, NEAR, FAR, SPLIT, SHARE } from './planet.mjs';
-import { skinOf, SKIN_FLOATS, SMOOTH_SURFACE, GLASS_SURFACE } from './skin.mjs';
+import { skinOf, SKIN_FLOATS, SMOOTH_SURFACE, GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 // 📺 Screens: models whose pixels are a picture shown, not a thing lit. The
 // lens (lens-host.mjs) glazes them as the Prompt's paper is glazed.
 const SCREENS = new WeakSet();
@@ -633,10 +633,10 @@ export class Projector {
     } else if (this.scene.uvs) {
       // 🌫️ (Every shape says how far off its corners are, textured or not: 1/z, which the card writes beside the screens' mask for the lens's depth of field. lens-host.mjs.)
       const far = this.scene.uvs, u = tri * 12, L = this.layer, w0 = 1 / Math.max(1e-4, z0), w1 = 1 / Math.max(1e-4, z1), w2 = 1 / Math.max(1e-4, z2);
-      far[u + 3] = far[u + 7] = far[u + 11] = L === SMOOTH_SURFACE || L === GLASS_SURFACE ? L : -1;
+      far[u + 3] = far[u + 7] = far[u + 11] = L === SMOOTH_SURFACE || L === GLASS_SURFACE || L === OCEAN_SURFACE ? L : -1;
       far[u + 2] = w0; far[u + 6] = w1; far[u + 10] = w2;
       // 🪞 (The glass's u, v go over their distance as a texture's do, so the card has them true to the perspective: glass.mjs.)
-      if (L === GLASS_SURFACE) {
+      if (L === GLASS_SURFACE || L === OCEAN_SURFACE) {
         far[u] = A[k0 + 3] * w0; far[u + 1] = A[k0 + 4] * w0; far[u + 4] = A[k1 + 3] * w1;
         far[u + 5] = A[k1 + 4] * w1; far[u + 8] = A[k2 + 3] * w2; far[u + 9] = A[k2 + 4] * w2;
       }
@@ -729,7 +729,7 @@ export class Projector {
     const flat = still && !(skin && this.textures);
     // 🧱 A shape that stays as it is, where the flat path would draw it, is the card's to draw (resident.mjs): only where it stands goes over.
     // 🖼️ (One that wears textures goes too, its skin beside it: 2026-12-05. `raxResidentSkins = false` keeps those in the page.)
-    const dressed = skin && skin[0] !== GLASS_SURFACE && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS; // (🪞 not the glass: the card's shapes have no u, v of their own for it)
+    const dressed = skin && skin[0] !== GLASS_SURFACE && skin[0] !== OCEAN_SURFACE && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS; // (🪞 not the glass: the card's shapes have no u, v of their own for it)
     if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
         this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
         !(this.skyLayer && skin) &&
@@ -777,7 +777,7 @@ export class Projector {
       const z0 = a[2], z1 = a[5], z2 = a[8];
       if (!whole && z0 < near && z1 < near && z2 < near) continue;
       const s = skin ? (i / 18) * SKIN_FLOATS : -1;
-      if (skin) this.layer = skin[s] === SMOOTH_SURFACE ? SMOOTH_SURFACE : skin[s] === GLASS_SURFACE ? (this.textures ? GLASS_SURFACE : -1) : this.textures && skin[s] >= 0 ? this.textures(skin[s]) : -1; // (🪞 the glass is glass where textures are worn: where it is the card's, not passed over flat)
+      if (skin) this.layer = skin[s] === SMOOTH_SURFACE ? SMOOTH_SURFACE : (skin[s] === GLASS_SURFACE || skin[s] === OCEAN_SURFACE) ? (this.textures ? skin[s] : -1) : this.textures && skin[s] >= 0 ? this.textures(skin[s]) : -1; // (🪞 the glass is glass where textures are worn: where it is the card's, not passed over flat)
       if (flat && z0 >= near && z1 >= near && z2 >= near) {
         const ax = a[0] * scaleX / z0 + shiftX, ay = a[1] * scaleY / z0 + shiftY;
         const bx = a[3] * scaleX / z1 + shiftX, by = a[4] * scaleY / z1 + shiftY;
@@ -792,7 +792,7 @@ export class Projector {
       for (let j = 0; j < 3; j++) {
         const k = i + j * 6, o = j * ATTR;
         A[o] = vertices[k + 3]; A[o + 1] = vertices[k + 4]; A[o + 2] = vertices[k + 5];
-        const worn = this.layer >= 0 || this.layer === GLASS_SURFACE;
+        const worn = this.layer >= 0 || this.layer === GLASS_SURFACE || this.layer === OCEAN_SURFACE;
         A[o + 3] = worn ? skin[s + 1 + j * 2] : 0; A[o + 4] = worn ? skin[s + 2 + j * 2] : 0;
       }
       this.top = 3 * ATTR;
