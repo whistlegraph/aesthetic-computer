@@ -27,6 +27,10 @@ export function workerConfig(env = process.env) {
     ledgerDir,
     advertiseDir: resolve(env.PROX_WORKER_ADVERTISE_DIR || join(ledgerDir, "advertise")),
     localFile: resolve(env.PROX_WORKER_LOCAL_FILE || join(ledgerDir, "local.json")),
+    // A ledger another publisher writes (the GNOME Slab extension's
+    // sessions.py on a Linux desktop). Its sessions are served beside the
+    // advertised agents; point localFile elsewhere so neither overwrites the other.
+    desktopFile: env.PROX_WORKER_DESKTOP_FILE ? resolve(env.PROX_WORKER_DESKTOP_FILE) : "",
     refreshMs: Number(env.PROX_WORKER_REFRESH_MS) || 3000,
     systemctl: env.PROX_WORKER_SYSTEMCTL || "systemctl",
     mediascholarHome,
@@ -57,7 +61,7 @@ async function tailnetIp(config) {
   } catch { return ""; }
 }
 
-function cleanEntry(value, config) {
+function cleanEntry(value, config, { desktop = false } = {}) {
   if (!value || typeof value !== "object") return null;
   const id = String(value.id || "").slice(0, 180);
   const name = String(value.name || "").toLowerCase()
@@ -71,7 +75,7 @@ function cleanEntry(value, config) {
     name,
     subject: String(value.subject || "headless agent").replace(/\s+/g, " ").slice(0, 180),
     status,
-    kind: "agent",
+    kind: desktop && value.kind === "session" ? "session" : "agent",
     seed: String(value.seed || createHash("sha256").update(id).digest("hex")).slice(0, 128),
     cwd: String(value.cwd || "").slice(0, 1000),
     updated: Number(value.updated) || Date.now(),
@@ -89,6 +93,13 @@ export async function buildLedger(config, ip) {
     if (!name.endsWith(".json")) continue;
     const entry = cleanEntry(await readJson(join(config.advertiseDir, name)), config);
     if (entry) entries.push(entry);
+  }
+  if (config.desktopFile && config.desktopFile !== config.localFile) {
+    const desktop = await readJson(config.desktopFile);
+    for (const value of Array.isArray(desktop?.entries) ? desktop.entries : []) {
+      const entry = cleanEntry(value, config, { desktop: true });
+      if (entry) entries.push(entry);
+    }
   }
   entries.sort((a, b) => b.updated - a.updated);
   return { host: config.host, ip, updatedAt: Date.now(), entries };
