@@ -47,8 +47,8 @@ export const textWidth = (text, size = 1) =>
 
 // 🎨 A pixel buffer and the few things a piece draws on it with. A buffer is
 // { width, height, pixels } (RGBA), as AC's `screen` and its paintings are.
-export function painter(width, height) {
-  const screen = { width, height, pixels: new Uint8ClampedArray(width * height * 4).fill(255) };
+export function painter(width, height, pixels = new Uint8ClampedArray(width * height * 4).fill(255)) {
+  const screen = {width,height,pixels};
   let on = screen; // 📄 what is drawn on now: the screen, or a painting it was turned to (`page`)
   let color = [255, 255, 255, 255];
   // (A colour with an alpha is laid over what is there, which may itself be part clear, as a painting is; a whole one replaces it.)
