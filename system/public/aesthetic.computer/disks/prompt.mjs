@@ -1935,7 +1935,7 @@ async function route($, text) {
     let bags = {};
     const aliases = new Map();
     try {
-      const response = await fetch("/aesthetic.computer/bags.json", {signal: AbortSignal.timeout(4000)});
+      const response = await fetch("/aesthetic.computer/bags.json", {cache:"no-cache", signal: AbortSignal.timeout(4000)});
       if (!response.ok) throw Error(response.statusText);
       bags = (await response.json()).bags || {};
       for (const bag of Object.values(bags)) {

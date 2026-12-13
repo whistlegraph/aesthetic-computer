@@ -61,7 +61,7 @@ function rowAt(x, y) {
 
 async function load() {
   try {
-    const res = await fetch("/aesthetic.computer/bags.json");
+    const res = await fetch("/aesthetic.computer/bags.json", {cache:"no-cache"});
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     bags = data.bags || {};
