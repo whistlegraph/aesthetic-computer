@@ -8034,6 +8034,61 @@ let glazeAfterReframe;
 //                                 and height matches the hardware display
 //                                 hosting aesthetic.computer.
 let lastGap = 0;
+
+// 🔲 A piece's own resolution. `res(n)` gives the piece a square buffer of
+// n pixels to paint in; `res(w, h)` an exact one; `res()` gives it up. The
+// buffer goes to the screen in whole, sharp pixels, centred. The screen itself
+// does not change, so the corner label and the prompt keep their size.
+// (`resolution`, above `res` in age, resizes the screen and all on it.)
+const own = { asked: null, buffer: null, place: null };
+$commonApi.res = function (width, height = width) {
+  if (typeof width === "object" && width) ({ width, height = width } = width);
+  width = floor(width); height = floor(height);
+  own.asked = width > 0 && height > 0 ? { width: min(width, 4096), height: min(height, 4096) } : null;
+  if (!own.asked) own.buffer = own.place = null;
+  return own.asked;
+};
+// A screen point in the piece's buffer (the same point when it has none).
+$commonApi.res.point = (x, y) => {
+  const p = own.place;
+  return p ? { x: floor((x - p.x) / p.scale), y: floor((y - p.y) / p.scale) } : { x, y };
+};
+
+// Nearest-pixel copy of all of `from` into `to` at (x, y), `scale` times the size.
+function ownBlit(from, to, x, y, scale) {
+  const src = new Uint32Array(from.pixels.buffer, from.pixels.byteOffset, from.width * from.height);
+  const dst = new Uint32Array(to.pixels.buffer, to.pixels.byteOffset, to.width * to.height);
+  const w = min(to.width - x, round(from.width * scale)), h = min(to.height - y, round(from.height * scale));
+  for (let j = 0; j < h; j++) {
+    const row = min(from.height - 1, floor(j / scale)) * from.width, out = (y + j) * to.width + x;
+    for (let i = 0; i < w; i++) dst[out + i] = src[row + min(from.width - 1, floor(i / scale))];
+  }
+}
+
+// The buffer the piece paints in this frame, or nothing when it asked for none.
+function ownFrame() {
+  const { asked, buffer: old } = own;
+  if (!asked) return null;
+  if (old?.width !== asked.width || old?.height !== asked.height) {
+    own.buffer = { ...asked, pixels: new Uint8ClampedArray(asked.width * asked.height * 4) };
+    // A new size keeps the picture: the old buffer, or the screen the first time.
+    const from = old ?? screen;
+    ownBlit(from, own.buffer, 0, 0, max(asked.width / from.width, asked.height / from.height));
+  }
+  const { width, height, pixels } = own.buffer;
+  return { width, height, pixels, center: { x: width / 2, y: height / 2 } };
+}
+
+// Put the piece's buffer on the screen: black around it, whole pixels, centred.
+function ownShow() {
+  const { buffer } = own;
+  const fit = min(screen.width / buffer.width, screen.height / buffer.height);
+  const scale = fit >= 1 ? floor(fit) : fit;
+  const x = floor((screen.width - buffer.width * scale) / 2), y = floor((screen.height - buffer.height * scale) / 2);
+  own.place = { x, y, scale };
+  new Uint32Array(screen.pixels.buffer, screen.pixels.byteOffset, screen.width * screen.height).fill(0xff000000);
+  ownBlit(buffer, screen, x, y, scale);
+}
 $commonApi.resolution = function (width, height = width, gap = 0) {
   if (typeof width === "object") {
     const props = width;
@@ -10834,6 +10889,7 @@ async function load(
     lastPaintOut = undefined;
     shouldSkipPaint = false;
     pieceFrameCount = 0;
+    own.asked = own.buffer = own.place = null; // 🔲 the next piece asks for its own
     reel?.loadStarted();
     // Reset acPieceReady so the signal fires again for the next piece
     if (typeof window !== "undefined") {
@@ -15548,7 +15604,7 @@ async function makeFrame({ data: { type, content } }) {
         recordedFrame = false;
         graph.record(null);
         painting.immediate = false;
-        if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE &&
+        if ($commonApi.gpuFrame.paints && $commonApi.gpuFrame.available && !HEAT_MODE && !own.asked &&
             !Scream.busy() && !reel?.busy() && !$commonApi.rec.recording && !$commonApi.rec.presenting) {
           paintRecorder ||= new PaintRecorder(graph.rasterizeDrawing);
           paintRecorder.begin(screen.pixels, screen.width, screen.height);
@@ -15643,7 +15699,21 @@ async function makeFrame({ data: { type, content } }) {
             // Always call paint() - piece paints underneath, GOL overlays on top
             heat.paintStart = performance.now();
             if (fpsHud.on) workTime.paintStart = heat.paintStart;
+            // 🔲 A piece with its own resolution paints in its own buffer.
+            const ownScreen = paint !== defaults.paint ? ownFrame() : null;
+            const trueScreen = $api.screen;
+            if (ownScreen) {
+              $api.screen = ownScreen;
+              graph.setBuffer(ownScreen);
+            }
             paintOut = paint($api); // Returns `undefined`, `false`, or `DirtyBox`.
+            if (ownScreen) {
+              painting.paint(true); // what the piece queued lands in its buffer
+              $api.screen = trueScreen;
+              graph.setBuffer(screen);
+              ownShow();
+              if (paintOut !== false) paintOut = undefined; // the whole screen changed
+            }
             if (paint !== defaults.paint) previewEvidence.paint();
             graph.gpuLogTick(); // 📊 GPU effect logging every 8 frames
             // Increment piece frame counter only when we actually paint

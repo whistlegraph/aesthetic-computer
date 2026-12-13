@@ -24,6 +24,17 @@ describe("KidLisp short spellings", () => {
     expect(box.slice(0, 5)).toEqual(["box", 20, 20, 100, 50]);
   });
 
+  it("asks for a buffer of its own with res or resolution, and leaves the screen alone", () => {
+    for (const word of ["res", "resolution"]) {
+      const asked = [];
+      const api = { screen: { width: 200, height: 100 }, res: (...a) => asked.push(["res", ...a]), resolution: (...a) => asked.push(["screen", ...a]) };
+      const lisp = new KidLisp();
+      lisp.evaluate(lisp.parse(`(${word} 32)`), api);
+      lisp.evaluate(lisp.parse(`(${word} 32 16)`), api);
+      expect(asked).toEqual([["res", 32], ["res", 32, 16]]);
+    }
+  });
+
   it("leaves plain numbers and timing words alone", () => {
     const lisp = new KidLisp();
     expect(lisp.parse("(box .5 10 2.5)")).toEqual([["box", 0.5, 10, 2.5]]);

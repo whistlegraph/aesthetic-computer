@@ -1343,6 +1343,7 @@ class KidLisp {
     this.halfResolutionApplied = false;
     this.thirdResolutionApplied = false;
     this.fourthResolutionApplied = false;
+    this.resAsked = undefined;
 
     // Fill/Outline mode state (Processing-style)
     this.fillMode = true; // Default to fill (matches box's default behavior)
@@ -2205,6 +2206,7 @@ class KidLisp {
     this.halfResolutionApplied = false;
     this.thirdResolutionApplied = false;
     this.fourthResolutionApplied = false;
+    this.resAsked = undefined;
 
     // Reset fill/outline mode state
     this.fillMode = true; // Reset to fill (default)
@@ -3936,6 +3938,7 @@ class KidLisp {
           
           //  LAYER 0: Create or reuse layer 0 for all pre-bake drawing
           // This ensures KidLisp never draws directly to screen, preventing scroll issues
+          if (this.layer0Fresh) this.layer0 = null, (this.layer0Fresh = false);
           if (!this.layer0) {
             this.layer0 = {
               width: screen.width,
@@ -4587,14 +4590,16 @@ class KidLisp {
         // 👆 The hand, tracked every event. `down` is the state a button needs and
         // KidLisp never had: it could see a press and never a release, so you could
         // say "on tap, do X" but not "while held, be red." Now you can.
+        // With a resolution of its own, the hand is read in the piece's pixels.
+        const at = e.x === undefined ? null : (api?.res?.point?.(e.x, e.y) ?? e);
         if (e.is("touch")) {
           this.globalDef.down = 1;
-          this.globalDef.penx = e.x ?? 0;
-          this.globalDef.peny = e.y ?? 0;
+          this.globalDef.penx = at?.x ?? 0;
+          this.globalDef.peny = at?.y ?? 0;
         }
         if (e.is("draw")) {
-          this.globalDef.penx = e.x ?? this.globalDef.penx;
-          this.globalDef.peny = e.y ?? this.globalDef.peny;
+          this.globalDef.penx = at?.x ?? this.globalDef.penx;
+          this.globalDef.peny = at?.y ?? this.globalDef.peny;
         }
         if (e.is("lift")) {
           this.globalDef.down = 0;
@@ -6409,7 +6414,7 @@ class KidLisp {
               break;
             default:
               // Not a recognized fraction keyword, treat as regular resolution call
-              api.resolution?.(...args);
+              (api.res ?? api.resolution)?.(...args);
               return;
           }
 
@@ -6427,7 +6432,8 @@ class KidLisp {
             const newWidth = Math.floor(currentWidth / divisor);
             const newHeight = Math.floor(currentHeight / divisor);
 
-            api.resolution?.(newWidth, newHeight);
+            (api.res ?? api.resolution)?.(newWidth, newHeight);
+            if (api.res) this.layer0Fresh = true;
             this[trackingFlag] = true;
 
             console.log(
@@ -6439,14 +6445,22 @@ class KidLisp {
             );
           }
         } else {
-          // Regular resolution call with explicit dimensions
-          api.resolution?.(...args);
+          // Regular resolution call with explicit dimensions. The piece gets a
+          // buffer of its own (`res`): the screen and its label keep their size.
+          (api.res ?? api.resolution)?.(...args);
+          // A new size starts the drawing layer over: its old pixels were
+          // drawn for another grid and would sit in a corner of this one.
+          if (api.res && String(args) !== this.resAsked) {
+            this.layer0Fresh = true;
+            this.resAsked = String(args);
+          }
           // Reset all fraction resolution flags when explicit dimensions are set
           this.halfResolutionApplied = false;
           this.thirdResolutionApplied = false;
           this.fourthResolutionApplied = false;
         }
       },
+      res: (api, args) => this.getGlobalEnv().resolution(api, args), // short for resolution
       wipe: (api, args) => {
         const processedArgs = processArgStringTypes(args);
 
