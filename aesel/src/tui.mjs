@@ -1284,7 +1284,7 @@ let bindingSnapshot={revision:'',bindings:[]},bindingSnapshotKey='';
 // The tab's title, set here rather than by the shell, so it names the tool,
 // the place and the provider — and says when the machine has the floor.
 let lastTitle = "";
-let cursorShown = false;
+let cursorShown = false, cursorMark = "";
 // The cursor drifts through hues while it stands on the bar. OSC 12 sets only
 // its colour: no redraw, and the blink is not restarted. OSC 112 gives it back.
 let cursorHueTimer = null;
@@ -1295,6 +1295,9 @@ function cursorHue() {
   return [r, g, b].map(v => Math.round(110 + v * 145)).map(v => v.toString(16).padStart(2, "0")).join("");
 }
 function tickCursorHue() {
+  // Off unless asked for: every colour code makes some terminals redraw the
+  // cursor, which shows as a flicker while idle.
+  if (process.env.AESEL_CURSOR_HUE !== "1") return;
   if (!process.stdout.isTTY || process.env.AESEL_DESKTOP || process.env.TERM === "dumb") return;
   if (cursorShown && !closing && !cursorHueTimer) {
     cursorHueTimer = setInterval(() => { if (cursorShown && !closing && !drawing && !cockpitOpen && Date.now() - lastEditorInput > 1500) process.stdout.write(`\x1b]12;#${cursorHue()}\x07`); }, 150);
@@ -1388,11 +1391,15 @@ function redraw(immediate = false) {
     // Hiding and showing the cursor restarts its blink, so typing (a frame per
     // key) made it flicker. Only a large repaint, or a cursor not on screen
     // yet, hides it; a small frame paints and moves it, still shown.
+    const cursorMoved = (state.cursorCell ? state.cursorCell.row + ":" + state.cursorCell.col : "") !== cursorMark;
     const hide = !cursorShown || (output && output.length > 1500);
     if (state.cursorCell && !process.env.AESEL_DESKTOP) tail = `\x1b[${state.cursorCell.row};${state.cursorCell.col}H${hide ? "\x1b[2 q\x1b[?25h" : ""}`; // steady block (DECSCUSR)
     else if (cursorShown) tail = "\x1b[?25l";
     if (output) process.stdout.write(process.env.AESEL_DESKTOP ? output + tail : "\x1b[?2026h" + (hide ? "\x1b[?25l" : "") + output + tail + "\x1b[?2026l");
-    else if (tail) process.stdout.write(tail);
+    // An idle frame with nothing to paint writes nothing: re-sending the same
+    // cursor position makes some terminals restart the blink.
+    else if (tail && (hide || cursorMoved)) process.stdout.write(tail);
+    cursorMark = state.cursorCell ? state.cursorCell.row + ":" + state.cursorCell.col : "";
     cursorShown = Boolean(state.cursorCell);
     tickCursorHue();
   } finally {
