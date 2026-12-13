@@ -12,7 +12,7 @@ import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } 
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, WASH_AT } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
-import { WHEEL_BAYS, isRideBoard, wheelGrade } from './monowheel.mjs';
+import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
   HZ,
@@ -86,6 +86,24 @@ export function hitZone(p, at) {
 }
 
 const LINGER_MOST = 30 * HZ; // (ticks: the most a death is watched before the body stands anyway)
+
+// A deck across the bank is level nose to tail. Gravity still turns it
+// downhill, so it must keep stepping even at zero speed.
+function onSkateBank(b, half) {
+  if (!half || Math.abs(b.y - CFG.eyeHeight - bowlHeight(b.x, b.z, half)) > .02) return false;
+  return wheelGrade(b.x, b.z, b.yaw, half) !== 0 || wheelGrade(b.x, b.z, b.yaw + 90, half) !== 0;
+}
+
+function coastingBoard(b, rider) {
+  // Leave pending kicks and the rider's jump behind.
+  const { speed = 0, roll = 0, slope, h, pipe, escape } = rider?.monowheel || {};
+  return {
+    alive: true, bike: true, riderless: true, onGround: rider?.onGround ?? true,
+    x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: 0, crouchT: 0,
+    vx: rider?.vx ?? 0, vy: rider?.vy ?? 0, vz: rider?.vz ?? 0,
+    monowheel: { type: 'skateboard', speed, roll, slope, h, pipe, escape },
+  };
+}
 
 export class Match {
   constructor() {
@@ -1716,16 +1734,7 @@ export class Match {
   }
   releaseBike(b, p) {
     Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: -1, vy: 0, lidAt: this.tick });
-    if (p.monowheel?.type !== 'skateboard') return;
-    // Keep the deck's motion before the rider jumps or steps sideways. A
-    // pending kick, the rider's wings and other inputs stay with the rider.
-    const { speed, roll, slope, h, pipe, escape } = p.monowheel;
-    b.coast = {
-      alive: true, bike: true, riderless: true, onGround: p.onGround,
-      x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: 0, crouchT: 0,
-      vx: p.vx, vy: p.vy, vz: p.vz,
-      monowheel: { type: 'skateboard', speed, roll, slope, h, pipe, escape },
-    };
+    if (p.monowheel?.type === 'skateboard') b.coast = coastingBoard(b, p);
   }
 
   // Each tick, follow the rider, coast or fall. Lost vehicles return home.
@@ -1742,12 +1751,15 @@ export class Match {
       if (b.drifting) continue;
       if (b.rider >= 0) { b.rider = -1; b.lidAt = this.tick; }
       if (b.backAt) { if (this.tick >= b.backAt) { Object.assign(b, b.home || {}, { vy: 0, backAt: 0 }); } continue; }
+      if (!b.coast && !b.vy && boardType(b) === 'skateboard' && onSkateBank(b, slab?.round)) {
+        b.coast = coastingBoard(b);
+      }
       if (b.coast) {
         // Use the same bank, air and collision step as a ridden skateboard.
         const next = move(b.coast, { yaw: b.yaw, pitch: 0, buttons: 0 },
           this.objects, this.tick / HZ, this.walls, false, this.open, this.half, null, null, seaSeconds);
         Object.assign(b, { x: next.x, y: next.y, z: next.z, yaw: next.yaw, vy: next.vy });
-        const stopped = next.onGround && !next.monowheel?.speed && !next.monowheel?.slope;
+        const stopped = next.onGround && !next.monowheel?.speed && !onSkateBank(next, slab?.round);
         if (stopped || next.swimming || next.y < FALL_Y + 6 || !next.monowheel) delete b.coast;
         else b.coast = next;
         continue;

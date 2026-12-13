@@ -4,7 +4,7 @@ import { Match } from '../match.mjs';
 import { CFG, HZ, slabOf, STAGE_HALF } from '../world.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 
-function dismount(speed, { z = 0, height = 0, vy = 0, jump = false, walls = [], round = STAGE_HALF } = {}) {
+function dismount(speed, { z = 0, yaw = 0, height = 0, vy = 0, jump = false, walls = [], round = STAGE_HALF } = {}) {
   const match = new Match();
   match.setStageScheme('practice');
   match.half = STAGE_HALF;
@@ -15,10 +15,10 @@ function dismount(speed, { z = 0, height = 0, vy = 0, jump = false, walls = [], 
   match.bikes.push(board);
   const y = CFG.eyeHeight + bowlHeight(0, z, STAGE_HALF) + height;
   Object.assign(match.seats[seat].player, {
-    x: 0, y, z, yaw: 0, vx: 0, vy, vz: speed, onGround: !height, bike: true,
+    x: 0, y, z, yaw, vx: 0, vy, vz: speed, onGround: !height, bike: true,
     monowheel: { type: 'skateboard', speed, roll: 0 },
   });
-  match.input(seat, [{ seq: 1, yaw: 0, pitch: 0, fwd: 0, right: 0, bike: true, buttons: jump ? 1 : 0, jumpPressed: jump }]);
+  match.input(seat, [{ seq: 1, yaw, pitch: 0, fwd: 0, right: 0, bike: true, buttons: jump ? 1 : 0, jumpPressed: jump }]);
   match.step();
   assert.equal(board.rider, -1);
   assert.equal(match.seats[seat].player.bike, false);
@@ -58,6 +58,26 @@ test('walking onto the coasting deck gives control back to the rider', () => {
   }
   assert.equal(board.rider, seat);
   assert.ok(board.x > .3 && Math.abs(board.z - z) < .01);
+});
+
+test('a board left sideways at rest turns downhill and rolls onto the court', () => {
+  for (const yaw of [90, 270]) {
+    const { match, board } = dismount(0, { z: 12.7, yaw });
+    for (let i = 0; i < HZ; i++) match.step();
+    assert.ok(Math.hypot(board.x, board.z) < 10, String(board.z));
+    assert.equal(board.y, CFG.eyeHeight);
+    assert.equal(board.rider, -1);
+  }
+});
+
+test('a loose skateboard wakes on a bank but stays parked on flat ground', () => {
+  const { match, board } = dismount(0);
+  const z = 12.7, y = CFG.eyeHeight + bowlHeight(0, z, STAGE_HALF);
+  const loose = { id: 'skateboard-wave-2', x: 0, y, z, yaw: 90, vy: 0, rider: -1, lidAt: -999 };
+  match.bikes.push(loose);
+  for (let i = 0; i < HZ; i++) match.step();
+  assert.ok(loose.y < y - 1 && loose.z < z - 2);
+  assert.equal(board.z, 0);
 });
 
 test('an empty deck rolls back down the bowl without pumping itself higher', () => {
