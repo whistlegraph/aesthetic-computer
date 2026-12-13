@@ -23,7 +23,7 @@
 // of model so despite geometric complexity we can have consistent performance".)
 
 import { NEAR, SHARE } from './planet.mjs';
-import { SKIN_FLOATS, SMOOTH_SURFACE } from './skin.mjs';
+import { SKIN_FLOATS, SMOOTH_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 
 export const RESIDENT_STILL = 3; // frames a shape must be drawn unchanged before it is kept on the card
 export const RESIDENT_LEAST = 48; // faces: a smaller shape is as soon drawn in the page
@@ -92,17 +92,26 @@ export class Resident {
   // A shape to draw, turned to the eye by `m` (project.mjs modelToView: three rows of four). False: draw it in the page this time.
   // `skin` and `worn` (project.mjs `worn`): the shape's textures, and the layers they stand on now.
   // `sky`: 1 and up for a layer of the sky, which is drawn at a depth of its own at the far end (view.mjs), not at its corners'.
-  add(shape, m, lift, blue, p, skin = null, worn = null, sky = 0) {
+  add(shape, m, lift, blue, p, skin = null, worn = null, sky = 0, ocean = 0) {
     if (!this.ready || shape.length < RESIDENT_LEAST * 18) return false;
     let k = this.kept.get(shape);
-    const print = skin ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark : fingerprint(shape);
+    const print = ocean || (skin ? Math.imul(fingerprint(shape) ^ fingerprint(skin), 16777619) ^ worn.mark : fingerprint(shape));
     if (!k) {
       k = { print, since: this.frameNo, buffer: null, group: null, tris: Math.floor(shape.length / 18), bytes: 0, used: 0, skin, skinned: false };
       this.kept.set(shape, k);
-      return false;
+      if (!ocean) return false;
     }
-    if (k.print !== print || (k.skin || null) !== skin) { this.drop(k); k.print = print; k.skin = skin; k.since = this.frameNo; k.box = null; return false; } // (another skin on the same shape is a change too)
-    if (this.frameNo - k.since < RESIDENT_STILL) return false;
+    if (ocean) {
+      // Keep one storage buffer. Only the camera transform changes between samples.
+      if (k.buffer && k.print !== ocean) {
+        this.device.queue.writeBuffer(k.buffer, 0, shape);
+        this.device.queue.writeBuffer(k.buffer, shape.byteLength, skin);
+      }
+      k.print = ocean;
+    } else {
+      if (k.print !== print || (k.skin || null) !== skin) { this.drop(k); k.print = print; k.skin = skin; k.since = this.frameNo; k.box = null; return false; }
+      if (this.frameNo - k.since < RESIDENT_STILL) return false;
+    }
     if (!k.buffer && !this.upload(shape, k, skin, worn)) return false;
     k.used = this.frameNo;
     if (!this.captured) this.capture(p);
@@ -127,7 +136,7 @@ export class Resident {
     const bytes = shape.byteLength + (skin ? k.tris * SKIN_FLOATS * 4 : 0);
     if (this.bytes + bytes > RESIDENT_BYTES) this.evict(bytes);
     if (this.bytes + bytes > RESIDENT_BYTES) return false;
-    const worked = skin ? wornSkin(k.tris, skin, worn) : null;
+    const worked = skin && worn ? wornSkin(k.tris, skin, worn) : skin;
     k.skinned = !!skin;
     this.store(k, shape, worked, bytes);
     k.bytes = bytes;
@@ -402,7 +411,7 @@ fn residentDepth(z: f32) -> f32 {
     let v = vec4f(residentShape[k], residentShape[k + 1u], residentShape[k + 2u], 1.);
     p[j] = vec3f(dot(inst.r0, v), dot(inst.r1, v), dot(inst.r2, v));
     c[j] = vec3f(residentShape[k + 3u], residentShape[k + 4u], residentShape[k + 5u]);
-    if (worn >= 0.) { uv[j] = vec2f(residentShape[skin + 1u + j * 2u], residentShape[skin + 2u + j * 2u]); }
+    if (worn >= 0. || worn == ${OCEAN_SURFACE}.) { uv[j] = vec2f(residentShape[skin + 1u + j * 2u], residentShape[skin + 2u + j * 2u]); }
   }
   // What is left past the near plane (project.mjs put: each corner after where its edge from the one before crosses).
   var q: array<vec3f, 4>;
@@ -487,7 +496,7 @@ fn residentDepth(z: f32) -> f32 {
   let w = 1. / max(1e-4, z[corner]);
   out.color = vec3f(colour.r, colour.g + inst.marks.x, colour.b + inst.marks.y + select(0., 8., worn >= 0.));
   out.tex = vec4f(0., 0., w, select(-1., ${SMOOTH_SURFACE}., worn < -1.5));
-  if (worn >= 0.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
+  if (worn >= 0. || worn == ${OCEAN_SURFACE}.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
   out.edge = vec3f(select(0., 1., corner == 0u), select(0., 1., corner == 1u), select(0., 1., corner == 2u));
   out.at = mine;
   return out;

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Projector } from '../project.mjs';
+import { Resident } from '../resident.mjs';
 import { setSkin, SKIN_FLOATS, GLASS_SURFACE, OCEAN_SURFACE, SMOOTH_SURFACE } from '../skin.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 
@@ -15,6 +16,49 @@ function setup(maxTriangles = 4096) {
   return { scene, p };
 }
 const RGB = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+
+test('only the versioned ocean streams, with one upload per water sample', () => {
+  const { scene, p } = setup(100);
+  const vertices = new Float32Array(48 * 18), skin = new Float32Array(48 * 7);
+  for (let i = 0; i < 48; i++) {
+    vertices.set(corners([[-1, 0, 2], [0, 1, 4], [0, 0, 2]], RGB), i * 18);
+    skin.set([OCEAN_SURFACE, 0, 0, 1, 0, 1, 1], i * 7);
+  }
+  setSkin(vertices, skin);
+  const resident = new Resident(null, scene), writes = [];
+  resident.ready = true;
+  resident.device = { queue: { writeBuffer: (buf, offset, src) => writes.push([offset, src.length]) } };
+  let allocations = 0;
+  resident.store = (record, shape, uv) => {
+    assert.equal(shape, vertices);
+    assert.equal(uv, skin);
+    allocations++;
+    record.buffer = { destroy() {} };
+  };
+  Object.assign(p, { resident, card: true, textures: () => -1 });
+  function frame() { scene.beginFrame(); resident.begin(); p.draw(vertices); }
+  frame();
+  assert.equal(scene.triangleCount, 48, 'unversioned foam stays on the CPU');
+  p.ocean = { vertices, skin, revision: 1 };
+  frame();
+  assert.equal(resident.faces, 48);
+  assert.equal(scene.triangleCount, 0);
+  frame();
+  assert.deepEqual(writes, []);
+  vertices[1] += .2;
+  skin[1] += .3;
+  p.ocean.revision++;
+  frame();
+  frame();
+  assert.equal(allocations, 1);
+  assert.deepEqual(writes, [[0, vertices.length], [vertices.byteLength, skin.length]]);
+  resident.drop(resident.last);
+  frame();
+  assert.equal(allocations, 2, 'eviction restores the latest water');
+  resident.device = null;
+  frame();
+  assert.equal(scene.triangleCount, 48, 'WebGL retains CPU ocean projection');
+});
 
 test('direct GPU projection matches the general path for textured, clipped and offscreen faces', () => {
   const faces = [

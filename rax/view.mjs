@@ -3675,7 +3675,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🐢 A device whose picture has been made as small as it goes and is slow still (the lowest step, once reached) gives up the glass's second drawing for the rest of the visit: about a quarter of a frame's drawing where the glass is in sight (2026-12-12, fixa, a small Android phone at 25 fps). The glass is then drawn plain, as it is where there is no card.
   let slowDevice = false;
   let tileWall = null, tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
-  const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => { const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, made===tileWall); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); };
+  const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
+    const wall = made === tileWall;
+    const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, wall);
+    if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll, wall);
+  };
   // 🪞 The mirror's eye is under the court, so whatever stands under the court (the floors of the tower below, seen since its offices were opened) stood between it and the glass and showed in the reflection as if the roof were open. Only what is over the court is drawn for it, cut along the court (platform-material.mjs aboveDeck); a cut is kept for as long as its thing stands as it did, as the tower's do. (2026-12-04, @jeffrey: "the reflection … we can see through from the roof")
   const MIRROR_FLOOR = 0.002, mirrorCuts = new WeakMap();
   const overMirror = (made, y, pitch, scale, roll) => {
@@ -5283,7 +5287,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           oceanFrame=frame;
           oceanMesh.card=projector.card;
           oceanMesh.update(course,eye,projector.card);
+          oceanMesh.revision = (oceanMesh.revision || 0) + 1;
         }
+        // The same grid and UVs are reused between 45 Hz water samples.
+        projector.ocean = oceanMesh;
         glassHold = tileView; // Open water is hidden behind the reflected bank.
         draw(oceanMesh.vertices,0,0,0,0,0,1,0,false);
         glassHold = false;

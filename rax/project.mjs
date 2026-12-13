@@ -690,7 +690,7 @@ export class Projector {
     w.mark = mark;
     return w;
   }
-  draw(vertices, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) {
+  draw(vertices, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0, fixed = false) {
     const cy = Math.cos(yaw),
       sy = Math.sin(yaw),
       cp = Math.cos(pitch),
@@ -737,12 +737,18 @@ export class Projector {
     const flat = still && !(skin && this.textures);
     // 🧱 A shape that stays as it is, where the flat path would draw it, is the card's to draw (resident.mjs): only where it stands goes over.
     // 🖼️ (One that wears textures goes too, its skin beside it: 2026-12-05. `raxResidentSkins = false` keeps those in the page.)
-    const dressed = skin && skin[0] !== GLASS_SURFACE && skin[0] !== OCEAN_SURFACE && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS; // (🪞 not the glass: the card's shapes have no u, v of their own for it)
+    // Only the versioned grid can stream. Foam, spray and the WebGL
+    // renderer keep the CPU path, even when they share the ocean material.
+    const ocean = this.ocean?.vertices === vertices && this.resident?.device && this.textures && skin === this.ocean.skin ? this.ocean.revision : 0;
+    const dressed = skin && skin[0] !== GLASS_SURFACE && (skin[0] !== OCEAN_SURFACE || ocean) && globalThis.raxResidentSkins !== false && skin.length === (vertices.length / 18) * SKIN_FLOATS;
     if (this.resident && still && (!skin || dressed) && !whole && this.card && !this.immersive && !this.warpStrength && !(lift & 4) &&
         this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
         !(this.skyLayer && skin) &&
-        this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this, skin, skin ? this.worn(skin) : null, this.skyLayer || 0)) {
-      if (!this.skyLayer) this.nearestOf(vertices, m, this.resident.last); // (a sky's layer has a depth of its own and shares out no one's)
+        this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this, skin, skin && !ocean ? this.worn(skin) : null, this.skyLayer || 0, ocean)) {
+      // The grid surrounds the viewer out to the horizon. Use the full
+      // depth range without rescanning every vertex for a bounding box.
+      if (ocean) this.nearest = Math.min(this.nearest, SPLIT);
+      else if (!this.skyLayer) this.nearestOf(vertices, m, this.resident.last);
       this.lift = 0;
       return;
     }
@@ -751,7 +757,9 @@ export class Projector {
     const shiftX = this.shiftX || 0, shiftY = this.shiftY || 0;
     this.layer = -1;
     // 🧩 A large shape that stays as it is is asked about a piece at a time (CHUNK faces, in the order they were made): a piece whose ball is outside the view is passed over without turning its corners. The portrait's long lens sees a sliver of the arena, and turned all of it ten times a second (2026-12-06: as much work as the main view's own).
-    const pieces = flat && !whole && !this.warpStrength && vertices.length >= CHUNK * 18 * 8 ? piecesOf(vertices) : null;
+    // The mirror's cut of the stone bowl is fixed too. Its narrow crop
+    // sees only a fraction of the textured wall.
+    const pieces = (flat || (fixed && still)) && !whole && !this.warpStrength && vertices.length >= CHUNK * 18 * 8 ? piecesOf(vertices) : null;
     const pr = pieces ? Math.abs(scale) : 0;
     for (let i = 0; i < vertices.length; i += 18) {
       if (pieces && i % (CHUNK * 18) === 0) {
