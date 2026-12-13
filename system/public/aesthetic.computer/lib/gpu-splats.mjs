@@ -4,12 +4,13 @@
 import { SPLAT_FLOATS } from "./gpu-frame.mjs";
 const stride = SPLAT_FLOATS*4;
 // A surface is one flat colour: uni's solids are lit a face at a time on the CPU.
-const wgsl = `
+// A compatibility-mode device takes only `flat, either`; older core ones may not know the word.
+const wgsl = flat => `
 struct U { resolution: vec2f, pad: vec2f }
 @group(0) @binding(0) var<uniform> u: U;
 struct Out {
   @builtin(position) pos: vec4f, @location(0) ray: vec3f,
-  @location(1) @interpolate(flat) origin: vec3f, @location(2) @interpolate(flat) ink: vec4f, @location(3) uv: vec2f, @location(4) @interpolate(flat) kind: f32
+  @location(1) @interpolate(${flat}) origin: vec3f, @location(2) @interpolate(${flat}) ink: vec4f, @location(3) uv: vec2f, @location(4) @interpolate(${flat}) kind: f32
 }
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) center: vec3f,
               @location(1) radii: vec3f, @location(2) lens: vec2f, @location(3) ink: vec4f, @location(4) surfaceV: vec4f) -> Out {
@@ -89,8 +90,8 @@ void main() {
 }`;
 
 const offsets=[0,12,24,32,48], sizes=[3,3,2,4,4];
-export function splatsWebGPU(device,format,blend,uniform) {
-  const module=device.createShaderModule({label:"Ellipsoid splats",code:wgsl});
+export function splatsWebGPU(device,format,blend,uniform,compat=false) {
+  const module=device.createShaderModule({label:"Ellipsoid splats",code:wgsl(compat?"flat, either":"flat")});
   const pipeline=device.createRenderPipeline({label:"Ellipsoid splats",layout:"auto",
     vertex:{module,entryPoint:"vs",buffers:[{arrayStride:stride,stepMode:"instance",
       attributes:sizes.map((n,i)=>({shaderLocation:i,offset:offsets[i],format:"float32x"+n}))}]},

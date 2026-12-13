@@ -128,10 +128,11 @@ function tessellator(canvas, size) {
 export async function createFrameRenderer(canvas) {
   // No WebGPU adapter (Electron on Linux, older browsers): the same frame through WebGL2.
   const wantGl = typeof window !== "undefined" && window.acGpuFrameBackend === "webgl2";
+  let compatibility = false;
   let adapter = !wantGl && typeof navigator !== "undefined" && navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
   if (!wantGl && (!adapter || adapter.info?.isFallbackAdapter)) {
     const compat = await navigator.gpu?.requestAdapter({featureLevel:"compatibility"}).catch(() => null);
-    if (compat && !compat.info?.isFallbackAdapter) adapter = compat;
+    if (compat && !compat.info?.isFallbackAdapter) { adapter = compat; compatibility = true; }
   }
   if (!adapter || adapter.info?.isFallbackAdapter) return createGlFrameRenderer(canvas);
   const timestamps = adapter.features.has("timestamp-query");
@@ -237,7 +238,7 @@ export async function createFrameRenderer(canvas) {
       const count = tess.build(frame, meshTable), vertices = tess.vertices, clearColor = tess.clearColor;
       const bytes = count * FLOATS_PER_VERTEX * 4;
       if (tess.splats.length) {
-        clouds ??= splatsWebGPU(device,format,blend,uniform);
+        clouds ??= splatsWebGPU(device,format,blend,uniform,compatibility);
         clouds.upload(frame,tess.splats);
       }
       if (bytes > vertexCapacity) { vertexBuffer?.destroy(); vertexCapacity = Math.max(bytes, 1 << 16); vertexBuffer = device.createBuffer({ size: vertexCapacity, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); }
