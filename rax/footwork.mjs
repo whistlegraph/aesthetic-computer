@@ -46,7 +46,18 @@ function endChain(p) {
   delete p.hopWindow;
 }
 
-export function clearFootwork(p) {
+// 🛹🦋 Wings on a skateboard (2026-12-13, @jeffrey: "make sure the butterfly wings are compatible with the skateboard and don't disappear"): off the ground on a board the bag flies as it does on foot. Jump pressed in the air flaps, held while falling glides. Not in a bowl air, which is the board's own arc (skateboard.mjs pipe): jump there first lets the body out of it.
+export function boardWings(p, cmd, cfg) {
+  const held = !!((cmd.buttons || 0) & 1), jump = cmd.jumpPressed ?? (held && !p.wingHeld);
+  if (!cmd.noInput) { if (held) p.wingHeld = true; else delete p.wingHeld; }
+  delete p.glide;
+  if (p.onGround || !(p.wings > 0) || p.monowheel?.pipe) return endWings(p);
+  if (jump) flap(p, cfg);
+  wingAir(p, cfg);
+  if (held && p.vy < 0) glide(p, cfg);
+  flutter(p, cfg, held, jump);
+}
+export function clearFootwork(p, wings = false) {
   endPose(p);
   endChain(p);
   delete p.footButtons;
@@ -54,7 +65,7 @@ export function clearFootwork(p) {
   delete p.wallSpent;
   delete p.footAward;
   clearSpin(p);
-  endWings(p);
+  if (!wings) { endWings(p); delete p.wingHeld; }
   return p;
 }
 

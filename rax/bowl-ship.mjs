@@ -34,7 +34,7 @@ export function seaFrame(course, eye) {
   return {yaw:-s, water:[wx, wz+course.offset-course.crestOffset], tiles:[tx-160,tx,tx+160].map(x=>onDeck(x,tz))};
 }
 
-// 🛟 The bowl is its own raft (2026-12-12, @jeffrey: "can we remove the boat elements … i just wanted the raxbowl in water … like it itself was a raft"). There is no hull, bridge or mast: the bowl's outside runs on down from the walkway as a round tub that sits in the sea, and a stair on the port side comes up out of the water to the walkway.
+// 🛟 The bowl is its own raft (2026-12-12, @jeffrey: "can we remove the boat elements … i just wanted the raxbowl in water … like it itself was a raft"). There is no hull, bridge or mast: the bowl's outside runs on down from the walkway as a round tub that sits in the sea. (A stair came up out of the water on the port side until 2026-12-13, @jeffrey: "lets remove the stairs for now": a swimmer leaps out of the sea and flaps up on the wings, basement.mjs LEAP.)
 const TURN=Math.PI*2, at=(angle,r)=>[Math.sin(angle)*r,Math.cos(angle)*r]; // (the rim's own angle: 0 north (+z), a quarter turn east)
 // The tub's cross-section from the walkway's outer edge down and in to the keel: [radius, height, colour of the band below].
 const tub=[[16.4,3.88,0x6d6a68],[16.25,2.3,0x625f5e],[15.5,.4,0x595757],[14.1,-1.5,0x4d4c4e],[13.3,-2.75,0xb65946],[12.6,-3.45,0x3d3f45],[10.4,-4.7,0x34363c],[0,-5.1,0]];
@@ -45,9 +45,6 @@ function plate(x,z,w,d,lo,hi,color,top=color,drawn=true) {
 // What a swimmer meets under the bowl: square posts shoulder to shoulder on the tub's circle at the waterline (a ring cannot be one box), not drawn.
 const posts=96, wall=13.1, side=wall*Math.sin(Math.PI/posts)*2+.06;
 for(let k=0;k<posts;k++) { const [x,z]=at(k*TURN/posts,wall); plate(x,z,side,side,-5.2,-.4,0,0,false); }
-// The stair: thirty treads along the port side from under the water up to the walkway's edge.
-const treads=30, run=.43, rise=(3.88+4.2)/(treads-1);
-for(let k=0;k<treads;k++) plate(-17,-(treads-1-k)*run,1.2,run+.05,-4.2+(k-1)*rise,-4.2+k*rise,0x707b79,0x8b9591);
 export const shipBoxes=Object.freeze(parts.flatMap(b=>[b,{...b,yMin:b.yMax-.03,platform:true}]));
 export function paintShip({box,quad}) {
   for(const b of parts) if(b.drawn) box((b.xMin+b.xMax)/2,(b.yMin+b.yMax)/2,(b.zMin+b.zMax)/2,

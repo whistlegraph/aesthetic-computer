@@ -6605,7 +6605,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         castActor(boxesOf(f.head), hx, hb, hz, headYaw, headLean, 1, headTilt);
         castActor(boxesOf(f.torso), flesh.ox, flesh.oy, flesh.oz, flesh.yaw, torso?.[4] ?? rig.lean, 1, torso?.[5] ?? rig.tilt);
-        if (p.wings !== undefined && !p.bike) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
+        if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
         if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt, false);
         // 🌊 …and the air about each cup is pushed by what plays in it (lens-host.mjs u.warble): this page's own ears side by side, anyone else's by the loudness the room passes on.

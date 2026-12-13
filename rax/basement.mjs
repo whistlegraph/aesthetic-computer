@@ -66,8 +66,15 @@ export const canUseBoat = p => !!p && !abovePool(p) &&
   (p.boat || berths.some(b => Math.hypot(p.x - b.x, p.z - b.z) < 0.86));
 
 // (`water` is the room's: the inner sea's by default, or another's, as the cliff's basin: dive.mjs.)
+// 🐬 Jump at the surface leaps a swimmer out of the water (2026-12-13, @jeffrey: "you should be able to jump / butterfly out of the water"): up at `LEAP` m/s, a little more than a jump off stone, and in the air from then (`leapt`) until it comes down to the water again. Wings flap from there (wings.mjs).
+export const LEAP = 12;
 export function floatInPool(previous, next, cmd, dt, water = POOL) {
   const pressed = !!(cmd.buttons & 1);
+  if (previous.leapt && !next.onGround && (next.vy > 0 || next.y > water.level + 0.48)) {
+    next.boat = false; next.swimming = false; next.poolJump = pressed; next.leapt = true;
+    return;
+  }
+  delete next.leapt;
   if (abovePool(next, water)) {
     next.boat = false; next.swimming = false; next.poolJump = pressed;
     return;
@@ -78,6 +85,10 @@ export function floatInPool(previous, next, cmd, dt, water = POOL) {
   next.swimming = !boat;
   next.poolJump = pressed;
   const diving = (cmd.buttons & 2) || (cmd.fwd > 0.1 && cmd.pitch < -25);
+  if (!boat && previous.swimming && pressed && !previous.poolJump && !diving && previous.y > water.level) {
+    next.swimming = false; next.leapt = true; next.vy = LEAP; next.onGround = false;
+    return;
+  }
   if (boat) {
     next.y = previous.y + (water.level + 1.42 - previous.y) * (1 - Math.exp(-dt * 10));
     next.vy = (next.y - previous.y) / dt;

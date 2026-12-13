@@ -14,7 +14,7 @@ export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
-import { clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
+import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
 import { clearSpin, stepSpin, spinStick } from './spin.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable } from './bike.mjs';
 import { topOf } from './orbits.mjs';
@@ -820,8 +820,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🌀 The foot spin (spin.mjs): upright and on its own feet only.
   if (footwork && !cmd.rag && !body.prone && !body.layout && !body.limp && !body.balloon && !body.skyEntry && !body.trampoline) stepSpin(body, cmd, cfg, DT);
   else clearSpin(body);
-  if (!footwork) clearFootwork(body);
   const skating = wheel && player.monowheel.type === 'skateboard';
+  if (!footwork) clearFootwork(body, skating);
+  if (skating) boardWings(body, cmd, cfg); // 🛹🦋 (the bag flies on a board too: footwork.mjs)
   // Limit work from a stale powered-wheel snapshot. A full-scale motor command fits well within 256 strides.
   const parts = wheel ? Math.min(skating ? Infinity : 256, skateSteps(player)) : 1;
   const stepCfg = STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg;
@@ -961,7 +962,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     if (!next.ragAmount) delete next.ragAmount;
   }
   if (poolRoom || (slab?.ship && (next.y < SHIP_SEA.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || SHIP_SEA);
-  else if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; }
+  else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
   if (flat) {
     next.z = next.vz = 0;
     next.duck = duck;

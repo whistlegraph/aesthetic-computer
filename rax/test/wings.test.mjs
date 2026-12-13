@@ -187,3 +187,16 @@ test('a bag worn by a body that dies falls off it, its hits kept', () => {
   assert.equal(bag.wearer, -1);
   assert.equal(bag.hp, WINGS.hp - 1);
 });
+
+test('wings fly on a skateboard: in the air a press flaps and a hold glides, and the bag stays on', () => {
+  const skater = (over) => body({ y: 60, onGround: false, vy: -0.5, bike: true, monowheel: { type: 'skateboard', speed: 0 }, ...over });
+  let p = skater({ wings: WINGS.hp }), bare = skater({});
+  p = walk(p, { buttons: 1, jumpPressed: true }); bare = walk(bare, { buttons: 1, jumpPressed: true });
+  assert.equal(p.flaps, 1);
+  assert.ok(p.vy > 0 && bare.vy < 0, 'the flap lifts');
+  for (let n = 0; n < HZ * 3; n++) { p = walk(p, { buttons: 1 }); if (n < HZ) bare = walk(bare, { buttons: 1 }); }
+  assert.equal(p.wings, WINGS.hp);
+  assert.ok(p.monowheel && p.bike, 'still on the board');
+  assert.ok(p.glide && p.vy >= -1 - 1e-9, `held to the glide: ${p.vy}`);
+  assert.ok(bare.vy < -10, 'no bag, no glide');
+});
