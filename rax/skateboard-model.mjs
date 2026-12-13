@@ -89,11 +89,25 @@ function place(x, y, z, cy, sy, cp, sp, cr, sr, lx, ly, lz) {
   return spot;
 }
 
-// `ride`: the rider's monowheel state (a parked board has only its type).
-export function poseSkateboard(draw, x, ground, z, heading, slope, ride) {
+// 🏔️ The board lies on what it rolls over (2026-12-13, @jeffrey: "when i skate up the bowl the board dosnt lean on the terrain / topology or follwo the topilgy of the bowl / and my legs donw react"). It pitched by the slope along its heading and was level across, so on a line across the bank it stood out of the wall on one side and in it on the other, and its middle was held straight up from the ground, not out along the wall.
+// `surfaceBank`: how far the board is turned over about its length for the ground's grade along it and across it (to the +x of its own frame, the heading turned 90°).
+export const surfaceBank = (along, across) => Math.asin(across / Math.hypot(1, along, across));
+// (`tip`: the leading end lifted, radians, with the other truck kept on the ground: the weight back on the tail.)
+const tipLift = (tip) => Math.abs(TRUCKS[0] * Math.sin(tip));
+// A point of the board's own frame on the ground, (lx, ly, lz) from where it touches: for the feet that stand on it.
+export function deckSpot(x, ground, z, heading, slope, bank, tip, lx, ly, lz) {
+  const pitch = -(slope + tip);
+  return [...place(x, ground, z, Math.cos(heading), Math.sin(heading), Math.cos(pitch), Math.sin(pitch), Math.cos(bank), Math.sin(bank), lx, ly + tipLift(tip), lz)];
+}
+
+// `ride`: the rider's monowheel state (a parked board has only its type). `bank`, `tip`: as above.
+export function poseSkateboard(draw, x, ground, z, heading, slope, ride, bank = 0, tip = 0) {
   const p = skateParts();
   const lean = ride.lean || 0, turn = (ride.flip || 0) * 2 * Math.PI, kind = TRICKS[ride.trick || 'left'];
-  const flip = turn * kind.roll, pitch = -slope, roll = lean * .23 + flip, y = ground + DECK_UP;
+  const flip = turn * kind.roll, pitch = -(slope + tip), roll = bank + lean * .23 + flip;
+  // (Its middle is out along the ground's own normal, so the wheels are on a wall as they are on the flat. A flip turns it over about that middle.)
+  const [mx, y, mz] = place(x, ground, z, Math.cos(heading), Math.sin(heading), Math.cos(pitch), Math.sin(pitch), Math.cos(bank), Math.sin(bank), 0, DECK_UP + tipLift(tip), 0);
+  x = mx; z = mz;
   heading += turn * kind.spin; // (a shove-it turns the deck round under the feet)
   draw(p.deck, x, y, z, heading, pitch, 1, roll);
   const cy = Math.cos(heading), sy = Math.sin(heading), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);

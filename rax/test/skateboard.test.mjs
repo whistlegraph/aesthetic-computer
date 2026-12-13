@@ -531,3 +531,22 @@ test('the same ride on both peers, at speed, through the walkway and a restored 
   }
   assert.ok(fastest > 18 && parts > 1, `it got fast enough to be stepped in parts (${fastest.toFixed(1)} m/s)`);
 });
+
+test('the board lies on the bank: turned over to the ground across it, its middle out along the normal, the feet with it', async () => {
+  const { poseSkateboard, deckSpot, surfaceBank, DECK_UP } = await import('../skateboard-model.mjs');
+  const drawn = (bank, slope = 0, tip = 0) => { const at = []; poseSkateboard((mesh, x, y, z) => at.push([x, y, z]), 0, 0, 0, 0, slope, { type: 'skateboard' }, bank, tip); return at; };
+  const flat = drawn(0);
+  assert.deepEqual(flat[0].map((v) => +v.toFixed(6)), [0, DECK_UP, 0], 'on the flat it is as it was');
+  assert.equal(surfaceBank(0, 0), 0);
+  const grade = 1.2, bank = surfaceBank(0, grade), wall = drawn(bank); // (the ground rises to the board's +x)
+  assert.ok(Math.abs(bank - Math.atan(grade)) < 1e-9, 'across a bank and level along it, it is turned over by the bank');
+  assert.ok(wall[0][0] < -.05 && wall[0][1] < DECK_UP, 'its middle is out from the wall, not straight up');
+  const wheels = wall.filter((_, k) => ![0, 1, 4].includes(k)); // (deck, then per truck: truck, wheel -x, wheel +x)
+  for (const [x, y] of wheels) assert.ok(Math.abs(y - x * grade - Math.hypot(1, grade) * flat[2][1]) < 1e-6, 'every wheel is as far off the bank as off the flat');
+  const foot = deckSpot(0, 0, 0, 0, 0, bank, 0, 0, .2, .19);
+  assert.ok(foot[0] < -.1 && Math.abs(foot[2] - .19) < 1e-9, 'a foot stands out from the wall with it');
+  const up = deckSpot(0, 0, 0, 0, .8, 0, 0, 0, 0, .19), down = deckSpot(0, 0, 0, 0, .8, 0, 0, 0, 0, -.19);
+  assert.ok(up[1] > .1 && down[1] < -.1, 'nose up a slope, the front foot is the higher');
+  const tipped = drawn(0, 0, .2), y = (k) => tipped[k][1];
+  assert.ok(Math.abs(y(2) - flat[2][1]) < .01 && y(5) > flat[5][1] + .05, 'weight back: the tail wheels stay down and the nose lifts');
+});
