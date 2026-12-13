@@ -1215,7 +1215,7 @@ const directJobs = new DirectJobs({ cwd, onUpdate(job) {
   if (job.code !== null) { clearTimeout(directPaint); directPaint = null; return redraw(); }
   if (!directPaint) directPaint = setTimeout(() => { directPaint = null; for (const running of directJobs.running()) updateEntry(`job-${running.id}`, 'shell', jobText(running)); redraw(); }, 250);
 } });
-process.on("exit", () => directJobs.kill());
+process.on("exit", () => { directJobs.kill(); if (cursorHueTimer && process.stdout.isTTY) try { process.stdout.write("\x1b]112\x07\x1b[0 q"); } catch {} });
 function runDirect(direct) {
   if (direct.note) addEntry('notice', `Ran directly · ${direct.note} · ! runs any line yourself`);
   directJobs.run(direct.command);
@@ -1285,6 +1285,22 @@ let bindingSnapshot={revision:'',bindings:[]},bindingSnapshotKey='';
 // the place and the provider — and says when the machine has the floor.
 let lastTitle = "";
 let cursorShown = false;
+// The cursor drifts through hues while it stands on the bar. OSC 12 sets only
+// its colour: no redraw, and the blink is not restarted. OSC 112 gives it back.
+let cursorHueTimer = null;
+function cursorHue() {
+  const h = (Date.now() / 40 % 360) / 60, x = 1 - Math.abs(h % 2 - 1);
+  const [r, g, b] = [[1, x, 0], [x, 1, 0], [0, 1, x], [0, x, 1], [x, 0, 1], [1, 0, x]][Math.floor(h) % 6];
+  // Lifted toward white so it reads on the purple ground.
+  return [r, g, b].map(v => Math.round(110 + v * 145)).map(v => v.toString(16).padStart(2, "0")).join("");
+}
+function tickCursorHue() {
+  if (!process.stdout.isTTY || process.env.AESEL_DESKTOP || process.env.TERM === "dumb") return;
+  if (cursorShown && !closing && !cursorHueTimer) {
+    cursorHueTimer = setInterval(() => { if (cursorShown && !closing && !drawing && !cockpitOpen && Date.now() - lastEditorInput > 1500) process.stdout.write(`\x1b]12;#${cursorHue()}\x07`); }, 150);
+    cursorHueTimer.unref?.();
+  } else if (!cursorShown && cursorHueTimer) { clearInterval(cursorHueTimer); cursorHueTimer = null; process.stdout.write("\x1b]112\x07"); }
+}
 function retitle() {
   if (process.env.AESEL_DESKTOP || !process.stdout.isTTY) return;
   const title = windowTitle(state);
@@ -1369,11 +1385,16 @@ function redraw(immediate = false) {
     // Pro leaves the terminal's own cursor on the bar, blinking as it does
     // everywhere else; every other mode hides it and paints its own.
     let tail = "";
-    if (state.cursorCell && !process.env.AESEL_DESKTOP) tail = `\x1b[${state.cursorCell.row};${state.cursorCell.col}H\x1b[2 q\x1b[?25h`; // steady block (DECSCUSR)
+    // Hiding and showing the cursor restarts its blink, so typing (a frame per
+    // key) made it flicker. Only a large repaint, or a cursor not on screen
+    // yet, hides it; a small frame paints and moves it, still shown.
+    const hide = !cursorShown || (output && output.length > 1500);
+    if (state.cursorCell && !process.env.AESEL_DESKTOP) tail = `\x1b[${state.cursorCell.row};${state.cursorCell.col}H${hide ? "\x1b[2 q\x1b[?25h" : ""}`; // steady block (DECSCUSR)
     else if (cursorShown) tail = "\x1b[?25l";
-    if (output) process.stdout.write(process.env.AESEL_DESKTOP ? output + tail : "\x1b[?2026h\x1b[?25l" + output + tail + "\x1b[?2026l");
+    if (output) process.stdout.write(process.env.AESEL_DESKTOP ? output + tail : "\x1b[?2026h" + (hide ? "\x1b[?25l" : "") + output + tail + "\x1b[?2026l");
     else if (tail) process.stdout.write(tail);
     cursorShown = Boolean(state.cursorCell);
+    tickCursorHue();
   } finally {
     drawing = false;
   }
@@ -1809,7 +1830,7 @@ startNativeGamepad();
   }
   if (!restartArgs) process.stdin.setRawMode(false);
   process.stdin.pause();
-  if(!desktopSessionPath) process.stdout.write(MOUSE_OFF + "\x1b[?2004l\x1b[0 q\x1b[?25h\x1b[?1049l");
+  if(!desktopSessionPath) process.stdout.write(MOUSE_OFF + "\x1b[?2004l\x1b[0 q\x1b]112\x07\x1b[?25h\x1b[?1049l");
   process.exitCode = code;
   // The last save has to land. Quitting a second after an edit would otherwise
   // drop it — auto-publish coalesces, and the timer it was waiting on dies with
@@ -2902,6 +2923,7 @@ async function openCockpit() {
     process.stdin.on("data", handleKeys);
     process.stdin.resume();
     process.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?2004h" + (mouseEnabled ? MOUSE_ON : ""));
+    cursorShown = false;
     frameDiff.reset();
     lastLayout = ""; lastProvider = ""; lastConversation = ""; lastPrompt = "";
     redraw(true);
