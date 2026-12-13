@@ -1,0 +1,33 @@
+% ac-paper.sty — the Aesthetic Computer paper look for Aesel papers.
+% Latin Modern text, sans and mono (OpenType, in every TeX and in Tectonic's
+% bundle), the title in YWFT Processing Bold from fonts/ beside the
+% manuscript, AC's pink and purple, and section heads as in papers/.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ac-paper}[2026/12/13 Aesthetic Computer paper]
+\RequirePackage{fontspec}
+\RequirePackage{xcolor}
+\RequirePackage{titlesec}
+\setmainfont{Latin Modern Roman}[Extension=.otf,UprightFont=lmroman10-regular,BoldFont=lmroman10-bold,ItalicFont=lmroman10-italic,BoldItalicFont=lmroman10-bolditalic]
+\setsansfont{Latin Modern Sans}[Extension=.otf,UprightFont=lmsans10-regular,BoldFont=lmsans10-bold,ItalicFont=lmsans10-oblique]
+\setmonofont{Latin Modern Mono}[Extension=.otf,UprightFont=lmmono10-regular,Scale=0.85]
+\newfontfamily\acbold{ywft-processing-bold}[Path=fonts/,Extension=.ttf]
+\newfontfamily\aclight{ywft-processing-light}[Path=fonts/,Extension=.ttf]
+\definecolor{acpink}{RGB}{180,72,135}
+\definecolor{acpurple}{RGB}{120,80,180}
+\definecolor{acgray}{RGB}{119,119,119}
+\@ifpackageloaded{hyperref}{\hypersetup{colorlinks=true,linkcolor=acpurple,urlcolor=acpurple,citecolor=acpurple}}{}
+\titleformat{\section}{\normalfont\bfseries\normalsize\raggedright}{\thesection.}{0.5em}{\MakeUppercase}
+\titlespacing{\section}{0pt}{1em}{0.3em}
+\titleformat{\subsection}{\normalfont\bfseries\small\raggedright}{\thesubsection}{0.5em}{}
+\titlespacing{\subsection}{0pt}{0.7em}{0.2em}
+\setlength{\columnsep}{1.8em}
+\renewcommand{\maketitle}{%
+  \twocolumn[{%
+    \begin{center}
+      {\acbold\fontsize{26}{30}\selectfont\@title\par}
+      \vspace{0.5em}
+      {\small\color{acpink}\@author\par}
+      {\footnotesize\color{acgray}\@date\par}
+    \end{center}
+    \vspace{0.8em}}]}
+\endinput

@@ -11,6 +11,7 @@
 //   node papermill.mjs status             Show which translations exist
 
 import { execSync } from "child_process";
+import { texBuildCommand } from "./tex-engine.mjs";
 import {
   readdirSync,
   existsSync,
@@ -240,7 +241,7 @@ async function buildPaper(entry) {
   try {
     // Run xelatex + bibtex + xelatex + xelatex (full 3-pass build for citations)
     execSync(
-      `cd "${paperDir}" && xelatex -interaction=nonstopmode "${texName}.tex" && bibtex "${texName}" 2>/dev/null; xelatex -interaction=nonstopmode "${texName}.tex" && xelatex -interaction=nonstopmode "${texName}.tex"`,
+      texBuildCommand(paperDir, texName),
       { stdio: "pipe", timeout: 180000 },
     );
     console.log(`  OK    ${texName}.pdf`);

@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { access, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import { constants } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { sourceZip } from "../../media/paper/zip.mjs";
 import { validateManifest, countEvidenceFigures } from "../../media/paper/aesthetic-eye.mjs";
+import { texEngine } from "./tectonic.mjs";
 const execute = promisify(execFile);
 const assets = new URL("../../media/paper/", import.meta.url);
+const FONTS = ["ywft-processing-bold.ttf", "ywft-processing-light.ttf"];
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export const kind = "paper";
 const object = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -15,7 +16,7 @@ const string = { type: "string" };
 export const actions = [
   { name: "write", description: "Write archival manuscript sections, explicit author, bibliography and consulted sources. Section text supports a constrained LaTeX subset.", inputSchema: object({ title: string, author: string, abstract: string, sections: { type: "array", items: object({ title: string, text: string }, ["title", "text"]) }, bibliography: string, sources: string }, ["author", "title", "abstract", "sections"]) },
   { name: "figure", description: "Attach an explicitly selected PNG/JPEG figure and numbered caption; never import arbitrary filesystem paths.", inputSchema: object({ name: string, base64: string, caption: string }, ["name", "base64", "caption"]) },
-  { name: "build", description: "Build a real PDF and embedded source ZIP with Tectonic or XeLaTeX. Compilation remains awaiting visual QA.", inputSchema: object({ engine: { enum: ["auto", "tectonic", "xelatex"] } }) },
+  { name: "build", description: "Build a real PDF and embedded source ZIP with Tectonic (downloaded on first use if absent) or XeLaTeX. Compilation remains awaiting visual QA.", inputSchema: object({ engine: { enum: ["auto", "tectonic", "xelatex"] } }) },
   { name: "qa", description: "Record completed visual inspection and Figure-Table-QA against the exact current PDF hash; no automatic approval.", inputSchema: object({ aestheticEye: { type: "object" }, figureTable: { type: "object" } }, ["aestheticEye", "figureTable"]) },
   { name: "status", description: "Read manuscript, build, compiler and current-hash QA status.", inputSchema: object({}) },
 ];
@@ -38,7 +39,7 @@ async function save(root, data) { await put(root, "paper.json", `${JSON.stringif
 async function inventory(root) {
   const names = ["paper.json", "manuscript.tex", "references.bib", "sources.md", "ac-source-bundle.sty"];
   for (const name of await readdir(await safe(root, "figures"))) names.push(`figures/${name}`);
-  for (const name of ["manuscript.pdf", "manuscript-source.zip", "manuscript-source-README.txt", "aesthetic-eye.json", "figure-table-qa.json"]) {
+  for (const name of ["ac-paper.sty", "manuscript.pdf", "manuscript-source.zip", "manuscript-source-README.txt", "aesthetic-eye.json", "figure-table-qa.json"]) {
     try { await access(await safe(root, name)); names.push(name); } catch (error) { if (error.code !== "ENOENT") throw error; }
   }
   return names;
@@ -90,22 +91,12 @@ export function validateTex(text) {
   for (const match of text.matchAll(/\\([A-Za-z@]+)/g)) if (!commands.has(match[1])) throw new Error(`Unsupported TeX command: \\${match[1]}`);
   for (const match of text.matchAll(/\\(?:begin|end)\{([^}]+)\}/g)) if (!["document", "abstract", "figure", "figure*", "table", "table*", "tabular", "equation", "equation*", "itemize", "enumerate", "quote", "quotation", "center", "minipage", "displaymath", "math"].includes(match[1])) throw new Error(`Unsupported paper environment: ${match[1]}`);
   for (const match of text.matchAll(/\\(?:documentclass|usepackage)(?:\[[^\]]*\])?\{([^}]+)\}/g)) {
-    if (!match[1].split(",").every((name) => ["article", "geometry", "graphicx", "hyperref", "ac-source-bundle"].includes(name))) throw new Error("Only bundled paper packages are allowed.");
+    if (!match[1].split(",").every((name) => ["article", "geometry", "graphicx", "hyperref", "ac-source-bundle", "ac-paper"].includes(name))) throw new Error("Only bundled paper packages are allowed.");
   }
   for (const match of text.matchAll(/\\href\{([^}]+)\}/g)) if (!/^(https?:|mailto:)/.test(match[1])) throw new Error("Paper links must use http, https or mailto.");
   for (const match of text.matchAll(/\\(?:bibliography|bibliographystyle)\{([^}]+)\}/g)) if (!["references", "plain"].includes(match[1])) throw new Error("External bibliography files are not allowed.");
 }
-async function compiler(preference = "auto") {
-  if (!["auto", "tectonic", "xelatex"].includes(preference)) throw new Error("Unknown paper compiler.");
-  for (const engine of preference === "auto" ? ["tectonic", "xelatex"] : [preference]) {
-    for (const directory of (process.env.PATH || "").split(delimiter)) {
-      if (!directory) continue;
-      const path = resolve(directory, engine);
-      try { await access(path, constants.X_OK); return { engine, path }; } catch {}
-    }
-  }
-  throw new Error("Paper build requires Tectonic or XeLaTeX on PATH. Install a TeX toolchain; this PDF is not built.");
-}
+const compiler = (preference) => texEngine(preference);
 export async function run({ root, action, input = {} }) {
   const data = await metadata(root);
   if (action === "status") return result(root, "Paper status.");
@@ -146,8 +137,12 @@ export async function run({ root, action, input = {} }) {
     const keys = new Set([...bib.matchAll(/@\w+\s*\{\s*([^,\s]+)/g)].map((m) => m[1]));
     for (const match of source.matchAll(/\\cite(?:\[[^\]]*\])?\{([^}]+)\}/g)) for (const key of match[1].split(",")) if (!keys.has(key.trim())) throw new Error(`Missing bibliography entry: ${key.trim()}`);
     await copyFile(new URL("ac-source-bundle.sty", assets), await safe(root, "ac-source-bundle.sty"));
+    // AC's type: ac-paper.sty sets Latin Modern and loads the title face from fonts/.
+    await copyFile(new URL("ac-paper.sty", assets), await safe(root, "ac-paper.sty"));
+    await mkdir(await safe(root, "fonts"), { recursive: true });
+    for (const font of FONTS) await copyFile(new URL(`fonts/${font}`, assets), await safe(root, `fonts/${font}`));
     const dependencyHash = await dependencies(root);
-    const files = { "manuscript.tex": source, "references.bib": bib, "ac-source-bundle.sty": await get(root, "ac-source-bundle.sty") };
+    const files = { "manuscript.tex": source, "references.bib": bib, "ac-source-bundle.sty": await get(root, "ac-source-bundle.sty"), "ac-paper.sty": await get(root, "ac-paper.sty") };
     files["manuscript-source-README.txt"] = "Paper source bundle\n" + Object.keys(files).join("\n") + "\nFor accessibility, audit and reproducible editing. Excludes private evidence, source-consultation notes, credentials, raw datasets, generated PDFs and figures.\n";
     await put(root, "manuscript-source-README.txt", files["manuscript-source-README.txt"]);
     await put(root, "manuscript-source.zip", sourceZip(files));

@@ -20,6 +20,7 @@
 //   node papers/cli.mjs publish          Full incremental pipeline
 
 import { execSync } from "child_process";
+import { texBuildCommand } from "./tex-engine.mjs";
 import {
   existsSync,
   copyFileSync,
@@ -960,7 +961,7 @@ async function buildOne(entry) {
     // Run xelatex 3-pass with bibtex. Use semicolons (not &&) so bibtex
     // warnings don't kill the chain. Check for PDF existence, not exit code.
     execSync(
-      `cd "${paperDir}" && xelatex -interaction=nonstopmode "${tex}.tex"; bibtex "${tex}" 2>/dev/null; xelatex -interaction=nonstopmode "${tex}.tex"; xelatex -interaction=nonstopmode "${tex}.tex"`,
+      texBuildCommand(paperDir, tex),
       {
         stdio: "pipe",
         timeout: 180000,
