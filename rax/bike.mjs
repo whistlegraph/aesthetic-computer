@@ -140,6 +140,19 @@ export function boardable(bikes, p, allowed) {
   return best;
 }
 
+// 🏃 The free skateboard a running body has just stepped on to (2026-12-13, @jeffrey: "can the skateboard be ridden byt just running over it"): under its feet, the body on the ground and at a run, and the board not let go in the last second. `bikes`: a snapshot's rows.
+export const STEP_ON = { reach: 0.55, run: 2.2, clear: 0.95 };
+export function steppedOn(bikes, p, allowed) {
+  if (!p?.onGround || Math.hypot(p.vx || 0, p.vz || 0) < STEP_ON.run) return null;
+  for (const b of bikes || []) {
+    if (!String(b[0]).startsWith('skateboard-') || b[5] >= 0 || b[6] >= 0 || (allowed && !allowed(b))) continue;
+    if (Math.hypot(b[1] - p.x, b[3] - p.z) < STEP_ON.reach && Math.abs(b[2] - p.y) < 0.7) return b;
+  }
+  return null;
+}
+// (Whether a body is clear of every free skateboard: one it has just got off is not stepped on again until it has been.)
+export const clearOfBoards = (bikes, p) => !(bikes || []).some((b) => String(b[0]).startsWith('skateboard-') && b[5] < 0 && Math.hypot(b[1] - p.x, b[3] - p.z) < STEP_ON.clear);
+
 // Where a bike may be ridden: not in a game's side-on arena or the inner sea,
 // and not under a low roof (the cellar's). Judged where the body stands
 // (`at`: { x, y, z }, y at the eyes), not by the room: the plaza's lobby is a

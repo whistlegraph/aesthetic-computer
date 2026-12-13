@@ -700,8 +700,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (wheel && !player.bike) {
     const [x,y,z,parkedYaw] = Array.isArray(board) ? board.slice(1,5) : [board.x,board.y,board.z,board.yaw];
     const yaw = boardType(board) === 'skateboard' ? (Number.isFinite(cmd.yaw) ? cmd.yaw : player.yaw) : parkedYaw;
+    // 🏃 A skateboard got on at a run keeps the run (2026-12-13, @jeffrey: "can the skateboard be ridden byt just running over it"): it rolls off at the body's own speed along the way it is headed. (A monowheel is stood on where it is parked, at rest.)
+    const rad = yaw * Math.PI / 180, speed = boardType(board) === 'skateboard' ? Math.max(-SKATE.top, Math.min(SKATE.top, (player.vx || 0) * Math.sin(rad) + (player.vz || 0) * Math.cos(rad))) : 0;
     return clearFootwork({...player, x,y,z,yaw, pitch:0, vx:0,vy:0,vz:0, sitting:false, bike:true, onGround:true,
-      monowheel:{type:boardType(board),speed:0, lean:0, charge:0, turbo:false, roll:0}});
+      monowheel:{type:boardType(board),speed, lean:0, charge:0, turbo:false, roll:0}});
   }
   if (riding && !wheel) {
     if (!player.bike) player = clearFootwork({ ...player, sitting: false });

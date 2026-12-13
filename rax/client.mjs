@@ -27,7 +27,7 @@ import { startRaxAudience } from './rax-audience.mjs';
 import { actionShot, flyover, homeDroneShot } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
-import { rideable, boardable, vehicleGauge } from './bike.mjs';
+import { rideable, boardable, vehicleGauge, steppedOn, clearOfBoards } from './bike.mjs';
 import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
@@ -1138,6 +1138,16 @@ let selfMember = null;
 let ownPadColour; // 🎨 the signed-in player's pad colour as the room keeps it (a number, null for none, undefined before it is told): it goes with the handle, not the pad (pad-colour.mjs)
 const mayBoardBike = (row) => !row[0].startsWith('bike-@') || row[0].slice(6) === selfMember?.handle?.toLowerCase();
 const nearbyBike = (p, bikes = snapshot?.bikes) => boardable(bikes, p, mayBoardBike);
+// 🏃 Run over a free skateboard and you are on it, with no key (bike.mjs steppedOn). Off one, the body must get clear of the boards before the next is stepped on, so getting off is not getting on again.
+let stepArmed = true;
+function stepsOnBoard() {
+  if (seat < 0 || !player?.alive || player.balloon || room === BASEMENT) return false;
+  if (player.bike) return (stepArmed = false);
+  if (!stepArmed) { stepArmed = clearOfBoards(snapshot?.bikes, player); return false; }
+  return !!steppedOn(snapshot?.bikes, player, mayBoardBike) && canBike();
+}
+// 🎯 The sights are up: the right button, Z, or the left trigger.
+const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
   if (seat < 0 || !player?.alive || player.balloon) return null;
   if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
@@ -1987,6 +1997,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   }
   for (const row of snapshot?.bikes || []) {
     if (row[5] >= 0 || (seat >= 0 && !mayBoardBike(row))) continue;
+    if (boardType(row) === 'skateboard' && !sightsUp()) continue; // 🛹 (a skateboard is not picked out by a look alone: only with the sights up. 2026-12-13, @jeffrey: "disable the object highlighting on it / unless right click / ads sights is enabled")
     const board = boardObject(row, boardType(row), CFG.eyeHeight);
     if (board) add(board.id, board.name, board, board.box);
   }
@@ -7749,7 +7760,7 @@ function step(now, xr) {
         } else if (chalkLocal.length) chalkLocal = [];
         return at;
       })(),
-      bike: bikeQueued && !!vehicleAction(), // 🛵 (on foot: only beside a free bike, as the room judges it)
+      bike: (bikeQueued && !!vehicleAction()) || stepsOnBoard(), // 🛵 (on foot: only beside a free bike, as the room judges it)
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
       ...(flipQueued && skating() ? { flip: true } : {}),
     };

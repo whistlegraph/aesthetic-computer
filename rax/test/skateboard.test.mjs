@@ -550,3 +550,21 @@ test('the board lies on the bank: turned over to the ground across it, its middl
   const tipped = drawn(0, 0, .2), y = (k) => tipped[k][1];
   assert.ok(Math.abs(y(2) - flat[2][1]) < .01 && y(5) > flat[5][1] + .05, 'weight back: the tail wheels stay down and the nose lifts');
 });
+
+test('a free skateboard is stepped on at a run and rolls off at the run; not at a walk, off the ground, or just let go', async () => {
+  const { steppedOn, clearOfBoards } = await import('../bike.mjs');
+  const row = ['skateboard-1', 2, CFG.eyeHeight, 3, 0, -1, -1];
+  const runner = { ...spawn(0), x: 2.2, z: 2.8, y: CFG.eyeHeight, vx: 0, vz: 4, onGround: true };
+  assert.equal(steppedOn([row], runner), row);
+  assert.equal(steppedOn([row], { ...runner, vz: 1 }), null, 'a walk steps over it');
+  assert.equal(steppedOn([row], { ...runner, onGround: false }), null);
+  assert.equal(steppedOn([row], { ...runner, x: 3.2 }), null, 'beside it is not on it');
+  assert.equal(steppedOn([['skateboard-1', 2, CFG.eyeHeight, 3, 0, -1, 12]], runner), null, 'one just let go is left');
+  assert.equal(steppedOn([['skateboard-1', 2, CFG.eyeHeight, 3, 0, 1, -1]], runner), null, 'nor one that is ridden');
+  assert.equal(steppedOn([['monowheel-1', 2, CFG.eyeHeight, 3, 0, -1, -1]], runner), null, 'only a skateboard');
+  assert.equal(clearOfBoards([row], runner), false);
+  assert.equal(clearOfBoards([row], { ...runner, x: 4 }), true);
+  const on = move(runner, { seq: 1, yaw: 0, pitch: 0, fwd: 1, right: 0, buttons: 0, bike: true }, [], 0, [slabOf(STAGE_HALF)], false, null, STAGE_HALF, row);
+  assert.equal(on.monowheel?.type, 'skateboard');
+  assert.ok(Math.abs(on.monowheel.speed - 4) < 1e-9, 'it keeps the run');
+});
