@@ -35,7 +35,7 @@ cityScore.terminus.notes.splice(80,16,33,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,0,
 cityScore.chime.notes.splice(80,16,69,-1,-1,-1,0,0,0,0,0,0,0,0,0,0,0,0);
 
 export function renderCityBreak(score,pcm,rate) {
-  const tau=Math.PI*2;
+  const tau=Math.PI*2, amplitude=32767*(score.level ?? 1);
   let seed=9741,previous=0,kick=Infinity,snare=Infinity,hat=Infinity,accent=1,hatDecay=80;
   for(let step=0,start=0;start<pcm.length;step++) {
     const hit=score.notes[step%score.notes.length];
@@ -52,7 +52,7 @@ export function renderCityBreak(score,pcm,rate) {
       if(snare<.32) v+=accent*(.58*high+.53*Math.sin(tau*184*snare)*Math.exp(-snare*12))*Math.exp(-snare*19);
       if(hat<.32) v+=.32*high*Math.exp(-hat*hatDecay);
       const edge=Math.min(1,i/(rate*.001),(pcm.length-1-i)/(rate*.004));
-      pcm[i]=Math.tanh(v)*edge*32767;
+      pcm[i]=Math.tanh(v)*edge*amplitude;
       kick+=1/rate;snare+=1/rate;hat+=1/rate;
     }
     start=end;

@@ -18,7 +18,7 @@ const rhythms=["k...s.h.k...s.h.","k.h.s.h..kh.s.h.","k.hhsg..k.h.sgh.","k...s..
 const kit={".":0,k:1,s:2,h:4,g:8};
 export const duetScore={};
 for(const [shot,[first,second,drums,girl,boy]] of songs.entries()) {
-  const scene={bars:4,stepRate:8,scenery:"bandstand",shot};
+  const scene={bars:4,stepRate:8,scenery:"bandstand",shot,level:.70};
   for (const [name,figure,row] of [[first,"mina",girl],[second,"remy",boy]]) {
     duetScore[name]={...scene,part:"top",figure,timbre:"singer",voice:figure==="mina"?1:2,
       notes:row.flatMap(n=>[n,n===0 ? 0 : -1])};
@@ -32,6 +32,7 @@ for(const [shot,[first,second,drums,girl,boy]] of songs.entries()) {
 const vowels=[[875,1450,3100],[460,1050,2700],[650,2180,3020],[415,2350,3200]];
 export function singDuet(score,pcm,rate) {
   const bright=score.figure==="mina", tau=2*Math.PI;
+  const amplitude=32767*score.level;
   let noise=23;
   for(let step=0,start=0;start<pcm.length;) {
     const index=step%score.notes.length, note=score.notes[index];
@@ -59,7 +60,7 @@ export function singDuet(score,pcm,rate) {
         noise=(Math.imul(1664525,noise)+1013904223)>>>0;
         const breath=(noise/2147483648-1)*.032*Math.exp(-t*60);
         const gate=Math.min(1,t/.012,(end-1-i)/(.025*rate));
-        pcm[i]=Math.tanh((voice/total*1.45+breath)*gate)*32767;
+        pcm[i]=Math.tanh((voice/total*1.45+breath)*gate)*amplitude;
       }
     }
     step=next;start=end;

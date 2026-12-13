@@ -548,6 +548,17 @@ test("Bandstand trades the lead, sings in canon, then closes together", async ()
   for(const [shot,stems] of pieces.entries()){
     assert.deepEqual(stems.map(s=>s.figure),["mina","remy","drummer"]);
     assert.ok(stems.every(s=>s.shot===shot && s.notes.length===64 && s.scenery==="bandstand"));
+    const tracks=stems.map(stem=>{
+      const pcm=new Int16Array(8*hz);
+      renderSlice(stem,pcm,hz);
+      return pcm;
+    });
+    let peak=0;
+    for(let i=0;i<tracks[0].length;i++) {
+      const sum=tracks[0][i]+tracks[1][i]+tracks[2][i];
+      peak=Math.max(peak,Math.abs(sum)/(32768*Math.sqrt(3)));
+    }
+    assert.ok(peak<.90,"keep headroom for the three-pane mix");
   }
   const [girl,boy]=pieces[0];
   assert.ok(girl.notes[0]>0 && boy.notes.slice(0,16).every(n=>n===0));
