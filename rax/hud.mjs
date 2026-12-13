@@ -294,7 +294,7 @@ function controlAction(key, c) {
     case 'RS': if (c.cameraStick) return c.third ? 'zoom / orbit' : c.gun ? 'zoom / aim' : 'camera zoom';
       return c.docked || c.locked ? 'cursor' : 'look';
     case 'up': case 'down': return c.docked || c.locked ? 'cursor' : 'look';
-    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.fists ? (c.stage ? 'grab / punch' : 'punch') : c.stage ? 'grab' : null;
+    case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.fists ? (c.stage ? 'grab / punch' : 'punch') : c.stage ? 'grab' : null;
     case 'LT': return 'zoom';
     case 'z': return 'zoom';
     case 'RB': return c.docked ? 'leave screen' : c.gun ? 'hunt' : 'watch'; // (the lock is a watch with empty hands and a hunt over a gun, 2026-12-12)
@@ -322,7 +322,7 @@ function controlAction(key, c) {
     case 'e': case 'f':
       if (c.drone && key === 'e') return 'boost';
       return c.docked ? 'leave screen' : c.screen ? 'enter screen' : c.drone ? 'full screen' :
-        c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
+        c.spray ? 'spray' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
     case 'enter': return c.docked || c.panel ? 'push' : !c.drone && c.gun ? 'fire' : null;
     case '[': case ']': return c.locked || c.docked ? 'switch target' : null;
     case 'esc': return 'prompt';

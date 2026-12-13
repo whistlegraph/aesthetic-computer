@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from '../match.mjs';
 import {BowlPaint} from '../bowl-paint.mjs';
+import {sprayGrip,gripPoint} from '../sights.mjs';
 import {sprayFor} from '../armory.mjs';
 import {CFG, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
-import {SPRAY_INK, SPRAY_REACH} from '../skate-bowl.mjs';
+import {SPRAY_INK, SPRAY_REACH, bowlHeight} from '../skate-bowl.mjs';
 import {SEA_PERIOD, WASH_AT, breaker} from '../bowl-ship.mjs';
 
 function coverage(paint) {
@@ -66,6 +67,12 @@ test('walk on, paint only reachable marble, release, wash and drop',()=>{
   step();
   assert.equal(m.bowlPaint.tiles.size,0);
   step(point);
+  // A pass on the curved wall follows its actual elevation.
+  Object.assign(m.seats[seat].player,{x:STAGE_HALF*.65,z:0,y:CFG.eyeHeight});
+  const x=STAGE_HALF*.87, y=bowlHeight(x,0,STAGE_HALF);
+  assert.ok(y>0);
+  step({x,y,z:0});
+  assert.ok(can.sprayTip && Math.abs(can.sprayTip.y-y)<.04);
   step(null,true);
   assert.equal(can.holder,-1);
   assert.ok(!can.sprayTip);
@@ -74,4 +81,24 @@ test('walk on, paint only reachable marble, release, wash and drop',()=>{
 test('once a minute the incoming crest towers above the lip',()=>{
   assert.equal(SEA_PERIOD,60);
   assert.ok(breaker(4,0).height>13);
+});
+
+test('the nozzle moves with strides and trails a sweep without moving the paint target',()=>{
+  const base={x:0,y:1,z:0,pitch:0,yaw:0};
+  const rig={phase:0,amp:0,vf:0,vs:0,tilt:0,dip:0};
+  const target=Object.freeze({x:0,y:0,z:3});
+  const at=t=>gripPoint(sprayGrip(base,rig,target,t),[0,.218,.032]);
+  const still=at(0);
+  rig.phase=Math.PI;
+  assert.deepEqual(at(100),still);
+  rig.amp=1;
+  const left=at(120);
+  rig.phase=Math.PI/2;
+  const right=at(180);
+  assert.ok(Math.abs(left[1]-right[1])>.05 && Math.abs(left[0]-right[0])>.05);
+  rig.amp=0;
+  const side={...target,x:-3};
+  const sweep=sprayGrip(base,rig,side,196), settled=sprayGrip(base,rig,side,560);
+  assert.ok(settled.x<sweep.x && sweep.x<0);
+  assert.ok(sweep.roll>0 && settled.roll===0);
 });

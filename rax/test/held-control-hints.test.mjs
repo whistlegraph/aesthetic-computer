@@ -69,3 +69,10 @@ test('held controls change with the vehicle even if B stays down across the moun
   assert.deepEqual(heldControlHints({}, 0, 'pad', ['A','B','X'], {board:'skateboard', panel:true, carryingGear:true}).map(row => row.action), ['push','crouch','hold to drop']);
   assert.deepEqual(actions(['LS','A'], {boat:true}), ['row','swim']);
 });
+
+test('a can names its own action alongside movement',()=>{
+  const context={spray:true,item:true,stage:true};
+  const actions=(mode,keys)=>heldControlHints({},0,mode,keys,context).map(row=>row.action);
+  assert.deepEqual(actions('keys',['KeyW','KeyF','KeyE']),['move','spray']);
+  assert.deepEqual(actions('pad',['LS','RT']),['move','spray']);
+});

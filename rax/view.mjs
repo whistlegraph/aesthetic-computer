@@ -327,7 +327,7 @@ function flightDashBacking(left,top,w,h,unit,ink=0x18212b) {
 }
 
 import { radialSlots, ringGeometry } from './radial.mjs';
-import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, flippingGun, gripPoint } from './sights.mjs';
+import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, flippingGun, gripPoint, sprayGrip } from './sights.mjs';
 import { profile } from './profile.mjs';
 import {
   THEME,
@@ -1815,6 +1815,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   // Cache each glove with its wearer's palette. All coordinates are relative
   // to the animated grip part, so its rocking motion carries the hand too.
+  const spraySocket = {
+    palm: [-.079,0,-.047], wrist: [-.038,-.083,-.124], thumb: [.092,.068,.012],
+    fingers: [.066,.024,-.018,-.06].map(y=>[.019,y,.093]),
+  };
   function closedHand(fighter, socket) {
     fighter.gripMeshes ??= new WeakMap();
     let made = fighter.gripMeshes.get(socket);
@@ -1831,7 +1835,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tube(web, thumb, 0.027, 0.020);
       for (const [i, tip] of fingers.entries()) {
         const root = [palm[0], tip[1], palm[2]];
-        const bend = [-0.052, tip[1], i === 0 ? 0.037 : 0.066];
+        const bend = socket===spraySocket ? [-.083,tip[1],.074] : [-0.052, tip[1], i === 0 ? 0.037 : 0.066];
         tube(root, bend, 0.022, 0.020);
         tube(bend, tip, 0.020, 0.018);
       }
@@ -4116,7 +4120,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     home = null,
     floorAim = null,
     chalk = [], bowlPaint = null, platformPaint=null,
-    chalkLocal = [],
+    chalkLocal = [], sprayAim = null,
     chalkLocalContinues = false,
     chalkMode = null,
     face = null,
@@ -5853,7 +5857,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             hy = gunYaw; hp = gunPitch;
           } else if (it.holder === seat) gunYaw = null;
           // 🎯 The zoom is the gun brought up to the eye (2026-11-29, @jeffrey: "can our zoom also be the ADS, where the gun moves up"): as the lens closes the thing in hand comes from the hip, low and to the right, up and across to under the line of sight, stops trailing the look and stops riding the walk. It goes by the zoom's own amount, so a slow scroll is a slow raise, and it fires the same wherever it is on the way.
-          const sights = own && object.item !== 'chalk' ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = object.item === 'shoot' ? gunRaise : aimWeight(sights);
+          const sights = own && object.item !== 'chalk' && object.item !== 'spraypaint' ? Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)) : 0, ads = object.item === 'shoot' ? gunRaise : aimWeight(sights);
           if (ads > 0) { hy += (((holder.yaw - hy + 540) % 360) - 180) * ads; hp += (holder.pitch - hp) * ads; }
           const f = direction(hy, hp), r = direction(hy - 90), aside = 0.3 * (1 - ads), sightLow = ads > 0 && object.geometry?.format === OBJECT_FORMAT ? Math.min(0.5, topOfModel(sourceFrame(object.geometry, modelTime).vertices) + 0.045) : ADS_LOW, low = 0.55 - (0.55 - sightLow) * ads, bob = own ? (bobUp * 0.6 - Math.abs(bobSide) * 0.25) * (1 - Math.max(ads, bobCalm)) : 0;
           at = {
@@ -5879,18 +5883,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (object.item === 'spraypaint') {
           if (it.away) continue;
           const tip = holder && (it.holder===seat ? chalkLocal.at(-1) : it.sprayTip);
+          let roll=0;
           if (holder) {
-            // The can stays upright in the palm. Its nozzle leans into a pass.
-            pitch *= .38;
-            if (tip) yaw=Math.atan2(tip.x-at.x,tip.z-at.z);
-            const hand = {x:at.x,y:at.y+.12,z:at.z,yaw,pitch};
-            gripOf.set(it.holder,{...hand,reach:1,wrist:gripPoint(hand,[0,0,-.095])});
+            const aim = tip || (it.holder===seat && sprayAim);
+            const rig = rigOf(it.holder,holder,now,bankOf(holder));
+            const hand = sprayGrip({...at,yaw,pitch},rig,aim,now);
+            ({yaw,pitch,roll}=hand);
+            gripOf.set(it.holder,{...hand,pose:hand,socket:spraySocket,reach:1,wrist:gripPoint(hand,spraySocket.wrist)});
             const [x,y,z]=gripPoint(hand,[0,-.135,0]);
             at={x,y,z};
           }
-          draw(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28);
+          draw(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll);
+          if (it.holder===seat && holder && sprayAim && !tip) {
+            const range=Math.hypot(sprayAim.x-holder.x,sprayAim.y-holder.y,sprayAim.z-holder.z);
+            const size=(.064+.048*range)*.68;
+            const ring=model(({quad})=>{
+              const edge=(i,r)=>{
+                const a=i*Math.PI/8, x=sprayAim.x+Math.cos(a)*size*r, z=sprayAim.z+Math.sin(a)*size*r;
+                return [x,bowlHeight(x,z,shotSlab?.round || STAGE_HALF)+.018,z];
+              };
+              for (let i=0;i<16;i++) quad(edge(i,1),edge(i,.74),edge(i+1,.74),edge(i+1,1),SPRAY_INK);
+            });
+            draw(ring,0,0,0,0,0,1,0,false);
+          }
           if (tip) {
-            const start=gripPoint({...at,yaw,pitch},[0,.353,.032]);
+            const start=gripPoint({...at,yaw,pitch,roll},[0,.353,.032]);
             const plume=model(({tri})=>{
               for(let n=0;n<48;n++) {
                 const t=(n*.618+now*.0034)%1, a=n*2.4, r=t*t*(.03+.09*(n%7)/6);
@@ -6964,7 +6981,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             bone(f.pointingHand, wrist, fingertip);
           } else if (attached) {
             const { x, y, z, yaw, pitch } = grip.pose;
-            draw(closedHand(f, grip.socket), x, y, z, yaw, pitch);
+            draw(closedHand(f, grip.socket), x, y, z, yaw, pitch, 1, grip.pose.roll || 0);
           } else {
             const hand = wristHand({ elbow, wrist });
             draw(punching ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
@@ -7349,9 +7366,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ].filter((x) => x.block || x.text);
       };
       const named = (o) => (!ship && o.code ? `$${o.code}` : o.name || o.geometry?.name || "object");
-      const verb = holding ? { shoot: 'shoot', poke: 'poke', throw: 'throw' }[holding.item] : null;
+      const verb = holding && ({ shoot: 'shoot', poke: 'poke', throw: 'throw', spraypaint: 'spray' }[holding.item] || 'use');
       const carry = holding && !hold?.throwControl && !docked && !deckIn && !wristPreview
-        ? holding.item === 'spraypaint' ? null : holding.item === 'chalk'
+        ? spraying ? null : holding.item === 'chalk'
           ? pad ? '[RT] draw' : third && freeCursor && pointerSource==='mouse' ? 'drag a chalk path' : 'drag to draw'
           : pad
           ? `[RT] ${verb} / hold [X] drop`
@@ -8109,7 +8126,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       : (freeCursor ? 'click ' : 'tap ') + vehicleName + ' to ride');
     const tapSay = touch?.scheme === 'tap' && !touch.look && !touch.run && !touch.pinch
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
-    const hint = input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
+    const hint = spraying ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch && !(touch.stick && touch.look) ? (touch.stick ? '2nd finger looks' : 'drag to move') : null;
     if (hint && me && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;

@@ -58,6 +58,32 @@ export function aimedGrip(vertices, eye, forward, { grip } = {}) {
   };
 }
 
+// Carry the can in the walking hand. The wrist trails a pointer sweep,
+// but the paint contact stays on the marble under the pointer.
+export function sprayGrip(base, rig, target, now) {
+  const {yaw, pitch} = base;
+  const s=Math.sin(yaw), c=Math.cos(yaw);
+  const dx=target ? target.x-base.x : 0, dz=target ? target.z-base.z : 0;
+  const distance=Math.hypot(dx,dz);
+  const limit=v=>Math.max(-1,Math.min(1,v));
+  const side=distance ? limit((s*dz-c*dx)/distance) : 0;
+  const aim=target ? Math.atan2(base.y+.29-target.y,distance) : pitch*.45;
+  const prev=rig.can;
+  const mix=prev && now>=prev.time && now-prev.time<300 ? Math.exp((prev.time-now)/62) : 0;
+  const sweep=side + ((prev?.side ?? side)-side)*mix;
+  const tilt=aim + ((prev?.tilt ?? aim)-aim)*mix;
+  rig.can={side:sweep,tilt,time:now};
+  const swing=rig.amp*Math.sin(rig.phase), bounce=rig.amp*Math.cos(2*rig.phase);
+  const across=.135*sweep + .055*swing - .035*limit(rig.vs/5);
+  const ahead=.04*swing-.03*limit(rig.vf/5);
+  return {
+    x:base.x-c*across+s*ahead, z:base.z+s*across+c*ahead,
+    y:base.y+.20+.048*bounce-.035*Math.sin(tilt)+.5*rig.dip,
+    yaw:distance ? Math.atan2(dx,dz) : yaw,
+    pitch:tilt*.72+.13*bounce, roll:.22*swing+.27*limit(side-sweep)+.5*rig.tilt,
+  };
+}
+
 // Apply the same pitch, yaw and translation as the displayed item's mesh.
 export function gripPoint(pose, [x, y, z]) {
   const cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);

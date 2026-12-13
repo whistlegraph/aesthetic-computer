@@ -1432,6 +1432,15 @@ export class Sfx {
     this.wet(bus,t,12-wash.age,{from:170,to:620,attack:Math.max(.06,5-wash.age),q:.55,volume:.11,wobble:1.7});
     this.wet(bus,t+Math.max(0,4.6-wash.age),6,{from:2400,to:430,attack:.34,q:.5,volume:.055});
   }
+  canRattle(strength) {
+    if (!this.ready || !(strength>0)) return;
+    const t=this.audio.currentTime;
+    if (t<this.nextRattle) return;
+    this.nextRattle=t+.15;
+    const volume=.009+.016*unit(strength);
+    this.wet(this.output,t,.037,{from:4300,to:2900,q:8,attack:.001,volume});
+    this.wet(this.output,t+.043,.026,{from:3150,to:2500,q:6,attack:.001,volume:volume*.55});
+  }
   spray(pressure) {
     if (!this.ready || !pressure || this.audio.currentTime<this.nextSpray) return;
     this.nextSpray=this.audio.currentTime+.055;

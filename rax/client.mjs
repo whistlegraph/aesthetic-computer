@@ -217,7 +217,7 @@ function overSight(sight, x, y) {
   return sight && Math.hypot(x - sight.x, y - sight.y) <= 15;
 }
 function freeSight() {
-  if (pointerSource === 'pad' || !freeCursor || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
+  if (pointerSource === 'pad' || !freeCursor || canSpray() || !sheetOpen || typing() || down || downed() || radial.open || chalkMode ||
       deckOut() || dock || replay || fixedCamera() || !snapshot || !canvas.clientWidth) return null;
   return { x: sightX * canvas.clientWidth, y: sightY * canvas.clientHeight };
 }
@@ -1453,6 +1453,7 @@ for (const type of ['pointerdown', 'pointermove']) {
 // 💓 (Heard from the chest, so from a third-person camera, a drone or a death show it is further off and to a side: sfx.mjs heartHeard.)
 const playFootfall = strike => {
   const slab = platformSlab();
+  if (canSpray()) sfx.canRattle(strike.travel);
   sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
 };
 const playVitals = (beat, inhale, bpm) => sfx.vitals(beat, inhale, bpm, player ? { x: player.x, y: player.y - .55, z: player.z } : null);
@@ -3947,7 +3948,7 @@ function lockMouseAt(x, y) {
 canvas.addEventListener('dblclick', (e) => {
   if (!freeCursor || !sheetOpen || typing() || e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
   e.preventDefault();
-  lockMouseAt(e.offsetX, e.offsetY);
+  if (!canSpray()) lockMouseAt(e.offsetX, e.offsetY);
 });
 canvas.addEventListener('paste', (e) => {
   if (chat.open) {
@@ -3968,8 +3969,8 @@ function canMarkBowl() {
     sheetOpen && !down && !away && !typing() && !radial.open && !wristControls() && !dock && !replay;
 }
 // Capture a surface point while the pointer and camera still describe the same frame.
-function chalkSurface(pointer, distant = false) {
-  const eye = view.aimOrigin(), ray = pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
+function chalkSurface(pointer, distant = false, aim = null) {
+  const eye = view.aimOrigin(), ray = aim || (pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward());
   if (!eye || !ray) return null;
   const reach = Math.hypot(eye.x-player.x,eye.y-player.y,eye.z-player.z) +
     (distant ? half()*2 : drawingReach());
@@ -3981,8 +3982,21 @@ function chalkSurface(pointer, distant = false) {
   if (blockers.some(b=>!b.slab && rayBox(eye,ray,b,hit.t)<hit.t-.03)) return null;
   return {at:along(eye,ray,hit.t),stone};
 }
+const canSpray = () => heldKind()==='spraypaint' && canMarkBowl();
+const sprayPointer = () => freeCursor && pointerSource==='mouse' ? mouseAt : null;
 function markOnBowl(pointer) {
-  const surface = chalkSurface(pointer);
+  let surface = chalkSurface(pointer);
+  if (heldKind()==='spraypaint') {
+    // A level gaze misses the floor. Keep the nozzle aimed down within
+    // reach, but let a nearby bank catch the direct ray first.
+    const ray = pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
+    const beyond = !surface || Math.hypot(surface.at.x-player.x,surface.at.y-player.y,surface.at.z-player.z)>SPRAY_REACH;
+    if (beyond && ray && ray.y>-.32 && ray.y<.12) {
+      const k = Math.sqrt((1-.32**2)/(1-ray.y**2));
+      surface = chalkSurface(pointer,false,{x:ray.x*k,y:-.32,z:ray.z*k});
+    }
+    if (surface?.stone) return null; // The can paints marble, not floating platforms.
+  }
   return surface && chalkContact(surface.at,surface.stone);
 }
 function chalkContact(at,stone) {
@@ -4009,6 +4023,7 @@ function chalkPoint() {
     if (chalkPointer?.follow) return null;
     if (chalkEdges.length) return chalkEdges.shift();
     if (chalkPointer || mouseFiring) return markOnBowl(chalkPointer);
+    if (firingKeys.size && canSpray()) return markOnBowl(sprayPointer());
     if (gamepad?.rt > .03 && pointerSource === 'pad') {
       const at = markOnBowl(null);
       return at && { ...at, pressure: gamepad.rt };
@@ -5142,7 +5157,10 @@ document.addEventListener('keydown', (e) => {
     else if (focusObject?.wall && !holding()) openRadial(focusObject);
     else if (focusObject && faceOf(focusObject.id)) pressLock();
     else if (officeFists()) punchQueued |= 2;
-    else { if (holding()) firingKeys.add(e.code); useQueued = true; }
+    else if (canSpray()) {
+      if (!firingKeys.size) chalkEdges.push(markOnBowl(sprayPointer()));
+      firingKeys.add(e.code);
+    } else { if (holding()) firingKeys.add(e.code); useQueued = true; }
   }
   // 🛵 B: on or off your cabin bike (bike.mjs). Space lifts it, shift lets it sink.
   if (seat >= 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) bikeQueued = true;
@@ -5208,7 +5226,7 @@ document.addEventListener('keyup', (e) => {
   if (e.code === 'KeyR' && wristEntry) finishWristHold(performance.now());
   if (e.code === 'KeyY' && keyY.down) { keyY.down = false; keyY.released = true; }
   keys.delete(e.code);
-  firingKeys.delete(e.code);
+  if (firingKeys.delete(e.code) && !firingKeys.size && canSpray() && !mouseFiring && !chalkPointer) chalkEdges.push(null);
   // (⌘ let go: every key is let go with it. macOS sends no keyup for a key released while ⌘ is down, so a W held through ⌘+ walked on for ever.)
   if (e.code === 'MetaLeft' || e.code === 'MetaRight') { keys.clear(); firingKeys.clear(); }
   if (keyHolds && (e.code === 'Enter' || e.code === 'NumpadEnter')) { keyHolds = false; panels.release(); }
@@ -6739,7 +6757,7 @@ function step(now, xr) {
   // Capture the control's meaning before it acts (B may warp and X may leave a screen this frame).
   const hintContext = { drone: seat < 0, locked: !!lockOn, docked: !!dock, peer: !!aimedWarpPeer(),
     screen: !!(focusObject?.panel || focusObject?.screen), panel: !!panels.hot, gun: heldKind() === 'shoot', throwable: heldKind() === 'throw', nade: seat >= 0 && !!snapshot?.items?.some(it => it.holder === seat && tableNade(it)),
-    item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
+    spray: canSpray(), item: !!holding(), stage: room === STAGE, third, bike: !!player?.bike, boat: !!player?.boat,
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
     cameraStick: false, fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
@@ -8080,6 +8098,7 @@ function step(now, xr) {
     const roofUnder = seat >= 0 ? platformSlab() : null, EDGE_NEAR = 1.8;
     sfx.motion(travel, turn, seat >= 0 && movingBody.onGround && !movingBody.bike && !movingBody.boat,
       movingBody.prone ? 'crawl' : movingBody.footTrick === 'slide' ? 'slide' : 'step');
+    if (turn > .45 && canSpray()) sfx.canRattle(turn);
     const brink = roofUnder && movingBody.y > 0 && !movingBody.bike ? slabEdge(roofUnder, movingBody.x, movingBody.z) : Infinity;
     sfx.edge(brink > 0 && brink < EDGE_NEAR ? (1 - brink / EDGE_NEAR) * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))) : 0);
     // 🦶 A landing is heard: off the ground for a moment and falling, then on it (a step off a kerb is not one).
@@ -8583,6 +8602,7 @@ function step(now, xr) {
     bowlPaint: room === STAGE ? bowlPaint : null,
     platformPaint: room === STAGE ? platformPaint : null,
     chalkLocal,
+    sprayAim: canSpray() && !chalkLocal.length ? markOnBowl(chalkPointer || sprayPointer()) : null,
     chalkMode,
     // (Between two rooms the body is `held`: the face stays up over the hop, where it used to blink out when the car's pad was pressed.)
     face: seat >= 0 && (player || held) && scheme()?.hud?.face !== false ? { ...face, health: (player || held).health, alive: (player || held).alive, seat, pitch, turn: gamepad.lookX + (keys.has('KeyA') || keys.has('ArrowLeft') ? -0.5 : 0) + (keys.has('KeyD') || keys.has('ArrowRight') ? 0.5 : 0) } : null,

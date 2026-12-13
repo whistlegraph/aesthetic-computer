@@ -91,3 +91,17 @@ test('the audible heartbeat ducks radio and air on the same two strokes and retu
   room.vitals(true,false,120);
   assert.equal(tones.length,3);
 });
+
+test('the bead sounds twice per shake and stays quiet at rest',()=>{
+  const sfx=new Sfx(), taps=[];
+  sfx.audio={state:'running',currentTime:1};
+  sfx.wet=(_,time)=>taps.push(time);
+  sfx.canRattle(0);
+  assert.deepEqual(taps,[]);
+  sfx.canRattle(.8);
+  sfx.canRattle(.8);
+  assert.deepEqual(taps,[1,1.043]);
+  sfx.audio.currentTime=1.25;
+  sfx.canRattle(.8);
+  assert.equal(taps.length,4);
+});
