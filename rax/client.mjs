@@ -34,7 +34,7 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanels, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
+import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -326,6 +326,8 @@ let dial = { text: '', at: 0 };
 // PAD_MS after one of those (or goes at once on `go`).
 const PAD_MS = 5000;
 const panels = createPanels();
+const bowlPanel = panels.mount(view.tabletPanel);
+bowlPanel.hidden = true;
 const acWin = acWindows(panels, { leave: () => comeOut() }); // 🪟 ac-window.mjs: its own frames, told to nobody
 const carPad = panels.mount({
   id: 'car-pad', label: 'elevator keypad', piece: keypad, ...CAR_PAD,
@@ -1876,6 +1878,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
+  bowlPanel.hidden = !bowlMirrorHere() || !!scheme();
   if (bowlMirrorHere()) add(bowlMirror.id, bowlMirror.name, bowlMirror, bowlMirror.box);
   // 🧍 Every other body in the room, to a drone and to a body alike (2026-12-12, @jeffrey: "make sure players can be locked on by other players").
   // A drone's nearest-thing lock prefers them (peer); a body's ranks them by distance with the rest (body).
@@ -1990,7 +1993,11 @@ const wallFocus = (w) => ({ id: `wall:${w.code}`, wall: true, screen: true, code
 const screenFocus = (s) => ({ id: `screen:${s.id}`, wall: true, screen: true, code: s.code, version: 0, owner: null, geometry: { name: `$${s.code}` }, box: screenBox(s) });
 // 🧩 A piece on a world panel is a thing in the world like any other: aimed at from any distance, named, and entered (within reach the aim is also its mouse). A label marks an enterable panel.
 const panelOf = (id) => (id?.startsWith('panel:') ? panels.list.find((p) => !p.hidden && p.label && `panel:${p.id}` === id) || null : null);
-const panelBox = (p) => { const wide = direction((p.yaw || 0) - 90), hx = Math.abs(wide.x) * (p.w / 2) + 0.08, hz = Math.abs(wide.z) * (p.w / 2) + 0.08; return { xMin: p.x - hx, xMax: p.x + hx, yMin: p.y - p.h / 2, yMax: p.y + p.h / 2, zMin: p.z - hz, zMax: p.z + hz }; };
+const panelBox = (p) => {
+  const {across, up} = panelAxes(p);
+  const [hx, hy, hz] = across.map((v,i) => Math.abs(v)*p.w/2 + Math.abs(up[i])*p.h/2 + (i === 1 ? 0 : .08));
+  return {xMin:p.x-hx, xMax:p.x+hx, yMin:p.y-hy, yMax:p.y+hy, zMin:p.z-hz, zMax:p.z+hz};
+};
 const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, version: 0, owner: null, geometry: { name: p.label }, box: panelBox(p) });
 // 🔭 Things that stand in the rooms around (another block, a floor of the tower): where each is in this room's metres, as last aimed at.
 const farThings = new Map();
@@ -2041,8 +2048,8 @@ const YARD_TREES = PLANTERS.flatMap((p) => [
 ]);
 // (Before a face: straight out from its middle and from a third of the way to either side, the least of the three.)
 const airBefore = (face, most) => {
-  const out = direction((face.yaw || 0) + 180), side = direction((face.yaw || 0) + 90);
-  return Math.min(...[-0.3, 0, 0.3].map((k) => airFrom({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y, z: face.z + out.z * 0.12 + side.z * face.w * k }, out, most))) + 0.12;
+  const out = direction((face.yaw || 0) + 180, face.pitch || 0), side = direction((face.yaw || 0) + 90);
+  return Math.min(...[-0.3, 0, 0.3].map((k) => airFrom({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y + out.y * .12, z: face.z + out.z * 0.12 + side.z * face.w * k }, out, most))) + 0.12;
 };
 function goIn(id, face) {
   const zoomFrom = dock?.eye.zoom || 1;
@@ -3783,6 +3790,22 @@ canvas.addEventListener('click', (e) => {
   }
   if (!freeCursor) void capture();
 });
+function lockMouseAt(x, y) {
+  if (!freeCursor || locked()) return;
+  const ray = !dock && view.aimRay(x, y);
+  if (ray) {
+    lockGlide = { y0: yaw, p0: pitch, y1: (Math.atan2(ray.x, ray.z) * 180 / Math.PI + 360) % 360,
+      p1: clamp(Math.asin(clamp(ray.y, -1, 1)) * 180 / Math.PI, -85, 85), sx: x, sy: y, at: performance.now() };
+  }
+  tapWalk = tapShot = null;
+  canvas.focus();
+  void capture(true);
+}
+canvas.addEventListener('dblclick', (e) => {
+  if (!freeCursor || !sheetOpen || typing() || e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
+  e.preventDefault();
+  lockMouseAt(e.offsetX, e.offsetY);
+});
 canvas.addEventListener('paste', (e) => {
   if (chat.open) {
     e.preventDefault();
@@ -4572,14 +4595,7 @@ canvas.addEventListener('pointerup', (e) => {
     sightDrag = null;
     lastSightTap = tap && { ...tap, at: e.timeStamp };
     if (tap && previous && e.timeStamp - previous.at <= 500 && Math.hypot(tap.x - previous.x, tap.y - previous.y) <= 5) {
-      const ray = view.aimRay(tap.x, tap.y);
-      if (ray) {
-        // 🎯 (2026-12-03, @jeffrey: "when double clicking can the cursor animate not jump"): the look eases onto where the sight was, and the sight glides in to the middle with it.
-        lockGlide = { y0: yaw, p0: pitch, y1: (Math.atan2(ray.x, ray.z) * 180 / Math.PI + 360) % 360, p1: clamp(Math.asin(clamp(ray.y, -1, 1)) * 180 / Math.PI, -85, 85), sx: tap.x, sy: tap.y, at: performance.now() };
-        tapWalk = tapShot = null; // (the first click of the two ordered a walk or a shot there: locking in takes it back)
-        canvas.focus();
-        void capture(true);
-      }
+      lockMouseAt(tap.x, tap.y);
     } else if (tap && room === STAGE && player?.alive && !holding() && !player.bike) {
       tapOrder(tap.x, tap.y, performance.now());
     } else if (tap && heldKind() === 'shoot' && player?.alive) {
@@ -6731,7 +6747,7 @@ function step(now, xr) {
   // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
   if (gamepad.density && !prompt.open && !radial.open) {
     const step = gamepad.density;
-    if (hosted) toHost({ type: 'rax:sheet:density', step });
+    if (hosted) toHost({ type: 'rax:sheet:density', step: -step });
     else { view.density?.(step); sfx.shutter?.(step); }
   }
   // VIEW (back) fills the screen with the room, and gives it back.
@@ -8243,7 +8259,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: mirrorSeat >= 0 || xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: mirrorSeat >= 0 ? null : feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: mirrorSeat >= 0 ? null : feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,

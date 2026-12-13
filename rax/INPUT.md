@@ -189,7 +189,8 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
 | Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. |
-| Free mouse look control | Drag or double-click | Drag the mint brackets (the crosshair with a gun) to choose a spot. Double-click there to face it and resume mouse-look. |
+| Free mouse look control | Drag or double-click | Drag the mint brackets (the crosshair with a gun) to choose a spot. Double-click anywhere in the world to face that spot and resume mouse-look. |
+| Bowl tablet | Aim and press F, then drag | Drag left or right across Ada’s screen to scrub the tape. Release to play from that point. |
 | Right mouse button | hold | Close the lens. |
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |

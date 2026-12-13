@@ -1,3 +1,4 @@
+import { panelAxes } from './panel.mjs';
 import {drawDrone} from "./spectator-models.mjs";
 import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
@@ -14,7 +15,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
-import { tabletPlayer, tabletMeshes, tabletKey } from './bowl-tablet.mjs';
+import { tabletPlayer, tabletMeshes, tabletKey, tabletFace } from './bowl-tablet.mjs';
 import { GLASS, BOWL_TABLET, bowlMirror, glassMeshes, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -2526,10 +2527,14 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   // AC page's own density (`ac-density`, the prompt's ⌘± and the Mac app's),
   // else its default, 1 on a desktop and 2 on a phone or tablet
   // (bios.mjs). Under the prompt the page lays the grid itself.
-  const acDensity = () => {
+  const savedDensity = () => {
     let saved;
     try { saved = parseFloat(apart ? tvWindow().acDensity : localStorage.getItem('ac-density')); } catch {} // (🧵 a view apart takes the first view's: its own address has its own storage)
-    if (Number.isFinite(saved) && saved > 0) return saved;
+    return Number.isFinite(saved) && saved > 0 ? saved : null;
+  };
+  const acDensity = () => {
+    const saved = savedDensity();
+    if (saved !== null) return saved;
     if (ff1Player) {
       const tv = tvWindow();
       return Math.max(0.5, Math.min(8, Math.min(tv.innerWidth, tv.innerHeight) / 360));
@@ -2957,11 +2962,12 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     // An AC host supplies the pixel grid for flight, the room and its HUD.
     // Only standalone Rax chooses a finer output resolution.
     const devicePixels = Math.round((devicePixelRatio || 1) * cssWidth / cols);
-    const most = smoothWorld && !iphoneDisplay && !grid ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
+    const autoDetail = !grid && savedDensity() === null;
+    const most = smoothWorld && !iphoneDisplay && autoDetail ? Math.min(3, devicePixels, 2560 / cols, 1600 / rows) : 1;
     const texel = map ? Math.max(1, Math.round(map.width / map.targetW)) : 1;
     let fine = Math.max(1, Math.floor(most));
     while (map && fine > 1 && texel % fine) fine--;
-    const density = readingDisplay && !grid && !iphoneDisplay && backend !== 'canvas2d'
+    const density = readingDisplay && autoDetail && !iphoneDisplay && backend !== 'canvas2d'
       ? Math.max(1, Math.min(3, (devicePixelRatio || 1) * cssWidth / cols, 2560 / cols, 1600 / rows)) : fine;
     worldFine = readingDisplay ? 1 : Math.min(2, fine);
     const readingScale = map && readingDisplay ? Math.max(1, Math.round(cols * density / map.targetW)) : fine;
@@ -3033,7 +3039,9 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   // a quarter more pixels across, each step down a fifth fewer; 0 is as it came.
   // Steps are the AC page's: half a CSS pixel; up is sharper (smaller pixels).
   function setDensity(by) {
-    const next = by === 0 ? null : Math.max(0.5, Math.min(8, Math.round((acDensity() - 0.5 * Math.sign(by)) * 2) / 2));
+    const dpr = devicePixelRatio || 1;
+    const pixels = Math.round(acDensity() * dpr);
+    const next = by === 0 ? null : Math.max(.5, Math.min(8, Math.max(1, pixels - Math.sign(by)) / dpr));
     try {
       if (next === null) localStorage.removeItem('ac-density');
       else localStorage.setItem('ac-density', String(next));
@@ -8154,9 +8162,9 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       // in that flat picture and quantize its size to avoid churning textures.
       let corners = wristOpen && wristDrawn && wristCorners(wristDrawn, 0).map(sceneSpot);
       if (!wristOpen && camera?.face) {
-        const f = camera.face, right = direction((f.yaw || 0) + 90);
+        const f = camera.face, {across, up} = panelAxes(f);
         corners = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) =>
-          sceneSpot([f.x + right.x * x * f.w / 2, f.y + y * f.h / 2, f.z + right.z * x * f.w / 2]));
+          sceneSpot([f.x, f.y, f.z].map((v,i) => v + across[i]*x*f.w/2 + up[i]*y*f.h/2)));
       }
       if (corners && corners.every(Boolean)) {
         const xs = corners.map(c => c.x), ys = corners.map(c => c.y);
@@ -10994,31 +11002,33 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     // one its virtual mouse is laid on the face: the crosshair, come to rest
     // on the panel (and so not drawn in the middle of the picture, above).
     for (const p of panels) {
-      let kept = panelModels.get(p.id);
-      if (!kept) panelModels.set(p.id, (kept = { frame: -1 }));
       const yaw = ((p.yaw || 0) * Math.PI) / 180;
-      const glass = p.label || p.id === 'car-pad'
-        ? glassAt(eye, p.x, p.y, p.z, yaw, p.w, today?.horizon ?? PALETTES[paletteName].sky, p.id, zoom) : null;
-      const distance = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) / zoom;
-      const tier = screenDetail(distance * SCREEN_SPAN / p.w, { cols: kept.tier });
-      kept.tier = tier.cols;
-      const cols = p.cursor ? p.cols : Math.min(p.cols, tier.cols);
-      if (kept.frame !== p.frame || kept.glassKey !== glass?.key || kept.cols !== cols) {
-        kept.glassKey = glass?.key;
-        kept.frame = p.frame;
-        const rows = Math.max(1, Math.round(cols * p.rows / p.cols));
-        if (cols !== p.cols) {
-          if (kept.cols !== cols) kept.pixels = new Uint8ClampedArray(cols * rows * 4);
-          carryPixels(p.pixels, p.cols, p.rows, kept.pixels, cols, rows);
+      const pitch = ((p.pitch || 0) * Math.PI) / 180;
+      if (!p.texturedFace) {
+        let kept = panelModels.get(p.id);
+        if (!kept) panelModels.set(p.id, (kept = { frame: -1 }));
+        const glass = p.label || p.id === 'car-pad'
+          ? glassAt(eye, p.x, p.y, p.z, yaw, p.w, today?.horizon ?? PALETTES[paletteName].sky, p.id, zoom) : null;
+        const distance = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) / zoom;
+        const tier = screenDetail(distance * SCREEN_SPAN / p.w, { cols: kept.tier });
+        kept.tier = tier.cols;
+        const cols = p.cursor ? p.cols : Math.min(p.cols, tier.cols);
+        if (kept.frame !== p.frame || kept.glassKey !== glass?.key || kept.cols !== cols) {
+          kept.glassKey = glass?.key;
+          kept.frame = p.frame;
+          const rows = Math.max(1, Math.round(cols * p.rows / p.cols));
+          if (cols !== p.cols) {
+            if (kept.cols !== cols) kept.pixels = new Uint8ClampedArray(cols * rows * 4);
+            carryPixels(p.pixels, p.cols, p.rows, kept.pixels, cols, rows);
+          }
+          kept.cols = cols;
+          kept.face = gridModel(cols === p.cols ? p.pixels : kept.pixels, cols, rows, p.w, p.h, -p.h / 2, glass);
         }
-        kept.cols = cols;
-        kept.face = gridModel(cols === p.cols ? p.pixels : kept.pixels, cols, rows, p.w, p.h, -p.h / 2, glass);
+        kept.slab ||= model(({ box }) => box(0, 0, 0.004 + p.deep / 2, p.w + 0.06, p.h + 0.06, p.deep, 0x2a2d3a, 0x22252f, 0x2a2d3a));
+        draw(kept.slab, p.x, p.y, p.z, yaw, pitch);
+        draw(kept.face, p.x, p.y, p.z, yaw, pitch);
+        if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       }
-      kept.slab ||= model(({ box }) => box(0, 0, 0.004 + p.deep / 2, p.w + 0.06, p.h + 0.06, p.deep, 0x2a2d3a, 0x22252f, 0x2a2d3a));
-      const pitch = ((p.pitch || 0) * Math.PI) / 180; // (leant back, face up: a lectern's screen, panel.mjs panelHit)
-      draw(kept.slab, p.x, p.y, p.z, yaw, pitch);
-      draw(kept.face, p.x, p.y, p.z, yaw, pitch);
-      if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       if (!p.cursor || pointerSource === 'touch') continue;
       // The mouse: AC's one software cursor (lib/cursor-shape.mjs, the same mark a pad's stick moves on the prompt's paper), laid on the panel's own pixels a hair proud of the face: a soft dab of light, and over it a dot and four arms on their shadow; closed up and yellow while pressed.
       const cell = p.w / p.cols, row = p.h / p.rows, mx = Math.floor(p.cursor.x), my = Math.floor(p.cursor.y);
@@ -11432,6 +11442,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   }
   return {
     canvas,
+    tabletPanel: { ...tabletFace, piece: { act: bowlPlayer.act } },
     // ⏱️ Each frame's drawing is timed (eased): when it runs long the lens
     // halves edges less finely and, longer still, the shadows are left out,
     // so a heavy view is a plainer picture and never a stopped one.

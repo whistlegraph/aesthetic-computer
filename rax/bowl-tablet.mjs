@@ -7,6 +7,13 @@ export const tabletKey = keyOf('fn:bowl-ada:256');
 const tilt = 34 * Math.PI / 180;
 const face = (x, up, depth) => [x, at.y + up * Math.cos(tilt) + depth * Math.sin(tilt), up * Math.sin(tilt) - depth * Math.cos(tilt)];
 
+const screenWidth = .824, screenHeight = screenWidth * 9 / 16, glassDepth = .019;
+const center = face(0, 0, glassDepth);
+export const tabletFace = {
+  id: 'bowl-ada', label: '!ada', x: at.x, y: center[1], z: at.z + center[2],
+  pitch: 34, w: screenWidth, h: screenHeight, cols: 256, rows: 144, texturedFace: true, completes: true,
+};
+
 function rim(w, h, depth) {
   const points = [], r = .044;
   for (const [cx, cy, start] of [[1,1,0], [-1,1,90], [-1,-1,180], [1,-1,270]]) {
@@ -33,7 +40,7 @@ export function tabletMeshes() {
     }
   });
   const screen = model(({quad}) => {
-    const w=.412, h=w*9/16, d=.019;
+    const w=screenWidth/2, h=screenHeight/2, d=glassDepth;
     quad(face(-w,h,d),face(w,h,d),face(w,-h,d),face(-w,-h,d),0xffffff,
       {texture:tabletKey,uv:[[1,0],[0,0],[0,1],[1,1]]});
   });
@@ -56,14 +63,65 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
   let visit, retained, nextTry=0, source, level, pan, start=0, audioVisit;
   let frame=-1, output, mapping, lastTime=0;
   const clock = () => (getMix?.()?.clock?.() ?? Date.now()) / 1000;
+  let buffer, voiceGain, finger = null, position = 0, shift = 0;
+  const voices = new Map();
+  function fadeVoice() {
+    if (!source) return;
+    const now = getMix().audio.currentTime;
+    voiceGain.gain.cancelAndHoldAtTime(now);
+    voiceGain.gain.linearRampToValueAtTime(0, now + .008);
+    source.stop(now + .009);
+    source = voiceGain = undefined;
+  }
+  function playAt(offset, preview = false) {
+    fadeVoice();
+    if (!buffer || !level) return;
+    const context = getMix().audio, now = context.currentTime;
+    const voice = context.createBufferSource(), envelope = context.createGain();
+    voice.buffer = buffer;
+    voice.loop = true;
+    voice.connect(envelope).connect(level);
+    envelope.gain.setValueAtTime(0, now);
+    envelope.gain.linearRampToValueAtTime(1, now + .008);
+    voices.set(voice, envelope);
+    voice.onended = () => {
+      voices.delete(voice); voice.disconnect(); envelope.disconnect();
+      if (source === voice) source = voiceGain = undefined;
+    };
+    voice.start(now, phase(offset));
+    if (preview) {
+      envelope.gain.setValueAtTime(1, now + .035);
+      envelope.gain.linearRampToValueAtTime(0, now + .055);
+      voice.stop(now + .056);
+    }
+    source = voice; voiceGain = envelope; start = now - offset;
+  }
   function stopSound() {
     audioVisit?.abort(); audioVisit=undefined;
-    if (source) { source.stop(); source.disconnect(); level.disconnect(); if(pan!==getMix()?.output)pan.disconnect(); }
-    source=level=pan=undefined;
+    for (const [voice, envelope] of voices) { voice.onended = null; voice.stop(); voice.disconnect(); envelope.disconnect(); }
+    voices.clear();
+    level?.disconnect();
+    if (pan && pan !== getMix()?.output) pan.disconnect();
+    buffer=source=voiceGain=level=pan=undefined;
   }
   function leave() {
+    finger = null; shift = 0;
     if (!visit) return;
     stopSound(); visit=retained=output=mapping=undefined; frame=-1;
+  }
+  function act({event}) {
+    if (event.is('touch') && finger === null) finger = event.pointer;
+    if (finger === null || event.pointer !== finger) return;
+    if (event.is('lift')) {
+      finger = null;
+      shift = position - clock();
+      playAt(position);
+    } else if ((event.is('touch') || event.is('draw')) && event.x >= 0) {
+      const target = Math.min(1, event.x / (tabletFace.cols - 1)) * (loop - 1/144);
+      if (event.is('draw') && target === position) return;
+      position = lastTime = target;
+      playAt(target, true);
+    }
   }
   function update(active, distance) {
     if (!active || distance>16) { leave(); return; }
@@ -81,22 +139,20 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
     if (!mix?.ready || distance>=12) { if(audioVisit)stopSound(); }
     else if (!audioVisit && performance.now()>=nextTry) {
       const request=audioVisit=new AbortController(), context=mix.audio;
-      songLoader(context,request.signal).then(buffer=>{
+      songLoader(context,request.signal).then(decoded=>{
         if(audioVisit!==request)return;
-        if(!mix.ready){audioVisit=undefined;return;}
-        source=context.createBufferSource(); source.buffer=buffer; source.loop=true;
+        buffer = decoded;
         level=context.createGain(); level.gain.value=0;
-        pan=mix.positionedOutput(at,1.25); source.connect(level).connect(pan);
-        const offset=phase(clock()), now=context.currentTime;
-        start=now-offset; source.start(now,offset);
-      }).catch(()=>{if(audioVisit===request){audioVisit=undefined;nextTry=performance.now()+10000;}});
+        pan=mix.positionedOutput(at,1.25); level.connect(pan);
+        playAt(finger === null ? phase(clock() + shift) : position, finger !== null);
+      }).catch(()=>{if(audioVisit===request){stopSound();nextTry=performance.now()+10000;}});
     }
-    if (source) {
-      const a=mix.audio;
-      level.gain.setTargetAtTime(.42*Math.min(1,(12-distance)/3),a.currentTime,.06);
-      const stamp=a.getOutputTimestamp?.();
+    if (level) level.gain.setTargetAtTime(.42*Math.min(1,(12-distance)/3),mix.audio.currentTime,.06);
+    if (finger !== null) lastTime = position;
+    else if (source) {
+      const a=mix.audio, stamp=a.getOutputTimestamp?.();
       lastTime=stamp?.performanceTime ? stamp.contextTime+(performance.now()-stamp.performanceTime)/1000-start : a.currentTime-start;
-    } else lastTime=clock();
+    } else lastTime=clock()+shift;
   }
   function paint(pixels,w,h) {
     if (!retained)return false;
@@ -116,5 +172,5 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
   }
   paint.aspect = 16/9;
   paint.hz = d => d<3 ? 144 : d<7 ? 60 : 24;
-  return {update,paint,leave};
+  return {update,paint,leave,act};
 }

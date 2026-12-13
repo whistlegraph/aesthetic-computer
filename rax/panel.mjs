@@ -194,7 +194,7 @@ export function keyEvent(way, e) {
 }
 // A panel leant back by `pitch` degrees (its face up, a lectern's: the view
 // turns it as project.mjs turns a model) is met in its own tilted frame.
-const panelAxes = (panel) => {
+export const panelAxes = (panel) => {
   const a = ((panel.yaw || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
   const p = ((panel.pitch || 0) * Math.PI) / 180, cp = Math.cos(p), sp = Math.sin(p);
   // (Its across, up and through, in the room: project.mjs's columns for yaw then pitch.)
@@ -263,6 +263,7 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
       dispatch(name, x, y, 'remote', pointer);
     },
     step() {
+      if (panel.texturedFace) return;
       piece.sim?.(api);
       api.simCount++;
       piece.paint?.(api);

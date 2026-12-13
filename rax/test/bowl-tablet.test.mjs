@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tabletMeshes,tabletPlayer} from '../bowl-tablet.mjs';
+import {tabletFace,tabletMeshes,tabletPlayer} from '../bowl-tablet.mjs';
 import {BOWL_TABLET,GLASS,tabletFoot} from '../glass.mjs';
 import {skinOf} from '../skin.mjs';
 
@@ -13,10 +13,10 @@ test('the tablet faces the mat, tilts up and stands clear of the mirror',()=>{
 });
 
 test('one nearby eight-second voice drives the pixels and disconnects when the bowl is left',async()=>{
-  let frame, sources=0, stops=0, disconnected=0;
+  let frame, starts=[], stops=0, disconnected=0;
   const node=()=>({connect(n){return n;},disconnect(){disconnected++;}});
-  const context={currentTime:20,createGain:()=>({...node(),gain:{setTargetAtTime(){}}}),
-    createBufferSource:()=>({...node(),start(at,offset){sources++;assert.equal(offset,2);},stop(){stops++;}})};
+  const context={currentTime:20,createGain:()=>({...node(),gain:{setTargetAtTime(){},setValueAtTime(){},linearRampToValueAtTime(){},cancelAndHoldAtTime(){}}}),
+    createBufferSource:()=>({...node(),start(at,offset){starts.push(offset);},stop(){stops++;}})};
   const mix={clock:()=>10000,ready:true,audio:context,positionedOutput:()=>node()};
   const clip={width:4,height:2,indexAt:t=>Math.floor(t*144),decode(i,pixels){frame=i;pixels.fill(255);}};
   const player=tabletPlayer(()=>mix,async()=>clip,async()=>({duration:8}));
@@ -24,7 +24,16 @@ test('one nearby eight-second voice drives the pixels and disconnects when the b
   player.update(true,1);await Promise.resolve();
   player.update(true,1);await Promise.resolve();
   context.currentTime=20.25;player.update(true,1);player.paint(pixels,4,2);
-  assert.equal(frame,324);assert.equal(sources,1);assert.equal(player.paint(pixels,4,2),false);
-  player.update(false,1); assert.equal(stops,1);assert.equal(disconnected,3);
+  assert.equal(frame,324);assert.deepEqual(starts,[2]);assert.equal(player.paint(pixels,4,2),false);
+  const point = (name,x) => player.act({event:{pointer:1,x,is:q=>q===name}});
+  point('touch',0);point('draw',170);
+  const target = 170/(tabletFace.cols-1)*(8-1/144);
+  context.currentTime += .5;player.update(true,1);player.paint(pixels,4,2);
+  assert.equal(frame, Math.floor(target*144));
+  point('lift',170);
+  assert.ok(Math.abs(starts.at(-1)-target)<1e-9);
+  context.currentTime += .25;player.update(true,1);player.paint(pixels,4,2);
+  assert.equal(frame, Math.floor((target+.25)*144));
+  player.update(false,1);assert.ok(stops>=starts.length);assert.equal(disconnected,2+starts.length*2);
   assert.equal(player.paint(pixels,4,2),false);
 });
