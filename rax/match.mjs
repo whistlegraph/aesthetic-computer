@@ -266,7 +266,7 @@ export class Match {
     // through a slow frame, but break after a stall or handoff.
     const join = gap < 1.5 && can.painter === p.seat && this.tick-can.tipAt < HZ;
     can.tipAt = this.tick;
-    if (join && gap < .035 && this.tick-can.paintAt < HZ/10) return;
+    if (join && gap < .035 && this.tick-can.paintAt < HZ/18) return;
     const range = Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z);
     this.bowlPaint.spray(join ? last : null,point,SPRAY_INK,this.tick+p.seat,range);
     can.painter = p.seat;

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BowlPaint, PAINT_HALF, PAINT_SIZE, PAINT_TILE } from '../bowl-paint.mjs';
+import { BowlUploads } from '../bowl-texture.mjs';
+import { BowlPaint, LocalBowlPaint, PAINT_HALF, PAINT_SIZE, PAINT_TILE } from '../bowl-paint.mjs';
 import { CLEAN_PAD } from '../stage-furniture.mjs';
 import { roofBoxes, STAGE } from '../world.mjs';
 import { Match } from '../match.mjs';
@@ -229,4 +230,38 @@ test('landing on CLEAN erases the marble once and leaves platform paint in place
   m.bowlPaint.blood(0, 0, .5, 1);
   for (let i=0; i<10; i++) m.step();
   assert(m.bowlPaint.tiles.size > 0, 'standing still on CLEAN allows new marks');
+});
+
+test('spray is visible immediately, builds up and yields to server tiles or a wash',()=>{
+  const room=new BowlPaint(), local=new LocalBowlPaint(), uploads=new BowlUploads();
+  const p={x:0,y:0,z:0}, pink=0xff167d;
+  const writes=[];
+  const draw=()=>uploads.update(local,(x,z,bytes)=>writes.push(bytes));
+  local.preview(0,p,pink,11,3);
+  draw();
+  assert.ok(writes.length>0 && writes.every(bytes=>bytes.some(Boolean)));
+  const first=sample(local,0,0)[3];
+  assert.ok(first>160);
+  local.preview(65,p,pink,18,3);
+  assert.ok(sample(local,0,0)[3]>first);
+  assert.equal(local.revision,0);
+  room.spray(null,p,pink,8,3);
+  for (const id of room.tiles.keys()) assert.ok(local.apply(room.packet(id)));
+  assert.deepEqual(sample(local,0,0),sample(room,0,0));
+  local.preview(150,p,pink,19,3);
+  for (const id of room.tiles.keys()) assert.equal(local.apply(room.packet(id)),false);
+  local.expire(1750);
+  assert.equal(local.pending.size,0);
+  assert.deepEqual(sample(local,0,0),sample(room,0,0));
+  local.preview(1810,{...p,x:3},pink,20,3);
+  draw();
+  local.expire(3400);
+  writes.length=0;
+  draw();
+  assert.ok(writes.some(bytes=>!bytes.some(Boolean)));
+  assert.equal(sample(local,3,0)[3],0);
+  local.preview(3500,p,pink,21,3);
+  local.clear();
+  local.expire(6000);
+  assert.equal(local.tiles.size,0);
 });

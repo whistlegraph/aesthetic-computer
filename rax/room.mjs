@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Match } from './match.mjs';
-import { MAX_PLAYERS } from './world.mjs';
+import { MAX_PLAYERS, STAGE } from './world.mjs';
 import { SEAT_IDLE_MS } from './net.mjs'; // 🪑 (the page counts down to the same moment)
 
 // Connections are not people. Duplicate verified handles share one player slot,
@@ -79,6 +79,9 @@ export class Room {
     const expired = new Set();
     for (const r of this.sessions.values()) {
       if (r.seat < 0 || now - r.lastSeatInputAt < SEAT_IDLE_MS) continue;
+      // A connected bowl player stays in first person even when still.
+      // The shared console has its own timed seat rotation.
+      if (this.key === STAGE && !r.ff1) continue;
       expired.add(this.person(r));
       this.send(r.ws, { type: 'seat-idle' });
     }

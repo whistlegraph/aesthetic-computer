@@ -4,7 +4,8 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { createRaxServer } from '../server.mjs';
-import { PROTOCOL } from '../world.mjs';
+import { Room } from '../room.mjs';
+import { PROTOCOL, STAGE } from '../world.mjs';
 
 test('a connected idle seat is released and can be reclaimed explicitly', async () => {
   const app = createRaxServer({guests:true});
@@ -41,4 +42,19 @@ test('a connected idle seat is released and can be reclaimed explicitly', async 
     ws.terminate();
     await app.close();
   }
+});
+
+test('a bowl seat stays first-person through idle and leaves on disconnect',()=>{
+  const messages=[];
+  const room=new Room((ws,msg)=>messages.push(msg));
+  room.key=STAGE;
+  const screen=room.add({});
+  const body=room.match.seats[screen.seat].player;
+  screen.lastSeatInputAt=0;
+  room.expireIdleSeats(3600000);
+  assert.equal(room.match.seats[screen.seat].player,body);
+  assert.ok(!screen.seatExpired && !screen.drone);
+  assert.ok(!messages.some(m=>m.type==='seat-idle'));
+  room.remove(screen.ws);
+  assert.equal(room.match.seats.filter(Boolean).length,0);
 });

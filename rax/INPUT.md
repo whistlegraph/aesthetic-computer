@@ -62,10 +62,14 @@ With `pickup`, walk over the watch at (4, 4) to wear it. Hold X to drop it
 after other gear. With `attached`, everyone starts with the watch.
 In the water, hold X to pull yourself onto the walkway.
 
+The bowl stays in first person when you stop moving. Another tab mirrors
+the same view until you click or move there.
+
 Walk over the pink can opposite the skateboard. Drag on the marble with
 a mouse or finger. In mouse-look, hold the left button and turn. F, E or
 RT also spray. The pink ring shows where the paint will land. Move closer
-for a thin line. Hold X to drop the can. A wave washes the bowl each minute.
+for a thin line. Hold still to build up color in the drifting mist.
+Hold X to drop the can. A wave washes the bowl each minute.
 
 Walking and running put two steps on each heartbeat. The second foot plays
 the snare. A slow shuffle takes one step per beat.

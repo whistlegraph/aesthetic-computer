@@ -2,8 +2,8 @@ import { promptLayer } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
-import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH } from './skate-bowl.mjs';
-import { BowlPaint } from './bowl-paint.mjs';
+import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
+import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
@@ -682,7 +682,7 @@ for (const event of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'focus', 
   window.addEventListener(event, () => { inputAt = performance.now(); }, { passive: true, capture: true });
 
 function idlePlayerCamera(now, body) {
-  if (!body?.alive || !hasWrist() || !sheetOpen || down || film || held || (idleEntry && idleEntry.room !== room)) {
+  if (room === STAGE || !body?.alive || !hasWrist() || !sheetOpen || down || film || held || (idleEntry && idleEntry.room !== room)) {
     idleEntry = null;
     return null;
   }
@@ -3457,7 +3457,7 @@ function connect(adopt = null) {
         if (!platformPaint || data.reset) platformPaint = new BowlPaint(true);
         for (const row of data.tiles) if (Array.isArray(row)) platformPaint.apply(row);
       } else {
-        if (!bowlPaint || data.reset) bowlPaint = new BowlPaint();
+        if (!bowlPaint || data.reset) bowlPaint = new LocalBowlPaint();
         for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row);
       }
     }
@@ -4282,12 +4282,25 @@ const typing = () => prompt.open || chat.open;
 let cribOpen = false; // ❓ The whole key list, up while walking: ? (Shift + /) puts it up and takes it down, Escape takes it down (view.mjs `crib`).
 // UI and look controls can be active even while the physics command is neutral.
 let seatControlPending = false, lastSeatReport = -Infinity;
+// A second tab mirrors the same eyes. Only deliberate play in that
+// focused tab asks the server for control. Hover never hands it over.
+function watchingOwnBody() {
+  return room===STAGE && seat<0 && selfMember?.canTakeBody && !selfMember.drone &&
+    !ff1Player && !film && !inHeadset && !held && ownBodySeat()>=0;
+}
+function playHere() {
+  if (watchingOwnBody() && sheetOpen && document.hasFocus() && !typing() && !radial.open &&
+      !dock && !down && !away && bodyRequest!==ws) takeBody();
+}
 function noteSeatControl() {
   if (sheetOpen && document.visibilityState === "visible" && document.hasFocus()) seatControlPending = true;
 }
 for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointermove', 'touchmove', 'wheel'])
   window.addEventListener(type, e => {
     if (e.isTrusted && (type !== 'pointermove' || e.movementX || e.movementY)) noteSeatControl();
+    if (e.isTrusted && ((type==='pointerdown' && e.target===canvas && e.button===0) ||
+        (type==='keydown' && !e.repeat && !e.metaKey && !e.ctrlKey &&
+         ['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)))) playHere();
   }, { capture: true, passive: true });
 const sampleAudience = startRaxAudience(window, {
   open: () => sheetOpen && sheetShown && !typing(),
@@ -6761,13 +6774,14 @@ function step(now, xr) {
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
     cameraStick: false, fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
-    vehicle: vehicleAction(), wrist:hasWrist(), canChooseDrone: canChooseDrone(), signedIn: !!selfMember?.handle, canTake: !!selfMember?.canTakeBody,
+    vehicle: vehicleAction(), wrist:hasWrist(), canChooseDrone: canChooseDrone(), signedIn: !!selfMember?.handle, canTake: room!==STAGE && !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
   const heldPadControls = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D^', 'Dv', 'D<', 'D>']
     .filter((_, i) => i === 6 ? gamepad.lt > 0.06 : i === 7 ? gamepad.rt > 0.06 : controller.previous[i]);
   if (gamepad.fwd || gamepad.right) heldPadControls.push('LS');
   if (gamepad.lookX || gamepad.lookY) heldPadControls.push('RS');
   if (heldPadControls.length || (xr && (xr.jump || xr.walkPinch || xr.fwd || xr.right || xr.rays.some(ray => ray.down)))) noteSeatControl();
+  if (gamepad.jump || Math.hypot(gamepad.fwd,gamepad.right)>.25) playHere();
   if (seatControlPending && now - lastSeatReport >= 1000 && send({type:'seat-active'})) {
     seatControlPending = false;
     lastSeatReport = now;
@@ -7382,6 +7396,7 @@ function step(now, xr) {
   if (!ghost || !snapshot) ghostOf = -1;
   else if (!snapshot.players[ghostOf]?.alive) ghostOf = snapshot.players.findIndex((p) => p?.alive);
   const mirrorSeat = ownMirror >= 0 ? ownMirror : ghostOf;
+  const waitingForPlayer = room===STAGE && ghost && mirrorSeat<0;
   document.body.classList.toggle('body-mirror', ownMirror >= 0);
   if (mirrorSeat >= 0) {
     following = ownMirror >= 0;
@@ -7395,6 +7410,14 @@ function step(now, xr) {
       yaw = body.yaw;
       pitch = body.pitch;
     }
+  } else if (waitingForPlayer) {
+    // An empty bowl has no player to follow. Stay at eye level on the
+    // court until someone arrives, without announcing a flying camera.
+    const start=spawn(0,1,half());
+    Object.assign(freecam,{x:start.x,y:CFG.eyeHeight,z:start.z,vx:0,vy:0,vz:0});
+    yaw=start.yaw; pitch=-12;
+    touring=null;
+    following=false;
   } else if (seat < 0 && !crashed && connected && !joining()) {
     // 🛫 Nobody at the stick for a while, over the plaza: the drone takes itself on its tour (flyover.mjs). Any key, stick or look gives it back.
     const flown = !dock && !nearing && !warp && !orbiting ? agentSurface.drive(freecam, now, room) : null;
@@ -7736,6 +7759,10 @@ function step(now, xr) {
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
         if (at && heldKind()==='spraypaint') {
+          const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
+          bowlPaint ??= new LocalBowlPaint();
+          if (!chalkLocal.length) bowlPaint.last=null;
+          bowlPaint.preview(now,at,SPRAY_INK,sentSeq+seat,range);
           chalkLocal = [at];
           sfx.spray(at.pressure ?? 1);
           return at;
@@ -8336,6 +8363,7 @@ function step(now, xr) {
   const body = held || (seat >= 0 ? player : null);
   const here = body ? displayed || body : freecam;
   const roomCube = cubeFromKey(room);
+  if (bowlPaint?.pending.size) bowlPaint.expire(now);
   const sampleStamp = seat >= 0 && connected && sheetOpen && !plan.replaying && now - stampAt >= 125;
   if (sampleStamp) stampAt = now;
   const link = sheetOpen ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0) : null;
@@ -8373,7 +8401,7 @@ function step(now, xr) {
     eyes: [...(crew?.cameras || []),
       ...(episodePicture?.playback ? episodePicture.frame.eyes || [] : []),
       ...(sheetOpen && !episodePicture?.playback && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
-      ...(mirrorSeat < 0 && !crashed && !feedCamera && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, mirrorOnly: !(chaseMix > 0.20 || pitch > 8), lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
+      ...(!waitingForPlayer && mirrorSeat < 0 && !crashed && !feedCamera && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, mirrorOnly: !(chaseMix > 0.20 || pitch > 8), lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
     beyond: !archived && sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).
@@ -8449,7 +8477,8 @@ function step(now, xr) {
     idleCamera: mirrorSeat >= 0 || xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
     camera: mirrorSeat >= 0 ? null : feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
-    spectator: seat < 0 && !joining(),
+    mirrored: mirrorSeat >= 0,
+    spectator: seat < 0 && mirrorSeat < 0 && !waitingForPlayer && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
     pair: pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
@@ -8662,7 +8691,7 @@ function step(now, xr) {
       pad: controller.layout !== 'standard' ? controller.held : heldPadControls,
       logical: heldPadControls,
       analog: gamepad.analog,
-      context: hintContext,
+      context: mirrorSeat >= 0 || waitingForPlayer ? null : hintContext,
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   });

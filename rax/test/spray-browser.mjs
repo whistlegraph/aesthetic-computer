@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
-import {STAGE} from '../world.mjs';
+import {STAGE,PROTOCOL} from '../world.mjs';
+import {WebSocket} from 'ws';
 
 const stateDir=await mkdtemp(join(tmpdir(),'rax-spray-'));
 delete process.env.RAX_BOWL_WRIST;
@@ -32,8 +33,8 @@ try {
   const seat=await page.evaluate(()=>window.raxDebug().seat);
   const match=app.rooms.get(STAGE).match;
   const stats=()=>page.evaluate(()=>{
-    const {wash,spray,pigment}=document.querySelector('#game').raxStats;
-    return {wash,spray,pigment};
+    const {wash,spray,pigment,wetPaint,aerosol}=document.querySelector('#game').raxStats;
+    return {wash,spray,pigment,wetPaint,aerosol};
   });
   const shot=async name=>{
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,name+'.png')});
@@ -49,12 +50,50 @@ try {
   const player=match.seats[seat].player;
   Object.assign(can,{x:player.x,z:player.z,y:0});
   await wait(()=>window.raxDebug().holding==='house-spraypaint');
+  const room=app.rooms.get(STAGE);
+  const member=[...room.sessions.values()].find(m=>m.seat===seat);
+  member.lastSeatInputAt=Date.now()-181000;
+  room.expireIdleSeats(Date.now());
+  assert.equal(member.seat,seat,'three idle minutes keep the same player and can');
+  if (free) {
+    // A second authenticated connection can hold the same body. The
+    // browser mirrors it until the player deliberately starts walking.
+    const other=new WebSocket('ws://127.0.0.1:'+app.server.address().port+'/play?room='+STAGE+'&protocol='+PROTOCOL,
+      {headers:{authorization:'Bearer tester'}});
+    try {
+      await once(other,'open');
+      await wait(()=>document.body.classList.contains('body-mirror'));
+      await page.mouse.move(320,220);
+      await page.waitForTimeout(250);
+      assert.equal(member.seat,-1);
+      await page.keyboard.down('KeyW');
+      await wait(()=>window.raxDebug().seat>=0);
+      await page.keyboard.up('KeyW');
+      assert.equal(member.seat,seat);
+      assert.equal(match.seats.filter(Boolean).length,1);
+      console.log('Mirror handed back one first-person seat on movement.');
+    } finally { other.terminate(); }
+  }
   await page.waitForFunction(()=>{const age=document.querySelector('#game').raxStats.wash.age;return age>=22 && age<=38},null,{timeout:65000});
+  // Hold paint packets back so the first stroke must be local.
+  const send=member.ws.send.bind(member.ws), delayed=[];
+  let delayPaint=true;
+  member.ws.send=(message,...args)=>{
+    if (delayPaint && typeof message==='string' && message.startsWith('{"type":"bowl-paint"'))
+      delayed.push([message,...args]);
+    else send(message,...args);
+  };
   let contacts=0, joined=0;
   const spray=match.bowlPaint.spray.bind(match.bowlPaint);
   match.bowlPaint.spray=(...args)=>{ contacts++; if(args[0]) joined++; return spray(...args); };
   await wait(()=>window.raxDebug().orbitMix===0);
   assert.equal(await page.evaluate(()=>window.raxDebug().freeCursor),free);
+  const checkLocal=async()=>{
+    await wait(()=>document.querySelector('#game').raxStats.wetPaint>0 && document.querySelector('#game').raxStats.aerosol>0);
+    await shot('mist');
+    delayPaint=false;
+    for(const args of delayed) send(...args);
+  };
   if (free) {
     await page.evaluate(()=>window.rax.look({yaw:0,pitch:0}));
     await page.waitForTimeout(600);
@@ -62,7 +101,7 @@ try {
     await page.waitForTimeout(500);
     await shot('aim');
     await page.mouse.down();
-    await page.waitForTimeout(550);
+    await checkLocal();
     assert.ok(contacts>0,'level gaze hits the marble');
     await page.mouse.move(430,325,{steps:7});
     await page.waitForTimeout(500);
@@ -78,6 +117,8 @@ try {
     console.log('floor',await stats(),{contacts,joined});
   } else {
     await page.mouse.down();
+    await page.evaluate(()=>window.rax.look({yaw:10,pitch:-38}));
+    await checkLocal();
     // Set aim after pointer lock, which can warp the initial mouse position.
     await page.evaluate(async()=>{
       for (let i=0; i<=10; ++i) {
@@ -90,7 +131,7 @@ try {
   console.log('spray',await stats(),{contacts,joined});
   await shot('spray');
   assert.ok(joined>0 && match.bowlPaint.tiles.size>0);
-  await wait(()=>document.querySelector('#game').raxStats.pigment>0);
+  await wait(()=>document.querySelector('#game').raxStats?.pigment>0);
   await page.mouse.up();
   await page.waitForTimeout(600);
   await shot('paint');
@@ -111,6 +152,8 @@ try {
   await wait(()=>!window.raxDebug().holding);
   await page.keyboard.up('KeyX');
   assert.equal(can.holder,-1);
+  await wait(()=>{const stats=document.querySelector('#game').raxStats;
+    return stats && !stats.aerosol && !stats.wetPaint && stats.pigment>0;});
   assert.deepEqual(errors,[]);
   console.log('Paint reached the room and the rendered tiles, and X dropped the can.');
 } finally {

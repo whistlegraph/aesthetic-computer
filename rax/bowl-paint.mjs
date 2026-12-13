@@ -51,6 +51,8 @@ function decode(text) {
   return pos === pixels && at === raw.length ? out : null;
 }
 
+export const sprayRadius = (distance,pressure=1) => (.082+.056*distance)*(.65+.35*pressure);
+
 export class BowlPaint {
   constructor(square = false) {
     this.square = square;
@@ -141,14 +143,16 @@ export class BowlPaint {
   spray(from, to, color, seed, distance) {
     // A close pass lays a solid line. Pull away for a diffuse fan of droplets.
     const pressure = to.pressure ?? 1;
-    const radius = (.064+.048*distance)*(.65+.35*pressure);
+    const radius = sprayRadius(distance,pressure);
     this.segmentPixels(from || to,to,radius,(u,v,d)=>{
       const t = d/radius;
       if (t>=1) return;
       const grain = hash(u,v,seed);
-      const mist = (1-t*t)**2;
-      if (grain > .085+.95*mist) return;
-      this.pixel(u,v,color,Math.round((25+164*mist)*pressure*(.75+.5*grain)));
+      const mist = (1-t*t)**1.5;
+      if (grain > .15+1.12*mist) return;
+      // A wet center on contact, with room in the feathered edge for
+      // successive passes to build both coverage and opacity.
+      this.pixel(u,v,color,Math.round((38+176*mist)*pressure*(.84+.32*grain)));
     });
   }
   chalk(from, to, swatch, seat, speed = 2, pressure = 1, previousPressure = pressure) {
@@ -236,5 +240,60 @@ export class BowlPaint {
     this.revision = Math.max(this.revision, rev);
     this.generation++;
     return true;
+  }
+}
+
+// Show the local pass in the same texture upload as the marble. Preserve
+// the last server tile until it is replaced, or the prediction times out.
+export class LocalBowlPaint extends BowlPaint {
+  pending = new Map();
+  previewRevision = 0;
+  preview(at, point, color, seed, distance) {
+    const last = this.last;
+    const gap = last ? Math.hypot(last.x-point.x,last.y-point.y,last.z-point.z) : Infinity;
+    if (gap < .035 && at-this.lastAt < 60) return;
+    const join=gap<1.5 && at-this.lastAt<1000;
+    this.last = point;
+    this.lastAt = at;
+    this.spray(join ? last : null,point,color,seed,distance);
+  }
+  pixel(x,y,...ink) {
+    const id=keyOf(x,y);
+    if (!this.pending.has(id)) {
+      const original=this.tiles.get(id);
+      this.pending.set(id,{original});
+      if (original) this.tiles.set(id,{bytes:original.bytes.slice()});
+    }
+    this.pending.get(id).until=this.lastAt+1500;
+    super.pixel(x,y,...ink);
+  }
+  finish() {
+    if (!this.dirty.size) return;
+    // Negative revisions are local only. Never advance the room's clock.
+    this.generation++;
+    const revision=--this.previewRevision;
+    for (const id of this.dirty) this.tiles.get(id).rev=revision;
+    this.dirty.clear();
+  }
+  apply(row) {
+    const id=row[0], saved=this.pending.get(id);
+    if (saved?.original && row[1]<=saved.original.rev) return false;
+    if (!super.apply(row)) return false;
+    this.pending.delete(id);
+    return true;
+  }
+  expire(now) {
+    for (const [id, entry] of this.pending) {
+      if (now<entry.until) continue;
+      this.pending.delete(id);
+      if (entry.original) this.tiles.set(id,entry.original);
+      else { this.tiles.delete(id); this.epoch++; }
+      this.generation++;
+    }
+  }
+  clear() {
+    super.clear();
+    this.pending.clear();
+    this.last=null;
   }
 }
