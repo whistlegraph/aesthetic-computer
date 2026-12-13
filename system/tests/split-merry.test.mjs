@@ -288,3 +288,41 @@ test("Night Ferry cues three eight-second stems per harbor scene with a distinct
   }
   assert.ok(attacks[0]<attacks[1] && attacks[1]<attacks[2] && attacks[2]>attacks[3]);
 });
+
+test("Night Line cuts on six-bar boundaries at 180 BPM with a playable break, bass and lead", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const {bags}=JSON.parse(await readFile(new URL("../public/aesthetic.computer/bags.json",import.meta.url)));
+  const {sliceScore,renderSlice,scoreStepTime}=await import("../public/aesthetic.computer/lib/synth-slices.mjs");
+  const {synthSpec}=await import("../public/aesthetic.computer/lib/synth-tape-format.mjs");
+  assert.deepEqual(bags.city.items.map(i=>i.name),["Platform","Flyover","Blackout","Daybreak"]);
+  for(const [shot,{code}] of bags.city.items.entries()) {
+    const styles=Array.from(code.matchAll(/!s-([a-z]+)-8-60/g),m=>m[1]);
+    const parts=styles.map(s=>sliceScore[s]);
+    assert.deepEqual(parts.map(p=>p.part),["kit","bass","top"]);
+    for(const [i,part] of parts.entries()) {
+      assert.equal(part.shot,shot);
+      assert.equal(part.notes.length,96);
+      assert.equal(scoreStepTime(part,96),8);
+      assert.equal(synthSpec([styles[i]]).duration,8);
+      assert.equal(synthSpec([styles[i],"bar"]).duration,4/3);
+    }
+    for(let bar=0;bar<6;bar++) {
+      assert.ok(parts[0].notes[bar*16]&1,"kick on downbeat");
+      assert.ok(parts[0].notes[bar*16+4]&2,"beat two snare");
+      assert.ok(parts[0].notes[bar*16+12]&2,"beat four snare");
+    }
+    const sampleRate=16000;
+    const tracks=parts.map(part=>{
+      const samples=new Int16Array(8*sampleRate);
+      renderSlice(part,samples,sampleRate);
+      return samples;
+    });
+    let peak=0,energy=0;
+    for(let i=0;i<tracks[0].length;i++) {
+      const mix=(tracks[0][i]+tracks[1][i]+tracks[2][i])/(3*32768);
+      peak=Math.max(peak,Math.abs(mix));
+      energy+=mix*mix;
+    }
+    assert.ok(peak<.95 && energy/tracks[0].length>.008);
+  }
+});

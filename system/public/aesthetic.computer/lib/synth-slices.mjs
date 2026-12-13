@@ -1,3 +1,4 @@
+import {cityScore,renderCityBreak} from "./city-score.mjs";
 import {ferryScore} from "./ferry-score.mjs";
 import {birdChoir, renderBirdHats} from "./bird-choir.mjs";
 import {groundGlass, renderGroundDrums} from "./ground-glass.mjs";
@@ -8,6 +9,7 @@ export const sliceScore = {
   ...groundGlass,
   ...birdChoir,
   ...ferryScore,
+  ...cityScore,
   drummer: {...groundGlass.heel, figure:"drummer"},
   // Answer *p6b6's four-second A–D–E figure. Leave its attacks open,
   // bring the low D in late, then walk F–E into the next A.
@@ -70,6 +72,11 @@ for (const [name, source, figure] of [
 
 export const pitchedStepTime = step => (step + (step % 2 !== 0 ? .09 : 0)) / 8;
 
+export function scoreStepTime(score,step) {
+  if (score.stepRate || score.percussion) return step/(score.stepRate || 8);
+  return pitchedStepTime(step);
+}
+
 const kicks = [0b01001001, 0b00100001, 0b01000001, 0b10000101, 0b00010001, 0b10100001];
 const snares = [0b00010000, 0b10010000, 0b00010000, 0b01010000, 0b01000100, 0b11010000];
 const tau = 2 * Math.PI;
@@ -77,7 +84,7 @@ const hz = note => 440 * 2 ** ((note - 69) / 12);
 
 function renderPitchedLine(slice, pcm, rate) {
   const low = slice.part === "bass";
-  const swung = n => Math.round(pitchedStepTime(n) * rate);
+  const swung = n => Math.round(scoreStepTime(slice,n) * rate);
   for (let step = 0, offset = 0; offset < pcm.length;) {
     const note = slice.notes[step % slice.notes.length];
     let next = step + 1;
@@ -91,7 +98,15 @@ function renderPitchedLine(slice, pcm, rate) {
         // Bird syllables slide into the written pitch, settling into a
         // sustained vowel. Phase is continuous throughout a tied note.
         let tone;
-        if (slice.timbre==="engine") {
+        if (slice.timbre==="reese") {
+          const bite=.8+.65*Math.cos(tau*(t*3+step/16));
+          const lower=Math.sin(phase*.995+bite*Math.sin(phase*2));
+          const upper=Math.sin(phase*1.005+bite*Math.sin(phase*2.01));
+          tone=.67*Math.sin(phase)+.36*(lower+upper)+.12*Math.sin(3*phase);
+        } else if (slice.timbre==="stab") {
+          tone=.53*Math.exp(-t*9)*Math.sin(phase+2.1*Math.exp(-t*19)*Math.sin(phase*2))
+            + .19*Math.exp(-t*6)*Math.sin(phase*1.5);
+        } else if (slice.timbre==="engine") {
           // A half-frequency pedal holds underneath the audible paddle harmonics.
           tone=(.72*Math.sin(phase*.5)+.46*Math.sin(phase)+.13*Math.sin(2*phase))
             * (.68+.32*Math.exp(-t*5));
@@ -117,6 +132,7 @@ function renderPitchedLine(slice, pcm, rate) {
 }
 
 export function renderSlice(slice, pcm, rate) {
+  if (slice.timbre==="breakkit") return renderCityBreak(slice,pcm,rate);
   if (slice.hatBird) return renderBirdHats(slice,pcm,rate,pitchedStepTime);
   if (slice.percussion) return renderGroundDrums(slice.percussion, pcm, rate);
   if (slice.part === "top" || slice.part === "bass") return renderPitchedLine(slice, pcm, rate);

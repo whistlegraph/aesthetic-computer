@@ -1,6 +1,6 @@
 import {groundKickAt} from "./ground-glass.mjs";
 
-import {sliceScore, pitchedStepTime} from "./synth-slices.mjs";
+import {sliceScore, scoreStepTime} from "./synth-slices.mjs";
 
 export const discSize = 160, discPoses = 12;
 // Index the exposures from the score's own sample positions. A tie extends
@@ -9,8 +9,8 @@ export function discPose(seconds, style) {
   const score = sliceScore[style];
   if (!score?.figure) return 6;
   const loop = score.percussion ? 128 : score.notes.length;
-  const tick = score.percussion ? step => step / 8 : pitchedStepTime;
-  let step = Math.floor(seconds * 8);
+  const tick = step => scoreStepTime(score,step);
+  let step = Math.floor(seconds * (score.stepRate || 8));
   if (seconds < tick(step)) step--;
   const attack = at => score.percussion ? groundKickAt(at) !== "." : score.notes[((at%loop)+loop)%loop] > 0;
   let since = Infinity, until = Infinity;
@@ -40,7 +40,7 @@ export function loadDisc(figure) {
 
 // Sprite-space sounding points. On profile bills the third coordinate tracks
 // the midpoint between the fixed upper tip and the moving lower tip.
-const contacts = {tug:[130,103],buoy:[97,84],horn:[112,62],drummer:[105,76],bassist:[102,83],bells:[113,75],wren:[131,42,3.5],
+const contacts = {vent:[84,78],subway:[99,108],station:[116,64],tug:[130,103],buoy:[97,84],horn:[112,62],drummer:[105,76],bassist:[102,83],bells:[113,75],wren:[131,42,3.5],
   finch:[127,59,2.5],owl:[80,77],hatbird:[85,90],heron:[142,47.5,3.5],
   swift:[131,42,3.5],dove:[127,59,2.5],starling:[131,42,3.5],rail:[138,59,2.5]};
 const defaultContact=[80,80];
@@ -50,7 +50,7 @@ export function pitchTint(pitch) {
   if (!(pitch>0) || pitch===1) return 0;
   return Math.max(-1,Math.min(1,Math.log2(pitch)))*.27;
 }
-const harborSeats = {tug:0,buoy:1,horn:2};
+const scenerySeats = {tug:0,buoy:1,horn:2,vent:0,subway:1,station:2};
 const framing = [[.90,.27],[1.12,.58],[1.32,.72],[1.03,.40]];
 export function sceneryFor(style) { return sliceScore[style]?.scenery || "marsh"; }
 export function sceneryShot(style) { return sliceScore[style]?.shot; }
@@ -84,7 +84,7 @@ export function discGeometry(width,height,aspect,figure,out,t=0,running=false,po
   out[6]=scene ?? shot;
   const cropW=Math.min(320,160*aspect), cropH=cropW/aspect;
   const scroll=running || scene!==undefined ? ((t%8+8)%8)*80 : 0;
-  const seatOffset=scene===undefined ? 0 : (harborSeats[figure] || 0)*cropW;
+  const seatOffset=scene===undefined ? 0 : (scenerySeats[figure] || 0)*cropW;
   out[7]=(320-cropW)*center+scroll+seatOffset; out[8]=(160-cropH)*.52; out[9]=cropW; out[10]=cropH;
 }
 export function drawInstrument(ctx,score,t,width,height,geometry,pitch=1) {

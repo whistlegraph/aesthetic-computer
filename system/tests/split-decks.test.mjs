@@ -345,10 +345,10 @@ test("every paper instrument touches on its PCM attack and lifts over rests and 
   const rate=48000;
   for (const [name,score] of Object.entries(sliceScore).filter(([,s])=>s.figure)) {
     const length=score.percussion ? 128 : score.notes.length;
-    const seconds=length/8, pcm=new Int16Array(seconds*rate);
+    const seconds=length/(score.stepRate || 8), pcm=new Int16Array(seconds*rate);
     renderSlice(score,pcm,rate);
     for (let step=0; step<length; step++) {
-      const onset=score.percussion ? step/8 : pitchedStepTime(step);
+      const onset=score.stepRate ? step/score.stepRate : score.percussion ? step/8 : pitchedStepTime(step);
       const sample=Math.round(onset*rate);
       const head=(sample+.5)/rate;
       const pose=discPose(head,name);

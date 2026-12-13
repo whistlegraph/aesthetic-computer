@@ -25,8 +25,10 @@ export function synthSpec(rest) {
                           : "bed";
     const cue = rest.find((word) => ["pip", "tok", "ting"].includes(word) || Object.hasOwn(sliceScore, word));
     const nums = rest.map(parseFloat).filter((n) => Number.isFinite(n));
-    let duration = nums[0] || (sliceScore[cue]?.bars ?? 4) * 2; // Four bars by default, break included
-    if (rest.includes("bar")) duration = 2;
+    const score = sliceScore[cue];
+    const barSeconds = 16 / (score?.stepRate || 8);
+    let duration = nums[0] || (score?.bars ?? 4) * barSeconds;
+    if (rest.includes("bar")) duration = barSeconds;
     const fps = nums[1] || 30;
     return { duration: Math.max(1, Math.min(30, duration)), fps, style: cue || style };
 }

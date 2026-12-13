@@ -5,7 +5,7 @@ import sharp from "sharp";
 import {Compiler} from "../../kidlisp-wasm/compiler.mjs";
 import {discSize, discPoses} from "../public/aesthetic.computer/lib/instrument-disc.mjs";
 const dir = new URL("../public/aesthetic.computer/media/slipstream/", import.meta.url);
-const landscapes=new Set(["marsh","harbor"]);
+const landscapes=new Set(["marsh","harbor","skyline"]);
 const birds = {wren:[0,0], finch:[0,0], owl:[4,12], hatbird:[11,-12], heron:[0,0],
   swift:[0,0], dove:[0,0], starling:[0,0], rail:[0,2]};
 async function bakeFrames(name,width,count) {
@@ -24,7 +24,7 @@ async function bakeFrames(name,width,count) {
   return frames;
 }
 const legs = await bakeFrames("stride",discSize,discPoses);
-for (const name of ["drummer","bassist","bells","tug","buoy","horn",...Object.keys(birds),...landscapes]) {
+for (const name of ["drummer","bassist","bells","tug","buoy","horn","vent","subway","station",...Object.keys(birds),...landscapes]) {
   const width=landscapes.has(name)?320:discSize, count=landscapes.has(name)?4:discPoses;
   const frames=await bakeFrames(name,width,count);
   if (birds[name]) {

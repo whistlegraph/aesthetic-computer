@@ -1,6 +1,33 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "city": {
+      "title": "Night Line",
+      "description": "A six-bar break at 180 BPM. Play the rooftop fan, subway bass and station speaker through four city scenes with mo8* ^city.",
+      "color": "violet",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-turnstile-8-60~|~!s-tunnel-8-60~|~!s-token-8-60",
+          "name": "Platform"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-gantry-8-60~|~!s-viaduct-8-60~|~!s-gantrylight-8-60",
+          "name": "Flyover"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-breaker-8-60~|~!s-brownout-8-60~|~!s-arc-8-60",
+          "name": "Blackout"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-firstlight-8-60~|~!s-terminus-8-60~|~!s-chime-8-60",
+          "name": "Daybreak"
+        }
+      ]
+    },
     "ferry": {
       "title": "Night Ferry",
       "description": "Three playable tapes carry a tug out past the bell buoy and home. Four eight-second splits. Play with mo8* ^ferry.",
