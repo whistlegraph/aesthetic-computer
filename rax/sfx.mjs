@@ -17,7 +17,7 @@ const note = (step, root = 392) =>
 // a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
-import { speakFromWrist, scratchGreeting, singWristLines } from './drone-sfx.mjs';
+import { speakFromWrist, scratchGreeting, singWristLines, singNotch } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
 import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
@@ -1199,6 +1199,11 @@ export class Sfx {
   dockScrub(position, velocity) {
     if (!this.ready || !this.audible()) return;
     scratchGreeting(this, position, velocity);
+  }
+  wristNotch(step, home) {
+    if (!this.ready || !this.audible()) return;
+    singWristLines(this.audio);
+    singNotch(this, step, home);
   }
   focusPeering(amount) {
     if (!this.ready || !this.audible() || this.audio.currentTime < (this.nextFocusTone || 0)) return;

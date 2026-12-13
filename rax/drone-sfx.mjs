@@ -315,7 +315,7 @@ export function joinSung(words, rate = SPOKEN_RATE) {
   for (let i = 0; i < out.length; i++) out[i] *= .6 / peak;
   return out;
 }
-const sung = new Map(); // a line → its AudioBuffer, once sung
+const sung = new Map(); // a line → its AudioBuffer, once sung; and each of its words alone, as `line:0`, `line:1`
 let singing = false;
 // Asked as the wrist comes up: the four are sung one word at a time, off the page's thread. Until a line is sung
 // (or if the singer cannot be had) it is spoken, as before.
@@ -334,11 +334,9 @@ export function singWristLines(a) {
     for (const [line, words] of Object.entries(SONGS)) {
       const parts = [];
       for (const [phones, midi, ms] of words) parts.push(await sing(`${line}:${phones}`, renderPhones(phones, SPOKEN_RATE, { chirp: 0 }), midi, ms));
-      const data = joinSung(parts);
-      if (!data) continue;
-      const buffer = a.createBuffer(1, data.length, SPOKEN_RATE);
-      buffer.copyToChannel(data, 0);
-      sung.set(line, buffer);
+      const keep = (key, data) => { if (!data) return; const buffer = a.createBuffer(1, data.length, SPOKEN_RATE); buffer.copyToChannel(data, 0); sung.set(key, buffer); };
+      keep(line, joinSung(parts));
+      parts.forEach((part, i) => keep(`${line}:${i}`, joinSung([part])));
     }
     worker.terminate();
   })().catch(stop);
@@ -348,8 +346,30 @@ export function singWristLines(a) {
 const wristSpeech = new WeakMap();
 export function speakFromWrist(sfx, line) {
   if (!sfx.ready) return;
+  if (sfx.audio.currentTime < (wristSpeech.get(sfx.audio)?.notched || 0)) return; // (the wheel is singing it, a note a notch: below)
+  wristSay(sfx, line, line === 'holdOn' || line === 'goodbye', sung.get(line) || lineBuffer(sfx.audio, line));
+}
+// 🎚️ A wheel's notch is a note (2026-12-12, @jeffrey: "what if each note was a notch on the scroll wheel"): the
+// wrist's travel is five notches, and the first four out sing let, go, hel, lo; home, the same four sing hold, on,
+// good, bye. `step`: 0 to 3, which of them; `home`: coming back. A word not yet sung is spoken. While the wheel
+// sings, the lines' own cues (device.mjs) keep quiet, so nothing is said twice.
+export const NOTCHES = { out: [['letGo', 0], ['letGo', 1], ['hello', 0], ['hello', 1]], home: [['holdOn', 0], ['holdOn', 1], ['goodbye', 0], ['goodbye', 1]] };
+export function singNotch(sfx, step, home = false) {
+  const note = NOTCHES[home ? 'home' : 'out'][step];
+  if (!sfx.ready || !note) return;
+  const a = sfx.audio, key = note.join(':');
+  let buffer = sung.get(key) || spoken.get(key);
+  if (!buffer) {
+    const data = renderPhones(SONGS[note[0]][note[1]][0], SPOKEN_RATE, { chirp: 0 });
+    buffer = a.createBuffer(1, data.length, SPOKEN_RATE);
+    buffer.copyToChannel(data, 0);
+    spoken.set(key, buffer);
+  }
+  wristSay(sfx, key, home, buffer);
+  wristSpeech.get(a).notched = a.currentTime + 1.5;
+}
+function wristSay(sfx, line, returning, buffer) {
   const a = sfx.audio, now = a.currentTime;
-  const returning = line === 'holdOn' || line === 'goodbye';
   let speech = wristSpeech.get(a);
   if (!speech) wristSpeech.set(a, speech = { sources: new Set(), end: 0 });
   if (speech.returning !== returning) {
@@ -360,7 +380,7 @@ export function speakFromWrist(sfx, line) {
   speech.returning = returning;
   speech.last = line;
   const start = Math.max(now, speech.end), src = a.createBufferSource(), gain = a.createGain();
-  src.buffer = sung.get(line) || lineBuffer(a, line);
+  src.buffer = buffer;
   gain.gain.value = .18;
   src.connect(gain).connect(sfx.output);
   speech.sources.add(src);

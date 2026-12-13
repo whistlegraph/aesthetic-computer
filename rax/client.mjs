@@ -5263,6 +5263,10 @@ function oweBodyCamera(notches) {
   wheelOwedToEye = Math.abs(from) > .5 && from * to <= 0 || Math.abs(to) < .5;
   wheelOwed = wheelOwedToEye ? -at : to - at;
   wheelOwedCamera = wheelCamera;
+  // 🎚️ Each notch of the wrist's travel sings its note (drone-sfx.mjs NOTCHES): the first four out, and the same four home.
+  const notchOf = p => clamp(Math.round(-p / WHEEL_NOTCH), 0, 5), a = notchOf(from), b = notchOf(wheelOwedToEye ? 0 : to);
+  for (let k = a + 1; k <= Math.min(b, 4); k++) sfx.wristNotch(k - 1, false);
+  for (let k = Math.min(a - 1, 4); k >= Math.max(b, 1); k--) sfx.wristNotch(4 - k, true);
 }
 function payBodyCamera(elapsed) {
   if (!wheelOwed) return;
