@@ -81,4 +81,5 @@ test('Codex resume writes only fresh round usage and ignores repeated watermarks
   assert.deepEqual([next.input,next.cacheRead,next.output,next.totalTokens,next.costUSD],[50,150,50,250,null]);
   assert.equal(update(first,last),undefined);
   assert.equal(state.turnActivity.tokens,350);
+  assert.match(finishTurnActivity(state,'completed').text, /70 fresh · 210 cached · 70 out · 80 last input/);
 });

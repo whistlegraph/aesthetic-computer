@@ -172,6 +172,15 @@ export function recordCodexUsage(state, params, model) {
     }
   }
   if (state.turnActivity?.id === turnId) {
+    const turn = state.turnActivity;
+    if (delta.input !== null && delta.cacheRead !== null && delta.output !== null &&
+        delta.input + delta.cacheRead + delta.output === delta.totalTokens) {
+      const split = turn.codexTokens ??= {input: 0, cached: 0, output: 0};
+      split.input += delta.input;
+      split.cached += delta.cacheRead;
+      split.output += delta.output;
+    }
+    turn.lastInput = tokenUsage.last?.inputTokens;
     const reasoning = before ? Math.max(0, total.reasoning - before.reasoning) : measuredUsage(tokenUsage.last).reasoning;
     addUsage(state, {tokens: delta.totalTokens, metered: true, reasoning, usd: delta.costUSD || 0});
   }
@@ -183,10 +192,16 @@ export function recordCodexUsage(state, params, model) {
 export function turnUsageText(turn) {
   const seconds = Math.max(0, Math.round(((turn.finishedAt ?? Date.now()) - turn.startedAt) / 1000));
   const elapsed = seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
+  const split = turn.codexTokens;
+  const details = split && split.input + split.cached + split.output === turn.tokens
+    ? [`${size(split.input)} fresh`, `${size(split.cached)} cached`, `${size(split.output)} out`,
+       Number.isFinite(turn.lastInput) ? `${size(turn.lastInput)} last input` : '']
+    : [];
   return [turn.status === 'interrupted' ? 'stopped' : turn.status === 'failed' ? 'failed' : '',
     turn.kinds?.size ? toolTrail(turn.kinds) : `${turn.tools.size} tool${turn.tools.size === 1 ? '' : 's'}`, elapsed,
     turn.metered ? `${size(turn.tokens)} tokens` : '',
     turn.reasoning > 0 ? `${size(turn.reasoning)} reasoning tokens` : '',
+    ...details,
     turn.usd > 0 ? `$${turn.usd < .01 ? turn.usd.toFixed(4) : turn.usd.toFixed(3)}` : '',
   ].filter(Boolean).join(' · ');
 }

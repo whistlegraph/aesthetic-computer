@@ -27,11 +27,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   } else if (message.method === "test/rateLimits") {
     send({ method: "account/rateLimits/updated", params: { rateLimits: message.params } });
     send({ id: message.id, result: {} });
+  } else if (message.method === "config/read") {
+    send({id: message.id, result: {config: {
+      tool_output_token_limit: Number(process.env.AESEL_TEST_OUTPUT_LIMIT) || null,
+      model_auto_compact_token_limit: null,
+    }}});
   } else if (message.method === "thread/start" || message.method === "thread/resume") {
     send({
       id: message.id,
       result: {
         thread: { id: message.params.threadId || "thread-1", turns: [] },
+        config: message.params.config,
         model: "test-model",
         modelProvider: "test",
         cwd: message.params.cwd,

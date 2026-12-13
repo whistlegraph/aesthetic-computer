@@ -94,7 +94,7 @@ import { mascotNextFrameIn, mascotRowNextFrameIn } from "./mascot.mjs";
 import { DEFAULT_RUNTIME, runtimeMenu } from "./runtimes.mjs";
 import { SlabSession } from "./slab-session.mjs";
 import { notifyNative, reportDevice } from "./native-notify.mjs";
-import { mediaFile, watchMedia, mediaChanged, madeMedia, namedMedia } from "./media.mjs";
+import { mediaFile, watchMedia, mediaChanged, madeMedia, namedMedia, requestedPaper } from "./media.mjs";
 import { coreFor } from "./cores.mjs";
 import { playersFor, playerNamed, pickPlayer, choose, launch } from "./players.mjs";
 import { screenBlock, screenSize } from "./core-video.mjs";
@@ -3404,6 +3404,15 @@ async function submitInput(submittedText, submittedMessages = null) {
   // An answer to /delete-erase-and-forget-me's question stays out of the
   // conversation and the transcript.
   if (forgetTalk.answer(text)) return redraw();
+  if (!state.busy) {
+    const reply = state.entries.findLast(entry => entry.kind === "assistant" || entry.kind === "user");
+    const paper = requestedPaper(text, state.media, reply?.kind === "assistant" ? reply.text : "", cwd);
+    if (paper) {
+      openOutside(paper.path, paper.name);
+      addEntry("notice", `Opening ${paper.name}`);
+      return redraw();
+    }
+  }
   // A command line runs here, never through the model.
   const direct = inferDirect(text, cwd);
   if (direct) return runDirect(direct);

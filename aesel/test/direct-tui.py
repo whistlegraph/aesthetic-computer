@@ -18,6 +18,13 @@ with tempfile.TemporaryDirectory(prefix='aesel-direct-', dir='/tmp') as tmp:
                NODE_OPTIONS='--import=' + str(ROOT / 'test/activity-tui-fixture.mjs'))
     for key in ['AESEL_DESKTOP', 'AESEL_DESKTOP_SESSION', 'AESEL_SESSION_ID', 'NO_COLOR', 'HOME']:
         env.pop(key, None)
+    paper = root / 'wave study.pdf'
+    paper.write_bytes(b'%PDF-1.4')
+    for name in ['open', 'xdg-open']:
+        opener = root / name
+        opener.write_text('#!/bin/sh\nprintf "%s" "$1" > "$AESEL_TEST_LOG.opened"\n')
+        opener.chmod(0o755)
+    env['PATH'] = tmp + os.pathsep + env['PATH']
     child = subprocess.Popen([shutil.which('node'), str(ROOT / 'src/tui.mjs'), '--cwd', tmp, '--pro', '--backend', 'codex',
                               '--no-autopublish'], stdin=slave, stdout=slave, stderr=slave, env=env)
     os.close(slave)
@@ -55,6 +62,11 @@ with tempfile.TemporaryDirectory(prefix='aesel-direct-', dir='/tmp') as tmp:
         wait_for(lambda: 'stopped' in plain())
         os.write(master, b'!echo DIRECT_OK; exit 4\r')
         wait_for(lambda: 'DIRECT_OK' in plain() and 'exit 4' in plain())
+        os.write(master, b'/preview wave study.pdf\r')
+        wait_for(lambda: 'Previewing wave study.pdf' in plain())
+        os.write(master, b'open that opaper\r')
+        opened = Path(str(log) + '.opened')
+        wait_for(lambda: opened.exists() and opened.read_text() == str(paper))
         assert not model_called()
         print('direct TUI passed')
     finally:
