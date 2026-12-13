@@ -1,3 +1,4 @@
+import { paintPitchString } from "../lib/pitch-string.mjs";
 import { nextClockOnset, releasedClockBend, releasedClockDivisor } from "../lib/clock-performance.mjs";
 
 // Clock, 2025.6.27.12.00
@@ -295,7 +296,7 @@ function rejoinClockScore(now) {
     track.nextNoteTargetTime = origin + entry.at;
   }
 }
-let gestureAxis, dragX = 0, dragY = 0;
+let gestureAxis, dragX = 0, dragY = 0, gripFraction = .5;
 let bend = 0, releaseBend = 0, bendReleaseAt = null;
 function bendClock(semitones, soundAPI) {
   const next = Math.max(-12, Math.min(12, semitones));
@@ -865,6 +866,7 @@ async function boot({ ui, clock, params, colon, hud, screen, typeface, api, spea
   chordSplit = !!new URLSearchParams(location.search).get("splitmix");
   if (chordSplit) sound.preloadInstrument("gm1", "4C");
   gestureAxis = null;
+  gripFraction = .5;
   bend = 0; bendReleaseAt = timeReleaseAt = null; isDraggingNowLine = false;
   nextNoteTargetTime = 0;
   try {
@@ -1289,7 +1291,7 @@ function paint({
   hud,
   typeface,
 }) {
-  nowLineY = Math.round(screen.height * (.5 - .35 * bend / 12));
+  nowLineY = Math.floor(screen.height / 2);
   const syncedDate = clock.time(); // Get time once at the beginning
 
   // Black background for empty clock, gray for active melody
@@ -1762,6 +1764,8 @@ function paint({
     ink(nowLineColor).line(0, nowLineY, crosshairLength, nowLineY);
     // Right crosshair
     ink(nowLineColor).line(screen.width - crosshairLength, nowLineY, screen.width, nowLineY);
+
+    paintPitchString(ink, screen.width, screen.height, gripFraction, bend);
 
     // Create current note display above the NOW line
     let currentNotesText = "";
@@ -4493,7 +4497,7 @@ function realignMelodyTiming(currentSyncedTime) {
   // No-op - we now check UTC time directly
 }
 
-function act({ event: e, clock, sound, screen, ui, typeface, api }) {
+function act({ event: e, clock, sound, screen, ui, typeface, api, pen }) {
   // Initialize NOW line position if not set
   if (nowLineY === 0) {
     nowLineY = screen.height / 2;
@@ -4523,6 +4527,8 @@ function act({ event: e, clock, sound, screen, ui, typeface, api }) {
       axis = gestureAxis;
     }
     if (axis === "pitch") {
+      const x = wheel ? pen?.x : e.preciseX ?? e.x;
+      if (Number.isFinite(x)) gripFraction = x / Math.max(1, screen.width - 1);
       bendClock(bend - dy * (wheel ? .25 : 24 / Math.max(1, screen.height)), sound);
       releaseBend = bend;
       bendReleaseAt = wheel ? performance.now() + 100 : null;

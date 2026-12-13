@@ -1,3 +1,4 @@
+import { paintPitchString } from "../lib/pitch-string.mjs";
 // Video, 23.1.26.12.01
 // Play back and be able to export / upload a recorded video.
 
@@ -117,26 +118,9 @@ function paintTimeline(ink, screen, rec, review) {
   timeline = { left: 0, right, top, bottom };
   const y = top + Math.floor(height / 2);
   const head = Math.round(right * progress);
-  if (deckMode && top > 1) {
-    const pitch = rec.audiblePitch ?? 1;
-    const bend = Math.max(-1, Math.min(1, Math.log2(Math.max(.5, pitch))));
-    const mid = Math.floor(top / 2);
-    const pull = Math.round(bend * mid * .88);
-    const string = ink(255, 163, 207, pull ? 230 : 115);
-    if (!pull) string.line(0, mid, right, mid);
-    else {
-      const grip = Math.max(1, Math.min(right - 1, Math.round(stringAnchor * right)));
-      for (const edge of [0, right]) {
-        let x = edge, y = mid;
-        for (let i = 1; i <= 12; i++) {
-          const t = i / 12;
-          const nextX = Math.round(edge + (grip - edge) * t);
-          const nextY = mid - Math.round(pull * t * (2 - t));
-          string.line(x, y, nextX, nextY);
-          x = nextX; y = nextY;
-        }
-      }
-    }
+  if (deckMode) {
+    const semitones = 12 * Math.log2(Math.max(.5, rec.audiblePitch ?? 1));
+    paintPitchString(ink, screen.width, top, stringAnchor, semitones);
   }
   ink(255, 51, 68).box(0, y - 1, screen.width, 3);
   ink(255).box(head, y - 4, 1, 9);
@@ -1542,6 +1526,7 @@ function act({
   screen,
   geo,
   system,
+  pen,
 }) {
   // Extract synth from sound object for backward compatibility
   const { synth } = sound;
@@ -2665,6 +2650,7 @@ function act({
     // deltas bend the rate; when the gesture stops it springs back to 1×.
     if (e.is("scroll") && rec.presenting) {
       if (deckMode && Math.abs(e.y || 0) > Math.abs(e.x || 0)) {
+        if (Number.isFinite(pen?.x)) stringAnchor = pen.x / Math.max(1, screen.width - 1);
         if (!wheelPitchUntil) pitchSemitones = 12 * Math.log2(Math.max(.5, rec.audiblePitch || 1));
         wheelPitchUntil = performance.now() + 100;
         setDeckPitch(pitchSemitones - e.y * 0.25, send);

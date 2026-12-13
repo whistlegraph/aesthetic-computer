@@ -126,3 +126,18 @@ test("a tempo pull returns symmetrically and rejoins the written note on the UTC
     assert.ok(rejoined.at >= utc);
   }
 });
+
+test("the clock and tape string pin both ends and bend at the grabbed column", async () => {
+  const {paintPitchString} = await import("../public/aesthetic.computer/lib/pitch-string.mjs");
+  for (const semitones of [0, 6, -6]) {
+    const segments = [];
+    const ink = r => ({line:(...coords)=>{if (r === 255) segments.push(coords);}});
+    paintPitchString(ink, 101, 100, .25, semitones);
+    if (!semitones) assert.deepEqual(segments, [[0,50,100,50]]);
+    else {
+      assert.deepEqual(segments[0].slice(0,2), [0,50]);
+      assert.deepEqual(segments[12].slice(0,2), [100,50]);
+      assert.deepEqual(segments.at(-1).slice(2), [25,50-22*Math.sign(semitones)]);
+    }
+  }
+});
