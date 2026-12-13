@@ -95,12 +95,26 @@ export function handleInk(index) {
   const ch = hue < 1 ? [c, x, 0] : hue < 2 ? [x, c, 0] : hue < 3 ? [0, c, x] : hue < 4 ? [0, x, c] : hue < 5 ? [x, 0, c] : [c, 0, x];
   return ch.map((v) => Math.round((v + m) * 255));
 }
-export function drawCard(f, { height, safeX, safeY, handle, shade }) {
+// A handle's own colours, a letter each with its @ first, as the prompt and rax read them; null when none are saved.
+const colourCache = new Map();
+export async function readHandleColors(handle, fetcher = fetch) {
+  const name = String(handle || "").replace(/^@/, "");
+  if (!name) return null;
+  if (colourCache.has(name)) return colourCache.get(name);
+  try {
+    const data = await (await fetcher("/.netlify/functions/handle-colors?handle=" + encodeURIComponent(name), { signal: AbortSignal.timeout(4000) })).json();
+    const colors = Array.isArray(data?.colors) && data.colors.length ? data.colors : null;
+    colourCache.set(name, colors);
+    return colors;
+  } catch { return null; }
+}
+const letterInk = (colors, i) => { const c = colors?.[i]; return c ? [c.r, c.g, c.b] : handleInk(i); };
+export function drawCard(f, { height, safeX, safeY, handle, colors = null, shade }) {
   const card = cornerCard({ height, safeX, safeY }), { portrait: at, frame } = card;
   f.ink(...rgb(INK)); f.box(frame.x + 1, frame.y + 1, frame.w, frame.h);
   f.ink(...rgb(THEME.dim)); f.box(frame.x, frame.y, frame.w, frame.h);
   f.ink(13, 22, 39); f.box(at.x, at.y, at.w, at.h);
-  const tint = handle ? handleInk(0) : [166, 214, 198], rows = SYMBOLS.head;
+  const tint = handle ? letterInk(colors, 1) : [166, 214, 198], rows = SYMBOLS.head; // (the head in the name's first letter's colour)
   const s = 2, left = at.x + (at.w - rows[0].length * s) / 2, top = at.y + (at.h - rows.length * s) / 2;
   rows.forEach((row, r) => [...row].forEach((ch, col) => {
     if (ch === ".") return;
@@ -108,7 +122,7 @@ export function drawCard(f, { height, safeX, safeY, handle, shade }) {
   }));
   if (handle) [...handle].forEach((ch, i) => {
     label(f, ch, card.name.x + i * 6 + 1, card.name.y + 1, shade);
-    label(f, ch, card.name.x + i * 6, card.name.y, handleInk(i));
+    label(f, ch, card.name.x + i * 6, card.name.y, letterInk(colors, i));
   });
   return { ...frame, h: card.name.y + 10 - frame.y };
 }

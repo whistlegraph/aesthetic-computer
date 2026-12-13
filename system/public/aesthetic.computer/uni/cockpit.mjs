@@ -3,7 +3,7 @@
 // (rax/INPUT.md, the drone), its drone axes fly, and a place is written in the
 // colours of its axes.
 import { GpuFrame } from "../lib/gpu-frame.mjs";
-import { berth, capturePad, clamp, land, RAD, reading, restored, rax, padPosition, speed, steer, themes, tick, wrap } from "./flight.mjs";
+import { bearing, berth, capturePad, clamp, difference, land, RAD, reading, restored, rax, padPosition, speed, steer, themes, tick, vector, wrap } from "./flight.mjs";
 import { label, rgb, shadowed } from "./atlas.mjs";
 import { drawSky } from "./sky.mjs";
 import { drawDash } from "./dash.mjs";
@@ -13,7 +13,7 @@ import { Controller, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP } from "../../../../r
 import { AXIS } from "../../../../rax/symbols.mjs";
 import { ROW, placeSpans, topLeft } from "../../../../rax/hud-strips.mjs";
 import { drawSpans, smallSpanWidth } from "../../../../rax/highlight.mjs";
-import { INK, actionRow, drawCard, drawFoot, drawTopRight, legendRows, painter } from "./strips.mjs";
+import { INK, actionRow, drawCard, drawFoot, drawTopRight, legendRows, painter, readHandleColors } from "./strips.mjs";
 import { dashLayout } from "./dash.mjs";
 
 export const flightKey = "uni:flight";
@@ -149,8 +149,9 @@ export class Cockpit {
     return true;
   }
 
-  // A look this frame. Moored, it turns the eye about the ship; in flight it steers.
-  look(yaw,pitch,eye=this.ship.docked) {
+  // A look this frame. Moored, or outside the ship, it turns the eye about the ship (a third-person game's camera);
+  // from the seat in flight it steers.
+  look(yaw,pitch,eye=this.ship.docked || this.ship.camera==="exterior") {
     if (eye) {
       this.orbit.yaw = wrap(this.orbit.yaw+yaw);
       this.orbit.pitch = clamp(this.orbit.pitch+pitch,-75,75);
@@ -173,7 +174,7 @@ export class Cockpit {
         const fly = touch && !this.ship.docked, outside = this.ship.camera==="exterior";
         if (fly) this.throttle=id;
         // From the seat a drag steers; a moored ship cannot turn, so it looks.
-        const mode = fly ? "steer" : right || (!outside && this.ship.docked) ? "gaze" : outside ? "orbit" : "steer";
+        const mode = fly ? (outside ? "orbit" : "steer") : right || (!outside && this.ship.docked) ? "gaze" : outside ? "orbit" : "steer";
         this.drag = {id,x,y,mode,touch};
         this.centring = mode!=="gaze";
       } else this.chart=false;
@@ -220,13 +221,39 @@ export class Cockpit {
     const tilt = -g.lookY*LOOK.stickPitch+(Number(held.has("arrowup"))-Number(held.has("arrowdown")))*LOOK.arrowPitch;
     if (turn || tilt) { this.look(-turn*dt,tilt*dt); if (this.gaze.yaw || this.gaze.pitch) this.centring=true; }
     const {forward,right} = droneAxes(this.codes,g.fwd,g.right);
-    const thrust=clamp(forward+Number(this.throttle!==null),-1,1), strafe=clamp(right,-1,1);
-    // Moored, a push on WASD or the left stick is the lift-off: no key comes first.
-    if (this.ship.docked && !this.entering && (thrust || strafe)) { this.ship.docked=false; this.save(); }
-    tick(this.ship,seconds,{
+    let thrust=clamp(forward+Number(this.throttle!==null),-1,1), strafe=clamp(right,-1,1);
+    const s=this.ship, outside=s.camera==="exterior";
+    // Moored, a push on WASD or the left stick is the lift-off: no key comes first. (Outside, the eye stays where it
+    // was looking: moored it frames the ship against Rax, in flight it rides the ship's heading.)
+    if (s.docked && !this.entering && (thrust || strafe)) {
+      if (outside) {
+        const home=bearing(difference(rax.position,s.position));
+        this.orbit.yaw=wrap(home.yaw+this.orbit.yaw-s.yaw);
+        this.orbit.pitch=clamp(home.pitch+12+this.orbit.pitch-s.pitch,-75,75);
+      }
+      s.docked=false; this.save();
+    }
+    const was={yaw:s.yaw,pitch:s.pitch};
+    // 🎮 Outside the ship it flies as a third-person game's body walks: the stick or WASD point where to go on the
+    // screen, from the camera (forward is where it looks, back is toward it), and the ship turns to face that way.
+    if (outside && !s.docked && (thrust || strafe)) {
+      const camYaw=s.yaw+this.orbit.yaw, aim=clamp(s.pitch+this.orbit.pitch+13,-85,85); // (13: the eye's own look down at the ship)
+      const ahead=vector(camYaw,aim), side=vector(camYaw-90,0);
+      const want=bearing([0,1,2].map(i=>ahead[i]*thrust+side[i]*strafe)), follow=1-Math.exp(-6*dt);
+      s.yaw=wrap(s.yaw+wrap(want.yaw-s.yaw)*follow);
+      s.pitch=clamp(s.pitch+(want.pitch-s.pitch)*follow,-85,85);
+      s.course=false;
+      thrust=Math.min(1,Math.hypot(thrust,strafe)); strafe=0;
+    }
+    tick(s,seconds,{
       thrust, strafe,
       boost:Math.max(Number(held.has("e")),g.rt||0),
     });
+    // Outside, the eye keeps its own bearing however the ship turns under it (by the hand, or homing).
+    if (outside && !s.docked) {
+      this.orbit.yaw=wrap(this.orbit.yaw-wrap(s.yaw-was.yaw));
+      this.orbit.pitch=clamp(this.orbit.pitch-(s.pitch-was.pitch),-75,75);
+    }
     // A reload in flight comes back near where the ship was.
     if (!this.ship.docked && now-this.saved>1000) { this.saved=now; this.save(); }
   }
@@ -277,7 +304,12 @@ export class Cockpit {
     const p=painter(f); drawSpans(p,hint,strip.hint.x+hintW/2,-strip.hint.y-2,1,{shadow:INK,tiny:true}); p.paint();
     this.hits.push({id:"chart",...strip.rect});
     // The bottom left is rax's card: a portrait and the name under it (strips.mjs).
-    if (w>=200 && h>=120) drawCard(f,{height:h,safeX:m,safeY:m,handle:this.handle,shade:type.shade});
+    // (Its letters in the colours the handle has saved, as the prompt and rax draw it; fetched once a handle.)
+    if (this.handle!==this.coloursFor) {
+      const handle=this.coloursFor=this.handle; this.handleColors=null;
+      if (handle) readHandleColors(handle).then(colors=>{ if (this.coloursFor===handle) this.handleColors=colors; });
+    }
+    if (w>=200 && h>=120) drawCard(f,{height:h,safeX:m,safeY:m,handle:this.handle,colors:this.handleColors,shade:type.shade});
     this.drawHints(w,h,type,m,now);
     if (this.chart) this.drawChart(w,h,top+strip.rows*ROW,m);
     if (this.profiler) {

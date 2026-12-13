@@ -43,6 +43,17 @@ const bodies=[tetra,octa,dodeca,icosa];
 
 // One light for the whole chart, over the west: the dock looks at Rax's lit side.
 const sun=unit([-.78,.56,-.28]);
+// ✨ The sun's shine: a Blinn highlight, the half-way between the sun and the eye against a face's normal, in a warm
+// white over the face's own colour. Only drawn: it lights nothing and moves nothing.
+const glint=[255,240,214];
+function shine(n,at,eye,power) {
+  const v=unit(sub(eye,at)), h=unit([sun[0]+v[0],sun[1]+v[1],sun[2]+v[2]]);
+  return Math.max(0,dot(n,h))**power*Number(dot(n,sun)>0);
+}
+const lit=(color,k,spec,amount)=>color.map((c,i)=>Math.min(255,c*k+glint[i]*spec*amount));
+// And a cool light along a face seen edge on, as a body glows at its limb against the dark.
+const limbInk=[150,176,255];
+function limb(n,at,eye) { const v=unit(sub(eye,at)); return (1-Math.max(0,dot(n,v)))**3; }
 const corners=new Float32Array(60);
 // R: the body's own axes in the chart, as columns.
 function emit(scene,body,x,y,z,size,R,color,alpha,shade,sortDepth) {
@@ -64,8 +75,11 @@ function emit(scene,body,x,y,z,size,R,color,alpha,shade,sortDepth) {
     const nx=M[0]*n[0]+M[1]*n[1]+M[2]*n[2], ny=M[3]*n[0]+M[4]*n[1]+M[5]*n[2], nz=M[6]*n[0]+M[7]*n[1]+M[8]*n[2];
     const cx=M[0]*c[0]+M[1]*c[1]+M[2]*c[2]+tx, cy=M[3]*c[0]+M[4]*c[1]+M[5]*c[2]+ty, cz=M[6]*c[0]+M[7]*c[1]+M[8]*c[2]+tz;
     if(nx*cx+ny*cy+nz*cz>=0) continue; // facing away
-    const d=n[0]*lx+n[1]*ly+n[2]*lz, k=(d>0?shade+(1-shade)*d:shade*(1+.42*d))/255;
-    const r=color[0]*k, g=color[1]*k, b=color[2]*k;
+    const d=n[0]*lx+n[1]*ly+n[2]*lz, k=(d>0?shade+(1-shade)*d:shade*(1+.42*d));
+    // (The face in the chart, for its shine: its normal R·n, its centre at the body's place.)
+    const wn=[R[0]*n[0]+R[1]*n[1]+R[2]*n[2],R[3]*n[0]+R[4]*n[1]+R[5]*n[2],R[6]*n[0]+R[7]*n[1]+R[8]*n[2]];
+    const spec=shine(wn,[x+wn[0]*size*.6,y+wn[1]*size*.6,z+wn[2]*size*.6],e,28);
+    const [r,g,b]=lit(color,k,spec,.85).map(v=>v/255);
     for(let t=0;t<tris.length;t+=3) {
       const A=tris[t]*3, B=tris[t+1]*3, C=tris[t+2]*3;
       scene.surface(2,(m[A]+m[B]+m[C])/3,(m[A+1]+m[B+1]+m[C+1])/3,(m[A+2]+m[B+2]+m[C+2])/3,
@@ -99,7 +113,11 @@ function body(scene,ink,now,b,fade=1) {
   // Too small for faces: one point of its colour.
   if(pixels<2.4) { scene.glow(b.x,b.y,b.z,b.size*.7,color,fade*.8); return; }
   emit(scene,bodies[b.kind],b.x,b.y,b.z,b.size,turned(b.tilt,b.bearing,b.phase+now*b.rate),color,fade,ink.shade);
+  // A soft light about it, as a lit body has seen from far off.
+  scene.glow(b.x,b.y,b.z,b.size*1.9,color,fade*.08*halo(ink));
 }
+// Halos are lights on a dark sky; on Light's pale one they are kept faint.
+const halo=ink=>ink.clear[0]+ink.clear[1]+ink.clear[2]>360?.35:1;
 // A few bodies keep Rax company, set to either side of it as the dock sees it.
 const [hx,hy,hz]=rax.position;
 const neighbours=[
@@ -175,10 +193,31 @@ export function emitRax(scene,ink) {
     scene.quad(mid,scaled(dir,arm/2),scaled(across,width),color,1,depth+(dot(dir,toEye)*sign>0?-.004:.004));
   }
   if(half*px<.6) return;
+  // ✨ Rax glows: a wide soft light about the cube and a tighter one, behind its walls (drawn first, at its depth).
+  const soft=halo(ink);
+  scene.glow(hx,hy,hz,half*4.2,[110,130,230],.22*soft);
+  scene.glow(hx,hy,hz,half*2.1,[190,205,255],.34*soft);
+  // Each wall in tiles, each with the sun's shine for where the eye is, so a sheen slides over the faces as the
+  // ship moves; more tiles the nearer it is. (Each a hair over its share, so no seam shows between them.)
+  const tiles=Math.max(1,Math.min(14,Math.round(half*px/5)));
   for(const {n,side,right,up,center} of walls) {
     if(dot(n,sub(e,center))<=0) continue;
-    const d=dot(n,sun), k=d>0?.34+.66*d:.34*(1+.42*d);
-    scene.quad(center,scaled(right,half),scaled(up,half),scaled(slate,k),1,depth);
+    const d=dot(n,sun), k=d>0?.34+.66*d:.34*(1+.42*d), step=2*half/tiles, cell=half/tiles*1.04;
+    for(let i=0;i<tiles;i++) for(let j=0;j<tiles;j++) {
+      const at=along(center,right,-half+step*(i+.5),up,-half+step*(j+.5));
+      const rim=limb(n,at,e)*.55, color=lit(slate,k,shine(n,at,e,9),.95).map((c,ch)=>Math.min(255,c+limbInk[ch]*rim));
+      scene.quad(at,scaled(right,cell),scaled(up,cell),color,1,depth);
+    }
+    // The sun itself in the wall, where its light comes off toward the eye: a star on the face, when it is on it.
+    if(d>0) {
+      const bounce=[2*d*n[0]-sun[0],2*d*n[1]-sun[1],2*d*n[2]-sun[2]], into=dot(n,bounce);
+      const t=dot(n,sub(e,center))/into, spot=[e[0]-bounce[0]*t,e[1]-bounce[1]*t,e[2]-bounce[2]*t], off=sub(spot,center);
+      if(into>0 && Math.abs(dot(off,right))<half && Math.abs(dot(off,up))<half) {
+        const near=along(spot,n,.01,n,0);
+        scene.glow(...near,half*.42,glint,.5);
+        scene.glow(...near,half*.12,[255,255,255],.9);
+      }
+    }
     if(!side) continue;
     const dotPx=pitch*px;
     if(dotPx<.8) {
