@@ -1363,11 +1363,16 @@ function redraw(immediate = false) {
       const layout = JSON.stringify(frameLayout(state, process.stdout.rows));
       if (layout !== lastLayout) { lastLayout = layout; process.stdout.write(`\x1b]777;aesel-layout:${layout}\x07`); }
     }
-    if (output) process.stdout.write(output);
+    // One write per frame: cursor hidden while rows are painted, shown once at
+    // the bar, all inside a synchronized update (DEC 2026). Separate writes let
+    // Windows terminals flash the cursor at every row the frame passes.
     // Pro leaves the terminal's own cursor on the bar, blinking as it does
     // everywhere else; every other mode hides it and paints its own.
-    if (state.cursorCell && !process.env.AESEL_DESKTOP) process.stdout.write(`\x1b[${state.cursorCell.row};${state.cursorCell.col}H\x1b[?25h`);
-    else if (cursorShown) process.stdout.write("\x1b[?25l");
+    let tail = "";
+    if (state.cursorCell && !process.env.AESEL_DESKTOP) tail = `\x1b[${state.cursorCell.row};${state.cursorCell.col}H\x1b[?25h`;
+    else if (cursorShown) tail = "\x1b[?25l";
+    if (output) process.stdout.write(process.env.AESEL_DESKTOP ? output + tail : "\x1b[?2026h\x1b[?25l" + output + tail + "\x1b[?2026l");
+    else if (tail) process.stdout.write(tail);
     cursorShown = Boolean(state.cursorCell);
   } finally {
     drawing = false;
