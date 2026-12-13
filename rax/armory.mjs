@@ -108,6 +108,16 @@ const RAILGUN = `; Railgun
   (slab -.007 .38 .65 .007 .42 .68))`;
 let railGeometry;
 
+// 🚀 The rox (2026-12-12, @jeffrey: "can we make a $rox in rax thats a rocket / like classic quake rocket / which can be used for rocket jumping / and shooting / in the raxbowl"): one fat tube with a flared mouth, a grip under it and one ahead, an orange band, sights on top. One pull sends a rocket (match.mjs fireGun, `rocket`) that bursts where it lands and throws whoever is near, its own shooter too: fired at the feet it is a jump.
+// (Six lines, and the first three begin r, o, x: the KidLisp store names a short program by its lines' first letters, generate-short-code.mjs.)
+const ROX = `; rox: a rocket launcher, to shoot with and to jump off
+; one fat tube with a flared mouth, five rockets in it
+; x across, y up, z down the barrel
+(move 0 0 (* -.05 (abs (sin (* time 2)))) (ink 74 66 58) (slab -.035 0 -.03 .035 .33 .06) (slab -.03 .12 .24 .03 .33 .31) (ink 104 98 90) (capsule 0 .40 -.34 0 .40 .50 .075 6) (ink 58 52 48) (capsule 0 .40 -.40 0 .40 -.33 .092 6) (capsule 0 .40 .47 0 .40 .56 .094 6)
+  (ink 214 92 40) (capsule 0 .40 .02 0 .40 .08 .08 6) (ink black) (orb 0 .40 .565 .062 6) (orb 0 .40 -.405 .05 6)
+  (ink 150 152 158) (slab -.03 .47 -.16 -.012 .545 -.12) (slab .012 .47 -.16 .03 .545 -.12) (slab -.007 .47 .40 .007 .525 .43) (ink 255 190 60) (slab -.007 .525 .40 .007 .54 .43))`;
+let roxGeometry;
+
 // 🦋 The butterfly-wing backpack (wings.mjs): a purple pack, two orange wings a side, upper and lower. Worn on the back, not held; view.mjs draws it from wings.mjs, this is what the store lists and the lens scans.
 const WINGS = `; Wings
 (ink 91 58 140)
@@ -139,7 +149,7 @@ const PHONES = `; Headphones
 let phonesGeometry;
 
 // Authored KidLisp sources for the house rack.
-export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN, railgun: RAILGUN, wings: WINGS, phones: PHONES };
+export const HOUSE_SOURCES = { pistol: PISTOL, smg: SMG, shotgun: SHOTGUN, railgun: RAILGUN, rox: ROX, wings: WINGS, phones: PHONES };
 let geometry = null, burst = null, pump = null;
 const shotgun = () => (pump ||= sourceGeometry({ name: 'Shotgun', source: fitItemSource(SHOTGUN) }));
 const smg = () => (burst ||= sourceGeometry({ name: 'SMG', source: fitItemSource(SMG) }));
@@ -205,6 +215,10 @@ const RANGE_TARGETS = [-6.7, -1.3].map((z, i) => ({ id: `house-target-${i + 1}`,
 
 export const houseSmg = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoot', auto: true, effect: null, house: true,
     version: 3, code: '754', geometry: smg(), first: '$754' });
+
+// 🚀 The rox, wherever it is put (the bowl's walkway lends one on a pad: object-store.mjs, bowl-walk.mjs PAD_ITEMS).
+export const houseRox = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoot', rocket: true, effect: null, house: true,
+    version: 1, code: 'rox', first: '$rox', geometry: roxGeometry ||= sourceGeometry({ name: 'Rox', source: fitItemSource(ROX) }) });
 
 // A room's house things, shaped as the store lists a room's things.
 

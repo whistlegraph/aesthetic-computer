@@ -2098,9 +2098,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const goreSolids = (list) => (list === goreFrom ? goreList : (goreFrom = list, goreList = list.filter((o) => !o.target)));
   const lastPose = new Map(); // seat → how its body stood when last drawn (for its ragdoll)
   let goreAt = 0;
-  const rocket = model(({ box }) =>
-    box(0, 0, 0, 0.16, 0.16, 0.32, 0xffff00, INK, PAPER),
-  );
+  // 🚀 A rocket: a grey body, a red nose, pointed the way it flies (armory.mjs rox; a rocket of the old kind is the same).
+  const rocket = model(({ box }) => {
+    box(0, 0, 0, 0.12, 0.12, 0.34, 0xa8a294, 0x55504a, 0xc8c2b4);
+    box(0, 0, 0.21, 0.08, 0.08, 0.1, 0xe04a2a, 0x8a2a18, 0xff7a50);
+  });
+  const rocketFlame = model(({ box }) => box(0, 0, -0.25, 0.09, 0.09, 0.18, 0xffc400, 0xff7a1a, 0xffffff));
+  const rocketSmokes = [0.95, 0.75, 0.55, 0.38].map((k) => {
+    const c = (Math.round(216 * k) << 16) | (Math.round(210 * k) << 8) | Math.round(200 * k);
+    return model(({ box }) => box(0, 0, 0, 0.13, 0.13, 0.13, c, c, c));
+  });
+  const rocketSmoke = [], rocketLast = new Map(), ROCKET_SMOKE_MS = 900; // (its trail: puffs left behind it, hanging, rising a little, growing and greying)
   const railBeam = model(({ box }) => box(0, 0, 0.5, 0.025, 0.025, 1, 0x41f8f9, 0x41f8f9, 0x92ffff));
   // ⚡ A rail's trail as Quake's (2026-12-03, @jeffrey: "fire a quake3 like railgun"): a white-hot core a metre at a time, and round it a spiral of cyan sparks that hangs in the air, opens out and dies away.
   const railCore = model(({ box }) => box(0, 0, 0.5, 0.035, 0.035, 1.02, 0xeaffff, 0xeaffff, 0xffffff));
@@ -2123,7 +2131,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     return target;
   }
-  const shotInks = new Map([tracer, rocket, railCore, railSpark, ...trailModels].map(mesh =>
+  const shotInks = new Map([tracer, rocket, rocketFlame, ...rocketSmokes, railCore, railSpark, ...trailModels].map(mesh =>
     [mesh, [false,true].map(dark => screen(shadeSprite(mesh, new Float32Array(mesh.length), dark)))]));
   const gunInks = new WeakMap();
   function gunSprite(geometry, source, dark) {
@@ -7110,8 +7118,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
     }
     for (const id of trails.keys()) if (!live.has(id)) trails.delete(id);
-    for (const r of rockets)
-      draw(shotMesh(rocket), r.x, r.y, r.z, Math.atan2(r.dir.x, r.dir.z));
+    for (const r of rockets) {
+      const yaw = Math.atan2(r.dir.x, r.dir.z), pitch = -Math.atan2(r.dir.y, Math.hypot(r.dir.x, r.dir.z));
+      draw(shotMesh(rocket), r.x, r.y, r.z, yaw, pitch);
+      draw(shotMesh(rocketFlame), r.x, r.y, r.z, yaw, pitch, 0.7 + 0.5 * Math.random(), 0, false);
+      const key = r.id ?? rockets.indexOf(r), last = rocketLast.get(key);
+      if (!last || Math.hypot(last.x - r.x, last.y - r.y, last.z - r.z) > 0.4) {
+        const puff = { x: r.x - r.dir.x * 0.3, y: r.y - r.dir.y * 0.3, z: r.z - r.dir.z * 0.3, at: now };
+        rocketSmoke.push(puff); rocketLast.set(key, puff);
+      }
+    }
+    if (!rockets.length) rocketLast.clear();
+    while (rocketSmoke.length && (now - rocketSmoke[0].at > ROCKET_SMOKE_MS || now < rocketSmoke[0].at || rocketSmoke.length > 160)) rocketSmoke.shift();
+    for (const s of rocketSmoke) {
+      const k = Math.min(0.999, (now - s.at) / ROCKET_SMOKE_MS);
+      draw(shotMesh(rocketSmokes[Math.floor(k * rocketSmokes.length)]), s.x, s.y + k * 0.3, s.z, 0, 0, 0.7 + k * 1.3, 0, false);
+    }
     // (The aim reticle is drawn on screen after the world; see below.)
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i],
@@ -9955,7 +9977,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             rect(x + (2 + Math.floor((now % 1800)/1800*(width-4)))*unit,y-33*unit,0,unit,23*unit,0x6ae4c8);
           }
-          word(trigger.kind === 'railgun' ? 'laser pulse' : trigger.kind === 'smg' ? 'automatic' : trigger.kind === 'shotgun' ? 'scatter shot' : 'single shot', 35, PAPER);
+          word(trigger.kind === 'rocket' ? 'rocket' : trigger.kind === 'railgun' ? 'laser pulse' : trigger.kind === 'smg' ? 'automatic' : trigger.kind === 'shotgun' ? 'scatter shot' : 'single shot', 35, PAPER);
           word(g?.animated ? 'animated model' : 'static model', 44, 0xc0a4cf);
           const lines = g?.source?.split('\n').map(l => l.trim()).filter(l => l.startsWith('('));
           if (lines?.length) word(lines[Math.floor(now/2500)%lines.length], 54, 0x8dd3b4);
@@ -9991,7 +10013,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (Every part over a hard shadow, a square down and across, as the screen's letters are: 2026-11-29, @jeffrey: "can the center gun graphic have sharp shadow". The shadows lie behind every part, so one part's shadow never falls on another.)
         const px = (cx, cy, w, h, c, z = 0.000002) => { if (c !== INK) rect(gx + (cx + 1) * unit, y + (cy - 1) * unit, 0.000006, w * unit, h * unit, INK); rect(gx + cx * unit, y + cy * unit, z, w * unit, h * unit, c); };
         if (codeSaid) drawSpans({ rect, text }, [{ text: '$', color: 0x5fd0d6 }, { text: codeSaid.slice(1), color: 0x7dff7a }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (in the large letters: it is the thing's name)
-        else if (kind !== 'pistol' && kind !== 'none') drawSpans({ rect, text }, [{ text: kind, color: kind==='railgun' ? 0x41f8f9 : 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
+        else if (kind !== 'pistol' && kind !== 'none') drawSpans({ rect, text }, [{ text: kind, color: kind==='railgun' ? 0x41f8f9 : kind==='rocket' ? 0xff7a1a : 0x9be7a0 }], gx + 20 * unit, y + 30 * unit, unit, { shadow: INK }); // (a house gun with no $code of its own yet is said by what it is)
         if (kind === 'none') return;
         if (rounds !== null && magazine > 0) {
           for (let k=0;k<magazine;k++) {
@@ -10021,6 +10043,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           px(0, 15, 4, 1, dark); px(0, 11, 4, 1, dark); px(0, 11, 1, 5, dark); // the stock, folded
           px(14, 2, 8, 1, dark); px(21, 3, 1, 4, dark);
           muzzle = sx + cols + 7; muzzleY = 11;
+        } else if (kind === 'rocket') {
+          const tube = 0x68625a, band = 0xd65c28;
+          px(sx + cols + 2, 10, 9, 6, tube); px(sx + cols + 11, 9, 2, 8, 0x3a3430); px(sx + cols + 12, 11, 1, 4, 0x10131c); // the tube on past the window, and its flared mouth
+          px(0, 9, 4, 8, 0x3a3430); px(sx + 12, 8, 3, 1, band, 0); // the flare behind, and the band
+          px(6, 7, 22, 2, dark); for (let r = 0; r < 7; r++) px(7, 6 - r, 5, 1, r % 2 ? 0x4a4f5e : dark); // the frame and the grip
+          for (let r = 0; r < 5; r++) px(24, 6 - r, 4, 1, r % 2 ? 0x4a4f5e : dark); // the grip ahead
+          muzzle = sx + cols + 13; muzzleY = 12;
         } else if (kind === 'railgun') {
           px(sx + cols + 2, 15, 9, 1, dark); px(sx + cols + 2, 11, 9, 1, dark);
           px(sx + cols + 2, 13, 10, 1, 0x41f8f9);

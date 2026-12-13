@@ -1680,7 +1680,15 @@ export class Sfx {
     this.voice(118, 0.11, { slide: 0.45, volume: 0.02 + 0.02 * hard });
     this.noise(0.07, { from: 900 + 700 * hard, to: 220, volume: 0.01 + 0.012 * hard });
   }
-  launch() {
+  launch(at = null, rox = false) {
+    // 🚀 A rox's own (armory.mjs): the thump out of the tube, the charge catching, and the motor's hiss going away up the scale.
+    if (rox) {
+      this.duckEnvironment();
+      this.voice(92, 0.16, { place: at, slide: 0.5, volume: 0.09, type: 'triangle' });
+      this.noise(0.05, { place: at, volume: 0.1, from: 3200, to: 500 });
+      this.noise(0.55, { place: at, volume: 0.045, from: 420, to: 1900 });
+      return;
+    }
     this.voice(65, 0.12, { volume: 0.04 });
     this.noise(0.12, { volume: 0.02 });
   }

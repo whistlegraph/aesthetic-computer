@@ -14,6 +14,7 @@ export const SYMBOLS = {
   // 🔫 Each gun as its picture at the foot of the screen has it, small (2026-11-29, @jeffrey: "can the yellow icons be different per gun too … just like the side graphics"): the pistol's slide over a raked grip; the SMG's square body, a stub of barrel, its pink stripe and the long magazine under it; the shotgun's long barrel over its tube, the pump, and a wooden stock falling away behind.
   pistol: ['.........', '########g', '########.', '.##.k#...', '.##......', '##.......', '##.......', '........'],
   smg: ['..........', '########gg', '#pppppp#..', '########..', '.##...##..', '.##...##..', '......##..', '......##..'],
+  rocket: ['............', 'kk########kk', 'kk##rr####kk', '..##...##...', '..##...##...', '.##.........', '............', '............'], // 🚀 (a rox: one fat tube, flared at both ends, its band, two grips)
   railgun: ['............', 'gg######gggg', '##cccccccccc', '..######gggg', '..##........', '.##.........', '............', '............'],
   shotgun: ['............', 'ww########gg', 'www#######..', '.www..ww....', '..ww..ww....', '...w........', '............', '............'],
   // Twin rotors, camera light and landing feet, seen from the front.

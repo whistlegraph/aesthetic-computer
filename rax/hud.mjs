@@ -233,9 +233,9 @@ export function drawTowerMap(slice, snapshot, half, seatColor, face, rect) {
     if (it.kind !== 'shoot' || it.away) continue;
     const held = it.holder >= 0 ? snapshot.players[it.holder] : null;
     const [px, py] = point(held?.x ?? it.x, held?.z ?? it.z);
-    const symbol = it.rail ? 'railgun' : it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol';
+    const symbol = it.rocket ? 'rocket' : it.rail ? 'railgun' : it.scatter ? 'shotgun' : it.auto ? 'smg' : 'pistol';
     // 🔹 A gun is a little gold pip (a railgun's cyan), beside whoever holds it.
-    paint(px + (held ? 3 : -1), py - (held ? 2 : 1), 2, symbol === 'railgun' ? 1 : 2, symbol === 'railgun' ? 0x41f8f9 : 0xffcc63, 0.000002);
+    paint(px + (held ? 3 : -1), py - (held ? 2 : 1), 2, symbol === 'railgun' ? 1 : 2, symbol === 'railgun' ? 0x41f8f9 : symbol === 'rocket' ? 0xff7a1a : 0xffcc63, 0.000002);
   }
   for (const [, x,, z,, kind = 'head', stage = 0] of snapshot.heads || []) {
     const [px, py] = point(x, z), pixels = face(kind, stage);

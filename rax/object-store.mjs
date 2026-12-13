@@ -1,7 +1,7 @@
 import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './item-words.mjs';
 import { guestName } from './guest-name.mjs';
 import { TRAINING, WEAPONS, trainingLoan } from './drone-training.mjs';
-import { houseSmg, rackFor, nadesFor, wingsFor, chalkFor, phonesFor } from './armory.mjs';
+import { houseSmg, houseRox, rackFor, nadesFor, wingsFor, chalkFor, phonesFor } from './armory.mjs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -189,7 +189,7 @@ export class ObjectStore {
     if (room === STAGE && BARE_STAGE) {
       const [phones] = phonesFor(room);
       // 🛤️ (Each on its own pad on the walkway round the bowl, bowl-walk.mjs, and nothing lying in the bowl to be skated over: 2026-12-06, @jeffrey: "so they are more like powerup spots".)
-      return [...wingsFor(room), phones, houseSmg({ id: 'house-smg-stage', x: 0, z: 0 })].map(onPad).filter(here).concat(loan);
+      return [...wingsFor(room), phones, houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), houseRox({ id: 'house-rox-stage', x: 0, z: 0 })].map(onPad).filter(here).concat(loan);
     }
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
     return this.stored(room).concat(loan,rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)

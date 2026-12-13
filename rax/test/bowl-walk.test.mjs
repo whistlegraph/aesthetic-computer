@@ -4,12 +4,12 @@ import { Match } from '../match.mjs';
 import { HZ, CFG, move, spawn, surfaceHit, slabOf, STAGE, STAGE_HALF } from '../world.mjs';
 import { BOWL_LIP, bowlHeight } from '../skate-bowl.mjs';
 import { PICKUP } from '../hitboxes.mjs';
-import { houseSmg, wingsFor, phonesFor } from '../armory.mjs';
+import { houseSmg, houseRox, wingsFor, phonesFor } from '../armory.mjs';
 import { WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
 
 // (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
 const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF, shaftInset: .6 }, roof = [slab, ...walkBoxes()];
-const lent = () => [...wingsFor(STAGE), phonesFor(STAGE)[0], houseSmg({ id: 'house-smg-stage', x: 0, z: 0 })].map(onPad);
+const lent = () => [...wingsFor(STAGE), phonesFor(STAGE)[0], houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), houseRox({ id: 'house-rox-stage', x: 0, z: 0 })].map(onPad);
 const body = (over) => ({ ...spawn(0), x: 0, y: CFG.eyeHeight, z: 0, yaw: 0, pitch: 0, ...over });
 let seq = 0;
 const walk = (p, cmd = {}) => move(p, { seq: ++seq, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: 0, ...cmd }, [], seq / HZ, roof, false, null, STAGE_HALF);

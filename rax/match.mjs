@@ -56,7 +56,9 @@ export const CLIP = 12;
 // 🔫 A shotgun: the shot in one pull, how wide it is thrown (radians, either side of the aim), its shells, and the time before the next.
 export const SCATTER = 7, SCATTER_SPREAD = 0.075, SCATTER_CLIP = 6, SCATTER_SECONDS = 0.8;
 export const RAIL_CLIP = 4, RAIL_SECONDS = 1.2, RAIL_RANGE = 64;
-const clipOf = (it) => (it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
+// 🚀 A rox (armory.mjs): its rockets, the time before the next, and the part of its own blast its shooter is hurt by (a jump off one costs half).
+export const ROCKET_CLIP = 5, ROCKET_SECONDS = 0.8, ROCKET_SELF = 0.5, ROCKET_KNOCK = 20; // (its throw, metres a second at the burst's middle: any other blast's is 15)
+const clipOf = (it) => (it.rocket ? ROCKET_CLIP : it.rail ? RAIL_CLIP : it.scatter ? SCATTER_CLIP : it.auto ? AUTO_CLIP : CLIP);
 export const AUTO_CLIP = 32, AUTO_SECONDS = 0.09; // 🔫 an SMG's magazine, and the time between its rounds
 const AUTO_TICKS = Math.round(HZ * AUTO_SECONDS);
 // At most half a second of confirmed fire can wait for its normal world tick.
@@ -378,10 +380,10 @@ export class Match {
       const pigment = o.item === 'chalk' ? {chalkColor:o.chalkColor ?? CHALK_COLORS[0]} : {};
       const shelf = o.stageSlot != null || (this.waves && o.item==='chalk') ? this.waveDeckHeight() : o.house ? o.shelf || 0 : 0;
       if (it?.kind==='chalk' && it.holder<0 && !it.awayUntil && it.x===it.home.x && it.z===it.home.z && Math.abs(it.y-it.shelf)<.08) it.y=shelf;
-      if (it) Object.assign(it, { ...pigment, kind: o.item, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
+      if (it) Object.assign(it, { ...pigment, kind: o.item, rail: !!o.rail, rocket: !!o.rocket, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
       else
         this.items.set(o.id, {
-          muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, rail: !!o.rail, auto: !!o.auto, scatter: !!o.scatter,
+          muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null, ammo: o.item === 'shoot' ? clipOf(o) : 0, spent: false, rail: !!o.rail, rocket: !!o.rocket, auto: !!o.auto, scatter: !!o.scatter,
           ...pigment, id: o.id, kind: o.item, effect: o.effect || null, home: { x: o.x, z: o.z }, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, fuseAt: 0, awayUntil: o.trainingLoan ? Number.MAX_SAFE_INTEGER : 0,
           x: o.x, y: o.trainingLoan ? -50 : shelf, z: o.z, shelf,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
@@ -643,7 +645,7 @@ export class Match {
       this.throwItem(it, p, c);
       return;
     }
-    if (it.kind === 'shoot' && this.gunSafeFor(p.seat) && !this.officeFighting(p)) return this.safetyClick(s);
+    if (it.kind === 'shoot' && !it.rocket && this.gunSafeFor(p.seat) && !this.officeFighting(p)) return this.safetyClick(s); // (🚀 a rox has no safety: alone on a roof it is still a way up)
     if (it.kind === 'shoot' && it.auto && !it.rail && !it.scatter) {
       if (this.phase === 'playing' || this.phase === 'waiting') this.confirmAutoShot(s, it, c);
       return;
@@ -749,12 +751,20 @@ export class Match {
 
   fireGun(p, it, c) {
     const f = direction(p.yaw, p.pitch);
-    it.ready = this.tick + Math.round(HZ * (it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
+    it.ready = this.tick + Math.round(HZ * (it.rocket ? ROCKET_SECONDS : it.rail ? RAIL_SECONDS : it.scatter ? SCATTER_SECONDS : it.auto ? AUTO_SECONDS : 0.3));
     // 🎹 An SMG's rounds are counted while the trigger stays down, so everyone hears the same step of its arpeggio; a breath, and it starts over.
     if (it.auto) { it.run = this.tick - (it.shotAt ?? -Infinity) > HZ * 0.4 ? 0 : (it.run || 0) + 1; it.shotAt = this.tick; }
     const h = muzzleAt(p, it.muzzle, c.sight); // (out of the barrel's end, where the model shows its hole)
     // 🎯 At a head the round goes where the crosshair is, not beside it: from the barrel to the head the eye's own line meets. It used to fly level with the aim from the hand, half a metre low and to the right, and so passed under a head aimed at dead centre at any range (a body is tall enough not to notice).
     const g = (c.lock && this.lockAim(c.lock, p, f, h, it.rail ? Infinity : ROUND_SPEED)) || sightDirection(c.sight, h) || this.aimFrom(p, f, h);
+    // 🚀 A rox sends a rocket out of its mouth, the way the aim goes: it flies straight, bursts on what it meets (stepRockets, explode) and throws every body near, its own shooter too.
+    if (it.rocket) {
+      this.rockets.push({ ...h, dir: g, owner: p.seat, born: this.tick, id: ++this.eventId, rox: true, weaponId: it.id });
+      while (this.rockets.length > 12) this.rockets.shift();
+      this.emit('launch', { seat: p.seat, at: h, rox: 1 });
+      it.ammo--;
+      return;
+    }
     if (it.rail) {
       const end = this.railShot(h, g, p.seat, it.id);
       this.emit('shot', { seat: p.seat, at: h, beam: end });
@@ -2428,11 +2438,12 @@ export class Match {
         continue;
       const force = Math.max(0, 1 - distance / 4);
       if (p.wings > 0) this.tearWings(p, r.owner, r, distance < 2 ? 2 : 1); // 🦋
-      p.vx += dir.x * force * 15;
-      p.vz += dir.z * force * 15;
-      p.vy += Math.max(0.3, dir.y) * force * 15;
+      const knock = r.rox ? ROCKET_KNOCK : 15;
+      p.vx += dir.x * force * knock;
+      p.vz += dir.z * force * knock;
+      p.vy += Math.max(0.3, dir.y) * force * knock;
       p.onGround = false;
-      const dmg = p.seat === direct ? 100 : Math.ceil(80 * force);
+      const dmg = p.seat === direct ? 100 : Math.ceil(80 * force * (r.rox && p.seat === r.owner ? ROCKET_SELF : 1)); // (🚀 a rox hurts its own shooter by half: a jump off one is paid for, not died of)
       this.damage(p.seat, dmg, r.owner);
       if (dmg > 0 && r.owner >= 0 && r.owner !== p.seat) this.emit('dealt', { attacker: r.owner, dmg }); // (🔔 a blast's hurt has no 'hit': this says it to the shooter's page, for its ding)
       // 🩸 Close to a blast, a body comes all apart (gore.mjs); further off, it is thrown.
@@ -2628,7 +2639,7 @@ export class Match {
         ...(tableNade(it) ? { effect: it.effect, ...(this.seats[it.holder]?.drawNade?.id === it.id
           ? {pull: nadePower((this.tick - this.seats[it.holder].drawNade.tick) * 1000 / HZ)} : {}) } : {}),
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
-        ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
+        ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.rocket ? { rocket: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
         ...(it.kind === 'phones' ? { wearer: it.wearer, tint: it.tint } : {}),
       })),

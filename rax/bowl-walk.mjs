@@ -16,7 +16,7 @@ export const WALK = Object.freeze({ inner: half, outer: half + 2.4, y: bowlHeigh
 // (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
 export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
 // What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.
-export const PAD_ITEMS = Object.freeze(['house-smg-stage', 'house-phones-1', 'house-wings-stage']);
+export const PAD_ITEMS = Object.freeze(['house-smg-stage', 'house-phones-1', 'house-wings-stage', 'house-rox-stage']);
 const TURN = Math.PI * 2, mm = n => Math.round(n * 1000) / 1000;
 // The angle is the rim's own (view.mjs buildArena): 0 north (+z), a quarter turn east.
 const at = (angle, r) => [Math.sin(angle) * r, Math.cos(angle) * r];
