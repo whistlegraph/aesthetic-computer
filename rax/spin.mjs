@@ -2,7 +2,8 @@
 // around and see ur rpm … holding both directions should be like ebraking it … can holding duck actually be the ebrake cuz both directions is not possible on analog sticks … ur aim is what controls
 // movement direction not … look direction").
 //
-// Left and right seven times fast (SPIN.flicks) winds a body up into a spin; every further flick the other way adds to it. It keeps
+// A direction tapped twice fast starts a spin that way (2026-12-13, @jeffrey: "can spinning left or right be done not by alternatie but by double dipping / tappng directins?"; it was
+// left and right seven times). Every further tap the same way inside the window adds to it, and the other way tapped twice turns it round. It keeps
 // turning on its own and slows under friction (slowly in the air). The spin turns the body and its eye, not
 // its aim: the legs still go where the aim points, so a direction held mid-spin drifts the body along the aim
 // while the room whirls past. Crouch held is the brake, on a stick as on the keys.
@@ -19,9 +20,9 @@
 // Angles are degrees (positive yaw turns left, as everywhere in rax); rates are degrees a second.
 export const SPIN = Object.freeze({
   flick: .7, release: .27, // the stick out past `flick` is a press; back inside `release` lets it go (bike.mjs)
-  // (Far fewer by accident, 2026-12-12, @jeffrey: "can spinm happen way less / extreme": seven flicks, each inside a quarter second of the last, where it was three inside 0.45 s. It is meant, or it does not happen.)
-  window: 15, // ticks between one flick and the next in the wind-up (60 Hz: 0.25 s; oskiewar's spinWindowUs is 0.45 s)
-  flicks: 7, // how many, each the other way from the last, start it (oskiewar: three)
+  // (Not by accident, 2026-12-12, @jeffrey: "can spinm happen way less / extreme": the second tap is inside a quarter second of the first, and the stick is let go between them. It is meant, or it does not happen.)
+  window: 15, // ticks from one tap to the next (60 Hz: 0.25 s)
+  taps: 2, // how many the same way start it
   start: 504, // the rate it starts at: 84 rpm (oskiewar: spinKick × 1.6)
   kick: 189, // what each further flick adds (spinKick × 0.6)
   top: 1948, // about 325 rpm (spinTop)
@@ -55,18 +56,18 @@ export function stepSpin(p, cmd, cfg, dt) {
   else if (Math.abs(right) <= SPIN.release) side = 0;
   g.chain = Math.max(0, (g.chain || 0) - 1);
   if (side && side !== g.side) {
-    const turned = side === -g.last;
-    g.flicks = turned && g.chain ? (g.flicks || 1) + 1 : 1;
+    const again = side === g.last && g.chain > 0;
+    g.flicks = again ? (g.flicks || 1) + 1 : 1; // (taps the same way, each inside the window of the last)
     g.last = side;
     g.chain = SPIN.window + 1;
-    if (p.spinRate) {
-      if (turned) p.spinRate = Math.min(SPIN.top, p.spinRate + SPIN.kick);
-    } else if (g.flicks >= SPIN.flicks) {
-      p.spinRate = SPIN.start;
-      p.spinSide = side; // (it turns the way of the last flick)
-      p.spinTurn ||= 0;
-      delete p.spinSettle;
-      g.flicks = 1;
+    if (g.flicks >= SPIN.taps) {
+      if (p.spinRate && p.spinSide === side) p.spinRate = Math.min(SPIN.top, p.spinRate + SPIN.kick);
+      else {
+        p.spinRate = SPIN.start;
+        p.spinSide = side; // (it turns the way that was tapped)
+        p.spinTurn ||= 0;
+        delete p.spinSettle;
+      }
     }
   }
   g.side = side;

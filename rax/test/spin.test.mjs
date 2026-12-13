@@ -8,22 +8,31 @@ const step = (p, raw = {}) => move(p, {yaw:0, pitch:0, right:0, fwd:0, ...raw}, 
 const hold = (p, raw, ticks) => { for (let i = 0; i < ticks; i++) p = step(p, raw); return p; };
 const flick = (p, right) => hold(hold(p, {right}, 4), {}, 2);
 const start = () => ({...spawn(0), x:0, z:0, onGround:true});
-const winds = (p, n) => { for (let k = 0; k < n; k++) p = flick(p, k % 2 ? 1 : -1); return p; };
-const wound = () => winds(start(), SPIN.flicks);
+const winds = (p, n, side = -1) => { for (let k = 0; k < n; k++) p = flick(p, side); return p; };
+const wound = () => winds(start(), SPIN.taps);
 
-test('seven quick flicks, each the other way, wind a body up into a spin; six do not; further flicks add to it', () => {
-  let p = winds(start(), SPIN.flicks - 1);
+test('a direction tapped twice fast starts a spin that way; once does not, nor left then right; further taps add to it, and the other way twice turns it round', () => {
+  let p = winds(start(), SPIN.taps - 1);
   assert.equal(p.spinRate, undefined);
+  let q = start();
+  for (let k = 0; k < 8; k++) q = flick(q, k % 2 ? 1 : -1);
+  assert.equal(q.spinRate, undefined, 'alternating is only strafing now');
   p = wound();
   assert.ok(p.spinRate > 0 && spinRpm(p) > 60);
   assert.equal(p.spinSide, -1);
   assert.ok(p.spinTurn > 0); // (a spin to the left turns the yaw up)
+  assert.equal(winds(start(), SPIN.taps, 1).spinSide, 1);
   const before = p.spinRate;
-  p = flick(p, 1);
+  p = flick(p, -1);
   assert.ok(p.spinRate > before);
   assert.equal(p.yaw, 0); // (the aim is its own: only the turn leaves it)
-  for (let i = 0; i < 40; i++) p = flick(p, i % 2 ? 1 : -1);
+  for (let i = 0; i < 40; i++) p = flick(p, -1);
   assert.ok(p.spinRate <= SPIN.top);
+  const one = flick(p, 1);
+  assert.equal(one.spinSide, -1, 'one tap the other way leaves it');
+  assert.equal(flick(one, 1).spinSide, 1, 'two turn it round');
+  const slow = hold(hold(flick(start(), -1), {}, SPIN.window + 2), {right: -1}, 4);
+  assert.equal(slow.spinRate, undefined, 'two taps too far apart are two taps');
 });
 
 test('slow strafing back and forth is no spin', () => {
@@ -49,7 +58,7 @@ test('crouch held is the brake', () => {
 
 test('a direction held from before the spin drifts the body along the aim, whichever way it faces', () => {
   // (The third flick, never let go: the spin starts under it.)
-  const held = (p) => hold(winds(p, SPIN.flicks - 1), {right:-1}, 44);
+  const held = (p) => hold(winds(p, SPIN.taps - 1), {right:-1}, 44);
   const p = held(start()), walked = hold(start(), {right:-1}, 40);
   assert.ok(p.spinRate > 0 && !p.spinGesture.frame);
   assert.ok(Math.sign(p.x) === Math.sign(walked.x) && Math.abs(p.x) > .5);
@@ -75,7 +84,7 @@ test('let go mid-spin, the next push goes the way the view has turned by then, i
 });
 
 test('pending inputs replay the same spin', () => {
-  const seqs = Array.from({length:40}, (_, i) => command({seq:i+1, yaw:0, pitch:0, fwd:0, right: i % 6 < 4 ? (Math.floor(i / 6) % 2 ? 1 : -1) : 0}));
+  const seqs = Array.from({length:40}, (_, i) => command({seq:i+1, yaw:0, pitch:0, fwd:0, right: i % 6 < 4 ? -1 : 0}));
   let p = start();
   for (const c of seqs) p = step(p, c);
   assert.ok(p.spinRate > 0);

@@ -29,19 +29,19 @@ try {
   const body = () => app.rooms.get(STAGE).match.seats[seat].player;
   const flick = async key => { await page.keyboard.down(key); await page.waitForTimeout(90); await page.keyboard.up(key); await page.waitForTimeout(40); };
   // (A flick is a few frames long: on a slow or busy machine one can be missed, so the wind-up is tried again.)
-  for (let i = 0; i < 8 && !body().spinRate; i++) { await flick('a'); await flick('d'); await flick('a'); await page.waitForTimeout(100); }
+  for (let i = 0; i < 8 && !body().spinRate; i++) { await flick('a'); await flick('a'); await page.waitForTimeout(100); }
   assert.ok(body().spinRate > 0, 'the room spins the body');
   await page.waitForFunction(() => raxDebug().player.spinRate > 0);
   const before = body().spinRate;
-  await flick('d'); await flick('a');
-  assert.ok(body().spinRate > before * .9, 'further flicks add to it');
+  await flick('a'); await flick('a');
+  assert.ok(body().spinRate > before * .9, 'further taps add to it');
   if (process.env.RAX_SPIN_SHOT) await page.screenshot({ path: process.env.RAX_SPIN_SHOT });
   await page.keyboard.down('c');
   await page.waitForFunction(() => !raxDebug().player.spinRate && !raxDebug().player.spinTurn);
   await page.keyboard.up('c');
   assert.equal(body().spinRate, undefined);
   assert.deepEqual(errors, []);
-  console.log('A-D-A winds up a spin in the page and the room, flicks add to it, and crouch brakes it.');
+  console.log('A tapped twice starts a spin in the page and the room, flicks add to it, and crouch brakes it.');
 } finally {
   await browser?.close();
   await app.close();

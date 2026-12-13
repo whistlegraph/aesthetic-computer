@@ -32,7 +32,7 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
       : [stick + ' flick twice one side: dash', stick + ' left-right ×7, fast: spin'];
   }
   if (!pad && !keys) return [];
-  if (p.spinRate) return keys ? ['{a}{d} flick: faster', 'hold {c}: brake'] : ['[LS] flick: faster', 'hold [B]: brake']; // 🌀 (spin.mjs)
+  if (p.spinRate) return keys ? ['tap its way: faster', 'hold {c}: brake'] : ['[LS] tap its way: faster', 'hold [B]: brake']; // 🌀 (spin.mjs)
   const jump = pad ? '[A]' : '{space}', crouch = pad ? '[B]' : '{shift}';
   if (p.footTrick === 'wall run') return [jump + ' kick off wall'];
   if (['backflip','frontflip','sideflip'].includes(p.footTrick))
