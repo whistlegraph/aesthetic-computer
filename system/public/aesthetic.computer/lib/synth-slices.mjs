@@ -1,3 +1,4 @@
+import {ferryScore} from "./ferry-score.mjs";
 import {birdChoir, renderBirdHats} from "./bird-choir.mjs";
 import {groundGlass, renderGroundDrums} from "./ground-glass.mjs";
 
@@ -6,6 +7,7 @@ import {groundGlass, renderGroundDrums} from "./ground-glass.mjs";
 export const sliceScore = {
   ...groundGlass,
   ...birdChoir,
+  ...ferryScore,
   drummer: {...groundGlass.heel, figure:"drummer"},
   // Answer *p6b6's four-second A–D–E figure. Leave its attacks open,
   // bring the low D in late, then walk F–E into the next A.
@@ -89,7 +91,16 @@ function renderPitchedLine(slice, pcm, rate) {
         // Bird syllables slide into the written pitch, settling into a
         // sustained vowel. Phase is continuous throughout a tied note.
         let tone;
-        if (slice.voice) {
+        if (slice.timbre==="engine") {
+          // A half-frequency pedal holds underneath the audible paddle harmonics.
+          tone=(.72*Math.sin(phase*.5)+.46*Math.sin(phase)+.13*Math.sin(2*phase))
+            * (.68+.32*Math.exp(-t*5));
+        } else if (slice.timbre==="bronze") {
+          tone=.43*Math.exp(-t*5)*(Math.sin(phase)+.43*Math.sin(2.71*phase)*Math.exp(-t*7));
+        } else if (slice.timbre==="reedhorn") {
+          const swell=Math.min(1,t*9);
+          tone=swell*.30*(Math.sin(phase)+.39*Math.sin(3*phase)+.15*Math.sin(5*phase));
+        } else if (slice.voice) {
           const v=slice.voice;
           const sung=phase + omega*(.015/v)*(1-Math.exp(-t*20)) + .18*Math.sin(tau*(5+v)*t);
           tone=(Math.sin(sung)+(.36/v)*Math.sin(2*sung)+.12*Math.sin(3*sung)) *

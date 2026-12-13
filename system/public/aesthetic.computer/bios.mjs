@@ -1332,7 +1332,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       if (figure) {
         try {
           const disc = await import("./lib/instrument-disc.mjs");
-          [visual.discImage,visual.scenery] = await Promise.all([disc.loadDisc(figure),disc.loadDisc("marsh")]);
+          [visual.discImage,visual.scenery] = await Promise.all([disc.loadDisc(figure),disc.loadDisc(disc.sceneryFor(style))]);
         } catch (error) { console.warn("Tape artwork unavailable", error); }
       }
       return {wavBytes, audio, visual};

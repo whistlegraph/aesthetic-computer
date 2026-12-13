@@ -1,6 +1,33 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "ferry": {
+      "title": "Night Ferry",
+      "description": "Three playable tapes carry a tug out past the bell buoy and home. Four eight-second splits. Play with mo8* ^ferry.",
+      "color": "indigo",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-tow-8-60~|~!s-cast-8-60~|~!s-moor-8-60",
+          "name": "Cast Off"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-surge-8-60~|~!s-buoy-8-60~|~!s-wake-8-60",
+          "name": "Channel"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-keel-8-60~|~!s-spray-8-60~|~!s-gale-8-60",
+          "name": "Squall"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-berth-8-60~|~!s-lamp-8-60~|~!s-haven-8-60",
+          "name": "Home"
+        }
+      ]
+    },
     "flock": {
       "title": "Flock",
       "description": "Nine birds. Each tape is four bars at 120 BPM. Play the five scenes with mo8* ^flock.",
@@ -18,12 +45,12 @@
         },
         {
           "type": "piece",
-          "code": "split:3x3:edge~!s-wren-8-60~|~!s-crane-8-60~|~!s-dart-8-60~|~!s-linnet-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-owl-8-60~|~!s-rail-8-60~|~!s-hats-8-60",
+          "code": "split:3x3:edge~!s-wren-8-60~|~!s-crane-8-60~|~!s-dart-8-60~|~!s-linnet-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-owl-8-60~|~!s-rushrail-8-60~|~!s-hats-8-60",
           "name": "Reeds"
         },
         {
           "type": "piece",
-          "code": "split:3x3:edge~!s-warble-8-60~|~!s-heron-8-60~|~!s-dart-8-60~|~!s-linnet-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-coo-8-60~|~!s-rail-8-60~|~!s-hats-8-60",
+          "code": "split:3x3:edge~!s-warble-8-60~|~!s-heron-8-60~|~!s-dart-8-60~|~!s-linnet-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-coo-8-60~|~!s-rushrail-8-60~|~!s-hats-8-60",
           "name": "Flight"
         },
         {

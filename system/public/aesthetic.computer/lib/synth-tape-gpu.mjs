@@ -1,4 +1,4 @@
-import {discGeometry, discPose, discSize, stridePose, headRadius, pitchTint, pitchTints} from "./instrument-disc.mjs";
+import {discGeometry, discPose, discSize, stridePose, headRadius, pitchTint, pitchTints, sceneryShot} from "./instrument-disc.mjs";
 // One texel per waveform column. The reading head follows continuous playback
 // time; the stored frame table is only needed for scrubbing and export.
 export async function makeSynthGpu(base, tape) {
@@ -95,13 +95,13 @@ export async function makeSynthGpu(base, tape) {
         return vec4f(color,1.);
       }`});
     const pipeline=await device.createRenderPipelineAsync({layout:"auto",vertex:{module:shader,entryPoint:"vs"},fragment:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"}});
-    let group, scoreStyle, figure;
+    let group, scoreStyle, figure, scene;
     const geometry = new Float32Array(11);
     let uploadedDisc, uploadedScenery;
     const crop = geometry.subarray(7,11);
     const params = new Float32Array(24);
     function setTape({waveMin, waveMax, waveZc, duration, cueColor, part, style, figure:nextFigure, discImage:disc, scenery}, width, height) {
-      scoreStyle = style; figure = nextFigure;
+      scoreStyle = style; figure = nextFigure; scene=sceneryShot(style);
       const count = waveMin.length;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
@@ -143,7 +143,7 @@ export async function makeSynthGpu(base, tape) {
       if(closed) return;
       if (params[7] === -4) {
         const pose=discPose(time,scoreStyle);
-        discGeometry(params[2],params[3],innerWidth/Math.max(1,innerHeight),figure,geometry,time,uploadedDisc.height===2*discSize,pose);
+        discGeometry(params[2],params[3],innerWidth/Math.max(1,innerHeight),figure,geometry,time,uploadedDisc.height===2*discSize,pose,scene);
         params.set(geometry,8);
         params[20]=uploadedDisc.height===2*discSize ? stridePose(time) : -1;
         params[14]=pose; params[23]=pitchTint(pitch);

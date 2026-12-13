@@ -1,0 +1,27 @@
+; A foghorn on a low breakwater. Its brass throat opens to the right.
+wipe 255 0 255
+ink 49 57 74
+tri 22 123 70 95 135 120
+tri 38 127 104 106 144 127
+ink 112 114 125
+tri 42 119 63 106 88 119
+ink 213 191 154
+tri 55 110 64 44 77 110
+tri 64 44 77 110 74 44
+ink 181 78 71
+box 61 72 13 10
+box 63 50 11 7
+ink 64 65 79
+box 55 41 28 4
+tri 55 39 68 28 84 39
+ink 249 209 130
+box 62 39 13 4
+ink 102 78 75
+box 70 58 17 10
+ink 216 142 88
+tri 80 60 111 48 111 77
+tri 80 60 111 77 80 66
+ink 253 198 119
+box 108 47 5 32
+ink 77 61 70
+box 110 51 3 (+ 22 (* 3 (cos (* f .523599))))

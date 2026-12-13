@@ -254,3 +254,37 @@ test("Flock stages nine eight-second tape voices in a 3 by 3 score", async t=>{
     leave();
   }
 });
+
+test("Night Ferry cues three eight-second stems per harbor scene with a distinct bass part", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const {bags}=JSON.parse(await readFile(new URL("../public/aesthetic.computer/bags.json",import.meta.url)));
+  const {synthSpec}=await import("../public/aesthetic.computer/lib/synth-tape-format.mjs");
+  const {sliceScore,renderSlice}=await import("../public/aesthetic.computer/lib/synth-slices.mjs");
+  assert.deepEqual(bags.ferry.items.map(i=>i.name),["Cast Off","Channel","Squall","Home"]);
+  const attacks=[];
+  for(const [shot,{code}] of bags.ferry.items.entries()) {
+    const specs=code.split("~").filter(word=>word.startsWith("!s-")).map(word=>synthSpec(word.slice(3).split("-")));
+    assert.match(code,/^split:edge~vertical~/);
+    assert.deepEqual(specs.map(s=>s.duration),[8,8,8]);
+    const stems=specs.map(s=>sliceScore[s.style]);
+    assert.deepEqual(stems.map(s=>s.figure),["tug","buoy","horn"]);
+    assert.ok(stems.every(s=>s.scenery==="harbor" && s.shot===shot && s.notes.length===64));
+    attacks.push(stems.reduce((n,s)=>n+s.notes.filter(v=>v>0).length,0));
+    const rate=16000, tracks=stems.map(s=>{
+      const pcm=new Int16Array(rate*8);
+      renderSlice(s,pcm,rate);
+      return pcm;
+    });
+    let low=0,upperLow=0,energy=0,upperEnergy=0,peak=0;
+    const smoothing=1-Math.exp(-2*Math.PI*85/rate);
+    for(let i=0;i<tracks[0].length;i++) {
+      const upper=(tracks[1][i]+tracks[2][i])/(3*32768);
+      const mix=upper+tracks[0][i]/(3*32768);
+      peak=Math.max(peak,Math.abs(mix));
+      low+=smoothing*(mix-low); upperLow+=smoothing*(upper-upperLow);
+      energy+=low*low; upperEnergy+=upperLow*upperLow;
+    }
+    assert.ok(energy>4*upperEnergy && peak<.9);
+  }
+  assert.ok(attacks[0]<attacks[1] && attacks[1]<attacks[2] && attacks[2]>attacks[3]);
+});

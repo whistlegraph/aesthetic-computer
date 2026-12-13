@@ -40,7 +40,7 @@ export function loadDisc(figure) {
 
 // Sprite-space sounding points. On profile bills the third coordinate tracks
 // the midpoint between the fixed upper tip and the moving lower tip.
-const contacts = {drummer:[105,76],bassist:[102,83],bells:[113,75],wren:[131,42,3.5],
+const contacts = {tug:[130,103],buoy:[97,84],horn:[112,62],drummer:[105,76],bassist:[102,83],bells:[113,75],wren:[131,42,3.5],
   finch:[127,59,2.5],owl:[80,77],hatbird:[85,90],heron:[142,47.5,3.5],
   swift:[131,42,3.5],dove:[127,59,2.5],starling:[131,42,3.5],rail:[138,59,2.5]};
 const defaultContact=[80,80];
@@ -50,7 +50,10 @@ export function pitchTint(pitch) {
   if (!(pitch>0) || pitch===1) return 0;
   return Math.max(-1,Math.min(1,Math.log2(pitch)))*.27;
 }
+const harborSeats = {tug:0,buoy:1,horn:2};
 const framing = [[.90,.27],[1.12,.58],[1.32,.72],[1.03,.40]];
+export function sceneryFor(style) { return sliceScore[style]?.scenery || "marsh"; }
+export function sceneryShot(style) { return sliceScore[style]?.shot; }
 export function stridePose(t) {
   return ((Math.floor(t*24)%discPoses)+discPoses)%discPoses;
 }
@@ -66,11 +69,11 @@ export function drawWaveHead(ctx,x,y) {
   ctx.fillRect(x,y-6,1,13);
 }
 
-export function discGeometry(width,height,aspect,figure,out,t=0,running=false,pose=6) {
+export function discGeometry(width,height,aspect,figure,out,t=0,running=false,pose=6,scene) {
   const scaleX=aspect*height/width;
   const shot=((Math.floor(t/2)%4)+4)%4;
   const [zoom,center]=framing[shot];
-  const size=Math.min(width*scaleX*1.11,height*zoom);
+  const size=Math.min(width*scaleX*(scene===undefined ? 1.11 : .88),height*zoom);
   const [x,baseY,jawTravel=0]=contacts[figure] || defaultContact;
   const y=baseY+jawTravel*Math.cos(pose*Math.PI/6);
   const w=size/scaleX, left=Math.min((width-w)*center,width*.65-x*w/discSize);
@@ -78,16 +81,17 @@ export function discGeometry(width,height,aspect,figure,out,t=0,running=false,po
   const top=(height-size)*.50-bob;
   out[0]=left; out[1]=top; out[2]=w; out[3]=size;
   out[4]=left+x*w/discSize; out[5]=top+y*size/discSize;
-  out[6]=shot;
+  out[6]=scene ?? shot;
   const cropW=Math.min(320,160*aspect), cropH=cropW/aspect;
-  const scroll=running ? ((t%8+8)%8)*80 : 0;
-  out[7]=(320-cropW)*center+scroll; out[8]=(160-cropH)*.52; out[9]=cropW; out[10]=cropH;
+  const scroll=running || scene!==undefined ? ((t%8+8)%8)*80 : 0;
+  const seatOffset=scene===undefined ? 0 : (harborSeats[figure] || 0)*cropW;
+  out[7]=(320-cropW)*center+scroll+seatOffset; out[8]=(160-cropH)*.52; out[9]=cropW; out[10]=cropH;
 }
 export function drawInstrument(ctx,score,t,width,height,geometry,pitch=1) {
   const aspect=ctx.canvas.isConnected ? innerWidth/innerHeight : width/height;
   const running=score.discImage.height===2*discSize;
   const pose=discPose(t,score.style);
-  discGeometry(width,height,aspect,score.figure,geometry,t,running,pose);
+  discGeometry(width,height,aspect,score.figure,geometry,t,running,pose,sceneryShot(score.style));
   const [left,top,w,h,x0,y0]=geometry;
   ctx.imageSmoothingEnabled=false;
   // Mirror adjacent copies of each shot at their shared edge.

@@ -29,7 +29,10 @@ Object.assign(birdChoir, {
   dart: voice("swift",[86,84,83,84],[null,null,null,null,null,null,null,null,7,null,5,2,0,"_",null,null],1),
   dove: voice("dove",[65,65,64,64],[null,null,0,"_","_","_","_",null,null,null,null,null,-5,"_",null,null],3),
   starling: voice("starling",[74,77,72,76],[null,null,null,null,null,null,0,null,null,null,null,null,3,2,0,null],1),
-  rail: voice("rail",[50,53,48,45],[null,null,null,null,0,"_",null,null,null,null,7,"_",null,null,null,null],3),
+  rail: {...voice("rail",[38,41,36,33],[0,"_","_",null,null,null,7,"_",0,"_","_",null,null,null,7,null],3),
+    part:"bass",timbre:"engine"},
+  rushrail: {...voice("rail",[38,41,36,33],[0,"_",null,7,0,null,12,null,0,"_",null,null,7,null,3,2],3),
+    part:"bass",timbre:"engine"},
 });
 // The last bar answers the opening in a different register, with a rest
 // under the closing trill. These edits change the audio and the contact poses.
