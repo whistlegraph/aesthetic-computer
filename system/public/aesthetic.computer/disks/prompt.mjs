@@ -96,6 +96,7 @@ import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
 import { merryFrame, nextMerryJoin } from "../lib/merry-order.mjs";
+import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
 import { shuffledMerry } from "../lib/merry-order.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
@@ -1983,7 +1984,7 @@ async function route($, text) {
         console.warn(`🎒 merry: no bag named ^${name} (or empty) — skipping`);
         continue;
       }
-      const code = aliases.get(core.toLowerCase());
+      const code = generatedTapeRecipe(core) || aliases.get(core.toLowerCase());
       out.push(code ? {token: durPrefix + code + durSuffix, label: core} : {token: param});
     }
     return out;
@@ -2767,9 +2768,8 @@ async function route($, text) {
     return true;
   } else if (slug.startsWith("!") && slug.length > 1) {
     console.log("📼 Tape code detected:", slug, "params:", params);
-    // Route to video piece to handle tape playback
-    // Use ~ separator for params instead of space
-    jump("video~" + text);
+    // The address parser opens the player and preserves the tape code.
+    jump(text);
     return true;
   } else if (
     slug === "tape" ||

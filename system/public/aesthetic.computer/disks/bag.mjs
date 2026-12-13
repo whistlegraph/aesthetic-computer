@@ -11,6 +11,7 @@
 // Bags are admin-curated in /aesthetic.computer/bags.json (@jeffrey only for
 // now; a user-facing bagging flow can come later without changing this piece).
 
+import { bagItemAddress, bagSigils } from "../lib/bag-address.mjs";
 import { LAK_THEMES, temaTick } from "./common/laklok-tema.mjs";
 import { sackPalette } from "./common/sack-palette.mjs";
 import { layoutPixelControls, paintPixelDocument } from "../lib/ui/pixel-controls.mjs";
@@ -26,8 +27,6 @@ const BOUNCE_DAMP = 0.7;
 const OVERSCROLL = 60;
 const DRAG_THRESH = 5;
 
-const sigils = { piece: "", kidlisp: "$", painting: "#", tape: "!" };
-const itemAddress = item => (sigils[item.type] || "") + item.code;
 
 let state = "loading"; // loading | ready | index | error
 let bagName = null;
@@ -134,7 +133,9 @@ function documentLines() {
   });
   const lines = bag.description ? [[{kind: "muted", text: bag.description}]] : [];
   for (const item of bag.items || []) {
-    lines.push([{kind: "link", text: (sigils[item.type] || "") + (item.name || item.code), address: itemAddress(item)}]);
+    const address = bagItemAddress(item);
+    const text = (bagSigils[item.type] || "") + (item.name || item.code);
+    lines.push([{kind: "link", text, address}]);
   }
   return lines;
 }

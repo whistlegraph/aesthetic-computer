@@ -1,10 +1,11 @@
+import {bagItemAddress, generatedTapeRecipe} from "../lib/bag-address.mjs";
 import {merryFrame} from "../lib/merry-order.mjs";
 // Split pieces, or full commands separated by |. Use split:edge for a one-pixel seam.
 // split horizontal mo*:bpm157 ^top | mo* ^kit | mo* ^bass
 const columns = new Set(["v", "vertical", "side"]);
 const rows = new Set(["h", "horizontal", "stack"]);
 const merry = /^mo(?:\d+(?:\.\d+)?|\.\d+)?\*?(?::|$)/i;
-let group, clockTimer;
+let group, clockTimer, bagRequest;
 
 function parsePanes(params) {
   if (params.length === 1 && params[0] === "butterfly") {
@@ -41,7 +42,7 @@ function connectFrames() {
   const frames = Array.from(document.querySelectorAll("#content iframe[data-split-pane]"));
   const [first, second] = frames;
   const target = location.origin;
-  const post = (frame, data) => frame.contentWindow?.postMessage(data, target);
+  const post = (frame, data) => frame?.contentWindow?.postMessage(data, target);
   const bridge = {
     top:first, bottom:second, frames,
     sendToTop: data => post(first, data),
@@ -122,15 +123,33 @@ function connectFrames() {
   removed.observe(document.body, {subtree:true, childList:true});
 }
 
-function boot({params, colon, dom, notice, send, clock}) {
+async function boot({params, colon, dom, notice, send, clock}) {
   const edge = colon?.includes("edge");
-  const layout = parsePanes(params);
+  const bagName = params.length === 1 && /^\^[\w-]+$/.test(params[0]) && params[0].slice(1).toLowerCase();
+  let layout;
+  if (bagName) {
+    const request = bagRequest = new AbortController();
+    try {
+      const response = await fetch("/aesthetic.computer/bags.json", {cache:"no-cache", signal:request.signal});
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const {bags} = await response.json();
+      if (request.signal.aborted) return;
+      const items = Object.hasOwn(bags, bagName) && bags[bagName].items;
+      if (!items?.length) { notice("NO PIECES IN ^" + bagName); return; }
+      layout = {side:false, panes:items.map(item => bagItemAddress(item).split("~"))};
+    } catch {
+      if (!request.signal.aborted) notice("COULD NOT OPEN ^" + bagName);
+      return;
+    } finally {
+      if (bagRequest === request) bagRequest = undefined;
+    }
+  } else layout = parsePanes(params);
   if (!layout) { notice("SPLIT NEEDS A PIECE ON EACH SIDE OF |"); return; }
   const {side, panes} = layout;
-  const quad = colon?.includes("quad");
+  const quad = colon?.includes("quad") || (bagName && panes.length === 4);
   if (quad && panes.length !== 4) { notice("SPLIT:QUAD NEEDS FOUR PANES"); return; }
   const linked = panes.every(lane => merry.test(lane[0]));
-  const decks = panes.every(words => /^(?:video~)?![a-z0-9]+$/i.test(words.join("~")) ||
+  const decks = panes.every(words => generatedTapeRecipe(words[0]) || /^(?:video~)?![a-z0-9]+$/i.test(words.join("~")) ||
     /^video~(?:scrub|synth)(?:~|$)/.test(words.join("~")));
   const id = linked || decks ? crypto.randomUUID() : null;
   if (decks) {
@@ -230,7 +249,7 @@ function boot({params, colon, dom, notice, send, clock}) {
     <script>(${connectFrames.toString()})()</script>
   `;
 }
-function leave() { clearInterval(clockTimer); clockTimer = undefined; group?.close(); group = undefined; }
+function leave() { bagRequest?.abort(); clearInterval(clockTimer); clockTimer = undefined; group?.close(); group = undefined; }
 function act({event, jump}) { if (event.is("keyboard:down:Escape")) jump("prompt"); }
 function paint({wipe}) { wipe(18); return false; }
 function meta() { return {title:"Split View", desc:"Run pieces side by side or stacked."}; }

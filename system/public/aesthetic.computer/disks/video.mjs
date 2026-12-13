@@ -1,6 +1,7 @@
 // Video, 23.1.26.12.01
 // Play back and be able to export / upload a recorded video.
 
+import { generatedTapeAddress, generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
 import {
   directionalCruiseTarget,
@@ -440,7 +441,7 @@ async function createAnimatedWebP(frames, send) {
 }
 
 function meta({ params = [] } = {}) {
-  if (/^![a-z0-9]+$/i.test(params[0])) {
+  if (/^![a-z0-9]+$/i.test(params[0]) || generatedTapeRecipe(params[0])) {
     return { title: params[0], desc: `Play tape ${params[0]}.` };
   }
 }
@@ -520,6 +521,9 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
     scrubLastSimTime = 0;
     return;
   }
+
+  const recipe = generatedTapeRecipe(params[0]);
+  if (recipe) params = recipe.split("~").slice(1).concat(params.slice(1));
 
   // Check if a tape code was passed (e.g., "video !abc")
   if (params[0] && params[0].startsWith("!")) {
@@ -640,7 +644,8 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
       tapeLoadPhase = "synth";
       tapeLoadProgress = 0;
       tapeLoadMessage = "SYNTHESIZING TAPE";
-      hud?.label(style);
+      const route = ["video", "scrub", ...rest].join("~");
+      hud?.label(generatedTapeAddress(route) || route.replaceAll("~", " "));
       const index = touring ? tour.currentIndex + 1 : 0;
       const next = touring && (tour.pipeline[index] || (tour.loop && (tour.nextOrder || tour.pipeline)[0]));
       const parts = next && next.piece.split("~");
