@@ -1680,9 +1680,12 @@ let holdTime = 0,
 // ceiling and the dotted floor all show and the room reads as a room.
 const DRONE_HOME = { x: -3, y: 2.1, z: -WORLD + 2, yaw: 28, pitch: -7 };
 let freecam = { ...DRONE_HOME };
-// 👻 A visitor with no handle yet is a ghost, not a drone (2026-12-12, @jeffrey: "can spectator guests no longer be drones … they should just follow players like inhabit players viewports … as ghosts … or be given an attract mode screen … if they have no handle yet"). It looks out through a living body's own eyes (the mirror tab's path, for any seat: `ghostOf`), and through the next one's when that body falls. With nobody alive to ride in, the room turns slowly before it (`attractShot`). It flies nothing and tells the room no eye, so no drone is drawn for it.
-let ghostOf = -1;
-const attractShot = (t) => { const a = t / 9, r = 15; return { x: Math.sin(a) * r, y: 6.5, z: Math.cos(a) * r, lx: 0, ly: 1.2, lz: 0 }; };
+// Passive cameras never publish a drone. A guest stays with one live player until they leave.
+let ghostOf = -1, watchOnly = false;
+const attractShot = (t, radius = 15, height = 6.5) => {
+  const a = t / 9;
+  return { x: Math.sin(a) * radius, y: height, z: Math.cos(a) * radius, lx: 0, ly: 1.2, lz: 0 };
+};
 // B moves the requesting eye at the peak of the warp, beside a targeted drone or home.
 const WARP_MS = 700;
 let warp = null;
@@ -2654,7 +2657,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
-    ghostOf, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    ghostOf, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -4350,7 +4353,7 @@ function railStep(target, elapsed) {
   return { fwd: direction.fwd * pace, right: direction.right * pace };
 }
 function tapOrder(x, y, now, pickupOnly = false) {
-  if (ghostOf >= 0 || down || dock || typing() || chalkMode) return;
+  if (watchOnly || down || dock || typing() || chalkMode) return;
   const ray = view.aimRay(x, y), from = view.aimOrigin() || player;
   if (!ray || !from) return;
   const near = (to) => { const d = [to.x - from.x, to.y - from.y, to.z - from.z], n = Math.hypot(...d) || 1; return (d[0] * ray.x + d[1] * ray.y + d[2] * ray.z) / n; }; // (the cosine of how far off the tap a thing is)
@@ -7347,8 +7350,13 @@ function step(now, xr) {
   const ownMirror = !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
   // 👻 (A ghost keeps to the body it rides in while that body lives, then takes the first living one.)
   const ghost = ownMirror < 0 && seat < 0 && connected && !joining() && !!selfMember && !selfMember.handle && !xr && !film && !held && !addressVisit && !(myEye && snapshot?.training?.eye === myEye);
+  watchOnly = ghost || ownMirror >= 0;
   if (!ghost || !snapshot) ghostOf = -1;
-  else if (!snapshot.players[ghostOf]?.alive) ghostOf = snapshot.players.findIndex((p) => p?.alive);
+  else {
+    // A parked body may still be alive after its player leaves.
+    const live = m => m.seat >= 0 && !m.idle && snapshot.players[m.seat]?.alive;
+    if (!members.some(m => m.seat === ghostOf && live(m))) ghostOf = members.find(live)?.seat ?? -1;
+  }
   const mirrorSeat = ownMirror >= 0 ? ownMirror : ghostOf;
   const waitingForPlayer = room===STAGE && ghost && mirrorSeat<0;
   if (player || mirrorSeat >= 0 || waitingForPlayer || gate || room !== STAGE) entryView = null;
@@ -7366,13 +7374,16 @@ function step(now, xr) {
       pitch = body.pitch;
     }
   } else if (waitingForPlayer) {
-    // An empty bowl has no player to follow. Stay at eye level on the
-    // court until someone arrives, without announcing a flying camera.
-    const start=spawn(0,1,half());
-    Object.assign(freecam,{x:start.x,y:CFG.eyeHeight,z:start.z,vx:0,vy:0,vz:0});
-    yaw=start.yaw; pitch=-12;
-    touring=null;
-    following=false;
+    // Circle inside the rim on room time, without steering or a physical camera.
+    const t = worldClock / 1000;
+    spectatorShot = attractShot(t, half() * .72, 5 + 1.6 * Math.cos(t / 4.5));
+    const { x, y, z, ly } = spectatorShot;
+    yaw = Math.atan2(-x, -z) * 180 / Math.PI;
+    pitch = Math.atan2(ly - y, Math.hypot(x, z)) * 180 / Math.PI;
+    Object.assign(freecam, { x, y, z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
+    droneRoll = 0;
+    touring = null;
+    following = false;
   } else if (seat < 0 && !crashed && connected && !joining()) {
     // 🛫 Nobody at the stick for a while, over the plaza: the drone takes itself on its tour (flyover.mjs). Any key, stick or look gives it back.
     const flown = !dock && !nearing && !warp && !orbiting ? agentSurface.drive(freecam, now, room) : null;
@@ -7560,7 +7571,7 @@ function step(now, xr) {
   boostWasDown = droneThrust > 0;
   // 👀 Someone looking on tells the room where their eye is, a few times a
   // second and only when it has moved, so maps can show who is overhead.
-  if (seat < 0 && !ghost && !crashed && !(warp && !warp.moved) && connected && !joining() && sheetOpen && !inHeadset && now - lookAt > 100) { // (👻 nor does a ghost: it is nobody's drone) // (👻 a headset says no eye: it is its hands, not a drone) // (ten times a second: the room draws it as a drone)
+  if (seat < 0 && !watchOnly && !crashed && !(warp && !warp.moved) && connected && !joining() && sheetOpen && !inHeadset && now - lookAt > 100) { // (👻 nor does a ghost: it is nobody's drone) // (👻 a headset says no eye: it is its hands, not a drone) // (ten times a second: the room draws it as a drone)
     // 🥽 In a headset the eye is the head: where it has moved to from the drone's own place (immersive.mjs offset), not the place alone.
     const eyeAt = xr?.offset ? { x: freecam.x + xr.offset[0], y: freecam.y + xr.offset[1], z: freecam.z + xr.offset[2] } : freecam;
     const flight = manualFlight && !warp && !xr && !held && !film
@@ -7878,8 +7889,8 @@ function step(now, xr) {
     droneFocus = droneFocus ? 1 / (1 / droneFocus + (1 / want - 1 / droneFocus) * (1 - Math.exp(-Math.min(0.1, elapsed) * 7))) : want;
   } else droneFocus = 0;
   // 🚁 Someone looking on aims too (their drone's eye): to scan what stands there and lock on to it.
-  // A guest looking through a player's eyes cannot aim at the body around that camera.
-  const aimer = player || (seat < 0 && ghostOf < 0 && !held && snapshot && sheetOpen ? freecam : null), hand = seat >= 0 ? seat : -2;
+  // Watching through another camera gives no targets or interaction prompts.
+  const aimer = player || (seat < 0 && !watchOnly && !held && snapshot && sheetOpen ? freecam : null), hand = seat >= 0 ? seat : -2;
   if (!aimer && !screenFingers.size) panels.point(null);
   if (aimer) {
     // The aim ray: from the camera, through the free mouse or along the
@@ -8021,7 +8032,7 @@ function step(now, xr) {
       }
     }
   }
-  const canOfferWarp = seat < 0 && connected && sheetOpen && !held && !crashed && !warp && !scheme() &&
+  const canOfferWarp = seat < 0 && !watchOnly && connected && sheetOpen && !held && !crashed && !warp && !scheme() &&
     !dock && !deckOut() && !radial.open && !prompt.open && !replay;
   if (warpHintRoom !== room) peerWarpHint.update(null,false,now);
   warpHintRoom = room;
@@ -8355,7 +8366,7 @@ function step(now, xr) {
     eyes: [...(crew?.cameras || []),
       ...(episodePicture?.playback ? episodePicture.frame.eyes || [] : []),
       ...(sheetOpen && !episodePicture?.playback && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),
-      ...(!waitingForPlayer && mirrorSeat < 0 && !crashed && !feedCamera && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, mirrorOnly: !(chaseMix > 0.20 || pitch > 8), lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
+      ...(!watchOnly && !crashed && !feedCamera && !(myEye && snapshot?.training?.eye===myEye) && !(warp && !warp.moved) && !spectatorShot && !dock && seat < 0 && !held && !filmShot ? [{ own: true, mirrorOnly: !(chaseMix > 0.20 || pitch > 8), lostFans:ownLostFans, cockpit: chaseMix <= 0.20, pitch, boost: boostPressure, name: '', x: freecam.x, y: freecam.y, z: freecam.z, yaw, vx: freecam.vx || 0, vz: freecam.vz || 0, roll: droneRoll }] : [])],
     place: placeOf(room), // 📍 this room's corner of the world, so where you stand is told in the world's metres
     beyond: !archived && sheetOpen && beyond.size ? [...beyond.values()].filter((b) => simNow - b.at < 1500).map((b) => beyondAt(b, simNow)) : [],
     // ⚽ A ball in the car you ride keeps to the car as this page counts it (the server's count is a moment behind).
@@ -8432,7 +8443,8 @@ function step(now, xr) {
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
     camera: mirrorSeat >= 0 ? null : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     mirrored: mirrorSeat >= 0,
-    spectator: seat < 0 && mirrorSeat < 0 && !waitingForPlayer && !joining(),
+    watchOnly,
+    spectator: seat < 0 && !watchOnly && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
     pair: pairDesk.want(ws, seat < 0 && gate === 'account' && !held && !film && sheetOpen),
@@ -8446,7 +8458,7 @@ function step(now, xr) {
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
-    gauge: !ghost && !held && sheetOpen && snapshot && !plan.replaying
+    gauge: !watchOnly && !held && sheetOpen && snapshot && !plan.replaying
       ? vehicleGauge(seat < 0 ? freecam : player, seat < 0) || (seat >= 0 && player?.alive && player.spinRate ? { spin: spinRpm(player) } : null) : null,
     spinAim: spinTurn && !outside ? -spinTurn : null, // 🌀 where the aim is from where the spinning eye looks, degrees to the left: the drift cursor
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
@@ -8620,7 +8632,7 @@ function step(now, xr) {
     pointerSource,
     handlePoint: pointer,
     freeCursor: freeCursor && pointerSource !== 'pad',
-    reticle: !feedCamera && !xr && hosted && sheetOpen && !down && !idleShot,
+    reticle: !watchOnly && !feedCamera && !xr && hosted && sheetOpen && !down && !idleShot,
     orbit: xr ? 0 : orbit,
     cornerEntry: hosted,
     cornerScale,
@@ -8645,7 +8657,7 @@ function step(now, xr) {
       pad: controller.layout !== 'standard' ? controller.held : heldPadControls,
       logical: heldPadControls,
       analog: gamepad.analog,
-      context: mirrorSeat >= 0 || waitingForPlayer ? null : hintContext,
+      context: watchOnly ? null : hintContext,
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   });

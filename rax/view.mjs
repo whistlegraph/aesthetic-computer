@@ -3366,8 +3366,27 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const glance = firstPerson ? (1-writing)*clamp((-(p.pitch || 0)-20)/35,0,1) : 0;
     drawWings(p.x + Math.cos(yaw)*across + Math.sin(yaw)*ahead, base+up, p.z - Math.sin(yaw)*across + Math.cos(yaw)*ahead, yaw, lean, w.fold*(1-glance) - .92*glance, ruined ? -0.45 : 0.22 + kick, WINGS.hp - Math.max(0, p.wings || 0), flutters || beating ? 1 : 0, glance > 0, writing > .001 ? roll : null);
   }
-  // 🚁 A looker-on's drone: a small body, four arms to four rotors (two
-  // frames of them, turned, for the blur), a light at the nose.
+  // A gold shell turned around the optical axis. The inner rings are the pupil,
+  // iris and enamel rim. Build the facets once and turn the whole eye in space.
+  let guestEye;
+  const guestEyeModel = () => guestEye ||= model(({ quad, box }) => {
+    const rings = [0, .37, .48, .62, .71, .78, 1.04, 1.31, 1.57, 1.84, 2.1, 2.36, 2.62, 2.88, Math.PI];
+    const front = [0x100d25, 0x38e6e2, 0xfff5c1, 0x56220a, 0xffec7c];
+    const point = (a, b) => [.18 * Math.sin(a) * Math.cos(b), .18 * Math.sin(a) * Math.sin(b), .18 * Math.cos(a)];
+    for (let j = 0; j < 16; j++) {
+      const u = j * Math.PI / 8, v = u + Math.PI / 8;
+      for (let i = 0; i < rings.length - 1; i++) {
+        const a = rings[i], b = rings[i + 1];
+        const [x, y, z] = point((a + b) / 2, (u + v) / 2);
+        const light = (y * .8 - x * .54 + z * .26) / .18;
+        const gold = light > .93 ? 0xfffacc : light > .62 ? 0xffdf58 : light > .1 ? 0xffb31b
+          : light > -.32 ? 0xe47d08 : light > -.65 ? 0x923807 : 0xf79a10;
+        quad(point(a,u), point(b,u), point(b,v), point(a,v), front[i] ?? gold);
+      }
+    }
+    box(-.033, .032, .178, .036, .036, .01, 0xffffff);
+  });
+  // Piloted drones keep their rotors and running lights.
   const droneModels = [];
   const droneFor = (frame, phase='normal', lostFans=0) => (droneModels[phase+frame+'-'+lostFans] ||= model(mesh => drawDrone(mesh,frame,phase,lostFans,tint)));
   // Two taut slings from the quadcopter belly to the yoke above the lens.
@@ -4158,7 +4177,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     home = null,
     floorAim = null,
     chalk = [], bowlPaint = null, platformPaint=null,
-    chalkLocal = [], sprayAim = null, mirrored = false,
+    chalkLocal = [], sprayAim = null, mirrored = false, watchOnly = false,
     chalkLocalContinues = false,
     chalkMode = null,
     face = null,
@@ -4500,7 +4519,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
-    if (!bare && !xr) hudPack.claim('portrait', { x: nameInset + donkeySpace, y: layoutHeight - footInset - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
+    if (!bare && !xr && !watchOnly) hudPack.claim('portrait', { x: nameInset + donkeySpace, y: layoutHeight - footInset - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
@@ -7223,7 +7242,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 In the glass a body seen through its own eye is whole, head and all, where it stands (tapeBody: as a wrist's tape draws one), and nowhere else.
     if (glassSelf && me && me.alive !== false) tapeBody(glassOnly, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'glass', gripOf.get(seat));
     section(5);
-    // 🚁 Those looking on: a quadcopter each, hovering with a small bob,
+    // One eye for the guest audience. Its path belongs to the bowl, independent
+    // of any player, and it has no drone name, sound, marker or collision.
+    if (roomKey === STAGE && !watchOnly && self?.seat >= 0 && !replaying && !episodeCamera &&
+        members.some(m => m.seat < 0 && !m.handle)) {
+      const t = windSeconds, a = t * .38 + .24 * Math.sin(t * .9);
+      const x = 4.2 * Math.sin(a), z = 3.5 * Math.cos(a), y = 2.6 + .43 * Math.sin(3 * a) + .09 * Math.sin(t * 4);
+      const dx = eye.x - x, dz = eye.z - z, distance = Math.hypot(dx, dz);
+      if (Math.hypot(distance, eye.y - y) > .55)
+        draw(guestEyeModel(), x, y, z, Math.atan2(dx, dz), Math.atan2(y - eye.y, distance), 1, 0, false);
+    }
+    // 🚁 Piloted quadcopters, hovering with a small bob,
     // leaning into the way it goes (nose down ahead, banked to the side),
     // its rotors a blur, a light at the front, its name over it.
     {
@@ -7561,7 +7590,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : focusObject
             ? `${named(focusObject)}${focusObject.wall || focusObject.aimTarget ? '' : ` v${focusObject.version}`}\n${warpOffer || whose(focusObject)}`
             : null);
-      const localOffer = focusObject && !docked && !deckIn && !freeCursor && !radial && !prompt.open && !saying
+      const localOffer = !watchOnly && focusObject && !docked && !deckIn && !freeCursor && !radial && !prompt.open && !saying
         ? warpOffer || confirming || (lockedOn && capsMode && pad ? '[RB] release' : lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null; // (🎮 on a pad with auto-lock on, RB tapped lets it go)
       objectHintSpans = localOffer ? hintSpans(localOffer, THEME.text) : null;
       // In the car the floor comes first: before paint, and on touch too.
@@ -7571,7 +7600,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🧭 What can be done here and now is said under the crosshair, as a thing aimed at says its offer: the water, a world panel's press, what is in the hand when it is no gun (a gun's keys are over its card). The corner keeps only a mode's own (locked on, in at a screen, chalk, the lift). The floor's paint and the build key are on the wrist's list, not standing in a corner (2026-12-03).
       const panelPush = panels.some((p) => p.cursor) ? (input === 'touch' ? 'tap the screen' : pad ? '[A] or [RT] push' : '{enter} or click: press') : null; // 🖼️ the aim is a world panel's mouse
       const here = waterHint || panelPush || (carry && !cardKeys ? carry : null);
-      if (!objectHintSpans && here && !(localOffer ? null : objectHint) && !prompt.open && !saying && !radial) objectHintSpans = hintSpans(here, THEME.text);
+      if (!watchOnly && !objectHintSpans && here && !(localOffer ? null : objectHint) && !prompt.open && !saying && !radial) objectHintSpans = hintSpans(here, THEME.text);
       const hint = (localOffer ? null : objectHint) || drawing || (car
           ? pad ? '[DV] tap a floor / hold for roof or B1' : '{enter} pick a floor'
         : null);
@@ -7675,7 +7704,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // 🧭 (Looking on as a drone, locked on, in at a screen, chalk in hand or riding the lift: none of it is said here any more. A mode's keys stand at the foot of the screen (footRows), what is locked on or aimed at says its keys under the crosshair (crossRows), 2026-12-03, @jeffrey: "should go too".)
             ];
       const modeLines = (text, lead) => text.split('\n').map((l, i) => i === 0 && lead && text.includes('\n') ? [{ text: l, color: THEME.verb }] : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)));
-      const sayHere = !bare && !returnToKeys && !saying && !prompt.open && !wallCode && !(input === 'touch' && !spectator);
+      const sayHere = !watchOnly && !bare && !returnToKeys && !saying && !prompt.open && !wallCode && !(input === 'touch' && !spectator);
       if (spectator) dronedAt ??= now; else dronedAt = null;
       // 🚁 A drone: its keys at the foot for INTRO_MS after it is one (the three short rows, each key lit while down), and the way into a body while there is one to take. What it aims at or is locked on to says its keys under the crosshair.
       const droneRows = spectator && sayHere ? [
@@ -7688,7 +7717,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const footHint = targetHint && (docked || targetHint === drawing || (car && targetHint !== objectHint)) ? targetHint : null;
       crossRows = sayHere && targetHint && !footHint ? modeLines(targetHint, moded) : null;
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
-      if (me?.alive && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
+      if (me?.alive && !watchOnly && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
           !radial && !docked && !deckIn && !wristPreview && !car && !gate && !scheme?.flat &&
           !returnToKeys && !screenCursor && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
@@ -8258,7 +8287,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     const hint = spraying ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch && !(touch.stick && touch.look) ? (touch.stick ? '2nd finger looks' : 'drag to move') : null;
-    if (hint && me && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
+    if (hint && me && !watchOnly && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect), spans = hintSpans(say, Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff);
@@ -10661,7 +10690,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 👁️ Looking on there is no face: the connection and where the eye is, in
     // the world's metres, stand where the face's column would, bottom left.
     // (📱 Signed out, the sign-in code is in the top-right corner now, with the invite's: 2026-11-30.)
-    if (!face && !bare && !scheme && camera && !me) {
+    if (spectator && !face && !bare && !scheme && camera && !me) {
       const { unit } = hud;
       // 🛸 The frame your picture stands in, with a drone in it: you are one. The lines stand beside it, as they do beside the picture.
       const fx = portraitX, fy = portraitY - 7 * unit; // (no hearts under a drone: its frame's foot on the margin)

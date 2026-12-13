@@ -24,11 +24,6 @@ try {
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const host = '127.0.0.1:' + app.server.address().port;
-  peer = new WebSocket('ws://' + host + '/play?room=' + STAGE + '&protocol=' + PROTOCOL + '&stay=1&account=1');
-  await once(peer, 'open');
-  peer.send(JSON.stringify({ type: 'identity' }));
-  peer.send(JSON.stringify({ type: 'account', accessToken: 'jeffrey' }));
-
   browser = await chromium.launch({
     channel: existsSync('/Applications/Google Chrome.app') || existsSync('/usr/bin/google-chrome') ? 'chrome' : undefined,
     args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader'],
@@ -36,7 +31,26 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  const looks = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    if (typeof payload === 'string' && payload.includes('"type":"look"')) looks.push(payload);
+  }));
   await page.goto('http://' + host + '/?debug&room=' + STAGE);
+  const orbit = async () => {
+    await page.waitForFunction(() => window.raxDebug?.().watchOnly && raxDebug().ghostOf < 0);
+    const start = await page.evaluate(() => raxDebug().eye);
+    await page.touchscreen.tap(195, 422);
+    await page.waitForFunction(from => {
+      const { eye, focus, lock, watchOnly, ghostOf } = raxDebug();
+      return watchOnly && ghostOf < 0 && !focus && !lock && eye.y > 3 && Math.hypot(eye.x - from.x, eye.z - from.z) > .5;
+    }, start);
+  };
+  await orbit();
+  peer = new WebSocket('ws://' + host + '/play?room=' + STAGE + '&protocol=' + PROTOCOL + '&stay=1&account=1');
+  await once(peer, 'open');
+  peer.send(JSON.stringify({ type: 'identity' }));
+  peer.send(JSON.stringify({ type: 'account', accessToken: 'jeffrey' }));
+
   await page.waitForFunction(() => window.raxDebug?.().ghostOf >= 0);
   const state = () => page.evaluate(() => {
     const { ghostOf, focus, lock } = raxDebug();
@@ -56,8 +70,11 @@ try {
     if (palette.includes(color)) seen.add(color);
   }
   assert.deepEqual([...seen], palette, 'all eight colors of @jeffrey in order');
+  peer.terminate();
+  await orbit();
+  assert.deepEqual(looks, [], 'a guest never publishes a spectator drone');
   assert.deepEqual(errors, []);
-  console.log('Guest follows the player without targeting them and sees the saved handle colors.');
+  console.log('Guest orbits, follows the player without targeting, sees handle colors, then resumes orbit.');
 } finally {
   peer?.terminate();
   await browser?.close();
