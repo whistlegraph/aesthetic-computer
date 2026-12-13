@@ -1,4 +1,5 @@
 import { within, lerp, clamp } from "../num.mjs";
+import { TapeStretch } from "./tape-stretch.mjs";
 import { FormantBank, vowelBands } from "./formant.mjs";
 const { abs, floor, round, sin, cos, PI, min, max, random, pow } = Math;
 
@@ -48,6 +49,9 @@ export default class Synth {
   #gmRootHz;
   #sampleData; // Specific to `sample`.
   #clockedTape = false;
+  #stretch;
+  deckZeroFrame;
+  #gridErrorMs;
   #tapeGlide;
   #sampleIndex = 0;
   #declick = 0; // Samples left in the post-relocation attack ramp
@@ -213,6 +217,11 @@ export default class Synth {
 
       this.#sampleSpeed = options.speed || 1;
       this.#sampleLoop = options.loop || false;
+      if (Number.isFinite(options.deckPitch) && this.#sampleLoop) {
+        this.#pitch = options.deckPitch;
+        this.#clockedTape = true;
+        this.#stretch = new TapeStretch(sampleRate, this.#sampleData.sampleRate);
+      }
       this.#preserveDuration = options.preserveDuration || false;
 
       if (this.#preserveDuration) {
@@ -838,7 +847,9 @@ export default class Synth {
       }
       // Normal (non-granular) sample playback
       else {
-        if (this.#pitch !== 1 && this.#sampleLoop) {
+        if (this.#stretch) {
+          value = this.#stretch.read(bufferData, this.#sampleIndex, this.#sampleSpeed, this.#pitch);
+        } else if (this.#pitch !== 1 && this.#sampleLoop) {
           // 🎼 Independent pitch: two read taps sweep a short window
           // BEHIND the main head (which still advances at #sampleSpeed,
           // so tempo/grid stay untouched) and crossfade sinusoidally —
@@ -1039,6 +1050,29 @@ export default class Synth {
     this.#pitch = 1;
   }
 
+  followDeckGrid(frame, blockSize) {
+    if (!this.#stretch) return;
+    const ratio = this.#sampleData.sampleRate / sampleRate;
+    const length = this.#sampleEndIndex + 1;
+    const target = ((frame - this.deckZeroFrame) * ratio) % length;
+    let error = target - this.#sampleIndex;
+    error -= Math.round(error / length) * length;
+    this.#gridErrorMs = error * 1000 / this.#sampleData.sampleRate;
+    if (Math.abs(error) <= 0.5 && Math.abs(this.#sampleSpeed - ratio) < 0.001) {
+      this.#sampleIndex = (target + length) % length;
+      this.#sampleSpeed = ratio;
+      return;
+    }
+    const lean = clamp(this.#gridErrorMs * 0.006, -0.35, 0.35);
+    this.#sampleSpeed += (ratio * (1 + lean) - this.#sampleSpeed) *
+      (1 - Math.exp(-blockSize / (sampleRate * 0.055)));
+  }
+
+  deckState() {
+    if (this.#stretch) return {errorMs:this.deckZeroFrame == null ? null : this.#gridErrorMs,
+      rate:this.#sampleSpeed * sampleRate / this.#sampleData.sampleRate, pitch:this.#pitch};
+  }
+
   glideTapeRate(rate, frames) {
     const to = rate * this.#sampleData.sampleRate / sampleRate;
     this.#tapeGlide = {from:this.#sampleSpeed, to, frames, step:0};
@@ -1083,12 +1117,13 @@ export default class Synth {
 
     if (typeof sampleSpeed === "number") {
       // console.log(`🔊 SYNTH sampleSpeed: setting to ${sampleSpeed}`);
-      this.#sampleSpeed = sampleSpeed;
+      this.#sampleSpeed = this.#stretch ? sampleSpeed * this.#sampleData.sampleRate / sampleRate : sampleSpeed;
     }
 
     if (typeof samplePosition === "number" && this.#sampleData) {
       const len = this.#sampleData.channels?.[0]?.length ?? this.#sampleData.length;
-      this.#sampleIndex = floor(samplePosition * len);
+      this.#sampleIndex = Math.min(len - 1, floor(samplePosition * len));
+      this.#stretch?.reset();
       // 🍿 Arm the declick ramp — a relocated read head lands mid-wave;
       // ~4ms of attack keeps it from popping.
       this.#declickTotal = Math.max(1, Math.floor(sampleRate * 0.004));

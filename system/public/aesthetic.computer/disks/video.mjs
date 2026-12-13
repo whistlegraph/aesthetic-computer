@@ -193,6 +193,12 @@ const FLICK_THRESHOLD = 1.2; // Playback-rate magnitude that counts as a throw
 const FLICK_KICK = 0.2;
 
 let penX = null;
+let deckMode = false, dragAxis = null, downY = 0;
+let pitchSemitones = 0, downPitch = 0;
+function setDeckPitch(semitones, send) {
+  pitchSemitones = Math.max(-12, Math.min(12, semitones));
+  send({type:"tape:audio-pitch", content:2 ** (pitchSemitones / 12)});
+}
 
 // 🎛️ Deck keys (Pioneer-style): ← → beat-jump; holding ↑/↓ chop-repeats a
 // beat fraction. chopActive holds the slice length in beats (0 = off).
@@ -496,6 +502,8 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
   timeline = null;
   lastCursorScrub = null;
   isSynthTape = false; synthCutAt = null;
+  deckMode = new URLSearchParams(location.search).get("deck") === "1";
+  dragAxis = null; pitchSemitones = 0;
   synthAuto = false;
   autoScript = null;
   autoSeg = null;
@@ -623,7 +631,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
     // exercise, reported to the console.
     const tour = system?.merry;
     const touring = tour?.running;
-    jamJoin(!touring);
+    jamJoin(!touring && !deckMode);
     const play = (rest, replace) => {
       synthAuto = rest.includes("auto");
       const { duration, fps, style } = synthSpec(rest);
@@ -1276,6 +1284,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     !inertiaActive &&
     !brakeResume &&
     !scrubMoved &&
+    dragAxis !== "pitch" &&
     rec?.presenting &&
     rec?.playing
   ) {
@@ -1400,7 +1409,13 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     // it's always the same gesture: let go, the wheel finds the groove and
     // locks. Never a jump. (A held chop owns position — it opts out.)
     if (sustained && !isScrubbing && !chopActive) {
-      if (slowParked) {
+      if (deckMode) {
+        // Give control back to the sample clock after touch, wheel or deck keys.
+        sustained = false;
+        slowParked = false;
+        scrubAudioSpeed = null;
+        send({type:"recorder:present:seek", content:{releaseDrive:true}});
+      } else if (slowParked) {
         // 🐢 A sub-1× park holds its rate — no bearing glide, no PLL.
       } else if (driveDirection < 0) {
         // A reverse throw settles at reverse 1× and never crosses zero.
@@ -2618,7 +2633,12 @@ function act({
     // 🖱️ Two-finger scroll scrubs directly — no tap-drag needed. Wheel
     // deltas bend the rate; when the gesture stops it springs back to 1×.
     if (e.is("scroll") && rec.presenting) {
-      const d = e.x || e.y || 0; // Horizontal primary, vertical works too
+      if (deckMode && Math.abs(e.y || 0) > Math.abs(e.x || 0)) {
+        setDeckPitch(pitchSemitones - e.y * 0.25, send);
+        triggerRender();
+        return;
+      }
+      const d = e.x || e.y || 0;
       if (d) {
         if (!isScrubbing) {
           inertiaActive = false;
@@ -2654,6 +2674,9 @@ function act({
       scrubStripBtn?.act(e, {
         down: () => {
           if (synthAuto) console.log(`🧪 STRIP DOWN fired (e.type=${e.type})`);
+          dragAxis = null;
+          downY = e.y;
+          downPitch = pitchSemitones;
           scrubMoved = false;
           isScrubbing = false;
           inertiaActive = false;
@@ -2686,6 +2709,21 @@ function act({
         },
         scrub: () => {
           if (e.x === undefined) return;
+          if (deckMode) {
+            const dx = e.x - elasticAnchorX, dy = e.y - downY;
+            if (!dragAxis && Math.max(Math.abs(dx), Math.abs(dy)) < 2) return;
+            dragAxis ??= Math.abs(dy) > Math.abs(dx) ? "pitch" : "speed";
+            if (dragAxis === "pitch") {
+              if (brakeHolding) {
+                brakeHolding = isScrubbing = false;
+                sustained = true;
+              }
+              scrubMoved = true;
+              setDeckPitch(downPitch - dy * 24 / Math.max(1, screen.height), send);
+              triggerRender();
+              return;
+            }
+          }
           if (brakeHolding) {
             stickyGrabProgress = scrubCurrentProgress;
             // 🖐️→🪀 Swiping out of a brake hold throws the reel: the rate
@@ -2736,6 +2774,8 @@ function act({
           triggerRender();
         },
         up: () => {
+          if (dragAxis === "pitch") { dragAxis = null; return true; }
+          dragAxis = null;
           if (stickyTargetProgress !== null) {
             scrubCurrentProgress = stickyTargetProgress;
             send({ type: "tape:audio-pos", content: scrubCurrentProgress });
@@ -2754,7 +2794,10 @@ function act({
             -24,
             Math.min(24, flickVel * (1 + FLICK_KICK)),
           );
-          if (brakeHolding) {
+          if (deckMode) {
+            brakeHolding = false;
+            sustained = true;
+          } else if (brakeHolding) {
             // 🖐️ Brake release: spin back up to the pre-gesture rate.
             brakeHolding = false;
             brakeResume = true;

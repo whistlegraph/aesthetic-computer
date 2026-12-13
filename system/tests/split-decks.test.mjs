@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import Synth from "../public/aesthetic.computer/lib/sound/synth.mjs";
+import {renderSlice, sliceScore} from "../public/aesthetic.computer/lib/synth-slices.mjs";
+import {boot, leave} from "../public/aesthetic.computer/disks/split.mjs";
+
+const hz = 48000;
+globalThis.sampleRate = hz;
+
+function player(data, sourceHz = hz) {
+  const sound = new Synth({id:"deck", type:"sample", duration:Infinity, attack:0, decay:0, volume:1,
+    options:{buffer:{channels:[data], length:data.length, sampleRate:sourceHz},
+      startSample:0, endSample:data.length-1, speed:1, loop:true, deckPitch:1}});
+  return sound;
+}
+
+test("three direct tapes share the network-clock reading across their panes", async () => {
+  let html, message;
+  const clock = {resync:async () => true, networkTime:() => Date.now() + 3200};
+  const previous = globalThis.location;
+  globalThis.location = new URL("https://aesthetic.computer/split?density=2");
+  try {
+    boot({params:["horizontal","video","scrub","lark","|","video","scrub","silt","|","video","scrub","thud"],
+      clock, send:m=>{message=m;}, dom:{html:(parts,...values)=>{html=String.raw({raw:parts},...values);}}});
+    await Promise.resolve();
+    assert.equal(message.type, "split:deck-clock");
+    assert.ok(Math.abs(message.content.offset-3200)<5);
+    assert.equal(html.split("splitmix="+message.content.id).length-1,3);
+    assert.equal(html.split("deck=1").length-1,3);
+  } finally {leave(); if (previous) globalThis.location=previous; else delete globalThis.location;}
+});
+
+test("speed and pitch can be performed independently in the rendered waveform", () => {
+  const sourceHz = 44100;
+  const tone = Float32Array.from({length:sourceHz}, (_,i) => Math.sin(2*Math.PI*220*i/sourceHz));
+  for (const [speed, pitch] of [[0.5,1],[2,1],[-1.5,1],[1,1.5],[0.5,0.75]]) {
+    const deck = player(tone,sourceHz);
+    deck.update({sampleSpeed:speed, pitch});
+    const samples = Float32Array.from({length:hz}, (_,i) => deck.next(i % 128));
+    const crossings = [];
+    for (let i=hz/8;i<samples.length;i++) if (samples[i-1]<=0 && samples[i]>0) crossings.push(i);
+    assert.ok(crossings.length>100, "audible signal");
+    const frequency=(crossings.length-1)*hz/(crossings.at(-1)-crossings[0]);
+    assert.ok(Math.abs(frequency-220*pitch)<2, "speed "+speed+" pitch "+pitch+" measured "+frequency);
+    const phase=deck.progress(), expected=speed-Math.floor(speed);
+    const error=phase-expected;
+    assert.ok(Math.abs(error-Math.round(error))<2/sourceHz);
+  }
+});
+
+test("Lark and Silt return to the drum loop's exact PCM after a reverse throw and a half-beat slip", () => {
+  const names=["lark","silt","thud"];
+  const tapes=names.map(name=>{
+    const pcm=new Int16Array(hz);
+    renderSlice(sliceScore[name],pcm,hz);
+    return Float32Array.from(pcm,n=>n/32768);
+  });
+  const players=tapes.map(p=>player(p));
+  const zero=-15360; // Network and device clocks have different origins.
+  for(let f=0;f<6*hz;f+=128) {
+    if(f===0) for(const deck of players) deck.deckZeroFrame=zero;
+    if(f===hz*2) {
+      players[0].deckZeroFrame=players[1].deckZeroFrame=null;
+      players[0].update({samplePosition:0.82,sampleSpeed:-1.5,pitch:1.5});
+      players[1].update({samplePosition:0.57,sampleSpeed:0.5});
+    }
+    if(f===hz*2+128*125) for(const deck of players) {deck.deckZeroFrame=zero;deck.update({pitch:1});}
+    for(const deck of players) if(deck.deckZeroFrame!=null) deck.followDeckGrid(f,128);
+    for(let j=0;j<128;j++) for(const [i,deck] of players.entries()) {
+      const output=deck.next(j);
+      if(f>=5*hz) assert.equal(output,tapes[i][(f+j-zero)%hz],names[i]+" at "+(f+j));
+    }
+  }
+});

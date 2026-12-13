@@ -1861,6 +1861,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     Number.isSafeInteger(splitCount) && Number.isSafeInteger(splitPane) && splitPane >= 1 && splitPane <= splitCount;
   const splitAudio = splitPeer && window.frameElement && window.parent.__splitFrames?.groupId === splitId
     ? window.parent.__splitFrames : null;
+  const standaloneDeck = !!splitAudio && splitQuery.get("deck") === "1";
+  let deckPitch = 1;
   let splitAuthority;
   if (splitAudio) window.addEventListener("pagehide", () => speakerProcessorNode?.disconnect(), {once:true});
   const reportFrameTime = (kind, ms, frame) => {
@@ -5623,6 +5625,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           loop: options?.loop || false,
           tapeStartFrame: options?.tapeStartFrame,
           tapeRate: options?.tapeRate,
+          deckPitch: options?.deckPitch,
           targetDuration: options?.targetDuration || 0, // Time stretch to target duration (ms), then pitch shift
         },
         volume: isFinite(options?.volume) ? options.volume : 1,
@@ -5674,7 +5677,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   function startTapeAudioLoop(fromPosition, cutAt, gridStart, tapeRate = 1) {
     const id = "tape:audio_" + performance.now();
     const tapeStartFrame = Number.isFinite(gridStart) ? Math.round(gridStart * audioContext.sampleRate) : undefined;
-    playSfx(id, "tape:audio", { loop: true, tapeStartFrame, tapeRate, volume: splitPeer ? 1 / splitCount : 1 }).then(() => {
+    playSfx(id, "tape:audio", { loop: true, tapeStartFrame, tapeRate, deckPitch:standaloneDeck ? deckPitch : undefined, volume: splitPeer ? 1 / splitCount : 1 }).then(() => {
       if (tapeStartFrame !== undefined) return;
       let pos = Math.max(0, Math.min(1, fromPosition || 0));
       if (Number.isFinite(cutAt) && mediaRecorderDuration > 0) {
@@ -14286,6 +14289,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "tape:stop") {
       stopRaxRendition();
       tapeVoiceSpeed = 1;
+      deckPitch = 1;
       console.log("📼 Stopping tape playback");
       stopTapePlayback?.();
       tapeManager?.cleanup();
@@ -14660,8 +14664,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const tapeAudioId = Object.keys(sfxPlaying).find((id) =>
         id.startsWith("tape:audio_"),
       );
+      const f = typeof content === "number" && content > 0 ? content : 1;
+      if (standaloneDeck) deckPitch = f;
       if (tapeAudioId && sfxPlaying[tapeAudioId]) {
-        const f = typeof content === "number" && content > 0 ? content : 1;
         sfxPlaying[tapeAudioId].update({ pitch: f });
       }
       return;
@@ -14693,8 +14698,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "tape:telemetry") {
       // Stash on window so an external jam/test harness can read live
       // rate + net-time sync offset numerically.
+      const voice = standaloneDeck && Object.keys(sfxPlaying).find(id => id.startsWith("tape:audio_"));
+      if (voice) sfxPlaying[voice].progress?.();
+      const deck = voice && sfxProgress[voice]?.deck;
       window.__tapeTelemetry = {
         ...content,
+        ...(deck ? {authority:splitAuthority, pitch:deck.pitch, rate:deck.rate, syncMs:deck.errorMs,
+          locked:deck.errorMs != null && Math.abs(deck.errorMs) < 1} : {}),
         ...(synthTiming ? {preloaded:synthTiming.preloaded, audioHead:synthTiming.audioHead, sceneFps:synthTiming.fps} : {}),
         // 🔇 Surface the audio context state — "suspended" is the silent
         // killer: visuals run, seeks shift the ruler, and no sound plays
@@ -16695,6 +16705,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       window.acReleaseLayout = content;
       return;
     }
+    if (type === "split:deck-clock") { window.acSplitDeckClock = content; return; }
     if (type === "split:authority") { splitAuthority = content; return; }
     if (type === "merry:address") { merryAddress(content.command); return; }
     if (type === "merry:tempo-applied") {
@@ -18404,8 +18415,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // Track scrubbing state to avoid constant audio restarts
           let isScrubbing = false;
           let lastSeekProgress = 0, speedDriven = false;
+          let gridVoice, sentGrid;
           
-          seekTapePlayback = (progress, { scrubbing = false, scrubEnd = false, speedScrub = false } = {}) => {
+          seekTapePlayback = (progress, { scrubbing = false, scrubEnd = false, speedScrub = false, releaseDrive = false } = {}) => {
+            if (releaseDrive) { speedDriven = false; isScrubbing = false; return; }
             // Seek to a specific position in the tape (0.0 to 1.0)
             // If scrubbing=true, we mute audio instead of restarting it every frame
             // If scrubEnd=true, we sync audio to final position
@@ -18573,6 +18586,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // 🎞️ Sound-on-film: once the worklet reports its sample read head,
             // that sample range owns the displayed frame. Audio is the single
             // clock, so RAF jitter and repeated loops cannot drift picture away.
+            if (standaloneDeck && tapeSoundId && sfxPlaying[tapeSoundId]) {
+              const zero = isScrubbing || speedDriven ? null : splitAudio.deckZeroFrame();
+              if (zero !== sentGrid || gridVoice !== tapeSoundId) {
+                speakerProcessorNode.port.postMessage({type:"tape:grid", id:tapeSoundId, zero});
+                sentGrid = zero; gridVoice = tapeSoundId;
+                if (zero !== null) splitAuthority = "NET UTC";
+              }
+            }
             let soundOnFilmProgress = null;
             if (!render && !isScrubbing && !speedDriven && (content?.synth || recordedFrames[0]?.[3])) {
               const activeTapeSoundId =
@@ -18600,7 +18621,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 const reportedAt = sfxProgress[activeTapeSoundId]?.timestamp;
                 if (content?.synth && Number.isFinite(reportedAt)) {
                   if (synthTiming) synthTiming.audioHead = true;
-                  head += (audibleContextTime() - reportedAt) * 1000 / playbackDurationMs;
+                  const rate = sfxProgress[activeTapeSoundId]?.deck?.rate ?? 1;
+                  head += (audibleContextTime() - reportedAt) * rate * 1000 / playbackDurationMs;
                 }
                 soundOnFilmProgress = ((head % 1) + 1) % 1;
               }
@@ -19030,6 +19052,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             scrubbing: content.scrubbing,
             scrubEnd: content.scrubEnd,
             speedScrub: content.speedScrub,
+            releaseDrive: content.releaseDrive,
           });
         } else {
           const progress = content; // 0.0 to 1.0

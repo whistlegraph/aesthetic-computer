@@ -330,7 +330,8 @@ class SpeakerProcessor extends AudioWorkletProcessor {
           id: msg.content,
           progress: progressValue,
           duration: soundInstance?.totalDuration || 0,
-          timestamp: currentTime
+          timestamp: currentTime,
+          deck: soundInstance?.deckState()
         });
         return;
       }
@@ -491,6 +492,11 @@ class SpeakerProcessor extends AudioWorkletProcessor {
           this.#tapeCuts.push({id, token, frame, buffer, rate});
           this.#tapeCuts.sort((a, b) => a.frame - b.frame);
         }
+        return;
+      }
+      if (msg.type === "tape:grid") {
+        const voice = this.#running[msg.id];
+        if (voice) voice.deckZeroFrame = Number.isSafeInteger(msg.zero) ? msg.zero : null;
         return;
       }
       if (msg.type === "tape:glide") {
@@ -866,6 +872,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
     // mid-block contributes ≤2.7ms of zeros (next() returns 0 when done).
     for (let i = this.#queue.length - 1; i >= 0; i--) {
       const instrument = this.#queue[i];
+      if (instrument.deckZeroFrame != null) instrument.followDeckGrid(currentFrame, output[0].length);
       if (!instrument.playing && !instrument.uiHrtf?.tail) {
         this.#report("killed", { id: instrument.id });
         if (instrument.id !== undefined) delete this.#running[instrument.id];

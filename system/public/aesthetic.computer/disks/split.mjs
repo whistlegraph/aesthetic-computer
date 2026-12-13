@@ -4,7 +4,7 @@ import {merryFrame} from "../lib/merry-order.mjs";
 const columns = new Set(["v", "vertical", "side"]);
 const rows = new Set(["h", "horizontal", "stack"]);
 const merry = /^mo(?:\d+(?:\.\d+)?|\.\d+)?\*?(?::|$)/i;
-let group;
+let group, clockTimer;
 
 function parsePanes(params) {
   const words = params.length === 1 && params[0] === "night-relay"
@@ -62,6 +62,27 @@ function connectFrames() {
       }
       return context;
     };
+    // One output timestamp and one network reading for every deck in the split.
+    let stampAt = -Infinity, zeroFrame;
+    bridge.deckZeroFrame = () => {
+      const net = window.acSplitDeckClock;
+      if (net?.id !== groupId || context?.state !== "running") return null;
+      if (performance.now() - stampAt > 2000) {
+        const stamp = context.getOutputTimestamp?.();
+        if (context.currentTime < 0.2) return null;
+        const stamped = stamp?.contextTime > 0 && stamp.performanceTime > 0;
+        const outputTime = stamped ? stamp.contextTime : context.currentTime - (context.outputLatency || context.baseLatency || 0);
+        const utc = performance.timeOrigin + (stamped ? stamp.performanceTime : performance.now()) + net.offset;
+        const measured = Math.round((outputTime - utc / 1000) * context.sampleRate);
+        // Output timestamps jitter by render quanta. Follow slow device drift
+        // without nudging every locked deck on each noisy observation.
+        const error = measured - zeroFrame;
+        if (zeroFrame === undefined || Math.abs(error) > context.sampleRate * 0.1) zeroFrame = measured;
+        else zeroFrame += Math.round(error * 0.05);
+        stampAt = performance.now();
+      }
+      return zeroFrame;
+    };
     bridge.audioTimeAt = epoch => {
       // Both worklets address the very same device frame for a UTC deadline.
       if (audioEpoch === undefined) {
@@ -101,7 +122,16 @@ function boot({params, colon, dom, notice, send, clock}) {
   if (!layout) { notice("SPLIT NEEDS A PIECE ON EACH SIDE OF |"); return; }
   const {side, panes} = layout;
   const linked = panes.every(lane => merry.test(lane[0]));
-  const id = linked ? crypto.randomUUID() : null;
+  const decks = panes.every(words => /^video~(?:scrub|synth)(?:~|$)/.test(words.join("~")));
+  const id = linked || decks ? crypto.randomUUID() : null;
+  if (decks) {
+    const publishClock = async () => {
+      if (await clock.resync() && clockTimer === timer)
+        send({type:"split:deck-clock", content:{id, offset:clock.networkTime() - Date.now()}});
+    };
+    const timer = clockTimer = setInterval(publishClock, 30000);
+    publishClock();
+  }
   if (linked) {
     const free = token => token.split(":").includes("free");
     const tempo = token => token.match(/:bpm(\d+(?:\.\d+)?)/i)?.[1];
@@ -162,6 +192,7 @@ function boot({params, colon, dom, notice, send, clock}) {
     if (density) query.set("density", density);
     if (id) {
       query.set("splitmix", id);
+      if (decks) query.set("deck", "1");
       query.set("lanes", String(panes.length));
     }
     return "/" + route + "?" + query.toString().replaceAll("&", "&amp;");
@@ -188,7 +219,7 @@ function boot({params, colon, dom, notice, send, clock}) {
     <script>(${connectFrames.toString()})()</script>
   `;
 }
-function leave() { group?.close(); group = undefined; }
+function leave() { clearInterval(clockTimer); clockTimer = undefined; group?.close(); group = undefined; }
 function act({event, jump}) { if (event.is("keyboard:down:Escape")) jump("prompt"); }
 function paint({wipe}) { wipe(18); return false; }
 function meta() { return {title:"Split View", desc:"Run pieces side by side or stacked."}; }
