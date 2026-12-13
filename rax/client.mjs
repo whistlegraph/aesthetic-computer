@@ -13,7 +13,7 @@ import { episodeDeck } from './episode-deck.mjs';
 import { voxTokenize, voxWordAt } from './vox.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
-import { DEVICE, deviceUnfold, outsideView } from './device.mjs';
+import { DEVICE, deviceUnfold, outsideView, scoreNote } from './device.mjs';
 import { sightFrame, heardBodies } from './sound-sight.mjs';
 import { padCommand, setPadColour, padColour, colourOf, padNames, adoptPadColour } from './pad-colour.mjs';
 import { boardObject } from './board-models.mjs';
@@ -536,6 +536,7 @@ let focusZoom = 1, wristMagnification = 1, readingLastFrame = false;
 const AIM_PACE = 0.45; // 🎯 how much of its pace a body keeps with the gun fully up
 const AIM_FULL = 2.2; // 🎯 the zoom at which the gun is fully up (the pace eases from 1 at no zoom to AIM_PACE here)
 // 🖱️ Scrolling is the zoom's pressure too (2026-11-28, @jeffrey: "scrolling in with trackpad be the same as 'z' … analog zoom … still tap to shoot and look"): two fingers pushed up the trackpad, or a pinch opened, close the lens as far as they are pushed; pulled back they open it. It stays where it is left (2026-11-29, @jeffrey: no timeout on the zoom): only the scroll back, or going behind the body, opens it, so the hand is free to tap and to look.
+const zoomNotes = []; // 🎼 the notes the camera's line has just sung, for the bottom line to show (device.mjs scoreNote)
 let wheelZoom = 0, ltCancelled = false, zoomKickHeld = false, fastKickHeld = false;
 function releaseAim() {
   wheelCamera = null;
@@ -588,7 +589,7 @@ function focusStep(elapsed) {
   if (!active || pressure < 0.06) zoomKickHeld = false;
   if (reading) wristMagnification = zoom;
   else {
-    if (active && !dock && seat >= 0 && !third && zoom > was && Math.floor((zoom-1)*12) > Math.floor((was-1)*12))
+    if (active && !dock && seat >= 0 && zoom > was && Math.floor((zoom-1)*12) > Math.floor((was-1)*12)) // (🛸 behind the body too: it is the drone's lens that closes, the second zoom)
       sfx.focusPeering((zoom-1)/(MAX_FOCUS_ZOOM-1));
     focusZoom = zoom;
   }
@@ -1479,6 +1480,7 @@ function holdSound(take) {
   });
 }
 const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden && soundsHere, clock: () => roomUTC() });
+sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
   soundsHere = false;
@@ -8410,6 +8412,7 @@ function step(now, xr) {
     devicesDown: devicesDown.size ? new Map([...devicesDown].map(([who, until]) => [who, until - now]).filter(([, left]) => left > 0)) : null, // (shot down: ms until each has rebuilt, this page's own among them)
     devicePreview: focusZoom > 1.02 && view.deviceProgress() === 0 ? 0 : launchingDrone || launchedEye ? 1 : 0,
     wheelDevice: wheelCamera?.lift,
+    zoomNotes,
     droneBody: !crashed && !archived && seat < 0 ? ownBodySeat() : -1,
     droneLocation: freecam,
     onDevice: (cue) => sfx.device(cue, view.deviceAt?.()), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)

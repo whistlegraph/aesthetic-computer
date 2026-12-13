@@ -1,4 +1,4 @@
-import { takeoffCards } from './device.mjs';
+import { takeoffCards, hzOf } from './device.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
@@ -17,7 +17,7 @@ const note = (step, root = 392) =>
 // a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
-import { speakFromWrist, scratchGreeting, singWristLines, singNotch } from './drone-sfx.mjs';
+import { speakFromWrist, scratchGreeting, singWristLines, singNotch, NOTCHES, SONGS } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
 import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
@@ -1231,19 +1231,22 @@ export class Sfx {
     scratchGreeting(this, position, velocity);
   }
   wristNotch(step, home, at = null) {
+    { const note = NOTCHES[home ? 'home' : 'out'][step], midi = note && SONGS[note[0]]?.[note[1]]?.[1]; if (midi) this.onScore?.(hzOf(midi)); } // 🎼 (device.mjs scoreNote: the line is marked whether or not it is heard)
     if (!this.ready || !this.audible()) return;
     singWristLines(this.audio);
     singNotch(this, step, home, at);
   }
   // 🎣 The cable paid out or reeled in by a notch (client.mjs scrollBodyCamera): a pluck up C's chord from C3, a third or a fourth a notch, and the reel's click under it (brighter coming in).
   cable(step, out) {
-    if (!this.ready || !this.audible()) return;
     const n = Math.max(0, Math.min(12, step | 0)), pitch = 130.81 * 2 ** (Math.floor(n / 3) + [0, 4, 7][n % 3] / 12);
+    this.onScore?.(pitch);
+    if (!this.ready || !this.audible()) return;
     this.voice(pitch, .24, { type: 'triangle', volume: .05, slide: out ? 1 : .985 });
     this.voice(pitch * 2, .09, { type: 'sine', volume: .018 });
     this.noise(.022, { from: out ? 2600 : 4200, to: out ? 1200 : 2200, volume: .02 });
   }
   focusPeering(amount) {
+    this.onScore?.(410 + 460 * amount);
     if (!this.ready || !this.audible() || this.audio.currentTime < (this.nextFocusTone || 0)) return;
     this.nextFocusTone = this.audio.currentTime + .065;
     this.voice(410 + 460*amount, .10, {type:'sine', volume:.014, slide:1.12});

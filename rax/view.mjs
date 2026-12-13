@@ -1,6 +1,6 @@
 import { panelAxes } from './panel.mjs';
 import {drawDrone} from "./spectator-models.mjs";
-import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, STRING, stringView } from './device.mjs';
+import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, STRING, stringView, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
@@ -4072,6 +4072,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     scanner = false,
     wristMagnification = 1,
     zoomClickAge = Infinity,
+    zoomNotes = null, // 🎼 the notes the camera's line has just sung (device.mjs scoreNote)
     nearZoom = 1, // 🔎 the focus zoom (client.mjs): the lens closed on what is looked at
     steady = 0, // 🫳 how far the trigger is squeezed toward its break (0 … 1): a squeeze steadies the hand
     docked = false,
@@ -4474,7 +4475,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
     let wristRange = null;
     const zoomBox = (zoomClicked || Math.abs(nearZoom - 1) > 0.01 || rangeView) && !bare && !radial && !xr && !deckIn
-      ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('999 ft 11 in')) * hud.unit, 10 * hud.unit) : null;
+      ? hudPack.reserve('zoom', 'bc', zoomWidth + (6 + smallWidth('999 ft 11 in 2.5x')) * hud.unit, 10 * hud.unit) : null;
     triggerAt = triggerBox; // (kept for a finger on it: triggerHit)
     const W = layoutWidth, H = layoutHeight;
     let clockInk = null;
@@ -10251,7 +10252,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const stage = distance ? 'distance' : docking ? 'docking' : 'ads';
       const part = distance ? Math.min(1, Math.log1p(wristRange) / Math.log(16))
         : docking ? Math.min(1, lift / DEVICE.bare) : Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1)));
-      const said = distance ? wristDistance(wristRange) : docking ? 'docking' : nearZoom.toFixed(1) + 'x';
+      // 🛸 Behind the body the sights are the drone's own lens: a second zoom, said after the distance and drawn as a thin bar from the cursor (2026-12-13, @jeffrey: "this ads zoom from 3rd person is more of a secondary one / from the drone").
+      const second = distance && nearZoom > 1.01 ? Math.max(0, Math.min(1, (nearZoom - 1) / (top - 1))) : 0;
+      const said = distance ? wristDistance(wristRange) + (second ? ' ' + nearZoom.toFixed(1) + 'x' : '') : docking ? 'docking' : nearZoom.toFixed(1) + 'x';
       const lensInk = distance ? 0x8fffd4 : docking ? 0xd79aff : 0x00ffff;
       zoomBox.stage = stage;
       const wide = zoomWidth, tall = 3 * unit, at = zoomBox;
@@ -10268,7 +10271,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const from = distance ? dockStart : adsStart;
         const fill = Math.abs(cursor-from);
         if (fill) rect(Math.min(cursor,from), y, -.000001, fill, tall, lensInk);
-        rect(Math.min(x+wide-unit, cursor), y-unit, -.000002, unit, tall+2*unit, PAPER);
+        if (second) rect(cursor, y + unit, -.0000012, Math.min(24 * unit * second, x + wide - cursor), unit, 0x00ffff);
+        // 🎼 Each note just sung is a mark where the cursor was, in its pitch's colour: tall as the cursor when struck, then in the line and fading (device.mjs scoreNote).
+        const at = performance.now();
+        let struck = null;
+        for (const note of zoomNotes || []) {
+          const age = at - note.at;
+          if (age < 0 || age > SCORE.life) continue;
+          note.off ??= (Math.min(x + wide - unit, cursor + 24 * unit * second) - x) / unit; // (the second zoom's notes are along its own bar)
+          const fresh = age < SCORE.struck;
+          if (fresh) struck = note;
+          rect(x + note.off * unit, y - (fresh ? unit : 0), -.0000015, unit, tall + (fresh ? 2 * unit : 0), fadedInk(note.ink, 0x2c3040, age));
+        }
+        rect(Math.min(x+wide-unit, cursor), y-unit, -.000002, unit, tall+2*unit, struck ? struck.ink : PAPER);
         const tx = x + wide + (4 + smallWidth(said) / 2) * unit, ty = y + 5 * unit;
         small(said, tx + unit, ty - unit, 0.000002, unit, INK);
         small(said, tx, ty, 0, unit, lensInk);

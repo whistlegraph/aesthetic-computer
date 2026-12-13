@@ -304,3 +304,22 @@ export function tetherStep(line, from, to, dt, { still = false, floor = -Infinit
   line.was[0] = [...line.at[0]]; line.was[n] = [...line.at[n]];
   return line;
 }
+
+// 🎼 The zoom line is scored (2026-12-13, @jeffrey: "can we score that zoom line too / so its on that single axis and its sounds have colors too on that bottom line"): every note the camera's one line sings (the wrist's notches, the cable's plucks, the lens closing) leaves a mark on the bottom line where the cursor was, in the colour of its pitch, and the mark fades. The colours are the prompt's note colours, C to B.
+export const NOTE_INK = [0xff6961, 0xff9650, 0xffcd5a, 0xc8e15a, 0x78dc6e, 0x5ad7af, 0x5acddc, 0x5fa5ff, 0x9696ff, 0xc382ff, 0xeb78dc, 0xff78aa];
+export const SCORE = { life: 2600, struck: 320, most: 32 };
+export const midiOf = (hz) => 69 + 12 * Math.log2(hz / 440);
+export const hzOf = (midi) => 440 * 2 ** ((midi - 69) / 12);
+export const noteInk = (hz) => NOTE_INK[((Math.round(midiOf(hz)) % 12) + 12) % 12];
+// A note sung at `at` (ms). (`off`: where on the line it is, filled in when it is first drawn.)
+export function scoreNote(notes, hz, at) {
+  if (!(hz > 0)) return notes;
+  notes.push({ hz, ink: noteInk(hz), at });
+  while (notes.length > SCORE.most) notes.shift();
+  return notes;
+}
+// Its colour as it fades into the line's ground: whole when struck, gone at the end of its life.
+export function fadedInk(ink, ground, age) {
+  const k = Math.max(0, Math.min(1, 1 - age / SCORE.life)), mix = (shift) => Math.round(((ground >> shift) & 255) + (((ink >> shift) & 255) - ((ground >> shift) & 255)) * k);
+  return (mix(16) << 16) | (mix(8) << 8) | mix(0);
+}
