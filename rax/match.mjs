@@ -1,4 +1,5 @@
 import {droneContact, damagedFlight} from './drone-parts.mjs';
+import { CUT, cutBox, cutsDone, carve } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
@@ -86,6 +87,7 @@ export class Match {
   constructor() {
     this.tick = 0;
     this.objects = [];
+    this.cuts = []; this.cutsNow = []; this.cutSeq = 0; // ✂️ (boxes of the room taken out while it runs: cuts.mjs)
     this.walls = [];
     this.waveSolids = [];
     this.officePatrol = new OfficePatrol();
@@ -346,6 +348,22 @@ export class Match {
 
   // Solid objects collide; items are carried, thrown and run over instead.
   // The place's own solid boxes: a block's house walls.
+  // ✂️ The walls are read with the cuts that have happened taken out of them (cuts.mjs carve), whoever set them.
+  get walls() { return this.cutsNow.length ? carve(this.wallsWhole, this.cutsNow) : this.wallsWhole; }
+  set walls(boxes) { this.wallsWhole = boxes; }
+  // The keeper's agent cordons a box off (`raw`: its middle and size, or its six sides): the room is warned for `warn` seconds, then it is cut. null when it is no fair box, or there are too many.
+  cut(raw, warn = CUT.warn) {
+    const c = this.cuts.length < CUT.most ? cutBox(raw, `c${++this.cutSeq}`, this.tick + Math.max(1, Math.round(Math.max(0, Math.min(120, warn)) * HZ))) : null;
+    if (c) this.cuts = [...this.cuts, c];
+    return c;
+  }
+  // …and puts one back (or, with no id, all of them).
+  uncut(id) {
+    const before = this.cuts.length;
+    this.cuts = id == null ? [] : this.cuts.filter(c => c.id !== String(id));
+    this.cutsNow = cutsDone(this.cuts, this.tick);
+    return before - this.cuts.length;
+  }
   setWalls(boxes = []) {
     this.walls = this.arena ? [...this.arena, ...boxes] : boxes;
     this.officeSolids = boxes.filter(b => b.office);
@@ -354,7 +372,7 @@ export class Match {
     // 🪞 The glass by the mat (glass.mjs): rounds meet it as they meet the block, and break it. Broken (`glassBrokenAt`: the tick it broke), it is out of the walls: nothing stops at an empty rim.
     // (It stands turned on the court, so its solid is a run of small boxes along it: glass.mjs glassBoxes.)
     this.glassBox = boxes.some(b => b.glass) ? boxes.filter(b => b.glass) : null;
-    this.wholeWalls = this.walls;
+    this.wholeWalls = this.wallsWhole;
     if (!this.glassBox) this.glassBrokenAt = null;
     else if (this.glassBrokenAt != null) this.walls = this.wholeWalls.filter(b => !b.glass);
     this.partitionCover = boxes.filter(b => b.glass || (b.ship && !b.slab && !b.platform) || (b.dive && !b.water));
@@ -1695,6 +1713,7 @@ export class Match {
   }
 
   step() {
+    if (this.cuts.length && this.cuts.some(c => c.at <= this.tick) !== !!this.cutsNow.length || this.cutsNow.length && this.cutsNow.length !== cutsDone(this.cuts, this.tick).length) this.cutsNow = cutsDone(this.cuts, this.tick); // ✂️ (a warned cut's tick has come: cuts.mjs)
     this.tick++;
     if (this.stageScheme === 'flying-heads' && this.tick - this.waveChangedAt <= WAVE_PLATFORM_TICKS) this.refreshWaveWalls?.();
     for (const b of this.walls) if (b.lift) { stepLifts(this.now()); break; } // 🛗 the annex's lift, where the clock has it
@@ -2598,6 +2617,7 @@ export class Match {
       ...(this.officePatrol.phase ? {officePatrol:this.officePatrol.snapshot()} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
+      ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,

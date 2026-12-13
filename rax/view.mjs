@@ -5,6 +5,7 @@ import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
+import { cutKey, cutMesh, drawCordon } from './cuts.mjs'; // ✂️ boxes of the room taken out while it runs
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
@@ -1024,10 +1025,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     });
   const marbleInk = backend === 'canvas2d' ? 0x30353d : 0xf0f3f8;
+  const cordons = new Map(), cutFalls = new Map(); // ✂️ (by a cut's id: its cordon while it is warned of, and the piece of the room that falls when it goes)
   // The bowl reserves +4 in raw U so elevated marble decks retain their own finish.
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
-  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false) =>
-    model(({ box, quad, tri }) => {
+  // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
+  const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
+    model((whole) => {
+      const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
       // (No ground beyond the walls: it was the sky's colour anyway, and a
       // centimetre under the floor it z-fought from any distance.)
       // (A platform's floor is one piece, edge to edge; a walled room's is the cellar's ceiling, with its stair hole.)
@@ -4013,6 +4017,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     items = null,
     bullets = [],
     glassBroken = false, // 🪞 the glass by the mat, broken (glass.mjs)
+    cuts = null, cutsComing = null, // ✂️ boxes of the room taken out, and those it is warned of (cuts.mjs)
     since = 0,
     holding = null,
     touch = null,
@@ -5371,8 +5376,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
       if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else {
-        if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
-        draw(arenas.get(kind));
+        // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
+        const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : kind;
+        if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts));
+        draw(arenas.get(cutKind));
+        // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
+        for (const c of cutsComing || []) {
+          if (!cordons.has(c.id)) cordons.set(c.id, model((mesh) => drawCordon(mesh, c)));
+          if (Math.floor(now / 180) % 2 || Math.floor(now / 500) % 2) draw(cordons.get(c.id));
+        }
+        for (const c of cuts || []) if (cordons.has(c.id)) { cordons.delete(c.id); cutFalls.set(c.id, { made: buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, [c], true), at: now }); }
+        for (const [id, fall] of cutFalls) {
+          const t = (now - fall.at) / 1000;
+          if (t > 4) cutFalls.delete(id); else draw(fall.made, 0, -6 * t * t, 0);
+        }
       }
       // 🪞 The glass itself, out of its own drawing: its rim; and its faces, as glass where it has that drawing this frame, silvered grey where not.
       if (glassHere) {

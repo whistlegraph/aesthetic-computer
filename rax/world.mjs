@@ -12,6 +12,7 @@ import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SK
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
+import { holeAt } from './cuts.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
@@ -673,7 +674,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const pit = trampoline?.geometry.pit && !player.skyEntry ? trampoline.geometry : null;
   const inPit = p => !!pit && !riding && Math.hypot(p.x - pit.x, p.z - pit.z) < pit.half;
   const roofAt = p => inPit(p) ? -pit.pit : slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
-  const groundAt = p => poolRoom ? water.bottom : slab && !onSlab(slab, p.x, p.z) ? ABYSS : roofAt(p);
+  // ✂️ (A cut through the floor is a hole in it: cuts.mjs.)
+  const groundAt = p => poolRoom ? water.bottom : slab && (!onSlab(slab, p.x, p.z) || (slab.holes && holeAt(slab, p.x, p.z, roofAt(p)))) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
   const boxes = objectBoxes(objects, time),
     feet = player.y - eyeHeightOf(player);

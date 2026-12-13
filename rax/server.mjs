@@ -133,7 +133,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net', 'movement-channel',
-    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'cuts', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
     'objects',
     'object-language',
     'prompt',
@@ -1195,6 +1195,23 @@ export function createRaxServer({
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
         .end(JSON.stringify({ handle, accountId, colors, room: to, position, at, until, ride, heldObject }));
       return;
+    }
+    // ✂️ The keeper's agent cuts a box out of a room while it runs, or puts one back (cuts.mjs, bin/cut.mjs). The keeper's AC token is the key; a page is refused (it could hold its person's token), as on the agent lane.
+    if (path === '/cut' && (req.method === 'POST' || req.method === 'GET')) {
+      const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+      const token = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
+      const account = !req.headers.origin && token ? await verifyOnce(token).catch(() => null) : null;
+      if (handleOf(account)?.toLowerCase() !== keeper) return say(403, { error: 'Only the keeper cuts the room' });
+      const ask = req.method === 'POST' ? await jsonBody(req) : null;
+      const key = typeof ask?.room === 'string' ? ask.room : HOME_ROOM, room = rooms.get(key);
+      if (!room) return say(404, { error: 'Nobody is in that room: it is not running' });
+      let made = null, removed = 0;
+      if (ask?.undo !== undefined) removed = room.match.uncut(ask.undo === 'all' ? null : ask.undo);
+      else if (ask?.box) {
+        made = room.match.cut(ask.box, Number.isFinite(ask.warn) ? ask.warn : undefined);
+        if (!made) return say(400, { error: 'No cut: give a box of a fair size ({x,y,z,w,h,d}), and no more than eight stand at once' });
+      }
+      return say(200, { room: key, tick: room.match.tick, hz: HZ, made, removed, cuts: room.match.cuts });
     }
     if (path === '/frame-error' && req.method === 'POST') {
       if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host && req.headers.origin !== 'https://' + req.headers.host) {

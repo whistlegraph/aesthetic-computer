@@ -668,6 +668,8 @@ the rax label goes to the homepage.
 
 Origin is a skate bowl afloat: the bowl is its own raft, a round tub in the sea. A swimmer jumps to leap out of the water, and with the butterfly wings on flaps up to the walkway. Its course follows the shared clock, and so do its slow spin, its drift off the course and its heave; the sea and the sky turn round the deck to match. `rax.state().voyage` reports latitude, longitude, heading and speed in metres per second, with `spin` (degrees from the course), `drift` (metres) and `heave` (metres).
 
+The keeper's agent can cut a box out of a running room with `node rax/bin/cut.mjs x y z w h d` (its middle, then its size, in metres). The room is told to stand clear and sees the box cordoned off for ten seconds (`--warn s` for another time). Then the floor, the solids and the drawing inside the box are gone for everyone, and the piece falls away. Nothing restarts. `--undo c1` puts a cut back, `--undo all` every one, and no arguments lists them. Cuts are held by the running room and are not kept past a restart; to keep one, take the geometry out of the code. Things lying in a cut, and the paths of rounds through the floor, are not yet changed by it.
+
 Rax announces planned shutdowns, startups and page updates in UTC. Connected clients schedule the cues against the room clock. A page joining late picks up the current animation phase. Eligible pages reload together after the room goes quiet.
 
 Start a local server with `RAX_DEBUG_REGIONS=cliffs npm run rax` to open the Dive cliffs at `/~dive`. The server sends its enabled regions to the page so room addresses, flight crossings and visible landmarks agree. The default world opens in the bowl.
