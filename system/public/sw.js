@@ -51,6 +51,8 @@ const CACHEABLE_PATTERNS = [
 // cheap 304. /systems/ rides along for the same reason (disk.mjs, itself
 // never cached, imports them).
 const NETWORK_FIRST_PATTERNS = [
+  // A newly published merry must see its bag on the first visit.
+  /\/aesthetic\.computer\/bags\.json$/,
   /\/aesthetic\.computer\/lib\/.*\.mjs$/,
   /\/aesthetic\.computer\/systems\/.*\.mjs$/,
   // bios.mjs (244 KB gz) was NEVER_CACHE — a full download on every boot,

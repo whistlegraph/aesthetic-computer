@@ -829,7 +829,8 @@ function paint({
 
   // Keep the merry handoff transparent until playback can draw its timeline.
   wipe(0, 0, 0, 0);
-  if (system?.merry?.running && isLoadingTape && !presenting && !isPrinting && tapeLoadProgress === 0) return true;
+  const touring = system?.merry?.running;
+  if (touring && isLoadingTape && !presenting && !isPrinting) return true;
 
   if (presenting && (rec.playbackSource || isSynthTape || tapeRequest) && !isPrinting) {
     if (!tapeInfo && !isMp4Tape) send({ type: "tape:get-info" });
@@ -975,7 +976,7 @@ function paint({
 
 
   // Export progress display (outside of presenting block so it shows during exports)
-  if (isPrinting || isLoadingTape) {
+  if (isPrinting || (isLoadingTape && !touring)) {
     if (useExtendedProgressBar) {
       ink(0, 0, 0, 180).box(0, 0, screen.width, screen.height);
       
@@ -1150,7 +1151,7 @@ function paint({
   }
 
   // Show "NO VIDEO" message only when there is truly no video (not exporting, not loading)
-  if (!system?.merry?.running && !presenting && !exportAvailable && !isLoadingTape && paintCount > 16n) {
+  if (!touring && !presenting && !exportAvailable && !isLoadingTape && paintCount > 16n) {
     ink(40, 0, 0).box(0, 0, screen.width, screen.height);
     ink(180, 0, 0).write("NO VIDEO", { center: "xy" });
   }
