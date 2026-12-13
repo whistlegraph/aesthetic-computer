@@ -7,10 +7,16 @@ import { createServer } from 'node:http';
 import { chromium, webkit } from 'playwright';
 
 const dir = new URL('../', import.meta.url);
+const shared = ['/xbox/live/object-lisp.mjs', '/system/public/aesthetic.computer/lib/pmove.mjs',
+  '/system/public/aesthetic.computer/lib/chunky-font.mjs'];
 const server = createServer(async (req, res) => {
-  if (['/sfx.mjs', '/smash-sfx.mjs', '/smash.mjs'].includes(req.url)) {
+  if (/^\/[\w-]+\.mjs$/.test(req.url) || shared.includes(req.url)) {
     res.setHeader('Content-Type', 'application/javascript');
-    res.end(await readFile(new URL(req.url.slice(1), dir)));
+    const base = shared.includes(req.url) ? new URL('../', dir) : dir;
+    res.end(await readFile(new URL(req.url.slice(1), base)));
+  } else if (req.url === '/scream.mp3') {
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.end(await readFile(new URL('scream.mp3', dir)));
   } else if (req.url === '/sounds/board-rev.wav') {
     res.setHeader('Content-Type', 'audio/wav');
     res.end(await readFile(new URL('sounds/board-rev.wav', dir)));
@@ -24,6 +30,27 @@ try {
     await chromium.launch({ headless: true, ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + server.address().port);
+  const cry = await page.evaluate(async () => {
+    const { Sfx, fallDepth } = await import('/sfx.mjs');
+    const rate = 24000, audio = new OfflineAudioContext(1, 3 * rate, rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.output = audio.destination;
+    Object.defineProperty(sfx, 'ready', { get: () => true });
+    sfx.loadScream();
+    for (let i = 0; i < 200 && !sfx.screamBuffer; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const p = {alive:true, x:17, y:7, z:0, vy:3};
+    if (!sfx.fallScream(fallDepth(p, 100, true), 'own', null, -p.vy)) throw Error('missing fall sample');
+    for (const t of [.8, 2.3]) audio.suspend(t).then(() => {
+      if (!sfx.waterCry('own', {...p, swimming:true})) sfx.fallScream(null);
+      audio.resume();
+    });
+    const data = (await audio.startRendering()).getChannelData(0);
+    const peak = (a,b) => data.subarray(a*rate,b*rate).reduce((v,x) => Math.max(v,Math.abs(x)),0);
+    return {air:peak(0,.8), water:peak(.8,2), after:peak(2.5,3)};
+  });
+  console.log('overboard scream', cry);
+  assert.ok(cry.air > .001 && cry.water > .001 && cry.after === 0);
   for (const fallback of [false, true]) {
     const result = await page.evaluate(async (fallback) => {
       const { Sfx, SpatialTones } = await import('/sfx.mjs');
@@ -72,6 +99,7 @@ try {
     const sfx = new Sfx();
     sfx.audio = audio;
     sfx.output = audio.destination;
+    sfx.pulseAir = audio.destination;
     Object.defineProperty(sfx, 'ready', { get: () => true });
     sfx.boardRev({speed:6}, true);
     await sfx.boardRevLoading;
@@ -80,8 +108,9 @@ try {
     const gestures = [[.1, () => ride(2)], [.32, () => sfx.boardRev()], [.65, () => ride(4)],
       [1.05, () => ride(10)], [1.4, () => ride(17)], [2.25, () => ride(17,false)],
       [2.58, () => ride(12)], [2.73, () => sfx.boardRev()], [2.79, () => ride(15)], [3, () => sfx.boardRev()]];
-    for (const [at, action] of gestures) audio.suspend(at).then(() => { action(); audio.resume(); });
-    const data = (await audio.startRendering()).getChannelData(0);
+    const changes = gestures.map(([at, action]) => audio.suspend(at).then(() => { action(); return audio.resume(); }));
+    const [rendered] = await Promise.all([audio.startRendering(), ...changes]);
+    const data = rendered.getChannelData(0);
     const peak = (a,b) => data.subarray(a*rate,b*rate).reduce((v,x) => Math.max(v,Math.abs(x)),0);
     const pcm = new Int16Array(save ? data.length : 0);
     for(let i=0;i<pcm.length;i++) pcm[i]=Math.round(data[i]*32767);

@@ -9,6 +9,36 @@ import { paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '..
 import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
 import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
+import { WALK, walkBoxes } from '../bowl-walk.mjs';
+import { fallDepth, Sfx } from '../sfx.mjs';
+
+test('a jump over the rail starts one cry before splashdown, while hops and swimming stay quiet', () => {
+  const walls = [{ ...slabOf(STAGE_HALF), round: STAGE_HALF, ship: true }, ...shipBoxes, ...walkBoxes()];
+  let p = { ...spawn(0), x:0, z:WALK.inner + .8, y:WALK.y + CFG.eyeHeight, vx:0, vz:7, onGround:true, wrist:false };
+  let first, last;
+  for (let tick=0; tick < HZ*2 && !p.swimming; tick++) {
+    p = move(p, {seq:tick, yaw:0, pitch:0, fwd:1, right:0, buttons:+!tick, jumpPressed:!tick}, [],
+      tick/HZ, walls, false, null, STAGE_HALF);
+    const depth = fallDepth(p, 100, true);
+    if (p.z <= WALK.outer || p.swimming) assert.equal(depth, null);
+    else {
+      first ??= p;
+      assert.ok(depth !== null && depth >= (last ?? 0) && depth <= 1);
+      last = depth;
+    }
+  }
+  assert.ok(first?.vy > 0 && last > .5 && p.swimming);
+  for (const flag of ['skyEntry', 'leapt', 'boat', 'climb', 'onGround']) {
+    assert.equal(fallDepth({...first, [flag]:true}, 100, true), null);
+  }
+  assert.equal(fallDepth(first, 100), null);
+  assert.equal(fallDepth({...first, y:-10, vy:-12}, 100), .1);
+
+  const sfx = new Sfx(), calls = [];
+  sfx.fallScream = (depth, seat, at) => calls.push([depth, seat, at]);
+  sfx.otherFalls([first, first, p], 0, 100, true);
+  assert.deepEqual(calls, [[0, 1, first]]);
+});
 
 test('the ship sails on a shared great circle and floats a swimmer alongside', () => {
   const start = Date.UTC(2026, 11, 13) / 1000;
@@ -62,6 +92,7 @@ test('a swimmer leaps out of the sea on jump, and with wings on flaps up past th
     for (let n = 0; n < HZ * 6; n++, tick++) {
       const press = n % 20 === 0; // (a press every third of a second: the leap, then the flaps)
       p = swim(p, { buttons: press && (wings || n === 0) ? 1 : 0, jumpPressed: press && (wings || n === 0) }, tick);
+      assert.equal(fallDepth(p, 100, true), null);
       top = Math.max(top, p.y);
     }
     if (wings) assert.ok(top - CFG.eyeHeight > 3.88, `feet above the walkway: ${top}`);

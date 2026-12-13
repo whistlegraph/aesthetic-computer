@@ -84,7 +84,7 @@ import { Radial, ringGeometry } from './radial.mjs';
 import { iphoneDisplay } from './ac/lib/iphone-display.mjs';
 import { TouchPad, TOUCH_LOOK_GAIN, updateLookLine, touchButtons, tapSteer, tapTurn, tapAngles } from './touch.mjs';
 import { gyroLook } from './gyro.mjs';
-import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview } from './sfx.mjs';
+import { Sfx, SpatialTones, wristStations, wristBlipHz, radioPreview, fallDepth } from './sfx.mjs';
 import { MouseSound } from './mouse-sound.mjs'; // 🖱️ the mouse heard: looking, clicks, drags, and what the cursor or aim comes onto (window.raxMouseSounds = false: off)
 import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
@@ -7113,14 +7113,15 @@ function step(now, xr) {
       if (turn !== billboardShown) { billboardShown = turn; setWalls({ west: billboardCodes[turn] }, BILLBOARD_RES); }
     }
   }
-  // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
-  if (seat >= 0 && player?.alive !== false && room !== STAGE && (room === DIVE_ROOM || platformSlab()) && player && !player.swimming && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
+  const fallSlab = platformSlab();
+  const fallsHere = fallSlab?.ship || (room !== STAGE && (room === DIVE_ROOM || fallSlab));
+  const depth = seat >= 0 && fallsHere ? fallDepth(player, TOWER_DROP, fallSlab?.ship) : null;
+  if (depth !== null) {
     const sixteenth = Math.floor(beatAt(roomUTC()) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
-    const depth = Math.min(1, -player.y / TOWER_DROP);
     if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
-  sfx.otherFalls(sheetOpen && room !== STAGE && (room === DIVE_ROOM || platformSlab()) ? snapshot?.players : null, seat, TOWER_DROP);
+  sfx.otherFalls(sheetOpen && fallsHere ? snapshot?.players : null, seat, TOWER_DROP, fallSlab?.ship);
   sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
   voxFrame();
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;

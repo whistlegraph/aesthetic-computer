@@ -1,4 +1,7 @@
 import { takeoffCards, hzOf } from './device.mjs';
+import { WALK } from './bowl-walk.mjs';
+import { SHIP_SEA } from './bowl-ship.mjs';
+import { CFG } from './world.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
@@ -36,6 +39,17 @@ export const AMBIENT_RANGE = {
 const fin = (v, or = 0) => (typeof v === 'number' && v - v === 0 ? v : or);
 const hold = (v, [lo, hi], or = lo) => Math.max(lo, Math.min(hi, fin(v, or)));
 const unit = (v, or = 0) => hold(v, [0, 1], or);
+
+// Zero starts the voice at the lip. Null releases it, with a short tail in water.
+export function fallDepth(p, drop, ship = false) {
+  if (!p?.alive || p.swimming) return null;
+  if (!ship) return p.y < -2.6 && p.vy < -8 ? unit(-p.y / drop) : null;
+  if (p.onGround || p.skyEntry || p.climb || p.boat || p.leapt || p.wings) return null;
+  if (Math.hypot(p.x, p.z) <= WALK.outer) return null;
+  // A passing trough can leave a swimmer briefly airborne below the deck.
+  if (p.y < WALK.y && p.vy >= -8) return null;
+  return unit((WALK.y + CFG.eyeHeight - p.y) / (WALK.y - SHIP_SEA.level));
+}
 // 🔔 The hit ding's notes (Sfx.hitDing), the CPMA way: the more a hit took, the lower it rings. Under 25, under 50, under 75, and 75 on (an instagib round is 100); a kill is two, lower still, a fourth apart. Only finite numbers come out, whatever goes in.
 export const DING_STEPS = [[25, 587], [50, 494], [75, 415], [Infinity, 349]];
 export const DING_KILL = [330, 247];
@@ -745,16 +759,16 @@ export class Sfx {
     voice.wetAt ??= t;
     return t - voice.wetAt < 1.4;
   }
-  otherFalls(players, ownSeat, drop) {
+  otherFalls(players, ownSeat, drop, ship = false) {
     for (const key of this.screams?.keys() || []) {
-      if (key === 'own') continue;
-      const p = players?.[key];
-      if (key !== ownSeat && this.waterCry(key, p)) continue;
-      if (!p?.alive || key === ownSeat || p.swimming || p.y >= -2.6 || p.vy >= -8) this.stopScream(key);
+      if (key !== 'own' && (key === ownSeat || !players?.[key])) this.stopScream(key);
     }
     for (let i = 0; i < (players?.length || 0); i++) {
+      if (i === ownSeat || !players[i]) continue;
       const p = players[i];
-      if (i !== ownSeat && p?.alive && !p.swimming && p.y < -2.6 && p.vy < -8) this.fallScream(Math.min(1, -p.y / drop), i, p, -p.vy);
+      const depth = fallDepth(p, drop, ship);
+      if (depth !== null) this.fallScream(depth, i, p, -p.vy);
+      else if (this.screams?.has(i) && !this.waterCry(i, p)) this.stopScream(i);
     }
   }
   fallScream(depth, key = 'own', at = null, speed = 8) {
