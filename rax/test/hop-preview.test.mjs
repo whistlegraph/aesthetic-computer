@@ -92,3 +92,31 @@ test('a bank landing ring lies in the tangent plane, not across the wall', () =>
   assert.equal(ring.length, 20);
   for (const [a, b, c] of ring) assert.ok(Math.abs(b - y - (a-x)*dx - (c-z)*dz) < 1e-6);
 });
+
+test('both overlays interpolate the landing and move the dash between physics ticks', () => {
+  for (const board of [false, true]) {
+    let p = rider(), flight;
+    if (!board) { p.bike = false; delete p.monowheel; }
+    for (let i = 1; i <= 5; i++) {
+      const cmd = { yaw: 0, buttons: i === 1 ? 1 : 0, right: i > 1 ? 1 : 0 };
+      const next = move(p, cmd, [], i * DT);
+      flight = trackMotion(flight, p, next, cmd, i, [], []);
+      p = next;
+    }
+    const saved = structuredClone(flight);
+    const a = flight.previous.landing.foot, b = flight.forecast.landing.foot;
+    assert.notDeepEqual(a, b);
+    let lastDash;
+    for (const fraction of [0, .5, 1]) {
+      const lines = motionLines(p, flight, fraction);
+      const dash = lines.find(l => l[6] === 0xffffff);
+      assert.ok(dash && lines.every(l => l.every(Number.isFinite)));
+      assert.notDeepEqual(dash, lastDash);
+      lastDash = dash;
+      const normal = lines.find(l => Math.abs(l[4] - l[1] - .48) < 1e-6);
+      for (let axis = 0; axis < 3; axis++)
+        assert.ok(Math.abs(normal[axis] - (a[axis] + (b[axis] - a[axis]) * fraction / 4)) < 1e-6);
+    }
+    assert.deepEqual(flight, saved);
+  }
+});

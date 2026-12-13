@@ -336,7 +336,7 @@ test('the pipe camera turns at rider height and settles on the return heading be
       cam = skateCamera(rider, cam.yaw, cam.pitch, 1 / hz);
       assert.ok(distance(cam.yaw, previous.yaw) <= 360 / hz + 1e-6);
       if (i === Math.round(hz * launchVy / CFG.gravity)) {
-        assert.ok(distance(cam.yaw, landing) < 65 && cam.pitch > -2 && cam.pitch < 12, 'near level at the apex');
+        assert.ok(distance(cam.yaw, landing) < 65 && cam.pitch > 8 && cam.pitch < 18, 'looking up at the apex');
       }
       if (i === Math.round(hz * 1.5 * launchVy / CFG.gravity)) {
         assert.ok(distance(cam.yaw, landing) < 8 && cam.pitch >= -7 && cam.pitch < 0, 'shallow look down the return');

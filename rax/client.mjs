@@ -8583,7 +8583,7 @@ function step(now, xr) {
     touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
     input: controlMode(), // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
     physicsDebug: statsShown && !plan.replaying && player?.alive && (!player.bike || skating())
-      ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,
+      ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop, fraction: debt / DT } : null,
     debugRate: debugClock ? simulationRate : null,
     below60Ms: stalls.below60Ms,
     lanes: statsShown ? wire.reading() : null, // 📡 the ` panel's wire rows (wire.mjs)

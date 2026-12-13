@@ -6403,9 +6403,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const flight = stats && physicsDebug && me?.alive && !deckIn && !bare && !xr && !camera && !docked
       ? physicsDebug.hop : null;
     if (flight?.forecast) {
-      const lines = motionLines(me, flight);
-      if (lensNow && projector.hudRuns) hudStrokes.project(lines,projector,layoutWidth,layoutHeight);
-      else projector.draw(wireMesh(lines, eye, 0.006));
+      const lines = motionLines(me, flight, physicsDebug.fraction);
+      if (lensNow && projector.hudRuns) hudStrokes.project(lines,projector,layoutWidth,layoutHeight,1.5);
+      else projector.draw(wireMesh(lines, eye, 0.011));
     }
     // 🔲 The hitboxes (the debugging layer: ` or the right stick clicked; 2026-11-29, @jeffrey: "can debug mode show the hitboxes on stuff?"): every volume the room's sums are done on, as lines in the world, each kind its own colour (hitboxes.mjs KINDS). Bodies as a round meets them (green) with the top of the column walls stop (lime); enemies as a round meets them (red) and how near they bite (orange); loose items' pickup rings (by item type); the walls (pale grey), fixed boxes (slate), ledges (blue), ceilings (purple), the roof's block (pale blue), round a roof the city's buildings, which only enemies meet (dark red), planets (amber), built things' parts (cyan) and targets (pink). The sizes are the room's own, read from where it reads them; nothing is measured off what is drawn.
     // (Lines are thin slats, wider the further off so they stay about a pixel or two; what stands still is built again only when it changes or the eye has gone half a metre.)

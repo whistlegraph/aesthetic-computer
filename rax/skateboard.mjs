@@ -331,8 +331,10 @@ export function skateCamera(player, yaw, pitch, dt) {
       const entryAngle = Math.atan2(pipe.along, pipe.out) / rad;
       const sweep = (entryAngle < 0 ? 1 : -1) * (180 - 2 * Math.abs(entryAngle));
       const targetYaw = out - entryAngle + orbit * sweep;
-      // Turn toward the landing without swinging the boom up over the rider.
-      const targetPitch = 14 - 20 * orbit;
+      // Keep looking up through the side-on shot, then tilt down for re-entry.
+      // The pan starts first so the board is framed against sky at the apex.
+      const tilt = Math.max(0, Math.min(1, (progress - .2) / .56));
+      const targetPitch = 21 - 26 * tilt * tilt * (3 - 2 * tilt);
       return { yaw: turnTo(targetYaw, 12, 360), pitch: tipTo(targetPitch, 10) };
     }
     // In a transfer the landing stays ahead. Follow the flight path a quarter
@@ -346,7 +348,7 @@ export function skateCamera(player, yaw, pitch, dt) {
   const climb = Math.max(-18, Math.min(18, (ride?.slope || 0) / rad * .4 * Math.sign(ride?.speed || 1)));
   // Ease into a lower chase angle as the wheels climb off the flat court.
   const bank = Math.min(1, (ride?.h || 0) / .8);
-  const bankPitch = -10 + climb + bank * (8 - Math.min(0, climb) * .6);
+  const bankPitch = -10 + climb + bank * (8 - Math.min(0, climb) * .6 + Math.max(0, climb) * .3);
   if (flat >= .8) {
     const heading = Math.atan2(vx, vz) / rad;
     const radius = Math.hypot(player.x, player.z);
@@ -358,7 +360,7 @@ export function skateCamera(player, yaw, pitch, dt) {
     return { yaw: turnTo(heading + lead, 2.2 + Math.min(4, flat / 4) + 2 * carve, 240),
       pitch: tipTo(bankPitch - 7 * carve, 3 + 2 * carve) };
   }
-  if (steep && Math.abs(player.vy || 0) > 1) return { yaw: turnTo(rising ? out : out + 180, 5, 240), pitch: tipTo(rising ? 14 : -7, 3) };
+  if (steep && Math.abs(player.vy || 0) > 1) return { yaw: turnTo(rising ? out : out + 180, 5, 240), pitch: tipTo(rising ? 21 : -7, 3) };
   return { yaw, pitch: tipTo(bankPitch, 3) };
 }
 

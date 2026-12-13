@@ -16,7 +16,9 @@ import {nameOf} from './textures.mjs';
 import {skateCamera} from './skateboard.mjs';
 import {WALK} from './bowl-walk.mjs';
 import {bowlHeight,bowlRings,bowlRay} from './skate-bowl.mjs';
-import {CFG,STAGE,STAGE_HALF,spawn,eyeHeightOf} from './world.mjs';
+import {CFG,DT,STAGE,STAGE_HALF,spawn,eyeHeightOf,move,slabOf} from './world.mjs';
+import {trackMotion} from './hop-preview.mjs';
+import {HudStrokes} from './hud-strokes.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas);
 const draw=Projector.prototype.draw;
 let found=null, watchingCourt=false, missing=0, feet;
@@ -98,8 +100,35 @@ window.pipeChase = progress => {
   view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,wheelDevice:1,
     shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:4,frameAt:5000+t*1000});
   const eye=view.aimOrigin();
-  return {height:eye.y-(me.y-eyeHeightOf(me)), distance:Math.hypot(eye.x,eye.z-z),
+  return {height:eye.y-(me.y-eyeHeightOf(me)), pitch:cam.pitch, distance:Math.hypot(eye.x,eye.z-z),
     insideRail:Math.hypot(eye.x,eye.z)<WALK.railAt};
+};
+window.debugJump = async board => {
+  let me={...spawn(0),x:0,y:CFG.eyeHeight,z:-3,vx:0,vy:0,vz:9,yaw:0,alive:true,onGround:true,
+    bike:board,monowheel:board?{type:'skateboard',speed:9,roll:0}:null};
+  const slab={...slabOf(STAGE_HALF),round:STAGE_HALF}, fixed=[slab];
+  let hop=null;
+  for(let i=1;i<=9;i++){
+    const cmd={buttons:i===1?1:0,yaw:0,right:.35,fwd:0}, before=me;
+    me=move(before,cmd,[],i*DT,fixed,false,null,STAGE_HALF);
+    hop=trackMotion(hop,before,me,cmd,i,[],fixed,false,null,STAGE_HALF);
+  }
+  let width, segments;
+  const project=HudStrokes.prototype.project;
+  HudStrokes.prototype.project=function(lines,camera,w,h,radius){
+    width=radius;
+    segments=lines.length;
+    return project.call(this,lines,camera,w,h,radius);
+  };
+  try {
+    me.lookYaw=34; me.lookPitch=-16;
+    for(let i=0;i<5;i++) {
+      view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,wheelDevice:1,
+        shotSlab:slab,roof:true,stats:true,physicsDebug:{hop,fraction:i/5,vy:me.vy,speed:Math.hypot(me.vx,me.vz),grounded:me.onGround},shadows:false,boomLength:4});
+      await new Promise(requestAnimationFrame);
+    }
+  } finally { HudStrokes.prototype.project=project; }
+  return {width,segments};
 };
 window.bowlShot=async function(wave,close) {
   found=null;
@@ -131,7 +160,8 @@ try{
   for(const progress of [.25,.5,.75,.95,1]) {
     const frame=await page.evaluate(p=>pipeChase(p),progress);
     if(process.env.RAX_BOWL_CAPTURE) console.log(progress,frame);
-    if (progress === .5) assert(frame.height < .9, 'drone below waist height at the apex');
+    if (progress === .5) assert(frame.height < .9 && frame.pitch > 8, 'low drone looking up at the apex');
+    if (progress === .25) assert(frame.pitch > 17, 'track the rising board into the sky');
     assert(frame.height >= .299 && frame.height < 1.55 && frame.distance > 2, 'the lens stays low and behind the rider');
     if (progress === 1) assert(frame.insideRail, 'the rail stays behind the drone at landing');
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,'pipe-'+progress+'.png')});
@@ -143,5 +173,10 @@ try{
     assert.equal(missing,0,'no missing roof triangles at crouch '+crouch);
     assert.ok(Math.abs(feet-.15)<.000001,'the feet sightline stays above the court at crouch '+crouch);
   }
-  console.log('Stage geometry, coping and court visibility passed.');
+  for(const board of [false,true]) {
+    const {width,segments}=await page.evaluate(b=>debugJump(b),board);
+    assert(width===1.5 && segments>40,'wide motion strokes including contact rings');
+    if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,board?'board.png':'hop.png')});
+  }
+  console.log('Stage geometry, coping, court visibility and motion overlays passed.');
 }finally{await browser?.close();await app.close();await rm(dir,{recursive:true,force:true});}

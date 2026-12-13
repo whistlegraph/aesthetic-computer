@@ -22,7 +22,7 @@ export class HudStrokes {
     return out;
   }
 
-  project(lines, camera, width, height) {
+  project(lines, camera, width, height, radius = 0) {
     const {eye, right, up, forward} = camera;
     const planet=camera.planet, ground=camera.ground, eyeUp=eye.y-ground;
     const lens=camera.lens || 0, camSx=camera.sx, camSy=camera.sy, stretch=camera.stretch;
@@ -65,8 +65,8 @@ export class HudStrokes {
       else projectEnd(p,a,b);
       projectEnd(q,b,a);
       kept = b[2]>=NEAR;
-      if (Math.max(p[0],q[0])<0 || Math.min(p[0],q[0])>=width ||
-          Math.max(p[1],q[1])<0 || Math.min(p[1],q[1])>=height) continue;
+      if (Math.max(p[0],q[0]) < -radius || Math.min(p[0],q[0]) >= width+radius ||
+          Math.max(p[1],q[1]) < -radius || Math.min(p[1],q[1]) >= height+radius) continue;
       if (at===data.length) {
         const larger=new Float32Array(2*data.length);
         larger.set(data); this.data=data=larger;
@@ -74,73 +74,82 @@ export class HudStrokes {
       // 🌗 A line's ink by how far off it is (2026-12-05, @jeffrey: "hitboxes / bounding boxes can have zdepth coloring … they dont need to be fully flat"): lifted toward white close to, let down to under half far off, so a box's near edges stand before its far ones and a far box behind a near one.
       const far=(Math.max(a[2],NEAR)+Math.max(b[2],NEAR))/2;
       const nearness=Math.min(1,1.5/Math.max(far,1.5)), span=Math.min(1,Math.max(0,(far-1.5)/38.5));
-      const lift=.45*nearness*nearness, dim=1-.58*Math.sqrt(span);
+      // Keep the speed colours distinct across the whole landing arc.
+      const lift=.45*nearness*nearness, dim=1-(radius ? .14 : .58)*Math.sqrt(span);
       data[at]=p[0]; data[at+1]=p[1]; data[at+2]=q[0]; data[at+3]=q[1];
       data[at+4]=p[2]; data[at+5]=p[3]; data[at+6]=q[2]; data[at+7]=q[3];
       data[at+8]=p[4]; data[at+9]=q[4]; data[at+10]=width; data[at+11]=height;
       data[at+12]=((ink>>16&255)/255+(1-(ink>>16&255)/255)*lift)*dim;
       data[at+13]=((ink>>8&255)/255+(1-(ink>>8&255)/255)*lift)*dim;
       data[at+14]=((ink&255)/255+(1-(ink&255)/255)*lift)*dim;
-      data[at+15]=0;
+      data[at+15]=radius;
       at+=16;
     }
     this.count=at/16;
   }
 }
 
-// Expand only a narrow strip about the snapped endpoints. The pixel test
-// samples along the longer axis, so a diagonal is also one cell thick.
+// Single-cell lines sample along the longer axis. A positive radius selects
+// round caps in HUD pixels, with the same inverse-depth test along the stroke.
 export const strokeWGSL = `
 struct Stroke { @builtin(position) position:vec4f, @location(0) pixel:vec2f,
-  @location(1) ends:vec4f, @location(2) maskEnds:vec4f, @location(3) depth:vec2f, @location(4) ink:vec3f }
+  @location(1) ends:vec4f, @location(2) maskEnds:vec4f, @location(3) depth:vec2f, @location(4) ink:vec4f }
 @vertex fn strokeVertex(@builtin(vertex_index) i:u32,@location(0) ends:vec4f,
   @location(1) masks:vec4f,@location(2) info:vec4f,@location(3) color:vec4f)->Stroke {
   let d=ends.zw-ends.xy; let axis=select(vec2f(1.,0.),d/max(length(d),.001),length(d)>.1);
   let head=f32(i/2u); let side=f32(i%2u)*2.-1.;
-  let p=mix(ends.xy,ends.zw,head)+.5+(head*2.-1.)*axis*1.5+side*vec2f(-axis.y,axis.x)*1.5;
+  let pad=1.5+color.w;
+  let p=mix(ends.xy,ends.zw,head)+.5+(head*2.-1.)*axis*pad+side*vec2f(-axis.y,axis.x)*pad;
   var out:Stroke; out.position=vec4f((p/info.zw*2.-1.)*vec2f(1.,-1.),0.,1.);
-  out.pixel=p; out.ends=ends; out.maskEnds=masks; out.depth=info.xy; out.ink=color.rgb; return out;
+  out.pixel=p; out.ends=ends; out.maskEnds=masks; out.depth=info.xy; out.ink=color; return out;
 }
 @fragment fn strokeFragment(in:Stroke)->@location(0) vec4f {
   let d=in.ends.zw-in.ends.xy; let cell=floor(in.pixel);
   let delta=cell-in.ends.xy; let major=abs(d.x)>=abs(d.y);
-  let t=select(delta.y,delta.x,major)/select(1.,select(d.y,d.x,major),any(d!=vec2f(0.)));
-  if (t<0. || t>1. || any(cell!=floor(in.ends.xy+t*d+.5))) {discard;}
+  var t=select(delta.y,delta.x,major)/select(1.,select(d.y,d.x,major),any(d!=vec2f(0.)));
+  if (in.ink.w>0.) {
+    t=clamp(dot(delta,d)/max(1.,dot(d,d)),0.,1.);
+    if (length(delta-t*d)>in.ink.w) {discard;}
+  } else if (t<0. || t>1. || any(cell!=floor(in.ends.xy+t*d+.5))) {discard;}
   let ndc=mix(in.maskEnds.xy,in.maskEnds.zw,t);
   let inner=(ndc-u.detailCenter)/max(.0001,u.fovea);
   let within=u.fovea>0. && max(abs(inner.x),abs(inner.y))<.985;
   let uv=select(ndc,inner,within)*vec2f(.5,-.5)+.5;
   let m=maskAt(uv,within,shadowPoint); let g=m.g+m.a/255.;
   if (2.*g*g>mix(in.depth.x,in.depth.y,t)*1.025+.0005) {discard;}
-  return vec4f(in.ink,1.);
+  return vec4f(in.ink.rgb,1.);
 }`;
 
 export const strokeVertexGL = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 ends; layout(location=1) in vec4 masks;
 layout(location=2) in vec4 info; layout(location=3) in vec4 color;
-out vec2 pixel; flat out vec4 lineEnds,maskEnds; flat out vec2 depth; flat out vec3 ink;
+out vec2 pixel; flat out vec4 lineEnds,maskEnds; flat out vec2 depth; flat out vec4 ink;
 void main(){
   vec2 d=ends.zw-ends.xy, axis=length(d)>.1?normalize(d):vec2(1.,0.);
   float head=float(gl_VertexID/2),side=float(gl_VertexID%2)*2.-1.;
-  pixel=mix(ends.xy,ends.zw,head)+.5+(head*2.-1.)*axis*1.5+side*vec2(-axis.y,axis.x)*1.5;
+  float pad=1.5+color.w;
+  pixel=mix(ends.xy,ends.zw,head)+.5+(head*2.-1.)*axis*pad+side*vec2(-axis.y,axis.x)*pad;
   gl_Position=vec4((pixel/info.zw*2.-1.)*vec2(1.,-1.),0.,1.);
-  lineEnds=ends;maskEnds=masks;depth=info.xy;ink=color.rgb;
+  lineEnds=ends;maskEnds=masks;depth=info.xy;ink=color;
 }`;
 export const strokeFragmentGL = `#version 300 es
 precision highp float;
-in vec2 pixel; flat in vec4 lineEnds,maskEnds; flat in vec2 depth; flat in vec3 ink;
+in vec2 pixel; flat in vec4 lineEnds,maskEnds; flat in vec2 depth; flat in vec4 ink;
 uniform sampler2D farMask,middleMask; uniform float fovea; uniform vec2 detailCenter;
 out vec4 outColor;
 void main(){
   vec2 cell=floor(pixel), d=lineEnds.zw-lineEnds.xy, delta=cell-lineEnds.xy;
   float t=all(equal(d,vec2(0.)))?0.:(abs(d.x)>=abs(d.y)?delta.x/d.x:delta.y/d.y);
-  if(t<0. || t>1. || any(notEqual(cell,floor(lineEnds.xy+t*d+.5)))) discard;
+  if(ink.w>0.) {
+    t=clamp(dot(delta,d)/max(1.,dot(d,d)),0.,1.);
+    if(length(delta-t*d)>ink.w) discard;
+  } else if(t<0. || t>1. || any(notEqual(cell,floor(lineEnds.xy+t*d+.5)))) discard;
   vec2 ndc=mix(maskEnds.xy,maskEnds.zw,t),inner=(ndc-detailCenter)/max(.0001,fovea);
   bool inside=fovea>0. && max(abs(inner.x),abs(inner.y))<.985;
   vec2 uv=(inside?inner:ndc)*.5+.5;
   vec4 m=inside?textureLod(middleMask,uv,0.):textureLod(farMask,uv,0.);
   float g=m.g+m.a/255.;
   if(2.*g*g>mix(depth.x,depth.y,t)*1.025+.0005) discard;
-  outColor=vec4(ink,1.);
+  outColor=vec4(ink.rgb,1.);
 }`;
