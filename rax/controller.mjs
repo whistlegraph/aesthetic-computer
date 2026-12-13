@@ -5,12 +5,12 @@
 //   X held              the other half: the d-pad is a d-pad ($ menu, bike, density, the next target, a floor in the car), L is LB (the wrist), R is LT (the zoom, and the d-pad looks), and the camera's and the lock's buttons are L3 and R3
 //   X alone             X, on letting go (so a held X is never both)
 // 📜 What each button does is laid down in INPUT.md (The Rax Input Decree), and test/input-decree.test.mjs holds this file to it: BUTTON below is the standard mapping's indexes by name, and a change of binding changes that table, the decree, the legends (view.mjs) and the tests together (2026-11-29).
-// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), hold X to drop a carried item, Y boards or leaves a vehicle in reach, otherwise changes camera (held: a drone), LB toggles the wrist, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, Start + Select held toggles debugging, START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. Their individual releases are consumed after the chord.
+// On a standard pad, in a body: LS walks (its rim is the sprint; L3 clicked in first person holds the sprint until the stick rests), RS looks, A jumps, B lets go or cancels (held: removes what is locked on to), press X to drop gear or a board, Y boards or leaves a vehicle in reach, otherwise changes camera (held: a drone), LB toggles the wrist, RB locks or goes in, LT is the lens, RT uses or fires, L3 is the camera's distance behind the body, Start + Select held toggles debugging, START tapped is wrist history and held is the way out to the prompt, View tapped fills the screen and held turns the d-pad's up and down into the picture's density. Their individual releases are consumed after the chord.
 // (Through rax's own address for it, as chunky-font.mjs is: this file then loads with no import map, so a piece outside the rax page reads a pad as rax does. uni does.)
 import { BUTTON, ULTIMATE_2 } from './gamepad.mjs';
 export { BUTTON, readGamepads } from './gamepad.mjs';
 // ⏱️ How long each hold is, in milliseconds (the hold meter fills over it: client.mjs holdOn). A press let go sooner is a tap.
-export const HOLD_MS = { wrist: 520, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 };
+export const HOLD_MS = { wrist: 520, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 };
 // 🔫 A gun's trigger: the shot goes as the pressure passes TRIGGER_BREAK, and none goes again until it has come back under TRIGGER_RESET. One pair for the single shot and for an SMG's repeat (2026-11-29: the repeat went on from 0.5, the browser's own "pressed", below where a shot could begin).
 export const TRIGGER_BREAK = 0.62, TRIGGER_RESET = 0.3;
 // `state.down` is whether the trigger is past its break and not yet back under its reset; `fired` is the frame it broke.
@@ -20,7 +20,7 @@ export function trigger(state, value) {
   else if (was && value < TRIGGER_RESET) state.down = false;
   return { fired: !was && !!state.down, down: !!state.down };
 }
-// ⏱️ A button that means one thing tapped and another held (X, B, START): `fired` on the frame the hold is reached, `tap` on the frame it is let go having not reached it, `since` while it is down (for the meter). A hold that fired is not a tap as well.
+// ⏱️ A button that means one thing tapped and another held (B, START): `fired` on the frame the hold is reached, `tap` on the frame it is let go having not reached it, `since` while it is down (for the meter). A hold that fired is not a tap as well.
 export function holdTap(state, held, now, ms) {
   let fired = false, tap = false;
   if (held) {
@@ -334,7 +334,7 @@ export class Controller {
       this.debugHoldAt = null;
       this.debugDone = false;
     }
-    // 🖥️ A, B, X and Y held together fill the screen, or give it back (2026-12-02, @jeffrey): a chord no hand makes by chance, for the pad that has no reach to View. Once all four are down none of them is its own hold (B's remove, X's drop, Y's drone) until they are all let go.
+    // 🖥️ A, B, X and Y held together fill the screen, or give it back (2026-12-02, @jeffrey): a chord no hand makes by chance, for the pad that has no reach to View. Once all four are down none of them acts alone (B's remove, X's drop, Y's drone) until they are all let go.
     const face = [0, 1, 2, 3];
     const allFace = face.every((i) => buttons[i]);
     this.faceChord = allFace || (this.faceChord && face.some((i) => buttons[i]));
@@ -393,7 +393,6 @@ export class Controller {
       result.cancel = edge(1);
       result.backHeld = !!buttons[1] && !changed && this.focused; // (B held: the bike sinks)
       result.prompt = edge(2);
-      result.xHeld = !!buttons[2] && !changed && this.focused;
       result.camera = edge(3);
       result.cameraHeld = !!buttons[3] && !changed && this.focused; // (Y held: step back to a drone, client.mjs)
       // Consume both individual releases after the debug chord.
@@ -406,7 +405,7 @@ export class Controller {
         else result.swap = true;
       }
       if (this.faceChord) {
-        result.hold = result.backHeld = result.xHeld = result.cameraHeld = false;
+        result.hold = result.backHeld = result.cameraHeld = false;
         result.jump = result.select = result.cancel = result.prompt = result.camera = result.cameraRelease = false;
       }
       if (!buttons[8]) this.viewUsed = false;

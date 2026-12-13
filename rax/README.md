@@ -50,7 +50,7 @@ Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Gun
 WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to crouch and release to stand. Tap crouch in midair with a direction to flip. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. Caps Lock tracks the nearest eligible target until switched off. F or E
-enters a screen or uses the item in hand. Hold X to drop an item or board. G opens
+enters a screen or uses the item in hand. Press X to drop an item or board. G opens
 the build prompt, T opens chat, Tab opens the wrist radio, $ opens build history, V switches
 first/third person. Escape switches to tap controls. Click `use [wasd]` at bottom right to restore mouselook and the keymap, or press Escape again to return to the prompt.
 Click again to resume. No mouse is needed: a control key engages the keyboard without capturing
@@ -78,8 +78,7 @@ Tap RB to toggle auto-lock in a body or a drone. Hold RB for 180 ms to acquire a
 the selected target. Releasing the stick leaves it in place. While focused on a screen, tilt the left stick to look around and release it to recenter the view. Click the stick to toggle an extra 2× zoom. It combines with LT for up to 5× and resets when you leave the screen. RT presses or holds
 at the reticle on kiosks, KidLisp screens, and the elevator keypad. D-pad left/right cycles targets or moves between screens. On the east-side tabletop radio, D-pad up/down selects a station and A or RT tunes it for the room. B or RB leaves a screen. With an object locked on foot, B tapped lets the lock go and B held (0.6 s, with a meter) removes it.
 RT uses the item in hand, including a poke; a gun's trigger breaks at 0.62 of its travel and
-resets at 0.30. Hold X for 0.45 s to drop an item or board. A tap
-does nothing. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, D-pad up/down selects a floor. With View held, D-pad up/down changes picture density. Hold View alone for 600 ms and release to toggle fullscreen. A tap steps camera distance in third person and toggles fullscreen elsewhere.
+resets at 0.30. Press X to drop an item or board. Hold RT and press X to throw an item. Tap Start for wrist history or hold it for 0.7 s to return to the prompt. D-pad right also opens wrist history when there is no lock. In the elevator, D-pad up/down selects a floor. With View held, D-pad up/down changes picture density. Hold View alone for 600 ms and release to toggle fullscreen. A tap steps camera distance in third person and toggles fullscreen elsewhere.
 Click L3 in first person to hold the sprint until the stick rests; in third person L3 steps the
 camera's distance. Hold L3 and R3 together for 600 ms to toggle debug; R3 alone does nothing. Tap LB on foot to raise or lower your left wrist. Typing on
 a keyboard in the touch-opened ring hands the prompt over to the keyboard.
@@ -579,7 +578,7 @@ active player. Handles use AC's canonical pixel font, exact casing, and saved
 per-character colors from the handle-colors API.
 
 8BitDo/standard gamepad: left stick moves, right stick looks, bottom face button
-jumps, hold the left face button to drop an item, top face button
+jumps, press the left face button to drop an item, top face button
 switches first/third person, right face button cancels (held on a locked object, it removes it);
 LB toggles the wrist. Typing still uses the keyboard.
 In freecam, RB toggles auto-lock and A orbits a locked target. RT boosts the drone with a rising motor sound. View toggles fullscreen; Start

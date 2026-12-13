@@ -49,7 +49,7 @@ test('every number the decree gives is in the file it names', () => {
   }
   assert.ok(seen > 40, `${seen} numbers were looked for`);
   // (And the ones this file can hold in its hand.)
-  assert.deepEqual(HOLD_MS, { wrist: 520, drop: 450, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 });
+  assert.deepEqual(HOLD_MS, { wrist: 520, remove: 600, leave: 700, drone: 700, debug: 600, full: 600 });
   assert.deepEqual([TRIGGER_BREAK, TRIGGER_RESET], [0.62, 0.3]);
   assert.deepEqual([GAIT.walk[1], GAIT.run[1], GAIT.sprint[1]], [0.32, 0.65, 1]);
 });
@@ -139,8 +139,8 @@ test('a gun\'s trigger has one break and one reset, for the shot and for the rep
 test('the legends say what the decree says: no button named that it does not bind, and the old bare presses are gone', async () => {
   const view = readFileSync(here('view.mjs'), 'utf8'), bop = readFileSync(here('bop.mjs'), 'utf8');
   const legend = view.slice(view.indexOf('export const LEGEND'), view.indexOf('// Each action has its own colour'));
-  for (const gone of ["'[RT] use / [X] drop'", "[RB] lock or go in / [B] remove", "['x', 'KeyX'], ' prompt'", "['x', 'KeyX'], ' paint", "[X] push", "'[START] prompt / [D>] $ menu / [DV] density'"]) assert.ok(!legend.includes(gone), `the legend no longer says ${gone}`);
-  for (const said of ['hold [X] drop', 'hold [B] remove', '[A] or [L3] jump', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' prompt'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
+  for (const gone of ['hold [X] drop', 'hold: drop', "[RB] lock or go in / [B] remove", "['x', 'KeyX'], ' prompt'", "['x', 'KeyX'], ' paint", "[X] push", "'[START] prompt / [D>] $ menu / [DV] density'"]) assert.ok(!legend.includes(gone), `the legend no longer says ${gone}`);
+  for (const said of ['[RT] use / [X] drop', "['x', 'KeyX'], ' drop'", 'hold [B] remove', '[A] or [L3] jump', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' prompt'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
   assert.ok(!legend.includes('[DV] density'), 'density is only offered while View is held');
   assert.match(view, /if \(densityHeld[^\n]*\)\s*rows\.push\([^\n]*\[DV\] density/);
   assert.ok(!bop.includes("'[LS] move / [LT] jump'") && bop.includes('[A] or up: jump'), 'bop says A jumps, not LT');

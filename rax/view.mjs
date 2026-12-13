@@ -133,7 +133,7 @@ export const LEGEND = {
     [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'],
     [['v', 'KeyV'], ['y', 'KeyY'], ' camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
-    [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' hold: drop'],
+    [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
     [['caps', 'CapsLock'], ' or click: watch / ', ['tab', 'Tab'], ' hunt'],
     [['g', 'KeyG'], ' build'],
     [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' prompt'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
@@ -150,7 +150,7 @@ export const LEGEND = {
     '[A] or [L3] jump / [Y] ride or camera',
     'behind: [VIEW] distance',
     'zoom in: eye, then gun sights',
-    '[RT] use / hold [X] drop',
+    '[RT] use / [X] drop',
     '[RB] watch or hunt / go in',
     '[B] crouch / hold to sit',
     'locked: [D<][D>] switch',
@@ -210,7 +210,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
     [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] push / brake / reverse · sides: carve', 'hold [X] drop', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
+  pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
@@ -4478,7 +4478,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Leave the lower center to equipment. A touch fires directly on the card.
     let cardKeys = null, cardKeysBox = null;
     if (triggerBox && input !== 'touch') {
-      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / hold [X] drop' : 'click or {enter} fire / hold {x} drop', THEME.dim);
+      cardKeys = hintSpans(input === 'pad' ? '[RT] fire / [X] drop' : 'click or {enter} fire / {x} drop', THEME.dim);
       const w = Math.ceil(smallSpanWidth(cardKeys, hud.unit)), h = 12 * hud.unit;
       // 🪟 (In a split the card's keys stand over the card they are for, in the middle, and not in the bottom right corner: there they pushed that view's own control rows a line higher than its neighbours'.)
       const keysAt = seats ? { x: Math.round(triggerBox.x + (triggerBox.w - w) / 2), y: triggerBox.y - h - 2 * hud.unit, w, h } : { x: layoutWidth-hud.safeX-w, y: layoutHeight-hud.safeY-h-12*hud.unit, w, h };
@@ -7479,14 +7479,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       };
       const named = (o) => (!ship && o.code ? `$${o.code}` : o.name || o.geometry?.name || "object");
       const verb = holding && ({ shoot: 'shoot', poke: 'poke', throw: 'throw', spraypaint: 'spray' }[holding.item] || 'use');
-      const carry = holding && !hold?.throwControl && !docked && !deckIn && !wristPreview
+      const carry = holding && !docked && !deckIn && !wristPreview
         ? spraying ? null : holding.item === 'chalk'
           ? pad ? '[RT] draw' : third && freeCursor && pointerSource==='mouse' ? 'drag a chalk path' : 'drag to draw'
           : pad
-          ? `[RT] ${verb} / hold [X] drop`
+          ? `[RT] ${verb} / [X] drop`
           : input === 'touch'
             ? null
-            : verb === 'shoot' ? 'click or {enter} fire / hold {x} drop' : `click or {f} ${verb} / hold {x} drop`
+            : verb === 'shoot' ? 'click or {enter} fire / {x} drop' : `click or {f} ${verb} / {x} drop`
         : null;
       const drawing = chalkMode
         ? pad
@@ -7719,8 +7719,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : { ...span, color: span.text.includes('+') ? 0xffe066 : PAPER });
         rows.push([{ ...chord[0], debugChord: true }, ...chord.slice(1), { text: ' ' + (debugHold?.label || 'debug'), color: PAPER }]);
       }
-      if (!spraying && (hold?.throwControl || throwHint) && !bare && !replaying)
-        rows.push(colourRow(hintSpans((hold?.throwControl || throwHint) + ' throw', THEME.text)));
+      if (!spraying && throwHint && !bare && !replaying)
+        rows.push(colourRow(hintSpans(throwHint + ' throw', THEME.text)));
       if (daylightHintUntil > now && !prompt.open && !saying) {
         rows.length = 0;
         rows.push(colourRow(hintSpans('{\\} outline ' + (daylight ? 'on' : 'off'), PAPER)));

@@ -987,7 +987,7 @@ let chalkStrokes = [[], []],
   chalkMode = null,
   aimMouse = false; // 🖱️ the right button is down with the mouse taken: the lens closes as Z closes it (2026-11-29: it drew chalk, and every shooter read for INPUT.md aims on it; chalk keeps C, and the trigger in its own mode)
 // ⏱️ The pad's buttons that are one thing tapped and another held, each with its own clock (controller.mjs holdTap), and whether any is being held this frame (the meter's notes start over only when none is).
-const holds = { drop: {}, remove: {}, start: {} };
+const holds = { remove: {}, start: {} };
 let holdBusy = false;
 const firingKeys = new Set(); // Only presses consumed by the held item sustain automatic fire.
 let punchQueued = 0;
@@ -1001,7 +1001,7 @@ function padHold(label, state, held, ms) {
 }
 let useQueued = false,
   dropQueued = false,
-  throwQueued = false, dropConsumed = false, keyXPressed = false,
+  throwQueued = false, keyXPressed = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
 let posturePressQueued = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
@@ -1144,8 +1144,9 @@ function stepsOnBoard() {
   if (!stepArmed) { stepArmed = clearOfBoards(snapshot?.bikes, player); return false; }
   return !!steppedOn(snapshot?.bikes, player, mayBoardBike) && canBike();
 }
-// 🛹 A board is dropped as a thing in the hand is (2026-12-13, @jeffrey: "can a board be something u 'x' drop too"): the drop key held with nothing in the hand steps off it and leaves it there. With a thing in the hand the key drops that first.
-const dropsBoard = () => dropQueued && seat >= 0 && !!player?.alive && !!player.monowheel && !holding() && !wearing();
+// X drops carried gear first. With empty hands it leaves the board in place.
+const ridingBoard = () => seat >= 0 && !!player?.alive && !!player.monowheel;
+const dropsBoard = () => dropQueued && ridingBoard() && !holding() && !wearing();
 // 🎯 The sights are up: the right button, Z, or the left trigger.
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
@@ -6210,7 +6211,7 @@ function beginBuild() {
 let deathCount = null;
 function holdOn(label, since, ms, now = performance.now()) {
   const progress = Math.min(1, (now - since) / ms);
-  if (now - since < 110 && !label.startsWith('drop ')) return false; // (a tap is not a hold: nothing shows or sounds for it)
+  if (now - since < 110) return false; // (a tap is not a hold: nothing shows or sounds for it)
   if (label !== 'drone') holdMeter = { label, progress };
   const step = Math.floor(progress * 5);
   if (step !== holdStep) { holdStep = step; if (step < 5) sfx.ringMove(step * 2); else sfx.ringPick(4); }
@@ -6732,7 +6733,6 @@ function step(now, xr) {
   // 🏃 An L3 click holds the sprint only for a body on foot seen through its own eyes (behind it, L3 is the camera's distance; at a screen it is the 2x).
   controller.latchable = false; // (🦘 L3 is a jump now, below; the stick's rim is still the sprint)
   gamepad = controller.sample((down && !signal.shown) || xr || !sheetOpen ? [] : pads, padFocused);
-  const keyboardX = !down && !xr && sheetOpen && !typing() && !chalkMode && keys.has('KeyX');
   const keyboardXTap = keyXPressed && !down && !xr && sheetOpen && !typing() && !chalkMode;
   keyXPressed = false;
 
@@ -7184,31 +7184,21 @@ function step(now, xr) {
     if (firingKeys.size || mouseFiring || rtState.down) safetyHeld = true;
     useQueued = false;
   }
-  // ❎ X with a thing in hand: held for HOLD_MS.drop, with the meter, it drops it; tapped it does nothing (2026-11-29: a tap dropped the gun, and X is reload under every thumb that has played a shooter). A pad with no sticks has no X to hold (its X is its other half, and is X only as it is let go: controller.mjs), so there the tap still drops.
-  {
-    const gear = snapshot?.items || [];
-    const carried = seat < 0 ? null : gear.find(it => it.holder === seat) ||
-      gear.find(it => it.wearer === seat && it.kind === 'wings') || gear.find(it => it.wearer === seat);
-    const mine = !!carried && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
-    const dropHeld = keyboardX || (controller.layout === 'standard' && gamepad.xHeld);
-    if (!dropHeld) dropConsumed = false;
-    const definition = mine && dropHeld && objects.find(o => o.id === carried.id);
-    const name = definition?.geometry?.name || definition?.name || (carried?.kind === 'shoot'
-      ? carried.rocket ? 'Rox' : carried.rail ? 'Railgun' : carried.scatter ? 'Shotgun' : carried.auto ? 'SMG' : 'Pistol'
-      : carried?.kind === 'phones' ? 'Headphones' : carried?.kind || '');
-    // 🛹 (With nothing carried, the board under the feet is what is dropped: the same hold, the same meter. dropsBoard, above.)
-    const boardMine = !carried && seat >= 0 && !!player?.alive && !!player.monowheel && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
-    const dropGesture = padHold('drop ' + (boardMine ? player.monowheel.type || 'board' : name), holds.drop, (mine || boardMine) && dropHeld && !dropConsumed, HOLD_MS.drop);
-    if (dropGesture.since != null) holdMeter.throwControl = keyboardX ? '{f}' : '[RT]';
-    // 🤾 The other way round too: fire held with a thing in hand, the throw's other half is said (2026-12-06, @jeffrey: "the 'x' to throw never shows up as a contextual controller hint when holding fire").
-    else if (mine && !dropHeld && !dropConsumed && (firingKeys.size || mouseFiring || (controller.id && rtState.down))) throwHint = firingKeys.size || mouseFiring ? '{x}' : '[X]';
-    if (mine && dropHeld && !dropConsumed && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
-      throwQueued = dropQueued = dropConsumed = true;
-      useQueued = false;
-      nadeGrip = null;
-      holdMeter = null;
-    } else if (dropGesture.fired) dropQueued = dropConsumed = true;
-    if (gamepad.prompt && mine) { if (!keyboardXTap && controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
+  // Keyboard and pad X share a press edge. Holding it through a drop
+  // must not also drop the next item or step off the board.
+  if (seat >= 0 && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing()) {
+    const carried = holding() || wearing();
+    if (gamepad.prompt && (carried || ridingBoard())) {
+      gamepad.prompt = false;
+      dropQueued = true;
+      if (carried && (rtState.down || firingKeys.size || mouseFiring || useQueued)) {
+        throwQueued = true;
+        useQueued = false;
+        nadeGrip = null;
+      }
+    } else if (carried && (firingKeys.size || mouseFiring || (controller.id && rtState.down))) {
+      throwHint = firingKeys.size || mouseFiring ? '{x}' : '[X]';
+    }
   }
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
   const cameraStick = false; // (🦘 the left stick held in no longer moves the camera: 2026-12-06, @jeffrey: "we need to remove L3 as camera distance function now too". It is the jump. The wheel, a pinch and Y are the camera's.)

@@ -171,9 +171,8 @@ try {
     await page.waitForTimeout(600);
     assert.ok(!can.sprayTip);
   }
-  await page.keyboard.down('KeyX');
+  await page.keyboard.press('KeyX');
   await wait(()=>!window.raxDebug().holding);
-  await page.keyboard.up('KeyX');
   assert.equal(can.holder,-1);
   await wait(()=>{const stats=document.querySelector('#game').raxStats;
     return stats && !stats.aerosol && !stats.wetPaint && stats.pigment>0;});

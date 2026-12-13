@@ -59,7 +59,7 @@ Reduced motion skips the drop. Returning from Prompt keeps your place.
 Roll the mouse wheel up to zoom in and down to zoom out.
 Wrist shortcuts and the personal drone
 require an equipped watch. The server flag `RAX_BOWL_WRIST` defaults to `off`.
-With `pickup`, walk over the watch at (4, 4) to wear it. Hold X to drop it
+With `pickup`, walk over the watch at (4, 4) to wear it. Press X to drop it
 after other gear. With `attached`, everyone starts with the watch.
 In the water, hold X to pull yourself onto the walkway.
 
@@ -70,7 +70,7 @@ Walk over the pink can opposite the skateboard. Drag on the marble with
 a mouse or finger. In mouse-look, hold the left button and turn. F, E or
 RT also spray. The pink ring shows where the paint will land. Move closer
 for a thin line. Hold still to build up color in the drifting mist.
-Hold X to drop the can. A wave washes the bowl each minute.
+Press X to drop the can. A wave washes the bowl each minute.
 
 Walking and running put two steps on each heartbeat. The second foot plays
 the snare. A slow shuffle takes one step per beat.
@@ -89,7 +89,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
 | B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to crouch. An ollie from the crouch goes higher. |
-| X | 2 | xHeld | hold | Hold to see the item name and drop it. Press RT during the hold to throw it, even with the safety on. |
+| X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: watch on or off (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
@@ -111,7 +111,7 @@ Sticks:
 
 Chords:
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
-- Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none of them is its own hold (B's remove, X's drop, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
+- Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none acts alone (B's remove, X's drop, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
 - Hold Y and push the left stick up to move from behind the body into first person. Keep pushing to aim down the sights of a held gun. Empty hands stop at 1×. Push down to back through first person and out again. Releasing Y after adjusting keeps the chosen view.
 
@@ -164,7 +164,7 @@ Walk to the southeast lip of the roof and cross the stair bridge. Follow the sta
 
 Jump onto the mint **CLEAN** pad beside the chalk to wipe chalk, blood and skid marks from the shared marble roof.
 
-Choose a stick from the two rows of cream, coral, gold, mint, sky, lilac and rose chalk northwest of the practice bowl’s center. Walk over it or reach with **RT** or keyboard **E**. In Flying Heads the seven sticks ride the center deck. Marks on each of the nine stone tops move with that platform. Aim at nearby marble or stone, squeeze **RT** and move the right stick to draw. A light squeeze leaves a faint line and a full squeeze deposits dense pigment. Mouse and touch draw at full pressure. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. In third person with a free mouse pointer, drag a path across the bowl. Your character runs along it and finishes the stroke after you release. Use a movement key to take over. Lift between strokes. Each stick keeps its pigment and wears independently. Other players can pick up a different color and draw alongside you. Hold **X** or press **Q** to drop the chalk.
+Choose a stick from the two rows of cream, coral, gold, mint, sky, lilac and rose chalk northwest of the practice bowl’s center. Walk over it or reach with **RT** or keyboard **E**. In Flying Heads the seven sticks ride the center deck. Marks on each of the nine stone tops move with that platform. Aim at nearby marble or stone, squeeze **RT** and move the right stick to draw. A light squeeze leaves a faint line and a full squeeze deposits dense pigment. Mouse and touch draw at full pressure. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. In third person with a free mouse pointer, drag a path across the bowl. Your character runs along it and finishes the stroke after you release. Use a movement key to take over. Lift between strokes. Each stick keeps its pigment and wears independently. Other players can pick up a different color and draw alongside you. Press **X** to drop the chalk.
 
 Chalk settles into the marble grain across the floor, banks and lip. Cross chalk colours to brighten the overlap. Rubber scuffs darken what lies beneath. Footprints, blood and rubber collect in the order they land. Slide on foot to leave two scuffs. Each grounded skateboard wheel leaves a faint track. Hard carves and slides leave darker arcs. A monowheel leaves one tyre track when braking or carving hard. Everyone sees the same painted surface when they enter the bowl, including after a server restart.
 
@@ -176,7 +176,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 
 | Button | Tap | Hold | Hold time |
 | --- | --- | --- | --- |
-| X, item in hand | nothing | drop the item | `HOLD_MS.drop` |
+| X, carrying gear or riding a board | drop once | no repeat | — |
 | B, with a lock | release the lock | remove the object | `HOLD_MS.remove` |
 | RB | auto-lock on or off | lock on to the nearest enemy | 180 ms |
 | START, standalone | toggle the wrist’s `$` tab | go to the prompt | `HOLD_MS.leave` |
@@ -203,7 +203,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Flat scheme (`bop`) | Left stick left and right walks. A or stick up jumps. Stick down ducks. |
 
 - NOTE: Hosted, the prompt page (`system/public/aesthetic.computer/lib/rax-sheet.mjs`) leaves START to rax while the paper is down. START has the same meaning hosted and standalone. A START held for 2 s lifts the paper if rax does not answer.
-- NOTE: A pad that has no sticks has its own layout (`PROFILES` in `rax/controller.mjs`). It has no X to hold, so a tap of X drops the item on that pad.
+- NOTE: A pad that has no sticks has its own layout (`PROFILES` in `rax/controller.mjs`). X doubles as a modifier there, so a solo tap drops on release.
 
 ## 6. Keys and Mouse
 
@@ -224,8 +224,8 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Wheel, third person | analog | Move the camera in and out. |
 | Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. A keyboard with no Caps Lock uses the mouse buttons or Tab instead. The HUD calls it a watch with no gun in hand and a hunt with one. With the mouse free, a click off a target releases the lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
-| X, item in hand | hold | Drop the item in hand, as X held does on the pad. Q is not bound (2026-12-06). |
-| X, riding with empty hands | hold | Drop the board. |
+| X, item in hand | press | Drop the item. Hold Use and press X to throw it. |
+| X, riding with empty hands | press | Drop the board. |
 | Alt / Option | hold with WASD | Walk upright. |
 | C or Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing with the gun put away. |
@@ -395,7 +395,6 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
 | Wrist meter (kept; R is a tap since 2026-12-06) | 520 ms | controller.mjs | `wrist: 520` |
-| Hold X to drop | 450 ms | controller.mjs | `drop: 450` |
 | Hold B to remove | 600 ms | controller.mjs | `remove: 600` |
 | Hold START to leave | 700 ms | controller.mjs | `leave: 700` |
 | Hold Y for a drone | 700 ms | controller.mjs | `drone: 700` |
@@ -424,7 +423,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
   - Pad: the left stick moves, the right stick looks, LT aims, RT fires, A jumps.
   - Keys: W A S D moves, Space jumps, hold Alt to walk or C to crouch, Escape goes back.
   - Mouse: the mouse looks, the left button fires, the right button aims.
-- R2. A bare press of X, B or START MUST NOT destroy, drop or leave. These buttons are reflexes in other games. The destructive action needs a hold with a meter.
+- R2. X drops once per press. Removing an object with B or leaving with START requires a hold with a meter.
 - R3. Each binding that a legend shows MUST be read by code. Each binding that code reads MUST be in this file.
 - R4. An analog control MUST stay analog. LT gives a zoom in proportion. The left stick gives a pace in proportion.
 - R5. A tap and a hold of one button MUST NOT have opposite results. The hold is the stronger form of the tap, or the tap does nothing.
@@ -533,7 +532,7 @@ On a monowheel, point the left stick or **WASD** toward your destination on scre
 
 On a monowheel, hold controller **B** or keyboard **Shift** through a curved bank to pump for speed. Holding more than 7 m/s for 0.9 seconds charges turbo. Full throttle then accelerates toward 89 mph on level ground. The teal dash shows mph and turbo charge. The park motor hum rises an octave in turbo, which carries through jumps. Slowing down on the ground clears turbo.
 
-On the skateboard, hold the left stick forward or **W** to push at a steady cadence on flat ground. Hold **X** with empty hands to drop the board. The board points where you look when you mount. The amber dash shows mph and whether you are pushing, rolling, carving, braking or airborne. Center the stick to coast. There is no push in the air or up a steep bank.
+On the skateboard, hold the left stick forward or **W** to push at a steady cadence on flat ground. Press **X** with empty hands to drop the board. The board points where you look when you mount. The amber dash shows mph and whether you are pushing, rolling, carving, braking or airborne. Center the stick to coast. There is no push in the air or up a steep bank.
 
 The stick tilts the board. Push it left or right to lean and carve. At a standstill, hold left or right to shift weight onto the tail, lift the nose and pivot in short strokes. Rolling turns widen with speed. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
 

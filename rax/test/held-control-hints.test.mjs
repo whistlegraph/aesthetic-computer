@@ -64,9 +64,9 @@ test('held controls change with the vehicle even if B stays down across the moun
   const state = {};
   const actions = (keys, context) => heldControlHints(state, 10, 'pad', keys, context).map(row => row.action);
   assert.deepEqual(actions(['B'], {bike:true}), ['down']);
-  assert.deepEqual(actions(['LS','A','B','X'], {bike:true, board:'skateboard'}), ['push / carve','ollie','crouch','hold to drop']);
+  assert.deepEqual(actions(['LS','A','B','X'], {bike:true, board:'skateboard'}), ['push / carve','ollie','crouch','drop']);
   assert.deepEqual(actions(['LS','A','B'], {bike:true, board:'monowheel'}), ['drive / steer','jump','pump']);
-  assert.deepEqual(heldControlHints({}, 0, 'pad', ['A','B','X'], {board:'skateboard', panel:true, carryingGear:true}).map(row => row.action), ['push','crouch','hold to drop']);
+  assert.deepEqual(heldControlHints({}, 0, 'pad', ['A','B','X'], {board:'skateboard', panel:true, carryingGear:true}).map(row => row.action), ['push','crouch','drop']);
   assert.deepEqual(actions(['LS','A'], {boat:true}), ['row','swim']);
 });
 
@@ -75,7 +75,7 @@ test('X is silent with empty hands and still drops gear or a board',()=>{
     const actions=context=>heldControlHints({},0,input,[key],context).map(row=>row.action);
     for(const context of [{},{fists:true},{stage:true,fists:true}]) assert.deepEqual(actions(context),[]);
     for(const context of [{item:true},{carryingGear:true},{board:'skateboard'}])
-      assert.deepEqual(actions(context),['hold to drop']);
+      assert.deepEqual(actions(context),['drop']);
   }
 });
 
