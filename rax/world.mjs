@@ -3,7 +3,7 @@ import { flippingGun, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
-import { bowlHeight, bowlRay, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
+import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
@@ -1048,6 +1048,19 @@ export function rayBox(origin, dir, box, max = 1000) {
     }
   }
   return near;
+}
+
+// Stop the airborne mist at the first solid, without projecting it onto the floor.
+// Both the local preview and the room clip the same segment.
+export function airSprayPoint(origin, target, half, boxes) {
+  const x=target.x-origin.x, y=target.y-origin.y, z=target.z-origin.z;
+  const distance=Math.hypot(x,y,z);
+  if (!(distance>=.01)) return null;
+  const dir={x:x/distance,y:y/distance,z:z/distance};
+  let end=Math.min(distance,SPRAY_REACH);
+  end=bowlRay(origin,dir,end,half)?.t ?? end;
+  for (const box of boxes) if (!box.slab) end=Math.min(end,rayBox(origin,dir,box,end));
+  return end>=.01 ? {...along(origin,dir,end),air:true,pressure:target.pressure} : null;
 }
 
 // Sweep a drone with the same horizontal clearance as a body. Ignore solids

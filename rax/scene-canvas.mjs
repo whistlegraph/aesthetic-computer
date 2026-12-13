@@ -168,7 +168,8 @@ export class CanvasScene {
           if (blueprint) {
             this.depth[index] = z;
             const at = index * 4, width = Math.max(wu,wv,ww);
-            const line = Math.max(0, 1 - Math.min(u/wu,v/wv,w/ww)) * Math.min(1,.4/width);
+            const edge = Math.min(u/wu,v/wv,w/ww);
+            const line = Math.max(0,Math.min(1,(.91-edge)/.36)) * Math.max(0,Math.min(1,(1/width-1.5)/3));
             data[at] = red + 101*line; data[at+1] = green + 198*line; data[at+2] = blue + 200*line;
             continue;
           }

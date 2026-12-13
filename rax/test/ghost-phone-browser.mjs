@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
+import { guestShot } from '../flyover.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
 
 const palette = [0xff2171, 0xfd2e24, 0xff9933, 0xedff1f, 0x22ff11, 0x35deeb, 0x516eff, 0xcf25eb];
@@ -86,6 +87,20 @@ try {
     assert.ok(avatar.has(ink), 'gold shell, turquoise iris and pupil at the left of the guest name');
   assert.deepEqual([...seen], palette, 'all eight colors of @jeffrey in order');
 
+  // Aim from the player at the guest's shared camera. Check the room event,
+  // the actual pink drops on the glass, and that changing shots clears them.
+  const match=app.rooms.get(STAGE).match;
+  const body=match.seats[before.ghostOf].player;
+  const eye=guestShot('chase',body,match.now()/1000,match.half);
+  match.spray({},body,{x:eye.x,y:eye.y,z:eye.z,air:true});
+  await page.waitForFunction(()=>document.querySelector('#game').raxStats.lensPaint);
+  const coated=PNG.sync.read(await page.screenshot({path:process.env.RAX_LENS_CAPTURE}));
+  let pink=0;
+  for (let i=0;i<coated.data.length;i+=4) {
+    const [r,g,b]=coated.data.subarray(i,i+3);
+    if (r>165 && r>g+90 && b>g+35) pink++;
+  }
+  assert.ok(pink>500,'pink splatter on the guest camera');
   second = new WebSocket(peer.url);
   await once(second, 'open');
   second.send(JSON.stringify({ type: 'identity' }));
@@ -94,6 +109,7 @@ try {
   const next = await page.evaluate(current => raxOthersShown.findIndex((p, i) => p && i !== current), before.ghostOf);
   await page.touchscreen.tap(195, 422);
   await checkShot('chase', next);
+  await page.waitForFunction(()=>!document.querySelector('#game').raxStats.lensPaint);
   await page.touchscreen.tap(195, 422);
   await checkShot('overview', next);
   assert.ok((await page.evaluate(() => raxDebug().eye.y)) > 20);

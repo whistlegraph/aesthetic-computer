@@ -7,6 +7,7 @@ import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
+import { sprayEye } from './flyover.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, WASH_AT } from './bowl-ship.mjs';
@@ -22,7 +23,7 @@ import {
   spawn,
   move,
   direction,
-  rayBox,
+  rayBox, airSprayPoint,
   wallDistance,
   bodyBox,
   along, clamp, eyeHeightOf, seatColor,
@@ -244,6 +245,12 @@ export class Match {
     if (at.pressure === 0 || !p.alive || !this.stageScheme || (tool !== 'chalk' && tool !== 'spraypaint')) return null;
     if (tool === 'spraypaint' && (p.bike || !this.bowlPaint)) return null;
     const reach = tool === 'spraypaint' ? SPRAY_REACH : BOWL_CHALK_REACH;
+    if (at.air) {
+      if (tool !== 'spraypaint') return null;
+      // Allow a little movement since the input was sampled, then enforce reach.
+      if (Math.hypot(at.x-p.x,at.y-p.y,at.z-p.z)>reach+.25) return null;
+      return airSprayPoint(p,at,this.half,[...this.walls,...objectBoxes(this.objects,this.tick/HZ)]);
+    }
     const x = Math.round(at.x * 100) / 100, z = Math.round(at.z * 100) / 100;
     const board=this.stageScheme === 'flying-heads' ? paintPlatformAt(this.walls,x,z,at.y,.18) : null;
     const y = board ? board.yMax : bowlHeight(x,z,this.half);
@@ -260,15 +267,25 @@ export class Match {
   }
   spray(can, p, point) {
     if (!point || point.platform) { delete can.sprayTip; return; }
+    const hit = this.guestSessions && sprayEye(p,point,this.guestSessions(),
+      i=>this.seats[i]?.player,this.now()/1000,this.half);
+    if (hit) {
+      point=hit.tip;
+      if (can.lastLens!==hit.key || this.tick-can.lensAt>=HZ/5) {
+        this.emit('eye-paint',{key:hit.key,normal:hit.normal});
+        can.lastLens=hit.key;
+        can.lensAt=this.tick;
+      }
+    }
     const last = can.sprayTip;
     const gap = last ? Math.hypot(last.x-point.x,last.y-point.y,last.z-point.z) : Infinity;
     // A release clears the tip immediately. Keep nearby samples joined
     // through a slow frame, but break after a stall or handoff.
-    const join = gap < 1.5 && can.painter === p.seat && this.tick-can.tipAt < HZ;
+    const join = gap < 1.5 && last.air === point.air && can.painter === p.seat && this.tick-can.tipAt < HZ;
     can.tipAt = this.tick;
     if (join && gap < .035 && this.tick-can.paintAt < HZ/18) return;
     const range = Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z);
-    this.bowlPaint.spray(join ? last : null,point,SPRAY_INK,this.tick+p.seat,range);
+    if (!point.air) this.bowlPaint.spray(join ? last : null,point,SPRAY_INK,this.tick+p.seat,range);
     can.painter = p.seat;
     can.sprayTip = point;
     can.paintAt = this.tick;

@@ -112,8 +112,8 @@ void main() {
   if (blueprint) {
     vec3 width = max(fwidth(vEdge),vec3(.0001));
     vec3 edge = vEdge / width;
-    float line = 1. - smoothstep(.12, .85, min(edge.x, min(edge.y, edge.z)));
-    float weight = smoothstep(.6, 4., 1. / max(width.x, max(width.y, width.z)));
+    float line = 1. - smoothstep(.55, .91, min(edge.x, min(edge.y, edge.z)));
+    float weight = smoothstep(1.5, 4.5, 1. / max(width.x, max(width.y, width.z)));
     float fade = .26 + .74 * smoothstep(.002, .09, vTex.z);
     outColor = vec4(mix(vec3(.025,.105,.215),vec3(.42,.88,1.),line*weight*fade),1.);
     outScreen = vec4(0.);
@@ -510,7 +510,13 @@ const int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13,
 void main() {
   vec2 pos = vec2(gl_FragCoord.x, height - gl_FragCoord.y); // counted from the top, as the lines and the grain are
   // Where this pixel is, as a tangent off the middle of the lensed picture.
-  vec2 q = at / vec2(sx, sy);
+  // Invert the lens once per virtual pixel, even on a retina display.
+  vec2 screen = at;
+  if (blueprint) {
+    vec2 grid = vec2(textureSize(picture, 0));
+    screen = (floor((at + 1.) * .5 * grid) + .5) * 2. / grid - 1.;
+  }
+  vec2 q = screen / vec2(sx, sy);
   float r = length(q);
   // How far out the flat picture has the same thing: t, where r = t k(t).
   float t = r;

@@ -1,3 +1,6 @@
+import { EYE_RADIUS } from './spectator-models.mjs';
+import { sprayRadius } from './bowl-paint.mjs';
+
 // 🛫 The idle flyover
 // A drone nobody is flying takes itself on a tour and comes round again. The
 // tour is not written down: it is worked out from what there is to see when
@@ -67,6 +70,40 @@ export function guestShot(mode, body, seconds, half, subject = 0) {
   const yaw = Math.atan2(lx - x, lz - z) * 180 / Math.PI;
   const pitch = Math.atan2(ly - y, Math.hypot(lx - x, lz - z)) * 180 / Math.PI;
   return { x, y, z, lx, ly, lz, yaw, pitch, focalLength };
+}
+
+export const guestEyeKey = ({mode,subject}) => mode === 'overview' ? mode : mode + subject;
+
+// A shared shot has one lens, even when several guests are looking through it.
+// Resolve the first contact in the spray cone and keep the mark in eye space.
+export function sprayEye(origin, end, guests, playerAt, seconds, half) {
+  const dx=end.x-origin.x, dy=end.y-origin.y, dz=end.z-origin.z;
+  const length=Math.hypot(dx,dy,dz);
+  if (length < .01) return null;
+  const ux=dx/length, uy=dy/length, uz=dz/length, seen=new Set();
+  let first=null;
+  for (const m of guests) {
+    if (!m.guestView || m.seat>=0 || m.handle) continue;
+    const key=guestEyeKey(m.guestView);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const {mode,subject}=m.guestView, body=playerAt(subject);
+    const shot=guestShot(mode,body?.alive ? body : null,seconds,half,subject);
+    const x=shot.x-origin.x, y=shot.y-origin.y, z=shot.z-origin.z;
+    const t=x*ux+y*uy+z*uz;
+    if (t<=0 || t-EYE_RADIUS>length || t>=(first?.t ?? Infinity)) continue;
+    const rx=t*ux-x, ry=t*uy-y, rz=t*uz-z;
+    const radius=EYE_RADIUS+sprayRadius(t,end.pressure)*.65;
+    const d2=rx*rx+ry*ry+rz*rz;
+    if (d2>=radius*radius) continue;
+    const depth=Math.sqrt(radius*radius-d2);
+    const nx=(rx-depth*ux)/radius, ny=(ry-depth*uy)/radius, nz=(rz-depth*uz)/radius;
+    const a=shot.yaw*Math.PI/180, b=shot.pitch*Math.PI/180;
+    const ahead=nx*Math.sin(a)+nz*Math.cos(a);
+    const normal=[nx*Math.cos(a)-nz*Math.sin(a),ny*Math.cos(b)-ahead*Math.sin(b),ny*Math.sin(b)+ahead*Math.cos(b)];
+    first={key,t,normal,tip:{...end,air:true,x:shot.x+nx*EYE_RADIUS,y:shot.y+ny*EYE_RADIUS,z:shot.z+nz*EYE_RADIUS}};
+  }
+  return first;
 }
 
 // Each spectator sees the same room clock and eye IDs. Even spacing is shared

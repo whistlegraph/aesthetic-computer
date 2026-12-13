@@ -1918,6 +1918,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       rooms.get(key).match.half = halfOf(key);
       if (key === STAGE) {
         opened.match.bowlPaint = paintStore.map;
+        opened.match.guestSessions = () => opened.sessions.values();
         opened.match.platformPaint = platformStore.map;
         if (BARE_STAGE && PLAIN_ROOF) {
           store.waveItems = [];

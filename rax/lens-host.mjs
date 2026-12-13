@@ -113,8 +113,8 @@ ${oceanShader(true)}
     // Barycentric distance in pixels. Fade triangles smaller than a stroke.
     let width = max(fwidth(in.edge), vec3f(.0001));
     let edge = in.edge / width;
-    let line = 1. - smoothstep(.12, .85, min(edge.x, min(edge.y, edge.z)));
-    let weight = smoothstep(.6, 4., 1. / max(width.x, max(width.y, width.z)));
+    let line = 1. - smoothstep(.55, .91, min(edge.x, min(edge.y, edge.z)));
+    let weight = smoothstep(1.5, 4.5, 1. / max(width.x, max(width.y, width.z)));
     let fade = .26 + .74 * smoothstep(.002, .09, in.tex.z);
     out.color = vec4f(mix(vec3f(.025,.105,.215), vec3f(.42,.88,1.), line*weight*fade), 1.);
     return out;
@@ -532,7 +532,13 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
 }
 @fragment fn fragment(in: Out) -> @location(0) vec4f {
   // Where this pixel is, as a tangent off the middle of the lensed picture.
-  let q = in.at / vec2f(u.sx, u.sy);
+  // Invert the lens once per virtual pixel, even on a retina display.
+  var screen = in.at;
+  if (u.blueprint > .5) {
+    let grid = vec2f(textureDimensions(picture));
+    screen = (floor((in.at + 1.) * .5 * grid) + .5) * 2. / grid - 1.;
+  }
+  let q = screen / vec2f(u.sx, u.sy);
   let r = length(q);
   // How far out the flat picture has the same thing: t, where r = t k(t).
   var t = r;

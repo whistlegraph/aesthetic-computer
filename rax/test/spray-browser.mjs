@@ -1,5 +1,6 @@
 // Real launch, walk-on paint, pointer aim and replication through the room.
 import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
 import {once} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -20,7 +21,9 @@ try {
   assert.ok(!app.store.objects(STAGE).some(o=>o.item==='spraypaint'));
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
-  browser=await chromium.launch({args:['--enable-unsafe-webgpu']});
+  browser=await chromium.launch({
+    channel:existsSync('/usr/bin/google-chrome') || existsSync('/Applications/Google Chrome.app') ? 'chrome' : undefined,
+    args:['--enable-unsafe-webgpu','--use-angle=gl','--ignore-gpu-blocklist']});
   const page=await browser.newPage({viewport:{width:640,height:400}});
   const errors=[];
   page.on('pageerror',e=>{ errors.push(e.message); console.error(e.stack?.slice(0,330)); });
@@ -63,7 +66,7 @@ try {
   assert.deepEqual(legacy,[]);
   assert.ok(!match.bikes.some(b=>b.id.startsWith('skateboard')));
   assert.equal(app.store.objects(STAGE).filter(o=>o.item==='spraypaint').length,3);
-  const can=match.items.get(canId);
+  let can=match.items.get(canId);
   assert.ok(can);
   await page.evaluate(id=>window.rax.look(id),canId);
   await page.waitForTimeout(800);
@@ -71,8 +74,11 @@ try {
   await shot('can');
   assert.ok((await stats()).wash);
   const player=match.seats[seat].player;
-  Object.assign(can,{x:player.x,z:player.z,y:0});
-  await page.waitForFunction(id=>window.raxDebug().holding===id,canId);
+  // The wave may already have delivered a different can under this seat.
+  can=match.held(seat) ?? can;
+  assert.equal(can.kind,'spraypaint');
+  if (can.holder!==seat) Object.assign(can,{x:player.x,z:player.z,y:0});
+  await page.waitForFunction(id=>window.raxDebug().holding===id,can.id);
   const room=app.rooms.get(STAGE);
   const member=[...room.sessions.values()].find(m=>m.seat===seat);
   member.lastSeatInputAt=Date.now()-181000;
@@ -124,9 +130,15 @@ try {
     await page.waitForTimeout(500);
     await shot('aim');
     await page.mouse.down();
-    await checkLocal();
-    assert.ok(contacts>0,'level gaze hits the marble');
+    await wait(()=>document.querySelector('#game').raxStats.aerosol>0);
+    await page.waitForTimeout(400);
+    await shot('air');
+    assert.ok(await page.evaluate(()=>document.querySelector('#game').raxStats.reflectedMist>0),
+      'the bank mirror receives airborne mist');
+    assert.ok(can.sprayTip?.air,'level gaze sprays through the air');
+    assert.equal(contacts,0,'air leaves the floor dry');
     await page.mouse.move(430,325,{steps:7});
+    await checkLocal();
     await page.waitForTimeout(500);
     console.log('free',await stats(),{contacts,joined});
     await shot('free');

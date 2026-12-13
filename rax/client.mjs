@@ -25,7 +25,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover, guestShot, homeDroneShot } from './flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, sprayEye } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -54,7 +54,7 @@ import { trackMotion } from './hop-preview.mjs';
 import { MicMeter, openFF1Mic } from './mic-meter.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
-import { bodyBox, direction, rayBox, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
+import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
 import { createView } from './view.mjs';
 import { movementChannel } from './movement-channel.mjs';
 import { Connection } from './connection.mjs';
@@ -177,8 +177,6 @@ paperTint.hidden = true;
 Object.assign(paperTint.style, {
   position:'fixed', inset:'0', zIndex:'5', pointerEvents:'none',
   backgroundColor:'rgba(15,68,120,.29)',
-  backgroundImage:'linear-gradient(#b0eeff38 1px,transparent 1px),linear-gradient(90deg,#b0eeff38 1px,transparent 1px)',
-  backgroundSize:'32px 32px',
 });
 document.body.append(paperTint);
 let touchBeforeCursor = false;
@@ -4000,8 +3998,8 @@ function canMarkBowl() {
     sheetOpen && !down && !away && !typing() && !radial.open && !wristControls() && !dock && !replay;
 }
 // Capture a surface point while the pointer and camera still describe the same frame.
-function chalkSurface(pointer, distant = false, aim = null) {
-  const eye = view.aimOrigin(), ray = aim || (pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward());
+function chalkSurface(pointer, distant = false) {
+  const eye = view.aimOrigin(), ray = pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
   if (!eye || !ray) return null;
   const reach = Math.hypot(eye.x-player.x,eye.y-player.y,eye.z-player.z) +
     (distant ? half()*2 : drawingReach());
@@ -4016,19 +4014,15 @@ function chalkSurface(pointer, distant = false, aim = null) {
 const canSpray = () => heldKind()==='spraypaint' && canMarkBowl();
 const sprayPointer = () => freeCursor && pointerSource==='mouse' ? mouseAt : null;
 function markOnBowl(pointer) {
-  let surface = chalkSurface(pointer);
-  if (heldKind()==='spraypaint') {
-    // A level gaze misses the floor. Keep the nozzle aimed down within
-    // reach, but let a nearby bank catch the direct ray first.
-    const ray = pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
-    const beyond = !surface || Math.hypot(surface.at.x-player.x,surface.at.y-player.y,surface.at.z-player.z)>SPRAY_REACH;
-    if (beyond && ray && ray.y>-.32 && ray.y<.12) {
-      const k = Math.sqrt((1-.32**2)/(1-ray.y**2));
-      surface = chalkSurface(pointer,false,{x:ray.x*k,y:-.32,z:ray.z*k});
-    }
-    if (surface?.stone) return null; // The can paints marble, not floating platforms.
-  }
-  return surface && chalkContact(surface.at,surface.stone);
+  const surface = chalkSurface(pointer);
+  if (heldKind()!=='spraypaint') return surface && chalkContact(surface.at,surface.stone);
+  const marble = surface && !surface.stone && chalkContact(surface.at,null);
+  if (marble) return marble;
+  // Keep aiming along the actual sight line when no paintable surface is in reach.
+  const eye=view.aimOrigin(), ray=pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
+  if (!eye || !ray) return null;
+  const target=along(eye,ray,SPRAY_REACH);
+  return airSprayPoint(player,target,half(),[...fixedBoxes(),...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)]);
 }
 function chalkContact(at,stone) {
   const dx=at.x-player.x, dy=at.y-player.y, dz=at.z-player.z, distance=Math.hypot(dx,dy,dz);
@@ -7749,11 +7743,15 @@ function step(now, xr) {
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
         if (at && heldKind()==='spraypaint') {
-          const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
-          bowlPaint ??= new LocalBowlPaint();
-          if (!chalkLocal.length) bowlPaint.last=null;
-          bowlPaint.preview(now,at,SPRAY_INK,sentSeq+seat,range);
-          chalkLocal = [at];
+          const hit=sprayEye(player,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half());
+          const tip=hit?.tip ?? at;
+          if (!tip.air) {
+            const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
+            bowlPaint ??= new LocalBowlPaint();
+            if (!chalkLocal.length || chalkLocal.at(-1).air) bowlPaint.last=null;
+            bowlPaint.preview(now,at,SPRAY_INK,sentSeq+seat,range);
+          }
+          chalkLocal = [tip];
           sfx.spray(at.pressure ?? 1);
           return at;
         }

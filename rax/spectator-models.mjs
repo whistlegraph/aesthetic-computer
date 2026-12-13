@@ -102,7 +102,7 @@ export function drawBody(box, p, color) {
 // Each ring shares vertex colors along its seams. The lathed shell reflects a
 // bright sky, a dark horizon, and the warm bounce from the ground below.
 export const EYE_RADIUS = .18;
-export function drawGuestEye({ quad }, segments = 28) {
+export function drawGuestEye({ quad }, segments = 28, paint = null) {
   const stops = [
     [0, 0x100e24], [.27, 0x080619], [.32, 0x21143b],
     [.33, 0x005e79], [.42, 0x25f2dd], [.53, 0x027698], [.55, 0x132039],
@@ -136,7 +136,14 @@ export function drawGuestEye({ quad }, segments = 28) {
       const x = Math.sin(angle) * Math.cos(a), y = Math.sin(angle) * Math.sin(a), z = Math.cos(angle);
       const point = [x * EYE_RADIUS, y * EYE_RADIUS, z * EYE_RADIUS];
       const glint = z > .9 && (Math.hypot(x + .19, y - .19) < .115 || Math.hypot(x - .23, y + .14) < .05);
-      ring.push({ point, color: glint ? 0xffffff : ink ?? gold(x, y, z) });
+      let color = glint ? 0xffffff : ink ?? gold(x, y, z);
+      if (paint) {
+        const [nx,ny,nz] = paint.normal;
+        const dot = nx*x + ny*y + nz*z;
+        const speckle = Math.sin(31*x+13*y) * Math.cos(29*y-17*z);
+        if (dot > .76 + .14*speckle) color = dot > .94 && y > ny ? 0xff75b1 : paint.ink;
+      }
+      ring.push({point, color});
     }
     if (previous) for (let i = 0; i < segments; i++) {
       const j = (i + 1) % segments;

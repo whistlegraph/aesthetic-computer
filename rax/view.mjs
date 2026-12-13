@@ -1,4 +1,4 @@
-import { guestShot } from './flyover.mjs';
+import { guestShot, guestEyeKey } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
 import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
@@ -3062,7 +3062,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
 
   const cloudFalls = new Map();
   let fallCloudMeshes, fallWash = 0, fallWashAt = 0;
+  const eyePaint = new Map();
+  const lensLife = 6000;
   function effect(e) {
+    if (e.type === 'eye-paint') {
+      eyePaint.set(e.key,{normal:e.normal, ink:SPRAY_INK, born:performance.now(), meshes:[]});
+      return;
+    }
     if (e.type === 'frag' && e.cloudFall && e.at) {
       cloudFalls.set(e.seat, {x:e.at.x, y:e.at.y, z:e.at.z, born:performance.now()});
       return;
@@ -3368,13 +3374,36 @@ export async function createView(canvas, onSubmit, onRainHits) {
     drawWings(p.x + Math.cos(yaw)*across + Math.sin(yaw)*ahead, base+up, p.z - Math.sin(yaw)*across + Math.cos(yaw)*ahead, yaw, lean, w.fold*(1-glance) - .92*glance, ruined ? -0.45 : 0.22 + kick, WINGS.hp - Math.max(0, p.wings || 0), flutters || beating ? 1 : 0, glance > 0, writing > .001 ? roll : null);
   }
   const guestEye = [], eyeStar = model(drawEyeStar);
-  function drawGoldEye(shot, eye, seconds) {
+  // A loose cluster on the glass. The middle stays legible as the drops run off.
+  function lensSpots({tri}, normal, size, age) {
+    const cx = normal[0]*.29, cy = normal[1]*.29;
+    for (let i=0;i<66;i++) {
+      const angle=i*2.4, d=.08+.36*lump(31,i);
+      const radius=.004+.036*Math.pow(lump(57,i),4);
+      const x=cx+d*Math.sin(angle), y=cy+d*Math.cos(angle)-age*age*(.04+radius*6);
+      const run = radius>.024 ? Math.min(1,age*4)*radius : 0;
+      const rim = a => {
+        const r=radius*(1+.13*Math.sin(3*a+i)+.08*Math.sin(5*a));
+        const up=Math.sin(a);
+        return [-(x+r*Math.cos(a))*size,(y+r*up+run*Math.max(0,up)**5)*size,.000003];
+      };
+      const center=[-x*size,y*size,.000003];
+      let previous=rim(0);
+      for (let j=1;j<=10;j++) {
+        const next=rim(j*Math.PI/5);
+        tri(center,previous,next,j===4 ? 0xff9bc6 : SPRAY_INK);
+        previous=next;
+      }
+    }
+  }
+  function drawGoldEye(shot, eye, seconds, paint) {
     const { x, y, z, yaw, pitch } = shot;
     const dx = eye.x - x, dy = eye.y - y, dz = eye.z - z;
     const distance = Math.hypot(dx, dy, dz);
     if (distance <= .55) return false;
     const detail = distance < 3 ? 32 : distance < 10 ? 20 : 12;
-    const mesh = guestEye[detail] ||= model(pen => drawGuestEye(pen, detail));
+    const meshes = paint?.meshes ?? guestEye;
+    const mesh = meshes[detail] ||= model(pen => drawGuestEye(pen, detail, paint));
     draw(mesh, x, y, z, yaw * Math.PI / 180, -pitch * Math.PI / 180, 1, 0, false);
 
     // The glint rides the upper left of the sphere as the viewer moves.
@@ -3734,6 +3763,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (out !== made) mirrorCuts.set(made, { y, pitch, scale, roll, out }); // (a whole one, over the court, costs nothing to find again)
     return out;
   };
+  const reflect = (made,x,y,z,yaw,pitch,scale,roll) => {
+    if (deckReceiver) {
+      const clipped=aboveDeck(made,deckReceiver.yMax+.002,y,pitch,scale,roll);
+      if (clipped) deckView.draw(clipped,x,y,z,yaw,pitch,scale,roll);
+    }
+    if (bankDrawing) bankReflection.add(made, x, y, z, yaw, pitch, scale, roll);
+    if (mirrorDrawing) { const kept = overMirror(made, y, pitch, scale, roll); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); }
+    if (glassDrawing && !glassHold) glassOnly(made, x, y, z, yaw, pitch, scale, roll);
+  };
   let bodyFlip = null;
   // 🪽 While a death is seen from heaven the world comes in round the fallen body (death-show.mjs):
   // by 24 m chunks, a chunk drawn once the ring reaches its middle, dropping the last 40 m into place.
@@ -3764,13 +3802,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           return;
         }
     if (filmActors) filmActors.push([recorded, x, y, z, yaw, pitch, scale, roll]);
-    if (deckReceiver) {
-      const clipped=aboveDeck(made,deckReceiver.yMax+.002,y,pitch,scale,roll);
-      if (clipped) deckView.draw(clipped,x,y,z,yaw,pitch,scale,roll);
-    }
-    if (bankDrawing) bankReflection.add(made, x, y, z, yaw, pitch, scale, roll);
-    if (mirrorDrawing) { const kept = overMirror(made, y, pitch, scale, roll); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); }
-    if (glassDrawing && !glassHold) glassOnly(made, x, y, z, yaw, pitch, scale, roll);
+    reflect(made,x,y,z,yaw,pitch,scale,roll);
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
     projector.draw(made, x, y, z, yaw, pitch, scale, roll);
     if (casting && staticShadow && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
@@ -5830,6 +5862,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(shotMesh(tracer), point.x, point.y, point.z, 0, 0, .6, 0, false);
     }
     // (A puff is flat on the picture, whichever way the eye looks: all of them lie in planes that never cross, so one hides another cleanly. 2026-11-29)
+    // Mirror targets are opaque. Use the stippled particle mesh there while
+    // keeping the transparent, depth-sorted wisps for the direct view.
+    let reflectedMist = 0;
+    const reflectMist = (x,y,z,size,roll,density) => {
+      if (!(glassDrawing || mirrorDrawing || bankDrawing || deckReceiver) || density < .02) return;
+      const f = glassDrawing || mirrorDrawing ? mirrorView.forward : deckReceiver ? deckView.forward : projector.forward;
+      const yaw = Math.atan2(-f[0],-f[2]), pitch = Math.asin(clamp(f[1],-1,1));
+      const mesh = aerosol.lattice[0][smokeLevel(density)];
+      if (!mesh.length) return;
+      reflect(mesh,x,y,z,yaw,pitch,size,roll);
+      reflectedMist++;
+    };
     const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
     const gripOf = new Map(), writingHands = new Map();
     let chalkHudForm=null, grinding=false;
@@ -6007,7 +6051,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             at={x,y,z};
           }
           draw(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28,roll);
-          if (it.holder===seat && holder && sprayAim && !tip) {
+          if (it.holder===seat && holder && sprayAim && !sprayAim.air && !tip) {
             const range=Math.hypot(sprayAim.x-holder.x,sprayAim.y-holder.y,sprayAim.z-holder.z);
             const size=sprayRadius(range)*.68;
             const ring=model(({quad})=>{
@@ -6019,7 +6063,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             });
             draw(ring,0,0,0,0,0,1,0,false);
           }
-          if (tip) {
+          if (tip && !blueprint) {
             const start=gripPoint({...at,yaw,pitch,roll},[0,.353,.032]);
             // Overlapping wisps widen from the nozzle. On impact the
             // mist rolls away with the same wind as the rest of the smoke.
@@ -6033,7 +6077,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const wide=.066+radius*t*1.5;
               const depth=(x-eye.x)*projector.forward[0]+(y-eye.y)*projector.forward[1]+(z-eye.z)*projector.forward[2];
               const thin=(.16-.105*t)*pressure;
-              if (projector.card) smokeShown.push([depth,aerosol.clear[smokeStepOf(thin)],x,y,z,wide,a]);
+              if (projector.card) {
+                reflectMist(x,y,z,wide,a,thin);
+                smokeShown.push([depth,aerosol.clear[smokeStepOf(thin)],x,y,z,wide,a]);
+              }
               else draw(aerosol.lattice[0][smokeLevel(thin)],x,y,z,faceYaw,facePitch,wide,a);
             }
             if (now-mistAt>=58 && smokes.length<220) {
@@ -7242,6 +7289,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 In the glass a body seen through its own eye is whole, head and all, where it stands (tapeBody: as a wrist's tape draws one), and nowhere else.
     if (glassSelf && me && me.alive !== false) tapeBody(glassOnly, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'glass', gripOf.get(seat));
     section(5);
+    for (const [key, mark] of eyePaint) if (now-mark.born >= lensLife) eyePaint.delete(key);
+    const lensMark = roomKey===STAGE && watchOnly && self?.guestView && !blueprint && !replaying &&
+      eyePaint.get(guestEyeKey(self.guestView));
     // Guests using the same shot share one visible eye. It faces exactly
     // where their camera looks and never enters the list of piloted drones.
     if (roomKey === STAGE && !watchOnly && self?.seat >= 0 && !replaying && !episodeCamera) {
@@ -7249,11 +7299,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (const m of members) {
         if (!m.guestView || m.seat >= 0 || m.handle) continue;
         const { mode, subject } = m.guestView;
-        const key = mode === 'overview' ? mode : mode + subject;
+        const key = guestEyeKey(m.guestView);
         if (!shown.has(key)) {
           const body = subject === seat ? me : players[subject];
           const shot = guestShot(mode, body?.alive ? body : null, windSeconds, half, subject);
-          shown.set(key, drawGoldEye(shot, eye, windSeconds) ? shot : null);
+          shown.set(key, drawGoldEye(shot, eye, windSeconds, eyePaint.get(key)) ? shot : null);
         }
         const shot = shown.get(key);
         if (shot) tags.push({ guestEye: true, label: m.name || 'guest', x: shot.x, y: shot.y, z: shot.z });
@@ -7369,6 +7419,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (smokeGone(s)) { smokes.splice(i, 1); continue; }
         // (It sways a little and does not turn right over, so its light side stays up; it is drawn as wide as it is.)
         const wide = 1.7 * s.size, far = Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z), thin = smokeDensity(s) * (s.opacity ?? 1) * (0.75 + 0.5 * Math.abs(s.spin) / 0.8), roll = Math.sin(s.age * 0.5 + s.spin * 9) * 0.3;
+        if (s.model===aerosol) {
+          if (blueprint) continue;
+          if (projector.card) reflectMist(s.x,s.y,s.z,wide,roll,thin);
+        }
         if (projector.card) smokeShown.push([(s.x - eye.x) * projector.forward[0] + (s.y - eye.y) * projector.forward[1] + (s.z - eye.z) * projector.forward[2], s.model.clear[smokeStepOf(thin)], s.x, s.y, s.z, wide, roll]);
         else draw(s.model.lattice[wide > SMOKE_NEAR * far ? 1 : 0][smokeLevel(thin)], s.x, s.y, s.z, faceYaw, facePitch, wide, roll);
       }
@@ -11525,6 +11579,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       filmActors = null;
       smokeShown.length = 0;
     }
+    if (lensMark) {
+      const age = Math.max(0,(now-lensMark.born)/lensLife);
+      const spots = model(pen => lensSpots(pen,lensMark.normal,Math.min(W,H),age));
+      projector.overlay(spots,W,H,true,.76*Math.min(1,2*(1-age)));
+    }
     // 🌧️ Rain and snow, half-clear, over all the world and its smoke.
     projector.resident = null; // 🧱 (from here on what is drawn must come after the world: the veiled, the bubble's skin, the shadows' solids)
     for (const m of veiled) draw(m, 0, 0, 0);
@@ -11674,10 +11733,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       monotoneLayers(host.scene, projector.hudRuns, stats ? hudStrokes : null);
       if (lensNow?.ring) lensNow.ring.fill(darkOutline ? 1 : 0, 0, 3);
     }
-    // One wire pass at canvas resolution, with no extra focus layer.
+    // One texel per virtual pixel, including behind the high-resolution prompt.
     if (blueprint && lensNow) Object.assign(lensNow, {
-      blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: canvas.width,
-      fovea: 0, readingDisplay: false, smooth: true,
+      blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: layoutWidth,
+      fovea: 0, readingDisplay: false, smooth: false,
     });
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
     else if (host.present({ blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
@@ -11698,7 +11757,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
-      wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol:smokes.filter(s=>s.model===aerosol).length,
+      reflectedMist, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol:smokes.filter(s=>s.model===aerosol).length,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
@@ -11798,7 +11857,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     },
     effect,
-    clearGore: () => { flashPulse = null; gore.clear(); lastPose.clear(); displayedGuns.clear(); }, // 🩸 (a room left: what fell there stays there)
+    clearGore: () => { eyePaint.clear(); flashPulse = null; gore.clear(); lastPose.clear(); displayedGuns.clear(); }, // 🩸 (a room left: what fell there stays there)
     goreEvents: () => gore.takeEvents(), // 🔊 what gore did since last asked, for whoever has the sound (client.mjs)
     // 🖼️ The textures (textures.mjs): `stats()`, `config` for the bench, `register` for fn: sources.
     textures,
