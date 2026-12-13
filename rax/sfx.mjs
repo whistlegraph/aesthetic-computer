@@ -1254,9 +1254,10 @@ export class Sfx {
     if (!this.ready) return;
     const card = takeoffCards.find(card => card.cue === cue);
     if (card) {
-      this.voice(card.pitch, .095, { type: 'sine', volume: .066 });
+      // 🔉 (Lift-off is half as loud as it was: the cards' notes, the vent and the motor. 2026-12-13, @jeffrey: "also the lift off drone sound is too loud too".)
+      this.voice(card.pitch, .095, { type: 'sine', volume: .033 });
     } else if (cue === 'vent') {
-      this.noise(.18, { from: 5700, to: 680, volume: .040 });
+      this.noise(.18, { from: 5700, to: 680, volume: .020 });
     } else if (cue === 'flap') {
       // 🪁 (The line's slap, and it shaking out after: three, each softer. 2026-12-12, @jeffrey: "can the string have more flapping sound".)
       for (const [at, volume] of [[0, .075], [.045, .05], [.09, .03]]) this.noise(.06, { at, from: 1900, to: 240, volume });
@@ -1267,8 +1268,8 @@ export class Sfx {
     } else if (cue === 'spin') {
       const a = this.audio, t = a.currentTime, motor = a.createGain();
       motor.gain.setValueAtTime(0, t);
-      motor.gain.linearRampToValueAtTime(.040 * MASTER, t + .24);
-      motor.gain.setValueAtTime(.040 * MASTER, t + .62);
+      motor.gain.linearRampToValueAtTime(.020 * MASTER, t + .24);
+      motor.gain.setValueAtTime(.020 * MASTER, t + .62);
       motor.gain.exponentialRampToValueAtTime(.0001, t + 1);
       motor.connect(this.output);
       for (const [pitch, type] of [[115, 'sawtooth'], [119, 'triangle']]) {
@@ -1280,7 +1281,7 @@ export class Sfx {
         rotor.start(t);
         rotor.stop(t + 1);
       }
-      this.noise(.7, { from: 460, to: 3100, volume: .036 });
+      this.noise(.7, { from: 460, to: 3100, volume: .018 });
     } else if (cue === 'dock') {
       this.voice(155, .105, { type: 'triangle', slide: .48, volume: .085 });
       this.noise(0.2, { from: 2800, to: 600, volume: 0.01 });
