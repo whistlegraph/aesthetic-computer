@@ -10,7 +10,8 @@
    Pieces: h1 · p · .ac-handle (per-character colours, see handle.mjs) ·
    button / a.ac-button (.secondary for the quiet one) · .ac-note (the line
    that reports what happened; .bad when it failed) · .ac-fine (small print) ·
-   code. No script is needed for any of it. */
+   code · label + input (a field) · .ac-code (a code to compare with another
+   screen). No script is needed for any of it. */
 @import url("card.css");
 
 html { font-size: 18px; }
@@ -62,6 +63,20 @@ body.ac-page {
 .ac-note:empty { display: none; }
 .ac-note.bad { color: #b3261e; }
 .ac-fine { margin: 20px 0 0 !important; font-size: 0.83rem; color: #5f5c56; }
+
+/* A field, at the sign-in's own size (login.css: 56px, 18px type): for the
+   pages that take an email or its code themselves (device pairing, linking a
+   connector) instead of sending the person to the hosted sign-in. */
+.ac-card label { display: block; margin: 0 0 6px; text-align: left; }
+.ac-card input:not([type=hidden]):not([type=checkbox]):not([type=radio]) {
+  box-sizing: border-box; display: block; width: 100%; min-height: 56px; margin: 0; padding: 12px 16px;
+  border: 1px solid var(--input-border-color); border-radius: var(--input-border-radius);
+  background: var(--input-background-color); color: var(--font-default-color); font: inherit;
+}
+.ac-card input:focus-visible { outline: 3px solid var(--base-focus-color); outline-offset: 0; }
+.ac-card form { margin: 0; }
+/* A short code the person compares with another screen. */
+.ac-code { margin: 0 0 20px; font: 700 2rem/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 @media (max-width: 480px) {
   body.ac-page { padding: 16px; }

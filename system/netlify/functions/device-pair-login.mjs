@@ -14,51 +14,24 @@ export async function handler(event) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in · Aesthetic Computer</title>
-<meta name="theme-color" content="#14101d">
+<meta name="theme-color" content="#50465a">
+<link rel="stylesheet" href="/auth0/page.css">
 <style>
-@font-face{font-family:AC;src:url('/type/webfonts/ywft-processing-regular.woff2') format('woff2');font-display:swap}
-*{margin:0;padding:0;box-sizing:border-box}
-html{color-scheme:dark}
-@font-face{font-family:Berkeley;src:url('/type/webfonts/BerkeleyMonoVariable-Regular.woff2') format('woff2');font-display:swap}
-:root{--bg:#14101d;--text:#eee5ff;--dim:#bdb0d0;--pink:#ff6b9d;--green:#b9fa70;--box:#251c35;--code:#d4b6ff}
-body.light-mode{--bg:#f5f2f8;--text:#20152d;--dim:#655572;--pink:#b43b7d;--green:#396f20;--box:#e8dfef;--code:#633488;color-scheme:light}
-body{font-family:Berkeley,Menlo,monospace;background:var(--bg);color:var(--text);
-  min-height:100vh;min-height:100svh;display:grid;place-items:center;
-  padding:max(28px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));
-  font-size:16px;line-height:1.5;-webkit-text-size-adjust:100%}
-.card{width:100%;max-width:440px}
-.identity{font-family:AC,monospace;display:inline-block;color:var(--green);text-decoration:none;font-size:22px;margin-bottom:52px}
-h1{font-family:AC,monospace;color:var(--pink);font-size:clamp(40px,10vw,56px);line-height:1.05;font-weight:400;margin-bottom:24px}
-.code{font-family:AC,monospace;color:var(--code);background:var(--box);border-left:4px solid var(--green);
-  font-size:clamp(32px,9vw,48px);line-height:1.2;letter-spacing:.1em;
-  padding:22px 18px;margin:24px 0 28px;white-space:nowrap;font-variant-numeric:tabular-nums}
-p{margin:0 0 20px;color:var(--dim);overflow-wrap:anywhere}
-.btn{display:block;width:100%;min-height:58px;padding:14px 20px;background:#b9fa70;
-  color:#14101d;text-decoration:none;font:inherit;line-height:1.25;text-align:left;
-  margin-top:28px;border:0;border-radius:0;cursor:pointer;touch-action:manipulation}
-.btn:hover{background:var(--pink);color:#14101d}
-.btn:active{background:#a2df59}
-a:focus-visible,.btn:focus-visible{outline:3px solid #eee5ff;outline-offset:6px}
-.btn:disabled{background:#514362;color:#d3c5e3;cursor:wait}
-.ok{color:var(--green);font-size:18px}
-.handle{white-space:nowrap}
-.err{color:var(--pink)}
-[hidden]{display:none!important}
-#status{min-height:1.5em;margin-top:22px;overflow-wrap:anywhere}
-label{display:block;margin-bottom:8px}
-input{width:100%;min-height:52px;padding:12px;font:inherit;font-size:16px;border:1px solid var(--dim);border-radius:0;background:var(--box);color:var(--text)}
-input:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
-#otp{letter-spacing:.22em;font-size:24px}
-.secondary{margin-top:12px;background:transparent;color:var(--text);border:1px solid var(--dim)}
-.btn{margin-top:16px}
-.identity:hover{color:var(--pink)}
-@media(max-height:560px){.identity{margin-bottom:24px}body{place-items:start center}}
+/* The shared card (auth0/page.css) carries the look. These are this page's
+   own hooks: the script sets #status's class to err, ok or nothing. */
+.identity{display:block;margin:0 0 12px;font-size:.83rem;color:#5f5c56;text-decoration:none}
+#status{min-height:1.45em;margin:20px 0 0;font-weight:600;overflow-wrap:anywhere}
+#status:empty{display:none}
+#status.err{color:#b3261e}
+#status.ok{color:#1f6f2a}
+#otp{letter-spacing:.22em;font-size:1.3rem;text-align:center}
+#email-destination{overflow-wrap:anywhere}
 </style>
-</head><body>
-<main class="card" aria-labelledby="title">
-  <a class="identity" href="https://aesthetic.computer">aesthetic.computer</a>
+</head><body class="ac-page">
+<main class="ac-card" aria-labelledby="title">
+  <a class="identity" href="https://aesthetic.computer">aesthetic<span class="ac-dot">.</span>computer</a>
   <h1 id="title">Sign in</h1>
-  <div class="code" aria-label="Device pairing code">${code || "------"}</div>
+  <div class="code ac-code" aria-label="Device pairing code">${code || "------"}</div>
   <form id="email-form">
     <label for="email">Email</label>
     <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required>
@@ -162,7 +135,7 @@ async function claimDevice(token) {
     paired = true;
     el("email-form").hidden = el("code-form").hidden = el("popup-btn").hidden = true;
     const handle = document.createElement("span");
-    handle.className = "handle";
+    handle.className = "handle ac-handle";
     el("status").replaceChildren("Paired as ", handle, ". " + (data.kind === "browser"
       ? "Return to the game. You're signed in."
       : "Return to your device to continue."));

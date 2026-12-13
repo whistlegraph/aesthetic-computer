@@ -31,21 +31,20 @@ async function fun(event, context) {
     }
   }
 
-  const body = html`
-    <!doctype html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>
-          Logging in... ·
-          ${tenant === "aesthetic" ? "Aesthetic Computer" : "Sotce"}
-        </title>
+  // AC wears the shared sign-in card (public/auth0/page.css). Sotce Net keeps
+  // its own plain page: it is another tenant with another look.
+  const ac = tenant === "aesthetic";
+  const style = ac
+    ? `<link rel="stylesheet" href="/auth0/page.css" />
         <style>
+          mark { background: none; color: #b3261e; font-weight: 600; }
+          h1 code { background: none; padding: 0; font: inherit; }
+        </style>`
+    : `<style>
           body {
-            background: ${tenant === "aesthetic" ? "rgb(50, 30, 60)" : "white"};
-            color: ${tenant === "aesthetic" ? "rgb(220, 30, 100)" : "black"};
-            font-family: ${tenant === "aesthetic" ? "monospace" : "arial"};
+            background: white;
+            color: black;
+            font-family: arial;
             display: flex;
             width: 100vw;
             height: 100vh;
@@ -61,7 +60,7 @@ async function fun(event, context) {
             opacity: 0.75;
           }
           a {
-            color: ${tenant === "aesthetic" ? "white" : "black"};
+            color: black;
           }
           #wrapper {
             margin: auto;
@@ -70,10 +69,22 @@ async function fun(event, context) {
             background-color: maroon;
             color: pink;
           }
-        </style>
+        </style>`;
+
+  const body = html`
+    <!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>
+          Logging in... ·
+          ${tenant === "aesthetic" ? "Aesthetic Computer" : "Sotce"}
+        </title>
+        ${style}
       </head>
-      <body>
-        <div id="wrapper">
+      <body class="${ac ? "ac-page" : ""}">
+        <div id="wrapper" class="${ac ? "ac-card" : ""}">
           <h1>Redirecting to <code>Visual Studio Code!</code></h1>
           <p>
             ${url

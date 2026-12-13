@@ -27,7 +27,9 @@ function draw(element, handle, saved) {
   element.replaceChildren(...Array.from(handle).map((character, index) => {
     const span = document.createElement("span");
     span.textContent = character;
-    span.style.color = `rgb(${colors[index].join(" ")})`;
+    // The ink goes on with the colour, so a light letter is never left bare on
+    // a light page when the stylesheet did not load (a loopback sign-in page).
+    span.style.cssText = `color: rgb(${colors[index].join(" ")}); -webkit-text-stroke: 0.1em #202019; paint-order: stroke fill`;
     return span;
   }));
   element.setAttribute("aria-label", handle);

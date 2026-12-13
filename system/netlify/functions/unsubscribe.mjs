@@ -42,49 +42,22 @@ function html(title, body) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} — Aesthetic.Computer</title>
+  <link rel="stylesheet" href="/auth0/page.css">
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: monospace;
-      max-width: 480px;
-      margin: 60px auto;
-      padding: 0 20px;
-      background: #111;
-      color: #eee;
-      line-height: 1.6;
-    }
-    h1 { font-size: 1.1em; margin-bottom: 16px; }
-    p { margin-bottom: 12px; }
-    button {
-      background: #222;
-      color: #eee;
-      border: 1px solid #444;
-      padding: 12px 24px;
-      font-family: monospace;
-      font-size: 1em;
-      cursor: pointer;
-      margin-top: 8px;
-    }
-    button:hover { background: #333; border-color: #666; }
-    .ok { color: #7c7; }
-    .err { color: #c77; }
-    a { color: #eee; }
-    a:hover { color: #fff; }
-    .dot { color: #0ff; }
-    .footer { margin-top: 32px; font-size: 0.9em; color: #999; }
-    .footer a { color: #999; }
-    .footer a:hover { color: #eee; }
-    .brand { font-size: 1.1em; margin-bottom: 6px; }
-    .brand a { text-decoration: none; color: #eee; }
-    .brand a:hover { color: #fff; }
+    /* The shared card (auth0/page.css) carries the look. */
+    .ok { color: #1f6f2a; }
+    .err { color: #b3261e; font-weight: 600; }
+    .footer p { margin: 0 0 4px; }
   </style>
 </head>
-<body>
+<body class="ac-page">
+<main class="ac-card">
   ${body}
-  <div class="footer">
-    <p class="brand"><a href="https://aesthetic.computer">Aesthetic<span class="dot">.</span>Computer</a></p>
-    <p><a href="https://give.aesthetic.computer">give<span class="dot">.</span>aesthetic<span class="dot">.</span>computer</a></p>
+  <div class="footer ac-fine">
+    <p class="brand"><a href="https://aesthetic.computer">Aesthetic<span class="ac-dot">.</span>Computer</a></p>
+    <p><a href="https://give.aesthetic.computer">give<span class="ac-dot">.</span>aesthetic<span class="ac-dot">.</span>computer</a></p>
   </div>
+</main>
 </body>
 </html>`;
 }

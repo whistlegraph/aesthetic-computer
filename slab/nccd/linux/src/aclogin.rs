@@ -213,7 +213,9 @@ fn callback(mut s: TcpStream, state: &str) -> Result<Option<String>, String> {
 
 fn answer(s: &mut TcpStream, status: u16, words: &str) {
     let body = format!(
-        "<!doctype html><meta charset=utf-8><title>NCCd</title><body style=\"font:16px ui-monospace,monospace;background:#0b3a4a;color:#e4fbef;padding:40px\">{}</body>",
+        // The shared aesthetic.computer sign-in card; the inline rule is what shows
+        // when that sheet cannot be fetched.
+        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>NCCd</title><style>body{{font:16px ui-monospace,monospace;background:#0b3a4a;color:#e4fbef;padding:40px}}</style><link rel=stylesheet href=\"https://aesthetic.computer/auth0/page.css\"><body class=ac-page><main class=ac-card><p>{}</p></main></body>",
         words.replace('&', "&amp;").replace('<', "&lt;")
     );
     let _ = write!(s, "HTTP/1.1 {status} OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());

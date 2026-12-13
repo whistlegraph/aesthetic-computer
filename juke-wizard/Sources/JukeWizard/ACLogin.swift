@@ -271,18 +271,19 @@ final class ACLogin {
     }
 
     // ── browser-facing HTML (mirrors ac-login.mjs styling) ───────────────
+    // The shared sign-in card (aesthetic.computer/auth0/page.css); the inline
+    // rule keeps the page readable when that sheet cannot be fetched.
     private static func successHTML(_ display: String) -> String {
         """
         <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Logged In · Aesthetic Computer</title><style>
-        @media (prefers-color-scheme: dark){body{background:rgb(50,30,60);color:rgb(220,30,100)}strong{color:white}code{color:pink}}
-        @media (prefers-color-scheme: light){body{background:rgb(255,240,245);color:rgb(180,20,80)}strong{color:rgb(100,20,60)}code{color:rgb(150,50,100)}}
-        body{font-family:monospace;display:flex;width:100vw;height:100vh;margin:0}
-        #wrapper{margin:auto;text-align:center;padding:2em}h1{font-family:sans-serif;font-weight:normal}code{font-size:120%;opacity:.75}
-        </style></head><body><div id="wrapper"><h1>✅ Login Successful</h1>
-        <p>Welcome, <strong>\(display)</strong>!</p><p><code>You may close this page.</code></p></div>
-        <script>setTimeout(()=>window.close(),3000)</script></body></html>
+        body{margin:0;padding:15vh 16px;background:#eee9df;color:#202019;font:18px/1.45 system-ui,sans-serif;text-align:center}.ac-handle span{-webkit-text-stroke:.22em #202019;paint-order:stroke fill}
+        </style><link rel="stylesheet" href="https://aesthetic.computer/auth0/page.css"></head>
+        <body class="ac-page"><main class="ac-card" id="wrapper"><h1>✅ Login Successful</h1>
+        <p>Welcome, <strong class="ac-handle" data-handle>\(display)</strong>!</p><p class="ac-fine">You may close this page.</p></main>
+        <script>setTimeout(()=>window.close(),3000)</script>
+        <script type="module">import{paintHandles}from"https://aesthetic.computer/auth0/handle.mjs";paintHandles();</script></body></html>
         """
     }
     private static func failureHTML(_ error: String, _ desc: String) -> String {
@@ -290,12 +291,11 @@ final class ACLogin {
         <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Login Failed · Aesthetic Computer</title><style>
-        @media (prefers-color-scheme: dark){body{background:rgb(50,30,60);color:rgb(220,30,100)}mark{background:maroon;color:pink}code{color:pink}}
-        @media (prefers-color-scheme: light){body{background:rgb(255,240,245);color:rgb(180,20,80)}mark{background:rgb(255,200,220);color:rgb(150,20,60)}code{color:rgb(150,50,100)}}
-        body{font-family:monospace;display:flex;width:100vw;height:100vh;margin:0}
-        #wrapper{margin:auto;text-align:center;padding:2em}h1{font-family:sans-serif;font-weight:normal}code{font-size:120%;opacity:.75}
-        </style></head><body><div id="wrapper"><h1>❌ Authentication Failed</h1>
-        <p><mark>\(error)</mark></p><p>\(desc)</p><p><code>You may close this page.</code></p></div></body></html>
+        body{margin:0;padding:15vh 16px;background:#eee9df;color:#202019;font:18px/1.45 system-ui,sans-serif;text-align:center}.ac-handle span{-webkit-text-stroke:.22em #202019;paint-order:stroke fill}
+        mark{background:none;color:#b3261e;font-weight:600}
+        </style><link rel="stylesheet" href="https://aesthetic.computer/auth0/page.css"></head>
+        <body class="ac-page"><main class="ac-card" id="wrapper"><h1>❌ Authentication Failed</h1>
+        <p><mark>\(error)</mark></p><p>\(desc)</p><p class="ac-fine">You may close this page.</p></main></body></html>
         """
     }
 }

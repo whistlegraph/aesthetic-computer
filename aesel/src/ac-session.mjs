@@ -37,12 +37,13 @@ export const USER_AGENT =
 const base64url = (buffer) =>
   buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 
+// Served from 127.0.0.1: the inline rule keeps it readable when the shared
+// sign-in card (aesthetic.computer/auth0/page.css) cannot be fetched.
 const LANDING = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Signed in · aesel</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-background:rgb(70,50,100);color:white;font-family:monospace}main{text-align:center;padding:2em}
-h1{font-weight:normal;color:rgb(255,100,255)}p{color:rgb(220,180,255)}</style></head>
-<body><main><h1>Signed in</h1><p>Return to aesel. You can close this tab.</p></main></body></html>`;
+<style>body{margin:0;padding:15vh 16px;background:#eee9df;color:#202019;font:18px/1.45 system-ui,sans-serif;text-align:center}</style>
+<link rel="stylesheet" href="https://aesthetic.computer/auth0/page.css"></head>
+<body class="ac-page"><main class="ac-card"><h1>Signed in</h1><p>Return to aesel. You can close this tab.</p></main></body></html>`;
 
 export function openInBrowser(url) {
   let command = process.env.BROWSER;

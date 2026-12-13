@@ -208,7 +208,8 @@ final class ACSignIn {
                 }
             }
             let safe = page.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            let body = "<!doctype html><meta charset=utf-8><title>NCCd</title><body style=\"font:16px ui-monospace,monospace;padding:2em\">\(safe)</body>"
+            // The shared aesthetic.computer sign-in card; the inline rule is what shows when that sheet cannot be fetched.
+            let body = "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>NCCd</title><style>body{font:16px ui-monospace,monospace;padding:2em}</style><link rel=stylesheet href=\"https://aesthetic.computer/auth0/page.css\"><body class=ac-page><main class=ac-card><p>\(safe)</p></main></body>"
             let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n" + body
             conn.send(content: Data(reply.utf8), completion: .contentProcessed { _ in conn.cancel() })
             if let code { self?.trade(code) } else if let refused { self?.end(.failure(GateError(message: refused))) }

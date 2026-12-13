@@ -80,16 +80,14 @@ function page(title, body, status = 200) {
       "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'" },
     body: `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title>
+<link rel="stylesheet" href="/auth0/page.css">
 <style>
-:root{color-scheme:light dark;--bg:#f4f1ea;--fg:#1d1b18;--dim:#6d675d;--line:#d6d0c4;--accent:#6b3fd1}
-@media (prefers-color-scheme:dark){:root{--bg:#141311;--fg:#ece7dc;--dim:#9b9486;--line:#36332e;--accent:#a98bff}}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 ui-monospace,Menlo,monospace;display:grid;min-height:100vh;place-items:center}
-main{width:min(420px,100% - 32px);padding:24px 0}
-h1{font-size:20px;margin:0 0 12px}p{margin:0 0 12px}.dim{color:var(--dim);font-size:14px}
-input,button{font:inherit;width:100%;box-sizing:border-box;padding:10px 12px;margin:0 0 10px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg)}
-button{cursor:pointer}button.go{background:var(--accent);border-color:var(--accent);color:#fff}
-.err{color:#c0392b}[hidden]{display:none}
-</style></head><body><main>${body}</main></body></html>`,
+/* The shared card (auth0/page.css) carries the look; the script sets
+   #status's class to dim or err. */
+.dim{font-size:.83rem;color:#5f5c56}.err{color:#b3261e;font-weight:600}
+#signin input{margin-top:12px}#status{margin:20px 0 0}#status:empty{display:none}
+#cells img{vertical-align:-2px}
+</style></head><body class="ac-page"><main class="ac-card">${body}</main></body></html>`,
   };
 }
 
@@ -99,14 +97,14 @@ export function linkPage({ client, product, request }) {
 <h1>Link ${escape(client.name)} to your AC account</h1>
 <p><b>${escape(client.name)}</b> wants to use <b>${escape(product.name)}</b> as you: ${escape(product.permissions)}.</p>
 <p class="dim">It will return to ${escape(host)}. It can't reach the rest of your AC account.</p>
-<section id="who" hidden><p id="as"></p><p id="cells" class="dim" hidden><img src="/aesthetic.computer/braincell.svg" alt="" width="14" height="14"> <span id="count"></span><span id="more" hidden> · <a href="/braincells" target="_blank" rel="noopener" style="color:var(--accent)">get braincells</a></span></p><button class="go" id="approve">Link</button><button id="other">Use another account</button></section>
+<section id="who" hidden><p id="as"></p><p id="cells" class="dim" hidden><img src="/aesthetic.computer/braincell.svg" alt="" width="14" height="14"> <span id="count"></span><span id="more" hidden> · <a href="/braincells" target="_blank" rel="noopener">get braincells</a></span></p><button class="go" id="approve">Link</button><button class="secondary" id="other">Use another account</button></section>
 <section id="signin" hidden>
   <p class="dim">Sign in with AC</p>
   <input id="email" type="email" autocomplete="email" placeholder="email">
   <button class="go" id="send">Send a code</button>
   <div id="codebox" hidden><input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="six digit code"><button class="go" id="verify">Sign in</button></div>
 </section>
-<button id="deny">Cancel</button>
+<button class="secondary" id="deny">Cancel</button>
 <p id="status" class="dim"></p>
 <script type="application/json" id="request">${JSON.stringify(request).replace(/</g, "\\u003c")}</script>
 <script type="module">
@@ -140,7 +138,11 @@ async function show() {
   if (token) {
     try {
       const { handle, braincells } = await link("whoami");
-      $("as").textContent = "Signed in as " + handle;
+      const name = Object.assign(document.createElement("span"), { className: "ac-handle", textContent: handle });
+      $("as").replaceChildren("Signed in as ", name);
+      // Colours only, and never in the way: the name is already on the page, and a
+      // failed load must not stop this script, which is the whole consent step.
+      import("/auth0/handle.mjs").then((m) => m.paintHandle(name)).catch(() => {});
       $("cells").hidden = braincells == null;
       if (braincells != null) {
         $("count").textContent = braincells.toLocaleString() + (braincells === 1 ? " braincell" : " braincells");

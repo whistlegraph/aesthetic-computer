@@ -25,8 +25,8 @@ const page = (title, body) =>
   respond(
     200,
     `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<title>${title}</title><body style="font:18px/1.5 monospace;max-width:32em;margin:12vh auto;padding:0 16px;background:#fff;color:#000">` +
-      `${body}</body>`,
+      `<title>${title}</title><link rel="stylesheet" href="/auth0/page.css">` +
+      `<body class="ac-page"><main class="ac-card">${body}</main></body>`,
     { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
   );
 
@@ -74,7 +74,7 @@ export async function handler(event) {
       `<p>Keep your Aesthetic Computer account?</p>` +
         `<form method="post" action="/api/delete-erase-and-forget-me">` +
         `<input type="hidden" name="restore" value="${attribute(token)}">` +
-        `<button style="font:inherit;padding:10px 16px">Keep my account</button></form>`,
+        `<button>Keep my account</button></form>`,
     );
   }
   if (event.httpMethod !== "POST") return respond(405, { message: "Method Not Allowed" });
