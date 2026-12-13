@@ -182,7 +182,7 @@ const assets = new Map([
     'gore', // 🩸 ragdolls, gibs, spurts and splats
     'park',
     'bop',
-    'footwork', 'trick-hud',
+    'footwork', 'spin', 'trick-hud',
     'emotes', // 🙋 a body's emotes: which there are and how they hold the arms (match.mjs, view.mjs)
     'spine', // 🫁 a body's trunk breathing and bending on its spine (view.mjs)
     'wings', // 🦋 the butterfly-wing backpack: its flight, hits and drawing

@@ -26,6 +26,7 @@ import { actionShot, flyover, homeDroneShot } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge } from './bike.mjs';
+import { spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
 import { bossCollider, actorRay } from './boss-shape.mjs';
@@ -2527,7 +2528,7 @@ if (query.has('debug'))
     seat,
     builds: builds.rows(),
     room, park, home, tower, ride, stageScheme: snapshot?.stageScheme,
-    player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk } : null,
+    player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     third, droneView, boomLength, deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
@@ -8199,6 +8200,8 @@ function step(now, xr) {
   const matPhase=contact?.origin != null && matTick!=null ? Math.max(1,matTick-contact.origin+1) : null;
   matSoundPhase=soundMat(matSoundPhase, contact, seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampolineBeat : null, sfx);
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
+  const spinTurn = seat >= 0 && player?.alive && !player.bike && shown === null && !plan.replaying ? (player.spinTurn || 0) + (player.spinRate ? (1 - clamp(debt / DT, 0, 1)) * player.spinSide * player.spinRate * DT : 0) : 0; // 🌀 (between two steps the turn is carried on, so the eye does not step: spin.mjs)
+  const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && seat >= 0 /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
   view.render({
     frameAt: now,
     fullscreenInsets, matPhase,
@@ -8279,7 +8282,7 @@ function step(now, xr) {
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
     me: mirrorSeat >= 0 ? shownPlayers[mirrorSeat] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
-      : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw, pitch,
+      : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
@@ -8302,11 +8305,12 @@ function step(now, xr) {
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
     gauge: !held && sheetOpen && snapshot && !plan.replaying
-      ? vehicleGauge(seat < 0 ? freecam : player, seat < 0) : null,
+      ? vehicleGauge(seat < 0 ? freecam : player, seat < 0) || (seat >= 0 && player?.alive && player.spinRate ? { spin: spinRpm(player) } : null) : null,
+    spinAim: spinTurn && !outside ? -spinTurn : null, // 🌀 where the aim is from where the spinning eye looks, degrees to the left: the drift cursor
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
     seat: mirrorSeat >= 0 ? mirrorSeat : feedCamera ? -1 : seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
-    third: !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && seat >= 0 /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))), // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+    third: outside,
     scheme: scheme(),
     bops: snapshot?.bops || [],
     combos: snapshot?.combos || [],

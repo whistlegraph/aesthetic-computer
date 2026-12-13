@@ -15,6 +15,7 @@ import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
+import { clearSpin, stepSpin } from './spin.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
@@ -818,6 +819,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     player.z > b.zMin - CFG.playerRadius && player.z < b.zMax + CFG.playerRadius);
   posture(body, cmd, footwork && !body.balloon && !body.skyEntry && !body.trampoline, headroom, cfg);
   const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
+  // 🌀 The foot spin (spin.mjs): upright and on its own feet only.
+  if (footwork && !cmd.rag && !body.prone && !body.layout && !body.limp && !body.balloon && !body.skyEntry && !body.trampoline) stepSpin(body, cmd, cfg, DT);
+  else clearSpin(body);
   if (!footwork) clearFootwork(body);
   const skating = wheel && player.monowheel.type === 'skateboard';
   // Limit work from a stale powered-wheel snapshot. A full-scale motor command fits well within 256 strides.

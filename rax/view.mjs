@@ -3757,6 +3757,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   // wrist faces use the map. Front-camera and XR feeds use the geometry inset.
   const tapeBody = (fd, p, i, now, f, rigPrefix, grip) => {
     if (p.bikeTurn && p.bike) p = { ...p, yaw: p.yaw + p.bikeTurn };
+    if (p.spinTurn && !p.bike) p = { ...p, yaw: p.yaw + p.spinTurn }; // 🌀 (spin.mjs)
     if (p.monowheel) p = {...p, yaw:boardShoulderYaw(p), y:p.y+boardDeckHeight(p.monowheel)-boardCrouch(p)};
     const flip = backflipPose(p, p.y - CFG.eyeHeight);
     if (flip) {
@@ -4106,7 +4107,8 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     around = [], // the open blocks beside this one: { id, dx, dz, neighbours, plaza, objects, tiles }
     seam = null, // 🫧 { crossing, shown }: the body is between two rooms; shown: draw the rooms' lines as walls (rax?seams)
     sunAt = null, shadows = true, // 🌑 a fixed sun and a switch, for measuring shadows
-    gauge = null, // 🚁 { mph, rpm, feet }: the drone's flight instruments
+    gauge = null, // 🚁 { mph, rpm, feet }: the drone's flight instruments; { spin }: a spinning body's rpm (spin.mjs)
+    spinAim = null, // 🌀 a spinning body's aim, degrees left of where its eye looks: the drift cursor
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
     reveal = null, deathRise = null, // ⏳ ({ left, of } in ms while a death is watched: the count to standing again)
@@ -6571,6 +6573,8 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
         if (turned !== p.yaw) p = { ...p, yaw: turned, lookYaw: p.lookYaw ?? aimYaw };
       }
       const gaze = Math.max(-1.3, Math.min(1.3, wrapRad((aimYaw - p.yaw) * Math.PI / 180)));
+      // 🌀 A spinning body is turned off its aim, head and all (spin.mjs): after the head's own turn is taken, so the head goes round with it.
+      if (p.spinTurn && !p.bike) p = { ...p, yaw: p.yaw + p.spinTurn, lookYaw: (p.lookYaw ?? aimYaw) + p.spinTurn };
       const yaw = p.yaw * Math.PI / 180;
       // 🤸 Getting in to a bike the body is drawn on its way: up from where it stood, over the side and down on to the seat (bike.mjs hopAt). The bike is where it is; only the body hops.
       { const hop = !far && p.bike && !p.monowheel ? hopAt(bikes.find((b) => b[5] === i), p) : null; if (hop) { p = { ...p, x: hop.x, z: hop.z }; base = hop.y - CFG.eyeHeight; } }
@@ -8933,6 +8937,18 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
         projector.overlay(mesh, W, H);
       }
     } else flightDash = null;
+    // 🌀 The drift cursor (spin.mjs): the eye whirls with the body, the aim does not. A mark rides a ring round
+    // the middle, at the top when the eye is on the aim: that way is where the legs go and a shot flies.
+    if (Number.isFinite(spinAim) && !bare) {
+      const u = hud.unit, a = spinAim * Math.PI / 180, r = 22 * u;
+      const x = Math.round(-Math.sin(a) * r / u) * u, y = Math.round(Math.cos(a) * r / u) * u;
+      projector.overlay(model(({ rect: raw }) => {
+        const rect = flip(raw);
+        rect(x - 2.5 * u, y - 2.5 * u, 0.000002, 5 * u, 5 * u, INK);
+        rect(x - 1.5 * u, y - 1.5 * u, 0, 3 * u, 3 * u, 0xffd750);
+        rect(-u / 2, r + 4 * u, 0, u, 2 * u, THEME.dim); // (the top of the ring: dead ahead)
+      }), W, H);
+    }
     const dashboardRide = me?.monowheel;
     const boardGauge = gauge && !bare && !Number.isFinite(gauge.rpm) && dashboardRide;
     if (boardGauge) {
@@ -8960,7 +8976,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     } else boardDash=null;
     if (gauge && !Number.isFinite(gauge.rpm) && !boardGauge && !bare) {
       const { unit } = hud;
-      const parts = [[String(Math.round(gauge.mph)), PAPER], [' mph', THEME.dim]];
+      const parts = Number.isFinite(gauge.spin) ? [[String(Math.round(gauge.spin)), 0xffd750], [' rpm', THEME.dim]] : [[String(Math.round(gauge.mph)), PAPER], [' mph', THEME.dim]];
       const width = parts.reduce((w, [t]) => w + smallWidth(t) + 1, 0) * unit;
       const at = placeMarker(W, H, { x: promptX, y: promptY + (cornerRows + promptRows + buildLines.length) * 10 * unit + 2 * unit,
         w: width, h: 10 * unit }, hudPack.taken, 2 * unit);

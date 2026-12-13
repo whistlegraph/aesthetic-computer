@@ -159,6 +159,7 @@ test('getting on a board no longer puts the camera behind it', async () => {
   const { readFile } = await import('node:fs/promises');
   const client = await readFile(new URL('../client.mjs', import.meta.url), 'utf8');
   assert.ok(!/third: !xr && \(third \|\| player\?\.monowheel/.test(client), 'a board is not a reason for the outside view');
-  assert.match(client, /third: !xr && outsideView\(\{ chosen: third, down:/);
+  assert.match(client, /const outside = !xr && outsideView\(\{ chosen: third, down:/); // (named, so the foot spin can ask it too: spin.mjs)
+  assert.match(client, /\n    third: outside,/);
   assert.ok(!/if \(player\.monowheel && !before\.monowheel\) \{\s*third = true/.test(client), 'mounting does not choose it either');
 });
