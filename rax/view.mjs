@@ -482,12 +482,26 @@ import {
   HORIZON, HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
+import { ALPHABET, PALETTE, FRAMES } from './aesel-guide-sprite.mjs';
+
+// The guide's standing pose, trimmed to its ink and batched into horizontal runs.
+const donkey = [];
+const donkeyWidth = 19, donkeyHeight = 26;
+FRAMES.idle.forEach((row, y) => {
+  for (let x = 0; x < row.length;) {
+    const start = x, cell = row[x++];
+    while (row[x] === cell) x++;
+    if (cell !== '.') donkey.push([start - 6, y - 4, x - start, 1, parseInt(PALETTE[ALPHABET.indexOf(cell) - 1], 16)]);
+  }
+});
+
 const identitySprite = name => {
   const pixels = [];
   symbolSquares(name, 0x7fd4ff, (x, y, ink) => pixels.push([x, y, 1, 1, ink]));
   return pixels;
 };
 const identityIcons = {
+  donkey,
   cinematic: identitySprite('camera'),
   spectator: identitySprite('drone'),
   agent: [[2,0,3,1,0x46c85a],[3,1,1,1,0x46c85a],[1,2,5,1,0xb44887],[0,3,7,3,0xb44887],
@@ -4083,7 +4097,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
     wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
-    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentPlate = null, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
+    nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentFlying = false, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
     arrival = null, // 👋 { handle, cells, t, out }: just signed in, the handle and its braincells big in the middle for a few seconds (client.mjs arrivalShown)
     deaths = null, // ☠️ how many times this handle has died in rax (the database's count), or null
@@ -7559,12 +7573,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     section(7);
     // The portrait frame extends one pixel left of the image. Put its visible
     // edge on the same grid column as the right edge of the status and QR.
-    const profileLeft = -layoutWidth / 2 + hud.safeX + 5 * hud.unit;
+    // Give Aesel a column of its own so its ears clear the portrait and vitals.
+    const identityLeft = -layoutWidth / 2 + hud.safeX;
+    const donkeySpace = agentFlying && profileMember && !xr ? (donkeyWidth + 5) * hud.unit : 0;
+    const profileLeft = identityLeft + donkeySpace + 5 * hud.unit;
     const splitFoot = seats ? 3 * hud.unit : 0; // 📐 (in a split the name's line stands on the bottom margin, its tails under it, as the top line hangs from the top one: the name, the portrait and the hearts all come down by this)
     const handleY = -layoutHeight / 2 + hud.safeY + 10 * hud.unit - splitFoot;
     // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
     const nameRise = !bare && !xr ? 14 * hud.unit : 0, besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
-    const handleX = !bare && !xr ? -layoutWidth / 2 + hud.safeX : profileLeft;
+    const handleX = !bare && !xr ? identityLeft + donkeySpace : profileLeft;
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
     const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + hud.safeY + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
@@ -7574,7 +7591,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const width = layoutWidth,
         height = layoutHeight,
         { unit, safeX, safeY, qrSize } = hud;
-      const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
+      const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - donkeySpace - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
       const labels = (profileMember ? [profileMember] : []).map((m) => ({
         seat: m.seat,
         label: (m.handle ? (m.seat < 0 && m.name ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
@@ -7584,9 +7601,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const nameWidth = labels.length ? textInkWidth(labels[0].label,!!labels[0].handle)*unit : 0;
       const modeX = handleX+nameWidth+5*unit;
       const agentX = modeX+(profileIcon ? 13*unit : 0);
-      const rowEnd = agents ? agentX+7*unit : profileIcon ? modeX+9*unit : handleX+nameWidth;
+      const rowEnd = agents && !agentFlying ? agentX+7*unit : profileIcon ? modeX+9*unit : handleX+nameWidth;
       if (labels.length) {
         const bounds = { x:width/2+handleX-4*unit,y:height/2-handleY-4*unit,w:rowEnd-handleX+8*unit,h:20*unit };
+        if (agentFlying) hudPack.claim('aesel', {
+          x: safeX, y: height - safeY - (donkeyHeight+1)*unit,
+          w: (donkeyWidth+1)*unit, h: (donkeyHeight+1)*unit,
+        });
         if (!bare) handleRect=bounds;
         if (!bare || profileIcon) hudPack.claim('handle', { ...bounds,
           h: Math.min(bounds.h, height - safeY - bounds.y) });
@@ -7608,7 +7629,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : '';
       const key = JSON.stringify([
         labels,
-        agents, profileIcon, handleX, handleY, handleHovered, unit,
+        agents, agentFlying, profileIcon, handleX, handleY, handleHovered, unit,
         meter,
         jitter,
         connection?.bars,
@@ -7651,7 +7672,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             );
             const iconTop = y + textIconTop(label,!!handle,7)*unit;
             if (profileIcon) drawIdentityIcon(rect,profileIcon,modeX,iconTop,unit);
-            if (agents) drawIdentityIcon(rect,'agent',agentX,iconTop,unit);
+            if (agentFlying) drawIdentityIcon(rect, 'donkey', identityLeft, -height/2 + safeY + (donkeyHeight+1)*unit, unit);
+            else if (agents) drawIdentityIcon(rect,'agent',agentX,iconTop,unit);
           });
           if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player) { // (🖥️ not on an FF1: its strip along the top already says the connection, 2026-12-03) // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
             // No face cam to sit under: shadowed text right-aligned under the QR, coloured by health.
@@ -9067,33 +9089,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         drawSpans(pen, title, cx, top - 6 * unit, unit, { shadow: INK });
         drawSpans(pen, under, cx, top - 17 * unit, unit, { shadow: INK, tiny: true });
       }), W, H, false, see);
-    }
-    // 🛸 An agent with this person's token asking to fly the drone, or flying it (agent-flight.mjs): a plate over the middle with the keys that answer, and while it flies, each call for a moment.
-    if (agentPlate && !bare && !xr && !radial && !(seatNotice && seatNotice.out < 1)) {
-      const { unit } = hud, pad = 5 * unit, asking = agentPlate.kind === 'ask';
-      const border = asking ? 0xb98f5a : 0x3c8f86;
-      const title = [{ text: `${agentPlate.name} ${asking ? 'wants to fly' : 'is flying'}`.toLowerCase(), color: asking ? 0xffdb99 : 0x9fe8dc }];
-      const keys = asking ? '{enter} let it   {esc} no' : '{esc} take back';
-      const under = [...(!asking && agentPlate.last ? [{ text: agentPlate.last + '   ', color: THEME.dim }] : []), ...hintSpans(keys, PAPER)];
-      const textW = Math.max(spanWidthOf(title, unit), smallSpanWidth(under, unit));
-      const w = Math.ceil(textW / unit) * unit + 2 * pad, h = 26 * unit;
-      const at = { x: Math.round((W - w) / 2), y: Math.round(H * (asking ? 0.3 : 0.14) - h / 2), w, h };
-      hudPack.claim('agent-plate', at);
-      const left = at.x - W / 2, top = H / 2 - at.y;
-      projector.overlay(model(({ rect: worldRect }) => {
-        const rect = flip(worldRect);
-        rect(left + unit, top - h + unit, .000004, w - 2 * unit, h - 2 * unit, 0x1c1718);
-      }), W, H, true, 1);
-      projector.overlay(model(({ rect: worldRect, text, small }) => {
-        const rect = flip(worldRect), pen = { rect, text, small };
-        rect(left + 2 * unit, top - unit, .000003, w - 4 * unit, unit, border);
-        rect(left + 2 * unit, top - h, .000003, w - 4 * unit, unit, border);
-        rect(left, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
-        rect(left + w - unit, top - h + 2 * unit, .000003, unit, h - 4 * unit, border);
-        const cx = at.x + w / 2 - layoutWidth / 2;
-        drawSpans(pen, title, cx, top - 6 * unit, unit, { shadow: INK });
-        drawSpans(pen, under, cx, top - 17 * unit, unit, { shadow: INK, tiny: true });
-      }), W, H, false, 1);
     }
     if (showPair && pair.userCode && !(seatNotice && seatNotice.out < 1)) {
       const { unit } = hud, pad = 10 * unit, day = paletteName === 'day';

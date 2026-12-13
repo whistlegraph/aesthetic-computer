@@ -1,14 +1,7 @@
-// 🛸 The tab's half of the agent lane (agent-lane.mjs on the server,
-// 2026-12-09): an agent holding this person's token (Aesel's RAX cockpit)
-// asks to fly the drone; a plate asks here, ⏎ lets it and esc says no. Once
-// the server says the yes was taken, each call it passes on is run on the
-// page's own agent surface (agent.mjs: rax.state(), walkTo(), look() …) and
-// the answer sent back, cut to fit the socket's 8 KB frame. esc takes the
-// stick back at any time, and the agent leaving lets go of it.
-
+// The server binds the authenticated agent to one tab. Keep the tab in
+// control of Escape and fit replies inside the room socket's 8 KB frame.
 export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say', 'perf', 'stats']);
 export const ANSWER_BYTES = 6500; // (under the /play socket's 8 KB, with room for the wrapper)
-const SHOW_MS = 3500; // How long a call stays on the plate.
 
 const size = (value) => new TextEncoder().encode(JSON.stringify(value ?? null)).length;
 
@@ -38,34 +31,19 @@ export function fitAnswer(result, max = ANSWER_BYTES) {
   return size(out) <= max ? out : { ok: false, error: 'the answer was too long' };
 }
 
-// A call in a few words, for the plate.
-export function callWords(verb, args = []) {
-  const [first] = args;
-  const what = typeof first === 'string' ? first : first && typeof first === 'object'
-    ? Number.isFinite(first.x) ? `${Math.round(first.x)}, ${Math.round(first.z)}` : Number.isFinite(first.yaw) ? `${Math.round(first.yaw)}°` : '' : '';
-  const words = {
-    state: 'looks around', describe: 'looks around', walkTo: `walks to ${what}`, look: `looks ${what}`,
-    move: 'moves', stop: 'stops', use: 'uses', drop: 'drops', jump: 'jumps', say: `says "${what}"`, perf: 'times a frame', stats: 'shows the ` panel',
-  }[verb] || verb;
-  return words.trim().slice(0, 40);
-}
+export function createAgentFlight({ api, send }) {
+  let flying = false;
 
-export function createAgentFlight({ api, send, now = () => performance.now() }) {
-  let asking = null; // { ask, name }
-  let flying = null; // { name, last, lastAt }
-
-  function answer(yes) {
-    if (!asking) return false;
-    send({ type: 'agent-answer', ask: asking.ask, yes });
-    asking = null;
-    return true;
+  function reset() {
+    if (!flying) return;
+    flying = false;
+    try { api.stop(); } catch {}
   }
 
   function release() {
     if (!flying) return false;
     send({ type: 'agent-release' });
-    flying = null;
-    try { api.stop(); } catch {}
+    reset();
     return true;
   }
 
@@ -75,8 +53,6 @@ export function createAgentFlight({ api, send, now = () => performance.now() }) 
       return;
     }
     const list = Array.isArray(args) ? args.slice(0, 2) : [];
-    // (A cockpit reads state every second; only what the drone does goes on the plate.)
-    if (verb !== 'state') Object.assign(flying, { last: callWords(verb, list), lastAt: now() });
     let result;
     try { result = await api[verb](...list); } catch (error) { result = { ok: false, error: String(error?.message || error).slice(0, 200) }; }
     send({ type: 'agent-done', id, result: fitAnswer(result) });
@@ -86,35 +62,15 @@ export function createAgentFlight({ api, send, now = () => performance.now() }) 
     // A message on the room's socket: true when it was the lane's.
     hear(data) {
       switch (data?.type) {
-        case 'agent-ask': if (!flying && typeof data.ask === 'string') asking = { ask: data.ask, name: String(data.name || 'an agent').slice(0, 40) }; return true;
-        case 'agent-ask-over': if (asking?.ask === data.ask) asking = null; return true;
-        case 'agent-flying': flying = { name: String(data.name || 'an agent').slice(0, 40), last: null, lastAt: now() }; return true;
+        case 'agent-flying': flying = true; return true;
         case 'agent-do': void run(data); return true;
-        case 'agent-gone':
-          asking = null;
-          if (flying) { flying = null; try { api.stop(); } catch {} }
-          return true;
+        case 'agent-gone': reset(); return true;
         default: return false;
       }
     },
-    // A key, when nothing is being typed: true when the lane spent it.
-    key(code) {
-      if (asking && (code === 'Enter' || code === 'NumpadEnter')) return answer(true);
-      if (asking && code === 'Escape') return answer(false);
-      if (flying && code === 'Escape') return release();
-      return false;
-    },
-    answer,
+    key: code => code === 'Escape' && release(),
     release,
-    // The socket went: whatever was asked or flying went with it (the server ends the lane).
-    reset() { asking = null; flying = null; },
-    flying: () => !!flying,
-    // What the plate over the picture says now, or null.
-    plate(t = now()) {
-      if (asking) return { kind: 'ask', name: asking.name };
-      // Flying, it stays up (whose hands, and esc to take them back), with the last thing done for a while.
-      if (flying) return { kind: 'flying', name: flying.name, last: t - flying.lastAt < SHOW_MS ? flying.last : null };
-      return null;
-    },
+    reset,
+    flying: () => flying,
   };
 }

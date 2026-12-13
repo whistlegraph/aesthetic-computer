@@ -1,7 +1,5 @@
-// 🛸 The agent lane in a real page (agent-lane.mjs, agent-flight.mjs): an
-// agent with the page's person's token dials /agent, the page shows the ask,
-// ⏎ lets it fly, its calls move the drone and speak, and esc takes the stick
-// back. node rax/test/agent-lane-browser.mjs [screenshot folder]
+// The signed-in tab connects without a key. Escape takes it back.
+// node rax/test/agent-lane-browser.mjs [screenshot folder]
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -32,7 +30,11 @@ try {
   const errors = [];
   const page = await (await browser.newContext({ viewport: { width: 800, height: 500 } })).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.addInitScript(() => { window.acTOKEN = 'jeffrey'; });
+  await page.addInitScript(() => {
+    window.acTOKEN = 'jeffrey';
+    localStorage.setItem('ac:fps-hud', '1');
+    localStorage.setItem('rax:debug-until', String(Date.now()+180000));
+  });
   await page.goto(`http://127.0.0.1:${port}/`);
   const state = () => page.evaluate(() => window.rax?.state());
   await wait(async () => { const s = await state(); return s?.connected && s.you.seated && s.you.x !== null; }, 20000, 'never seated');
@@ -46,21 +48,24 @@ try {
   const said = (type, f = () => true) => heard.findLast((m) => m.type === type && f(m));
   await wait(() => said('lane:welcome'), 5000, 'no welcome');
   agent.send(JSON.stringify({ type: 'lane:hello', token: 'jeffrey', name: 'aesel on test' }));
-  await wait(() => said('lane:asking'), 5000, 'the page was never asked');
-  await delay(400);
-  await shot('1-asking');
+  assert.deepEqual(await wait(() => said('lane:flying'), 5000, 'never flying'), { type: 'lane:flying', handle: 'jeffrey' });
+  assert.equal(said('lane:asking'), undefined);
+  const badge = () => page.evaluate(() => {
+    const stats = document.querySelector('#game').raxStats;
+    const box = stats?.hudRegions?.find(r => r.id === 'aesel');
+    return box && { box, grid: stats.grid, plate: stats.hudRegions.some(r => r.id === 'agent-plate') };
+  });
+  const { box, grid, plate } = await wait(badge);
+  assert.equal(plate, false);
+  assert.ok(box.x >= 0 && box.x + box.w < grid.width/2 && box.y > grid.height/2 && box.y + box.h <= grid.height);
+  await shot('1-linked');
 
-  // Nothing flies before the yes; then ⏎ at the page lets it.
   let id = 0;
   const call = async (verb, ...args) => {
     const n = ++id;
     agent.send(JSON.stringify({ type: 'lane:do', id: n, verb, args }));
     return (await wait(() => said('lane:done', (m) => m.id === n), 40000, `${verb} never answered`)).result;
   };
-  assert.equal((await call('jump')).error, 'not flying yet');
-  await page.keyboard.press('Enter');
-  assert.deepEqual(await wait(() => said('lane:flying'), 5000, 'never flying'), { type: 'lane:flying', handle: 'jeffrey' });
-
   const seen = await call('state');
   assert.equal(seen.you.handle, 'jeffrey');
   assert.ok(Array.isArray(seen.nearby));
@@ -76,11 +81,21 @@ try {
   assert.equal((await call('eval', 'alert(1)')).ok, false);
   assert.equal(typeof (await call('describe')), 'string');
 
+  if (shots) {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await wait(async () => {
+      const active = await badge();
+      return active && active.grid.height > active.grid.width;
+    });
+    await shot('portrait');
+  }
   // esc at the page takes the stick back, and the lane ends.
   await page.keyboard.press('Escape');
   assert.equal((await wait(() => said('lane:ended'), 5000, 'never ended')).reason, 'the tab took the stick back');
+  await wait(async () => !(await badge()), 15000, 'badge stayed after release');
+  await shot('3-released');
   assert.deepEqual(errors, [], 'no page errors');
-  console.log(`✓ agent lane: asked, flown ${Math.round(Math.hypot(after.you.x - from.x, after.you.z - from.z) * 10) / 10} m, spoke, let go`);
+  console.log(`✓ agent lane: linked silently, flown ${Math.round(Math.hypot(after.you.x - from.x, after.you.z - from.z) * 10) / 10} m, spoke, let go`);
 } finally {
   try { agent?.close(); } catch {}
   await browser.close();

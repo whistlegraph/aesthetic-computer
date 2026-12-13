@@ -243,7 +243,7 @@ const assets = new Map([
   ['/episode-deck.mjs', ['episode-deck.mjs', 'text/javascript']],
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
   ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
-  ...['chunky-font', 'gamepad', 'drone-controls', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack', 'vox'].map(name => [
+  ...['aesel-guide-sprite', 'chunky-font', 'gamepad', 'drone-controls', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack', 'vox'].map(name => [
     `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
   ]),
   ['/system/public/aesthetic.computer/lib/gamepad.mjs', ['../system/public/aesthetic.computer/lib/gamepad.mjs', 'text/javascript']],
@@ -1002,13 +1002,15 @@ export function createRaxServer({
     authorizeDevice: pairDeviceClientId && deviceAuthorization(pairDeviceClientId),
     showDeviceCode: (ws, pair) => send(ws, { type: 'pair', ...pair }),
   });
-  // 🛸 An agent with its person's token asks that person's own signed-in tabs, here, and flies the one that says yes.
+  // Prefer the most recently controlled tab of the verified account, newest on a tie.
   const agentLane = new AgentLane({
     verify: async (token) => {
       const account = await verifyOnce(token).catch(() => null);
       return account?.sub ? { sub: account.sub, handle: handleOf(account) } : null;
     },
-    tabsOf: (sub) => [...connections].filter((m) => m.accountId === sub && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws, handle: m.handle })),
+    tabsOf: (sub) => [...connections].reverse()
+      .filter(m => m.accountId === sub && m.ws?.readyState === WebSocket.OPEN)
+      .sort((a, b) => (b.lastControlAt || 0) - (a.lastControlAt || 0)),
     sendTab: (ws, data) => send(ws, data),
     // 🔎 (The keeper's agent reads a signed-out screen by its drone's name: agent-lane.mjs.)
     guestsOf: (drone) => [...connections].filter((m) => !m.handle && !m.accountId && String(m.droneName || '').toLowerCase() === drone && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws })),

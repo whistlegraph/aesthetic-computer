@@ -58,30 +58,32 @@ test('a token nobody stands behind is refused, and nothing is asked', async () =
   assert.equal(to(mine).length, 0);
 });
 
-test("an agent asks only its own account's tabs, and flies the one that says yes", async () => {
+test('one verified tab connects silently and other tabs cannot answer its calls', async () => {
   const { lane, tab, to } = setup();
-  const one = tab('auth0|A', 'amy'), two = tab('auth0|A', 'amy'), bos = tab('auth0|B', 'bo');
+  const bos = tab('auth0|B', 'bo'), one = tab('auth0|A', 'amy'), two = tab('auth0|A', 'amy');
   const agent = await hello(lane, 'a');
-  assert.equal(to(bos).length, 0, "another person's tab is never asked");
-  const asks = [to(one)[0], to(two)[0]];
-  assert.deepEqual(asks.map((a) => a.type), ['agent-ask', 'agent-ask']);
-  assert.equal(asks[0].name, 'Aesel on test');
-  assert.equal(agent.last().type, 'lane:asking');
-  // An answer from the wrong tab, or to an ask it was not given, does nothing.
-  lane.hearTab(bos, { type: 'agent-answer', ask: asks[0].ask, yes: true });
-  lane.hearTab(two, { type: 'agent-answer', ask: asks[0].ask, yes: true });
-  assert.equal(agent.last().type, 'lane:asking');
-  assert.equal(lane.hearTab(one, { type: 'agent-answer', ask: asks[0].ask, yes: true }), true);
-  assert.deepEqual(agent.last(), { type: 'lane:flying', handle: 'amy' });
-  assert.deepEqual(to(one).at(-1), { type: 'agent-flying', name: 'Aesel on test' }, 'the tab hears the yes was taken');
-  assert.deepEqual(to(two).at(-1), { type: 'agent-ask-over', ask: asks[1].ask }, 'the other tab is told the ask is over');
+  assert.deepEqual(to(bos), []);
+  assert.deepEqual(to(two), []);
+  assert.deepEqual(to(one), [{ type: 'agent-flying', name: 'Aesel on test' }]);
+  assert.deepEqual(agent.sent.map(m => m.type), ['lane:welcome', 'lane:flying']);
+  agent.say({ type: 'lane:do', id: 7, verb: 'state' });
+  const id = to(one).at(-1).id;
+  for (const other of [two, bos]) {
+    lane.hearTab(other, { type: 'agent-done', id, result: 'wrong' });
+    lane.hearTab(other, { type: 'agent-release' });
+    assert.equal(agent.last().type, 'lane:flying');
+  }
+  lane.hearTab(one, { type: 'agent-done', id, result: 'right' });
+  assert.equal(agent.last().result, 'right');
+  const second = await hello(lane, 'a2');
+  assert.equal(second.last().type, 'lane:flying');
+  assert.equal(to(two)[0].type, 'agent-flying');
 });
 
 test('a call passes to the tab and its answer comes back under the agent’s id', async () => {
   const { lane, tab, to } = setup();
   const mine = tab('auth0|A', 'amy');
   const agent = await hello(lane, 'a');
-  lane.hearTab(mine, { type: 'agent-answer', ask: to(mine)[0].ask, yes: true });
   agent.say({ type: 'lane:do', id: 7, verb: 'walkTo', args: ['trampoline'] });
   await tick();
   const asked = to(mine).at(-1);
@@ -93,14 +95,14 @@ test('a call passes to the tab and its answer comes back under the agent’s id'
   assert.deepEqual(agent.last(), { type: 'lane:done', id: 7, result: { ok: true, arrived: true } });
 });
 
-test('only the surface’s own calls pass, and nothing before a yes', async () => {
-  const { lane, tab, to } = setup();
-  const mine = tab('auth0|A', 'amy');
+test('only surface calls pass, and only once a tab connects', async () => {
+  const { lane, tab, to, fire } = setup();
   const agent = await hello(lane, 'a');
   agent.say({ type: 'lane:do', id: 1, verb: 'state' });
   await tick();
   assert.deepEqual(agent.last(), { type: 'lane:done', id: 1, result: { ok: false, error: 'not flying yet' } });
-  lane.hearTab(mine, { type: 'agent-answer', ask: to(mine)[0].ask, yes: true });
+  const mine = tab('auth0|A', 'amy');
+  fire(LANE_LIMITS.FIND_EVERY_MS);
   for (const verb of ['eval', 'constructor', '__proto__', 'help']) {
     agent.say({ type: 'lane:do', id: verb, verb });
     await tick();
@@ -112,20 +114,11 @@ test('only the surface’s own calls pass, and nothing before a yes', async () =
   assert.equal(to(mine).filter((m) => m.type === 'agent-do').length, 0);
 });
 
-test('no from the tab ends the lane; so does the tab taking the stick back, or closing', async () => {
+test('the tab can release the agent or close the connection', async () => {
   {
     const { lane, tab, to } = setup();
     const mine = tab('auth0|A', 'amy');
     const agent = await hello(lane, 'a');
-    lane.hearTab(mine, { type: 'agent-answer', ask: to(mine)[0].ask, yes: false });
-    assert.equal(agent.closed.code, 4403);
-    assert.equal(agent.last().reason, 'the tab said no');
-  }
-  {
-    const { lane, tab, to } = setup();
-    const mine = tab('auth0|A', 'amy');
-    const agent = await hello(lane, 'a');
-    lane.hearTab(mine, { type: 'agent-answer', ask: to(mine)[0].ask, yes: true });
     lane.hearTab(mine, { type: 'agent-release' });
     assert.equal(agent.last().reason, 'the tab took the stick back');
     assert.equal(to(mine).at(-1).type, 'agent-gone');
@@ -134,7 +127,6 @@ test('no from the tab ends the lane; so does the tab taking the stick back, or c
     const { lane, tab, to } = setup();
     const mine = tab('auth0|A', 'amy');
     const agent = await hello(lane, 'a');
-    lane.hearTab(mine, { type: 'agent-answer', ask: to(mine)[0].ask, yes: true });
     lane.tabGone(mine);
     assert.equal(agent.last().reason, 'the tab closed');
     assert.equal(lane.status().lanes, 0);
@@ -145,30 +137,28 @@ test('the agent leaving lets the tab go', async () => {
   const { lane, tab, to } = setup();
   const mine = tab('auth0|A', 'amy');
   const agent = await hello(lane, 'a');
-  lane.hearTab(mine, { type: 'agent-answer', ask: to(mine)[0].ask, yes: true });
   agent.close(1000, 'bye');
   assert.deepEqual(to(mine).at(-1), { type: 'agent-gone', reason: 'the agent left' });
-  // A second agent may now ask the same tab.
+  // A second agent may now use the same tab.
   const again = await hello(lane, 'a2');
-  assert.equal(to(mine).at(-1).type, 'agent-ask');
-  assert.equal(again.last().type, 'lane:asking');
+  assert.equal(to(mine).at(-1).type, 'agent-flying');
+  assert.equal(again.last().type, 'lane:flying');
 });
 
-test('with no tab open it waits, and a tab opened later is asked', async () => {
+test('with no tab open it waits, and a tab opened later connects', async () => {
   const { lane, tab, fire, to } = setup();
   const agent = await hello(lane, 'a');
   assert.deepEqual(agent.last(), { type: 'lane:waiting', handle: 'amy' });
   const later = tab('auth0|A', 'amy');
   fire(LANE_LIMITS.FIND_EVERY_MS);
-  assert.equal(to(later)[0].type, 'agent-ask');
-  assert.equal(agent.last().type, 'lane:asking');
+  assert.equal(to(later)[0].type, 'agent-flying');
+  assert.equal(agent.last().type, 'lane:flying');
 });
 
 test('a tab answers too much, or not at all', async () => {
   const { lane, tab, fire, to } = setup();
   const mine = tab('auth0|A', 'amy');
   const agent = await hello(lane, 'a');
-  lane.hearTab(mine, { type: 'agent-answer', ask: to(mine)[0].ask, yes: true });
   agent.say({ type: 'lane:do', id: 'a', verb: 'state' });
   await tick();
   lane.hearTab(mine, { type: 'agent-done', id: to(mine).at(-1).id, result: { text: 'x'.repeat(LANE_LIMITS.MAX_RESULT_BYTES) } });
@@ -183,9 +173,8 @@ test('one account keeps at most two agents, and a tab is flown by one at a time'
   const { lane, tab, to } = setup();
   const mine = tab('auth0|A', 'amy');
   const first = await hello(lane, 'a');
-  lane.hearTab(mine, { type: 'agent-answer', ask: to(mine)[0].ask, yes: true });
   const second = await hello(lane, 'a2');
-  assert.equal(to(mine).filter((m) => m.type === 'agent-ask').length, 1, 'a flown tab is not asked again');
+  assert.equal(to(mine).filter((m) => m.type === 'agent-flying').length, 1, 'a connected tab stays with its first agent');
   assert.deepEqual(second.last(), { type: 'lane:waiting', handle: 'amy' });
   const third = await hello(lane, 'a');
   assert.equal(third.closed.code, 4429);

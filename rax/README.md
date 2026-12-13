@@ -465,6 +465,10 @@ For a separate builder process, run `npm run rax:builder` with `RAX_SERVER_URL`
 least 32 characters and an AC login for the worker. The game server must use
 the same secret. Players submit requests through the game.
 
+Aesel connects automatically to an available Rax tab signed into the same account.
+The most recently controlled tab takes priority. The donkey appears beside your handle while connected.
+Press Escape to disconnect.
+
 The [Aesel terminal](../aesel/README.md) opens with `a`. Its conversation can
 help write a KidLisp sketch. Save the sketch on AC and enter its bare `$code`
 in the Rax build prompt to hang a screen in the room. To have Claude or another

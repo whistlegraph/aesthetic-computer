@@ -1,5 +1,5 @@
 // 🛸 The agent lane on a real server: an agent dials /agent with its token,
-// its person's signed-in tab is asked, says yes, and answers a call.
+// its own signed-in tab connects automatically and answers a call.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -10,7 +10,7 @@ import { PROTOCOL } from '../world.mjs';
 
 const ACCOUNTS = { 'amy-token': { sub: 'auth0|amy', handle: 'amy' }, 'bo-token': { sub: 'auth0|bo', handle: 'bo' } };
 
-test('an agent flies its own signed-in tab, and only after the tab says yes', async () => {
+test('an agent connects to its own signed-in tab without a prompt', async () => {
   const app = createRaxServer({
     verifyIdentity: async (token) => {
       if (ACCOUNTS[token]) return ACCOUNTS[token];
@@ -56,16 +56,11 @@ test('an agent flies its own signed-in tab, and only after the tab says yes', as
     const agent = await open(agentAt);
     await wait(() => agent.said('lane:welcome'), 'the welcome');
     agent.ws.send(JSON.stringify({ type: 'lane:hello', token: 'amy-token', name: 'Aesel on test' }));
-    const ask = await wait(() => amy.said('agent-ask'), "amy's tab being asked");
-    assert.equal(ask.name, 'Aesel on test');
-    await wait(() => agent.said('lane:asking'), 'asking');
-    assert.equal(bo.said('agent-ask'), undefined, "bo's tab is never asked");
-
-    // Nothing passes before the yes.
-    agent.ws.send(JSON.stringify({ type: 'lane:do', id: 1, verb: 'jump' }));
-    assert.equal((await wait(() => agent.said('lane:done'), 'a refusal')).result.error, 'not flying yet');
-
-    amy.ws.send(JSON.stringify({ type: 'agent-answer', ask: ask.ask, yes: true }));
+    const linked = await wait(() => amy.said('agent-flying'), 'automatic connection');
+    assert.equal(linked.name, 'Aesel on test');
+    assert.equal(amy.said('agent-ask'), undefined);
+    assert.equal(bo.said('agent-flying'), undefined);
+    assert.equal(agent.said('lane:asking'), undefined);
     assert.deepEqual(await wait(() => agent.said('lane:flying'), 'flying'), { type: 'lane:flying', handle: 'amy' });
     agent.ws.send(JSON.stringify({ type: 'lane:do', id: 2, verb: 'state' }));
     const call = await wait(() => amy.said('agent-do'), 'the call at the tab');

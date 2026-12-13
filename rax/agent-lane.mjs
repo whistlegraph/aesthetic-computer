@@ -1,26 +1,11 @@
-// 🛸 The agent lane (2026-12-09): an agent holding your AC token (Aesel's RAX
-// cockpit) flies the drone in your own open rax tab. It dials /rax/agent with
-// no Origin (a page is refused: a piece can hold its person's token), says
-// hello with the token in its first frame (never the address, which is
-// logged), and this server looks up only that account's own signed-in tabs
-// and asks them. Nothing flies until someone at a tab says yes (⏎ there).
-// After that each ask is one call of the page's own agent surface (agent.mjs:
-// rax.state(), walkTo(), look() …), run by the page and answered by it, so
-// the room still sees a player and nothing else. The tab can take the stick
-// back at any time; closing either end ends the lane.
-//
-// 🔎 A guest drone, by its name (2026-12-12, @jeffrey: "through a drone guest
-// name cuz its unique"): the keeper's agent may say `drone` in its hello. The
-// server then finds the signed-out screen flying under that name and reads
-// it at once, with no ⏎ (a phone or a TV has none to press): the plate shows
-// there, and only the calls that change nothing pass (READ_VERBS). A drone's
-// name is shown to the whole room, so the name is never the key: the keeper's
-// token is, as it is for sending a drone away.
-//
+// A native agent authenticates on /agent. The server connects it to one
+// available tab of that same account. Esc releases the tab. The keeper can
+// also inspect a guest drone by name, limited to READ_VERBS.
+// The token travels in the first frame after welcome, never in the URL.
 // Agent → server: lane:hello { token, name, drone? } · lane:do { id, verb, args } · lane:end
-// Server → agent: lane:welcome · lane:waiting · lane:asking · lane:flying · lane:done { id, result } · lane:ended { reason }
-// Server → tab:   agent-ask { ask, name } · agent-ask-over { ask } · agent-flying { name } · agent-do { id, verb, args } · agent-gone { reason }
-// Tab → server:   agent-answer { ask, yes } · agent-done { id, result } · agent-release
+// Server → agent: lane:welcome · lane:waiting · lane:flying · lane:done { id, result } · lane:ended { reason }
+// Server → tab:   agent-flying { name } · agent-do { id, verb, args } · agent-gone { reason }
+// Tab → server:   agent-done { id, result } · agent-release
 
 import { randomBytes } from 'node:crypto';
 
@@ -28,7 +13,7 @@ export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move
 export const READ_VERBS = Object.freeze(['state', 'describe', 'perf', 'stats']); // (all a guest drone's lane may ask: three that change nothing, and that screen's own ` panel)
 export const LANE_LIMITS = Object.freeze({
   HELLO_MS: 5000, // A socket that has not said hello by then is dropped.
-  FIND_MS: 5 * 60 * 1000, // How long an agent waits for a tab to say yes.
+  FIND_MS: 5 * 60 * 1000, // How long an agent waits for an available tab.
   FIND_EVERY_MS: 2000, // How often it looks again for a tab opened since.
   DO_MS: 45 * 1000, // One call (a walk is given 30 s, a held stick 20).
   IDLE_MS: 30 * 60 * 1000, // A lane nobody has used for this long ends.
@@ -61,14 +46,13 @@ export class AgentLane {
     Object.assign(this, { verify, tabsOf, sendTab, guestsOf, keeps, timers });
     this.lanes = new Set();
     this.byTab = new Map(); // tab socket → the lane flying it
-    this.asks = new Map(); // ask → { lane, tab }
     this.doing = new Map(); // call id → { lane, id, timer }
   }
 
   // An agent's socket, already upgraded on /agent (the server refused a page).
   attach(ws) {
     if (this.lanes.size >= L.MAX_LANES) return this.refuse(ws, 4429, 'Busy');
-    const lane = { ws, sub: null, handle: null, drone: null, name: 'an agent', state: 'hello', tab: null, asked: new Map(), told: false, timer: null, idle: null, until: 0 };
+    const lane = { ws, sub: null, handle: null, drone: null, name: 'an agent', state: 'hello', tab: null, told: false, timer: null, idle: null, until: 0 };
     this.lanes.add(lane);
     // Said first and waited for: an older server treats the socket as nothing and the token is never sent.
     say(ws, 'lane:welcome');
@@ -110,47 +94,27 @@ export class AgentLane {
     if (m.type === 'lane:do') return this.call(lane, m);
   }
 
-  // Ask every one of this account's tabs not flown or asked already; look
-  // again every couple of seconds, so a tab opened after the hello is found.
   find(lane) {
-    if (lane.state !== 'finding' && lane.state !== 'asking') return;
-    if (lane.drone) return this.findGuest(lane);
-    if (Date.now() > lane.until) return this.end(lane, lane.asked.size ? 'nobody said yes at the tab' : `no rax tab signed in as ${lane.handle ? '@' + lane.handle : 'you'}`, 4408);
+    if (lane.state !== 'finding') return;
+    if (Date.now() > lane.until) {
+      const reason = lane.drone ? `no guest drone called ${lane.drone}`
+        : `no available rax tab signed in as ${lane.handle ? '@' + lane.handle : 'you'}`;
+      return this.end(lane, reason, 4408);
+    }
     let tabs = [];
-    try { tabs = this.tabsOf(lane.sub) || []; } catch {}
-    for (const tab of tabs) {
-      if (this.byTab.has(tab.ws) || lane.asked.has(tab.ws)) continue;
-      const ask = token();
-      lane.asked.set(tab.ws, ask);
-      this.asks.set(ask, { lane, tab: tab.ws });
-      this.sendTab(tab.ws, { type: 'agent-ask', ask, name: lane.name });
-    }
-    if (lane.asked.size && lane.state === 'finding') {
-      lane.state = 'asking';
-      say(lane.ws, 'lane:asking', { tabs: lane.asked.size, handle: lane.handle });
-    } else if (!lane.asked.size && !lane.told) {
-      lane.told = true;
-      say(lane.ws, 'lane:waiting', { handle: lane.handle });
-    }
-    lane.timer = this.timers.setTimeout(() => this.find(lane), L.FIND_EVERY_MS);
-  }
-
-  // The keeper's lane to a guest drone: the first screen under that name that no lane holds, read from now.
-  findGuest(lane) {
-    if (Date.now() > lane.until) return this.end(lane, `no guest drone called ${lane.drone}`, 4408);
-    let guests = [];
-    try { guests = this.guestsOf(lane.drone) || []; } catch {}
-    const guest = guests.find((g) => !this.byTab.has(g.ws));
-    if (guest) {
-      Object.assign(lane, { state: 'flying', tab: guest.ws });
-      this.byTab.set(guest.ws, lane);
+    try { tabs = (lane.drone ? this.guestsOf(lane.drone) : this.tabsOf(lane.sub)) || []; } catch {}
+    const tab = tabs.find(t => t.ws?.readyState === 1 && !this.byTab.has(t.ws));
+    const target = { handle: lane.handle, ...(lane.drone ? { drone: lane.drone } : {}) };
+    if (tab) {
+      Object.assign(lane, { state: 'flying', tab: tab.ws });
+      this.byTab.set(tab.ws, lane);
       this.touch(lane);
-      this.sendTab(guest.ws, { type: 'agent-flying', name: lane.name });
-      return void say(lane.ws, 'lane:flying', { handle: lane.handle, drone: lane.drone });
+      this.sendTab(tab.ws, { type: 'agent-flying', name: lane.name });
+      return void say(lane.ws, 'lane:flying', target);
     }
     if (!lane.told) {
       lane.told = true;
-      say(lane.ws, 'lane:waiting', { handle: lane.handle, drone: lane.drone });
+      say(lane.ws, 'lane:waiting', target);
     }
     lane.timer = this.timers.setTimeout(() => this.find(lane), L.FIND_EVERY_MS);
   }
@@ -179,25 +143,6 @@ export class AgentLane {
 
   // A tab's own message on its /play socket. True when it was one of these.
   hearTab(ws, m) {
-    if (m?.type === 'agent-answer') {
-      const asked = this.asks.get(m.ask);
-      if (!asked || asked.tab !== ws) return true;
-      const { lane } = asked;
-      if (!m.yes) {
-        this.asks.delete(m.ask);
-        this.end(lane, 'the tab said no', 4403);
-        return true;
-      }
-      if (lane.state !== 'asking' || this.byTab.has(ws)) return true;
-      this.timers.clearTimeout(lane.timer);
-      this.dropAsks(lane, ws);
-      Object.assign(lane, { state: 'flying', tab: ws });
-      this.byTab.set(ws, lane);
-      this.touch(lane);
-      this.sendTab(ws, { type: 'agent-flying', name: lane.name });
-      say(lane.ws, 'lane:flying', { handle: lane.handle });
-      return true;
-    }
     if (m?.type === 'agent-done') {
       const doing = this.doing.get(m.id);
       if (!doing || doing.lane.tab !== ws) return true;
@@ -216,24 +161,9 @@ export class AgentLane {
     return false;
   }
 
-  // A tab's socket closed: a lane flying it ends; an ask waiting on it lapses.
   tabGone(ws) {
     const lane = this.byTab.get(ws);
-    if (lane) return this.end(lane, 'the tab closed');
-    for (const [ask, asked] of this.asks) {
-      if (asked.tab !== ws) continue;
-      this.asks.delete(ask);
-      asked.lane.asked.delete(ws);
-    }
-  }
-
-  // Every ask this lane made, said over to the tabs it was made of (but one).
-  dropAsks(lane, keep = null) {
-    for (const [tab, ask] of lane.asked) {
-      this.asks.delete(ask);
-      if (tab !== keep) this.sendTab(tab, { type: 'agent-ask-over', ask });
-    }
-    lane.asked.clear();
+    if (lane) this.end(lane, 'the tab closed');
   }
 
   end(lane, reason, code = 1000) {
@@ -241,7 +171,6 @@ export class AgentLane {
     lane.state = 'gone';
     this.timers.clearTimeout(lane.timer);
     this.timers.clearTimeout(lane.idle);
-    this.dropAsks(lane);
     for (const [key, doing] of this.doing) {
       if (doing.lane !== lane) continue;
       this.timers.clearTimeout(doing.timer);
