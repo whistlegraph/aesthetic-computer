@@ -109,6 +109,9 @@ const assets = new Map([
   ['/wasm/project.wasm', ['wasm/project.wasm', 'application/wasm']],
   ['/pair', ['pair.html', 'text/html']], // 📱 the phone's side of a pairing (pairing.mjs)
   // 🔗 For whoever finds rax.ac: search engines, link previews and models (meta/llms.txt). The preview art itself is on the assets CDN (index.html).
+  // Public IndexNow ownership proof for rax.ac.
+  ['/9f20b9b1df25e2002d9e0508765cb73c.txt', ['meta/9f20b9b1df25e2002d9e0508765cb73c.txt', 'text/plain; charset=utf-8']],
+  ['/about', ['meta/about.html', 'text/html; charset=utf-8']],
   ['/robots.txt', ['meta/robots.txt', 'text/plain; charset=utf-8']],
   ['/sitemap.xml', ['meta/sitemap.xml', 'application/xml']],
   ['/llms.txt', ['meta/llms.txt', 'text/plain; charset=utf-8']],
@@ -1068,7 +1071,7 @@ export function createRaxServer({
     if (req.method === 'GET' && path === '/manual') {
       const nav = manual.sections.map(s => `<a href="#${s.id}">${s.name}</a>`).join(' ');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(
-        `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax player’s manual</title><link rel="stylesheet" href="./manual.css"><body><header><h1 aria-label="raxdocs">${raxMarkSVG({ em: true })}docs</h1><nav aria-label="Manual"><a href="./">Play Rax</a> ${nav}</nav></header><main id="manual">${renderManual()}</main><footer><a href="./manual.json">Manual data</a></footer></body></html>`);
+        `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rax player’s manual</title><link rel="canonical" href="https://rax.ac/manual"><meta name="description" content="Controls and activities in Rax, a free multiplayer virtual world in your browser. Learn to ride a skateboard, draw in chalk and play with friends."><link rel="stylesheet" href="./manual.css"><body><header><h1 aria-label="raxdocs">${raxMarkSVG({ em: true })}docs</h1><nav aria-label="Manual"><a href="./">Play Rax</a> <a href="./about">How to join</a> ${nav}</nav></header><main id="manual">${renderManual()}</main><footer><a href="./manual.json">Manual data</a></footer></body></html>`);
       return;
     }
     if (req.method === 'GET' && /^\/\d{4}$/.test(path)) {

@@ -222,15 +222,9 @@ export function createAgentSurface({ canvas, read, act }) {
   // 🪞 The mirror: text and buttons beside the canvas. Off screen, not hidden:
   // a screen reader and an agent's DOM read both find it; keyboard focus
   // brings it into view (it is not a trap for a sighted keyboard user).
-  const mirror = document.createElement('section');
-  mirror.id = 'rax-mirror';
-  mirror.setAttribute('aria-label', 'Rax, in words');
+  const mirror = document.getElementById('rax-mirror');
   const style = document.createElement('style');
-  style.textContent = `#rax-mirror{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap}
-#rax-mirror:focus-within{width:min(34rem,92vw);height:auto;max-height:80vh;overflow:auto;clip-path:none;z-index:50;padding:12px 14px;background:#111;color:#fff;font:15px/1.45 system-ui,sans-serif;border:2px solid #fff}
-#rax-mirror button,#rax-mirror input{font:inherit;margin:3px 4px 3px 0;padding:6px 10px;min-height:32px;background:#fff;color:#111;border:2px solid #111;border-radius:4px}
-#rax-mirror button:focus-visible,#rax-mirror input:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}`;
-  const heading = Object.assign(document.createElement('h1'), { textContent: 'Rax' });
+  style.textContent = `#rax-mirror button,#rax-mirror input{font:inherit;margin:3px 4px 3px 0;padding:6px 10px;min-height:32px;background:#fff;color:#111;border:2px solid #111;border-radius:4px}`;
   const words = Object.assign(document.createElement('p'), { id: 'rax-words' });
   const live = document.createElement('p'); // (only what changed: a place, a notice, a line of chat)
   live.id = 'rax-live';
@@ -267,8 +261,7 @@ export function createAgentSurface({ canvas, read, act }) {
   });
   // (keys typed here are for these controls, not the game)
   for (const type of ['keydown', 'keyup', 'keypress']) mirror.addEventListener(type, (e) => e.stopPropagation());
-  mirror.append(style, heading, words, live, reach, actions, form);
-  canvas.after(mirror);
+  mirror.append(style, words, live, reach, actions, form);
 
   let shown = '', reachKey = '', lastPlace = '', lastNotice = '', lastSaid = 0;
   function refresh() {
