@@ -493,6 +493,13 @@ class SpeakerProcessor extends AudioWorkletProcessor {
         }
         return;
       }
+      if (msg.type === "tape:glide") {
+        const {id, frame, endFrame, rate} = msg;
+        this.#tapeCuts = this.#tapeCuts.filter(cut => cut.id !== id || cut.endFrame === undefined);
+        this.#tapeCuts.push({id, frame, endFrame, rate});
+        this.#tapeCuts.sort((a, b) => a.frame - b.frame);
+        return;
+      }
       if (msg.type === "tape:tempo") {
         const {id, token, frame, nextFrame, rate} = msg;
         const pending = this.#tapeCuts.find(cut => cut.id === id && cut.token === token);
@@ -872,6 +879,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
         const cut = this.#tapeCuts.shift();
         const voice = this.#running[cut.id];
         if (cut.buffer) voice?.cutTape(cut.buffer, frame - cut.frame, cut.rate);
+        else if (cut.endFrame > frame) voice?.glideTapeRate(cut.rate, cut.endFrame - frame);
         else voice?.setTapeRate(cut.rate);
       }
       let voices = 0;

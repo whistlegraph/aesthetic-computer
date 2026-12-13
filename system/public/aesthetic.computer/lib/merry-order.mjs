@@ -52,7 +52,7 @@ export function merryPrefix(tour) {
   let prefix = uniform ? "mo" + String(seconds).replace(/^0/, "") : tour.loop ? "merryo" : "merry";
   if (tour.naturalTiming) prefix = "mo";
   if (tour.shuffle) prefix += "*";
-  if (tour.bpm) prefix += ":bpm" + tour.bpm + (tour.splitChannel ? "  " : "");
+  if (tour.bpm) prefix += ":bpm" + (tour.displayBpm ?? tour.bpm) + (tour.splitChannel ? "  " : "");
   for (const param of tour.frameParams || []) prefix += ":" + param;
   if (tour.fadeDuration > 0) prefix += ":fade" + String(tour.fadeDuration).replace(/^0/, "");
   return {prefix, uniform};

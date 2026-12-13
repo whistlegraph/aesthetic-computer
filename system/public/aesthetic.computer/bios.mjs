@@ -1229,6 +1229,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       ? stamp.contextTime + ((splitAudio ? window.parent.performance.now() : performance.now()) - stamp.performanceTime) / 1000
       : audioContext.currentTime - (audioContext.outputLatency || 0);
   }
+  // Integrate the worklet's smoothstep playback rate to obtain source time.
+  function tapeGlideHead(glide, at) {
+    const {start, end, from, to, head} = glide;
+    if (at <= start) return head + (at - start) * from;
+    const span = end - start, u = Math.min(1, (at - start) / span);
+    return head + span * (from * u + (to - from) * u ** 3 * (1 - u / 2))
+      + Math.max(0, at - end) * to;
+  }
   function postNextTapeCut(clock) {
     const next = clock.next;
     if (!next?.buffer || !speakerProcessorNode || audioContext.state !== "running") return;
@@ -1254,12 +1262,45 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     openingTapes.delete(key);
     return tape;
   }
+  let synthWorker, synthJobId = 0, synthWorkerIdle;
+  const synthJobs = new Map(), synthRecipes = new Map();
+  function releaseSynthWorker(error = Error("Tape player closed")) {
+    clearTimeout(synthWorkerIdle);
+    synthWorker?.terminate();
+    synthWorker = null;
+    for (const job of synthJobs.values()) job.reject(error);
+    synthJobs.clear();
+  }
   function prepareSynth(style,duration,width) {
-    const worker = new Worker("/aesthetic.computer/lib/synth-tape-worker.mjs", {type:"module"});
+    const key = JSON.stringify([style,duration,width]);
+    const cached = synthRecipes.get(key);
+    clearTimeout(synthWorkerIdle);
+    synthWorkerIdle = setTimeout(() => {
+      if (tapeClock || synthJobs.size) return;
+      releaseSynthWorker();
+      synthRecipes.clear();
+    }, 90000);
+    if (cached) {
+      synthRecipes.delete(key);
+      synthRecipes.set(key,cached);
+      return cached;
+    }
     const ready = new Promise((resolve,reject) => {
-      worker.onmessage = event => {worker.terminate();resolve(event.data);};
-      worker.onerror = event => {worker.terminate();reject(Error(event.message || "Synth worker failed"));};
-      worker.postMessage({style,duration,width});
+      if (!synthWorker) {
+        const worker = synthWorker = new Worker("/aesthetic.computer/lib/synth-tape-worker.mjs?reuse=1", {type:"module"});
+        worker.onmessage = ({data}) => {
+          if (worker !== synthWorker) return;
+          const id = data.id ?? synthJobs.keys().next().value;
+          synthJobs.get(id)?.resolve(data);
+          synthJobs.delete(id);
+        };
+        worker.onerror = event => {
+          if (worker === synthWorker) releaseSynthWorker(Error(event.message || "Synth worker unavailable"));
+        };
+      }
+      const id = ++synthJobId;
+      synthJobs.set(id,{resolve,reject});
+      synthWorker.postMessage({id,style,duration,width});
     });
     const prepared = ready.then(({pcm, waveMin, waveMax, waveZc, part}) => {
       const sampleRate = 48000;
@@ -1290,8 +1331,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const visual = {waveMin, waveMax, waveZc, duration, cueColor, part};
       return {wavBytes, audio, visual};
     });
-    prepared.catch(() => {}); // A discarded preload has no consumer.
-    return {key:JSON.stringify([style,duration,width]),ready:prepared};
+    const candidate = {key, ready:prepared, bytes:Math.ceil(duration * 48000) * 6 + Math.ceil(duration * width / 2) * 12 + 44};
+    synthRecipes.set(key, candidate);
+    let bytes = [...synthRecipes.values()].reduce((sum, item) => sum + item.bytes, 0);
+    while (bytes > 12 * 1024 * 1024 || synthRecipes.size > 8) {
+      const oldest = synthRecipes.values().next().value;
+      synthRecipes.delete(oldest.key);
+      bytes -= oldest.bytes;
+    }
+    prepared.catch(() => { if (synthRecipes.get(key) === candidate) synthRecipes.delete(key); });
+    return candidate;
   }
   let recordedFrames = [];
   let recordedPieceChanges = []; // Track piece changes during recording
@@ -13852,7 +13901,18 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       openingExpiry = setTimeout(() => openingTapes.clear(), 30000);
       speakerProcessorNode?.port.postMessage({type:"tape:queue-cut", id:old.id, token:old.next.token});
       const next = {key, token:++tapeCutToken, at:audioTimeAt(content.at), rate:content.rate};
+      const hz = audioContext.sampleRate;
+      const frame = Math.ceil(audioContext.currentTime * hz) + 256;
+      const start = frame / hz, endFrame = Math.round(next.at * hz);
       const clock = tapeClock = {...old, next};
+      if (frame < endFrame) {
+        const prior = old.glide;
+        const u = prior ? Math.min(1, Math.max(0, (start - prior.start) / (prior.end - prior.start))) : 0;
+        const from = prior ? prior.from + (prior.to - prior.from) * u * u * (3 - 2 * u) : old.rate;
+        const head = prior ? tapeGlideHead(prior, start) : (start - old.start) * from;
+        clock.glide = {start, end:endFrame / hz, from, to:content.rate, head};
+        speakerProcessorNode?.port.postMessage({type:"tape:glide", id:clock.id, frame, endFrame, rate:content.rate});
+      }
       candidate.ready.then(({audio, visual}) => {
         if (tapeClock !== clock) return;
         next.visual = visual;
@@ -13886,6 +13946,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "tape:leave-synth") {
       cancelTapeCuts();
       synthVisit++; synthTiming = null;
+      releaseSynthWorker();
+      synthRecipes.clear();
+      clearTimeout(warmSynthExpiry);
+      warmSynth = null;
+      openingTapes.clear();
       synthGpu?.destroy();
       synthGpu = null;
       window.__synthFrameDraw = null;
@@ -18525,7 +18590,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 const elapsed = Math.max(0, audible - start);
                 const slot = (queued?.end ?? tapeClock.next.at) - start;
                 const end = Math.max(0, slot - 1 / audioContext.sampleRate);
-                soundOnFilmProgress = (Math.min(elapsed, end) * rate * 1000 % playbackDurationMs) / playbackDurationMs;
+                const time = tapeClock.next.armed ? Math.min(elapsed, end) : elapsed;
+                const head = tapeClock.glide && audible >= tapeClock.glide.start
+                  ? tapeGlideHead(tapeClock.glide, start + time) : time * rate;
+                soundOnFilmProgress = (head * 1000 % playbackDurationMs) / playbackDurationMs;
                 if (synthTiming) synthTiming.audioHead = true;
               } else if (Number.isFinite(audioProgress)) {
                 let head = audioProgress;

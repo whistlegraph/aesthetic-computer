@@ -1893,6 +1893,7 @@ async function route($, text) {
     merryState.running = false;
     merryState.splitChannel?.close();
     clearTimeout(merryState.joinTimer);
+    clearInterval(merryState.tempoGlideTimer);
 
     clearTimeout(merryState.advanceTimer);
     if (merryState.paintInterval != null) {
@@ -2297,13 +2298,27 @@ async function route($, text) {
       splitChannel.postMessage({type:"lane-state", pane:Number(laneQuery.get("player")), free, bpm:playing.bpm});
       updatePaneAddress();
     }
+    function glideTempo(from, to, duration, update) {
+      clearInterval(playing.tempoGlideTimer);
+      const start = performance.now();
+      const tick = () => {
+        if (!playing.running) { clearInterval(playing.tempoGlideTimer); return; }
+        const u = Math.min(1, (performance.now() - start) / Math.max(1, duration));
+        update(Math.round(from + (to - from) * u * u * (3 - 2 * u)), u === 1);
+        if (u === 1) clearInterval(playing.tempoGlideTimer);
+      };
+      playing.tempoGlideTimer = setInterval(tick, 16);
+      tick();
+    }
     if (bpm) playing.setBpm = value => {
       if (playing.lockState === "joining") return;
       if (playing.lockState === "locked") splitChannel.postMessage({type:"set-tempo", bpm:value});
-      else {
-        applyTempo(value);
-        if (splitChannel) publishLaneState();
-      }
+      else if (playing.lockState === "free") {
+        glideTempo(playing.bpm, value, 160, (bpm, settled) => {
+          applyTempo(bpm);
+          if (settled) publishLaneState();
+        });
+      } else applyTempo(value);
     };
     if (splitChannel) {
       const pane = Number(laneQuery.get("player"));
@@ -2313,6 +2328,7 @@ async function route($, text) {
           publishLaneState();
         }
         else if (playing.lockState === "free") {
+          clearInterval(playing.tempoGlideTimer);
           playing.lockState = "joining";
           splitChannel.postMessage({type:"join", pane});
         }
@@ -2327,13 +2343,20 @@ async function route($, text) {
                    (data.type === "tempo" || (data.type === "grid" && data.pane === pane))) {
           clearTimeout(playing.advanceTimer);
           clearTimeout(playing.joinTimer);
-          const join = nextMerryJoin(pipeline, baseTempo, data, Date.now() + 140);
+          const now = Date.now();
+          const join = nextMerryJoin(pipeline, baseTempo, data, now + Math.max(480, 120000 / data.bpm));
+          glideTempo(playing.displayBpm ?? playing.bpm, join.bpm, join.at - now, value => {
+            playing.displayBpm = value;
+            needsPaint();
+          });
           const [disk, mode, ...rest] = pipeline[join.index].piece.split("~");
           if (disk === "video" && ["scrub", "synth"].includes(mode)) {
             send({type:"tape:arm-join", content:{...synthSpec(rest), at:join.at, rate:join.bpm/120}});
           }
           playing.joinTimer = setTimeout(() => {
             if (system.merry !== playing || !playing.running) return;
+            clearInterval(playing.tempoGlideTimer);
+            delete playing.displayBpm;
             playing.lockState = "locked";
             playing.bpm = join.bpm;
             playing.originalCommand = playing.originalCommand.replace(/:bpm[\d.]+/, ":bpm"+join.bpm);

@@ -12233,7 +12233,7 @@ async function makeFrame({ data: { type, content } }) {
       if (content.toggleLock) tour.toggleLock?.();
       if (Number.isFinite(content.bpm)) {
         tour.setBpm(content.bpm);
-        send({type:"merry:tempo-applied",content:{bpm:tour.bpm, command:tour.originalCommand}});
+        if (!tour.splitChannel) send({type:"merry:tempo-applied",content:{bpm:tour.bpm, command:tour.originalCommand}});
       }
       if (typeof content.hover === "boolean") tour.tempoHover = content.hover;
       noPaint = false;
@@ -15989,9 +15989,10 @@ async function makeFrame({ data: { type, content } }) {
         const step = tour.previousOrder ? Math.min(tour.pipeline.length,
           Math.floor(Math.max(0, performance.now() - tour.reshuffledAt) / 230 * tour.pipeline.length)) : 0;
         const index = tour.displayPiece || tour.currentIndex;
+        const bpm = tour.displayBpm ?? tour.bpm;
         if (merryLabelCache?.tour !== tour || merryLabelCache.index !== index || merryLabelCache.step !== step ||
-            merryLabelCache.hover !== tour.tempoHover || merryLabelCache.bpm !== tour.bpm || merryLabelCache.cycle !== tour.cycleCount || merryLabelCache.width !== screen.width) {
-          merryLabelCache = {tour, index, step, hover:tour.tempoHover, bpm:tour.bpm, cycle: tour.cycleCount, width: screen.width, ...merryHudLine(tour, screen.width, step, tf?.blockWidth || DEFAULT_TYPEFACE_BLOCK_WIDTH)};
+            merryLabelCache.hover !== tour.tempoHover || merryLabelCache.bpm !== bpm || merryLabelCache.cycle !== tour.cycleCount || merryLabelCache.width !== screen.width) {
+          merryLabelCache = {tour, index, step, hover:tour.tempoHover, bpm, cycle: tour.cycleCount, width: screen.width, ...merryHudLine(tour, screen.width, step, tf?.blockWidth || DEFAULT_TYPEFACE_BLOCK_WIDTH)};
         }
         if (currentHUDQR) $api.hud.qr(null);
         if (currentHUDTxt !== merryLabelCache.rich || forceTinyHudLabel) {
@@ -16351,8 +16352,8 @@ async function makeFrame({ data: { type, content } }) {
           const face = selectedLayout.typeface;
           const before = merryLabelCache.plain.split(":bpm", 1)[0];
           tempoRegion = {x:currentHUDLeftPad + Math.max(0, currentHUDScrub) + measureLineWidth(before, face),
-            y:Math.max(0, HUD_TEXT_INSET_Y-2), w:measureLineWidth(":bpm"+tour.bpm, face),
-            h:hudBlockHeight+4, bpm:tour.bpm, lock:tour.lockState,
+            y:Math.max(0, HUD_TEXT_INSET_Y-2), w:measureLineWidth(":bpm"+merryLabelCache.bpm, face),
+            h:hudBlockHeight+4, bpm:merryLabelCache.bpm, lock:tour.lockState,
             lockWidth:tour.lockState ? measureLineWidth("  ", face) : 0};
         }
         label = $api.painting(bufferW, bufferH, ($) => {

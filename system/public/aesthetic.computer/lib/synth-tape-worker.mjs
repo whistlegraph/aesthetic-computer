@@ -1,6 +1,6 @@
 import { sliceScore, renderSlice } from "./synth-slices.mjs";
 // Prepare one loop away from the display thread. The visible player owns playback.
-self.onmessage = ({data: {duration, style, width}}) => {
+self.onmessage = ({data: {id, duration, style, width}}) => {
   const sampleRate = 48000;
   const sampleCount = Math.floor(duration * sampleRate);
   const pcm = new Int16Array(sampleCount);
@@ -287,5 +287,5 @@ self.onmessage = ({data: {duration, style, width}}) => {
     waveZc[c] = Math.min(1, zc / Math.max(1, (colEnd - colStart) / 4) * 6);
   }
 
-  self.postMessage({part:sliceScore[style]?.part, pcm,waveMin,waveMax,waveZc}, [pcm.buffer,waveMin.buffer,waveMax.buffer,waveZc.buffer]);
+  self.postMessage({id, part:sliceScore[style]?.part, pcm,waveMin,waveMax,waveZc}, [pcm.buffer,waveMin.buffer,waveMax.buffer,waveZc.buffer]);
 };

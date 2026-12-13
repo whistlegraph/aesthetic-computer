@@ -48,6 +48,7 @@ export default class Synth {
   #gmRootHz;
   #sampleData; // Specific to `sample`.
   #clockedTape = false;
+  #tapeGlide;
   #sampleIndex = 0;
   #declick = 0; // Samples left in the post-relocation attack ramp
   #declickTotal = 1;
@@ -872,7 +873,17 @@ export default class Synth {
           value *= 1 - this.#declick / this.#declickTotal;
           this.#declick -= 1;
         }
+        const glide = this.#tapeGlide;
+        if (glide) {
+          // Midpoint rate integrates the source read head across this sample.
+          const u = (++glide.step - 0.5) / glide.frames;
+          this.#sampleSpeed = glide.from + (glide.to - glide.from) * u * u * (3 - 2 * u);
+        }
         this.#sampleIndex += this.#sampleSpeed;
+        if (glide && glide.step === glide.frames) {
+          this.#sampleSpeed = glide.to;
+          this.#tapeGlide = undefined;
+        }
         
         // Handle looping
         if (this.#sampleLoop) {
@@ -1028,7 +1039,13 @@ export default class Synth {
     this.#pitch = 1;
   }
 
+  glideTapeRate(rate, frames) {
+    const to = rate * this.#sampleData.sampleRate / sampleRate;
+    this.#tapeGlide = {from:this.#sampleSpeed, to, frames, step:0};
+  }
+
   setTapeRate(rate) {
+    this.#tapeGlide = undefined;
     this.#sampleSpeed = rate * this.#sampleData.sampleRate / sampleRate;
   }
 

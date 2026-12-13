@@ -53,4 +53,21 @@ test("a queued tape starts on its output sample, including inside a worklet bloc
     const value = samples[index] + (position % 1) * (samples[(index + 1) % samples.length] - samples[index]);
     assert.ok(Math.abs(edited[i] - gain * value) < 1e-6, "live tempo at sample " + frame);
   }
+  // A rejoining lane accelerates continuously through a quantum boundary.
+  // Verify every output sample and the precise onset shared with other lanes.
+  const ramp = Array.from({length:128}, (_, index) => index / 128);
+  cut(512, 4, ramp);
+  send({type:"tape:glide", id, frame:551, endFrame:667, rate:1.75});
+  cut(667, 5, [0.875, 0.625]);
+  const samples = [...render(512), ...render(640)];
+  let head = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const frame = i + 512;
+    const index = Math.floor(head) % ramp.length;
+    const expected = frame >= 667 ? [0.875, 0.625][(frame - 667) % 2]
+      : ramp[index] + (head % 1) * (ramp[(index + 1) % ramp.length] - ramp[index]);
+    assert.ok(Math.abs(samples[i] - gain * expected) < 1e-6, "glide at output sample " + frame);
+    const u = Math.max(0, Math.min(1, (frame + 0.5 - 551) / 116));
+    head += 1 + 0.75 * u * u * (3 - 2 * u);
+  }
 });
