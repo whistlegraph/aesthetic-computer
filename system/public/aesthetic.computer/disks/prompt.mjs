@@ -95,7 +95,7 @@ function editingOnIOS(input) {
 import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
-import { merryFrame, nextMerryJoin } from "../lib/merry-order.mjs";
+import { merryFrame, merrySlot, nextMerryJoin } from "../lib/merry-order.mjs";
 import { generatedTapeRecipe } from "../lib/bag-address.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
 import { shuffledMerry } from "../lib/merry-order.mjs";
@@ -1953,18 +1953,8 @@ async function route($, text) {
       const param = (raw || "").trim();
       if (!param) continue;
       // Peel a duration wrapper off the token so it can re-wrap each piece.
-      let core = param,
-        durPrefix = "",
-        durSuffix = "";
-      const ci = param.indexOf(":");
-      const hi = param.indexOf("-");
-      if (ci > 0 && !isNaN(parseFloat(param.slice(ci + 1)))) {
-        core = param.slice(0, ci);
-        durSuffix = param.slice(ci);
-      } else if (hi > 0 && !isNaN(parseFloat(param.slice(0, hi)))) {
-        durPrefix = param.slice(0, hi + 1);
-        core = param.slice(hi + 1);
-      }
+      const {piece:core, duration} = merrySlot(param);
+      const wrap = code => duration === undefined ? code : duration + "-" + code;
       if (core.startsWith("^") && core.length > 1) {
         const name = core.slice(1).toLowerCase();
         const bag = Object.hasOwn(bags, name) && bags[name];
@@ -1977,7 +1967,7 @@ async function route($, text) {
             const address = sigil && !code.startsWith(sigil) ? sigil + code : code;
             // Posted media keep their shareable address. Recipes have catalog names.
             const label = sigil ? address : it.name?.trim().replace(/\s+/g, "-");
-            out.push({token:durPrefix + address + durSuffix, label});
+            out.push({token:wrap(address), label});
           }
           continue;
         }
@@ -1985,7 +1975,7 @@ async function route($, text) {
         continue;
       }
       const code = generatedTapeRecipe(core) || aliases.get(core.toLowerCase());
-      out.push(code ? {token: durPrefix + code + durSuffix, label: core} : {token: param});
+      out.push(code ? {token: wrap(code), label: core} : {token: param});
     }
     return out;
   };
@@ -2031,31 +2021,10 @@ async function route($, text) {
       const param = token.trim();
       if (!param) return;
 
-      let piece = param;
-      let duration = defaultDuration;
-      let explicitDuration = false;
-
-      const colonParts = param.split(":");
-      if (colonParts.length > 1) {
-        const parsed = parseFloat(colonParts[1]);
-        if (!isNaN(parsed) && parsed > 0) {
-          duration = parsed;
-          explicitDuration = true;
-        }
-        piece = colonParts[0];
-      } else {
-        const hyphenIndex = param.indexOf("-");
-        if (hyphenIndex > 0) {
-          const prefix = param.slice(0, hyphenIndex);
-          const remainder = param.slice(hyphenIndex + 1);
-          const parsed = parseFloat(prefix);
-          if (!isNaN(parsed) && parsed > 0 && remainder) {
-            duration = parsed;
-            explicitDuration = true;
-            piece = remainder;
-          }
-        }
-      }
+      const slot = merrySlot(param);
+      const piece = slot.piece;
+      const explicitDuration = slot.duration !== undefined;
+      let duration = slot.duration ?? defaultDuration;
 
       if (piece && !isNaN(duration) && duration > 0) {
         const [disk, mode, ...rest] = piece.split("~");
@@ -2094,7 +2063,7 @@ async function route($, text) {
 
     // 🎄📦 Preload all piece modules before starting (prevents network latency during transitions)
     // Recipes share one disk module; their PCM and waveforms are separate assets.
-    const pieceNames = [...new Set(pipeline.map(({piece}) => /^(?:video~|!)/.test(piece) ? "video" : piece))];
+    const pieceNames = [...new Set(pipeline.map(({piece}) => /^(?:video~|!)/.test(piece) ? "video" : piece.split(/[~:]/, 1)[0]))];
     let openingIndex = 0;
     if (!shuffle && !bpm && !pipeline.some(entry => entry.postedCode)) {
       const total = pipeline.reduce((sum, entry) => sum + entry.duration, 0);
@@ -2174,7 +2143,12 @@ async function route($, text) {
       shuffle || bpm || pipeline.some(entry => entry.postedCode) ? 0 : now % totalDurationMs;
     
     // Calculate the start of the current cycle (when it began in UTC)
-    const cycleStartTime = now - cyclePosition - Math.min(0, splitElapsed ?? 0);
+    // Give a shuffled split score its full opening phrase, then cut on the
+    // two-second UTC bars used by the 120 BPM clocks and tape instruments.
+    const barAligned = shuffle && splitElapsed === null && !bpm &&
+      pipeline.every(({piece, duration}) => /^split[:~]/.test(piece) && duration % 2 === 0);
+    const cycleStartTime = barAligned ? Math.ceil(now / 2000) * 2000 :
+      now - cyclePosition - Math.min(0, splitElapsed ?? 0);
     
     // Calculate which piece we should be on and how far into it
     let accumulatedDuration = 0;
@@ -2464,7 +2438,7 @@ async function route($, text) {
       }
       scheduleAdvance();
       const isTape = /^(?:!|video~(?:scrub|synth)(?:~|$))/.test(piece);
-      if (!playing.fadeDuration && !playing.cutSynth?.(piece)) {
+      if (!playing.fadeDuration && !playing.cutSplit?.(piece) && !playing.cutSynth?.(piece)) {
         if (previousWasTape && isTape) send({type: "tape:hold-frame"});
         jump(piece);
       }
@@ -2670,7 +2644,7 @@ async function route($, text) {
     return true;
   } else if (
     slugWithoutColon === "merry" ||
-    slugWithoutColon === "merryo" ||
+    slugWithoutColon === "merryo" || slugWithoutColon === "merryo*" ||
     slugWithoutColon.startsWith("merryo.") ||
     slugWithoutColon.startsWith("mo.") ||
     (slugWithoutColon === "mo" || slugWithoutColon === "mo*") ||
@@ -2698,7 +2672,7 @@ async function route($, text) {
     //   mo10 a b c              -> 10s each, loops
     const isMoIntegerSeconds = /^mo\d+\*?$/.test(slugWithoutColon);
     let loop =
-      slugWithoutColon === "merryo" ||
+      slugWithoutColon === "merryo" || slugWithoutColon === "merryo*" ||
       slugWithoutColon.startsWith("merryo.") ||
       slugWithoutColon.startsWith("mo.") ||
       (slugWithoutColon === "mo" || slugWithoutColon === "mo*") ||
@@ -2761,7 +2735,7 @@ async function route($, text) {
       loop,
       naturalTiming: slugWithoutColon === "mo" || slugWithoutColon === "mo*",
       bpm,
-      shuffle: slugWithoutColon === "mo*" || /^mo(?:\d+|\.\d+)\*$/.test(slugWithoutColon),
+      shuffle: slugWithoutColon === "merryo*" || slugWithoutColon === "mo*" || /^mo(?:\d+|\.\d+)\*$/.test(slugWithoutColon),
       originalCommand: text, // Store the full original text (already has proper format)
       fadeDuration,
     });

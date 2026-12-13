@@ -1,4 +1,4 @@
-import { paintPitchString } from "../lib/pitch-string.mjs";
+import { paintTapeStrings, releasedTimeString } from "../lib/pitch-string.mjs";
 // Video, 23.1.26.12.01
 // Play back and be able to export / upload a recorded video.
 
@@ -7,9 +7,12 @@ import { synthSpec } from "../lib/synth-tape-format.mjs";
 import {
   directionalCruiseTarget,
   easeRateToward,
+  elasticScrubRate,
+  crossedBendThreshold,
   scratchProgressDelta,
   scratchRateFromMotion,
   smoothScratchRate,
+  stampleRateShift,
 } from "../lib/scratch-physics.mjs";
 
 /* #region ✏️ todo
@@ -120,7 +123,19 @@ function paintTimeline(ink, screen, rec, review) {
   const head = Math.round(right * progress);
   if (deckMode) {
     const semitones = 12 * Math.log2(Math.max(.5, rec.audiblePitch ?? 1));
-    paintPitchString(ink, screen.width, top, stringAnchor, semitones);
+    const timeActive = timeDrag || stickTime || scrollScrubbing;
+    const pitchActive = pitchDrag || stickPitch || wheelPitchUntil > 0;
+    const timeWeight = timeActive ? 1 : timeReturn
+      ? releasedTimeString(timeReturn, performance.now(), rec.phaseErrorMs) : 0;
+    const pitchWeight = pitchActive ? 1 : pitchReturn
+      ? Math.max(-.35, Math.min(1, semitones / pitchReturn.semitones)) : 0;
+    const held = Math.max(Math.abs(timeWeight), Math.abs(pitchWeight));
+    paintTapeStrings(ink, screen.width, top, .5 + (gripX - .5) * held, .5 + (gripY - .5) * held,
+      timeActive ? reachX : (timeReturn?.pull || 0) * timeWeight,
+      pitchActive ? reachY : (pitchReturn?.pull || 0) * pitchWeight);
+    if (!timeActive && timeReturn && Math.abs(timeWeight) < .001 &&
+        Math.abs((rec.audibleRate ?? deckDirection) - deckDirection) < .001) timeReturn = undefined;
+    if (!pitchActive && pitchReturn && Math.abs(pitchWeight) < .001) pitchReturn = undefined;
   }
   ink(255, 51, 68).box(0, y - 1, screen.width, 3);
   ink(255).box(head, y - 4, 1, 9);
@@ -200,12 +215,20 @@ const FLICK_KICK = 0.2;
 
 let penX = null;
 let deckDirection = 1;
-let deckMode = false, dragAxis = null, downY = 0;
+let deckMode = false, pitchDrag = false, timeDrag = false, downY = 0;
+let stickPitch = false, stickTime = false;
+let gripX = .5, gripY = .5, reachX = 0, reachY = 0;
+let timeReturn, pitchReturn;
+function releaseTimeString() {
+  if (reachX) timeReturn = {at:performance.now(), pull:reachX};
+  reachX = 0;
+}
 let pitchSemitones = 0, downPitch = 0;
-let stringAnchor = .5, wheelPitchUntil = 0;
+let wheelPitchUntil = 0;
 function releaseDeckPitch(send) {
   wheelPitchUntil = 0;
-  dragAxis = null;
+  if (reachY && pitchSemitones) pitchReturn = {pull:reachY, semitones:pitchSemitones};
+  reachY = 0;
   pitchSemitones = 0;
   send({type:"tape:audio-pitch", content:"release"});
 }
@@ -309,7 +332,7 @@ function jamJoin(waitForBand = true) {
   jamArmed = waitForBand;
   jamArmedAt = 0;
   jamStartAt = 0;
-  jamChannel = new BroadcastChannel("ac-tape-jam");
+  jamChannel = new BroadcastChannel("ac-tape-jam" + (new URLSearchParams(location.search).get("splitmix") || ""));
   jamChannel.onmessage = (ev) => {
     const m = ev.data || {};
     if (!m.id || m.id === jamId) return;
@@ -518,8 +541,13 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
   isSynthTape = false; synthCutAt = null;
   deckDirection = 1;
   hud?.qr?.(null);
-  deckMode = new URLSearchParams(location.search).get("deck") === "1";
-  dragAxis = null; pitchSemitones = 0; stringAnchor = .5; wheelPitchUntil = 0;
+  const splitDeck = new URLSearchParams(location.search).get("deck") === "1";
+  const soloDeck = !splitDeck && !system?.merry?.running &&
+    (params[0]?.startsWith("!") || params[0] === "scrub" || params[0] === "synth");
+  deckMode = splitDeck || soloDeck;
+  timeDrag = pitchDrag = stickPitch = stickTime = false;
+  pitchSemitones = reachX = reachY = wheelPitchUntil = 0;
+  gripX = gripY = .5; timeReturn = pitchReturn = undefined;
   synthAuto = false;
   autoScript = null;
   autoSeg = null;
@@ -597,7 +625,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
           console.log("📼 Requesting MP4 tape playback from bios:", mp4Url);
           send({
             type: "tape:play-mp4",
-            content: { code: tapeCode, mp4Url, metadata, present: true },
+            content: { code: tapeCode, mp4Url, metadata, present: true, soloDeck },
           });
 
           isLoadingTape = false;
@@ -622,7 +650,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
           type: "tape:play",
           content: {
             code: tapeCode,
-            zipUrl: zipUrl,
+            zipUrl: zipUrl, soloDeck,
             metadata: metadata
           }
         });
@@ -665,7 +693,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
       synthCutAt = !touring ? null : tour.wallTimeForScore ? tour.wallTimeForScore(tour.currentPieceStart)
         : Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.timeRate || 1);
       const span = touring ? tour.pipeline[tour.currentIndex].duration / (tour.timeRate || 1) : null;
-      send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt:synthCutAt, replace, span, tapeRate: tour?.bpm ? tour.bpm / 120 : 1 } });
+      send({ type: "tape:play-synth", content: { duration, fps, style, warm, soloDeck, cutAt:synthCutAt, replace, span, tapeRate: tour?.bpm ? tour.bpm / 120 : 1 } });
     };
     play(params.slice(1), false);
     if (touring && !synthAuto) {
@@ -1223,9 +1251,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
       send({ type: "tape:telemetry", content: { pos, rate: scratchDriven() ? scrubSpeed : rec.playing ? 1 : 0,
         syncMs, beats, locked: Math.abs(syncMs) < 60, scrubbing: isScrubbing, style: postedTapeCode || "synth" } });
     }
-    // 🎤 Scrub focus: the pane being performed rises toward full level and
-    // its siblings duck — so an interaction is always unmistakably audible
-    // over the band, like a DJ soloing the channel they're working.
+    // Keep the performed part just above the ensemble.
     jamScrubbing =
       isScrubbing ||
       wheelActive ||
@@ -1237,8 +1263,8 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     // Auto-mix: fader × 1/√(windows) — more panes, softer each, no clipping.
     const autoGain = 1 / Math.sqrt(1 + jamPeers.size);
     let focus = 1;
-    if (jamScrubbing) focus = Math.min(1 / autoGain, 1.7); // Solo boost
-    else if (peerScrubbing) focus = 0.35; // Duck under the soloist
+    if (jamScrubbing) focus = 1.12;
+    else if (peerScrubbing) focus = 0.91;
     const target = jamArmed ? 0 : Math.min(1, autoGain * focus);
     if (Math.abs(target - lastSentTapeVolume) > 0.004) {
       lastSentTapeVolume = target;
@@ -1275,7 +1301,9 @@ function sim({ needsPaint, rec, send, clock, sound }) {
       brakeResume || // Keep painting while it spins back up
       wheelActive || // Keep painting while the wheel spins down
       (sustained && Math.abs(scrubSpeed - 1) > 0.004) || // Actively leaning
-      tapDipTime >= 0 // Keep painting through a tap dip
+      tapDipTime >= 0 ||
+      (deckMode && (Math.abs((rec?.audibleRate ?? deckDirection) - deckDirection) > .001 ||
+                    Math.abs((rec?.audiblePitch ?? 1) - 1) > .001))
     ) {
       needsPaint();
     } else if (
@@ -1299,7 +1327,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     !inertiaActive &&
     !brakeResume &&
     !scrubMoved &&
-    dragAxis !== "pitch" &&
+    !pitchDrag &&
     rec?.presenting &&
     rec?.playing
   ) {
@@ -1374,13 +1402,12 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     // through the ends keeps going instead of cutting.
     scrubCurrentProgress = ((scrubCurrentProgress % 1) + 1) % 1;
 
-    // Seek the picture and set the signed audio rate independently.
-    send({
-      type: "recorder:present:seek",
-      content: { progress: scrubCurrentProgress, speedScrub: true },
-    });
-
-    if (!(deckMode && sustained && !isScrubbing)) nudgeTapeAudioSpeed(send, scrubSpeed);
+    // Held frame decks run their signed rate on the worklet. MP4 still
+    // receives explicit positions while the native decoder is paused.
+    if (!(deckMode && (timeDrag || stickTime) && isScrubbing && !isMp4Tape)) {
+      send({type:"recorder:present:seek", content:{progress:scrubCurrentProgress, speedScrub:true}});
+      if (!(deckMode && sustained && !isScrubbing)) nudgeTapeAudioSpeed(send, scrubSpeed);
+    }
 
     // 🖐️ Brake hold: speed sags toward 0 under the finger — deeeessshshvuueee.
     if (brakeHolding && isScrubbing) {
@@ -1392,6 +1419,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
     // landed rate (pinned to exactly 1 when close).
     if (scrollScrubbing && isScrubbing && performance.now() - lastScrollAt > 150) {
       scrollScrubbing = false;
+      if (deckMode) releaseTimeString();
       tapDipTime = -1;
       isScrubbing = false;
       if (Math.abs(scrubSpeed - 1) < PARK_SNAP) scrubSpeed = 1;
@@ -1429,7 +1457,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
         sustained = false;
         slowParked = false;
         scrubAudioSpeed = null;
-        send({type:"recorder:present:seek", content:{releaseDrive:true, direction:deckDirection}});
+        send({type:"recorder:present:seek", content:{releaseDrive:true, direction:deckDirection, elastic:true}});
       } else if (slowParked) {
         // 🐢 A sub-1× park holds its rate — no bearing glide, no PLL.
       } else if (driveDirection < 0) {
@@ -1546,6 +1574,39 @@ function act({
     return; // Exit early if a system message was handled
   }
 
+  if (e.is("split:stick")) {
+    if (!deckMode || !rec.presenting) return;
+    const x = Math.max(-1, Math.min(1, Number(e.content?.x) || 0));
+    const y = Math.max(-1, Math.min(1, Number(e.content?.y) || 0));
+    if (y) {
+      gripX = gripY = .5;
+      pitchReturn = undefined; reachY = y / 2;
+      setDeckPitch(-12 * y, send);
+    } else if (stickPitch) releaseDeckPitch(send);
+    stickPitch = y !== 0;
+    if (x) {
+      if (!stickTime) {
+        if (!rec.playing) rec.play();
+        scrubCurrentProgress = rec.presentProgress || 0;
+        scrubAudioSpeed = null;
+        isScrubbing = true;
+        send({type:"recorder:present:seek", content:{progress:scrubCurrentProgress, speedScrub:true}});
+      }
+      gripX = gripY = .5;
+      timeReturn = undefined; reachX = x / 2;
+      scrubSpeed = elasticScrubRate(deckDirection, reachX, 1);
+      nudgeTapeAudioSpeed(send, scrubSpeed);
+    } else if (stickTime) {
+      releaseTimeString();
+      isScrubbing = false;
+      scrubAudioSpeed = null;
+      send({type:"recorder:present:seek", content:{releaseDrive:true, direction:deckDirection, elastic:true}});
+    }
+    stickTime = x !== 0;
+    triggerRender();
+    return;
+  }
+
   if (postedTapeCode && e.is("tape:error")) system?.merry?.tapeReady?.(postedTapeCode, null, 0);
   if (e.is("tape:info-reply") || e.is("tape:audio-context-state")) {
     receive(e);
@@ -1554,9 +1615,12 @@ function act({
   if (timelineGrab || (rec.presenting && !isPrinting && e.is("touch") && timeline &&
     e.y >= timeline.top && e.y <= timeline.bottom && e.x >= timeline.left - 3 && e.x <= timeline.right + 3)) {
     if (!timelineGrab) {
-      timelineGrab = { pointer: e.pointer, track: timeline, resume: rec.playing, progress: rec.presentProgress };
+      timelineGrab = {
+        pointer:e.pointer, track:timeline, resume:rec.playing, progress:rec.presentProgress,
+        live:rec.playing && (deckMode || isSynthTape || !!postedTapeCode),
+      };
       resetScratch(send);
-      rec.pause();
+      if (!timelineGrab.live) rec.pause();
     }
     const cancelled = e.is("ui:cancel-interactions");
     if (!cancelled && e.pointer !== timelineGrab.pointer) return;
@@ -1564,9 +1628,13 @@ function act({
     if (e.is("touch") || e.is("draw") || end) {
       const { left, right } = timelineGrab.track;
       if (!cancelled && Number.isFinite(e.x)) timelineGrab.progress = Math.max(0, Math.min(1, (e.x - left) / Math.max(1, right - left)));
-      send({ type: "recorder:present:seek", content: { progress: timelineGrab.progress, scrubbing: !end, scrubEnd: end } });
+      const progress = timelineGrab.progress;
+      if (timelineGrab.live) {
+        send({type:"recorder:present:seek", content:end ? {releaseDrive:true, direction:deckDirection, progress}
+          : {progress, speedScrub:true, pin:true, place:e.is("touch")}});
+      } else send({ type: "recorder:present:seek", content: { progress, scrubbing: !end, scrubEnd: end } });
       if (end) {
-        if (timelineGrab.resume) rec.play();
+        if (!timelineGrab.live && timelineGrab.resume) rec.play();
         timelineGrab = null;
       }
       triggerRender();
@@ -2605,6 +2673,16 @@ function act({
       return;
     }
 
+    // A bend always releases to the selected direction. R explicitly flips it.
+    if (deckMode && !isMp4Tape && rec.presenting && e.is("keyboard:down:r") && !e.repeat &&
+        !timeDrag && !pitchDrag && !stickTime && !stickPitch && !isScrubbing) {
+      deckDirection *= -1;
+      scrubAudioSpeed = null;
+      send({type:"recorder:present:seek", content:{releaseDrive:true, direction:deckDirection, elastic:true}});
+      triggerRender();
+      return;
+    }
+
     // 🎛️ Deck keys, Pioneer-style: ← → beat-jump the tape (audio included);
     // holding ↑ chop-repeats a quarter beat, ↓ an eighth — release to run on.
     if (rec.presenting && tapeInfo?.totalDuration) {
@@ -2649,17 +2727,22 @@ function act({
     // 🖱️ Two-finger scroll scrubs directly — no tap-drag needed. Wheel
     // deltas bend the rate; when the gesture stops it springs back to 1×.
     if (e.is("scroll") && rec.presenting) {
-      if (deckMode && Math.abs(e.y || 0) > Math.abs(e.x || 0)) {
-        if (Number.isFinite(pen?.x)) stringAnchor = pen.x / Math.max(1, screen.width - 1);
+      if (deckMode && !scrollScrubbing && !wheelPitchUntil) {
+        gripX = (pen?.x ?? screen.width / 2) / Math.max(1, screen.width - 1);
+        gripY = (pen?.y ?? screen.height / 2) / Math.max(1, timeline?.top ?? screen.height);
+      }
+      if (deckMode && crossedBendThreshold(e.y || 0, e.x || 0)) {
+        pitchReturn = undefined;
         if (!wheelPitchUntil) pitchSemitones = 12 * Math.log2(Math.max(.5, rec.audiblePitch || 1));
         wheelPitchUntil = performance.now() + 100;
-        setDeckPitch(pitchSemitones - e.y * 0.25, send);
+        setDeckPitch(pitchSemitones - e.y * .25, send);
+        reachY = -pitchSemitones / 24;
         triggerRender();
-        return;
       }
-      const d = e.x || e.y || 0;
-      if (d) {
+      const d = deckMode ? e.x || 0 : e.x || e.y || 0;
+      if (d && (!deckMode || crossedBendThreshold(d, e.y || 0))) {
         if (!isScrubbing) {
+          if (deckMode) scrubSpeed = deckDirection;
           inertiaActive = false;
           brakeHolding = false;
           brakeResume = false;
@@ -2681,7 +2764,9 @@ function act({
         // Expressive range: two-finger scroll can push way past the drag's
         // reach — up to ±24×. Negated so scroll direction matches drag
         // direction (natural scrolling inverts the wheel deltas).
-        scrubSpeed = Math.max(-24, Math.min(24, scrubSpeed * 0.6 - d * 0.35));
+        scrubSpeed = deckMode ? Math.max(-24, Math.min(24, scrubSpeed + stampleRateShift(d)))
+          : Math.max(-24, Math.min(24, scrubSpeed * 0.6 - d * 0.35));
+        if (deckMode) { timeReturn = undefined; reachX = (deckDirection - scrubSpeed) / (.03 * Math.max(1, screen.width)); }
         lastScrollAt = performance.now();
         nudgeTapeAudioSpeed(send, scrubSpeed);
         triggerRender();
@@ -2693,8 +2778,12 @@ function act({
       scrubStripBtn?.act(e, {
         down: () => {
           if (synthAuto) console.log(`🧪 STRIP DOWN fired (e.type=${e.type})`);
-          dragAxis = null;
+          timeDrag = pitchDrag = false;
           downY = e.preciseY ?? e.y;
+          gripX = (e.preciseX ?? e.x) / Math.max(1, screen.width - 1);
+          gripY = downY / Math.max(1, (timeline?.top ?? screen.height) - 1);
+          reachX = reachY = 0;
+          timeReturn = pitchReturn = undefined;
           downPitch = 12 * Math.log2(Math.max(.5, rec.audiblePitch || 1));
           scrubMoved = false;
           isScrubbing = false;
@@ -2714,14 +2803,14 @@ function act({
           brakeResume = false;
           scrollScrubbing = false;
           wheelActive = false;
-          resumeTarget = carrying ? scrubSpeed : deckDirection;
+          resumeTarget = deckMode ? rec.audibleRate ?? deckDirection : carrying ? scrubSpeed : deckDirection;
           // ✊ Grabbing the tape holds it — the drag is anchored at 0×, so
           // a still finger means a still tape and displacement is motion.
           if (!carrying) {
             scrubCurrentProgress = rec.presentProgress || 0;
-            scrubSpeed = 0;
+            scrubSpeed = deckMode ? resumeTarget : 0;
           }
-          scrubAudioSpeed = 1;
+          scrubAudioSpeed = null;
           stickyGrabProgress = scrubCurrentProgress; // Pin origin for sticky drag
           stickyTargetProgress = null;
         },
@@ -2730,28 +2819,32 @@ function act({
           if (x === undefined) return;
           if (deckMode) {
             const dx = x - elasticAnchorX, dy = (e.preciseY ?? e.y) - downY;
-            if (!dragAxis && Math.max(Math.abs(dx), Math.abs(dy)) < 2) return;
-            dragAxis ??= Math.abs(dy) > Math.abs(dx) ? "pitch" : "speed";
-            if (dragAxis === "pitch") {
+            pitchDrag ||= crossedBendThreshold(dy, dx, 2);
+            timeDrag ||= crossedBendThreshold(dx, dy);
+            if (pitchDrag) {
               wheelPitchUntil = 0;
-              stringAnchor = Math.max(0, Math.min(1, x / Math.max(1, screen.width - 1)));
-              if (brakeHolding) {
+              reachY = dy / Math.max(1, (timeline?.top ?? screen.height) - 1);
+              if (brakeHolding && !timeDrag) {
                 brakeHolding = isScrubbing = false;
                 sustained = true;
               }
               scrubMoved = true;
               setDeckPitch(downPitch - dy * 24 / Math.max(1, screen.height), send);
               triggerRender();
-              return;
             }
+            if (!timeDrag) return;
+            reachX = dx / Math.max(1, screen.width - 1);
           }
           if (brakeHolding) {
-            if (deckMode) scrubCurrentProgress = rec.presentProgress || 0;
+            if (deckMode) {
+              scrubCurrentProgress = rec.presentProgress || 0;
+              scrubSpeed = rec.audibleRate ?? 0;
+            }
             stickyGrabProgress = scrubCurrentProgress;
             // 🖐️→🪀 Swiping out of a brake hold throws the reel: the rate
             // anchors at 0×, so swipe direction is playback direction.
             brakeHolding = false;
-            elasticAnchorX = penX ?? x;
+            if (!deckMode) elasticAnchorX = penX ?? x;
           }
           if (elasticAnchorX === null) elasticAnchorX = x;
           if (!isScrubbing) {
@@ -2786,6 +2879,14 @@ function act({
           lastScratchEventAt = eventAt;
           penX = x;
           if (Math.abs(dx) > 2) scrubMoved = true;
+          if (deckMode) {
+            // Rotate Stample's pad gesture through ninety degrees. Integrate
+            // pixel travel into the current voice rate, without moving its head.
+            scrubSpeed = Math.max(-24, Math.min(24, scrubSpeed + stampleRateShift(x - priorX)));
+            nudgeTapeAudioSpeed(send, scrubSpeed);
+            triggerRender();
+            return;
+          }
           let sp = stickyGrabProgress + scratchProgressDelta(
             dx,
             screen.width,
@@ -2796,8 +2897,9 @@ function act({
           triggerRender();
         },
         up: () => {
-          if (dragAxis === "pitch") { releaseDeckPitch(send); return true; }
-          dragAxis = null;
+          if (pitchDrag) releaseDeckPitch(send);
+          if (timeDrag) releaseTimeString();
+          timeDrag = pitchDrag = false;
           if (stickyTargetProgress !== null) {
             scrubCurrentProgress = stickyTargetProgress;
             if (!deckMode) send({ type: "tape:audio-pos", content: scrubCurrentProgress });
@@ -2817,7 +2919,6 @@ function act({
             Math.min(24, flickVel * (1 + FLICK_KICK)),
           );
           if (deckMode) {
-            if (Math.abs(flickVel) > FLICK_THRESHOLD) deckDirection = Math.sign(flickVel);
             brakeHolding = false;
             sustained = true;
           } else if (brakeHolding) {
@@ -2853,7 +2954,9 @@ function act({
           return true;
         },
         cancel: () => {
-          if (dragAxis === "pitch") { releaseDeckPitch(send); return; }
+          if (pitchDrag) releaseDeckPitch(send);
+          if (timeDrag) releaseTimeString();
+          timeDrag = pitchDrag = false;
           if (!isScrubbing) return;
           isScrubbing = false;
           inertiaActive = false;
@@ -2864,6 +2967,12 @@ function act({
           slowParked = false;
           elasticAnchorX = null;
           scrubSpeed = 0;
+          if (deckMode) {
+            scrubAudioSpeed = null;
+            send({type:"recorder:present:seek", content:{releaseDrive:true, direction:deckDirection, elastic:true}});
+            triggerRender();
+            return;
+          }
           nudgeTapeAudioSpeed(send, 1);
           send({
             type: "recorder:present:seek",
@@ -2890,12 +2999,12 @@ function act({
           // springs back — from and to the parked rate if one is set.
           // (Pause stays on spacebar only.)
           if (!rec.playing) rec.play();
-          dipBase = sustained ? scrubSpeed : 1;
+          dipBase = sustained ? scrubSpeed : deckMode ? deckDirection : 1;
           sustained = false;
           tapDipTime = 0;
           inertiaActive = false;
           brakeResume = false;
-          if (dipBase === 1) scrubCurrentProgress = rec.presentProgress || 0;
+          if (deckMode || dipBase === 1) scrubCurrentProgress = rec.presentProgress || 0;
           scrubSpeed = dipBase;
           send({
             type: "recorder:present:seek",

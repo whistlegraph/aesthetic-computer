@@ -1,3 +1,4 @@
+import {connectSplitGamepads} from "../lib/split-gamepads.mjs";
 import {bagItemAddress, generatedTapeRecipe} from "../lib/bag-address.mjs";
 import {merryFrame} from "../lib/merry-order.mjs";
 // Split pieces, or full commands separated by |. Use split:edge for a one-pixel seam.
@@ -5,7 +6,7 @@ import {merryFrame} from "../lib/merry-order.mjs";
 const columns = new Set(["v", "vertical", "side"]);
 const rows = new Set(["h", "horizontal", "stack"]);
 const merry = /^mo(?:\d+(?:\.\d+)?|\.\d+)?\*?(?::|$)/i;
-let group, clockTimer, bagRequest;
+let group, clockTimer, bagRequest, activeTour;
 
 function parsePanes(params) {
   if (params.length === 1 && params[0] === "butterfly") {
@@ -37,19 +38,28 @@ function parsePanes(params) {
   return {side, panes};
 }
 
-// Runs in the host document, where the two actual frame windows live.
-function connectFrames() {
+function isTapeLane(words) {
+  return !!generatedTapeRecipe(words[0]) || /^(?:video~)?![a-z0-9]+$/i.test(words.join("~")) ||
+    /^video~(?:scrub|synth)(?:~|$)/.test(words.join("~"));
+}
+
+function isClockedLane(words) {
+  return isTapeLane(words) || /^clock(?:[:~]|$)/i.test(words[0]) || /^\*[a-z0-9]+$/i.test(words[0]);
+}
+
+// Runs in the host document with the pane windows and their shared audio device.
+function connectFrames(upcoming, connectPads, columns) {
   const frames = Array.from(document.querySelectorAll("#content iframe[data-split-pane]"));
-  const [first, second] = frames;
+  const firstPane = frames[0].parentElement;
   const target = location.origin;
   const post = (frame, data) => frame?.contentWindow?.postMessage(data, target);
   const bridge = {
-    top:first, bottom:second, frames,
-    sendToTop: data => post(first, data),
-    sendToBottom: data => post(second, data),
-    sendToBoth: data => {post(first, {...data,to:1});post(second, {...data,to:2});}
+    get top() { return frames[0]; }, get bottom() { return frames[1]; }, frames, columns,
+    sendToTop: data => post(frames[0], data),
+    sendToBottom: data => post(frames[1], data),
+    sendToBoth: data => {post(frames[0], {...data,to:1});post(frames[1], {...data,to:2});}
   };
-  const groupId = new URL(first.src).searchParams.get("splitmix");
+  const groupId = new URL(frames[0].src).searchParams.get("splitmix");
   if (!groupId) {
     for (const [i, frame] of frames.entries()) {
       const label = document.createElement("div");
@@ -64,11 +74,118 @@ function connectFrames() {
     bridge.groupId = groupId;
     bridge.audio = options => {
       if (!context || context.state === "closed") {
-        context = new AudioContext(options);
+        // Allow two device callbacks of headroom for a live ensemble. Explicit
+        // latency settings still win, and all panes share this one device.
+        context = new AudioContext(options?.latencyHint === "interactive"
+          ? {...options, latencyHint:.022} : options);
+        bridge.output = context.createGain();
+        bridge.output.connect(context.destination);
         audioEpoch = undefined;
       }
       return context;
     };
+    // Only the next section is cued. Each incoming worklet runs on the live
+    // device clock, behind a muted output until its pane becomes playable.
+    const gains = new WeakMap(), cued = new Map();
+    bridge.paneOutput = frame => {
+      if (!gains.has(frame)) {
+        const node = context.createGain();
+        node.gain.value = frames.includes(frame) ? 1 : 0;
+        node.connect(bridge.output);
+        gains.set(frame, node);
+      }
+      return gains.get(frame);
+    };
+    function discard(frame) {
+      frame.remove();
+      gains.get(frame)?.disconnect();
+      gains.delete(frame);
+    }
+    const address = frame => frame?.dataset.splitSource || frame?.src;
+    function prepare(sources) {
+      frames.forEach((current, i) => {
+        const src = sources?.[i] && new URL(sources[i], target);
+        const next = cued.get(i);
+        const tapeFormat = path => /^\/!s-[a-z0-9]+-(\d+(?:\.\d+)?-\d+)$/.exec(path)?.[1];
+        const format = tapeFormat(new URL(address(current)).pathname);
+        if (format && src?.origin === target && tapeFormat(src.pathname) === format) {
+          if (next) { discard(next); cued.delete(i); }
+          if (src.href !== address(current)) {
+            current.dataset.splitCue = src.pathname.slice(1);
+            current.contentWindow.acPrepareSplitTape?.(current.dataset.splitCue);
+          }
+          return;
+        }
+        if (src?.origin === target && address(next) === src.href) return;
+        if (next) {
+          if (src?.origin === target && src.href !== address(current) &&
+              next.contentWindow.acCueSplitPiece?.(src.href)) {
+            next.dataset.splitSource = src.href;
+            return;
+          }
+          discard(next);
+          cued.delete(i);
+        }
+        if (!src || src.origin !== target || address(current) === src.href) return;
+        const frame = document.createElement("iframe");
+        frame.allow = "autoplay";
+        frame.inert = true;
+        frame.className = "split-cue";
+        frame.src = src.href;
+        current.parentElement.append(frame);
+        cued.set(i, frame);
+      });
+    }
+    bridge.section = (sources, upcoming) => {
+      frames.forEach((current, i) => {
+        const url = new URL(sources[i], target);
+        if (url.origin !== target) return;
+        // If a performer entered the prompt in one seat, the score still
+        // owns the next section. Restore that instrument at the next cut.
+        if (current.contentWindow.location.pathname === "/prompt") {
+          delete current.dataset.splitSource;
+          current.src = url.href;
+          return;
+        }
+        if (address(current) === url.href) return;
+        if (current.contentWindow.acTakeSplitTape?.(url.pathname.slice(1))) {
+          current.dataset.splitSource = url.href;
+          delete current.dataset.splitCue;
+          return;
+        }
+        const next = cued.get(i);
+        if (address(next) !== url.href) {
+          delete current.dataset.splitSource;
+          current.src = url.href;
+          return;
+        }
+        cued.set(i, current);
+        next.id = current.id;
+        next.title = current.title;
+        next.dataset.splitPane = current.dataset.splitPane;
+        current.removeAttribute("id");
+        current.removeAttribute("data-split-pane");
+        frames[i] = next;
+        current.inert = true;
+        current.className = "split-cue";
+        next.inert = false;
+        next.className = "";
+        // Both ramps use the same device time. A held gesture can never
+        // delay the conductor, and an unchanged pane keeps its gesture.
+        const at = context?.currentTime;
+        if (at !== undefined) for (const [frame, from, to] of [[current, 1, 0], [next, 0, 1]]) {
+          const gain = gains.get(frame)?.gain;
+          gain?.cancelScheduledValues(at);
+          gain?.setValueAtTime(from, at);
+          gain?.linearRampToValueAtTime(to, at + 0.008);
+        }
+
+      });
+      // Let retiring worklets release their buffers before starting new ones.
+      clearTimeout(bridge.prepareTimer);
+      bridge.prepareTimer = setTimeout(() => prepare(upcoming), 32);
+    };
+    if (upcoming) prepare(upcoming);
     // One output timestamp and one network reading for every deck in the split.
     let stampAt = -Infinity, zeroFrame, lastOffset;
     bridge.deckZeroFrame = () => {
@@ -109,6 +226,7 @@ function connectFrames() {
     };
   }
   window.__splitFrames = bridge;
+  const stopPads = groupId && connectPads(bridge);
   function relay(event) {
     if (event.origin !== target || !event.data || typeof event.data !== "object" || event.data._splitRelay) return;
     const from = frames.findIndex(frame => frame.contentWindow === event.source);
@@ -121,8 +239,10 @@ function connectFrames() {
   }
   window.addEventListener("message", relay);
   const removed = new MutationObserver(() => {
-    if (first.isConnected) return;
+    if (firstPane.isConnected) return;
     removed.disconnect();
+    stopPads?.();
+    clearTimeout(bridge.prepareTimer);
     if (context && context.state !== "closed") context.close().catch(() => {});
     window.removeEventListener("message", relay);
     if (window.__splitFrames === bridge) delete window.__splitFrames;
@@ -130,7 +250,7 @@ function connectFrames() {
   removed.observe(document.body, {subtree:true, childList:true});
 }
 
-async function boot({params, colon, dom, notice, send, clock}) {
+async function boot({params, colon, dom, notice, send, clock, system}) {
   const edge = colon?.includes("edge");
   const bagName = params.length === 1 && /^\^[\w-]+$/.test(params[0]) && params[0].slice(1).toLowerCase();
   let layout;
@@ -155,11 +275,11 @@ async function boot({params, colon, dom, notice, send, clock}) {
   const {side, panes} = layout;
   const quad = colon?.includes("quad") || (bagName && panes.length === 4);
   if (quad && panes.length !== 4) { notice("SPLIT:QUAD NEEDS FOUR PANES"); return; }
+  const nine = colon?.includes("3x3") || (bagName && panes.length === 9);
+  if (nine && panes.length !== 9) { notice("SPLIT:3X3 NEEDS NINE PANES"); return; }
+  const gridSize = nine ? 3 : quad ? 2 : 0;
   const linked = panes.every(lane => merry.test(lane[0]));
-  const tapeLanes = panes.map(words => generatedTapeRecipe(words[0]) || /^(?:video~)?![a-z0-9]+$/i.test(words.join("~")) ||
-    /^video~(?:scrub|synth)(?:~|$)/.test(words.join("~")));
-  const clocked = panes.every(([first], i) =>
-    tapeLanes[i] || /^clock(?:[:~]|$)/i.test(first) || /^\*[a-z0-9]+$/i.test(first));
+  const clocked = panes.every(isClockedLane);
   const id = linked || clocked ? crypto.randomUUID() : null;
   if (clocked) {
     const publishClock = async (samples = 1) => {
@@ -184,7 +304,7 @@ async function boot({params, colon, dom, notice, send, clock}) {
     }
     function updateAddress() {
       const words = [side ? "vertical" : "horizontal", ...panes.flatMap((lane, i) => i ? ["|", ...lane] : lane)];
-      send({type:"rewrite-url-path", content:{path:"/split" + (quad ? ":quad" : "") + (edge ? ":edge" : "") + "~" + words.map(encodeURIComponent).join("~")}});
+      send({type:"rewrite-url-path", content:{path:"/split" + (nine ? ":3x3" : quad ? ":quad" : "") + (edge ? ":edge" : "") + "~" + words.map(encodeURIComponent).join("~")}});
     }
     group = new BroadcastChannel("ac-merry-" + id);
     const ready = new Set();
@@ -227,28 +347,74 @@ async function boot({params, colon, dom, notice, send, clock}) {
       }
     };
   }
-  const sources = panes.map((words, index) => {
+  const paneSource = (words, index) => {
     const route = words.map(word => encodeURIComponent(word).replace(/%3A/gi, ":")).join("~");
     const query = new URLSearchParams({nogap:"true", player:String(index+1)});
     const density = new URLSearchParams(location.search).get("density");
     if (density) query.set("density", density);
     if (id) {
       query.set("splitmix", id);
-      if (clocked && tapeLanes[index]) query.set("deck", "1");
+      if (clocked && isTapeLane(words)) query.set("deck", "1");
       query.set("lanes", String(panes.length));
     }
-    return "/" + route + "?" + query.toString().replaceAll("&", "&amp;");
-  });
+    return "/" + route + "?" + query.toString();
+  };
+  const sources = panes.map(paneSource);
+  let upcoming;
+  if (clocked && system?.merry?.running) {
+    activeTour = system.merry;
+    const sourcesFor = piece => {
+      if (!piece) return;
+      const [disk, ...params] = piece.split("~");
+      const [name, ...flags] = disk.split(":");
+      if (name !== "split" || flags.some(flag => flag !== "edge" && flag !== "quad" && flag !== "3x3") ||
+          flags.includes("edge") !== !!edge || flags.includes("quad") !== !!quad || flags.includes("3x3") !== !!nine ||
+          !params.includes("|")) return false;
+      const next = parsePanes(params);
+      if (!next || next.side !== side || next.panes.length !== panes.length || !next.panes.every(isClockedLane)) return false;
+      return next.panes.map(paneSource);
+    };
+    const nextSources = () => {
+      const tour = activeTour;
+      const current = sourcesFor(tour.pipeline[tour.currentIndex].piece);
+      if (!current) return;
+      const upcoming = current.slice();
+      const rest = tour.pipeline.slice(tour.currentIndex+1);
+      if (tour.loop) rest.push(...(tour.nextOrder || tour.pipeline));
+      // Each seat gets at most one muted understudy. Keep it across sections
+      // that repeat the active part, without starting another AC or audio device.
+      for (const entry of rest) {
+        if (entry.piece.split("~").some(word => word.startsWith("!") && !generatedTapeRecipe(word))) break;
+        const next = sourcesFor(entry.piece);
+        if (!next) break;
+        for (let i=0; i<current.length; i++) if (upcoming[i] === current[i]) upcoming[i] = next[i];
+      }
+      return upcoming;
+    };
+    upcoming = nextSources();
+    send({type:"merry:address", content:{command:activeTour.originalCommand}});
+    activeTour.cutSplit = piece => {
+      const sources = sourcesFor(piece);
+      if (!sources) return false;
+      send({type:"split:section", content:{id, sources, upcoming:nextSources()}});
+      return true;
+    };
+  }
   dom.html`
     <style>
-      #content {position:absolute; inset:0; ${quad
-        ? "display:grid;grid-template:repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr));gap:" + (edge ? 1 : 0) + "px"
+      #content {position:absolute; inset:0; ${gridSize
+        ? "display:grid;grid-template:repeat("+gridSize+",minmax(0,1fr)) / repeat("+gridSize+",minmax(0,1fr));gap:" + (edge ? 1 : 0) + "px"
         : "display:flex;flex-direction:" + (side ? "row" : "column")};
-        width:100%; height:100%; padding:0; margin:0; background:${quad && edge ? "#948eaa" : "#121212"}; pointer-events:auto}
+        width:100%; height:100%; padding:0; margin:0; background:${gridSize && edge ? "#948eaa" : "#121212"}; pointer-events:auto}
       #content .split-label {position:absolute;left:4px;top:4px;z-index:1;pointer-events:none;
         font:10px monospace;color:#ccc;background:#333;padding:2px 6px}
       #content .split-label:last-child {${side ? "left:auto;right:4px" : "top:auto;bottom:4px"}}
-      #content .split-pane {display:flex; flex:1 1 0; min-width:0; min-height:0; box-sizing:border-box; padding:var(--inset); background:#121212}
+      #content .split-pane {position:relative;display:flex; flex:1 1 0; min-width:0; min-height:0; box-sizing:border-box; padding:var(--inset); background:#121212}
+      #content .split-pane[data-pad]::after {content:"";position:absolute;inset:0;pointer-events:none;border:3px solid var(--pad,#ffdd8a);box-shadow:inset 0 0 0 1px #39293c;z-index:2}
+      #content .split-pane[data-pad="1"]::after {--pad:#79dfce}
+      #content .split-pane[data-pad="2"]::after {--pad:#f6a0cb}
+      #content .split-pane[data-pad="3"]::after {--pad:#8dc8ff}
+      #content .split-cue {position:absolute;inset:0;visibility:hidden;pointer-events:none}
       #content .split-edge {flex:0 0 0; position:relative; z-index:1; pointer-events:none}
       #content .split-edge::after {content:""; position:absolute; inset:0;
         ${side ? "width" : "height"}:1px; background:#948eaa}
@@ -258,12 +424,20 @@ async function boot({params, colon, dom, notice, send, clock}) {
       const {border, inset, color} = merryFrame(panes[i][0]);
       return `<div class="split-pane" style="--inset:${inset}px;--border:${border}px;--color:${color}">
         <iframe data-split-pane="${i+1}" id="${["split-top","split-bottom"][i] || "split-" + (i+1)}"
-          title="Piece ${i+1}" allow="autoplay" src="${src}"></iframe></div>`;
-    }).join(edge && !quad ? '<div class="split-edge" aria-hidden="true"></div>' : "")}
-    <script>(${connectFrames.toString()})()</script>
+          title="Piece ${i+1}" allow="autoplay" src="${src.replaceAll("&", "&amp;")}"></iframe></div>`;
+    }).join(edge && !gridSize ? '<div class="split-edge" aria-hidden="true"></div>' : "")}
+    <script>(${connectFrames.toString()})(${JSON.stringify(upcoming || null)}, ${connectSplitGamepads.toString()}, ${gridSize || 1})</script>
   `;
 }
-function leave() { bagRequest?.abort(); clearInterval(clockTimer); clockTimer = undefined; group?.close(); group = undefined; }
+function leave() {
+  if (activeTour) delete activeTour.cutSplit;
+  activeTour = undefined;
+  bagRequest?.abort();
+  clearInterval(clockTimer);
+  clockTimer = undefined;
+  group?.close();
+  group = undefined;
+}
 function act({event, jump}) { if (event.is("keyboard:down:Escape")) jump("prompt"); }
 function paint({wipe}) { wipe(18); return false; }
 function meta() { return {title:"Split View", desc:"Run pieces side by side or stacked."}; }

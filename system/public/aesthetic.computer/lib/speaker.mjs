@@ -47,6 +47,8 @@ let glitchJitter = 0.15; // Jitter in hold length (0-1)
 
 class SpeakerProcessor extends AudioWorkletProcessor {
   // TODO: Fix current Firefox bug with private fields: https://bugzilla.mozilla.org/show_bug.cgi?id=1435826
+  #disposed = false;
+  #cuedScore;
   #ticks;
   #lastTime;
 
@@ -58,8 +60,9 @@ class SpeakerProcessor extends AudioWorkletProcessor {
   #tapeCuts = [];
   #queue = [];
 
-  #currentWaveformLeft = [];
-  #currentWaveformRight = [];
+  #currentWaveformLeft = new Float32Array(round(sampleRate / 200));
+  #currentWaveformRight = new Float32Array(this.#currentWaveformLeft.length);
+  #waveformLength = 0;
   #currentAmplitudeLeft = [];
   #currentAmplitudeRight = [];
 
@@ -143,6 +146,25 @@ class SpeakerProcessor extends AudioWorkletProcessor {
     const gmSamples = new Map();
     this.port.onmessage = (e) => {
       const msg = e.data;
+      if (msg.type === "split:cue-score") {
+        this.#cuedScore = {key:msg.key, buffer:msg.buffer};
+        return;
+      }
+      if (msg.type === "split:take-score") {
+        if (this.#cuedScore?.key === msg.key) this.#running[msg.id]?.replaceDeckScore(this.#cuedScore.buffer);
+        this.#cuedScore = undefined;
+        return;
+      }
+      if (msg.type === "split:dispose") {
+        this.#cuedScore = undefined;
+        this.#disposed = true;
+        this.#running = {};
+        this.#queue.length = this.#tapeCuts.length = 0;
+        this.#sampleStore = {};
+        gmSamples.clear();
+        this.port.close();
+        return;
+      }
       if (msg.type === "gm:buffer") {
         gmSamples.delete(msg.evict);
         gmSamples.set(msg.key, msg.samples);
@@ -153,8 +175,8 @@ class SpeakerProcessor extends AudioWorkletProcessor {
         this.port.postMessage({
           type: "waveforms",
           content: {
-            left: this.#currentWaveformLeft,
-            right: this.#currentWaveformRight,
+            left: Array.from(this.#currentWaveformLeft.subarray(this.#currentWaveformLeft.length - this.#waveformLength)),
+            right: Array.from(this.#currentWaveformRight.subarray(this.#currentWaveformRight.length - this.#waveformLength)),
           },
         });
         return;
@@ -742,6 +764,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
   }
   
   process(inputs, outputs) {
+    if (this.#disposed) return false;
     try {
       // Use global currentTime from AudioWorkletGlobalScope (not this.currentTime which doesn't exist)
       const time = currentTime;
@@ -834,10 +857,6 @@ class SpeakerProcessor extends AudioWorkletProcessor {
       // console.log(`🎵 WORKLET_TIME: ${time.toFixed(6)}s, sampleRate=${sampleRate}, frame=${currentFrame}`);
     }
     
-    // 0️⃣ Waveform Tracking
-    let waveformLeft = [];
-    let waveformRight = [];
-
     // 1️⃣ Metronome
     const previousTicks = this.#ticks;
     this.#ticks += time - this.#lastTime;
@@ -864,10 +883,6 @@ class SpeakerProcessor extends AudioWorkletProcessor {
 
     let ampLeft = 0,
       ampRight = 0;
-
-    const waveformSize = round(sampleRate / 200); // * 0.06); // Sample size.
-    // TODO:                                ^ Find good rate.
-    const waveformRate = 1; // Sample interval.
 
     // We assume two channels. (0 and 1)
     // Remove finished instruments ONCE per block — filtering inside the
@@ -1027,22 +1042,22 @@ class SpeakerProcessor extends AudioWorkletProcessor {
       ampLeft = abs(output[0][s]) > ampLeft ? abs(output[0][s]) : ampLeft;
       ampRight = abs(output[1][s]) > ampRight ? abs(output[1][s]) : ampRight;
 
-      if (s % waveformRate === 0) {
-        waveformLeft.push(output[0][s]);
-        waveformRight.push(output[1][s]);
-      }
     }
 
-    this.#currentWaveformLeft.push(...waveformLeft);
-    this.#currentWaveformRight.push(...waveformRight);
-
-    // Remove old samples from the beginning if the buffer exceeds max size.
-    if (this.#currentWaveformLeft.length > waveformSize) {
-      const excess = this.#currentWaveformLeft.length - waveformSize;
-      this.#currentWaveformLeft.splice(0, excess);
-      this.#currentWaveformRight.splice(0, excess);
+    // Keep the trailing signal for the waveform API in fixed buffers. Normal
+    // device quanta fit without allocating any arrays on the audio thread.
+    const size = this.#currentWaveformLeft.length;
+    const block = output[0].length;
+    if (block <= size) {
+      this.#currentWaveformLeft.copyWithin(0, block);
+      this.#currentWaveformRight.copyWithin(0, block);
+      this.#currentWaveformLeft.set(output[0], size-block);
+      this.#currentWaveformRight.set(output[1], size-block);
+    } else {
+      this.#currentWaveformLeft.set(output[0].subarray(block-size));
+      this.#currentWaveformRight.set(output[1].subarray(block-size));
     }
-
+    this.#waveformLength = Math.min(size, this.#waveformLength + block);
     this.#currentAmplitudeLeft = ampLeft;
     this.#currentAmplitudeRight = ampRight;
 

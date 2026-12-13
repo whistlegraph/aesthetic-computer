@@ -1,5 +1,17 @@
 export const SCRATCH_SECONDS_PER_SCREEN = 1.75;
 
+// Stample adds this signed amount to a voice's running rate for each
+// logical pixel the material travels. No movement leaves that rate intact.
+export function stampleRateShift(deltaPixels) {
+  return -.03 * deltaPixels;
+}
+
+// In a split the playing platter has a neutral signed rate. One quarter
+// screen of material pulled right subtracts one turn under the fixed head.
+export function elasticScrubRate(rest, deltaX, screenWidth) {
+  return Math.max(-4, Math.min(4, rest - 4 * deltaX / Math.max(1, screenWidth)));
+}
+
 export function scratchProgressDelta(
   deltaX,
   screenWidth,
@@ -32,4 +44,11 @@ export function smoothScratchRate(previous, measured, elapsedSeconds) {
 
 export function easeRateToward(rate, target, retention) {
   return target + (rate - target) * retention;
+}
+
+
+// Ignore a little off-axis drift, while letting a deliberate diagonal
+// engage both controls. Pointer gestures latch each axis until lift.
+export function crossedBendThreshold(delta, other, minimum = 0) {
+  return Math.abs(delta) > Math.max(minimum, Math.abs(other) * .25);
 }

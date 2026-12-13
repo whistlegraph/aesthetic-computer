@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 test("a queued tape starts on its output sample, including inside a worklet block", async () => {
   let Processor;
-  globalThis.AudioWorkletProcessor = class { port = {postMessage() {}}; };
+  globalThis.AudioWorkletProcessor = class { port = {postMessage() {},close() {}}; };
   globalThis.registerProcessor = (_, ctor) => { Processor = ctor; };
   globalThis.currentFrame = 0;
   globalThis.currentTime = 0;
@@ -70,4 +70,12 @@ test("a queued tape starts on its output sample, including inside a worklet bloc
     const u = Math.max(0, Math.min(1, (frame + 0.5 - 551) / 116));
     head += 1 + 0.75 * u * u * (3 - 2 * u);
   }
+  let waveforms;
+  processor.port.postMessage = message => { if (message.type === "waveforms") waveforms=message.content; };
+  send({type:"get-waveforms"});
+  assert.equal(waveforms.left.length, Math.round(sampleRate / 200));
+  assert.deepEqual(waveforms.left, samples.slice(-waveforms.left.length));
+  send({type:"split:dispose"});
+  assert.equal(processor.process([], [[new Float32Array(128),new Float32Array(128)]]), false);
+
 });

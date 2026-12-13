@@ -1,3 +1,12 @@
+// A duration wraps a complete address, including any split or clock options.
+export function merrySlot(token) {
+  const prefix = /^(\d+(?:\.\d+)?|\.\d+)-(.+)$/.exec(token);
+  const suffix = /^(.+):(\d+(?:\.\d+)?|\.\d+)$/.exec(token);
+  if (prefix && Number(prefix[1]) > 0) return {piece:prefix[2], duration:Number(prefix[1])};
+  if (suffix && Number(suffix[2]) > 0) return {piece:suffix[1], duration:Number(suffix[2])};
+  return {piece:token};
+}
+
 // Presentation options belong to the lane's command and travel with its URL.
 export const merryFrameParam = /^(?:border\d+|inset\d+|color(?:[a-z]+|[0-9a-f]{6}))$/i;
 

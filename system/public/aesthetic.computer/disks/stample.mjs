@@ -26,6 +26,8 @@
     - [x] Add start and end trimming to sound.play();
  */
 
+import {stampleRateShift} from "../lib/scratch-physics.mjs";
+
 import {
   encodeSampleToBitmap,
   decodeBitmapToSample,
@@ -919,7 +921,7 @@ function act({ event: e, sound, pens, screen, ui, notice, beep, store, jump, sys
           // if (e.pointer === btn.downPointer) {
           if (abs(e.delta.y) > 0) {
             // Simple scrub: shift speed based on drag delta (old working logic)
-            const shiftAmount = 0.03 * -e.delta.y;
+            const shiftAmount = stampleRateShift(e.delta.y);
             const snd = sounds[index];
             
             console.log(`🎚️ SCRUB[${index}]: delta.y=${e.delta.y.toFixed(2)}, shift=${shiftAmount.toFixed(4)}, sound=${!!snd}, options=${JSON.stringify(snd?.options)}`);

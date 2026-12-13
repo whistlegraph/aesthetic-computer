@@ -47,6 +47,7 @@ export default class Synth {
 
   #gmSamples;
   #gmRootHz;
+  #retiringScore;
   #sampleData; // Specific to `sample`.
   #clockedTape = false;
   #stretch;
@@ -66,6 +67,10 @@ export default class Synth {
   deckZeroFrame;
   deckDirection = 1;
   #gridErrorMs;
+  #scrubHead;
+  #returningTime = false;
+  #returnStep = 0;
+  #returnGap;
   #tapeGlide;
   #sampleIndex = 0;
   #declick = 0; // Samples left in the post-relocation attack ramp
@@ -862,6 +867,21 @@ export default class Synth {
       }
       // Normal (non-granular) sample playback
       else {
+        if (this.#scrubHead !== undefined) {
+          // Follow a grabbed point continuously between pointer events. Use the
+          // shorter path across the loop seam, then settle on the exact sample.
+          const length = bufferData.length;
+          let gap = this.#scrubHead - this.#sampleIndex;
+          gap -= Math.round(gap / length) * length;
+          const spring = 100 / sampleRate;
+          this.#sampleSpeed += spring * (spring * gap - 2 * this.#sampleSpeed);
+          const limit = 24 * this.#sampleData.sampleRate / sampleRate;
+          this.#sampleSpeed = clamp(this.#sampleSpeed, -limit, limit);
+          if (Math.abs(gap) < .5 && Math.abs(this.#sampleSpeed) < .001) {
+            this.#sampleIndex = this.#scrubHead;
+            this.#sampleSpeed = 0;
+          }
+        }
         if (this.#stretch) {
           if (this.#pitchSpring) {
             // A damped string returns on the audio clock, even between display frames.
@@ -887,9 +907,10 @@ export default class Synth {
           this.#readPitch = this.#sampleSpeed === 0 ? 0 : readPitch;
           value = this.#stretch.read(bufferData, this.#sampleIndex, this.#sampleSpeed, readPitch);
           if (this.#crossfadeLeft > 0) {
-            const old = this.#outgoingStretch.read(bufferData, this.#outgoingHead, this.#outgoingSpeed, this.#outgoingPitch);
+            const old = this.#outgoingStretch.read(this.#retiringScore || bufferData, this.#outgoingHead, this.#outgoingSpeed, this.#outgoingPitch);
             this.#outgoingHead += this.#outgoingSpeed;
             const u = this.#crossfadeLeft-- / this.#crossfadeLength;
+            if (!this.#crossfadeLeft) this.#retiringScore = undefined;
             value += (old - value) * u * u * (3 - 2 * u);
           }
         } else if (this.#pitch !== 1 && this.#sampleLoop) {
@@ -916,10 +937,13 @@ export default class Synth {
         } else {
           const i = floor(this.#sampleIndex);
           value = bufferData[i];
-          if (this.#clockedTape && this.#sampleIndex !== i) {
+          if ((this.#clockedTape || this.#scrubHead !== undefined) && this.#sampleIndex !== i) {
             const next = i < this.#sampleEndIndex ? i + 1 : this.#sampleStartIndex;
             value += (bufferData[next] - value) * (this.#sampleIndex - i);
           }
+        }
+        if (!this.#stretch && this.#scrubHead !== undefined) {
+          value *= Math.min(1, Math.abs(this.#sampleSpeed) * sampleRate / (.035 * this.#sampleData.sampleRate));
         }
         // 🍿 Declick: after a samplePosition relocation (chop loops, beat
         // jumps), ramp back in over ~4ms so the jump never pops.
@@ -933,6 +957,7 @@ export default class Synth {
           const u = (++glide.step - 0.5) / glide.frames;
           this.#sampleSpeed = glide.from + (glide.to - glide.from) * u * u * (3 - 2 * u);
         }
+        if (this.#returningTime) this.#sampleSpeed += this.#returnStep;
         this.#sampleIndex += this.#sampleSpeed;
         if (glide && glide.step === glide.frames) {
           this.#sampleSpeed = glide.to;
@@ -1082,6 +1107,20 @@ export default class Synth {
 
   // Replace a looping tape at an exact output sample. The source already
   // contains its attack and release; a scrub ramp would change those samples.
+  replaceDeckScore(buffer) {
+    if (!this.#stretch || buffer.length !== this.#sampleData.length || buffer.sampleRate !== this.#sampleData.sampleRate) return;
+    this.#retiringScore = this.#sampleData.channels[0];
+    const outgoing = this.#stretch;
+    this.#stretch = this.#outgoingStretch;
+    this.#outgoingStretch = outgoing;
+    this.#outgoingHead = this.#sampleIndex;
+    this.#outgoingSpeed = this.#sampleSpeed;
+    this.#outgoingPitch = this.#readPitch;
+    this.#stretch.reset();
+    this.#crossfadeLeft = this.#crossfadeLength = Math.max(1, Math.round(.008 * sampleRate));
+    this.#sampleData = buffer;
+  }
+
   cutTape(buffer, elapsedFrames, rate = 1) {
     this.#clockedTape = true;
     this.#sampleData = buffer;
@@ -1096,6 +1135,7 @@ export default class Synth {
   followDeckGrid(frame, blockSize) {
     if (!this.#stretch) return;
     this.#braking = false;
+    this.#scrubHead = undefined;
     this.#tapeGlide = undefined;
     const ratio = this.#sampleData.sampleRate / sampleRate;
     const length = this.#sampleEndIndex + 1;
@@ -1113,7 +1153,8 @@ export default class Synth {
     this.#gridErrorMs = error * 1000 / this.#sampleData.sampleRate;
     // A displaced needle can be bars away. Pick up the current shared sample
     // immediately, overlapping the outgoing grain to keep the splice quiet.
-    if (Math.abs(this.#gridErrorMs) > 40 || this.#sampleSpeed * cruise < 0) {
+    if (!this.#returningTime && (Math.abs(this.#gridErrorMs) > 40 || this.#sampleSpeed * cruise < 0)) {
+      this.#retiringScore = undefined;
       const outgoing = this.#stretch;
       this.#stretch = this.#outgoingStretch;
       this.#outgoingStretch = outgoing;
@@ -1130,6 +1171,21 @@ export default class Synth {
     if (Math.abs(error) <= 0.5 && Math.abs(this.#sampleSpeed - cruise) < 0.001) {
       this.#sampleIndex = (target + length) % length;
       this.#sampleSpeed = cruise;
+      this.#returningTime = false;
+      return;
+    }
+    if (this.#returningTime) {
+      // Keep the chosen direction during recovery. For a large lead it
+      // takes less time to catch the following lap than to nearly stop.
+      let gap = error * this.deckDirection;
+      if (this.#returnGap === undefined) {
+        if (gap < 0 && -gap / .88 > (gap + length) / 4) gap += length;
+      } else gap += Math.round((this.#returnGap - gap) / length) * length;
+      this.#returnGap = gap;
+      const correction = this.deckDirection * clamp(12 * gap / this.#sampleData.sampleRate, -.88, 4);
+      const seconds = blockSize / sampleRate;
+      this.#returnStep = (cruise + ratio * correction - this.#sampleSpeed) *
+        (1 - Math.exp(-seconds / .045)) / blockSize;
       return;
     }
     const lean = clamp(this.#gridErrorMs * 0.014, -0.45, 0.45);
@@ -1152,7 +1208,7 @@ export default class Synth {
     this.#sampleSpeed = rate * this.#sampleData.sampleRate / sampleRate;
   }
 
-  update({ tone, volume, shift, scrubRate, recordBrake, sampleSpeed, samplePosition, sampleData, pitch, scrubPitch, releasePitch, duration = 0.1, ...expression }) {
+  update({ tone, volume, shift, scrubRate, scrubPosition, releaseTime, soloCruise, recordBrake, sampleSpeed, samplePosition, sampleData, pitch, scrubPitch, releasePitch, duration = 0.1, ...expression }) {
     // 🎼 Live independent pitch factor (tempo-preserving shifter).
     if (typeof pitch === "number" && pitch > 0) {
       this.#pitchSpring = false;
@@ -1189,11 +1245,30 @@ export default class Synth {
         (this.#futureVolume - this.volume) / this.#volumeUpdatesTotal;
     }
 
-    if (this.#stretch && recordBrake) {
+    if (this.#stretch && (soloCruise === 1 || soloCruise === -1)) {
+      this.#braking = this.#returningTime = false;
+      this.#scrubHead = undefined;
+      this.glideTapeRate(soloCruise, Math.round(.45 * sampleRate));
+    }
+    if (this.#stretch && releaseTime) {
+      this.#returningTime = true;
+      this.#returnStep = 0;
+      this.#returnGap = undefined;
+    }
+    if (this.#sampleLoop && Number.isFinite(scrubPosition)) {
+      this.#returningTime = false;
+      this.#braking = false;
+      this.#tapeGlide = undefined;
+      this.#scrubHead = Math.round(clamp(scrubPosition, 0, 1) * this.#sampleEndIndex);
+    } else if (this.#stretch && recordBrake) {
+      this.#returningTime = false;
+      this.#scrubHead = undefined;
       this.#braking = true;
       this.glideTapeRate(0, Math.round(.55 * sampleRate));
     } else if (this.#stretch && Number.isFinite(scrubRate)) {
+      this.#returningTime = false;
       this.#braking = false;
+      this.#scrubHead = undefined;
       this.glideTapeRate(scrubRate, Math.round(.018 * sampleRate));
     }
     // Shift sample speed incrementally.
@@ -1204,6 +1279,7 @@ export default class Synth {
     }
 
     if (typeof sampleSpeed === "number") {
+      if (!Number.isFinite(scrubPosition)) this.#scrubHead = undefined;
       // console.log(`🔊 SYNTH sampleSpeed: setting to ${sampleSpeed}`);
       this.#sampleSpeed = this.#stretch ? sampleSpeed * this.#sampleData.sampleRate / sampleRate : sampleSpeed;
     }

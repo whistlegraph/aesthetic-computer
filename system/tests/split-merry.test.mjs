@@ -141,3 +141,116 @@ test("the clock and tape string pin both ends and bend at the grabbed column", a
     }
   }
 });
+
+test("a shuffled split cues the next section on the same device and keeps its drummer", async t => {
+  const {readFile} = await import("node:fs/promises");
+  const {merrySlot, shuffledMerry} = await import("../public/aesthetic.computer/lib/merry-order.mjs");
+  const catalog = JSON.parse(await readFile(new URL("../public/aesthetic.computer/bags.json", import.meta.url)));
+  globalThis.location = new URL("https://aesthetic.computer/mo8*~%5Epaper-band");
+  t.after(() => { leave(); delete globalThis.location; });
+  for (const name of ["slipstream","paper-band"]) {
+    const pipeline = catalog.bags[name].items.map(item => merrySlot("8-"+item.code));
+    assert.deepEqual(pipeline.map(p=>p.piece),catalog.bags[name].items.map(p=>p.code));
+    assert.ok(pipeline.every(p=>p.duration===8));
+    const nextOrder = shuffledMerry(pipeline,()=>.5);
+    assert.equal(nextOrder[0],pipeline[0]); assert.equal(nextOrder.at(-1),pipeline.at(-1));
+    const tour = {running:true,loop:true,pipeline,nextOrder,currentIndex:0};
+    const messages = [];
+    const [split,...params] = pipeline[0].piece.split("~");
+    let html;
+    await boot({params,colon:split.split(":").slice(1),system:{merry:tour},
+      clock:{resync:async()=>true,networkTime:Date.now},send:msg=>messages.push(msg),
+      dom:{html:(parts,...vars)=>{html=String.raw({raw:parts},...vars);}}});
+    const initial = [...html.matchAll(/src="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll("&amp;","&"), location));
+    for (let i=1; i<=pipeline.length; i++) {
+      tour.currentIndex=i%pipeline.length;
+      if (i === pipeline.length) tour.pipeline = nextOrder;
+      assert.ok(tour.cutSplit(tour.pipeline[tour.currentIndex].piece));
+      const {sources,upcoming,id} = messages.at(-1).content;
+      assert.equal(id,initial[0].searchParams.get("splitmix"));
+      assert.equal(new URL(sources[2],location).href,initial[2].href);
+      assert.equal(sources.length,3);
+      assert.equal(upcoming.length,3);
+    }
+    assert.equal(tour.cutSplit("clock"),false);
+    leave();
+    assert.equal(tour.cutSplit,undefined);
+  }
+});
+
+test("numeric merry slots preserve pane flags, TAPEs and clock parameters", async () => {
+  const {merrySlot} = await import("../public/aesthetic.computer/lib/merry-order.mjs");
+  const split = "split:quad:edge~clock~3d~|~!s-latch-4-60~|~*p6b6~|~!tto";
+  assert.deepEqual(merrySlot(split), {piece:split});
+  for (const token of ["8-"+split, split+":8"]) assert.deepEqual(merrySlot(token), {piece:split,duration:8});
+  assert.deepEqual(merrySlot(".5-^paper-band"), {piece:"^paper-band",duration:.5});
+});
+
+test("the two tape strings meet at the displacement of the finger in every quadrant", async () => {
+  const {paintTapeStrings, releasedTimeString} = await import("../public/aesthetic.computer/lib/pitch-string.mjs");
+  for (const dx of [-.2, .2]) for (const dy of [-.15, .15]) {
+    const ends = {};
+    const ink = r => ({line:(x,y,toX,toY)=>{ends[r] = [toX,toY];}});
+    paintTapeStrings(ink, 100, 100, .5, .5, dx, dy);
+    assert.deepEqual(ends[101], [Math.round((.5+dx)*100), Math.round((.5+dy)*99)]);
+    assert.deepEqual(ends[255], [Math.round((.5+dx)*99), Math.round((.5+dy)*100)]);
+  }
+  const release = {at:100};
+  assert.equal(releasedTimeString(release,100,null),1);
+  assert.equal(releasedTimeString(release,120,440),1);
+  assert.equal(releasedTimeString(release,400,220),.5);
+  assert.equal(releasedTimeString(release,800,-22),-.05);
+  assert.equal(releasedTimeString(release,1200,0),0);
+});
+
+test("two pads play diagonal bends independently and switching seats releases the previous part", async t => {
+  const {connectSplitGamepads} = await import("../public/aesthetic.computer/lib/split-gamepads.mjs");
+  const frames=Array.from({length:3},()=>({parentElement:{dataset:{},removeAttribute(){}},contentWindow:{},moves:[]}));
+  for (const f of frames) f.contentWindow.acSplitStick=(x,y)=>f.moves.push([x,y]);
+  const pads=[0,1].map(index=>({index,axes:[index ? -.7 : .7,-.6],buttons:[]}));
+  const host=new EventTarget(); let tick;
+  Object.defineProperty(globalThis.navigator,"getGamepads",{configurable:true,value:()=>pads});
+  t.after(()=>{delete globalThis.navigator.getGamepads;});
+  Object.assign(globalThis,{window:host,document:host,requestAnimationFrame:fn=>{tick=fn;return 1;},cancelAnimationFrame:()=>{}});
+  t.after(()=>{for (const k of ["window","document","requestAnimationFrame","cancelAnimationFrame"]) delete globalThis[k];});
+  const stop=connectSplitGamepads({frames});
+  tick();
+  assert.ok(frames[0].moves.at(-1)[0]>0 && frames[0].moves.at(-1)[1]<0);
+  assert.ok(frames[1].moves.at(-1)[0]<0 && frames[1].moves.at(-1)[1]<0);
+  pads[1].buttons[5]={pressed:true};
+  tick(); tick();
+  assert.deepEqual(frames[1].moves.at(-1),[0,0]);
+  assert.ok(frames[2].moves.at(-1)[0]<0);
+  // The connected 8BitDo reports its D-pad as two hat axes in raw mode.
+  pads[1].buttons=[]; pads[1].id="8BitDo Ultimate 2 Wireless"; pads[1].mapping="";
+  pads[1].axes[6]=0; pads[1].axes[7]=0;
+  tick();
+  pads[1].axes[6]=-1; tick();
+  assert.deepEqual(frames[2].moves.at(-1),[0,0]);
+  assert.ok(frames[1].moves.at(-1)[0]<0);
+  stop();
+  assert.deepEqual(frames[0].moves.at(-1),[0,0]);
+  assert.deepEqual(frames[2].moves.at(-1),[0,0]);
+});
+
+test("Flock stages nine eight-second tape voices in a 3 by 3 score", async t=>{
+  const {readFile}=await import("node:fs/promises");
+  const {bags}=JSON.parse(await readFile(new URL("../public/aesthetic.computer/bags.json",import.meta.url)));
+  const {synthSpec}=await import("../public/aesthetic.computer/lib/synth-tape-format.mjs");
+  const {sliceScore}=await import("../public/aesthetic.computer/lib/synth-slices.mjs");
+  globalThis.location=new URL("https://aesthetic.computer/mo8*~%5Eflock");
+  t.after(()=>{leave();delete globalThis.location;});
+  for(const {code} of bags.flock.items){
+    const [disk,...params]=code.split("~");
+    const voices=params.filter(word=>word!=="|").map(word=>synthSpec(word.slice(3).split("-")));
+    assert.equal(voices.length,9);
+    assert.ok(voices.every(v=>v.duration===8));
+    assert.equal(new Set(voices.map(v=>sliceScore[v.style].figure)).size,9);
+    let html;
+    await boot({params,colon:disk.split(":").slice(1),clock:{resync:async()=>true,networkTime:Date.now},send:()=>{},
+      dom:{html:(parts,...vars)=>{html=String.raw({raw:parts},...vars);}}});
+    assert.match(html,/repeat\(3,minmax\(0,1fr\)\) \/ repeat\(3/);
+    assert.equal((html.match(/<iframe data-split-pane=/g)||[]).length,9);
+    leave();
+  }
+});

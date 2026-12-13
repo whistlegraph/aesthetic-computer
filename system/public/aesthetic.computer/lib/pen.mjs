@@ -69,7 +69,7 @@ export class Pen {
 
   // `point` is a transform function for projecting coordinates from screen
   // space to virtual screen space.
-  constructor(point, contactChanged) {
+  constructor(point, contactChanged, cancelCapturedDrag) {
     this.point = point;
 
     // Add pointer events.
@@ -125,6 +125,21 @@ export class Pen {
         pen.#event("lift", newPointer);
       }
     });
+
+    let captured;
+    function cancelDrag() {
+      if (!captured) return;
+      const {id, target, pointerId} = captured;
+      captured = undefined;
+      const pointer = pen.pointers[id];
+      if (pointer) {
+        pointer.drawing = false;
+        pointer.dragBox = undefined;
+      }
+      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
+      cancelCapturedDrag.cancel(id);
+      contactChanged?.();
+    }
 
     // ***Touch***
     function getPointerId(e) {
@@ -197,6 +212,10 @@ export class Pen {
       pen.penCursor = true;
       if (e.pointerType !== "mouse") pen.penCursor = false;
       pointer.inputStamp = e.timeStamp;
+      if (cancelCapturedDrag?.enabled() && e.isPrimary && e.button === 0 && e.target?.id === "aesthetic-computer") {
+        captured = {id:pointerId, pointerId:e.pointerId, target:e.target};
+        try { e.target.setPointerCapture(e.pointerId); } catch { /* detached or synthetic pointer */ }
+      }
       pen.#event("touch", pointer);
       contactChanged?.();
       // console.log(pointer.drawing, pointer.device, e.device, pen.penCursor);
@@ -204,6 +223,7 @@ export class Pen {
 
     // ***Move (Hover) and Draw (Drag)***
     window.addEventListener("pointermove", (e) => {
+      if (captured?.pointerId === e.pointerId && e.pointerType === "mouse" && !(e.buttons & 1)) cancelDrag();
       const pointerId = getPointerId(e);
       // Make sure the pointer we are using is already being tracked.
       let pointer = pen.pointers[pointerId];
@@ -304,6 +324,14 @@ export class Pen {
 
     // ***Lift***
     function up(e) {
+      if (captured?.pointerId === e.pointerId) {
+        if (e.type === "pointercancel" || e.clientX < 0 || e.clientY < 0 ||
+            e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) {
+          cancelDrag();
+          return;
+        }
+        captured = undefined; // Browsers release capture automatically on up.
+      }
       const pointerId = getPointerId(e);
       const pointer = pen.pointers[pointerId];
       if (!pointer) return;
@@ -327,6 +355,11 @@ export class Pen {
 
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
+    if (cancelCapturedDrag) {
+      window.addEventListener("lostpointercapture", e => { if (captured?.pointerId === e.pointerId) cancelDrag(); });
+      window.addEventListener("blur", cancelDrag);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) cancelDrag(); });
+    }
 
     // Automatically dispatch a pointer release when hidden.
     document.addEventListener("visibilitychange", function () {

@@ -271,3 +271,192 @@ test("a needle displaced by bars crossfades onto the shared sample in one quantu
     }
   }
 });
+
+test("a held scrub follows its position through the loop seam, stops there, and releases to the sample grid", () => {
+  const sourceRate = 44100;
+  const data = Float32Array.from({length:sourceRate}, (_, i) => Math.sin(2*Math.PI*220*i/sourceRate));
+  const deck = player(data, sourceRate);
+  deck.update({samplePosition:.96, sampleSpeed:0});
+  for (const [target, direction] of [[.04, 1], [.95, -1]]) {
+    deck.update({scrubPosition:target});
+    let energy = 0;
+    for (let i=0; i<hz/4; i++) {
+      energy += deck.next(i%128)**2;
+      if (i===480) assert.equal(Math.sign(deck.deckState().rate), direction);
+    }
+    assert.ok(energy > 1);
+    assert.ok(Math.abs(deck.progress()-target) < 2/sourceRate);
+    assert.equal(deck.deckState().rate, 0);
+    assert.equal(deck.next(0), 0);
+  }
+  deck.deckZeroFrame=0;
+  deck.followDeckGrid(hz/2, 128);
+  for (let i=0; i<hz/4; i++) deck.next(i%128);
+  assert.equal(deck.deckState().rate, 1);
+  assert.ok(Math.abs(deck.progress()-.75) < 2/sourceRate);
+});
+
+test("scratching and releasing a sustained tone keeps every audio quantum continuous", () => {
+  const data = Float32Array.from({length:hz}, (_, i) => .8 * Math.sin(2*Math.PI*220*i/hz));
+  const deck = player(data);
+  deck.deckZeroFrame = 0;
+  let previous = 0;
+  for (let frame=0; frame<hz; frame+=128) {
+    if (frame===4096) deck.deckZeroFrame=null;
+    if (frame>=4096 && frame<24576 && frame%512===0) {
+      const beat = (frame-4096)/hz;
+      const point = .09 + .08*Math.sin(beat*20);
+      deck.update({scrubPosition:point});
+    }
+    if (frame===24576) deck.deckZeroFrame=0;
+    if (deck.deckZeroFrame!==null) deck.followDeckGrid(frame,128);
+    let peak=0;
+    for (let i=0; i<128; i++) {
+      const sample=deck.next(i);
+      assert.ok(Number.isFinite(sample));
+      assert.ok(Math.abs(sample-previous)<.13, 'sample discontinuity at '+(frame+i));
+      peak=Math.max(peak,Math.abs(sample));
+      previous=sample;
+    }
+    assert.ok(peak>.001, 'empty quantum at '+frame);
+  }
+});
+
+test("a plain tape rail holds silently on its selected sample and resumes normal playback", () => {
+  const sourceRate=44100;
+  const data=Float32Array.from({length:sourceRate}, (_,i) => .5*Math.cos(2*Math.PI*125*i/sourceRate));
+  const tape=new Synth({id:"tape",type:"sample",duration:Infinity,attack:0,decay:0,volume:1,
+    options:{buffer:{channels:[data],length:data.length,sampleRate:sourceRate},startSample:0,endSample:data.length-1,loop:true}});
+  tape.update({samplePosition:.1,sampleSpeed:0,scrubPosition:.1});
+  tape.update({scrubPosition:.25});
+  let energy=0;
+  for (let i=0;i<hz*.4;i++) energy+=tape.next(i%128)**2;
+  assert.ok(energy>1);
+  assert.ok(Math.abs(tape.progress()-.25)<2/sourceRate);
+  assert.equal(tape.next(0),0);
+  tape.update({sampleSpeed:1});
+  for (let i=0;i<sourceRate*.25;i++) tape.next(i%128);
+  assert.ok(Math.abs(tape.progress()-.5)<2/sourceRate);
+});
+
+test("every paper instrument touches on its PCM attack and lifts over rests and ties", async () => {
+  const {discPose,discPoses} = await import("../public/aesthetic.computer/lib/instrument-disc.mjs");
+  const {pitchedStepTime} = await import("../public/aesthetic.computer/lib/synth-slices.mjs");
+  const rate=48000;
+  for (const [name,score] of Object.entries(sliceScore).filter(([,s])=>s.figure)) {
+    const length=score.percussion ? 128 : score.notes.length;
+    const seconds=length/8, pcm=new Int16Array(seconds*rate);
+    renderSlice(score,pcm,rate);
+    for (let step=0; step<length; step++) {
+      const onset=score.percussion ? step/8 : pitchedStepTime(step);
+      const sample=Math.round(onset*rate);
+      const head=(sample+.5)/rate;
+      const pose=discPose(head,name);
+      const transient=score.percussion ? pcm.subarray(sample,sample+256).some(n=>n!==0) : score.notes[step]>0;
+      assert.equal(pose===0,transient,name+" step "+step);
+      if (transient) {
+        assert.ok(pcm.subarray(sample,sample+256).some(n=>Math.abs(n)>8));
+        assert.notEqual(discPose(head+.04,name),0);
+      }
+      // Identical frames when revisiting the same samples on reverse or repeat.
+      assert.equal(discPose(head-seconds,name),pose);
+      assert.equal(discPose(head+seconds,name),pose);
+      assert.ok(pose>=0 && pose<discPoses);
+    }
+  }
+});
+
+test("time release returns a displaced deck continuously to its signed network sample", () => {
+  for (const [speed,direction] of [[.35,1],[-3,1],[-2.5,-1],[2,-1],[2,1]]) {
+    const source = Float32Array.from({length:hz*4}, (_,i)=>.6*Math.sin(2*Math.PI*196*i/hz));
+    const deck = player(source);
+    const zero=-32000, block=128;
+    deck.deckZeroFrame=zero;
+    deck.followDeckGrid(0,block);
+    deck.deckZeroFrame=null;
+    deck.update({samplePosition:.75, sampleSpeed:speed, pitch:1.25});
+    deck.update({releaseTime:true});
+    deck.deckZeroFrame=zero;
+    deck.deckDirection=direction;
+    for (let frame=0;frame<hz*3;frame+=block) {
+      const before=deck.progress();
+      const oldRate=deck.deckState().rate;
+      deck.followDeckGrid(frame,block);
+      const now=deck.deckState();
+      assert.ok(Math.abs(deck.progress()-before)<2/source.length, 'phase jumped at '+frame);
+      assert.ok(Math.abs(now.rate-oldRate)<.4, 'rate jumped at '+frame);
+      if (speed * direction > 0) assert.ok(now.rate * direction > 0, 'unexpected reverse at '+frame);
+      if (frame===0) assert.ok(Math.abs(now.errorMs)>40);
+      let previous=0;
+      for (let i=0;i<block;i++) {
+        const sample=deck.next(i);
+        if (i) assert.ok(Math.abs(sample-previous)<.15);
+        previous=sample;
+      }
+    }
+    assert.equal(deck.deckState().rate,direction);
+    assert.ok(Math.abs(deck.deckState().errorMs)<1/hz);
+    assert.equal(deck.deckState().pitch,1.25);
+  }
+});
+
+test("a fast reverse solo bend releases to forward cruise from the currently sounding sample", () => {
+  const deck = player(new Float32Array(8*hz));
+  const length=8*hz-1;
+  deck.update({samplePosition:.83});
+  let head=deck.progress();
+  for (const [edit,frames] of [[{scrubRate:-3},hz/4],[{soloCruise:1},hz*.6]]) {
+    deck.update(edit);
+    assert.equal(deck.progress(),head);
+    for (let i=0;i<frames;i++) {
+      deck.next(i%128);
+      const next=deck.progress();
+      const delta=(next-head-Math.round(next-head))*length;
+      assert.ok(Math.abs(delta-deck.deckState().rate)<.00001, "head moves by the current rate to within 1/100,000 of a sample");
+      head=next;
+    }
+  }
+  assert.equal(deck.deckState().rate,1);
+  assert.equal(deck.deckState().pitch,1);
+});
+
+test("a split section swaps PCM at the sounding sample and leaves the live gesture intact", () => {
+  const a=Float32Array.from({length:hz},(_,i)=>.3*Math.sin(2*Math.PI*137*i/hz));
+  const b=Float32Array.from({length:hz},(_,i)=>.4*Math.sin(2*Math.PI*191*i/hz));
+  const live=player(a), reference=player(b);
+  for (const deck of [live,reference]) deck.update({scrubRate:.63,scrubPitch:1.15});
+  const block=0;
+  let previous;
+  for(let i=0;i<18033;i++){previous=live.next(block);reference.next(block);}
+  live.replaceDeckScore({length:b.length,sampleRate:hz,channels:[b]});
+  for(let i=0;i<hz*.1;i++){
+    const out=live.next(block); reference.next(block);
+    assert.ok(Number.isFinite(out));
+    assert.ok(Math.abs(out-previous)<.1);
+    if(i%128===0) { assert.equal(live.progress(),reference.progress()); assert.deepEqual(live.deckState(),reference.deckState()); }
+    previous=out;
+  }
+});
+
+test("an unbent score cut plays the matching new source sample after its eight millisecond fade", () => {
+  const b=Float32Array.from({length:hz},(_,i)=>.34*Math.sin(2*Math.PI*183*i/hz));
+  const live=player(new Float32Array(hz));
+  for(let i=0;i<18201;i++) live.next(0);
+  live.replaceDeckScore({length:b.length,sampleRate:hz,channels:[b]});
+  for(let i=0;i<1000;i++){
+    const sample=live.next(0);
+    if(i>=384) assert.equal(sample,b[18201+i]);
+  }
+});
+
+test("instrument shots preserve square pixels in both wide and portrait panes", async () => {
+  const {discGeometry}=await import("../public/aesthetic.computer/lib/instrument-disc.mjs");
+  for(const aspect of [.6,1,2.8]) for(const time of [0,2,4,6]){
+    const g=new Float32Array(11);
+    discGeometry(320,180,aspect,"bassist",g,time);
+    assert.ok(Math.abs(g[2]*aspect*180/320-g[3])<.0001);
+    assert.ok(g[4]>=0 && g[4]<320 && g[5]>=0 && g[5]<180);
+    assert.equal(g[6],time/2);
+    assert.ok(Math.abs(g[9]/g[10]-aspect)<.0001);
+  }
+});

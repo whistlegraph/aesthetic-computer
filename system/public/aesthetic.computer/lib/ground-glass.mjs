@@ -43,12 +43,17 @@ const kickBars = [
   "X...X...X...X...", "X...X...X..xX...", "X...X...X...X.x.", "X.......X.......",
 ];
 
+export function groundKickAt(step) {
+  const index = ((step % 128) + 128) % 128;
+  return kickBars[index >> 4][index & 15];
+}
+
 export function renderGroundDrums(instrument, pcm, rate) {
   const stepLength = rate / 8;
   for (let step = 0, start = 0; start < pcm.length; step++) {
     const bar = Math.floor(step / 16) % 8, slot = step % 16;
     const end = Math.min(pcm.length, Math.round((step + 1) * stepLength));
-    const kick = kickBars[bar][slot];
+    const kick = groundKickAt(step);
     const rim = slot === 4 || slot === 12 || (bar % 4 === 3 && slot === 14);
     // Rotate the three-on-eight pattern from the rhythm platter (02-evenness).
     const accent = [0,3,6].includes((Math.floor(slot / 2) + (bar >= 4 ? 1 : 0)) % 8);

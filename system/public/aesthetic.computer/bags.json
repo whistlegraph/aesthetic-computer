@@ -1,6 +1,134 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "flock": {
+      "title": "Flock",
+      "description": "Nine birds. Each tape is four bars at 120 BPM. Play the five scenes with mo8* ^flock.",
+      "color": "cyan",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:3x3:edge~!s-wren-8-60~|~!s-heron-8-60~|~!s-swift-8-60~|~!s-finch-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-owl-8-60~|~!s-rail-8-60~|~!s-hats-8-60",
+          "name": "Dawn"
+        },
+        {
+          "type": "piece",
+          "code": "split:3x3:edge~!s-warble-8-60~|~!s-heron-8-60~|~!s-swift-8-60~|~!s-finch-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-coo-8-60~|~!s-rail-8-60~|~!s-hats-8-60",
+          "name": "Glide"
+        },
+        {
+          "type": "piece",
+          "code": "split:3x3:edge~!s-wren-8-60~|~!s-crane-8-60~|~!s-dart-8-60~|~!s-linnet-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-owl-8-60~|~!s-rail-8-60~|~!s-hats-8-60",
+          "name": "Reeds"
+        },
+        {
+          "type": "piece",
+          "code": "split:3x3:edge~!s-warble-8-60~|~!s-heron-8-60~|~!s-dart-8-60~|~!s-linnet-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-coo-8-60~|~!s-rail-8-60~|~!s-hats-8-60",
+          "name": "Flight"
+        },
+        {
+          "type": "piece",
+          "code": "split:3x3:edge~!s-wren-8-60~|~!s-crane-8-60~|~!s-swift-8-60~|~!s-finch-8-60~|~!s-dove-8-60~|~!s-starling-8-60~|~!s-coo-8-60~|~!s-rail-8-60~|~!s-hats-8-60",
+          "name": "Roost"
+        }
+      ]
+    },
+    "bird-choir": {
+      "title": "Bird Choir",
+      "description": "Wren, finch, owl and hi-hat. Four voices in five shuffled sections. Play with mo8* ^bird-choir.",
+      "color": "teal",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-wren-8-60~|~!s-finch-8-60~|~!s-owl-8-60~|~!s-hats-8-60",
+          "name": "Roost"
+        },
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-warble-8-60~|~!s-finch-8-60~|~!s-owl-8-60~|~!s-hats-8-60",
+          "name": "Call"
+        },
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-wren-8-60~|~!s-linnet-8-60~|~!s-owl-8-60~|~!s-hats-8-60",
+          "name": "Answer"
+        },
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-warble-8-60~|~!s-linnet-8-60~|~!s-coo-8-60~|~!s-hats-8-60",
+          "name": "Flock"
+        },
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-wren-8-60~|~!s-finch-8-60~|~!s-coo-8-60~|~!s-hats-8-60",
+          "name": "Dusk"
+        }
+      ]
+    },
+    "paper-band": {
+      "title": "Paper Band",
+      "description": "Three animated tapes. Five eight-second sections with a continuous kick. Play with mo8* ^paper-band.",
+      "color": "coral",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-pinion-8-60~|~!s-pluck-16-60~|~!s-drummer-16-60",
+          "name": "Perch"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-feather-8-60~|~!s-pluck-16-60~|~!s-drummer-16-60",
+          "name": "Strut"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-crest-8-60~|~!s-amble-16-60~|~!s-drummer-16-60",
+          "name": "Dip"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-feather-8-60~|~!s-stride-16-60~|~!s-drummer-16-60",
+          "name": "Flit"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-crest-8-60~|~!s-pluck-16-60~|~!s-drummer-16-60",
+          "name": "Home"
+        }
+      ]
+    },
+    "slipstream": {
+      "title": "Slipstream",
+      "description": "Five eight-second splits. The drummer keeps the pulse while the piano and bass trade phrases. Play with mo8* ^slipstream.",
+      "color": "cyan",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~*zuzu~|~!s-latch-4-60~|~!s-drummer-16-60",
+          "name": "Wake"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~*s6me~|~*zuzu~|~!s-drummer-16-60",
+          "name": "Overtone"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~*p6b6~|~!s-latch-4-60~|~!s-drummer-16-60",
+          "name": "Undertow"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~*s6me~|~*meda~|~!s-drummer-16-60",
+          "name": "Prism"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~*meda~|~!s-reedrim-16-60~|~!s-drummer-16-60",
+          "name": "Ember"
+        }
+      ]
+    },
     "splits": {
       "title": "splits",
       "description": "Play the complete arrangements.",

@@ -1,4 +1,5 @@
-import { paintPitchString } from "../lib/pitch-string.mjs";
+import { paintPitchString, paintTimeString } from "../lib/pitch-string.mjs";
+import { crossedBendThreshold } from "../lib/scratch-physics.mjs";
 import { nextClockOnset, releasedClockBend, releasedClockDivisor } from "../lib/clock-performance.mjs";
 
 // Clock, 2025.6.27.12.00
@@ -296,7 +297,8 @@ function rejoinClockScore(now) {
     track.nextNoteTargetTime = origin + entry.at;
   }
 }
-let gestureAxis, dragX = 0, dragY = 0, gripFraction = .5;
+let pitchDrag = false, timeDrag = false, stickPitch = false, stickTime = false;
+let dragX = 0, dragY = 0, gripFraction = .5, timeGrip = .5;
 let bend = 0, releaseBend = 0, bendReleaseAt = null;
 function bendClock(semitones, soundAPI) {
   const next = Math.max(-12, Math.min(12, semitones));
@@ -865,8 +867,8 @@ async function boot({ ui, clock, params, colon, hud, screen, typeface, api, spea
   hideOctave = api.query?.nolabel !== undefined;
   chordSplit = !!new URLSearchParams(location.search).get("splitmix");
   if (chordSplit) sound.preloadInstrument("gm1", "4C");
-  gestureAxis = null;
-  gripFraction = .5;
+  pitchDrag = timeDrag = stickPitch = stickTime = false;
+  gripFraction = timeGrip = .5;
   bend = 0; bendReleaseAt = timeReleaseAt = null; isDraggingNowLine = false;
   nextNoteTargetTime = 0;
   try {
@@ -1765,6 +1767,7 @@ function paint({
     // Right crosshair
     ink(nowLineColor).line(screen.width - crosshairLength, nowLineY, screen.width, nowLineY);
 
+    if (chordSplit) paintTimeString(ink, screen.width, screen.height, timeGrip, originalTimeDivisor / currentTimeDivisor);
     paintPitchString(ink, screen.width, screen.height, gripFraction, bend);
 
     // Create current note display above the NOW line
@@ -4509,41 +4512,57 @@ function act({ event: e, clock, sound, screen, ui, typeface, api, pen }) {
   const timelineStartX = timelineX - timelineWidth / 2;
   const timelineEndX = timelineX + timelineWidth / 2;
 
+  if (chordSplit && e.is("split:stick")) {
+    const x = Math.max(-1, Math.min(1, Number(e.content?.x) || 0));
+    const y = Math.max(-1, Math.min(1, Number(e.content?.y) || 0));
+    if (x) {
+      timeGrip = .5;
+      setClockDivisor(Math.max(.1, Math.min(10, originalTimeDivisor * 2 ** (2 * x))), clock.time().getTime());
+      timeReleaseAt = null;
+    } else if (stickTime) { releaseDivisor = currentTimeDivisor; timeReleaseAt = performance.now(); }
+    if (y) {
+      gripFraction = .5;
+      bendClock(-12 * y, sound);
+      bendReleaseAt = null;
+    } else if (stickPitch) { releaseBend = bend; bendReleaseAt = performance.now(); }
+    stickTime = x !== 0; stickPitch = y !== 0;
+    return;
+  }
   if (e.is("touch")) {
     isDraggingNowLine = true;
-    gestureAxis = null;
+    pitchDrag = timeDrag = false;
     dragX = 0; dragY = 0;
   }
   const wheel = e.is("scroll");
   if (wheel || (isDraggingNowLine && e.is("draw"))) {
     const dx = wheel ? e.x || 0 : e.delta.x;
     const dy = wheel ? e.y || 0 : e.delta.y;
-    let axis;
-    if (wheel) axis = Math.abs(dy) > Math.abs(dx) ? "pitch" : "time";
-    else {
+    if (!wheel) {
       dragX += dx; dragY += dy;
-      if (Math.max(Math.abs(dragX), Math.abs(dragY)) >= 2)
-        gestureAxis ??= Math.abs(dragY) > Math.abs(dragX) ? "pitch" : "time";
-      axis = gestureAxis;
+      pitchDrag ||= crossedBendThreshold(dragY, dragX, 2);
+      timeDrag ||= crossedBendThreshold(dragX, dragY, 2);
     }
-    if (axis === "pitch") {
+    if (wheel ? crossedBendThreshold(dy, dx) : pitchDrag) {
       const x = wheel ? pen?.x : e.preciseX ?? e.x;
       if (Number.isFinite(x)) gripFraction = x / Math.max(1, screen.width - 1);
       bendClock(bend - dy * (wheel ? .25 : 24 / Math.max(1, screen.height)), sound);
       releaseBend = bend;
       bendReleaseAt = wheel ? performance.now() + 100 : null;
-    } else if (axis === "time" && dx) {
-      const divisor = Math.max(.1, Math.min(10, currentTimeDivisor * 2 ** (-dx / Math.max(1, screen.width * .25))));
+    }
+    if (dx && (wheel ? crossedBendThreshold(dx, dy) : timeDrag)) {
+      const y = wheel ? pen?.y : e.preciseY ?? e.y;
+      if (Number.isFinite(y)) timeGrip = y / Math.max(1, screen.height - 1);
+      const divisor = Math.max(.1, Math.min(10, currentTimeDivisor * 2 ** (dx / Math.max(1, screen.width * .25))));
       setClockDivisor(divisor, clock.time().getTime());
       releaseDivisor = divisor;
       timeReleaseAt = wheel ? performance.now() + 100 : null;
     }
   }
   if (e.is("lift") || e.is("ui:cancel-interactions")) {
-    if (gestureAxis === "time") { releaseDivisor = currentTimeDivisor; timeReleaseAt = performance.now(); }
-    if (gestureAxis === "pitch") { releaseBend = bend; bendReleaseAt = performance.now(); }
+    if (timeDrag) { releaseDivisor = currentTimeDivisor; timeReleaseAt = performance.now(); }
+    if (pitchDrag) { releaseBend = bend; bendReleaseAt = performance.now(); }
     isDraggingNowLine = false;
-    gestureAxis = null;
+    pitchDrag = timeDrag = false;
   }
 
   // Handle screen resize/reframe - rebuild octave buttons

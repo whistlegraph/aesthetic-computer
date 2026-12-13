@@ -2921,6 +2921,8 @@ class Recorder {
   printProgress = 0;
   presentProgress = 0;
   get audiblePitch() { return fpsHud.deckPitch; }
+  get audibleRate() { return fpsHud.deckRate; }
+  get phaseErrorMs() { return fpsHud.deckPhaseError; }
   printing = false; // Set by a callback from `bios`.
   printed = false; // "
   recording = false; // "
@@ -11929,6 +11931,11 @@ async function makeFrame({ data: { type, content } }) {
     return;
   }
 
+  if (type === "split:tape-label") {
+    if (typeof content === "string" && /^!s-[a-z0-9.-]+$/i.test(content)) $commonApi.hud.label(content);
+    return;
+  }
+
   // Jump to any piece slug from the bios.
   if (type === "jump") {
     let ahistorical, alias;
@@ -12228,6 +12235,10 @@ async function makeFrame({ data: { type, content } }) {
       if (typeof content.hover === "boolean") tour.tempoHover = content.hover;
       noPaint = false;
     }
+    return;
+  }
+  if (type === "split:stick") {
+    if (booted) actAlerts.push({name:type, content});
     return;
   }
   if (type === "split:clock-offset") {
@@ -12784,7 +12795,7 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   if (type === "sfx:killed") {
-    if (content.id === fpsHud.deckVoice) fpsHud.deckPitch = fpsHud.deckVoice = undefined;
+    if (content.id === fpsHud.deckVoice) fpsHud.deckPhaseError = fpsHud.deckRate = fpsHud.deckPitch = fpsHud.deckVoice = undefined;
     sfxKillReceivers[content.id]?.();
     return;
   }
@@ -12798,6 +12809,8 @@ async function makeFrame({ data: { type, content } }) {
     if (Number.isFinite(content.deck?.audiblePitch) && content.id.startsWith("tape:audio_")) {
       fpsHud.deckVoice = content.id;
       fpsHud.deckPitch = content.deck.audiblePitch;
+      fpsHud.deckRate = content.deck.rate;
+      fpsHud.deckPhaseError = content.deck.errorMs;
     }
     sfxProgressReceivers[content.id]?.(content); // Resolve the progress report.
     return;

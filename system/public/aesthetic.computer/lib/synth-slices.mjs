@@ -1,9 +1,12 @@
+import {birdChoir, renderBirdHats} from "./bird-choir.mjs";
 import {groundGlass, renderGroundDrums} from "./ground-glass.mjs";
 
 // One second per tape: two beats at 120 BPM. Each pair completes a bar.
 // A zero rests the lead for a sixteenth; consecutive notes retrigger the chop.
 export const sliceScore = {
   ...groundGlass,
+  ...birdChoir,
+  drummer: {...groundGlass.heel, figure:"drummer"},
   // Answer *p6b6's four-second A–D–E figure. Leave its attacks open,
   // bring the low D in late, then walk F–E into the next A.
   latch: {bars:2, part:"bass", notes:[
@@ -57,6 +60,14 @@ export const sliceScore = {
   flip: {bass: 45, notes: [81, 0, 79, 76, 0, 73, 69, 73], drums: 1},
 };
 
+// The three paper players reuse these scores. A figure travels with its own audio.
+for (const [name, source, figure] of [
+  ["pinion","lark","bells"], ["feather","kite","bells"], ["crest","hymn","bells"],
+  ["pluck","latch","bassist"], ["amble","pegs","bassist"], ["stride","root","bassist"],
+]) sliceScore[name] = {...sliceScore[source], figure};
+
+export const pitchedStepTime = step => (step + (step % 2 !== 0 ? .09 : 0)) / 8;
+
 const kicks = [0b01001001, 0b00100001, 0b01000001, 0b10000101, 0b00010001, 0b10100001];
 const snares = [0b00010000, 0b10010000, 0b00010000, 0b01010000, 0b01000100, 0b11010000];
 const tau = 2 * Math.PI;
@@ -64,7 +75,7 @@ const hz = note => 440 * 2 ** ((note - 69) / 12);
 
 function renderPitchedLine(slice, pcm, rate) {
   const low = slice.part === "bass";
-  const swung = n => Math.round((n + (n % 2) * 0.09) * rate / 8);
+  const swung = n => Math.round(pitchedStepTime(n) * rate);
   for (let step = 0, offset = 0; offset < pcm.length;) {
     const note = slice.notes[step % slice.notes.length];
     let next = step + 1;
@@ -75,7 +86,15 @@ function renderPitchedLine(slice, pcm, rate) {
       for (let i = offset; i < end; i++) {
         const t = (i - offset) / rate, phase = omega * t;
         const gate = Math.min(1, t / 0.003, (end - i) / (rate * 0.014));
-        const tone = low
+        // Bird syllables slide into the written pitch, settling into a
+        // sustained vowel. Phase is continuous throughout a tied note.
+        let tone;
+        if (slice.voice) {
+          const v=slice.voice;
+          const sung=phase + omega*(.015/v)*(1-Math.exp(-t*20)) + .18*Math.sin(tau*(5+v)*t);
+          tone=(Math.sin(sung)+(.36/v)*Math.sin(2*sung)+.12*Math.sin(3*sung)) *
+            (.30 + .22*Math.exp(-t*11)) * Math.min(1,t*65);
+        } else tone = low
           ? 0.64 * Math.exp(-t * 3.2) * (Math.sin(phase) + 0.3 * Math.sin(2 * phase) * Math.exp(-t * 9))
           : 0.45 * Math.exp(-t * 5.5) * Math.sin(phase + 1.8 * Math.exp(-t * 21) * Math.sin(2 * phase));
         pcm[i] = Math.tanh(tone) * gate * 32767;
@@ -87,6 +106,7 @@ function renderPitchedLine(slice, pcm, rate) {
 }
 
 export function renderSlice(slice, pcm, rate) {
+  if (slice.hatBird) return renderBirdHats(slice,pcm,rate,pitchedStepTime);
   if (slice.percussion) return renderGroundDrums(slice.percussion, pcm, rate);
   if (slice.part === "top" || slice.part === "bass") return renderPitchedLine(slice, pcm, rate);
   const bassHz = hz(slice.bass);

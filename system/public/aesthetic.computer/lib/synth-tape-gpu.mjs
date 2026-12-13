@@ -1,3 +1,4 @@
+import {discGeometry, discPose, discSize} from "./instrument-disc.mjs";
 // One texel per waveform column. The reading head follows continuous playback
 // time; the stored frame table is only needed for scrubbing and export.
 export async function makeSynthGpu(base, tape) {
@@ -18,10 +19,10 @@ export async function makeSynthGpu(base, tape) {
   }
   try {
     ctx.configure({device,format,alphaMode:"opaque"});
-    clock=device.createBuffer({size:32,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    clock=device.createBuffer({size:80,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     const shader=device.createShaderModule({code:`
       @group(0) @binding(0) var wave:texture_2d<f32>;
-      @group(0) @binding(1) var<uniform> view:array<vec4f,2>;
+      @group(0) @binding(1) var<uniform> view:array<vec4f,5>;
       @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
         let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);
       }
@@ -32,17 +33,39 @@ export async function makeSynthGpu(base, tape) {
       @fragment fn fs(@builtin(position) p:vec4f)->@location(0) vec4f {
         let t=view[0].x; let duration=view[0].y; let w=view[0].z; let h=view[0].w;
         var color=hsl(fract(t/duration),.60,.16);
-        if(p.y>=8 && p.y<h-4){
+        var top=8.;
+        if(view[1].a == -4.) {
+          let scenery=vec2i(view[4].xy+p.xy/vec2f(w,h)*view[4].zw);
+          color=textureLoad(wave,scenery+vec2i(i32(view[3].w)*320,${discSize+1}),0).rgb;
+          let uv=(p.xy-view[2].xy)/view[2].zw;
+          if(all(uv>=vec2f(0)) && all(uv<vec2f(1))) {
+            let pose=i32(view[3].z);
+            let pixel=vec2i(uv*${discSize}.)+vec2i(pose*${discSize},1);
+            let disc=textureLoad(wave,pixel,0);
+            color=mix(color,disc.rgb,disc.a);
+          }
+          let contact=view[3].xy;
+          let seconds=fract((t+(p.x-contact.x)/(w*.5))/duration)*duration;
+          let col=min(i32(seconds*w*.5),i32(textureDimensions(wave).x)-1);
+          let bounds=textureLoad(wave,vec2i(col,0),0).rg*2.-1.;
+          let near=max(0.,1.-abs(p.x-contact.x)/(w*.24));
+          let ys=contact.y+bounds*h*(.13+.17*near);
+          if(p.y>=floor(ys.x) && p.y<max(floor(ys.x)+1.,ceil(ys.y))) {
+            color=mix(color,view[1].rgb,.48+.38*near);
+          }
+          return vec4f(color,1.);
+        }
+        if(p.y>=top && p.y<h-4){
           let x=fract((t+(p.x-w*.5)/(w*.5))/duration)*duration;
           let band=floor(x); color=hsl(band/duration*300./360.,.55,.18+.08*(band-2.*floor(band*.5)));
           if(fract(x)*w*.5<1.){color=mix(color,vec3f(1),.25);}
           let i=min(u32(x*w*.5),textureDimensions(wave).x-1u);
           let v=textureLoad(wave,vec2i(i32(i),0),0).rgb;
-          let half=(h-12.)*.5;let mid=8.+half;
+          let half=(h-top-4.)*.5;let mid=top+half;
           let bounds=mid+(v.xy*2.-1.)*(half-2.);
           if(p.y>=floor(bounds.x) && p.y<max(floor(bounds.x)+1.,ceil(bounds.y))){
             var hue=30.+170.*v.z;
-            if (view[1].a == -1.) { hue=8.+37.*v.z; }
+            if (view[1].a == -1. || view[1].a == -4.) { hue=8.+37.*v.z; }
             if (view[1].a == -2.) { hue=170.+65.*v.z; }
             if (view[1].a == -3.) { hue=274.+44.*v.z; }
             color=hsl(hue/360.,.90,.48+.30*min(1.,(v.y-v.x)*2.4));
@@ -53,19 +76,32 @@ export async function makeSynthGpu(base, tape) {
         return vec4f(color,1.);
       }`});
     const pipeline=await device.createRenderPipelineAsync({layout:"auto",vertex:{module:shader,entryPoint:"vs"},fragment:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"}});
-    let group;
-    const params = new Float32Array(8);
-    function setTape({waveMin, waveMax, waveZc, duration, cueColor, part}, width, height) {
+    let group, scoreStyle, figure;
+    const geometry = new Float32Array(11);
+    let uploadedDisc, uploadedScenery;
+    const crop = geometry.subarray(7,11);
+    const params = new Float32Array(20);
+    function setTape({waveMin, waveMax, waveZc, duration, cueColor, part, style, figure:nextFigure, discImage:disc, scenery}, width, height) {
+      scoreStyle = style; figure = nextFigure;
       const count = waveMin.length;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
-      if (texture?.width !== count) {
-        texture?.destroy();
-        texture = device.createTexture({size: [count, 1], format: "rgba8unorm",
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
+      const texWidth = Math.max(count, disc?.width || 0, scenery?.width || 0), texHeight = 1 + (disc?.height || 0) + (scenery?.height || 0);
+      if (texture?.width !== texWidth || texture.height !== texHeight) {
+        texture?.destroy(); uploadedDisc=uploadedScenery=undefined;
+        texture = device.createTexture({size: [texWidth, texHeight], format: "rgba8unorm",
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | (disc ? GPUTextureUsage.RENDER_ATTACHMENT : 0)});
         group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
           {binding: 0, resource: texture.createView()}, {binding: 1, resource: {buffer: clock}},
         ]});
+      }
+      if (disc && disc !== uploadedDisc) {
+        device.queue.copyExternalImageToTexture({source:disc}, {texture, origin:[0,1]}, [disc.width,disc.height]);
+        uploadedDisc=disc;
+      }
+      if (scenery && scenery !== uploadedScenery) {
+        device.queue.copyExternalImageToTexture({source:scenery}, {texture, origin:[0,discSize+1]}, [scenery.width,scenery.height]);
+        uploadedScenery=scenery;
       }
       const pixels = new Uint8Array(count * 4);
       for (let i = 0; i < count; i++) {
@@ -75,7 +111,8 @@ export async function makeSynthGpu(base, tape) {
       }
       device.queue.writeTexture({texture}, pixels, {bytesPerRow: count * 4}, [count, 1]);
       params.set([0, duration, width, height, 0, 0, 0, 0]);
-      params[7] = part === "kit" ? -1 : part === "keys" || part === "top" ? -2 : part === "bass" ? -3 : 0;
+      params[7] = disc ? -4 : part === "kit" ? -1 : part === "keys" || part === "top" ? -2 : part === "bass" ? -3 : 0;
+      if (disc) params.set(part==="bass" ? [.99,.67,.79] : part==="kit" ? [1,.77,.49] : [.60,.95,.88],4);
       if (cueColor) {
         params.set(cueColor.map(value => value / 255), 4);
         params[7] = 1;
@@ -84,6 +121,12 @@ export async function makeSynthGpu(base, tape) {
     setTape(tape, base.width, base.height);
     const draw=time=>{
       if(closed) return;
+      if (params[7] === -4) {
+        discGeometry(params[2],params[3],innerWidth/Math.max(1,innerHeight),figure,geometry,time);
+        params.set(geometry,8);
+        params[14]=discPose(time,scoreStyle);
+        params[15]=geometry[6]; params.set(crop,16);
+      }
       params[0]=time;device.queue.writeBuffer(clock,0,params);
       const encoder=device.createCommandEncoder(), pass=encoder.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),clearValue:[0,0,0,1],loadOp:"clear",storeOp:"store"}]});
       pass.setPipeline(pipeline);pass.setBindGroup(0,group);pass.draw(3);pass.end();device.queue.submit([encoder.finish()]);
