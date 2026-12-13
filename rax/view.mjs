@@ -136,11 +136,11 @@ export const LEGEND = {
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' hold: drop'],
     [['caps', 'CapsLock'], ' or click: watch / ', ['tab', 'Tab'], ' hunt'],
     [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
-    [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
+    [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' prompt'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
     [['tab', 'Tab'], ['$', 'Digit4'], ' wrist / ', ['t', 'KeyT'], ' chat'],
     [['enter', 'Enter'], ' chat'],
-    [['esc', 'Escape'], ' twice: prompt'],
+    [['esc', 'Escape'], ' prompt'],
     [['?', 'Slash'], ' all keys'],
   ],
   pad: [
@@ -236,7 +236,7 @@ const WRIST_LEGEND = {
   keys: [
     [' mouse: point / click: press'],
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' walk with it up'],
-    [['r', 'KeyR'], ['esc', 'Escape'], ' back'],
+    [['r', 'KeyR'], ['esc', 'Escape'], ' prompt'],
   ],
   pad: [
     '[LS] point / [A] or [RT] push',
@@ -4017,7 +4017,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     touch = null,
     touchButtons = [],
     showMouseLookShortcut = false, mouseLookHovered = false,
-    escFreesMouse = false,
     input = 'keys', trickConfirmed = null,
     pointerSource = 'mouse', handlePoint = null, shareReticle = null,
     devLog = [],
@@ -4130,6 +4129,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     freeCursor = false,
     reticle = false, // Draw the reticle even while bare: the paper is moving.
     reticleShift = null, // On the way home, where the reticle has flown to (buffer px, y up).
+    cornerEntry = true,
     orbit = 0, // 1: the far camera circling the room (behind the curtain); 0: the player's own.
     flyTo = null, // Where the flight in lands while the seat is still being granted.
     cornerScale = 1, // The curtain crosshair's breadth (1 at rest); the room scales with it.
@@ -4188,11 +4188,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
-    const equipped = seat < 0 || me?.wrist !== false;
+    const equipped = seat < 0 || (me?.wrist ?? !(roomKey === STAGE && BARE_STAGE));
     if (!equipped) {
       third = deckIn = false;
       idleCamera = wristSeen = wristDrawn = ownDeviceAt = null;
-      wristIn = deviceOut = wristPreview = devicePreview = orbit = 0;
+      wristIn = deviceOut = wristPreview = devicePreview = 0;
       wheelDevice = null;
     }
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
@@ -4819,14 +4819,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // A late frame or a resumed tab should advance at most one visible step.
       if (spinAt !== null) orbitAngle += Math.min(50, Math.max(0, now - spinAt)) * (1 - landed) / 3200;
       const a = orbitAngle;
-      // Players arrive around the mat. Keep the rooftop rim visible around their landing area.
+      // Open on the whole bowl, bank over the rim, then settle at eye level.
       const spawnCourt = roof && roomKey === STAGE && BARE_STAGE;
       const height = roof ? half * 2.4 : PLANET * 10, reach = roof ? half * 3.5 : PLANET;
       const tan = aspect < 1 ? Math.min(Math.sqrt(3), 1 / aspect) : 1;
       const natural = (roof ? half / Math.hypot(height, reach) : PLANET / Math.sqrt(height * (height + 2 * PLANET))) * layoutHeight / (2 * tan);
-      orbitZoom = Math.pow((8 * cornerScale) / natural, 1 - landed);
-      const anchor = spawnCourt ? { x: BOWL_TRAMPOLINE.x, y: BOWL_TRAMPOLINE.height, z: BOWL_TRAMPOLINE.z }
-        : { x: 0, y: roof ? 0 : ground, z: 0 };
+      const uncover = Math.min(1, landing / .38);
+      const corner = cornerEntry ? 1 - uncover*uncover*(3-2*uncover) : 0;
+      orbitZoom = Math.pow((8 * cornerScale) / natural, corner);
+      const anchor = { x: 0, y: roof ? 0 : ground, z: 0 };
       const far = { x: anchor.x + Math.sin(a) * reach, y: anchor.y + height, z: anchor.z - Math.cos(a) * reach };
       const px = layoutWidth / Math.max(1, canvas.clientWidth);
       // Anchor the subject inside the paper's safe corner in render pixels.
@@ -4838,8 +4839,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // (On the way home the prompt's own crosshair flies from the middle to this corner over the paper, eased out (disks/prompt.mjs `back`: 1 - (1 - t)²), and this one flies under the paper: on the same curve they are one cursor. This one went on a smoothstep, behind at the start and ahead at the end, and there were two.)
       const homing = orbit > orbitWas || (orbit === orbitWas && wasHoming && orbit < 1), toCorner = homing ? 1 - (1 - orbit) * (1 - orbit) : 1 - landed;
       wasHoming = homing;
-      projector.shiftX = cornerX * (sheetCursor?.cornerWeight ?? toCorner);
-      projector.shiftY = cornerY * (sheetCursor?.cornerWeight ?? toCorner);
+      const offset = spawnCourt ? corner : (sheetCursor?.cornerWeight ?? toCorner);
+      projector.shiftX = cornerX * offset;
+      projector.shiftY = cornerY * offset;
       const centre = roof ? anchor : { x: far.x * 0.98, y: ground - PLANET, z: far.z * 0.98 };
       const me0 = me || flyTo || camera; // Before the seat is granted, fly toward the spawn.
       if (!me0 || orbit >= 1) {
@@ -4862,13 +4864,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const rawTurn = nearYaw + a;
         const tau = 2 * Math.PI;
         flightTurn = rawTurn - tau * Math.round((rawTurn - (flightTurn ?? 0)) / tau);
-        const heading = -a + e * flightTurn;
+        const settle = spawnCourt ? Math.max(0, (landing - .55) / .45) : e;
+        const heading = -a + (spawnCourt ? settle*settle*(3-2*settle) : e) * flightTurn;
         const bez = (p, q, r) => (1 - e) * (1 - e) * p + 2 * (1 - e) * e * q + e * e * r;
         eye = { x: bez(far.x, behind.x, eye.x), y: bez(far.y, behind.y, eye.y), z: bez(far.z, behind.z, eye.z) };
         // Keep looking down at the globe until it fills the corner. Blend
         // directions so a spectator aiming 100 m ahead takes the same arc
         // as a player looking at something close.
-        const pitch = farPitch + (nearPitch - farPitch) * (roof ? e * e * (3 - 2 * e) : e ** 4);
+        const pitch = farPitch + (nearPitch - farPitch) * (roof ? settle * settle * (3 - 2 * settle) : e ** 4);
         aim = { x: eye.x + Math.sin(heading) * Math.cos(pitch), y: eye.y + Math.sin(pitch), z: eye.z + Math.cos(heading) * Math.cos(pitch) };
       }
     }
@@ -7480,7 +7483,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const rows = bare
         ? []
         : returnToKeys ? [[{ cap: 'click to look', color: mouseLookHovered ? THEME.verb : THEME.text }]] // (a button, bottom right. 'lock mouse' named the mechanism; the call names what the click gives, as a browser game's "click to play" does. 2026-12-02, @jeffrey)
-        : escFreesMouse && !saying ? [colourRow(hintSpans('{esc} frees the mouse', THEME.text))] // (the Mac app's first hold: a browser says so itself, the app does not)
         : saying
         ? wrap(said).map(bubbleSpans)
         : wallCode
@@ -7530,7 +7532,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               // 🧭 (Looking on as a drone, locked on, in at a screen, chalk in hand or riding the lift: none of it is said here any more. A mode's keys stand at the foot of the screen (footRows), what is locked on or aimed at says its keys under the crosshair (crossRows), 2026-12-03, @jeffrey: "should go too".)
             ];
       const modeLines = (text, lead) => text.split('\n').map((l, i) => i === 0 && lead && text.includes('\n') ? [{ text: l, color: THEME.verb }] : colourRow(hintSpans(l, confirming ? 0xff6b6b : THEME.text)));
-      const sayHere = !bare && !returnToKeys && !escFreesMouse && !saying && !prompt.open && !wallCode && !(input === 'touch' && !spectator);
+      const sayHere = !bare && !returnToKeys && !saying && !prompt.open && !wallCode && !(input === 'touch' && !spectator);
       if (spectator) dronedAt ??= now; else dronedAt = null;
       // 🚁 A drone: its keys at the foot for INTRO_MS after it is one (the three short rows, each key lit while down), and the way into a body while there is one to take. What it aims at or is locked on to says its keys under the crosshair.
       const droneRows = spectator && sayHere ? [
@@ -7545,7 +7547,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (sayHere && (droneRows.length || footHint)) introRows = [...(introRows || []), ...droneRows, ...(footHint ? modeLines(footHint, true) : [])];
       if (me?.alive && !bare && !asleep && !prompt.open && !saying && !spectator && !replaying &&
           !radial && !docked && !deckIn && !wristPreview && !car && !gate && !scheme?.flat &&
-          !returnToKeys && !escFreesMouse && !screenCursor && !wallCode && !building) {
+          !returnToKeys && !screenCursor && !wallCode && !building) {
         // 🏃 (The triple jump's standing tip, 'run, jump each landing', is no longer always there: a run on the ground opens it for RUN_TIP_MS, three times a visit and not twice in twenty seconds, after the first line has gone. The tricks that answer what the body is doing now stay as they are.)
         if (Math.hypot(me.vx || 0, me.vz || 0) > 2 && me.onGround !== false && runTips < 3 && now - runTipAt > 20000 && seatedAt !== null && now - seatedAt > INTRO_MS) { runTipAt = now; runTips++; }
         const hints = trickHints(me, input, touch?.scheme, lockedOn, besideWall(me)).filter((line) => !/each landing/.test(line) || now - runTipAt < RUN_TIP_MS);
@@ -7554,7 +7556,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const guideOver = spectator ? now - (dronedAt ?? now) >= INTRO_MS : me?.alive && !learning;
       const showHeld = guideOver && held.context && ['pad', 'keys'].includes(input) && !bare && !asleep &&
         !prompt.open && !saying && !wallCode && !replaying && !radial && !deckIn && !wristPreview &&
-        !scheme?.legend && !debugHold && !densityHeld && !chalkMode && !escFreesMouse;
+        !scheme?.legend && !debugHold && !densityHeld && !chalkMode;
       const captions = heldControlHints(recentControls, now, input,
         input === 'pad' ? held.logical || [] : held.keys || [],
         showHeld ? { ...held.context, car } : null);

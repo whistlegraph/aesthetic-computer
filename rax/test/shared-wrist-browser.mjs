@@ -10,6 +10,7 @@ import WebSocket from 'ws';
 import { readFace } from '../wrist-share.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-shared-wrist-'));
+process.env.RAX_BOWL_WRIST='attached';
 const app = createRaxServer({ stateDir, guests: true, listHandles: async () => [] });
 let browser;
 try {
@@ -67,7 +68,7 @@ try {
   await own.keyboard.press('$');
   await own.waitForFunction(() => raxDebug().wristTab === 'history');
   await displays(own, 'history', false);
-  await own.keyboard.press('Escape');
+  await own.keyboard.press('Tab');
   // The third-person camera is the watch itself. Dock it before observing the worn face.
   await own.keyboard.press('v');
   await own.waitForFunction(() => !raxDebug().third);
@@ -99,7 +100,7 @@ try {
   await own.keyboard.press('Tab');
   await own.waitForFunction(() => raxDebug().wristOpen && raxDebug().wristTab === 'history');
   await displays(observer, 'history', true);
-  await own.keyboard.press('Escape');
+  await own.keyboard.press('Tab');
   await own.bringToFront();
   await own.waitForTimeout(2200);
   room.match.damage(seat, 1000, -1);
@@ -123,7 +124,7 @@ try {
     frames.add(Buffer.from(face.pixels.subarray(64 * 4 * 6, 64 * 4 * 28)).toString('base64'));
   }
   assert(frames.size >= 2, 'recorded scene changes within the shared picture');
-  await own.keyboard.press('Escape');
+  await own.keyboard.press('Tab');
   await own.waitForFunction(
     () => !raxDebug().wristOpen && document.querySelector('#game').raxStats.deathWristRise === 0,
   );

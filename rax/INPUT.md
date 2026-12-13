@@ -54,7 +54,9 @@ Claim format: `Rax Input Decree '26: Pad + Keys + Glass + Feel`.
 - A latch stays on after the button is released.
 - Standalone: rax is the top page. Hosted: rax is in a frame below the AC prompt.
 
-The launch bowl starts in first person. Wrist shortcuts and the personal drone
+The launch camera descends into the bowl, then stays in first person.
+Roll the mouse wheel up to zoom in and down to zoom out.
+Wrist shortcuts and the personal drone
 require an equipped watch. The server flag `RAX_BOWL_WRIST` defaults to `off`.
 With `pickup`, walk over the watch at (4, 4) to wear it. Hold X to drop it
 after other gear. With `attached`, everyone starts with the watch.
@@ -232,11 +234,11 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Tab, `$` | press | With a lock on, Tab releases it and stops tracking. With a gun in hand and no lock, Tab hunts: it tracks the nearest target. Otherwise Tab raises or lowers the wrist on its last page (R always does). `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
-| `?` (Shift + `/`) | press | Show or hide the full list of keys. Escape hides it. |
+| `?` (Shift + `/`) | press | Show or hide the full list of keys. |
 | Backquote | press | Toggle the debug layer. |
 | Backslash | press | Toggle outline rendering. The world and HUD follow the system light or dark appearance. |
 | Shift+Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
-| Escape | press | During play the first press gives the mouse the touch controls. Select `use [wasd]` at bottom right to restore mouse look and expand the keymap, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
+| Escape | press | Open Prompt over the running room. Sound continues. |
 
 - On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Crouch on the crown to squash the balloon. Release to rebound, or move backward while crouched to climb down.
 - Acquiring a target with Caps Lock, a click or Tab MUST NOT fire. Only a use press repeats an SMG.
@@ -472,7 +474,7 @@ Keys and mouse:
 | Drop | none | none | none | none | none | G | X held | Different |
 | Chat | Enter | Enter | Enter | Y | Enter | Y | Enter, T | Same |
 | Scores | Tab | Tab | Tab | Tab | Tab | Tab | Hold R, select Scores | On the wrist. |
-| Menu | Esc | Esc | Esc | Esc | Esc | Esc | Esc: tap, then prompt | Different. Rax has no pause. |
+| Menu | Esc | Esc | Esc | Esc | Esc | Esc | Esc opens Prompt | Different. Rax has no pause. |
 
 - NOTE: some rows of the sources came from memory and not from the page: the hold of LT and RMB in CoD, and VIEW and Menu in CoD. The Fortnite sources disagree on the build keys.
 

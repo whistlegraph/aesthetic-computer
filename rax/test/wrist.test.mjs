@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { WRIST, TAPE_COLS, wristCorners, tapeCamera, insetTriangles, tapePlan, fallenPose, wristPath, escapeStep, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots, HAND, wristHand, readingArm, carried } from '../wrist.mjs';
+import { WRIST, TAPE_COLS, wristCorners, tapeCamera, insetTriangles, tapePlan, fallenPose, wristPath, wristPose, wristEye, wristZoom, wristDetail, paintWrist, wristPixels, tapeDots, HAND, wristHand, readingArm, carried } from '../wrist.mjs';
 import { jointOf } from '../gait.mjs';
 import { SCREEN_TIERS, screenRows } from '../screen-lod.mjs';
 
@@ -224,20 +224,10 @@ test('down, the screen hangs where the body fell and is gone in to there', () =>
   assert.equal(wristCorners(pose).length, 4);
 });
 
-test('Escape is in layers: the first only comes out of the wrist', () => {
-  assert.equal(escapeStep({ deckOut: true, now: 1000 }), 'wrist');
-  assert.equal(escapeStep({ deckOut: false, now: 1100, stowedAt: 1000 }), 'spent', 'the same press, heard again, is not Escape');
-  assert.equal(escapeStep({ deckOut: false, now: 1600, stowedAt: 1000 }), 'pass', 'the next press is');
-  assert.equal(escapeStep({ deckOut: false, now: 5 }), 'pass');
-  assert.equal(escapeStep(), 'pass');
-});
-
-test('the page spends Escape and B on the wrist before anything else hears them', async () => {
+test('Escape returns to Prompt and B still dismisses the wrist first', async () => {
   const client = await readFile(new URL('../client.mjs', import.meta.url), 'utf8');
-  const key = client.indexOf('escapeStep({ deckOut: deckOut()'), leave = client.indexOf('> 250) leave();'), unlock = client.lastIndexOf("if (locked()) document.exitPointerLock();", leave);
-  assert.ok(key > 0 && unlock > key && leave > key, 'the wrist\'s line stands before the lines that let the mouse go and leave');
-  assert.match(client.slice(key, key + 400), /step !== 'pass'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\);[^\n]*return; \}/, 'and returns: one press does one thing');
-  const b = client.indexOf('if (deckOut() && gamepad.cancel) { stowDeck(true);');
+  assert.match(client, /agentFlight\.key\('Escape'\);\s+leave\(\);/);
+  const b = client.indexOf('if (deckOut() && gamepad.cancel) { stowDeck();');
   assert.ok(b > 0 && /gamepad\.cancel = false; \}/.test(client.slice(b, b + 120)), 'B is taken and let go of');
   for (const later of ['const lockedOn = !!lockOn && seat >= 0']) assert.ok(client.indexOf(later) > b, 'before B\'s other meanings');
   assert.ok(!/LEAVES_TAPE = new Set\(\[[^\]]*'Escape'/.test(client), 'Escape is not also a step');

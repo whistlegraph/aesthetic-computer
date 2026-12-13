@@ -704,10 +704,3 @@ export function wristPath(from, pose, k, { me = null, third = false } = {}) {
   const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t;
   return { x: a * from.x + b * over.x + c * to.x, y: a * from.y + b * over.y + c * to.y, z: a * from.z + b * over.z + c * to.z };
 }
-// ⎋ Escape, in layers (2026-11-30, @jeffrey: "we hit escape once to go back
-// to playing and esc again to prompt ... it sort of doubles the escape
-// mechanism"). What one press of Escape (or B on a pad) is to do: with the
-// deck out it only puts the deck away ('wrist'); a press that comes within
-// `quiet` ms of that is the same press heard a second way, and does nothing
-// ('spent'); any other is Escape as it was ('pass').
-export const escapeStep = ({ deckOut = false, now = 0, stowedAt = -Infinity, quiet = 450 } = {}) => (deckOut ? 'wrist' : now - stowedAt < quiet ? 'spent' : 'pass');

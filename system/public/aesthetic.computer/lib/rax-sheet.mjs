@@ -1,21 +1,5 @@
-// 🎯 Rax Sheet
-// The prompt as the paper over the rax world. This page is the host: it
-// keeps a same-origin frame of rax (the guest, /rax/?embed=prompt) beneath
-// the stage as an underlay, showing through the prompt's clear curtain from
-// the first frame, and one number, how far the paper has faded, dissolves
-// the stage out of the way and back over it.
-//
-// Down: a tap on the prompt's crosshair (`show` from the prompt piece, once
-//       the reticle has flown to the centre).
-// Up:   Escape in the world with nothing open and the mouse free, a tap on
-//       the guest's corner block (`leave` from the guest), or Back.
-//
-//   cold → parked → moving → open → moving → parked
-//
-// The prompt's loop pauses the moment the paper starts moving and resumes
-// once it is home again. The guest takes no seat until it is first opened,
-// so a visit to the homepage never puts a player in the world.
-
+// Prompt normally hosts Rax. A direct visit to Rax reverses those roles.
+// A cold prompt only previews the world. Returning to Prompt keeps it live.
 import { BUTTON, connectedPads, padHasFocus } from "./gamepad.mjs";
 import { paintCorner, cornerLift, cornerKey } from "./rax-corner.mjs";
 
@@ -26,7 +10,17 @@ let dark = null; // The prompt's theme once it says; until then, the system's.
 const paper = () => ((dark ?? systemDark()) ? PAPER.dark : PAPER.light);
 const GUEST = "/rax/?embed=prompt";
 
-let frame;
+const overGame = window.parent !== window && (window.frameElement?.dataset?.raxWindow === "prompt-overlay" ||
+  (window.name === "rax-prompt" && /^https:\/\/rax\.ac\//.test(document.referrer)));
+const gameOrigin = overGame && document.referrer ? new URL(document.referrer).origin : location.origin;
+const game = (action, value) => parent.postMessage({ type: "rax:prompt", action, value }, gameOrigin);
+if (overGame) addEventListener("message", e => {
+  if (e.source !== parent || e.origin !== gameOrigin || e.data?.type !== "rax:paper") return;
+  if (e.data.open) resumePrompt();
+  else pausePrompt();
+});
+
+let frame, blueprint = false;
 let state = "cold"; // cold | parked | moving | open
 let pausedLoop = false;
 let awaitingCaret = 0, caretTrip = 0;
@@ -49,7 +43,7 @@ const stage = () => document.getElementById("aesthetic-computer");
 // The sheet owns this sprite across the paper, the flight, and ordinary aiming.
 let mimeUp = false; // The mime feed is off its slot: the crosshair is the curtain's, not the feed's.
 addEventListener("ac:mime-sheet", (e) => { mimeUp = !!e.detail?.up; placeCursor(); });
-let cursor, entryVisible = false, near = false, gameAim = null, returnFrom = null, cursorInk = "";
+let cursor, entryVisible = false, near = false, gameAim = null, cursorInk = "";
 let fold, underside, caretHome, liftedInk;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -126,14 +120,14 @@ function placeFold(g, visible, t) {
   const sheet = stage();
   if (!fold || !sheet) return;
   const turning = visible && t > 0 && t < 1;
-  underside.style.display = turning ? "block" : "none";
+  if (underside) underside.style.display = turning ? "block" : "none";
   fold.style.display = visible && !turning ? "block" : "none";
   foldTravel = t;
   if (!visible) {
     cancelAnimationFrame(foldLoop); foldLoop = 0;
     if (sheet.style.maskImage) sheet.style.mask = "";
-    const clip = state === "open" ? "" : "inset(50%)";
-    if (frame.style.clipPath !== clip) frame.style.clipPath = clip;
+    const clip = blueprint || state === "open" ? "" : "inset(50%)";
+    if (frame && frame.style.clipPath !== clip) frame.style.clipPath = clip;
     return;
   }
   const box = sheet.getBoundingClientRect();
@@ -148,7 +142,7 @@ function placeFold(g, visible, t) {
   // The pixel grid can stop a fraction of a grid cell above the viewport.
   // Continue the exposed triangle through that strip, keeping its crease aligned.
   const edgeBottom = bottom + Math.max(0, Math.min(g.pixel, innerHeight - bottom));
-  frame.style.clipPath = `polygon(${right}px ${edgeBottom}px, ${right - opening - (edgeBottom - bottom)}px ${edgeBottom}px, ${right}px ${bottom - opening}px)`;
+  if (frame) frame.style.clipPath = blueprint ? "" : `polygon(${right}px ${edgeBottom}px, ${right - opening - (edgeBottom - bottom)}px ${edgeBottom}px, ${right}px ${bottom - opening}px)`;
   if (turning) {
     // Reflect across x + y = hinge. Clip the original rectangle before reflecting
     // so its far edges leave the viewport naturally on both halves of the turn.
@@ -197,11 +191,21 @@ window.visualViewport?.addEventListener("resize", () => { if (keyboardViewport) 
 
 function placeCursor() {
   const g = grid();
-  if (!cursor || !g) return;
+  if (!g) return;
+  if (overGame) {
+    if (!fold) document.body.append(fold = drawFold());
+    placeFold(g, entryVisible && !away && !mimeUp && !keyboardCoversCorner(), 0);
+    return;
+  }
+  if (!cursor) return;
   const playing = state === "open";
   const visible = !away && said && (playing ? !!gameAim : !mimeUp && (state === "moving" || (entryVisible && !keyboardCoversCorner())));
   const t = Math.min(1, Math.max(0, y / Math.max(1, innerHeight)));
-  placeFold(g, visible && !playing, t);
+  // Clear the paper during the first part of the descent. The camera
+  // keeps moving after the crease is offscreen.
+  const reveal = Math.min(1, t * 2.6);
+  placeFold(g, visible && !playing && reveal < 1, reveal);
+  if (state === "moving" && reveal === 1) frame.style.clipPath = "";
   const flying = visible && state === "moving" && !awaitingCaret && !reducedMotion.matches;
   cursor.hidden = !visible || (!playing && !flying);
   cursor.style.display = cursor.hidden ? "none" : "block";
@@ -209,11 +213,11 @@ function placeCursor() {
   const px = playing ? gameAim.pixel : g.pixel;
   const homeX = g.left + ((caretHome?.x ?? 6) + (caretHome?.w ?? 6) / 2) * g.pixel;
   const homeY = g.top + ((caretHome?.y ?? 6) + (caretHome?.h ?? 9) / 2) * g.pixel;
-  const centerX = returnFrom?.x ?? innerWidth / 2, centerY = returnFrom?.y ?? innerHeight / 2;
+  const centerX = innerWidth / 2, centerY = innerHeight / 2;
   const x = playing ? gameAim.x : homeX + (centerX - homeX) * t;
   const cy = playing ? gameAim.y : homeY + (centerY - homeY) * t;
-  const half = playing ? gameAim.half : (returnFrom?.half ?? gameAim?.half ?? 7);
-  const ink = playing ? gameAim.color : (returnFrom?.color ?? gameAim?.color ?? 0x00ffff);
+  const half = playing ? gameAim.half : (gameAim?.half ?? 7);
+  const ink = playing ? gameAim.color : (gameAim?.color ?? 0x00ffff);
   const side = 2 * (half + 2);
   const phase = playing ? 1 : Math.min(1, Math.max(0, (t - .12) / .78));
   const step = Math.round(phase * 16);
@@ -313,7 +317,7 @@ function warm() {
 // own) has it taken away again.
 let confirmed = false, earlyTimer = 0;
 export function raxSheetEarly() {
-  if (window.frameElement?.dataset?.raxWindow || frame) return;
+  if (overGame || window.frameElement?.dataset?.raxWindow || frame) return;
   ensure();
   earlyTimer = setTimeout(() => { if (!confirmed && state === "parked") abandon(); }, 8000);
 }
@@ -434,31 +438,18 @@ function popstate(e) {
   return false;
 }
 
-// 📐 One number: how far the paper has faded, from 0 (home, opaque) to the
-// screen's height (gone). `y` runs from where it was to `goal` over a fixed
-// time with an ease-in-out, so both ways take the same short beat and end
-// cleanly (2026-11-03: the exponential chase had a long faint tail).
+// Cold entry runs from the corner to the bowl. Returning is immediate.
 let y = 0;
 let goal = 0;
-let toward = null; // A move in flight: "open" or "home".
-const BEAT = 820; // The paper and caret uncover the approach to the roof together.
-// 🏠 The way home takes longer: the eye has the whole room to back out of, and at the drop's beat it was flung (2026-11-20). The prompt's crosshair (disks/prompt.mjs `back`) and the guest's far view and reticle (rax/client.mjs) fly home on this same beat: change one, change all three.
-const HOME_BEAT = 640;
+let toward = null;
+const BEAT = 3200; // Open the paper, cross the rim, settle into the body.
 let loop = 0;
 let lastStep = 0;
 let from = 0, began = 0; // The move's start value and time.
-// 🔁 A page loaded again while the world was open goes straight back into it:
-// no fade from the paper, no fly-in (the guest is told, and drops its far
-// view at once). This browser remembers it was there (through a relaunch of the app too); the first drop after a load asks.
-const WAS_OPEN = "rax:sheet:was-open";
-const wasOpen = (() => { try { return localStorage.getItem(WAS_OPEN) === "1"; } catch { return false; } })();
-const remember = (on) => { try { on ? localStorage.setItem(WAS_OPEN, "1") : localStorage.removeItem(WAS_OPEN); } catch {} };
-let firstDrop = true, straight = false;
-
 function write() {
   placeCursor();
   const s = stage();
-  if (s) s.style.opacity = state === "open" ? "0" : "";
+  if (s) s.style.opacity = state === "open" || y * 2.6 >= innerHeight ? "0" : "";
   window.acMeterPaint?.(); // A slide frame is a painted frame to the frame meter.
 }
 
@@ -478,19 +469,17 @@ function run2() {
 function step(now) {
   loop = 0;
   lastStep = now;
-  const t = straight ? 1 : Math.min(1, (now - began) / (goal === 0 ? HOME_BEAT : BEAT));
-  const ease = t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
-  y = t >= 1 ? goal : from + (goal - from) * ease;
+  const t = Math.min(1, (now - began) / BEAT);
+  y = t >= 1 ? goal : from + (goal - from) * t;
   write();
   if (y !== goal) return run2();
   if (toward === null) return;
-  const target = toward;
   toward = null;
-  target === "open" ? opened() : home();
+  opened();
 }
 
 function show(room) {
-  const f = ensure();
+  ensure();
   // An address like /botbop arrives through the prompt as
   // /prompt~botbop~!autorun; Back from the world returns to the plain prompt.
   if (/~!autorun$/.test(location.pathname)) history.replaceState(history.state, "", "/");
@@ -508,16 +497,23 @@ function show(room) {
     pendingShow = setTimeout(() => (pendingShow = 0), room ? 20000 : 4000);
     return;
   }
-  straight = firstDrop && wasOpen;
-  firstDrop = false;
-  if (state === "parked") post({ type: "rax:sheet", open: true, ...(straight ? { straight: true } : {}) });
+  const straight = blueprint || reducedMotion.matches;
+  blueprint = false;
+  if (state === "parked") post({ type: "rax:sheet", open: true });
+  if (straight) {
+    y = goal = innerHeight;
+    opened();
+    return;
+  }
   state = "moving";
   toward = "open";
-  returnFrom = null;
   gameAim = { x: innerWidth / 2, y: innerHeight / 2, half: 7, pixel: grid()?.pixel || 1, color: 0x00ffff };
   goal = innerHeight;
   const s = stage();
-  if (s) s.style.willChange = "mask-image";
+  if (s) {
+    s.style.opacity = "";
+    s.style.willChange = "mask-image";
+  }
   const trip = ++caretTrip;
   // Let the disk present one frame with its caret lifted before freezing the paper.
   awaitingCaret = setTimeout(() => depart(trip), 450);
@@ -533,29 +529,18 @@ function depart(trip) {
 }
 
 function hide() {
-  if (!frame || state === "parked" || state === "cold" || toward === "home") return;
-  clearTimeout(awaitingCaret); awaitingCaret = 0;
-  if (state === "open") returnFrom = gameAim;
-  state = "moving";
-  toward = "home";
-  straight = false;
-  remember(false);
-  goal = 0;
-  frame.style.pointerEvents = "none";
-  // Beneath the stage at once, so the paper fades in over the world (left on
-  // top, the world hid the whole fade and then cut). The prompt wakes now:
-  // its crosshair flies home while the guest's reticle flies the same path
-  // under the fading paper, one cursor (2026-11-03).
-  frame.style.zIndex = "-1";
-  resumePrompt();
-  post({ type: "rax:sheet", phase: "closing" }); // The HUD rests before the paper returns.
-  run();
+  if (!frame || state === "parked" || state === "cold") return;
+  clearTimeout(awaitingCaret);
+  awaitingCaret = 0;
+  toward = null;
+  cancelAnimationFrame(loop);
+  loop = 0;
+  blueprint = !visiting;
+  home();
 }
 
 function opened() {
   state = "open";
-  straight = false;
-  remember(true);
   window.acVisits?.action("rax_entered"); // Once per page visit, including repeat visitors.
   write();
   post({ type: "rax:sheet", phase: "opened" }); // The paper is gone: the guest may show its HUD.
@@ -596,13 +581,13 @@ function home() {
   frame.style.zIndex = "-1"; // Back beneath the stage for the paper to cover.
   placeCursor();
   const s = stage();
-  if (s) Object.assign(s.style, { opacity: "", willChange: "" });
+  if (s) Object.assign(s.style, { opacity: blueprint ? ".76" : "", willChange: "" });
   document.documentElement.style.cursor = "";
   document.body.style.cursor = "";
   nativeCursorHidden(false);
   resumePrompt();
   window.acSEND?.({ type: "piece:act-alert", content: "rax:caret:home" });
-  post({ type: "rax:sheet", open: false }); // Park the guest: no input, no sound.
+  post({ type: "rax:sheet", open: false, blueprint });
   leaveHistory();
   window.focus();
   if (visiting) { visiting = false; offstage(true); } // The stage is the piece's own again.
@@ -614,22 +599,13 @@ addEventListener("resize", () => {
   write();
 });
 
-// Keep the guest's Escape sequence even if keyboard focus wandered to the paper.
-addEventListener("keydown", (e) => {
-  if (state !== "open" || e.key !== "Escape") return;
+addEventListener("keydown", e => {
+  if ((state !== "open" && toward !== "open") || e.key !== "Escape") return;
   e.preventDefault();
-  if (e.repeat) return;
-  frame.contentWindow?.focus();
-  post({ type: "rax:sheet", escape: true });
-});
+  e.stopImmediatePropagation();
+  if (!e.repeat) hide();
+}, true);
 
-// 🎮 A pad's START is Tab: it lifts the paper off the room and lays it back.
-// Heard here, on the prompt's page, so it works from either side. Only while
-// the prompt has the stage: under notepat the world is offstage, and START
-// used to open it unseen and pause the loop notepat runs on (a frozen piece
-// at /rax/, 2026-11-22). There START goes home (lib/pad-cursor.mjs).
-// START acts when it is let go, and not if View was held with it: the two
-// together are Slab's, which takes the pad for the Mac's pointer.
 let startWas = false, withView = false, startAt = 0, startedOnPrompt = false;
 setInterval(() => {
   let down = false, view = false;
@@ -671,7 +647,7 @@ addEventListener("message", (e) => {
     loading(false);
     // This module can load after bios last reported focus: ask the window.
     if (!document.hasFocus() && state === "parked") resting = true;
-    post({ type: "rax:sheet", open: state === "open" || toward === "open", grid: grid(), rest: resting, away, ...(dark === null ? {} : { dark }) });
+    post({ type: "rax:sheet", open: state === "open" || toward === "open", blueprint, grid: grid(), rest: resting, away, ...(dark === null ? {} : { dark }) });
     if (away) frame.style.display = "none"; // (loaded under a piece that is not the prompt: uni's `ready`)
     // A server restart reloads the guest without moving the host's paper.
     // Restore the completed transition too: otherwise its HUD stays hidden
@@ -724,9 +700,16 @@ function windowFocus(focused) {
 // (`rest`); a covered one does nothing. bios calls this on every piece load.
 let away = false;
 function offstage(on) {
+  if (overGame) { away = !!on; placeCursor(); game("piece", away); return; }
   on = !!on && state !== "open" && state !== "moving";
   if (on === away) return;
   away = on;
+  if (blueprint && away) {
+    blueprint = false;
+    const s = stage();
+    if (s) s.style.opacity = "";
+    post({ type: "rax:sheet", open: false });
+  }
   placeCursor();
   if (frame) frame.style.display = away ? "none" : "";
   if (said) post({ type: "rax:sheet", away });
@@ -778,6 +761,13 @@ window.acRaxSheet = { aim, get traveling() { return state !== "open"; }, get cor
 // And from uni: { action: "ready" } loads the guest, { action: "visit" } drops in (value: a room).
 export function raxSheet({ action, value } = {}) {
   // 🪟 This page is in a window in the world (rax/ac-window.mjs): it opens no world of its own.
+  if (overGame) {
+    if (action === "show" || action === "visit") game("show", value);
+    if (action === "warm") game("ready");
+    if (action === "entry") { entryVisible = !!value; placeCursor(); }
+    if (action === "near") near = value > 1;
+    return;
+  }
   if (window.frameElement?.dataset?.raxWindow) return;
   if (action === "warm") warm();
   else if (action === "show") show(value);

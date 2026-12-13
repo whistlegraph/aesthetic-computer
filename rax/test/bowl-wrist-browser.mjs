@@ -38,8 +38,13 @@ try {
     assert.deepEqual(values,[seat,false,false,false,0]);
   };
   await page.keyboard.press('KeyV');
-  await page.mouse.wheel(0,-720);
+  await page.mouse.wheel(0,-120);
+  await wait(()=>window.raxDebug().fov>1.1);
   await first();
+  await page.mouse.wheel(0,120);
+  await wait(()=>window.raxDebug().fov<1.02);
+  await first();
+  console.log('Wheel up zooms in and wheel down returns to the eye.');
   await page.keyboard.press('Tab');
   await first();
   console.log('Launch stays in first person through V, wheel and Tab.');

@@ -1,3 +1,4 @@
+import { promptLayer } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
@@ -99,7 +100,7 @@ import { pickGoreSounds } from './gore.mjs';
 // or wall asks for a program, and the room is up before it.
 const kidlispWall = (...given) => import('./kidlisp-wall.mjs').then((m) => m.kidlispWall(...given));
 import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
-import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
+import { tapeDots, tapePlan, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { waterSurface, voyage } from './bowl-ship.mjs';
@@ -162,15 +163,25 @@ try {
 // 🎯 Hosted under the AC prompt (lib/rax-sheet.mjs on aesthetic.computer):
 // the paper over this frame drops on a tap and rises on Escape, Back or a tap
 // on the corner block. Behind the curtain the world keeps drawing, bare of
-// its HUD, makes no sound and holds no seat.
+// its HUD. A cold preview is silent. Returning keeps the seat and sound.
 const hosted = query.get('embed') === 'prompt' && window.parent !== window;
 // 🫥 Under the prompt's paper the world is not shown until the prompt has said where its pixels are. Before that it does not know it lies under a paper, and its first frame was the open world from orbit, brighter than the parked one: a flash over the whole prompt as it loaded (2026-11-29). The canvas comes up two frames after the grid, or after three seconds if no grid comes.
 let gridAwaited = hosted;
 const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
 if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 3000); }
-let sheetOpen = !hosted;
+let sheetOpen = !hosted, blueprint = false;
+const listeningToWorld = () => sheetOpen || (blueprint && !away);
+const paperTint = document.createElement('div');
+paperTint.hidden = true;
+Object.assign(paperTint.style, {
+  position:'fixed', inset:'0', zIndex:'5', pointerEvents:'none',
+  backgroundColor:'rgba(15,68,120,.29)',
+  backgroundImage:'linear-gradient(#b0eeff38 1px,transparent 1px),linear-gradient(90deg,#b0eeff38 1px,transparent 1px)',
+  backgroundSize:'32px 32px',
+});
+document.body.append(paperTint);
 let touchBeforeCursor = false;
-let freeCursor = false, nativeUnlockAt = -Infinity;
+let freeCursor = false;
 let lockGlide = null, sightGlide = null; // 🎯 a double click's ease onto the sight, and where the sight is drawn meanwhile
 let sightX = 0.5, sightY = 0.5, sightDrag = null, sightClick = false, lastSightTap = null;
 // 🎯 (2026-12-03, @jeffrey: "when in mouse / click to look mode … when hovering the double tappable cursor it has special graphics, and clicking it once fires, and clicking it twice locks in … so its all about dragging or double tapping that cursor with proper labeling there").
@@ -226,7 +237,6 @@ function setFreeCursor(on, { quiet = false } = {}) {
     touch.active = touchBeforeCursor;
     touch.reset();
     tapWalk = tapShot = null;
-    nativeUnlockAt = -Infinity;
   }
 }
 // (A prompt page loaded before the rename to rax listens for the old names
@@ -239,45 +249,21 @@ const toHost = (message) => {
 // ⎋ The step of Escape just taken, { color, at }: the view flashes the screen border.
 let escFlash = null;
 function leave() {
-  // Escape's second step, to the prompt: a pink border and two notes falling.
-  escFlash = { color: 0xff3296, at: performance.now() };
-  sfx.escStep(2);
-  if (hosted) {
-    releaseInput();
-    if (locked()) document.exitPointerLock();
-    toHost({ type: 'rax:sheet:leave' });
-  } else {
-    if (closingAt) return; // (already on the way)
-    const origin = location.hostname === 'aesthetic.computer'
-      ? location.origin : 'https://aesthetic.computer';
-    const to = new URL('/prompt', origin);
-    // 📺 On a console the prompt comes up at rax's own grain (screen pixels to a picture's pixel: six on the FF1's television, where AC's own would be three), so pressing START is not a change of density (2026-11-30, @jeffrey). Only there: AC keeps a density it is given, and a browser's own is its owner's.
-    const density = consoleMode && canvas.width ? Math.round((canvas.clientWidth * devicePixelRatio) / canvas.width) : 0;
-    if (density > 0) to.searchParams.set('density', density);
-    const go = () => (secondPlayer ? leaveSplit(to.href) : location.assign(to.href)); // (🪟 any pad's held START leaves the whole split screen: a second view used to go to the prompt alone, inside its own part of the screen)
-    // 🎞️ The crossing to aesthetic.computer, which is a new page: another name cannot be put in the address bar without one (2026-12-09, @jeffrey: "basiclaly iw ant these two landing sites, and transitiosn to be relaly smoth"). So it is dressed as the way home under the prompt is: the HUD rests and the eye backs out to the far view the prompt keeps under its paper (orbitStep), on the paper's beat home (lib/rax-sheet.mjs HOME_BEAT, 640 ms), while the picture fades into #202020, the flat colour aesthetic.computer's page paints before anything else (style.css). The prompt comes up out of that same colour, so nothing flashes between the two names.
-    releaseInput();
-    if (locked()) document.exitPointerLock();
-    closingAt = performance.now();
-    sheetShown = false;
-    if (reducedMotion.matches) return go();
-    leaveDip = document.createElement('div');
-    leaveDip.setAttribute('aria-hidden', 'true');
-    Object.assign(leaveDip.style, { position: 'fixed', inset: '0', zIndex: '2147483647', pointerEvents: 'none', background: '#202020', opacity: '0', transition: `opacity ${LEAVE_BEAT}ms ease-in` });
-    document.body.append(leaveDip);
-    const dip = leaveDip;
-    requestAnimationFrame(() => requestAnimationFrame(() => { dip.style.opacity = '1'; }));
-    setTimeout(go, LEAVE_BEAT);
-  }
+  if (!sheetOpen || blueprint) return;
+  if (secondPlayer) return leaveSplit('https://aesthetic.computer/prompt');
+  if (hosted) toHost({ type:'rax:sheet:leave' });
+  else paper.show();
 }
-const LEAVE_BEAT = 640;
-let leaveDip = null;
-// 🔙 Back to this page from the prompt with the page kept whole by the browser: the dip lifts and the world is the world again.
-window.addEventListener('pageshow', (e) => {
-  if (!e.persisted || hosted || !closingAt) return;
-  closingAt = 0; sheetShown = true; orbitMix = 0;
-  leaveDip?.remove(); leaveDip = null;
-});
+// Escape goes straight to AC, including while the wrist or a menu has focus.
+window.addEventListener('keydown', e => {
+  if (!sheetOpen || inHeadset || (e.code !== 'Escape' && e.key !== 'Escape')) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (!e.repeat) {
+    agentFlight.key('Escape');
+    leave();
+  }
+}, true);
 // 🌍 rax is one persistent world: you come back where you last stood. This
 // browser remembers the place so the right room is up before the socket is;
 // the server, which keeps where every handle rests, has the last word. A
@@ -696,7 +682,7 @@ for (const event of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'focus', 
   window.addEventListener(event, () => { inputAt = performance.now(); }, { passive: true, capture: true });
 
 function idlePlayerCamera(now, body) {
-  if (!body?.alive || !sheetOpen || down || film || held || (idleEntry && idleEntry.room !== room)) {
+  if (!body?.alive || !hasWrist() || !sheetOpen || down || film || held || (idleEntry && idleEntry.room !== room)) {
     idleEntry = null;
     return null;
   }
@@ -1486,7 +1472,7 @@ function holdSound(take) {
     if (turn !== soundTurn) return;
     soundQueued = null;
     soundsHere = true;
-    if (sfx.audio && sfx.audio.state === 'suspended' && sheetOpen && !document.hidden) sfx.audio.resume().catch(() => {});
+    if (sfx.audio && sfx.audio.state === 'suspended' && listeningToWorld() && !document.hidden) sfx.audio.resume().catch(() => {});
     return new Promise(() => {}); // (kept until another window takes it, or this one closes)
   }).catch((error) => {
     if (turn !== soundTurn) return;
@@ -1495,7 +1481,7 @@ function holdSound(take) {
     if (error?.name === 'AbortError') setTimeout(() => { if (turn === soundTurn) holdSound(false); }, 0);
   });
 }
-const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden && soundsHere, clock: () => roomUTC() });
+const sfx = new Sfx({ audible: () => listeningToWorld() && !document.hidden && soundsHere, clock: () => roomUTC() });
 sfx.onScore = (hz) => scoreNote(zoomNotes, hz, performance.now()); // 🎼 (what the camera's line sings is marked on the bottom line)
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
@@ -2649,6 +2635,7 @@ if (query.has('debug'))
     builds: builds.rows(),
     room, park, home, tower, ride, stageScheme: snapshot?.stageScheme,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
+    sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
     third, droneView, boomLength, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
@@ -4825,7 +4812,7 @@ function releaseInput({ keepKeys = false } = {}) {
   crouchToggled = false;
   firingKeys.clear();
   ollie.reset();
-  jumpQueued = aimMouse = false;
+  jumpQueued = mouseFiring = aimMouse = false;
 }
 // 🖱️ The mouse taken again (a build asked for re-captures it) keeps the keys
 // already held: a walk begun on Enter goes on. Only letting go clears them.
@@ -4835,13 +4822,12 @@ let mouseTakenAt = -1e9;
 // ⎋ A browser says how to let the mouse go when it takes it; the Mac app does
 // not, so the first hold there shows it for a few seconds.
 const appHoldsMouse = /\bAestheticMac\b/.test(navigator.userAgent);
-let escHintUntil = 0, escHinted = false;
+
 document.addEventListener('pointerlockchange', () => {
   releaseInput({ keepKeys: locked() });
   if (locked()) {
     if (freeCursor) resumeKeyboard();
     mouseTakenAt = performance.now(); firstLockedMove = true;
-    if (appHoldsMouse && !escHinted) { escHinted = true; escHintUntil = mouseTakenAt + 4000; }
     return;
   }
   // 🪟 A lock lost to ⌘-Tab, another tab or another window is not Escape (2026-12-03, @jeffrey: "when tabbing in and out our mouse cursor doesnt snap"). The page can still say it has focus as the lock ends (the Mac app lets go on resigning active, before WebKit tells the page), and read as Escape it went to the free cursor with Escape's flash and note, or asked for the lock again and the app froze the pointer over the app just switched to. So what the unlock meant is decided a moment later, once focus has settled: gone away, nothing, and the click that comes back takes the mouse again.
@@ -4853,23 +4839,14 @@ document.addEventListener('pointerlockchange', () => {
     mouseAt = { x: r.width / 2, y: r.height / 2, at };
     if (pagePointerOn) positionPagePointer();
   }
-  setTimeout(() => { if (!locked() && document.hasFocus() && !document.hidden) unlocked(at); }, 100);
+  // Browsers can reserve Escape for pointer unlock without delivering a key.
+  // Ignore intentional unlocks for text entry, a tab switch, XR or an outage.
+  setTimeout(() => {
+    if (sheetOpen && ws?.readyState === WebSocket.OPEN && !locked() && !freeCursor && !typing() && !radial.open && !inHeadset &&
+        !down && document.hasFocus() && !document.hidden) leave();
+  }, 100);
 });
 let firstLockedMove = false;
-function unlocked(at) {
-  // ⎋ (Gone in to the wrist with the mouse held, Escape is the wrist's: wrist.mjs escapeStep. A browser ends the lock on Escape by itself and nothing can stop it, and some never hand the key over: so a lock that ends with the deck out puts the deck away, and that is all the press did. The lock is asked for again at once; where the browser will not give it back without a click, the next click takes it as any click does.)
-  if (deckOut()) {
-    stowDeck(true); sfx.ringBack();
-    if (!prompt.open && !chat.open) Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {});
-    return;
-  }
-  if (at - deckStowedAt < 450 && !prompt.open && !chat.open) { Promise.resolve().then(() => canvas.requestPointerLock()).catch(() => {}); return; }
-  if (!freeCursor && sheetOpen && !closingAt && !typing() && !radial.open && !inHeadset) {
-    // The browser can consume Escape itself, or deliver its keydown just after unlocking.
-    setFreeCursor(true);
-    nativeUnlockAt = at;
-  }
-}
 function moveWristPointer(dx, dy, width, height) {
   const gain = trackpadActive() ? TRACKPAD_GAIN : 1;
   wristCursor = {
@@ -4941,9 +4918,6 @@ document.addEventListener('keydown', (e) => {
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
   if (e.key === '?' && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); if (!e.repeat) cribOpen = !cribOpen; return; }
-  if (cribOpen && e.code === 'Escape' && !typing()) { e.preventDefault(); cribOpen = false; return; }
-  // Escape disconnects the agent before ordinary game shortcuts.
-  if (!e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && agentFlight.key(e.code)) { e.preventDefault(); return; }
   if (macMic?.enabled && sheetOpen && sheetShown && !typing() && !dock && !radial.open && !chalkMode && !e.isComposing &&
       e.code === 'KeyM' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
@@ -5027,7 +5001,6 @@ document.addEventListener('keydown', (e) => {
       toggleEpisode();
       return;
     }
-    if (showDeck.watching && e.code === 'Escape') { showDeck.stop(); e.preventDefault(); return; }
     if (showDeck.playingTape && ['Space','ArrowLeft','ArrowRight'].includes(e.code)) {
       e.preventDefault();
       if (!e.repeat) {
@@ -5039,12 +5012,6 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyR' && e.shiftKey && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing()) { e.preventDefault(); void watchGame(); return; }
   if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 && !prompt.open && !typing() && watchTape('key')) { e.preventDefault(); return; }
-  // ⎋ Escape in layers (wrist.mjs escapeStep; 2026-11-30, @jeffrey: "we hit escape once to go back to playing and esc again to prompt"): gone in to the wrist, Escape only comes back out of it. That press is spent: it does not let the mouse go and does not leave for the prompt, and the same press heard again a moment later (a browser ends the mouse's lock on Escape by itself, and may hand the key over after) does nothing either. (It put the deck away and then went on to be Escape as well.)
-  if (e.code === 'Escape' && wristEntry) { stowDeck(true); e.preventDefault(); return; }
-  if (e.code === 'Escape' && !prompt.open && !chat.open) {
-    const step = escapeStep({ deckOut: deckOut(), now: performance.now(), stowedAt: deckStowedAt });
-    if (step !== 'pass') { e.preventDefault(); e.stopPropagation(); if (step === 'wrist' && !e.repeat) { stowDeck(true); sfx.ringBack(); } return; }
-  }
   if (e.code === 'KeyT' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && seat >= 0 &&
     !prompt.open && !radial.open && !chalkMode) {
     e.preventDefault();
@@ -5076,38 +5043,9 @@ document.addEventListener('keydown', (e) => {
     toggleWristPage('history');
     return;
   }
-  if (e.code === 'Escape' && radial.open && !e.repeat) {
+  if (chalkMode && !e.repeat && enter) {
     e.preventDefault();
-    closeBuild();
-    return;
-  }
-  if (e.code === 'Escape' && !e.repeat && (prompt.busy || (!prompt.open && jobs.some(mineJob)))) {
-    e.preventDefault();
-    send({ type: 'cancel-build', in: room });
-    prompt.open = false;
-    releaseInput();
-    return;
-  }
-  if (chalkMode && !e.repeat && (enter || e.code === 'Escape')) {
-    e.preventDefault();
-    if (enter) submitChalk();
-    else chalkMode = null;
-    return;
-  }
-  // 🖥️ Gone in to a screen, Escape brings the eye back.
-  if (dock && e.code === 'Escape' && !e.repeat && !prompt.open && !chat.open) {
-    e.preventDefault();
-    comeOut();
-    sfx.ringBack();
-    return;
-  }
-  // (Standing alone too, 2026-11-28: on rax.ac Escape let the mouse go and a second did nothing. The second goes to the prompt, as the corner does.)
-  if (e.code === 'Escape' && !e.repeat && !prompt.open && !chat.open && !(!hosted && seat < 0 && lockOn)) {
-    e.preventDefault();
-    if (!freeCursor) {
-      setFreeCursor(true);
-      if (locked()) document.exitPointerLock();
-    } else if (performance.now() - nativeUnlockAt > 250) leave();
+    submitChalk();
     return;
   }
   if (enter) {
@@ -5190,9 +5128,8 @@ document.addEventListener('keydown', (e) => {
   }
   if (seat >= 0 && e.code === 'KeyV' && !e.repeat) chooseThird(!third);
   if (e.code === 'KeyY' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !dock) keyY.down = keyY.pressed = true;
-  // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and Escape lets a lock go (as B does).
+  // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and B warps.
   if (seat < 0 && e.code === 'KeyF' && !e.repeat && !typing()) { if (dock || (focusObject && faceOf(focusObject.id))) pressLock(); else fullScreen(); }
-  if (seat < 0 && lockOn && e.code === 'Escape') { selectTarget(null); e.preventDefault(); return; }
   if (seat < 0 && e.code === 'KeyB' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !deckOut() && !dock) startWarp(aimedWarpPeer()); // 🌀 (as B does on a pad)
   if (seat < 0 && lockOn && e.code === 'KeyO' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey) toggleOrbit(); // 🛰️ (as A does on a pad, locked on)
   if (seat < 0 && selfMember?.canTakeBody && e.code === 'KeyQ' && !e.repeat && !typing() && !dock) takeBody();
@@ -5261,7 +5198,6 @@ function dragBrush() {
 }
 let micTalkAt = 0; // (when M went down, while it is held)
 document.addEventListener('keyup', (e) => {
-  if (e.code === 'Escape') nativeUnlockAt = -Infinity;
   if (e.code === 'KeyM' && micTalkAt) {
     micTalkAt = 0;
     macMic?.talk(false);
@@ -5987,8 +5923,7 @@ const deckOut = () => wristOut || !!replay?.held;
 const wristControls = () => !!wristEntry || deckOut();
 let wristXr = false; // (this frame is a headset's: step says)
 let wristHintUntil = 0;
-let deckStowedAt = -Infinity; // ⎋ (when Escape last put the deck away: that press is not Escape again)
-function stowDeck(byEscape = false) { endReelPointer('ui:cancel-interactions'); sfx.stopClip(); wristEntry = null; if (replay?.held) replay = null; wristOut = false; wristHintUntil = 0; if (byEscape) deckStowedAt = performance.now(); }
+function stowDeck() { endReelPointer('ui:cancel-interactions'); sfx.stopClip(); wristEntry = null; if (replay?.held) replay = null; wristOut = false; wristHintUntil = 0; }
 function finishWristHold(now) {
   if (!wristEntry) return;
   if (now - wristEntry.at >= HOLD_MS.wrist) wristOut = true;
@@ -5997,7 +5932,7 @@ function finishWristHold(now) {
 }
 function toggleWristPage(tab = null) {
   if (!hasWrist() || !standingBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
-  if (deckOut() && (tab === null || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
+  if (deckOut() && (tab === null || (!replay?.held && wristTab === tab))) { stowDeck(); return; }
   if (replay?.held) replay = null;
   wristEntry = null;
   wristOut = true;
@@ -6426,7 +6361,11 @@ addEventListener('wheel', (e) => {
   if (typing()) return;
   stickOwnsAim = false;
   if (watchingDeath() && !e.ctrlKey) { reel.scroll(e.deltaX, e.deltaY); return; }
-  const lines = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  // Wheel up moves toward the subject. Keep pinch, continuous trackpad
+  // gestures, the free-flight camera and scrolling a page on their own axes.
+  const wheel = !e.ctrlKey && (e.deltaMode !== 0 || !trackpadActive());
+  const reverse = wheel && seat >= 0 && !wristControls() && !dock;
+  const lines = (e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY) * (reverse ? -1 : 1);
   if (!e.ctrlKey && !launchingDrone && canLaunchFromWrist()) {
     const notches = wheelNotches(e, lines);
     if (notches) oweBodyCamera(notches);
@@ -6507,30 +6446,17 @@ document.addEventListener('visibilitychange', () => {
 // Behind the curtain the world is a backdrop under a veil: it steps at
 // 20 fps there (2026-11-03) so the prompt's own drawing keeps the frame
 // budget, and comes back to full rate the moment the paper drops.
-let bareAt = 0, sheetClosedAt = 0, sheetShown = !hosted, closingAt = 0;
-let lastBody = null; // { room, x, y, z, yaw, pitch }: where this page's body last stood, and how it looked
-// The far, turning view behind the curtain: 1 there, easing to 0 over 1.4 s
-// once the paper drops, and back out as it returns.
-let orbitMix = hosted ? 1 : 0, orbitAt = performance.now();
+let bareAt = 0, sheetShown = !hosted;
+let lastBody = null;
+let orbitMix = hosted ? 1 : 0;
+let approachAt = null;
+const directEntry = !hosted && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function orbitStep(now) {
-  const paper = hosted && sameOriginHost()?.acRaxSheet?.cornerWeight;
-  if (Number.isFinite(paper)) return (orbitMix = paper);
-  const want = (hosted && !sheetOpen) || closingAt ? 1 : 0; // (closingAt: under the paper, its way home; standing alone, leave()'s crossing to the prompt)
-  const dt = Math.min(0.1, (now - orbitAt) / 1000);
-  orbitAt = now;
-  const rate = want ? 1 / 0.64 : 1 / 1.4; // back out on the paper's own beat home (lib/rax-sheet.mjs HOME_BEAT)
-  orbitMix = want > orbitMix ? Math.min(want, orbitMix + rate * dt) : Math.max(want, orbitMix - rate * dt);
-  return orbitMix;
-}
-// On the way home the reticle flies to the prompt's crosshair corner on the
-// prompt's own path and clock (prompt.mjs raxFlight "back": 360 ms, ease-out,
-// to 14 px in from the bottom-right), in buffer pixels from the centre, y up.
-function reticleShift(now) {
-  if (!closingAt) return null;
-  const t = Math.min(1, (now - closingAt) / 640), ease = 1 - (1 - t) * (1 - t);
-  const px = canvas.width / Math.max(1, canvas.clientWidth);
-  const hx = canvas.width / 2 - 22 * px, hy = -(canvas.height / 2 - 22 * px);
-  return { x: Math.round(hx * ease), y: Math.round(hy * ease) };
+  if (blueprint || reducedMotion.matches) return orbitMix = 0;
+  if (hosted) return orbitMix = sameOriginHost()?.acRaxSheet?.cornerWeight ?? (sheetOpen ? 0 : 1);
+  if (!directEntry || room !== STAGE || !snapshot || down) return orbitMix = 0;
+  approachAt ??= now;
+  return orbitMix = clamp(1 - (now - approachAt) / 3200, 0, 1);
 }
 // 🧊 Stalls (stalls.mjs): gaps in the picture and what filled them, reported
 // as numbers to /rax/stalls and shown beside the fps readout.
@@ -6690,7 +6616,7 @@ function frame(now, xr) {
   // last picture (idle-sleep.mjs). The host still hears that the room is
   // there, so its page does not wear away (lib/decay.mjs).
   if (objects.length !== sleepObjects) { sleepObjects = objects.length; sleep.wake(now); }
-  if (sleep.asleep(now, { parked: hosted && !sheetOpen && !closingAt && orbitMix >= 1, busy: gridAwaited || jobs.length > 0 })) {
+  if (sleep.asleep(now, { parked: hosted && !sheetOpen && !blueprint, busy: gridAwaited || jobs.length > 0 })) {
     if (now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
     return;
   }
@@ -7067,7 +6993,7 @@ function step(now, xr) {
     }
   }
   // ⎋ (B is the first step back, as Escape is: gone in to the wrist it only comes out, and is spent.)
-  if (deckOut() && gamepad.cancel) { stowDeck(true); releaseAim(); sfx.ringBack(); gamepad.cancel = false; }
+  if (deckOut() && gamepad.cancel) { stowDeck(); releaseAim(); sfx.ringBack(); gamepad.cancel = false; }
   // 🚶 (With the wrist up the sticks are swapped where they are read: the right walks, the left is the wrist's pointer.)
   const canLock = !typing() && !radial.open && !wristControls();
   const lockEye = seat < 0 ? freecam : player?.alive ? player : null;
@@ -8177,9 +8103,9 @@ function step(now, xr) {
     const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
     const ocean = platformSlab()?.ship && voyage(worldClock/1000);
-    if (ocean && sheetOpen && !document.hidden) sfx.breaker(ocean.wash);
-    sfx.waterAt(at && sheetOpen ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
-    const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
+    if (ocean && listeningToWorld() && !document.hidden) sfx.breaker(ocean.wash);
+    sfx.waterAt(at && listeningToWorld() ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
+    const listening = at && listeningToWorld() && connected && !down && !replay && !watchingDeath() && !document.hidden;
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
     // 📶 Headphones hear the watch over Bluetooth (phones.mjs phonesLink): worn on the arm it is there; out as the drone it reaches so far, and shot down it is gone until it has rebuilt. Looking on as a drone over your own body, the drone is the watch. With the link dropped the pair are silent, and the screen says so (view.mjs phonesLink).
@@ -8448,7 +8374,7 @@ function step(now, xr) {
     droneLocation: freecam,
     onDevice: (cue) => sfx.device(cue, view.deviceAt?.()), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
     onFootfall: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !film && !document.hidden ? playFootfall : null,
-    onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
+    onVitals: (blueprint || (sheetOpen && sheetShown)) && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
     heads: then ? trainerRows(then) : shownHeads, enemiesLeft: (then || snapshot)?.left ?? 0, wave: (then || snapshot)?.wave || 0, waveElapsed: (then || snapshot)?.tick - ((then || snapshot)?.waveChangedAt ?? 0), boss: (then || snapshot)?.boss || (then || snapshot)?.elite || null, // 🦷 a boss's bar, or an elite's own (one segment)
@@ -8604,7 +8530,6 @@ function step(now, xr) {
       : null,
     touch: touch.state(),
     showMouseLookShortcut: showMouseLookShortcut(),
-    escFreesMouse: locked() && performance.now() < escHintUntil,
     mouseLookHovered: !!hovered?.mouseLook,
     touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
     input: controlMode(), // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
@@ -8693,8 +8618,8 @@ function step(now, xr) {
     handlePoint: pointer,
     freeCursor: freeCursor && pointerSource !== 'pad',
     reticle: !feedCamera && !xr && hosted && sheetOpen && !down && !idleShot,
-    reticleShift: reticleShift(now),
-    orbit: xr || (seat >= 0 && !hasWrist()) ? 0 : orbit,
+    orbit: xr ? 0 : orbit,
+    cornerEntry: hosted,
     cornerScale,
     // (Before the seat is given back, the flight in aims at where this body last stood here, looking where it looked: it used to aim at the room's spawn and jump to the real place, and the real facing, as it landed.)
     flyTo: seat < 0 && hosted && sheetOpen ? gate ? { ...freecam, yaw } : lastBody?.room === room ? { ...lastBody } : spawn(lastSeat >= 0 ? lastSeat : 0, 1, half()) : null,
@@ -8711,7 +8636,7 @@ function step(now, xr) {
     screenPrograms,
     notepatVoices: notepatScreen.voices,
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
-    bare: !!feedCamera || !!xr || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
+    bare: !!feedCamera || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
     held: {
       keys: [...keys],
       pad: controller.layout !== 'standard' ? controller.held : heldPadControls,
@@ -8746,7 +8671,60 @@ function tendWristWarning(now) {
   wristWarningAt = now;
   sfx.radarBeep(r.at, close, !!(seat >= 0 && player?.phones)); // 🎧 (deeper in headphones)
 }
-let hushTimer = 0;
+function changeSheet(open, live = false) {
+  const opening = !sheetOpen && open;
+  sheetOpen = open;
+  blueprint = !open && live;
+  paperTint.hidden = !blueprint;
+  view.paper(open || live);
+  if (!open || opening) setFreeCursor(false);
+  if (!open) {
+    sheetShown = false;
+    addressVisit = null;
+    if (!hosted) approachAt = -Infinity;
+    if (wristControls()) stowDeck();
+    if (dock) comeOut();
+    if (micTalkAt) { micTalkAt = 0; macMic?.talk(false); }
+    chat.open = cribOpen = false;
+    chalkMode = null;
+    tapWalk = tapShot = null;
+    closeBuild();
+    if (locked()) document.exitPointerLock();
+    if (!live) {
+      sfx.quiet();
+      if (ws && ws.readyState !== WebSocket.CLOSED) {
+        parked = ws.left = true;
+        ws.close(1000,'left');
+      }
+    }
+  }
+  syncMic();
+  headset.show(sheetOpen && sheetShown);
+  if (!open && !live) return;
+  parked = false;
+  last = performance.now();
+  debt = 0;
+  if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
+  if (!open) return;
+  if (!(seat >= 0 && player)) shownAt = performance.now();
+  canvas.focus();
+  void sfx.wake();
+  if (!freeCursor && !touch.active && !headset.supported) {
+    try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
+  }
+}
+const paper = !hosted && promptLayer({
+  enter: () => changeSheet(false,true),
+  cover(value) {
+    away = value;
+    if (value) sfx.quiet();
+  },
+  resume(destination) {
+    sheetShown = true;
+    changeSheet(true);
+    if (typeof destination === 'string' && destination !== room) travel(destination);
+  },
+});
 if (hosted) {
   // 🌙 A pointer over the prompt wakes the sleeping room (typing does not: the words are the prompt's).
   const stir = () => sleep.wake(performance.now());
@@ -8790,65 +8768,18 @@ if (hosted) {
     // return, so nothing pops in or out mid-fade (2026-11-03).
     // (The room no longer scales with the crosshair's hover blink.)
     if (e.data.phase === 'opened') sheetShown = true;
-    if (e.data.phase === 'closing') {
-      addressVisit = null;
-      setFreeCursor(false);
-      sheetShown = false;
-      closingAt = performance.now();
-    }
-    if (e.data.phase === 'opened') closingAt = 0;
-    if (!('open' in e.data)) { syncMic(); headset.show(sheetOpen && sheetShown); return; }
-    const opening = !sheetOpen && e.data.open === true;
-    sheetOpen = e.data.open === true;
-    view.paper(sheetOpen); // 📄 (parked under the paper: the prompt's own pixels)
-    if (!sheetOpen || opening) setFreeCursor(false);
-    if (!sheetOpen) sfx.quiet();
-    // Back on the curtain you are not in the room (2026-11-03): the seat is
-    // given up at once, as if teleported out, and taken fresh on the next drop.
-    if (!sheetOpen && ws && ws.readyState !== WebSocket.CLOSED) {
-      parked = true;
-      ws.left = true;
-      logNet('left the room (back on the curtain)');
-      ws.close(1000, 'left');
-    }
-    if (sheetOpen) parked = false;
-    if (sheetOpen && !(seat >= 0 && player)) shownAt = performance.now();
-    if (!sheetOpen) sheetShown = false;
-    syncMic();
-    headset.show(sheetOpen && sheetShown);
-    if (sheetOpen) closingAt = 0; // A fresh drop starts the reticle at the centre.
-    if (sheetOpen && e.data.straight) orbitMix = 0; // 🔁 a page loaded again while in the world: no fly-in from the far view
-    if (!sheetOpen) sheetClosedAt = performance.now();
-    if (sheetOpen) {
-      last = performance.now();
-      debt = 0;
-      // (A socket still closing from the last trip to the curtain is not the room going down: a new one at once.)
-      if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
-      canvas.focus();
-      clearTimeout(hushTimer);
-      void sfx.wake();
-      // The tap that dropped the paper is a fresh gesture: take the mouse now,
-      // so no cursor flickers over the world. A refusal leaves click-to-capture.
-      if (!freeCursor && !touch.active && !headset.supported) {
-        try {
-          Promise.resolve(canvas.requestPointerLock()).catch(() => {});
-        } catch {}
-      }
-    } else {
-      releaseInput();
-      if (locked()) document.exitPointerLock();
-      closeBuild();
-      // Let the exit chord ring out before the room goes quiet.
-      clearTimeout(hushTimer);
-      hushTimer = setTimeout(() => {
-        if (!sheetOpen) sfx.audio?.suspend?.().catch?.(() => {});
-      }, 1200);
-    }
+    if ('open' in e.data) changeSheet(e.data.open === true, e.data.blueprint === true);
+    else { syncMic(); headset.show(sheetOpen && sheetShown); }
   });
   toHost({ type: 'rax:sheet:hello' });
   toHost({ type: 'rax:sheet:place', path: placePath() });
 } else {
   connect();
+  if (window === top && !query.has('film') && !secondPlayer && !consoleMode &&
+      ['aesthetic.computer','rax.ac'].includes(location.hostname)) {
+    // Load the real Prompt during the approach. It pauses after boot.
+    setTimeout(paper.warm, 350);
+  }
   // 🖱️ rax's own page (rax.ac), opened with a mouse, starts in mouse-over mode: the pointer is free, the sight waits in the middle to drag, click or double-click to lock in, and the keys walk at once. So the first Escape goes to the prompt (2026-12-09, @jeffrey: "when you land you dont go into mouse lock mode - ur in mouse over mode first, that way one intiial escape will jump to prompt").
   // (Not on a console, a TV, a split screen's second view or a touch screen, which have controls of their own; not under a test driver, whose browser tests click to lock.)
   if (!consoleMode && !ff1Player && !secondPlayer && !navigator.webdriver && matchMedia('(hover: hover) and (pointer: fine)').matches) {

@@ -325,7 +325,7 @@ function controlAction(key, c) {
         c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.stage ? 'grab' : null;
     case 'enter': return c.docked || c.panel ? 'push' : !c.drone && c.gun ? 'fire' : null;
     case '[': case ']': return c.locked || c.docked ? 'switch target' : null;
-    case 'esc': return c.docked ? 'leave screen' : c.locked ? 'release' : null;
+    case 'esc': return 'prompt';
     default: return null;
   }
 }
