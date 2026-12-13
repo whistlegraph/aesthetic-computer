@@ -151,7 +151,7 @@ window.debugJump = async board => {
 };
 window.mirrorShot=async (yaw,z,age) => {
   mirrorFaces=0;
-  const me={...spawn(0),x:0,z,y:CFG.eyeHeight,seat:0,onGround:true,alive:true,
+  const me={...spawn(0),x:0,z,y:CFG.eyeHeight+bowlHeight(0,z,STAGE_HALF),seat:0,onGround:true,alive:true,
     yaw,lookYaw:yaw,pitch:0,lookPitch:0,respawnTick:-1000};
   const slab={...slabOf(STAGE_HALF),round:STAGE_HALF};
   for(let i=0;i<5;i++) {
@@ -254,7 +254,7 @@ try{
   }
   const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[36,'sea'],[24,'hull'],[26,'hull'],[28,'hull'],[33,'rim'],[32,'swim'],[4,'sea'],[5.5,'deck'],[8.8,'deck'],[9.45,'deck'],[10.6,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
     [[37,'board'],[35,'sea'],[36,'sea'],[4,'sea'],[8,'top'],[20,'top']];
-  for (const [yaw,z,age] of [[0,0,35],[0,9.6,36],[180,9.6,37]]) {
+  for (const [yaw,z,age] of [[0,0,35],[0,9.6,36],[0,11.45,38],[0,12.25,39],[0,12.92,40],[180,9.6,37]]) {
     const count=await page.evaluate(args=>mirrorShot(...args),[yaw,z,age]);
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,'mirror-'+age+'.png')});
     if(process.env.RAX_BOWL_GL) assert.equal(count>0,yaw===0,'draw the mirror only while it is in view');

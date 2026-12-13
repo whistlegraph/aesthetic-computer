@@ -141,7 +141,9 @@ export function glassMeshes() {
 
 // Six silvered stone faces share a vertical virtual mirror. Keep the
 // curved edges and grout, but give a standing player an upright reflection.
-const tilePlane = 12.8;
+// Place the virtual backing behind the uppermost row. A player walking
+// up the curved bank can cross the lower tiles' z while still facing it.
+const tilePlane = 13.65;
 export function bankGlass() {
   const vertices=[], skin=[];
   function face(a,b,c) {
@@ -181,7 +183,7 @@ export function glassCrop(v, tiles=false) {
   const e = v.eye, r = v.right, u = v.up, f = v.forward, { w, h, thick } = GLASS;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const across of [-w/2,w/2]) for (const cy of [0, h]) for (const d of [-thick/2,thick/2]) {
-    const [cx,cz] = tiles ? [across,tilePlane+Math.sign(d)*1.5] : panePoint(across,d);
+    const [cx,cz] = tiles ? [across,12.8+Math.sign(d)*1.5] : panePoint(across,d);
     const dx = cx - e.x, dy = cy - e.y, dz = cz - e.z, depth = dx * f[0] + dy * f[1] + dz * f[2];
     if (depth < 0.05) return FULL;
     const px = ((dx * r[0] + dy * r[1] + dz * r[2]) / depth) * sx + ox, py = ((dx * u[0] + dy * u[1] + dz * u[2]) / depth) * sy + oy;
@@ -196,12 +198,13 @@ export function glassCrop(v, tiles=false) {
 // ✂️ What of a mesh, posed, is on the eye's side of the glass (`side`: +1,
 // the eye north of it; -1, south): only that is in the glass. A mesh's last
 // cut is kept, one for each side, so what stands still (the bowl) is cut once.
-const cuts = [new WeakMap(), new WeakMap(), new WeakMap()];
-export function beyondGlass(made, side, x, y, z, yaw, pitch, scale, roll, tiles=false) {
-  const kept = cuts[tiles ? 2 : side > 0 ? 1 : 0], was = kept.get(made);
+const cuts = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap()];
+export function beyondGlass(made, side, x, y, z, yaw, pitch, scale, roll, tiles=false, wall=false) {
+  const kept = cuts[tiles ? (wall ? 2 : 3) : side > 0 ? 1 : 0], was = kept.get(made);
   if (was && was.x === x && was.y === y && was.z === z && was.yaw === yaw && was.pitch === pitch && was.scale === scale && was.roll === roll) return was.out;
-  // Cut away the near bank, otherwise it hides the people from the virtual eye.
-  const out = tiles ? acrossPlane(made,0,0,-1,-11.25,x,y,z,yaw,pitch,scale,roll)
+  // Cut the stone back to the foot of the bank. People and objects can
+  // stand on the slope between that cut and the silver backing.
+  const out = tiles ? acrossPlane(made,0,0,-1,wall ? -11.25 : -tilePlane,x,y,z,yaw,pitch,scale,roll)
     : acrossPlane(made, side*sin, 0, side*cos, side * offset + GLASS.thick / 2, x, y, z, yaw, pitch, scale, roll);
   if (out && out !== made) kept.set(made, { x, y, z, yaw, pitch, scale, roll, out });
   return out;

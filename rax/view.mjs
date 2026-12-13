@@ -3674,8 +3674,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🪞 The glass by the mat (glass.mjs) has the floor's second drawing when it is in sight: `glassDrawing`, this frame's is the glass's; `glassHold`, the shape at hand stays out of it; `glassSide`, +1 with the eye north of the glass and -1 south; `glassShown`, when it last was.
   // 🐢 A device whose picture has been made as small as it goes and is slow still (the lowest step, once reached) gives up the glass's second drawing for the rest of the visit: about a quarter of a frame's drawing where the glass is in sight (2026-12-12, fixa, a small Android phone at 25 fps). The glass is then drawn plain, as it is where there is no card.
   let slowDevice = false;
-  let tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
-  const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => { const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); };
+  let tileWall = null, tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
+  const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => { const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, made===tileWall); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); };
   // 🪞 The mirror's eye is under the court, so whatever stands under the court (the floors of the tower below, seen since its offices were opened) stood between it and the glass and showed in the reflection as if the roof were open. Only what is over the court is drawn for it, cut along the court (platform-material.mjs aboveDeck); a cut is kept for as long as its thing stands as it did, as the tower's do. (2026-12-04, @jeffrey: "the reflection … we can see through from the roof")
   const MIRROR_FLOOR = 0.002, mirrorCuts = new WeakMap();
   const overMirror = (made, y, pitch, scale, roll) => {
@@ -5251,7 +5251,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, GLASS.yaw, 0, 1, 0);
     tileView = !!(tileMesh && !glassHere && ship && half===STAGE_HALF && !ledges &&
       !cuts?.some(c=>c.xMin<2 && c.xMax>-2 && c.zMax>11 && c.zMin<14 && c.yMin<4.1 && c.yMax>0) &&
-      !xr && projector.card && orbit===0 && globalThis.raxGlass!==false && eye.z<11.25 && eye.y<9 &&
+      !xr && projector.card && orbit===0 && globalThis.raxGlass!==false && eye.z<STAGE_HALF && eye.y<9 &&
       !projector.unseen(tileMesh,0,0,0,0,0,1,0));
     glassDrawing ||= tileView;
     if (glassDrawing) {
@@ -5482,6 +5482,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
         const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : kind;
         if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts));
+        tileWall = tileView ? arenas.get(cutKind) : null;
         draw(arenas.get(cutKind));
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
@@ -6857,7 +6858,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const reachBeat = wall ? side * Math.sin(p.y * 4.4) : 0;
           const swing = Math.sin(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
           const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 : swing * stride * 0.85 - (rig.ground ? 0 : 0.35);
-          const armPitch = swimmingUnder ? -2.65 + 0.35 * Math.sin(now / 230 + side) : flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
+          const armPitch = swimmingUnder ? -2.65 + 0.35 * Math.sin(now / 230 + side) : flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : (ship ? -.09 : -.3) + swing * stride * .6 - rig.lean * .6 + Math.sin(now / 1100 + side) * .04 * still - (!ship && side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
           // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is where it was put down on the ground, or in the air on its way to its next step (gait.mjs); the knee bends the way the hips face. The shoe is flat while it stands, turned as it was set down, and toes down as it comes off the ground.
           const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
           const kickAge = worldTime - p.kickTick / HZ;
@@ -6954,7 +6955,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // 🙌 Out of its own eye, a body's empty hands are held up where it sees them: low at the left and the right of the picture, the elbows down and out, riding its step a little (2026-11-29, @jeffrey: "if no gun is held then hands still appear … on left and right of screen … in fps pov"). They go where the eye looks, as a held thing does. The left one gives way to the wrist as that comes up.
           let ready = 0;
-          if (!skating && !whole && !far && (filmEye || (i === seat && me && me.alive !== false)) && !flail && !swimmingUnder && !wall && !xr) {
+          // Empty hands on the boat swing from the shoulders, including
+          // in the mirror. Working hands still follow their grip below.
+          if (!ship && !skating && !whole && !far && (filmEye || (i === seat && me && me.alive !== false)) && !flail && !swimmingUnder && !wall && !xr) {
             // 🖥️ (In at a screen they go down out of the picture, as the gun does, and come back up as the eye leaves it: 2026-11-30, @jeffrey: the arm was drawn over the screen.)
             const lowered = docked || (deviceOut > 0 && (side === 1 || deviceOut >= DEVICE.eye)); // (🎬 and while the device goes out or comes back, device.mjs BEATS: down out of the picture before the picture leaves the eye, so it does not leave them hanging in it; back up once it is on the arm)
             rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((lowered ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (lowered ? 14 : 7));
@@ -6980,11 +6983,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
               to[1] += .12*balance.brace - side*.84*balance.across + .48*balance.sink;
               to[2] += right.z*spread + ahead.z*reach;
             }
-            const reach = Math.max(0,front)*(.095+.13*pump);
-            const spread = side*(slope-Math.max(0,front))*.18;
+            // Climbing lifts the hands. Standing on a steep tile alone
+            // should leave the elbows hanging comfortably by the ribs.
+            const effort = ship ? Math.min(1,rig.amp*1.7) : 1;
+            const reach = Math.max(0,front)*(.095*effort+.13*pump);
+            const spread = side*(slope-Math.max(0,front))*.18*(.35+.65*effort);
             to[0] += ahead.x*reach + right.x*spread;
-            to[1] += slope*(.10+.13*pump) + side*across*.11;
-            if (!whole) to[1] += Math.max(0,front)*.19*(1-lookingDown);
+            to[1] += slope*(.10*effort+.13*pump) + side*across*.11;
+            if (!whole) to[1] += Math.max(0,front)*.19*(1-lookingDown)*effort;
             to[2] += ahead.z*reach + right.z*spread;
           }
           // 🙋 An emote holds the arms (emotes.mjs): the hand where it says from the shoulder, the elbow its way, eased in and out; the room's clock says how far in it is.
