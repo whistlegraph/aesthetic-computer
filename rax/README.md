@@ -666,7 +666,7 @@ the rax label goes to the homepage.
 
 ## Origin and debug regions
 
-Origin is a skate bowl on the deck of a ship. Its course follows the shared clock. `rax.state().voyage` reports latitude, longitude, heading and speed in metres per second.
+Origin is a skate bowl afloat: the bowl is its own raft, a round tub in the sea with a stair up from the water on the port side. Its course follows the shared clock, and so do its slow spin, its drift off the course and its heave; the sea and the sky turn round the deck to match. `rax.state().voyage` reports latitude, longitude, heading and speed in metres per second, with `spin` (degrees from the course), `drift` (metres) and `heave` (metres).
 
 Rax announces planned shutdowns, startups and page updates in UTC. Connected clients schedule the cues against the room clock. A page joining late picks up the current animation phase. Eligible pages reload together after the room goes quiet.
 

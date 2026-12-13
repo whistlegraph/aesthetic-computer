@@ -15,7 +15,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
-import { SHIP_SEA, paintShip, paintSea, paintCrests, voyage } from './bowl-ship.mjs';
+import { SHIP_SEA, paintShip, paintSea, paintCrests, voyage, skyYaw, fromDeck, seaFrame } from './bowl-ship.mjs';
 import { GLASS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -1041,7 +1041,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         for (const [a, b, c, colors, uv] of bowl ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
-        if (bowl) paintShip({box});
+        if (bowl) paintShip({box, quad});
         if (bowl) drawPavilion({ quad, tri }, { tint }); // ⚪ (the pavilion out in the clouds to the south: pavilion.mjs)
       }
       else if (disc) {
@@ -4165,7 +4165,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     revealing = reveal;
     const ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
     const course = ship ? voyage(windSeconds) : null;
-    const waterLevel = ship ? SHIP_SEA.level : waterLevelIn(roomKey);
+    const waterLevel = ship ? SHIP_SEA.level + course.heave : waterLevelIn(roomKey); // 🌊 (the raft rides up and down: bowl-ship.mjs adrift)
     for (const [index, p] of players.entries()) {
       if (!p) continue;
       const key = p.seat ?? p.handle ?? p.id ?? index;
@@ -4543,7 +4543,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // theme, and a game arena its own.
     const skyPhase = Number.isFinite(sunAt) ? sunAt : SUN_AT ?? phase();
     const skyStep = !ledges ? stepOf(skyPhase) : -1;
-    const today = skyStep >= 0 ? skyAt(skyStep / STEPS) : null;
+    const skyToday = skyStep >= 0 ? skyAt(skyStep / STEPS) : null;
+    // 🧭 On the raft the deck turns under the sky: the sun and the moon are where the turned deck sees them, and the dome is drawn turned the same (bowl-ship.mjs).
+    const today = skyToday && course ? { ...skyToday, sun: fromDeck(course, skyToday.sun), moon: fromDeck(course, skyToday.moon) } : skyToday;
     dress(today ? (today.day ? 'day' : 'night') : paletteFor());
     const plateBase = stats && blendInk(0x616875, today?.mid ?? PALETTES[paletteName].sky, .38);
     sky = [...rgb(orbit === 1 ? PALETTES[paletteFor()].sky : today ? today.horizon : PALETTES[paletteName].sky), 1];
@@ -4563,7 +4565,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     screenBounds[2] = screenBounds[3] = -Infinity;
     // 🌑 Shadows follow the sun itself, not the sky's three-second pictures.
     // (`sunAt`: a time of day to light by, 0 to 1, for looking at shadows; `shadows: false` casts none.)
-    const sunNow = today ? skyAt(skyPhase).sun : null;
+    const sunNow = !today ? null : course ? fromDeck(course, skyAt(skyPhase).sun) : skyAt(skyPhase).sun;
     // 🌙 With the sun down the moon casts (it stands across the sky from the sun: sky.mjs), and its shadows are faint: the night is lit a little all over.
     const lamp = !sunNow ? null : sunNow.y >= 0 ? sunNow : { x: -sunNow.x, y: -sunNow.y, z: -sunNow.z };
     const shade = lamp && !headset && !xr && host.shadows && shadows && orbit < 0.6 ? shadeFor(lamp.y, lamp === sunNow ? undefined : MOON_SHADE) : null;
@@ -5102,7 +5104,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (lensNow) {
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
-      if (ship || roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: [eye.x, eye.y-waterLevel, eye.z+(course?.offset || 0), 1],
+      if (ship || roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: course ? [seaFrame(course, eye).water[0], eye.y-waterLevel, seaFrame(course, eye).water[1], 1] : [eye.x, eye.y-waterLevel, eye.z, 1],
         poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: ship ? [-1e6,1e6,-1e6,1e6] : [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
     }
     if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
@@ -5163,7 +5165,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (let i = 0; i < layers.length; i++) {
         const first = host.scene.triangleCount;
         projector.skyLayer = xr ? 0 : i + 1;
-        draw(layers[i], eye.x, eye.y, eye.z, 0, 0, SKY_SCALE);
+        draw(layers[i], eye.x, eye.y, eye.z, course ? skyYaw(course) : 0, 0, SKY_SCALE);
         projector.skyLayer = 0;
         const depth = xr ? -(i + 1) : 1 - (i + 1) / 0x400000;
         for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = depth;
@@ -5191,10 +5193,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (ship && orbit < 1 && !xr?.mixed) {
       oceanMesh ||= model(paintSea);
       oceanCrests ||= model(paintCrests);
-      const x = Math.floor(eye.x/160)*160, z = Math.floor(eye.z/32)*32;
+      const sea = seaFrame(course, eye); // 🌊 (the sea slides and turns past the deck as the raft drifts and spins)
       // Leave depth behind the water plane so the Dive shader can refract it.
-      draw(oceanMesh,eye.x,lensNow?.poolEye ? -18 : 0,eye.z);
-      if (!lensNow?.poolEye) draw(oceanCrests,x,0,z-course.crestOffset);
+      draw(oceanMesh,eye.x,lensNow?.poolEye ? -18 : course.heave,eye.z);
+      if (!lensNow?.poolEye) for (const [x, z] of sea.tiles) draw(oceanCrests,x,course.heave,z,sea.yaw);
     }
     if (cloudStage && today && orbit < 1 && !xr?.mixed) {
       const bed = cloudBed(eye,weather,windSeconds,today,skyStep);
