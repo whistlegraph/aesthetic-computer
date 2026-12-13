@@ -1369,7 +1369,7 @@ function redraw(immediate = false) {
     // Pro leaves the terminal's own cursor on the bar, blinking as it does
     // everywhere else; every other mode hides it and paints its own.
     let tail = "";
-    if (state.cursorCell && !process.env.AESEL_DESKTOP) tail = `\x1b[${state.cursorCell.row};${state.cursorCell.col}H\x1b[?25h`;
+    if (state.cursorCell && !process.env.AESEL_DESKTOP) tail = `\x1b[${state.cursorCell.row};${state.cursorCell.col}H\x1b[2 q\x1b[?25h`; // steady block (DECSCUSR)
     else if (cursorShown) tail = "\x1b[?25l";
     if (output) process.stdout.write(process.env.AESEL_DESKTOP ? output + tail : "\x1b[?2026h\x1b[?25l" + output + tail + "\x1b[?2026l");
     else if (tail) process.stdout.write(tail);
@@ -1809,7 +1809,7 @@ startNativeGamepad();
   }
   if (!restartArgs) process.stdin.setRawMode(false);
   process.stdin.pause();
-  if(!desktopSessionPath) process.stdout.write(MOUSE_OFF + "\x1b[?2004l\x1b[?25h\x1b[?1049l");
+  if(!desktopSessionPath) process.stdout.write(MOUSE_OFF + "\x1b[?2004l\x1b[0 q\x1b[?25h\x1b[?1049l");
   process.exitCode = code;
   // The last save has to land. Quitting a second after an edit would otherwise
   // drop it — auto-publish coalesces, and the timer it was waiting on dies with
