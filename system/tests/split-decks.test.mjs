@@ -701,3 +701,59 @@ test("regrabbing a ringing time string cancels its return from the current sampl
   for (let i=0; i<.2*hz; i++) deck.next(i%128);
   assert.equal(deck.deckState().rate,-.625);
 });
+
+test("spatial tape motion brakes through zero, slips on turns and accelerates from rest", t => {
+  t.after(() => {globalThis.sampleRate=hz;});
+  for (const deviceRate of [44100, 48000, 96000]) {
+    globalThis.sampleRate=deviceRate;
+    const deck=player(new Float32Array(hz*2));
+    const run=seconds => {
+      const samples=[];
+      for (let i=0;i<Math.round(seconds*deviceRate);i++) {
+        deck.next(i%128); samples.push(deck.deckState().rate);
+      }
+      return samples;
+    };
+    deck.update({sampleSpeed:0});
+    deck.update({spatialRate:2});
+    const forward=run(.9);
+    const halfAcceleration=forward.findIndex(r=>r>=1)/deviceRate;
+    assert.ok(halfAcceleration>.08 && halfAcceleration<.11);
+    deck.update({spatialRate:-2});
+    const reverse=run(.95);
+    const stop=reverse.findIndex(r=>r<=0)/deviceRate;
+    assert.ok(stop>.05 && stop<.075 && stop<halfAcceleration);
+    assert.ok(reverse.every((r,i)=>!i || Math.abs(r-reverse[i-1])<.002));
+    assert.ok(Math.abs(reverse.at(-1)+2)<1e-6);
+    deck.update({spatialRate:0});
+    const braked=run(.95);
+    assert.equal(braked.at(-1),0);
+    assert.ok(braked.every(r=>r<=0));
+
+    deck.update({spatialRate:3});
+    const moving=run(.08).at(-1);
+    deck.update({spatialRate:-3});
+    const turned=run(.002).at(-1);
+    assert.ok(turned>moving, "momentum carries the sounding head briefly past a target reversal");
+    assert.ok(run(.20).at(-1)<0);
+  }
+});
+
+test("releasing a moving positional pull carries momentum into its damped time spring", () => {
+  const deck=player(new Float32Array(2*hz));
+  deck.update({spatialRate:3});
+  for (let i=0;i<.055*hz;i++) deck.next(i%128);
+  const before=deck.deckState().rate, head=deck.progress();
+  deck.update({soloCruise:1});
+  assert.equal(deck.progress(),head);
+  let peak=before, rebound=1;
+  for(let i=0;i<hz;i++){
+    deck.next(i%128);
+    const {rate}=deck.deckState();
+    if(i<.03*hz) peak=Math.max(peak,rate);
+    rebound=Math.min(rebound,rate);
+  }
+  assert.ok(peak>before+.01);
+  assert.ok(rebound<.98);
+  assert.equal(deck.deckState().rate,1);
+});

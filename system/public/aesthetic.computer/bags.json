@@ -1,6 +1,33 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "solos": {
+      "title": "Silver Room Solos",
+      "description": "Four eight-second vocal solos with 144 fps animation. Play with mo8* ^solos.",
+      "color": "amber",
+      "items": [
+        {
+          "type": "tape",
+          "code": "s-ada-8-144",
+          "name": "Ada"
+        },
+        {
+          "type": "tape",
+          "code": "s-june-8-144",
+          "name": "June"
+        },
+        {
+          "type": "tape",
+          "code": "s-ruth-8-144",
+          "name": "Ruth"
+        },
+        {
+          "type": "tape",
+          "code": "s-bea-8-144",
+          "name": "Bea"
+        }
+      ]
+    },
     "quartet": {
       "title": "Silver Room",
       "description": "Four older women sing a cappella at 90 BPM. Play the quartet with mo8* ^quartet.",

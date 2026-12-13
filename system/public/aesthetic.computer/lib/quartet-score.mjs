@@ -39,3 +39,11 @@ for(const [shot,parts] of sections.entries()){
       notes:phrase.flatMap(n=>[n,n===0 ? 0 : -1])};
   }
 }
+
+// Each full-screen take uses its own high-refresh bake of an ensemble phrase.
+export const quartetSolos=Object.fromEntries(
+  ["adarise","junelace","ruthrest","beaair"].map(style=>{
+    const part=quartetScore[style];
+    return [part.figure,{...part,bakedFps:144}];
+  })
+);

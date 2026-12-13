@@ -57,3 +57,30 @@ test("Ada's finished frame occludes the far wave, retains the near wave and open
   assert.ok(changedPixels(compose(false,true))>40,"the portrait actually hides the far part");
   assert.ok(changedPixels(compose(true,false))>40,"the near part stays visible");
 });
+
+test("each solo has 1,152 independent frames, including intermediate exposures and native GPU channel order",async()=>{
+  const root=new URL("../public/aesthetic.computer/",import.meta.url);
+  const {bags}=JSON.parse(await readFile(new URL("bags.json",root)));
+  assert.equal(bags.solos.items.length,4);
+  for(const {code,type} of bags.solos.items) {
+    const [,style]=code.split("-");
+    assert.equal(type,"tape");
+    assert.equal(code,"s-"+style+"-8-144");
+    assert.equal(sliceScore[style].bakedFps,144);
+    const raw=gunzipSync(await readFile(new URL("media/silver-room/"+style+".frames.gz",root)));
+    const clip=openBakedTape(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+    assert.equal(clip.fps,144);
+    assert.equal(clip.frames,8*144);
+    const one=new Uint8Array(4*clip.width*clip.height),two=one.slice();
+    clip.decode(300,one);
+    clip.decode(301,two);
+    assert.notDeepEqual(two,one);
+    clip.decode(300,two,true);
+    for(let i=0;i<one.length;i+=4) {
+      assert.equal(two[i],one[i+2]);
+      assert.equal(two[i+1],one[i+1]);
+      assert.equal(two[i+2],one[i]);
+      assert.equal(two[i+3],255);
+    }
+  }
+});

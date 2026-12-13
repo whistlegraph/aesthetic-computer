@@ -3,16 +3,18 @@ import {mkdir,writeFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {gzipSync} from "node:zlib";
 import {createCanvas,loadImage} from "canvas";
-import {quartetScore} from "../public/aesthetic.computer/lib/quartet-score.mjs";
+import {quartetScore,quartetSolos} from "../public/aesthetic.computer/lib/quartet-score.mjs";
 import {renderSlice} from "../public/aesthetic.computer/lib/synth-slices.mjs";
 import {paintRibbons,quartetRibbons} from "./quartet-wave.mjs";
 import {drawInstrumentArt,drawWaveHead} from "../public/aesthetic.computer/lib/instrument-disc.mjs";
 const media=new URL("../public/aesthetic.computer/media/",import.meta.url);
-const width=320,height=180,frames=480,fps=60,duration=8,rate=48000;
+const width=320,height=180,duration=8,rate=48000;
 const dir=new URL("silver-room/",media);await mkdir(dir,{recursive:true});
 const image=name=>loadImage(fileURLToPath(new URL("slipstream/"+name+".png",media)));
 const scenery=await image("recital");
-for(const [style,score] of Object.entries(quartetScore)){
+const scores=process.argv.includes("--solos") ? quartetSolos : {...quartetScore,...quartetSolos};
+for(const [style,score] of Object.entries(scores)){
+  const fps=score.bakedFps || 60,frames=duration*fps;
   const pcm=new Int16Array(duration*rate);
   renderSlice(score,pcm,rate);
   const samples=Float32Array.from(pcm,v=>v/32768);

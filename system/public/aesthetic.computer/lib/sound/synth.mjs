@@ -73,6 +73,7 @@ export default class Synth {
   #returnStep = 0;
   #returnGap;
   #timeSpring;
+  #spatialDrive;
   #timeSpringWeight;
   #tapeGlide;
   #sampleIndex = 0;
@@ -960,6 +961,19 @@ export default class Synth {
           const u = (++glide.step - 0.5) / glide.frames;
           this.#sampleSpeed = glide.from + (glide.to - glide.from) * u * u * (3 - 2 * u);
         }
+        const drive = this.#spatialDrive;
+        if (drive) {
+          const gap = drive.target - this.#sampleSpeed;
+          // Brake more firmly against rotation, then build speed into the
+          // new direction. Momentum survives each incoming pointer sample.
+          const response = gap * this.#sampleSpeed < 0 ? 28 : 18;
+          drive.momentum += (response * response * gap - 2 * response * drive.momentum) * drive.dt;
+          this.#sampleSpeed += drive.momentum * drive.dt;
+          if (Math.abs(gap) < .00001 && Math.abs(drive.momentum) < .0002) {
+            this.#sampleSpeed = drive.target;
+            this.#spatialDrive = undefined;
+          }
+        }
         const spring = this.#timeSpring;
         if (spring) {
           // Integrate on the device clock. One displacement drives both the
@@ -1224,7 +1238,11 @@ export default class Synth {
     this.#tapeGlide = undefined;
     this.#returnStep = 0;
     const pull = this.#sampleSpeed - cruise;
-    this.#timeSpring = pull ? {cruise, pull, velocity:0, phaseRate:0, rebounded:false, dt:1 / sampleRate} : undefined;
+    // Slipping under the hand carries momentum into the damped string.
+    // Bound the transfer near cruise, where a tiny pull has little tension.
+    const velocity = pull ? clamp(.45 * (this.#spatialDrive?.momentum || 0) / pull, -10, 10) : 0;
+    this.#spatialDrive = undefined;
+    this.#timeSpring = pull ? {cruise, pull, velocity, phaseRate:0, rebounded:false, dt:1 / sampleRate} : undefined;
     this.#timeSpringWeight = pull ? 1 : 0;
   }
 
@@ -1239,13 +1257,14 @@ export default class Synth {
   }
 
   setTapeRate(rate) {
+    this.#spatialDrive = undefined;
     this.#timeSpring = this.#timeSpringWeight = undefined;
     this.#returningTime = false;
     this.#tapeGlide = undefined;
     this.#sampleSpeed = rate * this.#sampleData.sampleRate / sampleRate;
   }
 
-  update({ tone, volume, shift, scrubRate, scrubPosition, releaseTime, soloCruise, recordBrake, sampleSpeed, samplePosition, sampleData, pitch, scrubPitch, releasePitch, duration = 0.1, ...expression }) {
+  update({ tone, volume, shift, scrubRate, spatialRate, scrubPosition, releaseTime, soloCruise, recordBrake, sampleSpeed, samplePosition, sampleData, pitch, scrubPitch, releasePitch, duration = 0.1, ...expression }) {
     // 🎼 Live independent pitch factor (tempo-preserving shifter).
     if (typeof pitch === "number" && pitch > 0) {
       this.#pitchSpring = false;
@@ -1284,6 +1303,14 @@ export default class Synth {
 
     if (Number.isFinite(scrubRate) || Number.isFinite(scrubPosition) || recordBrake || Number.isFinite(sampleSpeed)) {
       this.#timeSpring = this.#timeSpringWeight = undefined;
+      this.#spatialDrive = undefined;
+    }
+    if (this.#stretch && Number.isFinite(spatialRate)) {
+      const momentum = this.#timeSpring ? this.#timeSpring.pull * this.#timeSpring.velocity : 0;
+      this.#timeSpring = this.#timeSpringWeight = this.#tapeGlide = this.#scrubHead = undefined;
+      this.#returningTime = this.#braking = false;
+      this.#spatialDrive ??= {target:0, momentum, dt:1 / sampleRate};
+      this.#spatialDrive.target = spatialRate * this.#sampleData.sampleRate / sampleRate;
     }
     if (this.#stretch && (soloCruise === 1 || soloCruise === -1)) {
       this.#braking = this.#returningTime = false;

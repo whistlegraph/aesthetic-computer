@@ -1967,7 +1967,7 @@ async function route($, text) {
             const address = sigil && !code.startsWith(sigil) ? sigil + code : code;
             // Posted media keep their shareable address. Recipes have catalog names.
             const label = sigil ? address : it.name?.trim().replace(/\s+/g, "-");
-            out.push({token:wrap(address), label});
+            out.push({token:wrap(generatedTapeRecipe(address) || address), label});
           }
           continue;
         }

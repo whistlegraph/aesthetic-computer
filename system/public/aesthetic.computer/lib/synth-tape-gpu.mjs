@@ -19,7 +19,7 @@ export async function makeSynthGpu(base, tape) {
     closed = true; canvas.remove(); ctx?.unconfigure(); texture?.destroy(); clock?.destroy(); device.destroy();
   }
   try {
-    ctx.configure({device,format,alphaMode:"opaque"});
+    ctx.configure({device,format,alphaMode:"opaque",usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_DST});
     clock=device.createBuffer({size:112,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     const shader=device.createShaderModule({code:`
       @group(0) @binding(0) var wave:texture_2d<f32>;
@@ -125,7 +125,7 @@ export async function makeSynthGpu(base, tape) {
     const geometry = new Float32Array(11);
     let uploadedDisc, uploadedScenery;
     const crop = geometry.subarray(7,11);
-    let lastTrail, lastVersion, visual, frameBytes, lastFrame;
+    let lastTrail, lastVersion, visual, frameBytes, lastFrame, direct;
     const params = new Float32Array(28);
     function setTape(score, width, height) {
       visual=score;
@@ -135,6 +135,14 @@ export async function makeSynthGpu(base, tape) {
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       const texWidth = score.baked?.width ?? Math.max(trailStorage, count, disc?.width || 0, scenery?.width || 0), texHeight = score.baked?.height ?? (3 + (disc?.height || 0) + (scenery?.height || 0));
+      canvas.dataset.frameSource=score.baked ? "baked" : "generated";
+      direct=score.baked && texWidth===width && texHeight===height;
+      if(score.baked) {
+        params.set([0,duration,width,height,0,0,0,-5]);
+        if(frameBytes?.length!==texWidth*texHeight*4) frameBytes=new Uint8Array(texWidth*texHeight*4);
+        lastFrame=-1;
+        if(direct)return;
+      }
       if (texture?.width !== texWidth || texture.height !== texHeight) {
         texture?.destroy(); lastTrail=undefined; uploadedDisc=uploadedScenery=undefined;
         texture = device.createTexture({size: [texWidth, texHeight], format: "rgba8unorm",
@@ -143,13 +151,7 @@ export async function makeSynthGpu(base, tape) {
           {binding: 0, resource: texture.createView()}, {binding: 1, resource: {buffer: clock}},
         ]});
       }
-      canvas.dataset.frameSource=score.baked ? "baked" : "generated";
-      if(score.baked) {
-        params.set([0,duration,width,height,0,0,0,-5]);
-        if(frameBytes?.length!==texWidth*texHeight*4) frameBytes=new Uint8Array(texWidth*texHeight*4);
-        lastFrame=-1;
-        return;
-      }
+      if(score.baked)return;
       if (disc && disc !== uploadedDisc) {
         device.queue.copyExternalImageToTexture({source:disc}, {texture, origin:[0,1]}, [disc.width,disc.height]);
         uploadedDisc=disc;
@@ -179,11 +181,13 @@ export async function makeSynthGpu(base, tape) {
       if(closed) return;
       if(visual.baked) {
         const frame=visual.baked.indexAt(time);
-        if(frame!==lastFrame) {
-          visual.baked.decode(frame,frameBytes);
-          device.queue.writeTexture({texture},frameBytes,{bytesPerRow:texture.width*4},[texture.width,texture.height]);
-          lastFrame=frame;
-        }
+        if(frame===lastFrame)return false;
+        const target=direct ? ctx.getCurrentTexture() : texture;
+        visual.baked.decode(frame,frameBytes,direct && format==="bgra8unorm");
+        device.queue.writeTexture({texture:target},frameBytes,{bytesPerRow:target.width*4},[target.width,target.height]);
+        lastFrame=frame;
+        // The baked image already has the exact swap-chain dimensions.
+        if(direct)return true;
       } else if (params[7] === -4) {
         const detail=waveDetail(visual,time,rate,trail);
         if (detail) device.queue.writeTexture({texture,origin:[0,texture.height-2]},detail,{},[cyclePoints,1]);
@@ -203,6 +207,7 @@ export async function makeSynthGpu(base, tape) {
       params[0]=time;device.queue.writeBuffer(clock,0,params);
       const encoder=device.createCommandEncoder(), pass=encoder.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),clearValue:[0,0,0,1],loadOp:"clear",storeOp:"store"}]});
       pass.setPipeline(pipeline);pass.setBindGroup(0,group);pass.draw(3);pass.end();device.queue.submit([encoder.finish()]);
+      return true;
     };
     canvas.dataset.renderer="synth-webgpu";
     device.lost.then(destroy);

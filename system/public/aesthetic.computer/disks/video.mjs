@@ -7,12 +7,11 @@ import { synthSpec } from "../lib/synth-tape-format.mjs";
 import {
   directionalCruiseTarget,
   easeRateToward,
-  elasticScrubRate,
   crossedBendThreshold,
   scratchProgressDelta,
   scratchRateFromMotion,
   smoothScratchRate,
-  tapeRateShift,
+  tapeTransportRate,
 } from "../lib/scratch-physics.mjs";
 
 /* #region ✏️ todo
@@ -107,7 +106,7 @@ function resetScratch(send) {
   scratchVelocity = 0;
   driveDirection = 1;
   stickyTargetProgress = null;
-  nudgeTapeAudioSpeed(send, 1, true);
+  nudgeTapeAudioSpeed(send, 1, {force:true});
 }
 
 function paintTimeline(ink, screen, rec, review) {
@@ -171,11 +170,9 @@ let brakeResume = false; // Finger lifted, speed ramping back to 1
 let holdTime = 0; // Seconds the finger has been down without dragging
 const BRAKE_ENGAGE_TIME = 0.09; // Hold this long before braking
 
-// 🪀 Elastic drag: displacement from the touch anchor stretches the rate
-// around 1× — pull right to speed up, left through 0 into reverse; release
-// springs back to 1×. Rate is the instrument, not position. A swipe out of
-// a brake hold instead anchors at 0×: swipe direction = playback direction,
-// and release glides on inertia.
+// The initial touch distinguishes a hold or vertical pitch bend from a
+// horizontal drag. Once engaged, each half of the pane controls its signed
+// speed. Releasing restores the cruising direction from the live read head.
 let elasticAnchorX = null;
 
 // 🖱️ Two-finger scroll drives the scrub too (no tap-drag needed); it eases
@@ -397,13 +394,13 @@ function ensureScrubStripButton(ui, screen, enabled) {
   scrubStripBtn.box.h = h;
 }
 
-function nudgeTapeAudioSpeed(send, targetSpeed, force = false) {
+function nudgeTapeAudioSpeed(send, targetSpeed, {force=false, spatial=false} = {}) {
   // Absolute rate: the worklet is set to exactly this speed, so repeated
   // gestures can never accumulate drift the way relative shifts did.
   const clampedTarget = Math.max(-24, Math.min(24, targetSpeed));
   if (!force && clampedTarget === scrubAudioSpeed) return;
   if (!force && clampedTarget !== 0 && Math.abs(clampedTarget - scrubAudioSpeed) < 0.0005) return;
-  send({ type: "tape:audio-rate", content: clampedTarget });
+  send({ type: "tape:audio-rate", content: spatial ? {spatialRate:clampedTarget} : clampedTarget });
   scrubAudioSpeed = clampedTarget;
 }
 
@@ -706,7 +703,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
             isPrinting || isPostingTape || brakeHolding || timelineGrab || scratchDriven() || synthAuto) return false;
         tapeInfo = null;
         play(rest, true);
-        if (!tour.bpm) send({type: "rewrite-url-path", content: {path: "/" + piece}});
+        if (!tour.bpm) send({type: "rewrite-url-path", content: {path: "/" + (generatedTapeAddress(piece) || piece)}});
         return true;
       };
     }
@@ -1596,8 +1593,8 @@ function act({
       }
       gripX = gripY = .5;
       timeReturn = undefined; reachX = x / 2;
-      scrubSpeed = elasticScrubRate(deckDirection, reachX, 1);
-      nudgeTapeAudioSpeed(send, scrubSpeed);
+      scrubSpeed = tapeTransportRate(x);
+      nudgeTapeAudioSpeed(send, scrubSpeed, {spatial:true});
     } else if (stickTime) {
       releaseTimeString();
       isScrubbing = false;
@@ -2744,7 +2741,7 @@ function act({
       const d = deckMode ? e.x || 0 : e.x || e.y || 0;
       if (d && (!deckMode || crossedBendThreshold(d, e.y || 0))) {
         if (!isScrubbing) {
-          if (deckMode) { scrubSpeed = deckDirection; wheelTravel = 0; }
+          if (deckMode) { gripX = .5; wheelTravel = (pen?.x ?? screen.width / 2) - screen.width / 2; }
           inertiaActive = false;
           brakeHolding = false;
           brakeResume = false;
@@ -2767,12 +2764,12 @@ function act({
         // reach — up to ±24×.
         if (deckMode) {
           wheelTravel += d;
-          scrubSpeed = Math.max(-24, Math.min(24, deckDirection + tapeRateShift(wheelTravel)));
           timeReturn = undefined;
           reachX = wheelTravel / Math.max(1, screen.width);
+          scrubSpeed = tapeTransportRate(2 * reachX);
         } else scrubSpeed = Math.max(-24, Math.min(24, scrubSpeed * 0.6 - d * 0.35));
         lastScrollAt = performance.now();
-        nudgeTapeAudioSpeed(send, scrubSpeed);
+        nudgeTapeAudioSpeed(send, scrubSpeed, {spatial:deckMode});
         triggerRender();
       }
     }
@@ -2824,7 +2821,7 @@ function act({
           if (deckMode) {
             const dx = x - elasticAnchorX, dy = (e.preciseY ?? e.y) - downY;
             pitchDrag ||= crossedBendThreshold(dy, dx, 2);
-            timeDrag ||= crossedBendThreshold(dx, dy);
+            timeDrag ||= crossedBendThreshold(dx, dy, 1);
             if (pitchDrag) {
               wheelPitchUntil = 0;
               reachY = dy / Math.max(1, (timeline?.top ?? screen.height) - 1);
@@ -2837,7 +2834,8 @@ function act({
               triggerRender();
             }
             if (!timeDrag) return;
-            reachX = dx / Math.max(1, screen.width - 1);
+            gripX = .5;
+            reachX = Math.max(-.5, Math.min(.5, x / Math.max(1, screen.width) - .5));
           }
           if (brakeHolding) {
             if (deckMode) {
@@ -2845,8 +2843,7 @@ function act({
               scrubSpeed = rec.audibleRate ?? 0;
             }
             stickyGrabProgress = scrubCurrentProgress;
-            // 🖐️→🪀 Swiping out of a brake hold throws the reel: the rate
-            // anchors at 0×, so swipe direction is playback direction.
+            // Lift the brake without resetting the sounding head or its velocity.
             brakeHolding = false;
             if (!deckMode) elasticAnchorX = penX ?? x;
           }
@@ -2884,11 +2881,9 @@ function act({
           penX = x;
           if (Math.abs(dx) > 2) scrubMoved = true;
           if (deckMode) {
-            // Measure both samples from the grab so fine control is independent
-            // of event frequency and retracing the pull restores the original rate.
-            const change = tapeRateShift(dx) - tapeRateShift(priorX - elasticAnchorX);
-            scrubSpeed = Math.max(-24, Math.min(24, scrubSpeed + change));
-            nudgeTapeAudioSpeed(send, scrubSpeed);
+            // Position controls velocity; the sounding read head stays on its tape.
+            scrubSpeed = tapeTransportRate(2 * reachX);
+            nudgeTapeAudioSpeed(send, scrubSpeed, {spatial:true});
             triggerRender();
             return;
           }

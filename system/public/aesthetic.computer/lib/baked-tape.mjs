@@ -18,7 +18,7 @@ export function openBakedTape(buffer) {
   const bytes=new Uint8Array(buffer,payload);
   function indexAt(seconds) {return ((Math.floor(seconds*fps)%frames)+frames)%frames;}
   let palette=new Uint32Array(256);
-  function decode(index,rgba) {
+  function decode(index,rgba,bgra=false) {
     const pixels=new Uint32Array(rgba.buffer,rgba.byteOffset,width*height);
     let cursor=offsets[index], end=0;
     const stop=offsets[index+1];
@@ -28,7 +28,7 @@ export function openBakedTape(buffer) {
     if(count>palette.length)palette=new Uint32Array(count);
     for(let i=0;i<count;i++){
       const r=bytes[cursor++],g=bytes[cursor++],b=bytes[cursor++];
-      palette[i]=0xff000000|(b<<16)|(g<<8)|r;
+      palette[i]=bgra ? 0xff000000|(r<<16)|(g<<8)|b : 0xff000000|(b<<16)|(g<<8)|r;
     }
     while(cursor<stop) {
       const length=bytes[cursor++];

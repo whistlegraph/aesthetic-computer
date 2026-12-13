@@ -1237,11 +1237,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     speakerProcessorNode?.port.postMessage({type: "tape:cancel-cuts", id: tapeClock.id});
     tapeClock = undefined;
   }
-  function audibleContextTime() {
+  function audibleContextTime(displayMs) {
     const stamp = audioContext.getOutputTimestamp?.();
+    const host=splitAudio ? window.parent.performance : performance;
+    // rAF timestamps share a vsync across panes even when callbacks run late.
+    // Both the output timestamp and the display timestamp must use the host epoch.
+    const at=displayMs===undefined ? host.now() : displayMs+(performance.timeOrigin-host.timeOrigin);
     return stamp?.performanceTime
-      ? stamp.contextTime + ((splitAudio ? window.parent.performance.now() : performance.now()) - stamp.performanceTime) / 1000
-      : audioContext.currentTime - (audioContext.outputLatency || 0);
+      ? stamp.contextTime+(at-stamp.performanceTime)/1000
+      : audioContext.currentTime-(audioContext.outputLatency || 0)+(displayMs===undefined ? 0 : (at-host.now())/1000);
   }
   // Integrate the worklet's smoothstep playback rate to obtain source time.
   function tapeGlideHead(glide, at) {
@@ -14055,12 +14059,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       (async () => {
         try {
           const duration = Math.max(1, Math.min(30, content?.duration || 8)); // seconds
-          const fps = Math.max(5, Math.min(60, content?.fps || 30));
           const width = content?.width || 320;
           const height = content?.height || 180;
           const style = content?.style || "bed"; // "bed" | "break"
-          const totalFrames = Math.round(duration * fps);
-          console.log(`🧪 Synthesizing tape: ${totalFrames} frames @ ${fps}fps, ${duration}s, style "${style}"`);
+
 
           // Soundtrack first (the frames render its waveform): a 120 BPM
           // bed — kick on every beat, hats on the offbeats, a bass root per
@@ -14077,6 +14079,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           const candidate = warm || prepareSynth(style,duration,width);
           warmSynth = null;
           const {audio, wavBytes, visual} = await candidate.ready;
+          const fps = Math.max(5, Math.min(visual.baked?.fps || 60, content?.fps || 30));
+          const totalFrames = Math.round(duration * fps);
           let drawing = visual;
           const disc = await import("./lib/instrument-disc.mjs");
           if (visit !== synthVisit) return;
@@ -14876,7 +14880,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "tape:audio-rate") {
-      tapeVoiceSpeed = Number.isFinite(content) ? content : 1;
+      const spatial = Number.isFinite(content?.spatialRate);
+      const rate = spatial ? content.spatialRate : Number.isFinite(content) ? content : 1;
+      tapeVoiceSpeed = rate;
       if (tapeVoiceSpeed !== 1) cancelTapeCuts();
       // Absolute playback rate for the tape audio — drift-proof, unlike
       // accumulating relative shifts against a piece-side estimate.
@@ -14884,10 +14890,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         id.startsWith("tape:audio_"),
       );
       if (tapeAudioId && sfxPlaying[tapeAudioId]) {
-        const rate = typeof content === "number" ? content : 1;
-        sfxPlaying[tapeAudioId].update(standaloneDeck || soloDeck ? {scrubRate:rate} : {sampleSpeed:rate});
+        const edit = spatial ? {spatialRate:rate} : {scrubRate:rate};
+        sfxPlaying[tapeAudioId].update(standaloneDeck || soloDeck ? edit : {sampleSpeed:rate});
       } else if (mp4PlaybackVideo && !mp4PlaybackVideo.dataset.tapeTransport) {
-        const rate = typeof content === "number" ? content : 1;
         if (rate > 0) {
           mp4PlaybackVideo.preservesPitch = false;
           mp4PlaybackVideo.playbackRate = Math.max(0.25, Math.min(4, rate));
@@ -18678,7 +18683,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // During active scrubbing (scrubbing=true, isScrubbing=true), we don't touch audio
           };
 
-          async function update() {
+          async function update(displayMs) {
             if (!continuePlaying || !underlayFrame) {
               return;
             }
@@ -18783,13 +18788,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               const activeTapeSoundId =
                 tapeSoundId ||
                 Object.keys(sfxPlaying).find((id) => id.startsWith("tape:audio_"));
+              const outputTime=audibleContextTime(displayMs);
               const audioProgress = activeTapeSoundId
                 ? sfxPlaying[activeTapeSoundId]?.progress?.()
                 : null;
               if (content?.synth && tapeClock?.id === activeTapeSoundId && activeTapeSoundId) {
                 // The worklet keeps one voice across cuts. Its last report can
                 // describe the previous tape; the scheduled output sample cannot.
-                const audible = audibleContextTime();
+                const audible = outputTime;
                 const queued = tapeClock.pendingVisualRates.find(edit => edit.until > audible);
                 const start = queued?.start ?? tapeClock.start, rate = queued?.rate ?? tapeClock.rate;
                 const elapsed = Math.max(0, audible - start);
@@ -18806,7 +18812,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 if ((content?.synth || standaloneDeck || soloDeck) && Number.isFinite(reportedAt)) {
                   if (synthTiming) synthTiming.audioHead = true;
                   const rate = sfxProgress[activeTapeSoundId]?.deck?.rate ?? 1;
-                  head += (audibleContextTime() - reportedAt) * rate * 1000 / playbackDurationMs;
+                  head += (outputTime - reportedAt) * rate * 1000 / playbackDurationMs;
                 }
                 soundOnFilmProgress = ((head % 1) + 1) % 1;
               }
@@ -18842,16 +18848,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               // prepared waveform on the same output clock as the queued PCM.
               const next = tapeClock?.next;
               if (!isScrubbing && !speedDriven && next?.armed && next.visual && tapeClock.id === tapeSoundId) {
-                const ahead = audibleContextTime() - next.at;
+                const ahead = audibleContextTime(displayMs) - next.at;
                 if (ahead >= 0) {
                   if (!next.showing) synthGpu.setTape(next.visual, pic.width, pic.height);
                   next.showing = true;
                   time = ahead * (next.rate ?? tapeClock.rate);
                 }
               }
-              synthGpu.draw(time,visualPitch,trail,visualRate);
+              const presented=synthGpu.draw(time,visualPitch,trail,visualRate);
               if (synthTiming && synthGpu.active) {
-                synthTiming.drawn++;
+                if(presented)synthTiming.drawn++;
                 const elapsed = performance.now() - synthTiming.since;
                 if (elapsed >= 500) {
                   synthTiming.fps = 1000*synthTiming.drawn/elapsed;

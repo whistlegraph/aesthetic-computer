@@ -18,15 +18,10 @@ function fineTravel(delta, range) {
   return delta * (.1 + .9 * t * (2 - t));
 }
 
-// Signed change from the original grab. Right on a tape corresponds to up
-// on Stample. Both reach the same gain at a full turn of displacement.
-export function tapeRateShift(deltaX) {
-  return stampleRateShift(-fineTravel(deltaX, 1 / .03));
-}
-
-// A quarter screen to the right adds one turn to the signed cruising rate.
-export function elasticScrubRate(rest, deltaX, screenWidth) {
-  return Math.max(-4, Math.min(4, rest + fineTravel(4 * deltaX / Math.max(1, screenWidth), 1)));
+// Signed position from the middle of the pane or stick. The edges are ±1.
+// A wheel can continue past the edge over several scrolls.
+export function tapeTransportRate(position) {
+  return Math.max(-24, Math.min(24, fineTravel(3 * position, 1)));
 }
 
 export function scratchProgressDelta(
