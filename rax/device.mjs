@@ -73,8 +73,10 @@ export const takeoffCards = [
 export const takeoffCard = out => out >= DEVICE.eye ? -1 : takeoffCards.findLastIndex(card => out >= card.at);
 const launchCues = [
   ...takeoffCards.map(({ at, cue }, i) => [at, cue, takeoffCards[i - 1]?.cue]),
-  [BEATS.spring[0], 'letGo'], [BEATS.blades[0], 'spin'], [BEATS.blades[0], 'vent'], [.43, 'flap'],
-  [DEVICE.eye, 'hello', 'lift'], [.57, 'flap'],
+  [BEATS.spring[0], 'letGo'], [BEATS.blades[0], 'spin'], [BEATS.blades[0], 'vent'],
+  [DEVICE.eye, 'hello', 'lift'],
+  // 🪁 (The line flaps at each turn of its wave, view.mjs drawDeviceLine: four on the way out, and the same four coming back.)
+  ...[.395, .465, .535, .605].map(at => [at, 'flap', 'flap']),
 ].sort(([a], [b]) => a - b);
 export function soundDeviceTravel(from, to, play) {
   if (to > from) {

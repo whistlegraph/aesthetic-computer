@@ -1668,7 +1668,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   let wristIn = 0, wristSeen = null, wristDrawn = null; // Last worn pose and current raised pose.
   let deathWristRise = 0, wristAlerts = null, wearerFaceVisible = false;
   // 🛸 The same screen off the arm (device.mjs; 2026-12-06, @jeffrey: "what if the drone and the wrist watch are THE SAME OBJECT"): `deviceOut` is how far it is out to the third-person camera, 0 docked to 1; `deviceAsked` where it was last sent; its rotors by how far open and which of two frames.
-  let deviceOut = 0, deviceAsked = false, ventAt = -Infinity, returningToWrist = false;
+  let deviceOut = 0, deviceAsked = false, ventAt = -Infinity, ventPuffAt = -Infinity, returningToWrist = false;
   // 🛸 The others' devices as they are drawn here, by seat: { out, at, f } (how far out, where, and the way its camera looks), each flown off its body's forearm and back by this page's own clock from the place the room last told (client.mjs `devices`); and a plate under each in its body's colour.
   const devicesSeen = new Map(), deviceBellies = new Map();
   const deviceBelly = (i) => { const c = seatColor(i); if (!deviceBellies.has(c)) deviceBellies.set(c, model(({ box }) => box(0, 0, 0.047, WRIST.w * 0.86, WRIST.h * 0.86, 0.01, c, c, c))); return deviceBellies.get(c); };
@@ -6942,12 +6942,15 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
               drawBeacon(worn, bearing, now);
               if (mine || pilotWrist) wristRange = bearing.distance;
             } else if (mine && deviceOut > 0 && !downLeft) wristRange = 0;
-            if (fly && venting && !reducedMotion?.matches) {
-              for (let j = 0; j < 6; j++) {
-                const side = j % 2 ? 1 : -1, speed = side * (.18 + .035 * j);
+            // 💨 Its air as it lifts off (2026-12-12, @jeffrey: "pump more air out like steam particles out / when it lifts off"): a burst out of both sides as the blades open, then puff after puff pumped out and down under it for as long as it climbs, each rising and thinning as steam does.
+            const pumping = fly && !venting && !replaying && deviceOut > previousOut && deviceOut > BEATS.blades[0] && deviceOut <= BEATS.climb[1] && now - ventPuffAt > 28;
+            if (fly && (venting || pumping) && !reducedMotion?.matches) {
+              ventPuffAt = now;
+              for (let j = 0; j < (venting ? 16 : 3) && sparkles.length < 400; j++) {
+                const side = j % 2 ? 1 : -1, speed = side * (venting ? .16 + .03 * j : .08 + .1 * Math.random()), back = (Math.random() - .5) * .22;
                 sparkles.push({ model: ventMist, x: fly.at[0] + side * right.x * .046, y: fly.at[1] - .012,
-                  z: fly.at[2] + side * right.z * .046, vx: right.x * speed, vy: .06 + j * .023,
-                  vz: right.z * speed, fall: -.36, spin: side * .4, born: now, life: 230 + j * 20 });
+                  z: fly.at[2] + side * right.z * .046, vx: right.x * speed - right.z * back, vy: venting ? .05 + j * .02 : -.22 - .12 * Math.random(),
+                  vz: right.z * speed + right.x * back, fall: venting ? -.36 : -1.1, spin: side * .4, born: now, life: venting ? 260 + j * 22 : 380 + 160 * Math.random() });
               }
             }
             if (mine) ownDeviceAt = fly && deviceOut > DEVICE.bare ? { x: fly.at[0], y: fly.at[1], z: fly.at[2], at: performance.now() } : null;

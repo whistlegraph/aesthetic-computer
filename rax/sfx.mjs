@@ -17,7 +17,7 @@ const note = (step, root = 392) =>
 // a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
-import { speakFromWrist, scratchGreeting } from './drone-sfx.mjs';
+import { speakFromWrist, scratchGreeting, singWristLines } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
 import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
@@ -1191,6 +1191,7 @@ export class Sfx {
     this.noise(.65, { place: at, from: 1250, to: 270, volume: .025 });
   }
   sleeve(lowering = false) {
+    if (this.ready) singWristLines(this.audio); // 🎶 (its lines are sung by the time it lifts: drone-sfx.mjs SONGS)
     this.noise(0.14, { from: lowering ? 1300 : 560, to: lowering ? 460 : 1500, volume: 0.016 });
     this.noise(0.09, { at: 0.07, from: 900, to: 380, volume: 0.009 });
   }
@@ -1205,6 +1206,7 @@ export class Sfx {
     this.voice(410 + 460*amount, .10, {type:'sine', volume:.014, slide:1.12});
   }
   device(cue) {
+    if (this.ready) singWristLines(this.audio);
     if (['letGo', 'hello', 'holdOn', 'goodbye'].includes(cue)) return speakFromWrist(this, cue);
     if (!this.ready) return;
     const card = takeoffCards.find(card => card.cue === cue);
@@ -1213,8 +1215,9 @@ export class Sfx {
     } else if (cue === 'vent') {
       this.noise(.18, { from: 5700, to: 680, volume: .040 });
     } else if (cue === 'flap') {
-      this.noise(.065, { from: 1550, to: 240, volume: .055 });
-      this.voice(140, .055, { type: 'triangle', slide: .42, volume: .04 });
+      // 🪁 (The line's slap, and it shaking out after: three, each softer. 2026-12-12, @jeffrey: "can the string have more flapping sound".)
+      for (const [at, volume] of [[0, .075], [.045, .05], [.09, .03]]) this.noise(.06, { at, from: 1900, to: 240, volume });
+      this.voice(140, .07, { type: 'triangle', slide: .42, volume: .05 });
     } else if (cue === 'brake') {
       this.voice(380, .48, { type: 'sawtooth', slide: .34, volume: .048 });
       this.noise(.32, { from: 2450, to: 420, volume: .052 });

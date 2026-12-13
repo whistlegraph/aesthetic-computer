@@ -250,6 +250,9 @@ const assets = new Map([
   ['/system/public/aesthetic.computer/lib/gamepad.mjs', ['../system/public/aesthetic.computer/lib/gamepad.mjs', 'text/javascript']],
   ['/system/public/aesthetic.computer/lib/drone-controls.mjs', ['../system/public/aesthetic.computer/lib/drone-controls.mjs', 'text/javascript']],
   ['/system/public/aesthetic.computer/lib/note-colors.mjs', ['../system/public/aesthetic.computer/lib/note-colors.mjs', 'text/javascript']],
+  // 🎶 The singer of the wrist's lines (drone-sfx.mjs SONGS): AesthetiVox's worker, and the WORLD vocoder it loads from beside itself.
+  ['/aesthetivox-worker.mjs', ['../system/public/aesthetic.computer/lib/aesthetivox-worker.mjs', 'text/javascript']],
+  ['/aesthetivox.wasm', ['../system/public/aesthetic.computer/lib/aesthetivox.wasm', 'application/wasm']],
   ['/jszip.js', ['../system/public/aesthetic.computer/dep/jszip.min.js', 'text/javascript']],
   ['/qr.mjs', ['../system/public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs', 'text/javascript']],
   ['/object-compiler.mjs', ['../xbox/live/object-lisp.mjs', 'text/javascript']],
