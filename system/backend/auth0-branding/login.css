@@ -1,11 +1,71 @@
 /* AC's shared Auth0 page. Stable widget hooks only; no generated class names. */
 html { font-size: 18px !important; }
+
+/* The pane follows the visitor's light or dark setting. card.css (shared with
+   Braincells) stays the light base; these load after it and after Auth0's theme. */
+:root {
+  color-scheme: light dark;
+  --widget-background-color: #fdeef5;
+  --input-background-color: #fffafc;
+  --input-border-color: #8a6f7d;
+  --border-default-color: #8a6f7d;
+  --font-light-color: #6a5d66;
+  --icon-default-color: #6a5d66;
+  --secondary-button-border-color: #c9aebc;
+  --social-button-border-color: #c9aebc;
+  --radio-button-border-color: #c9aebc;
+  --computed-readonly-color: #ecd9e3;
+}
+@media (prefers-color-scheme: dark) {
+  :root, .af-custom-form-container .af-form {
+    --primary-color: #ff3fa4;
+    --button-font-color: #1d1522;
+  }
+  :root {
+    --widget-background-color: #1d1522;
+    --input-background-color: #120d16;
+    --input-text-color: #fff;
+    --input-border-color: #8f7a99;
+    --border-default-color: #8f7a99;
+    --title-font-color: #f6eaf2;
+    --font-default-color: #f6eaf2;
+    --font-light-color: #b9a6c0;
+    --icon-default-color: #b9a6c0;
+    --link-color: #ff8ac6;
+    --secondary-button-border-color: #5e4b68;
+    --social-button-border-color: #5e4b68;
+    --radio-button-border-color: #5e4b68;
+    --secondary-button-text-color: #f6eaf2;
+    --computed-readonly-color: #2b2032;
+    --base-focus-color: #ff8ac6;
+    --transparency-focus-color: rgba(255, 138, 198, 0.2);
+    --base-hover-color: #fff;
+    --transparency-hover-color: rgba(255, 255, 255, var(--hover-transparency-value));
+    --error-color: #ff6b8e;
+    --error-text-color: #1d1522;
+    --success-color: #e07bff;
+    --ulp-captcha-widget-theme: dark;
+  }
+  /* Apple's mark is drawn black. */
+  button[data-provider] > span[data-provider^="apple"] { filter: invert(1); }
+}
+
+/* Centring is CSS alone, on every screen and with or without fit.js: the stage
+   is a flex item with auto margins, which centre it and, when the card is
+   taller than the window, fall back to the top so nothing is cut off. */
+body { margin: 0 !important; }
+#ac-login-fit { box-sizing: border-box; display: flex; min-height: 100svh; padding: 32px 16px; }
+#ac-login-stage { margin: auto; width: min(440px, 100%); }
+#ac-login-stage main {
+  box-sizing: border-box; width: 100%; min-height: 0 !important; height: auto !important;
+  margin: 0 !important; padding: 0 !important;
+}
+#ac-login-stage ._prompt-box-outer { margin: 0 !important; }
 body {
   background: #50465a url(https://oven.aesthetic.computer/kidlisp-backdrop.webp) center / cover no-repeat fixed !important;
 }
 /* The animated KidLisp backdrop lives on body; keep Auth0's own layer clear. */
 body::before { background: transparent !important; background-image: none !important; }
-main { min-height: 100svh; padding: 32px 16px !important; }
 ._prompt-box-outer { width: min(100%, 440px) !important; }
 #screen-header { padding-bottom: 16px; }
 #screen-header h1 { line-height: 1.25; }
@@ -29,28 +89,25 @@ div:has(+ div > form[data-provider]) > span { padding: 0 14px; }
 ._prompt-box-outer > :first-child { flex-grow: 0 !important; }
 ._prompt-box-outer > * > * { min-height: 0 !important; }
 body._widget-auto-layout ._prompt-box-outer > * > * > div:has(form) { padding-bottom: 40px !important; }
-a:focus-visible, button:focus-visible { outline: 3px solid #a32770; outline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--base-focus-color); outline-offset: 3px; }
 @media (max-width: 480px) {
-  main { padding: 16px !important; }
-  ._prompt-box-outer { margin-top: 0 !important; }
+  #ac-login-fit { padding: 16px; }
 }
-.ac-switch { width: 100%; min-height: 56px; padding: 12px 16px; margin-top: 12px; border: 1px solid #b8b5ae; border-radius: 8px; background: white; color: #202019; font: inherit; cursor: pointer; }
+.ac-switch { width: 100%; min-height: 56px; padding: 12px 16px; margin-top: 12px; border: 1px solid var(--secondary-button-border-color); border-radius: 8px; background: var(--input-background-color); color: var(--secondary-button-text-color); font: inherit; cursor: pointer; }
 
 /* Like Aesel's SignInPanelLayout: lay out once, fit the whole card. The
    challenge iframe scales with its parent; its contents and controls stay intact.
    Without the script the ordinary responsive, scrollable page still works. */
-.ac-fit-ready body { margin: 0 !important; }
-.ac-fit-ready #ac-login-fit { position: relative; width: 100%; height: 100svh; overflow: clip; }
+/* A flex item wider or taller than its container overflows both sides alike,
+   so the scaled card stays centred on the window whatever its own size. */
+.ac-fit-ready #ac-login-fit {
+  width: 100%; height: 100svh; padding: 0; overflow: clip;
+  align-items: center; justify-content: center;
+}
 .ac-fit-ready #ac-login-stage {
-  position: absolute; width: 440px; left: 50%; top: 50%;
-  transform: translate(-50%, -50%) scale(var(--ac-login-scale, 1));
-  transform-origin: center;
+  flex: none; margin: 0; width: 440px;
+  transform: scale(var(--ac-login-scale, 1)); transform-origin: center;
 }
-.ac-fit-ready #ac-login-stage main {
-  box-sizing: border-box; width: 100%; min-height: 0 !important;
-  margin: 0 !important; padding: 0 !important;
-}
-.ac-fit-ready ._prompt-box-outer { margin: 0 !important; }
 
 /* The handle step (auth0-forms) shows Auth0's small spinner in an empty card
    twice. Both are redrawn here; the form's own stylesheet only applies while
@@ -91,13 +148,8 @@ main.af-custom-form.ac-handle-won ._prompt-box-outer > * { animation: ac-card-ou
   src: url("https://assets.aesthetic.computer/type%2Fwebfonts%2Fywft-processing-bold.woff") format("woff");
   font-display: swap;
 }
-body.ac-device { margin: 0; }
-.ac-device #ac-login-fit { min-height: 100svh; display: grid; place-items: center; }
 .ac-device #ac-login-stage { width: min(440px, 100%); }
-.ac-device #ac-login-stage main {
-  min-height: 0 !important; height: auto !important; width: 100%;
-  margin: 0 !important; padding: 12px !important; box-sizing: border-box;
-}
+.ac-device #ac-login-stage main { padding: 12px !important; }
 .ac-device #ac-login-stage #screen-header { text-align: center; }
 .ac-device #ac-login-stage :is(h1, h2, p, label, button, input) {
   font-family: ac-device-processing, ulp-font, system-ui, sans-serif !important;
