@@ -2850,6 +2850,14 @@ function fpsHudMeters() {
       Math.round(timing.frame.vertexBytes / 1024) + " KiB verts");
   }
   if (fpsHud.split) rows.push("P" + fpsHud.split.pane + " " + (fpsHud.split.authority || "syncing"));
+  if (fpsHud.split && Number.isFinite(fpsHud.deckPitch)) {
+    const stopped = fpsHud.deckPitch === 0;
+    const semitones = stopped ? -12 : 12 * Math.log2(fpsHud.deckPitch);
+    const shift = Math.abs(semitones) < .05 ? "0" :
+      (semitones > 0 ? "+" : "") + semitones.toFixed(Math.abs(semitones) >= 10 ? 0 : 1);
+    rows.push({label:"pitch", centered:true, value:.5 + semitones / 24,
+      text:stopped ? "hold" : shift, ink:0xffa3cf});
+  }
   if (fpsHud.tapeFps > 0) {
     rows.push("WebGPU", Math.round(fpsHud.tapeFps) + " tape fps");
     if (fpsHud.split?.width) rows.push(fpsHud.split.width + "x" + fpsHud.split.height);
@@ -12790,6 +12798,7 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   if (type === "sfx:killed") {
+    if (content.id === fpsHud.deckVoice) fpsHud.deckPitch = fpsHud.deckVoice = undefined;
     sfxKillReceivers[content.id]?.();
     return;
   }
@@ -12800,6 +12809,10 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   if (type === "sfx:progress:report") {
+    if (Number.isFinite(content.deck?.audiblePitch) && content.id.startsWith("tape:audio_")) {
+      fpsHud.deckVoice = content.id;
+      fpsHud.deckPitch = content.deck.audiblePitch;
+    }
     sfxProgressReceivers[content.id]?.(content); // Resolve the progress report.
     return;
   }

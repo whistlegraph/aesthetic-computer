@@ -14673,7 +14673,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const f = typeof content === "number" && content > 0 ? content : 1;
       if (standaloneDeck) deckPitch = f;
       if (tapeAudioId && sfxPlaying[tapeAudioId]) {
-        sfxPlaying[tapeAudioId].update({ pitch: f });
+        sfxPlaying[tapeAudioId].update(standaloneDeck ? {scrubPitch:f} : {pitch:f});
       }
       return;
     }
@@ -14709,7 +14709,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const deck = voice && sfxProgress[voice]?.deck;
       window.__tapeTelemetry = {
         ...content,
-        ...(deck ? {authority:splitAuthority, pitch:deck.pitch, rate:deck.rate, syncMs:deck.errorMs,
+        ...(deck ? {authority:splitAuthority, pitch:deck.pitch, audiblePitch:deck.audiblePitch, rate:deck.rate, syncMs:deck.errorMs,
           locked:deck.errorMs != null && Math.abs(deck.errorMs) < 1} : {}),
         ...(synthTiming ? {preloaded:synthTiming.preloaded, audioHead:synthTiming.audioHead, sceneFps:synthTiming.fps} : {}),
         // 🔇 Surface the audio context state — "suspended" is the silent
@@ -14752,7 +14752,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       );
       if (tapeAudioId && sfxPlaying[tapeAudioId]) {
         const rate = typeof content === "number" ? content : 1;
-        sfxPlaying[tapeAudioId].update({ sampleSpeed: rate });
+        sfxPlaying[tapeAudioId].update(standaloneDeck ? {scrubRate:rate} : {sampleSpeed:rate});
       } else if (mp4PlaybackVideo && !mp4PlaybackVideo.dataset.tapeTransport) {
         const rate = typeof content === "number" ? content : 1;
         if (rate > 0) {
@@ -15529,11 +15529,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "disk-defaults-loaded") {
       // Pen (also handles touch & pointer events)
       pen = new Pen((x, y) => {
-        const p = {
-          x: floor(((x - canvasRect.x) / projectedWidth) * screen.width),
-          y: floor(((y - canvasRect.y) / projectedHeight) * screen.height),
-        };
-        return p;
+        const preciseX = ((x - canvasRect.x) / projectedWidth) * screen.width;
+        const preciseY = ((y - canvasRect.y) / projectedHeight) * screen.height;
+        const pixel = {x:floor(preciseX), y:floor(preciseY)};
+        return standaloneDeck ? {...pixel, preciseX, preciseY} : pixel;
       }, () => {
         // Deliver the ordinary pen queue with its current multi-touch state as
         // soon as the worker is free. The display clock still owns simulation.
@@ -18424,7 +18423,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           let gridVoice, sentGrid, sentDirection;
           let gridDirection = 1;
           
-          seekTapePlayback = (progress, { scrubbing = false, scrubEnd = false, speedScrub = false, releaseDrive = false, direction } = {}) => {
+          seekTapePlayback = (progress, { scrubbing = false, scrubEnd = false, speedScrub = false, recordBrake = false, releaseDrive = false, direction } = {}) => {
             if (releaseDrive) {
               gridDirection = direction === -1 ? -1 : 1;
               speedDriven = isScrubbing = false;
@@ -18435,6 +18434,17 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // If scrubEnd=true, we sync audio to final position
             // If speedScrub=true, just seek frame — audio managed externally via tape:audio-shift
             
+            if (standaloneDeck && speedScrub && sfxPlaying[tapeSoundId] && !render) {
+              // Live decks have one read head for sound, frame and scrub line.
+              // Take the grid off the voice before giving the performer control.
+              speedDriven = true;
+              if (sentGrid !== null) {
+                speakerProcessorNode.port.postMessage({type:"tape:grid", id:tapeSoundId, zero:null});
+                sentGrid = null;
+              }
+              if (recordBrake) sfxPlaying[tapeSoundId].update({recordBrake:true});
+              return;
+            }
             // Clamp progress to valid range
             progress = Math.max(0, Math.min(1, progress));
             
@@ -18609,7 +18619,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               }
             }
             let soundOnFilmProgress = null;
-            if (!render && !isScrubbing && !speedDriven && (content?.synth || recordedFrames[0]?.[3])) {
+            if (!render && !isScrubbing && (!speedDriven || standaloneDeck) && (content?.synth || recordedFrames[0]?.[3])) {
               const activeTapeSoundId =
                 tapeSoundId ||
                 Object.keys(sfxPlaying).find((id) => id.startsWith("tape:audio_"));
@@ -18733,7 +18743,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             playbackProgress = performance.now() - playbackStart;
 
             // A one-exposure tape holds its only frame for the full soundtrack.
-            if (f === 0 && recordedFrames.length > 1 && soundOnFilmProgress === null) {
+            if (f === 0 && recordedFrames.length > 1 && !speedDriven && !isScrubbing && soundOnFilmProgress === null) {
               f += 1;
             }
             
@@ -18754,7 +18764,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // Advance frames while playback has progressed past the current frame's time
             if (soundOnFilmProgress !== null && !render) {
               // The soundtrack read head selected `f` above.
-            } else if (isScrubbing && !render) {
+            } else if ((isScrubbing || speedDriven) && !render) {
               // While the piece is speed-scrubbing, its seeks own the frame
               // index — the RAF clock must not advance frames at 1× between
               // seeks (at slow rates that read as jitter and inaccuracy).
@@ -18926,7 +18936,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               } else {
                 // For normal playback, use time-based progress
                 currentProgress =
-                  soundOnFilmProgress ?? playbackProgress / playbackDurationMs;
+                  soundOnFilmProgress ?? (speedDriven ? lastSeekProgress : playbackProgress / playbackDurationMs);
               }
               
               // Store global progress for overlay breathing pattern
@@ -19066,6 +19076,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             scrubbing: content.scrubbing,
             scrubEnd: content.scrubEnd,
             speedScrub: content.speedScrub,
+            recordBrake: content.recordBrake,
             releaseDrive: content.releaseDrive,
             direction: content.direction,
           });

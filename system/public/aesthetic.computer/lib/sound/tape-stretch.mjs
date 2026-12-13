@@ -52,8 +52,9 @@ export class TapeStretch {
   read(data, head, speed, pitch) {
     const step = (speed < 0 ? -1 : 1) * this.ratio * pitch;
     const direct = speed === step;
+    const gain = Math.min(1, Math.abs(speed) / (0.035 * this.ratio));
     if (!this.active) {
-      if (direct || speed === 0) return speed === 0 ? 0 : sample(data, head);
+      if (direct || speed === 0) return speed === 0 ? 0 : sample(data, head) * gain;
       this.old = this.young = head;
       this.active = true;
       this.age = 0;
@@ -62,7 +63,7 @@ export class TapeStretch {
     if (this.age === this.hop) {
       if (this.settling && direct) {
         this.reset();
-        return sample(data, head);
+        return sample(data, head) * gain;
       }
       this.age = 0;
       this.old = this.young;
@@ -75,6 +76,6 @@ export class TapeStretch {
     this.old += step;
     this.young += step;
     // A held platter fades to silence as its velocity approaches zero.
-    return (a + (b - a) * blend) * Math.min(1, Math.abs(speed) / (0.035 * this.ratio));
+    return (a + (b - a) * blend) * gain;
   }
 }

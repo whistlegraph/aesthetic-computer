@@ -154,3 +154,74 @@ test("Butterfly opens four posted tape addresses on the shared deck clock", asyn
     assert.equal(new Set(paths.map(u=>u.searchParams.get("splitmix"))).size, 1);
   } finally {leave(); if (previous) globalThis.location=previous; else delete globalThis.location;}
 });
+
+test("a held record slows in pitch and speed, then holds one sample in silence", () => {
+  const tone = Float32Array.from({length:hz}, (_,i) => Math.sin(2*Math.PI*440*i/hz));
+  const deck = player(tone);
+  deck.update({recordBrake:true});
+  let previous = 0, lastRate = 1;
+  const crossings = [0,0,0];
+  for (let i=0; i<.6*hz; i++) {
+    const output = deck.next(i%128);
+    const rate = deck.deckState().rate;
+    assert.ok(rate <= lastRate && lastRate-rate < .0001);
+    lastRate = rate;
+    const window = Math.floor(i / (.1*hz));
+    if (window < 3 && previous <= 0 && output > 0) crossings[window]++;
+    previous = output;
+  }
+  assert.ok(crossings[0] > crossings[1] && crossings[1] > crossings[2]);
+  assert.equal(lastRate, 0);
+  const stopped = deck.progress();
+  for (let i=0; i<1024; i++) assert.ok(Math.abs(deck.next(i%128)) < 1e-7);
+  assert.equal(deck.progress(), stopped);
+  deck.deckZeroFrame = 0;
+  for (let f=0; f<4*hz; f+=128) {
+    deck.followDeckGrid(f,128);
+    for (let i=0; i<128; i++) deck.next(i);
+  }
+  assert.equal(deck.deckState().rate, 1);
+  assert.equal(deck.deckState().errorMs, 0);
+});
+
+test("new horizontal scrub rates interpolate from the current speed through a reversal", () => {
+  const deck = player(new Float32Array(hz));
+  deck.update({scrubRate:.17});
+  assert.equal(deck.deckState().rate, 1);
+  let previous = 1;
+  for (let i=0; i<1024; i++) {
+    deck.next(i%128);
+    const rate=deck.deckState().rate;
+    assert.ok(rate <= previous && previous-rate < .002);
+    previous=rate;
+  }
+  assert.equal(previous, .17);
+  deck.update({scrubRate:-1.25});
+  let negative = false;
+  for (let i=0; i<900; i++) {
+    deck.next(i%128);
+    const rate=deck.deckState().rate;
+    assert.ok(rate <= previous && previous-rate < .003);
+    if (rate < 0) negative = true;
+    previous=rate;
+  }
+  assert.ok(negative);
+  assert.equal(previous,-1.25);
+});
+
+test("the pitch meter follows the audible bend and record brake independently of transport speed", () => {
+  const deck = player(new Float32Array(hz));
+  deck.update({scrubPitch:2});
+  for (let i=0; i<432; i++) deck.next(i%128);
+  assert.ok(Math.abs(deck.deckState().audiblePitch-1.5)<1e-6);
+  for (let i=0; i<432; i++) deck.next(i%128);
+  assert.equal(deck.deckState().audiblePitch, 2);
+  deck.update({scrubRate:-.5});
+  for (let i=0; i<1000; i++) deck.next(i%128);
+  assert.equal(deck.deckState().audiblePitch, 2);
+  deck.update({recordBrake:true});
+  for (let i=0; i<.275*hz; i++) deck.next(i%128);
+  assert.ok(Math.abs(deck.deckState().audiblePitch - .5)<.001);
+  for (let i=0; i<.28*hz; i++) deck.next(i%128);
+  assert.equal(deck.deckState().audiblePitch,0);
+});

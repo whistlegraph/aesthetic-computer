@@ -88,8 +88,15 @@ export function createFrameChart() {
       if (typeof row === 'string') return text(row, PAD, ry, words);
       const value = Math.max(0, Math.min(1, row.value || 0));
       text(row.label, PAD, ry, dim);
-      box(barX, ry + 3, barW, 3, well, 1, 0.6);
-      if (value > 0) box(barX, ry + 3, Math.max(1, Math.round(value * barW)), 3, row.ink ?? meterInk(value), 2);
+      const start = row.centered ? 29 : barX;
+      const span = Math.max(1, barW - (start - barX));
+      box(start, ry + 3, span, 3, well, 1, 0.6);
+      if (row.centered) {
+        box(start + Math.round((span - 1) / 2), ry + 2, 1, 5, dim, 2);
+        box(start + Math.round(value * (span - 1)), ry + 2, 1, 5, row.ink, 3);
+      } else if (value > 0) {
+        box(start, ry + 3, Math.max(1, Math.round(value * span)), 3, row.ink ?? meterInk(value), 2);
+      }
       if (row.text) text(row.text, width - numberW, ry, words);
     });
   }

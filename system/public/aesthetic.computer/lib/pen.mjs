@@ -196,6 +196,7 @@ export class Pen {
       // Set `pen` globals.
       pen.penCursor = true;
       if (e.pointerType !== "mouse") pen.penCursor = false;
+      pointer.inputStamp = e.timeStamp;
       pen.#event("touch", pointer);
       contactChanged?.();
       // console.log(pointer.drawing, pointer.device, e.device, pen.penCursor);
@@ -232,6 +233,8 @@ export class Pen {
 
       pointer.untransformedPosition = { x: e.x, y: e.y };
       pointer.pressure = reportPressure(e);
+      pointer.inputInterval = (e.timeStamp - pointer.inputStamp) / 1000;
+      pointer.inputStamp = e.timeStamp;
       pointer.lastMoveTime = performance.now(); // Update last movement time
 
       // Check if pointer is close to window edges (within 50px)
@@ -285,7 +288,7 @@ export class Pen {
     function pointerMoveEvent(type, pointer) {
       if (
         !Point.equals(pointer, { x: pointer.px, y: pointer.py }) ||
-        document.pointerLockElement
+        document.pointerLockElement || (type === "draw" && pointer.preciseX !== undefined)
       ) {
         pen.#event(type, pointer);
       }
@@ -533,6 +536,7 @@ export class Pen {
       delta: pointer.delta,
       pressure: pointer.pressure,
       drag: pointer.dragBox,
+      ...(pointer.preciseX !== undefined && {preciseX:pointer.preciseX, preciseY:pointer.preciseY, inputInterval:pointer.inputInterval}),
       penChanged: this.changedInPiece,
       ...extra, // e.g. { direction } for swipe events
     });

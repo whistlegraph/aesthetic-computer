@@ -50,6 +50,11 @@ export default class Synth {
   #sampleData; // Specific to `sample`.
   #clockedTape = false;
   #stretch;
+  #braking = false;
+  #brakeBlend = 0;
+  #readPitch = 1;
+  #pitchTarget = 1;
+  #pitchFrames = 0;
   deckZeroFrame;
   deckDirection = 1;
   #gridErrorMs;
@@ -849,7 +854,21 @@ export default class Synth {
       // Normal (non-granular) sample playback
       else {
         if (this.#stretch) {
-          value = this.#stretch.read(bufferData, this.#sampleIndex, this.#sampleSpeed, this.#pitch);
+          if (this.#pitchFrames > 0) {
+            this.#pitch += (this.#pitchTarget - this.#pitch) / this.#pitchFrames;
+            this.#pitchFrames--;
+          }
+          let readPitch = this.#pitch;
+          if (this.#braking || this.#brakeBlend > 0) {
+            // A finger resting on a record lowers pitch with its surface speed.
+            // Blend back to independent pitch on release or a horizontal drag.
+            this.#brakeBlend = this.#braking ? Math.min(1, this.#brakeBlend + 1 / (.012 * sampleRate))
+              : Math.max(0, this.#brakeBlend - 1 / (.10 * sampleRate));
+            const speed = Math.abs(this.#sampleSpeed) / this.#stretch.ratio;
+            readPitch *= (1 - this.#brakeBlend) + this.#brakeBlend * speed;
+          }
+          this.#readPitch = this.#sampleSpeed === 0 ? 0 : readPitch;
+          value = this.#stretch.read(bufferData, this.#sampleIndex, this.#sampleSpeed, readPitch);
         } else if (this.#pitch !== 1 && this.#sampleLoop) {
           // 🎼 Independent pitch: two read taps sweep a short window
           // BEHIND the main head (which still advances at #sampleSpeed,
@@ -1053,6 +1072,8 @@ export default class Synth {
 
   followDeckGrid(frame, blockSize) {
     if (!this.#stretch) return;
+    this.#braking = false;
+    this.#tapeGlide = undefined;
     const ratio = this.#sampleData.sampleRate / sampleRate;
     const length = this.#sampleEndIndex + 1;
     const cruise = ratio * this.deckDirection;
@@ -1079,7 +1100,7 @@ export default class Synth {
 
   deckState() {
     if (this.#stretch) return {errorMs:this.deckZeroFrame == null ? null : this.#gridErrorMs,
-      rate:this.#sampleSpeed * sampleRate / this.#sampleData.sampleRate, pitch:this.#pitch};
+      rate:this.#sampleSpeed * sampleRate / this.#sampleData.sampleRate, pitch:this.#pitch, audiblePitch:this.#readPitch};
   }
 
   glideTapeRate(rate, frames) {
@@ -1092,11 +1113,16 @@ export default class Synth {
     this.#sampleSpeed = rate * this.#sampleData.sampleRate / sampleRate;
   }
 
-  update({ tone, volume, shift, sampleSpeed, samplePosition, sampleData, pitch, duration = 0.1, ...expression }) {
+  update({ tone, volume, shift, scrubRate, recordBrake, sampleSpeed, samplePosition, sampleData, pitch, scrubPitch, duration = 0.1, ...expression }) {
     // 🎼 Live independent pitch factor (tempo-preserving shifter).
     if (typeof pitch === "number" && pitch > 0) {
       this.#pitch = pitch;
+      this.#pitchFrames = 0;
       if (pitch === 1) this.#pitchPhase = 0;
+    }
+    if (this.#stretch && Number.isFinite(scrubPitch) && scrubPitch > 0) {
+      this.#pitchTarget = scrubPitch;
+      this.#pitchFrames = Math.round(.018 * sampleRate);
     }
     // 🐦 slide / vibrato / tremolo / drift / noise / lowpass / formant —
     // each replaces its setting; slide and a sweep-less lowpass glide from
@@ -1117,6 +1143,13 @@ export default class Synth {
         (this.#futureVolume - this.volume) / this.#volumeUpdatesTotal;
     }
 
+    if (this.#stretch && recordBrake) {
+      this.#braking = true;
+      this.glideTapeRate(0, Math.round(.55 * sampleRate));
+    } else if (this.#stretch && Number.isFinite(scrubRate)) {
+      this.#braking = false;
+      this.glideTapeRate(scrubRate, Math.round(.018 * sampleRate));
+    }
     // Shift sample speed incrementally.
     if (typeof shift === "number") {
       const oldSpeed = this.#sampleSpeed;

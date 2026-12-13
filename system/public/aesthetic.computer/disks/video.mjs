@@ -106,7 +106,7 @@ function resetScratch(send) {
 }
 
 function paintTimeline(ink, screen, rec, review) {
-  const position = timelineGrab?.progress ?? (scratchDriven() ? scrubCurrentProgress : rec.presentProgress);
+  const position = timelineGrab?.progress ?? (!deckMode && scratchDriven() ? scrubCurrentProgress : rec.presentProgress);
   const progress = Number.isFinite(position) ? Math.max(0, Math.min(1, position)) : 0;
   const wrist = rec.playbackSource?.controls === "wrist";
   const height = wrist ? 14 : review ? 9 : 16;
@@ -1292,13 +1292,13 @@ function sim({ needsPaint, rec, send, clock, sound }) {
       scrubMoved = true; // A brake is a gesture, not a tap — no toggle on lift
       // Brake from the current rate — the parked rate if one is set — and
       // remember it so the release spins back up to it.
-      resumeTarget = sustained ? scrubSpeed : 1;
+      resumeTarget = sustained ? scrubSpeed : deckDirection;
       if (!sustained) scrubCurrentProgress = rec.presentProgress || 0;
       scrubSpeed = resumeTarget;
       sustained = false;
       send({
         type: "recorder:present:seek",
-        content: { progress: scrubCurrentProgress, speedScrub: true, scrubbing: true },
+        content: { progress: scrubCurrentProgress, speedScrub: true, scrubbing: true, recordBrake:deckMode },
       });
     }
   } else if (!scrubStripBtn?.down) {
@@ -1322,7 +1322,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
 
   // Speed-based scrubbing physics (STAMPLE-style: drag velocity = playback speed)
   if (
-    scratchDriven() &&
+    scratchDriven() && !(deckMode && brakeHolding) &&
     rec?.presenting
   ) {
     const totalDuration = tapeInfo?.totalDuration || 10; // seconds
@@ -1362,7 +1362,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
       content: { progress: scrubCurrentProgress, speedScrub: true },
     });
 
-    nudgeTapeAudioSpeed(send, scrubSpeed);
+    if (!(deckMode && sustained && !isScrubbing)) nudgeTapeAudioSpeed(send, scrubSpeed);
 
     // 🖐️ Brake hold: speed sags toward 0 under the finger — deeeessshshvuueee.
     if (brakeHolding && isScrubbing) {
@@ -2672,7 +2672,7 @@ function act({
         down: () => {
           if (synthAuto) console.log(`🧪 STRIP DOWN fired (e.type=${e.type})`);
           dragAxis = null;
-          downY = e.y;
+          downY = e.preciseY ?? e.y;
           downPitch = pitchSemitones;
           scrubMoved = false;
           isScrubbing = false;
@@ -2683,8 +2683,7 @@ function act({
           flickVel = 0;
           scratchVelocity = 0;
           lastScratchEventAt = performance.now();
-          elasticAnchorX = e.x ?? null;
-          penX = e.x ?? null;
+          elasticAnchorX = penX = e.preciseX ?? e.x ?? null;
           // 🅿️ A parked, spinning, or ramping rate survives a new touch:
           // the gesture starts FROM it — so you can grab a fast wheel and
           // drag it slower — and returns TO it.
@@ -2705,9 +2704,10 @@ function act({
           stickyTargetProgress = null;
         },
         scrub: () => {
-          if (e.x === undefined) return;
+          const x = e.preciseX ?? e.x;
+          if (x === undefined) return;
           if (deckMode) {
-            const dx = e.x - elasticAnchorX, dy = e.y - downY;
+            const dx = x - elasticAnchorX, dy = (e.preciseY ?? e.y) - downY;
             if (!dragAxis && Math.max(Math.abs(dx), Math.abs(dy)) < 2) return;
             dragAxis ??= Math.abs(dy) > Math.abs(dx) ? "pitch" : "speed";
             if (dragAxis === "pitch") {
@@ -2722,19 +2722,20 @@ function act({
             }
           }
           if (brakeHolding) {
+            if (deckMode) scrubCurrentProgress = rec.presentProgress || 0;
             stickyGrabProgress = scrubCurrentProgress;
             // 🖐️→🪀 Swiping out of a brake hold throws the reel: the rate
             // anchors at 0×, so swipe direction is playback direction.
             brakeHolding = false;
-            elasticAnchorX = penX ?? e.x;
+            elasticAnchorX = penX ?? x;
           }
-          if (elasticAnchorX === null) elasticAnchorX = e.x;
+          if (elasticAnchorX === null) elasticAnchorX = x;
           if (!isScrubbing) {
             isScrubbing = true;
             sustained = false; // The finger owns the rate while it's down
             // STAMPLE-like: start a live source so drag can bend audio immediately.
             if (!rec.playing) rec.play();
-            send({ type: "tape:audio-pos", content: scrubCurrentProgress });
+            if (!deckMode) send({ type: "tape:audio-pos", content: scrubCurrentProgress });
             send({
               type: "recorder:present:seek",
               content: { progress: scrubCurrentProgress, speedScrub: true, scrubbing: true },
@@ -2744,22 +2745,22 @@ function act({
           // width of drag covers the same time on every tape — no
           // elastic slide. (Sim closes the gap each tick; release inertia
           // is where slip lives.)
-          const dx = e.x - elasticAnchorX;
+          const dx = x - elasticAnchorX;
           const eventAt = performance.now();
-          const priorX = penX ?? e.x;
+          const priorX = penX ?? x;
           const eventDt = Math.max(
             1 / 240,
-            (eventAt - lastScratchEventAt) / 1000,
+            e.inputInterval > 0 ? e.inputInterval : (eventAt - lastScratchEventAt) / 1000,
           );
           const instantVelocity = scratchRateFromMotion(
-            e.x - priorX,
+            x - priorX,
             eventDt,
             screen.width,
           );
           scratchVelocity = smoothScratchRate(scratchVelocity, instantVelocity, eventDt);
           flickVel = scratchVelocity;
           lastScratchEventAt = eventAt;
-          penX = e.x;
+          penX = x;
           if (Math.abs(dx) > 2) scrubMoved = true;
           let sp = stickyGrabProgress + scratchProgressDelta(
             dx,
@@ -2775,7 +2776,7 @@ function act({
           dragAxis = null;
           if (stickyTargetProgress !== null) {
             scrubCurrentProgress = stickyTargetProgress;
-            send({ type: "tape:audio-pos", content: scrubCurrentProgress });
+            if (!deckMode) send({ type: "tape:audio-pos", content: scrubCurrentProgress });
             stickyTargetProgress = null;
           }
           if (!isScrubbing) return true;
