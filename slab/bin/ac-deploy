@@ -41,7 +41,8 @@
 // system/public, manifest last.
 //
 // Deploying lith is @jeffrey's alone, so before anything moves this checks
-// that it is him: the git identity must be @jeffrey AND his git credentials
+// that it is him: the git identity must be @jeffrey, or this machine must be
+// signed in to AC as @jeffrey (see whoami), AND his git credentials
 // must reach the knot (a copied checkout without his key fails the second).
 // Production serves the knot's main and nothing else, so local main must be
 // pushed, and private products ship from the vault's pushed main through a
@@ -150,9 +151,24 @@ const git = (...args) => execFileSync("git", ["-C", ROOT, ...args], { encoding: 
 const say = (mark, text) => console.log(`${mark} ${text}`);
 const fail = (text) => { say("✕", text); process.exit(1); };
 
-function whoami() {
+// Who is deploying: the AC account this machine is signed in to (~/.ac-token,
+// minted by `ac-login`; the same session Aesel reads), verified with the
+// sign-in service and resolved to its handle, as Aesel does. A git name is
+// only a string anyone can set, and a machine whose name lacks the handle is
+// still @jeffrey's when he is signed in on it; so the name alone still passes
+// (as it always has), and the signed-in account passes where the name does not.
+async function whoami() {
   const name = git("config", "user.name");
-  if (!/@jeffrey\b/.test(name)) fail(`lith deploys are @jeffrey's; git identity here is "${name || "unset"}"`);
+  if (/@jeffrey\b/.test(name)) return;
+  let why;
+  try {
+    const { freshSession } = await import("../../shared/ac-token.mjs");
+    const { verifyAccount } = await import("../../aesel/src/account-access.mjs");
+    const account = await verifyAccount((await freshSession()).access_token);
+    if (account.handle.toLowerCase() === "jeffrey") return;
+    why = account.handle ? `signed in as @${account.handle}` : "the signed-in account has no handle";
+  } catch (error) { why = `no AC sign-in (${error?.message || error})`; }
+  fail(`lith deploys are @jeffrey's; git identity here is "${name || "unset"}" and ${why}. Sign in with ac-login.`);
 }
 
 // Private products ship from the vault's pushed main, never from the shared
@@ -621,7 +637,7 @@ async function follow() {
   }
 }
 
-whoami();
+await whoami();
 // Aesel release keys (system/backend/aesel-device.mjs). A machine with no
 // checkout enrolls with `aesel device`; the first one has no enrolled machine
 // or passkey to approve it, so lith does, asked by a maintainer who can
