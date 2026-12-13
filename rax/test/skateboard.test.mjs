@@ -568,3 +568,23 @@ test('a free skateboard is stepped on at a run and rolls off at the run; not at 
   assert.equal(on.monowheel?.type, 'skateboard');
   assert.ok(Math.abs(on.monowheel.speed - 4) < 1e-9, 'it keeps the run');
 });
+
+test('standing kickturns load and release the tail and swing the nose about the rear axle', () => {
+  for (const side of [-1, 1]) {
+    let p = mount(), peak = 0;
+    const loads = [];
+    for (let i = 0; i < 29; i++) {
+      p = advance(p, {right:side});
+      loads.push(p.monowheel.tailLoad);
+      peak = Math.max(peak, p.monowheel.tailLoad);
+      const heading = p.yaw * Math.PI / 180;
+      assert.ok(Math.hypot(p.x - SKATE.axle*Math.sin(heading), p.z + SKATE.axle*(1-Math.cos(heading))) < .035);
+    }
+    assert.ok(peak > .95 && loads[0] < .03 && loads.at(-1) < .03);
+    assert.ok(side * ((p.yaw + 540) % 360 - 180) < -55);
+    assert.equal(p.monowheel.speed, 0);
+    const released = advance(p, {});
+    assert.equal(released.yaw, p.yaw);
+    assert.equal(released.monowheel.tailLoad, undefined);
+  }
+});

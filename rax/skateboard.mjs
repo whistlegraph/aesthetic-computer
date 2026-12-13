@@ -40,6 +40,8 @@ export const SKATE = {
   square: 20, // unless the deck is within this many degrees of the way it is going (or of straight backward)
   stomp: 14, // m/s into the surface at touchdown (a 3.5 m drop to flat): more is a bail. A bank met along its slope takes almost none.
   carveG: 50, // m/s² sideways the wheels hold: loose trucks, Oskiewar's 2.4 rad/s of turn still there at the push top (it was 21: a third of that turn at speed)
+  axle: .27, // centre to either truck, metres
+  pivotStroke: .48, // seconds to load the tail, swing the nose and set it down
   kickturn: 265, // °/s, slow or stopped: a pivot on the back wheels
   airTurn: 175, // °/s in the air
   brake: 5, // m/s² the stick held back against the roll: a powerslide
@@ -165,6 +167,18 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
   const rate = p.onGround ? Math.min(SKATE.kickturn, SKATE.carveG / Math.max(v, .1) / rad) : SKATE.airTurn;
   const maxTurn = rate * dt;
   let turn = (!p.onGround && old.flip > 0 && old.flip < 1) ? 0 : -maxTurn * Math.max(-1, Math.min(1, right * 1.15)) * (fakie ? -1 : 1) * (1 - Math.abs(slide)); // (side-on in a slide it goes on the way it was going)
+  // At walking speed a kickturn takes a weight transfer. Each stroke unloads
+  // the front truck, swings the deck, then sets the front wheels down again.
+  const slow = p.onGround && !pipe?.air && !stroke && !braking && !(cmd.buttons & 1)
+    ? Math.max(0, 1 - v / 2) : 0;
+  const pivoting = slow > 0 && Math.abs(right) > .08;
+  const pivotPhase = pivoting ? ((old.pivotPhase || 0) + dt / SKATE.pivotStroke) % 1 : 0;
+  const tailLoad = slow * Math.abs(right) * Math.sin(Math.PI * pivotPhase) ** 2;
+  const pivotTurn = turn * tailLoad;
+  turn = turn * (1 - slow) + pivotTurn;
+  // Rotate the centre around the rear axle through the normal collision step.
+  const pivotSide = SKATE.axle * Math.sin(pivotTurn * rad) / dt;
+  const pivotForward = SKATE.axle * (1 - Math.cos(pivotTurn * rad)) / dt;
   const wobble = p.onGround && !cmd.duck ? Math.min(1, Math.max(0, v - SKATE.wobble) / 20) : 0;
   const shake = wobble ? ((old.shake || 0) + 2 * Math.PI * SKATE.shake * dt) % (2 * Math.PI) : 0;
   turn += wobble * SKATE.sway * Math.cos(shake) * dt;
@@ -198,6 +212,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
       ...(cmd.duck ? { crouched: true } : {}),
       ...(crouch ? { crouch } : {}),
       ...(slide ? { slide } : {}),
+      ...(pivoting ? { pivotPhase, tailLoad } : {}),
       ...(shake ? { shake } : {}),
       ...(shove ? { shove } : {}),
       ...(out ? { out: true } : {}),
@@ -219,8 +234,8 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
     },
     cmd: {
       ...cmd,
-      fwd: pipe?.air ? 0 : glide ? ((p.vx || 0) * Math.sin(a) + (p.vz || 0) * Math.cos(a)) / TOP : speed * Math.cos(Math.atan(grade)) / TOP,
-      right: glide ? ((p.vz || 0) * Math.sin(a) - (p.vx || 0) * Math.cos(a)) / TOP : 0,
+      fwd: pipe?.air ? 0 : glide ? ((p.vx || 0) * Math.sin(a) + (p.vz || 0) * Math.cos(a)) / TOP : (speed * Math.cos(Math.atan(grade)) + pivotForward) / TOP,
+      right: glide ? ((p.vz || 0) * Math.sin(a) - (p.vx || 0) * Math.cos(a)) / TOP : -pivotSide / TOP,
       yaw,
       pitch: 0,
       freeWalk: false,

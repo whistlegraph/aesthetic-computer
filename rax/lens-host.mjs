@@ -15,6 +15,7 @@ import { strokeWGSL } from './hud-strokes.mjs';
 // world (z below -0.5 in the stream; project.mjs `under`).
 export { unlens, lensWide } from './planet.mjs';
 import { DECK_COUNT, DECK_MIRROR_LAYER, flagstoneLightShader } from './platform-material.mjs';
+import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { WebGPUOskiewarScene3D } from './engine/scene3d-webgpu.mjs';
@@ -98,6 +99,7 @@ struct Painted { @location(0) color: vec4f, @location(1) screen: vec4f }
 // picture, so dividing gives it back true to the perspective. A clear pixel
 // is not drawn at all, so a painting's empty parts are holes.
 ${flagstoneLightShader(true)}
+${flagstoneGroundShader(true)}
 ${marbleNormalShader(true)}
 ${glassShader(true)}
 ${cloudShader(true)}
@@ -231,8 +233,9 @@ ${cloudShader(true)}
       let paint=textureSampleLevel(deckPigment,pixel,paintUV,0.);
       c=mix(c,paint.rgb,paint.a);
     }
-    if (bowl) {
-      let paint=textureSampleLevel(bowlPigment,pixel,uv*(15./28.)+.5,0.);
+    if (bowl || at == i32(layer.flagstone)) {
+      let ground = select(flagstoneGround(uv), uv * 15., bowl);
+      let paint=textureSampleLevel(bowlPigment,pixel,ground/28.+.5,0.);
       c=mix(c,paint.rgb,paint.a);
     }
     if (layer.daylight < .5 && at == i32(layer.metal) && c.r < 1.5 && out.screen.r < .5) { c = metallic(c, tex.g, in.at, in.tex.z, slope); }

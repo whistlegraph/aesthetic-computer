@@ -17,6 +17,7 @@ import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 //   • a pixel's place on the screen counts up from the bottom, and is turned
 //     over for the grain and the lines, which are counted from the top.
 import { DECK_MIRROR_LAYER, flagstoneLightShader } from './platform-material.mjs';
+import { flagstoneGroundShader } from './flagstones.mjs';
 import { BowlUploads } from './bowl-texture.mjs';
 import { PAINT_SIZE, PAINT_TILE } from './bowl-paint.mjs';
 import { OskiewarScene3D } from './engine/scene3d.mjs';
@@ -101,6 +102,7 @@ vec3 metallic(vec3 c, float grain, vec2 at, float near, vec2 slope) {
   return clamp(m, vec3(0.), vec3(1.));
 }
 ${flagstoneLightShader(false)}
+${flagstoneGroundShader(false)}
 ${marbleNormalShader(false)}
 ${glassShader(false)}
 ${cloudShader(false)}
@@ -223,7 +225,11 @@ void main() {
       if (!daylight) c+=mix(vec3(.65,.76,1.),vec3(1.,.89,.67),step(.75,sky.a))*sky.a*sun*(.095+.045*texel.g);
       vec4 paint=textureLod(deckPigment,paintUV,0.);c=mix(c,paint.rgb,paint.a);
     }
-    if (bowl) { vec4 paint=textureLod(bowlPigment,uv*(15./28.)+.5,0.); c=mix(c,paint.rgb,paint.a); }
+    if (bowl || at == flagstone) {
+      vec2 ground = bowl ? uv * 15. : flagstoneGround(uv);
+      vec4 paint = textureLod(bowlPigment,ground/28.+.5,0.);
+      c=mix(c,paint.rgb,paint.a);
+    }
     if (!daylight && at == int(metal) && c.r < 1.5 && screen < .5) c = metallic(c, texel.g, vAt, vTex.z, slope);
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.

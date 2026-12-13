@@ -1,4 +1,5 @@
 // Each published KidLisp object and each in-game mesh use these same model parts.
+import { SKATE } from './skateboard.mjs';
 import { sourceFrame, sourceGeometry } from './object-language.mjs';
 import { objectSkin, setSkin } from './skin.mjs';
 
@@ -37,7 +38,7 @@ const monoDeck = `(ink 205 65 117)
 (slab -.15 0 -.716 .15 .034 -.708)`;
 // @jeffrey's underside graphic is also part of the immutable KidLisp score.
 export const SKATE_PAINTING = '#yig';
-export const SKATE_AXLES = [-.27, .27];
+export const SKATE_AXLES = [-SKATE.axle, SKATE.axle];
 const skateTruck = `; #surface metal
   (ink 151 159 169) (slab -.050 .080 -.061 .050 .091 .061)
   (ink 171 177 182) (capsule 0 .077 .040 0 .010 .008 .034 5)

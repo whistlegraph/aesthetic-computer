@@ -93,11 +93,29 @@ function place(x, y, z, cy, sy, cp, sp, cr, sr, lx, ly, lz) {
 // `surfaceBank`: how far the board is turned over about its length for the ground's grade along it and across it (to the +x of its own frame, the heading turned 90°).
 export const surfaceBank = (along, across) => Math.asin(across / Math.hypot(1, along, across));
 // (`tip`: the leading end lifted, radians, with the other truck kept on the ground: the weight back on the tail.)
+export const skateTip = ride => ride.braking
+  ? Math.sign(ride.speed) * .2 * (1 - Math.abs(ride.slide || 0))
+  : .24 * (ride.tailLoad || 0);
 const tipLift = (tip) => Math.abs(TRUCKS[0] * Math.sin(tip));
 // A point of the board's own frame on the ground, (lx, ly, lz) from where it touches: for the feet that stand on it.
 export function deckSpot(x, ground, z, heading, slope, bank, tip, lx, ly, lz) {
   const pitch = -(slope + tip);
   return [...place(x, ground, z, Math.cos(heading), Math.sin(heading), Math.cos(pitch), Math.sin(pitch), Math.cos(bank), Math.sin(bank), lx, ly + tipLift(tip), lz)];
+}
+
+// The ankle stands above the grip along its normal. Express that same normal
+// in the shoe's sideways stance so the sole lies flush on a tilted deck.
+export function skateFoot(x, ground, z, heading, slope, bank, tip, ride, side, shoeYaw) {
+  const pitch = -(slope + tip), roll = bank + (ride.lean || 0) * .23;
+  const cy = Math.cos(heading), sy = Math.sin(heading), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  const [mx, my, mz] = deckSpot(x, ground, z, heading, slope, bank, tip, 0, DECK_UP, 0);
+  const along = .19 * side - (side < 0 ? .15 : .045) * (ride.tailLoad || 0);
+  const ankle = [...place(mx, my, mz, cy, sy, cp, sp, cr, sr, 0, .014 + .075, along)];
+  const normal = [-sr * cy + cr * sp * sy, cr * cp, sr * sy + cr * sp * cy];
+  const cs = Math.cos(shoeYaw), sn = Math.sin(shoeYaw);
+  return { ankle, normal, pitch: Math.atan2(sn*normal[0] + cs*normal[2], normal[1]),
+    roll: -Math.asin(Math.max(-1, Math.min(1, cs*normal[0] - sn*normal[2]))) };
 }
 
 // `ride`: the rider's monowheel state (a parked board has only its type). `bank`, `tip`: as above.
@@ -124,15 +142,16 @@ export function poseSkateboard(draw, x, ground, z, heading, slope, ride, bank = 
   }
 }
 
-// The four wheels' places for their sounds, written into `out` (tail left, tail right, nose left, nose right).
-export function skateWheelSpots(out, x, ground, z, heading, slope, ride) {
+// The four wheel hubs for sound and ground contact, written into `out` (tail left, tail right, nose left, nose right).
+export function skateWheelSpots(out, x, ground, z, heading, slope, ride, bank = 0, tip = 0) {
   const lean = ride.lean || 0, turn = (ride.flip || 0) * 2 * Math.PI, kind = TRICKS[ride.trick || 'left'];
-  const flip = turn * kind.roll, pitch = -slope, roll = lean * .23 + flip, y = ground + DECK_UP;
+  const flip = turn * kind.roll, pitch = -(slope + tip), roll = bank + lean * .23 + flip;
+  const [mx, y, mz] = place(x, ground, z, Math.cos(heading), Math.sin(heading), Math.cos(pitch), Math.sin(pitch), Math.cos(bank), Math.sin(bank), 0, DECK_UP + tipLift(tip), 0);
   heading += turn * kind.spin; // (a shove-it turns the deck round under the feet)
   const cy = Math.cos(heading), sy = Math.sin(heading), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
   let k = 0;
   for (const along of TRUCKS) for (const side of [-1, 1]) {
-    const s = place(x, y, z, cy, sy, cp, sp, cr, sr, side * TRACK, AXLE, along);
+    const s = place(mx, y, mz, cy, sy, cp, sp, cr, sr, side * TRACK, AXLE, along);
     out[k].x = s[0]; out[k].y = s[1]; out[k].z = s[2]; k++;
   }
   return out;

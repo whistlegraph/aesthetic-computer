@@ -123,7 +123,7 @@ test('normal running leaves spaced shoe treads, sliding draws continuous twin tr
   assert.equal(m.bowlPaint.revision, resting);
 });
 
-test('a wheel skidding on a straight captured chord leaves one tyre contact; a skateboard leaves two', () => {
+test('straight braking leaves a central monowheel track and two rear skateboard tracks', () => {
   for (const type of ['monowheel', 'skateboard']) {
     const m = new Match(),
       seat = m.join();
@@ -138,7 +138,7 @@ test('a wheel skidding on a straight captured chord leaves one tyre contact; a s
       onGround: true,
       vz: 11,
       bike: true,
-      monowheel: { type, speed: 11, roll: 0, lean: 0, pipe:{yaw:0,lane:2.45} },
+      monowheel: { type, speed: 11, roll: 0, lean: 0, ...(type === 'monowheel' ? {pipe:{yaw:0,lane:2.45}} : {}) },
     });
     for (let seq = 1; seq <= 19; seq++) {
       m.input(seat, [{ seq, buttons: 0, fwd: -1, right: 0, yaw: 0, pitch: 0 }]);
@@ -146,10 +146,44 @@ test('a wheel skidding on a straight captured chord leaves one tyre contact; a s
     }
     const z = (m.seats[seat].player.z - 4) / 2;
     const centre = sample(m.bowlPaint, 2.45, z)[3];
-    const sides = [-1, 1].map((sign) => sample(m.bowlPaint, 2.45 + sign * 0.1, z)[3]);
+    const sides = [-1, 1].map((sign) => sample(m.bowlPaint, 2.45 + sign * 0.125, z)[3]);
     if (type === 'monowheel') assert.ok(centre > 0 && sides.every((n) => n === 0));
     else assert.ok(centre === 0 && sides.every((n) => n > 0));
   }
+});
+
+test('a rolling board paints four distinct wheel contacts and lifts both front wheels in a kickturn', () => {
+  const m = new Match(), seat = m.join();
+  m.half = STAGE_HALF;
+  m.bowlPaint = new BowlPaint();
+  m.setWalls([{...slabOf(STAGE_HALF), round:STAGE_HALF}]);
+  const lines = [];
+  m.bowlPaint.line = (from, to) => lines.push([from, to]);
+  Object.assign(m.seats[seat].player, {
+    x:0, z:0, y:CFG.eyeHeight, yaw:0, onGround:true, vz:3, bike:true,
+    monowheel:{type:'skateboard', speed:3, roll:0},
+  });
+  let seq = 0;
+  const step = (right = 0) => {
+    lines.length = 0;
+    m.input(seat, [{seq:++seq, right, fwd:0, yaw:0, pitch:0, buttons:0}]);
+    m.step();
+  };
+  step(); step();
+  assert.equal(lines.length, 4);
+  const z = m.seats[seat].player.z;
+  for (const [i, [,to]] of lines.entries()) {
+    assert.ok(Math.abs(to.z-z-(i < 2 ? -.27 : .27)) < .001);
+    assert.ok(Math.abs(to.x-(i % 2 ? .125 : -.125)) < .001);
+  }
+  const p = m.seats[seat].player;
+  p.vx = p.vz = p.monowheel.speed = 0;
+  for (let i = 0; i < 14; i++) step(1);
+  assert.equal(lines.length, 2);
+  m.seats[seat].player.onGround = false;
+  m.seats[seat].player.y += 1;
+  step();
+  assert.equal(lines.length, 0);
 });
 
 test('chalk speed changes the powder, with a repeatable continuous core and bounded scattered edges', () => {

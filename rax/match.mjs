@@ -5,10 +5,12 @@ import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
+import { SKATE } from './skateboard.mjs';
+import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
-import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
+import { WHEEL_BAYS, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
 import {
   HZ,
@@ -1837,17 +1839,46 @@ export class Match {
           const surfacePaint = onBoard ? this.platformPaint : onMarble ? this.bowlPaint : null;
           const wheel = p.monowheel, speed = Math.abs(wheel?.speed || 0);
           const wheelSkid = speed > 4 && (Math.abs(wheel.lean)>.58 || wheel.braking);
-          const track = surfacePaint && (wheelSkid ? wheel.type : p.footTrick==='slide' ? 'shoe' : null);
-          if (track) {
+          const track = surfacePaint && (wheel?.type === 'skateboard' ? wheel.type
+            : wheelSkid ? wheel.type : p.footTrick==='slide' ? 'shoe' : null);
+          if (track === 'skateboard' && !wheel.pipe?.air) {
+            const slope = wheel.slope || 0, tip = skateTip(wheel);
+            const across = onBoard ? 0 : wheelGrade(p.x, p.z, p.yaw + 90, this.half);
+            const along = Math.tan(slope), bank = surfaceBank(along, across);
+            const heading = bikeYaw(p) * Math.PI/180;
+            const points = skateWheelSpots([{}, {}, {}, {}], p.x, p.y-eyeHeightOf(p), p.z,
+              heading, slope, wheel, bank, tip);
+            // The contact patch is one wheel radius below the hub along the surface normal.
+            const radius = SKATE.wheel / Math.hypot(1, along, across);
+            const dx = radius * (Math.sin(heading)*along + Math.cos(heading)*across);
+            const dz = radius * (Math.cos(heading)*along - Math.sin(heading)*across);
+            const prev = s.skid;
+            const sameSurface = prev?.track === track && prev.platform === onBoard?.wavePlatform;
+            const project = pt => onBoard ? platformPaintPoint(onBoard,pt.x,pt.z) : pt;
+            for (let i = 0; i < points.length; i++) {
+              // A tail drag or kickturn lifts one truck clear of the ground.
+              const pt = points[i];
+              pt.x += dx; pt.z += dz;
+              const offPlatform = onBoard && (pt.x < onBoard.xMin || pt.x > onBoard.xMax || pt.z < onBoard.zMin || pt.z > onBoard.zMax);
+              if (offPlatform || (i < 2 ? -tip : tip) > .04) { points[i] = null; continue; }
+              const from = sameSurface && prev.points?.[i], to = points[i];
+              if (!from) continue;
+              const distance = Math.hypot(to.x-from.x, to.z-from.z);
+              if (distance < .003 || distance > .9) continue;
+              const opacity = wheelSkid ? 104 : wheel.tailLoad ? 48 : 22;
+              surfacePaint.line(project(from),project(to),.030,0x211f23,opacity,p.seat+8,'multiply');
+            }
+            s.skid = { track, platform:onBoard?.wavePlatform, points }; s.trod = null;
+          } else if (track && track !== 'skateboard') {
             if (s.skid?.track === track && s.skid.platform === onBoard?.wavePlatform) {
               const dx=p.x-s.skid.x, dz=p.z-s.skid.z, distance=Math.hypot(dx,dz);
               if (distance>.008 && distance<.9) {
-                const offsets=track==='monowheel' ? [0] : track==='skateboard' ? [-.1,.1] : [-.12,.12];
+                const offsets=track==='monowheel' ? [0] : [-.12,.12];
                 for (const offset of offsets) {
                   const x=offset*dz/distance, z=-offset*dx/distance;
                   const from={x:s.skid.x+x,z:s.skid.z+z}, to={x:p.x+x,z:p.z+z};
                   surfacePaint.line(onBoard?platformPaintPoint(onBoard,from.x,from.z):from,onBoard?platformPaintPoint(onBoard,to.x,to.z):to,
-                    track==='monowheel' ? .069 : track==='skateboard' ? .030 : offset>0 ? .046 : .035,
+                    track==='monowheel' ? .069 : offset>0 ? .046 : .035,
                     track==='shoe' ? 0x29272d : 0x211f23, track==='shoe' ? 92 : 118,p.seat+8,'multiply');
                 }
               }

@@ -8,7 +8,7 @@ import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
 import { ropePoints } from './rope.mjs'; // 🪢 the drone's string down to a body off the raft // ✂️ boxes of the room taken out while it runs
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
-import { poseSkateboard, DECK_UP, deckSpot, surfaceBank } from './skateboard-model.mjs';
+import { poseSkateboard, skateTip, DECK_UP, skateFoot, surfaceBank } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
@@ -3262,7 +3262,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (ride?.type !== 'skateboard') return 0;
     if (p.onGround) {
       const landing = (ride.escape || 0) / .4;
-      return .08 + (ride.crouched ? .22 : 0) + (landing <= 1 ? .14 * landing * landing : 0) + .1 * Math.abs(Math.sin(ride.slope || 0)); // (🏔️ on a bank the knees give: one foot is higher than the other)
+      return .08 + .11 * (ride.tailLoad || 0) + (ride.crouched ? .22 : 0) + (landing <= 1 ? .14 * landing * landing : 0) + .1 * Math.abs(Math.sin(ride.slope || 0)); // (🏔️ on a bank the knees give: one foot is higher than the other)
     }
     const launch = ride.pipe?.launchVy;
     return .08 + (launch ? .17 * Math.max(0, 1 - Math.abs(p.vy / launch)) : 0);
@@ -3273,7 +3273,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   function boardLay(p, key, now) {
     const ride = p.monowheel, grounded = p.onGround !== false && !ride.pipe?.air;
     const along = grounded ? Math.tan(ride.slope || 0) : 0, across = grounded ? wheelGrade(p.x, p.z, p.yaw + 90, STAGE_HALF) : 0;
-    const to = { bank: surfaceBank(along, across), tip: grounded && ride.braking ? (ride.speed < 0 ? -.2 : .2) * (1 - Math.abs(ride.slide || 0)) : 0, along, across };
+    const to = { bank: surfaceBank(along, across), tip: grounded ? skateTip(ride) : 0, along, across };
     if (key == null || reducedMotion?.matches) return to;
     const kept = boardLays.get(key);
     if (kept?.at === now) return kept;
@@ -6547,6 +6547,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       const lay = boardLayNow = p.monowheel?.type === 'skateboard' ? boardLay(p, far ? 'far:' + (far.name || i) : i, now) : null;
+      if (p.monowheel?.type === 'skateboard') base = p.y - eyeHeightOf(p);
+      const boardGround = base;
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       boardLayNow = null;
       // 🪢 Off the raft: its drone over the rim, and the string down to its hands (rope.mjs).
@@ -6735,10 +6737,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
             const want = [p.x + hipRight.x * 0.125 * side + go.x * reach, Math.min(hip.y - 0.12, floorY + 0.075 + (flail ? 0.2 : 0)), p.z + hipRight.z * 0.125 * side + go.z * reach];
+            let planted;
             if (skating) {
-              // 🏔️ (On the deck where it lies: up the bank with it, and out from the wall.)
-              const spot = deckSpot(eyeAt[0], p.y - CFG.eyeHeight, eyeAt[2], deckYaw, p.monowheel.slope || 0, lay.bank, lay.tip, 0, boardDeckHeight(p.monowheel) + .075, .19 * side);
-              want[0] = spot[0]; want[1] = spot[1]; want[2] = spot[2];
+              const foot = skateFoot(eyeAt[0], boardGround, eyeAt[2], deckYaw, p.monowheel.slope || 0, lay.bank, lay.tip, p.monowheel, side, legYaw);
+              want[0] = foot.ankle[0]; want[1] = foot.ankle[1]; want[2] = foot.ankle[2];
+              if (p.onGround && !(side < 0 && p.monowheel.stroke)) planted = foot;
+              else want[1] += boardDeckHeight(p.monowheel) - DECK_UP - .014;
             }
             // 🦶 A push (skateboard.mjs stroke): the back foot steps off beside the deck, down to the ground, back past the tail and up again.
             const stroke = side === -1 && p.monowheel?.stroke;
@@ -6756,7 +6760,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
             const [knee, ankle] = jointOf([hip.x, hip.y, hip.z], want, LEG[0], LEG[1], [go.x, 0.25, go.z]);
             posedLimb(loose, flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
-            drawActor(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
+            if (planted) {
+              const [nx, ny, nz] = planted.normal;
+              drawActor(f.shoe, ankle[0]-.075*nx, ankle[1]-.075*ny, ankle[2]-.075*nz, legYaw, planted.pitch, 1, planted.roll);
+            } else drawActor(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
           }
           const real = !far && riders.get(i)?.hands.find((h) => h.side === (side === 1 ? 'right' : 'left'))?.fingers[0][0];
           if (real) {

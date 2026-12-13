@@ -145,7 +145,7 @@ Jump onto the mint **CLEAN** pad beside the chalk to wipe chalk, blood and skid 
 
 Choose a stick from the two rows of cream, coral, gold, mint, sky, lilac and rose chalk northwest of the practice bowl’s center. Walk over it or reach with **RT** or keyboard **E**. In Flying Heads the seven sticks ride the center deck. Marks on each of the nine stone tops move with that platform. Aim at nearby marble or stone, squeeze **RT** and move the right stick to draw. A light squeeze leaves a faint line and a full squeeze deposits dense pigment. Mouse and touch draw at full pressure. In mouse-look, hold the primary button and look around. With a free pointer or a touchscreen, drag directly on the bowl. In third person with a free mouse pointer, drag a path across the bowl. Your character runs along it and finishes the stroke after you release. Use a movement key to take over. Lift between strokes. Each stick keeps its pigment and wears independently. Other players can pick up a different color and draw alongside you. Hold **X** or press **Q** to drop the chalk.
 
-Chalk settles into the marble grain across the floor, banks and lip. Cross chalk colours to brighten the overlap. Rubber scuffs darken what lies beneath. Footprints, blood and rubber collect in the order they land. Slide on foot to leave two scuffs. Brake or carve hard on a monowheel for a single tyre track, or on the skateboard for a pair. Everyone sees the same painted surface when they enter the bowl, including after a server restart.
+Chalk settles into the marble grain across the floor, banks and lip. Cross chalk colours to brighten the overlap. Rubber scuffs darken what lies beneath. Footprints, blood and rubber collect in the order they land. Slide on foot to leave two scuffs. Each grounded skateboard wheel leaves a faint track. Hard carves and slides leave darker arcs. A monowheel leaves one tyre track when braking or carving hard. Everyone sees the same painted surface when they enter the bowl, including after a server restart.
 
 ### Trampoline
 
@@ -513,7 +513,7 @@ On a monowheel, hold controller **B** or keyboard **Shift** through a curved ban
 
 On the skateboard, hold the left stick forward or **W** to push at a steady cadence on flat ground. Tap **X** with empty hands for an extra push. The board points where you look when you mount. The amber dash shows mph and whether you are pushing, rolling, carving, braking or airborne. Center the stick to coast. There is no push in the air or up a steep bank.
 
-The stick tilts the board. Push it left or right to lean and carve. The board carves tighter when slow and wider when fast. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
+The stick tilts the board. Push it left or right to lean and carve. At a standstill, hold left or right to shift weight onto the tail, lift the nose and pivot in short strokes. Rolling turns widen with speed. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
 
 Hold controller **B** or **Shift** to crouch. An ollie from the crouch goes higher.
 

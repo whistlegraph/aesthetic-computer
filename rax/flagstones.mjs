@@ -7,7 +7,7 @@
 // *unrolled*: the radius is measured along the floor and up the bowl's bank, so
 // stones on the steep lip are as big as on the court instead of squashed. Each
 // seed's Voronoi cell is a stone. A stone is a fan from its middle, lighter
-// there and darker at its rim, each its own grey: the joints read with no gap
+// there and darker at its rim, each its own mineral tint: the joints read with no gap
 // between stones. Stones on the bank are cut finer so they follow its curve.
 
 const hash = (i, k, s) => {
@@ -36,8 +36,32 @@ const shade = (c, f) => {
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 };
 
+const palette = [0x9b887b, 0x848d91, 0x948b9b, 0x879281, 0xa49986, 0x8e8881];
+const mineral = (i, k) => palette[Math.floor(hash(i, k, 8) * palette.length)];
+
+// The integer band stores the grain direction. The fractional tile repeats
+// normally, while renderers can recover the ground coordinates for wheel marks.
+export function flagstoneGround(u, v) {
+  const band = Math.round(u / 64), angle = band * Math.PI / 8;
+  const x = (u - band * 64) * 1.7, z = v * 1.7;
+  return [Math.cos(angle) * x + Math.sin(angle) * z, -Math.sin(angle) * x + Math.cos(angle) * z];
+}
+
+export function flagstoneGroundShader(wgsl) {
+  const vec = wgsl ? 'vec2f' : 'vec2';
+  const decl = wgsl ? 'let' : 'float';
+  return (wgsl ? 'fn flagstoneGround(uv: vec2f) -> vec2f' : 'vec2 flagstoneGround(vec2 uv)') + ` {
+    ${decl} band = floor(uv.x / 64. + .5);
+    ${decl} angle = band * ${Math.PI / 8};
+    ${decl} x = (uv.x - band * 64.) * 1.7;
+    ${decl} z = uv.y * 1.7;
+    return ${vec}(cos(angle)*x + sin(angle)*z, -sin(angle)*x + cos(angle)*z);
+  }`;
+}
+
+// colorAt(i, k) addresses one Voronoi stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
-export function flagstones(half, heightAt, { court = half, size = 1.3, stone = 0x8d8a84 } = {}) {
+export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt } = {}) {
   // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
   const N = 400, rs = [], ss = [];
   let s = 0, py = heightAt(0, 0);
@@ -95,24 +119,20 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone = 0
     // Corners in the order the floor turns (as view.mjs's rings were): by angle about the stone's middle.
     poly.sort((p, q) => Math.atan2(p[0] - cu, p[1] - cv) - Math.atan2(q[0] - cu, q[1] - cv));
     const f = .84 + .26 * hash(seed.i, seed.k, 3), warm = .97 + .06 * hash(seed.i, seed.k, 4);
-    const base = shade(stone, f), middle = shade(base, 1.025), edge = shade(base, .72);
+    const base = shade(colorAt?.(seed.i, seed.k) ?? stone ?? mineral(seed.i, seed.k), f), middle = shade(base, 1.025), edge = shade(base, .72);
     const tinted = (c) => { const r = Math.min(255, Math.round(((c >> 16) & 255) * warm)); return (r << 16) | (c & 0xffff); };
     const mid = tinted(middle), rimInk = tinted(edge), face = tinted(base);
     const onBank = rOf(Math.hypot(cu, cv)) > court - size;
-    const angle = 2 * Math.PI * hash(seed.i, seed.k, 5);
+    const band = Math.floor(16 * hash(seed.i, seed.k, 5)), angle = band * Math.PI / 8;
     const cos = Math.cos(angle), sin = Math.sin(angle);
-    const offsets = [hash(seed.i, seed.k, 6), hash(seed.i, seed.k, 7)];
+    const joint = new Set(poly);
     const emit = (a, b, c, colors) => {
-      const uv = [a, b, c].map(([u, v]) => [
-        offsets[0] + (cos * (u - cu) - sin * (v - cv)) / 1.7,
-        offsets[1] + (sin * (u - cu) + cos * (v - cv)) / 1.7,
-      ]);
-      const vertices = [a,b,c].map((point, i) => {
+      const vertices = [a,b,c].map(point => {
         const vertex = place(...point);
-        // Cut down the shared joint. The wheel contact remains at the stone face.
-        if (colors[i] === rimInk) vertex[1] -= .025;
+        if (joint.has(point)) vertex[1] -= .025;
         return vertex;
       });
+      const uv = vertices.map(([x,,z]) => [band * 64 + (cos*x - sin*z)/1.7, (sin*x + cos*z)/1.7]);
       triangles.push([...vertices, colors, uv]);
     };
     for (let j = 0; j < poly.length; j++) {
@@ -125,6 +145,7 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone = 0
         // Split the edge on curved sections so adjacent stones meet on the bank.
         const edgeMid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
         const innerMid = inset(edgeMid);
+        joint.add(edgeMid);
         emit(center, ip, innerMid, [mid, face, face]);
         emit(center, innerMid, iq, [mid, face, face]);
         emit(ip, p, edgeMid, [face, rimInk, rimInk]);
