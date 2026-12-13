@@ -1,5 +1,5 @@
 import {merryFrame} from "../lib/merry-order.mjs";
-// Split pieces, or full commands separated by |.
+// Split pieces, or full commands separated by |. Use split:edge for a one-pixel seam.
 // split horizontal mo*:bpm157 ^top | mo* ^kit | mo* ^bass
 const columns = new Set(["v", "vertical", "side"]);
 const rows = new Set(["h", "horizontal", "stack"]);
@@ -95,7 +95,8 @@ function connectFrames() {
   removed.observe(document.body, {subtree:true, childList:true});
 }
 
-function boot({params, dom, notice, send, clock}) {
+function boot({params, colon, dom, notice, send, clock}) {
+  const edge = colon?.includes("edge");
   const layout = parsePanes(params);
   if (!layout) { notice("SPLIT NEEDS A PIECE ON EACH SIDE OF |"); return; }
   const {side, panes} = layout;
@@ -110,8 +111,8 @@ function boot({params, dom, notice, send, clock}) {
       lane[0] = lane[0].replace(/:bpm\d+(?:\.\d+)?/i, "").replace(/^[^:]+/, "$&:bpm" + value);
     }
     function updateAddress() {
-      const words = ["split", side ? "vertical" : "horizontal", ...panes.flatMap((lane, i) => i ? ["|", ...lane] : lane)];
-      send({type:"rewrite-url-path", content:{path:"/" + words.map(encodeURIComponent).join("~")}});
+      const words = [side ? "vertical" : "horizontal", ...panes.flatMap((lane, i) => i ? ["|", ...lane] : lane)];
+      send({type:"rewrite-url-path", content:{path:(edge ? "/split:edge~" : "/split~") + words.map(encodeURIComponent).join("~")}});
     }
     group = new BroadcastChannel("ac-merry-" + id);
     const ready = new Set();
@@ -173,6 +174,9 @@ function boot({params, dom, notice, send, clock}) {
         font:10px monospace;color:#ccc;background:#333;padding:2px 6px}
       #content .split-label:last-child {${side ? "left:auto;right:4px" : "top:auto;bottom:4px"}}
       #content .split-pane {display:flex; flex:1 1 0; min-width:0; min-height:0; box-sizing:border-box; padding:var(--inset)}
+      #content .split-edge {flex:0 0 0; position:relative; z-index:1; pointer-events:none}
+      #content .split-edge::after {content:""; position:absolute; inset:0;
+        ${side ? "width" : "height"}:1px; background:#948eaa}
       #content iframe {display:block; min-width:0; min-height:0; width:100%; height:100%; box-sizing:border-box; border:var(--border) solid var(--color)}
     </style>
     ${sources.map((src, i) => {
@@ -180,7 +184,7 @@ function boot({params, dom, notice, send, clock}) {
       return `<div class="split-pane" style="--inset:${inset}px;--border:${border}px;--color:${color}">
         <iframe data-split-pane="${i+1}" id="${["split-top","split-bottom"][i] || "split-" + (i+1)}"
           title="Piece ${i+1}" allow="autoplay" src="${src}"></iframe></div>`;
-    }).join("")}
+    }).join(edge ? '<div class="split-edge" aria-hidden="true"></div>' : "")}
     <script>(${connectFrames.toString()})()</script>
   `;
 }
