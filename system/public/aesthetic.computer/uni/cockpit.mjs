@@ -17,7 +17,8 @@ import { INK, actionRow, drawCard, drawFoot, drawTopRight, legendRows, painter, 
 import { dashLayout } from "./dash.mjs";
 
 export const flightKey = "uni:flight";
-export const keys = ["space","x","f","g","b","c","y","v","t","escape","w","s","a","d","e","arrowleft","arrowright","arrowup","arrowdown"];
+export const ZOOM_NEAR = .65, ZOOM_FAR = 240;
+export const keys = ["space","x","f","g","b","c","y","v","t","escape","w","s","a","d","e","arrowleft","arrowright","arrowup","arrowdown","-","="];
 const mint = [166,214,198], dim = [148,170,187], peach = [255,191,153], panel = [13,22,39];
 // Type on the sky: paper with a dark shadow, or ink with a pale one on Light.
 const paper = { ink:[236,242,238], shade:[12,14,20], soft:dim, key:mint, axis:[AXIS.x,AXIS.y,AXIS.z].map(rgb) };
@@ -158,8 +159,9 @@ export class Cockpit {
     } else steer(this.ship,yaw,pitch);
   }
 
+  // 🔭 Outside, the eye goes from just behind the ship out to where Rax is a speck (the wheel, - and =, the d-pad).
   zoom(delta) {
-    if (this.ship.camera==="exterior") this.orbit.distance = clamp(this.orbit.distance*Math.exp(delta*.001),.65,4.5);
+    if (this.ship.camera==="exterior") this.orbit.distance = clamp(this.orbit.distance*Math.exp(delta*.001),ZOOM_NEAR,ZOOM_FAR);
   }
 
   // A pointer in frame pixels; `right` is the mouse's right button. A finger
@@ -204,6 +206,9 @@ export class Cockpit {
     if (g.density) this.host.density?.(g.density);
     if (g.debug) this.host.debug?.();
     if (this.chart) { if (g.cancel) this.chart=false; return; }
+    const zoomKeys=Number(held.has("-"))-Number(held.has("="));
+    if (zoomKeys) this.zoom(zoomKeys*1600*dt);
+    if (g.ddown || g.dup) this.zoom(g.ddown?470:-470);
     if (g.jump) this.action("main");
     if (g.prompt) this.action("enter");
     if (g.cancel) this.action("home");
@@ -216,9 +221,13 @@ export class Cockpit {
     }
     // Past the rim the turn grows, as rax's does; it falls back at once.
     this.rim = g.lookRim>TURN_RIM ? this.rim+dt : 0;
-    const turn = g.lookX*LOOK.stickYaw*(1+TURN_BOOST*Math.min(1,this.rim/TURN_RAMP))+
-      (Number(held.has("arrowright"))-Number(held.has("arrowleft")))*LOOK.arrowYaw;
-    const tilt = -g.lookY*LOOK.stickPitch+(Number(held.has("arrowup"))-Number(held.has("arrowdown")))*LOOK.arrowPitch;
+    const arrowTurn=(Number(held.has("arrowright"))-Number(held.has("arrowleft")))*LOOK.arrowYaw;
+    const arrowTilt=(Number(held.has("arrowup"))-Number(held.has("arrowdown")))*LOOK.arrowPitch;
+    // 🎥 Outside in flight the arrows steer the ship and the camera follows it round, as a third-person game's keys
+    // turn the body (below, after the camera has held its bearing); the stick and a drag still swing the camera.
+    const arrowsSteer=this.ship.camera==="exterior" && !this.ship.docked;
+    const turn = g.lookX*LOOK.stickYaw*(1+TURN_BOOST*Math.min(1,this.rim/TURN_RAMP))+(arrowsSteer?0:arrowTurn);
+    const tilt = -g.lookY*LOOK.stickPitch+(arrowsSteer?0:arrowTilt);
     if (turn || tilt) { this.look(-turn*dt,tilt*dt); if (this.gaze.yaw || this.gaze.pitch) this.centring=true; }
     const {forward,right} = droneAxes(this.codes,g.fwd,g.right);
     let thrust=clamp(forward+Number(this.throttle!==null),-1,1), strafe=clamp(right,-1,1);
@@ -253,6 +262,8 @@ export class Cockpit {
     if (outside && !s.docked) {
       this.orbit.yaw=wrap(this.orbit.yaw-wrap(s.yaw-was.yaw));
       this.orbit.pitch=clamp(this.orbit.pitch-(s.pitch-was.pitch),-75,75);
+      // (The arrows' turn comes after that, so the camera turns with the ship.)
+      if (arrowTurn || arrowTilt) steer(s,-arrowTurn*dt,arrowTilt*dt);
     }
     // A reload in flight comes back near where the ship was.
     if (!this.ship.docked && now-this.saved>1000) { this.saved=now; this.save(); }

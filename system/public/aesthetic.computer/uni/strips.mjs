@@ -133,10 +133,10 @@ export const UNI_COLORS = { chart: 0xffd28a, home: 0x5ef2c8, cancel: 0xff6b6b, "
 export const UNI_LEGEND = {
   keys: [
     [["w", "w"], ["a", "a"], ["s", "s"], ["d", "d"], " move / ", ["←", "arrowleft"], ["→", "arrowright"], " look"],
-    [["e", "e"], " boost / ", ["v", "v"], " camera"],
+    [["e", "e"], " boost / ", ["v", "v"], " camera / ", ["-", "-"], ["=", "="], " zoom"],
     [["f11", "f11"], " full screen"], // (the chart is the top left's hint)
   ],
-  pad: ["[LS] move / [RS] look", "[RT] boost / [Y] camera", "hold [BACK] full screen"],
+  pad: ["[LS] move / [RS] look", "[RT] boost / [Y] camera / [D] zoom", "hold [BACK] full screen"],
 };
 export const legendRows = (input, held) => legendSpanRows(input, held, UNI_LEGEND[input] || [], hintSpans, THEME.dim, false, UNI_COLORS);
 export const actionRow = (line, color = THEME.text) => colourRow(hintSpans(line, color), UNI_COLORS);
