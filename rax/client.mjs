@@ -6524,7 +6524,7 @@ function applyPrediction() {
     fastKickHeld = false;
 
   }
-  predictedTrampoline = data.trampoline ? new Trampoline(data.trampoline, trampolineGeometry(data.stageScheme, BARE_STAGE)) : null;
+  predictedTrampoline = data.trampoline && trampolineGeometry(data.stageScheme, BARE_STAGE) ? new Trampoline(data.trampoline, trampolineGeometry(data.stageScheme, BARE_STAGE)) : null;
   const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
 import { CFG, HZ, STAGE_HALF, slabOf } from '../world.mjs';
-import { GLASS, GLASS_HEAL, glassBoxes, glassAt, glassNormal as N, glassDistance, glassTeeth, shardsFrom, stepShards, shardMesh } from '../glass.mjs';
+import { GLASS, GLASS_STANDS, GLASS_HEAL, glassBoxes, glassAt, glassNormal as N, glassDistance, glassTeeth, shardsFrom, stepShards, shardMesh } from '../glass.mjs';
 // (The glass stands turned on the court: `out(d, u)` is the place `d` metres out from its north face and `u` along it from its middle.)
 const out = (d, u = 0) => ({ x: GLASS.x + N.x * d + N.z * u, z: GLASS.z + N.z * d - N.x * u });
 
@@ -21,7 +21,7 @@ const round = (m) => {
 };
 const steps = (m, n) => { for (let i = 0; i < n; i++) m.step(); };
 
-test('a round breaks the glass and is spent; the next flies through; it is whole again after its time', () => {
+test('a round breaks the glass and is spent; the next flies through; it is whole again after its time', { skip: !GLASS_STANDS }, () => {
   const m = room();
   assert.ok(m.glassBox?.length && m.walls.some((b) => b.glass), 'whole, it is a wall');
   assert.equal(m.snapshot().glassBroken, undefined);
@@ -57,7 +57,7 @@ test('a round breaks the glass and is spent; the next flies through; it is whole
   assert.equal(m.snapshot().glassBroken, undefined);
 });
 
-test('with the glass in its sights a seat\'s safety is off; looking away it is as the room has it', () => {
+test('with the glass in its sights a seat\'s safety is off; looking away it is as the room has it', { skip: !GLASS_STANDS }, () => {
   const m = room(), seat = m.join();
   const p = m.seats[seat].player;
   const facing = Math.atan2(N.x, N.z) * 180 / Math.PI; // (the yaw that looks square at it from its south)
@@ -86,7 +86,7 @@ test('the shards fall to the court and lie there, then are gone; the rim keeps i
   assert.ok(teeth.length % 18 === 0 && teeth.length > 0);
 });
 
-test('a body that slams into the glass goes through it: the glass breaks, the room hears who, and one it ends leaves blood both sides', () => {
+test('a body that slams into the glass goes through it: the glass breaks, the room hears who, and one it ends leaves blood both sides', { skip: !GLASS_STANDS }, () => {
   const crash = (mph, along = 0) => {
     const m = room(), seat = m.join(), s = m.seats[seat];
     m.phase = 'playing';

@@ -6,7 +6,7 @@ const runner = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
 const { BARE_STAGE, STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, direction, move, spawn, spawnPoint, skyEntry, roofBoxes } = await import('../world.mjs');
-const { Trampoline, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
+const { Trampoline, BOWL_MAT, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
 const { BOWL_COURT } = await import('../skate-bowl.mjs');
 const { reconcile } = await import('../net.mjs');
 const { BOARD } = await import('../bike.mjs');
@@ -40,7 +40,7 @@ function walker(p, bed = new Trampoline([], mat)) {
   return w;
 }
 
-test('the numbers: a round mat in the middle of the court, its rest surface the floor, the pit inside the roof', () => {
+test('the numbers: a round mat in the middle of the court, its rest surface the floor, the pit inside the roof', { skip: !BOWL_MAT }, () => {
   assert.ok(BARE_STAGE);
   assert.equal(trampolineGeometry('practice', true), mat);
   assert.deepEqual([mat.x, mat.z, mat.height], [0, 0, 0]);
@@ -161,7 +161,7 @@ test('a skateboard crosses the middle as if the mat were plain court', () => {
   }
 });
 
-test('the match has the mat on the bare roof, tells it in every snapshot, and keeps it over a restart', () => {
+test('the match has the mat on the bare roof, tells it in every snapshot, and keeps it over a restart', { skip: !BOWL_MAT }, () => {
   const stage = () => {
     const m = new Match();
     m.half = H;

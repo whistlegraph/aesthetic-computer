@@ -1,7 +1,7 @@
 // 🪞 The glass by the mat (glass.mjs): its cut, its camera, and its surface on the card.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GLASS, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
+import { GLASS, GLASS_STANDS, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
 import { aboveDeck, acrossPlane } from '../platform-material.mjs';
 import { mirrorCamera } from '../marble-mirror.mjs';
 import { Projector } from '../project.mjs';
@@ -46,7 +46,7 @@ test('a level cut is the same wherever the mesh stands across the room and howev
   }
 });
 
-test('the pane faces the front of the tablet and its collision follows the rotated rim', () => {
+test('the pane faces the front of the tablet and its collision follows the rotated rim', { skip: !GLASS_STANDS }, () => {
   const dx=BOWL_TABLET.x-GLASS.x, dz=BOWL_TABLET.z-GLASS.z;
   assert.ok(dz>0 && glassDistance(BOWL_TABLET.x,BOWL_TABLET.z)/Math.hypot(dx,dz)>.99);
   const intersects=(x,z)=>glassBoxes().some(b=>x>=b.xMin && x<=b.xMax && z>=b.zMin && z<=b.zMax);

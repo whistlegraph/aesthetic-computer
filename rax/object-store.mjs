@@ -189,7 +189,8 @@ export class ObjectStore {
     if (room === STAGE && BARE_STAGE) {
       const [phones] = phonesFor(room);
       // 🛤️ (Each on its own pad on the walkway round the bowl, bowl-walk.mjs, and nothing lying in the bowl to be skated over: 2026-12-06, @jeffrey: "so they are more like powerup spots".)
-      return [...wingsFor(room), phones, houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), houseRox({ id: 'house-rox-stage', x: 0, z: 0 })].map(onPad).filter(here).concat(loan);
+      // 🧹 (Only the headphones for launch: bowl-walk.mjs PAD_ITEMS. The wings, the SMG and the rox are out of the bowl.)
+      return [phones].map(onPad).filter(here).concat(loan);
     }
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
     return this.stored(room).concat(loan,rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)

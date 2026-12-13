@@ -18,13 +18,12 @@ const armed = () => {
   return { m, seat, s, gun, held };
 };
 
-test('the rox is a gun of its own: a rocket launcher with a barrel, sights, and a pad in the bowl', () => {
+test('the rox is a gun of its own: a rocket launcher with a barrel and sights', () => {
   const { m, gun, held } = armed();
   assert.equal(gun.first, '$rox');
   assert.equal(held.ammo, ROCKET_CLIP);
   assert.equal(m.snapshot().items.find(i => i.id === gun.id).rocket, 1);
   assert.ok(muzzleOf(gun.geometry).z > 0.3, 'its mouth is well forward of the hand');
-  assert.ok(PAD_ITEMS.includes(gun.id));
   assert.ok(Number.isFinite(sightLine(sourceFrame(gun.geometry, 0).vertices)), 'something stands on its centre line to aim by');
 });
 

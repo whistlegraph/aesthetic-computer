@@ -16,7 +16,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { SHIP_SEA, paintShip, paintSea, paintCrests, voyage, skyYaw, fromDeck, seaFrame } from './bowl-ship.mjs';
-import { GLASS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
+import { GLASS, GLASS_STANDS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -26,7 +26,7 @@ import { poolFloor, poolView } from './pool-view.mjs';
 import { StageFlag } from './stage-flag.mjs';
 import { drawOffice, drawOfficeSoldier } from './office-props.mjs';
 import { balloonScraps, drawBalloons } from './balloon-props.mjs';
-import { TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry } from './trampoline.mjs';
+import { TRAMPOLINE, BOWL_TRAMPOLINE, BOWL_MAT, trampolineGeometry } from './trampoline.mjs';
 import { drawTrampoline, towerTrampolineMat, bowlTrampolineMat, trampolineShadow } from './trampoline-props.mjs';
 import { STAIR, DEPTH, POOL, treads, cellarWalls, ceiling, berths } from './basement.mjs';
 import { badgeHeight, badgeWidth, createVersionBadge, updateLabel } from './ac/lib/release-badge.mjs?v=hash-2';
@@ -1042,7 +1042,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (disc && BARE_STAGE) {
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT });
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
-        for (const [a, b, c, colors, uv] of bowl ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
+        for (const [a, b, c, colors, uv] of bowl && BOWL_MAT ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
         if (bowl) paintShip({box, quad});
       }
@@ -5176,7 +5176,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       projector.bends = true;
     }
     // 🪞 The glass by the mat (glass.mjs): while it is in sight the world is drawn a second time, from here on (its sky first), from the eye reflected through it, and the glass reads that drawing (2026-12-09).
-    const glassHere = ship && half === STAGE_HALF && !ledges;
+    const glassHere = GLASS_STANDS && ship && half === STAGE_HALF && !ledges;
     glassSide = glassDistance(eye.x,eye.z) >= 0 ? 1 : -1;
     if (qualityLevel >= 3) slowDevice = true;
     glassDrawing = glassHere && !glassBroken && !slowDevice && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
@@ -5662,7 +5662,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
     // 🪨 The bare roof (world.mjs BARE_STAGE): nothing of the stage is drawn on it, only the disc.
-    if (roomKey === STAGE && BARE_STAGE) draw(bowlTrampolineMat(trampoline ?? []),0,0,0,0,0,1,0,false); // 🤸 (the mat sunk in the bowl's court)
+    if (roomKey === STAGE && BARE_STAGE && BOWL_MAT) draw(bowlTrampolineMat(trampoline ?? []),0,0,0,0,0,1,0,false); // 🤸 (the mat sunk in the bowl's court)
     if (!(roomKey === STAGE && BARE_STAGE) && towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
     } else if (!(roomKey === STAGE && BARE_STAGE) && practice && trampoline != null) {

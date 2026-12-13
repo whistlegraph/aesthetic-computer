@@ -91,7 +91,10 @@ function paneBox(left,right) {
   return {type:'box',xMin:x-hx,xMax:x+hx,yMin:0,yMax:GLASS.h,zMin:z-hz,zMax:z+hz,glass:true};
 }
 const solids = Array.from({length:16},(_,i)=>paneBox(GLASS.w*(i/16-.5),GLASS.w*((i+1)/16-.5)));
-export function glassBoxes() { return solids; }
+// 🧹 The glass is out of the bowl for launch (2026-12-13, @jeffrey: "lets remove tramp and smg and butterfly wings and mirror right now and rox from the raxbowl i wanna focus on basics for launch"): true stands it up again.
+export const GLASS_STANDS = false;
+const none = [];
+export function glassBoxes() { return GLASS_STANDS ? solids : none; }
 
 export const bowlMirror = Object.freeze({
   id: 'bowl-mirror', name: 'Bowl mirror', code: '7aw',

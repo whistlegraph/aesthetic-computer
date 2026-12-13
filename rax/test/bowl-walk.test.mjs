@@ -9,7 +9,8 @@ import { WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-w
 
 // (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
 const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF, shaftInset: .6 }, roof = [slab, ...walkBoxes()];
-const lent = () => [...wingsFor(STAGE), phonesFor(STAGE)[0], houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), houseRox({ id: 'house-rox-stage', x: 0, z: 0 })].map(onPad);
+// (🧹 Only what has a pad is lent: for launch that is the headphones, bowl-walk.mjs PAD_ITEMS.)
+const lent = () => [...wingsFor(STAGE), phonesFor(STAGE)[0], houseSmg({ id: 'house-smg-stage', x: 0, z: 0 }), houseRox({ id: 'house-rox-stage', x: 0, z: 0 })].filter(o => PAD_ITEMS.includes(o.id)).map(onPad);
 const body = (over) => ({ ...spawn(0), x: 0, y: CFG.eyeHeight, z: 0, yaw: 0, pitch: 0, ...over });
 let seq = 0;
 const walk = (p, cmd = {}) => move(p, { seq: ++seq, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: 0, ...cmd }, [], seq / HZ, roof, false, null, STAGE_HALF);
@@ -29,7 +30,7 @@ test('every thing the bare roof lends lies on its own pad on the walkway, none i
   }
   // Evenly round the ring.
   const gaps = PADS.map((p, k) => (PADS[(k + 1) % PADS.length].angle - p.angle + 2 * Math.PI) % (2 * Math.PI));
-  for (const gap of gaps) assert.ok(Math.abs(gap - 2 * Math.PI / PADS.length) < 1e-9);
+  for (const gap of gaps) assert.ok(PADS.length === 1 || Math.abs(gap - 2 * Math.PI / PADS.length) < 1e-9); // (one pad has no gap to the next)
   assert.equal(WALK.y, bowlHeight(BOWL_LIP, 0, STAGE_HALF));
 });
 
@@ -63,7 +64,7 @@ test('the rail is solid to a round and a jump clears it', () => {
   assert.ok(out(p) > WALK.outer && feet(p) < WALK.y, 'over the rail and off the roof');
 });
 
-test('a body steps up on to a pad and takes what is there; a body at the coping does not', () => {
+test('a body steps up on to a pad and takes what is there; a body at the coping does not', { skip: !PAD_ITEMS.includes('house-smg-stage') }, () => {
   const m = new Match(), seat = m.join();
   m.half = STAGE_HALF;
   m.setWalls(roof);
