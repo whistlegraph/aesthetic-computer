@@ -1,6 +1,6 @@
 // One sorted list of flat surfaces and soft glows, drawn in a single pass.
 import { SPLAT_FLOATS } from "../lib/gpu-frame.mjs";
-import { RAD, rax, vector, clamp, bearing, difference } from "./flight.mjs";
+import { RAD, rax, vector, clamp, bearing, difference, float, sway } from "./flight.mjs";
 import { emitField, emitRax, emitShip, drawCanopy } from "./solids.mjs";
 
 const limit=8192, stride=SPLAT_FLOATS;
@@ -150,10 +150,13 @@ function skyPalette(ship) {
 
 const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
 // Outside, the eye rides behind the ship; moored, it frames the ship against
-// Rax. `gaze` turns the eye where it is, away from what it follows.
-export function cameraFor(ship,orbit,gaze) {
-  const look=(position,yaw,pitch)=>({position,yaw:yaw+gaze.yaw,pitch:clamp(pitch+gaze.pitch,-88,88)});
-  if (ship.camera==="cockpit") return look(ship.position,ship.yaw,ship.pitch);
+// Rax. `gaze` turns the eye where it is, away from what it follows. The eye
+// sways (half as much from the seat, where the reticle is the heading); the
+// seat floats with the ship, and the eye outside holds still to watch it float.
+export function cameraFor(ship,orbit,gaze,now=0) {
+  const seat=ship.camera==="cockpit", drift=sway(now), k=seat?.5:1;
+  const look=(position,yaw,pitch)=>({position,yaw:yaw+gaze.yaw+drift.yaw*k,pitch:clamp(pitch+gaze.pitch+drift.pitch*k,-88,88)});
+  if (seat) return look(add(ship.position,float(ship,now)),ship.yaw,ship.pitch);
   const home = ship.docked ? bearing(difference(rax.position,ship.position)) : null;
   const yaw=(home?.yaw ?? ship.yaw)+orbit.yaw, pitch=clamp((home ? home.pitch+12 : ship.pitch)+orbit.pitch,-85,85);
   const target=add(ship.position,[0,1,0],.105);
@@ -161,7 +164,7 @@ export function cameraFor(ship,orbit,gaze) {
 }
 
 export function drawSky(frame,ship,orbit,gaze,w,h,now) {
-  const camera=cameraFor(ship,orbit,gaze);
+  const camera=cameraFor(ship,orbit,gaze,now);
   const palette=skyPalette(ship);
   const ink=palette>=0?ambient(palette):inks[ship.theme];
   scene.begin(camera,w,h);

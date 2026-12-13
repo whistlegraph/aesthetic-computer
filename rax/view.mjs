@@ -95,6 +95,7 @@ import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { placeSpans, topLeft, footRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
@@ -8910,40 +8911,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
       const { unit } = hud;
       const safeX = promptX, safeY = promptY;
-      const left = -W / 2 + safeX, y = H / 2 - safeY - 2 * unit;
       const label = [];
       // (Where you are is said here, in every pane, on every screen: an FF1's strip along the top no longer says it too.)
       const padTag = seats && tv?.raxPadTags?.[side];
       if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
-      if (worldPosition) {
-        for (const axis of ['x', 'y', 'z']) {
-          if (axis !== 'x') label.push({ text: ',', color: THEME.dim, gap: 0 });
-          const value = worldPosition[axis];
-          const text = H > W && !seats ? String(Math.round(value)) : value.toFixed(1);
-          label.push({ text, color: AXIS[axis], gap: 0 });
-        }
-      }
-      const available = (clockBox?.x ?? W - safeX) - safeX - 2 * unit;
-      const normalW = spanWidthOf(label, unit), compact = !!seats || (H <= W && normalW > available);
-      const labelW = compact ? smallSpanWidth(label, unit) : normalW;
-      cornerCompact = compact;
-      const belowClock = labelW > available && clockBox ? clockBox.h + 2 * unit : 0;
-      const hintOffset = labelW ? labelW + 4 * unit : 0;
+      if (worldPosition) label.push(...placeSpans(worldPosition, AXIS, THEME.dim, H > W && !seats));
       const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : '{esc} to prompt', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
-      const sameLine = hintOffset + hintW <= (belowClock ? W - 2 * safeX : available);
-      const wrapGap = hintW && !sameLine ? 3 * unit : 0; // (the hint on a row of its own stands clear of the place's numbers)
-      const h = (hintW && !sameLine ? 2 : 1) * 10 * unit + wrapGap;
-      cornerRows = (h + belowClock) / (10 * unit);
-      const buttonW = sameLine && hintW ? hintOffset + hintW : Math.max(labelW, hintW);
-      cornerRect = { x: safeX, y: safeY + belowClock, w: input === 'touch' ? Math.max(buttonW, 44 * pixel - safeX) : buttonW,
-        h: input === 'touch' ? Math.max(h, 44 * pixel - safeY) : h };
+      // (Where the place and its hint stand is the top strip's own: hud-strips.mjs topLeft, which uni's cockpit reads too.)
+      const strip = topLeft({ unit, width: W, height: H, safeX, safeY, label: { wide: spanWidthOf(label, unit), small: smallSpanWidth(label, unit) },
+        hint: hintW, clock: clockBox, compact: !!seats, press: input === 'touch' ? 44 * pixel : 0 });
+      const { compact, labelW } = strip, across = (at, w) => at.x - W / 2 + w / 2, down = (at) => H / 2 - at.y - 2 * unit;
+      cornerCompact = compact;
+      cornerRows = strip.rows;
+      cornerRect = strip.rect;
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
-        const top = y - belowClock;
-        drawSpans({ rect, text, small }, label, left + labelW / 2, top, unit, { shadow: INK, tiny: compact });
-        if (hintW) drawSpans({ rect, text, small }, hint, left + (sameLine ? hintOffset : 0) + hintW / 2,
-          sameLine ? top : top - 10 * unit - wrapGap, unit, { shadow: INK, tiny: true });
+        drawSpans({ rect, text, small }, label, across(strip.label, labelW), down(strip.label), unit, { shadow: INK, tiny: compact });
+        if (hintW) drawSpans({ rect, text, small }, hint, across(strip.hint, hintW), down(strip.hint), unit, { shadow: INK, tiny: true });
       });
       hudOverlay('prompt-button', m, W, H);
     }
@@ -9072,7 +9057,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (introRows?.length && !bare && !xr) {
       const { unit } = hud;
       const wide = Math.ceil(Math.max(...introRows.map((row) => smallSpanWidth(row, unit))));
-      const rowStep = (H < 240*unit ? 11 : 14)*unit, h = rowStep*introRows.length;
+      const foot = footRows({ unit, width: W, height: H, safeX: hud.safeX, safeY: hud.safeY, wide, count: introRows.length }); // (hud-strips.mjs: uni's foot stands the same)
       // 🧍 (2026-12-03, @jeffrey: "make sure these commands dont overlap with avatar"): in third person the body's own place on the screen is taken first, so the rows stand clear of it.
       if (third && me?.alive) {
         const base = me.y - CFG.eyeHeight, pts = [[0, -.1], [0, 2.05]].flatMap(([, dy]) => [[-.45, dy], [.45, dy]]).map(([dx, dy]) => projector.project(me.x + dx, base + dy, me.z)).filter(Boolean);
@@ -9083,13 +9068,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       // (Six rows up: a key's cap and its shadow hang six under the row's own foot, so their foot stands the screen's own margin from the edge, as the top strip's head does from the top. It was twelve on a tall screen, which left the foot's keys more than twice as far in as everything else: 2026-12-05, @jeffrey: "can our control bottom right margins equal the same top status bar margins".)
-      const lift = 6*unit;
-      const w=wide+2*unit, desired={x:W-hud.safeX-w,y:H-hud.safeY-h-lift,w,h};
+      const desired = foot.box, { w, h } = desired;
       const avoid = controlObstacles(hudPack.taken);
       const slot=placeMarker(W,H,desired,avoid,Math.max(hud.safeX,hud.safeY));
       const at=slot ? hudPack.claim('intro',slot) : hudPack.reserve('intro','br',w,h);
       const base = H/2 - at.y - at.h;
-      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + (introRows.length - 1 - i) * rowStep, unit, { shadow: INK, tiny: true })));
+      const m = model(({ rect: worldRect, text, small }) => introRows.forEach((row, i) => drawSpans({ rect: flip(worldRect), text, small }, row, at.x + at.w / 2 - layoutWidth / 2, base + 4 * unit + foot.up(i), unit, { shadow: INK, tiny: true })));
       hudOverlay('intro', m, W, H);
     }
     // 📻 The station and what it is playing, for a few seconds when either changes (client.mjs nowPlayingShown): its name in the tower's gold, the title in paper, the artist dim, over the subtitles.

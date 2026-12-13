@@ -156,6 +156,9 @@ export const neutralPad = () => ({
 //     full tilt) is the client's, and only at the rim (TURN_*).
 // The rates themselves (degrees a second, a mouse's degrees a count) are the client's: INPUT.md lists every one with where it lives.
 export const OUTER = 0.97, LOOK_CURVE = 1.6;
+// 🎚️ The look rates, one table for every room that turns an eye (the client here, and uni's cockpit outside):
+// the stick and the arrows in degrees a second, the mouse in degrees a count, a drag and a finger in degrees a CSS pixel.
+export const LOOK = { stickYaw: 150, stickPitch: 100, arrowYaw: 130, arrowPitch: 90, mouse: 0.12, drag: 0.25, tap: 0.09, finger: 0.45 };
 export const TURN_RIM = 0.92, TURN_BOOST = 1, TURN_RAMP = 0.25; // past TURN_RIM across, the turn grows by TURN_BOOST over TURN_RAMP seconds
 // 🚶 The walking stick has three reaches, and each is a pace of its own: a walk near the middle, a run through the
 // middle of its travel, a sprint at the rim (GAIT: how far out a reach ends, and how much of the full speed it is).

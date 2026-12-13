@@ -301,16 +301,17 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 | Number | Value | File | Text |
 | --- | --- | --- | --- |
-| Stick yaw | 150 degrees per second | client.mjs | `gamepad.lookX * 150` |
-| Stick pitch | 100 degrees per second | client.mjs | `gamepad.lookY * 100` |
-| Mouse | 0.12 degrees per count | client.mjs | `return 0.12;` |
+| Stick yaw | 150 degrees per second | controller.mjs | `stickYaw: 150` |
+| Stick pitch | 100 degrees per second | controller.mjs | `stickPitch: 100` |
+| Mouse | 0.12 degrees per count | controller.mjs | `mouse: 0.12` |
 | Trackpad | 0.14 to 0.27 degrees per count | client.mjs | `0.14 * (1 + 0.9 * smooth(speed / 2.5))` |
-| Arrow keys, yaw and pitch | 130 and 90 degrees per second | client.mjs | `turnX * 130 * arrowDt` |
-| Finger | 0.09 degrees per pixel in tap play, 0.25 on the wrist or sticks | client.mjs | `touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25` |
-| Pitch limit | 85 degrees up and down | client.mjs | `gamepad.lookY * 100 * dt, -85, 85` |
+| Arrow keys, yaw and pitch | 130 and 90 degrees per second | controller.mjs | `arrowYaw: 130, arrowPitch: 90` |
+| Finger | 0.09 degrees per pixel in tap play, 0.25 on the wrist or sticks | controller.mjs | `drag: 0.25, tap: 0.09` |
+| Pitch limit | 85 degrees up and down | client.mjs | `gamepad.lookY * LOOK.stickPitch * dt, -85, 85` |
 
 - The yaw doubles after 0.25 s with the stick past the rim. It returns immediately when the stick comes in.
 - The pitch has no boost.
+- These rates are one table, `LOOK` in controller.mjs. Uni's cockpit reads the same table, so the ship and the body turn alike.
 - Rax has no invert-Y and no sensitivity setting (section 11).
 - Rax has no `aim assist` (section 11). A lock is a different thing: it holds the eye on an object.
 

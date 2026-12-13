@@ -3,13 +3,14 @@
 // (rax/INPUT.md, the drone), its drone axes fly, and a place is written in the
 // colours of its axes.
 import { GpuFrame } from "../lib/gpu-frame.mjs";
-import { bearing, berth, capturePad, clamp, land, RAD, reading, restored, rax, padPosition, speed, steer, themes, tick, wrap } from "./flight.mjs";
+import { berth, capturePad, clamp, land, RAD, reading, restored, rax, padPosition, speed, steer, themes, tick, wrap } from "./flight.mjs";
 import { label, rgb, shadowed } from "./atlas.mjs";
 import { drawSky } from "./sky.mjs";
 import { droneAxes } from "../lib/drone-controls.mjs";
 import { createFrameChart } from "../lib/frame-chart.mjs";
-import { Controller, TURN_RIM, TURN_BOOST, TURN_RAMP } from "../../../../rax/controller.mjs";
+import { Controller, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP } from "../../../../rax/controller.mjs";
 import { AXIS } from "../../../../rax/symbols.mjs";
+import { ROW, placeSpans, topLeft, footRows } from "../../../../rax/hud-strips.mjs";
 
 export const flightKey = "uni:flight";
 export const keys = ["space","x","f","g","b","c","y","v","t","escape","w","s","a","d","e","arrowleft","arrowright","arrowup","arrowdown"];
@@ -18,18 +19,8 @@ const mint = [166,214,198], dim = [148,170,187], peach = [255,191,153], panel = 
 const paper = { ink:[236,242,238], shade:[12,14,20], soft:dim, key:mint, axis:[AXIS.x,AXIS.y,AXIS.z].map(rgb) };
 const print = { ink:[32,40,52], shade:[244,246,240], soft:[82,96,110], key:[14,112,104],
   axis:[AXIS.x,AXIS.y,AXIS.z].map(c=>rgb(c).map(v=>Math.round(v*.58))) };
-// The stick and arrow rates are rax's (INPUT.md 8.2).
-const STICK_YAW = 150, STICK_PITCH = 100, ARROW_YAW = 130, ARROW_PITCH = 90;
-const hintKeys = { keys:{main:"space",enter:"f",home:"b"}, pad:{main:"A",enter:"X",home:"B"}, touch:{} };
-
-function coordinates(position) {
-  const {yaw,pitch,range} = bearing(position);
-  const azimuth = ((Math.round(yaw*10)%3600+3600)%3600)/10;
-  const elevation = Math.round(pitch*10)/10;
-  const onAxis = Math.hypot(position[0],position[2]) <= range*Number.EPSILON;
-  return [onAxis ? "--" : azimuth.toFixed(1).padStart(5,"0")+"°",
-    range===0 ? "--" : (elevation<0?"":"+")+elevation.toFixed(1)+"°",range.toFixed(1)+"u"];
-}
+// The stick, arrow, drag and finger rates are rax's: LOOK in rax/controller.mjs (INPUT.md 8.2).
+const hintKeys = { keys:{main:"space",enter:"f",home:"b",chart:"c"}, pad:{main:"A",enter:"X",home:"B"}, touch:{} };
 
 export class Cockpit {
   // host: save(ship), visit(room), and optionally density(step) and debug().
@@ -50,6 +41,7 @@ export class Cockpit {
     // and course alone), and the wheel moves the eye in and out.
     this.orbit = {yaw:17,pitch:-13,distance:1.45};
     this.gaze = {yaw:0,pitch:0};
+    this.pixel = 1; // CSS pixels in one of the canvas's, kept up by the page: a drag is measured in the hand's pixels
     this.centring = false;
     this.hits = [];
     this.chart = false;
@@ -174,16 +166,18 @@ export class Cockpit {
         if (fly) this.throttle=id;
         // From the seat a drag steers; a moored ship cannot turn, so it looks.
         const mode = fly ? "steer" : right || (!outside && this.ship.docked) ? "gaze" : outside ? "orbit" : "steer";
-        this.drag = {id,x,y,mode};
+        this.drag = {id,x,y,mode,touch};
         this.centring = mode!=="gaze";
       } else this.chart=false;
     } else if (kind==="move" && this.drag?.id===id) {
-      const dx=x-this.drag.x, dy=y-this.drag.y, {mode}=this.drag;
-      if (mode==="orbit") this.look(dx*.5,dy*.45,true);
+      // Rax's rates (LOOK, rax/controller.mjs): a mouse drag and a finger, a CSS pixel each.
+      const gain=(this.drag.touch?LOOK.finger:LOOK.drag)*this.pixel;
+      const dx=(x-this.drag.x)*gain, dy=(y-this.drag.y)*gain, {mode}=this.drag;
+      if (mode==="orbit") this.look(dx,dy,true);
       else if (mode==="gaze") {
-        this.gaze.yaw = clamp(this.gaze.yaw-dx*.3,-170,170);
-        this.gaze.pitch = clamp(this.gaze.pitch-dy*.3,-85,85);
-      } else this.look(-dx*.55,-dy*.5,false);
+        this.gaze.yaw = clamp(this.gaze.yaw-dx,-170,170);
+        this.gaze.pitch = clamp(this.gaze.pitch-dy,-85,85);
+      } else this.look(-dx,-dy,false);
       this.drag.x=x; this.drag.y=y;
     } else if (kind==="up") {
       if (this.drag?.id===id) this.drag = null;
@@ -197,6 +191,7 @@ export class Cockpit {
     if (g.jump || g.prompt || g.cancel || g.cameraRelease || g.swap || g.fwd || g.right || g.lookX || g.lookY) this.input="pad";
     if (g.cameraRelease) this.action("camera");
     if (g.swap) this.action("chart");
+    if (g.fullscreen) this.host.fullscreen?.(); // View held, or A+B+X+Y, as in rax
     if (g.density) this.host.density?.(g.density);
     if (g.debug) this.host.debug?.();
     if (this.chart) { if (g.cancel) this.chart=false; return; }
@@ -212,9 +207,9 @@ export class Cockpit {
     }
     // Past the rim the turn grows, as rax's does; it falls back at once.
     this.rim = g.lookRim>TURN_RIM ? this.rim+dt : 0;
-    const turn = g.lookX*STICK_YAW*(1+TURN_BOOST*Math.min(1,this.rim/TURN_RAMP))+
-      (Number(held.has("arrowright"))-Number(held.has("arrowleft")))*ARROW_YAW;
-    const tilt = -g.lookY*STICK_PITCH+(Number(held.has("arrowup"))-Number(held.has("arrowdown")))*ARROW_PITCH;
+    const turn = g.lookX*LOOK.stickYaw*(1+TURN_BOOST*Math.min(1,this.rim/TURN_RAMP))+
+      (Number(held.has("arrowright"))-Number(held.has("arrowleft")))*LOOK.arrowYaw;
+    const tilt = -g.lookY*LOOK.stickPitch+(Number(held.has("arrowup"))-Number(held.has("arrowdown")))*LOOK.arrowPitch;
     if (turn || tilt) { this.look(-turn*dt,tilt*dt); if (this.gaze.yaw || this.gaze.pitch) this.centring=true; }
     const {forward,right} = droneAxes(this.codes,g.fwd,g.right);
     const thrust=clamp(forward+Number(this.throttle!==null),-1,1), strafe=clamp(right,-1,1);
@@ -254,18 +249,20 @@ export class Cockpit {
     // to the prompt); where the ship is reads on the row under it.
     const m=6, top=this.label?20:m;
     if (this.label) shadowed(f,this.label,m,m,type.ink,type.shade);
-    const fields=coordinates(s.position), width=fields.join(",").length*6;
-    let x=m;
-    for (const [i,field] of fields.entries()) {
-      if (i) { shadowed(f,",",x,top,type.soft,type.shade); x+=6; }
-      shadowed(f,field,x,top,type.axis[i],type.shade);
-      x+=field.length*6;
-    }
-    const arrowX=x+6, arrowY=top+5, rise=this.chart?-2:2;
-    f.ink(...type.soft); f.line(arrowX-2,arrowY-rise/2,arrowX,arrowY+rise/2); f.line(arrowX,arrowY+rise/2,arrowX+2,arrowY-rise/2);
-    this.hits.push({id:"chart",x:0,y:top-2,w:m+width+14,h:14});
-    this.drawHints(w,h,type);
-    if (this.chart) this.drawChart(w,h,top+12,m);
+    // The top left is laid out as rax's is (rax/hud-strips.mjs): the place as x,y,z
+    // in the axes' colours, then a dim hint, here the chart's; all of it takes the tap.
+    const [px,py,pz]=s.position, [ix,iy,iz]=type.axis;
+    const spans=placeSpans({x:px,y:py,z:pz},{x:ix,y:iy,z:iz},type.soft,h>w);
+    const wide=spans.reduce((n,span)=>n+span.text.length,0)*6;
+    const chartKey=hintKeys[this.input].chart, hint=(chartKey?"["+chartKey+"] ":"")+"chart";
+    const strip=topLeft({width:w,height:h,safeX:m,safeY:top,label:{wide,small:wide},hint:hint.length*6,
+      press:this.input==="touch"?44/this.pixel+top-m:0}); // (a finger's 44 CSS pixels, from the block's own top under the label)
+    let x=strip.label.x;
+    for (const span of spans) { shadowed(f,span.text,x,strip.label.y,span.color,type.shade); x+=span.text.length*6; }
+    shadowed(f,hint,strip.hint.x,strip.hint.y,this.chart?type.ink:type.soft,type.shade);
+    this.hits.push({id:"chart",...strip.rect});
+    this.drawHints(w,h,type,m);
+    if (this.chart) this.drawChart(w,h,top+strip.rows*ROW,m);
     if (this.profiler) {
       this.frameChart.sample(now);
       const build=performance.now()-start;
@@ -283,8 +280,9 @@ export class Cockpit {
     return f;
   }
 
-  // One line at the foot: what the hand can do here, and each word takes a tap.
-  drawHints(w,h,type) {
+  // The foot, as rax's stands (rax/hud-strips.mjs): a row for each thing the hand
+  // can do here, in the bottom right, and a row with a key takes a tap.
+  drawHints(w,h,type,m) {
     const s=this.ship, f=this.frame, names=hintKeys[this.input];
     let items;
     if (this.entering) items=[{text:"entering rax"}];
@@ -294,19 +292,18 @@ export class Cockpit {
       const range=reading(s).range;
       items=[{id:"home",text:s.course?"cancel":"home"},{text:range.toFixed(1)+"u"},{text:speed(s).toFixed(1)+"u/s"}];
     }
-    const wide=item=>((item.id && names[item.id] ? names[item.id].length+3 : 0)+item.text.length)*6;
-    const gap=12;
-    let total=items.reduce((sum,item)=>sum+wide(item),gap*(items.length-1));
-    while (total>w-12 && items.length>1) { total-=wide(items.pop())+gap; }
-    let x=Math.round((w-total)/2);
-    const y=h-16;
     for (const item of items) {
-      const key=item.id && names[item.id], from=x;
-      if (key) { shadowed(f,"["+key+"]",x,y,type.key,type.shade); x+=(key.length+3)*6; }
+      item.key=item.id && names[item.id];
+      item.wide=((item.key ? item.key.length+3 : 0)+item.text.length)*6;
+    }
+    const foot=footRows({width:w,height:h,safeX:m,safeY:m,wide:Math.max(...items.map(item=>item.wide)),count:items.length});
+    const {box,step,lift}=foot;
+    for (const [i,item] of items.entries()) {
+      let x=Math.round(box.x+(box.w-item.wide)/2);
+      const y=box.y+box.h+lift-ROW-foot.up(i); // (the last row's foot on the margin)
+      if (item.key) { shadowed(f,"["+item.key+"]",x,y,type.key,type.shade); x+=(item.key.length+3)*6; }
       shadowed(f,item.text,x,y,item.id?type.ink:type.soft,type.shade);
-      x+=item.text.length*6;
-      if (item.id) this.hits.push({id:item.id,x:from-4,y:y-5,w:x-from+8,h:20});
-      x+=gap;
+      if (item.id) this.hits.push({id:item.id,x:box.x-4,y:y-(step-ROW)/2,w:w-box.x+4,h:step});
     }
   }
 
@@ -342,7 +339,7 @@ export class Cockpit {
       const yaw = s.yaw*RAD, dx = Math.sin(yaw), dy = -Math.cos(yaw);
       f.ink(...peach); f.tri(px+dx*5,py+dy*5,px-dx*3-dy*3,py-dy*3+dx*3,px-dx*3+dy*3,py-dy*3-dx*3);
     }
-    const legend = cw>=164?["Azimuth","Elevation","Radius"]:["Az","El","Radius"];
+    const legend = cw>=164?["East","Up","North"]:["E","Up","N"]; // (x, y and z, as the corner colours them)
     if (controls-12>=y+15) {
       let lx=x+6;
       for (const [i,word] of legend.entries()) {

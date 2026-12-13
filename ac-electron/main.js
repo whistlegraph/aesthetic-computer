@@ -1186,7 +1186,7 @@ function createMenu() {
         { label: 'Flip Pane', accelerator: 'CmdOrCtrl+B', click: (_item, win) => flipPanes(win) },
         { label: 'Flip All Panes', accelerator: 'CmdOrCtrl+F', click: () => flipPanes() },
         { type: 'separator' },
-        { role: 'togglefullscreen' },
+        { label: 'Toggle Full Screen', accelerator: isMac ? 'Ctrl+Cmd+F' : 'F11', click: (_item, win) => togglePaneFullscreen(win || getFocusedWindow()) },
         { type: 'separator' },
         {
           label: 'Developer Tools',
@@ -1455,15 +1455,48 @@ function runAcLoginInPane(host) {
   return login.promise;
 }
 
+// 🖥️ Full screen and back to a window, one path for the pad's View button
+// (the page asks over 'rax:toggle-fullscreen'), F11 and the View menu.
+// Coming back has to look like a window: a pane whose remembered size is the
+// whole display (it was first sized there, or the size was read while full)
+// would leave full screen and still cover everything, so it is given two
+// thirds of the work area, centred.
+function togglePaneFullscreen(win) {
+  if (!win || win.isDestroyed()) return;
+  if (!win.isFullScreen()) return win.setFullScreen(true);
+  win.once('leave-full-screen', () => {
+    if (win.isDestroyed() || win.isMaximized()) return;
+    const bounds = win.getBounds(), area = screen.getDisplayMatching(bounds).workArea;
+    if (bounds.width < area.width * 0.95 || bounds.height < area.height * 0.95) return;
+    const width = Math.round(area.width * 2 / 3), height = Math.round(area.height * 2 / 3);
+    win.setBounds({ x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2), width, height });
+  });
+  win.setFullScreen(false);
+}
+
+// Any AC page in a pane may ask (rax and uni both do), from its top frame only.
 ipcMain.on('rax:toggle-fullscreen', (event) => {
   const guest = event.sender;
   const host = guest.hostWebContents;
   if (!host || guest.mainFrame !== event.senderFrame) return;
-  const url = new URL(guest.getURL());
-  const raxPage = url.origin === 'https://rax.ac' ||
-    (url.origin === 'https://aesthetic.computer' && /^\/rax(?:\/|$)/.test(url.pathname));
+  let origin = '';
+  try { origin = new URL(guest.getURL()).origin; } catch {}
+  const acPage = origin === 'https://rax.ac' || origin === 'https://aesthetic.computer' || /^https?:\/\/localhost(?::\d+)?$/.test(origin);
   const win = BrowserWindow.fromWebContents(host);
-  if (raxPage && win?.isFocused()) win.setFullScreen(!win.isFullScreen());
+  if (acPage && win && (win.isFocused() || guest.isFocused())) togglePaneFullscreen(win);
+});
+
+// ⌨️ F11 from wherever the keys are (the pane's page takes them, and on Linux
+// the menu bar that carries the accelerator is hidden). Handled here, before
+// the page and the menu, so it fires once.
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('before-input-event', (inputEvent, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'F11' || input.isAutoRepeat || input.control || input.alt || input.meta || input.shift) return;
+    const win = BrowserWindow.fromWebContents(contents.hostWebContents || contents);
+    if (!win || ![...windows.values()].some(entry => entry.window === win && entry.mode === 'ac-pane')) return;
+    inputEvent.preventDefault();
+    togglePaneFullscreen(win);
+  });
 });
 
 ipcMain.handle('ac:desktop-login', async (event) => {
@@ -2326,7 +2359,9 @@ async function openAcPaneWindowInternal(options = {}) {
       if (win.isDestroyed() || win.isMinimized()) return;
       const bounds = win.getNormalBounds();
       if (bounds.width < 260 || bounds.height < 220) return;
-      preferences.paneBounds = bounds;
+      // Full screen, the "normal" bounds can read as the whole display (Wayland):
+      // keep the window's last real place, so leaving full screen has one.
+      if (!win.isFullScreen() || !preferences.paneBounds) preferences.paneBounds = bounds;
       preferences.paneMaximized = win.isMaximized();
       preferences.paneFullscreen = win.isFullScreen();
       savePreferences();

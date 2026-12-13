@@ -25744,15 +25744,22 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // const exitFullscreen =
   //   document.exitFullscreen || document.webkitExitFullscreen;
 
-  // Tries to toggle fullscreen. Must be called within a user interaction.
+  const exitFullscreen =
+    document.exitFullscreen || document.webkitExitFullscreen;
+
+  // Toggles fullscreen. In a browser it must be called within a user
+  // interaction; the desktop app toggles its own window instead, so a
+  // controller button (which is no interaction to a browser) works there.
   function enableFullscreen() {
     const fullscreenElement =
       document.fullscreenElement || document.webkitFullscreenElement;
 
-    if (!fullscreenElement) {
-      requestFullscreen.apply(document.body)?.catch((e) => console.error(e));
+    if (fullscreenElement) {
+      exitFullscreen?.apply(document)?.catch?.((e) => console.error(e));
+    } else if (window.acElectron?.toggleRaxFullscreen) {
+      window.acElectron.toggleRaxFullscreen();
     } else {
-      // exitFullscreen();
+      requestFullscreen.apply(document.body)?.catch((e) => console.error(e));
     }
   }
 

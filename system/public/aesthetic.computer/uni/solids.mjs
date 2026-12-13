@@ -1,7 +1,7 @@
 // The Platonic solids, lit a face at a time. Rax is the cube: its faces carry
 // the rax mark, and the mark's three axes run out through them.
 import { raxMark, raxMarkTiny } from "../../../../rax/rax-mark.mjs";
-import { rax, vector } from "./flight.mjs";
+import { rax, vector, float } from "./flight.mjs";
 
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -198,7 +198,7 @@ const frame=[0,0,0,0,0,0,0,0,0];
 export function emitShip(scene,ship,ink,now) {
   const forward=vector(ship.yaw,ship.pitch), right=vector(ship.yaw-90,0), up=vector(ship.yaw,ship.pitch+90);
   for(let r=0;r<3;r++) { frame[r*3]=right[r]; frame[r*3+1]=up[r]; frame[r*3+2]=forward[r]; }
-  const [x,y,z]=ship.position;
+  const bob=float(ship,now), [x,y,z]=ship.position.map((n,i)=>n+bob[i]); // (drawn afloat; its place is still)
   emit(scene,dart,x,y,z,1,frame,ink.hull,1,Math.max(.3,ink.shade));
   // The drive: a flame of one colour off the stern, as long as the ship is fast.
   const power=ship.course?1:Math.min(1,Math.hypot(...ship.velocity)/5);

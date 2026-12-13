@@ -144,7 +144,7 @@ const assets = new Map([
     'lattice',
     'controller',
     'freecam',
-    'hud',
+    'hud', 'hud-strips',
     'build-line',
     'radial',
     'touch',

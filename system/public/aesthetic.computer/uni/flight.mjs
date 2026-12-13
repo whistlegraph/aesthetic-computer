@@ -60,6 +60,18 @@ export function steer(ship, yaw, pitch) {
   ship.course = false;
 }
 export const speed = (ship) => Math.hypot(...ship.velocity);
+// A hover is never dead still. The ship rides a slow swell, as rax's drone
+// floats on its gyro (rax/freecam.mjs), less the faster it flies; and the eye
+// that watches wanders a little, in degrees. Both are only drawn: the place
+// and heading that the chart, the pad and the save read do not move.
+export function float(ship, now) {
+  const t = now / 1000, k = 1 / (1 + speed(ship));
+  return [0.012 * k * Math.sin(t * 0.53 + 1.3), 0.022 * k * Math.sin(t * 0.71), 0.012 * k * Math.sin(t * 0.41 + 2.1)];
+}
+export function sway(now) {
+  const t = now / 1000;
+  return { yaw: 0.5 * Math.sin(t * 0.37) + 0.2 * Math.sin(t * 0.83 + 1), pitch: 0.32 * Math.sin(t * 0.29 + 2) + 0.14 * Math.sin(t * 0.67) };
+}
 export function tick(ship, seconds, { thrust = 0, strafe = 0, boost = 0 } = {}) {
   if (ship.docked) return;
   const dt = clamp(seconds, 0, 0.08);

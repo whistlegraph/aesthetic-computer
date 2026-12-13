@@ -18,6 +18,10 @@ const cockpit = new Cockpit(stored(flightKey), {
   visit(room) { location.assign(room ? "/rax/?room="+encodeURIComponent(room) : "/rax/"); },
   density: step => changeDensity(step), // View + D-pad, as in rax
   debug: () => setProfiler(!cockpit.profiler), // L3 + R3 held
+  fullscreen() { // View held, as in rax: the app's window, else the page
+    if (window.acElectron?.toggleRaxFullscreen) return window.acElectron.toggleRaxFullscreen();
+    if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.()?.catch?.(() => {});
+  },
 });
 function setProfiler(on) {
   cockpit.setProfiler(on);
@@ -78,6 +82,7 @@ async function start() {
   window.addEventListener("keyup",e => key(e,false));
   function point(kind,e) {
     const rect = canvas.getBoundingClientRect();
+    cockpit.pixel = rect.width/canvas.width;
     cockpit.point(kind,e.pointerId,(e.clientX-rect.left)*canvas.width/rect.width,(e.clientY-rect.top)*canvas.height/rect.height,
       {right:e.button===2 || (e.buttons&2)===2,touch:e.pointerType==="touch"});
   }

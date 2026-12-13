@@ -71,7 +71,7 @@ import { frameGuard, errorPanel } from './frame-guard.mjs';
 import { idleSleep } from './idle-sleep.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
-import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
+import { readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
 import { droneAxes } from '../system/public/aesthetic.computer/lib/drone-controls.mjs';
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam, peerWarpPose, PeerWarpHint, FLOOR } from './freecam.mjs';
@@ -4911,7 +4911,7 @@ addEventListener('wheel', notePointerKind, { passive: true, capture: true });
 addEventListener('gesturestart', notePointerKind, { passive: true, capture: true });
 function lookGain(e) {
   const dt = clamp(e.timeStamp - lookWas, 4, 40); lookWas = e.timeStamp;
-  if (!trackpadActive()) return 0.12;
+  if (!trackpadActive()) return LOOK.mouse;
   const speed = Math.hypot(e.movementX, e.movementY) / dt; // counts a millisecond
   return TRACKPAD_GAIN * 0.14 * (1 + 0.9 * smooth(speed / 2.5));
 }
@@ -7264,7 +7264,7 @@ function step(now, xr) {
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
   const cameraStick = false; // (🦘 the left stick held in no longer moves the camera: 2026-12-06, @jeffrey: "we need to remove L3 as camera distance function now too". It is the jump. The wheel, a pinch and Y are the camera's.)
   if (!prompt.open) {
-    const dragScale = touch.fingerInput && !wristInput ? TOUCH_LOOK_GAIN : touch.scheme === 'tap' && !wristInput ? 0.09 : 0.25;
+    const dragScale = touch.fingerInput && !wristInput ? TOUCH_LOOK_GAIN : touch.scheme === 'tap' && !wristInput ? LOOK.tap : LOOK.drag;
     yaw = (yaw - pad.dx * dragScale + 360) % 360;
     pitch = clamp(pitch - pad.dy * dragScale, -85, 85);
     if (stickOwnsAim && !gunHeld) { wheelZoom = 0; stickOwnsAim = false; }
@@ -7296,8 +7296,8 @@ function step(now, xr) {
       } else {
         turnHeld = (gamepad.lookRim || 0) > TURN_RIM ? Math.min(TURN_RAMP, turnHeld + Math.min(0.1, elapsed)) : 0;
         const ramp = turnHeld / TURN_RAMP, boost = 1 + TURN_BOOST * ramp * ramp * (3 - 2 * ramp);
-        yaw = (yaw - gamepad.lookX * 150 * boost * dt + 360) % 360;
-        pitch = clamp(pitch - gamepad.lookY * 100 * dt, -85, 85);
+        yaw = (yaw - gamepad.lookX * LOOK.stickYaw * boost * dt + 360) % 360;
+        pitch = clamp(pitch - gamepad.lookY * LOOK.stickPitch * dt, -85, 85);
       }
     }
     // Arrow keys turn and tilt at a steady rate for mouse-free play.
@@ -7305,8 +7305,8 @@ function step(now, xr) {
       turnY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
     // (Slower with the lens closed, as the stick and the mouse are; not at a screen, where the arrows are its pointer.)
     const arrowDt = Math.min(0.1, elapsed) / (dock ? 1 : focusZoom);
-    yaw = (yaw - turnX * 130 * arrowDt + 360) % 360;
-    pitch = clamp(pitch - turnY * 90 * arrowDt, -85, 85);
+    yaw = (yaw - turnX * LOOK.arrowYaw * arrowDt + 360) % 360;
+    pitch = clamp(pitch - turnY * LOOK.arrowPitch * arrowDt, -85, 85);
     if (player?.monowheel?.type === 'skateboard' && player.alive && !xr && !dock && !lockOn && !deckOut() && !radial.open && !replay && !lockGlide && !reducedMotion.matches) {
       // 🎥 The camera follows the board (skateboard.mjs skateCamera); a look given by hand is kept for a moment, then it comes round behind again.
       if (gamepad.lookX || gamepad.lookY || pad.dx || pad.dy || turnX || turnY || cameraStick) manualOrbitUntil = now + 1400;

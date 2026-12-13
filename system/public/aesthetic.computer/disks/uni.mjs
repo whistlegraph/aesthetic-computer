@@ -38,6 +38,7 @@ export async function boot({ gpuFrame, store, send, params=[] }) {
       save(ship) { store[flightKey] = ship; store.persist(flightKey,"session"); },
       // The room opens under this page, as it does under the prompt (lib/rax-sheet.mjs).
       visit: room => sheet(send,"visit",room || undefined),
+      fullscreen: () => send({type:"fullscreen-enable"}),
     });
     cockpit.label = "uni";
     cockpit.setTheme(params[0]);
@@ -66,8 +67,9 @@ export function paint({ screen, gpuFrame, wipe, hud, send }) {
   sendAtlas = false;
 }
 
-export function act({ event:e, pen, store, send }) {
+export function act({ event:e, pen, store, send, display, screen }) {
   if (!cockpit) return;
+  if (display?.width && screen?.width) cockpit.pixel = display.width/screen.width;
   // The paper lifts off the room at once (there is no caret to wait for), its
   // reticle starting on the cube; and when it is home the ship is moored again.
   if (e.is("rax:caret:lift")) { sheet(send,"caret-lifted",{trip:e.trip,rect:cockpit.reticle}); return; }

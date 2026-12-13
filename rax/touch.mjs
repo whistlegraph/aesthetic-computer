@@ -1,3 +1,4 @@
+import { LOOK } from './controller.mjs';
 // During play, the whole screen is a gesture surface (TouchPad's schemes, below). Only an open editor, a bike and
 // the wrist need buttons, positioned above the keyboard or the home indicator.
 const B = (name, code, key, color) => ({ name, code, key, color });
@@ -38,7 +39,7 @@ export function touchButtons(mode, width, height, { context = [], inset = 0 } = 
 }
 // 👆 How long a finger stays put before it is a hold: the body runs toward it while it is down (tap scheme).
 export const HOLD_MS = 320;
-export const TOUCH_LOOK_GAIN = 0.45; // degrees per CSS pixel
+export const TOUCH_LOOK_GAIN = LOOK.finger; // degrees per CSS pixel (controller.mjs LOOK)
 
 export function updateLookLine(line, look) {
   const dx = look ? look.x - look.sx : 0;
