@@ -26,6 +26,7 @@ export class AppServer extends EventEmitter {
     super();
     this.cwd = cwd;
     this.dynamicTools = dynamicTools;
+    this.threadConfig = dynamicTools ? {"features.shell_tool": false, "web_search": "disabled"} : {};
     this.command = command;
     this.args = args.includes("app-server") && !dynamicTools ? [...args, ...codexMcpArgs(cwd,environment)] : args;
     this.environment = environment;
@@ -101,6 +102,14 @@ export class AppServer extends EventEmitter {
     void this.refreshRateLimits();
     this.rateLimitsTimer = setInterval(() => void this.refreshRateLimits(), 60_000);
     this.rateLimitsTimer.unref();
+    if (!this.dynamicTools) {
+      // Respect workspace and user limits. Older servers can keep their defaults.
+      const settings = await this.request("config/read", {cwd: this.cwd, includeLayers: false}, {timeout: 1000})
+        .catch(() => null);
+      const config = settings?.config;
+      if (config?.tool_output_token_limit === null) this.threadConfig.tool_output_token_limit = 2048;
+      if (config?.model_auto_compact_token_limit === null) this.threadConfig.model_auto_compact_token_limit = 128000;
+    }
     return this.resumeThreadId ? this.resumeThread(this.resumeThreadId) : this.newThread();
   }
 
@@ -125,7 +134,7 @@ export class AppServer extends EventEmitter {
       approvalPolicy: "on-request",
       approvalsReviewer: "user",
       sandbox: this.dynamicTools ? "read-only" : "workspace-write",
-      ...(this.dynamicTools ? {config: {"features.shell_tool": false, "web_search": "disabled"}} : {}),
+      config: this.threadConfig,
       ephemeral: false,
       ...(this.dynamicTools ? {dynamicTools: this.dynamicTools.map(t=>({...t,type:"function"}))} : {}),
       sessionStartSource: this.threadId ? "clear" : "startup",
@@ -144,7 +153,7 @@ export class AppServer extends EventEmitter {
       approvalPolicy: "on-request",
       approvalsReviewer: "user",
       sandbox: this.dynamicTools ? "read-only" : "workspace-write",
-      ...(this.dynamicTools ? {config: {"features.shell_tool": false, "web_search": "disabled"}} : {}),
+      config: this.threadConfig,
       ...(this.model ? { model: this.model } : {}),
       ...(this.developerInstructions ? { developerInstructions: this.developerInstructions } : {}),
     });

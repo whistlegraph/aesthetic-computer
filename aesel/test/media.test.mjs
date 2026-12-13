@@ -3,9 +3,17 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, utimesSync, mkdirSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { mediaPaths, mediaFile, watchMedia, itemText, mediaChanged, madeMedia, namedMedia, MEDIA_TYPES } from "../src/media.mjs";
+import { mediaPaths, mediaFile, watchMedia, itemText, mediaChanged, madeMedia, namedMedia, requestedPaper, MEDIA_TYPES } from "../src/media.mjs";
 
 const root = mkdtempSync(path.join(tmpdir(), "aesel-media-"));
+test("opens a single local paper from the last reply, leaving ambiguous requests to the model", () => {
+  const file = path.join(root, "wave study.pdf");
+  writeFileSync(file, "%PDF");
+  const link = "[Read](sandbox:" + file + ")";
+  assert.equal(requestedPaper("open that opaper", null, link, root).path, file);
+  assert.equal(requestedPaper("open that paper", null, link + " [other](/other.pdf)", root), null);
+  assert.equal(requestedPaper("open that paper and revise it", null, link, root), null);
+});
 const png = path.join(root, "frame.png");
 const mov = path.join(root, "reel.mov");
 const wav = path.join(root, "voice.wav");

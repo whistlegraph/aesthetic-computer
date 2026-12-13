@@ -23,6 +23,7 @@ test("drives a thread without opening a managed client", async () => {
 
   const connection = await engine.connect();
   assert.equal(connection.thread.id, "thread-1");
+  assert.deepEqual(connection.config, {tool_output_token_limit: 2048, model_auto_compact_token_limit: 128000});
   assert.equal(connection.model, "test-model");
 
   const turn = await engine.startTurn("run the tests");
@@ -42,8 +43,19 @@ test("resumes a provider thread behind the same interface", async () => {
   });
   const connection = await engine.connect();
   assert.equal(connection.thread.id, threadId);
+  assert.deepEqual(connection.config, {tool_output_token_limit: 2048, model_auto_compact_token_limit: 128000});
   assert.equal(engine.threadId, threadId);
   engine.close();
+});
+
+test("preserves an explicit Codex output budget while defaulting compaction", async (t) => {
+  const engine = new AppServer({
+    cwd: directory, command: process.execPath, args: [path.join(directory, "fake-app-server.mjs")],
+    environment: {AESEL_TEST_OUTPUT_LIMIT: "1024"},
+  });
+  t.after(() => engine.close());
+  const connection = await engine.connect();
+  assert.deepEqual(connection.config, {model_auto_compact_token_limit: 128000});
 });
 
 test("reads Codex account limits and merges sparse updates without mixing quota buckets", async (t) => {

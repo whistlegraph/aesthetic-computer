@@ -44,6 +44,21 @@ export function mediaFile(file, cwd, { home = homedir() } = {}) {
   return { path: absolute, name: path.basename(absolute), ...type, mtimeMs: info.mtimeMs, size: info.size };
 }
 
+// A finished reply can link a paper even when its build never named the PDF
+// in a tool input. Leave ambiguous references to the conversation.
+export function requestedPaper(text, current, reply, cwd) {
+  if (!/^(?:please\s+)?open (?:that|this|the) (?:o?paper|pdf)(?: in (?:the )?pdf reader)?[.!]?$/i.test(text)) return null;
+  const links = new Set();
+  for (const match of String(reply || "").matchAll(/\]\(<?(?:sandbox:)?([^()\n<>]+\.pdf)>?\)/gi)) {
+    links.add(match[1]);
+  }
+  if (links.size > 1) return null;
+  const [link] = links;
+  if (link && !path.isAbsolute(link)) return null;
+  const paper = mediaFile(link || current?.path, cwd);
+  return paper?.kind === "paper" ? paper : null;
+}
+
 // Every media file named in the text that exists, freshest first.
 export function mediaPaths(text, cwd, { home = homedir() } = {}) {
   const found = [];
