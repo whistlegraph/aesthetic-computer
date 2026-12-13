@@ -98,7 +98,7 @@ import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
-import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, colourRow, legendSpanRows } from './hud-strips.mjs';
+import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, ticketRows, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
@@ -2514,7 +2514,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let promptKey, promptModel;
   const trickNotice = {};
   let presenceKey, presenceModel;
-  let clockSecond, clockText, clockTime, clockDate;
+  let clockSecond, clockText, clockTime, clockDate, ticketCache;
   let ringKey, ringModel, devKey, devModel, fpsKey, fpsModel, netKey, netModel;
   let netSince = null; // When the connection went down, for the log's typing.
   // 🔭 The lens: how much of it (1: straight lines near the edge bow a good deal), and how much larger the middle is drawn under all of it. It is done to the finished picture on the card (lens-host.mjs): corner by corner it could not keep two things that lie on one another in order, and holes opened in them.
@@ -4202,6 +4202,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sunAt = null, shadows = true, // 🌑 a fixed sun and a switch, for measuring shadows
     gauge = null, // 🚁 { mph, rpm, feet }: the drone's flight instruments; { spin }: a spinning body's rpm (spin.mjs)
     spinAim = null, // 🌀 a spinning body's aim, degrees left of where its eye looks: the drift cursor
+    missionBoard = null,
     agents = 0, // 🤖 how many agents are linked to your handle (lib/agent-presence's room): a small mark after your name
     stats = false, // Shared frame chart and Rax diagnostics.
     reveal = null, deathRise = null, // ⏳ ({ left, of } in ms while a death is watched: the count to standing again)
@@ -4534,7 +4535,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       hudPack.claim('ff1-status', statusPane.bounds);
     }
-    const clockBox = ff1Player || seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (badgeHeight + 1) * hud.unit);
+    const showClock = !ff1Player && !seats && (!bare || idleCamera);
+    const ticketWidth = Math.floor((layoutWidth - 2 * hud.safeX) / hud.unit);
+    if (!missionBoard || !showClock || xr) ticketCache = null;
+    else if (ticketCache?.board !== missionBoard || ticketCache.width !== ticketWidth || ticketCache.second !== second) {
+      ticketCache = { board: missionBoard, width: ticketWidth, second,
+        rows: ticketRows(missionBoard, ticketWidth, smallWidth, second) };
+    }
+    const tickets = ticketCache?.rows || [];
+    const clockWidth = Math.max(clockFace.wide, ...tickets.map(row => row.wide));
+    const clockBox = showClock ? hudPack.reserve('clock', 'tr', clockWidth * hud.unit,
+      (badgeHeight + 1 + tickets.length * 10) * hud.unit) : null;
     let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
 
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
@@ -8846,7 +8857,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       if (clockBox && !(wristRect && clockBox.x < wristRect.x + wristRect.w && clockBox.x + clockBox.w > wristRect.x &&
           clockBox.y < wristRect.y + wristRect.h && clockBox.y + clockBox.h > wristRect.y)) {
-        const m = model(painter => paintClock(painter, clockBox.x - W / 2, H / 2 - clockBox.y));
+        const m = model(painter => {
+          const { unit } = hud;
+          const right = clockBox.x + clockBox.w - W / 2, top = H / 2 - clockBox.y;
+          paintClock(painter, right - clockFace.wide * unit, top);
+          tickets.forEach(({ parts, wide }, i) => {
+            let x = right - wide * unit;
+            const y = top - (badgeHeight + 3 + i * 10) * unit;
+            for (const { t, w, c } of parts) {
+              const cx = x + w * unit / 2;
+              painter.small(t, cx + unit, y - unit, .000002, unit, INK);
+              painter.small(t, cx, y, 0, unit, c);
+              x += (w + 5) * unit;
+            }
+          });
+        });
         if (stats || drawWorldNames || markers.length) clockInk = hudBounds(m, W, H);
         if (stats) textPlate('clock', clockInk);
         labelOverlay(m, W, H);

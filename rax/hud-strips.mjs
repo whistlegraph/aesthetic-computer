@@ -128,3 +128,60 @@ export function cornerCard({ unit = 1, height, safeX, safeY, rise = 14 }) {
   return { portrait: { x, y: foot - S, w: S, h: S }, frame: { x: x - unit, y: foot - S - unit, w: S + 2 * unit, h: S + 2 * unit },
     name: { x: safeX, y: height - safeY - ROW * unit } };
 }
+
+// A ticket's first row stays put. The second gives the worker and its meter.
+// On a phone, cycle the detail in groups that fit instead of clipping the clock.
+export function ticketRows(board, available, measure, second) {
+  if (!board) return [];
+  const { tickets, machine, waiting } = board;
+  const ticket = tickets[0];
+  const ink = { working: 0x60e7ff, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
+  const part = (t, c = 0xe1d5ff) => ({ t, c, w: measure(t) });
+  const groups = parts => {
+    const lines = [];
+    for (const p of parts) {
+      if (p.w > available) continue;
+      let line = lines.at(-1);
+      if (!line || line.wide + 5 + p.w > available) {
+        line = { wide: 0, parts: [] };
+        lines.push(line);
+      }
+      line.wide += (line.wide ? 5 : 0) + p.w;
+      line.parts.push(p);
+    }
+    return lines;
+  };
+  const agent = part(ticket?.agent || board.agent, 0xffabed);
+  const host = part(machine, 0xb5caff);
+  const tag = part('aesel', 0xffabed);
+  if (!ticket) return groups([tag, part('listening', 0x69edac), agent, host]).slice(0, 2);
+  const id = part(ticket.id, 0xffffff);
+  const state = part(ticket.status, ink[ticket.status] || 0xffd56b);
+  const status = groups([id, state]);
+  if (!status.length) return [];
+  if (status[0].wide + tag.w + 5 <= available) {
+    status[0].parts.unshift(tag);
+    status[0].wide += tag.w + 5;
+  }
+  const details = [agent, host];
+  if (ticket.helpers) details.push(part('+' + ticket.helpers + ' sub', 0x98e5ff));
+  for (const name of ticket.names || []) details.push(part(name, 0x98e5ff));
+  if (ticket.tokens != null) details.push(part(ticket.tokens.toLocaleString('en-US') + ' tok', 0x67f1cd));
+  if (ticket.usd != null) details.push(part('$' + ticket.usd.toFixed(ticket.usd < .01 ? 4 : 2), 0x94efac));
+  if (waiting > tickets.filter(t => t.status === 'queued').length) details.push(part(waiting + ' queued', 0xffd56b));
+  for (const p of details) {
+    if (status[0].wide + 5 + p.w > available) break;
+    status[0].parts.push(p);
+    status[0].wide += 5 + p.w;
+  }
+  const more = [...status.slice(1), ...groups(details.filter(p => !status[0].parts.includes(p)))];
+  const others = groups(tickets.slice(1).map(t => {
+    const brief = t.id + ' ' + t.status;
+    const spent = t.tokens == null ? '' : ' ' + t.tokens.toLocaleString('en-US') + ' tok';
+    return part(measure(brief + spent) <= available ? brief + spent : brief, ink[t.status] || 0xffd56b);
+  }));
+  const rows = [status[0]];
+  if (more.length) rows.push(more[Math.floor(second / 3) % more.length]);
+  if (others.length) rows.push(others[Math.floor(second / 3) % others.length]);
+  return rows;
+}

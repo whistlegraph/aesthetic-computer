@@ -2767,6 +2767,7 @@ const agentSurface = createAgentSurface({
   },
 });
 // The room pairs a signed-in agent with this account's tab.
+let missionBoard = null;
 const agentFlight = createAgentFlight({ api: agentSurface.api, send });
 function placePath() {
   const g = scheme();
@@ -3185,6 +3186,7 @@ function connect(adopt = null) {
     if (socket !== ws) return;
     const messageAt = performance.now();
     const data = JSON.parse(e.data);
+    if (data.type === 'aesel-tickets') { missionBoard = data.board; return; }
     if (agentFlight.hear(data)) return;
     if (data.type === 'movement-offer') { void lane.offer(data.sdp); return; }
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
@@ -3878,6 +3880,7 @@ function connect(adopt = null) {
   socket.onclose = (e) => {
     lane.close();
     if (socket !== ws) return;
+    missionBoard = null;
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
     restartAt = 0;
@@ -8477,6 +8480,7 @@ function step(now, xr) {
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { colour: selfMember?.handle ? ownPadColour : undefined, battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
     stats: statsShown && ((sheetOpen && sheetShown) || blueprint),
+    missionBoard,
     agents: agentLink.agents, agentFlying: agentFlight.flying(), roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,

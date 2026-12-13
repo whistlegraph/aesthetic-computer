@@ -37,6 +37,29 @@ function say(ws, type, content = {}) {
   try { ws.send(JSON.stringify({ type, ...content })); return true; } catch { return false; }
 }
 
+// The mission socket carries a small, replaceable status strip. Never forward
+// its raw frames, prompts or results to a tab or the room broadcast.
+const phases = new Set(['queued', 'working', 'approval', 'retrying', 'paused', 'done', 'failed', 'stopped']);
+const label = s => typeof s === 'string' && /^[a-z\d_-]{1,24}$/i.test(s);
+const count = n => Number.isSafeInteger(n) && n >= 0;
+function ticketBoard(m) {
+  if (!label(m.machine) || !label(m.agent) || !count(m.waiting) ||
+      !Array.isArray(m.tickets) || m.tickets.length > 5) return null;
+  const tickets = [];
+  for (const t of m.tickets) {
+    if (typeof t?.id !== 'string' || !/^rax-[a-f0-9]{16}$/.test(t.id) || !phases.has(t.status)) return null;
+    tickets.push({
+      id: t.id.slice(4, 10), status: t.status,
+      ...(label(t.agent) && { agent: t.agent }),
+      ...(count(t.helpers) && { helpers: t.helpers }),
+      ...(Array.isArray(t.names) && { names: t.names.filter(label).slice(0, 3) }),
+      ...(count(t.tokens) && { tokens: t.tokens }),
+      ...(Number.isFinite(t.usd) && t.usd >= 0 && { usd: t.usd }),
+    });
+  }
+  return { machine: m.machine, agent: m.agent, waiting: m.waiting, tickets };
+}
+
 export class AgentLane {
   // verify: async (token) → { sub, handle } for a token AC stands behind, else null.
   // tabsOf: (sub) → [{ ws, handle }], that account's open, signed-in tabs.
@@ -102,10 +125,22 @@ export class AgentLane {
     if (m.type === 'lane:end') return this.end(lane, 'the agent ended it', 1000);
     if (lane === this.missions) {
       if (m.type === 'lane:ping') { this.touch(lane); return say(lane.ws, 'lane:pong'); }
+      if (m.type === 'lane:tickets') {
+        const board = ticketBoard(m);
+        if (!board) return;
+        lane.board = board;
+        for (const member of this.tabsOf(lane.sub)) this.syncTickets(member);
+      }
       if (m.type === 'lane:ack') lane.pending.get(m.id)?.(m.ok === true ? 'queued' : 'not queued');
       return;
     }
     if (m.type === 'lane:do') return this.call(lane, m);
+  }
+
+  syncTickets(member) {
+    const lane = this.missions;
+    if (!lane?.board || !member.signedIn || member.accountId !== lane.sub || !this.keeps(member.handle)) return;
+    this.sendTab(member.ws, { type: 'aesel-tickets', board: lane.board });
   }
 
   // Use the socket's verified account, never a name or ID supplied in chat.
@@ -212,6 +247,9 @@ export class AgentLane {
     if (lane.state === 'gone') return;
     lane.state = 'gone';
     if (lane === this.missions) {
+      if (lane.board) {
+        for (const { ws } of this.tabsOf(lane.sub)) this.sendTab(ws, { type: 'aesel-tickets', board: null });
+      }
       this.missions = null;
       for (const finish of lane.pending.values()) finish('delivery unknown');
     }

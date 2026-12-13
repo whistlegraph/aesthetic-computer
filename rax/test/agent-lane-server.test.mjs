@@ -86,7 +86,20 @@ test('an agent connects to its own signed-in tab without a prompt', async () => 
     await wait(() => amy.said('said')?.name === 'Aesel', 'private receipt');
     assert.equal(amy.said('said').text, 'Ticket ' + ticket.id.slice(0, 6) + ' queued');
     assert.equal(bo.said('said').text, 'aesel spoof');
+    const update = {
+      type: 'lane:tickets', machine: 'desk', agent: 'codex', waiting: 0,
+      tickets: [{ id: 'rax-' + ticket.id, status: 'working', tokens: 49, helpers: 1, prompt: 'private' }],
+    };
+    agent.ws.send(JSON.stringify(update)); // A flying lane cannot post ticket updates.
+    loop.ws.send(JSON.stringify({ ...update, machine: 'bad\nname' }));
+    loop.ws.send(JSON.stringify(update));
+    const status = await wait(() => amy.said('aesel-tickets'), 'ticket strip');
+    assert.deepEqual(status.board.tickets, [{ id: ticket.id.slice(0, 6), status: 'working', tokens: 49, helpers: 1 }]);
+    assert.equal(amy.messages.filter(m => m.type === 'aesel-tickets').length, 1);
+    assert.equal(bo.said('aesel-tickets'), undefined);
     loop.ws.close();
+    await wait(() => amy.said('aesel-tickets')?.board === null, 'strip cleared');
+    assert.equal(bo.said('aesel-tickets'), undefined);
 
     // The tab closing ends the lane.
     amy.ws.close();

@@ -227,3 +227,22 @@ test('the bottom left stands the portrait over the name, both on the corner\'s m
   assert.deepEqual(card.frame, { x: 6, y: 195, w: 26, h: 26 });
   assert.ok(card.portrait.y + card.portrait.h < card.name.y);
 });
+
+test('the ticket strip keeps its ID visible, fits a narrow screen and reports only measured spend', async () => {
+  const { ticketRows } = await import('../hud-strips.mjs');
+  const board = { agent: 'codex', machine: 'testbox', waiting: 1, tickets: [
+    { id: 'a12345', status: 'working', helpers: 2, tokens: 35432 }, { id: 'bbbbbb', status: 'queued' },
+  ] };
+  for (const width of [96, 210, 400]) {
+    const shown = new Set();
+    for (let sec = 0; sec < 24; sec += 3) {
+      const rows = ticketRows(board, width, s => s.length * 5, sec);
+      assert(rows.length <= 3 && rows.every(r => r.wide <= width));
+      assert(rows[0].parts.some(p => p.t === 'a12345'));
+      for (const row of rows) for (const p of row.parts) shown.add(p.t);
+    }
+    for (const text of ['working', 'codex', 'testbox', '+2 sub', '35,432 tok', 'bbbbbb queued']) assert(shown.has(text), text);
+    assert(![...shown].some(s => s.startsWith('$')));
+  }
+  assert.deepEqual(ticketRows(null), []);
+});

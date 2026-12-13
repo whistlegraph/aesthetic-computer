@@ -2215,6 +2215,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // stands up here: going to where the handle last stood would open a new
     // socket, and the pairing is this socket's alone.
     const signIn = (account, token, paired = false) => {
+      if (member.accountId && member.accountId !== account?.sub) send(ws, { type: 'aesel-tickets', board: null });
       member.signedIn = !!account?.sub; // A verified account, with or without a handle yet.
       const handle = handleOf(account);
       const micAccount = handle?.toLowerCase() === 'jeffrey' ? account.sub : null;
@@ -2240,6 +2241,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       member.handle = handle;
       member.accountId = account.sub;
+      agentLane.syncTickets(member);
       send(ws, { type: 'pad-colour', colour: scores.padOf(handle) }); // 🎨 the colour this handle's pad is drawn in (scores.mjs setPad)
       if (member.ff1) setTimeout(shadowFF1, 0);
       // 🏢 Its floor of the tower is its home, held for good from now on.
