@@ -365,3 +365,33 @@ export function heldControlHints(memory, now, input, controls, context) {
   // Put sustained actions last: small displays trim older released taps first.
   return [...rows.values()].sort((a, b) => Number(a.held) - Number(b.held) || a.last - b.last);
 }
+
+// A guest's gold eye is a small inline avatar. Its dark edge reads over sky.
+const eyeInks = { k: 0x251428, b: 0x934007, g: 0xffa60a, y: 0xffdf45, h: 0xfff3a0,
+  w: 0xffffff, t: 0x31f1e2, a: 0x00849e, p: 0x0a0920 };
+const eyeRows = [
+  '...wkkkkk....',
+  '..kwyhhyykk..',
+  '.kwwwyyyyygk.',
+  'kwywykkkyygbk',
+  'khykttttkyggk',
+  'kyktwpppatgbk',
+  'kgktppppakgbk',
+  'kbkaappptkbbk',
+  'kgbkaattkbggk',
+  '.kygbkkkbgyk.',
+  '..kggyyyygk..',
+  '...kkbbbkk...',
+  '.....kkk.....',
+];
+export const eyeAvatarWidth = eyeRows[0].length;
+export function drawEyeAvatar(rect, left, baseline, unit) {
+  for (let y = 0; y < eyeRows.length; y++) {
+    const row = eyeRows[y];
+    for (let x = 0; x < row.length;) {
+      const start = x, ch = row[x++];
+      while (row[x] === ch) x++;
+      if (ch !== '.') rect(left + start * unit, baseline + (3-y) * unit, 0, (x-start) * unit, unit, eyeInks[ch]);
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { guestShot } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
-import {drawDrone} from "./spectator-models.mjs";
+import { drawDrone, drawGuestEye, drawEyeStar, EYE_RADIUS } from "./spectator-models.mjs";
 import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
@@ -96,7 +96,7 @@ import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
-import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
@@ -3367,26 +3367,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const glance = firstPerson ? (1-writing)*clamp((-(p.pitch || 0)-20)/35,0,1) : 0;
     drawWings(p.x + Math.cos(yaw)*across + Math.sin(yaw)*ahead, base+up, p.z - Math.sin(yaw)*across + Math.cos(yaw)*ahead, yaw, lean, w.fold*(1-glance) - .92*glance, ruined ? -0.45 : 0.22 + kick, WINGS.hp - Math.max(0, p.wings || 0), flutters || beating ? 1 : 0, glance > 0, writing > .001 ? roll : null);
   }
-  // A gold shell turned around the optical axis. The inner rings are the pupil,
-  // iris and enamel rim. Build the facets once and turn the whole eye in space.
-  let guestEye;
-  const guestEyeModel = () => guestEye ||= model(({ quad, box }) => {
-    const rings = [0, .37, .48, .62, .71, .78, 1.04, 1.31, 1.57, 1.84, 2.1, 2.36, 2.62, 2.88, Math.PI];
-    const front = [0x100d25, 0x38e6e2, 0xfff5c1, 0x56220a, 0xffec7c];
-    const point = (a, b) => [.18 * Math.sin(a) * Math.cos(b), .18 * Math.sin(a) * Math.sin(b), .18 * Math.cos(a)];
-    for (let j = 0; j < 16; j++) {
-      const u = j * Math.PI / 8, v = u + Math.PI / 8;
-      for (let i = 0; i < rings.length - 1; i++) {
-        const a = rings[i], b = rings[i + 1];
-        const [x, y, z] = point((a + b) / 2, (u + v) / 2);
-        const light = (y * .8 - x * .54 + z * .26) / .18;
-        const gold = light > .93 ? 0xfffacc : light > .62 ? 0xffdf58 : light > .1 ? 0xffb31b
-          : light > -.32 ? 0xe47d08 : light > -.65 ? 0x923807 : 0xf79a10;
-        quad(point(a,u), point(b,u), point(b,v), point(a,v), front[i] ?? gold);
-      }
-    }
-    box(-.033, .032, .178, .036, .036, .01, 0xffffff);
-  });
+  const guestEye = [], eyeStar = model(drawEyeStar);
+  function drawGoldEye(shot, eye, seconds) {
+    const { x, y, z, yaw, pitch } = shot;
+    const dx = eye.x - x, dy = eye.y - y, dz = eye.z - z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance <= .55) return false;
+    const detail = distance < 3 ? 32 : distance < 10 ? 20 : 12;
+    const mesh = guestEye[detail] ||= model(pen => drawGuestEye(pen, detail));
+    draw(mesh, x, y, z, yaw * Math.PI / 180, -pitch * Math.PI / 180, 1, 0, false);
+
+    // The glint rides the upper left of the sphere as the viewer moves.
+    const r = projector.right, u = projector.up;
+    const offset = i => EYE_RADIUS * (-.59*r[i] + .59*u[i] - .82*projector.forward[i]);
+    const phase = seconds * 2.8 + x * .4;
+    const flash = .50 + .54 * Math.pow(.5 + .5 * Math.sin(phase), 6);
+    draw(eyeStar, x + offset(0), y + offset(1), z + offset(2),
+      Math.atan2(dx,dz), -Math.atan2(dy, Math.hypot(dx,dz)), EYE_RADIUS * flash, .12*Math.sin(phase), false);
+    return true;
+  }
   // Piloted drones keep their rotors and running lights.
   const droneModels = [];
   const droneFor = (frame, phase='normal', lostFans=0) => (droneModels[phase+frame+'-'+lostFans] ||= model(mesh => drawDrone(mesh,frame,phase,lostFans,tint)));
@@ -7246,17 +7245,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Guests using the same shot share one visible eye. It faces exactly
     // where their camera looks and never enters the list of piloted drones.
     if (roomKey === STAGE && !watchOnly && self?.seat >= 0 && !replaying && !episodeCamera) {
-      const shown = new Set();
+      const shown = new Map();
       for (const m of members) {
         if (!m.guestView || m.seat >= 0 || m.handle) continue;
         const { mode, subject } = m.guestView;
         const key = mode === 'overview' ? mode : mode + subject;
-        if (shown.has(key)) continue;
-        shown.add(key);
-        const body = subject === seat ? me : players[subject];
-        const shot = guestShot(mode, body?.alive ? body : null, windSeconds, half, subject);
-        if (Math.hypot(shot.x - eye.x, shot.y - eye.y, shot.z - eye.z) > .55)
-          draw(guestEyeModel(), shot.x, shot.y, shot.z, shot.yaw * Math.PI / 180, -shot.pitch * Math.PI / 180, 1, 0, false);
+        if (!shown.has(key)) {
+          const body = subject === seat ? me : players[subject];
+          const shot = guestShot(mode, body?.alive ? body : null, windSeconds, half, subject);
+          shown.set(key, drawGoldEye(shot, eye, windSeconds) ? shot : null);
+        }
+        const shot = shown.get(key);
+        if (shot) tags.push({ guestEye: true, label: m.name || 'guest', x: shot.x, y: shot.y, z: shot.z });
       }
     }
     // 🚁 Piloted quadcopters, hovering with a small bob,
@@ -7880,7 +7880,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const donkeyFoot = paperHud ? footInset + 14 * hud.unit : hud.safeY;
     // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
     const nameRise = !bare && !xr ? 14 * hud.unit : 0, besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
-    const handleX = !bare && !xr ? identityLeft + (paperHud ? 0 : donkeySpace) : profileLeft;
+    const ownEye = watchOnly && !!profileMember && !profileMember.handle && !bare && !xr;
+    const eyeSpace = ownEye ? (eyeAvatarWidth + 3) * hud.unit : 0;
+    const handleX = !bare && !xr ? identityLeft + (paperHud ? 0 : donkeySpace) + eyeSpace : profileLeft;
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
     const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + footInset + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
@@ -7890,7 +7892,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const width = layoutWidth,
         height = layoutHeight,
         { unit, safeX, safeY, qrSize } = hud;
-      const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - donkeySpace - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
+      const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - donkeySpace - eyeSpace - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
       const labels = (profileMember ? [profileMember] : []).map((m) => ({
         seat: m.seat,
         label: (m.handle ? (m.seat < 0 && m.name && !paperHud ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
@@ -7902,7 +7904,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const agentX = modeX+(profileIcon ? 13*unit : 0);
       const rowEnd = agents && !agentFlying ? agentX+7*unit : profileIcon ? modeX+9*unit : handleX+nameWidth;
       if (labels.length) {
-        const bounds = { x:width/2+handleX-4*unit,y:height/2-handleY-4*unit,w:rowEnd-handleX+8*unit,h:20*unit };
+        const bounds = { x:width/2+handleX-eyeSpace-4*unit,y:height/2-handleY-4*unit,w:rowEnd-handleX+eyeSpace+8*unit,h:20*unit };
         if (agentFlying) hudPack.claim('aesel', {
           x: nameInset, y: height - donkeyFoot - (donkeyHeight+1)*unit,
           w: (donkeyWidth+1)*unit, h: (donkeyHeight+1)*unit,
@@ -7928,7 +7930,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : '';
       const key = JSON.stringify([
         labels,
-        agents, agentFlying, profileIcon, handleX, handleY, handleHovered, unit,
+        agents, agentFlying, profileIcon, ownEye, handleX, handleY, handleHovered, unit,
         meter,
         jitter,
         connection?.bars,
@@ -7947,6 +7949,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             worldRect(-x - w, y, z, w, h, color);
           // Bottom left is the local identity; other names stay on their heads.
           const floor = handleY;
+          if (ownEye) drawEyeAvatar(rect, handleX - eyeSpace, floor, unit);
           labels.forEach(({ label, handle, colors }, i) => {
             const y = floor + (labels.length - 1 - i) * 12 * unit;
             const x = handleX;
@@ -8034,7 +8037,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!s || Math.abs(s.x) > 1.1 || Math.abs(s.y) > 1.1) return null;
         const dx = t.x - eye.x, dy = t.y - eye.y, dz = t.z - eye.z, d = Math.hypot(dx, dy, dz);
         if (d < 0.001 || wallDistance(eye, { x: dx / d, y: dy / d, z: dz / d }, d, solidObjects, worldTime, half) < d - 0.3) return null;
-        return { x: Math.round(s.x * W / 2), y: Math.round(s.y * H / 2) + 10 * unit };
+        const x = Math.round(s.x * W / 2), y = Math.round(s.y * H / 2);
+        if (t.guestEye) {
+          const radius = Math.ceil(EYE_RADIUS * projector.sx * W / (2 * s.depth));
+          const reach = (t.label.length * 3 + 3) * unit;
+          const gap = radius + 2 * unit + reach;
+          const side = x + gap + reach <= W/2 - hud.safeX ? 1 : -1;
+          return { x: x + side * gap, y: y + 3 * unit };
+        }
+        return { x, y: y + 10 * unit };
       };
       const m = model(({ rect: worldRect, text, handleText, small, inkOffset, inkSince }) => {
         const charge = battery && Number.isFinite(battery.level) ? `${battery.charging ? '+' : ''}${Math.round(battery.level * 100)}%` : null;
@@ -8049,10 +8060,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const name = peer ? (peer.handle ? '@' + peer.handle : peer.name || 'guest') : peers.length + ' others';
             // Keep the tight spacing of "+ 3 others". textSet skips the space, so only the plus precedes @.
             const keepCase = !!peer?.handle;
+            const peerEye = peer?.guestView && !keepCase ? (eyeAvatarWidth + 2) * unit : 0;
             let label = ('+ ' + name).slice(0, 22), set = textSet(label, keepCase);
-            while (label.length > 2 && left + set.width * unit > W / 2 - hud.safeX) set = textSet(label = label.slice(0, -1), keepCase);
+            while (label.length > 2 && left + peerEye + set.width * unit > W / 2 - hud.safeX) set = textSet(label = label.slice(0, -1), keepCase);
             if (label.length > 2) {
               for (const [i, { ch, cell }] of set.letters.entries()) {
+                if (peerEye && i === 1) {
+                  drawEyeAvatar(flip(worldRect), left + cell * unit, ownTag.baseline, unit);
+                  left += peerEye;
+                }
                 const center = left + (cell + 2.5) * unit;
                 const ink = keepCase && i > 0 ? handleInk(peer.colors, i - 1) : PAPER;
                 text(ch, center + unit, ownTag.baseline - unit, 0.000002, unit, INK, keepCase);
@@ -8234,7 +8250,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               handleText(label, x, y, 0, unit, member.colors);
             } else {
               text(label, x + unit, y - unit, 0.000002, unit, INK);
-              text(label, x, y, 0, unit, t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
+              text(label, x, y, 0, unit, t.guestEye ? 0xffdf45 : t.label ? (t.mine ? 0xff3296 : 0xb56bff) : PAPER);
             }
             if (parts.length) place(small, parts, x + reach, y);
             if (stats) meshPlate(t.drone ? 'drone-name' : t.spans ? 'world-label' : 'player-name', inkSince(start));

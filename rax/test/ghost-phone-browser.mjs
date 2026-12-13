@@ -76,11 +76,14 @@ try {
 
   // Read the name strip left to right. The neutral "+ " must not shift the saved colors.
   const { width, height, data } = PNG.sync.read(await page.screenshot());
-  const seen = new Set();
+  const seen = new Set(), avatar = new Set();
   for (let x = 0; x < width; x++) for (let y = height - 36; y < height; y++) {
     const color = data.readUInt32BE((y * width + x) * 4) >>> 8;
+    if (x < 40) avatar.add(color);
     if (palette.includes(color)) seen.add(color);
   }
+  for (const ink of [0xffdf45, 0xffa60a, 0x31f1e2, 0x0a0920])
+    assert.ok(avatar.has(ink), 'gold shell, turquoise iris and pupil at the left of the guest name');
   assert.deepEqual([...seen], palette, 'all eight colors of @jeffrey in order');
 
   second = new WebSocket(peer.url);
