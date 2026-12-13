@@ -183,7 +183,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
       braking = true;
       slide = Math.max(-1, Math.min(1, right / .7)); // (across as well: the board comes side-on and the wheels scrub)
       speed -= Math.sign(speed) * Math.min(Math.abs(speed), (SKATE.brake + (SKATE.slide - SKATE.brake) * Math.abs(slide)) * dt);
-    } else if (v > .5 && half && (along > .5 || (SKATE.auto && along > -.3 && riding && !bail && v * v / 2 + SKATE.gravity * h < SKATE.gravity * (lipHeight(half) + SKATE.autoAir)))) {
+    } else if (v > .5 && half && (along > .5 || (SKATE.auto && !p.riderless && along > -.3 && riding && !bail && v * v / 2 + SKATE.gravity * h < SKATE.gravity * (lipHeight(half) + SKATE.autoAir)))) {
       const a = p.yaw * rad, back = v * level * dt * Math.sign(speed);
       const bend = Math.abs(Math.atan(grade) - Math.atan(wheelGrade(p.x - Math.sin(a) * back, p.z - Math.cos(a) * back, p.yaw, half)));
       speed += Math.sign(speed) * Math.min(SKATE.pump * v, SKATE.legs / v) * bend * (along > .5 ? along : 1);

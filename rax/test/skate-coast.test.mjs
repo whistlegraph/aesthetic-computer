@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Match } from '../match.mjs';
+import { CFG, HZ, slabOf, STAGE_HALF } from '../world.mjs';
+import { bowlHeight } from '../skate-bowl.mjs';
+
+function dismount(speed, { z = 0, height = 0, vy = 0, jump = false, walls = [], round = STAGE_HALF } = {}) {
+  const match = new Match();
+  match.setStageScheme('practice');
+  match.half = STAGE_HALF;
+  match.setWalls([{ ...slabOf(STAGE_HALF), ship: false, round }, ...walls]);
+  const seat = match.join();
+  const home = { x: 0, y: CFG.eyeHeight, z: 0, yaw: 0 };
+  const board = { id: 'skateboard-wave-1', ...home, home, rider: seat, lidAt: -999 };
+  match.bikes.push(board);
+  const y = CFG.eyeHeight + bowlHeight(0, z, STAGE_HALF) + height;
+  Object.assign(match.seats[seat].player, {
+    x: 0, y, z, yaw: 0, vx: 0, vy, vz: speed, onGround: !height, bike: true,
+    monowheel: { type: 'skateboard', speed, roll: 0 },
+  });
+  match.input(seat, [{ seq: 1, yaw: 0, pitch: 0, fwd: 0, right: 0, bike: true, buttons: jump ? 1 : 0, jumpPressed: jump }]);
+  match.step();
+  assert.equal(board.rider, -1);
+  assert.equal(match.seats[seat].player.bike, false);
+  return { match, seat, board };
+}
+
+test('jumping off or stepping aside leaves the deck rolling in its original direction', () => {
+  for (const speed of [6, -6]) {
+    const { match, board } = dismount(speed, { jump: speed > 0 });
+    for (let i = 1; i < HZ; i++) match.step();
+    const row = match.snapshot().bikes.find(b => b[0] === board.id);
+    assert.equal(row[5], -1);
+    assert.equal(row[1], 0);
+    assert.ok(row[3] * Math.sign(speed) > 5 && Math.abs(row[3]) < 6, 'rolls with some friction');
+    assert.equal(row[2], CFG.eyeHeight);
+  }
+});
+
+test('an airborne board retains its arc and rolls on after landing', () => {
+  const { match, board } = dismount(4, { height: 1, vy: 5 });
+  assert.ok(board.y > CFG.eyeHeight + 1);
+  for (let i = 0; i < HZ; i++) match.step();
+  assert.ok(Math.abs(board.y - CFG.eyeHeight) < .01);
+  assert.ok(board.z > 3);
+});
+
+test('walking onto the coasting deck gives control back to the rider', () => {
+  const { match, board, seat } = dismount(4);
+  for (let i = 0; i < HZ; i++) match.step();
+  Object.assign(match.seats[seat].player, {
+    x: board.x, y: board.y, z: board.z, onGround: true, vx: 3, vy: 0, vz: 0,
+  });
+  const z = board.z;
+  for (let seq = 2; seq < 14; seq++) {
+    match.input(seat, [{ seq, yaw: 90, pitch: 0, fwd: 0, right: 0, bike: seq === 2, buttons: 0 }]);
+    match.step();
+  }
+  assert.equal(board.rider, seat);
+  assert.ok(board.x > .3 && Math.abs(board.z - z) < .01);
+});
+
+test('an empty deck rolls back down the bowl without pumping itself higher', () => {
+  const { match, board } = dismount(11, { z: 10.2 });
+  let peak = 0;
+  for (let i = 0; i < HZ * 2; i++) {
+    match.step();
+    peak = Math.max(peak, board.y - CFG.eyeHeight);
+  }
+  assert.ok(peak > 2 && peak < 2.17, String(peak));
+  assert.ok(board.z < 9);
+});
+
+test('a slow board comes to rest and a fast one cannot pass through a wall', () => {
+  for (const speed of [.2, 40]) {
+    const { match, board } = dismount(speed, {
+      round: 0,
+      walls: [{ type: 'box', xMin: -2, xMax: 2, zMin: 2, zMax: 2.1, yMin: 0, yMax: 2 }],
+    });
+    for (let i = 0; i < 3 * HZ; i++) match.step();
+    assert.ok(board.z > .1 && board.z < 2, String(board.z));
+    const stopped = board.z;
+    for (let i = 0; i < HZ; i++) match.step();
+    assert.equal(board.z, stopped);
+  }
+});

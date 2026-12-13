@@ -18,6 +18,15 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
   const errors = [];
+  const coast = [];
+  let riding = false;
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+    if (typeof payload !== 'string' || !payload.includes('"bikes"')) return;
+    const row = JSON.parse(payload).bikes?.find(b => b[0] === 'skateboard-1');
+    if (!row) return;
+    if (row[5] >= 0) riding = true;
+    else if (riding) coast.push(row[3]);
+  }));
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
   await page.addInitScript(() => {
     localStorage.setItem('ac:fps-hud', '1');
@@ -45,7 +54,7 @@ try {
     if (process.env.RAX_SKATE_CAPTURE) await page.screenshot({path:join(process.env.RAX_SKATE_CAPTURE, name + '.png')});
   };
   const waitRoom = async predicate => {
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 540; i++) {
       if (predicate(match.seats[seat].player)) return;
       await page.waitForTimeout(50);
     }
@@ -84,13 +93,15 @@ try {
   await capture('jump-off');
   await page.keyboard.up('Space');
   await waitRoom(p => p.onGround && !p.bike);
+  assert.ok(coast.length > 1 && coast.at(-1) < coast[0] - .25,
+    'the browser sees the empty board keep rolling in reverse: ' + coast);
   await page.keyboard.press('Space');
   await page.waitForFunction(() => raxDebug().hop?.forecast?.landing && !raxDebug().hop.board);
   await capture('hop');
   await page.keyboard.press('Backquote');
   await page.waitForFunction(() => !raxDebug().hop);
   assert.deepEqual(errors, []);
-  console.log('Walk-on, reverse, S–S ollie, Space jump-off and bunny hop passed in Chromium.');
+  console.log('Walk-on, reverse, S–S ollie, Space jump-off, empty board coasting and bunny hop passed in Chromium.');
 } finally {
   await browser?.close();
   await app.close();

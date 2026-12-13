@@ -1714,8 +1714,22 @@ export class Match {
       this.bikes.push({ id: `bike-@${bay.owner}`, ...home, rider: -1, vy: 0, lidAt: -999, home, owner: bay.owner });
     }
   }
-  // 🛵 Each tick: a ridden bike is where its rider is (and one whose rider has gone is let go); a bike left in the air falls to what is under it; one that fell off a roof to the street is stood back where it was parked.
-  stepBikes() {
+  releaseBike(b, p) {
+    Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: -1, vy: 0, lidAt: this.tick });
+    if (p.monowheel?.type !== 'skateboard') return;
+    // Keep the deck's motion before the rider jumps or steps sideways. A
+    // pending kick, the rider's wings and other inputs stay with the rider.
+    const { speed, roll, slope, h, pipe, escape } = p.monowheel;
+    b.coast = {
+      alive: true, bike: true, riderless: true, onGround: p.onGround,
+      x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: 0, crouchT: 0,
+      vx: p.vx, vy: p.vy, vz: p.vz,
+      monowheel: { type: 'skateboard', speed, roll, slope, h, pipe, escape },
+    };
+  }
+
+  // Each tick, follow the rider, coast or fall. Lost vehicles return home.
+  stepBikes(seaSeconds) {
     this.parkBikes();
     for (const s of this.seats) {
       const p = s?.player;
@@ -1728,6 +1742,16 @@ export class Match {
       if (b.drifting) continue;
       if (b.rider >= 0) { b.rider = -1; b.lidAt = this.tick; }
       if (b.backAt) { if (this.tick >= b.backAt) { Object.assign(b, b.home || {}, { vy: 0, backAt: 0 }); } continue; }
+      if (b.coast) {
+        // Use the same bank, air and collision step as a ridden skateboard.
+        const next = move(b.coast, { yaw: b.yaw, pitch: 0, buttons: 0 },
+          this.objects, this.tick / HZ, this.walls, false, this.open, this.half, null, null, seaSeconds);
+        Object.assign(b, { x: next.x, y: next.y, z: next.z, yaw: next.yaw, vy: next.vy });
+        const stopped = next.onGround && !next.monowheel?.speed && !next.monowheel?.slope;
+        if (stopped || next.swimming || next.y < FALL_Y + 6 || !next.monowheel) delete b.coast;
+        else b.coast = next;
+        continue;
+      }
       const parkedHeight = CFG.eyeHeight + (isRideBoard(b) ? 0 : BIKE.seat + BIKE.hover);
       const feet = b.y - parkedHeight;
       let floor = slab && !(onSlab(slab, b.x, b.z) && feet > -0.5) ? FALL_Y - CFG.eyeHeight : 0;
@@ -1936,13 +1960,16 @@ export class Match {
         }
         let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, freeWalk: s.last.freeWalk, buttons: 0, noInput: true };
         if (input.freeWalk && (this.held(p.seat) || p.bike || p.balloon)) input = { ...input, freeWalk: false };
-        // 🛵 B, on foot: only beside a free bike, and it is that bike that is got in to. Riding: the bike is left where it is.
+        // 🛵 On foot, get on a free ride. Riding, leave it to move on its own.
         let board = null;
         if (input.bike && !p.bike && !this.walls.some((b) => b.water)) {
           board = mountTarget(this.bikes, p, k => !k.owner || this.mayBoard?.(p.seat, k.owner), this.tick);
           if (!board) input = { ...input, bike: false };
         }
-        else if (input.bike && p.bike) { const b = this.bikes.find((k) => k.rider === p.seat); if (b) Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: -1, vy: 0, lidAt: this.tick }); }
+        else if (input.bike && p.bike) {
+          const b = this.bikes.find(k => k.rider === p.seat);
+          if (b) this.releaseBike(b, p);
+        }
         s.moves = (s.moves || 0) + 1; // ⏱️ the body's own time: one for each step it has lived (snapshot `moves`)
         // Waiting is a movement warmup; the match countdown locks both spawns.
         if (this.phase === 'playing' || this.phase === 'waiting') {
@@ -2029,7 +2056,12 @@ export class Match {
               this.mark(p.x+side*Math.cos(yaw)*.095,p.z-side*Math.sin(yaw)*.095,4,yaw*180/Math.PI,p.seat,side,onBoard);
             }
           }
-          if (board && p.bike) { board.rider = p.seat; board.lidAt = this.tick; board.from = stood; } // (where it stood: the hop in is drawn from there, bike.mjs hopAt)
+          if (board && p.bike) {
+            delete board.coast;
+            board.rider = p.seat;
+            board.lidAt = this.tick;
+            board.from = stood; // where the hop starts (bike.mjs hopAt)
+          }
           // 🤸 Getting out is a hop too: up and out over the left side.
           if (stepAside && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
@@ -2104,7 +2136,7 @@ export class Match {
       if (this.waves) this.aimHeads();
       this.stepPracticeDrone();
       this.stepBullets();
-      this.stepBikes();
+      this.stepBikes(seaSeconds);
       if (this.waves) this.stepHeads();
       if (officePlayers.length) {
         this.officePatrol.step(officePlayers, this.tick, this.officeCover, (soldier, p, dir) => {
