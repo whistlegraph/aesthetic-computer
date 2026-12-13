@@ -307,7 +307,16 @@ export class Sfx {
         this.pulseAir.connect(this.output);
         this.mix = a.createGain();
         this.mix.gain.value = 0;
-        this.output.connect(this.monitor).connect(this.mix);
+        this.wetFilter = a.createBiquadFilter();
+        this.wetFilter.type = 'lowpass';
+        this.wetFilter.frequency.value = 760;
+        this.wetFilter.Q.value = 0.55;
+        this.wetGain = a.createGain();
+        this.wetGain.gain.value = 0;
+        this.dryGain = a.createGain();
+        this.output.connect(this.dryGain).connect(this.monitor);
+        this.output.connect(this.wetFilter).connect(this.wetGain).connect(this.monitor);
+        this.monitor.connect(this.mix);
         this.protected = protectOutput(a, this.mix, volume, count => { this.stopped = (this.stopped || 0) + count; },
           this.output, ({ id, channels }) => {
             if (this.pendingClip?.id !== id) return;
@@ -716,15 +725,31 @@ export class Sfx {
     gain.gain.linearRampToValueAtTime(0, t + 0.05);
     src.stop(t + 0.05);
   }
+  waterAt(wet) {
+    if (!this.wetGain || wet === this.lastWater) return;
+    this.lastWater = wet;
+    const t = this.audio.currentTime;
+    this.wetFilter.frequency.setTargetAtTime(1500 - 850 * wet, t, 0.08);
+    this.wetGain.gain.setTargetAtTime(0.7 * wet, t, 0.06);
+    this.dryGain.gain.setTargetAtTime(1 - wet, t, 0.06);
+  }
+  waterCry(key, p) {
+    const voice = this.screams?.get(key);
+    if (!voice || !p?.alive || !p.swimming) return false;
+    const t = this.audio.currentTime;
+    voice.wetAt ??= t;
+    return t - voice.wetAt < 1.4;
+  }
   otherFalls(players, ownSeat, drop) {
     for (const key of this.screams?.keys() || []) {
       if (key === 'own') continue;
       const p = players?.[key];
-      if (!p?.alive || key === ownSeat || p.y >= -2.6 || p.vy >= -8) this.stopScream(key);
+      if (key !== ownSeat && this.waterCry(key, p)) continue;
+      if (!p?.alive || key === ownSeat || p.swimming || p.y >= -2.6 || p.vy >= -8) this.stopScream(key);
     }
     for (let i = 0; i < (players?.length || 0); i++) {
       const p = players[i];
-      if (i !== ownSeat && p?.alive && p.y < -2.6 && p.vy < -8) this.fallScream(Math.min(1, -p.y / drop), i, p, -p.vy);
+      if (i !== ownSeat && p?.alive && !p.swimming && p.y < -2.6 && p.vy < -8) this.fallScream(Math.min(1, -p.y / drop), i, p, -p.vy);
     }
   }
   fallScream(depth, key = 'own', at = null, speed = 8) {

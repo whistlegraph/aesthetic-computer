@@ -127,11 +127,12 @@ function crosshair(rect, cx, cy, k) {
 // then the house throw, slipping again for a beat now and then); the X drawn as its axes are, red X down from the top left, blue Z up from the bottom left, the green Y bar
 // swept across; ".ac" last. Each pixel lands white and takes its colour, over its one-pixel drop shadow. `t` is seconds into the card, so a bake draws the same frame.
 const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
-function paintMark(rect, W, H, u, t, alpha, sub) {
-  const typing = t < 1.5, slip = !typing && t % 0.9 < 0.08;
-  const m = raxMark({ suffix: '.ac', seed: typing || slip ? 5 + (Math.floor(t / 0.07) % 89) : 5, glitch: typing || slip ? 0.45 : 0.3 });
+function paintMark(rect, W, H, u, t, alpha, sub, titleMark) {
+  const reveal = t * 1.5 / (titleMark?.revealSeconds || 1.5);
+  const typing = reveal < 1.5, slip = !typing && t % 0.9 < 0.08;
+  const m = raxMark({ suffix: '.ac', ...titleMark, seed: typing || slip ? 5 + (Math.floor(t / 0.07) % 89) : 5, glitch: typing || slip ? 0.45 : 0.3 });
   const k = Math.max(1, Math.min(u * 6, Math.floor((W * 0.86) / m.w))), d = Math.max(1, Math.round(k / 3));
-  const left = Math.round((W - m.w * k) / 2), top = Math.round(H / 2 - m.h * k * 0.75);
+  const left = Math.round((W - m.w * k) / 2), top = Math.round(H * (titleMark?.centerY ?? .5) - m.h * k * 0.75);
   const from = {};
   for (const p of m.pixels) { const r = p.role === 'x' || p.role === 'y' || p.role === 'z' ? 'X' : p.role; from[r] = Math.min(from[r] ?? Infinity, p.x); }
   const at = (p) => {
@@ -142,10 +143,10 @@ function paintMark(rect, W, H, u, t, alpha, sub) {
     if (p.role === 'y') return 0.9 + (p.x - from.X) * 0.035;
     return 1.15 + (p.x - from.dot) * 0.012;
   };
-  rect(0, 0, W, H, INK, 0.45 * alpha);
-  const shown = m.pixels.filter((p) => t >= at(p));
+  rect(0, 0, W, H, INK, (titleMark?.shade ?? .45) * alpha);
+  const shown = m.pixels.filter((p) => reveal >= at(p));
   for (const p of shown) rect(left + p.x * k + d, top + p.y * k + d, k, k, INK, alpha);
-  for (const p of shown) rect(left + p.x * k, top + p.y * k, k, k, t - at(p) < 0.05 ? PAPER : hex(p.color), alpha);
+  for (const p of shown) rect(left + p.x * k, top + p.y * k, k, k, reveal - at(p) < 0.05 ? PAPER : hex(p.color), alpha);
   if (sub && t > 1.4) shadowed(rect, sub, W / 2, top + (m.h + 6) * k, u * 2, PAPER, alpha * Math.min(1, (t - 1.4) / 0.3));
 }
 
@@ -167,7 +168,7 @@ export function paintOverlay(rect, W, H, { fade = 0, card = null, caption = null
   if (cross) crosshair(rect, Math.round(W / 2), Math.round(H / 2), 2 * u);
   if (flash > 0) rect(0, 0, W, H, [255, 255, 255], flash);
   if (fade > 0) rect(0, 0, W, H, [0, 0, 0], fade);
-  if (card?.mark && card.alpha > 0) paintMark(rect, W, H, u, card.t || 0, card.alpha, card.sub);
+  if (card?.mark && card.alpha > 0) paintMark(rect, W, H, u, card.t || 0, card.alpha, card.sub, card.titleMark);
   else if (card && card.alpha > 0) {
     const size = Math.min(u * 8, Math.floor((W * 0.8) / (card.title.length * 6)));
     shadowed(rect, card.title, W / 2, H / 2 - size * 8, size, PINK, card.alpha);

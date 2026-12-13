@@ -274,6 +274,8 @@ precision highp float;
 in vec2 at;
 uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan, squint, filmGrain;
+uniform float water;
+uniform vec4 poolEye, poolR, poolU, poolF, poolBounds;
 uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per dioptre (lens-host.mjs filmBlur)
 uniform vec2 blur;
 uniform float qualityLevel;
@@ -503,6 +505,32 @@ void main() {
   vec2 straight = r > 0. ? q * (t / r) : q; // (the flat picture's place)
   // The texture's picture is the screen's flat one, at wide times the scale.
   vec2 ndc = straight * vec2(sx, sy) * wide;
+  if (water > 0.) {
+    ndc += water * vec2(.014 * sin(ndc.y * 13. + time * 2.1) + .005 * sin(ndc.x * 9. - time), .009 * cos(ndc.x * 11. + time * 1.9));
+  }
+  float poolMix = 0.;
+  float poolGlint = 0.;
+  if (poolEye.w > 0.) {
+    vec3 ray = poolF.xyz + straight.x*poolR.xyz + straight.y*poolU.xyz;
+    float hit = -poolEye.y / (abs(ray.y) > .00001 ? ray.y : .00001);
+    vec2 atPlane = poolEye.xz + ray.xz*hit;
+    if (hit > .02 && atPlane.x > poolBounds.x && atPlane.x < poolBounds.y && atPlane.y > poolBounds.z && atPlane.y < poolBounds.w) {
+      vec2 sampleAt = clamp(ndc*vec2(.5,-.5)+.5,vec2(0.),vec2(1.));
+      float depth = 1. / max(.001, nearness(sampleAt,false));
+      if (depth > hit) {
+        vec2 wave = vec2(sin(atPlane.x*3.4 + atPlane.y*1.3 + time*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-time*1.7));
+        float strength = min(1.,(depth-hit)*.8);
+        vec2 bend = wave * (.022 / (1.+.08*hit)) * strength;
+        vec2 nearby = clamp(sampleAt + bend*vec2(.5,-.5),vec2(0.),vec2(1.));
+        if (1./max(.001,nearness(nearby,false)) > hit) { ndc += bend; }
+        poolMix = (poolEye.y >= 0. ? .16 + .78*(1.-exp(-.15*(depth-hit))) : .12);
+        vec3 normal = normalize(vec3(wave.x*.15,1.,wave.y*.12));
+        vec3 light = normalize(vec3(-.38,.48,.78));
+        float highlight = max(0.,dot(reflect(normalize(ray),normal),light));
+        poolGlint = .42*pow(highlight,24.) + .17*pow(1.-abs(dot(normal,normalize(ray))),3.);
+      }
+    }
+  }
   vec2 farAt = clamp(vec2(ndc.x * .5 + .5, .5 - ndc.y * .5), vec2(0.), vec2(1.));
   vec4 far = textureLod(picture, turned(farAt), 0.);
   // 👁️ Near the middle the sharp texture has it (a texel in from its edge, so none of its border is read).
@@ -719,6 +747,11 @@ void main() {
       rgb=mix(rgb,ring.rgb,step(.5,neighbor)*ring.a);
     }
   }
+  if (water > 0.) {
+    float metres = 1. / max(.02, nearness(within ? sharpAt : farAt, within));
+    rgb = mix(rgb, vec3(.013, .081, .12), water * (1. - exp(-.13 * metres)));
+  }
+  rgb = mix(rgb,vec3(.034,.29,.31),poolMix) + vec3(.76,.92,.79)*poolGlint;
   outColor=vec4(rgb,1.);
 }`;
 
@@ -775,7 +808,7 @@ export class LensScene3DGL {
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
-      'blur', 'focus', 'dof', 'bokeh', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
+      'blur', 'focus', 'dof', 'bokeh', 'water', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.buffer = gl.createBuffer();
@@ -1062,6 +1095,9 @@ export class LensScene3DGL {
     gl.uniform1i(u.darkOutline, l.darkOutline ? 1 : 0);
     gl.uniform1i(u.daylight, l.daylight ? 1 : 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
+    for (const key of ['poolEye', 'poolBounds']) gl.uniform4fv(u[key], l[key] || [0,0,0,0]);
+    for (const key of ['poolR', 'poolU', 'poolF']) gl.uniform4f(u[key], ...(l[key] || [0,0,0]), 0);
+    gl.uniform1f(u.water, l.water || 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);

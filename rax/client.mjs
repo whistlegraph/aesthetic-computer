@@ -99,7 +99,7 @@ import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristApps, wr
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
 import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
-import { DIVE_ROOM, waterLevelIn } from './dive.mjs'; // 🤿 the cliff over deep water
+import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
@@ -787,7 +787,7 @@ if (query.has('film'))
   void import('./film/stage.mjs').then((m) => {
     film = m.stage({ canvas, travel: (to, riding) => travel(to, true, null, riding || null),
       weather: (w) => { filmWeather = true; weather = { rain: 0, snow: 0, cloud: 0, wind: 0, gust: 0, from: 270, rise: 0.25, set: 0.75, ...weather, ...w, at: Date.now() }; sunTimes(weather.rise, weather.set); },
-      world: () => ({ room, members, players: filmPlayers, connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
+      world: () => ({ room, members, watchData, players: filmPlayers, connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
   }).catch(() => {});
 let filmPlayers = [], filmRide = null;
 const hasCar = () => room === BASEMENT || room === 'lobby' || aloft(room);
@@ -5787,7 +5787,7 @@ function finishWristHold(now) {
   wristEntry = null;
 }
 function toggleWristPage(tab = null) {
-  if (seat < 0 || !player?.alive || snapshot?.players?.[seat]?.alive === false || dock || player.bike || wristXr || typing() || radial.open) return;
+  if (!standingBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
   if (deckOut() && (tab === null || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
   if (replay?.held) replay = null;
   wristEntry = null;
@@ -6943,13 +6943,13 @@ function step(now, xr) {
     }
   }
   // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
-  if (seat >= 0 && player?.alive !== false && room !== STAGE && platformSlab() && player && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
+  if (seat >= 0 && player?.alive !== false && room !== STAGE && (room === DIVE_ROOM || platformSlab()) && player && !player.swimming && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
     const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     const depth = Math.min(1, -player.y / TOWER_DROP);
     if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
-  } else { screamStep = -1; sfx.fallScream(null); }
-  sfx.otherFalls(sheetOpen && room !== STAGE && platformSlab() ? snapshot?.players : null, seat, TOWER_DROP);
+  } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
+  sfx.otherFalls(sheetOpen && room !== STAGE && (room === DIVE_ROOM || platformSlab()) ? snapshot?.players : null, seat, TOWER_DROP);
   sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
@@ -7552,6 +7552,8 @@ function step(now, xr) {
     pendingScheme = null;
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
+    if (!player?.alive || player.bike || flat()) wristRag = false;
+    if (!typing() && (keys.has('KeyJ') || wristRag)) c.rag = true;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)
     if (!player?.alive || player.bike || flat()) wristRag = false;
@@ -7915,6 +7917,7 @@ function step(now, xr) {
   {
     const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
+    sfx.waterAt(at && sheetOpen ? immersion(waterLevelIn(room), at.y) : 0);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
@@ -8230,7 +8233,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: mirrorSeat >= 0 || xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: mirrorSeat >= 0 ? null : feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: mirrorSeat >= 0 ? null : feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,

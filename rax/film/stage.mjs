@@ -5,6 +5,9 @@
 import { pose } from './camera.mjs';
 import { glyphRows } from '../handle-font.mjs';
 import { paintOverlay, spokenLetters, captionShape, captionChunks } from './overlay.mjs';
+import { immersion, waterLevelIn } from '../dive.mjs';
+import { wristPiece, wristPointer, wristApps, wristRadioRows } from '../wrist.mjs';
+import { wristStations } from '../sfx.mjs';
 import { createTape } from './tape.mjs';
 
 // AC's font_1 on a 2D canvas: 6 columns, 10 rows, one square per pixel.
@@ -29,12 +32,14 @@ const shadowed = (ctx, s, cx, top, unit, color) => {
 // `world()` answers { room, players, members } as the client has them now;
 // `travel(room)` moves the watcher to another room.
 export function stage({ canvas, world, travel, weather }) {
-  let shot = null, shotAt = 0, last = null, lastFrame = performance.now();
+  let shot = null, cut = 0, shotAt = 0, last = null, lastFrame = performance.now();
   let fade = { from: 0, to: 0, at: 0, seconds: 0 }; // black over the picture, 0 … 1
   let card = null, caption = null, captionAt = null, captionMoved = 0, counter = null, cross = false, flash = null; // (cross, flash: the fall screen's crosshair and white hit)
   let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0, tape = null, captionMode = 'line';
-  let rolledAt = 0, blocking = [];
-  let offline = false, grab = null; // 🎞️ (shoot.mjs --offline: each composed frame's pixels go up the control line, raw RGBA) // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
+  let focus = 0, submerged = 0, lastWet = -Infinity;
+  let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
+  let offline = false, grab = null; // 🎞️ (shoot.mjs --offline: each composed frame's pixels go up the control line, raw RGBA)
+  const wrists = new Map();
   const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
   const unseen = new Set(), hidden = new Map(); // 👁️ handles the camera is looking out of (not drawn), and their bodies this frame (for the blocking)
   const find = (handle) => {
@@ -64,7 +69,7 @@ export function stage({ canvas, world, travel, weather }) {
     if (d.op === 'shot') {
       shot = d.shot;
       shotAt = now;
-      if (!d.shot.smooth || d.cut) last = null; // a cut lands at once
+      if (!d.shot.smooth || d.cut) { last = null; cut++; } // a cut lands at once
     }
     if (d.op === 'room') travel(d.room, d.ride || null);
     if (d.op === 'fade') fade = { from: fadeNow(now), to: d.to, at: now, seconds: d.seconds || 0 };
@@ -73,6 +78,42 @@ export function stage({ canvas, world, travel, weather }) {
     if (d.op === 'hud') cross = !!d.crosshair;
     if (d.op === 'flash') flash = { at: now, seconds: d.seconds || 0.35 };
     if (d.op === 'unseen') { const who = String(d.who).toLowerCase(); d.on ? unseen.add(who) : unseen.delete(who); }
+    if (d.op === 'radio-wave') {
+      const watch = wrists.get(d.who.toLowerCase());
+      if (watch) watch.wave = d.wave;
+    }
+    if (d.op === 'wrist') {
+      const who = d.who.toLowerCase();
+      let watch = wrists.get(who);
+      if (!watch) {
+        watch = { open: false, tab: 'xyz', station: null, volume: 50, cursor: { x: .93, y: -.84 } };
+        watch.piece = wristPiece({ press(id) {
+          watch.pressed = id;
+          if (wristApps.some(app => app.id === id)) watch.tab = id;
+          if (id.startsWith('tune:')) {
+            const next = wristStations.find(station => 'tune:' + station.id === id);
+            watch.station = next === watch.station ? null : next;
+          }
+          if (id === 'volume-up') watch.volume = Math.min(100, watch.volume + 10);
+        } });
+        wrists.set(who, watch);
+      }
+      if (d.action === 'open') {
+        watch.open = true; watch.reach = 0; watch.speaker = null; watch.metadata = d.metadata;
+        watch.cursor = { x: .93, y: -.84 }; watch.move = null; watch.down = false;
+      } else if (d.action === 'close') watch.open = false;
+      else if (d.action === 'aim') {
+        const b = watch.piece.buttons.find(b => b.id === d.button);
+        if (b) { watch.reaching = true; watch.move = { from: watch.cursor, to: { x: (b.x0+b.x1)/2, y: (b.y0+b.y1)/2 }, at: now, ms: d.ms }; }
+      } else if (d.action === 'touch') {
+        if (watch.move) watch.cursor = watch.move.to;
+        watch.contact = (now - rolledAt) / 1000; watch.move = null; watch.down = true; watch.pressed = null;
+        wristPointer(watch.piece, 'touch', watch.cursor);
+      } else if (d.action === 'lift') {
+        wristPointer(watch.piece, 'lift', watch.cursor); watch.down = false; watch.reaching = false;
+        tell({ op: 'wrist-pressed', who, button: watch.pressed, contact: watch.contact, released: (now - rolledAt) / 1000, volume: watch.volume, level: watch.station ? watch.volume / 100 : 0 });
+      }
+    }
     if (d.op === 'speak') speaking.set(String(d.who).toLowerCase(), { mouth: d.mouth || '', at: now });
     if (d.op === 'counter') counter = { ...d, at: now };
     if (d.op === 'roll') {
@@ -130,12 +171,36 @@ export function stage({ canvas, world, travel, weather }) {
         if (!p) continue;
         const said = speaking.get(m.handle.toLowerCase()), i = said ? Math.floor((now - said.at) / 40) : -1;
         if (said && i >= said.mouth.length) speaking.delete(m.handle.toLowerCase());
+        const watch = wrists.get(m.handle.toLowerCase());
+        p.filmWrist = watch?.open ? watch : null;
+        const signal = watch?.station && watch.wave;
+        p.filmRadioPower = signal ? Math.max(...signal.channels[0]) / 15 * watch.volume/100 : 0;
+        if (watch?.open) {
+          watch.reach += ((watch.reaching ? 1 : 0) - watch.reach) * (1-Math.exp(-dt * (watch.reaching ? 17 : 13)));
+          if (watch.move) {
+            const move = watch.move, t = Math.min(1, (now - move.at) / move.ms), k = t*t*(3-2*t);
+            watch.cursor = { x: move.from.x + (move.to.x-move.from.x)*k, y: move.from.y + (move.to.y-move.from.y)*k };
+          }
+          const date = new Date();
+          watch.piece.set({ items: wristApps, tab: watch.tab, ...w.watchData(p), time: { h: date.getHours(), m: date.getMinutes() },
+            rows: watch.tab === 'radio' ? wristRadioRows(wristStations, watch.station) : [],
+            radioStatus: (watch.station?.label || 'off') + ' ' + watch.volume + '%',
+            radioWave: signal || null, radioNow: watch.station && watch.metadata?.title ? watch.metadata : null });
+          wristPointer(watch.piece, 'move', watch.cursor);
+        }
         p.episodeRole ||= 'film';
         p.mouth = said && i >= 0 ? Number(said.mouth[i] || 0) : 0;
       }
       if (!shot) return null;
       last = pose(shot, (now - shotAt) / 1000, find, last, dt) || last;
       globalThis.raxFilmEye = shot.kind === 'eye' ? String(shot.who).replace(/^@/, '').toLowerCase() : null; // 👁️ (whose eyes the camera is in: view.mjs draws that body as its own)
+      const reading = wrists.get(globalThis.raxFilmEye)?.open;
+      focus += ((reading ? 1 : 0)-focus) * (1-Math.exp(-dt*10));
+      if (last) {
+        last.flat = focus;
+        submerged = immersion(waterLevelIn(w.room), last.y);
+        if (submerged > .48) lastWet = now;
+      }
       // 👁️ One the camera looks out of is not drawn this frame (their own head and arms would fill the lens).
       for (const m of w.members || []) {
         const who = m.handle?.toLowerCase();
@@ -150,12 +215,16 @@ export function stage({ canvas, world, travel, weather }) {
       frames++;
       if (!ctx) return;
       if (recorder?.state === 'recording' || offline) {
-        const w = world(), at = {}, r = (v) => Math.round(v * 1000) / 1000;
+        const w = world(), at = {}, wristsAt = {}, tricks = {}, rag = {}, r = (v) => Math.round(v * 1000) / 1000;
         for (const m of w.members || []) {
           const p = m.handle && m.seat >= 0 && (w.players?.[m.seat] || hidden.get(m.handle.toLowerCase()));
+          const watch = wrists.get(m.handle?.toLowerCase());
+          if (watch?.open && watch.speaker && shot?.who === m.handle.toLowerCase() && shot.kind === 'eye') wristsAt[m.handle.toLowerCase()] = watch.speaker.map(r);
+          if (p?.ragAmount) rag[m.handle.toLowerCase()] = r(p.ragAmount);
+          if (p?.rag || p?.footTrick) tricks[m.handle.toLowerCase()] = p.rag ? 'rag' : p.flipOpen ? 'layout' : p.footTrick;
           if (p) at[m.handle.toLowerCase()] = [r(p.x), r(p.y), r(p.z), r(p.yaw), r(p.pitch || 0)]; // (🗣️ the look too: sound.mjs sends a voice the way its face goes)
         }
-        blocking.push({ t: r((now - rolledAt) / 1000), camera: last && [r(last.x), r(last.y), r(last.z), r(last.yaw), r(last.pitch)], at });
+        blocking.push({ t: r((now - rolledAt) / 1000), lens: last?.aperture ? [last.focalLength, last.aperture, last.focusDistance].map(r) : null, water: last ? r(immersion(waterLevelIn(w.room), last.y)) : 0, camera: last && [r(last.x), r(last.y), r(last.z), r(last.yaw), r(last.pitch)], cut, at, wrists: wristsAt, tricks, ...(Object.keys(rag).length && {rag}) });
       }
       const W = out.width, H = out.height, u = Math.max(1, Math.round(H / 360));
       // The world, cropped to the film's shape.
@@ -164,6 +233,8 @@ export function stage({ canvas, world, travel, weather }) {
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, W, H);
       try { ctx.drawImage(canvas, (W - w) / 2, (H - h) / 2, w, h); } catch {}
+      const water = blocking.at(-1)?.water;
+      if (water > 0) { ctx.fillStyle = `rgba(10, 84, 91, ${water * 0.13})`; ctx.fillRect(0, 0, W, H); }
       // The fade, a title card and a caption (overlay.mjs), as this frame shows them: kept for the recorder too, so a bake lays the same words over the same frame.
       if (card && (now - card.at) / 1000 >= card.seconds) card = null;
       if (caption?.seconds && (now - caption.at) / 1000 >= caption.seconds) caption = null;
@@ -204,7 +275,7 @@ export function stage({ canvas, world, travel, weather }) {
       const said = caption?.mouth ? spokenLetters(caption.mouth, (now - caption.at) / 1000, caption.text, caption.words) : null; // (🎤 how far through its letters the voice is)
       const over = { fade: fadeNow(now), caption: caption?.text || null, captionAt: caption && captionAt ? captionAt.map(Math.round) : null,
         captionInks: caption?.colors || null, captionSaid: said, captionMode, captionChunks: caption?.chunks || null, cross, flash: hit * hit,
-        card: card && { title: card.title, sub: card.sub, ...(card.mark ? { mark: true, t: (now - card.at) / 1000 } : {}), alpha: Math.max(0, Math.min(1, (now - card.at) / (card.mark ? 120 : 250), (card.seconds * 1000 - (now - card.at)) / 250)) } };
+        card: card && { title: card.title, sub: card.sub, ...(card.mark ? { mark: true, titleMark: card.titleMark, t: (now - card.at) / 1000 } : {}), alpha: Math.max(0, Math.min(1, (now - card.at) / (card.mark ? 120 : 250), (card.seconds * 1000 - (now - card.at)) / 250)) } };
       globalThis.raxFilmOverlay = over;
       paintOverlay((x, y, w, h, [r, g, b], a = 1) => { ctx.fillStyle = `rgba(${r},${g},${b},${a})`; ctx.fillRect(x, y, w, h); }, W, H, over);
       // The elevator's own readout while the camera rides: the floor passing now.
@@ -221,7 +292,7 @@ export function stage({ canvas, world, travel, weather }) {
         if (counter.label) shadowed(ctx, run < 1 ? (counter.to > counter.from ? 'going up' : 'going down') : counter.label, W / 2, 80 * u, u * 2, '#c9cedb');
         if (t > counter.seconds + (counter.hold ?? 1.5)) counter = null;
       }
-      tape?.draw(out, (now - rolledAt) / 1000);
+      tape?.draw(out, (now - rolledAt) / 1000, focus, submerged, Math.min(4,(now-lastWet)/1000));
       if (offline) {
         const src = tape?.canvas || out;
         let data;

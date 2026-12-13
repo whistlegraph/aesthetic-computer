@@ -310,5 +310,33 @@
     0.56
    ]
   ]
+ },
+ "fa4acb7de03d": {
+  "voice": "prutti",
+  "text": "Hey, Jeffrey!",
+  "scream": false,
+  "seconds": 1.2,
+  "mouth": "0144343000001344001343210"
+ },
+ "653d46d88048": {
+  "voice": "prutti",
+  "text": "Hahaha!",
+  "scream": false,
+  "seconds": 1.12,
+  "mouth": "00101441114410033120"
+ },
+ "2abc06763544": {
+  "voice": "jeffrey",
+  "text": "Ha ha ha!",
+  "scream": false,
+  "seconds": 1.44,
+  "mouth": "00104430004430000444322211110"
+ },
+ "8114d1909faa": {
+  "voice": "jeffrey",
+  "text": "Hey!",
+  "scream": false,
+  "seconds": 0.64,
+  "mouth": "004444432210"
  }
 }

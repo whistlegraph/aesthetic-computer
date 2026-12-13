@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, move, roofBoxes, halfOf, placeFor, worldPlace } from '../world.mjs';
 import { fromWord, key } from '../lattice.mjs';
+import { floatInPool } from '../basement.mjs';
 import { clearOfOrigin, partition } from '../partitions.mjs';
 import { DIVE_ROOM, DIVE_WORDS, DIVE_WATER, diveSpawn, diveBoxes, paintDive } from '../dive.mjs';
 
@@ -42,4 +43,59 @@ test('the cliff draws', () => {
   paintDive({ box: () => boxes++, quad: (a, b, c, d, color, wear) => { quads++; if (wear?.texture != null) worn++; } });
   assert.equal(boxes, diveBoxes().filter((b) => b.dive === 'step' || b.dive === 'rail').length);
   assert.ok(quads > 1000 && worn > 1000, `${quads} faces, ${worn} of rock`);
+});
+
+test('a hard water entry carries speed underwater, and a held dive cannot cross the bed', () => {
+  const dt = 1 / 60, water = DIVE_WATER;
+  function enter(speed) {
+    let body = { y: water.level + 1.35, vy: -speed }, lowest = body.y;
+    function step(buttons) {
+      const next = { ...body };
+      floatInPool(body, next, { buttons }, dt, water);
+      body = next;
+      lowest = Math.min(lowest, body.y);
+    }
+    for (let i = 0; i < 120; i++) step(0);
+    assert.ok(Math.abs(body.y - water.level - 0.48) < 0.02);
+    const trough = lowest;
+    for (let i = 0; i < 600; i++) step(2);
+    assert.ok(body.y > water.bottom && body.y < water.level - 4);
+    for (let i = 0; i < 180; i++) step(0);
+    assert.ok(Math.abs(body.y - water.level - 0.48) < 0.02);
+    return trough;
+  }
+  assert.ok(enter(42) < enter(4) - 1);
+});
+
+test('a crouched slide stays on the cliff through takeoff, layout and a voluntary rag into the pool', () => {
+  const half = halfOf(DIVE_ROOM), fixed = roofBoxes(half, DIVE_ROOM);
+  let p = { ...spawn(0, 1, half), x: 1, z: -7.5 }, seq = 0;
+  const step = (fwd, buttons, rag = false) => {
+    p = move(p, { seq: ++seq, yaw: 0, pitch: 0, fwd, right: 0, buttons, rag }, [], seq / 60, fixed, false, null, half);
+  };
+  for (let i = 0; i < 12; i++) step(0, 0);
+  while (p.vz < 6.55 && seq < 30) step(1, 0);
+  while (p.z < -4.8 && seq < 80) {
+    const before = p.z;
+    step(1, 2);
+    assert.ok(p.onGround && p.z > before && p.footTrick === 'slide');
+  }
+  step(1, 3);
+  assert.ok(p.vy > 0);
+  while (!(p.footTrick === 'frontflip' && p.footFrames >= 9) && seq < 130) step(1, 2);
+  step(0, 0);
+  assert.ok(p.flipOpen);
+  step(0, 0, true);
+  const partial = p.ragAmount;
+  assert.ok(partial > 0 && partial < 1);
+  step(0, 0);
+  assert.ok(p.ragAmount > 0 && p.ragAmount < partial);
+  while (!p.swimming && seq < 360) step(0, 0, true);
+  assert.ok(p.rag && p.swimming && p.alive);
+  assert.equal(p.ragAmount, 1);
+  step(0, 0);
+  assert.ok(!p.rag && p.ragAmount > 0 && p.ragAmount < 1);
+  for (let i = 0; i < 120; i++) step(0, 0);
+  assert.ok(!p.ragAmount);
+  assert.ok(!p.rag && Math.abs(p.y - DIVE_WATER.level - .48) < .1);
 });

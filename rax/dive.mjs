@@ -33,11 +33,13 @@ export const CLIFF = Object.freeze({
   far: 24, // the basin's north wall (z): past the room's block, so a forty-metre fall with a run at it lands in water and not on a wall (below y 0 the basin's walls are the only ones)
   top: 0.4, // the ledge's walkable top is this thick: under it the face is a wall
   // (Way down, @jeffrey 2026-12-08: "can the cliff / water be wayyyyy higher": forty metres, a dam's height.)
-  water: Object.freeze({ water: true, level: -40, bottom: -47 }),
+  water: Object.freeze({ water: true, level: -40, bottom: -96 }),
   steps: Object.freeze({ wide: 1.3, rise: 0.3, run: 0.24, rail: 0.9 }),
 });
 export const DIVE_WATER = CLIFF.water;
-export const waterLevelIn = room => room === DIVE_ROOM ? DIVE_WATER.level : room === BASEMENT ? POOL.level : -Infinity;
+export const waterLevelIn = (room) => room === DIVE_ROOM ? DIVE_WATER.level : room === BASEMENT ? POOL.level : -Infinity;
+// The lens and the ears cross the meniscus over the first 35 cm.
+export const immersion = (level, y) => Math.max(0, Math.min(1, (level - y) / 0.35));
 
 // 🧍 Bodies arrive on the ledge in rows, facing north over the edge: the first in the middle, the next to either side.
 export const diveSpawn = (seat) => ({ x: (seat % 2 ? 1 : -1) * (0.6 + Math.floor((seat % 8) / 2) * 1.2), z: -6.2 - Math.floor(seat / 8) * 1.1, yaw: 0 });
@@ -189,7 +191,7 @@ function boulder(quad, texture, [cx, cy, cz], [w, h, d], seed) {
     quad(...f.map((i) => c[i]), shade(tone, k), { texture, uv });
 }
 
-export function paintDive({ box: draw, quad }) {
+export function paintDive({ box: draw, quad }, surface = true) {
   const texture = keyOf('fn:cliff:256');
   const stand = (b, color, dark, top = color) => draw((b.xMin + b.xMax) / 2, (b.yMin + b.yMax) / 2, (b.zMin + b.zMax) / 2, b.xMax - b.xMin, b.yMax - b.yMin, b.zMax - b.zMin, color, dark, top);
   const { half: h, lip, far, water: W } = CLIFF, deep = W.bottom;
@@ -226,11 +228,11 @@ export function paintDive({ box: draw, quad }) {
   boulder(quad, texture, [6.4, 0.14, -5.6], [0.6, 0.28, 0.5], 1);
   // The water: deep and green, a metre at a time in two shades so close they read as one, with glints.
   const y = W.level, step = 2;
-  for (let x = -h; x < h; x += step) for (let z = lip; z < far; z += step) {
+  if (surface) for (let x = -h; x < h; x += step) for (let z = lip; z < far; z += step) {
     const tint = hash2(x, z, 12) < 0.5 ? WATER : 0x1f504d;
     quad([x, y, z], [x, y, z + step], [x + step, y, z + step], [x + step, y, z], tint);
   }
-  for (let i = 0; i < 30; i++) {
+  if (surface) for (let i = 0; i < 30; i++) {
     const x = -h + 1 + ((i * 5.3) % (2 * h - 2)), z = lip + 1 + ((i * 3.7) % (far - lip - 2));
     quad([x, y + 0.02, z], [x + 0.25, y + 0.02, z + 0.08], [x + 1, y + 0.02, z + 0.04], [x + 0.7, y + 0.02, z], GLINT);
   }

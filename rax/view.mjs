@@ -392,10 +392,11 @@ import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
-import { DIVE_ROOM, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
+import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { HALL, PANES, inHall, eyeInHall, hallHides, hallCells, paintHallInside, paintHallOutside, paintBroken, shardsFrom, stepShards, shardMesh } from './mirrors.mjs'; // 🪞 the hall of mirrors
 import { ballOf } from './planet.mjs';
-import { PARTITIONS, latticeCentre, sightOffset } from './partitions.mjs';
+import { PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
+import { middle as cubeMiddle } from './lattice.mjs';
 import { Gore, pose as ragPose } from './gore.mjs';
 import { spanWidth as spanWidthOf } from './highlight.mjs';
 
@@ -1203,7 +1204,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
   let laklokBelfry = null; // 🔔
-  let diveCliff = null; // 🤿
+  let diveBasin = null, diveCliff = null; // 🤿
   // 🪞 The hall of mirrors (mirrors.mjs): its inside, its outside by which panes are broken, a broken pane's black wall, the cells of the unfolded hall every thing in it is drawn again in while the eye is inside, and the glass falling.
   let hallHere = false, hallInside = null, hallOutside = null, hallOutsideKey = '', hallShards = [], hallShardsAt = 0, hallCopies = null, hallTwin = false;
   const hallBroken = new Map(), hallCellsFor = new Map(), hallHoles = new Map(), hallCuts = new WeakMap();
@@ -1836,6 +1837,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       shoe: model(({ tri, hull }) => { swathe(tri, SOFT.shoe, 0x23262f); hull(0, 0.045, 0.045, 0.13, 0.09, 0.27); }),
       fist: model(({ tri }) => swathe(tri, SOFT.fist, handInk)),
       hand: model(({ tri }) => swathe(tri, SOFT.hand, handInk)),
+      get pointingHand() {
+        const palm = p => sdOval(p, [0, 0, .043], [.037, .024, .052]);
+        const index = p => sdTube(p, [0, .007, .068], [0, 0, .138], .013, .007);
+        const thumb = p => sdTube(p, [.022, 0, .038], [.037, .001, .076], .016, .010);
+        const shape = swell(p => smin(smin(palm(p), index(p), .008), thumb(p), .006), [0, 0, .012], [0, 0, .13], 9, 3);
+        const mesh = model(({ tri }) => swathe(tri, shape, handInk));
+        Object.defineProperty(this, 'pointingHand', { value: mesh });
+        return mesh;
+      },
       'gib-torso': model(({ tri, box }) => { swathe(tri, SOFT.torso, torsoInk, [0, -1.02, 0]); box(0, 0.37, 0, 0.11, 0.02, 0.11, RED, DARK, RED); }),
       'gib-head': model(({ tri, box }) => { swathe(tri, SOFT.head, faceInk, [0, -1.59, 0]); box(0, -0.2, 0, 0.16, 0.02, 0.14, RED, DARK, RED); }), // (the neck)
       'gib-limb': model(({ tri, box }) => { swathe(tri, SOFT.limb, armInk, [0, 0.225, 0]); box(0, 0.21, 0, 0.1, 0.02, 0.1, RED, DARK, RED); }),
@@ -2374,6 +2384,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 💦 Into the water: a body that goes from falling to swimming throws up a splash, a column and a ring of spray as big as the fall was fast (@jeffrey 2026-12-08: "when splashing we should have water splash!").
   const SPRAY = [0xffffff, 0xd8f1f4, 0x9fd3dc, 0x5fa8b6].map((c) => model(({ box }) => box(0, 0, 0, 0.16, 0.16, 0.16, c, c, c)));
   const swimmingWas = new Map();
+  const bubble = model(({ tri }) => {
+    const ring = Array.from({ length: 8 }, (_, i) => [0.046 * Math.cos(i * Math.PI / 4), 0, 0.046 * Math.sin(i * Math.PI / 4)]);
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      tri([0, 0.05, 0], b, a, i < 3 ? 0xc2f5ee : 0x74b9bf);
+      tri([0, -0.05, 0], a, b, 0x3b7788);
+    }
+  });
+  function breatheBubbles(p, surface, born) {
+    const facing = direction(p.yaw);
+    for (let i = 0; i < 5 && sparkles.length < 400; i++) {
+      const x = p.x + facing.x * 0.16 + (Math.random() - 0.5) * 0.45;
+      const z = p.z + facing.z * 0.16 + (Math.random() - 0.5) * 0.45;
+      const y = p.y - Math.random() * 0.55, vy = 0.7 + Math.random() * 0.65;
+      sparkles.push({ x, y, z, vy, vx: Math.random() - 0.5, vz: Math.random() - 0.5,
+        spin: 1.6, born, life: Math.min(2200, (surface - y) / vy * 1000), fall: 0, model: bubble });
+    }
+  }
   function splash(x, y, z, speed) {
     const born = performance.now(), hard = Math.min(1, Math.max(0.25, speed / 25)), count = Math.round(30 + 90 * hard);
     for (let i = 0; i < count && sparkles.length < 400; i++) {
@@ -2450,7 +2478,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let gap = p.yaw - b.yaw; gap -= Math.round(gap / 360) * 360;
     if (Math.abs(gap) > 150) { b.yaw = p.yaw - Math.sign(gap) * 150; gap = Math.sign(gap) * 150; } // (never more than a head can follow)
     const slack = square ? 0 : 35, over = gap > slack ? gap - slack : gap < -slack ? gap + slack : 0, w = 2 * Math.PI * (square ? 5 : 1.6);
-    b.v += (w * w * over - 2 * w * b.v) * dt; b.yaw += b.v * dt;
+    const c = b.v - w * over, decay = Math.exp(-w * dt);
+    b.yaw += over + (c * dt - over) * decay;
+    b.v = (b.v - w * c * dt) * decay;
     return b.yaw;
   }
   const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
@@ -3574,7 +3604,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const skizzed = (pixels, cols, rows, now) => (skizz > 0 ? wristSkizz(pixels, cols, rows, skizz, now, !!reducedMotion?.matches) : pixels);
   const skizzSig = (now) => (skizz > 0 ? `:skizz${Math.floor(now / (reducedMotion?.matches ? 250 : 33))}` : '');
   let wristShown = null, wristMenuShown = null, wristMenuTab = null; // (🧩 wristMenuShown: the menu's piece, while this body's wrist is up: wrist.mjs wristPiece)
+  let filmFace = null;
   function wristFace(mine, out, far, zoom, now, frame) {
+    if (frame?.wearable) {
+      const piece = frame.wearable.piece, sig = piece.sig(now);
+      if (filmFace?.sig !== sig) {
+        const { pixels, cols, rows } = wristPiecePixels(piece, RAISED_MENU_COLS);
+        filmFace = { sig, model: gridModel(pixels, cols, rows, WRIST.w, WRIST.h, -WRIST.h / 2, null) };
+      }
+      return filmFace.model;
+    }
     if (frame) { const shared=remoteWrist(frame,far,zoom); if (shared) return shared; }
     const blink = Math.floor(now / 500) % 2 === 0, tape = mine && wristShown?.kind === 'tape' ? wristShown : null;
     const own = mine ? wristFaces.get('me') : null, detail = mine && wristMenuShown
@@ -4141,14 +4180,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
     revealing = reveal;
-    for (const p of players) {
+    const waterLevel = waterLevelIn(roomKey);
+    for (const [index, p] of players.entries()) {
       if (!p) continue;
-      const key = p.seat ?? p.handle ?? p.id;
+      const key = p.seat ?? p.handle ?? p.id ?? index;
       // (The fall's speed is measured from where the body was drawn last, since one seen over the network carries no velocity and in the water it is damped at once.)
       const was = swimmingWas.get(key), at = performance.now();
       const fell = was ? Math.max(was.fell, (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000)) : 0;
       if (p.swimming && was && !was.swimming && fell > 2) splash(p.x, p.y - 0.5, p.z, fell);
-      swimmingWas.set(key, { swimming: !!p.swimming, y: p.y, at, fell: p.swimming ? 0 : Math.max(0, (was ? (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000) : 0)) });
+      let bubbleAt = was?.bubbleAt ?? 0;
+      if (p.alive && p.swimming && p.y < waterLevel && at >= bubbleAt) {
+        breatheBubbles(p, waterLevel, at);
+        bubbleAt = at + 85;
+      }
+      swimmingWas.set(key, { bubbleAt, swimming: !!p.swimming, y: p.y, at, fell: p.swimming ? 0 : Math.max(0, (was ? (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000) : 0)) });
     }
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
@@ -5071,6 +5116,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let grade = !projector.card && idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
     if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
+    const submerged = immersion(waterLevel, eye.y);
+    if (lensNow) {
+      lensNow.water = submerged;
+      if (roomKey === DIVE_ROOM) Object.assign(lensNow, { poolEye: [eye.x, eye.y-waterLevel, eye.z, 1],
+        poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
+    }
+    if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
     grade = grade.trim();
     if (canvas.style.filter !== grade) canvas.style.filter = grade;
     section(0);
@@ -5342,7 +5394,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const bowl = roomKey===STAGE && !scheme && PLAIN_ROOF;
       const kind = `${half}:${bowl ? 'bowl' : scheme ? 'walled' : 'open'}:${orbit > 0.02 ? 'roof' : 'tower'}`;
       const cliff = roomKey === DIVE_ROOM && !scheme; // 🤿 (the cliff is its own ground: no block, no tower under it, no city)
-      if (cliff) draw(diveCliff ||= model(paintDive));
+      if (cliff) draw(lensNow?.poolEye ? (diveBasin ||= model(mesh => paintDive(mesh, false))) : (diveCliff ||= model(paintDive)));
       else {
         if (!arenas.has(kind)) arenas.set(kind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl));
         draw(arenas.get(kind));
@@ -6527,6 +6579,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const setBack = !whole ? 1 : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
         if (setBack) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = (EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight) * setBack, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight * setBack; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
+        const swimmingUnder = p.swimming && p.y < waterLevel;
         const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
@@ -6611,13 +6664,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (The hips' own right, turned with the legs; and where a point of the trunk is, so high and so far to a side, once it has leaned and rolled.)
         const hipDeg = (skating ? deckYaw * 180 / Math.PI + 82 : p.yaw) - rig.hip * 180 / Math.PI, hipRight = direction(hipDeg - 90), legYaw = hipDeg * Math.PI / 180;
         const onTrunk = (side, high) => ({ x: p.x + right.x * side + (ahead.x * Math.sin(rig.lean) + right.x * Math.sin(rig.tilt)) * high, y: base + high * Math.cos(rig.lean) * Math.cos(rig.tilt), z: p.z + right.z * side + (ahead.z * Math.sin(rig.lean) + right.z * Math.sin(rig.tilt)) * high });
+        let touchGlass = null;
         for (const side of [-1, 1]) {
           // (An arm swings by the stride's own count, against its own side's leg; going backwards it swings the other way round.)
           // Opposite hand and foot reach together, phased by metres climbed so tapes keep the motion.
           const reachBeat = wall ? side * Math.sin(p.y * 4.4) : 0;
           const swing = Math.sin(rig.phase + (side === 1 ? Math.PI : 0)) * (rig.back ? -1 : 1);
           const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 : swing * stride * 0.85 - (rig.ground ? 0 : 0.35);
-          const armPitch = flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
+          const armPitch = swimmingUnder ? -2.65 + 0.35 * Math.sin(now / 230 + side) : flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : -0.3 + swing * stride * 0.6 - rig.lean * 0.6 + Math.sin(now / 1100 + side) * 0.04 * still - (side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
           // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is where it was put down on the ground, or in the air on its way to its next step (gait.mjs); the knee bends the way the hips face. The shoe is flat while it stands, turned as it was set down, and toes down as it comes off the ground.
           const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
           const kickAge = worldTime - p.kickTick / HZ;
@@ -6680,7 +6734,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 💪 An arm: from the shoulder to the hand, which swings as it did; the elbow gives a little, behind it and out from the body, so the arm hangs bent as an arm does.
           const shoulder = onTrunk(0.27 * side, 1.27), S = [shoulder.x, shoulder.y, shoulder.z], hang = ARM[0] + ARM[1] - 0.05;
           const to = [S[0] - Math.sin(trunkYaw) * Math.sin(armPitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(armPitch) * hang, S[2] - Math.cos(trunkYaw) * Math.sin(armPitch) * hang + right.z * 0.04 * side];
-          const pole = flail ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side];
+          const pole = (swimmingUnder || flail) ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side];
           if (skating) {
             const lift = .08 * side * (p.monowheel.lean || 0);
             to[0] = S[0] + right.x * side * .34 + ahead.x * .13;
@@ -6695,7 +6749,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // ⌚ The left arm comes up to be read (2026-11-29): with its deck out (the room says whose: `decks`; this body's own as soon as it is asked for, and for as long as the eye is in at it) the forearm is brought across in front of the chest, the elbow out and low, the screen on it turned up to the wearer's own eye. It comes up and goes down over a fifth of a second or so.
           let up = 0;
           if (side === -1 && !flail) {
-            const mine = !far && i === seat, out = !far && (decks.includes(i) || (mine && deckIn && !replaying));
+            const mine = !far && i === seat, out = !far && (p.filmWrist || decks.includes(i) || (mine && deckIn && !replaying));
             rig.raise = (rig.raise || 0) + ((out ? 1 : 0) - (rig.raise || 0)) * Math.min(1, (rig.dt || 0.016) * 9);
             up = Math.max(rig.raise, mine && !replaying ? wristIn : 0); up = up * up * (3 - 2 * up);
             const { to: read, pole: low } = readingArm({ x: p.x, z: p.z, base, eyeHeight: CFG.eyeHeight, ahead, right });
@@ -6711,7 +6765,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // 🙌 Out of its own eye, a body's empty hands are held up where it sees them: low at the left and the right of the picture, the elbows down and out, riding its step a little (2026-11-29, @jeffrey: "if no gun is held then hands still appear … on left and right of screen … in fps pov"). They go where the eye looks, as a held thing does. The left one gives way to the wrist as that comes up.
           let ready = 0;
-          if (!skating && !whole && !far && (filmEye || (i === seat && me && me.alive !== false)) && !flail && !wall && !xr) {
+          if (!skating && !whole && !far && (filmEye || (i === seat && me && me.alive !== false)) && !flail && !swimmingUnder && !wall && !xr) {
             // 🖥️ (In at a screen they go down out of the picture, as the gun does, and come back up as the eye leaves it: 2026-11-30, @jeffrey: the arm was drawn over the screen.)
             const lowered = docked || (deviceOut > 0 && (side === 1 || deviceOut >= DEVICE.eye)); // (🎬 and while the device goes out or comes back, device.mjs BEATS: down out of the picture before the picture leaves the eye, so it does not leave them hanging in it; back up once it is on the arm)
             rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((lowered ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (lowered ? 14 : 7));
@@ -6764,20 +6818,37 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const kept = flesh[side === 1 ? 'girdleR' : 'girdleL'];
             if (kept) { kept[0] = rise; kept[1] = fwd; }
           }
+          let fingertip = null, touchWrist = null;
+          if (side === 1 && touchGlass && filmEye && p.filmWrist) {
+            const { cursor, down, reach = 0 } = p.filmWrist;
+            // Rest below the right bezel. Only the fingertip travels over the glass.
+            const u = 1.22 + (cursor.x - 1.22)*reach, v = -1.40 + (cursor.y + 1.40)*reach;
+            const [tl, tr, , bl] = wristCorners(touchGlass, down ? .0015 : .012);
+            fingertip = tl.map((edge,k) => edge + (tr[k]-edge)*(u+1)/2 + (bl[k]-edge)*(1-v)/2);
+            const back = projector.right.map((v,k) => .43*v - .83*projector.up[k] - .12*projector.forward[k]);
+            const span = .145 / Math.hypot(...back);
+            touchWrist = fingertip.map((v,k) => v + back[k]*span);
+            for (let k=0; k<3; k++) to[k] = touchWrist[k];
+          }
           const [elbow, wrist] = jointOf(S, to, ARM[0], ARM[1], pole);
           if (side === -1 && heldGrip?.support) {
             const contact = heldGrip.raise * heldGrip.reach * (1 - up);
             for (let k = 0; k < 3; k++) wrist[k] += (to[k] - wrist[k]) * contact;
           }
-          const lockK = side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
+          if (touchWrist) for (let k=0; k<3; k++) wrist[k] = touchWrist[k];
+          const lockK = filmEye ? up : side === -1 && !far && i === seat && !replaying && !xr ? wristK * wristK * (3 - 2 * wristK) : 0;
           const fw = projector.forward;
-          const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor, wristFrame) : null;
+          const raised = lockK ? raisedWrist(eye, fw, projector.right, projector.up, projector.sx, projector.sy, wristMagnification, wristCursor,
+            filmEye ? { x: 0, y: -.04, w: 1.98, h: 1.72, depth: .44 } : wristFrame) : null;
           if (raised) {
             // Roll the forearm through the turn, settling square to the eye.
             const twist = 0.48 * Math.sin(Math.PI * lockK);
             for (let k = 0; k < 3; k++) {
               const arc = projector.up[k] * twist;
-              elbow[k] += (raised.elbow[k] - elbow[k]) * lockK - arc * 0.12;
+              // Route the supporting sleeve under the lower-left bezel while reading.
+              const elbowAt = filmEye ? raised.center[k] - projector.right[k] * (WRIST.w*.74*raised.scale + .08)
+                - projector.up[k] * (WRIST.h*.82*raised.scale + .13) + fw[k]*.18 : raised.elbow[k];
+              elbow[k] += (elbowAt - elbow[k]) * lockK - arc * 0.12;
               wrist[k] += (raised.wrist[k] - wrist[k]) * lockK + arc * 0.05;
             }
           }
@@ -6787,7 +6858,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
-          if (attached) {
+          if (fingertip) {
+            bone(f.pointingHand, wrist, fingertip);
+          } else if (attached) {
             const { x, y, z, yaw, pitch } = grip.pose;
             draw(closedHand(f, grip.socket), x, y, z, yaw, pitch);
           } else {
@@ -6803,6 +6876,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const normal = raised && fw.map((v, k) => -v * Math.cos(turn) + projector.right[k] * Math.sin(turn));
             const pose = raised ? mixPose(worn, poseAt(raised.center, normal), lockK) : worn;
             pose.scale = raised ? 1 + (raised.scale - 1) * lockK : 1;
+            if (filmEye && p.filmWrist && !mirrorDrawing && !bankDrawing && !deckReceiver) {
+              p.filmWrist.speaker = [pose.x, pose.y, pose.z];
+              if (lockK > .92) touchGlass = pose;
+            }
+            if (!far && !xr && p.filmRadioPower > .03) {
+              const at = projector.project(pose.x, pose.y, pose.z, .08);
+              if (at && Math.abs(at.x)<1.6 && Math.abs(at.y)<1.6)
+                warbleSeen.push([at.x, at.y, -Math.min(.8, .34/Math.max(.2,at.depth)), .48*p.filmRadioPower*(1-(camera?.flat || 0))]);
+            }
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             // 🛸 With the device out this body's forearm is bare, here and in a tape of it; the device itself is drawn on its way, and not once it is behind the lens.
             // (Another body's device: told out, it leaves this forearm for the place told and hovers there, following; no longer told, it comes back. Shot down, it is gone at once and the forearm is bare until it has rebuilt, the last of which is seen: the casing grows back. An arm brought up to be read has its screen all the same.)
@@ -6864,7 +6946,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               if (fly.unfold > 0.06) draw(deviceWing(fly.unfold, Math.floor(now / 40)), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               draw(deviceBelly(i), air.x, air.y, air.z, air.yaw, air.pitch, air.scale);
               glassAlone = false;
-            } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, !mine && !far && !replaying && wristFrames?.get(i));
+            } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, p.filmWrist ? { wearable: p.filmWrist, tab: p.filmWrist.tab } : !mine && !far && !replaying && wristFrames?.get(i));
             glassHold = held;
             if (seen?.out > DEVICE.bare) {
               const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f), deviceOver({ x: eyeAt[0], y: eyeAt[1], z: eyeAt[2] }, [direction(p.yaw).x, direction(p.yaw).z]));
@@ -7021,7 +7103,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       draw(
         s.model,
         s.x + (s.vx * Math.cos(curl) - s.vz * Math.sin(curl)) * t,
-        s.y + s.vy * t - (s.fall ? s.fall / 2 : 1.2) * t * t,
+        s.y + s.vy * t - ((s.fall ?? 2.4) / 2) * t * t,
         s.z + (s.vx * Math.sin(curl) + s.vz * Math.cos(curl)) * t,
         curl,
         curl,
@@ -11203,6 +11285,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🌊 In first person the cups are either side of the eye: the air at the left and right of the view is pushed by each ear.
     if ((me?.phones || ears?.debug) && !third && orbit <= 0 && !xr) for (const [x, push] of [[-1.02, earsEased.left], [1.02, earsEased.right]]) if (push > .03) warbleSeen.unshift([x, -.1, 1.15, push]);
+    // Use the wrist speaker's displacement field for each voiced syllable.
+    if (!xr && !reducedMotion?.matches) for (const p of players) {
+      if (!p?.mouth || !p.episodeRole) continue;
+      const dir = direction(p.yaw, p.pitch), amp = Math.min(1, p.mouth / 4);
+      const at = projector.project(p.x + .17*dir.x, p.y-.10, p.z + .17*dir.z, .08);
+      if (at && Math.abs(at.x)<1.55 && Math.abs(at.y)<1.55)
+        warbleSeen.push([at.x, at.y, Math.min(.9,.68/Math.max(.35,at.depth)), amp*Math.min(1,3/at.depth)]);
+    }
     // 🌊 The radio blaring from the watch warbles the air about the wrist, as headphones do about the head.
     if (blareEased.level > .03 && !xr) {
       const w = wristDrawn || wristSeen, at = w && Number.isFinite(w.x) ? projector.project(w.x, w.y, w.z, 0.05) : null;

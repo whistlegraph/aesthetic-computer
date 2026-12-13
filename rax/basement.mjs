@@ -73,14 +73,26 @@ export function floatInPool(previous, next, cmd, dt, water = POOL) {
     return;
   }
   let boat = !!previous.boat;
-  if ((cmd.bike || (pressed && !previous.poolJump)) && (boat || canUseBoat(next))) boat = !boat;
+  if ((cmd.bike || (pressed && !previous.poolJump)) && (boat || (water === POOL && canUseBoat(next)))) boat = !boat;
   next.boat = boat;
   next.swimming = !boat;
   next.poolJump = pressed;
   const diving = (cmd.buttons & 2) || (cmd.fwd > 0.1 && cmd.pitch < -25);
-  const afloat = boat ? 1.42 : diving ? -0.42 : 0.48;
-  const target = water.level + afloat;
-  next.y = previous.y + (target - previous.y) * (1 - Math.exp(-dt * 10));
-  next.vy = (next.y - previous.y) / dt;
+  if (boat) {
+    next.y = previous.y + (water.level + 1.42 - previous.y) * (1 - Math.exp(-dt * 10));
+    next.vy = (next.y - previous.y) / dt;
+  } else {
+    // Keep the incoming vertical momentum. Drag and buoyancy arrest a fall, then lift
+    // the swimmer. Holding dive moves the resting depth down with each stroke.
+    const bed = water.bottom + 1.55;
+    const target = diving ? Math.max(bed, Math.min(water.level - 0.45, previous.y - 0.50)) : water.level + 0.48;
+    const omega = 6.5, displacement = previous.y - target;
+    const velocity = Math.max(-48, Math.min(12, previous.vy || 0));
+    const b = velocity + omega * displacement, decay = Math.exp(-omega * dt);
+    const floor = Math.max(bed, next.onGround ? next.y : -Infinity);
+    next.y = Math.max(floor, target + (displacement + b * dt) * decay);
+    next.vy = (velocity - omega * b * dt) * decay;
+    if (next.y <= floor) next.vy = Math.max(0, next.vy);
+  }
   next.onGround = false;
 }
