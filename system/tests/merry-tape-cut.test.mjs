@@ -79,3 +79,67 @@ test("a queued tape starts on its output sample, including inside a worklet bloc
   assert.equal(processor.process([], [[new Float32Array(128),new Float32Array(128)]]), false);
 
 });
+
+test("a held two-axis merry cuts PCM at the scheduled sample with continuous tempo and pitch", async () => {
+  const {default:Synth} = await import("../public/aesthetic.computer/lib/sound/synth.mjs");
+  const hz = globalThis.sampleRate = 48000;
+  const buffer = value => ({length:hz, sampleRate:hz, channels:[new Float32Array(hz).fill(value)]});
+  const outgoing=buffer(-.4), incoming=buffer(.7);
+  for (const speed of [-2.5, .6]) {
+    const deck=new Synth({id:"performed", type:"sample", volume:1, duration:Infinity, attack:0, decay:0,
+      options:{buffer:outgoing,loop:true,speed:1,startSample:0,endSample:hz-1,deckPitch:1}});
+    deck.update({spatialRate:speed,scrubPitch:1.4});
+    for(let i=0; i<hz; i++) deck.next(i%128);
+    const before=deck.deckState();
+    assert.equal(before.rate,speed);
+    assert.equal(before.audiblePitch,1.4);
+    deck.setTapeRate(.75);
+    const cut=73, pcm=[];
+    for(let i=0;i<128;i++) {
+      if(i===cut) { deck.cutTape(incoming,0,.75); assert.equal(deck.progress(),0); }
+      pcm.push(deck.next(i));
+      assert.equal(deck.deckState().rate,speed);
+      assert.equal(deck.deckState().audiblePitch,1.4);
+      if (i>=cut) {
+        const head=((i-cut+1)*speed%hz+hz)%hz;
+        assert.ok(Math.abs(deck.progress()*(hz-1)-head)<1e-7);
+      }
+    }
+    for(let i=0;i<pcm.length;i++) assert.ok(Math.abs(pcm[i] - (i<cut?-.4:.7))<1e-6);
+    const progress=deck.progress();
+    deck.update({soloCruise:.75,releasePitch:true});
+    assert.equal(deck.progress(),progress);
+    for(let i=0;i<hz;i++) deck.next(i%128);
+    assert.equal(deck.deckState().rate,.75);
+    assert.equal(deck.deckState().audiblePitch,1);
+    deck.cutTape(outgoing,0,.75);
+    assert.equal(deck.progress(),0);
+    assert.equal(deck.deckState().rate,.75);
+  }
+});
+
+test("mo8* solos keeps its prepared cut when both performance axes are held", async t => {
+  const {boot,act,leave}=await import("../public/aesthetic.computer/disks/video.mjs");
+  const {bags}=JSON.parse(await (await import("node:fs/promises")).readFile(
+    new URL("../public/aesthetic.computer/bags.json",import.meta.url)));
+  const {generatedTapeRecipe}=await import("../public/aesthetic.computer/lib/bag-address.mjs");
+  const pipeline=bags.solos.items.map(({code})=>({piece:generatedTapeRecipe("!"+code), duration:8}));
+  const merry={running:true,loop:true,pipeline,currentIndex:0,currentPieceStart:3000,
+    timeRate:1,wallTimeForScore:t=>t};
+  const messages=[], send=m=>messages.push(m);
+  const api={system:{merry},rec:{presenting:true,playing:true,presentProgress:.6},sound:{},
+    gizmo:{EllipsisTicker:class{}},params:pipeline[0].piece.split("~").slice(1),wipe(){},send};
+  globalThis.location=new URL("https://aesthetic.computer/mo8*~%5Esolos");
+  t.after(()=>{leave(api);delete globalThis.location;});
+  boot(api);
+  assert.equal(messages.find(m=>m.type==="tape:play-synth").content.soloDeck,true);
+  act({...api,event:{is:type=>type==="split:stick",content:{x:-.8,y:-.6}}});
+  assert.ok(messages.find(m=>m.type==="tape:audio-rate").content.spatialRate < -1);
+  assert.ok(messages.find(m=>m.type==="tape:audio-pitch").content > 1);
+  merry.currentIndex=1; merry.currentPieceStart+=8000;
+  assert.ok(merry.cutSynth(pipeline[1].piece));
+  const cut=messages.filter(m=>m.type==="tape:play-synth").at(-1).content;
+  assert.equal(cut.replace,true);
+  assert.equal(cut.cutAt,11000);
+  assert.equal(cut.span,8);
+});

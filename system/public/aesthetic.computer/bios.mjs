@@ -14859,7 +14859,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "tape:audio-pos") {
-      cancelTapeCuts();
+      if (!soloDeck) cancelTapeCuts();
       // Absolute read-head position (0..1) for the tape audio — used by
       // beat jumps and chop repeats to relocate the free-running loop.
       const tapeAudioId = Object.keys(sfxPlaying).find((id) =>
@@ -14883,7 +14883,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const spatial = Number.isFinite(content?.spatialRate);
       const rate = spatial ? content.spatialRate : Number.isFinite(content) ? content : 1;
       tapeVoiceSpeed = rate;
-      if (tapeVoiceSpeed !== 1) cancelTapeCuts();
+      if (!soloDeck && tapeVoiceSpeed !== 1) cancelTapeCuts();
       // Absolute playback rate for the tape audio — drift-proof, unlike
       // accumulating relative shifts against a piece-side estimate.
       const tapeAudioId = Object.keys(sfxPlaying).find((id) =>
@@ -18579,6 +18579,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // Track scrubbing state to avoid constant audio restarts
           let isScrubbing = false;
           let lastSeekProgress = 0, speedDriven = false;
+          let lastClipReport;
           let gridVoice, sentGrid, sentDirection;
           let gridDirection = 1;
           
@@ -18586,7 +18587,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             if (releaseDrive) {
               gridDirection = direction === -1 ? -1 : 1;
               if (standaloneDeck && elastic) sfxPlaying[tapeSoundId]?.update({releaseTime:true});
-              if (soloDeck && elastic) sfxPlaying[tapeSoundId]?.update({soloCruise:gridDirection});
+              if (soloDeck && elastic) sfxPlaying[tapeSoundId]?.update({soloCruise:gridDirection*(tapeClock?.rate ?? 1)});
               if (!standaloneDeck && Number.isFinite(progress)) {
                 playbackStart = performance.now() - progress * playbackDurationMs;
                 sfxPlaying[tapeSoundId]?.update({samplePosition:progress, sampleSpeed:1});
@@ -18792,7 +18793,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               const audioProgress = activeTapeSoundId
                 ? sfxPlaying[activeTapeSoundId]?.progress?.()
                 : null;
-              if (content?.synth && tapeClock?.id === activeTapeSoundId && activeTapeSoundId) {
+              const report = sfxProgress[activeTapeSoundId];
+              const clocked = content?.synth && activeTapeSoundId && tapeClock?.id === activeTapeSoundId;
+              // Output can trail the worklet by several quanta. Retain the
+              // outgoing head until its cut reaches the display's output time.
+              if (clocked && soloDeck && Number.isFinite(report?.progress) &&
+                  report.timestamp >= tapeClock.start && report.timestamp < tapeClock.next.at) lastClipReport = report;
+              const headReport = clocked ? lastClipReport : report;
+              if (clocked && (!headReport || outputTime >= tapeClock.next.at)) {
                 // The worklet keeps one voice across cuts. Its last report can
                 // describe the previous tape; the scheduled output sample cannot.
                 const audible = outputTime;
@@ -18806,13 +18814,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                   ? tapeGlideHead(tapeClock.glide, start + time) : time * rate;
                 soundOnFilmProgress = (head * 1000 % playbackDurationMs) / playbackDurationMs;
                 if (synthTiming) synthTiming.audioHead = true;
-              } else if (Number.isFinite(audioProgress)) {
-                let head = audioProgress;
-                const reportedAt = sfxProgress[activeTapeSoundId]?.timestamp;
-                if ((content?.synth || standaloneDeck || soloDeck) && Number.isFinite(reportedAt)) {
+              } else if (Number.isFinite(headReport?.progress ?? audioProgress)) {
+                let head = headReport?.progress ?? audioProgress;
+                if ((content?.synth || standaloneDeck || soloDeck) && Number.isFinite(headReport?.timestamp)) {
                   if (synthTiming) synthTiming.audioHead = true;
-                  const rate = sfxProgress[activeTapeSoundId]?.deck?.rate ?? 1;
-                  head += (outputTime - reportedAt) * rate * 1000 / playbackDurationMs;
+                  const rate = headReport.deck?.rate ?? 1;
+                  head += (outputTime - headReport.timestamp) * rate * 1000 / playbackDurationMs;
                 }
                 soundOnFilmProgress = ((head % 1) + 1) % 1;
               }
@@ -18847,12 +18854,20 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               // The disk timer can arrive after this display frame. Present the
               // prepared waveform on the same output clock as the queued PCM.
               const next = tapeClock?.next;
-              if (!isScrubbing && !speedDriven && next?.armed && next.visual && tapeClock.id === tapeSoundId) {
+              if ((soloDeck || (!isScrubbing && !speedDriven)) && next?.armed && next.visual && tapeClock.id === tapeSoundId) {
                 const ahead = audibleContextTime(displayMs) - next.at;
                 if (ahead >= 0) {
                   if (!next.showing) synthGpu.setTape(next.visual, pic.width, pic.height);
                   next.showing = true;
                   time = ahead * (next.rate ?? tapeClock.rate);
+                  if (soloDeck && deck) {
+                    const report = sfxProgress[tapeSoundId], length = next.visual.duration;
+                    const seconds = report.timestamp >= next.at
+                      ? report.progress * length + (next.at + ahead - report.timestamp) * deck.rate
+                      : ahead * deck.rate;
+                    time = ((seconds % length) + length) % length;
+                    soundOnFilmProgress = time / length;
+                  }
                 }
               }
               const presented=synthGpu.draw(time,visualPitch,trail,visualRate);
@@ -19243,7 +19258,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "recorder:present:seek") {
-      cancelTapeCuts();
+      // The conductor owns the next boundary. A gesture owns this section's head.
+      if (!soloDeck) cancelTapeCuts();
       if (underlayFrame && seekTapePlayback) {
         // Support both simple progress value and object with scrubbing options
         if (typeof content === "object") {

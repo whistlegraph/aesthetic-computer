@@ -74,6 +74,7 @@ export default class Synth {
   #returnGap;
   #timeSpring;
   #spatialDrive;
+  #holdingSpatialRate = false;
   #timeSpringWeight;
   #tapeGlide;
   #sampleIndex = 0;
@@ -1158,10 +1159,16 @@ export default class Synth {
     this.#sampleData = buffer;
     this.#sampleStartIndex = 0;
     this.#sampleEndIndex = buffer.length - 1;
+    // The conductor cuts to sample zero. Held transport, pitch, and brake
+    // continue on that very sample, even between two display callbacks.
     this.setTapeRate(rate);
-    this.#sampleIndex = (elapsedFrames * this.#sampleSpeed) % buffer.length;
-    this.#declick = 0;
-    this.#pitch = 1;
+    const head = elapsedFrames * this.#sampleSpeed;
+    this.#sampleIndex = ((head % buffer.length) + buffer.length) % buffer.length;
+    this.#declick = this.#crossfadeLeft = 0;
+    this.#retiringScore = undefined;
+    this.#stretch?.reset();
+    this.#scrubHead = undefined;
+    if (!this.#stretch) this.#pitch = 1;
   }
 
   followDeckGrid(frame, blockSize) {
@@ -1242,6 +1249,7 @@ export default class Synth {
     // Bound the transfer near cruise, where a tiny pull has little tension.
     const velocity = pull ? clamp(.45 * (this.#spatialDrive?.momentum || 0) / pull, -10, 10) : 0;
     this.#spatialDrive = undefined;
+    this.#holdingSpatialRate = false;
     this.#timeSpring = pull ? {cruise, pull, velocity, phaseRate:0, rebounded:false, dt:1 / sampleRate} : undefined;
     this.#timeSpringWeight = pull ? 1 : 0;
   }
@@ -1257,6 +1265,9 @@ export default class Synth {
   }
 
   setTapeRate(rate) {
+    // Conductor tempo edits and clip changes schedule transport. A performed
+    // rate remains under the hand until release supplies the new scored tempo.
+    if (this.#holdingSpatialRate || this.#braking) return;
     this.#spatialDrive = undefined;
     this.#timeSpring = this.#timeSpringWeight = undefined;
     this.#returningTime = false;
@@ -1304,15 +1315,17 @@ export default class Synth {
     if (Number.isFinite(scrubRate) || Number.isFinite(scrubPosition) || recordBrake || Number.isFinite(sampleSpeed)) {
       this.#timeSpring = this.#timeSpringWeight = undefined;
       this.#spatialDrive = undefined;
+      this.#holdingSpatialRate = false;
     }
     if (this.#stretch && Number.isFinite(spatialRate)) {
+      this.#holdingSpatialRate = true;
       const momentum = this.#timeSpring ? this.#timeSpring.pull * this.#timeSpring.velocity : 0;
       this.#timeSpring = this.#timeSpringWeight = this.#tapeGlide = this.#scrubHead = undefined;
       this.#returningTime = this.#braking = false;
       this.#spatialDrive ??= {target:0, momentum, dt:1 / sampleRate};
       this.#spatialDrive.target = spatialRate * this.#sampleData.sampleRate / sampleRate;
     }
-    if (this.#stretch && (soloCruise === 1 || soloCruise === -1)) {
+    if (this.#stretch && Number.isFinite(soloCruise) && soloCruise !== 0) {
       this.#braking = this.#returningTime = false;
       this.#scrubHead = undefined;
       this.#springToCruise(soloCruise);

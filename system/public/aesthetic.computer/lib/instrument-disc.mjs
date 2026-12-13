@@ -110,7 +110,7 @@ export function portraitAperture(score,t) {
   }
   return Math.min(11,Math.round(54*Math.sqrt(energy/Math.max(1,count))));
 }
-export function drawInstrumentArt(ctx,score,t,width,height,geometry,pitch=1,behindFigure) {
+export function drawInstrumentArt(ctx,score,t,width,height,geometry,pitch=1,behindFigure,paintPortrait) {
   const aspect=ctx.canvas.isConnected ? innerWidth/innerHeight : width/height;
   const running=score.discImage.height===2*discSize;
   const portrait=soloPortraits.has(score.figure);
@@ -131,7 +131,8 @@ export function drawInstrumentArt(ctx,score,t,width,height,geometry,pitch=1,behi
   }
   behindFigure?.(geometry);
   if (running) ctx.drawImage(score.discImage,stridePose(t)*discSize,discSize,discSize,discSize,left,top,w,h);
-  ctx.drawImage(score.discImage,pose*discSize,0,discSize,discSize,left,top,w,h);
+  if(paintPortrait)paintPortrait(pose);
+  else ctx.drawImage(score.discImage,pose*discSize,0,discSize,discSize,left,top,w,h);
   const tint=pitchTint(pitch);
   if (tint) {
     ctx.globalAlpha=Math.abs(tint);

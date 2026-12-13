@@ -16,7 +16,11 @@ test("a deck claims the physical sticks before any virtual mouse or wheel events
     createElement: () => ({style:{}, getContext: () => ({clearRect() {}, fillRect() {}})}),
     elementFromPoint: () => surface,
   });
-  const pad = {connected:true, mapping:"standard", buttons:[], axes:[.8,-.7,1,1]};
+  // The AC machine reports the Linux Ultimate 2 raw layout, including a
+  // separate hat and unordered trigger axes.
+  const pad = {id:"8BitDo Ultimate 2 Wireless (Vendor: 2dc8 Product: 6012)", index:0,
+    connected:true, mapping:"", buttons:Array.from({length:24},()=>({pressed:false,value:0})),
+    axes:[.8,-.7,1,1,-1,-1,0,0]};
   let tick, mode = "solo", pads = [pad];
   Object.defineProperty(globalThis.navigator, "getGamepads", {configurable:true,value:() => pads});
   t.after(() => delete globalThis.navigator.getGamepads);

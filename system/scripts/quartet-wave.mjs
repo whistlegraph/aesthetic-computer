@@ -1,7 +1,20 @@
+import {drawInstrumentArt} from "../public/aesthetic.computer/lib/instrument-disc.mjs";
+import {vocalMotion,puppetPoint,drawVocalPuppet} from "./vocal-puppet.mjs";
+
+// The room, the far ribbons, the moving performer and her costume are baked in order.
+export function paintQuartetPortrait(ctx,score,t,width,height,g,behind) {
+  const motion=vocalMotion(score,t);
+  drawInstrumentArt(ctx,score,t,width,height,g,1,()=>{
+    const x=Math.round(160*(g[4]-g[0])/g[2]),y=Math.round(160*(g[5]-g[1])/g[3]);
+    [g[4],g[5]]=puppetPoint(x,y,g,motion);
+    behind();
+  },pose=>drawVocalPuppet(ctx,score,pose,t,g,motion));
+}
+
 // Stage coordinates are fractions of the pane, with positive Z behind the singer.
 const inlet = [[0,0,0],[-.035,.12,-.19],[-.15,.19,-.18],[-.22,.015,.17],
   [-.14,-.095,.33],[-.29,-.17,.13],[-.455,.025,-.05]];
-const outlet = [[0,0,0],[.058,-.07,-.13],[.19,-.235,.11],[.32,-.14,.27],
+const outlet = [[0,0,0],[.066,-.135,-.13],[.185,-.18,.11],[.31,-.12,.27],
   [.29,.045,.18],[.185,.115,-.02],[.285,.20,-.19],[.46,-.015,-.025]];
 
 function cubic(a,b,c,d,t) {
@@ -37,58 +50,83 @@ export function projectRibbon(width,height,x0,y0,time,seat,incoming) {
   return path;
 }
 
-function sampleRibbon(path,pcm,seconds,duration,incoming,height) {
-  const hz=pcm.length/duration,span=incoming ? .60 : 1.12;
-  let previous=Math.min(pcm.length-1,Math.floor(seconds*hz));
+// Resolve the current sung fundamental, including ties and rests. Window size
+// follows pitch, so a high soprano and a low contralto show comparable cycles.
+function fundamental(score,t) {
+  let i=Math.min(score.notes.length-1,Math.max(0,Math.floor(t*score.stepRate)));
+  while(i>0 && score.notes[i]<=0)i--;
+  return 440*2**(((score.notes[i]>0 ? score.notes[i] : 64)-69)/12);
+}
+function zeroCrossing(pcm,index,period,direction) {
+  const limit=Math.ceil(period);
+  for(let k=0;k<=limit;k++){
+    const i=index+direction*k;
+    if(i<1 || i>=pcm.length)break;
+    if(pcm[i-1]<=0 && pcm[i]>0)return i;
+  }
+  return index;
+}
+
+function voiceStrand(path,score,t,incoming,strand,height) {
+  const pcm=score.waveSamples,hz=pcm.length/score.duration;
+  const direction=incoming ? 1 : -1;
+  // Each thread carries a different moment. Nearly a second of history also
+  // lives in the stitches of the costume, at a coarser temporal scale.
+  const when=t+direction*[0,.052,.145][strand];
   const points=[];
-  for(const p of path) {
-    const offset=span*Math.expm1(5.8*p.u)/Math.expm1(5.8);
-    const sample=Math.floor((seconds+(incoming ? offset : -offset))*hz);
-    if(sample<0 || sample>=pcm.length)break;
-    let lo=pcm[sample],hi=lo;
-    for(let i=Math.min(previous,sample);i<=Math.max(previous,sample);i++){
-      if(pcm[i]<lo)lo=pcm[i];
-      if(pcm[i]>hi)hi=pcm[i];
-    }
-    const scale=height*.34*p.zoom*(.14+.86*Math.min(1,p.length/15));
-    points.push({...p,ax:p.x+lo*scale*p.nx,ay:p.y+lo*scale*p.ny,
-      bx:p.x+hi*scale*p.nx,by:p.y+hi*scale*p.ny});
-    previous=sample;
+  if(when<0 || when>=score.duration)return points;
+  const hzNote=fundamental(score,when);
+  const start=zeroCrossing(pcm,Math.floor(when*hz),hz/hzNote,direction);
+  const samples=hz*(3.6+.7*strand)/hzNote;
+  for(const p of path){
+    const index=start+direction*samples*p.u;
+    if(index<0 || index>=pcm.length-1)break;
+    const i=Math.floor(index),v=pcm[i]+(pcm[i+1]-pcm[i])*(index-i);
+    // Strands share the throat, fan across the collar, then cross again as
+    // they travel. Rotating the cross section also changes the occlusion.
+    const twist=2*Math.PI*(1.35*p.u+direction*.36*t+strand/3)+score.voice*.68;
+    const spread=Math.sin(Math.PI*p.u*.86)*height*.049;
+    const offset=spread*Math.sin(twist);
+    const gain=height*[.15,.09,.065][strand]*p.zoom*Math.min(1,p.length/13);
+    const d=offset+v*gain;
+    points.push({x:p.x+d*p.nx,y:p.y+d*p.ny,z:p.z+.055*Math.cos(twist)*Math.sin(Math.PI*p.u)});
   }
   return points;
 }
 
 export function quartetRibbons(score,t,width,height,geometry) {
-  return [true,false].map(incoming=>{
+  const ribbons=[];
+  for(const incoming of [true,false]){
     const path=projectRibbon(width,height,geometry[4],geometry[5],t,score.voice-1,incoming);
-    return sampleRibbon(path,score.waveSamples,t,score.duration,incoming,height);
-  });
+    // Paint the leading contour over its two thinner neighbors.
+    for(const strand of [2,1,0]){
+      ribbons.push({incoming,strand,points:voiceStrand(path,score,t,incoming,strand,height)});
+    }
+  }
+  return ribbons;
 }
 
-function strip(ctx,points,start,end) {
-  ctx.beginPath();
-  ctx.moveTo(points[start].ax,points[start].ay);
-  for(let i=start+1;i<=end;i++)ctx.lineTo(points[i].ax,points[i].ay);
-  for(let i=end;i>=start;i--)ctx.lineTo(points[i].bx,points[i].by);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-}
-
+const inks=[
+  ["#ffb24a","#e69b6c","#d67f70"],
+  ["#47edfa","#85d0dc","#80a6cd"],
+];
 export function paintRibbons(ctx,ribbons,behind) {
   ctx.save();
   ctx.lineJoin="round";
-  for(const [side,points] of ribbons.entries()) {
-    const color=side ? "255,178,74" : "71,237,250";
-    ctx.fillStyle='rgba('+color+','+(behind ? .22 : .34)+')';
-    ctx.strokeStyle='rgba('+color+','+(behind ? .78 : 1)+')';
-    ctx.lineWidth=behind ? 1 : 1.15;
+  for(const {incoming,strand,points} of ribbons) {
+    ctx.strokeStyle=inks[Number(incoming)][strand];
+    ctx.globalAlpha=behind ? .82 : 1;
+    ctx.lineWidth=strand===0 ? 1.6 : 1;
     let start=0;
     while(start<points.length-1) {
-      const far=(points[start].z+points[start+1].z)>0;
+      const far=points[start].z+points[start+1].z>0;
       let end=start+1;
       while(end+1<points.length && ((points[end].z+points[end+1].z)>0)===far)end++;
-      if(far===behind)strip(ctx,points,start,end);
+      if(far===behind){
+        ctx.beginPath();ctx.moveTo(points[start].x,points[start].y);
+        for(let i=start+1;i<=end;i++)ctx.lineTo(points[i].x,points[i].y);
+        ctx.stroke();
+      }
       start=end;
     }
   }

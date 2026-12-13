@@ -539,7 +539,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
   deckDirection = 1;
   hud?.qr?.(null);
   const splitDeck = new URLSearchParams(location.search).get("deck") === "1";
-  const soloDeck = !splitDeck && !system?.merry?.running &&
+  const soloDeck = !splitDeck &&
     (params[0]?.startsWith("!") || params[0] === "scrub" || params[0] === "synth");
   deckMode = splitDeck || soloDeck;
   timeDrag = pitchDrag = stickPitch = stickTime = false;
@@ -700,7 +700,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
       tour.cutSynth = piece => {
         const [disk, mode, ...rest] = piece.split("~");
         if (disk !== "video" || !["scrub", "synth"].includes(mode) || rest.includes("auto") ||
-            isPrinting || isPostingTape || brakeHolding || timelineGrab || scratchDriven() || synthAuto) return false;
+            isPrinting || isPostingTape || synthAuto) return false;
         tapeInfo = null;
         play(rest, true);
         if (!tour.bpm) send({type: "rewrite-url-path", content: {path: "/" + (generatedTapeAddress(piece) || piece)}});
@@ -1567,7 +1567,16 @@ function act({
 
 
   // A resting stick emits no new event when the tape finishes loading.
-  if (deckMode && e.is("recorder:presented")) send({type:"tape:stick-ready"});
+  if (deckMode && e.is("recorder:presented")) {
+    // A merry cut starts the new voice at its downbeat. Reapply the controls
+    // still held on the new section, including a stationary finger or stick.
+    if (timeDrag || stickTime || scrollScrubbing || brakeHolding) {
+      send({type:"recorder:present:seek", content:{speedScrub:true, recordBrake:brakeHolding}});
+      if (!brakeHolding) nudgeTapeAudioSpeed(send, scrubSpeed, {force:true, spatial:true});
+    }
+    if (pitchDrag || stickPitch || wheelPitchUntil) setDeckPitch(pitchSemitones,send);
+    send({type:"tape:stick-ready"});
+  }
   // Handle system messages first
   if (handleSystemMessage({ event: e, rec, needsPaint, jump })) {
     return; // Exit early if a system message was handled

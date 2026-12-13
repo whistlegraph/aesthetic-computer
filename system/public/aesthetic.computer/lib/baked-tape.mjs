@@ -43,7 +43,7 @@ export function openBakedTape(buffer) {
 }
 
 export async function loadBakedTape(style) {
-  const response=await fetch(new URL("../media/silver-room/"+style+".frames.gz",import.meta.url));
+  const response=await fetch(new URL("../media/silver-room/"+style+".frames.gz?bake=2",import.meta.url));
   if(!response.ok) throw Error("Could not load baked tape "+style);
   const blob=await response.blob();
   const signature=new Uint8Array(await blob.slice(0,2).arrayBuffer());

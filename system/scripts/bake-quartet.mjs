@@ -1,3 +1,4 @@
+import {drawThroatHead} from "./vocal-puppet.mjs";
 // Bake the performer, room, PCM cycle trace, phrase envelope and reading head together.
 import {mkdir,writeFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
@@ -5,8 +6,7 @@ import {gzipSync} from "node:zlib";
 import {createCanvas,loadImage} from "canvas";
 import {quartetScore,quartetSolos} from "../public/aesthetic.computer/lib/quartet-score.mjs";
 import {renderSlice} from "../public/aesthetic.computer/lib/synth-slices.mjs";
-import {paintRibbons,quartetRibbons} from "./quartet-wave.mjs";
-import {drawInstrumentArt,drawWaveHead} from "../public/aesthetic.computer/lib/instrument-disc.mjs";
+import {paintRibbons,quartetRibbons,paintQuartetPortrait} from "./quartet-wave.mjs";
 const media=new URL("../public/aesthetic.computer/media/",import.meta.url);
 const width=320,height=180,duration=8,rate=48000;
 const dir=new URL("silver-room/",media);await mkdir(dir,{recursive:true});
@@ -28,12 +28,12 @@ for(const [style,score] of Object.entries(scores)){
     ctx.clearRect(0,0,width,height);
     const t=frame/fps;
     let ribbons;
-    drawInstrumentArt(ctx,art,t,width,height,geometry,1,()=>{
+    paintQuartetPortrait(ctx,art,t,width,height,geometry,()=>{
       ribbons=quartetRibbons(art,t,width,height,geometry);
       paintRibbons(ctx,ribbons,true);
     });
     paintRibbons(ctx,ribbons,false);
-    drawWaveHead(ctx,geometry[4],geometry[5]);
+    drawThroatHead(ctx,geometry[4],geometry[5]);
     const rgba=ctx.getImageData(0,0,width,height).data;
     const colors=new Uint32Array(rgba.buffer,rgba.byteOffset,width*height);
     const palette=new Map();
