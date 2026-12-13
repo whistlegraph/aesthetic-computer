@@ -294,7 +294,7 @@ function controlAction(key, c) {
       return c.docked || c.locked ? 'cursor' : 'look';
     case 'up': case 'down': return c.docked || c.locked ? 'cursor' : 'look';
     case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.fists ? (c.stage ? 'grab / punch' : 'punch') : c.stage ? 'grab' : null;
-    case 'LT': return c.fists && !c.docked ? null : 'zoom'; // (empty hands: LT is nothing; the one punch is RT's)
+    case 'LT': return 'zoom';
     case 'z': return 'zoom';
     case 'RB': return c.docked ? 'leave screen' : 'auto-lock';
     case 'caps': return 'auto-lock';

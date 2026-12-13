@@ -41,14 +41,18 @@ import { GLASS_SURFACE, setSkin } from './skin.mjs';
 
 // Where it stands: its middle across (x) and its plane (z), in the room's
 // metres; how wide and how tall the whole of it is, rim and all; how thick;
-// and the rim's breadth. It stands on the court (y 0: skate-bowl.mjs), 6.5 m
+// and the rim's breadth. It stands on the court (y 0: skate-bowl.mjs), 4.8 m
 // north of the mat's middle (trampoline.mjs BOWL_TRAMPOLINE), clear of the
 // ring the bodies arrive on (world.mjs BOWL_SPAWN).
-export const GLASS = Object.freeze({ x: 0, z: 6.5, w: 4, h: 5, thick: 0.1, rim: 0.08 });
-export const GLASS_HEAL = 40; // seconds a broken glass stays broken
-export const GLASS_SMASH = 16; // mph into it at which a body breaks it (7 m/s: a run does not, a board does)
-// Whether a point is at the pane, within `slack` metres of its faces (a round's place when it meets it) and `pad` of its sides (a body standing in the empty rim).
-export const glassAt = (p, slack = 0.12, pad = 0) => Math.abs(p.x - GLASS.x) <= GLASS.w / 2 + pad && p.y >= 0 && p.y <= GLASS.h + pad && Math.abs(p.z - GLASS.z) <= GLASS.thick / 2 + slack;
+export const GLASS = Object.freeze({ x: 0, z: 4.8, yaw: 66 * Math.PI / 180, w: 4, h: 5, thick: 0.1, rim: 0.08 });
+
+// Landscape listening tablet, east of the glass and facing the mat.
+export const BOWL_TABLET = Object.freeze({x:2.83, y:1.17, z:6.04});
+export const STAMPLE_TABLET = Object.freeze({...BOWL_TABLET, x:BOWL_TABLET.x + 1.12});
+export const BEAT_TABLET = Object.freeze({...BOWL_TABLET, x:BOWL_TABLET.x + 2.24});
+export const tabletFeet = [BOWL_TABLET, STAMPLE_TABLET, BEAT_TABLET].map(({x,z}) =>
+  Object.freeze({type:'box', xMin:x-.30, xMax:x+.30, yMin:0, yMax:.94, zMin:z-.25, zMax:z+.25}));
+export const [tabletFoot] = tabletFeet;
 
 // The KidLisp score describes the same pane and four frame rails as the live mirror.
 const halfWidth = GLASS.w / 2, halfDepth = GLASS.thick / 2, lip = halfDepth + 0.01;
@@ -63,15 +67,35 @@ export const glassSource = `; Bowl mirror
 (slab ${-inside} ${top} ${-lip} ${inside} ${GLASS.h} ${lip})`;
 
 // 🧱 Solid (world.mjs roofBoxes, the bare roof's): bodies stop at it as at a wall.
-let solids;
-export function glassBoxes() {
-  const { x, z, w, h, thick } = GLASS;
-  return (solids ||= [{ type: 'box', xMin: x - w / 2, xMax: x + w / 2, yMin: 0, yMax: h, zMin: z - thick / 2, zMax: z + thick / 2, glass: true }]);
+const sin = Math.sin(GLASS.yaw), cos = Math.cos(GLASS.yaw);
+const normal = [sin, 0, cos], offset = sin * GLASS.x + cos * GLASS.z;
+export const glassDistance = (x,z) => sin*x + cos*z - offset;
+function panePoint(u,d) {
+  return [GLASS.x + cos*u + sin*d, GLASS.z - sin*u + cos*d];
 }
+// 🔫 Breaking (above).
+export const GLASS_HEAL = 40; // seconds a broken glass stays broken
+export const GLASS_SMASH = 16; // mph into it at which a body breaks it (7 m/s: a run does not, a board does)
+export const glassNormal = Object.freeze({ x: sin, y: 0, z: cos }); // (the way its north face looks)
+const paneAcross = (x, z) => cos * (x - GLASS.x) - sin * (z - GLASS.z); // (metres along the pane from its middle)
+// Whether a point is at the pane, within `slack` metres of its faces (a round's place when it meets it) and `pad` of its sides (a body standing in the empty rim).
+export const glassAt = (p, slack = 0.12, pad = 0) => Math.abs(paneAcross(p.x, p.z)) <= GLASS.w / 2 + pad && p.y >= 0 && p.y <= GLASS.h + pad && Math.abs(glassDistance(p.x, p.z)) <= GLASS.thick / 2 + slack;
+// The point of the pane nearest a place (a body's, when it goes through): on its plane, inside its rim.
+export function glassPoint(p) {
+  const u = Math.max(-GLASS.w / 2 + GLASS.rim, Math.min(GLASS.w / 2 - GLASS.rim, paneAcross(p.x, p.z))), [x, z] = panePoint(u, 0);
+  return { x, y: Math.max(0.3, Math.min(GLASS.h - 0.2, p.y)), z };
+}
+function paneBox(left,right) {
+  const [x,z] = panePoint((left+right)/2,0);
+  const hx = (cos*(right-left) + sin*GLASS.thick)/2, hz = (sin*(right-left) + cos*GLASS.thick)/2;
+  return {type:'box',xMin:x-hx,xMax:x+hx,yMin:0,yMax:GLASS.h,zMin:z-hz,zMax:z+hz,glass:true};
+}
+const solids = Array.from({length:16},(_,i)=>paneBox(GLASS.w*(i/16-.5),GLASS.w*((i+1)/16-.5)));
+export function glassBoxes() { return solids; }
 
 export const bowlMirror = Object.freeze({
   id: 'bowl-mirror', name: 'Bowl mirror', code: '7aw',
-  x: GLASS.x, y: GLASS.h / 2, z: GLASS.z, box: glassBoxes()[0],
+  x: GLASS.x, y: GLASS.h / 2, z: GLASS.z, box: paneBox(-halfWidth,halfWidth),
   description: 'Freestanding, double-sided mirror beside the trampoline in the center of the bowl.',
 });
 
@@ -117,7 +141,7 @@ export function glassMeshes() {
 // below), so the whole of the second drawing's picture is spent on the glass
 // and what lies outside it is not drawn at all.
 export function glassCamera(target, source, crop = FULL) {
-  mirrorAbout(target, source, [0, 0, 1], GLASS.z);
+  mirrorAbout(target, source, normal, offset);
   const [cx, cy, hx, hy] = crop;
   target.sx /= hx; target.sy /= hy;
   target.shiftX = (target.shiftX - cx) / hx; target.shiftY = (target.shiftY - cy) / hy;
@@ -129,9 +153,10 @@ export function glassCamera(target, source, crop = FULL) {
 export const FULL = Object.freeze([0, 0, 1, 1]);
 export function glassCrop(v) {
   const stretch = v.card ? v.stretch || 1 : 1, sx = v.sx * stretch, sy = v.sy * stretch, ox = v.shiftX || 0, oy = v.shiftY || 0;
-  const e = v.eye, r = v.right, u = v.up, f = v.forward, { x, z, w, h, thick } = GLASS;
+  const e = v.eye, r = v.right, u = v.up, f = v.forward, { w, h, thick } = GLASS;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const cx of [x - w / 2, x + w / 2]) for (const cy of [0, h]) for (const cz of [z - thick / 2, z + thick / 2]) {
+  for (const across of [-w/2,w/2]) for (const cy of [0, h]) for (const d of [-thick/2,thick/2]) {
+    const [cx,cz] = panePoint(across,d);
     const dx = cx - e.x, dy = cy - e.y, dz = cz - e.z, depth = dx * f[0] + dy * f[1] + dz * f[2];
     if (depth < 0.05) return FULL;
     const px = ((dx * r[0] + dy * r[1] + dz * r[2]) / depth) * sx + ox, py = ((dx * u[0] + dy * u[1] + dz * u[2]) / depth) * sy + oy;
@@ -150,7 +175,7 @@ const cuts = [new WeakMap(), new WeakMap()];
 export function beyondGlass(made, side, x, y, z, yaw, pitch, scale, roll) {
   const kept = cuts[side > 0 ? 1 : 0], was = kept.get(made);
   if (was && was.x === x && was.y === y && was.z === z && was.yaw === yaw && was.pitch === pitch && was.scale === scale && was.roll === roll) return was.out;
-  const out = acrossPlane(made, 0, 0, side, side * GLASS.z + GLASS.thick / 2, x, y, z, yaw, pitch, scale, roll);
+  const out = acrossPlane(made, side*sin, 0, side*cos, side * offset + GLASS.thick / 2, x, y, z, yaw, pitch, scale, roll);
   if (out && out !== made) kept.set(made, { x, y, z, yaw, pitch, scale, roll, out });
   return out;
 }
@@ -183,19 +208,21 @@ const SHARD_LIFE = 14, SHARDS_NEAR = 24, SHARDS_EACH = 70, SHARDS_MOST = 260;
 export function shardsFrom(at, dir, seed = 1) {
   let h = (seed * 2654435761 + 40503) >>> 0;
   const roll = () => ((h = (Math.imul(h, 1664525) + 1013904223) >>> 0) / 4294967296);
-  const { x, z, w, h: tall, rim } = GLASS, x0 = x - w / 2 + rim, x1 = x + w / 2 - rim, y0 = rim, y1 = tall - rim;
-  const way = (dir?.z || 0) < 0 ? -1 : 1; // (out of the face the round did not come in at)
+  const { w, h: tall, rim } = GLASS, u0 = -w / 2 + rim, u1 = w / 2 - rim, y0 = rim, y1 = tall - rim;
+  const through = (dir?.x || 0) * sin + (dir?.z || 0) * cos, way = through < 0 ? -1 : 1; // (out of the face the round did not come in at)
+  const hit = paneAcross(at.x, at.z);
   const out = [];
   for (let k = 0; k < SHARDS_EACH; k++) {
     const near = k < SHARDS_NEAR, size = k % 5 === 0 ? 0.24 + roll() * 0.3 : 0.05 + roll() ** 2 * 0.22, far = roll() ** 1.5 * 0.5;
-    const px = near ? Math.min(x1, Math.max(x0, at.x + (roll() - 0.5) * 2 * far)) : x0 + roll() * (x1 - x0);
+    const u = near ? Math.min(u1, Math.max(u0, hit + (roll() - 0.5) * 2 * far)) : u0 + roll() * (u1 - u0);
     const py = near ? Math.min(y1, Math.max(y0, at.y + (roll() - 0.5) * 2 * far)) : y0 + roll() * (y1 - y0);
-    const out1 = (near ? 0.6 + roll() * 2.4 : 0.1 + roll() * 1.1) * (roll() < 0.85 ? way : -way), push = 0.4 + roll() * 1.6;
+    const out1 = (near ? 0.6 + roll() * 2.4 : 0.1 + roll() * 1.1) * (roll() < 0.85 ? way : -way), push = 0.4 + roll() * 1.6, side = (roll() - 0.5) * 1.2;
+    const [px, pz] = panePoint(u, Math.sign(out1) * 0.06);
     out.push({
-      x: px, y: py, z: z + Math.sign(out1) * 0.06,
-      vx: (dir?.x || 0) * push * 0.3 + (roll() - 0.5) * 1.2,
+      x: px, y: py, z: pz,
+      vx: sin * out1 + cos * side + (dir?.x || 0) * push * 0.3,
       vy: (roll() - 0.3) * 1.6,
-      vz: out1 + (dir?.z || 0) * push * 0.3,
+      vz: cos * out1 - sin * side + (dir?.z || 0) * push * 0.3,
       a: roll() * 6.28, b: roll() * 6.28, c: roll() * 6.28,
       wa: (roll() - 0.5) * 22, wb: (roll() - 0.5) * 22, wc: (roll() - 0.5) * 22,
       // (its corners, in its own plane)

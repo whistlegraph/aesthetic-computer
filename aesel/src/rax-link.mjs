@@ -16,9 +16,10 @@ const CALL_MS = 50_000; // (the lane gives a call 45 s: a walk 30, a held stick 
 
 export class RaxLink extends EventEmitter {
   // token: async () → the AC access token. name: what the rax tab is told is asking.
-  constructor({ token, name = "aesel", url = process.env.AESEL_RAX_URL || RAX_AGENT_URL, WebSocketImpl = globalThis.WebSocket, callMs = CALL_MS } = {}) {
+  // drone: a guest drone's name, for the keeper alone: that signed-out screen is read (state, describe, perf), with no ⏎ there.
+  constructor({ token, name = "aesel", drone = null, url = process.env.AESEL_RAX_URL || RAX_AGENT_URL, WebSocketImpl = globalThis.WebSocket, callMs = CALL_MS } = {}) {
     super();
-    Object.assign(this, { tokenOf: token, name, url, WebSocketImpl, callMs });
+    Object.assign(this, { tokenOf: token, name, drone, url, WebSocketImpl, callMs });
     this.status = "idle";
     this.reason = "";
     this.handle = null;
@@ -54,7 +55,7 @@ export class RaxLink extends EventEmitter {
         let token = null;
         try { token = await this.tokenOf?.(); } catch {}
         if (!token) { this.reason = "not signed in — run /login"; return this.socket?.close(); }
-        return this.send({ type: "lane:hello", token, name: this.name });
+        return this.send({ type: "lane:hello", token, name: this.name, ...(this.drone ? { drone: this.drone } : {}) });
       }
       case "lane:waiting": return this.set("waiting", { handle: message.handle || this.handle });
       case "lane:asking": return this.set("asking", { handle: message.handle || this.handle });

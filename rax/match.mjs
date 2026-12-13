@@ -6,7 +6,7 @@ import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
-import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt } from './glass.mjs';
+import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -351,10 +351,11 @@ export class Match {
     this.officeCover = this.officeSolids.filter(b => b.office === 'wall' || b.office === 'furniture');
     this.waveSolids = boxes.filter(b => b.wavePlatform);
     // 🪞 The glass by the mat (glass.mjs): rounds meet it as they meet the block, and break it. Broken (`glassBrokenAt`: the tick it broke), it is out of the walls: nothing stops at an empty rim.
-    this.glassBox = boxes.find(b => b.glass) || null;
+    // (It stands turned on the court, so its solid is a run of small boxes along it: glass.mjs glassBoxes.)
+    this.glassBox = boxes.some(b => b.glass) ? boxes.filter(b => b.glass) : null;
     this.wholeWalls = this.walls;
     if (!this.glassBox) this.glassBrokenAt = null;
-    else if (this.glassBrokenAt != null) this.walls = this.wholeWalls.filter(b => b !== this.glassBox);
+    else if (this.glassBrokenAt != null) this.walls = this.wholeWalls.filter(b => !b.glass);
     this.partitionCover = boxes.filter(b => b.glass || b.belfry || (b.dive && !b.water));
     this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
@@ -512,7 +513,8 @@ export class Match {
   // 🪞 Whether a body has the glass by the mat in its sights (glass.mjs), whole, within 60 m: the glass is there to be shot at, so on it, alone, the safety is off.
   aimsAtGlass(p) {
     if (!p?.alive || !this.glassBox || this.glassBrokenAt != null) return false;
-    return rayBox(p, direction(p.yaw, p.pitch), this.glassBox, 60) < 60;
+    const ray = direction(p.yaw, p.pitch);
+    return this.glassBox.some(b => rayBox(p, ray, b, 60) < 60);
   }
   gunSafeFor(seat) {
     if (this.aimsAtGlass(this.seats[seat]?.player) && this.phase !== 'countdown' && this.phase !== 'finished') return false;
@@ -917,7 +919,7 @@ export class Match {
   breakGlass(at, dir, by = null, slack = undefined) {
     if (!this.glassBox || this.glassBrokenAt != null || !glassAt(at, slack)) return false;
     this.glassBrokenAt = this.tick;
-    this.walls = this.wholeWalls.filter(b => b !== this.glassBox);
+    this.walls = this.wholeWalls.filter(b => !b.glass);
     this.emit('glass', { at: { x: at.x, y: at.y, z: at.z }, dir: { x: dir.x, y: dir.y, z: dir.z }, seed: this.tick, ...(by === null ? {} : { by }) });
     return true;
   }
@@ -1468,7 +1470,7 @@ export class Match {
           // 🪞 A round that breaks the glass by the mat is spent on it (glass.mjs); where the glass is already gone the round flies on through the rim.
           if (this.glassBox && glassAt(b)) {
             if (this.breakGlass(b, dir)) { b.dead = true; break; }
-            if (this.glassBrokenAt != null) { Object.assign(b, along(b, dir, (GLASS.thick + 0.3) / Math.max(0.2, Math.abs(dir.z)))); continue; }
+            if (this.glassBrokenAt != null) { Object.assign(b, along(b, dir, (GLASS.thick + 0.3) / Math.max(0.2, Math.abs(dir.x * glassNormal.x + dir.z * glassNormal.z)))); continue; }
           }
           const v = reflect({ x: b.vx, y: b.vy, z: b.vz }, surface.normal);
           Object.assign(b, { vx: v.x, vy: v.y, vz: v.z });
@@ -1538,7 +1540,7 @@ export class Match {
   parkBikes() {
     if (this.stageScheme === 'practice' || this.stageScheme === TRAINING) {
       // 🪨 (On the bare roof one skateboard waits, a couple of steps off where the first body arrives: 2026-12-05, @jeffrey: "lets put a skateboard on it". It lay at 2.2, 1.6, a couple of steps off the middle while that was the arrival; world.mjs BOWL_SPAWN put a seat a metre from it. Here it is in the first body's view, beside the mat, and past the reach (bike.mjs BOARD) of the first three to arrive, so none of them is asked to ride it before a step is taken.)
-      const bays = BARE_STAGE ? [{ id: 'skateboard-1', x: 2.2, z: -1.2, yaw: 0 }, { id: 'monowheel-1', x: 3.7, z: -1.2, yaw: 0 }] : WHEEL_BAYS; // (🛞 and a monowheel a step and a half past the board, on the court clear of the mat: 2026-12-06, @jeffrey: "in the pool by skateboard")
+      const bays = BARE_STAGE ? [{ id: 'skateboard-1', x: 2.2, z: -1.2, yaw: 0 }] : WHEEL_BAYS;
       for (const {id, ...at} of bays) {
         if (this.bikes.some(b => b.id === id)) continue;
         const home = {...at, y:CFG.eyeHeight};
@@ -2339,7 +2341,7 @@ export class Match {
     const speed = Math.hypot(before.vx || 0, before.vz || 0), feet = p.y - eyeHeightOf(p);
     const way = speed > .1 ? { x: before.vx / speed, y: 0, z: before.vz / speed } : direction(p.yaw);
     const smashed = contact && !(contact.up > .5) && contact.mph >= GLASS_SMASH && glassAt({ x: p.x, y: Math.max(0, feet), z: p.z }, 1, .5) &&
-      this.breakGlass({ x: Math.max(GLASS.x - GLASS.w / 2, Math.min(GLASS.x + GLASS.w / 2, p.x)), y: Math.max(.3, Math.min(GLASS.h - .2, feet + 1)), z: p.z }, way, p.seat, 1);
+      this.breakGlass(glassPoint({ x: p.x, y: feet + 1, z: p.z }), way, p.seat, 1);
     if (!p.alive || !amount) return;
     if (before.footAward) p.footAward = before.footAward;
     else delete p.footAward;

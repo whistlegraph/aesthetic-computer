@@ -47,8 +47,8 @@ export const textWidth = (text, size = 1) =>
 
 // 🎨 A pixel buffer and the few things a piece draws on it with. A buffer is
 // { width, height, pixels } (RGBA), as AC's `screen` and its paintings are.
-export function painter(width, height) {
-  const screen = { width, height, pixels: new Uint8ClampedArray(width * height * 4).fill(255) };
+export function painter(width, height, pixels = new Uint8ClampedArray(width * height * 4).fill(255)) {
+  const screen = {width,height,pixels};
   let on = screen; // 📄 what is drawn on now: the screen, or a painting it was turned to (`page`)
   let color = [255, 255, 255, 255];
   // (A colour with an alpha is laid over what is there, which may itself be part clear, as a painting is; a whole one replaces it.)
@@ -194,14 +194,14 @@ export function keyEvent(way, e) {
 }
 // A panel leant back by `pitch` degrees (its face up, a lectern's: the view
 // turns it as project.mjs turns a model) is met in its own tilted frame.
-const panelAxes = (panel) => {
+export const panelAxes = (panel) => {
   const a = ((panel.yaw || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
   const p = ((panel.pitch || 0) * Math.PI) / 180, cp = Math.cos(p), sp = Math.sin(p);
   // (Its across, up and through, in the room: project.mjs's columns for yaw then pitch.)
   return { across: [c, 0, -s], up: [s * sp, cp, c * sp], through: [s * cp, -sp, c * cp] };
 };
 const dot = (v, x, y, z) => v[0] * x + v[1] * y + v[2] * z;
-export function panelHit(panel, origin, dir, reach = Infinity) {
+export function panelHit(panel, origin, dir, reach = Infinity, captured = false) {
   const { across, up, through } = panelAxes(panel);
   const rx = origin.x - panel.x, ry = origin.y - panel.y, rz = origin.z - panel.z;
   const ox = dot(across, rx, ry, rz), oy = dot(up, rx, ry, rz), oz = dot(through, rx, ry, rz);
@@ -211,6 +211,7 @@ export function panelHit(panel, origin, dir, reach = Infinity) {
   if (t > reach) return null;
   const x = ((panel.w / 2 - (ox + dx * t)) / panel.w) * panel.cols;
   const y = ((panel.h / 2 - (oy + dy * t)) / panel.h) * panel.rows;
+  if (captured) return {t,x:Math.max(0,Math.min(panel.cols-1,x)),y:Math.max(0,Math.min(panel.rows-1,y))};
   return x >= 0 && y >= 0 && x < panel.cols && y < panel.rows ? { t, x, y } : null;
 }
 
@@ -263,10 +264,12 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
       dispatch(name, x, y, 'remote', pointer);
     },
     step() {
+      if (panel.texturedFace && !piece.paint) return;
       piece.sim?.(api);
       api.simCount++;
-      piece.paint?.(api);
+      const changed = piece.paint?.(api);
       api.paintCount++;
+      if (changed === false) return;
       if (shown) {
         let k = 0;
         while (k < shown.length && shown[k] === livePixels[k]) k++;

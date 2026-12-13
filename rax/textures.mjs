@@ -110,7 +110,8 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
       else if (s.kind === 'kidlisp') { s.runner = await loaders.kidlisp(s.ref, { width: size, height: size }); s.runnerSize = size; }
       else if (s.kind === 'fn') {
         if (!drawn[s.ref]) throw Error(`nothing registered as fn:${s.ref}`);
-        s.picture = { width: size, height: size, pixels: new Uint8ClampedArray(size * size * 4) };
+        const height=Math.min(maxSize,Math.max(1,Math.round(size/(drawn[s.ref].aspect || 1))));
+        s.picture = { width: size, height, pixels: new Uint8ClampedArray(size * height * 4) };
       } else throw Error(`no texture source for ${s.name}`);
       s.state = 'ready';
       s.dirty = true;
@@ -170,10 +171,12 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
           if (drawn[s.ref].still) s.held = true;
           if (t < s.dueAt) continue;
           const p = s.picture, begun = now();
-          drawn[s.ref](p.pixels, p.width, p.height, t / 1000);
+          const paint = drawn[s.ref];
+          const changed = paint(p.pixels, p.width, p.height, t / 1000);
           totals.steps++; totals.stepMs += now() - begun;
-          s.dueAt = t + 1000 / hzOf(s);
-          bytes += send(s, p);
+          s.dueAt = t + 1000 / (config.hz || paint.hz?.(s.distance) || hzOf(s));
+          if (changed !== false) s.frames++;
+          if (changed !== false || (s.layer < 0 && s.frames)) bytes += send(s, p);
         } else if (s.picture && (s.dirty || s.layer < 0)) {
           bytes += send(s, s.picture);
           s.dirty = false;

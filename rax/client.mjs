@@ -35,7 +35,7 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanels, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
+import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -135,7 +135,7 @@ const stalls = new Stalls({ send: (m) => send(m) });
 // 📡 How each lane brings the room (wire.mjs): the ` panel's wire rows, and a row to the server every five seconds.
 const wire = new WireWatch();
 let wireFrameAt = null, wireWork = 0;
-const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt));
+const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt), () => sfx);
 bootMark('view');
 const chalkTrail = new ChalkTrail();
 const canvas = view.canvas,
@@ -183,8 +183,9 @@ window.addEventListener('pagehide', () => tellApp('cursor:hidden', false));
 let pointerAt = null, pagePointerOn = false;
 function tendPagePointer() {
   const badge = !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
-  const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
-  const cursor = badge ? 'pointer' : on ? 'none' : '';
+  const tabletPointer = tabletPanels.some(p=>!p.hidden && p.cursor);
+  const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge && !tabletPointer;
+  const cursor = badge ? 'pointer' : on || tabletPointer ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
   if (on === pagePointerOn) return;
   pagePointerOn = on;
@@ -327,7 +328,14 @@ let dial = { text: '', at: 0 };
 // PAD_MS after one of those (or goes at once on `go`).
 const PAD_MS = 5000;
 const panels = createPanels();
+const bowlPanel = panels.mount(view.tabletPanel);
+bowlPanel.hidden = true;
 const acWin = acWindows(panels, { leave: () => comeOut() }); // 🪟 ac-window.mjs: its own frames, told to nobody
+const groovePanel = panels.mount(view.groovePanel);
+groovePanel.hidden = true;
+const stamplePanel = acWin.all.find(w=>w.def.piece==='stample').panel;
+view.attachStample(stamplePanel);
+const tabletPanels = [bowlPanel,stamplePanel,groovePanel];
 const carPad = panels.mount({
   id: 'car-pad', label: 'elevator keypad', piece: keypad, ...CAR_PAD,
   host: {
@@ -554,9 +562,8 @@ function focusStep(elapsed) {
   }
   const active = !typing() && !radial.open && !chalkMode;
   if (!reading && active && dock?.way > 0 && gamepad.zoomClick) dock.extended = !dock.extended;
-  const lt = (reading || dock || !emptyHandsOnFoot()) && gamepad.lt > 0.06 ? gamepad.lt : 0;
+  const lt = gamepad.lt > 0.06 ? gamepad.lt : 0;
   if (gamepad.lt <= .06) ltCancelled = false;
-  else if (!lt) ltCancelled = true;
   // LT takes ownership of a zoom left by the wheel. Its release returns to 1x.
   if (lt && !ltCancelled) wheelZoom = 0;
   payBodyCamera(elapsed);
@@ -1882,6 +1889,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
+  groovePanel.hidden = bowlPanel.hidden = !bowlMirrorHere() || !!scheme();
   if (bowlMirrorHere()) add(bowlMirror.id, bowlMirror.name, bowlMirror, bowlMirror.box);
   // 🧍 Every other body in the room, to a drone and to a body alike (2026-12-12, @jeffrey: "make sure players can be locked on by other players").
   // A drone's nearest-thing lock prefers them (peer); a body's ranks them by distance with the rest (body).
@@ -1996,7 +2004,11 @@ const wallFocus = (w) => ({ id: `wall:${w.code}`, wall: true, screen: true, code
 const screenFocus = (s) => ({ id: `screen:${s.id}`, wall: true, screen: true, code: s.code, version: 0, owner: null, geometry: { name: `$${s.code}` }, box: screenBox(s) });
 // 🧩 A piece on a world panel is a thing in the world like any other: aimed at from any distance, named, and entered (within reach the aim is also its mouse). A label marks an enterable panel.
 const panelOf = (id) => (id?.startsWith('panel:') ? panels.list.find((p) => !p.hidden && p.label && `panel:${p.id}` === id) || null : null);
-const panelBox = (p) => { const wide = direction((p.yaw || 0) - 90), hx = Math.abs(wide.x) * (p.w / 2) + 0.08, hz = Math.abs(wide.z) * (p.w / 2) + 0.08; return { xMin: p.x - hx, xMax: p.x + hx, yMin: p.y - p.h / 2, yMax: p.y + p.h / 2, zMin: p.z - hz, zMax: p.z + hz }; };
+const panelBox = (p) => {
+  const {across, up} = panelAxes(p);
+  const [hx, hy, hz] = across.map((v,i) => Math.abs(v)*p.w/2 + Math.abs(up[i])*p.h/2 + (i === 1 ? 0 : .08));
+  return {xMin:p.x-hx, xMax:p.x+hx, yMin:p.y-hy, yMax:p.y+hy, zMin:p.z-hz, zMax:p.z+hz};
+};
 const panelFocus = (p) => ({ id: `panel:${p.id}`, wall: true, panel: true, version: 0, owner: null, geometry: { name: p.label }, box: panelBox(p) });
 // 🔭 Things that stand in the rooms around (another block, a floor of the tower): where each is in this room's metres, as last aimed at.
 const farThings = new Map();
@@ -2047,8 +2059,8 @@ const YARD_TREES = PLANTERS.flatMap((p) => [
 ]);
 // (Before a face: straight out from its middle and from a third of the way to either side, the least of the three.)
 const airBefore = (face, most) => {
-  const out = direction((face.yaw || 0) + 180), side = direction((face.yaw || 0) + 90);
-  return Math.min(...[-0.3, 0, 0.3].map((k) => airFrom({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y, z: face.z + out.z * 0.12 + side.z * face.w * k }, out, most))) + 0.12;
+  const out = direction((face.yaw || 0) + 180, face.pitch || 0), side = direction((face.yaw || 0) + 90);
+  return Math.min(...[-0.3, 0, 0.3].map((k) => airFrom({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y + out.y * .12, z: face.z + out.z * 0.12 + side.z * face.w * k }, out, most))) + 0.12;
 };
 function goIn(id, face) {
   const zoomFrom = dock?.eye.zoom || 1;
@@ -2618,7 +2630,7 @@ const agentSurface = createAgentSurface({
       }),
       objects: objects.filter((o) => Number.isFinite(o.x)).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
-        return { id: o.id, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
+        return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [], (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
@@ -3798,6 +3810,22 @@ canvas.addEventListener('click', (e) => {
   }
   if (!freeCursor) void capture();
 });
+function lockMouseAt(x, y) {
+  if (!freeCursor || locked()) return;
+  const ray = !dock && view.aimRay(x, y);
+  if (ray) {
+    lockGlide = { y0: yaw, p0: pitch, y1: (Math.atan2(ray.x, ray.z) * 180 / Math.PI + 360) % 360,
+      p1: clamp(Math.asin(clamp(ray.y, -1, 1)) * 180 / Math.PI, -85, 85), sx: x, sy: y, at: performance.now() };
+  }
+  tapWalk = tapShot = null;
+  canvas.focus();
+  void capture(true);
+}
+canvas.addEventListener('dblclick', (e) => {
+  if (!freeCursor || !sheetOpen || typing() || e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
+  e.preventDefault();
+  lockMouseAt(e.offsetX, e.offsetY);
+});
 canvas.addEventListener('paste', (e) => {
   if (chat.open) {
     e.preventDefault();
@@ -4432,6 +4460,11 @@ function updateXRContacts(xr, base) {
 function tellScreenFinger(f, name, hit) {
   f.x = hit?.x ?? -1; f.y = hit?.y ?? -1;
   if (f.panel) {
+    if (f.panel.texturedFace && hit) {
+      const point = {x:hit.x, y:hit.y};
+      if (dock?.face === f.panel) dock.cursor = point;
+      f.panel.cursor = {...point, down:name!=='lift'};
+    }
     f.panel.act(name, f.x, f.y, 'touch', f.pointer);
   } else {
     const x = Math.floor(f.x * f.program.width / f.face.cols), y = Math.floor(f.y * f.program.height / f.face.rows);
@@ -4450,7 +4483,7 @@ function trackScreenFinger(e, lift = false) {
   const f = screenFingers.get(e.pointerId);
   if (!f) return false;
   const eye = view.aimOrigin(), ray = view.aimRay(e.offsetX, e.offsetY);
-  const hit = eye && ray && panelHit(f.face, eye, ray);
+  const hit = eye && ray && panelHit(f.face, eye, ray, Infinity, !!f.panel?.texturedFace);
   if (lift) endScreenFinger(e.pointerId, hit);
   else if (Math.floor(f.x) !== Math.floor(hit?.x ?? -1) || Math.floor(f.y) !== Math.floor(hit?.y ?? -1)) tellScreenFinger(f, 'draw', hit);
   return true;
@@ -4587,14 +4620,7 @@ canvas.addEventListener('pointerup', (e) => {
     sightDrag = null;
     lastSightTap = tap && { ...tap, at: e.timeStamp };
     if (tap && previous && e.timeStamp - previous.at <= 500 && Math.hypot(tap.x - previous.x, tap.y - previous.y) <= 5) {
-      const ray = view.aimRay(tap.x, tap.y);
-      if (ray) {
-        // 🎯 (2026-12-03, @jeffrey: "when double clicking can the cursor animate not jump"): the look eases onto where the sight was, and the sight glides in to the middle with it.
-        lockGlide = { y0: yaw, p0: pitch, y1: (Math.atan2(ray.x, ray.z) * 180 / Math.PI + 360) % 360, p1: clamp(Math.asin(clamp(ray.y, -1, 1)) * 180 / Math.PI, -85, 85), sx: tap.x, sy: tap.y, at: performance.now() };
-        tapWalk = tapShot = null; // (the first click of the two ordered a walk or a shot there: locking in takes it back)
-        canvas.focus();
-        void capture(true);
-      }
+      lockMouseAt(tap.x, tap.y);
     } else if (tap && room === STAGE && player?.alive && !holding() && !player.bike) {
       tapOrder(tap.x, tap.y, performance.now());
     } else if (tap && heldKind() === 'shoot' && player?.alive) {
@@ -6755,7 +6781,7 @@ function step(now, xr) {
   // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
   if (gamepad.density && !prompt.open && !radial.open) {
     const step = gamepad.density;
-    if (hosted) toHost({ type: 'rax:sheet:density', step });
+    if (hosted) toHost({ type: 'rax:sheet:density', step: -step });
     else { view.density?.(step); sfx.shutter?.(step); }
   }
   // VIEW (back) fills the screen with the room, and gives it back.
@@ -6795,6 +6821,12 @@ function step(now, xr) {
   if (dock?.id === 'panel:tower-dial' && dock.way > 0 && !typing() && !radial.open && (gamepad.dup || gamepad.ddown)) {
     dock.cursor = towerDial.stepCursor(dock.cursor.y, gamepad.dup ? -1 : 1, wristStations.length);
     panels.point({ panel: towerDialPanel, ...dock.cursor, t: dock.to.back });
+  }
+  // A mouse can leave a focused screen with no hover. A pad press owns the
+  // dock cursor immediately, including its first frame after mouse input.
+  if (dock?.way > 0 && !radial.open && !typing() && (gamepad.select || gamepad.use)) {
+    const panel = panelOf(dock.id);
+    if (panel) panels.point({panel,...dock.cursor,t:dock.to.back});
   }
   // A and RT both hold a panel at its cursor until the last button lifts.
   if (!radial.open && !typing() && !chalkMode && panels.hot && (gamepad.select || gamepad.use)) {
@@ -6837,7 +6869,7 @@ function step(now, xr) {
     }
   }
   if (gamepad.cancel && !radial.open && !typing() && !chalkMode && !dock && !deckOut() && !lockOn &&
-      (wheelZoom || aimMouse || keys.has('KeyZ') || (!emptyHandsOnFoot() && gamepad.lt > 0.06 && !ltCancelled))) {
+      (wheelZoom || aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled))) {
     releaseAim();
     gamepad.cancel = false;
   }
@@ -7805,7 +7837,21 @@ function step(now, xr) {
     const seen = panels.aim(origin, dir, nearest), onPanel = seen && seen.t <= PANEL_REACH ? seen : null;
     // 🖥️ Gone in to one, its mouse is the one moved over its whole face (`dockLook`), however far off the eye stands.
     const inside = dock?.cursor && dock.way > 0 ? panelOf(dock.id) : null;
-    if (!screenFingers.size) panels.point(inside ? { panel: inside, x: dock.cursor.x, y: dock.cursor.y, t: dock.to.back } : dock || lockOn ? null : onPanel);
+    if (!screenFingers.size) {
+      let pointed = inside ? {panel:inside,...dock.cursor,t:dock.to.back} : dock || lockOn ? null : onPanel;
+      if (freeCursor && !locked() && pointerSource==='mouse' && (!dock || inside?.texturedFace)) {
+        const ray = mouseAt && view.aimRay(mouseAt.x,mouseAt.y);
+        if(pointed?.panel.texturedFace) pointed=null;
+        if(ray) for(const panel of tabletPanels) {
+          if(panel.hidden || (inside && inside!==panel)) continue;
+          const hit=panelHit(panel,view.aimOrigin() || origin,ray,dock ? Infinity : PANEL_REACH);
+          if(!hit || (pointed && pointed.t < hit.t)) continue;
+          if(inside) dock.cursor={x:hit.x,y:hit.y};
+          pointed={panel,...hit};
+        }
+      }
+      panels.point(pointed);
+    }
     // 🧩 A piece on a panel is aimed at from any distance, as anything that stands here is.
     if (seen) { nearest = seen.t; focusObject = seen.panel.label ? panelFocus(seen.panel) : onPanel ? null : focusObject; }
     // The floor square under the crosshair, within reach, if nothing nearer.
@@ -7885,7 +7931,9 @@ function step(now, xr) {
   if (raxDebug) window.raxShown = displayed ? [displayed.x, displayed.y, displayed.z] : null; // (?debug: where the body is drawn this frame, for a test to read: test/fall-browser.mjs)
   if (raxDebug) window.raxReplayDbg = { has: !!replay, alive: player?.alive, seat, log: replayLog.length, first: replayLog[0]?.tick, last: replayLog.at(-1)?.tick, died: replay?.tick, since: replay ? Math.round(now - replay.at) : null };
   // 👂 A drone with its lens held sees where the sounds are (sound-sight.mjs): asked for here, before each sound below is set, so each can say its place.
-  if (sightFrame(seat < 0 && connected && sheetOpen && focusZoom > 1.05 && !dock && !replay, i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || null; })) heardBodies(snapshot?.players, seat);
+  const droneLens = (seat < 0 || (third && player?.alive)) && sheetOpen && focusZoom > 1.05 &&
+    !wristControls() && !spectatorShot && !touring && !dock && !nearing && !held && !film && !typing() && !replay;
+  if (sightFrame(droneLens && connected, i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || null; })) heardBodies(snapshot?.players, seat);
   const episodePicture = showDeck.sample(snapshot, now, HZ, sheetOpen && !document.hidden && !down && !replay && !!sfx.ready);
   const crew = episodePicture?.show;
   const feedCamera = !xr && episodePicture?.camera;
@@ -8073,7 +8121,7 @@ function step(now, xr) {
     if (body) updateXRContacts(xr, { ...body, y: body.y + (seat >= 0 ? lift : 0) });
     else releaseXRContacts();
   } else if (xr) releaseXRContacts();
-  acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
+  acWin.tick({ room, bowl: !bowlPanel.hidden, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
@@ -8242,7 +8290,7 @@ function step(now, xr) {
       : officePatrol && seat >= 0 && inTowerOffice(player) ? {
         text:officePatrol.phase === 'cleared' ? 'Office clear' : 'Office patrol', silent:true, whole:true,
         count:officePatrol.phase === 'active' ? String(officePatrol.soldiers.length) : '',
-        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'LT / RT punch' : 'click / E punch') : '',
+        sub:officePatrol.phase === 'active' && !holding() ? (pointerSource === 'pad' ? 'RT punch' : 'click / E punch') : '',
         color:officePatrol.phase === 'cleared' ? 0xa6f5cf : 0xffce85 }
       : schemeAtHand ? { text: schemeAtHand.label + (schemeAtHand.mode === snapshot?.stageScheme ? ' · active' : pointerSource === 'pad' ? ' · RT' : freeCursor ? ' · click' : ' · E'), at: schemeAtHand.at, tag: schemeAtHand.label, verb: 'select', color: 0xabffe0, silent: true }
       : snapshot?.balloons && seat >= 0 && !holding() && !player?.balloon && goalGun() ? { text: 'rack', silent: true, symbol: goalGunKind(), at: goalGun(), tag: 'rack', verb: 'grab', lift: 0.5, color: 0xffdf78 }
@@ -8270,7 +8318,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: mirrorSeat >= 0 || xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: mirrorSeat >= 0 ? null : feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: mirrorSeat >= 0 ? null : feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     spectator: seat < 0 && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
     gate: seat < 0 ? gate : null,
@@ -8398,7 +8446,7 @@ function step(now, xr) {
     zoomClickAge: !third && !wristControls() ? now - wheelClickAt : Infinity,
     nearZoom: now - takeoverAt < 620 ? 1 - .18 * (1 - (now - takeoverAt) / 620) ** 2 : mirrorSeat >= 0 || crashed || spectatorShot || wristControls() ? 1 : focusZoom,
     wristMagnification,
-    scanner: seat < 0 && sheetOpen && !droneView && !spectatorShot && !touring && !dock && !nearing && !held && !film && !typing() && focusZoom > 1.05,
+    scanner: droneLens,
     steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)
     removeArmed:
       removeArmed && focusObject?.id === removeArmed.id && performance.now() - removeArmed.at < 2000 ? removeArmed.id : null,

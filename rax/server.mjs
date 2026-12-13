@@ -133,7 +133,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net', 'movement-channel',
-    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-walk', 'pavilion', 'glass', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'pavilion', 'glass', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
     'objects',
     'object-language',
     'prompt',
@@ -223,6 +223,16 @@ const assets = new Map([
     'hud-strokes', 'hitboxes', // 🔲 the volumes the room's sums are done on, for the debugging layer (view.mjs draws them, match.mjs reads its sizes from it)
   ].map((n) => [`/${n}.mjs`, [`${n}.mjs`, 'text/javascript']]),
   ['/scream.mp3', ['scream.mp3', 'audio/mpeg']], // 😱 a real scream, for a fall off the roof (sfx.mjs fallScream)
+  ['/tablet-voice.mjs', ['tablet-voice.mjs','text/javascript']],
+  ['/tape-strings.mjs', ['../system/public/aesthetic.computer/lib/pitch-string.mjs','text/javascript']],
+  ['/scratch-physics.mjs', ['../system/public/aesthetic.computer/lib/scratch-physics.mjs','text/javascript']],
+  ['/tape-stretch.mjs', ['../system/public/aesthetic.computer/lib/sound/tape-stretch.mjs','text/javascript']],
+  ['/lib/baked-tape.mjs', ['../system/public/aesthetic.computer/lib/baked-tape.mjs', 'text/javascript']],
+  ...['ada','bea','june','ruth'].flatMap(name=>[
+    [`/media/silver-room/${name}.frames.gz`, [`../system/public/aesthetic.computer/media/silver-room/${name}.frames.gz`, 'application/gzip']],
+    [`/sounds/silver-room-${name}.wav`, [`sounds/silver-room-${name}.wav`, 'audio/wav']],
+  ]),
+  ['/sounds/bowl-groove.wav', ['sounds/bowl-groove.wav','audio/wav']],
   ['/sounds/park-wheels.wav', ['sounds/park-wheels.wav', 'audio/wav']],
   ['/sounds/board-rev.wav', ['sounds/board-rev.wav', 'audio/wav']],
   ...['pipes', 'grate'].map(name => [`/sounds/${name}.mp3`, [`sounds/${name}.mp3`, 'audio/mpeg']]),
