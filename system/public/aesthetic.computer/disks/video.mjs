@@ -1150,7 +1150,7 @@ function paint({
   }
 
   // Show "NO VIDEO" message only when there is truly no video (not exporting, not loading)
-  if (!presenting && !exportAvailable && !isLoadingTape && paintCount > 16n) {
+  if (!system?.merry?.running && !presenting && !exportAvailable && !isLoadingTape && paintCount > 16n) {
     ink(40, 0, 0).box(0, 0, screen.width, screen.height);
     ink(180, 0, 0).write("NO VIDEO", { center: "xy" });
   }
