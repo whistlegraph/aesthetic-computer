@@ -900,6 +900,46 @@ function readFromTokens(tokens) {
   return result;
 }
 
+// `red box 3 2 3` — a colour in front of a shape inks it. Only these shapes,
+// so a colour followed by anything else keeps meaning what it always did.
+const INKABLE = /^([a-z]+|c\d+)\s+(box|circle|line|point|shape|poly|tri|oval|write|flood)\b/;
+function inked(statement) {
+  const [, color] = INKABLE.exec(statement) || [];
+  if (!color || !(cssColors[color] || /^c\d+$/.test(color))) return null;
+  return `(ink ${color}) (${statement.slice(color.length).trim()})`;
+}
+
+// Arithmetic over lists as well as numbers. A number meets every element
+// (`(* red 0.5)` is a darker red) and two lists meet element by element.
+// Lists of different lengths have no element-by-element meaning — APL calls
+// it a length error — so that is said once and the part both have is used.
+const lengthErrors = new Set();
+function spread(values, fn) {
+  const lengths = [...new Set(values.filter(Array.isArray).map((v) => v.length))];
+  const length = Math.min(...lengths);
+  if (lengths.length > 1) {
+    const msg = `❌ Lists of different lengths (${lengths.join(" and ")}) do not line up; only the first ${length} of each were used.`;
+    if (!lengthErrors.has(msg)) {
+      lengthErrors.add(msg);
+      if (isKidlispConsoleEnabled()) postKidlispConsole("error", msg, { kind: "length-mismatch" });
+      console.error(msg);
+    }
+  }
+  return Array.from({ length }, (_, i) => {
+    const column = values.map((v) => (Array.isArray(v) ? v[i] : v)).filter((v) => typeof v === "number");
+    return column.length ? column.reduce(fn) : 0;
+  });
+}
+
+// A list of numbers is already a value — a colour, a point — not a call.
+const isList = (arg) => Array.isArray(arg) && arg.length > 0 && arg.every((n) => typeof n === "number");
+
+// A colour word in arithmetic stands for its red, green and blue.
+function colorOr(arg, value) {
+  const named = typeof arg === "string" && typeof value !== "number" && !Array.isArray(value) && cssColors[arg];
+  return named ? [...named] : value;
+}
+
 function readExpression(tokens) {
   if (tokens.length === 0) {
     const err = new Error("Unexpected end of input");
@@ -940,6 +980,10 @@ function atom(token) {
   } else if (/^\d*\.?\d+[s]$/.test(token)) {
     // Preserve tokens like "1s", "2s", "10s", "1.5s", "0.3s" as strings for timing
     return token;
+  } else if (/^\d*\.?\d+[wh]$/.test(token)) {
+    // `.5w`, `0.3h` — a number against the screen: half the width, a third
+    // of the height. (Without this the suffix was dropped and `.5w` was 0.5.)
+    return ["*", parseFloat(token), token.at(-1)];
   } else if (isNaN(Number(token)) && (MATH_CHAIN.test(token) || MATH_OPEN.test(token))) {
     // Math led by a number, `0.4*u` or `2*` before a group, stays a word for
     // expandFastMathMacros; parseFloat would keep only the 0.4.
@@ -4955,7 +4999,7 @@ class KidLisp {
         }
         // Check if it looks like a function call or command
         if (/^[a-zA-Z_$]\w*/.test(expr)) {
-          return `(${expr})`;
+          return inked(expr) || `(${expr})`;
         }
         // For other cases (like just numbers or strings), leave as-is
         return expr;
@@ -4984,7 +5028,7 @@ class KidLisp {
               return expr;
             }
             if (/^[a-zA-Z_$]\w*/.test(expr)) {
-              return `(${expr})`;
+              return inked(expr) || `(${expr})`;
             }
             return expr;
           });
@@ -5018,7 +5062,7 @@ class KidLisp {
           /^[a-zA-Z_]\w*/.test(line) &&
           !isContinuation
         ) {
-          return `(${line})`;
+          return inked(line) || `(${line})`;
         }
         return line;
       });
@@ -6265,59 +6309,35 @@ class KidLisp {
         return typeof value === "number" ? Math.cos(value) : 0;
       },
       "+": (api, args, env) => {
-        // Simply evaluate each argument in the current environment and add
-        const result = args.reduce((acc, arg) => {
-          const value = this.evaluate(arg, api, this.localEnv);
-          return acc + (typeof value === "number" ? value : 0);
-        }, 0);
-        return result;
+        const values = args.map((arg) => (isList(arg) ? arg : colorOr(arg, this.evaluate(arg, api, this.localEnv))));
+        if (values.some(Array.isArray)) return spread(values, (a, b) => a + b);
+        return values.reduce((acc, v) => acc + (typeof v === "number" ? v : 0), 0);
       },
       "-": (api, args, env) => {
-        // Simply evaluate each argument in the current environment and subtract
         if (args.length === 0) return 0;
-        if (args.length === 1) {
-          const value = this.evaluate(args[0], api, this.localEnv);
-          return -(typeof value === "number" ? value : 0);
-        }
-        const first = this.evaluate(args[0], api, this.localEnv);
-        const result = args.slice(1).reduce(
-          (acc, arg) => {
-            const value = this.evaluate(arg, api, this.localEnv);
-            return acc - (typeof value === "number" ? value : 0);
-          },
-          typeof first === "number" ? first : 0,
-        );
-        return result;
+        const values = args.map((arg) => (isList(arg) ? arg : colorOr(arg, this.evaluate(arg, api, this.localEnv))));
+        if (values.some(Array.isArray)) return spread(values.length === 1 ? [0, values[0]] : values, (a, b) => a - b);
+        const [first, ...rest] = values.map((v) => (typeof v === "number" ? v : 0));
+        return rest.length ? rest.reduce((acc, v) => acc - v, first) : -first;
       },
       "*": (api, args, env) => {
-        // Simply evaluate each argument in the current environment and multiply
-        const result = args.reduce((acc, arg) => {
-          const value = this.evaluate(arg, api, this.localEnv);
-          return acc * (typeof value === "number" ? value : 0);
-        }, 1);
-        return result;
+        const values = args.map((arg) => (isList(arg) ? arg : colorOr(arg, this.evaluate(arg, api, this.localEnv))));
+        if (values.some(Array.isArray)) return spread(values, (a, b) => a * b);
+        return values.reduce((acc, v) => acc * (typeof v === "number" ? v : 0), 1);
       },
       mul: (api, args, env) => {
         // Alias for * (multiplication operator)
-        const result = args.reduce((acc, arg) => {
-          const value = this.evaluate(arg, api, this.localEnv);
-          return acc * (typeof value === "number" ? value : 0);
-        }, 1);
-        return result;
+        const values = args.map((arg) => (isList(arg) ? arg : colorOr(arg, this.evaluate(arg, api, this.localEnv))));
+        if (values.some(Array.isArray)) return spread(values, (a, b) => a * b);
+        return values.reduce((acc, v) => acc * (typeof v === "number" ? v : 0), 1);
       },
       "/": (api, args, env) => {
-        // Simply evaluate each argument in the current environment and divide
         if (args.length === 0) return 0;
-        const first = this.evaluate(args[0], api, this.localEnv);
-        const result = args.slice(1).reduce(
-          (acc, arg) => {
-            const value = this.evaluate(arg, api, this.localEnv);
-            const divisor = typeof value === "number" ? value : 1;
-            return divisor !== 0 ? acc / divisor : acc;
-          },
-          typeof first === "number" ? first : 0,
-        );
-        return result;
+        const values = args.map((arg) => (isList(arg) ? arg : colorOr(arg, this.evaluate(arg, api, this.localEnv))));
+        const over = (a, b) => (b !== 0 ? a / b : a); // dividing by nothing leaves it alone
+        if (values.some(Array.isArray)) return spread(values, over);
+        const [first, ...rest] = values;
+        return rest.reduce((acc, v) => over(acc, typeof v === "number" ? v : 1), typeof first === "number" ? first : 0);
       },
       "%": (api, args, env) => {
         // Simply evaluate each argument in the current environment and apply modulo
