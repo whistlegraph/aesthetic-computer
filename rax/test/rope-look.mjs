@@ -64,6 +64,15 @@ try {
   console.log('returned above the bowl at', me().y.toFixed(2));
   const back = await portrait('return');
   assert.ok(!back.has(0x052344) && !back.has(0x380c28), 'live portrait returns');
+  let approach = me().vy;
+  for (let i=0; i<300 && !me().onGround; i++) {
+    approach = me().vy;
+    await delay(20);
+  }
+  assert.ok(me().onGround && me().life === first+1 && !me().reborn);
+  assert.ok(approach < 0 && approach > -4, `soft approach: ${approach}`);
+  console.log('last downward speed before landing', (-approach).toFixed(2), 'm/s');
+  await page.screenshot({ path: `${out}/land.png` });
 } catch (e) { failed = true; console.error(e); }
 finally { await browser.close(); app.server.close(); }
 console.log(errors.length ? 'page errors:\n' + [...new Set(errors)].join('\n') : 'no page errors');

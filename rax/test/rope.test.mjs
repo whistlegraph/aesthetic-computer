@@ -12,6 +12,38 @@ const swimmer = () => ({ ...spawn(0), x:WALK.outer+5, z:0, y:-1, onGround:false 
 const input = (seq, extra) => ({seq, yaw:0, pitch:15, fwd:0, right:0, buttons:0, ...extra});
 const step = (p, cmd) => move(p, cmd, [], cmd.seq/HZ, walls, false, null, STAGE_HALF);
 
+test('a fast fall flows through splashdown and the last surface stroke', () => {
+  let p = {...swimmer(), y:8, vy:0, pitch:15};
+  for (let n=1; n<=2*HZ; n++) {
+    const before = p;
+    p = step(p, input(n));
+    if (!p.swimming) continue;
+    if (p.seaTicks === 1) {
+      assert.ok(before.vy < -18 && p.vy < .85 * before.vy);
+      assert.ok(Math.abs((p.y-before.y)*HZ - before.vy) < 1.5);
+    }
+    assert.ok(p.vy < -7 && p.y < before.y, 'no pause near the surface');
+    if (p.seaTicks > SWIM_TICKS/2) {
+      assert.ok(p.pitch < before.pitch && before.pitch - p.pitch < 6);
+      assert.ok(Math.abs(p.vy - before.vy) < .6);
+    }
+    if (p.seaTicks === SWIM_TICKS + .3*HZ) break;
+  }
+  assert.equal(p.pitch, -87);
+  assert.equal(p.seaTicks, SWIM_TICKS + .3*HZ);
+});
+
+test('jumping out releases the camera and reentry starts turning gently', () => {
+  let p = {...swimmer(), y:0, vy:0, pitch:15};
+  for (let n=1; n<=16; n++) p = step(p, input(n));
+  assert.ok(p.pitch < 15);
+  p = step(p, input(17, {buttons:1, jumpPressed:true}));
+  assert.ok(p.leapt && p.sinkPitch == null && p.sinkLookTick == null);
+  for (let n=18; !p.swimming && n<2*HZ; n++) p = step(p, input(n));
+  assert.ok(p.swimming && p.seaTicks === SWIM_TICKS);
+  assert.ok(p.pitch > 13 && p.pitch <= 15);
+});
+
 test('the sea pulls an idle player straight under without crouching', () => {
   assert.equal(command(input(1, {climb:true})).climb, undefined);
   let p = swimmer();
@@ -58,13 +90,20 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
   assert.equal(s.player.life,p.life+1);
   assert.equal(s.player.score,13);
   assert.ok(s.player.y > skyEntry(match.fresh(seat)).y - 1);
-  for (let i=0; i<3*HZ; i++) tick();
+  let fastest = 0, approach;
+  for (let i=0; i<3*HZ && !s.player.onGround; i++) {
+    approach = s.player.vy;
+    fastest = Math.min(fastest, approach);
+    tick();
+  }
+  assert.ok(fastest < -25 && approach > -2 && approach < 0);
   assert.ok(s.player.onGround && !s.player.reborn && !s.player.skyEntry);
   assert.equal(s.deaths,1);
 });
 
 test('the plunge stays on time with stalled and batched input', () => {
   const match = new Match();
+  match.now = () => Date.UTC(2026, 11, 13) + 30000;
   match.half = STAGE_HALF;
   match.setWalls(walls);
   const seat = match.join(), s = match.seats[seat];
@@ -74,7 +113,8 @@ test('the plunge stays on time with stalled and batched input', () => {
     if (n===2 || n%12===0) match.input(seat, Array.from({length:6}, () => input(++seq)));
     match.step();
     assert.equal(s.player.seaTicks,n);
-    assert.equal(s.player.sinkPitch != null,n>SWIM_TICKS);
+    if (n <= SWIM_TICKS/2) assert.equal(s.player.sinkPitch, undefined);
+    if (n > SWIM_TICKS) assert.ok(s.player.sinkPitch != null);
   }
   assert.ok(s.player.drowned && s.deaths===1);
 });

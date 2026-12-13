@@ -3090,7 +3090,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const y = 50 + 100 * (1 - clamp(-(body.pitch || 0)/87, 0, 1));
     const size = 3 + 20*t*t + 205 * t**7;
-    seaLight.style.opacity = reveal || (reducedMotion?.matches ? t*t : Math.min(1,t*3));
+    const fade = reveal || Math.min(1, t * 3);
+    seaLight.style.opacity = reducedMotion?.matches ? (reveal || t*t) : fade*fade*(3-2*fade);
     seaLight.style.background = reveal || t >= 1 || reducedMotion?.matches ? '#efffff' :
       `radial-gradient(circle ${size}vmax at 50% ${y}%, #efffff 46%, #acfffbe6 60%, #41cee5a6 76%, transparent 138%),
        radial-gradient(circle at 50% ${y}%, #1d8eac45, #00112bc9)`;

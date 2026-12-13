@@ -636,21 +636,34 @@ function wheelLand(before, next, half) {
 export const SWIM_TICKS = Math.round(.4 * HZ), SINK_TICKS = Math.round(1.25 * HZ);
 export const sinkPhase = p => clamp(((p?.seaTicks || 0) - SWIM_TICKS) / SINK_TICKS, 0, 1);
 
-// Keep this on the same movement clock as buoyancy and prediction. Once
-// breath runs out, drag arrests the last stroke and the eyes follow the fall.
+// One descent through splashdown and loss of control. Drag takes the edge
+// off a fast fall while the downward pull builds underneath it.
+const easeDive = t => t*t*(3-2*t);
+function plunge(player, next) {
+  const seconds = next.seaTicks * DT;
+  const target = -4 - 14 * easeDive(Math.min(1, seconds / .7));
+  const incoming = clamp(player.vy ?? 0, -48, 0);
+  next.vy = incoming + (target - incoming) * (1 - Math.exp(-7.5 * DT));
+  next.y = player.y + (incoming + next.vy) * .5 * DT;
+  // Tilt into the light across the end of the surface stroke.
+  if (seconds <= .2) return;
+  next.sinkPitch ??= player.pitch ?? 0;
+  // A leap can put us back in the sea with no surface time remaining.
+  next.sinkLookTick ??= next.seaTicks - 1;
+  const duration = Math.max(.3 * HZ, SWIM_TICKS + .3 * HZ - next.sinkLookTick);
+  const turn = Math.min(1, (next.seaTicks - next.sinkLookTick) / duration);
+  next.pitch = next.sinkPitch + (-87 - next.sinkPitch) * easeDive(turn);
+}
+
 function sink(player) {
   const next = { ...player, seaTicks: player.seaTicks + 1, swimming: true, onGround: false };
   delete next.leapt;
   delete next.poolJump;
-  next.sinkPitch ??= player.pitch ?? 0;
-  const t = Math.min(1, (next.seaTicks - SWIM_TICKS) / (.3 * HZ));
-  next.pitch = next.sinkPitch + (-87 - next.sinkPitch) * t*t*(3-2*t);
+  plunge(player, next);
   next.vx *= Math.exp(-2*DT);
   next.vz *= Math.exp(-2*DT);
-  next.vy += (-18 - next.vy) * (1 - Math.exp(-6*DT));
   next.x += next.vx * DT;
   next.z += next.vz * DT;
-  next.y += next.vy * DT;
   return next;
 }
 
@@ -839,6 +852,11 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   };
   lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
+  // After the light, ease the fall out over the last few metres of deck.
+  if (body.reborn && body.skyEntry && body.vy < 0 && slab?.ship) {
+    const gap = Math.max(0, feet - cfg.groundY);
+    body.vy = Math.max(body.vy, -1 - 3.5 * gap);
+  }
   if (sea && afloat && !poolRoom && !body.frozen) {
     // Apply drag relative to the water before pmove handles collisions.
     // Its velocity lerp multiplies the incoming velocity by hVelDecay.
@@ -1017,12 +1035,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (slab?.ship && !next.onGround && !next.boat && !flewOut && (next.swimming || player.seaTicks)) {
     // Finish a surface leap in the air. The plunge starts on reentry.
     next.seaTicks = Math.min(SWIM_TICKS, (player.seaTicks || 0) + 1);
-    if (next.swimming && surface.level < 0) {
-      // Plunge hands-free. Only an overtopping wave can carry us upward.
-      next.vy = Math.min(-3.5, next.vy);
-      next.y = Math.min(next.y, player.y + next.vy * DT);
-    }
+    if (next.swimming && surface.level < 0) plunge(player, next);
   } else delete next.seaTicks;
+  if (next.sinkPitch != null && (!next.swimming || !next.seaTicks || surface.level >= 0)) {
+    delete next.sinkPitch;
+    delete next.sinkLookTick;
+  }
   if (flat) {
     next.z = next.vz = 0;
     next.duck = duck;
