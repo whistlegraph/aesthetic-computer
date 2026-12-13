@@ -24,8 +24,8 @@
 
 import { randomBytes } from 'node:crypto';
 
-export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say', 'perf']);
-export const READ_VERBS = Object.freeze(['state', 'describe', 'perf']); // (all a guest drone's lane may ask)
+export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say', 'perf', 'stats']);
+export const READ_VERBS = Object.freeze(['state', 'describe', 'perf', 'stats']); // (all a guest drone's lane may ask: three that change nothing, and that screen's own ` panel)
 export const LANE_LIMITS = Object.freeze({
   HELLO_MS: 5000, // A socket that has not said hello by then is dropped.
   FIND_MS: 5 * 60 * 1000, // How long an agent waits for a tab to say yes.
@@ -161,7 +161,7 @@ export class AgentLane {
     const fail = (error) => say(lane.ws, 'lane:done', { id, result: { ok: false, error } });
     if (lane.state !== 'flying') return fail('not flying yet');
     if (!VERBS.includes(m.verb)) return fail(`no such call: ${String(m.verb).slice(0, 24)}`);
-    if (lane.drone && !READ_VERBS.includes(m.verb)) return fail('a guest drone is read only: state, describe, perf');
+    if (lane.drone && !READ_VERBS.includes(m.verb)) return fail('a guest drone is read only: state, describe, perf, stats');
     const args = m.args === undefined ? [] : m.args;
     if (!Array.isArray(args) || args.length > 2) return fail('args is a list of at most two');
     if ([...this.doing.values()].filter((d) => d.lane === lane).length >= L.MAX_IN_FLIGHT) return fail('too many calls at once');

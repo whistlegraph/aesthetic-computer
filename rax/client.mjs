@@ -6400,6 +6400,9 @@ const AGENT = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit
   : /safari/i.test(navigator.userAgent) ? 'safari' : 'other';
 // 🎞️ The last few seconds of frames, summed (stalls.mjs frames): for measuring from outside, as a test or an agent does. Reading it costs only the call.
 window.raxFrames = (n, slow) => stalls.frames(n, slow);
+// 🔭 What decides whether a frame is watched at all (the test in frame(), said apart), and the ` panel put up or away from outside: for the agent's perf and stats (agent.mjs).
+window.raxWatch = () => ({ watched: stalls.watched, hidden: document.hidden, focus: document.hasFocus(), hosted, sheetShown, sheetOpen, resting, away });
+window.raxStatsPanel = (on) => (setStats(!!on), statsShown);
 // ⏱️ Where a few seconds of the main thread went (profiler.mjs): the browser's own sampler where it has one (Chrome on a `?profile` page), else every rax class method timed. For an agent or a test: test/profile-app.mjs.
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.raxDie = () => send({ type: 'debug-die' }); window.raxDeathShow = () => ({ show: deathShow, replay: !!replay, flagged: !!replay?.show }); } // 🪽 (local only, and the server must allow it)
 window.raxProfile = (options = {}) => profile({ ...(typeof options === 'number' ? { ms: options } : options), sections: globalThis.raxSections, frames: window.raxFrames });

@@ -197,7 +197,15 @@ export function createAgentSurface({ canvas, read, act }) {
       const device = await navigator.userAgentData?.getHighEntropyValues?.(['platformVersion', 'model', 'fullVersionList'])
         .then((d) => ({ platform: d.platform, version: d.platformVersion, model: d.model || null, browser: (d.fullVersionList || []).filter((b) => !/not.?a.?brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`).join(', ').slice(0, 120) }))
         .catch(() => null) || null;
-      return { ...out, backend: canvas.raxStats?.backend ?? canvas.dataset.engine ?? null, canvas: [innerWidth, innerHeight, devicePixelRatio], webgpu: !!navigator.gpu, agent: navigator.userAgent.slice(0, 200), device };
+      // 🔭 (And why a page's pace may be empty: frames are only watched, and the picture only made smaller when it is slow, while `watch` holds. `drawn` is what the picture cost this frame.)
+      const s = canvas.raxStats || {};
+      const drawn = { cpuMs: s.cpuMs ?? null, gpu: s.gpu ?? null, qualityLevel: s.qualityLevel ?? null, triangles: s.triangles ?? null, role: s.role ?? null };
+      return { ...out, backend: s.backend ?? canvas.dataset.engine ?? null, canvas: [innerWidth, innerHeight, devicePixelRatio], webgpu: !!navigator.gpu, agent: navigator.userAgent.slice(0, 200), device, watch: w.raxWatch?.() ?? null, drawn };
+    },
+    // 📊 Show (or put away) this screen's own ` panel: the pace and what each part of a frame cost, drawn over the picture. Nothing in the room changes.
+    stats(on = true) {
+      if (typeof globalThis.raxStatsPanel !== 'function') return { ok: false, error: 'this page has no ` panel to show' };
+      return { ok: true, shown: globalThis.raxStatsPanel(on !== false) };
     },
     elevator: (to) => (act.elevator(String(to)), { ok: true }),
     signIn: () => (act.signIn(), { ok: true }),
