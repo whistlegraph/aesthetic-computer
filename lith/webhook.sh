@@ -61,13 +61,20 @@ if [ -n "${EXPECTED_COMMIT:-}" ] && [ "$REMOTE_HEAD" != "$EXPECTED_COMMIT" ]; th
   exit 3
 fi
 
+# A scoped Rax release can already be on disk ahead of HEAD. A duplicate
+# notification must not reset those files while the mirror catches up.
+if [ "$OLD_BRANCH" = "$DEPLOY_BRANCH" ] && [ "$OLD_HEAD" = "$REMOTE_HEAD" ]; then
+  log "already up to date on $OLD_BRANCH ($OLD_HEAD)"
+  exit 0
+fi
+
 if git show-ref --verify --quiet "refs/heads/$DEPLOY_BRANCH"; then
   git checkout "$DEPLOY_BRANCH" --quiet
 else
   git checkout -B "$DEPLOY_BRANCH" "origin/$DEPLOY_BRANCH" --quiet
 fi
 
-git reset --hard "origin/$DEPLOY_BRANCH" --quiet
+git reset --hard "$REMOTE_HEAD" --quiet
 
 NEW_HEAD=$(git rev-parse HEAD)
 NEW_BRANCH=$(git branch --show-current)
@@ -77,7 +84,10 @@ if [ "$OLD_HEAD" = "$NEW_HEAD" ]; then
   exit 0
 fi
 
-if ! node xbox/live/render-social-preview.mjs --check; then
+# A stale preview from a previous Oskiewar build must not roll back
+# unrelated releases (including Rax files already served from this tree).
+if ! git diff --quiet "$OLD_HEAD" "$NEW_HEAD" -- xbox/ &&
+   ! node xbox/live/render-social-preview.mjs --check; then
   log "oskiewar social preview is stale; restoring $OLD_HEAD"
   git reset --hard "$OLD_HEAD" --quiet
   sh xbox/tools/precompress-live.sh
