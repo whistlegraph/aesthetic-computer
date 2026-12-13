@@ -6401,7 +6401,13 @@ const AGENT = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit
 // 🎞️ The last few seconds of frames, summed (stalls.mjs frames): for measuring from outside, as a test or an agent does. Reading it costs only the call.
 window.raxFrames = (n, slow) => stalls.frames(n, slow);
 // 🔭 What decides whether a frame is watched at all (the test in frame(), said apart), and the ` panel put up or away from outside: for the agent's perf and stats (agent.mjs).
-window.raxWatch = () => ({ watched: stalls.watched, hidden: document.hidden, focus: document.hasFocus(), hosted, sheetShown, sheetOpen, resting, away });
+// 👀 Whether someone is at this window. Inside AC's prompt the room is a frame within the page, and on a phone a touch never gives that frame the keyboard's focus: its frames were never watched, so its pace was never counted and its picture never made smaller when slow (2026-12-12, fixa, an Android web view at 30 fps and full size). The page around it having the focus is as good.
+function windowFocused() {
+  if (document.hasFocus()) return true;
+  if (!hosted) return false;
+  try { return sameOriginHost()?.document?.hasFocus?.() === true; } catch { return false; }
+}
+window.raxWatch = () => ({ watched: stalls.watched, hidden: document.hidden, focus: document.hasFocus(), hostFocus: windowFocused(), hosted, sheetShown, sheetOpen, resting, away });
 window.raxStatsPanel = (on) => (setStats(!!on), statsShown);
 // ⏱️ Where a few seconds of the main thread went (profiler.mjs): the browser's own sampler where it has one (Chrome on a `?profile` page), else every rax class method timed. For an agent or a test: test/profile-app.mjs.
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.raxDie = () => send({ type: 'debug-die' }); window.raxDeathShow = () => ({ show: deathShow, replay: !!replay, flagged: !!replay?.show }); } // 🪽 (local only, and the server must allow it)
@@ -6528,7 +6534,7 @@ function frame(now, xr) {
   debugBoxes = boxesUntil > Date.now();
   bootMark('frame');
   // 🧊 A gap since the last frame, while someone is in the room looking.
-  stalls.begin(now, !document.hidden && (document.hasFocus() || (ff1Player && canvas.clientWidth > 1)) && (hosted ? sheetShown : true) && !resting && !away, {
+  stalls.begin(now, !document.hidden && (windowFocused() || (ff1Player && canvas.clientWidth > 1)) && (hosted ? sheetShown : true) && !resting && !away, {
     building: jobs.length, objects: objects.length, pending: pending.length,
     rtt: Number.isFinite(connection.rtt) ? connection.rtt : undefined,
     backend: canvas.raxStats?.backend, qualityLevel: canvas.raxStats?.qualityLevel, agent: AGENT, hosted,
