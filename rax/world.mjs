@@ -633,7 +633,7 @@ function wheelLand(before, next, half) {
   if (mph > 12) next.landingHit = { mph, up: 0 };
 }
 
-export const SWIM_TICKS = 2 * HZ, SINK_TICKS = Math.round(1.25 * HZ);
+export const SWIM_TICKS = Math.round(.4 * HZ), SINK_TICKS = Math.round(1.25 * HZ);
 export const sinkPhase = p => clamp(((p?.seaTicks || 0) - SWIM_TICKS) / SINK_TICKS, 0, 1);
 
 // Keep this on the same movement clock as buoyancy and prediction. Once
@@ -643,11 +643,11 @@ function sink(player) {
   delete next.leapt;
   delete next.poolJump;
   next.sinkPitch ??= player.pitch ?? 0;
-  const t = Math.min(1, (next.seaTicks - SWIM_TICKS) / (.5 * HZ));
+  const t = Math.min(1, (next.seaTicks - SWIM_TICKS) / (.3 * HZ));
   next.pitch = next.sinkPitch + (-87 - next.sinkPitch) * t*t*(3-2*t);
   next.vx *= Math.exp(-2*DT);
   next.vz *= Math.exp(-2*DT);
-  next.vy += (-14 - next.vy) * (1 - Math.exp(-5.6*DT));
+  next.vy += (-18 - next.vy) * (1 - Math.exp(-6*DT));
   next.x += next.vx * DT;
   next.z += next.vz * DT;
   next.y += next.vy * DT;
@@ -679,7 +679,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const water = fixed.find((b) => b.water) || null, poolRoom = !!water;
   // 🧱 A platform's block: the only ground there is, with nothing round it.
   const slab = fixed.find((b) => b.slab) || null;
-  if (slab?.ship && player.seaTicks >= SWIM_TICKS) return sink(player);
+  if (slab?.ship && !player.leapt && player.seaTicks >= SWIM_TICKS) return sink(player);
   const sea = slab?.ship && Number.isFinite(seaSeconds) ? voyage(seaSeconds) : null;
   if (slab?.towerOffice) {
     // Keep distant office furniture out of the repeated per-body contact and
@@ -1014,9 +1014,15 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
   // Keep counting through surface jumps and troughs, but let a wing flap fly free.
   const flewOut = next.leapt && !next.swimming && next.flaps > (player.flaps || 0);
-  if (slab?.ship && !next.onGround && !next.boat && !flewOut && (next.swimming || player.seaTicks))
-    next.seaTicks = (player.seaTicks || 0) + 1;
-  else delete next.seaTicks;
+  if (slab?.ship && !next.onGround && !next.boat && !flewOut && (next.swimming || player.seaTicks)) {
+    // Finish a surface leap in the air. The plunge starts on reentry.
+    next.seaTicks = Math.min(SWIM_TICKS, (player.seaTicks || 0) + 1);
+    if (next.swimming && surface.level < 0) {
+      // Plunge hands-free. Only an overtopping wave can carry us upward.
+      next.vy = Math.min(-3.5, next.vy);
+      next.y = Math.min(next.y, player.y + next.vy * DT);
+    }
+  } else delete next.seaTicks;
   if (flat) {
     next.z = next.vz = 0;
     next.duck = duck;

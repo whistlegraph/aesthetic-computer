@@ -12,17 +12,18 @@ const swimmer = () => ({ ...spawn(0), x:WALK.outer+5, z:0, y:-1, onGround:false 
 const input = (seq, extra) => ({seq, yaw:0, pitch:15, fwd:0, right:0, buttons:0, ...extra});
 const step = (p, cmd) => move(p, cmd, [], cmd.seq/HZ, walls, false, null, STAGE_HALF);
 
-test('the sea allows two seconds of swimming, including surface jumps and no rescue line', () => {
+test('the sea pulls an idle player straight under without crouching', () => {
   assert.equal(command(input(1, {climb:true})).climb, undefined);
-  let p = swimmer(), jumped = false;
-  for (let n=1; n<=2*HZ; n++) {
-    p = step(p, input(n,{climb:true, buttons:+(n===HZ/2), right:.2}));
-    jumped ||= !!p.leapt;
+  let p = swimmer();
+  for (let n=1; n<=SWIM_TICKS; n++) {
+    const y = p.y;
+    p = step(p, input(n));
+    assert.ok(p.y < y && p.swimming);
     assert.ok(!p.rope && !p.climb && p.alive && !sinkPhase(p));
     assert.equal(fallDepth(p, 100, true), null);
   }
-  assert.ok(jumped && p.x !== swimmer().x && p.swimming);
-  assert.equal(SWIM_TICKS, 2*HZ);
+  assert.ok(p.y < swimmer().y - 1);
+  assert.equal(SWIM_TICKS, .4*HZ);
   assert.equal(SINK_TICKS, 1.25*HZ);
   const cmds = Array.from({length:SINK_TICKS}, (_,i)=>input(i+1, {pitch:52, buttons:1, fwd:1}));
   let q = p;
@@ -35,7 +36,7 @@ test('the sea allows two seconds of swimming, including surface jumps and no res
     assert.equal(fallDepth(q, 100, true), c.seq/SINK_TICKS);
   }
   assert.equal(q.pitch,-87);
-  assert.ok(q.y < p.y-12 && q.swimming);
+  assert.ok(q.y < p.y-18 && q.swimming);
   assert.deepEqual(reconcile(p, cmds, 0, [], 0, walls, false, null, STAGE_HALF).player,q);
 });
 
@@ -62,7 +63,7 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
   assert.equal(s.deaths,1);
 });
 
-test('breath lasts two seconds even with stalled and batched input', () => {
+test('the plunge stays on time with stalled and batched input', () => {
   const match = new Match();
   match.half = STAGE_HALF;
   match.setWalls(walls);

@@ -87,20 +87,26 @@ test('a swimmer leaps out of the sea on jump, and with wings on flaps up past th
   const swim = (p, cmd, tick) => move(p, {seq:tick, yaw:0,pitch:0,fwd:0,right:0,buttons:0, ...cmd}, [], tick/HZ, walls, false, null, STAGE_HALF);
   for (const wings of [undefined, 3]) {
     let p = { ...spawn(0), x: 24, z: 0, y: 0, onGround: false, ...(wings ? { wings } : {}) }, tick = 0, top = -Infinity;
-    for (; tick < HZ; tick++) p = swim(p, {}, tick);
+    for (; tick < SWIM_TICKS/2; tick++) p = swim(p, {}, tick);
     assert.ok(p.swimming);
-    const duration = wings ? HZ * 6 : SWIM_TICKS - p.seaTicks;
+    const duration = wings ? HZ * 4 : HZ * 2;
     for (let n = 0; n < duration; n++, tick++) {
       const press = n % 20 === 0; // (a press every third of a second: the leap, then the flaps)
       p = swim(p, { buttons: press && (wings || n === 0) ? 1 : 0, jumpPressed: press && (wings || n === 0) }, tick);
       assert.equal(fallDepth(p, 100, true), null);
       top = Math.max(top, p.y);
+      if (!wings && p.swimming) break;
     }
     if (wings) {
       assert.ok(top - CFG.eyeHeight > 3.88, `feet above the walkway: ${top}`);
       assert.ok(!p.seaTicks, 'flying out ends the swim');
     }
-    else { assert.ok(top > SHIP_SEA.level + 2.5, `a leap: ${top}`); assert.ok(p.swimming, 'and back in the sea'); }
+    else {
+      assert.ok(top > SHIP_SEA.level + 2.5, `a leap: ${top}`);
+      assert.ok(p.swimming, 'and back in the sea');
+      assert.equal(p.seaTicks, SWIM_TICKS);
+      assert.ok(fallDepth(swim(p, {}, tick + 1), 100, true) > 0);
+    }
   }
 });
 
@@ -326,8 +332,8 @@ test('the approaching crest lifts a swimmer outside the rail without flooding th
   assert.equal(waterSurface(course,0,0),seaLevel(course,0,0));
   let swimmer={...spawn(0),x,z,y:SHIP_SEA.level+.48,swimming:true,onGround:false};
   const walls=[{...slabOf(STAGE_HALF),ship:true,round:STAGE_HALF}];
-  for(let i=0;i<HZ;i++)
+  for(let i=0;i<SWIM_TICKS;i++)
     swimmer=move(swimmer,{seq:i,buttons:0,yaw:0,fwd:0,right:0},[],i/HZ,walls,false,null,STAGE_HALF,
-      undefined,undefined,time-.8+i/HZ);
+      undefined,undefined,time+(i-SWIM_TICKS)/HZ);
   assert.ok(swimmer.y>1 && swimmer.swimming);
 });

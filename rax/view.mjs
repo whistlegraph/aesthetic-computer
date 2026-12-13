@@ -96,6 +96,7 @@ import { PLANET, landTiles, viewCurvature, bend } from './planet.mjs';
 import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
+import { fallDepth } from './sfx.mjs';
 import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
@@ -519,6 +520,41 @@ function drawIdentityIcon(rect,kind,x,top,unit) {
 // Handle glyphs take one colour per character, '@' included.
 const shadowInk = (label) =>
   Array.from({ length: label.length + 1 }, () => ({ r: 24, g: 24, b: 24 }));
+
+// The old cursor's three expressions, shared with the live portrait.
+const startled = ['...........', '...........', '..#.....#..', '...........', '...........', '...........', '...........', '...#####...', '...........', '...........', '...........'];
+const gasp = ['...........', '..##...##..', '..##...##..', '...........', '...........', '....###....', '...#...#...', '...#...#...', '....###....', '...........', '...........'];
+const screamEyes = ['...........', '.###...###.', '.#.#...#.#.', '.###...###.', '...........'];
+const screamOpen = [...screamEyes, '..#######..', '..#.....#..', '..#.....#..', '..#.....#..', '..#######..', '...........'];
+const screamRound = [...screamEyes, '...#####...', '..#.....#..', '..#.....#..', '..#.....#..', '...#####...', '...........'];
+function screamFace(depth, now) {
+  return depth < .07 ? startled : depth < .18 ? gasp : Math.floor(now / 120) % 2 ? screamRound : screamOpen;
+}
+
+function drawCryPortrait(px, depth, wet, now, still) {
+  const beat = still ? 0 : now;
+  const shake = still || wet || depth < .18 ? 0 : Math.floor(beat / 60) % 2 ? 1 : -1;
+  const rows = screamFace(wet ? 1 : depth, beat);
+  const ink = wet ? 0x83faff : 0xffe066;
+  px(0, 0, 24, 24, wet ? 0x052344 : 0x380c28, .000003);
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      if (rows[r][c] === '#') px(1 + shake + c*2, 21 - r*2, 2, 2, ink);
+    }
+  }
+  if (wet) {
+    // Air escapes the mouth in little rings, alternating sides.
+    for (let i = 0; i < 3; i++) {
+      const rise = (Math.floor(beat / 44) + i*5) % 15;
+      const x = 10 + (i % 2 ? -1 : 1) * Math.round(rise*.62);
+      const y = 6 + rise;
+      px(x+1, y, 2, 1, 0xffffff);
+      px(x+1, y+3, 2, 1, 0xffffff);
+      px(x, y+1, 1, 2, 0xffffff);
+      px(x+3, y+1, 1, 2, 0xffffff);
+    }
+  } else if (depth >= .18) px(9+shake, 5, 6, 2, 0xff5378);
+}
 
 // ✂️ The portrait's cut, out here by itself so the engine compiles it fully (inside the frame's one long function it ran slowly: a function that long is never optimised, 2026-12-06). The faces of `tris` from `first` to `end` (eighteen numbers a face) are cut to the square, put in the portrait's place and added to `scene`.
 const clipA = new Float64Array(64), clipB = new Float64Array(64); // (a triangle and the most corners four cuts can give it, kept and used again)
@@ -10024,15 +10060,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // (Eleven squares by eleven, two units each, an empty row at the top and the bottom and an empty column each side: every face stands in the middle of its plate. It was seven by seven and its faces sat high in it.)
         const blinkNow = now % 2600 < 140, tear = Math.floor(now / 160) % 6, shake = close || falling ? (Math.floor(now / 50) % 2 ? 1 : -1) * unit * (1 + Math.round(fell * 2)) : 0;
         const brows = ['...........', '...#...#...', '.##.....##.', '...........'], frown = ['...........', '...........', '...#####...', '..#.....#..', '...........'];
-        // (A fall's face comes on in three: first two dots and a line, as it is noticed; then the eyes widen and the mouth is a small round; then the scream.)
-        const face = falling && fell < 0.07
-          ? ['...........', '...........', '..#.....#..', '...........', '...........', '...........', '...........', '...#####...', '...........', '...........', '...........']
-          : falling && fell < 0.18
-          ? ['...........', '..##...##..', '..##...##..', '...........', '...........', '....###....', '...#...#...', '...#...#...', '....###....', '...........', '...........']
-          : falling
-          ? ['...........', '.###...###.', '.#.#...#.#.', '.###...###.', '...........', ...(Math.floor(now / 120) % 2
-            ? ['...#####...', '..#.....#..', '..#.....#..', '..#.....#..', '...#####...']
-            : ['..#######..', '..#.....#..', '..#.....#..', '..#.....#..', '..#######..']), '...........']
+        const face = falling ? screamFace(fell, now)
           : close
           ? ['...........', '.#.......#.', '..#.....#..', '...#...#...', '..#.....#..', '.#.......#.', '...........', '..#######..', '..#.#.#.#..', '..#######..', '...........']
           : [...brows, blinkNow ? '...........' : '..##...##..', '..##...##..', ...frown];
@@ -10662,7 +10690,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       );
       hudOverlay('build-notices', m, W, H);
     }
-    if (face && me && !bare) {
+    const wetCry = ship && me?.swimming && !!me.seaTicks;
+    const cryDepth = face && me && !bare && (ship || (roof && !cloudStage))
+      ? (wetCry ? sinkPhase(me) : fallDepth(me, TOWER_DROP, ship)) : null;
+    if (face && me && !bare && cryDepth === null) {
       const { unit } = hud;
       const S = 24 * unit, x0 = portraitX, y0 = portraitY;
       // 📷 A real camera on your own head (2026-11-29, @jeffrey: "can we make the avatar in bottom left actually the face / more of a real camera on the face … less of an abstraction"). It stands a metre off, a little above the eyes and a quarter turn to one side, so the head's side and its brain show and it reads as a thing and not a flat card. It is a hand-held camera: it comes round after the head, so a turn is seen as the head turning in it before the camera catches up, and a hit shakes it.
@@ -10837,6 +10868,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           });
         }
+        if (cryDepth !== null) return drawCryPortrait(px, cryDepth, wetCry, now, reducedMotion?.matches);
         if (me) return;
         px(0, 0, 24, 24, 0x15171e, 0.000003);
         // Shoulders in the seat colour.
