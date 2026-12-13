@@ -11,7 +11,7 @@ const dir=await mkdtemp(join(tmpdir(),'rax-bowl-view-')),app=createRaxServer({st
 const probe=`
 import {createView} from './view.mjs';
 import {Projector} from './project.mjs';
-import {skinOf,OCEAN_SURFACE} from './skin.mjs';
+import {skinOf,GLASS_SURFACE,OCEAN_SURFACE} from './skin.mjs';
 import {nameOf} from './textures.mjs';
 import {skateCamera} from './skateboard.mjs';
 import {WALK} from './bowl-walk.mjs';
@@ -21,7 +21,7 @@ import {trackMotion} from './hop-preview.mjs';
 import {HudStrokes} from './hud-strokes.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas);
 const draw=Projector.prototype.draw;
-let seaY, found=null, watchingCourt=false, missing=0, feet;
+let mirrorFaces=0, seaY, found=null, watchingCourt=false, missing=0, feet;
 const look=Projector.prototype.look;
 Projector.prototype.look=function(points,...rest) {
   if(points?.length===5) feet=points[2].y;
@@ -35,6 +35,7 @@ Projector.prototype.veils=function(points) {
 };
 Projector.prototype.draw=function(mesh,...args) {
   const skin=skinOf(mesh);
+  if(skin?.[0]===GLASS_SURFACE) mirrorFaces++;
   if(skin?.[0]===OCEAN_SURFACE && seaY===undefined) {
     for(let i=0;i<mesh.length;i+=6) if(Math.hypot(mesh[i],mesh[i+2])>=20) {
       seaY=mesh[i+1]; break;
@@ -148,6 +149,18 @@ window.debugJump = async board => {
   } finally { HudStrokes.prototype.project=project; }
   return {width,segments};
 };
+window.mirrorShot=async (yaw,z,age) => {
+  mirrorFaces=0;
+  const me={...spawn(0),x:0,z,y:CFG.eyeHeight,seat:0,onGround:true,alive:true,
+    yaw,lookYaw:yaw,pitch:0,lookPitch:0,respawnTick:-1000};
+  const slab={...slabOf(STAGE_HALF),round:STAGE_HALF};
+  for(let i=0;i<5;i++) {
+    view.render({windSeconds:Date.UTC(2026,11,13)/1000+age+i/60,roomKey:STAGE,half:STAGE_HALF,
+      me,players:[me],seat:0,shotSlab:slab,roof:true,stageScheme:'practice',items:[],shadows:false,sunAt:.43});
+    await new Promise(requestAnimationFrame);
+  }
+  return mirrorFaces && canvas.raxStats?.glass?.triangles || 0;
+};
 window.swell=async (age,position) => {
   seaY=undefined;
   const board=position==='board';
@@ -241,6 +254,11 @@ try{
   }
   const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[36,'sea'],[24,'hull'],[26,'hull'],[28,'hull'],[33,'rim'],[32,'swim'],[4,'sea'],[5.5,'deck'],[8.8,'deck'],[9.45,'deck'],[10.6,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
     [[37,'board'],[35,'sea'],[36,'sea'],[4,'sea'],[8,'top'],[20,'top']];
+  for (const [yaw,z,age] of [[0,0,35],[0,9.6,36],[180,9.6,37]]) {
+    const count=await page.evaluate(args=>mirrorShot(...args),[yaw,z,age]);
+    if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,'mirror-'+age+'.png')});
+    if(process.env.RAX_BOWL_GL) assert.equal(count>0,yaw===0,'draw the mirror only while it is in view');
+  }
   let lastSea;
   for(const [age,pos] of phases) {
     const {seaY,backend}=await page.evaluate(([t,p])=>swell(t,p),[age,pos]);

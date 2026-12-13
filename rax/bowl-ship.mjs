@@ -111,7 +111,7 @@ function floatAt(tick) {
     vz+=(4.7*(mz*torque+.119*impact-.012*load)-2.18*vz)/rate;
     lift+=vy/rate; sx+=vx/rate; sz+=vz/rate;
   }
-  const pose={lift,sx,sz};
+  const pose={lift,sx,sz,vy,vx,vz};
   if(motionCache.size>=64) motionCache.delete(motionCache.keys().next().value);
   motionCache.set(tick,pose);
   return pose;
@@ -136,8 +136,23 @@ function adrift(t) {
   // A wide shot tracks the route while the vessel drifts within the frame.
   const dx=drift[0]-5*Math.sin(t/53), dz=drift[1]-2.5*Math.sin(t/71+2);
   const sway=[dx*ca-dz*sa,dz*ca+dx*sa];
-  return {spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,
+  const rates=[a.vx+f*(b.vx-a.vx),a.vy+f*(b.vy-a.vy),a.vz+f*(b.vz-a.vz)];
+  return {spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
+}
+
+// World up in the rider's frame, leading the tilt slightly so the body
+// can brace before the deck reaches the top of its travel. The two ends
+// of a pitching boat move vertically in opposite directions.
+export function seaLegs(course,p) {
+  const [rx,vy,rz]=course.rates, [ux,,uz]=course.up;
+  const yaw=p.yaw*RAD, c=Math.cos(yaw), s=Math.sin(yaw);
+  const rise=vy+p.x*rx+p.z*rz, height=-course.heave+p.x*ux+p.z*uz;
+  const x=ux+.23*rx, z=uz+.23*rz;
+  const fore=.14*Math.tanh((s*x+c*z)/.14), across=.14*Math.tanh((s*z-c*x)/.14);
+  const brace=Math.tanh(6*Math.hypot(x,z)+.35*Math.abs(rise));
+  const sink=.036+.068*Math.tanh(.42*height+.72*rise)+.035*brace;
+  return {fore,across,brace,sink};
 }
 export const bowBearing = course => ((course.heading+course.spin)%360+360)%360;
 export function fromDeck(course, v) {

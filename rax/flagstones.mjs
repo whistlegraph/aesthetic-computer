@@ -61,7 +61,7 @@ export function flagstoneGroundShader(wgsl) {
 
 // colorAt(i, k) addresses one Voronoi stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
-export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt } = {}) {
+export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace } = {}) {
   // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
   const N = 400, rs = [], ss = [];
   let s = 0, py = heightAt(0, 0);
@@ -125,6 +125,7 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     const onBank = rOf(Math.hypot(cu, cv)) > court - size;
     const band = Math.floor(16 * hash(seed.i, seed.k, 5)), angle = band * Math.PI / 8;
     const cos = Math.cos(angle), sin = Math.sin(angle);
+    const center = [cu, cv];
     const joint = new Set(poly);
     const emit = (a, b, c, colors) => {
       const vertices = [a,b,c].map(point => {
@@ -134,11 +135,11 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
       });
       const uv = vertices.map(([x,,z]) => [band * 64 + (cos*x - sin*z)/1.7, (sin*x + cos*z)/1.7]);
       triangles.push([...vertices, colors, uv]);
+      if (bankFace && onBank && a===center) bankFace(...vertices);
     };
     for (let j = 0; j < poly.length; j++) {
       const p = poly[j], q = poly[(j + 1) % poly.length];
       // A narrow worn arris separates flush stones. The broad face stays level.
-      const center = [cu, cv];
       const inset = ([u, v]) => [u + (cu - u) * .075, v + (cv - v) * .075];
       const ip = inset(p), iq = inset(q);
       if (onBank) {

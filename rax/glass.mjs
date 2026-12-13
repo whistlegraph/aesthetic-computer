@@ -139,12 +139,34 @@ export function glassMeshes() {
   return meshes;
 }
 
+// Six silvered stone faces share a vertical virtual mirror. Keep the
+// curved edges and grout, but give a standing player an upright reflection.
+const tilePlane = 12.8;
+export function bankGlass() {
+  const vertices=[], skin=[];
+  function face(a,b,c) {
+    if(Math.abs(a[0])>1.1 || a[2]<11 || a[1]<.6 || a[1]>3.45) return;
+    skin.push(GLASS_SURFACE);
+    for(const [x,y,z] of [a,b,c]) {
+      vertices.push(x,y+.007,z-.012,1,1,1);
+      skin.push(x+2,y+.4);
+    }
+  }
+  function mesh() {
+    const live=new Float32Array(vertices);
+    setSkin(live,new Float32Array(skin));
+    return live;
+  }
+  return {face,mesh};
+}
+
 // 📷 The second drawing's camera: the eye's, reflected through the glass's
 // plane, and aimed at only the part of the picture the glass covers (`crop`,
 // below), so the whole of the second drawing's picture is spent on the glass
 // and what lies outside it is not drawn at all.
-export function glassCamera(target, source, crop = FULL) {
-  mirrorAbout(target, source, normal, offset);
+export function glassCamera(target, source, crop = FULL, tiles=false) {
+  if(tiles) mirrorAbout(target,source,[0,0,1],tilePlane);
+  else mirrorAbout(target, source, normal, offset);
   const [cx, cy, hx, hy] = crop;
   target.sx /= hx; target.sy /= hy;
   target.shiftX = (target.shiftX - cx) / hx; target.shiftY = (target.shiftY - cy) / hy;
@@ -154,12 +176,12 @@ export function glassCamera(target, source, crop = FULL) {
 // height, a little over all round for the swell; the whole picture when a
 // corner of it is behind the eye.
 export const FULL = Object.freeze([0, 0, 1, 1]);
-export function glassCrop(v) {
+export function glassCrop(v, tiles=false) {
   const stretch = v.card ? v.stretch || 1 : 1, sx = v.sx * stretch, sy = v.sy * stretch, ox = v.shiftX || 0, oy = v.shiftY || 0;
   const e = v.eye, r = v.right, u = v.up, f = v.forward, { w, h, thick } = GLASS;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const across of [-w/2,w/2]) for (const cy of [0, h]) for (const d of [-thick/2,thick/2]) {
-    const [cx,cz] = panePoint(across,d);
+    const [cx,cz] = tiles ? [across,tilePlane+Math.sign(d)*1.5] : panePoint(across,d);
     const dx = cx - e.x, dy = cy - e.y, dz = cz - e.z, depth = dx * f[0] + dy * f[1] + dz * f[2];
     if (depth < 0.05) return FULL;
     const px = ((dx * r[0] + dy * r[1] + dz * r[2]) / depth) * sx + ox, py = ((dx * u[0] + dy * u[1] + dz * u[2]) / depth) * sy + oy;
@@ -174,11 +196,13 @@ export function glassCrop(v) {
 // ✂️ What of a mesh, posed, is on the eye's side of the glass (`side`: +1,
 // the eye north of it; -1, south): only that is in the glass. A mesh's last
 // cut is kept, one for each side, so what stands still (the bowl) is cut once.
-const cuts = [new WeakMap(), new WeakMap()];
-export function beyondGlass(made, side, x, y, z, yaw, pitch, scale, roll) {
-  const kept = cuts[side > 0 ? 1 : 0], was = kept.get(made);
+const cuts = [new WeakMap(), new WeakMap(), new WeakMap()];
+export function beyondGlass(made, side, x, y, z, yaw, pitch, scale, roll, tiles=false) {
+  const kept = cuts[tiles ? 2 : side > 0 ? 1 : 0], was = kept.get(made);
   if (was && was.x === x && was.y === y && was.z === z && was.yaw === yaw && was.pitch === pitch && was.scale === scale && was.roll === roll) return was.out;
-  const out = acrossPlane(made, side*sin, 0, side*cos, side * offset + GLASS.thick / 2, x, y, z, yaw, pitch, scale, roll);
+  // Cut away the near bank, otherwise it hides the people from the virtual eye.
+  const out = tiles ? acrossPlane(made,0,0,-1,-11.25,x,y,z,yaw,pitch,scale,roll)
+    : acrossPlane(made, side*sin, 0, side*cos, side * offset + GLASS.thick / 2, x, y, z, yaw, pitch, scale, roll);
   if (out && out !== made) kept.set(made, { x, y, z, yaw, pitch, scale, roll, out });
   return out;
 }

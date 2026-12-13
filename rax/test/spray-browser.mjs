@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
 import {STAGE,PROTOCOL} from '../world.mjs';
+import {sprayFor} from '../armory.mjs';
 import {WebSocket} from 'ws';
 
 const stateDir=await mkdtemp(join(tmpdir(),'rax-spray-'));
@@ -16,6 +17,10 @@ const app=createRaxServer({stateDir,guests:true,listHandles:async()=>['tester'],
 let browser;
 try {
   await app.ready;
+  // Exercise the optional tool without placing one in the launch room.
+  const objects=app.store.objects.bind(app.store);
+  assert.ok(!objects(STAGE).some(o=>o.item==='spraypaint'));
+  app.store.objects=room=>objects(room).concat(sprayFor(room));
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   browser=await chromium.launch({args:['--enable-unsafe-webgpu']});
@@ -54,6 +59,7 @@ try {
   await page.keyboard.up('KeyX');
   assert.equal(match.seats[seat].player.kickTick,undefined);
   assert.deepEqual(legacy,[]);
+  assert.ok(!match.bikes.some(b=>b.id.startsWith('skateboard')));
   const can=match.items.get('house-spraypaint');
   assert.ok(can);
   await page.evaluate(()=>window.rax.look('house-spraypaint'));

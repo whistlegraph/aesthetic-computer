@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CFG, HZ, move, slabOf, spawn, STAGE_HALF } from '../world.mjs';
-import { SHIP_SEA, shipBoxes, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
 import { Match } from '../match.mjs';
 import { reconcile } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
 import { paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
 import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
+import { newRig, stepRig, standOf } from '../gait.mjs';
+import { footing } from '../skate-bowl.mjs';
 
 test('the ship sails on a shared great circle and floats a swimmer alongside', () => {
   const start = Date.UTC(2026, 11, 13) / 1000;
@@ -68,6 +70,26 @@ test('a swimmer leaps out of the sea on jump, and with wings on flaps up past th
 });
 
 const start = Date.UTC(2026,11,13)/1000;
+test('the knees absorb local deck rise while the soles stay on the court',()=>{
+  const p={...spawn(0),x:0,z:7,y:CFG.eyeHeight,onGround:true,yaw:0};
+  const rig=newRig(p,0), bases=[];
+  const pitch={up:[0,1,0],rates:[0,0,.09],heave:0};
+  assert.ok(seaLegs(pitch,p).sink>seaLegs(pitch,{...p,z:-7}).sink);
+  const feet=[];
+  for(let i=0;i<720;i++) {
+    const t=i/60, course=voyage(start+t), bank=footing(p.x,p.z,STAGE_HALF,course.up);
+    const b=bank.balance=seaLegs(course,p);
+    assert.ok(Math.abs(b.fore)<.14 && Math.abs(b.across)<.14 && Math.abs(b.sink)<.14);
+    stepRig(rig,p,t*1000,bank);
+    const {base,legs}=standOf(rig,p,0,t*1000);
+    bases.push(base);
+    legs.forEach(({ankle},j)=>{
+      feet[j] ??= ankle;
+      assert.ok(Math.hypot(...ankle.map((v,k)=>v-feet[j][k]))<.001);
+    });
+  }
+  assert.ok(Math.max(...bases)-Math.min(...bases)>.06);
+});
 test('open sea normals follow the physical water and the mesh meets a swimmer',()=>{
   const mesh=oceanGrid(), c=voyage(start+35), eps=.0001;
   const vertices=mesh.update(c,{x:0,z:15});

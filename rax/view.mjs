@@ -18,8 +18,8 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, WALK } from './bowl-walk.mjs';
 import { paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { paintShip, oceanGrid, voyage, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
-import { GLASS, GLASS_STANDS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
+import { paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
+import { GLASS, GLASS_STANDS, bankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -1006,6 +1006,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // The bowl reserves +4 in raw U so elevated marble decks retain their own finish.
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
+  let tileMesh;
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -1017,7 +1018,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const rim = (k,r=W) => [Math.sin(k*2*Math.PI/sides)*r,Math.cos(k*2*Math.PI/sides)*r];
       // 🪨 The bare roof's floor: flagstones, a Voronoi cell each, no two alike and no gap between (flagstones.mjs; 2026-12-05, @jeffrey: "can we make the floor not marble … more plain … panels … voronoi style … no gap … no regularity so its like a stone wall").
       if (disc && BARE_STAGE) {
-        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT });
+        const tiles = bowl && !tileMesh ? bankGlass() : null;
+        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace: tiles?.face });
+        if (tiles) tileMesh = tiles.mesh();
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         for (const [a, b, c, colors, uv] of bowl && BOWL_MAT ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -3671,8 +3674,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🪞 The glass by the mat (glass.mjs) has the floor's second drawing when it is in sight: `glassDrawing`, this frame's is the glass's; `glassHold`, the shape at hand stays out of it; `glassSide`, +1 with the eye north of the glass and -1 south; `glassShown`, when it last was.
   // 🐢 A device whose picture has been made as small as it goes and is slow still (the lowest step, once reached) gives up the glass's second drawing for the rest of the visit: about a quarter of a frame's drawing where the glass is in sight (2026-12-12, fixa, a small Android phone at 25 fps). The glass is then drawn plain, as it is where there is no card.
   let slowDevice = false;
-  let glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
-  const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => { const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); };
+  let tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
+  const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => { const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); };
   // 🪞 The mirror's eye is under the court, so whatever stands under the court (the floors of the tower below, seen since its offices were opened) stood between it and the glass and showed in the reflection as if the roof were open. Only what is over the court is drawn for it, cut along the court (platform-material.mjs aboveDeck); a cut is kept for as long as its thing stands as it did, as the tower's do. (2026-12-04, @jeffrey: "the reflection … we can see through from the roof")
   const MIRROR_FLOOR = 0.002, mirrorCuts = new WeakMap();
   const overMirror = (made, y, pitch, scale, roll) => {
@@ -4176,8 +4179,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const bankOf = p => {
       const radius = shotSlab?.round;
       if (!radius || !p.onGround || p.bike || p.sitting || p.prone || p.layout || p.swimming ||
-          Math.hypot(p.x,p.z) > radius || Math.abs(p.y-eyeHeightOf(p)-bowlHeight(p.x,p.z,radius)) > .10) return null;
-      return footing(p.x,p.z,radius,course?.up);
+          Math.hypot(p.x,p.z) > (course ? WALK.outer : radius)) return null;
+      const floor = Math.hypot(p.x,p.z)>radius ? WALK.y : bowlHeight(p.x,p.z,radius);
+      if (Math.abs(p.y-eyeHeightOf(p)-floor) > .10) return null;
+      const bank = footing(p.x,p.z,radius,course?.up);
+      if (course && !reducedMotion?.matches && !xr) bank.balance = seaLegs(course,p);
+      return bank;
     };
     const waterAt = p => ship ? waterSurface(course,p.x,p.z) : waterLevelIn(roomKey);
     for (const [index, p] of players.entries()) {
@@ -4626,6 +4633,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const slideWeight = !third && !xr && !camera && !wristIn && !orbit && !reducedMotion?.matches ? pose.slide : 0;
         const raised = Math.max(0, Math.min(1, (nearZoom - 1) / 1.2)), side = direction(me.yaw - 90);
         const headCamera = !third && !xr && !camera && !orbit && !wristIn && !deckIn && me.alive && !me.bike && !reducedMotion?.matches;
+        // Carry the gaze with the balancing neck. Translate the sightline
+        // and the eye together so the sea never steers the player.
+        const steadyHead = headCamera && pose.bank?.balance;
+        if (steadyHead) {
+          const weight = (1-raised)*(1-pose.slide);
+          const forward = direction(me.yaw);
+          origin.x += .48*weight*(forward.x*steadyHead.fore+side.x*steadyHead.across);
+          origin.z += .48*weight*(forward.z*steadyHead.fore+side.z*steadyHead.across);
+          origin.y -= .76*weight*steadyHead.sink;
+        }
         const walking = headCamera && pose.ground && Math.hypot(pose.vf, pose.vs) > .12;
         const bobAmount = walking ? pose.amp * (1 - raised) * (1 - pose.slide) : 0;
         const bobPhase = pose.phase + Math.PI / 4;
@@ -5232,6 +5249,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     glassDrawing = glassHere && !glassBroken && !slowDevice && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
       !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, GLASS.yaw, 0, 1, 0);
+    tileView = !!(tileMesh && !glassHere && ship && half===STAGE_HALF && !ledges &&
+      !cuts?.some(c=>c.xMin<2 && c.xMax>-2 && c.zMax>11 && c.zMin<14 && c.yMin<4.1 && c.yMax>0) &&
+      !xr && projector.card && orbit===0 && globalThis.raxGlass!==false && eye.z<11.25 && eye.y<9 &&
+      !projector.unseen(tileMesh,0,0,0,0,0,1,0));
+    glassDrawing ||= tileView;
     if (glassDrawing) {
       if (!mirrorSurface) {
         mirrorSurface = host.replayTarget({ mirror: true });
@@ -5239,8 +5261,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         mirrorView.textures = key => textures.resolve(key);
       }
       mirrorSurface.scene.beginFrame();
-      glassFrame = glassCrop(projector); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
-      glassCamera(mirrorView, projector, glassFrame);
+      glassFrame = glassCrop(projector,tileView); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
+      glassCamera(mirrorView, projector, glassFrame,tileView);
       if (roomSky) mirrorView.replaySky(roomSky);
     }
     if (ship && orbit < 1 && !xr?.mixed) {
@@ -5262,7 +5284,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
           oceanMesh.card=projector.card;
           oceanMesh.update(course,eye,projector.card);
         }
+        glassHold = tileView; // Open water is hidden behind the reflected bank.
         draw(oceanMesh.vertices,0,0,0,0,0,1,0,false);
+        glassHold = false;
         if (projector.card) seaMist(course,mist);
       }
       if (course.wash.age < WASH_END) {
@@ -5459,6 +5483,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : kind;
         if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts));
         draw(arenas.get(cutKind));
+        if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
         for (const c of cutsComing || []) {
           if (!cordons.has(c.id)) cordons.set(c.id, model((mesh) => drawCordon(mesh, c)));
@@ -6698,7 +6723,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const whole = !filmEye && !!(far || i !== seat || third || xr?.table || !me || (idleCamera && Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.7));
       const loose = !far && (p.ragAmount ?? p.rag) ? livingRagPose(p, i, base, now, worldTime) : null;
       if (!far && !loose) livingDolls.delete(i);
-      if (glassDrawing && !whole) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
+      if (glassDrawing && !whole && !tileView) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
       if (whole || filmEye || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
@@ -6755,8 +6780,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const reflecting = mirrorDrawing, bankWasDrawing=bankDrawing, stoneReceiver=deckReceiver;
           deckReceiver=null;
           bankDrawing = false; mirrorDrawing = false; // The camera-space chin is only for the direct first-person view.
+          const hold = glassHold; glassHold = true;
           draw(f.lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
             eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible / projector.sy);
+          glassHold = hold;
           bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
         if ((mirrorDrawing || bankDrawing || deckReceiver) && !headed) {
@@ -6779,6 +6806,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let headLean = writing ? rig.lean : rig.lean * .55 + headNod(p) + AIM_HEAD.lean * aimPose;
         let headTilt = writing ? rig.tilt : rig.tilt * .6 + AIM_HEAD.tilt * aimPose;
         // 🎧 Loud in headphones, the head is thrown about by the loudness: the same throw, on the room's clock, as the room's own head box (hitboxes.mjs bodyBoxes), so where it is seen is where it is hit.
+        const balance = rig.bank?.balance;
+        if (balance && !writing) {
+          headLean += .45*balance.fore;
+          headTilt += .42*balance.across;
+        }
         const warp = p.phones ? headWarp(p.loud, worldTime * HZ, p.seat ?? i) : null;
         // Hips stay across the deck. Look over the leading shoulder into the landing.
         let headYaw = skating ? deckYaw + headLead * Math.PI / 180 : gaze ? yaw + gaze : trunkYaw; // (👀 turned to where it looks, steady over the stride's twist)
@@ -6788,7 +6820,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (loose) [hx, hb, hz, headYaw, headLean, headTilt] = loose.blendFrame(loose.head, hx, hb, hz, headYaw, headLean, headTilt);
         if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt, false);
         // 🪞 The head is left out only for the eye that is in it. The glass sees the body from somewhere else, so there it keeps its head (and its eyes and phones) while the camera comes in to land. (2026-12-12, @jeffrey: "why does my head disappear when drone is close / if watching in mirror / while it is landing it pops off.")
-        else if (whole && glassDrawing && !glassHold) {
+        else if ((whole || tileView) && glassDrawing && !glassHold) {
           glassOnly(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt);
           glassOnly(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
           if (p.phones) glassOnly(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt);
@@ -6940,6 +6972,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const front = (gx*ahead.x+gz*ahead.z)/load;
             const across = (gx*right.x+gz*right.z)/load;
             const pump = side*beat*Math.min(1,rig.amp*2+(rig.gait.moving ? .3 : 0));
+            if (balance) {
+              // Reach out on the low side and let the other elbow fold.
+              const spread = side*.16*balance.brace-.36*balance.across;
+              const reach = -.55*balance.fore;
+              to[0] += right.x*spread + ahead.x*reach;
+              to[1] += .12*balance.brace - side*.84*balance.across + .48*balance.sink;
+              to[2] += right.z*spread + ahead.z*reach;
+            }
             const reach = Math.max(0,front)*(.095+.13*pump);
             const spread = side*(slope-Math.max(0,front))*.18;
             to[0] += ahead.x*reach + right.x*spread;
@@ -7375,7 +7415,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (glassDrawing) {
       glassDrawing = false;
-      mirrorSurface.present({ clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
+      mirrorSurface.present({ tiles: tileView, clear: sky, lens: { sx: 1, sy: 1, wide: 1, lens: 0, aa: 1, over: 1, fovea: 0 } });
       glassShown = now;
     }
     filmActors = null;

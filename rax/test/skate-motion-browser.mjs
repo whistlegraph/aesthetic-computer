@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { STAGE } from '../world.mjs';
+import { CFG, STAGE } from '../world.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-skate-motion-'));
 const app = createRaxServer({ stateDir, guests: true, debugClock: 'film', listHandles: async () => [] });
@@ -33,8 +33,10 @@ try {
   if (!await page.evaluate(() => raxDebug().third)) await page.keyboard.press('v');
   const seat = await page.evaluate(() => raxDebug().seat);
   const match = app.rooms.get(STAGE).match;
-  const board = match.bikes.find(b => b.id === 'skateboard-1');
-  assert.ok(board);
+  // This test supplies its own board on the otherwise empty launch court.
+  const home = { x:2.2, y:CFG.eyeHeight, z:-1.2, yaw:0 };
+  const board = { id:'skateboard-1', ...home, home, rider:-1, vy:0, lidAt:-999 };
+  match.bikes.push(board);
   const player = match.seats[seat].player;
   Object.assign(player, { x: board.x, y: board.y, z: board.z - 1, yaw: 0, pitch: -18,
     vx: 0, vy: 0, vz: 0, onGround: true, life: player.life + 1 });

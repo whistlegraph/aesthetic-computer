@@ -1076,7 +1076,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       size: target.canvas,
       present: (frame, layer) => {
         if (mirror) {
-          const [width,height] = reflectionSize(this.canvas.width,this.canvas.height);
+          const [width,height] = reflectionSize(this.canvas.width,this.canvas.height,frame.tiles);
           if (!this.mirrorTexture || width !== target.canvas.width || height !== target.canvas.height) {
             this.mirrorTexture?.destroy();
             this.mirrorTexture = this.device.createTexture({size:[width,height],format:'rgba8unorm',

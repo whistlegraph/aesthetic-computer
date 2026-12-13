@@ -965,7 +965,7 @@ export class LensScene3DGL {
       present: (frame, layer) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, target.outputFrame);
         if (mirror) {
-          const [width,height] = reflectionSize(this.canvas.width,this.canvas.height);
+          const [width,height] = reflectionSize(this.canvas.width,this.canvas.height,frame.tiles);
           if (width !== target.canvas.width || height !== target.canvas.height) {
             gl.bindTexture(gl.TEXTURE_2D,this.mirrorTexture);
             gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);

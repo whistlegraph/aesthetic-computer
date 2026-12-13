@@ -1,12 +1,30 @@
 // 🪞 The glass by the mat (glass.mjs): its cut, its camera, and its surface on the card.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GLASS, GLASS_STANDS, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
+import { GLASS, GLASS_STANDS, bankGlass, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
 import { aboveDeck, acrossPlane } from '../platform-material.mjs';
 import { mirrorCamera } from '../marble-mirror.mjs';
 import { Projector } from '../project.mjs';
 import { GLASS_SURFACE, skinOf } from '../skin.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
+import { flagstones } from '../flagstones.mjs';
+import { BOWL_COURT, bowlHeight } from '../skate-bowl.mjs';
+
+test('the bank has six inset mirror faces with a shared upright view',()=>{
+  const tiles=bankGlass();
+  flagstones(14,(x,z)=>bowlHeight(x,z,14),{court:BOWL_COURT,bankFace:tiles.face});
+  const mesh=tiles.mesh(), skin=skinOf(mesh), centers=new Set();
+  for(let i=0;i<mesh.length;i+=18) {
+    centers.add(mesh.slice(i,i+3).join());
+    assert.equal(skin[i/18*7],GLASS_SURFACE);
+    assert.ok(mesh[i+2]>11 && Math.abs(mesh[i])<1.1);
+  }
+  assert.equal(centers.size,6);
+  const source=new Projector(), reflected=new Projector();
+  source.camera({x:0,y:1.6,z:7},{x:0,y:1.6,z:13},1);
+  glassCamera(reflected,source,glassCrop(source,true),true);
+  assert.ok(reflected.eye.z>14 && reflected.forward[2]<0 && reflected.up[1]>0);
+});
 
 // A box, a metre each way about its middle, eighteen numbers a triangle.
 const box = () => {

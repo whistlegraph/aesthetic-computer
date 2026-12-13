@@ -95,7 +95,7 @@ export function stepRig(r, p, now, bank = null) {
   const load = bank ? Math.hypot(1,bank.gx,bank.gz) : 1;
   const incline = bank ? (bank.gx*fwd.x + bank.gz*fwd.z)/load : 0;
   const across = bank ? (bank.gx*right.x + bank.gz*right.z)/load : 0;
-  const runLean = r.vf * .024 + accF * .011 + .21*incline;
+  const runLean = r.vf * .024 + accF * .011 + .21*incline + .66*(bank?.balance?.fore || 0);
   let runTilt = r.vs * .016 + accS * .005 + (turned / dt) * .03 * Math.min(1, speed / 4);
   if (p.freeWalk && ground && !p.footTrick && !p.sitting && !Number.isFinite(p.climbYaw) && !relocated) {
     // The facing can change before the body sheds its previous momentum. A quarter turn
@@ -122,7 +122,7 @@ export function stepRig(r, p, now, bank = null) {
   }
   const forwardTravel = (r.slideX || 0) * fwd.x + (r.slideZ || 0) * fwd.z;
   const lean = runLean * (1 - r.slide) - .39 * forwardTravel * r.slide;
-  const tilt = (runTilt + .15*across) * (1 - r.slide) - .18 * r.slideLead * r.slide;
+  const tilt = (runTilt + .15*across + .72*(bank?.balance?.across || 0)) * (1 - r.slide) - .18 * r.slideLead * r.slide;
   [r.lean, r.leanV] = spring(r.lean, r.leanV, Math.max(-.30, Math.min(.42, lean)), 70, 9);
   [r.tilt, r.tiltV] = spring(r.tilt, r.tiltV, Math.max(-.20, Math.min(.20, tilt)), 70, 9);
   if (r.air && ground) r.dipV -= Math.min(2.4, Math.abs(r.vy) * 0.13); // (landed: it gives at the knees)
@@ -284,6 +284,8 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) 
   // (A walk is highest over the planted foot; a run is highest between two footfalls.)
   base += r.dip - .085*r.cutLoad + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(r.breathPhase === undefined ? now / 900 + seed : TAU * r.breathPhase) * (0.012 + (r.excitement || 0) * 0.01) * (1 - 0.7 * r.amp);
   if (loose) { g.set = false; g.strike = g.lastPulse = null; g.sink = 0; return { base, legs: null }; }
+  // Let the hips give before solving the legs, leaving planted soles fixed.
+  if (bank?.balance) base -= bank.balance.sink*(1-r.slide);
   const ahead = direction(p.yaw), right = direction(p.yaw - 90), go = direction(p.yaw - (r.hip * 180) / Math.PI);
   const lx = ahead.x * Math.sin(r.lean) + right.x * Math.sin(r.tilt), lz = ahead.z * Math.sin(r.lean) + right.z * Math.sin(r.tilt), top = HIP_HIGH * Math.cos(r.lean) * Math.cos(r.tilt);
   const hips = [-1, 1].map((side) => [p.x + right.x * HIP_WIDE * side + lx * HIP_HIGH, p.z + right.z * HIP_WIDE * side + lz * HIP_HIGH]);

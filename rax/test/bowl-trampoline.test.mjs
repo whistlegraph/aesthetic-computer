@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 const runner = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
 const { Match } = await import('../match.mjs');
+const { ObjectStore } = await import('../object-store.mjs');
 const { BARE_STAGE, STAGE, STAGE_HALF, CFG, HZ, MAX_PLAYERS, direction, move, spawn, spawnPoint, skyEntry, roofBoxes } = await import('../world.mjs');
 const { Trampoline, BOWL_MAT, BOWL_TRAMPOLINE: mat, trampolineGeometry, trampolineHeight } = await import('../trampoline.mjs');
 const { BOWL_COURT } = await import('../skate-bowl.mjs');
 const { reconcile } = await import('../net.mjs');
-const { BOARD } = await import('../bike.mjs');
 const { flagstones, holed } = await import('../flagstones.mjs');
 if (runner !== undefined) process.env.NODE_TEST_CONTEXT = runner;
 
@@ -87,24 +87,22 @@ test('a jump off the stone lands on the mat as a bounce, at any state of the clo
 });
 
 // (2026-12-06, @jeffrey: "yeah go ahead": bodies arrived in the middle, on the cloth, and two on one screen inside each other.)
-test('a seat arrives on the stone round the mat: no two in one place, each facing in, clear of the board, well inside the court', () => {
+test('a seat arrives on the stone round the mat: no two in one place, each facing in, well inside the court, with no board parked', () => {
   const m = new Match();
   m.half = H;
   m.setStageScheme('practice');
   m.setWalls(roof);
-  const spots = Array.from({ length: MAX_PLAYERS }, () => m.seats[m.join()].player), board = m.bikes.find((b) => b.id === 'skateboard-1');
+  const spots = Array.from({ length: MAX_PLAYERS }, () => m.seats[m.join()].player);
+  assert.ok(!m.bikes.some(b => b.id.startsWith('skateboard')));
+  assert.ok(!new ObjectStore().objects(STAGE).some(o=>o.item==='spraypaint'));
   assert.equal(spots.length, 16);
   for (const [i, p] of spots.entries()) {
     const r = Math.hypot(p.x, p.z), f = direction(p.yaw);
     assert.deepEqual([p.x, p.z, p.yaw], Object.values(spawnPoint(i, H)), 'the match and the page ask the one function');
     assert.ok(r >= 2.6 && r > mat.half + mat.ring + CFG.playerRadius && r < BOWL_COURT / 2, `seat ${i} at ${r.toFixed(2)} m`);
     assert.ok(Math.abs(f.x * p.x + f.z * p.z + r) < 1e-3, `seat ${i} looks at the middle`);
-    assert.ok(Math.hypot(p.x - board.x, p.z - board.z) > 1.2, `seat ${i} is off the board`);
     for (const q of spots.slice(0, i)) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) >= 1, `seats ${i} and ${q.seat} apart`);
   }
-  const off = (p) => Math.hypot(board.x - p.x, board.z - p.z);
-  assert.ok(Math.hypot(board.x, board.z) > mat.half + mat.ring + 0.4 && off(spots[0]) < 3.5, 'the board lies on stone, a couple of steps from the first arrival');
-  assert.ok(spots.slice(0, 3).every((p) => off(p) > BOARD), 'and out of reach of the first three: nobody arrives to "ride board"');
 });
 
 test('a fresh body\'s first jump is a jump off stone, and a sky drop comes down on its own spot, on stone', () => {
