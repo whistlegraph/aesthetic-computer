@@ -27,7 +27,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 export const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const BOTTOM_ROWS = ["gap", "bar", "status", "rule", "help", "header", "path"];
-export const STATUS_FACTS = ["handle", "workspace", "score", "media", "model", "engine", "mode", "activity", "inbox"];
+export const STATUS_FACTS = ["handle", "workspace", "score", "media", "model", "engine", "mode", "activity", "inbox", "voice"];
 
 // What a saved shape may say, and nothing else. Unknown keys are dropped and
 // unknown tokens skipped, so a typo in the file costs a row, not the frame.

@@ -76,6 +76,7 @@ import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
 import { DraftBroadcast } from "./draft-broadcast.mjs";
 import { terminalSound } from "./terminal-sound.mjs";
+import { midiVoice, loadVoice, saveVoice, voiceItems, noteFor, PROGRAMS } from "./midi-voice.mjs";
 import { TICK_MS } from "./build-ticker.mjs";
 import { applyUpdate, checkForUpdate, currentBuild, currentVersion, fetchManifest, installed, isNewer } from "./updates.mjs";
 import { currentMasthead, refreshMasthead, sameMasthead } from "./masthead.mjs";
@@ -193,6 +194,8 @@ slabSession.start();
 slabSession.identity(session.handle);
 // The AC network device registry: this machine runs the Aesel TUI.
 const sounds = terminalSound();
+// The typing voice and concert mode: General MIDI, on Windows for now.
+const midi = midiVoice({ redraw: () => redraw() });
 const aeselVersion = currentVersion();
 const toolMetrics = !profile.private && existsSync(path.join(configDir(), "tool-metrics.enabled"));
 // Learn once whether an AC app answers aesthetic://; piece links go there when it does.
@@ -395,6 +398,7 @@ const logicalId = (validThreadId(desktopRestored?.logicalThreadId) && desktopRes
 const state = {
   sessionId: logicalId,
   eggName: proxEggName(logicalId),
+  voice: process.env.AESEL_DESKTOP ? null : loadVoice(), concert: false, octave: 4,
   chat: process.env.AESEL_DESKTOP ? null : new NetworkChat({ session, redraw }),
   threadCode: savedThreadCode(logicalId),
   aeselVersion,
@@ -1135,6 +1139,7 @@ async function chooseDropdown(index = state.dropdown?.index) {
   const item = drop.items[index];
   if (!item || item.header || item.muted) return redraw();
   if (drop.kind === "media") return chooseMedia(item);
+  if (drop.kind === "voice") return chooseVoice(item);
   if (item.back) return backDropdown();
   if (item.next && item.group) {
     drop.level = "group"; drop.group = item.group; fillModelDropdown(); return redraw();
@@ -1150,6 +1155,48 @@ async function chooseDropdown(index = state.dropdown?.index) {
   if (state.busy) { addEntry("error", "Interrupt the current turn before switching models."); return redraw(); }
   return restartEngine("Model", backend, "", "");
 }
+// The typing voice: a General MIDI instrument that plays under the keys, and a
+// concert mode where the keyboard is only played. Windows for now.
+const voiceProgram = () => state.voice?.program ?? 0;
+function openVoiceDropdown() {
+  if (!midi.available) { addEntry("notice", "The typing voice needs Windows MIDI. It is not available here."); return redraw(); }
+  const items = voiceItems();
+  const at = state.voice ? items.findIndex(item => item.program === state.voice.program) : 0;
+  state.dropdown = { kind: "voice", title: "♪ voice", items, index: Math.max(0, at), loading: false };
+  midi.preview(state.voice?.program ?? 0);
+  redraw();
+}
+function chooseVoice(item) {
+  state.dropdown = null;
+  if (item.id === "concert") return toggleConcert(true);
+  if (item.id === "off") { state.voice = null; saveVoice(null); midi.quiet(); addEntry("notice", "Typing ticks."); return redraw(); }
+  state.voice = { program: item.program, name: PROGRAMS[item.program] };
+  saveVoice(state.voice);
+  addEntry("notice", `Typing voice: ${state.voice.name}. /concert to play it.`);
+  midi.preview(item.program);
+  redraw();
+}
+function toggleConcert(on = !state.concert) {
+  if (on && !midi.available) { addEntry("notice", "Concert mode needs Windows MIDI. It is not available here."); return redraw(); }
+  state.concert = on;
+  if (on && !state.voice) state.voice = { program: 0, name: PROGRAMS[0] };
+  if (!on) midi.quiet();
+  redraw();
+}
+// In concert mode every key is an instrument key; Esc leaves, up and down set
+// the octave, left and right the voice, and nothing reaches the prompt.
+function concertKey(input) {
+  if (input === "\x1b" || input === "\x03" || input === "\x04") return toggleConcert(false);
+  if (input === "\x1b[A") { if (state.octave < 8) state.octave += 1; return redraw(); }
+  if (input === "\x1b[B") { if (state.octave > 0) state.octave -= 1; return redraw(); }
+  if (input === "\x1b[C" || input === "\x1b[D") {
+    const next = (voiceProgram() + (input === "\x1b[C" ? 1 : -1) + 128) % 128;
+    state.voice = { program: next, name: PROGRAMS[next] }; saveVoice(state.voice); midi.preview(next); return redraw();
+  }
+  if (input === " ") return midi.quiet();
+  const note = Array.from(input).length === 1 ? noteFor(input, state.octave) : -1;
+  if (note >= 0) midi.note(voiceProgram(), note, input !== input.toLowerCase() ? 118 : 96, 260);
+}
 function dropdownKey(input) {
   const drop = state.dropdown;
   if (!drop) return false;
@@ -1161,6 +1208,9 @@ function dropdownKey(input) {
   else if (input === "\x1b[D" || input === "\x7f") { backDropdown(); return true; }
   else if (input === "\x1b" || input === "\x03" || input === "\t") { closeDropdown(); return true; }
   else return true;
+  // A voice is heard as the picker rests on it.
+  const resting = drop.items[drop.index];
+  if (drop.kind === "voice" && resting?.program !== undefined) midi.preview(resting.program);
   redraw();
   return true;
 }
@@ -1356,7 +1406,8 @@ function redraw(immediate = false) {
       const conversation=JSON.stringify({hidden:!!(state.settings||state.about),entries:state.entries.filter(e=>notebookConversationEntry(e)&&e.id!=='feed-registration'&&!(e.kind==='error'&&(connectionFailure(e.text)||/^Live push failed: Incomplete or invalid JavaScript/.test(e.text)))&&(e.id!=='autopublish'||e.kind==='error')).map(e=>({id:e.id,kind:e.kind,at:e.at,text:e.kind==='error'?conciseFailure(e.text):e.text}))});
       if(conversation!==lastConversation){lastConversation=conversation;process.stdout.write(`\x1b]777;aesel-conversation:${conversation}\x07`);}
     }
-    const view = process.env.AESEL_DESKTOP && !state.settings && !state.about ? {...state,desktop:true,entries:[],desktopProsePrompt:!state.approval} : {...state,desktop:!!process.env.AESEL_DESKTOP};
+    const voiceView = { heldNotes: midi.held, voiceAvailable: midi.available && !process.env.AESEL_DESKTOP };
+    const view = process.env.AESEL_DESKTOP && !state.settings && !state.about ? {...state,...voiceView,desktop:true,entries:[],desktopProsePrompt:!state.approval} : {...state,...voiceView,desktop:!!process.env.AESEL_DESKTOP};
     setPageBackground(slabPalette.background);
     const frame = renderFrame(view, process.stdout.columns, process.stdout.rows, process.env.NO_COLOR !== "1");
     // The renderer says where the bar's cursor cell is, and what plain words
@@ -1822,6 +1873,7 @@ startNativeGamepad();
   await inbox.close().catch(() => {});
   await Promise.resolve(memories.flush(1500)).catch(() => {}); memories.close();
   sounds.close();
+  midi.close();
   shape.close();
   slabSession.close({preserve: Boolean(restartArgs)});
   transcript.event("engine", { status: "closed", engine: backend.id, model: state.model || model,
@@ -3345,6 +3397,8 @@ async function submitInput(submittedText, submittedMessages = null) {
       state.aboutScroll = 0;
       return redraw();
     }
+    if (command === "/voice") return openVoiceDropdown();
+    if (command === "/concert" || command === "/play") return toggleConcert(rest !== "off");
     if (command === "/sound") {
       if (rest === "on" || rest === "off") sounds.set(rest === "on");
       if (rest === "on") sounds.play("click");
@@ -4116,6 +4170,7 @@ function ringKey(input) {
 function handleKey(input) {
   lastEditorInput = Date.now();
   if (state.chat?.open) return chatKey(input);
+  if (state.concert && !state.dropdown && !state.approval && !state.settings && !state.about) return concertKey(input);
   if (input !== "\x1b" && state.quitUntil) { state.quitUntil = 0; clearTimeout(quitTimer); }
   // A playing core has the keys until Esc; Ctrl-G hands them back to it.
   if (playing?.pad && !state.approval && !state.settings && !state.about) {
@@ -4269,7 +4324,11 @@ function handleKey(input) {
     state.input = characters.join("");
   } else if (!input.startsWith("\x1b")) {
     keyClock.type(Array.from(cleanText(input.replace(/\x1b\[20[01]~/g, ""))).length);
-    if (Array.from(input).length === 1 && input >= " ") sounds.play("key", 0, input);
+    if (Array.from(input).length === 1 && input >= " ") {
+      // With a voice chosen, a letter on the notepat keys plays its note instead of the tick.
+      const note = state.voice ? noteFor(input, state.octave) : -1;
+      if (!(note >= 0 && midi.note(voiceProgram(), note, 90, 200))) sounds.play("key", 0, input);
+    }
     insertText(input);
   }
   redraw(true);
@@ -4382,6 +4441,8 @@ function decodeKeys(buffer) {
         if (mouse.click && action === "update") { void submitInput("/update"); return; }
         if (mouse.click && (action === "model" || action === "provider")) { if (pro) openDropdown(); else openSettings(); }
         if (mouse.click && action === "score" && state.scorePath) openOutside(state.scorePath, "the score");
+        if (mouse.click && action === "voice") { openVoiceDropdown(); return; }
+        if (mouse.click && action === "concert") { toggleConcert(); return; }
         if (mouse.click && action === "media" && state.media) openOutside(state.media.path, state.media.name);
         if (mouse.contextClick && action === "media") openMediaDropdown();
         if (mouse.click && action === "dismiss") closeDropdown();

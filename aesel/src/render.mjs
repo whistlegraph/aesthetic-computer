@@ -1657,6 +1657,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
     : state.hover === "aesel" ? " Open aesthetic.computer/aesel · click"
     : state.hover === "workspace" ? " Open the folder · click"
     : state.hover === "score" ? " Open the score · click"
+    : state.hover === "voice" ? " Pick a typing voice · click · /concert to play"
     : state.hover === "model" ? " Choose the model · click"
     : state.hover === "provider" ? " Choose the provider · click"
     : state.hover === "media" ? " Open this file · click · right-click for more"
@@ -2180,13 +2181,32 @@ function deploymentLabel(state) {
   return stage ? "AC " + stage : "";
 }
 
+// A little piano for the status bar: one cell a semitone, upper half-blocks for
+// the sharps' row and lower for the naturals', lit while a note is held.
+// "♪ Violin ▀▄▀▄…" — the name is the click target for the voice picker.
+const KEYBOARD_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const SHARP_CELL = [false, true, false, true, false, false, true, false, true, false, true, false];
+export function voiceStrip(state, width, useColor) {
+  const held = state.heldNotes || new Set();
+  const base = 12 * ((state.octave ?? 4) + 1);
+  const cells = [];
+  for (let i = 0; i < 12; i += 1) {
+    const lit = held.has(base + i);
+    const sharp = SHARP_CELL[i];
+    if (!useColor) { cells.push(lit ? "*" : sharp ? "▀" : "▄"); continue; }
+    const ink = lit ? "[38;2;255;100;0m" : sharp ? "[38;2;120;100;150m" : "[38;2;235;225;245m";
+    cells.push(ink + (sharp ? "▀" : "▄") + color.reset + color.ground);
+  }
+  return { text: cells.join(""), width: 12, label: "♪" };
+}
 export function proStatus(state, width, useColor, shape = state.layout || {}, position = null) {
   // The score is a page icon beside the folder, wherever the folder sits.
   const listed = shape.status || ["handle", "workspace", "media", "model", "activity"];
   const scored = state.scorePath && !listed.includes("score")
     ? (listed.includes("workspace") ? listed.flatMap((n) => n === "workspace" ? [n, "score"] : [n]) : [...listed, "score"])
     : listed;
-  const status = scored;
+  // The voice rides after whatever the layout lists, unless the layout names it.
+  const status = state.voiceAvailable === false || scored.includes("voice") ? scored : [...scored, "voice"];
   // 💬 holds one place on the right, past the model and what the machine is
   // doing and left of the meter and the build: Laer on the way in, and lit
   // once inside a room. Short of room it keeps its icon and gives up its word.
@@ -2229,6 +2249,8 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     // beside him the seconds, the way Claude Code counts them.
       activity: state.quitUntil > Date.now() ? "Esc again to quit" : state.recoveryNotice || state.connectionNotice || (state.busy ? mascotRow(state.mascotMs ?? 0, true) : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
     inbox: queuedInbox ? `${queuedInbox} inbox queued` : "",
+    // The typing voice and its keys. Shown once a voice or concert mode is chosen, and offered as ♪ before.
+    voice: state.concert ? `♪ ${state.voice?.name || "voice"} · oct ${state.octave} ${"x".repeat(12)}` : state.voiceAvailable === false ? "" : state.voice ? `♪ ${clipText(state.voice.name, 18)} ${"x".repeat(12)}` : "♪",
     // The open room's word (networkChatFrame): a notice, or how to post.
     chat: state.chatStatus ? clipText(cleanText(state.chatStatus), Math.max(12, width - 20)) : "",
   };
@@ -2266,7 +2288,11 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     // While the machine works the handle breathes: bright, then muted, on the
     // dance clock — a pulse you can see from across the room.
     let fact;
-    if (name === "activity" && !(state.quitUntil > Date.now()) && state.busy && !state.recoveryNotice && !state.connectionNotice) {
+    if (name === "voice") {
+      // ♪ and the voice by name, then the strip of keys.
+      const strip = voiceStrip(state, 12, useColor), words = text.slice(0, text.length - 12 - (text.length > 1 ? 0 : 0));
+      fact = text === "♪" ? paint(useColor, state.hover === "voice" ? "highlight" : "soft", "♪") : paint(useColor, state.concert ? "highlight" : "soft", text.slice(0, -12)) + strip.text;
+    } else if (name === "activity" && !(state.quitUntil > Date.now()) && state.busy && !state.recoveryNotice && !state.connectionNotice) {
       fact = paintedMascot(state, useColor) + statusFact(name, text.slice(MASCOT_ROW_WIDTH), state, useColor);
     } else if (name === "handle" && text.startsWith("@")) {
       fact = coloredHandle(account, breathingHandle(account, state), useColor)
@@ -2378,7 +2404,7 @@ export function transcriptLineCount(state, columns = 80, rows = 24, useColor = t
 // What a press on the status bar's row reaches: the handle opens the profile,
 // the model its settings, the engine the provider menu, the meter the wallet.
 function statusAction(state, columns, x, shape) {
-  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["update", "printer", "rax", "messages", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
+  const hit = proStatus(state, Math.max(32, columns), false, shape).spans.find((span) => (["voice", "update", "printer", "rax", "messages", "handle", "model", "engine", "media", "score", "spend", "braincells", "usage"].includes(span.name) || (span.name === "activity" && state.busy)) && x >= span.x + 1 && x <= span.x + (span.name === 'handle' ? textWidth(state.account || '') : span.width));
   return hit ? (hit.name === 'handle' ? state.account?.startsWith('@') ? 'profile' : '' : hit.name === "engine" ? "provider" : hit.name) : "";
 }
 
