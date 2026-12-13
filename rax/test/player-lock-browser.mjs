@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
+import { bowlMirror, GLASS_STANDS } from '../glass.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-player-lock-'));
@@ -48,6 +49,18 @@ try {
     await page.keyboard.press('CapsLock');
     await page.waitForFunction(value => raxDebug().keyboardLockEnabled === value, enabled);
   };
+  if (!GLASS_STANDS) {
+    // Stand by the old pane. Neither the nearby list nor nearest-target lock should find it.
+    const p = match.seats[localSeat].player;
+    Object.assign(p, { x:bowlMirror.x, z:bowlMirror.z-.6, yaw:0, vx:0, vz:0 });
+    p.life++;
+    await page.waitForFunction(z => Math.abs(raxDebug().player.z-z) < .12, p.z);
+    assert.equal(await page.evaluate(id => rax.state().nearby.some(o => o.id === id), bowlMirror.id), false);
+    await caps(true);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.notEqual(await page.evaluate(() => raxDebug().lock), bowlMirror.id);
+    await caps(false);
+  }
   // A second body stands two metres in front of this one.
   peer = new WebSocket('ws://' + host + '/play?protocol=' + PROTOCOL + '&room=' + STAGE);
   let peerSeat;

@@ -75,7 +75,7 @@ import { readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_
 import { droneAxes } from '../system/public/aesthetic.computer/lib/drone-controls.mjs';
 import { createBuilds } from './build-line.mjs';
 import { moveFreecam, peerWarpPose, PeerWarpHint, FLOOR } from './freecam.mjs';
-import { bowlMirror } from './glass.mjs';
+import { bowlMirror, GLASS_STANDS } from './glass.mjs';
 import { createAgentSurface } from './agent.mjs';
 import { createAgentFlight } from './agent-flight.mjs';
 import { ORIGIN, fromWord as cubeFromWord, key as cubeKey, word as cubeWord, full as cubeFull, fromKey as cubeFromKey, middle as cubeMiddle, PER } from './lattice.mjs';
@@ -1978,7 +1978,7 @@ function gunFocus(object) {
   } };
 }
 // Namespaced separately from player builds. Positions follow the latest room snapshot.
-const bowlMirrorHere = () => room === STAGE && BARE_STAGE && PLAIN_ROOF && platformSlab()?.round && !park?.neighbours && !(tower?.here?.number > 0);
+const bowlMirrorHere = () => GLASS_STANDS && room === STAGE && BARE_STAGE && PLAIN_ROOF && platformSlab()?.round && !park?.neighbours && !(tower?.here?.number > 0);
 const aimTargets = new Map();
 const soldierSteps = new Map();
 function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePatrol) {
