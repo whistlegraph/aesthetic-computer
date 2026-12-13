@@ -177,6 +177,7 @@ const assets = new Map([
     'radio-field',
     'smoke', // 🌫️ a puff as hot air in the wind, and how much shows through it
     'frame-guard', // 🩹 frames that throw in a row: shed what is optional, then say so
+    'idle-sleep', // 🌙 the room under a still prompt holds its picture
     'rounds', // 🔫 rounds in flight, flown on and fired at once
     'gore', // 🩸 ragdolls, gibs, spurts and splats
     'park',

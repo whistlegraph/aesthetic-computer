@@ -65,6 +65,7 @@ import { Stalls } from './stalls.mjs';
 import { profile } from './profiler.mjs';
 import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
+import { idleSleep } from './idle-sleep.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
@@ -6376,6 +6377,8 @@ function applyPrediction() {
   diagnostics.max('pendingCommandsMax', pending.length);
 }
 let toldDrewAt = 0;
+const sleep = (window.raxSleep = idleSleep()); // (window.raxSleep.slept, for checking from a console)
+let sleepObjects = -1;
 // 🩹 Frames that throw one after another (frame-guard.mjs): first the optional
 // layers are put down, and kept down across a reload, since a setting that
 // breaks the frame would break the next page too. If the frame still fails the
@@ -6461,6 +6464,14 @@ function frame(now, xr) {
   if (wireWatched && wireFrameAt !== null) wire.frame(now - wireFrameAt, wireWork, now);
   wireFrameAt = wireWatched ? now : null;
   if (away && !sheetOpen) return; // Unseen under another piece: no step, no draw.
+  // 🌙 Under a prompt nobody has touched for a few seconds the room holds its
+  // last picture (idle-sleep.mjs). The host still hears that the room is
+  // there, so its page does not wear away (lib/decay.mjs).
+  if (objects.length !== sleepObjects) { sleepObjects = objects.length; sleep.wake(now); }
+  if (sleep.asleep(now, { parked: hosted && !sheetOpen && !closingAt && orbitMix >= 1, busy: gridAwaited || jobs.length > 0 })) {
+    if (now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
+    return;
+  }
   // With the paper down, the room still turns smoothly but draws on whole
   // display frames at most UNDERLAY_FPS times a second (every other frame at
   // 144 Hz), and BACKGROUND_FPS behind a background window, half the work on
@@ -8474,8 +8485,14 @@ function tendWristWarning(now) {
 }
 let hushTimer = 0;
 if (hosted) {
+  // 🌙 A pointer over the prompt wakes the sleeping room (typing does not: the words are the prompt's).
+  const stir = () => sleep.wake(performance.now());
+  for (const kind of ['pointermove', 'pointerdown', 'wheel', 'touchstart'])
+    sameOriginHost()?.addEventListener(kind, stir, { capture: true, passive: true });
+  window.addEventListener('resize', stir);
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || e.origin !== location.origin || !['rax:sheet', 'dool:sheet'].includes(e.data?.type)) return;
+    sleep.wake(performance.now()); // 🌙 Any word from the host: the grid, the theme, focus, the paper.
     if (e.data.escape && sheetOpen) { pressKey('keydown', 'Escape', 'Escape'); return; }
     // The prompt's pixel grid rides along: our pixels become its pixels.
     if ('grid' in e.data) { view.grid(e.data.grid); showWorld(); }

@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { idleSleep } from '../idle-sleep.mjs';
+
+const still = { parked: true, busy: false };
+
+test('the room under a still prompt sleeps after the quiet time, not before', () => {
+  const sleep = idleSleep({ quiet: 4000 });
+  assert.equal(sleep.asleep(0, still), false);
+  assert.equal(sleep.asleep(3999, still), false);
+  assert.equal(sleep.asleep(4000, still), true);
+  assert.equal(sleep.slept, true);
+});
+
+test('a wake brings it back and the quiet time starts over', () => {
+  const sleep = idleSleep({ quiet: 4000 });
+  sleep.asleep(0, still);
+  assert.equal(sleep.asleep(5000, still), true);
+  sleep.wake(5100);
+  assert.equal(sleep.slept, false);
+  assert.equal(sleep.asleep(5200, still), false);
+  assert.equal(sleep.asleep(9099, still), false);
+  assert.equal(sleep.asleep(9100, still), true);
+});
+
+test('an open or moving paper never sleeps, and the count starts once it is home', () => {
+  const sleep = idleSleep({ quiet: 4000 });
+  sleep.asleep(0, still);
+  assert.equal(sleep.asleep(60000, { parked: false, busy: false }), false);
+  assert.equal(sleep.asleep(60100, still), false);
+  assert.equal(sleep.asleep(64000, still), true);
+});
+
+test('a room still being built is drawn until it is whole', () => {
+  const sleep = idleSleep({ quiet: 4000 });
+  sleep.asleep(0, still);
+  assert.equal(sleep.asleep(9000, { parked: true, busy: true }), false);
+  assert.equal(sleep.asleep(12999, still), false);
+  assert.equal(sleep.asleep(13000, still), true);
+});
