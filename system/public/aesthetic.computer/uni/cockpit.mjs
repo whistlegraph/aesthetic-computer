@@ -44,6 +44,8 @@ export class Cockpit {
     // ship, the right one looks around from where the eye is (leaving heading
     // and course alone), and the wheel moves the eye in and out.
     this.orbit = {yaw:17,pitch:-13,distance:1.45};
+    // 🎥 How far out of the seat the eye is, 0 in it and 1 outside: it swings between them rather than cutting.
+    this.orbit.swing = Number(this.ship?.camera==="exterior");
     this.gaze = {yaw:0,pitch:0};
     this.pixel = 1; // CSS pixels in one of the canvas's, kept up by the page: a drag is measured in the hand's pixels
     this.centring = false;
@@ -119,6 +121,8 @@ export class Cockpit {
     if (themes.includes(id)) { this.setTheme(id); return; }
     if (id==="camera") {
       s.camera=s.camera==="exterior"?"cockpit":"exterior";
+      // Out of the seat in flight, the eye swings back to sit behind the ship and a little above it.
+      if (s.camera==="exterior" && !s.docked) { this.orbit.yaw=0; this.orbit.pitch=-13; }
       this.drag=null; this.gaze.yaw=this.gaze.pitch=0; this.save(); return;
     }
     if (id==="chart") { this.chart=!this.chart; return; }
@@ -184,7 +188,8 @@ export class Cockpit {
       // Rax's rates (LOOK, rax/controller.mjs): a mouse drag and a finger, a CSS pixel each.
       const gain=(this.drag.touch?LOOK.finger:LOOK.drag)*this.pixel;
       const dx=(x-this.drag.x)*gain, dy=(y-this.drag.y)*gain, {mode}=this.drag;
-      if (mode==="orbit") this.look(dx,dy,true);
+      // (As the look from the seat and the gaze go: a drag the way to look, as a third-person game's mouse.)
+      if (mode==="orbit") this.look(-dx,-dy,true);
       else if (mode==="gaze") {
         this.gaze.yaw = clamp(this.gaze.yaw-dx,-170,170);
         this.gaze.pitch = clamp(this.gaze.pitch-dy,-85,85);
@@ -205,6 +210,8 @@ export class Cockpit {
     if (g.fullscreen) this.host.fullscreen?.(); // View held, or A+B+X+Y, as in rax
     if (g.density) this.host.density?.(g.density);
     if (g.debug) this.host.debug?.();
+    this.orbit.swing += (Number(this.ship.camera==="exterior")-this.orbit.swing)*(1-Math.exp(-5*dt));
+    if (Math.abs(this.orbit.swing-Number(this.ship.camera==="exterior"))<.002) this.orbit.swing=Number(this.ship.camera==="exterior");
     if (this.chart) { if (g.cancel) this.chart=false; return; }
     const zoomKeys=Number(held.has("-"))-Number(held.has("="));
     if (zoomKeys) this.zoom(zoomKeys*1600*dt);
@@ -290,7 +297,7 @@ export class Cockpit {
     this.width=w; this.height=h;
     this.hits.length=0;
     f.reset();
-    const scene=this.scene=drawSky(f,s,this.orbit,this.gaze,w,h,now);
+    const scene=this.scene=drawSky(f,s,this.orbit,this.gaze,w,h,now,{pilot:this.handleColors?.[1] ? [this.handleColors[1].r,this.handleColors[1].g,this.handleColors[1].b] : null});
     // From the seat the console stands under the sky (dash.mjs); its screen is the chart's door too.
     const dash=s.camera==="cockpit" ? drawDash(f,s,w,h,{inReach:this.inReach,entering:this.entering}) : null;
     if (dash) this.hits.push({id:"chart",...dash.screen});

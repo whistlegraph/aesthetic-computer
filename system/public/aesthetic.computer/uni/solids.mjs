@@ -232,13 +232,38 @@ export function emitRax(scene,ink) {
 }
 
 // The ship: four faces, a point forward. Starboard, up, forward.
-const dart=solid([[0,0,.34],[-.19,-.02,-.2],[.19,-.02,-.2],[0,.085,-.17]],false);
+// 🚀 The ship, in its own frame (x right, y up, z ahead), of convex parts: a long hull, two swept wings, two drives
+// at the stern, and a glass canopy with the pilot's head in it, in their handle's colour.
+const mirror=points=>points.map(([x,y,z])=>[-x,y,z]);
+const wing=[[.06,.004,.08],[.06,.004,-.15],[.31,-.028,-.2],[.27,-.028,-.13],[.07,.022,-.04],[.07,-.012,-.04]];
+const pod=[[.075,-.04,-.13],[.135,-.04,-.13],[.075,.012,-.13],[.135,.012,-.13],[.08,-.035,-.23],[.13,-.035,-.23],[.08,.008,-.23],[.13,.008,-.23]];
+const shipParts={
+  hull:solid([[0,-.005,.38],[-.075,0,.06],[.075,0,.06],[-.07,.0,-.2],[.07,.0,-.2],[0,.07,.02],[0,.06,-.2],[0,-.05,.05],[0,-.045,-.2]],false),
+  wings:[solid(wing,false),solid(mirror(wing),false)],
+  pods:[solid(pod,false),solid(mirror(pod),false)],
+  glass:solid([[0,.05,.2],[-.042,.055,.06],[.042,.055,.06],[-.04,.062,-.07],[.04,.062,-.07],[0,.112,.01],[0,.104,-.06]],false),
+  head:solid([[-1,-1,-1],[1,-1,-1],[-1,1,-1],[1,1,-1],[-1,-1,1],[1,-1,1],[-1,1,1],[1,1,1]].map(p=>p.map(n=>n*.02)),false),
+};
+const dart=shipParts.hull;
 const frame=[0,0,0,0,0,0,0,0,0];
-export function emitShip(scene,ship,ink,now) {
+export function emitShip(scene,ship,ink,now,pilot=null) {
   const forward=vector(ship.yaw,ship.pitch), right=vector(ship.yaw-90,0), up=vector(ship.yaw,ship.pitch+90);
   for(let r=0;r<3;r++) { frame[r*3]=right[r]; frame[r*3+1]=up[r]; frame[r*3+2]=forward[r]; }
   const bob=float(ship,now), [x,y,z]=ship.position.map((n,i)=>n+bob[i]); // (drawn afloat; its place is still)
-  emit(scene,dart,x,y,z,1,frame,ink.hull,1,Math.max(.3,ink.shade));
+  const shade=Math.max(.3,ink.shade), trim=ink.hull.map(c=>c*.72);
+  const at0=(a,b,c)=>[x+right[0]*a+up[0]*b+forward[0]*c,y+right[1]*a+up[1]*b+forward[1]*c,z+right[2]*a+up[2]*b+forward[2]*c];
+  const V0=scene.view, e0=scene.eye, depthOf=p=>V0[6]*(p[0]-e0[0])+V0[7]*(p[1]-e0[1])+V0[8]*(p[2]-e0[2]);
+  // (Each part sorted at its own middle, so a wing below the hull is drawn before it.)
+  const part=(body,middle,color)=>emit(scene,body,x,y,z,1,frame,color,1,shade,depthOf(at0(...middle)));
+  part(dart,[0,.005,.06],ink.hull);
+  shipParts.wings.forEach((body,i)=>part(body,[(i?-1:1)*.17,-.01,-.1],trim));
+  shipParts.pods.forEach((body,i)=>part(body,[(i?-1:1)*.105,-.014,-.18],trim.map(c=>c*.8)));
+  // The pilot sits in the glass: the head drawn first, then the glass over it, each at the canopy's own depth.
+  const seat=at0(0,.078,-.005), d=depthOf(seat);
+  emit(scene,shipParts.head,...seat,1,frame,pilot||[236,170,200],1,.5,d+.004);
+  emit(scene,shipParts.glass,x,y,z,1,frame,[150,205,255],.38,.6,d-.004);
+  // A light at the stern of each drive, lit or not.
+  for(const side of [-1,1]) scene.glow(...at0(side*.105,-.014,-.235),.035,ink.drive,.5);
   // The drive: a flame of one colour off the stern, as long as the ship is fast.
   const power=ship.course?1:Math.min(1,Math.hypot(...ship.velocity)/5);
   if(power<.03) return;

@@ -1,6 +1,6 @@
 // One sorted list of flat surfaces and soft glows, drawn in a single pass.
 import { SPLAT_FLOATS } from "../lib/gpu-frame.mjs";
-import { RAD, rax, vector, clamp, bearing, difference, float, sway } from "./flight.mjs";
+import { RAD, rax, vector, clamp, bearing, difference, float, sway, wrap } from "./flight.mjs";
 import { emitField, emitRax, emitShip, drawCanopy } from "./solids.mjs";
 
 const limit=8192, stride=SPLAT_FLOATS;
@@ -154,6 +154,16 @@ const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
 // sways (half as much from the seat, where the reticle is the heading); the
 // seat floats with the ship, and the eye outside holds still to watch it float.
 export function cameraFor(ship,orbit,gaze,now=0) {
+  // Partway between the seat and outside, the eye is on its way from one to the other (an eased swing).
+  const swing=orbit.swing ?? Number(ship.camera==="exterior");
+  if (swing>0 && swing<1) {
+    const a=placeCamera({...ship,camera:"cockpit"},orbit,gaze,now), b=placeCamera({...ship,camera:"exterior"},orbit,gaze,now);
+    const t=swing*swing*(3-2*swing), mix=(p,q)=>p+(q-p)*t;
+    return {position:a.position.map((v,i)=>mix(v,b.position[i])),yaw:a.yaw+wrap(b.yaw-a.yaw)*t,pitch:mix(a.pitch,b.pitch)};
+  }
+  return placeCamera(swing===Number(ship.camera==="exterior") ? ship : {...ship,camera:swing>=1?"exterior":"cockpit"},orbit,gaze,now);
+}
+function placeCamera(ship,orbit,gaze,now) {
   const seat=ship.camera==="cockpit", drift=sway(now), k=seat?.5:1;
   const look=(position,yaw,pitch)=>({position,yaw:yaw+gaze.yaw+drift.yaw*k,pitch:clamp(pitch+gaze.pitch+drift.pitch*k,-88,88)});
   if (seat) return look(add(ship.position,float(ship,now)),ship.yaw,ship.pitch);
@@ -163,7 +173,8 @@ export function cameraFor(ship,orbit,gaze,now=0) {
   return look(add(target,vector(yaw,pitch),-orbit.distance),yaw,pitch);
 }
 
-export function drawSky(frame,ship,orbit,gaze,w,h,now) {
+export function drawSky(frame,ship,orbit,gaze,w,h,now,{pilot=null}={}) {
+  const swing=orbit.swing ?? Number(ship.camera==="exterior");
   const camera=cameraFor(ship,orbit,gaze,now);
   const palette=skyPalette(ship);
   const ink=palette>=0?ambient(palette):inks[ship.theme];
@@ -174,9 +185,9 @@ export function drawSky(frame,ship,orbit,gaze,w,h,now) {
   for(const {point:p,r,alpha,tone} of stars) scene.glow(ex+p[0],ey+p[1],ez+p[2],r,ink.stars[tone],alpha);
   emitField(scene,ink,now);
   emitRax(scene,ink);
-  if(ship.camera==="exterior") emitShip(scene,ship,ink,now);
+  if(swing>.08) emitShip(scene,ship,ink,now,pilot);
   frame.splats(scene.sort());
-  if(ship.camera==="cockpit") drawCanopy(frame,w,h,scene.horizon,ink);
+  if(swing<.08) drawCanopy(frame,w,h,scene.horizon,ink);
   scene.batches=Number(scene.count>0);
   scene.rax=scene.screen(...rax.position);
   return scene;
