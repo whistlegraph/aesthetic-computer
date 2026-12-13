@@ -3657,6 +3657,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const BANK_BUDGET = 2; // ms of tracing a frame for the bowl's reflection
   let mirrorSurface, mirrorView, mirrorDrawing = false, mirrorReady = false, mirrorAt = -Infinity;
   // 🪞 The glass by the mat (glass.mjs) has the floor's second drawing when it is in sight: `glassDrawing`, this frame's is the glass's; `glassHold`, the shape at hand stays out of it; `glassSide`, +1 with the eye north of the glass and -1 south; `glassShown`, when it last was.
+  // 🐢 A device whose picture has been made as small as it goes and is slow still (the lowest step, once reached) gives up the glass's second drawing for the rest of the visit: about a quarter of a frame's drawing where the glass is in sight (2026-12-12, fixa, a small Android phone at 25 fps). The glass is then drawn plain, as it is where there is no card.
+  let slowDevice = false;
   let glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
   const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => { const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll); if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll); };
   // 🪞 The mirror's eye is under the court, so whatever stands under the court (the floors of the tower below, seen since its offices were opened) stood between it and the glass and showed in the reflection as if the roof were open. Only what is over the court is drawn for it, cut along the court (platform-material.mjs aboveDeck); a cut is kept for as long as its thing stands as it did, as the tower's do. (2026-12-04, @jeffrey: "the reflection … we can see through from the roof")
@@ -5163,7 +5165,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 The glass by the mat (glass.mjs): while it is in sight the world is drawn a second time, from here on (its sky first), from the eye reflected through it, and the glass reads that drawing (2026-12-09).
     const glassHere = ship && half === STAGE_HALF && !ledges;
     glassSide = glassDistance(eye.x,eye.z) >= 0 ? 1 : -1;
-    glassDrawing = glassHere && !glassBroken && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
+    if (qualityLevel >= 3) slowDevice = true;
+    glassDrawing = glassHere && !glassBroken && !slowDevice && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
       !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, GLASS.yaw, 0, 1, 0);
     if (glassDrawing) {
