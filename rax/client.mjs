@@ -1659,6 +1659,9 @@ let holdTime = 0,
 // ceiling and the dotted floor all show and the room reads as a room.
 const DRONE_HOME = { x: -3, y: 2.1, z: -WORLD + 2, yaw: 28, pitch: -7 };
 let freecam = { ...DRONE_HOME };
+// 👻 A visitor with no handle yet is a ghost, not a drone (2026-12-12, @jeffrey: "can spectator guests no longer be drones … they should just follow players like inhabit players viewports … as ghosts … or be given an attract mode screen … if they have no handle yet"). It looks out through a living body's own eyes (the mirror tab's path, for any seat: `ghostOf`), and through the next one's when that body falls. With nobody alive to ride in, the room turns slowly before it (`attractShot`). It flies nothing and tells the room no eye, so no drone is drawn for it.
+let ghostOf = -1;
+const attractShot = (t) => { const a = t / 9, r = 15; return { x: Math.sin(a) * r, y: 6.5, z: Math.cos(a) * r, lx: 0, ly: 1.2, lz: 0 }; };
 // B moves the requesting eye at the peak of the warp, beside a targeted drone or home.
 const WARP_MS = 700;
 let warp = null;
@@ -7378,11 +7381,16 @@ function step(now, xr) {
   const startedAgo = worldClock - worldCues.startAt;
   let spectatorShot = null;
   let droneThrust = 0, manualFlight = false;
-  const mirrorSeat = !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
-  document.body.classList.toggle('body-mirror', mirrorSeat >= 0);
+  const ownMirror = !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
+  // 👻 (A ghost keeps to the body it rides in while that body lives, then takes the first living one.)
+  const ghost = ownMirror < 0 && seat < 0 && connected && !joining() && !!selfMember && !selfMember.handle && !xr && !film && !held && !addressVisit && !(myEye && snapshot?.training?.eye === myEye);
+  if (!ghost || !snapshot) ghostOf = -1;
+  else if (!snapshot.players[ghostOf]?.alive) ghostOf = snapshot.players.findIndex((p) => p?.alive);
+  const mirrorSeat = ownMirror >= 0 ? ownMirror : ghostOf;
+  document.body.classList.toggle('body-mirror', ownMirror >= 0);
   if (mirrorSeat >= 0) {
-    following = true;
-    if (followSaid?.ws !== ws || !followSaid.on) {
+    following = ownMirror >= 0;
+    if (ownMirror >= 0 && (followSaid?.ws !== ws || !followSaid.on)) {
       followSaid = { ws, on: true, auto: true };
       send({ type: 'follow', on: true, auto: true });
     }
@@ -7414,7 +7422,7 @@ function step(now, xr) {
     const auto = following || idle || homeIdle || !!flown;
     if (followSaid?.ws !== ws || followSaid.on !== following || followSaid.auto !== auto) { followSaid = { ws, on: following, auto }; send({ type: 'follow', on: following, auto }); }
     let formation = false;
-    if ((idle && selfMember && !selfMember.handle) || homeIdle) {
+    if (((idle || ghost) && selfMember && !selfMember.handle) || homeIdle) {
       const inPlay = balls.filter(b => simNow - b.at < 4000 && Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0) > 0.3);
       const action = actionShot(snapshot, inPlay, canvas.width / Math.max(1, canvas.height));
       if (homeIdle) {
@@ -7427,6 +7435,7 @@ function step(now, xr) {
         }
       } else spectatorShot = action;
     }
+    if (ghost && !spectatorShot) spectatorShot = attractShot(worldClock / 1000); // 👻 (nobody to ride in: the room, turning)
 
     const trainingEye=snapshot?.training?.eye===myEye && myEye && snapshot?.practiceDrone;
     if (trainingEye && !dock && !xr) {
@@ -7578,7 +7587,7 @@ function step(now, xr) {
   boostWasDown = droneThrust > 0;
   // 👀 Someone looking on tells the room where their eye is, a few times a
   // second and only when it has moved, so maps can show who is overhead.
-  if (seat < 0 && !crashed && !(warp && !warp.moved) && connected && !joining() && sheetOpen && !inHeadset && now - lookAt > 100) { // (👻 a headset says no eye: it is its hands, not a drone) // (ten times a second: the room draws it as a drone)
+  if (seat < 0 && !ghost && !crashed && !(warp && !warp.moved) && connected && !joining() && sheetOpen && !inHeadset && now - lookAt > 100) { // (👻 nor does a ghost: it is nobody's drone) // (👻 a headset says no eye: it is its hands, not a drone) // (ten times a second: the room draws it as a drone)
     // 🥽 In a headset the eye is the head: where it has moved to from the drone's own place (immersive.mjs offset), not the place alone.
     const eyeAt = xr?.offset ? { x: freecam.x + xr.offset[0], y: freecam.y + xr.offset[1], z: freecam.z + xr.offset[2] } : freecam;
     const flight = manualFlight && !warp && !xr && !held && !film
@@ -8450,7 +8459,7 @@ function step(now, xr) {
     nadeDraw: pullingNade ? drawPower : null,
     shotPose: third && gunHeld && shown === null && player ? { ...player, yaw, pitch } : null,
     shotActors, shotHeads, heldMuzzle: third && gunHeld ? heldMuzzle() : null, shotSlab: platformSlab(), shotOpen: openEdges(),
-    gauge: !held && sheetOpen && snapshot && !plan.replaying
+    gauge: !ghost && !held && sheetOpen && snapshot && !plan.replaying
       ? vehicleGauge(seat < 0 ? freecam : player, seat < 0) || (seat >= 0 && player?.alive && player.spinRate ? { spin: spinRpm(player) } : null) : null,
     spinAim: spinTurn && !outside ? -spinTurn : null, // 🌀 where the aim is from where the spinning eye looks, degrees to the left: the drift cursor
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
