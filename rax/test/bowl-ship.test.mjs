@@ -5,7 +5,7 @@ import { SHIP_SEA, shipBoxes, voyage, openWater, oceanGrid, surfAt, seaEye, hull
 import { Match } from '../match.mjs';
 import { reconcile } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
-import { paintWash, spindrift, WASH_END } from '../bowl-wash.mjs';
+import { paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
 import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
 
 test('the ship sails on a shared great circle and floats a swimmer alongside', () => {
@@ -105,6 +105,39 @@ test('ordinary swell moves between breakers without looping at the wash boundary
   spindrift(before,()=>assert.fail('spray after breaker'));
   spindrift(voyage(start+4),(...args)=>plumes.push(args));
   assert.ok(plumes.length>0 && plumes.flat().every(Number.isFinite));
+});
+
+test('whitecaps mist between breakers and the breaking front crosses the deck',()=>{
+  const plumes=[];
+  seaMist(voyage(start+35),(...p)=>plumes.push(p));
+  assert.ok(plumes.length && plumes.length<=352 && plumes.flat().every(Number.isFinite));
+  washMist(voyage(start+35),()=>assert.fail('dry deck'));
+  const fronts=[6.5,9].map(t=>{
+    const z=[];
+    washMist(voyage(start+t),(x,y,along)=>z.push(along));
+    assert.ok(z.length>0 && z.length<=136);
+    return z.reduce((a,b)=>a+b)/z.length;
+  });
+  assert.ok(fronts[0]>0 && fronts[1]<0);
+});
+
+test('lens beads follow spray contact, drain and reset between views',()=>{
+  const lens=sprayLens(), deck={x:-2,y:1.65,z:-7}, swimmer={x:0,y:0,z:24};
+  const at=(t,eye,level=-1)=>lens(voyage(start+t),eye,start+t,level);
+  assert.equal(at(8,deck),undefined);
+  assert.equal(at(8.8,{...deck,y:12}),undefined);
+  const hit=at(8.8,deck);
+  assert.ok(hit[1]>.7);
+  const later=at(9.5,deck);
+  assert.ok(later[0]>.6 && later[2]===hit[2]);
+  for(let t=10;t<=15;t++) at(t,deck);
+  assert.equal(at(15.1,deck),undefined);
+  assert.equal(at(16,swimmer,.2),undefined);
+  assert.ok(at(16.3,swimmer)[1]===1);
+  assert.equal(at(16.4,deck),undefined);
+  assert.ok(at(17,swimmer,-.1));
+  lens(null);
+  assert.equal(at(17.1,swimmer),undefined);
 });
 
 test('the barge has bounded pitch, roll and heave and an offshore camera stays level', () => {

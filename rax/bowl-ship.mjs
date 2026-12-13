@@ -333,16 +333,35 @@ export function oceanShader(wgsl) {
   const head=wgsl
     ? 'fn oceanPixel(p:vec2f, field:vec3f, eye:vec3f, up:vec3f, east:vec3f, lamp:vec3f, sky:vec4f, zenith:vec3f, origin:vec3f, footprint:f32) -> vec3f'
     : 'vec3 oceanPixel(vec2 p, vec3 field, vec3 eye, vec3 up, vec3 east, vec3 lamp, vec4 sky, vec3 zenith, vec3 origin, float footprint)';
-  return `${head} {
+  const v2=wgsl?'vec2f':'vec2', v4=wgsl?'vec4f':'vec4';
+  // Interpolate four independent corner values. Wrap at exactly the same
+  // 20π metres as the drifting UVs, including on the sheet over the court.
+  const noise=wgsl?'fn seaNoise(p:vec2f, count:f32) -> f32':'float seaNoise(vec2 p, float count)';
+  return `${noise} {
+    ${wgsl?'let':'vec2'} q=p*(count*.01591549431);
+    ${wgsl?'let':'vec2'} u=smoothstep(${v2}(0.),${v2}(1.),fract(q));
+    ${wgsl?'let':'vec4'} cell=floor(q).xyxy+${v4}(0.,0.,1.,1.);
+    ${wgsl?'let':'vec4'} k=cell-count*floor(cell/count);
+    ${wgsl?'let':'vec4'} h=fract(sin(k.xzxz*13.37+k.yyww*83.19)*4375.91);
+    return mix(mix(h.x,h.y,u.x),mix(h.z,h.w,u.x),u.y)-.5;
+  }
+  ${head} {
     ${f} fine=1.-smoothstep(.035,.32,footprint);
     ${f} mid=1.-smoothstep(.18,1.2,footprint);
-    ${f} a=sin(p.x*.7+p.y*1.3+sin(p.x*.4-p.y*.6));
-    ${f} b=cos(p.x*1.2-p.y*1.1+1.7*a);
+    // The changing swell slopes bend the drifting pattern differently
+    // on each wave, even where the ripple coordinates repeat.
+    ${wgsl?'let':'vec2'} stretch=clamp(field.rg-${v2}(.5),${v2}(-.4),${v2}(.4));
+    ${f} wind=seaNoise(p+3.*stretch,7.);
+    ${f} shear=seaNoise(p+${v2}(4.*wind,2.*wind)+1.3*stretch,23.);
+    ${f} chop=mid*seaNoise(p*${v2}(1.,2.)+${v2}(shear,wind)+stretch,57.);
+    ${f} rough=.88+.76*wind+.45*shear;
+    ${f} a=sin(p.x*.7+p.y*1.3+sin(p.x*.4-p.y*.6)+6.*wind+2.*shear);
+    ${f} b=cos(p.x*1.2-p.y*1.1+1.7*a+3.*shear-4.*wind);
     ${f} d=sin(3.2*p.x+4.7*p.y-2.8*b+.8*a);
     ${f} e=cos(6.4*p.y-3.7*p.x+3.*a+1.4*d);
     ${f} grain=sin(16.2*p.x+13.5*p.y+2.*e-4.*d)*cos(12.1*p.y-9.3*p.x+3.*d);
-    ${f} sx=field.r*2.-1.+mid*.047*a+fine*(.042*e+.026*grain);
-    ${f} sz=field.g*2.-1.+mid*.064*b+fine*(.052*d-.019*grain);
+    ${f} sx=field.r*2.-1.+rough*(mid*.057*a+.063*chop+fine*(.055*e+.036*grain));
+    ${f} sz=field.g*2.-1.+rough*(mid*.074*b-.094*chop+fine*(.061*d-.029*grain));
     ${v} n=normalize(up-sx*east-sz*cross(up,east));
     ${v} ray=normalize(eye);
     ${v} refl=reflect(ray,n);
@@ -352,7 +371,7 @@ export function oceanShader(wgsl) {
     ${f} sun=pow(sparkle,55.)*.38+pow(sparkle,480.)*1.6;
     ${f} day=.35+.65*sky.a;
     ${v} reflected=mix(sky.rgb,zenith,smoothstep(.0,.77,dot(refl,up)));
-    ${f} scatter=clamp(.15+.52*facing+.48*field.b+.16*(sx-sz)+.07*mid*(a+b),0.,1.);
+    ${f} scatter=clamp(.15+.52*facing+.48*field.b+.16*(sx-sz)+.07*mid*(a+b)+.16*wind+.09*shear,0.,1.);
     ${v} body=mix(${v3}(.012,.095,.205),${v3}(.012,.64,.66),scatter*scatter)*day;
     ${f} haze=smoothstep(90.,880.,length(eye));
     ${v} sea=mix(body,reflected,.045+.64*pow(grazing,4.))+sun*sky.a*${v3}(1.,.94,.78);
@@ -373,9 +392,39 @@ export function oceanShader(wgsl) {
     ${f} shade=1.-.40*(1.-smoothstep(14.,20.,radius))*smoothstep(10.,14.,radius);
     ${v} stripe=mix(${v3}(.17,.041,.025),${v3}(.08,.115,.14),smoothstep(-1.,.15,hitY))*day;
     ${v} water=mix(sea*shade,stripe,hull*(.34+.36*grazing));
-    ${f} lace=.12*mid*(a+b)+fine*(.10*d*e+.20*grain);
+    ${f} lace=.36*shear+.24*wind+.42*chop+.16*mid*(a+b)+fine*(.14*d*e+.29*grain);
     ${f} foam=smoothstep(.35,.84,field.b+lace)*smoothstep(.08,.42,field.b);
     ${v} cap=${v3}(.78,.975,.98)*day*(.77+.25*facing+.10*lace);
     return mix(mix(water,cap,foam),sky.rgb,haze*.88);
+  }`;
+}
+
+// Two populations of beads on the outside of the lens. A column shares
+// a fall speed, so a running drop can cross cell boundaries intact.
+// xy bends the camera ray, z shades the rim, w catches the sky.
+export function dropletShader(wgsl) {
+  const f=wgsl?'let':'float', v=wgsl?'let':'vec2', v2=wgsl?'vec2f':'vec2', v4=wgsl?'vec4f':'vec4';
+  const head=wgsl?'fn bead(p:vec2f, s:vec4f, scale:f32) -> vec4f':
+    'vec4 bead(vec2 p, vec4 s, float scale)';
+  return `${head} {
+    ${f} col=floor(p.x*scale+s.z);
+    ${f} run=fract(sin(col*43.17)*1373.43);
+    ${f} elapsed=max(0.,s.x-.32);
+    ${f} fall=elapsed*(.035+.58*run*run*run)/scale;
+    ${v} cell=(p+${v2}(0.,fall))*scale+${v2}(s.z,run*13.);
+    ${v} id=floor(cell);
+    ${f} seed=dot(id,${v2}(12.39,73.61));
+    ${v} rnd=fract(sin(${v2}(seed,seed+8.31))*4523.24);
+    ${f} size=fract(sin(seed*1.93)*5123.47);
+    ${f} life=smoothstep(0.,.12,s.x-.22*rnd.x)*(1.-smoothstep(1.+size*2.,3.+size*3.,s.x));
+    ${f} mask=life*s.y*smoothstep(.35,.66,rnd.y)*smoothstep(.11,.36,length(p));
+    ${f} radius=(.043+.145*size*size)*(.54+.46*life);
+    ${v} q=(fract(cell)-${v2}(.5)-.52*(rnd.yx-${v2}(.5)))/radius;
+    ${v} n=q*${v2}(1.+.07*clamp(q.y,-1.,1.),1.-.22*run);
+    ${f} d=length(n);
+    ${f} wet=mask*(1.-smoothstep(.81,1.08,d));
+    ${f} shine=1.-smoothstep(.04,.33,length(n-${v2}(-.31,.43)));
+    ${f} edge=smoothstep(.47,.96,d);
+    return ${v4}(-n*(1.8*radius/scale)*wet,wet*(.09+.34*edge),wet*(.86*shine+.46*edge*max(0.,-n.y)));
   }`;
 }

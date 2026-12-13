@@ -181,7 +181,7 @@ try{
   // renderer prefers WebGL to a software adapter.
   if(process.env.RAX_BOWL_WGSL) await page.route('**/lens-host.mjs*',async route=>{
     const response=await route.fetch();
-    await route.fulfill({response,body:await response.text()+'\nglobalThis.bowlShader=world;'});
+    await route.fulfill({response,body:await response.text()+'\nglobalThis.bowlShaders=[world,LENS];'});
   });
   await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:probe}));
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/?grain=0&lens=0&fovea=0'+(process.env.RAX_BOWL_GL?'&gl':''));
@@ -190,13 +190,16 @@ try{
     const problems=await page.evaluate(async()=>{
       const adapter=await navigator.gpu.requestAdapter(), device=await adapter.requestDevice();
       try {
-        const shader=device.createShaderModule({code:window.bowlShader});
-        const info=await shader.getCompilationInfo();
-        return info.messages.filter(m=>m.type==='error').map(m=>[m.lineNum,m.message]);
+        const errors=[];
+        for(const code of window.bowlShaders) {
+          const info=await device.createShaderModule({code}).getCompilationInfo();
+          errors.push(...info.messages.filter(m=>m.type==='error').map(m=>[m.lineNum,m.message]));
+        }
+        return errors;
       } finally {device.destroy();}
     });
     assert.deepEqual(problems,[]);
-    console.log('WebGPU world shader compiled');
+    console.log('WebGPU world and lens shaders compiled');
   }
   for(const [wave,close] of [[false,false],[false,true],[true,false]]) {
     const shape=await page.evaluate(([w,c])=>bowlShot(w,c),[wave,close]);
@@ -236,7 +239,7 @@ try{
     assert(width===1.5 && segments>40,'wide motion strokes including contact rings');
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,board?'board.png':'hop.png')});
   }
-  const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[36,'sea'],[24,'hull'],[26,'hull'],[28,'hull'],[33,'rim'],[32,'swim'],[4,'sea'],[5.5,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
+  const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[36,'sea'],[24,'hull'],[26,'hull'],[28,'hull'],[33,'rim'],[32,'swim'],[4,'sea'],[5.5,'deck'],[8.8,'deck'],[9.45,'deck'],[10.6,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
     [[37,'board'],[35,'sea'],[36,'sea'],[4,'sea'],[8,'top'],[20,'top']];
   let lastSea;
   for(const [age,pos] of phases) {

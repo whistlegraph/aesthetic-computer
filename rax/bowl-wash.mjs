@@ -1,7 +1,7 @@
 // The wave and drain are in the same deck coordinates as the skaters.
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
-import { openWater, breaker, breakerRise } from './bowl-ship.mjs';
+import { openWater, breaker, breakerRise, hullRadius, seaLevel } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -51,6 +51,88 @@ function strip(quad,prev,row) {
     if(a.field) quad(a.p,b.p,c.p,d.p,[a.field,b.field,c.field,d.field],
       {texture:OCEAN_SURFACE,uv:[a.uv,b.uv,c.uv,d.uv]});
     else quad(a.p,b.p,c.p,d.p,[a.ink,b.ink,c.ink,d.ink]);
+  }
+}
+
+// White water rises at the waterline and blows aft. Sample the same
+// steepness as oceanGrid for the scattered patches farther offshore.
+export function seaMist(course,emit) {
+  const t=course.wash.age, bow=-course.spin*Math.PI/180, sample={};
+  for(let i=0;i<176;i++) {
+    const rim=i<64, a=i*2.399963+bow, u=Math.sin(a), v=Math.cos(a);
+    const r=rim?15:18+36*((i*.75487766)%1);
+    const y=openWater(course,r*u,r*v,sample);
+    const head=y-seaLevel(course,r*u,r*v);
+    const power=rim?smooth(.32+.39*head+.13*Math.cos(a-bow)):smooth((sample.crest-.15)/.15);
+    if(power<.045) continue;
+    const age=(t*.5+i*.618034)%1, lift=Math.sin(age*Math.PI);
+    const radius=rim?hullRadius(y)+.55+age*(1.2+power):r;
+    const x=u*radius-1.6*age*Math.sin(bow), z=v*radius-1.6*age*Math.cos(bow);
+    const surface=openWater(course,x,z);
+    emit(x,surface+.08+lift*(.16+.54*power),z,1.6+age*3+power,i+age*.6,lift*power);
+    if(power>.46) {
+      const flight=(age*3)%1, arc=4*flight*(1-flight);
+      emit(x+v*flight,surface+.12+arc*power,z-u*flight,
+        .28+.88*flight,i-flight,arc*power*1.6);
+    }
+  }
+}
+
+// Signed time since the front passed a position on the court.
+const arrival=along=>4.55+(WALK.outer-along)/6.1;
+
+// Keep a splash on the lens after the viewer leaves the spray. Reset on
+// scene changes and camera cuts so a replay cannot wet another camera.
+export function sprayLens() {
+  let last=-Infinity, start, strength=0, previous;
+  return (course,eye,seconds,waterLevel)=>{
+    if(!course) { strength=0; previous=null; return; }
+    const {x,y,z}=eye, r=Math.hypot(x,z);
+    if(seconds<last || seconds-last>6 || (previous && Math.hypot(x-previous.x,y-previous.y,z-previous.z)>5)) strength=0;
+    last=seconds;
+    previous={x,y,z};
+    let hit=0;
+    if(r<=WALK.outer) {
+      const angle=course.spin*Math.PI/180, along=z*Math.cos(angle)-x*Math.sin(angle);
+      const age=course.wash.age-arrival(along);
+      const h=r>WALK.inner?WALK.y:bowlHeight(x,z,WALK.inner);
+      hit=smooth((age-.08)/.25)*smooth((1.25-age)/.64)*smooth((3.2+2*smooth(along/16)-y+h)/1.8);
+    } else {
+      const gap=y-waterLevel;
+      hit=smooth((.92-gap)/1.05);
+      if(gap<0) {
+        strength=1;
+        start=seconds;
+        return;
+      }
+    }
+    if(hit>.08 && (!strength || seconds-start>4.6 || hit>strength+.32)) {
+      start=seconds;
+      strength=hit;
+    }
+    const age=seconds-start;
+    if(!strength || age>6) return;
+    strength=Math.max(strength,hit);
+    return [age,strength,Math.floor(start*3)%971];
+  };
+}
+
+// Mist from the rushing front stays close to the surface as it crosses
+// the banks. Short bright bursts sit inside a broader, slower veil.
+export function washMist(course,emit) {
+  const t=course.wash.age, bow=-course.spin*Math.PI/180;
+  if(t<4.55 || t>13) return;
+  const c=Math.cos(bow), s=Math.sin(bow);
+  for(let i=0;i<136;i++) {
+    const age=(t*.5+i*.75487766)%1, burst=i%3===0;
+    const x=15*Math.sin(17.3*i)+age*.74;
+    const z=WALK.outer-(t-4.97)*6.1+age*(burst?3:7)+Math.sin(i*34.1);
+    const r=Math.hypot(x,z);
+    if(r>WALK.outer) continue;
+    const u=c*x+s*z, v=c*z-s*x, h=r>WALK.inner?WALK.y:bowlHeight(u,v,WALK.inner);
+    const alpha=smooth(age/.15)*smooth((1-age)/.65)*smooth((WALK.outer-r)/1.5);
+    emit(u,h+.62+age*(1.3+.65*Math.cos(i*7)),v,
+      burst ? .4+1.4*age : 1.9+4.4*age,i+age,alpha*(burst?1.65:.84));
   }
 }
 
@@ -108,9 +190,8 @@ export function paintWash({quad,tri},course,shaded=false) {
     const row=[];
     for(let j=0;j<court.length;j++) {
       const r=court[j],h=heights[j],u=x*r,v=z*r;
-      const travel=(WALK.outer-r*Math.cos(a))/6.1;
       const ripples=Math.sin(1.3*u+v+4*t)+Math.sin(1.7*v-u-3*t+.9*Math.cos(v+.6*t));
-      const age=t-4.55-travel-.06*ripples;
+      const age=t-arrival(r*Math.cos(a))-.06*ripples;
       const surge=smooth(age/.48), edge=Math.exp(-((age-.42)**2)/.13);
       const retreat=smooth((radius+1.2-r+.24*ripples)/1.2);
       const spill=3.1*Math.exp(-((t-5.55)**2)/1.7)*Math.max(0,Math.cos(a))**4*(r/WALK.outer)**3;

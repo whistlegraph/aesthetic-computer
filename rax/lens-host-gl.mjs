@@ -27,7 +27,7 @@ import { ResidentGL, RESIDENT_VERTEX_GL } from './resident.mjs';
 import { reflectionSize } from './marble-mirror.mjs';
 import { BOWL_COURT, marbleNormalShader } from './skate-bowl.mjs';
 import { glassShader, FULL } from './glass.mjs';
-import { oceanShader } from './bowl-ship.mjs';
+import { oceanShader, dropletShader } from './bowl-ship.mjs';
 import { GLASS_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 import { BANK_LAYER } from './bank-reflection.mjs';
 import { cloudShader } from './smoke.mjs';
@@ -283,6 +283,8 @@ in vec2 at;
 uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan, squint, filmGrain;
 uniform float water;
+uniform vec4 spray;
+${dropletShader(false)}
 uniform vec4 poolEye, poolR, poolU, poolF, poolBounds;
 uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per dioptre (lens-host.mjs filmBlur)
 uniform vec2 blur;
@@ -513,6 +515,13 @@ void main() {
   vec2 straight = r > 0. ? q * (t / r) : q; // (the flat picture's place)
   // The texture's picture is the screen's flat one, at wide times the scale.
   vec2 ndc = straight * vec2(sx, sy) * wide;
+  vec4 drops = vec4(0.);
+  if (spray.y > 0.) {
+    vec2 aspect = vec2(sy/sx, 1.);
+    vec2 glass = at * aspect;
+    drops = bead(glass,spray,4.3) + bead(glass,spray,10.7);
+    ndc += drops.xy * wide / aspect;
+  }
   if (water > 0.) {
     ndc += water * vec2(.014 * sin(ndc.y * 13. + time * 2.1) + .005 * sin(ndc.x * 9. - time), .009 * cos(ndc.x * 11. + time * 1.9));
   }
@@ -760,6 +769,7 @@ void main() {
     rgb = mix(rgb, vec3(.013, .081, .12), water * (1. - exp(-.13 * metres)));
   }
   rgb = mix(rgb,vec3(.034,.29,.31),poolMix) + vec3(.76,.92,.79)*poolGlint;
+  rgb = rgb*(1.-drops.z) + vec3(.86,.96,1.)*drops.w;
   outColor=vec4(rgb,1.);
 }`;
 
@@ -816,7 +826,7 @@ export class LensScene3DGL {
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
-      'blur', 'focus', 'dof', 'bokeh', 'water', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
+      'blur', 'focus', 'dof', 'bokeh', 'water', 'spray', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.buffer = gl.createBuffer();
@@ -1107,6 +1117,7 @@ export class LensScene3DGL {
     for (const key of ['poolEye', 'poolBounds']) gl.uniform4fv(u[key], l[key] || [0,0,0,0]);
     for (const key of ['poolR', 'poolU', 'poolF']) gl.uniform4f(u[key], ...(l[key] || [0,0,0]), key === 'poolR' ? l.poolTime || 0 : 0);
     gl.uniform1f(u.water, l.water || 0);
+    gl.uniform4f(u.spray, l.spray?.[0] || 0, l.spray?.[1] || 0, l.spray?.[2] || 0, 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
     gl.uniform4fv(u.glassBounds, l.glassBounds || [-1, -1, 1, 1]);

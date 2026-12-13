@@ -17,7 +17,7 @@ import { sprayRadius } from './bowl-paint.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, WALK } from './bowl-walk.mjs';
-import { paintDrain, paintWash, spindrift, WASH_END } from './bowl-wash.mjs';
+import { paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { paintShip, oceanGrid, voyage, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -1186,6 +1186,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
   let oceanMesh, oceanFrame, washMesh, washFrame, washShaded;
+  const lensSpray = sprayLens();
   let diveBasin = null, diveCliff = null; // 🤿
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
@@ -5155,6 +5156,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (lensNow) {
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
+      lensNow.spray = lensSpray(!xr && !orbit && !readingDisplay ? course : null, eye, windSeconds, waterLevel);
       if (roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: [eye.x, eye.y-waterLevel, eye.z, 1],
         poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
     }
@@ -5242,6 +5244,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (roomSky) mirrorView.replaySky(roomSky);
     }
     if (ship && orbit < 1 && !xr?.mixed) {
+      const mist = (x,y,z,size,roll,alpha)=>{
+        const far=(x-eye.x)*f[0]+(y-eye.y)*f[1]+(z-eye.z)*f[2];
+        const fade=clamp((far-.35)/1.45,0,1);
+        if(alpha*fade>.03) smokeShown.push([far,mistCap(windSeconds,roll,1,1.8*alpha*fade),x,y,z,size,roll]);
+      };
       // Below the coping the opaque bowl hides the entire open sea.
       // The breaker still overtops it, so always draw that pass.
       if (eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
@@ -5256,6 +5263,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           oceanMesh.update(course,eye,projector.card);
         }
         draw(oceanMesh.vertices,0,0,0,0,0,1,0,false);
+        if (projector.card) seaMist(course,mist);
       }
       if (course.wash.age < WASH_END) {
         // Reuse one sheet between eyes and high refresh frames.
@@ -5266,10 +5274,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           washMesh = model(mesh=>paintWash(mesh,course,washShaded));
         }
         draw(washMesh,0,0,0,0,0,1,0,false);
-        if (projector.card) spindrift(course,(x,y,z,size,roll,alpha)=>{
-          const far=(x-eye.x)*f[0]+(y-eye.y)*f[1]+(z-eye.z)*f[2];
-          if(alpha>.03 && far>1) smokeShown.push([far,mistCap(windSeconds,roll,1,1.45*alpha),x,y,z,size,roll]);
-        });
+        if (projector.card) {
+          spindrift(course,mist);
+          washMist(course,mist);
+        }
       } else washMesh = washFrame = null;
     }
     if (cloudStage && today && orbit < 1 && !xr?.mixed) {
