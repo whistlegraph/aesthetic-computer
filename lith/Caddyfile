@@ -1354,6 +1354,22 @@
     }
 }
 
+# Through Dec 14, 2026 Pacific. Check each request so the normal routes
+# resume at midnight (08:00 UTC) without a reload or a cached redirect.
+(rax_visit) {
+    @rax_visit {
+        host nopaint.art www.nopaint.art oskiewar.com www.oskiewar.com
+        method GET HEAD
+        path_regexp rax_page ^/([^.]*|.*[.]html?)$
+        not path /ai /ai/* /api /api/* /oskiewar/* /media/* /presigned-upload-url/* /auth/* /oauth/* /callback /callback/*
+        not header_regexp User-Agent NoPaintMac/
+        not header Upgrade *
+        expression `int({time.now.unix}) < 1797321600 && !{http.request.uri.query}.matches("(^|&)(code|state|error|access_token|id_token)=")`
+    }
+    header @rax_visit >Cache-Control "no-store"
+    redir @rax_visit https://rax.ac/ 302
+}
+
 # --- oskiewar.com ---
 # Porkbun DNS points directly at lith, so this host needs a publicly trusted
 # certificate rather than the Cloudflare origin certificate on the :443 block.
@@ -1362,6 +1378,7 @@
 # own A record at Porkbun — there is no wildcard on this zone.
 oskiewar.com, midi.oskiewar.com {
     import security_headers
+    import rax_visit
     import machine_discovery
     tls {
         issuer acme {
@@ -1514,6 +1531,7 @@ oskiewar.com, midi.oskiewar.com {
 
 www.oskiewar.com {
     import security_headers
+    import rax_visit
     tls {
         protocols tls1.2 tls1.3
     }
@@ -1530,6 +1548,7 @@ www.oskiewar.com {
 # and /gallery + the per-painting archive record pages keep serving here.
 nopaint.art {
     import security_headers
+    import rax_visit
     import lith_access_log
     import machine_discovery
     # Pin issuance to LE production (Caddy demoted this host to LE staging
@@ -1710,6 +1729,7 @@ server.nopaint.art {
 
 www.nopaint.art {
     import security_headers
+    import rax_visit
     import lith_access_log
     # Same serving requirement as the apex block above: without a distinct
     # TLS setting, the catch-all's pinned origin cert answers this SNI too.

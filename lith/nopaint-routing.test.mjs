@@ -17,7 +17,7 @@ test('No Paint classic serves the complete archived export without crossing stud
   const root = fileURLToPath(new URL('../system/public', import.meta.url));
   const source = await readFile(new URL('./Caddyfile', import.meta.url), 'utf8');
   const routes = source.split('\nnopaint.art {\n')[1].split('\n}\n')[0]
-    .replace(/^    import (?:machine_discovery|lith_access_log|security_headers)\n/gm, '')
+    .replace(/^    import (?:machine_discovery|lith_access_log|security_headers|rax_visit)\n/gm, '')
     .replace(/^    tls \{[\s\S]*?^    \}\n/m, '')
     .replace(/\/opt\/ac\/system\/public(\/[^\s]+)?/g, (_, suffix = '') => JSON.stringify(root + suffix))
     .replaceAll('import lith_proxy', 'respond "proxy fallback"');
