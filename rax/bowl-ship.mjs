@@ -286,10 +286,12 @@ export function paintShip({box,quad}) {
 
 // Concentric rings put the resolution at the waterline. The same buffers
 // are refilled for each time sample and shared by both eyes.
-const spokes=112;
-const rings=[0,5,9,11,12,12.7,13.3,14,14.8,15.6,16.5,17.5,18.6,20,21.5,23,24.6,26.4,
+const oceanRadii=[0,5,9,11,12,12.7,13.3,14,14.8,15.6,16.5,17.5,18.6,20,21.5,23,24.6,26.4,
   28.4,30.6,33,35.6,38.6,42,46,50.5,55.5,61,67,74,82,92,104,119,138,161,190,230,300,460,900,2400];
-export function oceanGrid() {
+export function oceanGrid(blueprint = false) {
+  // The outline needs the displacement alone. Keep the outermost ring.
+  const spokes = blueprint ? 56 : 112;
+  const rings = blueprint ? oceanRadii.filter((_, i) => i % 2 === 0 || i === oceanRadii.length - 1) : oceanRadii;
   const count=spokes*(rings.length-1)*2;
   const vertices=new Float32Array(count*18), skin=new Float32Array(count*7);
   const rows=new Float32Array(spokes*rings.length*8), sample={};
@@ -306,7 +308,12 @@ export function oceanGrid() {
         const radius=Math.hypot(x,z);
         // Displaced water cannot poke through the dry court. Keep the
         // hidden part of the sheet inside the tub, below the stone.
-        const y=Math.min(openWater(course,x,z,sample,spacing),-.35+Math.max(0,radius-11.8)*1.7);
+        const y=Math.min(openWater(course,x,z,blueprint ? null : sample,spacing),-.35+Math.max(0,radius-11.8)*1.7);
+        if (blueprint) {
+          rows[index]=x; rows[index+1]=y; rows[index+2]=z;
+          index+=8;
+          continue;
+        }
         const {dx,dz,crest}=sample;
         // The bow parts the water. Two trails spread astern and disperse.
         const rim=radius<21 ? Math.abs(radius-hullRadius(y)) : Infinity;
@@ -363,20 +370,31 @@ export function oceanShader(wgsl) {
   ${head} {
     ${f} fine=1.-smoothstep(.035,.32,footprint);
     ${f} mid=1.-smoothstep(.18,1.2,footprint);
-    // The changing swell slopes bend the drifting pattern differently
-    // on each wave, even where the ripple coordinates repeat.
-    ${wgsl?'let':'vec2'} stretch=clamp(field.rg-${v2}(.5),${v2}(-.4),${v2}(.4));
-    ${f} wind=seaNoise(p+3.*stretch,7.);
-    ${f} shear=seaNoise(p+${v2}(4.*wind,2.*wind)+1.3*stretch,23.);
-    ${f} chop=mid*seaNoise(p*${v2}(1.,2.)+${v2}(shear,wind)+stretch,57.);
-    ${f} rough=.88+.76*wind+.45*shear;
-    ${f} a=sin(p.x*.7+p.y*1.3+sin(p.x*.4-p.y*.6)+6.*wind+2.*shear);
-    ${f} b=cos(p.x*1.2-p.y*1.1+1.7*a+3.*shear-4.*wind);
-    ${f} d=sin(3.2*p.x+4.7*p.y-2.8*b+.8*a);
-    ${f} e=cos(6.4*p.y-3.7*p.x+3.*a+1.4*d);
-    ${f} grain=sin(16.2*p.x+13.5*p.y+2.*e-4.*d)*cos(12.1*p.y-9.3*p.x+3.*d);
-    ${f} sx=field.r*2.-1.+rough*(mid*.057*a+.063*chop+fine*(.055*e+.036*grain));
-    ${f} sz=field.g*2.-1.+rough*(mid*.074*b-.094*chop+fine*(.061*d-.029*grain));
+    // Use deck-space height as a phase coordinate. Lines of equal phase
+    // follow a rising face and curve over the crest. The perpendicular
+    // component breaks the lines into short streaks rather than terraces.
+    ${v} north=cross(up,east);
+    ${v} atSea=origin+${v3}(dot(eye,east),dot(eye,up),dot(eye,north));
+    ${wgsl?'let':'vec2'} slope=2.*field.rg-${v2}(1.);
+    ${f} grade=length(slope);
+    ${wgsl?'let':'vec2'} along=slope/max(.12,grade);
+    ${wgsl?'let':'vec2'} across=${v2}(-along.y,along.x);
+    ${f} wind=seaNoise(p+1.4*along,7.);
+    ${f} shear=seaNoise(p+2.3*wind*across+.8*along,23.);
+    ${f} lift=atSea.y+1.4;
+    ${f} ridge=lift*(5.4+2.3*wind)+3.8*shear+4.6*wind;
+    ${f} chop=mid*seaNoise(p+across*wind+along*(.32*lift+.55*shear),61.);
+    ${f} rough=.8+.72*wind+.44*shear+.32*field.b;
+    ${f} a=sin(ridge+.8*sin(.3*p.x-.4*p.y+shear));
+    ${f} b=cos(1.74*ridge+2.1*chop+3.*shear+.4*sin(.6*p.y+.2*p.x));
+    ${f} d=sin(2.65*ridge+3.2*chop+1.6*a+shear);
+    ${f} e=cos(4.4*ridge+2.4*b+4.3*shear+3.7*chop);
+    ${f} grain=seaNoise(p+.32*along*d+.16*across*b,183.);
+    ${f} fold=mid*(.095*a+.063*b)+fine*(.051*d+.036*e+.085*grain);
+    ${wgsl?'let':'vec2'} small=along*fold+across*(.057*chop+.031*fine*grain)
+      +${v2}(.038*shear+.04*chop,.043*wind-.06*chop)*mid;
+    ${f} sx=slope.x+rough*small.x;
+    ${f} sz=slope.y+rough*small.y;
     ${v} n=normalize(up-sx*east-sz*cross(up,east));
     ${v} ray=normalize(eye);
     ${v} refl=reflect(ray,n);
@@ -392,8 +410,6 @@ export function oceanShader(wgsl) {
     ${v} sea=mix(body,reflected,.045+.64*pow(grazing,4.))+sun*sky.a*${v3}(1.,.94,.78);
     // Reflect the flared wall in the moving normals. In deck space the
     // rim is a circle at y=3.88 and the red waterline is just below zero.
-    ${v} north=cross(up,east);
-    ${v} atSea=origin+${v3}(dot(eye,east),dot(eye,up),dot(eye,north));
     ${f} radius=length(atSea.xz);
     ${v} bounce=${v3}(dot(refl,east),dot(refl,up),dot(refl,north))
       +(.025*mid+.046*fine)*${v3}(e+grain,d-grain,d*e);
@@ -408,7 +424,7 @@ export function oceanShader(wgsl) {
     ${v} stripe=mix(${v3}(.17,.041,.025),${v3}(.08,.115,.14),smoothstep(-1.,.15,hitY))*day;
     ${v} water=mix(sea*shade,stripe,hull*(.34+.36*grazing));
     ${f} lace=.36*shear+.24*wind+.42*chop+.16*mid*(a+b)+fine*(.14*d*e+.29*grain);
-    ${f} foam=smoothstep(.35,.84,field.b+lace)*smoothstep(.08,.42,field.b);
+    ${f} foam=smoothstep(.39,.96,field.b+lace+.32*mid*grain)*smoothstep(.08,.42,field.b);
     ${v} cap=${v3}(.78,.975,.98)*day*(.77+.25*facing+.10*lace);
     return mix(mix(water,cap,foam),sky.rgb,haze*.88);
   }`;

@@ -102,14 +102,15 @@ export class CanvasScene {
     return mask;
   }
 
-  present({ clear, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
+  present({ clear, blueprint = false, daylight = false, darkOutline = false, bankReady=false, flagstoneLayer=-1, roofLayer=-1, stoneLayer=-1, deckRows=null, flight = 0, lens, worldWaves, overlay, portal, portalLens = 0 }) {
     const portalNear = portal ? this.portalMask(portal,portalLens) : null;
     const { data, width, height } = this.image;
     const red = clear[0] * 255, green = clear[1] * 255, blue = clear[2] * 255;
     for (let p = 0; p < data.length; p += 4) {
       data[p] = red; data[p + 1] = green; data[p + 2] = blue; data[p + 3] = 255;
     }
-    const waves = worldWaves || lens;
+    const waves = blueprint ? null : worldWaves || lens;
+    if (blueprint) daylight = false;
     const spatial = !!(waves?.radioSource || waves?.bang?.[3] || waves?.warble?.length);
     if (spatial || daylight) {
       if (this.worldNear?.length !== width * height) this.worldNear = new Float32Array(width * height);
@@ -130,6 +131,9 @@ export class CanvasScene {
       const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5));
       const y1 = Math.min(height - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
       const du = (by - cy) / area, dv = (cy - ay) / area;
+      const wu = Math.abs(du) + Math.abs((cx - bx) / area);
+      const wv = Math.abs(dv) + Math.abs((ax - cx) / area);
+      const ww = Math.abs((ay - by) / area) + Math.abs((bx - ax) / area);
       const winding = Math.sign(area);
       const edgeU = topLeft(cx - bx, cy - by, winding);
       const edgeV = topLeft(ax - cx, ay - cy, winding);
@@ -161,6 +165,13 @@ export class CanvasScene {
           const z = Math.fround(u * vertices[a + 2] + v * vertices[b + 2] + w * vertices[c + 2]);
           if (z > this.depth[index]) continue;
           if (cut && portalNear[index] && u*uvs[uv+2]+v*uvs[uv+6]+w*uvs[uv+10] > portalNear[index]) continue;
+          if (blueprint) {
+            this.depth[index] = z;
+            const at = index * 4, width = Math.max(wu,wv,ww);
+            const line = Math.max(0, 1 - Math.min(u/wu,v/wv,w/ww)) * Math.min(1,.4/width);
+            data[at] = red + 101*line; data[at+1] = green + 198*line; data[at+2] = blue + 200*line;
+            continue;
+          }
           let r = (u * vertices[a + 3] + v * vertices[b + 3] + w * vertices[c + 3] - 2 * opacityMark) * 255;
           let g = (u * vertices[a + 4] + v * vertices[b + 4] + w * vertices[c + 4] - screenMark - portalBit) * 255;
           let bl = (u * vertices[a + 5] + v * vertices[b + 5] + w * vertices[c + 5] - (textured ? 8 : 0)) * 255;

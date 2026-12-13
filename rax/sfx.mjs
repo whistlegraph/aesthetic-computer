@@ -302,6 +302,28 @@ export class Sfx {
     this.clock = clock;
     this.parts = new Map();
   }
+  // The entire speaker mix passes through here, including radio and replays.
+  // Keep the clip recorder upstream and the limiter downstream.
+  blueprint(on) {
+    this.underPaper = on;
+    if (!this.paperDry) return;
+    const now = this.audio.currentTime;
+    this.paperDry.gain.setTargetAtTime(on ? 0 : 1, now, .035);
+    this.paperWet.gain.setTargetAtTime(on ? .46 : 0, now, .035);
+  }
+  paperMix(a, input) {
+    const sum = a.createGain(), low = a.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 680;
+    low.Q.value = -3;
+    this.paperDry = a.createGain();
+    this.paperWet = a.createGain();
+    this.paperDry.gain.value = this.underPaper ? 0 : 1;
+    this.paperWet.gain.value = this.underPaper ? .46 : 0;
+    input.connect(this.paperDry).connect(sum);
+    input.connect(low).connect(this.paperWet).connect(sum);
+    return sum;
+  }
   // The mixer starts disconnected. Only the protected stereo path reaches the speakers.
   wake() {
     if (!this.audible()) return Promise.resolve();
@@ -336,7 +358,7 @@ export class Sfx {
         this.output.connect(this.dryGain).connect(this.monitor);
         this.output.connect(this.wetFilter).connect(this.wetGain).connect(this.monitor);
         this.monitor.connect(this.mix);
-        this.protected = protectOutput(a, this.mix, volume, count => { this.stopped = (this.stopped || 0) + count; },
+        this.protected = protectOutput(a, this.paperMix(a, this.mix), volume, count => { this.stopped = (this.stopped || 0) + count; },
           this.output, ({ id, channels }) => {
             if (this.pendingClip?.id !== id) return;
             const buffer = a.createBuffer(2, channels[0].length, a.sampleRate);

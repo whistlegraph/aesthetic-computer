@@ -61,7 +61,7 @@ in vec3 vColor;
 in vec4 vTex;
 in vec2 vAt;
 in vec3 vEdge;
-uniform bool asleep, daylight;
+uniform bool asleep, daylight, blueprint;
 uniform vec4 portalHead, portalFoot, portalMap;
 uniform int roof;
 uniform bool mirrorReady;
@@ -109,6 +109,16 @@ ${glassShader(false)}
 ${cloudShader(false)}
 ${oceanShader(false)}
 void main() {
+  if (blueprint) {
+    vec3 width = max(fwidth(vEdge),vec3(.0001));
+    vec3 edge = vEdge / width;
+    float line = 1. - smoothstep(.12, .85, min(edge.x, min(edge.y, edge.z)));
+    float weight = smoothstep(.6, 4., 1. / max(width.x, max(width.y, width.z)));
+    float fade = .26 + .74 * smoothstep(.002, .09, vTex.z);
+    outColor = vec4(mix(vec3(.025,.105,.215),vec3(.42,.88,1.),line*weight*fade),1.);
+    outScreen = vec4(0.);
+    return;
+  }
   // A shallow lit lip on broad facets. Subpixel triangles keep their material.
   float bevel = 0.;
   if (asleep) {
@@ -289,7 +299,7 @@ uniform vec4 poolEye, poolR, poolU, poolF, poolBounds;
 uniform float bokeh; // 🎥 a film lens's own circle, in frame heights per dioptre (lens-host.mjs filmBlur)
 uniform vec2 blur;
 uniform float qualityLevel;
-uniform bool daylight, darkOutline;
+uniform bool daylight, darkOutline, blueprint;
 uniform float flight; // 🌀 the warp, 0 to 1
 uniform vec2 lost; // 📉 no word from the server: how far gone, and whether it may move
 uniform vec4 screenBounds, glassBounds;
@@ -515,6 +525,10 @@ void main() {
   vec2 straight = r > 0. ? q * (t / r) : q; // (the flat picture's place)
   // The texture's picture is the screen's flat one, at wide times the scale.
   vec2 ndc = straight * vec2(sx, sy) * wide;
+  if (blueprint) {
+    outColor = vec4(look(.5 + ndc*vec2(.5,-.5),false), 1.);
+    return;
+  }
   vec4 drops = vec4(0.);
   if (spray.y > 0.) {
     vec2 aspect = vec2(sy/sx, 1.);
@@ -773,7 +787,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -825,7 +839,7 @@ export class LensScene3DGL {
     }
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
-    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
+    this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
       'blur', 'focus', 'dof', 'bokeh', 'water', 'spray', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
@@ -1035,6 +1049,7 @@ export class LensScene3DGL {
         gl.uniform4fv(w.portalFoot,portal,4,4);
         gl.uniform4fv(w.portalMap,portal,8,4);
       } else gl.uniform4f(w.portalHead,0,0,0,0);
+      gl.uniform1i(w.blueprint, l.blueprint ? 1 : 0);
       gl.uniform1i(w.daylight, l.daylight ? 1 : 0);
       gl.uniform1i(w.asleep, l.asleep ? 1 : 0);
       gl.uniform1f(w.metal, m ? m.layer : -1); gl.uniform2f(w.scale, l.sx * l.wide, l.sy * l.wide); gl.uniform2fv(w.shift, m?.shift || [0, 0]);
@@ -1113,6 +1128,7 @@ export class LensScene3DGL {
     gl.uniform1f(u.chroma, l.chroma || 0); gl.uniform3fv(u.slide, l.slide || [0, 0, 0]);
     gl.uniform1i(u.darkOutline, l.darkOutline ? 1 : 0);
     gl.uniform1i(u.daylight, l.daylight ? 1 : 0);
+    gl.uniform1i(u.blueprint, l.blueprint ? 1 : 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     for (const key of ['poolEye', 'poolBounds']) gl.uniform4fv(u[key], l[key] || [0,0,0,0]);
     for (const key of ['poolR', 'poolU', 'poolF']) gl.uniform4f(u[key], ...(l[key] || [0,0,0]), key === 'poolR' ? l.poolTime || 0 : 0);

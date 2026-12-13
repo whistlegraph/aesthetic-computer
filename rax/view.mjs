@@ -1187,7 +1187,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // where it truly is, so that standing on it the feet are on it; and what
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
-  let oceanMesh, oceanFrame, washMesh, washFrame, washShaded;
+  const oceans = [];
+  let washMesh, washFrame, washShaded;
   const lensSpray = sprayLens();
   let diveBasin = null, diveCliff = null; // 🤿
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
@@ -4012,7 +4013,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   let episodePlate = null;
   function render({
-    frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
+    blueprint = false, frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
     filmSample = null,
     xr = null, headset = false, headsetControls = null,
     players = [],
@@ -4608,7 +4609,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const sunNow = !today ? null : course ? fromDeck(course, skyAt(skyPhase).sun) : skyAt(skyPhase).sun;
     // 🌙 With the sun down the moon casts (it stands across the sky from the sun: sky.mjs), and its shadows are faint: the night is lit a little all over.
     const lamp = !sunNow ? null : sunNow.y >= 0 ? sunNow : { x: -sunNow.x, y: -sunNow.y, z: -sunNow.z };
-    const shade = lamp && !headset && !xr && host.shadows && shadows && orbit < 0.6 ? shadeFor(lamp.y, lamp === sunNow ? undefined : MOON_SHADE) : null;
+    const shade = !blueprint && lamp && !headset && !xr && host.shadows && shadows && orbit < 0.6 ? shadeFor(lamp.y, lamp === sunNow ? undefined : MOON_SHADE) : null;
     casters.length = actorCasters.length = 0;
     casting = !!shade;
     let eye = { x: 15, y: 19, z: -22 },
@@ -5187,7 +5188,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
     const submerged = immersion(waterLevel, eye.y);
-    showSeaLight(ship && !xr && !orbit && !replaying && seat >= 0 ? me : null, worldTime);
+    showSeaLight(ship && !blueprint && !xr && !orbit && !replaying && seat >= 0 ? me : null, worldTime);
     if (lensNow) {
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
@@ -5196,7 +5197,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
     }
     if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
-    grade = grade.trim();
+    grade = blueprint ? '' : grade.trim();
     if (canvas.style.filter !== grade) canvas.style.filter = grade;
     section(0);
     // 🌍 No planet (2026-11-30, @jeffrey: "lets make the planet not a thing anymore"): the world is flat at every height, as a real place needs its skyline to stand where it stands. Only the prompt's globe still bends it, as rax goes in to the prompt or comes out (orbit).
@@ -5209,7 +5210,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     else if (plain > 0 && cost < [4.5, 6.5, 9][plain - 1]) plain--;
     projector.fine = Math.max(lensFull < 0.3 ? 0.16 : lensFull < 0.55 ? 0.22 : 0.3, [0, 0.24, 0.34, 0.5][plain]);
     // 🪡 (The world's pixels as the card last drew them, in the picture's measure: the whole picture's, and its finer middle's.)
-    const drawn = THIN > 0 && !ff1Player && projector.card && !xr ? host.worldPixels : null;
+    const drawn = !blueprint && THIN > 0 && !ff1Player && projector.card && !xr ? host.worldPixels : null;
     projector.thin = drawn ? { least: THIN, facing: 0.45, fx: 2 / drawn.far[0], fy: 2 / drawn.far[1], fovea: drawn.fovea, mx: 2 * drawn.fovea / drawn.middle[0], my: 2 * drawn.fovea / drawn.middle[1], cx: drawn.center[0], cy: drawn.center[1] } : null;
     // The land lies at the plaza's height (far below, seen from a floor of the tower).
     projector.ground = ground;
@@ -5244,7 +5245,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
     roomSky = null;
-    if (today && orbit < 1 && !xr?.mixed) {
+    if (!blueprint && today && orbit < 1 && !xr?.mixed) {
       projector.bends = false; // (the sky is not wrapped round the planet)
       // Keep sky layers at successive far-depth values. At this distance the
       // flat dome cuts through the lights and depth precision can erase the glow.
@@ -5264,10 +5265,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const glassHere = GLASS_STANDS && ship && half === STAGE_HALF && !ledges;
     glassSide = glassDistance(eye.x,eye.z) >= 0 ? 1 : -1;
     if (qualityLevel >= 3) slowDevice = true;
-    glassDrawing = glassHere && !glassBroken && !slowDevice && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
+    glassDrawing = !blueprint && glassHere && !glassBroken && !slowDevice && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
       !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, GLASS.yaw, 0, 1, 0);
-    tileView = !!(tileMesh && !glassHere && ship && half===STAGE_HALF && !ledges &&
+    tileView = !blueprint && !!(tileMesh && !glassHere && ship && half===STAGE_HALF && !ledges &&
       !cuts?.some(c=>c.xMin<2 && c.xMax>-2 && c.zMax>11 && c.zMin<14 && c.yMin<4.1 && c.yMax>0) &&
       !xr && projector.card && orbit===0 && globalThis.raxGlass!==false && eye.z<STAGE_HALF && eye.y<9 &&
       !projector.unseen(tileMesh,0,0,0,0,0,1,0));
@@ -5292,13 +5293,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // Below the coping the opaque bowl hides the entire open sea.
       // The breaker still overtops it, so always draw that pass.
       if (eye.y>3.5 || eye.y<0 || Math.hypot(eye.x,eye.z)>13) {
+        const slot = blueprint ? 1 : 0;
+        let oceanMesh = oceans[slot];
         if (!oceanMesh) {
-          oceanMesh=oceanGrid();
+          oceans[slot] = oceanMesh = oceanGrid(blueprint);
           setSkin(oceanMesh.vertices,oceanMesh.skin);
         }
         const frame=Math.floor(windSeconds*45);
-        if (oceanFrame!==frame || oceanMesh.card!==projector.card) {
-          oceanFrame=frame;
+        if (oceanMesh.frame!==frame || oceanMesh.card!==projector.card) {
+          oceanMesh.frame=frame;
           oceanMesh.card=projector.card;
           oceanMesh.update(course,eye,projector.card);
           oceanMesh.revision = (oceanMesh.revision || 0) + 1;
@@ -5308,9 +5311,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         glassHold = tileView; // Open water is hidden behind the reflected bank.
         draw(oceanMesh.vertices,0,0,0,0,0,1,0,false);
         glassHold = false;
-        if (projector.card) seaMist(course,mist);
+        if (!blueprint && projector.card) seaMist(course,mist);
       }
-      if (course.wash.age < WASH_END) {
+      if (!blueprint && course.wash.age < WASH_END) {
         // Reuse one sheet between eyes and high refresh frames.
         const frame = Math.floor(windSeconds*30);
         if (frame !== washFrame || washShaded !== projector.card) {
@@ -5325,7 +5328,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       } else washMesh = washFrame = null;
     }
-    if (cloudStage && today && orbit < 1 && !xr?.mixed) {
+    if (!blueprint && cloudStage && today && orbit < 1 && !xr?.mixed) {
       const bed = cloudBed(eye,weather,windSeconds,today,skyStep);
       const fine = projector.fine;
       // These faces carry their own detail. Far edges dissolve into the same
@@ -5587,9 +5590,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (deathScenery) { deathScenery.sky = sky.slice(); deathScenery.dome = roomSky; deathScenery = null; }
     roomRec = null;
     // 🪞 The floor's live reflection drew the whole world a second time (~46 fps where it was ~58 without, 2026-12-04, @jeffrey: "can we get the fps to 60 … maybe we should simplify the floor underneath"): off; the floor keeps its gloss of the sky. ?mirror (or raxMirror = true) brings it back.
-    const mirrorVisible = !glassDrawing && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
+    const mirrorVisible = !blueprint && !glassDrawing && (globalThis.raxMirror ?? LIVE_MIRROR) && roof && !scheme && half === STAGE_HALF && !xr && projector.card &&
       backend !== 'canvas2d' && eye.y > 0 && eye.y < 75 && Math.hypot(eye.x, eye.z) < half + 45;
-    bankDrawing = globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
+    bankDrawing = !blueprint && globalThis.raxBank !== false && (mirrorVisible || (backend === 'canvas2d' && roof && !scheme && !xr && half === STAGE_HALF &&
       eye.y > 0 && eye.y < 75 && Math.hypot(eye.x,eye.z)<half+45));
     if (bankDrawing) bankReflection ??= new BankReflection(undefined,textures.picture);
     if (!mirrorVisible) mirrorReady = false;
@@ -5606,7 +5609,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorCamera(mirrorView, projector);
       mirrorView.replaySky(roomSky);
     }
-    if (combatRoof && !xr && now-deckAt>=(ff1Player || backend==='canvas2d'?95:48)) {
+    if (!blueprint && combatRoof && !xr && now-deckAt>=(ff1Player || backend==='canvas2d'?95:48)) {
       deckReceiver=nextDeckReflection(wavePlatforms(wave,waveElapsed),projector,deckStamps,now);
       if (deckReceiver) {
         if (!deckSurface) {
@@ -11588,8 +11591,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       monotoneLayers(host.scene, projector.hudRuns, stats ? hudStrokes : null);
       if (lensNow?.ring) lensNow.ring.fill(darkOutline ? 1 : 0, 0, 3);
     }
+    // One wire pass at canvas resolution, with no extra focus layer.
+    if (blueprint && lensNow) Object.assign(lensNow, {
+      blueprint, aa: 1, over: 1, worldScale: 1, baseWidth: canvas.width,
+      fovea: 0, readingDisplay: false, smooth: true,
+    });
     if (xr) xr.draw(host.scene, sky, xr.pose, xr.layer, projector, xr.mixed, xr.table?.scale || 1, fallWash);
-    else if (host.present({ daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
+    else if (host.present({ blueprint, daylight, darkOutline, strokes: stats ? hudStrokes : null, portal:projector.portalUniforms(), portalLens:projector.lens, worldWaves, hudRuns: projector.hudRuns, clear: blueprint ? [.025,.105,.215,1] : sky, shadow, lens: lensNow, flight: hyperspace, metal: metalNow, roofLayer, stoneLayer, flagstoneLayer, deckRows, mirrorReady, bankReady, glassCrop: glassFrame }) === false) return;
     onSubmit?.();
     for (const index of remoteFaces.keys()) if (!wristFrames?.has(index)) remoteFaces.delete(index);
     publishWrist(shareWrist,seat,now,worldTime);
@@ -11612,7 +11620,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
       wristDisplays, wristRange, scanning, zoomStage:zoomBox?.stage, flashWash, cloudDepth: fallWash, headsetRects, headsetMessage: headsetControls?.message || '',
-      bare,
+      bare, blueprint,
       tool: 'hands',
       role: spectator ? 'spectator' : 'player',
       camera: camera || null,
