@@ -296,8 +296,8 @@ function controlAction(key, c) {
     case 'RT': return c.docked || c.panel ? 'push' : c.drone ? 'boost' : c.gun ? 'fire' : c.nade ? 'hold to aim' : c.throwable ? 'throw' : c.item ? 'use' : c.fists ? (c.stage ? 'grab / punch' : 'punch') : c.stage ? 'grab' : null;
     case 'LT': return 'zoom';
     case 'z': return 'zoom';
-    case 'RB': return c.docked ? 'leave screen' : 'auto-lock';
-    case 'caps': return 'auto-lock';
+    case 'RB': return c.docked ? 'leave screen' : c.gun ? 'hunt' : 'watch'; // (the lock is a watch with empty hands and a hunt over a gun, 2026-12-12)
+    case 'caps': return c.gun ? 'hunt' : 'watch';
     case 'A': return c.docked || c.panel ? 'push' : c.drone ? (c.locked ? 'orbit' : null) : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'space': return c.drone ? null : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :

@@ -1844,7 +1844,9 @@ let keyboardLockEnabled = false, waitForCapsOff = false;
 // 🎮 RB as caps lock (2026-12-02, @jeffrey: "the rb button on controller is the same functionality as capslock … auto locks lets you switch targets"): tapped, it turns auto-lock on or off for the pad.
 let padLockMode = false, lockFought = false; // (lockFought: this lock mode has been on an enemy)
 try { padLockMode = localStorage.getItem('rax:pad-lock') === 'on'; } catch {}
-const autoLocking = () => (keyboardLockEnabled && !padRemembered && pointerSource !== 'touch') || (padLockMode && padRemembered);
+let clickLockMode = false; // 🖱️ (clickTrack, below: Caps Lock's mode, turned on by a click)
+const keyTracking = () => keyboardLockEnabled || clickLockMode;
+const autoLocking = () => (keyTracking() && !padRemembered && pointerSource !== 'touch') || (padLockMode && padRemembered);
 try { keyboardLockEnabled = localStorage.getItem('rax:caps-lock') === 'on'; } catch {}
 function readCapsLock(event) {
   if (!event.isTrusted || typeof event.getModifierState !== 'function') return;
@@ -1858,6 +1860,7 @@ function readCapsLock(event) {
   keyboardLockEnabled = enabled;
   try { localStorage.setItem('rax:caps-lock', enabled ? 'on' : 'off'); } catch {}
   if (event.code === 'CapsLock') sfx.capsLock(enabled); // (only the key itself: a state first read off another key is not a change you made)
+  if (!enabled) clickLockMode = false;
   if (!enabled && lockOn?.keyboard) selectTarget(null);
   // ⇪ Turned on, it snaps at once to the nearest, whatever was locked by hand before (2026-12-03, @jeffrey: "caps lock when u enter lock on mode should snap to nearest lock on / and always be available").
   if (enabled && event.code === 'CapsLock' && !typing() && !keyPanel()) {
@@ -1868,6 +1871,26 @@ function readCapsLock(event) {
   }
 }
 for (const type of ['keydown', 'keyup']) window.addEventListener(type, readCapsLock, true);
+// 🖱️ A click is Caps Lock for a keyboard that has none, or has it remapped (2026-12-12, @jeffrey: "can simply clicking be used to track nearest … if caps isnt available"): the middle button always, the left one when it has nothing else to do. A click again lets go. It is not stored: the key's own state is not the page's to set. Escape is not its way out, as a browser takes the mouse look with it.
+function clickTrack() {
+  useControls('mouse');
+  capsHeldUntil = 0;
+  if (keyTracking()) return void stopTracking();
+  clickLockMode = true;
+  sfx.capsLock(true);
+  const nearest = nearestSelectable();
+  if (!nearest && lockOn) selectTarget(null);
+  if (nearest) { const was = !!lockOn; selectTarget(nearest.id, true, padRemembered, true); if (was) sfx.ringMove(0); else sfx.ringOpen(); }
+}
+// Tab lets a lock go (and that press is not the wrist's), and so does a click off a thing with the mouse free: the key's and the click's mode go with it, so the nearest does not take the lock straight back.
+function stopTracking() {
+  const mode = keyTracking();
+  if (keyboardLockEnabled) { keyboardLockEnabled = false; waitForCapsOff = true; try { localStorage.setItem('rax:caps-lock', 'off'); } catch {} } // (the key's own light may stay on: it counts again once it has been turned off and on)
+  clickLockMode = false; capsHeldUntil = 0;
+  if (mode) sfx.capsLock(false); else sfx.ringBack();
+  if (lockOn) selectTarget(null);
+}
+const clickTrackFree = () => ws?.readyState === WebSocket.OPEN && snapshot && !typing() && !prompt.open && !chat.open && !radial.open && !dock && !chalkMode && !deckOut() && !watchingDeath() && (seat < 0 || player?.alive);
 let lockOn = null,
   thirdBeforeLock = false;
 // The same moving box supplies aim, lock tracking and the on-screen brackets.
@@ -2316,7 +2339,7 @@ function nearestSelectable() {
 }
 // Step the lock to the next selectable clockwise (dir 1) or anticlockwise.
 function cycleLock(dir, keyboard = false) {
-  if ((keyboard && keyboardLockEnabled) || (padLockMode && padRemembered)) capsHeldUntil = performance.now() + CAPS_HOLD_MS; // (a step by hand is kept a while before the nearest takes it back)
+  if ((keyboard && keyTracking()) || (padLockMode && padRemembered)) capsHeldUntil = performance.now() + CAPS_HOLD_MS; // (a step by hand is kept a while before the nearest takes it back)
   const from = player || (seat < 0 ? freecam : null);
   const current = dock || lockOn;
   if (!from || !current || dock?.way < 0) return;
@@ -2567,7 +2590,7 @@ if (query.has('debug'))
     focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
-    keyboardLockEnabled,
+    keyboardLockEnabled, clickLockMode,
     nadeDrawing: nadeGrip?.since != null,
     lockCursor: lockOn?.cursor || null,
     dock: dock ? { id: dock.id, pixel: screenInstances.get(room + '/' + dock.id.slice(7))?.program?.pixels?.slice(0, 3), t: dock.t, way: dock.way, cursor: dock.cursor, to: dock.to, hot: panels.hot ? { id: panels.hot.panel.id, x: panels.hot.x, y: panels.hot.y } : null } : null,
@@ -3607,7 +3630,7 @@ function connect(adopt = null) {
       if ((event.type === 'throw' || event.type === 'drop') && event.seat === seat && seat >= 0 &&
           data.items?.some(it => it.id === event.item && it.kind === 'shoot')) {
         waitForCapsOff ||= keyboardLockEnabled;
-        keyboardLockEnabled = padLockMode = false;
+        keyboardLockEnabled = padLockMode = clickLockMode = false;
         rbReturn=null;
         capsHeldUntil = 0;
         try {
@@ -4229,7 +4252,8 @@ function tapOrder(x, y, now, pickupOnly = false) {
     inputAt = now;
     return;
   }
-  if (!pickupOnly && lockOn?.aimTarget) selectTarget(null);
+  if (!pickupOnly && freeCursor && pointerSource === 'mouse' && (lockOn || clickLockMode)) stopTracking(); // 🖱️ (with the mouse free, a click off a thing lets any lock go)
+  else if (!pickupOnly && lockOn?.aimTarget) selectTarget(null);
   if (seat < 0 || !player) return;
   if (heldKind() === 'shoot' || throwable) {
     // 🔫 No head there, and the tap above the ground (or on it far off): a shot where it was tapped (2026-12-01, @jeffrey: "tap anywhere in space to shoot"). The ground near the body is still a walk.
@@ -4940,7 +4964,12 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (!e.repeat && !prompt.open && !radial.open) toggleWristPage();
+    if (!e.repeat && !prompt.open && !radial.open) {
+      // ⇥ A lock is a layer over the wrist: Tab lets it go first. With a gun out Tab is the lock's own key, on and off, as the left button is the trigger and the wrist does not come up over a gun (2026-12-12, @jeffrey: "tab cancels lock … when you have a gun out you can't open wrist"). R still raises the wrist.
+      if ((lockOn || clickLockMode) && !dock && !deckOut()) stopTracking();
+      else if (seat >= 0 && heldKind() === 'shoot' && !deckOut() && clickTrackFree()) clickTrack();
+      else toggleWristPage();
+    }
     return;
   }
   const dollar = e.key === '$' && !prompt.open;
@@ -5180,6 +5209,13 @@ document.addEventListener('mousedown', (e) => {
   }
   // A click no longer opens the build prompt (jeffrey, 2026-11-08): Enter,
   // or the pad's build button, does.
+  // 🖱️ With nothing else to do, the left button tracks the nearest as Caps Lock does (clickTrack).
+  if (locked() && e.button === 0 && clickTrackFree()) { e.preventDefault(); clickTrack(); }
+});
+document.addEventListener('mousedown', (e) => {
+  if (e.button !== 1 || !(locked() || freeCursor) || wristControls() || !clickTrackFree()) return;
+  e.preventDefault(); // (no autoscroll)
+  clickTrack();
 });
 document.addEventListener('mouseup', (e) => {
   if (e.button === 0 && reelPointer === 'mouse') { endReelPointer(); return; }
@@ -6401,7 +6437,13 @@ const AGENT = window.webkit?.messageHandlers?.iOSApp || sameOriginHost()?.webkit
 // 🎞️ The last few seconds of frames, summed (stalls.mjs frames): for measuring from outside, as a test or an agent does. Reading it costs only the call.
 window.raxFrames = (n, slow) => stalls.frames(n, slow);
 // 🔭 What decides whether a frame is watched at all (the test in frame(), said apart), and the ` panel put up or away from outside: for the agent's perf and stats (agent.mjs).
-window.raxWatch = () => ({ watched: stalls.watched, hidden: document.hidden, focus: document.hasFocus(), hosted, sheetShown, sheetOpen, resting, away });
+// 👀 Whether someone is at this window. Inside AC's prompt the room is a frame within the page, and on a phone a touch never gives that frame the keyboard's focus: its frames were never watched, so its pace was never counted and its picture never made smaller when slow (2026-12-12, fixa, an Android web view at 30 fps and full size). The page around it having the focus is as good.
+function windowFocused() {
+  if (document.hasFocus()) return true;
+  if (!hosted) return false;
+  try { return sameOriginHost()?.document?.hasFocus?.() === true; } catch { return false; }
+}
+window.raxWatch = () => ({ watched: stalls.watched, hidden: document.hidden, focus: document.hasFocus(), hostFocus: windowFocused(), hosted, sheetShown, sheetOpen, resting, away });
 window.raxStatsPanel = (on) => (setStats(!!on), statsShown);
 // ⏱️ Where a few seconds of the main thread went (profiler.mjs): the browser's own sampler where it has one (Chrome on a `?profile` page), else every rax class method timed. For an agent or a test: test/profile-app.mjs.
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.raxDie = () => send({ type: 'debug-die' }); window.raxDeathShow = () => ({ show: deathShow, replay: !!replay, flagged: !!replay?.show }); } // 🪽 (local only, and the server must allow it)
@@ -6528,7 +6570,7 @@ function frame(now, xr) {
   debugBoxes = boxesUntil > Date.now();
   bootMark('frame');
   // 🧊 A gap since the last frame, while someone is in the room looking.
-  stalls.begin(now, !document.hidden && (document.hasFocus() || (ff1Player && canvas.clientWidth > 1)) && (hosted ? sheetShown : true) && !resting && !away, {
+  stalls.begin(now, !document.hidden && (windowFocused() || (ff1Player && canvas.clientWidth > 1)) && (hosted ? sheetShown : true) && !resting && !away, {
     building: jobs.length, objects: objects.length, pending: pending.length,
     rtt: Number.isFinite(connection.rtt) ? connection.rtt : undefined,
     backend: canvas.raxStats?.backend, qualityLevel: canvas.raxStats?.qualityLevel, agent: AGENT, hosted,
@@ -7906,7 +7948,7 @@ function step(now, xr) {
       if (lockFought && !combatLockPending() && !(nearest && lockThreat(nearest.id)) && !(lockOn && lockThreat(lockOn.id) && aimTargets.has(lockOn.id))) {
         lockFought = false;
         if (padLockMode && padRemembered) { padLockMode = false; try { localStorage.setItem('rax:pad-lock', 'off'); } catch {} }
-        else { keyboardLockEnabled = false; waitForCapsOff = true; try { localStorage.setItem('rax:caps-lock', 'off'); } catch {} } // (the key's own light may stay on: it counts again once it has been turned off and on)
+        else { waitForCapsOff ||= keyboardLockEnabled; keyboardLockEnabled = clickLockMode = false; try { localStorage.setItem('rax:caps-lock', 'off'); } catch {} } // (the key's own light may stay on: it counts again once it has been turned off and on)
         sfx.capsLock(false);
         selectTarget(null);
       } else {
@@ -8448,6 +8490,7 @@ function step(now, xr) {
     stallNote: stalls.note(),
     walls,
     cube: miniature ? [] : cube,
+    clickTrack: clickLockMode && !keyboardLockEnabled,
     lockSearching: autoLocking() && !lockOn && !dock && seat >= 0 && player?.alive,
     lockedOn: !!lockOn, lockEnemy: !!lockOn && enemyTarget(lockOn.id),
     lockCursor: lockOn?.cursor,

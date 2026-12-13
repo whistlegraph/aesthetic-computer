@@ -5,7 +5,7 @@ import { heldControlHints } from '../hud.mjs';
 test('held inputs stack, releases linger 850 ms, and an unrelated sustained control stays lit', () => {
   const state = {};
   const sample = (now, keys) => heldControlHints(state, now, 'pad', keys, {drone: true});
-  assert.deepEqual(sample(100, ['LS', 'RT', 'RB']).map(row => row.action), ['fly', 'boost', 'auto-lock']);
+  assert.deepEqual(sample(100, ['LS', 'RT', 'RB']).map(row => row.action), ['fly', 'boost', 'watch']);
   assert.equal(sample(110, ['LS', 'RT'])[0].held, false);
   assert.equal(sample(950, ['LS', 'RT']).length, 3);
   assert.deepEqual(sample(960, ['LS', 'RT']).map(row => row.action), ['fly', 'boost']);
@@ -32,7 +32,7 @@ test('each gesture keeps the context it began in; screens, drones, rack and ridi
   assert.equal(heldControlHints(riding,0,'pad',['Y'],rider)[0].action,'leave bike');
   assert.equal(heldControlHints(riding,700,'pad',['Y'],rider)[0].action,'leave bike');
   const lock = {};
-  assert.equal(heldControlHints(lock, 1, 'pad', ['RB'], {drone: true})[0].action, 'auto-lock');
+  assert.equal(heldControlHints(lock, 1, 'pad', ['RB'], {drone: true})[0].action, 'watch');
   assert.equal(heldControlHints(lock, 181, 'pad', ['RB'], {drone: true})[0].action, 'target nearest');
   const state = {};
   const key = (time, keys, context) => heldControlHints(state, time, 'pad', keys, context);

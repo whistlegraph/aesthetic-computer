@@ -130,7 +130,7 @@ export const LEGEND = {
     [['v', 'KeyV'], ['y', 'KeyY'], ' camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' hold: drop'],
-    [['caps', 'CapsLock'], ' lock on'],
+    [['caps', 'CapsLock'], ' or click: watch / ', ['tab', 'Tab'], ' hunt'],
     [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
     [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' back'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
@@ -147,7 +147,7 @@ export const LEGEND = {
     'behind: [VIEW] distance',
     'zoom in: eye, then gun sights',
     '[RT] use / hold [X] drop',
-    '[RB] auto-lock on/off / go in',
+    '[RB] watch or hunt / go in',
     '[B] crouch / hold to sit',
     'locked: [D<][D>] switch',
     'locked: tap [B] release',
@@ -215,7 +215,7 @@ const BIKE_LEGEND = {
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' fly / mouse aim'],
     [['space', 'Space'], ' up / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' down'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['z', 'KeyZ'], ' zoom'],
-    [['caps', 'CapsLock'], ' lock on / ', ['[', 'BracketLeft'], [']', 'BracketRight'], ' switch'],
+    [['caps', 'CapsLock'], ' watch / ', ['[', 'BracketLeft'], [']', 'BracketRight'], ' switch'],
     [['b', 'KeyB'], ' get off / ', ['v', 'KeyV'], ' camera'],
   ],
   pad: [
@@ -268,14 +268,14 @@ const DRONE_LEGEND = {
   pad: [
     '[LS] move / [RS] look',
     '[LT] zoom / [RT] boost',
-    '[RB] lock on / [B] warp / [Y] camera',
+    '[RB] watch / [B] warp / [Y] camera',
   ],
   touch: [],
 };
 const CONSOLE_DRONE_LEGEND = {
   ...DRONE_LEGEND,
-  keys: [...DRONE_LEGEND.keys.slice(0, 2), [['caps', 'CapsLock'], ' lock on / ', ['b', 'KeyB'], ' warp']],
-  pad: [...DRONE_LEGEND.pad.slice(0, 2), '[RB] lock on / [B] warp'],
+  keys: [...DRONE_LEGEND.keys.slice(0, 2), [['caps', 'CapsLock'], ' watch / ', ['b', 'KeyB'], ' warp']],
+  pad: [...DRONE_LEGEND.pad.slice(0, 2), '[RB] watch / [B] warp'],
 };
 // 🎮 A pad with no sticks (controller.mjs PROFILES) has rows of its own, in the buttons it has and no others: the d-pad walks and turns, L and R step aside, and X held is the other half.
 const sticklessLegend = (p) => [
@@ -292,14 +292,14 @@ const sticklessLegend = (p) => [
 const sticklessDrone = (p) => [
   '[D+] move / [L] [R] strafe',
   'hold [L][R]: [D+] look',
-  `[${p.lock}] lock on / [B] warp / [Y] camera`,
+  `[${p.lock}] watch / [B] warp / [Y] camera`,
 ];
 // Each action has its own colour, shared by its words and its key caps, so
 // the eye finds a control by colour (2026-11-08). Separators stay dim.
 const ACTION_COLORS = {
   move: 0x6bb6ff, turn: 0x8fd3ff, look: 0x8fd3ff, jump: 0x3fb950, jumps: 0x3fb950,
   camera: 0xb46bff, build: 0xffe066, builds: 0xffe066, use: 0xff9f43, drop: 0xff6b6b,
-  cursor: 0x00ffff, paint: 0xff7ac8, chalk: 0xe8e8e8, rooms: 0x2ec4b6, 'lock on': 0x00ffff, lock: 0x00ffff, remove: 0xff6b6b, cancel: 0xff6b6b, prompt: 0xb0b0ff, '$ list': 0xffd28a, list: 0xffd28a, chat: 0x9be7a0,
+  cursor: 0x00ffff, paint: 0xff7ac8, chalk: 0xe8e8e8, rooms: 0x2ec4b6, 'lock on': 0x00ffff, lock: 0x00ffff, watch: 0x00ffff, hunt: 0x00ffff, release: 0x00ffff, remove: 0xff6b6b, cancel: 0xff6b6b, prompt: 0xb0b0ff, '$ list': 0xffd28a, list: 0xffd28a, chat: 0x9be7a0,
   change: 0xffe066, next: 0x00ffff, unlock: 0x00ffff,
   train: 0xd7a6ff, up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, boost: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
 };
@@ -2461,10 +2461,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return b.yaw;
   }
   const headNod = (p) => Math.max(-0.45, Math.min(0.85, -(p.pitch || 0) * 0.6 * Math.PI / 180));
+  let eyeAim = null; // (where the free mouse's brackets are on the picture, -1 to 1 across and up, or null: render sets it)
   function eyeFor(p, i, now, faceState) {
-    const dy = Math.max(-1, Math.min(1, ((p.pitch || 0) + headNod(p) * 180 / Math.PI) / 60)) * 0.045;
-
-    const dx = faceState && i === faceState.seat ? Math.max(-1, Math.min(1, (faceState.turn || 0) * 1.4)) * 0.035 : 0;
+    const pitched = ((p.pitch || 0) + headNod(p) * 180 / Math.PI) / 60;
+    // 👀 With the mouse free your own pupils follow the brackets (2026-12-12, @jeffrey: "when moving cursors in cursor drag mode can ur avatars pupils move … according to that position"): seen in a mirror, on the glass and in the corner's face.
+    const own = faceState && i === faceState.seat, aim = own && eyeAim;
+    const dy = Math.max(-1, Math.min(1, pitched + (aim ? aim.y : 0))) * 0.045;
+    const dx = aim ? aim.x * 0.035 : own ? Math.max(-1, Math.min(1, (faceState.turn || 0) * 1.4)) * 0.035 : 0;
     const hurt = faceState && i === faceState.seat && (now - faceState.hurtAt) < 600;
     const h = hurt ? 0.02 : blinking(now, i) ? 0.012 : 0.07;
     return eyes(-dx, dy, h, p.episodeRole ? (p.mouth || 0) : -1);
@@ -4021,6 +4024,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     removeArmed = null,
     lockedOn = false,
     lockSearching = false,
+    clickTrack = false,
     lockEnemy = false, // 🎯 the lock holds an enemy (client.mjs)
     lockCursor = null,
     screenCursor = null,
@@ -4506,6 +4510,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
     mouseLookRect = null;
+    eyeAim = freeCursor && cursor && canvas.clientWidth ? { x: Math.max(-1, Math.min(1, cursor.x / canvas.clientWidth * 2 - 1)), y: Math.max(-1, Math.min(1, 1 - cursor.y / canvas.clientHeight * 2)) } : null;
     if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
     tapControlsVisible = showMouseLookShortcut;
     if (showMouseLookShortcut) {
@@ -7192,17 +7197,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
         : null;
       // 🤖 A lab bay says what can be done there, to whoever is looking: its builders are told how to prompt, anyone else whose it is.
       const bayOffer = (o) => holding?.item === 'shoot' ? 'drop gun to build' : labBuilder(myHandle)
-        ? input === 'touch' ? 'tap the ring to build here' : pad ? '[RB] lock on / then build' : '{g} build a bot here'
+        ? input === 'touch' ? 'tap the ring to build here' : pad ? '[RB] watch / then build' : '{g} build a bot here'
         : `only @${LAB_BUILDERS.join(' and @')} build here`;
       const touchTargeting = input === 'touch' && pointerSource !== 'mouse';
+      // 🖱️ (client.mjs clickTrack: the left button with empty hands, Tab over a gun; Caps Lock does it too and is on the key list. With no gun it is a watch and with one a hunt: 2026-12-12, @jeffrey.)
+      const lockVerb = holding?.item === 'shoot' ? 'hunt' : 'watch', padLock = '[RB] ' + lockVerb;
+      const trackHint = holding?.item === 'shoot' ? '{tab} hunt nearest' : 'click: watch nearest';
       const whose = (o) =>
-        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? touchTargeting ? 'tap to lock' : pad ? '[RB] lock on' : '{caps} track nearest' : o.panel || o.screen
+        o.bay !== undefined ? bayOffer(o) : o.aimTarget ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
         : o.wall && holding?.item === 'shoot' ? 'drop gun to build' : o.wall // (only a KidLisp wall, which has its `source`, is changed; at a standing screen or a thing in the room beside this one the ring is for a new build: client.mjs wallOf)
-          ? pad ? `[${spectator && !o.far ? 'X' : 'RB'}] ${o.far ? 'lock on' : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
-          : spectator ? pad ? '[RB] lock on' : '{caps} track nearest' : o.owner === owner && holding?.item !== 'shoot'
-            ? pad ? '[RB] lock on' : '{g} change / {caps} track nearest'
-            : pad ? '[RB] lock on' : '{caps} track nearest';
+          ? pad ? `[${spectator && !o.far ? 'X' : 'RB'}] ${o.far ? lockVerb : 'go in'}` : `{f} ${o.source ? 'change' : 'build'}`
+          : spectator ? pad ? padLock : trackHint : o.owner === owner && holding?.item !== 'shoot'
+            ? pad ? padLock : '{g} change / ' + trackHint
+            : pad ? padLock : trackHint;
       const confirming = focusObject && removeArmed === focusObject.id ? '{delete} again to remove' : null;
       // Locked on, the top-right controls become the lock's own, row for
       // row in the hand in use (2026-11-08).
@@ -7219,15 +7227,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ? (pad ? '[B] warp to drone' : '{b} warp to drone') : null;
       const lockHint = lockedOn && focusObject
         ? [
-            `${named(focusObject)} locked`,
-            ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), touchTargeting ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} release']
-              : focusObject.aimTarget ? [touchTargeting ? 'tap ground to release' : pad ? '[RB] unlock' : '{caps} release'] : pad
-              ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [B] unlock'] : focusObject.wall
-                ? ['[RS] cursor / [RB] unlock']
-                : ['hold [B] remove', '[RS] cursor / [DH] next', capsMode ? '[RB] unlock' : '[B] [RB] unlock']
+            `${lockVerb}ing ${named(focusObject)}`,
+            ...(focusObject.bay !== undefined ? [bayOffer(focusObject), ...(labBuilder(myHandle) && input !== 'touch' ? ['say what to build: "a mecha with cannon arms"', 'it is built round the bike socket'] : []), touchTargeting ? 'tap ground to release' : pad ? '[RB] release' : '{tab} release']
+              : focusObject.aimTarget ? [touchTargeting ? 'tap ground to release' : pad ? '[RB] release' : '{tab} release'] : pad
+              ? spectator ? ['[RS] cursor / [DH] next', '[A] orbit / [B] release'] : focusObject.wall
+                ? ['[RS] cursor / [RB] release']
+                : ['hold [B] remove', '[RS] cursor / [DH] next', capsMode ? '[RB] release' : '[B] [RB] release']
               : focusObject.wall
-                ? ['{caps} release']
-                : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / {caps} release']),
+                ? ['{tab} release']
+                : [`${mine ? '{g} change / ' : ''}{del} remove`, '{[} {]} next / {tab} release']),
             ...(warpOffer ? [warpOffer] : []),
           ].join('\n')
         : null;
@@ -7242,7 +7250,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             ? `${named(focusObject)}${focusObject.wall || focusObject.aimTarget ? '' : ` v${focusObject.version}`}\n${warpOffer || whose(focusObject)}`
             : null);
       const localOffer = focusObject && !docked && !deckIn && !freeCursor && !radial && !prompt.open && !saying
-        ? warpOffer || confirming || (lockedOn && capsMode && pad ? '[RB] unlock' : lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null; // (🎮 on a pad with auto-lock on, RB tapped lets it go)
+        ? warpOffer || confirming || (lockedOn && capsMode && pad ? '[RB] release' : lockedOn && !capsMode ? (pad ? '[B] release' : input === 'touch' ? 'release' : '{esc} release') : whose(focusObject)) : null; // (🎮 on a pad with auto-lock on, RB tapped lets it go)
       objectHintSpans = localOffer ? hintSpans(localOffer, THEME.text) : null;
       // In the car the floor comes first: before paint, and on touch too.
       const waterHint = basement && me && (me.boat ? 'move to row / jump to swim'
@@ -10102,7 +10110,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
-      const { unit } = hud, spans = [{ cap: 'caps' }, { text: ' auto-track', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
+      const { unit } = hud, spans = [{ cap: clickTrack ? (holding?.item === 'shoot' ? 'tab' : 'click') : 'caps' }, { text: holding?.item === 'shoot' ? ' hunt' : ' watch', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
       // (Its room is the key's own height and its shadow, and it is drawn at the top of it: it was drawn eight rows down in a room ten tall, so the key hung out under what it had asked for and whatever was placed next lay over it. 2026-12-05, @jeffrey: "should also fit within its proper region".)
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 11 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
       if (box) projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - unit, unit, { tiny: true, shadow: INK })), W, H);

@@ -71,7 +71,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | X | 2 | paintHeld | hold | Hold to see the item name and drop it. Press RT during the hold to throw it, even with the safety on. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
-| RB | 5 | focus | press | Tap: auto-lock on or off, as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
+| RB | 5 | focus | press | Tap: watch on or off (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
 | LT | 6 | lt | analog | Squeeze to zoom with any loadout. In third person the wrist drone scans through its lens. Release for 1x. B cancels aim even with LT held. |
 | RT | 7 | rt | analog | Punch when empty on foot (one punch, the right hand). An aimed gun, nade, or wave switch on the balloon stage takes priority. With a gun, release and squeeze to fire. With a nade, release after pickup, hold again to draw back and see the path, then release to throw. |
 | VIEW | 8 | swap | release | Hold View alone for 600 ms, then release to toggle fullscreen. Tap to step camera distance in third person or toggle fullscreen in other views. View + D-pad up/down changes density. |
@@ -194,13 +194,14 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
-| Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. |
+| Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. With empty hands off the stage, and as a drone: watch the nearest target, as Caps Lock does. Press again to release. |
+| Middle mouse button | press | Watch or hunt the nearest target, as Caps Lock does. Press again to release. It does not fire. |
 | Free mouse look control | Drag or double-click | Drag the mint brackets (the crosshair with a gun) to choose a spot. Double-click anywhere in the world to face that spot and resume mouse-look. |
 | Right mouse button | hold | Close the lens. |
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |
 | Wheel, third person | analog | Move the camera in and out. |
-| Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
+| Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. A keyboard with no Caps Lock uses the mouse buttons or Tab instead. The HUD calls it a watch with no gun in hand and a hunt with one. With the mouse free, a click off a target releases the lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | X, item in hand | hold | Drop the item in hand, as X held does on the pad. Q is not bound (2026-12-06). |
 | X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
@@ -215,7 +216,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | B | press | Board or leave a vehicle. |
 | T, Enter | press | T opens chat. Enter presses the aimed panel, asks for a floor in the lift, or opens chat. It does not fire a gun. |
 | /wave, /cheer, /point, /clap, /tap | chat | An emote: the body does it with its arms, and everyone in the room sees it. /point points where you look; /tap taps the shoulder of someone just in front of you. Nothing is said in chat. |
-| Tab, `$` | press | Tab raises or lowers the wrist on its last page. `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
+| Tab, `$` | press | With a lock on, Tab releases it and stops tracking. With a gun in hand and no lock, Tab hunts: it tracks the nearest target. Otherwise Tab raises or lowers the wrist on its last page (R always does). `$` opens Builds. On a standalone debug server, the time tab sets the shared simulation speed. |
 | Delete, Backspace | press | Remove the object that the lock or the aim is on. |
 | `[`, `]` | press | Standalone: change the density. With a lock: previous and next object. |
 | `?` (Shift + `/`) | press | Show or hide the full list of keys. Escape hides it. |
@@ -225,7 +226,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Escape | press | During play the first press gives the mouse the touch controls. Select `use [wasd]` at bottom right to restore mouse look and expand the keymap, or press Escape again to return to the prompt. It also closes a menu, a ring and a screen. |
 
 - On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Crouch on the crown to squash the balloon. Release to rebound, or move backward while crouched to climb down.
-- Acquiring a target with Caps Lock MUST NOT fire. Only a use press repeats an SMG.
+- Acquiring a target with Caps Lock, a click or Tab MUST NOT fire. Only a use press repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - On foot, scroll back from 2.5× aim through 1× to raise your watch. Pull slowly to hold a takeoff drawing on the watch face. Keep pulling to launch, or scroll forward through docking into aim. Pause near 1× to settle in first person. Pause at the midpoint of the wrist flight and it eases the rest of the way in the direction you scrolled. Elsewhere it holds its pose, with the propellers idling once unfolded. The meter reads wrist distance to the left and zoom to the right. The wristband’s blip points toward the drone, with an up or down chevron for elevation. The drawings sound a rising chord on takeoff and the same chord in reverse on return.
 - As a drone, scroll in from first person to scan. Brackets follow players and enemies and turn amber in the targeting frame. Scroll out through first person to pull back behind the drone.
