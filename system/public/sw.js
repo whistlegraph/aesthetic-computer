@@ -51,8 +51,6 @@ const CACHEABLE_PATTERNS = [
 // cheap 304. /systems/ rides along for the same reason (disk.mjs, itself
 // never cached, imports them).
 const NETWORK_FIRST_PATTERNS = [
-  // A newly published merry must see its bag on the first visit.
-  /\/aesthetic\.computer\/bags\.json$/,
   /\/aesthetic\.computer\/lib\/.*\.mjs$/,
   /\/aesthetic\.computer\/systems\/.*\.mjs$/,
   // bios.mjs (244 KB gz) was NEVER_CACHE — a full download on every boot,
@@ -151,7 +149,9 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   // A deployed build answers from its own cache first (see BUILD below).
-  if (buildHandles(event, url)) return;
+  // The curated bag index changes independently of an open player's code.
+  const bagCatalog = url.origin === self.location.origin && url.pathname === '/aesthetic.computer/bags.json';
+  if (!bagCatalog && buildHandles(event, url)) return;
   
   // A piece's source names the modules its worker is about to import, wave by
   // wave. The shell fetches it at parse time, long before the worker exists:
@@ -193,10 +193,10 @@ self.addEventListener('fetch', (event) => {
   }
   
   // Check if this is a cacheable request
-  const isCacheable = CACHEABLE_PATTERNS.some((pattern) => pattern.test(url.pathname));
+  const isCacheable = bagCatalog || CACHEABLE_PATTERNS.some((pattern) => pattern.test(url.pathname));
 
   // Piece-importable modules prefer the network (cache = fallback only)
-  const preferNetwork = NETWORK_FIRST_PATTERNS.some((pattern) => pattern.test(url.pathname));
+  const preferNetwork = bagCatalog || NETWORK_FIRST_PATTERNS.some((pattern) => pattern.test(url.pathname));
   
   // For core modules, create a clean cache key without query params
   // This ensures disk.mjs?session-aesthetic=... matches cached /aesthetic.computer/lib/disk.mjs
