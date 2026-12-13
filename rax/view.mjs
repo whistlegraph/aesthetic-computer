@@ -8880,12 +8880,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(m, W, H);
     }
-    // The invite and clock disappear behind Prompt. Keep their space so
-    // the chart stays on the same pixels until the grid changes.
-    if (!blueprint && !bare && (playChart?.top !== chartTop || playChart.width !== W || playChart.height !== H))
-      playChart = { width: W, height: H, top: chartTop };
-    if (blueprint && stats) chartTop = playChart?.width === W && playChart.height === H
-      ? playChart.top : hud.safeY + (badgeHeight + 3) * hud.unit;
+    // Keep the space above the graph when the clock or invitation
+    // disappears. Release it on resize or when the graph is closed.
+    if (grid && !seats) {
+      if (blueprint) chartTop = Math.max(chartTop, hud.safeY + (badgeHeight + 3) * hud.unit);
+      if (stats && playChart?.width === W && playChart.height === H)
+        chartTop = Math.max(chartTop, playChart.top);
+      if (playChart?.top !== chartTop || playChart.width !== W || playChart.height !== H)
+        playChart = { width: W, height: H, top: chartTop };
+    } else playChart = null;
     // 📊 The ` panel (2026-12-06, @jeffrey: "smallen the ` perf profiler make it more graphic"): rax's own, drawn here. It was the widget every AC piece has (frame-chart.mjs), 74 wide with a word and a number a row under a heading for each group. Now one head row holds the pace and its graph, and each reading is a mark, a bar and a number on its group's band.
     // In a small window it gives up words before readings ("it should abbreviate then truncate or hide unnecessary parts and summarize them"): the short names go first, then a group folds to one row of pips, a pip a reading in its own green, amber or red beside the worst one's number; groups fold from the bottom, and with no room for a row only the pace is left.
     if (stats && (!seats || side === tvWindow().raxLocalSlots.at(-1))) {

@@ -147,6 +147,7 @@ try {
   assert.equal(page.frames().length,2,'no recursive world');
   await prompt.locator('input').evaluate(el=>el.ownerDocument.defaultView.sheet({action:'show'}));
   await page.waitForFunction(()=>window.raxDebug().sheetOpen && !window.raxDebug().blueprint);
+  assert.equal(await page.locator('iframe[title="Prompt"]').evaluate(f=>f.contentWindow.innerWidth),465,'paused Prompt keeps its viewport');
   assert.equal(entries.length,drops,'a live Prompt return does not spawn again');
   assert.deepEqual(errors, []);
   console.log('Sheet recovery passed: relay disconnect, guest reload, HUD, native meter, prompt resume and re-entry.');
