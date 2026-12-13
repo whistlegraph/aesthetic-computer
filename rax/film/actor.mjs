@@ -98,8 +98,8 @@ export class Actor {
     if (!this.me || this.ws?.readyState !== WebSocket.OPEN) return;
     const c = this.control;
     for (let i = 0; i < count; i++) {
-      this.sent.push({ seq: ++this.seq, fwd: c.fwd, right: c.right, yaw: c.yaw, pitch: c.pitch, buttons: (c.jump || c.up ? 1 : 0) | (c.crouch ? 2 : 0), rag: !!c.rag, duck: c.down, bike: c.bike, use: !!c.use, fire: !!c.rocket });
-      c.jump = false; c.bike = false; c.use = false; c.rocket = false;
+      this.sent.push({ seq: ++this.seq, fwd: c.fwd, right: c.right, yaw: c.yaw, pitch: c.pitch, buttons: (c.jump || c.up ? 1 : 0) | (c.crouch ? 2 : 0), rag: !!c.rag, duck: c.down, bike: c.bike, use: !!c.use, fire: !!c.rocket, ...(c.flip ? { flip: true } : {}) });
+      c.jump = false; c.bike = false; c.use = false; c.rocket = false; c.flip = false;
     }
     this.sent = this.sent.slice(-12);
     this.send({ type: 'input', commands: this.sent });
@@ -134,6 +134,8 @@ export class Actor {
     await sleep(120); // come to rest
   }
   jump() { this.control.jump = true; }
+  // 🛹 On a skateboard in the air, a kickflip (C on the keys: skateboard.mjs).
+  flip() { this.control.flip = true; }
   // 🤸 Crouch held (C): in the air with a direction held, a flip (footwork.mjs), forward a front flip, back a backflip.
   tuck(on = true) { this.control.crouch = on; }
   // 🔫 Use what is in hand once (a gun fires, a thing is thrown), as a click does.

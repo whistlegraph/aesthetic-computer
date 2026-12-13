@@ -331,6 +331,48 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     }
     place(out, grit, c.t, t => { const p=blocking.who(c.who,t); return p && [p[0],p[1]-1.26,p[2]]; }, SCUFF, camera);
   }
+  // 🛹 Wheels: urethane on the court from 'wheels' to the rider's 'wheels-off', a rumble as loud as the board is fast over the ground
+  // (in a pipe air he goes straight up, so the wheels fall quiet in the air of their own accord).
+  for (const c of sheet.cues.filter(c => c.kind === 'wheels')) {
+    const end = sheet.cues.find(e => e.kind === 'wheels-off' && e.who === c.who && e.t > c.t)?.t ?? seconds;
+    const length = Math.max(0, end - c.t), x = new Float32Array(Math.ceil(length * SR)), grain = noise(41);
+    const speedAt = (t) => { const a = blocking.who(c.who, t), b = blocking.who(c.who, t + 0.05); return a && b ? Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.05 : 0; };
+    let low = 0, speed = 0;
+    for (let i = 0; i < x.length; i++) {
+      const t = i / SR;
+      if (i % BLOCK === 0) speed += (speedAt(c.t + t) - speed) * 0.35;
+      const v = Math.min(1, speed / 18), fc = 140 + 520 * v;
+      low += (1 - Math.exp(-2 * Math.PI * fc / SR)) * (grain() - low);
+      const joints = 1 + 0.5 * Math.max(0, Math.sin(t * (6 + 22 * v))) ** 24; // (the seams in the paving, faster as he goes)
+      x[i] = low * v ** 1.4 * joints * Math.min(1, t / 0.05, (length - t) / 0.08);
+    }
+    place(out, toRms(x, 0.06), c.t, t => { const p = blocking.who(c.who, t); return p && [p[0], p[1] - 1.6, p[2]]; }, SCUFF, camera);
+  }
+  // 🪵 The pop: the tail slapped on the coping, and the board caught under the feet as the flip comes round.
+  for (const c of sheet.cues.filter(c => c.kind === 'pop')) {
+    const x = new Float32Array(Math.round(SR * 0.6)), rnd = noise(17);
+    for (const [at, level, hz] of [[0, 1, 1900], [0.38, 0.7, 1500]]) {
+      const click = new Float32Array(Math.round(SR * 0.08));
+      for (let i = 0; i < click.length; i++) { const t = i / SR; click[i] = rnd() * Math.min(1, t / 0.0008) * Math.exp(-t / 0.012) + 0.6 * Math.sin(2 * Math.PI * 190 * t) * Math.exp(-t / 0.02); }
+      biquad(click, 'bandpass', hz, 1.6);
+      const start = Math.round(at * SR);
+      for (let i = 0; i < click.length && start + i < x.length; i++) x[start + i] += click[i] * level;
+    }
+    place(out, toRms(x, 0.05), c.t, t => { const p = blocking.who(c.who, t); return p && [p[0], p[1] - 1.5, p[2]]; }, SPLASH, camera);
+  }
+  // 🌊 A breaker: the swell rising, curling and spilling over the bowl, out of the sea round it.
+  for (const c of sheet.cues.filter(c => c.kind === 'breaker')) {
+    const n = Math.round(SR * 4.5), x = new Float32Array(n), rnd = noise(53);
+    let lp = 0, hp = 0, prev = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR, swell = t < 1.1 ? (t / 1.1) ** 2 : Math.exp(-(t - 1.1) / 1.2), w = rnd();
+      const fc = 300 + 2600 * swell; lp += (1 - Math.exp(-2 * Math.PI * fc / SR)) * (w - lp);
+      hp = 0.9 * (hp + w - prev); prev = w;
+      const fizz = t > 1.0 ? Math.exp(-(t - 1.0) / 1.6) * (0.7 + 0.3 * Math.sin(t * 23)) : 0;
+      x[i] = lp * swell + 0.12 * hp * fizz;
+    }
+    place(out, toRms(x, 0.11), c.t, () => [0, 1, 0], { ref: 8, power: 0.5, level: 1.2 }, camera);
+  }
   for (const c of sheet.cues.filter(c => c.kind === 'tap')) {
     const level = c.level ?? sheet.cues.find(e => e.kind === 'radio-level' && e.who === c.who && e.t >= c.t-.005 && e.t < c.t+.35)?.level ?? 0;
     const hz = c.button.startsWith('volume-') ? wristBlipHz(c.volume ?? 100*level) : c.button === 'radio' ? 523.25 : level ? 784 : 392;

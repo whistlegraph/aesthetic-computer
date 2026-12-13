@@ -2828,7 +2828,7 @@ export class Match {
     return {
       type: 'snapshot',
       tick: this.tick,
-      epoch: Date.now(),
+      epoch: this.now(), // (the room's clock: Date.now, save for a film's, which runs the sea on the room's own ticks: film/films/breaker.mjs)
       phase: this.phase,
       ...(this.nadeEffects.length ? { nadeEffects: this.nadeEffects.slice() } : {}),
       ...(this.stageScheme ? { stageScheme: this.stageScheme, ...(this.waves ? { waveChangedAt: this.waveChangedAt } : {}), ...(this.openingWaveAt !== null ? { schemeStartTick: this.openingWaveAt } : {}) } : {}),
