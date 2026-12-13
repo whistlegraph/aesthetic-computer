@@ -56,3 +56,15 @@ test("bag HUD shows the catalog name and preserves a posted tape address", () =>
   assert.equal(line.plain, "mo8* one-bar-break !abc");
   assert.ok(line.rich.includes("\\yellow\\one-bar-break"));
 });
+
+test("bare mo retains native tape timing in links and the corner label", () => {
+  for (const command of ["mo", "mo*"]) {
+    const parsed = parse(command + ":^slices", new URL("https://aesthetic.computer/"));
+    let target;
+    boot({...parsed, jump: value => { target = value; }});
+    assert.equal(target, "prompt~" + command + " ^slices~!autorun");
+    const tour = {loop: true, shuffle: command.endsWith("*"), naturalTiming: true, currentIndex: 0,
+      pipeline: [{piece: "nick", duration: 1}, {piece: "pip", duration: 2}]};
+    assert.equal(merryHudLine(tour, 300, 0).plain, command + " nick pip");
+  }
+});

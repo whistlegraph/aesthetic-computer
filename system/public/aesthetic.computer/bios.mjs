@@ -1239,7 +1239,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   function queueNextTape(id, start, span, candidate) {
     if (!id || !Number.isFinite(span) || !candidate) { tapeClock = undefined; return; }
     const next = {at: start + span, token: ++tapeCutToken, key: candidate.key};
-    const clock = tapeClock = {id, next};
+    const clock = tapeClock = {id, start, next};
     candidate.ready.then(({pcm}) => {
       if (tapeClock !== clock) return;
       next.buffer = {sampleRate: 48000, length: pcm.length, channels: [Float32Array.from(pcm, x => x / 32768)]};
@@ -18407,16 +18407,24 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               const audioProgress = activeTapeSoundId
                 ? sfxPlaying[activeTapeSoundId]?.progress?.()
                 : null;
-              if (Number.isFinite(audioProgress)) {
+              if (content?.synth && tapeClock?.id === activeTapeSoundId && activeTapeSoundId) {
+                // The worklet keeps one voice across cuts. Its last report can
+                // describe the previous tape; the scheduled output sample cannot.
+                const elapsed = Math.max(0, audibleContextTime() - tapeClock.start);
+                const slot = tapeClock.next.at - tapeClock.start;
+                const end = Math.max(0, slot - 1 / audioContext.sampleRate);
+                soundOnFilmProgress = (Math.min(elapsed, end) * 1000 % playbackDurationMs) / playbackDurationMs;
+                if (synthTiming) synthTiming.audioHead = true;
+              } else if (Number.isFinite(audioProgress)) {
                 let head = audioProgress;
                 const reportedAt = sfxProgress[activeTapeSoundId]?.timestamp;
                 if (content?.synth && Number.isFinite(reportedAt)) {
                   if (synthTiming) synthTiming.audioHead = true;
-                  const output = audioContext.getOutputTimestamp?.();
-                  const audible = output?.performanceTime ? output.contextTime + (performance.now() - output.performanceTime)/1000 : audioContext.currentTime;
-                  head += (audible - reportedAt) * 1000 / playbackDurationMs;
+                  head += (audibleContextTime() - reportedAt) * 1000 / playbackDurationMs;
                 }
                 soundOnFilmProgress = ((head % 1) + 1) % 1;
+              }
+              if (soundOnFilmProgress !== null) {
                 const filmFrame = content?.synth ? Math.floor(soundOnFilmProgress * recordedFrames.length)
                   : frameIndexForSoundtrackProgress(recordedFrames, soundOnFilmProgress);
                 if (filmFrame >= 0) f = filmFrame;

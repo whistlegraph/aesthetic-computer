@@ -95,6 +95,7 @@ function editingOnIOS(input) {
 import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
+import { synthSpec } from "../lib/synth-tape-format.mjs";
 import { shuffledMerry } from "../lib/merry-order.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
 import { commandDescriptions } from "../lib/prompt-commands.mjs";
@@ -1979,7 +1980,7 @@ async function route($, text) {
 
   const activateMerry = async (
     pieceParams,
-    { markAsTaping = false, flashOnSuccess = true, loop = false, originalCommand = "", fadeDuration = 0, shuffle = false, bpm = null } = {}
+    { markAsTaping = false, flashOnSuccess = true, loop = false, naturalTiming = false, originalCommand = "", fadeDuration = 0, shuffle = false, bpm = null } = {}
   ) => {
     if (!pieceParams || pieceParams.length === 0) {
       flashColor = [255, 0, 0];
@@ -2020,12 +2021,14 @@ async function route($, text) {
 
       let piece = param;
       let duration = defaultDuration;
+      let explicitDuration = false;
 
       const colonParts = param.split(":");
       if (colonParts.length > 1) {
         const parsed = parseFloat(colonParts[1]);
         if (!isNaN(parsed) && parsed > 0) {
           duration = parsed;
+          explicitDuration = true;
         }
         piece = colonParts[0];
       } else {
@@ -2036,13 +2039,18 @@ async function route($, text) {
           const parsed = parseFloat(prefix);
           if (!isNaN(parsed) && parsed > 0 && remainder) {
             duration = parsed;
+            explicitDuration = true;
             piece = remainder;
           }
         }
       }
 
       if (piece && !isNaN(duration) && duration > 0) {
-        pipeline.push({ piece, duration, label });
+        const [disk, mode, ...rest] = piece.split("~");
+        const automatic = naturalTiming && !explicitDuration;
+        if (automatic && disk === "video" && (mode === "scrub" || mode === "synth")) duration = synthSpec(rest).duration;
+        const postedCode = automatic && (piece.match(/^!(.+)$/) || piece.match(/^video~!(.+)$/))?.[1];
+        pipeline.push({piece, duration, label, explicitDuration, postedCode});
       }
     });
 
@@ -2109,7 +2117,7 @@ async function route($, text) {
     
     // Calculate how far into the current cycle we are (based on UTC epoch)
     // This means all devices will calculate the same position in the cycle
-    const cyclePosition = shuffle || bpm ? 0 : now % totalDurationMs;
+    const cyclePosition = shuffle || bpm || pipeline.some(entry => entry.postedCode) ? 0 : now % totalDurationMs;
     
     // Calculate the start of the current cycle (when it began in UTC)
     const cycleStartTime = now - cyclePosition;
@@ -2145,7 +2153,7 @@ async function route($, text) {
       paintInterval: null,
       loop,
       cycleCount: 0,
-      shuffle, bpm,
+      shuffle, bpm, naturalTiming,
       nextOrder: shuffle ? shuffledMerry(pipeline) : null,
       originalCommand, // Store for backspace editing
       getUTCTime, // Store the helper for use in setTimeout calculations
@@ -2253,7 +2261,7 @@ async function route($, text) {
         remainingDuration = Math.max(0, (duration * 1000) - pieceElapsed);
       }
       
-      console.log(`🎄 Merry: Playing ${piece} for ${duration}s (${index + 1}/${pipeline.length}), remaining: ${(remainingDuration/1000).toFixed(2)}s`);
+      if (!pipeline[index].postedCode) console.log(`🎄 Merry: Playing ${piece} for ${duration}s (${index + 1}/${pipeline.length}), remaining: ${(remainingDuration/1000).toFixed(2)}s`);
 
       if (system.merry) {
         // Only reset piece start if we're not continuing from UTC sync
@@ -2271,10 +2279,29 @@ async function route($, text) {
       deadline = (playing.currentPieceStart ?? now) + duration * 1000;
       advance = () => {
         if (system.merry !== playing || !playing.running) return;
-        playing.elapsedTime += duration;
+        playing.elapsedTime += pipeline[index].duration;
         playing.currentPieceStart = deadline;
         startMerryPiece(index + 1);
       };
+      playing.tapeReady = null;
+      const entry = pipeline[index];
+      if (entry.postedCode) {
+        // A posted tape's media reports its true duration once presentation starts.
+        // Loading time is outside its slot. An unavailable tape keeps the legacy timeout.
+        deadline = null;
+        playing.tapeReady = (code, seconds, progress) => {
+          if (code !== entry.postedCode || !playing.running) return;
+          playing.tapeReady = null;
+          if (Number.isFinite(seconds) && seconds > 0) {
+            entry.duration = seconds;
+            console.log(`🎄 Merry: Playing ${piece} for ${seconds}s (media duration)`);
+          }
+          playing.totalDuration = pipeline.reduce((sum, item) => sum + item.duration, 0);
+          playing.currentPieceStart = getUTCTime() - Math.max(0, Math.min(1, progress)) * entry.duration * 1000;
+          deadline = playing.currentPieceStart + entry.duration * 1000;
+          scheduleAdvance();
+        };
+      }
       scheduleAdvance();
       const isTape = /^(?:!|video~(?:scrub|synth)(?:~|$))/.test(piece);
       if (!playing.fadeDuration && !playing.cutSynth?.(piece)) {
@@ -2486,7 +2513,7 @@ async function route($, text) {
     slugWithoutColon === "merryo" ||
     slugWithoutColon.startsWith("merryo.") ||
     slugWithoutColon.startsWith("mo.") ||
-    slugWithoutColon === "mo" ||
+    (slugWithoutColon === "mo" || slugWithoutColon === "mo*") ||
     /^mo\d+\*?$/.test(slugWithoutColon)
   ) {
     // Freeze URL updates while merry runs so piece swaps don't rewrite the address bar.
@@ -2514,7 +2541,7 @@ async function route($, text) {
       slugWithoutColon === "merryo" ||
       slugWithoutColon.startsWith("merryo.") ||
       slugWithoutColon.startsWith("mo.") ||
-      slugWithoutColon === "mo" ||
+      (slugWithoutColon === "mo" || slugWithoutColon === "mo*") ||
       isMoIntegerSeconds;
     let uniformDuration = null;
     
@@ -2572,8 +2599,9 @@ async function route($, text) {
       markAsTaping: false,
       flashOnSuccess: true,
       loop,
+      naturalTiming: slugWithoutColon === "mo" || slugWithoutColon === "mo*",
       bpm,
-      shuffle: /^mo(?:\d+|\.\d+)\*$/.test(slugWithoutColon),
+      shuffle: slugWithoutColon === "mo*" || /^mo(?:\d+|\.\d+)\*$/.test(slugWithoutColon),
       originalCommand: text, // Store the full original text (already has proper format)
       fadeDuration,
     });

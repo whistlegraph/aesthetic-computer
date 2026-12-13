@@ -3,7 +3,7 @@
 // URL examples:
 //   /mo.1:a:b:c -> merryo 0.1-a 0.1-b 0.1-c (100ms each, loops)
 //   /mo.05:tone:clock -> merryo 0.05-tone 0.05-clock (50ms each)
-//   /mo:a:b:c -> merryo a b c (default 5s each)
+//   /mo:a:b:c -> loop a b c (tapes use their recorded lengths)
 // Prompt examples:
 //   mo.1 a b c -> same as merryo 0.1-a 0.1-b 0.1-c (handled in prompt.mjs)
 
@@ -13,7 +13,7 @@ export function boot({ colon, params, jump }) {
   // URL routing converts /mo.1:a:b:c to /mo~.1:a:b:c
   // parse.mjs also converts /mo1~a~b~c to /mo~1~a~b~c
   const [first, ...timedColon] = (params?.[0] || "").split(":");
-  const timing = /^(?:\d+|\.\d+)\*?$/.test(first) ? first : null;
+  const timing = first === "*" || /^(?:\d+|\.\d+)\*?$/.test(first) ? first : null;
   const options = [], pieces = [];
   for (const part of [...(colon || []), ...(timing ? timedColon : [])]) {
     if (/^(?:fade(?:\.\d+)?|bpm\d+(?:\.\d+)?)$/.test(part)) options.push(part);
@@ -25,7 +25,7 @@ export function boot({ colon, params, jump }) {
     return;
   }
 
-  const command = timing && Number(timing.replace(/\*$/, "")) > 0 ? "mo" + timing : "merryo";
+  const command = timing === "*" ? "mo*" : timing && Number(timing.replace(/\*$/, "")) > 0 ? "mo" + timing : "mo";
   jump("prompt~" + [command, ...options].join(":") + " " + pieces.join(" ") + "~!autorun");
 }
 
@@ -34,6 +34,6 @@ export const nohud = true;
 export function meta() {
   return {
     title: "Mo",
-    desc: "🎄 Quick looping merry with uniform timing",
+    desc: "🎄 Loop tapes at their own length or set a cut interval",
   };
 }

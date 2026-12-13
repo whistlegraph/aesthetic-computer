@@ -143,13 +143,13 @@ function paintPlayer({ wipe, ink, screen, line }) {
   const scrubH = 12, scrubW = screen.width - m * 2;
   scrubBox = { x: m, y: y - 8, w: scrubW, h: scrubH + 16 };
 
+  const position = scrubber.isScrubbing || scrubber.inertiaActive ? scrubber.needleProgress : currentTime / duration;
+  const progress = Number.isFinite(position) ? Math.max(0, Math.min(1, position)) : 0;
   ink(40, 30, 55).box(m, y, scrubW, scrubH, "fill");
   if (duration > 0) {
-    ink(60, 50, 80).box(m, y, floor((bufferedTime / duration) * scrubW), scrubH, "fill");
-    const progress = scrubber.isScrubbing || scrubber.inertiaActive
-      ? scrubber.needleProgress
-      : currentTime / duration;
-    ink(0, 255, 200).line(m + floor(progress * scrubW), y, m + floor(progress * scrubW), y + scrubH);
+    ink(60, 50, 80).box(m, y, floor(Math.min(1, Math.max(0, bufferedTime / duration)) * scrubW), scrubH, "fill");
+    const head = m + Math.round(progress * (scrubW - 1));
+    ink(0, 255, 200).line(head, y, head, y + scrubH - 1);
   }
   ink(80, 70, 100).box(m, y, scrubW, scrubH, "outline");
   y += scrubH + 10;
@@ -165,7 +165,7 @@ function paintPlayer({ wipe, ink, screen, line }) {
 
   // Time
   const timeStr = duration > 0
-    ? `${fmtTime(currentTime)} / ${fmtTime(duration)}`
+    ? `${fmtTime(progress * duration)} / ${fmtTime(duration)}`
     : "--:-- / --:--";
   ink(150, 130, 170).write(timeStr, { center: "x", screen, y });
 }
@@ -223,7 +223,7 @@ function act({ event: e, screen, send, ui, jump, system }) {
       if (isPlaying) send({ type: "stream:pause", content: { id: STREAM_ID } });
     }
   }
-  if (scrubber.isScrubbing && e.is("draw")) scrubber.drag(e, screen.width);
+  if (scrubber.isScrubbing && e.is("draw")) scrubber.drag(e, scrubBox.w);
   if (scrubber.isScrubbing && e.is("lift")) {
     const result = scrubber.end();
     if (result.wasScrubbing) {

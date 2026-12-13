@@ -284,7 +284,7 @@ function parse(text, location = self?.location) {
   //   /mo10:c:e:g -> /mo: c:e:g with params ["10"]
   if (tokens[0]) {
     const [maybeSlug, ...colonParts] = tokens[0].split(":");
-    if (/^mo(?:\d+|\.\d+)\*?$/.test(maybeSlug)) {
+    if (maybeSlug === "mo*" || /^mo(?:\d+|\.\d+)\*?$/.test(maybeSlug)) {
       const seconds = maybeSlug.slice(2);
       tokens[0] = "mo" + (colonParts.length ? ":" + colonParts.join(":") : "");
       tokens.splice(1, 0, seconds);

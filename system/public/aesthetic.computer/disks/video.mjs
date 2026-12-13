@@ -1,7 +1,7 @@
 // Video, 23.1.26.12.01
 // Play back and be able to export / upload a recorded video.
 
-import { sliceScore } from "../lib/synth-slices.mjs";
+import { synthSpec } from "../lib/synth-tape-format.mjs";
 import {
   directionalCruiseTarget,
   easeRateToward,
@@ -106,7 +106,8 @@ function resetScratch(send) {
 }
 
 function paintTimeline(api, ink, screen, rec, review) {
-  const progress = timelineGrab?.progress ?? (scratchDriven() ? scrubCurrentProgress : rec.presentProgress) ?? 0;
+  const position = timelineGrab?.progress ?? (scratchDriven() ? scrubCurrentProgress : rec.presentProgress);
+  const progress = Number.isFinite(position) ? Math.max(0, Math.min(1, position)) : 0;
   let left = 5;
   let top = screen.height - CONTROL_RAIL_HEIGHT - 9;
   let height = 9;
@@ -117,16 +118,17 @@ function paintTimeline(api, ink, screen, rec, review) {
   } else if (!review) {
     height = 16;
     top = screen.height - height;
-    ink(16, 16, 18, 225).box(0, top, screen.width, height);
+    ink(16, 16, 18).box(0, top, screen.width, height);
     const duration = tapeInfo?.totalDuration;
-    if (duration > 0) {
-      const total = tapeTime(duration);
-      const clockW = api.text.width(`${total} / ${total}`, "MatrixChunky8");
-      if (right - left - clockW > 88) {
-        ink(228).write(`${tapeTime(progress * duration)} / ${total}`,
+    // Reserve the same clock column while loading and across different tape lengths.
+    const clockW = api.text.width("00:00.0 / 00:00.0", "MatrixChunky8");
+    if (right - left - clockW > 88) {
+      if (duration > 0) {
+        const tenths = duration < 10;
+        ink(228).write(`${tapeTime(progress * duration, tenths)} / ${tapeTime(duration, tenths)}`,
           { x: right - clockW, y: top + Math.floor(height / 2) - 4 }, false, undefined, false, "MatrixChunky8");
-        right -= clockW + 7;
       }
+      right -= clockW + 7;
     }
   }
   right = Math.max(left + 1, right);
@@ -138,9 +140,9 @@ function paintTimeline(api, ink, screen, rec, review) {
   ink(255, 125, 135).box(head - 1, y - 4, 3, 9);
 }
 
-function tapeTime(seconds) {
+function tapeTime(seconds, tenths = false) {
   const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}${tenths ? "." + (Math.floor(seconds * 10) % 10) : ""}`;
 }
 
 // Tape info from bios
@@ -462,36 +464,6 @@ function meta({ params = [] } = {}) {
 }
 
 // 🥾 Boot (Runs once before first paint and sim)
-function synthSpec(rest) {
-    const style =
-      rest.includes("break") || rest.includes("beat")
-        ? "break"
-        : rest.includes("house")
-          ? "house"
-          : rest.includes("dub")
-            ? "dub"
-            : rest.includes("sine") || rest.includes("line")
-              ? "sine"
-              : rest.includes("kick")
-                ? "kick"
-                : rest.includes("hat") || rest.includes("hats")
-                  ? "hat"
-                  : rest.includes("snare")
-                    ? "snare"
-                    : rest.includes("acid")
-                      ? "acid"
-                      : rest.includes("arp")
-                        ? "arp"
-                        : rest.includes("bell") || rest.includes("bells")
-                          ? "bell"
-                          : "bed";
-    const nums = rest.map(parseFloat).filter((n) => Number.isFinite(n));
-    let duration = nums[0] || 8; // Four bars by default, break included
-    if (rest.includes("bar")) duration = 2;
-    const fps = nums[1] || 30;
-    const cue = rest.find((word) => ["pip", "tok", "ting"].includes(word) || Object.hasOwn(sliceScore, word));
-    return { duration, fps, style: cue || style };
-}
 
 function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system }) {
   tapeRequest?.abort();
@@ -660,6 +632,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
       .catch(err => {
         if (signal.aborted) return;
         console.error("❌ Failed to load tape:", err);
+        system?.merry?.tapeReady?.(tapeCode, null, 0);
         notice("TAPE NOT FOUND", ["red"]);
         isLoadingTape = false;
         tapeLoadPhase = "";
@@ -679,6 +652,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
     const play = (rest, replace) => {
       synthAuto = rest.includes("auto");
       const { duration, fps, style } = synthSpec(rest);
+      tapeInfo = {totalDuration: duration, hasAudio: true};
       isSynthTape = true;
       isLoadingTape = true;
       tapeLoadPhase = "synth";
@@ -849,11 +823,17 @@ function paint({
   // Keep the merry handoff transparent until playback can draw its timeline.
   wipe(0, 0, 0, 0);
   const touring = system?.merry?.running;
-  if (touring && isLoadingTape && !presenting && !isPrinting) return true;
+  if (touring && isLoadingTape && !presenting && !isPrinting) {
+    paintTimeline(api, ink, screen, rec, false);
+    return true;
+  }
 
   if (presenting && (rec.playbackSource || isSynthTape || tapeRequest) && !isPrinting) {
+    if (postedTapeCode && tapeInfo?.totalDuration > 0) {
+      system?.merry?.tapeReady?.(postedTapeCode, tapeInfo.totalDuration, rec.presentProgress || 0);
+    }
     if (!tapeInfo && !isMp4Tape) send({ type: "tape:get-info" });
-    if (!playing && !timelineGrab && rec.playbackSource?.controls !== "wrist") ink(255, 200).write("||", { center: "xy" });
+    if (!playing && !timelineGrab && !(touring && isLoadingTape) && rec.playbackSource?.controls !== "wrist") ink(255, 200).write("||", { center: "xy" });
     paintTimeline(api, ink, screen, rec, false);
     return true;
   }
@@ -1540,6 +1520,7 @@ function act({
   needsPaint,
   screen,
   geo,
+  system,
 }) {
   // Extract synth from sound object for backward compatibility
   const { synth } = sound;
@@ -1559,6 +1540,7 @@ function act({
     return; // Exit early if a system message was handled
   }
 
+  if (postedTapeCode && e.is("tape:error")) system?.merry?.tapeReady?.(postedTapeCode, null, 0);
   if (e.is("tape:info-reply") || e.is("tape:audio-context-state")) {
     receive(e);
     return;

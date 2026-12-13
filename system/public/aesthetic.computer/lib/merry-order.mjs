@@ -33,6 +33,7 @@ export function merryPrefix(tour) {
   const uniform = tour.loop && (Number.isInteger(seconds) || seconds < 1)
     && tour.pipeline.every(p => p.duration === seconds);
   let prefix = uniform ? "mo" + String(seconds).replace(/^0/, "") : tour.loop ? "merryo" : "merry";
+  if (tour.naturalTiming) prefix = "mo";
   if (tour.shuffle) prefix += "*";
   if (tour.bpm) prefix += ":bpm" + tour.bpm;
   if (tour.fadeDuration > 0) prefix += ":fade" + String(tour.fadeDuration).replace(/^0/, "");
@@ -54,7 +55,8 @@ export function merryHudLine(tour, width, step, glyphWidth = 6) {
   const styled = prefix.replace(/:bpm[\d.]+/, word => slash + (tour.tempoHover ? "yellow" : "cyan") + slash + word + slash + "pink" + slash);
   let rich = slash+"pink"+slash+styled, plain = prefix, used = prefix.length;
   for (const entry of order) {
-    const duration = uniform ? "" : entry.duration + "-";
+    const showDuration = tour.naturalTiming ? entry.explicitDuration : !uniform;
+    const duration = showDuration ? entry.duration + "-" : "";
     const label = entry.label || entry.piece;
     const word = duration + label;
     const separator = used + word.length + 1 > Math.max(12, Math.floor((width - 8)/glyphWidth)) ? "\n" : " ";
