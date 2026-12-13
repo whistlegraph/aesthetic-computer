@@ -1147,6 +1147,8 @@ function stepsOnBoard() {
   if (!stepArmed) { stepArmed = clearOfBoards(snapshot?.bikes, player); return false; }
   return !!steppedOn(snapshot?.bikes, player, mayBoardBike) && canBike();
 }
+// 🛹 A board is dropped as a thing in the hand is (2026-12-13, @jeffrey: "can a board be something u 'x' drop too"): the drop key held with nothing in the hand steps off it and leaves it there. With a thing in the hand the key drops that first.
+const dropsBoard = () => dropQueued && seat >= 0 && !!player?.alive && !!player.monowheel && !player.rope && !holding();
 // 🎯 The sights are up: the right button, Z, or the left trigger.
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
@@ -7240,7 +7242,9 @@ function step(now, xr) {
     const name = definition?.geometry?.name || definition?.name || (carried?.kind === 'shoot'
       ? carried.rocket ? 'Rox' : carried.rail ? 'Railgun' : carried.scatter ? 'Shotgun' : carried.auto ? 'SMG' : 'Pistol'
       : carried?.kind === 'phones' ? 'Headphones' : carried?.kind || '');
-    const dropGesture = padHold('drop ' + name, holds.drop, mine && dropHeld && !dropConsumed, HOLD_MS.drop);
+    // 🛹 (With nothing carried, the board under the feet is what is dropped: the same hold, the same meter. dropsBoard, above.)
+    const boardMine = !carried && seat >= 0 && !!player?.alive && !!player.monowheel && !player.rope && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
+    const dropGesture = padHold('drop ' + (boardMine ? player.monowheel.type || 'board' : name), holds.drop, (mine || boardMine) && dropHeld && !dropConsumed, HOLD_MS.drop);
     if (dropGesture.since != null) holdMeter.throwControl = keyboardX ? '{f}' : '[RT]';
     // 🤾 The other way round too: fire held with a thing in hand, the throw's other half is said (2026-12-06, @jeffrey: "the 'x' to throw never shows up as a contextual controller hint when holding fire").
     else if (mine && !dropHeld && !dropConsumed && (firingKeys.size || mouseFiring || (controller.id && rtState.down))) throwHint = firingKeys.size || mouseFiring ? '{x}' : '[X]';
@@ -7748,7 +7752,7 @@ function step(now, xr) {
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
       ...((useQueued || continuingFire || (dropQueued && gunHeld)) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
-      drop: dropQueued && !player?.rope, // 🪢 (with the drone's string down the key climbs it, and nothing is dropped: rope.mjs)
+      drop: dropQueued && !player?.rope && !dropsBoard(), // 🪢 (with the drone's string down the key climbs it, and nothing is dropped: rope.mjs)
       ...(player?.rope && !typing() && (keys.has('KeyX') || gamepad.paintHeld) ? { climb: true } : {}),
       ...(skatePush ? { push: true } : {}),
       chalk: (() => {
@@ -7762,7 +7766,7 @@ function step(now, xr) {
         } else if (chalkLocal.length) chalkLocal = [];
         return at;
       })(),
-      bike: (bikeQueued && !!vehicleAction()) || stepsOnBoard(), // 🛵 (on foot: only beside a free bike, as the room judges it)
+      bike: (bikeQueued && !!vehicleAction()) || stepsOnBoard() || dropsBoard(), // 🛵 (on foot: only beside a free bike, as the room judges it)
       duck: !!player?.bike && (shiftHeld || gamepad.backHeld),
       ...(flipQueued && skating() ? { flip: true } : {}),
     };
