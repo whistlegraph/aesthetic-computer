@@ -129,10 +129,10 @@ const START_ROWS = ['[START] [D>] $ wrist', 'hold [START] prompt']; // (the same
 export const LEGEND = {
   // Lines stay under thirty columns so a phone or a narrow window shows them whole.
   // Keys and pad list the same actions, row for row (2026-11-08).
-  // 📜 Every row here is read by the code and laid down in INPUT.md (The Rax Input Decree, 2026-11-29: X and B destroy only when held, START and Tab are the $ wrist, the right button and Z are the lens, Shift crouches, L3 sprints, G builds and Enter chats). A binding changed is changed there, here and in the tests together.
+  // 📜 Every row here is read by the code and laid down in INPUT.md (The Rax Input Decree, 2026-11-29: X and B destroy only when held, START and Tab are the $ wrist, the right button and Z are the lens, Shift makes you duck, L3 sprints, G builds and Enter chats). A binding changed is changed there, here and in the tests together.
   keys: [
     [['w', 'KeyW'], ['a', 'KeyA'], ['s', 'KeyS'], ['d', 'KeyD'], ' move / ', ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ' look'],
-    [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'],
+    [['space', 'Space'], ' jump / ', ['shift', ['ShiftLeft', 'ShiftRight']], ' duck'],
     [['v', 'KeyV'], ['y', 'KeyY'], ' camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
@@ -154,7 +154,7 @@ export const LEGEND = {
     'zoom in: eye, then gun sights',
     '[RT] use / [X] drop',
     '[RB] watch or hunt / go in',
-    '[B] crouch / hold to sit',
+    '[B] duck / hold to sit',
     'locked: [D<][D>] switch',
     'locked: tap [B] release',
     'locked: hold [B] remove',
@@ -211,8 +211,8 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 }
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
-    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
+    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' duck'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
+  pad: ['[LS] push / brake / reverse · sides: carve', '[X] drop', '[RS] orbit', '[A] ollie', '[B] hold: duck', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;

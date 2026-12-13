@@ -281,7 +281,7 @@ function controlAction(key, c) {
         return key === 'A' && c.panel ? 'push' : skate ? 'ollie' : 'jump';
       case 'B': case 'shift':
         if (key === 'B' && c.locked) return 'release';
-        return skate ? 'crouch' : c.pipeAir ? 'break out' : 'pump';
+        return skate ? 'duck' : c.pipeAir ? 'break out' : 'pump';
       case 'ctrl': return null;
       case 'c': return skate && c.air ? 'kickflip' : null;
     }
@@ -301,7 +301,7 @@ function controlAction(key, c) {
     case 'A': return c.docked || c.panel ? 'push' : c.drone ? (c.locked ? 'orbit' : null) : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'space': return c.drone ? null : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
-      c.locked ? 'release' : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
+      c.locked ? 'release' : c.bike ? 'down' : 'duck';
     case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'drop' : null;
     case 'Y': return c.vehicle || (c.wrist === false ? null : 'camera');
     case 'v': return c.wrist === false ? null : 'camera';
@@ -313,8 +313,8 @@ function controlAction(key, c) {
     case 'D>': return c.docked || c.locked ? 'next target' : c.wrist === false ? null : 'wrist history';
     case 'D^': case 'Dv': return c.car ? 'floor' : null;
     case 'alt': return !c.drone && !c.bike && !c.docked ? 'walk' : null;
-    case 'c': return !c.drone && !c.bike && !c.docked ? (c.crown ? 'squat' : 'crouch') : null;
-    case 'shift': case 'ctrl': return c.drone ? null : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
+    case 'c': return !c.drone && !c.bike && !c.docked ? 'duck' : null;
+    case 'shift': case 'ctrl': return c.drone ? null : c.bike ? 'down' : 'duck';
     case 'b': return c.drone ? (c.peer ? 'warp to drone' : 'warp home') : c.vehicle || null;
     case 'o': return c.drone && c.locked ? 'orbit' : null;
     case 'q': return c.drone ? (c.canTake ? 'take body' : null) : (c.canChooseDrone ? 'drone' : null);

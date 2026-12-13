@@ -7,7 +7,7 @@ their owners can arrange them.
 On the origin roof, choose a pistol, SMG, shotgun or railgun from the south rack. Squeeze
 RT or press E to reach for it. Walk across its slot for a quick grab. Across the
 roof, a dispenser inflates balloons and scissors cut them loose. Shoot one to
-pop it, or jump onto its string to climb. A rider can pull a loose balloon down. Land on its crown or crouch there to squash it, and jump into its underside to bat it back up. A slow drone pass nudges it. Boost into it with RT, or fly forward holding E on the keyboard, to pop it.
+pop it, or jump onto its string to climb. A rider can pull a loose balloon down. Land on its crown or duck there to squash it, and jump into its underside to bat it back up. A slow drone pass nudges it. Boost into it with RT, or fly forward holding E on the keyboard, to pop it.
 
 The free edge of the flag near the middle of the roof points downwind, showing where loose balloons will drift.
 
@@ -47,7 +47,7 @@ Every binding and every number that defines the feel is laid down in
 
 Face the red rooftop switch and press E or squeeze RT to start Flying Heads. Guns rise on the center deck. The surrounding platforms change height with each wave. Step off a platform to land and fight on the roof below. Going over the building edge into the clouds costs one life. You drop back into the same wave from above, looking down at the deck. A team defeated in combat returns to balloon practice.
 
-WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to crouch and release to stand. Tap crouch in midair with a direction to flip. The mouse aims, the left button
+WASD moves at full speed. Hold Alt (Option on Mac) while moving to walk. Hold C, Shift or Left Ctrl to duck and release to stand. Tap duck in midair with a direction to flip. The mouse aims, the left button
 uses or fires the thing in hand, and the right button, held, is the zoom (as Z is; the wheel
 zooms and stays). Space jumps, once a press. Caps Lock tracks the nearest eligible target until switched off. F or E
 enters a screen or uses the item in hand. Press X to drop an item or board. G opens

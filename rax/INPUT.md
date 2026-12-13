@@ -88,7 +88,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | Button | Index | Field | Edge | Body on foot |
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
-| B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to crouch. An ollie from the crouch goes higher. |
+| B | 1 | cancel | press | On foot, tap to duck or stand. Hold B while ducking to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to duck. Duck before an ollie to jump higher. |
 | X | 2 | prompt | press | Drop one item or, with empty hands, step off the board. Hold RT and press X to throw the item. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
@@ -125,7 +125,7 @@ Flick left, right, left on the stick or on A and D to spin. Each flick to the op
 
 The spin turns the body and the eye. It does not turn the aim: the legs and a shot go where the aim points. A mark on a ring around the centre shows the aim, and the top of the ring is the direction of the eye.
 
-Hold one direction during the spin to drift along the aim. Hold crouch to brake: B on the pad, or C, Shift or left Ctrl on the keys.
+Hold one direction during the spin to drift along the aim. Hold duck to brake: B on the pad, or C, Shift or left Ctrl on the keys.
 
 Hold J to go limp. Release J to straighten and swim or stand. A third quick tap of B after the lay does the same and holds it. Tap B again to stand.
 
@@ -140,7 +140,7 @@ Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to l
 | Bike side dash | Flick the left stick twice to the same side, releasing between flicks. | Double-tap A or D. |
 | Bike 180 and 360 | Flick left–right–left or right–left–right for a 180. Hold the final direction to continue into a 360. | Tap A–D–A or D–A–D. Hold the final key for the 360. |
 
-Hold crouch in midair to draw up your knees. Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the rotation between those axes. Hold both controls through a full turn to begin the next one if there is enough airtime. Centre the stick or release WASD to finish the turn in a tuck. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
+Hold duck in midair to draw up your knees. Point forward for a frontflip, back for a backflip, or sideways for a sideflip. Diagonal input tilts the rotation between those axes. Hold both controls through a full turn to begin the next one if there is enough airtime. Centre the stick or release WASD to finish the turn in a tuck. Change direction between turns to mix flips. Release to finish the current turn. Landing records completed double and triple flips.
 
 The speedometer reads miles per hour on a skateboard, monowheel, cabin bike, boat, balloon, and drone. It includes vertical speed. In drone mode the lower-center dash shows speed in mph, rotor speed in rpm and altitude in feet. A hard floor landing while laid out starts costing health around 28 game mph. Head-first contact starts around 18 mph and can end a run around 35 mph. The death camera follows the intact body for four seconds. The trampoline absorbs the fall.
 
@@ -170,7 +170,7 @@ Chalk settles into the marble grain across the floor, banks and lip. Cross chalk
 
 ### Trampoline
 
-Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Hold **A** or **Space** as your feet touch the mat. The bar fills as the cloth compresses, and the mat springs back automatically. Catch the start of contact for maximum lift. A later squeeze gives a smaller push. You can keep holding through successive landings to climb higher. Listen for the downward pitch on compression and the wobble on rebound. The centre gives the most lift. Crouch on the mat and release crouch for a higher starting bounce.
+Walk up the steps on the west side of the orange-rimmed trampoline northeast of the bowl’s centre. You can also walk underneath the frame. Hold **A** or **Space** as your feet touch the mat. The bar fills as the cloth compresses, and the mat springs back automatically. Catch the start of contact for maximum lift. A later squeeze gives a smaller push. You can keep holding through successive landings to climb higher. Listen for the downward pitch on compression and the wobble on rebound. The centre gives the most lift. Duck on the mat and release duck for a higher starting bounce.
 
 ### 5.2 Hold, tap, latch
 
@@ -192,7 +192,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | --- | --- |
 | Drone | RB uses the same tap and hold as on foot. A orbits the locked target. RT boosts in the direction of travel or forward from a hover. Boost into a balloon to pop it. A slow brush pushes it. Trigger pressure eases thrust, rotor pitch and field of view. Boost leaves twin exhaust trails in chase view and wind streaks in first person. After combat threats, auto-lock prefers the nearest visible peer drone or live player in the same room within 30 metres. With no peer in reach, it can select objects, including loose or carried guns. X enters the aimed screen or leaves it. Aim at or lock onto a nearby drone and press B to warp alongside it, facing its way. B releases other locks or goes home from open space. Hold Y and push the left stick up or down to zoom the drone lens. Hold and release Y with the stick centered to take a body. VIEW fills the screen on windowed devices. Hold L3 + R3 for debug. |
 | Lift | DUP and DDOWN select a floor. A hold repeats. VIEW held + D-pad is the density, as on foot. |
-| Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Crouch on the crown to hang underneath again. |
+| Balloon | Press A beside the string to grab it. Stick forward climbs, back descends and sideways steers. Press A at the knot to vault onto the crown, or lower down to let go. Duck on the crown to hang underneath again. |
 | Bike | A held lifts the bike. B held lowers it. B does not remove an object. Tap Y or DLEFT to get off. |
 | Down | Respawn is automatic. The wrist opens afterward. B closes it. |
 | wrist `$` tab | Move the wrist pointer with the left stick. A or RT chooses. B or START closes. |
@@ -211,7 +211,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | --- | --- | --- |
 | W A S D | hold | Move at the full pace. |
 | M (Mac app) | hold | Speak into an avatar caption while signed in as @jeffrey. Release to stop speech recognition. |
-| Either Shift | hold | Crouch on foot. Release to stand. On a bike, descend. |
+| Either Shift | hold | Duck on foot. Release to stand. On a bike, descend. |
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
@@ -227,7 +227,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | X, item in hand | press | Drop the item. Hold Use and press X to throw it. |
 | X, riding with empty hands | press | Drop the board. |
 | Alt / Option | hold with WASD | Walk upright. |
-| C or Left Ctrl | hold | Crouch on foot. Release to stand. |
+| C or Left Ctrl | hold | Duck on foot. Release to stand. |
 | G | press | Open the build prompt while standing with the gun put away. |
 | C | hold | Draw chalk. |
 | R | press | Raise or lower the wrist, as Tab and LB do. It starts on XYZ and remembers the last page. Shift + R plays the last game. |
@@ -246,7 +246,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Shift+Backslash | press in debug | Cycle a standalone debug server through 1×, ½×, ¼×, and ⅛× simulation speed. |
 | Escape | press | Open Prompt over the running room. Sound continues. |
 
-- On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Crouch on the crown to squash the balloon. Release to rebound, or move backward while crouched to climb down.
+- On a balloon string, W and S climb and descend. A and D steer. Space catches a nearby string, vaults at the knot, or releases elsewhere. Duck on the crown to squash the balloon. Release to rebound, or move backward while ducking to climb down.
 - Acquiring a target with Caps Lock, a click or Tab MUST NOT fire. Only a use press repeats an SMG.
 - Scrolling back from ADS or in from third person clicks into first person at 1.0×. Start a new scroll to continue through it.
 - On foot, scroll back from 2.5× aim through 1× to raise your watch. Pull slowly to hold a takeoff drawing on the watch face. Keep pulling to launch, or scroll forward through docking into aim. Pause near 1× to settle in first person. Pause at the midpoint of the wrist flight and it eases the rest of the way in the direction you scrolled. Elsewhere it holds its pose, with the propellers idling once unfolded. The meter reads wrist distance to the left and zoom to the right. The wristband’s blip points toward the drone, with an up or down chevron for elevation. The drawings sound a rising chord on takeoff and the same chord in reverse on return.
@@ -345,7 +345,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Stick jog, to 0.84 of reach | 0.65 of full, 6.5 m/s | controller.mjs | `run: [0.84, 0.65]` |
 | Stick sprint, to the rim | 1.0 of full, 10 m/s | controller.mjs | `sprint: [1, 1]` |
 | Blend between two paces | 0.1 of reach | controller.mjs | `GAIT_JOIN = 0.1` |
-| Crouched pace on foot | 5 m/s | ../system/public/aesthetic.computer/lib/pmove.mjs | `walkSpeed: 5` |
+| Pace while ducking | 5 m/s | ../system/public/aesthetic.computer/lib/pmove.mjs | `walkSpeed: 5` |
 | Pace with a gun and a closed lens | 0.45 of pace | client.mjs | `AIM_PACE = 0.45` |
 | Zoom at which that pace is reached | 2.2x | client.mjs | `AIM_FULL = 2.2` |
 | Ground acceleration | 14 | world.mjs | `groundAccel: 14` |
@@ -354,7 +354,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 | Sprint from rest | 10 m/s in 7 ticks | test/gait.test.mjs | `a sprint is 10 m/s in seven ticks` |
 | Stop from a sprint | 0.81 m | test/gait.test.mjs | `stops in 0.81 m` |
 
-- WASD moves at full speed while standing. Alt walks upright. C or either Shift crouches.
+- WASD moves at full speed while standing. Alt walks upright. Hold C or either Shift to duck.
 - The latch of L3 gives the full speed in each direction of the stick.
 - The pace with a gun applies only when the item in hand is a gun.
 
@@ -421,7 +421,7 @@ Each row gives the file and the text that holds the number. `rax/test/input-decr
 
 - R1. The core MUST agree with the genre. The core is this list:
   - Pad: the left stick moves, the right stick looks, LT aims, RT fires, A jumps.
-  - Keys: W A S D moves, Space jumps, hold Alt to walk or C to crouch, Escape goes back.
+  - Keys: W A S D moves, Space jumps, hold Alt to walk or C to duck, Escape goes back.
   - Mouse: the mouse looks, the left button fires, the right button aims.
 - R2. X drops once per press. Removing an object with B or leaving with START requires a hold with a meter.
 - R3. Each binding that a legend shows MUST be read by code. Each binding that code reads MUST be in this file.
@@ -453,7 +453,7 @@ Pad:
 | Fire | RT | RT | RT | RT | RT | RT | Same |
 | Jump | A | A | A | A | A | A | Same |
 | Sprint | L3 | L3 | L3 | L3 | L3 | L3 latch, or the rim | Same. The rim is more. |
-| Crouch | B | R3 | B | B | B | B tap | Same as CoD |
+| Duck | B | R3 | B | B | B | B tap | Same as CoD |
 | Reload | X | X | X | X | X | none. X tap in hand is empty. | Reserved |
 | Melee | R3 | Y | R3 | R3 | RB | none. R3 is empty. | Reserved |
 | Weapon change | Y | LB, RB | Y | Y | Y | none. Y boards a vehicle or changes the camera. | Different. Rax has one item in hand and two views. |
@@ -470,8 +470,8 @@ Keys and mouse:
 | Fire | LMB | LMB | LMB | LMB | LMB | LMB | LMB | Same |
 | Aim | RMB | RMB | RMB | RMB | RMB | RMB | RMB, Z | Same |
 | Jump | Space | Space | Space | Space | Space | Space | Space | Same |
-| Shift | sprint | sprint | sprint | sprint | sprint | walk | crouch | Standing uses the top speed. |
-| Crouch | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | C, Shift or Left Ctrl | Hold to crouch. |
+| Shift | sprint | sprint | sprint | sprint | sprint | walk | duck | Standing uses the top speed. |
+| Duck | C | Ctrl | C, Ctrl | Ctrl | Ctrl | Ctrl | C, Shift or Left Ctrl | Hold to duck. |
 | Reload | R | R | R | R | R | R | none. R is the wrist. | Different |
 | Interact | F | E | E | E | E | E | F, E | Same |
 | Melee | V | F | V | F | C | none | none | Reserved |
@@ -536,7 +536,7 @@ On the skateboard, hold the left stick forward or **W** to push at a steady cade
 
 The stick tilts the board. Push it left or right to lean and carve. At a standstill, hold left or right to shift weight onto the tail, lift the nose and pivot in short strokes. Rolling turns widen with speed. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
 
-Hold controller **B** or **Shift** to crouch. An ollie from the crouch goes higher.
+Hold controller **B** or **Shift** to duck. Duck before an ollie to jump higher.
 
 In the air, flick the stick out from the middle to do a trick: left for a kickflip, right for a heelflip, back for a 360 shove-it, forward for a 360 flip. Keyboard **C** also does a kickflip. Land the trick all the way round and it counts. A trick caught half way is a bail: you lose most of your speed and cannot push for a moment.
 

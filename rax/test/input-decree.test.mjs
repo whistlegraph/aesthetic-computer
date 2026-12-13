@@ -140,14 +140,16 @@ test('the legends say what the decree says: no button named that it does not bin
   const view = readFileSync(here('view.mjs'), 'utf8'), bop = readFileSync(here('bop.mjs'), 'utf8');
   const legend = view.slice(view.indexOf('export const LEGEND'), view.indexOf('// Each action has its own colour'));
   for (const gone of ['hold [X] drop', 'hold: drop', "[RB] lock or go in / [B] remove", "['x', 'KeyX'], ' prompt'", "['x', 'KeyX'], ' paint", "[X] push", "'[START] prompt / [D>] $ menu / [DV] density'"]) assert.ok(!legend.includes(gone), `the legend no longer says ${gone}`);
-  for (const said of ['[RT] use / [X] drop', "['x', 'KeyX'], ' drop'", 'hold [B] remove', '[A] or [L3] jump', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' crouch'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' prompt'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
+  for (const said of ['[RT] use / [X] drop', "['x', 'KeyX'], ' drop'", 'hold [B] remove', '[A] or [L3] jump', "['g', 'KeyG'], ' build'", "['shift', ['ShiftLeft', 'ShiftRight']], ' duck'", "['e', 'KeyE']", "['enter', 'Enter'], ' chat'", "['esc', 'Escape'], ' prompt'"]) assert.ok(legend.includes(said), `the legend says ${said}`);
+  assert.ok(legend.includes('[B] duck / hold to sit'));
+  assert.doesNotMatch(legend, /\bcrouch\b/i);
   assert.ok(!legend.includes('[DV] density'), 'density is only offered while View is held');
   assert.match(view, /if \(densityHeld[^\n]*\)\s*rows\.push\([^\n]*\[DV\] density/);
   assert.ok(!bop.includes("'[LS] move / [LT] jump'") && bop.includes('[A] or up: jump'), 'bop says A jumps, not LT');
   assert.ok(!/\[R3\]/.test(legend), 'R3 alone is not in a legend');
 });
 
-test('crouch travels through the wire and the shared movement simulation, including on a ledge', async () => {
+test('duck travels through the wire and the shared movement simulation, including on a ledge', async () => {
   const { command } = await import('../net.mjs');
   const { move, spawn, CFG, eyeHeightOf } = await import('../world.mjs');
   const fixed = [{ platform: true, xMin: -18, xMax: 18, yMin: 1.9, yMax: 2, zMin: -18, zMax: 18 }];
