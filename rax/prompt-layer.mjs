@@ -1,10 +1,10 @@
 // On a direct visit the game owns the page. Give the real AC prompt the
 // foreground without replacing the canvas, audio context or room socket.
-export function promptLayer({resume,cover,enter}) {
+export function promptLayer({resume,cover,enter,grid,toggleChart}) {
   const origin = /^(localhost|127\.0\.0\.1|aesthetic\.computer)$/.test(location.hostname)
     ? location.origin : 'https://aesthetic.computer';
   let frame, open = false, piece = false, previous;
-  const send = () => frame?.contentWindow?.postMessage({type:'rax:paper',open},origin);
+  const send = () => frame?.contentWindow?.postMessage({type:'rax:paper',open,chart:true},origin);
   const update = () => {
     frame.style.opacity = piece ? '1' : '.76';
     frame.hidden = !open;
@@ -32,6 +32,8 @@ export function promptLayer({resume,cover,enter}) {
   window.addEventListener('message',e=>{
     if (!frame || e.source!==frame.contentWindow || e.origin!==origin || e.data?.type!=='rax:prompt') return;
     const {action,value}=e.data;
+    if ((action==='ready' || action==='grid') && value?.pixel > 0) grid(value);
+    if (action==='toggle-chart' && open && !piece) toggleChart();
     if (action==='ready') { send(); if (open) frame.contentWindow.focus(); }
     if (action==='piece') { piece=!!value; update(); }
     if (action==='show' && open) {
@@ -54,5 +56,5 @@ export function promptLayer({resume,cover,enter}) {
     enter();
     update();
   }
-  return {warm,show};
+  return {warm,show,chart: box => frame?.contentWindow?.postMessage({type:'rax:paper:chart',box},origin)};
 }

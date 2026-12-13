@@ -90,15 +90,26 @@ try {
   assert.equal(entries.length,2,'return from Prompt preserves the existing body after a page reload');
   await frame.waitForFunction(()=>window.rax.state().connected);
   const live = [...app.rooms.get(STAGE).clients.keys()];
+  const chart=()=>document.querySelector('#game').raxStats.hudRegions?.find(r=>r.id==='debug-chart');
+  await frame.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'Backquote',key:'`',bubbles:true})));
+  await frame.waitForFunction(chart);
+  const playChart=await frame.evaluate(chart);
   await frame.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',key:'Escape',bubbles:true})));
   await page.waitForFunction(()=>!window.acRaxSheet.up && !window.__acLoopPaused);
   assert.equal(await page.evaluate(()=>document.querySelector('iframe').style.clipPath),'');
   await frame.waitForFunction(()=>document.querySelector('canvas').raxStats.bare);
+  await page.waitForFunction(()=>window.acRaxSheet.profiling && document.getElementById('aesthetic-computer').style.clipPath);
+  const paperChart=await frame.evaluate(chart);
+  assert.deepEqual([paperChart.x,paperChart.y],[playChart.x,playChart.y]);
+  await page.evaluate(()=>acRaxSheet.toggleProfiler());
+  await page.waitForFunction(()=>!document.getElementById('aesthetic-computer').style.clipPath);
+  assert.equal(await frame.evaluate(chart),undefined);
   assert.ok(live.length && live.every(ws=>app.rooms.get(STAGE).clients.has(ws)),'no socket closed on Escape');
   await page.route('**/prompt',route=>route.fulfill({contentType:'text/html',body:`<!doctype html>
     <input><script type="module">
     import {raxSheet} from '/rax/sheet.mjs';
     window.sheet=raxSheet;
+    window.acFrameGrid={left:0,top:0,pixel:2,width:233,height:195};
     raxSheet({action:'warm'});
     </script>`}));
   console.log('Hosted passed');
@@ -128,6 +139,9 @@ try {
   await page.waitForFunction(()=>window.raxDebug().blueprint);
   const prompt=page.frameLocator('iframe[title="Prompt"]');
   await prompt.locator('input').fill('ink');
+  await prompt.locator('input').evaluate(el=>el.ownerDocument.defaultView.acRaxSheet.toggleProfiler());
+  await page.waitForFunction(chart);
+  assert.equal(await page.evaluate(()=>document.querySelector('#game').raxStats.grid.height),195);
   await page.waitForTimeout(650);
   assert.equal(await page.evaluate(()=>window.raxDebug().audible && window.rax.state().connected),true);
   assert.equal(page.frames().length,2,'no recursive world');

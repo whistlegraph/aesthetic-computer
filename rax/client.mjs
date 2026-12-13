@@ -170,6 +170,7 @@ let gridAwaited = hosted;
 const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
 if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 3000); }
 let sheetOpen = !hosted, blueprint = false;
+let chartClip = '';
 const listeningToWorld = () => sheetOpen || (blueprint && !away);
 const paperTint = document.createElement('div');
 paperTint.hidden = true;
@@ -1024,7 +1025,7 @@ let away = false; // Another piece has the host's stage: nobody can see the room
 // the work. Without it, 60 as before.
 const LCD = (() => { try { return window.parent !== window && window.parent.acLcd === true; } catch { return false; } })();
 const BACKGROUND_FPS = LCD ? 12 : 60; // The room's top rate behind a background window's paper.
-const UNDERLAY_FPS = 72; // ...and behind a focused window's paper (see the frame's `paced`).
+const UNDERLAY_FPS = 72; // Cold corner preview only.
 const lcd = LCD ? (() => {
   const show = document.createElement('canvas'); // the outgoing frame, fading away
   const saved = document.createElement('canvas'); // the frame on screen, kept for the next fade
@@ -6451,9 +6452,7 @@ document.addEventListener('visibilitychange', () => {
   presentation.reset(player);
 });
 
-// Behind the curtain the world is a backdrop under a veil: it steps at
-// 20 fps there (2026-11-03) so the prompt's own drawing keeps the frame
-// budget, and comes back to full rate the moment the paper drops.
+// The cold preview orbits. A live Prompt keeps the current camera.
 let bareAt = 0, sheetShown = !hosted;
 let lastBody = null;
 let orbitMix = hosted ? 1 : 0;
@@ -6611,7 +6610,7 @@ function frame(now, xr) {
     backend: canvas.raxStats?.backend, qualityLevel: canvas.raxStats?.qualityLevel, agent: AGENT, hosted,
   });
   // 📡 (The wire is watched whenever the room is drawn, behind another window too: a pad plays it there.)
-  const wireWatched = !document.hidden && !away && (hosted ? sheetShown : true);
+  const wireWatched = !document.hidden && !away && (!hosted || sheetShown || blueprint);
   if (wireWatched && wireFrameAt !== null) wire.frame(now - wireFrameAt, wireWork, now);
   wireFrameAt = wireWatched ? now : null;
   if (away && !sheetOpen) return; // Unseen under another piece: no step, no draw.
@@ -6627,7 +6626,7 @@ function frame(now, xr) {
   // The cold corner preview has its own turn rate and idle sleep above.
   const paced = !sheetOpen;
   if (blueprint) {
-    if (!livePaperDue(now, resting ? BACKGROUND_FPS : UNDERLAY_FPS)) return;
+    if (!livePaperDue(now, resting || document.hidden || (!TOUCH_ALONE && !windowFocused()) ? Math.min(30, BACKGROUND_FPS) : 144)) return;
   } else if (paced) {
     if (now - lastBackgroundFrameAt < 1000 / (resting ? BACKGROUND_FPS : UNDERLAY_FPS) - 2) return;
     lastBackgroundFrameAt = now;
@@ -8320,8 +8319,8 @@ function step(now, xr) {
   if (bowlPaint?.pending.size) bowlPaint.expire(now);
   const sampleStamp = seat >= 0 && connected && sheetOpen && !plan.replaying && now - stampAt >= 125;
   if (sampleStamp) stampAt = now;
-  const link = sheetOpen ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0) : null;
-  const radio = link && ws?.readyState === WebSocket.OPEN && link.snapshotAge !== null && !down && !document.hidden ? link : null;
+  const link = (sheetOpen || (blueprint && statsShown)) ? connection.state(now, ws?.readyState === WebSocket.OPEN, ws?.bufferedAmount || 0) : null;
+  const radio = sheetOpen && link && ws?.readyState === WebSocket.OPEN && link.snapshotAge !== null && !down && !document.hidden ? link : null;
   sfx.shoddy(radio);
   const pointer = pointerSource === 'mouse' && !locked() ? mouseAt : null;
   const caps = shownButtons();
@@ -8440,7 +8439,7 @@ function step(now, xr) {
     padLayout: controller.layout,
     call: sheetOpen ? voice.saying?.() || null : null, // 📞 the line being said, for the caller's picture and words (caller.mjs)
     padSaid: controller.id ? { colour: selfMember?.handle ? ownPadColour : undefined, battery: ff1Player ? tvWindow().raxPadLevels?.[controller.index] : null, id: controller.id, index: controller.index, layout: controller.layout, text: padSaid && now < padSaid.until ? padSaid.text : null } : null,
-    stats: statsShown && sheetOpen && sheetShown, // (not over the prompt's paper)
+    stats: statsShown && ((sheetOpen && sheetShown) || blueprint),
     agents: agentLink.agents, agentFlying: agentFlight.flying(), roomKey: room, episodeHud, episodeCamera: !!feedCamera, nowPlaying: null, phonesLink: phonesNow && { ...phonesNow, lostFor: phonesLostAt ? now - phonesLostAt : 0 }, seatNotice: seatIdleAt !== null && (seat < 0 || seatIdleForced) && now - seatIdleAt < SEAT_NOTICE_MS ? { out: Math.max(0, (now - seatIdleAt - (SEAT_NOTICE_MS - 500)) / 500) } : null, /* (💬📻 the DJ's captions and what plays are on the wrist's radio face now, not the screen) */ stationWave: towerSamples, speakerPressure: towerSamples ? sfx.towerPressure : 0, capsMode: autoLocking(), myHandle: selfMember?.handle || null,
     nadeArcDots: pullingNade ? nadeArc({...player,yaw,pitch}, drawPower, solids(), snapshot.tick/HZ, half(), fixedBoxes().filter(b => !b.slab && !b.water)) : null,
     nadeDraw: pullingNade ? drawPower : null,
@@ -8649,6 +8648,23 @@ function step(now, xr) {
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
   });
+  // The profiler belongs to the world. Let its pixels through both
+  // translucent layers without copying them into Prompt's frame buffer.
+  if ((blueprint && statsShown) || chartClip) {
+    const chart = blueprint && statsShown && canvas.raxStats?.hudRegions?.find(r => r.id === 'debug-chart');
+    const clip = chart ? [chart.x,chart.y,chart.w,chart.h,innerWidth,innerHeight].join(',') : '';
+    if (clip !== chartClip) {
+      chartClip = clip;
+      let box = null;
+      if (chart) {
+        const pixel = view.hudPixel(), origin = canvas.getBoundingClientRect();
+        box = { x: origin.left + chart.x * pixel, y: origin.top + chart.y * pixel,
+          w: chart.w * pixel, h: chart.h * pixel };
+      }
+      if (hosted) toHost({ type: 'rax:sheet:chart', box });
+      else paper.chart(box);
+    }
+  }
   camera.frame(currentTake);
   const monitorEye = displayed || freecam;
   studioMonitor.sample(now,dock?.id === 'panel:episode-monitor' || Math.hypot(monitorEye.x-studioMonitor.panel.x,monitorEye.z-studioMonitor.panel.z)<15,dock?.id === 'panel:episode-monitor');
@@ -8721,10 +8737,12 @@ function changeSheet(open, live = false) {
   }
 }
 const paper = !hosted && promptLayer({
+  grid: g => view.grid(g),
+  toggleChart: toggleStats,
   enter: () => changeSheet(false,true),
   cover(value) {
     away = value;
-    if (value) sfx.quiet();
+    if (value) { chartClip = ''; sfx.quiet(); }
   },
   resume(destination) {
     sheetShown = true;
@@ -8741,6 +8759,7 @@ if (hosted) {
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || e.origin !== location.origin || !['rax:sheet', 'dool:sheet'].includes(e.data?.type)) return;
     sleep.wake(performance.now()); // 🌙 Any word from the host: the grid, the theme, focus, the paper.
+    if (e.data.toggleChart && blueprint && !away) toggleStats();
     if (e.data.escape && sheetOpen) { pressKey('keydown', 'Escape', 'Escape'); return; }
     // The prompt's pixel grid rides along: our pixels become its pixels.
     if ('grid' in e.data) { view.grid(e.data.grid); showWorld(); }
@@ -8781,7 +8800,7 @@ if (hosted) {
     if ('open' in e.data) changeSheet(e.data.open === true, e.data.blueprint === true);
     else { syncMic(); headset.show(sheetOpen && sheetShown); }
   });
-  toHost({ type: 'rax:sheet:hello' });
+  toHost({ type: 'rax:sheet:hello', chart: true });
   toHost({ type: 'rax:sheet:place', path: placePath() });
 } else {
   connect();

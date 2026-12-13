@@ -2516,6 +2516,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1;
   };
   const frameChart = createFrameChart();
+  let playChart = null;
   let idleWarning = null;
   let watchDescription = null;
   let lastChartFrame = null, statusDescription = null, statusPaintAt = -Infinity;
@@ -2910,7 +2911,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   let aspect = 1,
     pixelScale = 1,
-    paperLeft = 0, paperRight = 0, paperBottom = 0,
+    paperLeft = 0, paperRight = 0, paperTop = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const STRIP_DEBUG = new URLSearchParams(location.search).has('debug'); // (🎮 the FF1 strip's pads in full: maker, wire, charge)
@@ -2970,10 +2971,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         top = shift(grid.top);
       const cols = Math.ceil((innerWidth - left) / p),
         rows = Math.ceil((innerHeight - top) / p);
+      paperTop = Math.round((grid.top - top) / p);
       paperLeft = Math.round((grid.left - left) / p);
       paperRight = Number.isFinite(grid.width) ? cols - paperLeft - Math.round(grid.width * paperPixel / p) : 0;
       paperBottom = Number.isFinite(grid.height)
-        ? rows - Math.round((grid.top - top) / p) - Math.round(grid.height * paperPixel / p) : 0;
+        ? rows - paperTop - Math.round(grid.height * paperPixel / p) : 0;
       Object.assign(canvas.style, {
         position: 'absolute',
         left: `${left}px`,
@@ -4295,7 +4297,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const splitViews = seats ? tvWindow().raxLocalSlots.length : 0;
     const marginW = splitViews > 1 ? Math.ceil(tvWindow().innerWidth / 2 / pixelScale) : layoutWidth, marginH = splitViews > 2 ? Math.ceil(tvWindow().innerHeight / 2 / pixelScale) : layoutHeight;
     const hud = hudLayout(marginW, marginH, cells, pixelScale, grid ? 1 : 0, fullscreenInsets);
-    if (grid?.safeTop) hud.safeY = Math.max(hud.safeY, Math.ceil(grid.safeTop * grid.pixel / pixelScale) + 6 * hud.unit);
+    // Match Prompt's six-pixel text origin and the four pixels of padding
+    // inside its profile button. Top and bottom can have different insets.
+    const paperHud = grid && !seats && !xr;
+    const paperUnit = paperHud ? grid.pixel / pixelScale : 1;
+    if (paperHud) {
+      hud.safeX = Math.max(0, paperRight + Math.round((grid.safeRight + 6) * paperUnit));
+      hud.safeY = Math.max(0, paperTop + Math.round((grid.safeTop + 6) * paperUnit));
+    }
+    const bottom = paperHud ? Math.max(0, grid.safeBottom - (iphoneDisplay ? 4 : 0)) : 0;
+    const footInset = paperHud ? Math.max(0, paperBottom + Math.round((bottom + 10) * paperUnit)) : hud.safeY;
+    const nameInset = paperHud ? Math.max(0, paperLeft + Math.round(10 * paperUnit)) : hud.safeX;
     // Direction symbols can use the casing. Only the clock and profile need rows outside it.
     const wristSide = Math.min(layoutWidth * 0.02, hud.unit);
     const wristTop = Math.min(layoutHeight * 0.12, hud.safeY + 9 * hud.unit);
@@ -4437,6 +4449,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     const clockBox = ff1Player || seats || (bare && !idleCamera) ? null : hudPack.reserve('clock', 'tr', clockFace.wide * hud.unit, (badgeHeight + 1) * hud.unit);
     let chartTop = clockBox ? clockBox.y + clockBox.h + 2 * hud.unit : hud.safeY;
+
     if (statusPane?.bounds) chartTop = Math.max(chartTop,statusPane.bounds.y + statusPane.bounds.h + 2*hud.unit);
     const showPair = pair && !face && !scheme && (!bare || idleCamera) && !xr && !radial;
     inviteRect = null;
@@ -4450,6 +4463,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     while (captionText && smallWidth(captionText) > captionLimit) captionText = captionText.slice(1);
     const profileMember = self || members.find(m => seat >= 0 ? m.seat === seat : owner && m.owner === owner);
     const profileIcon = !xr && profileMember ? modeIcon : null;
+    const donkeySpace = agentFlying && profileMember && !xr ? (donkeyWidth + 5) * hud.unit : 0;
     const modeBox = modeIcon && !profileIcon && bare && !xr ? hudPack.reserve(modeIcon, 'bl', 11*hud.unit,9*hud.unit) : null;
     const spraying = seat>=0 && items?.some(it=>it.holder===seat && it.kind==='spraypaint');
     const heldChalk = seat >= 0 && items?.find(it=>it.holder===seat && it.kind==='chalk');
@@ -4486,7 +4500,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🖼️ The portrait at the bottom middle (its frame, and a body's hearts under it: portraitX/Y below) holds its place, so the zoom's bar and the rest asked for there stand clear of it (2026-12-03, @jeffrey: "make sure the left trigger zoom / zoom ads doesnt overlap avatar").
     // 🖼️ (… then bottom left again, 2026-12-03, @jeffrey: "can the avatar profile pic go bottom left again instead of center, i think thatd help": the player's card, the face and beside it the name.)
-    if (!bare && !xr) hudPack.claim('portrait', { x: hud.safeX, y: layoutHeight - hud.safeY - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
+    if (!bare && !xr) hudPack.claim('portrait', { x: nameInset + donkeySpace, y: layoutHeight - footInset - 47 * hud.unit, w: 28 * hud.unit, h: 33 * hud.unit }); // (over the name's row: nameRise, below)
     const zoomWidth = 60 * hud.unit;
     const zoomClicked = zoomClickAge < 330;
     const rangeView = deviceOut > 0 || wheelDevice != null || droneBody >= 0 || (third && me?.alive && (!me.bike || me.monowheel));
@@ -4574,7 +4588,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         hudPack.claim('touch-' + b.name, { x: b.x * sx, y: b.y * sy, w: b.w * sx, h: b.h * sy });
       }
     }
-    const promptX = hud.safeX, promptY = hud.safeY;
+    const promptX = paperHud ? Math.max(0, paperLeft + Math.round(6 * paperUnit)) : hud.safeX, promptY = hud.safeY;
     const columns = Math.max(1, Math.floor((layoutWidth - 2 * promptX) / (6 * hud.unit)));
     const buildLines = bare || !builds.length ? [] : buildTextLines(builds, columns, now);
     const buildWidth = Math.max(0, ...buildLines.map((row) => spanWidthOf(row, hud.unit)));
@@ -7822,16 +7836,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The portrait frame extends one pixel left of the image. Put its visible
     // edge on the same grid column as the right edge of the status and QR.
     // Give Aesel a column of its own so its ears clear the portrait and vitals.
-    const identityLeft = -layoutWidth / 2 + hud.safeX;
-    const donkeySpace = agentFlying && profileMember && !xr ? (donkeyWidth + 5) * hud.unit : 0;
+    const identityLeft = -layoutWidth / 2 + nameInset;
     const profileLeft = identityLeft + donkeySpace + 5 * hud.unit;
     const splitFoot = seats ? 3 * hud.unit : 0; // 📐 (in a split the name's line stands on the bottom margin, its tails under it, as the top line hangs from the top one: the name, the portrait and the hearts all come down by this)
-    const handleY = -layoutHeight / 2 + hud.safeY + 10 * hud.unit - splitFoot;
+    // handleText puts glyph row zero one pixel above its origin.
+    const handleY = -layoutHeight / 2 + footInset + (paperHud ? 9 : 10) * hud.unit - splitFoot;
+    const donkeyFoot = paperHud ? footInset + 14 * hud.unit : hud.safeY;
     // 🪪 The name in the corner itself, as the prompt has it, and the portrait over it (2026-12-05, @jeffrey: "lets lose the avatar being to left of handle … it should be on top of it so handle placement matches that of prompt.mjs"). It stood beside the portrait, twenty-eight columns in.
     const nameRise = !bare && !xr ? 14 * hud.unit : 0, besideX = profileLeft + (!bare && !xr ? 28 * hud.unit : 0); // (how far the portrait stands up over the name's row; and the column beside it, where the readings are)
-    const handleX = !bare && !xr ? identityLeft + donkeySpace : profileLeft;
+    const handleX = !bare && !xr ? identityLeft + (paperHud ? 0 : donkeySpace) : profileLeft;
     // 📐 (Its frame's foot on the bottom margin, as the name and the legend's are: 2026-12-03, @jeffrey: "uniform margining please!". The hearts under a body's portrait take the two rows they had.)
-    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + hud.safeY + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
+    const portraitX = profileLeft - 4 * hud.unit, portraitY = -layoutHeight / 2 + footInset + 8 * hud.unit + nameRise - splitFoot; // (a body's hearts under its face on the margin; a drone's frame drops to it, below)
     const vitalsTop = handleY + 15 * hud.unit;
     handleRect = null;
     let ownTag = null; // End of the handle, where its status line starts.
@@ -7842,9 +7857,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const labelColumns = Math.max(4, Math.floor((width - 2 * safeX - donkeySpace - Math.max(qrSize, 90) - 18 * unit) / (6 * unit)));
       const labels = (profileMember ? [profileMember] : []).map((m) => ({
         seat: m.seat,
-        label: (m.handle ? (m.seat < 0 && m.name ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
+        label: (m.handle ? (m.seat < 0 && m.name && !paperHud ? `${m.name} @${m.handle}` : `@${m.handle}`) : m.name || `GUEST ${m.seat + 1}`).slice(0, labelColumns), // (🚁 a handle looking on is its drone, by name, and whose)
         handle: m.handle,
-        colors: m.handle && m.seat < 0 && m.name ? [...droneColors(m.name), { r: 0, g: 0, b: 0 }, ...handleColorsOf(m.handle, m.colors)] : m.handle ? handleColorsOf(m.handle, m.colors) : m.colors,
+        colors: m.handle && m.seat < 0 && m.name && !paperHud ? [...droneColors(m.name), { r: 0, g: 0, b: 0 }, ...handleColorsOf(m.handle, m.colors)] : m.handle ? handleColorsOf(m.handle, m.colors) : m.colors,
       }));
       const nameWidth = labels.length ? textInkWidth(labels[0].label,!!labels[0].handle)*unit : 0;
       const modeX = handleX+nameWidth+5*unit;
@@ -7853,7 +7868,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (labels.length) {
         const bounds = { x:width/2+handleX-4*unit,y:height/2-handleY-4*unit,w:rowEnd-handleX+8*unit,h:20*unit };
         if (agentFlying) hudPack.claim('aesel', {
-          x: safeX, y: height - safeY - (donkeyHeight+1)*unit,
+          x: nameInset, y: height - donkeyFoot - (donkeyHeight+1)*unit,
           w: (donkeyWidth+1)*unit, h: (donkeyHeight+1)*unit,
         });
         if (!bare) handleRect=bounds;
@@ -7920,7 +7935,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             );
             const iconTop = y + textIconTop(label,!!handle,7)*unit;
             if (profileIcon) drawIdentityIcon(rect,profileIcon,modeX,iconTop,unit);
-            if (agentFlying) drawIdentityIcon(rect, 'donkey', identityLeft, -height/2 + safeY + (donkeyHeight+1)*unit, unit);
+            if (agentFlying) drawIdentityIcon(rect, 'donkey', identityLeft, -height/2 + donkeyFoot + (donkeyHeight+1)*unit, unit);
             else if (agents) drawIdentityIcon(rect,'agent',agentX,iconTop,unit);
           });
           if (meter && !face && !bare && !scheme && !clockBox && !seats && !ff1Player) { // (🖥️ not on an FF1: its strip along the top already says the connection, 2026-12-03) // (the corner's first line has the connection now: this stood on it while a page had no face cam, signing in or looking on)
@@ -8865,6 +8880,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(m, W, H);
     }
+    // The invite and clock disappear behind Prompt. Keep their space so
+    // the chart stays on the same pixels until the grid changes.
+    if (!blueprint && !bare && (playChart?.top !== chartTop || playChart.width !== W || playChart.height !== H))
+      playChart = { width: W, height: H, top: chartTop };
+    if (blueprint && stats) chartTop = playChart?.width === W && playChart.height === H
+      ? playChart.top : hud.safeY + (badgeHeight + 3) * hud.unit;
     // 📊 The ` panel (2026-12-06, @jeffrey: "smallen the ` perf profiler make it more graphic"): rax's own, drawn here. It was the widget every AC piece has (frame-chart.mjs), 74 wide with a word and a number a row under a heading for each group. Now one head row holds the pace and its graph, and each reading is a mark, a bar and a number on its group's band.
     // In a small window it gives up words before readings ("it should abbreviate then truncate or hide unnecessary parts and summarize them"): the short names go first, then a group folds to one row of pips, a pip a reading in its own green, amber or red beside the worst one's number; groups fold from the bottom, and with no room for a row only the pace is left.
     if (stats && (!seats || side === tvWindow().raxLocalSlots.at(-1))) {
@@ -9107,7 +9128,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let cornerRows = 0, cornerCompact = false; // (📟 the wire's line under it takes its face: below)
     if (corner && !wristK && !prompt?.open && !chat?.open && !jobs.some((j) => j.owner === owner) && !buildLines.length) {
       const { unit } = hud;
-      const safeX = promptX, safeY = promptY;
+      const caret = paperHud ? Math.round(6 * paperUnit) : 0;
+      const safeX = promptX + (caret ? caret + 2 * unit : 0), safeY = promptY;
       const label = [];
       // (Where you are is said here, in every pane, on every screen: an FF1's strip along the top no longer says it too.)
       const padTag = seats && tv?.raxPadTags?.[side];
@@ -9122,8 +9144,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
       cornerCompact = compact;
       cornerRows = strip.rows;
       cornerRect = strip.rect;
+      if (caret) {
+        cornerRect.w += cornerRect.x - promptX;
+        cornerRect.x = promptX;
+        cornerRect.h += cornerRect.y - promptY;
+        cornerRect.y = promptY;
+      }
       const m = model(({ rect: worldRect, text, small }) => {
         const rect = flip(worldRect);
+        if (caret) {
+          const h = Math.round(10 * paperUnit);
+          rect(promptX - W / 2, H / 2 - promptY - h, 0, caret, h, 0x00ffff);
+        }
         drawSpans({ rect, text, small }, label, across(strip.label, labelW), down(strip.label), unit, { shadow: INK, tiny: compact });
         if (hintW) drawSpans({ rect, text, small }, hint, across(strip.hint, hintW), down(strip.hint), unit, { shadow: INK, tiny: true });
       });

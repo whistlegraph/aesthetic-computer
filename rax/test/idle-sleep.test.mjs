@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { idleSleep, livePaperPacer } from '../idle-sleep.mjs';
 
-test('the live view under Prompt draws 30 times per second across refresh rates', () => {
+test('the live view under Prompt follows the display up to 144 Hz', () => {
   for (const hz of [60, 90, 120, 144, 165, 240]) {
     const due = livePaperPacer();
     let count = 0;
-    for (let tick = 0; tick < hz * 10; tick++) if (due(tick * 1000 / hz, 72)) count++;
-    assert.equal(count, 300, String(hz));
+    for (let tick = 0; tick < hz * 10; tick++) if (due(tick * 1000 / hz, 144)) count++;
+    assert.equal(count, 10 * Math.min(144, hz), String(hz));
   }
 });
 
