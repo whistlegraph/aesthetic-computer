@@ -16,7 +16,7 @@ import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
 import { tabletPlayer, tabletMeshes, tabletKey, tabletFace } from './bowl-tablet.mjs';
-import { GLASS, BOWL_TABLET, bowlMirror, glassMeshes, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
+import { GLASS, BOWL_TABLET, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -681,6 +681,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   // Composite the wrist pointer after the world, including the wrist's video
   // and motion blur. Its size is in CSS pixels so density changes keep it legible.
   const pointerLayer = document.createElement('canvas');
+  pointerLayer.className = 'surface-pointer';
   pointerLayer.width = pointerLayer.height = 15;
   pointerLayer.setAttribute('aria-hidden', 'true');
   Object.assign(pointerLayer.style, { position: 'fixed', left: '0', top: '0', display: 'none',
@@ -5204,10 +5205,10 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     const glassHere = roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && half === STAGE_HALF && !realPlace && !basement && !ledges && !(tower?.here?.number > 0) && !park?.neighbours;
     const tabletDistance=Math.hypot(eye.x-BOWL_TABLET.x,eye.y-BOWL_TABLET.y,eye.z-BOWL_TABLET.z);
     bowlPlayer.update(glassHere && !document.hidden,tabletDistance);
-    glassSide = eye.z >= GLASS.z ? 1 : -1;
+    glassSide = glassDistance(eye.x,eye.z) >= 0 ? 1 : -1;
     glassDrawing = glassHere && !hallCopies && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
-      Math.abs(eye.z - GLASS.z) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
-      !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, 0, 0, 1, 0);
+      Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
+      !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, GLASS.yaw, 0, 1, 0);
     if (glassDrawing) {
       if (!mirrorSurface) {
         mirrorSurface = host.replayTarget({ mirror: true });
@@ -5448,10 +5449,10 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
         codeTags.push({ ...bowlMirror, y: GLASS.h, compact: true, label: [['$' + bowlMirror.code, 0xc6efff, 0x849aaa]] });
         const g = glassMeshes();
         glassHold = true;
-        draw(g.rim, GLASS.x, 0, GLASS.z);
-        if (!glassDrawing) draw(g.plain, GLASS.x, 0, GLASS.z);
+        draw(g.rim, GLASS.x, 0, GLASS.z, GLASS.yaw);
+        if (!glassDrawing) draw(g.plain, GLASS.x, 0, GLASS.z, GLASS.yaw);
         glassHold = false;
-        if (glassDrawing) projector.draw(g.live, GLASS.x, 0, GLASS.z);
+        if (glassDrawing) projector.draw(g.live, GLASS.x, 0, GLASS.z, GLASS.yaw);
       }
       if (roomKey === LAKLOK) draw(laklokBelfry ||= model(paintLaklok)); // 🔔 (laklok.mjs: the belfry on the roof, one still model)
       // Landmarks use the same offsets as bodies seen from the other partitions.
@@ -9396,7 +9397,14 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       const across = (1 + wristCursor.x) / 2, down = (1 - wristCursor.y) / 2;
       wristHit = projector.project(...tl.map((v, i) => v + (tr[i] - v) * across + (bl[i] - v) * down), EYE_NEAR);
     }
-    showWristPointer(freeCursor && pointerSource === 'mouse' ? null : wristHit, faceCorners, wristPressure);
+    const tablet = !wristHit && !bare && !xr && panels.find(p=>p.texturedFace && p.cursor);
+    if (tablet) {
+      const {across, up} = panelAxes(tablet);
+      const project = (u,v) => projector.project(...[tablet.x,tablet.y,tablet.z].map((n,i)=>
+        n + (.5-u)*tablet.w*across[i] + (.5-v)*tablet.h*up[i]), EYE_NEAR);
+      const hit = project(tablet.cursor.x/tablet.cols, tablet.cursor.y/tablet.rows);
+      showWristPointer(hit,[project(0,0),project(1,0),project(1,1),project(0,1)],Number(tablet.cursor.down));
+    } else showWristPointer(freeCursor && pointerSource === 'mouse' ? null : wristHit, faceCorners, wristPressure);
     if (wristHit && wristPushHint) {
       const x = Math.round(wristHit.x * W / 2), y = Math.round(wristHit.y * H / 2);
       const w = smallWidth(wristPushHint) * hud.unit;
@@ -11029,7 +11037,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
         draw(kept.face, p.x, p.y, p.z, yaw, pitch);
         if (scenery) scenery.panels.push({ id: p.id, x: p.x, y: p.y, z: p.z, cols: kept.cols });
       }
-      if (!p.cursor || pointerSource === 'touch') continue;
+      if (p.texturedFace || !p.cursor || pointerSource === 'touch') continue;
       // The mouse: AC's one software cursor (lib/cursor-shape.mjs, the same mark a pad's stick moves on the prompt's paper), laid on the panel's own pixels a hair proud of the face: a soft dab of light, and over it a dot and four arms on their shadow; closed up and yellow while pressed.
       const cell = p.w / p.cols, row = p.h / p.rows, mx = Math.floor(p.cursor.x), my = Math.floor(p.cursor.y);
       // (Nothing here is see-through, so the glow is mixed into the panel's own pixels under it: lib/cursor-shape.mjs cursorOver. One face a pixel, a hair proud of the glass.)

@@ -1,7 +1,7 @@
 // 🪞 The glass by the mat (glass.mjs): its cut, its camera, and its surface on the card.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GLASS, FULL, glassMeshes, glassCamera, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
+import { GLASS, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
 import { aboveDeck, acrossPlane } from '../platform-material.mjs';
 import { mirrorCamera } from '../marble-mirror.mjs';
 import { Projector } from '../project.mjs';
@@ -46,24 +46,38 @@ test('a level cut is the same wherever the mesh stands across the room and howev
   }
 });
 
+test('the pane faces the front of the tablet and its collision follows the rotated rim', () => {
+  const dx=BOWL_TABLET.x-GLASS.x, dz=BOWL_TABLET.z-GLASS.z;
+  assert.ok(dz>0 && glassDistance(BOWL_TABLET.x,BOWL_TABLET.z)/Math.hypot(dx,dz)>.99);
+  const intersects=(x,z)=>glassBoxes().some(b=>x>=b.xMin && x<=b.xMax && z>=b.zMin && z<=b.zMax);
+  for(const u of [-1.95,0,1.95]){
+    const x=GLASS.x+Math.cos(GLASS.yaw)*u,z=GLASS.z-Math.sin(GLASS.yaw)*u;
+    assert.ok(intersects(x,z));
+    assert.ok(!intersects(x+.5*Math.sin(GLASS.yaw),z+.5*Math.cos(GLASS.yaw)));
+  }
+});
+
 test('the glass keeps what is on the eye\'s side of it and cuts what straddles it there', () => {
   const mesh = box(), pose = [0.4, 1, GLASS.z + 0.3, 0.7, 0.1, 1.2, 0];
   for (const side of [-1, 1]) {
     const kept = beyondGlass(mesh, side, ...pose);
     assert.ok(kept && kept !== mesh, 'a box across the glass is cut');
-    for (const [, , z] of posed(kept, ...pose)) assert.ok(side * (z - GLASS.z) >= GLASS.thick / 2 - 1e-5, `z ${z} on side ${side}`);
+    for (const [x, , z] of posed(kept, ...pose)) assert.ok(side * glassDistance(x,z) >= GLASS.thick / 2 - 1e-5, `z ${z} on side ${side}`);
     assert.equal(beyondGlass(mesh, side, ...pose), kept, 'the same pose is cut once');
   }
-  assert.equal(beyondGlass(mesh, 1, 0, 1, GLASS.z + 5, 0, 0, 1, 0), mesh, 'wholly on the eye\'s side: as it is');
-  assert.equal(beyondGlass(mesh, -1, 0, 1, GLASS.z + 5, 0, 0, 1, 0), null, 'wholly behind the glass: nothing');
+  assert.equal(beyondGlass(mesh, 1, 0, 1, GLASS.z + 8, 0, 0, 1, 0), mesh, 'wholly on the eye\'s side: as it is');
+  assert.equal(beyondGlass(mesh, -1, 0, 1, GLASS.z + 8, 0, 0, 1, 0), null, 'wholly behind the glass: nothing');
 });
 
 test('the glass\'s camera is the eye reflected through it, and the floor\'s is as it was', () => {
   const source = { eye: { x: 1, y: 2, z: 3 }, forward: [0, 0.6, 0.8], right: [0.8, 0, -0.6], up: [0, 1, 0], sx: 1.2, sy: 1.5, card: true, stretch: 1.25 }, target = { frame() {} };
   glassCamera(target, source);
-  assert.deepEqual(target.eye, { x: 1, y: 2, z: 2 * GLASS.z - 3 });
-  assert.deepEqual(target.forward, [0, 0.6, -0.8]);
-  assert.deepEqual(target.right, [0.8, 0, 0.6]);
+  const d=glassDistance(source.eye.x,source.eye.z), e=target.eye;
+  assert.ok(Math.abs(glassDistance(e.x,e.z)+d)<1e-9);
+  assert.ok(Math.abs((e.x-source.eye.x)*Math.cos(GLASS.yaw)-(e.z-source.eye.z)*Math.sin(GLASS.yaw))<1e-9);
+  const twice={frame(){}};
+  glassCamera(twice,target);
+  for(const axis of ['right','forward','up']) source[axis].forEach((v,i)=>assert.ok(Math.abs(v-twice[axis][i])<1e-9));
   assert.equal(target.sx, 1.5);
   mirrorCamera(target, source, 0.5);
   assert.deepEqual(target.eye, { x: 1, y: -1, z: 3 });
@@ -80,7 +94,7 @@ test('the glass reaches the card as glass, its metres on the pane true to the pe
   p.textures = () => 0;
   p.camera({ x: 0, y: 2, z: 0 }, { x: 0, y: 2, z: 10 }, 1);
   p.frame();
-  p.draw(live, GLASS.x, 0, GLASS.z);
+  p.draw(live, GLASS.x, 0, GLASS.z, GLASS.yaw);
   assert.ok(scene.triangleCount >= 2, 'its south face is drawn');
   for (let t = 0; t < scene.triangleCount; t++) {
     const u = t * 12;
@@ -103,12 +117,13 @@ test('the glass\'s shader is written for both cards', () => {
 });
 
 test('the second drawing covers only the glass\'s part of the picture, and the shader reads it there', () => {
-  const v = { eye: { x: 1, y: 1.7, z: -2 }, forward: [0, 0, 1], right: [1, 0, 0], up: [0, 1, 0], sx: 1, sy: 1.6, card: true, stretch: 1.2, shiftX: 0, shiftY: 0 };
+  const v = { eye: { x: 1, y: 1.7, z: -5 }, forward: [0, 0, 1], right: [1, 0, 0], up: [0, 1, 0], sx: 1, sy: 1.6, card: true, stretch: 1.2, shiftX: 0, shiftY: 0 };
   const crop = glassCrop(v), [cx, cy, hx, hy] = crop;
   assert.ok(hx < 0.6 && hy < 0.9, `${crop}`);
   const flat = (x, y, z) => [((x - v.eye.x) / (z - v.eye.z)) * v.sx * v.stretch, ((y - v.eye.y) / (z - v.eye.z)) * v.sy * v.stretch];
-  for (const [x, y] of [[GLASS.x - GLASS.w / 2, 0], [GLASS.x + GLASS.w / 2, GLASS.h]]) {
-    const [px, py] = flat(x, y, GLASS.z - GLASS.thick / 2);
+  for (const u of [-GLASS.w/2,GLASS.w/2]) for(const y of [0,GLASS.h]) for(const d of [-GLASS.thick/2,GLASS.thick/2]){
+    const x=GLASS.x+Math.cos(GLASS.yaw)*u+Math.sin(GLASS.yaw)*d, z=GLASS.z-Math.sin(GLASS.yaw)*u+Math.cos(GLASS.yaw)*d;
+    const [px, py] = flat(x,y,z);
     assert.ok(Math.abs(px - cx) <= hx && Math.abs(py - cy) <= hy, 'a corner of the glass is inside its crop');
   }
   // The cropped camera puts a point where the whole one would, moved and scaled by the crop.

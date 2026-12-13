@@ -27,10 +27,10 @@ try {
     const pad = window.pad = {id:'8BitDo Ultimate 2 Wireless (Vendor: 2dc8 Product: 6012)',mapping:'',connected:true,index:0,
       axes:Array(8).fill(0), buttons:Array.from({length:24},()=>({pressed:false,value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
-    window.offsets = [];
+    window.offsets = [];window.voices=[];
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function(...args) {
-      if (this.loop && this.buffer?.duration === 8) offsets.push(args[1]);
+      if (this.loop && this.buffer?.duration === 8) {offsets.push(args[1]);voices.push(this);}
       return start.apply(this,args);
     };
   });
@@ -51,8 +51,30 @@ try {
   await page.evaluate(()=>raxSfx.wake());
   await page.waitForFunction(()=>offsets.length>0);
   await page.waitForFunction(()=>raxDebug().freeCursor);
+  await page.evaluate(()=>{pad.axes[2]=.9;pad.axes[4]=1;});
+  await page.waitForFunction(()=>raxDebug().dock.cursor.x>145);
+  await page.evaluate(()=>{pad.axes[2]=0;pad.axes[4]=-1;});
   const before = await page.evaluate(()=>offsets.length);
-  await page.mouse.move(325,230); await page.mouse.down(); await page.mouse.move(480,230,{steps:8}); await page.mouse.up();
+  const point = (u,v) => page.evaluate(([f,u,v])=>{
+    const a=f.pitch*Math.PI/180, up=(.5-v)*f.h;
+    const p=raxProjector.project(f.x+(.5-u)*f.w,f.y+Math.cos(a)*up,f.z+Math.sin(a)*up);
+    const r=document.getElementById('game').getBoundingClientRect();
+    return [r.left+(1+p.x)*r.width/2,r.top+(1-p.y)*r.height/2];
+  },[tabletFace,u,v]);
+  await page.mouse.move(30,100);
+  await page.waitForFunction(()=>raxDebug().pointerSource==='mouse');
+  await page.mouse.move(...await point(.30,.63));
+  const cursor=page.locator('canvas.surface-pointer');
+  await cursor.waitFor({state:'visible'});
+  const first=await cursor.boundingBox();
+  await page.mouse.down();
+  await page.mouse.move(...await point(.65,.63),{steps:8});
+  await page.mouse.move(...await point(.65,.32),{steps:5});
+  await page.waitForFunction(()=>voices.at(-1).playbackRate.value>1.1);
+  const bent=await cursor.boundingBox();
+  assert.ok(bent.x>first.x+10 && bent.y<first.y-10);
+  await page.mouse.up();
+  await page.waitForFunction(()=>voices.at(-1).playbackRate.value===1);
   await page.waitForFunction(n=>offsets.length>=n+3,before);
   const picks = await page.evaluate(n=>offsets.slice(n),before);
   assert.ok(picks.at(-1)>picks[0]+.5);

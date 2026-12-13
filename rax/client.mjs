@@ -182,8 +182,9 @@ window.addEventListener('pagehide', () => tellApp('cursor:hidden', false));
 let pointerAt = null, pagePointerOn = false;
 function tendPagePointer() {
   const badge = !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
-  const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
-  const cursor = badge ? 'pointer' : on ? 'none' : '';
+  const tabletPointer = bowlPanel.cursor && !bowlPanel.hidden;
+  const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge && !tabletPointer;
+  const cursor = badge ? 'pointer' : on || tabletPointer ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
   if (on === pagePointerOn) return;
   pagePointerOn = on;
@@ -4440,6 +4441,11 @@ function updateXRContacts(xr, base) {
 function tellScreenFinger(f, name, hit) {
   f.x = hit?.x ?? -1; f.y = hit?.y ?? -1;
   if (f.panel) {
+    if (f.panel.texturedFace && hit) {
+      const point = {x:hit.x, y:hit.y};
+      if (dock?.face === f.panel) dock.cursor = point;
+      f.panel.cursor = {...point, down:name!=='lift'};
+    }
     f.panel.act(name, f.x, f.y, 'touch', f.pointer);
   } else {
     const x = Math.floor(f.x * f.program.width / f.face.cols), y = Math.floor(f.y * f.program.height / f.face.rows);
@@ -4458,7 +4464,7 @@ function trackScreenFinger(e, lift = false) {
   const f = screenFingers.get(e.pointerId);
   if (!f) return false;
   const eye = view.aimOrigin(), ray = view.aimRay(e.offsetX, e.offsetY);
-  const hit = eye && ray && panelHit(f.face, eye, ray);
+  const hit = eye && ray && panelHit(f.face, eye, ray, Infinity, !!f.panel?.texturedFace);
   if (lift) endScreenFinger(e.pointerId, hit);
   else if (Math.floor(f.x) !== Math.floor(hit?.x ?? -1) || Math.floor(f.y) !== Math.floor(hit?.y ?? -1)) tellScreenFinger(f, 'draw', hit);
   return true;
@@ -7795,7 +7801,18 @@ function step(now, xr) {
     const seen = panels.aim(origin, dir, nearest), onPanel = seen && seen.t <= PANEL_REACH ? seen : null;
     // 🖥️ Gone in to one, its mouse is the one moved over its whole face (`dockLook`), however far off the eye stands.
     const inside = dock?.cursor && dock.way > 0 ? panelOf(dock.id) : null;
-    if (!screenFingers.size) panels.point(inside ? { panel: inside, x: dock.cursor.x, y: dock.cursor.y, t: dock.to.back } : dock || lockOn ? null : onPanel);
+    if (!screenFingers.size) {
+      let pointed = inside ? {panel:inside,...dock.cursor,t:dock.to.back} : dock || lockOn ? null : onPanel;
+      if (freeCursor && !locked() && pointerSource==='mouse' && !bowlPanel.hidden && (!dock || inside===bowlPanel)) {
+        const ray = mouseAt && view.aimRay(mouseAt.x,mouseAt.y);
+        const hit = ray && panelHit(bowlPanel,view.aimOrigin() || origin,ray,dock ? Infinity : PANEL_REACH);
+        if(hit) {
+          if(inside) dock.cursor={x:hit.x,y:hit.y};
+          pointed={panel:bowlPanel,...hit};
+        } else if(pointed?.panel===bowlPanel) pointed=null;
+      }
+      panels.point(pointed);
+    }
     // 🧩 A piece on a panel is aimed at from any distance, as anything that stands here is.
     if (seen) { nearest = seen.t; focusObject = seen.panel.label ? panelFocus(seen.panel) : onPanel ? null : focusObject; }
     // The floor square under the crosshair, within reach, if nothing nearer.

@@ -201,7 +201,7 @@ export const panelAxes = (panel) => {
   return { across: [c, 0, -s], up: [s * sp, cp, c * sp], through: [s * cp, -sp, c * cp] };
 };
 const dot = (v, x, y, z) => v[0] * x + v[1] * y + v[2] * z;
-export function panelHit(panel, origin, dir, reach = Infinity) {
+export function panelHit(panel, origin, dir, reach = Infinity, captured = false) {
   const { across, up, through } = panelAxes(panel);
   const rx = origin.x - panel.x, ry = origin.y - panel.y, rz = origin.z - panel.z;
   const ox = dot(across, rx, ry, rz), oy = dot(up, rx, ry, rz), oz = dot(through, rx, ry, rz);
@@ -211,6 +211,7 @@ export function panelHit(panel, origin, dir, reach = Infinity) {
   if (t > reach) return null;
   const x = ((panel.w / 2 - (ox + dx * t)) / panel.w) * panel.cols;
   const y = ((panel.h / 2 - (oy + dy * t)) / panel.h) * panel.rows;
+  if (captured) return {t,x:Math.max(0,Math.min(panel.cols-1,x)),y:Math.max(0,Math.min(panel.rows-1,y))};
   return x >= 0 && y >= 0 && x < panel.cols && y < panel.rows ? { t, x, y } : null;
 }
 

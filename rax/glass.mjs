@@ -22,13 +22,13 @@ import { GLASS_SURFACE, setSkin } from './skin.mjs';
 
 // Where it stands: its middle across (x) and its plane (z), in the room's
 // metres; how wide and how tall the whole of it is, rim and all; how thick;
-// and the rim's breadth. It stands on the court (y 0: skate-bowl.mjs), 6.5 m
+// and the rim's breadth. It stands on the court (y 0: skate-bowl.mjs), 4.8 m
 // north of the mat's middle (trampoline.mjs BOWL_TRAMPOLINE), clear of the
 // ring the bodies arrive on (world.mjs BOWL_SPAWN).
-export const GLASS = Object.freeze({ x: 0, z: 6.5, w: 4, h: 5, thick: 0.1, rim: 0.08 });
+export const GLASS = Object.freeze({ x: 0, z: 4.8, yaw: 66 * Math.PI / 180, w: 4, h: 5, thick: 0.1, rim: 0.08 });
 
 // Landscape listening tablet, east of the glass and facing the mat.
-export const BOWL_TABLET = Object.freeze({x:GLASS.x+GLASS.w/2+.83, y:1.17, z:GLASS.z-.46});
+export const BOWL_TABLET = Object.freeze({x:2.83, y:1.17, z:6.04});
 export const tabletFoot = Object.freeze({type:'box',xMin:BOWL_TABLET.x-.30,xMax:BOWL_TABLET.x+.30,
   yMin:0,yMax:.94,zMin:BOWL_TABLET.z-.25,zMax:BOWL_TABLET.z+.25});
 
@@ -45,15 +45,23 @@ export const glassSource = `; Bowl mirror
 (slab ${-inside} ${top} ${-lip} ${inside} ${GLASS.h} ${lip})`;
 
 // 🧱 Solid (world.mjs roofBoxes, the bare roof's): bodies stop at it as at a wall.
-let solids;
-export function glassBoxes() {
-  const { x, z, w, h, thick } = GLASS;
-  return (solids ||= [{ type: 'box', xMin: x - w / 2, xMax: x + w / 2, yMin: 0, yMax: h, zMin: z - thick / 2, zMax: z + thick / 2, glass: true }]);
+const sin = Math.sin(GLASS.yaw), cos = Math.cos(GLASS.yaw);
+const normal = [sin, 0, cos], offset = sin * GLASS.x + cos * GLASS.z;
+export const glassDistance = (x,z) => sin*x + cos*z - offset;
+function panePoint(u,d) {
+  return [GLASS.x + cos*u + sin*d, GLASS.z - sin*u + cos*d];
 }
+function paneBox(left,right) {
+  const [x,z] = panePoint((left+right)/2,0);
+  const hx = (cos*(right-left) + sin*GLASS.thick)/2, hz = (sin*(right-left) + cos*GLASS.thick)/2;
+  return {type:'box',xMin:x-hx,xMax:x+hx,yMin:0,yMax:GLASS.h,zMin:z-hz,zMax:z+hz,glass:true};
+}
+const solids = Array.from({length:16},(_,i)=>paneBox(GLASS.w*(i/16-.5),GLASS.w*((i+1)/16-.5)));
+export function glassBoxes() { return solids; }
 
 export const bowlMirror = Object.freeze({
   id: 'bowl-mirror', name: 'Bowl mirror', code: '7aw',
-  x: GLASS.x, y: GLASS.h / 2, z: GLASS.z, box: glassBoxes()[0],
+  x: GLASS.x, y: GLASS.h / 2, z: GLASS.z, box: paneBox(-halfWidth,halfWidth),
   description: 'Freestanding, double-sided mirror beside the trampoline in the center of the bowl.',
 });
 
@@ -99,7 +107,7 @@ export function glassMeshes() {
 // below), so the whole of the second drawing's picture is spent on the glass
 // and what lies outside it is not drawn at all.
 export function glassCamera(target, source, crop = FULL) {
-  mirrorAbout(target, source, [0, 0, 1], GLASS.z);
+  mirrorAbout(target, source, normal, offset);
   const [cx, cy, hx, hy] = crop;
   target.sx /= hx; target.sy /= hy;
   target.shiftX = (target.shiftX - cx) / hx; target.shiftY = (target.shiftY - cy) / hy;
@@ -111,9 +119,10 @@ export function glassCamera(target, source, crop = FULL) {
 export const FULL = Object.freeze([0, 0, 1, 1]);
 export function glassCrop(v) {
   const stretch = v.card ? v.stretch || 1 : 1, sx = v.sx * stretch, sy = v.sy * stretch, ox = v.shiftX || 0, oy = v.shiftY || 0;
-  const e = v.eye, r = v.right, u = v.up, f = v.forward, { x, z, w, h, thick } = GLASS;
+  const e = v.eye, r = v.right, u = v.up, f = v.forward, { w, h, thick } = GLASS;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const cx of [x - w / 2, x + w / 2]) for (const cy of [0, h]) for (const cz of [z - thick / 2, z + thick / 2]) {
+  for (const across of [-w/2,w/2]) for (const cy of [0, h]) for (const d of [-thick/2,thick/2]) {
+    const [cx,cz] = panePoint(across,d);
     const dx = cx - e.x, dy = cy - e.y, dz = cz - e.z, depth = dx * f[0] + dy * f[1] + dz * f[2];
     if (depth < 0.05) return FULL;
     const px = ((dx * r[0] + dy * r[1] + dz * r[2]) / depth) * sx + ox, py = ((dx * u[0] + dy * u[1] + dz * u[2]) / depth) * sy + oy;
@@ -132,7 +141,7 @@ const cuts = [new WeakMap(), new WeakMap()];
 export function beyondGlass(made, side, x, y, z, yaw, pitch, scale, roll) {
   const kept = cuts[side > 0 ? 1 : 0], was = kept.get(made);
   if (was && was.x === x && was.y === y && was.z === z && was.yaw === yaw && was.pitch === pitch && was.scale === scale && was.roll === roll) return was.out;
-  const out = acrossPlane(made, 0, 0, side, side * GLASS.z + GLASS.thick / 2, x, y, z, yaw, pitch, scale, roll);
+  const out = acrossPlane(made, side*sin, 0, side*cos, side * offset + GLASS.thick / 2, x, y, z, yaw, pitch, scale, roll);
   if (out && out !== made) kept.set(made, { x, y, z, yaw, pitch, scale, roll, out });
   return out;
 }

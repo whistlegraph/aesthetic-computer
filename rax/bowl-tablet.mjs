@@ -1,8 +1,9 @@
-// Ada's eight-second Silver Room performance, on the reading stand by the bowl glass.
+// A merry of the Silver Room singers on the reading stand.
 import { BOWL_TABLET as at } from './glass.mjs';
 import { model } from './paint.mjs';
 import { keyOf } from './textures.mjs';
 
+export const singers = Object.freeze(['ada','bea','june','ruth']);
 export const tabletKey = keyOf('fn:bowl-ada:256');
 const tilt = 34 * Math.PI / 180;
 const face = (x, up, depth) => [x, at.y + up * Math.cos(tilt) + depth * Math.sin(tilt), up * Math.sin(tilt) - depth * Math.cos(tilt)];
@@ -10,7 +11,7 @@ const face = (x, up, depth) => [x, at.y + up * Math.cos(tilt) + depth * Math.sin
 const screenWidth = .824, screenHeight = screenWidth * 9 / 16, glassDepth = .019;
 const center = face(0, 0, glassDepth);
 export const tabletFace = {
-  id: 'bowl-ada', label: '!ada', x: at.x, y: center[1], z: at.z + center[2],
+  id: 'bowl-ada', label: 'mo8 !ada !bea !june !ruth', x: at.x, y: center[1], z: at.z + center[2],
   pitch: 34, w: screenWidth, h: screenHeight, cols: 256, rows: 144, texturedFace: true, completes: true,
 };
 
@@ -49,114 +50,137 @@ export function tabletMeshes() {
 
 const loop = 8;
 const phase = t => ((t % loop) + loop) % loop;
-async function loadFilm() {
+const loadingFilms = new Map();
+async function loadFilm(singer) {
   const {loadBakedTape} = await import('./lib/baked-tape.mjs');
-  return loadBakedTape('ada');
+  if (!loadingFilms.has(singer)) loadingFilms.set(singer,loadBakedTape(singer).finally(()=>loadingFilms.delete(singer)));
+  return loadingFilms.get(singer);
 }
-async function loadSong(context, signal) {
-  const res = await fetch(new URL('./sounds/silver-room-ada.wav', import.meta.url), {signal});
+async function loadSong(context, signal, singer) {
+  const res = await fetch(new URL('./sounds/silver-room-'+singer+'.wav', import.meta.url), {signal});
   if (!res.ok) throw Error('Silver Room audio '+res.status);
   return context.decodeAudioData(await res.arrayBuffer());
 }
 
 export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
-  let visit, retained, nextTry=0, source, level, pan, start=0, audioVisit;
-  let frame=-1, output, mapping, lastTime=0;
+  const cache = new Map(), voices = new Set();
+  let current, frame=-1, output, mapping, lastTime=0, source, gain, pan;
+  let anchor=0, started=0, speed=1, shift=0, finger=null, originY=0, lastX=-1;
   const clock = () => (getMix?.()?.clock?.() ?? Date.now()) / 1000;
-  let buffer, voiceGain, finger = null, position = 0, shift = 0;
-  const voices = new Map();
-  function fadeVoice() {
-    if (!source) return;
-    const now = getMix().audio.currentTime;
-    voiceGain.gain.cancelAndHoldAtTime(now);
-    voiceGain.gain.linearRampToValueAtTime(0, now + .008);
-    source.stop(now + .009);
-    source = voiceGain = undefined;
-  }
-  function playAt(offset, preview = false) {
-    fadeVoice();
-    if (!buffer || !level) return;
-    const context = getMix().audio, now = context.currentTime;
-    const voice = context.createBufferSource(), envelope = context.createGain();
-    voice.buffer = buffer;
-    voice.loop = true;
-    voice.connect(envelope).connect(level);
-    envelope.gain.setValueAtTime(0, now);
-    envelope.gain.linearRampToValueAtTime(1, now + .008);
-    voices.set(voice, envelope);
-    voice.onended = () => {
-      voices.delete(voice); voice.disconnect(); envelope.disconnect();
-      if (source === voice) source = voiceGain = undefined;
-    };
-    voice.start(now, phase(offset));
-    if (preview) {
-      envelope.gain.setValueAtTime(1, now + .035);
-      envelope.gain.linearRampToValueAtTime(0, now + .055);
-      voice.stop(now + .056);
+  const segment = t => ((Math.floor(t/loop)%singers.length)+singers.length)%singers.length;
+  function prepare(index, audio) {
+    let item = cache.get(index);
+    if (!item) {
+      item = {index, request:new AbortController()};
+      cache.set(index,item);
     }
-    source = voice; voiceGain = envelope; start = now - offset;
+    const {signal} = item.request;
+    if (!item.film && performance.now() >= (item.retryFilm || 0)) {
+      item.film = filmLoader(singers[index]).then(clip => {
+        if (!signal.aborted) item.clip = clip;
+      }).catch(()=>{item.film=null;item.retryFilm=performance.now()+2000;});
+    }
+    if (audio && !item.audio && performance.now() >= (item.retryAudio || 0)) {
+      item.audio = songLoader(audio,signal,singers[index]).then(buffer=>{
+        if (!signal.aborted) item.buffer=buffer;
+      }).catch(()=>{item.audio=null;item.retryAudio=performance.now()+2000;});
+    }
+    return item;
   }
+  function disconnect(voice) {
+    voice.onended=null;voice.disconnect();voice.envelope.disconnect();voices.delete(voice);
+  }
+  function stopVoice(fade) {
+    if (!source) return;
+    const old=source; source=null;
+    if (!fade) {old.stop();disconnect(old);return;}
+    const now=getMix().audio.currentTime;
+    old.envelope.gain.cancelAndHoldAtTime(now);
+    old.envelope.gain.linearRampToValueAtTime(0,now+.008);
+    old.stop(now+.009);
+  }
+  function play(offset, rate) {
+    const mix=getMix?.(), audio=mix?.audio;
+    stopVoice(true);
+    anchor=lastTime=phase(offset); speed=rate; started=audio?.currentTime ?? 0;
+    if (!current?.buffer || !audio || !gain) return;
+    const voice=audio.createBufferSource(), envelope=audio.createGain();
+    voice.buffer=current.buffer;voice.loop=true;voice.playbackRate.value=rate;
+    voice.envelope=envelope;voice.connect(envelope).connect(gain);
+    envelope.gain.setValueAtTime(0,started);
+    envelope.gain.linearRampToValueAtTime(1,started+.008);
+    voice.onended=()=>disconnect(voice);
+    voices.add(voice);source=voice;voice.start(started,anchor);
+  }
+  function position(now) {return phase(anchor+(now-started)*speed);}
   function stopSound() {
-    audioVisit?.abort(); audioVisit=undefined;
-    for (const [voice, envelope] of voices) { voice.onended = null; voice.stop(); voice.disconnect(); envelope.disconnect(); }
-    voices.clear();
-    level?.disconnect();
-    if (pan && pan !== getMix()?.output) pan.disconnect();
-    buffer=source=voiceGain=level=pan=undefined;
+    source=null;
+    for(const voice of voices){voice.stop();disconnect(voice);}
+    gain?.disconnect();if(pan && pan!==getMix()?.output)pan.disconnect();
+    gain=pan=null;
   }
   function leave() {
-    finger = null; shift = 0;
-    if (!visit) return;
-    stopSound(); visit=retained=output=mapping=undefined; frame=-1;
+    if (!cache.size) return;
+    stopSound();
+    for(const item of cache.values())item.request.abort();
+    cache.clear();current=output=mapping=null;finger=null;frame=-1;shift=0;speed=1;
   }
   function act({event}) {
-    if (event.is('touch') && finger === null) finger = event.pointer;
-    if (finger === null || event.pointer !== finger) return;
-    if (event.is('lift')) {
-      finger = null;
-      shift = position - clock();
-      playAt(position);
-    } else if ((event.is('touch') || event.is('draw')) && event.x >= 0) {
-      const target = Math.min(1, event.x / (tabletFace.cols - 1)) * (loop - 1/144);
-      if (event.is('draw') && target === position) return;
-      position = lastTime = target;
-      playAt(target, true);
+    if (!current || !current.clip) return;
+    if (event.is('touch') && finger===null) {
+      finger=event.pointer;originY=event.y;lastX=-1;
+    }
+    if(finger===null || finger!==event.pointer)return;
+    const now=getMix?.()?.audio?.currentTime ?? 0;
+    if(event.is('lift')) {
+      finger=null;
+      const at=source ? position(now) : lastTime;
+      shift=current.index*loop+at-clock();
+      play(at,1);
+    } else if((event.is('touch') || event.is('draw')) && event.x>=0 && event.y>=0) {
+      const bend=Math.max(-1,Math.min(1,(originY-event.y)/(tabletFace.rows/2)));
+      const rate=2**bend;
+      if(event.x!==lastX) {
+        lastX=event.x;
+        play(Math.min(1,lastX/(tabletFace.cols-1))*(loop-1/144),rate);
+      } else if(rate!==speed) {
+        anchor=source ? position(now) : lastTime;started=now;speed=rate;
+        if(source)source.playbackRate.setValueAtTime(rate,now);
+      }
     }
   }
-  function update(active, distance) {
-    if (!active || distance>16) { leave(); return; }
-    const mix=getMix?.();
-    if (!visit && performance.now()>=nextTry) {
-      const ticket=visit={};
-      filmLoader().then(clip=>{
-        if(visit===ticket) {
-          const rgba=new Uint8Array(clip.width*clip.height*4);
-          retained={clip,rgba,words:new Uint32Array(rgba.buffer)};
-        }
-      }).catch(()=>{ if(visit===ticket){leave();nextTry=performance.now()+10000;} });
+  function update(active,distance) {
+    if(!active || distance>16){leave();return;}
+    const mix=getMix?.(), audio=distance<12 && mix?.ready ? mix.audio : null;
+    const time=clock()+shift, index=finger===null ? segment(time) : current.index;
+    const item=prepare(index,audio);
+    const next=(index+1)%singers.length;
+    if(item.clip)prepare(next,audio);
+    for(const [key,entry] of cache)if(key!==index && key!==next && entry!==current){
+      entry.request.abort();cache.delete(key);
     }
-    if (!retained) return;
-    if (!mix?.ready || distance>=12) { if(audioVisit)stopSound(); }
-    else if (!audioVisit && performance.now()>=nextTry) {
-      const request=audioVisit=new AbortController(), context=mix.audio;
-      songLoader(context,request.signal).then(decoded=>{
-        if(audioVisit!==request)return;
-        buffer = decoded;
-        level=context.createGain(); level.gain.value=0;
-        pan=mix.positionedOutput(at,1.25); level.connect(pan);
-        playAt(finger === null ? phase(clock() + shift) : position, finger !== null);
-      }).catch(()=>{if(audioVisit===request){stopSound();nextTry=performance.now()+10000;}});
+    if(!audio && gain)stopSound();
+    if(item.clip && (!audio || item.buffer) && current!==item) {
+      current=item;frame=-1;
+      if(!item.rgba){item.rgba=new Uint8Array(item.clip.width*item.clip.height*4);item.words=new Uint32Array(item.rgba.buffer);}
+      if(source)stopVoice(true);
+      lastTime=phase(time);
     }
-    if (level) level.gain.setTargetAtTime(.42*Math.min(1,(12-distance)/3),mix.audio.currentTime,.06);
-    if (finger !== null) lastTime = position;
-    else if (source) {
-      const a=mix.audio, stamp=a.getOutputTimestamp?.();
-      lastTime=stamp?.performanceTime ? stamp.contextTime+(performance.now()-stamp.performanceTime)/1000-start : a.currentTime-start;
-    } else lastTime=clock()+shift;
+    if(!current)return;
+    if(audio && current.buffer && !source) {
+      if(!gain){gain=audio.createGain();gain.gain.value=0;pan=mix.positionedOutput(at,1.25);gain.connect(pan);}
+      play(finger===null ? phase(time) : lastTime,finger===null ? 1 : speed);
+    }
+    if(gain)gain.gain.setTargetAtTime(.42*Math.min(1,(12-distance)/3),audio.currentTime,.06);
+    if(source){
+      const stamp=audio.getOutputTimestamp?.();
+      const heard=stamp?.performanceTime ? stamp.contextTime+(performance.now()-stamp.performanceTime)/1000 : audio.currentTime;
+      lastTime=position(Math.max(started,heard));
+    } else if(finger===null) lastTime=phase(time);
   }
   function paint(pixels,w,h) {
-    if (!retained)return false;
-    const {clip,rgba}=retained, f=clip.indexAt(phase(lastTime));
+    if (!current)return false;
+    const {clip,rgba}=current, f=clip.indexAt(phase(lastTime));
     if (frame===f && output===pixels)return false;
     if(output!==pixels) {
       output=pixels;
@@ -164,7 +188,7 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
         x:Uint16Array.from({length:w},(_,x)=>Math.floor((x+.5)*clip.width/w))};
     }
     clip.decode(f,rgba); frame=f;
-    const src=retained.words, {dst,x:columns}=mapping;
+    const src=current.words, {dst,x:columns}=mapping;
     for(let y=0;y<h;y++) {
       const row=Math.min(clip.height-1,Math.floor((y+.5)*clip.height/h))*clip.width;
       for(let x=0;x<w;x++) dst[y*w+x]=src[row+columns[x]];
@@ -172,5 +196,5 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
   }
   paint.aspect = 16/9;
   paint.hz = d => d<3 ? 144 : d<7 ? 60 : 24;
-  return {update,paint,leave,act};
+  return {update,paint,leave,act,get singer(){return current && singers[current.index];}};
 }
