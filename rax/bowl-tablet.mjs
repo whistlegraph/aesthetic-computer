@@ -28,7 +28,7 @@ function rim(w, h, depth) {
   return points;
 }
 
-export function tabletMeshes() {
+export function tabletMeshes(texture = tabletKey) {
   const stand = model(({box, tri, quad}) => {
     box(0,.035,0,.63,.07,.55,0x555465,0x373848,0x73727d);
     box(0,.48,0,.55,.84,.47,0xbab7ae,0x96949a,0xd8d3c9);
@@ -45,7 +45,7 @@ export function tabletMeshes() {
   const screen = model(({quad}) => {
     const w=screenWidth/2, h=screenHeight/2, d=glassDepth;
     quad(face(-w,h,d),face(w,h,d),face(w,-h,d),face(-w,-h,d),0xffffff,
-      {texture:tabletKey,uv:[[1,0],[0,0],[0,1],[1,1]]});
+      {texture,uv:[[1,0],[0,0],[0,1],[1,1]]});
   });
   return {stand,screen};
 }
@@ -73,13 +73,13 @@ function setupPitch(audio) {
   audio.audioWorklet.addModule(new URL('./tablet-voice.mjs',import.meta.url)).then(
     ()=>worklets.set(audio,'ready'),()=>worklets.set(audio,'unavailable'));
 }
-export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
+export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong, {sequence=singers, location=at, level=.42}={}) {
   const cache = new Map(), voices = new Set();
   let current, frame=-1, output, mapping, lastTime=0, source, gain, pan;
   let anchor=0, started=0, speed=1, shift=0, finger=null, originY=0, lastX=-1;
   let processor, loadedBuffer, originX=0, gripTime=0, railDrag=false, dy=0, dx=0, release=null, drawing=0;
   const clock = () => (getMix?.()?.clock?.() ?? Date.now()) / 1000;
-  const segment = t => ((Math.floor(t/loop)%singers.length)+singers.length)%singers.length;
+  const segment = t => ((Math.floor(t/loop)%sequence.length)+sequence.length)%sequence.length;
   function prepare(index, audio) {
     let item = cache.get(index);
     if (!item) {
@@ -88,12 +88,12 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
     }
     const {signal} = item.request;
     if (!item.film && performance.now() >= (item.retryFilm || 0)) {
-      item.film = filmLoader(singers[index]).then(clip => {
+      item.film = filmLoader(sequence[index],signal).then(clip => {
         if (!signal.aborted) item.clip = clip;
       }).catch(()=>{item.film=null;item.retryFilm=performance.now()+2000;});
     }
     if (audio && !item.audio && performance.now() >= (item.retryAudio || 0)) {
-      item.audio = songLoader(audio,signal,singers[index]).then(buffer=>{
+      item.audio = songLoader(audio,signal,sequence[index]).then(buffer=>{
         if (!signal.aborted) item.buffer=buffer;
       }).catch(()=>{item.audio=null;item.retryAudio=performance.now()+2000;});
     }
@@ -191,7 +191,7 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
     if(audio)setupPitch(audio);
     const time=clock()+shift, index=finger===null ? segment(time) : current.index;
     const item=prepare(index,audio);
-    const next=(index+1)%singers.length;
+    const next=(index+1)%sequence.length;
     if(item.clip)prepare(next,audio);
     for(const [key,entry] of cache)if(key!==index && key!==next && entry!==current){
       entry.request.abort();cache.delete(key);
@@ -206,7 +206,7 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
     }
     if(!current)return;
     if(audio && current.buffer && (!source && !processor || changed || (!processor && worklets.get(audio)==='ready'))) {
-      if(!gain){gain=audio.createGain();gain.gain.value=0;pan=mix.positionedOutput(at,1.25);gain.connect(pan);}
+      if(!gain){gain=audio.createGain();gain.gain.value=0;pan=mix.positionedOutput(location,1.25);gain.connect(pan);}
       if(!processor && worklets.get(audio)==='ready'){
         processor=new AudioWorkletNode(audio,'rax-tablet-voice',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1]});
         processor.onprocessorerror=()=>{
@@ -217,7 +217,7 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
       }
       play(finger===null ? phase(time) : lastTime,finger===null ? 1 : speed);
     }
-    if(gain)gain.gain.setTargetAtTime(.42*Math.min(1,(12-distance)/3),audio.currentTime,.06);
+    if(gain)gain.gain.setTargetAtTime(level*Math.min(1,(12-distance)/3),audio.currentTime,.06);
     if(source || processor){
       const stamp=audio.getOutputTimestamp?.();
       const heard=stamp?.performanceTime ? stamp.contextTime+(performance.now()-stamp.performanceTime)/1000 : audio.currentTime;
@@ -252,5 +252,5 @@ export function tabletPlayer(getMix, filmLoader=loadFilm, songLoader=loadSong) {
   }
   paint.aspect = 16/9;
   paint.hz = d => d<3 ? 144 : d<7 ? 60 : 24;
-  return {update,paint,leave,act,get singer(){return current && singers[current.index];}};
+  return {update,paint,leave,act,get singer(){return current && sequence[current.index];}};
 }

@@ -20,6 +20,8 @@
 // stepped in to, or else the nearest within WAKE metres. The other keeps the
 // last picture it had. A frame is taken down when its room is left, when
 // another window wakes, or when nobody has been near it for REST_MS.
+import { tabletFace } from './bowl-tablet.mjs';
+import { STAMPLE_TABLET } from './glass.mjs';
 import { HOME_ROOM } from './world.mjs';
 
 const FACE ={ w: 3.2, h: 2, cols: 320, rows: 200 };
@@ -30,6 +32,7 @@ export const AC_WINDOWS = [
   // (behind the $rbc screen that stands at z -1.5 in the studio, facing the same way)
   { id: 'ac-laer-klokken', piece: 'laer-klokken', rooms: ['studio'], x: 0, y: 1.5, z: 2, yaw: 0, ...FACE },
   { id: 'ac-prompt', piece: 'prompt', rooms: ['studio'], x: -5.2, y: 1.5, z: 2, yaw: 0, ...FACE },
+  { ...tabletFace, id:'ac-stample', piece:'stample', rooms:[HOME_ROOM], x:STAMPLE_TABLET.x, focusOnly:true },
 ];
 
 export const WAKE = 9, REST_MS = 30000;
@@ -72,7 +75,7 @@ function openFrame(def) {
   frame.dataset.raxWindow = def.id; // 🔁 lib/rax-sheet.mjs reads this: a page in a window opens no world of its own
   frame.title = def.piece;
   frame.tabIndex = -1;
-  frame.allow = 'autoplay; clipboard-write';
+  frame.allow = def.piece === 'stample' ? 'autoplay; microphone' : 'autoplay; clipboard-write';
   Object.assign(frame.style, { position: 'fixed', left: '0', top: '0', width: `${def.cols * k}px`, height: `${def.rows * k}px`,
     border: '0', opacity: '0', zIndex: '-1', pointerEvents: 'none', colorScheme: 'normal' });
   frame.src = addressOf(def.piece);
@@ -118,7 +121,7 @@ function createWindow(def, { leave }) {
     if (frame) return;
     frame = openFrame(def);
     frame.inert = !inside; // (a page takes the keyboard for itself as it loads, the prompt for one: not until it is stepped in to)
-    frame.addEventListener('load', listen);
+    frame.addEventListener('load', () => { listen(); if (inside) hold(); });
     seen = false;
   }
   function close() {
@@ -187,7 +190,11 @@ function createWindow(def, { leave }) {
     w.focus();
   }
 
+  let cardText;
   function card(g, lines) {
+    const text = lines.join('\n');
+    if (cardText === text) return false;
+    cardText = text;
     g.wipe(15, 17, 24).ink(40, 44, 58).box(0, 0, def.cols, def.rows, 'outline');
     g.ink(255, 255, 255).write(def.piece, { x: 14, y: 14, size: 4 }); // (big: a card is read from across the room, on a coarse grid)
     lines.forEach((line, k) => g.ink(150, 160, 185).write(line, { x: 14, y: 70 + k * 26, size: 2 }));
@@ -199,16 +206,16 @@ function createWindow(def, { leave }) {
       const now = performance.now();
       if (now < saidUntil) return card(g, said);
       if (!canRead()) return card(g, ['opens on aesthetic.computer', 'step in to go there']);
-      if (!frame) { if (!seen) card(g, ['walk up to wake it']); return; } // (asleep: the last picture it had stays)
+      if (!frame) return seen ? false : card(g, [def.focusOnly ? 'focus to play' : 'walk up to wake it']); // (asleep: the last picture it had stays)
       const w = page();
       if (!w) { say('it left aesthetic.computer', `back to ${def.piece}`); return void reset(); }
       if (isRax(w.location.pathname)) { say('rax is already', 'around you'); return void reset(); }
-      if (now - shotAt < (inside ? FRAME_MS.inside : FRAME_MS.near)) return;
+      if (now - shotAt < (inside ? FRAME_MS.inside : FRAME_MS.near)) return false;
       shotAt = now;
       listen();
       if (!inside && w.document.hasFocus()) window.focus();
-      if (shoot(g.screen.pixels)) seen = true;
-      else if (!seen) card(g, ['loading']);
+      if (shoot(g.screen.pixels)) { seen = true; cardText = null; }
+      else return seen ? false : card(g, ['loading']);
     },
     act({ event }) {
       if (!frame) return;
@@ -249,14 +256,14 @@ export function acWindows(panels, { leave = () => {} } = {}) {
   });
   const windows = {
     all,
-    tick({ room, at, inside, now }) {
+    tick({ room, at, inside, now, bowl = false }) {
       let want = null, nearest = Infinity;
       for (const win of all) {
         const { def, panel } = win;
-        panel.hidden = !def.rooms.includes(room);
+        panel.hidden = !def.rooms.includes(room) || (def.focusOnly && !bowl);
         const within = !panel.hidden && `panel:${def.id}` === inside;
         win.enter(within);
-        if (panel.hidden) continue;
+        if (panel.hidden || (def.focusOnly && !within)) continue;
         const far = at ? Math.hypot(def.x - at.x, def.z - at.z) : Infinity;
         if (far < WAKE) win.nearAt = now;
         // (The one awake keeps the frame until another is a good step nearer: no flapping between two.)
@@ -266,7 +273,7 @@ export function acWindows(panels, { leave = () => {} } = {}) {
       if (!canRead()) return;
       for (const win of all) {
         if (win === want) win.open();
-        else if (win.live && (win.panel.hidden || want || now - win.nearAt > REST_MS)) win.close();
+        else if (win.live && (win.panel.hidden || win.def.focusOnly || want || now - win.nearAt > REST_MS)) win.close();
       }
     },
   };

@@ -11,6 +11,7 @@ import { OBJECT_FORMAT, fitItemSource, sourceGeometry } from './object-language.
 // Builds a guest identity may start per day.
 export const GUEST_BUILDS = 5;
 
+import { wearableCodes } from './armory.mjs';
 import { ITEM_KINDS, itemOf } from './item-words.mjs';
 export { ITEM_KINDS, itemOf };
 // An item is hand-sized with its grip at the origin.
@@ -233,16 +234,17 @@ export class Builders {
           geometry: sourceGeometry({ name, source }) };
       }
       if (this.store.stored(room).length >= MAX_OBJECTS) throw Error('Object capacity reached');
+      const wearable = Object.keys(wearableCodes).find(kind => wearableCodes[kind] === code);
       const player = pose || this.rooms.get(room)?.match.seats[seat]?.player;
       if (!player || !owner) throw Error('Rejoin the room');
       const yaw = (player.yaw * Math.PI) / 180;
       const job = {
         id: randomUUID(), objectId: randomUUID(), owner, room, prompt: `$${code}`, baseVersion: -1, fades,
-        item: entry.item, effect: entry.effect,
+        item: wearable || entry.item, effect: entry.effect,
         x: Math.round(player.x + Math.sin(yaw) * 4), z: Math.round(player.z + Math.cos(yaw) * 4),
       };
       // (An item called in from elsewhere is fitted to the hand, as a typed one is.)
-      const shape = fetched ? asItem(geometry(entry.geometry), entry.item) : geometry(entry.geometry);
+      const shape = fetched && !wearable ? asItem(geometry(entry.geometry), entry.item) : geometry(entry.geometry);
       const committed = await this.store.commit(job, shape, () => this.place(job, shape));
       await this.store.setCode(room, committed.id, committed.version, code);
       this.send(client, { type: 'build-result', id: job.id, rid, objectId: committed.id, version: committed.version });

@@ -29,8 +29,11 @@ export const GLASS = Object.freeze({ x: 0, z: 4.8, yaw: 66 * Math.PI / 180, w: 4
 
 // Landscape listening tablet, east of the glass and facing the mat.
 export const BOWL_TABLET = Object.freeze({x:2.83, y:1.17, z:6.04});
-export const tabletFoot = Object.freeze({type:'box',xMin:BOWL_TABLET.x-.30,xMax:BOWL_TABLET.x+.30,
-  yMin:0,yMax:.94,zMin:BOWL_TABLET.z-.25,zMax:BOWL_TABLET.z+.25});
+export const STAMPLE_TABLET = Object.freeze({...BOWL_TABLET, x:BOWL_TABLET.x + 1.12});
+export const BEAT_TABLET = Object.freeze({...BOWL_TABLET, x:BOWL_TABLET.x + 2.24});
+export const tabletFeet = [BOWL_TABLET, STAMPLE_TABLET, BEAT_TABLET].map(({x,z}) =>
+  Object.freeze({type:'box', xMin:x-.30, xMax:x+.30, yMin:0, yMax:.94, zMin:z-.25, zMax:z+.25}));
+export const [tabletFoot] = tabletFeet;
 
 // The KidLisp score describes the same pane and four frame rails as the live mirror.
 const halfWidth = GLASS.w / 2, halfDepth = GLASS.thick / 2, lip = halfDepth + 0.01;

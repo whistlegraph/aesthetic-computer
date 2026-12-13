@@ -183,7 +183,7 @@ window.addEventListener('pagehide', () => tellApp('cursor:hidden', false));
 let pointerAt = null, pagePointerOn = false;
 function tendPagePointer() {
   const badge = !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
-  const tabletPointer = bowlPanel.cursor && !bowlPanel.hidden;
+  const tabletPointer = tabletPanels.some(p=>!p.hidden && p.cursor);
   const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge && !tabletPointer;
   const cursor = badge ? 'pointer' : on || tabletPointer ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
@@ -331,6 +331,11 @@ const panels = createPanels();
 const bowlPanel = panels.mount(view.tabletPanel);
 bowlPanel.hidden = true;
 const acWin = acWindows(panels, { leave: () => comeOut() }); // 🪟 ac-window.mjs: its own frames, told to nobody
+const groovePanel = panels.mount(view.groovePanel);
+groovePanel.hidden = true;
+const stamplePanel = acWin.all.find(w=>w.def.piece==='stample').panel;
+view.attachStample(stamplePanel);
+const tabletPanels = [bowlPanel,stamplePanel,groovePanel];
 const carPad = panels.mount({
   id: 'car-pad', label: 'elevator keypad', piece: keypad, ...CAR_PAD,
   host: {
@@ -1880,7 +1885,7 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
-  bowlPanel.hidden = !bowlMirrorHere() || !!scheme();
+  groovePanel.hidden = bowlPanel.hidden = !bowlMirrorHere() || !!scheme();
   if (bowlMirrorHere()) add(bowlMirror.id, bowlMirror.name, bowlMirror, bowlMirror.box);
   // 🧍 Every other body in the room, to a drone and to a body alike (2026-12-12, @jeffrey: "make sure players can be locked on by other players").
   // A drone's nearest-thing lock prefers them (peer); a body's ranks them by distance with the rest (body).
@@ -7814,13 +7819,16 @@ function step(now, xr) {
     const inside = dock?.cursor && dock.way > 0 ? panelOf(dock.id) : null;
     if (!screenFingers.size) {
       let pointed = inside ? {panel:inside,...dock.cursor,t:dock.to.back} : dock || lockOn ? null : onPanel;
-      if (freeCursor && !locked() && pointerSource==='mouse' && !bowlPanel.hidden && (!dock || inside===bowlPanel)) {
+      if (freeCursor && !locked() && pointerSource==='mouse' && (!dock || inside?.texturedFace)) {
         const ray = mouseAt && view.aimRay(mouseAt.x,mouseAt.y);
-        const hit = ray && panelHit(bowlPanel,view.aimOrigin() || origin,ray,dock ? Infinity : PANEL_REACH);
-        if(hit) {
+        if(pointed?.panel.texturedFace) pointed=null;
+        if(ray) for(const panel of tabletPanels) {
+          if(panel.hidden || (inside && inside!==panel)) continue;
+          const hit=panelHit(panel,view.aimOrigin() || origin,ray,dock ? Infinity : PANEL_REACH);
+          if(!hit || (pointed && pointed.t < hit.t)) continue;
           if(inside) dock.cursor={x:hit.x,y:hit.y};
-          pointed={panel:bowlPanel,...hit};
-        } else if(pointed?.panel===bowlPanel) pointed=null;
+          pointed={panel,...hit};
+        }
       }
       panels.point(pointed);
     }
@@ -8092,7 +8100,7 @@ function step(now, xr) {
     if (body) updateXRContacts(xr, { ...body, y: body.y + (seat >= 0 ? lift : 0) });
     else releaseXRContacts();
   } else if (xr) releaseXRContacts();
-  acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
+  acWin.tick({ room, bowl: !bowlPanel.hidden, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {

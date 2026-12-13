@@ -288,16 +288,17 @@ export function chalkFor(room) {
     first: '$vwh', geometry: { ...chalkGeometry(), name: name + ' chalk' }, version: 2, code: 'vwh',
   }));
 }
+export const wearableCodes = Object.freeze({wings:'5g3', phones:'78n'});
 export function wingsFor(room) {
   if (room !== STAGE) return [];
-  return [{ id: 'house-wings-stage', x: 4, z: -4, owner: HOUSE, item: 'wings', effect: null, house: true, version: 1, code: null, first: 'butterfly wings',
+  return [{ id: 'house-wings-stage', x: 4, z: -4, owner: HOUSE, item: 'wings', effect: null, house: true, version: 1, code: wearableCodes.wings, first: '$' + wearableCodes.wings,
     geometry: wingsGeometry ||= sourceGeometry({ name: 'Wings', source: WINGS }) }];
 }
 // 🎧 The roof's headphones: a pair of each colour on the gear table (stage-furniture.mjs GEAR_TABLE), at its front edge where a body walking up takes one.
 export function phonesFor(room) {
   if (room !== STAGE) return [];
   phonesGeometry ||= sourceGeometry({ name: 'Headphones', source: PHONES });
-  return PHONE_INKS.map((_, i) => ({ id: 'house-phones-' + (i + 1), owner: HOUSE, house: true, item: 'phones', tint: i + 1, effect: null, version: 1, code: null, first: 'headphones',
+  return PHONE_INKS.map((_, i) => ({ id: 'house-phones-' + (i + 1), owner: HOUSE, house: true, item: 'phones', tint: i + 1, effect: null, version: 1, code: wearableCodes.phones, first: '$' + wearableCodes.phones,
     x: GEAR_TABLE.x + gearSlotX(i), z: GEAR_TABLE.z + GEAR_TABLE.depth / 2 - .14, shelf: GEAR_TABLE.height, geometry: phonesGeometry }));
 }
 export const isHouse = (id) => typeof id === 'string' && id.startsWith('house-');

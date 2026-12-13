@@ -16,7 +16,8 @@ import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
 import { tabletPlayer, tabletMeshes, tabletKey, tabletFace } from './bowl-tablet.mjs';
-import { GLASS, BOWL_TABLET, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
+import { grooveAudio, grooveFilm } from './bowl-groove.mjs';
+import { GLASS, BOWL_TABLET, STAMPLE_TABLET, BEAT_TABLET, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -724,7 +725,15 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   const textures = createTextures({ host, layers: BANK_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
   const bowlPlayer = tabletPlayer(getMix), tabletArt = tabletMeshes();
   textures.register('bowl-ada',bowlPlayer.paint);
-  const hideTablet = () => { if(document.hidden)bowlPlayer.leave(); };
+  const groove = tabletPlayer(getMix,grooveFilm,grooveAudio,{sequence:['groove'], location:BEAT_TABLET, level:.34});
+  textures.register('bowl-groove',groove.paint);
+  const tabletDisplays = [[BOWL_TABLET, tabletKey, tabletArt.screen], ...[
+    [STAMPLE_TABLET,'ac-stample'], [BEAT_TABLET,'bowl-groove'],
+  ].map(([at,id]) => {
+    const key=keyOf('fn:'+id+':256');
+    return [at,key,tabletMeshes(key).screen];
+  })];
+  const hideTablet = () => { if(document.hidden){bowlPlayer.leave();groove.leave();} };
   document.addEventListener('visibilitychange',hideTablet);
   const cloudBed = createCloudBed(model);
   textures.register('stone',stoneTexture);
@@ -5205,8 +5214,9 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     }
     // 🪞 The glass by the mat (glass.mjs): while it is in sight the world is drawn a second time, from here on (its sky first), from the eye reflected through it, and the glass reads that drawing (2026-12-09).
     const glassHere = roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && half === STAGE_HALF && !realPlace && !basement && !ledges && !(tower?.here?.number > 0) && !park?.neighbours;
-    const tabletDistance=Math.hypot(eye.x-BOWL_TABLET.x,eye.y-BOWL_TABLET.y,eye.z-BOWL_TABLET.z);
-    bowlPlayer.update(glassHere && !document.hidden,tabletDistance);
+    const tabletDistance=at=>Math.hypot(eye.x-at.x,eye.y-at.y,eye.z-at.z);
+    bowlPlayer.update(glassHere && !document.hidden,tabletDistance(BOWL_TABLET));
+    groove.update(glassHere && !document.hidden,tabletDistance(BEAT_TABLET));
     glassSide = glassDistance(eye.x,eye.z) >= 0 ? 1 : -1;
     glassDrawing = glassHere && !hallCopies && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
@@ -5443,10 +5453,12 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       }
       // 🪞 The glass itself, out of its own drawing: its rim; and its faces, as glass where it has that drawing this frame, silvered grey where not.
       if (glassHere) {
-        draw(tabletArt.stand,BOWL_TABLET.x,0,BOWL_TABLET.z);
-        if(tabletDistance<=16 && (glassDrawing || !projector.unseen(tabletArt.screen,BOWL_TABLET.x,0,BOWL_TABLET.z,0,0,1,0))){
-          textures.hint(tabletKey,tabletDistance);
-          if(textures.resolve(tabletKey)>=0)draw(tabletArt.screen,BOWL_TABLET.x,0,BOWL_TABLET.z);
+        for(const [at,key,screen] of tabletDisplays) {
+          draw(tabletArt.stand,at.x,0,at.z);
+          const distance=tabletDistance(at);
+          if(distance>16 || (!glassDrawing && projector.unseen(screen,at.x,0,at.z,0,0,1,0))) continue;
+          textures.hint(key,distance);
+          if(textures.resolve(key)>=0) draw(screen,at.x,0,at.z);
         }
         codeTags.push({ ...bowlMirror, y: GLASS.h, compact: true, label: [['$' + bowlMirror.code, 0xc6efff, 0x849aaa]] });
         const g = glassMeshes();
@@ -5807,6 +5819,9 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
         if (orbit >= 0.94 && object.item === 'shoot') continue;
         const it = poses.get(object.id) || (!items && { x: object.x, y: object.y || 0, z: object.z, holder: -1 });
         if (!it) continue;
+        if ((object.item === 'wings' || object.item === 'phones') && object.code && !(it.wearer >= 0) && it.y > -10) {
+          codeTags.push({id:object.id, x:it.x, y:it.y - .05, z:it.z, code:object.code, compact:true, weapon:true});
+        }
         // 🦋 A wing bag lying loose lies open, face up, breathing; worn, it is drawn on the back (wornWings).
         if (object.item === 'wings') {
           if (!(it.wearer >= 0) && it.y > -10) drawWings(it.x, it.y + 0.14 + 0.02 * Math.sin(now / 500), it.z, 0.6, Math.PI / 2, 0.3 + 0.12 * Math.sin(now / 700), 0, WINGS.hp - (it.hp ?? WINGS.hp));
@@ -11469,6 +11484,19 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   }
   return {
     canvas,
+    groovePanel: {...tabletFace, x:BEAT_TABLET.x, id:'bowl-groove', label:'Night Relay · ^kit ^bass', piece:{act:groove.act}},
+    attachStample(panel) {
+      let lastFrame=-1, lastPixels;
+      function paint(pixels,w,h) {
+        if(lastFrame===panel.frame && lastPixels===pixels) return false;
+        if(w===panel.cols && h===panel.rows) pixels.set(panel.pixels);
+        else carryPixels(panel.pixels,panel.cols,panel.rows,pixels,w,h);
+        lastFrame=panel.frame;lastPixels=pixels;
+      }
+      paint.aspect=panel.w/panel.h;
+      paint.hz=()=>30;
+      textures.register(panel.id,paint);
+    },
     tabletPanel: { ...tabletFace, piece: { act: bowlPlayer.act } },
     // ⏱️ Each frame's drawing is timed (eased): when it runs long the lens
     // halves edges less finely and, longer still, the shadows are left out,
@@ -11650,7 +11678,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       pointerLayer.remove();
       observer.disconnect();
       removeEventListener('resize', resize);
-      document.removeEventListener('visibilitychange',hideTablet); bowlPlayer.leave();
+      document.removeEventListener('visibilitychange',hideTablet); bowlPlayer.leave();groove.leave();
       deckSurface?.destroy();
       mirrorSurface?.destroy();
       replaySurface?.destroy();

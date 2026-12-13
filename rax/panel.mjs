@@ -264,11 +264,12 @@ export function createPanel({ id, piece, cols = 64, rows = 96, host = {}, ...pla
       dispatch(name, x, y, 'remote', pointer);
     },
     step() {
-      if (panel.texturedFace) return;
+      if (panel.texturedFace && !piece.paint) return;
       piece.sim?.(api);
       api.simCount++;
-      piece.paint?.(api);
+      const changed = piece.paint?.(api);
       api.paintCount++;
+      if (changed === false) return;
       if (shown) {
         let k = 0;
         while (k < shown.length && shown[k] === livePixels[k]) k++;

@@ -227,7 +227,7 @@ export class ObjectStore {
   whereIs(id) {
     for (const [room, list] of Object.entries(this.data.rooms)) if (list.some((o) => o.id === id)) return room;
     if (id === MIRRORS_PISTOL.id) return STAGE; // 🪞
-    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room, this.combatSlots).concat(nadesFor(room)).some((o) => o.id === id)) return room;
+    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room, this.combatSlots).concat(nadesFor(room), wingsFor(room), phonesFor(room)).some((o) => o.id === id)) return room;
     return null;
   }
   stored(room) {
