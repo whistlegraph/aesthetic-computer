@@ -120,6 +120,17 @@ export const rgb = (color) => [
   ((color >> 8) & 255) / 255,
   (color & 255) / 255,
 ];
+// The @ is index zero, even when the handle follows a prefix.
+export function handleInk(colors, index) {
+  const saved = colors?.[index];
+  if (saved) return (saved.r << 16) | (saved.g << 8) | saved.b;
+  // Same dark-theme fallback hues as AC's shared web handle renderer.
+  const hue = ((330 + index * 47) % 360) / 60, c = 0.476, m = 0.482;
+  const h = c * (1 - Math.abs((hue % 2) - 1));
+  const [r, g, b] = hue < 1 ? [c, h, 0] : hue < 2 ? [h, c, 0] : hue < 3 ? [0, c, h]
+    : hue < 4 ? [0, h, c] : hue < 5 ? [h, 0, c] : [c, 0, h];
+  return (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+}
 const tones = new Map();
 export const tint = (color, light) => {
   const channels = [16, 8, 0].map((shift) =>
@@ -247,28 +258,7 @@ export function model(build, decorateRects) {
     const string = String(value);
     let left = x - ((string.length * 6 - 1) * unit) / 2;
     [...string].forEach((letter, index) => {
-      const saved = colors?.[index];
-      // Same dark-theme fallback hues as AC's shared web handle renderer.
-      const hue = ((330 + index * 47) % 360) / 60,
-        c = 0.476,
-        m = 0.482;
-      const h = c * (1 - Math.abs((hue % 2) - 1));
-      const channel =
-        hue < 1
-          ? [c, h, 0]
-          : hue < 2
-            ? [h, c, 0]
-            : hue < 3
-              ? [0, c, h]
-              : hue < 4
-                ? [0, h, c]
-                : hue < 5
-                  ? [h, 0, c]
-                  : [c, 0, h];
-      const rgb = saved
-        ? [saved.r, saved.g, saved.b]
-        : channel.map((v) => Math.round((v + m) * 255));
-      const color = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+      const color = handleInk(colors, index);
       letterAt(textGlyphs[letter] || textGlyphs['?'], left, y, z, unit, color);
       left += 6 * unit;
     });

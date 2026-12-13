@@ -2654,7 +2654,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
-    focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    ghostOf, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -4350,7 +4350,7 @@ function railStep(target, elapsed) {
   return { fwd: direction.fwd * pace, right: direction.right * pace };
 }
 function tapOrder(x, y, now, pickupOnly = false) {
-  if (down || dock || typing() || chalkMode) return;
+  if (ghostOf >= 0 || down || dock || typing() || chalkMode) return;
   const ray = view.aimRay(x, y), from = view.aimOrigin() || player;
   if (!ray || !from) return;
   const near = (to) => { const d = [to.x - from.x, to.y - from.y, to.z - from.z], n = Math.hypot(...d) || 1; return (d[0] * ray.x + d[1] * ray.y + d[2] * ray.z) / n; }; // (the cosine of how far off the tap a thing is)
@@ -7878,7 +7878,8 @@ function step(now, xr) {
     droneFocus = droneFocus ? 1 / (1 / droneFocus + (1 / want - 1 / droneFocus) * (1 - Math.exp(-Math.min(0.1, elapsed) * 7))) : want;
   } else droneFocus = 0;
   // 🚁 Someone looking on aims too (their drone's eye): to scan what stands there and lock on to it.
-  const aimer = player || (seat < 0 && !held && snapshot && sheetOpen ? freecam : null), hand = seat >= 0 ? seat : -2;
+  // A guest looking through a player's eyes cannot aim at the body around that camera.
+  const aimer = player || (seat < 0 && ghostOf < 0 && !held && snapshot && sheetOpen ? freecam : null), hand = seat >= 0 ? seat : -2;
   if (!aimer && !screenFingers.size) panels.point(null);
   if (aimer) {
     // The aim ray: from the camera, through the free mouse or along the

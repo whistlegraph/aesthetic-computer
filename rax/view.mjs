@@ -353,7 +353,7 @@ import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerL
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
 import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
-import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
+import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { ballOf } from './planet.mjs';
@@ -8009,15 +8009,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const peers = members.filter(m => m.handle ? m.handle.toLowerCase() !== mine : m.owner !== self?.owner);
           let left = ownTag.x;
           if (peers.length) {
-            const name = peers.length === 1 ? (peers[0].handle ? '@' + peers[0].handle : peers[0].name || 'guest') : peers.length + ' others';
-            // (Set by its ink, paint.mjs textSet: in six-column cells "+ 3 others" stood with a wide gap round the plus and the 3.)
-            let label = ('+ ' + name).slice(0, 22), set = textSet(label);
-            while (label.length > 2 && left + set.width * unit > W / 2 - hud.safeX) set = textSet(label = label.slice(0, -1));
+            const peer = peers.length === 1 ? peers[0] : null;
+            const name = peer ? (peer.handle ? '@' + peer.handle : peer.name || 'guest') : peers.length + ' others';
+            // Keep the tight spacing of "+ 3 others". textSet skips the space, so only the plus precedes @.
+            const keepCase = !!peer?.handle;
+            let label = ('+ ' + name).slice(0, 22), set = textSet(label, keepCase);
+            while (label.length > 2 && left + set.width * unit > W / 2 - hud.safeX) set = textSet(label = label.slice(0, -1), keepCase);
             if (label.length > 2) {
-              for (const { ch, cell } of set.letters) {
+              for (const [i, { ch, cell }] of set.letters.entries()) {
                 const center = left + (cell + 2.5) * unit;
-                text(ch, center + unit, ownTag.baseline - unit, 0.000002, unit, INK);
-                text(ch, center, ownTag.baseline, 0, unit, PAPER);
+                const ink = keepCase && i > 0 ? handleInk(peer.colors, i - 1) : PAPER;
+                text(ch, center + unit, ownTag.baseline - unit, 0.000002, unit, INK, keepCase);
+                text(ch, center, ownTag.baseline, 0, unit, ink, keepCase);
               }
               left += set.width * unit + 4 * unit;
             }
@@ -8255,7 +8258,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       ? holding?.item === 'chalk' ? 'drag on the bowl to draw' : rideHint || gestureHint : null;
     const hint = spraying ? null : input !== 'touch' ? rideHint : touch?.scheme === 'tap' ? tapSay
       : touch && !(touch.stick && touch.look) ? (touch.stick ? '2nd finger looks' : 'drag to move') : null;
-    if (hint && me && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
+    if (hint && me && !mirrored && !wristIn && !deckIn && !bare && !radial && !prompt?.open) {
       const { unit } = hud, say = hint;
       const m = model(({ rect: worldRect, text }) => {
         const rect = flip(worldRect), spans = hintSpans(say, Math.floor(now / 450) % 2 ? 0xffe066 : 0xffffff);
@@ -8860,14 +8863,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         });
         const foot1 = Math.round(H * 0.12);
         // 🎨 Each letter in the handle's own colour (2026-12-03, @jeffrey: "per color character the handle … so its cuter"): its saved colours, else AC's rainbow, as paint.mjs handleText has them.
-        const letterInk = (i) => {
-          const saved = arrival.colors?.[i];
-          if (saved) return (saved.r << 16) | (saved.g << 8) | saved.b;
-          const hue = ((330 + i * 47) % 360) / 60, c = 0.476, m = 0.482, h = c * (1 - Math.abs((hue % 2) - 1));
-          const [r, g, b] = hue < 1 ? [c, h, 0] : hue < 2 ? [h, c, 0] : hue < 3 ? [0, c, h] : hue < 4 ? [0, h, c] : hue < 5 ? [h, 0, c] : [c, 0, h];
-          return (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
-        };
-        letters(top, s1, -Math.round((top.width * s1) / 2), foot1, letterInk);
+        letters(top, s1, -Math.round((top.width * s1) / 2), foot1, i => handleInk(arrival.colors, i));
         if (cells && arrival.t > 0.25) {
           const wide = (cells.width + 9) * s2, left = -Math.round(wide / 2), foot2 = foot1 - 14 * s2;
           if (kept(0, 1)) brain.forEach((row, r) => [...row].forEach((on, c) => {
