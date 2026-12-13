@@ -283,7 +283,6 @@ function controlAction(key, c) {
         if (key === 'B' && c.locked) return 'release';
         return skate ? 'crouch' : c.pipeAir ? 'break out' : 'pump';
       case 'ctrl': return null;
-      case 'X': case 'x': if (skate && !c.carryingGear) return 'push'; break;
       case 'c': return skate && c.air ? 'kickflip' : null;
     }
   }
@@ -303,7 +302,7 @@ function controlAction(key, c) {
     case 'space': return c.drone ? null : c.bike ? 'up' : c.boat ? 'swim' : c.rope ? 'vault / release' : 'jump';
     case 'B': return c.docked ? 'leave screen' : c.drone ? (c.peer ? 'warp to drone' : c.locked ? 'release' : 'warp home') :
       c.locked ? 'release' : c.bike ? 'down' : c.crown ? 'squat' : 'crouch';
-    case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear ? 'hold to drop' : c.fists ? 'kick' : !c.stage ? 'paint' : null;
+    case 'X': case 'x': return c.docked ? 'leave screen' : c.drone ? (c.screen ? 'enter screen' : null) : c.item || c.carryingGear || c.board ? 'hold to drop' : null;
     case 'Y': return c.vehicle || (c.wrist === false ? null : 'camera');
     case 'v': return c.wrist === false ? null : 'camera';
     case 'L3': return c.docked ? 'zoom' : c.drone ? null : c.third ? 'camera distance' : 'sprint';

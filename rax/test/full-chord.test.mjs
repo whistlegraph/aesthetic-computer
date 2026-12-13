@@ -36,11 +36,11 @@ test('while the chord is down, no face button is its own hold', () => {
   const { set, at } = pad();
   for (const i of [0, 1, 2, 3]) set(i);
   const got = at(2000);
-  for (const k of ['hold', 'backHeld', 'paintHeld', 'cameraHeld']) assert.equal(got[k], false, k);
+  for (const k of ['hold', 'backHeld', 'xHeld', 'cameraHeld']) assert.equal(got[k], false, k);
   // Letting one go keeps them quiet until all four are up.
   set(1, 0);
   const partial = at(2100);
-  for (const k of ['hold', 'paintHeld', 'cameraHeld']) assert.equal(partial[k], false, k);
+  for (const k of ['hold', 'xHeld', 'cameraHeld']) assert.equal(partial[k], false, k);
   for (const i of [0, 2, 3]) set(i, 0);
   at(2200);
   set(3);

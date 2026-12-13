@@ -136,7 +136,7 @@ export const LEGEND = {
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' hold: drop'],
     [['caps', 'CapsLock'], ' or click: watch / ', ['tab', 'Tab'], ' hunt'],
-    [['x', 'KeyX'], ' paint / ', ['g', 'KeyG'], ' build'],
+    [['g', 'KeyG'], ' build'],
     [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' prompt'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
     [['tab', 'Tab'], ['$', 'Digit4'], ' wrist / ', ['t', 'KeyT'], ' chat'],
@@ -211,7 +211,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
     [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] push / brake / reverse · sides: carve', '[X] push', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
+  pad: ['[LS] push / brake / reverse · sides: carve', 'hold [X] drop', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
@@ -424,7 +424,7 @@ function buildTextLines(builds, columns, now) {
 }
 
 // A dark room: night floor, slate walls; the two seat colours stay bright.
-// Floor paint, cycled with X: red, yellow, green, blue, purple, pink.
+// Colours for floor tiles saved in existing rooms.
 // Braincells are magical purple.
 const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const BRAIN = 0xb46bff;
@@ -9765,8 +9765,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const { unit } = hud;
       const speed = me ? Math.min(1, Math.hypot(me.vx || 0, me.vz || 0) / 10) : 0;
       // At rest the reticle is the cyan of AC's own cursor (cursors/precise.svg).
-      // 🎨 Aimed at a floor square that can be painted, it is the colour X would lay there (grey when X would clean it): the cursor says paintable, and what with.
-      const paint = !focusObject && !lockedOn && floorAim ? ((tiles[`${floorAim.i},${floorAim.j}`] || 0) + 1) % 7 : null;
       // 👹 Over a head that is coming for you, the crosshair is a threat's: red, drawn in tight, with how far off it is under it.
       let threat = null, core = null;
       for (const head of heads) {
@@ -9787,9 +9785,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else if (threatK <= 0) threatCore = threatBox = null;
       const eased = threatK * threatK * (3 - 2 * threatK);
       const mix = (a, b, k) => (Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * k) << 16) | (Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * k) << 8) | Math.round((a & 255) + ((b & 255) - (a & 255)) * k);
-      let color = afraid ? 0xffe066 : threat !== null ? 0x00ffff : lockedOn ? 0xffe066 : focusObject ? (focusObject.owner === owner ? 0x3fb950 : THEME.verb) : paint !== null ? (paint ? TILE_COLORS[paint - 1] : 0x9aa0b0) : 0x00ffff;
+      let color = afraid ? 0xffe066 : threat !== null ? 0x00ffff : lockedOn ? 0xffe066 : focusObject ? (focusObject.owner === owner ? 0x3fb950 : THEME.verb) : 0x00ffff;
       // ⏳ (Each thing asked of the body can have a crosshair of its own. Waiting has: the wait's yellow, its corners dotted, since there is nothing to aim at yet.)
-      const waiting = goal?.symbol === 'wait' && !afraid && threat === null && !lockedOn && !focusObject && paint === null;
+      const waiting = goal?.symbol === 'wait' && !afraid && threat === null && !lockedOn && !focusObject;
       if (waiting) color = 0xffe066;
       if (!afraid && eased > 0) color = mix(color, 0xff3b3b, eased); // (toward a threat's red and back from it, from whatever it was)
       // One beat drives the sight and the edge. Reduced motion holds the amber frame.

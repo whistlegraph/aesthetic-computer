@@ -334,7 +334,7 @@ export class Controller {
       this.debugHoldAt = null;
       this.debugDone = false;
     }
-    // 🖥️ A, B, X and Y held together fill the screen, or give it back (2026-12-02, @jeffrey): a chord no hand makes by chance, for the pad that has no reach to View. Once all four are down none of them is its own hold (B's remove, X's drag, Y's drone) until they are all let go.
+    // 🖥️ A, B, X and Y held together fill the screen, or give it back (2026-12-02, @jeffrey): a chord no hand makes by chance, for the pad that has no reach to View. Once all four are down none of them is its own hold (B's remove, X's drop, Y's drone) until they are all let go.
     const face = [0, 1, 2, 3];
     const allFace = face.every((i) => buttons[i]);
     this.faceChord = allFace || (this.faceChord && face.some((i) => buttons[i]));
@@ -393,7 +393,7 @@ export class Controller {
       result.cancel = edge(1);
       result.backHeld = !!buttons[1] && !changed && this.focused; // (B held: the bike sinks)
       result.prompt = edge(2);
-      result.paintHeld = !!buttons[2] && !changed && this.focused; // (X held: the brush drags)
+      result.xHeld = !!buttons[2] && !changed && this.focused;
       result.camera = edge(3);
       result.cameraHeld = !!buttons[3] && !changed && this.focused; // (Y held: step back to a drone, client.mjs)
       // Consume both individual releases after the debug chord.
@@ -406,7 +406,7 @@ export class Controller {
         else result.swap = true;
       }
       if (this.faceChord) {
-        result.hold = result.backHeld = result.paintHeld = result.cameraHeld = false;
+        result.hold = result.backHeld = result.xHeld = result.cameraHeld = false;
         result.jump = result.select = result.cancel = result.prompt = result.camera = result.cameraRelease = false;
       }
       if (!buttons[8]) this.viewUsed = false;

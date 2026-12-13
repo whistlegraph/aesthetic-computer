@@ -88,7 +88,7 @@ The pad uses the `standard` layout of the Gamepad API. `rax/controller.mjs` read
 | --- | --- | --- | --- | --- |
 | A | 0 | jump | press | Jump. Press a screen or a panel. Choose in a menu. |
 | B | 1 | cancel | press | On foot, tap to crouch or stand. Hold B while crouched to sit cross-legged. Walk or jump to stand. Cancel a build. With a lock: tap releases the lock, hold removes the object. On the skateboard, hold to crouch. An ollie from the crouch goes higher. |
-| X | 2 | paintHeld | hold | Hold to see the item name and drop it. Press RT during the hold to throw it, even with the safety on. |
+| X | 2 | xHeld | hold | Hold to see the item name and drop it. Press RT during the hold to throw it, even with the safety on. |
 | Y | 3 | cameraRelease | release | Tap to board a nearby vehicle or leave the one you ride. Else switch first/third person. When signed in, hold 0.7 s to switch between your body and drone. |
 | LB | 4 | wrist | press | Raise or lower the left wrist. |
 | RB | 5 | focus | press | Tap: watch on or off (a hunt, with a gun in hand), as Caps Lock is on the keys (the lock stays on the nearest thing; DLEFT and DRIGHT step it). Acquires immediately, including offscreen targets. Tap RB again within 150 ms to release and restore the previous look direction. A later tap releases at the current angle. An equipped gun prefers enemies, including balloons. During Flying Heads, enemies also take priority when your hands are empty. Hold to target an enemy, or a nearby peer drone when no enemy is in reach. |
@@ -110,7 +110,7 @@ Sticks:
 
 Chords:
 - VIEW held + DUP makes the picture sharper. VIEW held + DDOWN makes it more coarse. That VIEW does not fill the screen when it is released.
-- Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none of them is its own hold (B's remove, X's drag, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
+- Hold A + B + X + Y together for 600 ms to toggle full screen once, on the same meter. While all four are down none of them is its own hold (B's remove, X's drop, Y's drone). A browser can refuse full screen from a pad; the log says `full screen refused`.
 - Hold L3 + R3 (both sticks pressed in) together for 600 ms to toggle debug once. Release both to rearm. (It was VIEW + START until 2026-11-30, which macOS's own controller shortcuts took.)
 - Hold Y and push the left stick up to move from behind the body into first person. Keep pushing to aim down the sights of a held gun. Empty hands stop at 1×. Push down to back through first person and out again. Releasing Y after adjusting keeps the chosen view.
 
@@ -224,7 +224,7 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. A keyboard with no Caps Lock uses the mouse buttons or Tab instead. The HUD calls it a watch with no gun in hand and a hunt with one. With the mouse free, a click off a target releases the lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | X, item in hand | hold | Drop the item in hand, as X held does on the pad. Q is not bound (2026-12-06). |
-| X | press, hold | Paint the floor square. Held: paint each square that the aim crosses. |
+| X, riding with empty hands | hold | Drop the board. |
 | Alt / Option | hold with WASD | Walk upright. |
 | C or Left Ctrl | hold | Crouch on foot. Release to stand. |
 | G | press | Open the build prompt while standing with the gun put away. |
@@ -532,7 +532,7 @@ On a monowheel, point the left stick or **WASD** toward your destination on scre
 
 On a monowheel, hold controller **B** or keyboard **Shift** through a curved bank to pump for speed. Holding more than 7 m/s for 0.9 seconds charges turbo. Full throttle then accelerates toward 89 mph on level ground. The teal dash shows mph and turbo charge. The park motor hum rises an octave in turbo, which carries through jumps. Slowing down on the ground clears turbo.
 
-On the skateboard, hold the left stick forward or **W** to push at a steady cadence on flat ground. Tap **X** with empty hands for an extra push. The board points where you look when you mount. The amber dash shows mph and whether you are pushing, rolling, carving, braking or airborne. Center the stick to coast. There is no push in the air or up a steep bank.
+On the skateboard, hold the left stick forward or **W** to push at a steady cadence on flat ground. Hold **X** with empty hands to drop the board. The board points where you look when you mount. The amber dash shows mph and whether you are pushing, rolling, carving, braking or airborne. Center the stick to coast. There is no push in the air or up a steep bank.
 
 The stick tilts the board. Push it left or right to lean and carve. At a standstill, hold left or right to shift weight onto the tail, lift the nose and pivot in short strokes. Rolling turns widen with speed. Pull it back to drag the tail and slow down. Push it forward through a curved bank to pump.
 

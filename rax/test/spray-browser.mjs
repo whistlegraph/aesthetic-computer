@@ -27,6 +27,10 @@ try {
     window.acTOKEN='tester';
     if (free) Object.defineProperty(navigator,'webdriver',{get:()=>false});
   },free);
+  const legacy=[];
+  page.on('websocket',ws=>ws.on('framesent',({payload})=>{
+    if(typeof payload==='string' && payload.includes('"type":"paint"')) legacy.push(payload);
+  }));
   await page.goto('http://127.0.0.1:'+app.server.address().port+'/?debug');
   const wait=fn=>page.waitForFunction(fn,null,{timeout:20000});
   await wait(()=>window.raxDebug?.()?.seat>=0 && window.rax?.state().you.x!=null);
@@ -40,6 +44,16 @@ try {
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,name+'.png')});
   };
   if (!free) await page.mouse.click(320,200);
+  // X on a bare floor must be inert before picking up the can.
+  await wait(()=>window.raxDebug().orbitMix===0);
+  await page.evaluate(()=>window.rax.look({yaw:0,pitch:-62}));
+  assert.equal(await page.evaluate(()=>window.raxDebug().holding),undefined);
+  await page.keyboard.press('KeyX');
+  await page.keyboard.down('KeyX');
+  await page.waitForTimeout(650);
+  await page.keyboard.up('KeyX');
+  assert.equal(match.seats[seat].player.kickTick,undefined);
+  assert.deepEqual(legacy,[]);
   const can=match.items.get('house-spraypaint');
   assert.ok(can);
   await page.evaluate(()=>window.rax.look('house-spraypaint'));

@@ -5194,40 +5194,6 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyX' && !e.repeat && !typing() && !chalkMode) keyXPressed = true;
   if (e.code === 'KeyC' && !e.repeat && !typing() && !chalkMode && skating()) flipQueued = true;
 });
-// Paint the floor square the aim ray lands on, never
-// the one underfoot (2026-11-03).
-// A press steps the square to its next colour and loads the brush with it;
-// held, the brush paints every square the aim crosses (2026-11-10), so a
-// press picks the colour and a drag lays it down.
-let brush = null; // { colour, key }: the colour in hand and the last square it touched.
-function paintSquare() {
-  if (snapshot?.heads || heldKind() === 'shoot') return; // 👹 (at the stage the floor is not painted nor is anything built: X and Enter are the game's)
-  const at = floorAim && !focusObject ? floorAim : null;
-  if (!at) return;
-  const key = `${at.i},${at.j}`;
-  brush = { colour: ((tiles[key] || 0) + 1) % 7, key };
-  layTile(at, brush.colour);
-}
-function layTile(at, colour) {
-  const key = `${at.i},${at.j}`;
-  // Shown at once; the server's next word on the floor confirms it.
-  tiles = { ...tiles };
-  if (colour) tiles[key] = colour;
-  else delete tiles[key];
-  send({ type: 'paint', i: at.i, j: at.j, c: colour });
-  sfx.ringPick(at.i + at.j);
-}
-function dragBrush() {
-  if (!brush) return;
-  if (heldKind() === 'shoot') return void (brush = null);
-  if (!(keys.has('KeyX') || gamepad.paintHeld) || seat < 0 || chalkMode || player?.monowheel) return void (brush = null);
-  const at = floorAim && !focusObject ? floorAim : null;
-  if (!at) return;
-  const key = `${at.i},${at.j}`;
-  if (key === brush.key) return;
-  brush.key = key;
-  if ((tiles[key] || 0) !== brush.colour) layTile(at, brush.colour);
-}
 let micTalkAt = 0; // (when M went down, while it is held)
 document.addEventListener('keyup', (e) => {
   if (e.code === 'KeyM' && micTalkAt) {
@@ -5490,7 +5456,7 @@ function stickCameraZoom(axis, dt, at, gun) {
 }
 // 🎠 …and left and right swing the camera round the body, which keeps facing where it faced: a free look. Let go of L3 and the camera comes back behind.
 let lastSkateHeading = null;
-let skateOrbitX = 0, skateOrbitY = 0, manualOrbitUntil = 0, landingFollowUntil = 0, skatePush = false;
+let skateOrbitX = 0, skateOrbitY = 0, manualOrbitUntil = 0, landingFollowUntil = 0;
 let boomOrbit = 0; // degrees round the body from straight behind
 const keepBoom = () => {
   clearTimeout(boomSaveTimer);
@@ -6865,7 +6831,6 @@ function step(now, xr) {
   const sticksNow = sheetOpen && !!(gamepad.fwd || gamepad.right || gamepad.lookX || gamepad.lookY);
   if ((!sfx.ready && sticksNow && !sticksMoving) || gamepad.focus || gamepad.zoomClick || gamepad.use || gamepad.select || gamepad.jump || gamepad.prompt || gamepad.cancel || gamepad.start) void sfx.wake();
   sticksMoving = sticksNow;
-  dragBrush();
   // ➡️ Right on the d-pad opens the $ (not while locked on, where it steps the lock, nor while typing); once open the d-pad moves in it.
   // Tapping Start opens wrist history. Holding it leaves for the prompt.
   {
@@ -7221,7 +7186,7 @@ function step(now, xr) {
     const carried = seat < 0 ? null : gear.find(it => it.holder === seat) ||
       gear.find(it => it.wearer === seat && it.kind === 'wings') || gear.find(it => it.wearer === seat);
     const mine = !!carried && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
-    const dropHeld = keyboardX || (controller.layout === 'standard' && gamepad.paintHeld);
+    const dropHeld = keyboardX || (controller.layout === 'standard' && gamepad.xHeld);
     if (!dropHeld) dropConsumed = false;
     const definition = mine && dropHeld && objects.find(o => o.id === carried.id);
     const name = definition?.geometry?.name || definition?.name || (carried?.kind === 'shoot'
@@ -7240,11 +7205,6 @@ function step(now, xr) {
       holdMeter = null;
     } else if (dropGesture.fired) dropQueued = dropConsumed = true;
     if (gamepad.prompt && mine) { if (!keyboardXTap && controller.layout !== 'standard') dropQueued = true; gamepad.prompt = false; }
-  }
-  if (gamepad.prompt && seat >= 0 && !prompt.open && !chalkMode) {
-    if (skating()) skatePush = true; // 🛹 (X on the board is a kick: skateboard.mjs `cmd.push`)
-    else if (!canPunch) paintSquare();
-    gamepad.prompt = false;
   }
   const meleeLock = third && lockOn && emptyHandsOnFoot() && !dock;
   const cameraStick = false; // (🦘 the left stick held in no longer moves the camera: 2026-12-06, @jeffrey: "we need to remove L3 as camera distance function now too". It is the jump. The wheel, a pinch and Y are the camera's.)
@@ -7755,8 +7715,7 @@ function step(now, xr) {
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
       ...((useQueued || continuingFire || (dropQueued && gunHeld)) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
       drop: dropQueued && !player?.rope && !dropsBoard(), // 🪢 (with the drone's string down the key climbs it, and nothing is dropped: rope.mjs)
-      ...(player?.rope && !typing() && (keys.has('KeyX') || gamepad.paintHeld) ? { climb: true } : {}),
-      ...(skatePush ? { push: true } : {}),
+      ...(player?.rope && !typing() && (keys.has('KeyX') || gamepad.xHeld) ? { climb: true } : {}),
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
         if (at && heldKind()==='spraypaint') {
@@ -7819,7 +7778,7 @@ function step(now, xr) {
     }
     if (nadeGrip) nadeGrip.released = false;
     punchQueued = 0;
-    jumpQueued = useQueued = dropQueued = throwQueued = bikeQueued = flipQueued = skatePush = false;
+    jumpQueued = useQueued = dropQueued = throwQueued = bikeQueued = flipQueued = false;
     // 🫳 A shot goes where the gun bears: the look, and the walk's wander in the hand this frame (view.mjs sway).
     if (!c.stageScheme && (c.use || (c.drop && gunHeld)) && sightTarget && !c.lock) c.sight = sightTarget;
     else if (c.use && !c.stageScheme && !third && heldKind() === 'shoot') { const off = view.sway(); c.yaw = (c.yaw + off.yaw + 360) % 360; c.pitch = Math.max(-89, Math.min(89, c.pitch + off.pitch)); }
