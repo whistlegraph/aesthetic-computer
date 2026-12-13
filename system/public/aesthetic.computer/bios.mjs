@@ -13962,7 +13962,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           console.log("🧪 Synthtape ready — presenting");
           await receivedChange({data:{type:"recorder:present",content:{
             frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cueColor,cutAt:content.cutAt,
-              scheduled, span:content.span, next:content.warm ? warmSynth : null}
+              scheduled, replacing:content.replace, span:content.span, next:content.warm ? warmSynth : null}
           }}});
         } catch (error) {
           console.error("🧪 Error synthesizing tape:", error);
@@ -18799,7 +18799,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // compositor is active, the main canvas has been hidden and holds stale pixels
         // from whatever ran before (e.g. the dark prompt background). Without clearing,
         // those pixels show as a black overlay over the tape video underlay.
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        // An in-place cut already has a transparent stage and a live scrub rail.
+        if (!content?.synth?.replacing) ctx.clearRect(0, 0, canvas.width, canvas.height);
         canvas.style.visibility = "visible";
 
         // Make backgrounds transparent so the underlay shows through (avoid checkerboard bleed)
