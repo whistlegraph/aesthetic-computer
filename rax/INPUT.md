@@ -100,6 +100,12 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 ### Movement tricks
 
+Flick left, right, left on the stick or on A and D to spin. Each flick to the opposite side after that adds speed, to a maximum of about 325 rpm. The readout shows the rpm. The spin slows by itself, more slowly in the air, and the eye then returns to the aim.
+
+The spin turns the body and the eye. It does not turn the aim: the legs and a shot go where the aim points. A mark on a ring around the centre shows the aim, and the top of the ring is the direction of the eye.
+
+Hold one direction during the spin to drift along the aim. Hold crouch to brake: B on the pad, or C, Shift or left Ctrl on the keys.
+
 Hold J to go limp. Release J to straighten and swim or stand. A third quick tap of B after the lay does the same and holds it. Tap B again to stand.
 
 Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to lay out flat. Tap B once to straighten before touchdown. C, Shift and left Ctrl use the same gesture on keys. A hard flat or head-first landing costs health, and a fatal impact leaves a ragdoll to watch.

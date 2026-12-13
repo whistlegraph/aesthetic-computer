@@ -17,7 +17,7 @@ const note = (step, root = 392) =>
 // a body is flesh slapping or bone knocking at its own size. Fetched apart from the rest, so a page that
 // cannot have it (an older server) plays on with the sounds below and nothing more.
 let Smash = null;
-import { speakFromWrist, scratchGreeting } from './drone-sfx.mjs';
+import { speakFromWrist, scratchGreeting, singWristLines, singNotch } from './drone-sfx.mjs';
 import { PHONES } from './phones.mjs';
 import { heard, sightBus, sightMix, sightOpen } from './sound-sight.mjs'; // 👂 (what sounds says where it is, while a drone's lens is held)
 import('./smash-sfx.mjs').then((m) => { Smash = m; }).catch(() => {});
@@ -501,7 +501,8 @@ export class Sfx {
     gain.setTargetAtTime(1, t + 0.20, 0.32);
   }
   // Cabin air builds with speed. A turn shifts its upper bass toward the trailing ear.
-  air(move = 0, turn = 0, fall = 0) {
+  // 🌀 A spin is heard in it (2026-12-12, @jeffrey: "and be more sonified / so we hear the air"): `spin`, 0 … 1 of the spin's top rate, opens the air up and makes it loud, and `phase`, the body's turn in radians, carries it round the head once a turn, with a beat as each shoulder comes by.
+  air(move = 0, turn = 0, fall = 0, spin = 0, phase = 0) {
     if (!this.ready) return;
     const a = this.audio, t = a.currentTime;
     if (!this.airVoice) {
@@ -531,11 +532,12 @@ export class Sfx {
       this.airVoice = { cabin, bodyGain, gustGain, pan };
     }
     const v = this.airVoice, m = unit(move), f = unit(fall), turned = hold(turn, [-1, 1]), k = Math.abs(turned);
-    const cruising = Math.max(m, f, 0.6 * k);
-    v.cabin.frequency.setTargetAtTime(CABIN_DEEP + (CABIN_MIDDLE - CABIN_DEEP) * cruising + (CABIN_FAST - CABIN_MIDDLE) * f, t, 0.10);
-    v.bodyGain.gain.setTargetAtTime((0.012 + 0.05 * m + 0.11 * f) * MASTER, t, 0.1);
-    v.gustGain.gain.setTargetAtTime((0.09 * k + 0.03 * f) * MASTER, t, 0.07);
-    v.pan.pan?.setTargetAtTime(-turned * 0.8, t, 0.06);
+    const s = unit(spin), whirl = Math.sqrt(s);
+    const cruising = Math.max(m, f, 0.6 * k, whirl);
+    v.cabin.frequency.setTargetAtTime(CABIN_DEEP + (CABIN_MIDDLE - CABIN_DEEP) * cruising + (CABIN_FAST - CABIN_MIDDLE) * Math.max(f, 0.8 * s), t, 0.10);
+    v.bodyGain.gain.setTargetAtTime((0.012 + 0.05 * m + 0.11 * f + 0.07 * whirl) * MASTER, t, 0.1);
+    v.gustGain.gain.setTargetAtTime((0.09 * k + 0.03 * f + whirl * (0.16 + 0.1 * Math.cos(2 * phase))) * MASTER, t, s ? 0.015 : 0.07);
+    v.pan.pan?.setTargetAtTime(s ? Math.sin(phase) * 0.9 : -turned * 0.8, t, s ? 0.012 : 0.06);
   }
   // A single noise loop supplies the weather, traffic and roof vibration.
   ambient(state = {}) {
@@ -1191,6 +1193,7 @@ export class Sfx {
     this.noise(.65, { place: at, from: 1250, to: 270, volume: .025 });
   }
   sleeve(lowering = false) {
+    if (this.ready) singWristLines(this.audio); // 🎶 (its lines are sung by the time it lifts: drone-sfx.mjs SONGS)
     this.noise(0.14, { from: lowering ? 1300 : 560, to: lowering ? 460 : 1500, volume: 0.016 });
     this.noise(0.09, { at: 0.07, from: 900, to: 380, volume: 0.009 });
   }
@@ -1199,12 +1202,26 @@ export class Sfx {
     if (!this.ready || !this.audible()) return;
     scratchGreeting(this, position, velocity);
   }
+  wristNotch(step, home) {
+    if (!this.ready || !this.audible()) return;
+    singWristLines(this.audio);
+    singNotch(this, step, home);
+  }
+  // 🎣 The cable paid out or reeled in by a notch (client.mjs scrollBodyCamera): a pluck up C's chord from C3, a third or a fourth a notch, and the reel's click under it (brighter coming in).
+  cable(step, out) {
+    if (!this.ready || !this.audible()) return;
+    const n = Math.max(0, Math.min(12, step | 0)), pitch = 130.81 * 2 ** (Math.floor(n / 3) + [0, 4, 7][n % 3] / 12);
+    this.voice(pitch, .24, { type: 'triangle', volume: .05, slide: out ? 1 : .985 });
+    this.voice(pitch * 2, .09, { type: 'sine', volume: .018 });
+    this.noise(.022, { from: out ? 2600 : 4200, to: out ? 1200 : 2200, volume: .02 });
+  }
   focusPeering(amount) {
     if (!this.ready || !this.audible() || this.audio.currentTime < (this.nextFocusTone || 0)) return;
     this.nextFocusTone = this.audio.currentTime + .065;
     this.voice(410 + 460*amount, .10, {type:'sine', volume:.014, slide:1.12});
   }
   device(cue) {
+    if (this.ready) singWristLines(this.audio);
     if (['letGo', 'hello', 'holdOn', 'goodbye'].includes(cue)) return speakFromWrist(this, cue);
     if (!this.ready) return;
     const card = takeoffCards.find(card => card.cue === cue);
@@ -1213,8 +1230,9 @@ export class Sfx {
     } else if (cue === 'vent') {
       this.noise(.18, { from: 5700, to: 680, volume: .040 });
     } else if (cue === 'flap') {
-      this.noise(.065, { from: 1550, to: 240, volume: .055 });
-      this.voice(140, .055, { type: 'triangle', slide: .42, volume: .04 });
+      // 🪁 (The line's slap, and it shaking out after: three, each softer. 2026-12-12, @jeffrey: "can the string have more flapping sound".)
+      for (const [at, volume] of [[0, .075], [.045, .05], [.09, .03]]) this.noise(.06, { at, from: 1900, to: 240, volume });
+      this.voice(140, .07, { type: 'triangle', slide: .42, volume: .05 });
     } else if (cue === 'brake') {
       this.voice(380, .48, { type: 'sawtooth', slide: .34, volume: .048 });
       this.noise(.32, { from: 2450, to: 420, volume: .052 });

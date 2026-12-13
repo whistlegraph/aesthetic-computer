@@ -1,4 +1,5 @@
 import { endWings, flap, flutter, glide, wingAir } from './wings.mjs';
+import { clearSpin } from './spin.mjs';
 
 // Fixed-step state travels with the player so fresh inputs, late packets and
 // reconciliation all run the same landing windows and movement impulses.
@@ -52,6 +53,7 @@ export function clearFootwork(p) {
   delete p.footBuffer;
   delete p.wallSpent;
   delete p.footAward;
+  clearSpin(p);
   endWings(p);
   return p;
 }

@@ -68,7 +68,7 @@ export class Projector {
     this.clipAttr = new Int32Array(5); // the records of the corners `draw` clips to
     this.cutAttr = new Int32Array(4); // and of those `put` cuts to
     this.layer = -1; // 🖼️ the texture layer the triangle at hand wears (-1: none)
-    // 🪞 A shape drawn as in a mirror (mirrors.mjs hallCells): `{ ox, oz, sx, sz }` puts a point (x, z) of the world at
+    // 🪞 A shape drawn as in a mirror standing square to x or z: `{ ox, oz, sx, sz }` puts a point (x, z) of the world at
     // (ox + sx·x, oz + sz·z), turned over where sx or sz is -1; and `dim` darkens its colours, as a bounce does. (No backs are culled, so a turned-over shape needs nothing else. The card's resident shapes know neither: the view sets `resident` aside while it draws through a mirror.)
     this.reflect = null;
     this.dim = 1;

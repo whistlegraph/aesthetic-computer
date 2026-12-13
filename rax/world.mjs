@@ -15,13 +15,13 @@ import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
+import { clearSpin, stepSpin, spinStick } from './spin.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
 import { partitionKey } from './partitions.mjs';
 import { LAKLOK, laklokBoxes } from './laklok.mjs';
 import { DIVE_ROOM, diveBoxes } from './dive.mjs';
-import { hallBoxes } from './mirrors.mjs';
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
 
 export const HZ = 60;
@@ -361,7 +361,7 @@ let laklokRoof = null;
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === STAGE && BARE_STAGE) {
     // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; out in the clouds to the south, the pavilion's white disc: pavilion.mjs; and on the court by the mat, the glass: glass.mjs)
-    if (!bareRoofs.has(half)) bareRoofs.set(half, slabOf(half).round ? [...officeRoof(half), ...walkBoxes(), ...pavilionBoxes(), ...hallBoxes(), ...glassBoxes()] : officeRoof(half));
+    if (!bareRoofs.has(half)) bareRoofs.set(half, slabOf(half).round ? [...officeRoof(half), ...walkBoxes(), ...pavilionBoxes(), ...glassBoxes()] : officeRoof(half));
     return bareRoofs.get(half);
   }
   if (room === STAGE) {
@@ -818,6 +818,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     player.z > b.zMin - CFG.playerRadius && player.z < b.zMax + CFG.playerRadius);
   posture(body, cmd, footwork && !body.balloon && !body.skyEntry && !body.trampoline, headroom, cfg);
   const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
+  // 🌀 The foot spin (spin.mjs): upright and on its own feet only.
+  if (footwork && !cmd.rag && !body.prone && !body.layout && !body.limp && !body.balloon && !body.skyEntry && !body.trampoline) stepSpin(body, cmd, cfg, DT);
+  else clearSpin(body);
   if (!footwork) clearFootwork(body);
   const skating = wheel && player.monowheel.type === 'skateboard';
   // Limit work from a stale powered-wheel snapshot. A full-scale motor command fits well within 256 strides.
@@ -825,7 +828,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const stepCfg = STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg;
   let next = body, struck = 0;
   for (let part = 0; part < parts; part++) {
-    const from = next, stepCmd = { ...cmd, buttons, right: -(cmd.right || 0), dt: DT / parts };
+    const stick = spinStick(body, cmd.fwd || 0, cmd.right || 0); // 🧭 (a push made mid-spin goes the way the view was turned then: spin.mjs)
+    const from = next, stepCmd = { ...cmd, buttons, fwd: stick.fwd, right: -stick.right, dt: DT / parts };
     next = pmove(from, stepCmd, stepCfg);
     if (railed) railStop(parts > 1 ? from : player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
     if (!wheel) continue;

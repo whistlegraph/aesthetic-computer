@@ -191,7 +191,11 @@ export function createAgentSurface({ canvas, read, act }) {
       const out = seconds >= 200 && typeof w.raxProfile === 'function'
         ? await w.raxProfile({ ms: seconds, mode: mode === 'sample' ? 'sample' : 'probe', top: Math.min(Math.max(Number(top) || 12, 1), 20) })
         : { ok: true, mode: 'frames', pace: w.raxFrames(300, 25), sections: w.raxSections?.() || null };
-      return { ...out, backend: canvas.raxStats?.backend ?? canvas.dataset.engine ?? null, canvas: [innerWidth, innerHeight, devicePixelRatio] };
+      // 📱 (And what it runs on: a phone's browser says "Android 10; K" whatever it is, so the true version is asked for. `webgpu` is whether the browser offers it at all; `backend` is what draws.)
+      const device = await navigator.userAgentData?.getHighEntropyValues?.(['platformVersion', 'model', 'fullVersionList'])
+        .then((d) => ({ platform: d.platform, version: d.platformVersion, model: d.model || null, browser: (d.fullVersionList || []).filter((b) => !/not.?a.?brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`).join(', ').slice(0, 120) }))
+        .catch(() => null) || null;
+      return { ...out, backend: canvas.raxStats?.backend ?? canvas.dataset.engine ?? null, canvas: [innerWidth, innerHeight, devicePixelRatio], webgpu: !!navigator.gpu, agent: navigator.userAgent.slice(0, 200), device };
     },
     elevator: (to) => (act.elevator(String(to)), { ok: true }),
     signIn: () => (act.signIn(), { ok: true }),

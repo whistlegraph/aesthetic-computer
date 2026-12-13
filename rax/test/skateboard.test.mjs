@@ -30,14 +30,16 @@ test('mounting either representation points the deck and its first push along th
 
 const run = (p, n, cmd = {}, ...rest) => { for (let i = 0; i < n; i++) p = advance(p, typeof cmd === 'function' ? cmd(i, p) : cmd, ...rest); return p; };
 
-test('held forward pushes in strokes, release coasts, and older push commands still work', () => {
+test('held forward is a throttle to the push top (Oskiewar’s), release coasts, and older push commands still work', () => {
   let p = mount();
   assert.equal(p.monowheel.type, 'skateboard');
   const still = run(p, 60, { fwd: .2 });
   assert.equal(still.monowheel.speed, 0);
-  const cruise = run(p, 180, { fwd: 1 });
-  assert.ok(cruise.monowheel.speed >= SKATE.cruiseSpeed - .8);
-  assert.ok(cruise.monowheel.speed < SKATE.cruiseSpeed + SKATE.kick);
+  // From a stand: 10 m/s in under half a second, the push top (less its friction) in two; the foot strokes all the while.
+  const flat = mount(0, 0, 0, [], 5000), quick = run(flat, 26, { fwd: 1, yaw: 0 }, [], 5000), cruise = run(flat, 120, { fwd: 1, yaw: 0 }, [], 5000);
+  assert.ok(quick.monowheel.speed > 10 && run(flat, 8, { fwd: 1, yaw: 0 }, [], 5000).monowheel.stroke > 0, `${quick.monowheel.speed}`);
+  assert.ok(cruise.monowheel.speed > SKATE.pushTop - 1.5 && cruise.monowheel.speed <= SKATE.pushTop, `${cruise.monowheel.speed}`);
+  assert.ok(Math.abs(run(flat, 240, { fwd: .6, yaw: 0 }, [], 5000).monowheel.speed - SKATE.pushTop * .6) < 1.5, 'the stick part way is part of the top');
   const coast = run(cruise, 120);
   assert.ok(coast.monowheel.speed < cruise.monowheel.speed && coast.monowheel.speed > 4);
   assert.equal(run(mount(), 60, { fwd: 1, duck: true }).monowheel.speed, 0);
@@ -57,16 +59,16 @@ test('held forward pushes in strokes, release coasts, and older push commands st
 });
 test('the stick tilts the board: across it leans and carves, tighter when slow; back drags the tail', () => {
   const turned = (speed) => {
-    let p = mount(0, 0, 90);
-    p = run(p, 120, (i) => ({ push: i % 30 === 0 && i < 30 * speed, yaw: 90 }));
+    let p = rolling(speed, 0, 0, 90);
     const start = p.yaw;
     p = run(p, 12, { right: -1, yaw: 0 }); // (the camera's heading does not matter now)
     return { turn: p.yaw - start, lean: p.monowheel.lean };
   };
-  const slow = turned(1), fast = turned(4);
+  const slow = turned(8), fast = turned(30), top = turned(SKATE.pushTop);
   assert.ok(slow.turn > 0 && fast.turn > 0, 'leaning left turns it left');
   assert.ok(slow.turn > fast.turn * 1.3, `the slower carve is tighter (${slow.turn} vs ${fast.turn})`);
   assert.ok(fast.lean < -.2, 'the deck leans into the carve');
+  assert.ok(Math.abs(top.turn / .2 - 2.4 * 180 / Math.PI) < 8, `at the push top it turns as Oskiewar's does, 2.4 rad/s (${top.turn / .2}°/s)`);
   let q = run(mount(0, 0, 90), 120, (i) => ({ push: i % 30 === 0, yaw: 90 }));
   const before = q.monowheel.speed;
   q = advance(q, { fwd: -1, yaw: 90 });
@@ -215,10 +217,11 @@ test('the air camera follows the landing tangent, takes a short arc, and holds o
 });
 
 test('the stick flicked up from the middle kicks each time, with no top but a kick that fades; kicked as fast as a foot can it holds near 80 mph', () => {
-  const flicks = (ticks, every) => run(mount(), ticks, (i) => ({ fwd: i % every < every / 2 ? 1 : 0, yaw: 0 })).monowheel.speed;
-  const held = run(mount(), 240, { fwd: 1, yaw: 0 }).monowheel.speed;
-  const some = flicks(240, 16);
-  assert.ok(some > held + 3, `flicking gains on holding (${some} against ${held})`);
+  const flicks = (ticks, every) => run(mount(0, 0, 0, [], 5000), ticks, (i) => ({ fwd: i % every < every / 2 ? 1 : 0, yaw: 0 }), [], 5000).monowheel.speed;
+  const held = run(mount(0, 0, 0, [], 5000), 600, { fwd: 1, yaw: 0 }, [], 5000).monowheel.speed;
+  const some = flicks(600, 16);
+  assert.ok(run(rolling(30, 0, 0, 0), 30, { fwd: 1, yaw: 0 }, [], 5000).monowheel.speed > 28, 'faster than the top already, forward takes nothing away');
+  assert.ok(held <= SKATE.pushTop && some > SKATE.pushTop + 3, `holding stops at the push top, flicking goes past it (${some} against ${held})`);
   const flat = run(mount(0, 0, 0, [], 5000), 60 * 30, (i) => ({ push: i % 8 === 0, yaw: 0 }), [], 5000).monowheel.speed * 2.236936292;
   assert.ok(flat > 70 && flat < 95, `a long flat run of fast kicks is highway speed (${flat} mph)`);
 });
@@ -303,9 +306,12 @@ const rolling = (v, x, z, yaw, fixed = [], half = 5000, up = 0) => {
   return { ...p, y: ground + up + CFG.eyeHeight, onGround: !up, vx: Math.sin(a) * v, vz: Math.cos(a) * v, monowheel: { ...p.monowheel, speed: v } };
 };
 const ride = (p, n, cmd, fixed, half, each) => { for (let i = 0; i < n; i++) { const was = p; p = advance(p, { yaw: 0, ...(typeof cmd === 'function' ? cmd(i, p) : cmd) }, fixed, half); if (each?.(p, was, i)) break; } return p; };
+// (The trade of speed for height, in numbers: with the rider's own pump left out.)
+const coasting = (t) => { SKATE.auto = false; t.after(() => { SKATE.auto = true; }); };
 const wall = (thick = 1) => [{ type: 'box', xMin: -500, xMax: 500, yMin: 0, yMax: 4, zMin: 10, zMax: 10 + thick }];
 
-test('the bank trades speed for height and gives it back: v²/2g up, √(2gh) down, nothing made', () => {
+test('the bank trades speed for height and gives it back: v²/2g up, √(2gh) down, nothing made', (t) => {
+  coasting(t);
   assert.equal(SKATE.gravity, G, 'the bank has the gravity the air has');
   // Up: from the foot of the bank at 11 m/s it should stop 2.16 m up (11² / 56), a little less for the friction.
   let top = 0, back = 0;
@@ -327,9 +333,14 @@ test('the bank trades speed for height and gives it back: v²/2g up, √(2gh) do
   assert.ok(most <= high + 1e-6, 'twenty seconds of rolling never took it higher than it was let go');
 });
 
-test('the stick forward through a transition pumps: about a metre more of wall each visit, and a pumped board holds a speed', () => {
+test('the stick forward through a transition pumps: about a metre more of wall each visit, and a pumped board holds a speed', (t) => {
   const peaks = [];
   let side = 1, peak = 0;
+  // (The pump alone: forward across the court is the throttle as well, and goes over the lip.)
+  const pushTop = SKATE.pushTop;
+  t.after(() => { SKATE.pushTop = pushTop; });
+  SKATE.pushTop = 0;
+  coasting(t);
   ride(rolling(0, 0, 12.5, 180, bowl, H), 900, { fwd: 1 }, bowl, H, (p) => {
     if (Math.sign(p.z) === side) peak = Math.max(peak, feet(p));
     else if (Math.abs(p.z) > 10.3) { peaks.push(peak); side = Math.sign(p.z); peak = 0; }
@@ -337,13 +348,37 @@ test('the stick forward through a transition pumps: about a metre more of wall e
   });
   assert.ok(Math.abs(peaks[0] - surface(12.5)) < .01);
   for (let k = 1; k < 4; k++) assert.ok(peaks[k] - peaks[k - 1] > .4 && peaks[k] - peaks[k - 1] < 1.3, `visit ${k}: ${peaks.map(n => n.toFixed(2))}`);
-  // No stick: nothing is added.
+  SKATE.pushTop = pushTop;
+  let thrown = 0;
+  ride(rolling(0, 0, 12.5, 180, bowl, H), 300, { fwd: 1 }, bowl, H, (p) => { thrown = Math.max(thrown, feet(p)); });
+  assert.ok(thrown > surface(H) + 1, `with the throttle, forward held throws it over the lip (${thrown.toFixed(2)} m)`);
+  // No stick, and no pump of the rider's own: nothing is added.
   let coast = 0;
   ride(rolling(0, 0, 12.5, 180, bowl, H), 900, {}, bowl, H, (p) => { coast = Math.max(coast, p.z < 0 ? feet(p) : 0); });
   assert.ok(coast < surface(12.5));
 });
 
-test('the lip costs 14.2 m/s at the court; over it the air is what is left, v²/2g, and the speed comes back', () => {
+test('let go in the bowl the board pumps itself: up to a metre and a half over the coping, there it stays, and the stick back stops it', (t) => {
+  // Dropped in from 1.2 m up the bank, nothing held: each wall is higher than the last, till it is in the air over the lip.
+  const tops = [];
+  let side = 1, top = 0, p = rolling(0, 0, 12.5, 180, bowl, H);
+  p = ride(p, 60 * 60, {}, bowl, H, (n) => {
+    if (Math.sign(n.z) === side) top = Math.max(top, feet(n));
+    else if (Math.abs(n.z) > 10.3) { tops.push(top); side = Math.sign(n.z); top = 0; }
+  });
+  const lip = surface(H);
+  assert.ok(tops[3] > tops[0] + 1.2, `it climbs with nothing held (${tops.slice(0, 6).map(n => n.toFixed(2))})`);
+  const last = tops.slice(-6);
+  assert.ok(Math.min(...last) > lip + .4 && Math.max(...last) < lip + SKATE.autoAir + .8, `and holds its air over the ${lip.toFixed(2)} m lip (${last.map(n => n.toFixed(2))})`);
+  assert.ok(tops.findIndex(n => n > lip) < 14, `in a dozen walls (${tops.findIndex(n => n > lip)})`);
+  // The stick back: a brake, and no pump.
+  let low = 0;
+  ride(rolling(0, 0, 12.5, 180, bowl, H), 600, { fwd: -1 }, bowl, H, (n) => { low = Math.max(low, n.z < 0 ? feet(n) : 0); });
+  assert.ok(low < surface(12.5));
+});
+
+test('the lip costs 14.2 m/s at the court; over it the air is what is left, v²/2g, and the speed comes back', (t) => {
+  coasting(t);
   const air = (v, yaw = 0) => {
     let apex = 0, airs = 0, back = 0, hit = null;
     ride(rolling(v, 0, 10.2, yaw, roof, H), 400, {}, roof, H, (p, was) => {
@@ -367,7 +402,8 @@ test('the lip costs 14.2 m/s at the court; over it the air is what is left, v²/
   assert.ok(Math.abs(big.apex - (surface(H * .965) + SKATE.air ** 2 / (2 * G))) < .2, `capped at ${big.apex.toFixed(2)} m`);
 });
 
-test('gravity bends a line across the bank down the fall line; a board stopped side-on on it swings its nose down and rolls', () => {
+test('gravity bends a line across the bank down the fall line; a board stopped side-on on it swings its nose down and rolls', (t) => {
+  coasting(t);
   let low = 99;
   const p = ride(rolling(0, 0, 12.5, 90, bowl, H), 180, {}, bowl, H, (q) => { low = Math.min(low, out(q)); });
   assert.ok(low < 10.3, `side-on at 12.5 m it is down on the court within three seconds (${low.toFixed(2)})`);

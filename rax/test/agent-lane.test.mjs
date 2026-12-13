@@ -191,3 +191,70 @@ test('one account keeps at most two agents, and a tab is flown by one at a time'
   assert.equal(third.closed.code, 4429);
   assert.equal(first.last().type, 'lane:flying');
 });
+
+// 🔎 A guest drone, by name: the keeper's agent alone, read only, with no ⏎.
+function guestSetup() {
+  const timers = [];
+  const guests = []; // { ws, drone }
+  const told = new Map();
+  const lane = new AgentLane({
+    verify: async (token) => ACCOUNTS[token] || null,
+    tabsOf: () => [],
+    guestsOf: (drone) => guests.filter((g) => g.drone === drone && g.ws.readyState === 1),
+    keeps: (handle) => handle === 'amy',
+    sendTab: (ws, data) => { if (!told.has(ws)) told.set(ws, []); told.get(ws).push(data); },
+    timers: {
+      setTimeout: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
+      clearTimeout: (t) => { if (t) t.live = false; },
+    },
+  });
+  const guest = (drone) => { const g = { ws: new Socket(), drone }; guests.push(g); return g.ws; };
+  const fire = (ms) => timers.filter((t) => t.live && t.ms === ms).forEach((t) => { t.live = false; t.fn(); });
+  const dial = async (token, drone) => {
+    const agent = new Socket();
+    lane.attach(agent);
+    agent.say({ type: 'lane:hello', token, name: 'claude', drone });
+    await tick();
+    return agent;
+  };
+  return { lane, guest, fire, dial, to: (ws) => told.get(ws) || [] };
+}
+
+test('the keeper reads a guest drone by its name at once; nobody else may', async () => {
+  const { guest, dial, to } = guestSetup();
+  const fixa = guest('fixa');
+  const other = guest('vemi');
+  const bo = await dial('b', 'fixa');
+  assert.equal(bo.closed.code, 4403);
+  assert.equal(to(fixa).length, 0);
+  const amy = await dial('a', 'Fixa');
+  assert.deepEqual(amy.last('lane:flying'), { type: 'lane:flying', handle: 'amy', drone: 'fixa' });
+  assert.deepEqual(to(fixa), [{ type: 'agent-flying', name: 'claude' }]);
+  assert.equal(to(other).length, 0);
+  assert.equal((await dial('a', 'not a name!')).closed.code, 4400);
+});
+
+test('a guest drone is read only, and its screen can still let go', async () => {
+  const { lane, guest, dial, to } = guestSetup();
+  const fixa = guest('fixa');
+  const amy = await dial('a', 'fixa');
+  amy.say({ type: 'lane:do', id: 1, verb: 'say', args: ['hi'] });
+  assert.match(amy.last('lane:done').result.error, /read only/);
+  assert.equal(to(fixa).filter((m) => m.type === 'agent-do').length, 0);
+  amy.say({ type: 'lane:do', id: 2, verb: 'perf', args: [{}] });
+  const asked = to(fixa).find((m) => m.type === 'agent-do');
+  assert.equal(asked.verb, 'perf');
+  lane.hearTab(fixa, { type: 'agent-done', id: asked.id, result: { ok: true, fps: 60 } });
+  assert.deepEqual(amy.last('lane:done'), { type: 'lane:done', id: 2, result: { ok: true, fps: 60 } });
+  lane.hearTab(fixa, { type: 'agent-release' });
+  assert.equal(amy.last('lane:ended').reason, 'the tab took the stick back');
+});
+
+test('a guest drone not there yet is waited for', async () => {
+  const { guest, dial, fire } = guestSetup();
+  const amy = await dial('a', 'fixa');
+  assert.deepEqual(amy.last(), { type: 'lane:waiting', handle: 'amy', drone: 'fixa' });
+  guest('fixa');
+  fire(LANE_LIMITS.FIND_EVERY_MS);
+  assert.equal(amy.last().type, 'lane:flying');
+});

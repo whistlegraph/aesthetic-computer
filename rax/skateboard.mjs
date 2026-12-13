@@ -1,5 +1,6 @@
 // 🛹 The skateboard rides as Oskiewar's boards do (xbox/live/actions.mjs `travel`,
-// board mode): it rolls on what it has, a foot push adds speed in strokes,
+// board mode, and oskiewar.js, the pool): it rolls on what it has, the stick
+// forward is a throttle, a foot push adds speed in strokes on top of it,
 // friction bleeds it slowly and the stick carves, sharper the slower it goes.
 // (2026-12-05, @jeffrey: "the 'b' to boost on board is weird it should be x to
 // kick no ?", "b could be like for kick flips when in air", "and better physics
@@ -13,8 +14,11 @@ export const SKATE = {
   stroke: .26, // seconds of one push, foot down to foot back on the deck
   kickAt: .25, // where in the stroke the foot meets the ground and the board goes
   contact: .3, // how much of the stroke the foot is on the ground after that: the kick goes into the board all that while (.08 s, 31 m/s²), not in one step
-  cruiseSpeed: 7, // m/s on flat ground while holding forward
-  cruiseCadence: .56, // seconds between automatic foot pushes
+  // 🛼 The stick held forward is Oskiewar's throttle (oskiewar.js, the pool: `rolling += clamp((2700 − rolling) × 3, …, 4200) × step`, at its 128 units a metre): the board closes on `pushTop` at once, with no wait for a foot. (2026-12-12, @jeffrey: "the skateboard in rax being like the oskiewar skatevoard / which i think means faster accel? / looser".) The strokes under it are for the eye; a kick (X, or the stick flicked up) still adds its own, past the top.
+  pushTop: 21, // m/s (47 mph) on flat ground while holding forward
+  pushRate: 3, // per second: how fast it closes on that,
+  pushAccel: 33, // m/s² at most (from a stand: 10 m/s in a third of a second, 20 in a second)
+  cruiseCadence: .56, // seconds between the foot pushes drawn while it does
   kick: 2.4, // m/s a push adds
   // 🚀 No top to pushing (2026-12-06, @jeffrey: "you can get up to 60 or 80 or even uncapped mph on a skateboard / but wiping out can be deathly / gibby"): each push adds less the faster it goes (kick × ease / (ease + speed)), and the friction grows with speed, so a steady four kicks a second holds about 60 mph and mashing about 85; a bank adds to that. `top` is only where the sum stops.
   ease: 6, // m/s: at this speed a push adds half a kick
@@ -35,12 +39,14 @@ export const SKATE = {
   catch: 4, // m/s across the wheels at touchdown: more is a bail,
   square: 20, // unless the deck is within this many degrees of the way it is going (or of straight backward)
   stomp: 14, // m/s into the surface at touchdown (a 3.5 m drop to flat): more is a bail. A bank met along its slope takes almost none.
-  carveG: 21, // m/s² sideways the wheels hold: the turn's radius goes with speed
+  carveG: 50, // m/s² sideways the wheels hold: loose trucks, Oskiewar's 2.4 rad/s of turn still there at the push top (it was 21: a third of that turn at speed)
   kickturn: 265, // °/s, slow or stopped: a pivot on the back wheels
   airTurn: 175, // °/s in the air
   brake: 5, // m/s² the stick held back against the roll: a powerslide
   // 🦵 The pump: the stick held forward through a transition, the legs pushing against the curve. Each radian the surface turns under the wheels adds `pump` × the speed; but legs are only so strong, so past 6 m/s what a radian adds is `legs` of energy (m²/s²), less speed the faster it goes. The whole bank, court to lip, is 1.4 radians: 28 m²/s², a metre of height, where a real pump is a third of that.
   pump: .3, legs: 20,
+  // 🤖 And it pumps by itself (2026-12-12, @jeffrey: "i think auto punp should happen / it shouldnt need lots of kicks"): rolling in the bowl, the stick let go, the rider pumps every transition until the board has what takes it `autoAir` over the coping, and then only what the friction took. The stick forward pumps on past that; eased back a little (past .3) it only rolls, and held back it brakes.
+  auto: true, autoAir: 1.5, // metres over the lip the pump works up to with no stick
   flip: .35, // seconds of one flip trick
   pop: 1.6, // m/s more to an ollie from a crouch (B held),
   wind: .4, // seconds of crouch for all of it: a tap of B is a small pop
@@ -53,6 +59,12 @@ export const SKATE = {
 };
 const TOP = SKATE.top, rad = Math.PI / 180, MPH = 2.236936292;
 const wrap = a => ((a % 360) + 540) % 360 - 180;
+// How high the bowl's lip stands over its court (the top of its bank), for a room this wide.
+const lips = new Map();
+function lipHeight(half) {
+  if (!lips.has(half)) { let top = 0; for (let k = 0; k <= 400; k++) top = Math.max(top, bowlHeight(half * k / 400, 0, half)); lips.set(half, top); }
+  return lips.get(half);
+}
 
 // 🎛️ The stick tilts the board (2026-12-05, @jeffrey: "left stick could be tilt",
 // "hold b for hold crouch", "and kick flip etc"): across, the deck leans on its
@@ -88,15 +100,16 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
   // Keep explicit push commands from older clients compatible with held-forward strokes.
   const bail = Math.max(0, (old.bail || 0) - dt);
   const footing = p.onGround && !pipe?.air && Math.abs(grade) < .4 && !bail;
-  let stroke = old.stroke || 0, queued = !!old.queued, shove = footing ? old.shove || 0 : 0; // (`shove`: the m/s of a kick the foot has still to give)
+  let stroke = old.stroke || 0, queued = !!old.queued, taps = old.taps || 0, shove = footing ? old.shove || 0 : 0; // (`shove`: the m/s of a kick the foot has still to give)
   let cadence = Math.max(0, (old.cadence || 0) - dt);
   const cruisePush = footing && !stroke && !cadence && fwd > .48 &&
-    Math.abs(grade) <= .18 && Math.abs(speed) < SKATE.cruiseSpeed && !cmd.duck;
+    Math.abs(grade) <= .18 && Math.abs(speed) < SKATE.pushTop && !cmd.duck;
   // 🕹️ The stick flicked up from the middle is a kick, each time.
   const up = fwd >= SKATE.flickOut ? true : fwd < SKATE.flickIn ? false : !!old.up;
   const flickPush = up && !old.up && !cmd.duck && p.onGround && Math.abs(grade) <= .18;
   if (cruisePush || cmd.push || flickPush) {
     if (footing) cadence = SKATE.cruiseCadence;
+    if ((cmd.push || flickPush) && footing) taps++; // (a kick asked for: the strokes of a held stick are drawn, and give nothing)
     if ((!stroke || stroke > SKATE.kickAt) && footing) stroke = 1e-3; // (past its kick, a tap starts the next stroke now)
     else if (stroke) queued = true;
   }
@@ -104,9 +117,17 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
     const before = stroke;
     stroke += dt / SKATE.stroke;
     const v0 = Math.abs(speed + shove), top = SKATE.top;
-    if (before < SKATE.kickAt && stroke >= SKATE.kickAt && footing && v0 < top)
-      shove += way * Math.min(SKATE.kick * SKATE.ease / (SKATE.ease + v0), top - v0);
+    if (before < SKATE.kickAt && stroke >= SKATE.kickAt && footing && taps) {
+      taps--;
+      if (v0 < top) shove += way * Math.min(SKATE.kick * SKATE.ease / (SKATE.ease + v0), top - v0);
+    }
     if (stroke >= 1) { stroke = queued && footing ? 1e-3 : 0; queued = false; }
+  }
+  if (!stroke || !footing) taps = 0;
+  // 🛼 The throttle: forward held on the flat, the board closes on the push top; faster than that already, it is left alone.
+  if (footing && fwd > .48 && Math.abs(grade) <= .18 && !cmd.duck) {
+    const gap = (way * SKATE.pushTop * fwd - speed) * way;
+    if (gap > 0) speed += way * Math.min(gap, Math.min(gap * SKATE.pushRate, SKATE.pushAccel) * dt);
   }
   // 🦶 The foot pushes for as long as it is on the ground.
   if (shove) {
@@ -128,10 +149,10 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
       braking = true;
       slide = Math.max(-1, Math.min(1, right / .7)); // (across as well: the board comes side-on and the wheels scrub)
       speed -= Math.sign(speed) * Math.min(v, (SKATE.brake + (SKATE.slide - SKATE.brake) * Math.abs(slide)) * dt);
-    } else if (v > .5 && along > .5 && half) {
+    } else if (v > .5 && half && (along > .5 || (SKATE.auto && along > -.3 && riding && !bail && v * v / 2 + SKATE.gravity * h < SKATE.gravity * (lipHeight(half) + SKATE.autoAir)))) {
       const a = p.yaw * rad, back = v * level * dt * Math.sign(speed);
       const bend = Math.abs(Math.atan(grade) - Math.atan(wheelGrade(p.x - Math.sin(a) * back, p.z - Math.cos(a) * back, p.yaw, half)));
-      speed += Math.sign(speed) * Math.min(SKATE.pump * v, SKATE.legs / v) * bend * along;
+      speed += Math.sign(speed) * Math.min(SKATE.pump * v, SKATE.legs / v) * bend * (along > .5 ? along : 1);
     }
     // Gravity along the slope: the exact trade of speed for the height just gained or lost, or near a stall the sum of it.
     const rise = riding && old.h !== undefined ? h - old.h : null;
@@ -192,6 +213,7 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
       ...(cadence ? { cadence } : {}),
       ...(stroke ? { stroke } : {}),
       ...(queued ? { queued: true } : {}),
+      ...(taps ? { taps } : {}),
       ...(flip ? { flip, flips, flipSeq, trick } : {}),
       ...(bail ? { bail } : {}),
     },

@@ -139,10 +139,11 @@ export function originEpisode(take, start, filmedAt = Date.now()) {
         seq: n + 1,
         yaw: steppedOff ? aim(rider, coach).yaw : rider.yaw,
         pitch: 0,
-        fwd: !steppedOff && ((t >= 5 && t < 7.2) || (t >= 18 && t < 23)) ? 1 : 0,
+        // (Kicks, with the stick eased back: held forward it is the throttle now, and let go the rider pumps the bowl by itself; both are too quick for this script's drone. Eased back, the board only rolls: skateboard.mjs.)
+        fwd: steppedOff || !rider.bike ? 0 : t >= 18 && t < 23 ? 1 : -0.4, // (and forward for the run at the wall, as it was)
         right: 0,
         bike: n === 3 * HZ || stepOff,
-        push: !steppedOff && t >= 18 && t < 23 && n % 5 === 0,
+        push: !steppedOff && ((t >= 5 && t < 7.2 && n % 34 === 0 && Math.abs(m?.speed || 0) < 7) || (t >= 18 && t < 23 && n % 5 === 0)),
         duck: t >= 13 && t <= 14,
         buttons: jump ? 1 : 0,
         flip: !!flip,

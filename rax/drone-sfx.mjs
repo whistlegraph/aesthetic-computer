@@ -12,7 +12,7 @@ import { heard, sightBus, sightDrop, sightOpen } from './sound-sight.mjs';
 
 // What it says: [the words, how they sound]. Sounds are ARPAbet, a `|` between words.
 export const LINES = {
-  letGo: ['let go', 'l eh t | g ow'],
+  letGo: ['let go', 'l l eh | g ow'], // (the l held, so it is not lost behind the chirp; the t not let out, as it is said: the gap before `g` is its stop)
   holdOn: ['hold on', 'hh ow l d | aa n'],
   goodbye: ['goodbye', 'g uh d | b ay'],
   hello: ['hello', 'hh ah l ow'],
@@ -107,7 +107,7 @@ export function segmentsOf(phones) {
   words.forEach((word, wi) => {
     if (wi) out.push({ d: .075, chirp: 1 });
     let first = true;
-    for (const s of word) {
+    for (const [i, s] of word.entries()) {
       if (vowel(s)) {
         const [a, b] = GLIDES[s] || [s, s], end = s === last && wi === words.length - 1 && word.lastIndexOf(s) === word.indexOf(s, word.lastIndexOf(s));
         const p = (first ? 2.5 : 0) - .6 * syllable++;
@@ -119,7 +119,10 @@ export function segmentsOf(phones) {
       else if (STOPS[s] || s === 'ch' || s === 'jh') {
         const [at, voiced] = STOPS[s] || [3100, s === 'jh' ? 1 : 0];
         out.push({ d: .04, v: voiced ? .12 : 0 });
-        if (STOPS[s]) { out.push({ d: .018, n: [at, 2500, .8, 0] }); if (!voiced) out.push({ d: .025, h: .7 }); }
+        // (`k` and `g` burst where the vowel beside them is, low before `oh` and high before `ee`, and narrowly: at one pitch for all, `go` was heard as `do`.)
+        const beside = s === 'k' || s === 'g' ? word.slice(i + 1).find(vowel) || word.slice(0, i).findLast(vowel) : null;
+        const f2 = beside && VOWELS[GLIDES[beside]?.[word.indexOf(beside, i) < 0 ? 1 : 0] || beside][1];
+        if (STOPS[s]) { out.push({ d: .018, n: f2 ? [Math.max(1100, Math.min(3200, 1.4 * f2)), 1200, .8, 0] : [at, 2500, .8, 0] }); if (!voiced) out.push({ d: .025, h: .7 }); }
         else out.push({ d: .07, n: voiced ? HISSES.zh : HISSES.sh, v: voiced ? .4 : 0 });
       }
     }
@@ -292,13 +295,81 @@ export function scratchGreeting(sfx, position, velocity) {
   src.start(t, Math.max(0,room)*(velocity < 0 ? 1-position : position));
   src.stop(t+length);
 }
+// 🎶 The four lines of its way off the wrist and back are sung (2026-12-12, @jeffrey: "can we add aesthetivoxing
+// to that like a bit of melody"): each word drawn by the voice above, then given a note by AesthetiVox (the WORLD
+// singer of the prompt's sung glyphs, in its own worker). [the word's sounds, its note (MIDI), how long (ms)].
+// In C, as the takeoff's chord is: out it climbs (G C, C E), and home it comes down (C G, G C).
+export const SONGS = {
+  letGo: [['l l eh', 67, 260], ['g ow', 72, 420]],
+  hello: [['hh ah', 72, 250], ['l ow', 76, 450]],
+  holdOn: [['hh ow l d', 72, 300], ['aa n', 67, 420]],
+  goodbye: [['g uh d', 67, 260], ['b ay', 60, 480]],
+};
+// A song's words, each already sung (Float32Array at SPOKEN_RATE), as one line: a breath between them, its loudest moment at .6.
+export function joinSung(words, rate = SPOKEN_RATE) {
+  const gap = Math.round(rate * .03), out = new Float32Array(words.reduce((n, w) => n + w.length + gap, 0));
+  let at = 0, peak = 0;
+  for (const w of words) { out.set(w, at); at += w.length + gap; }
+  for (const v of out) { if (!Number.isFinite(v)) return null; peak = Math.max(peak, Math.abs(v)); }
+  if (!(peak > 1e-6)) return null;
+  for (let i = 0; i < out.length; i++) out[i] *= .6 / peak;
+  return out;
+}
+const sung = new Map(); // a line → its AudioBuffer, once sung; and each of its words alone, as `line:0`, `line:1`
+let singing = false;
+// Asked as the wrist comes up: the four are sung one word at a time, off the page's thread. Until a line is sung
+// (or if the singer cannot be had) it is spoken, as before.
+export function singWristLines(a) {
+  if (singing || !a || typeof Worker === 'undefined') return;
+  singing = true;
+  let worker, id = 0;
+  const jobs = new Map(), stop = () => { for (const job of jobs.values()) job.reject(Error('no singer')); jobs.clear(); worker?.terminate(); };
+  try {
+    worker = new Worker(new URL('./aesthetivox-worker.mjs', import.meta.url), { type: 'module' });
+  } catch { return; }
+  worker.onmessage = ({ data }) => { const job = jobs.get(data.id); jobs.delete(data.id); if (data.error) job?.reject(Error(data.error)); else job?.resolve(data.samples); };
+  worker.onerror = stop;
+  const sing = (key, pcm, midi, milliseconds) => new Promise((resolve, reject) => { jobs.set(++id, { resolve, reject }); worker.postMessage({ id, key, pcm, midi, milliseconds }); });
+  (async () => {
+    for (const [line, words] of Object.entries(SONGS)) {
+      const parts = [];
+      for (const [phones, midi, ms] of words) parts.push(await sing(`${line}:${phones}`, renderPhones(phones, SPOKEN_RATE, { chirp: 0 }), midi, ms));
+      const keep = (key, data) => { if (!data) return; const buffer = a.createBuffer(1, data.length, SPOKEN_RATE); buffer.copyToChannel(data, 0); sung.set(key, buffer); };
+      keep(line, joinSung(parts));
+      parts.forEach((part, i) => keep(`${line}:${i}`, joinSung([part])));
+    }
+    worker.terminate();
+  })().catch(stop);
+}
 // A fast scroll can cross both speech cues in one frame. Finish each phrase
 // in order and discard old-direction speech when the user turns back.
 const wristSpeech = new WeakMap();
 export function speakFromWrist(sfx, line) {
   if (!sfx.ready) return;
+  if (sfx.audio.currentTime < (wristSpeech.get(sfx.audio)?.notched || 0)) return; // (the wheel is singing it, a note a notch: below)
+  wristSay(sfx, line, line === 'holdOn' || line === 'goodbye', sung.get(line) || lineBuffer(sfx.audio, line));
+}
+// 🎚️ A wheel's notch is a note (2026-12-12, @jeffrey: "what if each note was a notch on the scroll wheel"): the
+// wrist's travel is five notches, and the first four out sing let, go, hel, lo; home, the same four sing hold, on,
+// good, bye. `step`: 0 to 3, which of them; `home`: coming back. A word not yet sung is spoken. While the wheel
+// sings, the lines' own cues (device.mjs) keep quiet, so nothing is said twice.
+export const NOTCHES = { out: [['letGo', 0], ['letGo', 1], ['hello', 0], ['hello', 1]], home: [['holdOn', 0], ['holdOn', 1], ['goodbye', 0], ['goodbye', 1]] };
+export function singNotch(sfx, step, home = false) {
+  const note = NOTCHES[home ? 'home' : 'out'][step];
+  if (!sfx.ready || !note) return;
+  const a = sfx.audio, key = note.join(':');
+  let buffer = sung.get(key) || spoken.get(key);
+  if (!buffer) {
+    const data = renderPhones(SONGS[note[0]][note[1]][0], SPOKEN_RATE, { chirp: 0 });
+    buffer = a.createBuffer(1, data.length, SPOKEN_RATE);
+    buffer.copyToChannel(data, 0);
+    spoken.set(key, buffer);
+  }
+  wristSay(sfx, key, home, buffer);
+  wristSpeech.get(a).notched = a.currentTime + 1.5;
+}
+function wristSay(sfx, line, returning, buffer) {
   const a = sfx.audio, now = a.currentTime;
-  const returning = line === 'holdOn' || line === 'goodbye';
   let speech = wristSpeech.get(a);
   if (!speech) wristSpeech.set(a, speech = { sources: new Set(), end: 0 });
   if (speech.returning !== returning) {
@@ -309,7 +380,7 @@ export function speakFromWrist(sfx, line) {
   speech.returning = returning;
   speech.last = line;
   const start = Math.max(now, speech.end), src = a.createBufferSource(), gain = a.createGain();
-  src.buffer = lineBuffer(a, line);
+  src.buffer = buffer;
   gain.gain.value = .18;
   src.connect(gain).connect(sfx.output);
   speech.sources.add(src);

@@ -182,7 +182,7 @@ const assets = new Map([
     'gore', // 🩸 ragdolls, gibs, spurts and splats
     'park',
     'bop',
-    'footwork', 'trick-hud',
+    'footwork', 'spin', 'trick-hud',
     'emotes', // 🙋 a body's emotes: which there are and how they hold the arms (match.mjs, view.mjs)
     'spine', // 🫁 a body's trunk breathing and bending on its spine (view.mjs)
     'wings', // 🦋 the butterfly-wing backpack: its flight, hits and drawing
@@ -202,7 +202,6 @@ const assets = new Map([
     'partitions', 'partition-chat', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
     'laklok', // 🔔 laklok, the top of the clock tower: its measurements and drawing
     'dive', // 🤿 the cliff over deep water: its measurements and drawing
-    'mirrors', // 🪞 the hall of mirrors: its panes, drawing and shards
     'solids',
     'sky',
     'sky-dome', 'outline',
@@ -241,6 +240,9 @@ const assets = new Map([
   ['/system/public/aesthetic.computer/lib/gamepad.mjs', ['../system/public/aesthetic.computer/lib/gamepad.mjs', 'text/javascript']],
   ['/system/public/aesthetic.computer/lib/drone-controls.mjs', ['../system/public/aesthetic.computer/lib/drone-controls.mjs', 'text/javascript']],
   ['/system/public/aesthetic.computer/lib/note-colors.mjs', ['../system/public/aesthetic.computer/lib/note-colors.mjs', 'text/javascript']],
+  // 🎶 The singer of the wrist's lines (drone-sfx.mjs SONGS): AesthetiVox's worker, and the WORLD vocoder it loads from beside itself.
+  ['/aesthetivox-worker.mjs', ['../system/public/aesthetic.computer/lib/aesthetivox-worker.mjs', 'text/javascript']],
+  ['/aesthetivox.wasm', ['../system/public/aesthetic.computer/lib/aesthetivox.wasm', 'application/wasm']],
   ['/jszip.js', ['../system/public/aesthetic.computer/dep/jszip.min.js', 'text/javascript']],
   ['/qr.mjs', ['../system/public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs', 'text/javascript']],
   ['/object-compiler.mjs', ['../xbox/live/object-lisp.mjs', 'text/javascript']],
@@ -974,6 +976,9 @@ export function createRaxServer({
     },
     tabsOf: (sub) => [...connections].filter((m) => m.accountId === sub && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws, handle: m.handle })),
     sendTab: (ws, data) => send(ws, data),
+    // 🔎 (The keeper's agent reads a signed-out screen by its drone's name: agent-lane.mjs.)
+    guestsOf: (drone) => [...connections].filter((m) => !m.handle && !m.accountId && String(m.droneName || '').toLowerCase() === drone && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws })),
+    keeps: (handle) => !!handle && handle.toLowerCase() === keeper,
   });
   const handle = async (req, res) => {
     let url;

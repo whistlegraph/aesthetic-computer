@@ -17,6 +17,7 @@ export function command(raw) {
     yaw: ((raw.yaw % 360) + 360) % 360,
     pitch: clamp(raw.pitch, -85, 85),
     ...(raw.freeWalk === true ? { freeWalk: true } : {}),
+    ...(raw.outside === true ? { outside: true } : {}),
     ...(Number.isFinite(raw.aimRaise) && raw.aimRaise > 0 && { aimRaise: clamp(raw.aimRaise, 0, 1) }),
     buttons,
     ...(raw.rag === true ? { rag: true } : {}),

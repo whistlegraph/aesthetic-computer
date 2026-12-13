@@ -3,13 +3,14 @@ import { skinOf } from './skin.mjs';
 import { demoCamera } from './demo-camera.mjs';
 import { REEL_FPS, reelSoundtrack, replayStampSVG } from './reel-format.mjs';
 
-export function deathCuts(frames, death, hz, before, after) {
+// (`slow`: a crash through the glass, shown slowly both times: glass.mjs.)
+export function deathCuts(frames, death, hz, before, after, slow = false) {
   if (!frames?.length) return [];
   const start = Math.max(frames[0].tick, death - before * hz);
   const end = Math.min(frames.at(-1).tick, death + after * hz);
   if (end <= start) return [];
   const close = Math.max(start, Math.min(end, death) - .85 * hz);
-  return [{ start, end, rate: 1, zoom: 1 }, { start: close, end, rate: .75, zoom: 1.3 }];
+  return [{ start, end, rate: slow ? .4 : 1, zoom: 1 }, { start: close, end, rate: slow ? .2 : .75, zoom: 1.3 }];
 }
 
 // Only the small immediate preview is rasterized here. The uploaded scene

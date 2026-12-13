@@ -16,6 +16,25 @@
 // drawing (`beyondGlass`): the reflected eye is behind the glass, and from
 // there it would stand between that eye and the glass and hide what the glass
 // shows (the bowl's far bank across the foot of it).
+//
+// 🔫 It breaks (2026-12-12, @jeffrey: "can we actually remove that hall from
+// rax / and focus on our single mirror implementation? / and make it
+// breakable too but give it a respawn time if it breaks"). A round that meets
+// the pane breaks it (match.mjs: a `glass` event, and `glassBroken` in the
+// room's snapshot) and is spent. Its glass falls to the court as shards
+// (`shardsFrom`, `stepShards`, `shardMesh`: the hall of mirrors' shards, which
+// this took over), each a small mirror that tumbles and catches the sky and
+// the sun. While it is broken the rim stands empty, with teeth of glass left
+// in it (`glassTeeth`): seen through, shot through and walked through. It is
+// whole again GLASS_HEAL seconds after it broke, once nobody stands in it.
+//
+// 💥 A body breaks it too (2026-12-12, @jeffrey: "i just gibbed from a board
+// smash / crash into mirror", "that shudl have crashed mirror and spread
+// bklood everywhere", "and is houdl have scramed too", "and i wish it shuled
+// the replay in slow mo??"): one that slams into it at GLASS_SMASH mph or more
+// goes through it (match.mjs landBody). The body screams; if the slam ends it,
+// its blood is thrown over the court on both sides of the rim, and its own
+// screen shows the crash again, slowly (death-reel.mjs deathCuts).
 import { acrossPlane } from './platform-material.mjs';
 import { mirrorAbout } from './marble-mirror.mjs';
 import { GLASS_SURFACE, setSkin } from './skin.mjs';
@@ -26,6 +45,10 @@ import { GLASS_SURFACE, setSkin } from './skin.mjs';
 // north of the mat's middle (trampoline.mjs BOWL_TRAMPOLINE), clear of the
 // ring the bodies arrive on (world.mjs BOWL_SPAWN).
 export const GLASS = Object.freeze({ x: 0, z: 6.5, w: 4, h: 5, thick: 0.1, rim: 0.08 });
+export const GLASS_HEAL = 40; // seconds a broken glass stays broken
+export const GLASS_SMASH = 16; // mph into it at which a body breaks it (7 m/s: a run does not, a board does)
+// Whether a point is at the pane, within `slack` metres of its faces (a round's place when it meets it) and `pad` of its sides (a body standing in the empty rim).
+export const glassAt = (p, slack = 0.12, pad = 0) => Math.abs(p.x - GLASS.x) <= GLASS.w / 2 + pad && p.y >= 0 && p.y <= GLASS.h + pad && Math.abs(p.z - GLASS.z) <= GLASS.thick / 2 + slack;
 
 // The KidLisp score describes the same pane and four frame rails as the live mirror.
 const halfWidth = GLASS.w / 2, halfDepth = GLASS.thick / 2, lip = halfDepth + 0.01;
@@ -132,6 +155,112 @@ export function beyondGlass(made, side, x, y, z, yaw, pitch, scale, roll) {
   return out;
 }
 
+// 🦷 What is left in the rim of a broken glass: slivers along its four inner
+// edges, silvered, in the glass's own metres (as `glassMeshes`).
+let teeth;
+export function glassTeeth() {
+  if (teeth) return teeth;
+  const { w, h, rim } = GLASS, L = -w / 2 + rim, R = w / 2 - rim, B = rim, T = h - rim, out = [];
+  let seed = 2654435761;
+  const roll = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const tri = (a, b, c, ink) => { for (const p of [a, b, c]) out.push(p[0], p[1], 0, ...ink); };
+  for (let k = 0; k < 44; k++) {
+    const edge = k % 4, t = roll(), s = 0.05 + roll() * 0.14, l = 0.12 + roll() * 0.5, ink = k % 3 ? [0.62, 0.73, 0.78] : [0.81, 0.87, 0.9];
+    if (edge === 0) { const x = L + t * (R - L); tri([x - s, B], [x + s, B], [x + (roll() - 0.5) * s, B + l], ink); }
+    else if (edge === 1) { const x = L + t * (R - L); tri([x - s, T], [x + s, T], [x + (roll() - 0.5) * s, T - l], ink); }
+    else if (edge === 2) { const y = B + t * (T - B); tri([L, y - s], [L, y + s], [L + l * 0.7, y + (roll() - 0.5) * s], ink); }
+    else { const y = B + t * (T - B); tri([R, y - s], [R, y + s], [R - l * 0.7, y + (roll() - 0.5) * s], ink); }
+  }
+  return (teeth = new Float32Array(out));
+}
+
+// ✨ Shards: what the broken glass throws on the court. Each is a triangle of
+// mirror a few centimetres to a few decimetres across: some from round where
+// the round went in, the rest from all over the pane, thrown the way the
+// round was going, tumbling, falling, skittering on the court and lying there.
+const COURT_RGB = [0.72, 0.71, 0.69];
+const SHARD_LIFE = 14, SHARDS_NEAR = 24, SHARDS_EACH = 70, SHARDS_MOST = 260;
+export function shardsFrom(at, dir, seed = 1) {
+  let h = (seed * 2654435761 + 40503) >>> 0;
+  const roll = () => ((h = (Math.imul(h, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const { x, z, w, h: tall, rim } = GLASS, x0 = x - w / 2 + rim, x1 = x + w / 2 - rim, y0 = rim, y1 = tall - rim;
+  const way = (dir?.z || 0) < 0 ? -1 : 1; // (out of the face the round did not come in at)
+  const out = [];
+  for (let k = 0; k < SHARDS_EACH; k++) {
+    const near = k < SHARDS_NEAR, size = k % 5 === 0 ? 0.24 + roll() * 0.3 : 0.05 + roll() ** 2 * 0.22, far = roll() ** 1.5 * 0.5;
+    const px = near ? Math.min(x1, Math.max(x0, at.x + (roll() - 0.5) * 2 * far)) : x0 + roll() * (x1 - x0);
+    const py = near ? Math.min(y1, Math.max(y0, at.y + (roll() - 0.5) * 2 * far)) : y0 + roll() * (y1 - y0);
+    const out1 = (near ? 0.6 + roll() * 2.4 : 0.1 + roll() * 1.1) * (roll() < 0.85 ? way : -way), push = 0.4 + roll() * 1.6;
+    out.push({
+      x: px, y: py, z: z + Math.sign(out1) * 0.06,
+      vx: (dir?.x || 0) * push * 0.3 + (roll() - 0.5) * 1.2,
+      vy: (roll() - 0.3) * 1.6,
+      vz: out1 + (dir?.z || 0) * push * 0.3,
+      a: roll() * 6.28, b: roll() * 6.28, c: roll() * 6.28,
+      wa: (roll() - 0.5) * 22, wb: (roll() - 0.5) * 22, wc: (roll() - 0.5) * 22,
+      // (its corners, in its own plane)
+      shape: [[-size * (0.3 + roll() * 0.7), -size * 0.5], [size * (0.3 + roll() * 0.7), -size * (0.2 + roll() * 0.4)], [(roll() - 0.5) * size, size * (0.4 + roll() * 0.6)]],
+      age: 0, still: false,
+    });
+  }
+  return out;
+}
+// Moves the shards on by `dt` seconds, in place; those that have lain long enough are gone. `ground(x, z)`: the height under a shard (the court's, 0, unless told).
+export function stepShards(list, dt, ground = null) {
+  for (const s of list) {
+    s.age += dt;
+    if (s.still) continue;
+    s.vy -= 9.8 * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+    s.a += s.wa * dt; s.b += s.wb * dt; s.c += s.wc * dt;
+    const floor = (ground ? ground(s.x, s.z) : 0) + 0.004;
+    if (s.y < floor) {
+      s.y = floor;
+      if (Math.abs(s.vy) < 0.6) {
+        // Down: it falls flat (tipped a quarter turn, its face up or down) and turns only about the up axis.
+        const flat = Math.round((s.b - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2;
+        s.vx *= 0.6; s.vz *= 0.6; s.vy = 0; s.wb = 0; s.wc *= 0.5;
+        s.b += (flat - s.b) * Math.min(1, dt * 30);
+        if (Math.hypot(s.vx, s.vz) < 0.05) { s.still = true; s.b = flat; }
+      } else { s.vy *= -0.3; s.vx *= 0.7; s.vz *= 0.7; s.wa *= 0.7; s.wb *= -0.7; s.wc *= 0.7; }
+    }
+  }
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].age > SHARD_LIFE) list.splice(i, 1);
+  if (list.length > SHARDS_MOST) list.splice(0, list.length - SHARDS_MOST);
+}
+// 🌈 The shards as one mesh in the room's metres (18 numbers a triangle: a corner's place and colour,
+// three corners), each lit as a small mirror: the sky it turns to the eye, toward the zenith as it looks
+// up, the court's grey as it looks down, and the sun as a white flash when it lines up. `look` is
+// { eye: {x, y, z}, horizon: [r, g, b], zenith: [r, g, b], sun: {x, y, z} | null } (colours 0 … 1).
+export function shardMesh(list, look, into = null) {
+  const n = list.length * 18, mesh = into && into.length >= n ? into.subarray(0, n) : new Float32Array(n);
+  const { eye, horizon, zenith, sun } = look;
+  let o = 0;
+  for (const s of list) {
+    const ca = Math.cos(s.a), sa = Math.sin(s.a), cb = Math.cos(s.b), sb = Math.sin(s.b), cc = Math.cos(s.c), sc = Math.sin(s.c);
+    // (Its plane's two axes and its normal: roll c in the plane, tip b about x, turn a about y.)
+    const rot = (x, y, z) => { const y1 = y * cb - z * sb, z1 = y * sb + z * cb; return [x * ca + z1 * sa, y1, -x * sa + z1 * ca]; };
+    const U = rot(cc, sc, 0), V = rot(-sc, cc, 0), N = rot(0, 0, 1);
+    let dx = s.x - eye.x, dy = s.y - eye.y, dz = s.z - eye.z;
+    const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+    const dn = dx * N[0] + dy * N[1] + dz * N[2];
+    const rx = dx - 2 * dn * N[0], ry = dy - 2 * dn * N[1], rz = dz - 2 * dn * N[2];
+    const up = Math.max(0, Math.min(1, ry));
+    let r, g, b;
+    if (ry >= 0) { r = horizon[0] + (zenith[0] - horizon[0]) * up; g = horizon[1] + (zenith[1] - horizon[1]) * up; b = horizon[2] + (zenith[2] - horizon[2]) * up; }
+    else { const k = 0.82 + 0.12 * (1 + ry); r = COURT_RGB[0] * k; g = COURT_RGB[1] * k; b = COURT_RGB[2] * k; } // (looking down it holds the court's grey)
+    const flash = sun ? Math.max(0, rx * sun.x + ry * sun.y + rz * sun.z) ** 160 : 0;
+    // (Silvered glass: a little green, and its edge's own pale line where it is seen edge on.)
+    const edge = 1 - Math.abs(dn);
+    r = Math.min(1, r * 0.9 + flash + edge * edge * 0.15); g = Math.min(1, g * 0.96 + flash + edge * edge * 0.18); b = Math.min(1, b * 0.9 + flash + edge * edge * 0.16);
+    for (const [px, py] of s.shape) {
+      mesh[o++] = s.x + U[0] * px + V[0] * py; mesh[o++] = s.y + U[1] * px + V[1] * py; mesh[o++] = s.z + U[2] * px + V[2] * py;
+      mesh[o++] = r; mesh[o++] = g; mesh[o++] = b;
+    }
+  }
+  return mesh;
+}
+
 // 🖌️ The glass's own pixel, for the card's world shader (`wgsl`: lens-host.mjs;
 // else GLSL, lens-host-gl.mjs). uv: its metres on the pane; place: the point
 // in the eye's space, and dx, dy how it runs across the picture (uvx, uvy,
@@ -155,11 +284,6 @@ ${fn('glassHash', [['p', v2]], one)} { return fract(sin(dot(p, ${v2}(127.1, 311.
 ${fn('glassNoise', [['p', v2]], one)} {
   ${l2} i = floor(p); ${l2} t = fract(p); ${l2} s = t * t * (3. - 2. * t);
   return mix(mix(glassHash(i), glassHash(i + ${v2}(1., 0.)), s.x), mix(glassHash(i + ${v2}(0., 1.)), glassHash(i + ${v2}(1., 1.)), s.x), s.y);
-}
-// 🕳️ A hole where a pane of the hall of mirrors was (mirrors.mjs): the second drawing, drawn from the eye itself, read at the pixel's own place, so the world is seen straight through it.
-${fn('holePixel', [['place', v3], ['scale', v2], ['shift', v2], ['crop', wgsl ? 'vec4f' : 'vec4']], v3)} {
-  ${l2} p = (place.xy / max(.001, place.z) * scale + shift - crop.xy) / crop.zw;
-  return ${read('p')};
 }
 ${fn('glassPixel', [['uv', v2], ['place', v3], ['dx', v3], ['dy', v3], ['uvx', v2], ['uvy', v2], ['scale', v2], ['shift', v2], ['lamp', v3], ['sky', wgsl ? 'vec4f' : 'vec4'], ['crop', wgsl ? 'vec4f' : 'vec4']], v3)} {
   ${l3} ray = normalize(place);
