@@ -338,5 +338,33 @@
   "scream": false,
   "seconds": 0.64,
   "mouth": "004444432210"
+ },
+ "9c25482e60ab": {
+  "voice": "prutti",
+  "text": "watch this.",
+  "scream": false,
+  "seconds": 0.96,
+  "mouth": "002441220014410"
+ },
+ "97260f19e420": {
+  "voice": "jeffrey",
+  "text": "PRUTTI!",
+  "scream": true,
+  "seconds": 0.96,
+  "mouth": "0334440000332110"
+ },
+ "2076c787737a": {
+  "voice": "prutti",
+  "text": "i'm good!",
+  "scream": false,
+  "seconds": 1.04,
+  "mouth": "002443314444443110"
+ },
+ "e45f47924e64": {
+  "voice": "jeffrey",
+  "text": "you dropped something.",
+  "scream": false,
+  "seconds": 1.2,
+  "mouth": "0134124432000032100221110"
  }
 }

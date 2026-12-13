@@ -92,11 +92,18 @@ export default {
   hour: 17.2,
   room: ROOM,
   handles: ['jeffrey', 'prutti'],
+  voices: { jeffrey: 'jeffrey', prutti: 'prutti' },
+  lines: [
+    ['prutti', 'watch this.'],
+    ['jeffrey', 'PRUTTI!', { scream: true }],
+    ['prutti', "i'm good!"],
+    ['jeffrey', 'you dropped something.'],
+  ],
   colors: { // (@prutti in his orange, as in dive-group.mjs)
     prutti: [[255, 214, 92], [250, 196, 70], [244, 178, 52], [236, 160, 40], [228, 142, 34], [214, 122, 30], [196, 104, 28]].map(([r, g, b]) => ({ r, g, b })),
   },
   set(studio) { app = studio.app; },
-  async direct({ cast, camera, cue, ramp, wait, roll, fade, tags, weather }) {
+  async direct({ cast, camera, cue, line, ramp, wait, roll, fade, tags, weather }) {
     weather({ rain: 0, snow: 0, cloud: 0.2, wind: 4 });
     await camera.cut(ROOM);
     const jeffrey = await cast('jeffrey', { room: ROOM, at: JEFFREY, facing: 180 });
@@ -158,7 +165,9 @@ export default {
     for (let i = 0; i < 240 && Math.abs(prutti.body().x) > 7; i++) await wait(1 / 60); // (the camera behind him is clear of the bank)
     camera.open(0);
     await roll();
+    cue('sea');
     cue('wheels', prutti);
+    const said = line(prutti, 'watch this.');
     let b;
     for (let tries = 0; tries < 6; tries++) {
       b = await airborne();
@@ -180,6 +189,7 @@ export default {
     await ramp(0.42, 0.18);
     await wait(0.55);
     cue('scream', prutti);
+    const shout = said.then(() => line(jeffrey, 'PRUTTI!'));
     await ramp(1, 0.25);
     // Out over the sea, looking back: he comes over the rail toward the lens and drops past it.
     camera.shot({ kind: 'still', at: [side * 23, 8.5, 6.5], look: [side * 17, 2.5, 0], focalLength: 20, aperture: 5.6, focusOn: 'prutti', within: false });
@@ -196,6 +206,9 @@ export default {
     camera.shot({ kind: 'still', at: [p.x + ux * 7 - uz * 2, 7.5, p.z + uz * 7 + ux * 2], look: [p.x * 0.7, 0, p.z * 0.7], focalLength: 20, aperture: 8, focusOn: 'prutti', within: false });
     await wait(1.4);
     cue('breath', prutti);
+    await shout;
+    await wait(0.2);
+    await line(prutti, "i'm good!");
     for (let i = 0; i < 600 && !match.bikes.some((x) => x.id.startsWith('skateboard-wave-')); i++) await wait(1 / 60);
     cue('breaker');
     log(`the breaker at ${(clock.now() / 1000).toFixed(2)}`);
@@ -208,7 +221,9 @@ export default {
     const eyesOn = watchPoint(jeffrey, () => { const x = wave(); return x ? [x.x, 1.2, x.z] : [0, 1.2, 0]; });
     const w0 = wave();
     // Over his shoulder, down into the bowl: held while Prutti goes under, unseen.
+    const dropped = wait(1.2).then(() => line(jeffrey, 'you dropped something.'));
     camera.shot({ kind: 'still', at: [0.9, 8.4, 18.6], look: [w0.x * 0.6, 1.5, w0.z * 0.6], focalLength: 20, aperture: 8, within: false });
+    await dropped;
     if (!(await reborn)) throw Error('@prutti never came back out of the sky');
     eyesOn();
     log(`back in the sky at ${(clock.now() / 1000).toFixed(2)}`);

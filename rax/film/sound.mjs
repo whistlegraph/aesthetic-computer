@@ -346,7 +346,7 @@ export async function mixTake(mp4, { log = console.log } = {}) {
       const joints = 1 + 0.5 * Math.max(0, Math.sin(t * (6 + 22 * v))) ** 24; // (the seams in the paving, faster as he goes)
       x[i] = low * v ** 1.4 * joints * Math.min(1, t / 0.05, (length - t) / 0.08);
     }
-    place(out, toRms(x, 0.06), c.t, t => { const p = blocking.who(c.who, t); return p && [p[0], p[1] - 1.6, p[2]]; }, SCUFF, camera);
+    place(out, toRms(x, 0.022), c.t, t => { const p = blocking.who(c.who, t); return p && [p[0], p[1] - 1.6, p[2]]; }, SCUFF, camera);
   }
   // 🪵 The pop: the tail slapped on the coping, and the board caught under the feet as the flip comes round.
   for (const c of sheet.cues.filter(c => c.kind === 'pop')) {
@@ -360,6 +360,19 @@ export async function mixTake(mp4, { log = console.log } = {}) {
     }
     place(out, toRms(x, 0.05), c.t, t => { const p = blocking.who(c.who, t); return p && [p[0], p[1] - 1.5, p[2]]; }, SPLASH, camera);
   }
+  // 🌊 The sea, from a 'sea' cue on: a low wash rising and falling with the swell, in both ears, muffled when the camera is under.
+  for (const c of sheet.cues.filter(c => c.kind === 'sea')) {
+    const [L, R] = out, rl = noise(71), rr = noise(83);
+    let ll = 0, lr = 0;
+    for (let b = Math.round(c.t * SR); b < L.length; b += BLOCK) {
+      const t = b / SR, under = blocking.water(t), a = 1 - Math.exp(-2 * Math.PI * (420 - 300 * under) / SR);
+      for (let i = b; i < Math.min(L.length, b + BLOCK); i++) {
+        const u = i / SR, swell = 0.55 + 0.45 * Math.sin(u * 0.9) * Math.sin(u * 0.37 + 2), g = 0.075 * swell * Math.min(1, (u - c.t) / 0.6);
+        ll += a * (rl() - ll); lr += a * (rr() - lr);
+        L[i] += ll * g; R[i] += lr * g;
+      }
+    }
+  }
   // 🌊 A breaker: the swell rising, curling and spilling over the bowl, out of the sea round it.
   for (const c of sheet.cues.filter(c => c.kind === 'breaker')) {
     const n = Math.round(SR * 4.5), x = new Float32Array(n), rnd = noise(53);
@@ -371,7 +384,7 @@ export async function mixTake(mp4, { log = console.log } = {}) {
       const fizz = t > 1.0 ? Math.exp(-(t - 1.0) / 1.6) * (0.7 + 0.3 * Math.sin(t * 23)) : 0;
       x[i] = lp * swell + 0.12 * hp * fizz;
     }
-    place(out, toRms(x, 0.11), c.t, () => [0, 1, 0], { ref: 8, power: 0.5, level: 1.2 }, camera);
+    place(out, toRms(x, 0.035), c.t, () => [0, 1, 0], { ref: 8, power: 0.5, level: 0.7 }, camera);
   }
   for (const c of sheet.cues.filter(c => c.kind === 'tap')) {
     const level = c.level ?? sheet.cues.find(e => e.kind === 'radio-level' && e.who === c.who && e.t >= c.t-.005 && e.t < c.t+.35)?.level ?? 0;
