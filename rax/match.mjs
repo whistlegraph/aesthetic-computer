@@ -9,7 +9,7 @@ import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, WASH_AT } from './bowl-ship.mjs';
+import { tide, voyage, WASH_AT } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -28,7 +28,7 @@ import {
   along, clamp, eyeHeightOf, seatColor,
   surfaceHit,
   reflect,
-  WORLD,
+  WORLD, STAGE,
   CFG,
   annexOf, PLAIN_ROOF, inTowerOffice,
   stepLifts,
@@ -40,7 +40,7 @@ import { command, commandActive, deviceBox } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
-import { RACK_RETURN_SECONDS } from './armory.mjs';
+import { RACK_RETURN_SECONDS, sprayFor } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
@@ -370,6 +370,52 @@ export class Match {
       this.chalkWhole.add(seat);
       this.chalkDirty = true;
     });
+  }
+
+  // The backwash carries things down the far bank. Only unclaimed wave
+  // objects wash away. Held cans and ridden boards keep their identities.
+  washAshore(cycle, seconds) {
+    this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
+    const cans = (this.waveItems || []).filter(o => this.items.get(o.id)?.holder >= 0);
+    const angle = Math.PI - voyage(seconds).spin * Math.PI / 180;
+    const board = cycle % 2 === 0;
+    const drops = [];
+    for (const lane of board ? [0] : [-1, 0, 1]) {
+      const a = angle + lane*.62 + .35*Math.sin(cycle*2.4);
+      const radius = 4.5 + 1.2*Math.sin(cycle + lane*2);
+      const x = Math.sin(a)*radius, z = Math.cos(a)*radius;
+      const id = board ? `skateboard-wave-${cycle}` : `spray-wave-${cycle}-${lane+1}`;
+      if (board) {
+        const home = {x, z, y:CFG.eyeHeight, yaw:a*180/Math.PI + 90};
+        this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999, washed:true});
+      } else {
+        cans.push({...sprayFor(STAGE)[0], id, x, z});
+      }
+      drops.push({id, a, radius, lane, board});
+    }
+    this.waveItems = cans;
+    this.onWaveItems?.(cans);
+    this.backwash = drops;
+  }
+
+  driftAshore(age) {
+    if (!this.backwash) return;
+    for (const {id, a, radius, lane, board} of this.backwash) {
+      const item = board ? this.bikes.find(b => b.id === id) : this.items.get(id);
+      if (!item || item.drifting === false) continue;
+      if (item.rider >= 0 || item.holder >= 0) { item.drifting = false; continue; }
+      const t = clamp(age / (7 + lane*.45), 0, 1);
+      const r = radius + (13.5-radius)*(1-t)**2;
+      const angle = a + (.32 + lane*.12)*Math.sin(Math.PI*t);
+      const x = Math.sin(angle)*r, z = Math.cos(angle)*r;
+      const lift = (1-t*t)*(.34 + .055*Math.sin(age*6 + lane));
+      item.x = x;
+      item.z = z;
+      item.y = bowlHeight(x,z,this.half) + lift + (board ? CFG.eyeHeight : 0);
+      if (board) item.yaw = item.home.yaw + 130*(1-t);
+      item.drifting = t < 1;
+    }
+    if (age >= 7.45) this.backwash = null;
   }
 
   // What to send since last time: whole seats first, then point ops.
@@ -1250,7 +1296,7 @@ export class Match {
     for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat, 'wings')) { delete s.player.wings; endWings(s.player); } // (🦋 wings only with a bag on: not brought in from another room)
     for (const s of this.seats) if (s?.player && (s.player.phones !== undefined || s.player.loud !== undefined) && !this.worn(s.player.seat, 'phones')) { delete s.player.phones; delete s.player.loud; } // (🎧 and loud only with a pair on)
     for (const it of this.items.values()) {
-      if (it.issuing) continue;
+      if (it.issuing || it.drifting) continue;
       if (it.stageSlot != null || (it.kind==='chalk' && this.waves)) {
         if (it.holder < 0 && !it.awayUntil && it.rackAt == null && it.x === it.home.x && it.z === it.home.z && Math.abs(it.y - it.shelf) < .09) it.y = waveDeck;
         it.shelf = waveDeck;
@@ -1661,7 +1707,8 @@ export class Match {
     const slab = this.walls.find((b) => b.slab);
     for (const b of this.bikes) {
       const p = b.rider >= 0 ? this.seats[b.rider]?.player : null;
-      if (p?.bike && p.alive) { b.x = p.x; b.y = p.y; b.z = p.z; b.yaw = bikeYaw(p); b.vy = 0; continue; }
+      if (p?.bike && p.alive) { if (b.drifting) b.drifting = false; b.x = p.x; b.y = p.y; b.z = p.z; b.yaw = bikeYaw(p); b.vy = 0; continue; }
+      if (b.drifting) continue;
       if (b.rider >= 0) { b.rider = -1; b.lidAt = this.tick; }
       if (b.backAt) { if (this.tick >= b.backAt) { Object.assign(b, b.home || {}, { vy: 0, backAt: 0 }); } continue; }
       const parkedHeight = CFG.eyeHeight + (isRideBoard(b) ? 0 : BIKE.seat + BIKE.hover);
@@ -1783,8 +1830,12 @@ export class Match {
     if (seaSeconds != null && this.bowlPaint) {
       // One authoritative reset under the foam. A reconnect or first tick
       // after a restart must not erase fresh marks from the same cycle.
-      const wash = tide(seaSeconds-WASH_AT).cycle;
-      if (this.lastWash != null && wash > this.lastWash) this.cleanBowl();
+      const {cycle: wash, age} = tide(seaSeconds-WASH_AT);
+      if (this.lastWash != null && wash > this.lastWash) {
+        this.cleanBowl();
+        if (this.onWaveItems && this.stageScheme === 'practice') this.washAshore(wash, seaSeconds-age);
+      }
+      this.driftAshore(age);
       this.lastWash = Math.max(this.lastWash ?? wash, wash);
     }
     if (this.stageScheme === 'flying-heads' && this.tick - this.waveChangedAt <= WAVE_PLATFORM_TICKS) this.refreshWaveWalls?.();

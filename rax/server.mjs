@@ -1920,6 +1920,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         opened.match.bowlPaint = paintStore.map;
         opened.match.platformPaint = platformStore.map;
         if (BARE_STAGE && PLAIN_ROOF) {
+          store.waveItems = [];
+          opened.match.onWaveItems = items => {
+            store.waveItems = items;
+            builders.broadcast(STAGE);
+          };
           const mode = process.env.RAX_BOWL_WRIST;
           opened.match.wristMode = mode === 'pickup' || mode === 'attached' ? mode : 'off';
           opened.match.setObjects(store.objects(key));

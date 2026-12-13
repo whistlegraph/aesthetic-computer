@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createRaxServer} from '../server.mjs';
 import {STAGE,PROTOCOL} from '../world.mjs';
-import {sprayFor} from '../armory.mjs';
+import {SEA_PERIOD,WASH_AT} from '../bowl-ship.mjs';
 import {WebSocket} from 'ws';
 
 const stateDir=await mkdtemp(join(tmpdir(),'rax-spray-'));
@@ -17,10 +17,7 @@ const app=createRaxServer({stateDir,guests:true,listHandles:async()=>['tester'],
 let browser;
 try {
   await app.ready;
-  // Exercise the optional tool without placing one in the launch room.
-  const objects=app.store.objects.bind(app.store);
-  assert.ok(!objects(STAGE).some(o=>o.item==='spraypaint'));
-  app.store.objects=room=>objects(room).concat(sprayFor(room));
+  assert.ok(!app.store.objects(STAGE).some(o=>o.item==='spraypaint'));
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   browser=await chromium.launch({args:['--enable-unsafe-webgpu']});
@@ -41,6 +38,11 @@ try {
   await wait(()=>window.raxDebug?.()?.seat>=0 && window.rax?.state().you.x!=null);
   const seat=await page.evaluate(()=>window.raxDebug().seat);
   const match=app.rooms.get(STAGE).match;
+  // Cross the next spray wave on the room clock, after the browser has joined.
+  const cycle=match.lastWash + (match.lastWash % 2 === 0 ? 1 : 2);
+  const crest=Date.UTC(2026,11,13)+(cycle*SEA_PERIOD+WASH_AT)*1000;
+  match.now=()=>crest+8500;
+  const canId='spray-wave-'+cycle+'-1';
   const stats=()=>page.evaluate(()=>{
     const {wash,spray,pigment,wetPaint,aerosol}=document.querySelector('#game').raxStats;
     return {wash,spray,pigment,wetPaint,aerosol};
@@ -60,16 +62,17 @@ try {
   assert.equal(match.seats[seat].player.kickTick,undefined);
   assert.deepEqual(legacy,[]);
   assert.ok(!match.bikes.some(b=>b.id.startsWith('skateboard')));
-  const can=match.items.get('house-spraypaint');
+  assert.equal(app.store.objects(STAGE).filter(o=>o.item==='spraypaint').length,3);
+  const can=match.items.get(canId);
   assert.ok(can);
-  await page.evaluate(()=>window.rax.look('house-spraypaint'));
+  await page.evaluate(id=>window.rax.look(id),canId);
   await page.waitForTimeout(800);
   console.log('launch',await stats());
   await shot('can');
   assert.ok((await stats()).wash);
   const player=match.seats[seat].player;
   Object.assign(can,{x:player.x,z:player.z,y:0});
-  await wait(()=>window.raxDebug().holding==='house-spraypaint');
+  await page.waitForFunction(id=>window.raxDebug().holding===id,canId);
   const room=app.rooms.get(STAGE);
   const member=[...room.sessions.values()].find(m=>m.seat===seat);
   member.lastSeatInputAt=Date.now()-181000;
