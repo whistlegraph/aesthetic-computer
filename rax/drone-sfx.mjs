@@ -344,17 +344,17 @@ export function singWristLines(a) {
 // A fast scroll can cross both speech cues in one frame. Finish each phrase
 // in order and discard old-direction speech when the user turns back.
 const wristSpeech = new WeakMap();
-export function speakFromWrist(sfx, line) {
+export function speakFromWrist(sfx, line, at = null) {
   if (!sfx.ready) return;
   if (sfx.audio.currentTime < (wristSpeech.get(sfx.audio)?.notched || 0)) return; // (the wheel is singing it, a note a notch: below)
-  wristSay(sfx, line, line === 'holdOn' || line === 'goodbye', sung.get(line) || lineBuffer(sfx.audio, line));
+  wristSay(sfx, line, line === 'holdOn' || line === 'goodbye', sung.get(line) || lineBuffer(sfx.audio, line), at);
 }
 // 🎚️ A wheel's notch is a note (2026-12-12, @jeffrey: "what if each note was a notch on the scroll wheel"): the
 // wrist's travel is five notches, and the first four out sing let, go, hel, lo; home, the same four sing hold, on,
 // good, bye. `step`: 0 to 3, which of them; `home`: coming back. A word not yet sung is spoken. While the wheel
 // sings, the lines' own cues (device.mjs) keep quiet, so nothing is said twice.
 export const NOTCHES = { out: [['letGo', 0], ['letGo', 1], ['hello', 0], ['hello', 1]], home: [['holdOn', 0], ['holdOn', 1], ['goodbye', 0], ['goodbye', 1]] };
-export function singNotch(sfx, step, home = false) {
+export function singNotch(sfx, step, home = false, at = null) {
   const note = NOTCHES[home ? 'home' : 'out'][step];
   if (!sfx.ready || !note) return;
   const a = sfx.audio, key = note.join(':');
@@ -365,10 +365,12 @@ export function singNotch(sfx, step, home = false) {
     buffer.copyToChannel(data, 0);
     spoken.set(key, buffer);
   }
-  wristSay(sfx, key, home, buffer);
+  wristSay(sfx, key, home, buffer, at);
   wristSpeech.get(a).notched = a.currentTime + 1.5;
 }
-function wristSay(sfx, line, returning, buffer) {
+// 🔉 It is a small voice out of the drone itself (2026-12-13, @jeffrey: "the voice from wrist drone is way too loud it should be spatial … quieter"): half as loud as it was, and heard from where the drone is (`at`, view.mjs deviceAt), falling off with distance. With the ear at the drone, or no place known, it is in the head.
+export const WRIST_VOICE = Object.freeze({ gain: .08, near: 1.2, rolloff: 1.4 });
+function wristSay(sfx, line, returning, buffer, at = null) {
   const a = sfx.audio, now = a.currentTime;
   let speech = wristSpeech.get(a);
   if (!speech) wristSpeech.set(a, speech = { sources: new Set(), end: 0 });
@@ -381,10 +383,16 @@ function wristSay(sfx, line, returning, buffer) {
   speech.last = line;
   const start = Math.max(now, speech.end), src = a.createBufferSource(), gain = a.createGain();
   src.buffer = buffer;
-  gain.gain.value = .18;
-  src.connect(gain).connect(sfx.output);
+  gain.gain.value = WRIST_VOICE.gain;
+  const L = a.listener, ear = { x: L.positionX?.value, y: L.positionY?.value, z: L.positionZ?.value }, real = (p) => !!p && [p.x, p.y, p.z].every(Number.isFinite);
+  const pan = real(at) && real(ear) && Math.hypot(at.x - ear.x, at.y - ear.y, at.z - ear.z) >= .5 && a.createPanner ? a.createPanner() : null;
+  if (pan) {
+    Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: WRIST_VOICE.near, maxDistance: 60, rolloffFactor: WRIST_VOICE.rolloff });
+    if (pan.positionX) { pan.positionX.value = at.x; pan.positionY.value = at.y; pan.positionZ.value = at.z; } else pan.setPosition?.(at.x, at.y, at.z);
+    src.connect(gain).connect(pan).connect(sfx.output);
+  } else src.connect(gain).connect(sfx.output);
   speech.sources.add(src);
-  src.onended = () => { speech.sources.delete(src); src.disconnect(); gain.disconnect(); };
+  src.onended = () => { speech.sources.delete(src); src.disconnect(); gain.disconnect(); pan?.disconnect(); };
   src.start(start);
   speech.end = start + src.buffer.duration + .045;
 }

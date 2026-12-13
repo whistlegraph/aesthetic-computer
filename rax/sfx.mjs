@@ -1230,10 +1230,10 @@ export class Sfx {
     if (!this.ready || !this.audible()) return;
     scratchGreeting(this, position, velocity);
   }
-  wristNotch(step, home) {
+  wristNotch(step, home, at = null) {
     if (!this.ready || !this.audible()) return;
     singWristLines(this.audio);
-    singNotch(this, step, home);
+    singNotch(this, step, home, at);
   }
   // 🎣 The cable paid out or reeled in by a notch (client.mjs scrollBodyCamera): a pluck up C's chord from C3, a third or a fourth a notch, and the reel's click under it (brighter coming in).
   cable(step, out) {
@@ -1248,9 +1248,9 @@ export class Sfx {
     this.nextFocusTone = this.audio.currentTime + .065;
     this.voice(410 + 460*amount, .10, {type:'sine', volume:.014, slide:1.12});
   }
-  device(cue) {
+  device(cue, at = null) { // (`at`: where the drone is, for its voice: drone-sfx.mjs WRIST_VOICE)
     if (this.ready) singWristLines(this.audio);
-    if (['letGo', 'hello', 'holdOn', 'goodbye'].includes(cue)) return speakFromWrist(this, cue);
+    if (['letGo', 'hello', 'holdOn', 'goodbye'].includes(cue)) return speakFromWrist(this, cue, at);
     if (!this.ready) return;
     const card = takeoffCards.find(card => card.cue === cue);
     if (card) {

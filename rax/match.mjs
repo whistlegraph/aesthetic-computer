@@ -1,5 +1,5 @@
 import {droneContact, damagedFlight} from './drone-parts.mjs';
-import { CUT, cutBox, cutsDone, carve } from './cuts.mjs';
+import { CUT, cutBox, addBox, cutsDone, rebuilt } from './cuts.mjs';
 import { TRAINING, TRAINING_GUN, trainingOptions, trainingLoan, trainingWeapon } from './drone-training.mjs';
 import { CHALK_COLORS, CHALK_METRES } from './bowl-chalk.mjs';
 import { OfficePatrol } from './office-patrol.mjs';
@@ -87,6 +87,7 @@ export class Match {
   constructor() {
     this.tick = 0;
     this.objects = [];
+    this.adds = []; this.addsNow = []; // 🧱 (and boxes put in: cuts.mjs addBox)
     this.cuts = []; this.cutsNow = []; this.cutSeq = 0; // ✂️ (boxes of the room taken out while it runs: cuts.mjs)
     this.walls = [];
     this.waveSolids = [];
@@ -349,7 +350,7 @@ export class Match {
   // Solid objects collide; items are carried, thrown and run over instead.
   // The place's own solid boxes: a block's house walls.
   // ✂️ The walls are read with the cuts that have happened taken out of them (cuts.mjs carve), whoever set them.
-  get walls() { return this.cutsNow.length ? carve(this.wallsWhole, this.cutsNow) : this.wallsWhole; }
+  get walls() { return this.cutsNow.length || this.addsNow.length ? rebuilt(this.wallsWhole, this.addsNow, this.cutsNow) : this.wallsWhole; }
   set walls(boxes) { this.wallsWhole = boxes; }
   // The keeper's agent cordons a box off (`raw`: its middle and size, or its six sides): the room is warned for `warn` seconds, then it is cut. null when it is no fair box, or there are too many.
   cut(raw, warn = CUT.warn) {
@@ -357,12 +358,20 @@ export class Match {
     if (c) this.cuts = [...this.cuts, c];
     return c;
   }
-  // …and puts one back (or, with no id, all of them).
+  // 🧱 …or puts a box in: warned of the same way, then solid, with a top to stand on.
+  add(raw, warn = CUT.warn) {
+    const c = this.adds.length < CUT.most ? addBox(raw, `a${++this.cutSeq}`, this.tick + Math.max(1, Math.round(Math.max(0, Math.min(120, warn)) * HZ))) : null;
+    if (c) this.adds = [...this.adds, c];
+    return c;
+  }
+  // …and undoes one, a cut or an addition (or, with no id, all of them).
   uncut(id) {
-    const before = this.cuts.length;
+    const before = this.cuts.length + this.adds.length;
     this.cuts = id == null ? [] : this.cuts.filter(c => c.id !== String(id));
+    this.adds = id == null ? [] : this.adds.filter(c => c.id !== String(id));
     this.cutsNow = cutsDone(this.cuts, this.tick);
-    return before - this.cuts.length;
+    this.addsNow = cutsDone(this.adds, this.tick);
+    return before - this.cuts.length - this.adds.length;
   }
   setWalls(boxes = []) {
     this.walls = this.arena ? [...this.arena, ...boxes] : boxes;
@@ -1714,7 +1723,9 @@ export class Match {
   }
 
   step() {
-    if (this.cuts.length && this.cuts.some(c => c.at <= this.tick) !== !!this.cutsNow.length || this.cutsNow.length && this.cutsNow.length !== cutsDone(this.cuts, this.tick).length) this.cutsNow = cutsDone(this.cuts, this.tick); // ✂️ (a warned cut's tick has come: cuts.mjs)
+    // ✂️🧱 (A warned cut's or addition's tick has come: cuts.mjs.)
+    if (this.cuts.length && cutsDone(this.cuts, this.tick).length !== this.cutsNow.length) this.cutsNow = cutsDone(this.cuts, this.tick);
+    if (this.adds.length && cutsDone(this.adds, this.tick).length !== this.addsNow.length) this.addsNow = cutsDone(this.adds, this.tick);
     this.tick++;
     if (this.stageScheme === 'flying-heads' && this.tick - this.waveChangedAt <= WAVE_PLATFORM_TICKS) this.refreshWaveWalls?.();
     for (const b of this.walls) if (b.lift) { stepLifts(this.now()); break; } // 🛗 the annex's lift, where the clock has it
@@ -1879,7 +1890,7 @@ export class Match {
           const held = this.held(p.seat);
           if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};
         } else if (c && !c.use) s.drawNade = null;
-        if (c && (c.use || c.drop || c.punch || c.kick)) this.useItem(s, c);
+        if (c && (c.use || (c.drop && !p.rope) || c.punch || c.kick)) this.useItem(s, p.rope && c.drop ? { ...c, drop: false } : c); // 🪢 (with the drone's string down, drop is the climb: nothing is let go, rope.mjs)
         if (c) {
           const point = c.chalk && (this.stageScheme ? this.bowlChalk(p,c.chalk) :
             this.held(p.seat)?.kind !== 'shoot' && c.chalk);
@@ -2619,6 +2630,7 @@ export class Match {
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
       ...(this.cuts.length ? { cuts: this.cuts } : {}), // ✂️ (cuts.mjs: each a box and the tick it is gone from)
+      ...(this.adds.length ? { adds: this.adds } : {}), // 🧱 (and each box put in, with the tick it stands from)
       ...(this.glassBrokenAt != null ? { glassBroken: this.glassBrokenAt } : {}), // 🪞 (the glass by the mat, broken: the tick it broke at)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,

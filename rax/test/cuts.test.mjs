@@ -81,3 +81,25 @@ test('what is drawn loses the faces and the part of a box inside a cut; the fall
   assert.equal(bars.list.length, 12 * 3);
   assert.ok(bars.list.every(([, x, y, z]) => x >= -0.1 && x <= 2.1 && y >= -0.1 && y <= 2.1 && z >= -0.1 && z <= 2.1));
 });
+
+test('a box put in is warned of, then stands: a body lands on its top, a cut goes through it, and undoing takes it out', async () => {
+  const { withAdds, rebuilt, addBox } = await import('../cuts.mjs');
+  const m = new Match();
+  m.setWalls(roofBoxes(STAGE_HALF, STAGE));
+  const whole = m.walls, a = m.add({ x: 6, y: 3, z: 0, w: 4, h: 0.4, d: 4, color: 0x336699 }, 0.5);
+  assert.equal(a.id[0], 'a'); assert.equal(a.color, 0x336699);
+  assert.equal(addBox({ x: 0, y: 0, z: 0, w: 2, h: 2, d: 2 }, 'a', 0).color, 0x8d9098);
+  assert.equal(m.walls, whole, 'on its way, not yet there');
+  assert.deepEqual(m.snapshot().adds, [a]);
+  for (let k = 0; k < HZ; k++) m.step();
+  const walls = m.walls;
+  assert.equal(walls.filter(b => b.added === a.id).length, 2, 'the box and its top');
+  let p = { ...spawn(0), x: 6, z: 0, y: 8, onGround: false };
+  for (let tick = 0; tick < HZ * 2; tick++) p = move(p, { seq: tick, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: 0 }, [], tick / HZ, walls, false, null, STAGE_HALF);
+  assert.ok(p.onGround && Math.abs(p.y - CFG.eyeHeight - 3.2) < 0.05, `stood on it: ${p.y}`);
+  const cut = [cutBox({ x: 6, y: 3, z: 0, w: 1, h: 2, d: 1 }, 'c', 0)];
+  assert.ok(rebuilt(whole, [a], cut).filter(b => b.added === a.id && !b.platform).length > 1, 'a cut goes through it');
+  assert.equal(withAdds(whole, []), whole);
+  assert.equal(m.uncut(a.id), 1);
+  assert.equal(m.walls, whole);
+});

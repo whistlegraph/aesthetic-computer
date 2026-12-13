@@ -116,8 +116,8 @@ test('the page is served device.mjs, and the view and the sound know it', async 
   assert.match(view, /if \(deviceFlies\) third = deviceOut > DEVICE\.eye;/, 'the picture is the eye until the device rises, and behind the body until it has come back down');
   assert.match(view, /deviceOut < DEVICE\.bare \?/, 'the wrist is read once it is on the band');
   assert.match(view, /deviceArm\(deviceOut\)/, 'the arm comes up for it');
-  assert.match(await read('sfx.mjs'), /\n  device\(cue\) \{/);
-  assert.match(await read('client.mjs'), /onDevice: \(cue\) => sfx\.device\(cue\)/);
+  assert.match(await read('sfx.mjs'), /\n  device\(cue, at = null\) \{/);
+  assert.match(await read('client.mjs'), /onDevice: \(cue\) => sfx\.device\(cue, view\.deviceAt\?\.\(\)\)/);
 });
 
 test('the wrist blip follows the wearer and preserves elevation and range', () => {

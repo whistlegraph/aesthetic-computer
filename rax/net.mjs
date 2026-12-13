@@ -35,6 +35,7 @@ export function command(raw) {
     ...(raw.use === true && raw.nadeThrow === true ? {nadeThrow:true} : {}),
     ...(raw.nadePull === true ? {nadePull:true} : {}),
     drop: raw.drop === true,
+    ...(raw.climb === true ? { climb: true } : {}), // 🪢 drop held: up the drone's string (rope.mjs)
     duck: raw.duck === true,
     ...(raw.sit === true ? { sit: true } : {}),
     bike: raw.bike === true, // 🛵 get on or off the cabin bike (bike.mjs)

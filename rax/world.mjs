@@ -13,6 +13,7 @@ import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
 import { holeAt } from './cuts.mjs';
+import { ROPE, fallen, landed, ropeAnchor, climbVelocity } from './rope.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
@@ -683,7 +684,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🦆 Ducking (flat rooms): ledges let the body through, a fall is faster,
   // and on the ground the head is lower (bop.mjs).
   const duck = flat && !!cmd.duck;
-  const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat);
+  // 🪢 Off the raft, the drone's string is down (rope.mjs): it keeps over the rim on the body's own bearing until the body climbs, and is taken up when the body is back.
+  const roped = !!slab?.ship && !flat && !player.bike && !player.frozen;
+  const rope = !roped ? null : player.climb && player.rope ? player.rope : fallen(player, feet) ? ropeAnchor(player.x, player.z) : player.rope && !landed(player) ? player.rope : null;
+  const climbing = !!(rope && cmd.climb), climbFast = climbing && !!(cmd.buttons & 1);
+  if (climbing) cmd = { ...cmd, fwd: 0, right: 0, buttons: cmd.buttons & ~1, jumpPressed: false };
+  const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat) && !climbing;
   const solid = fixed.some((b) => b.platform || b.stair || b.ceiling) ? fixed.filter((b) => !b.platform && !b.stair && !b.ceiling && !b.water) : fixed,
     ledges = duck ? [] : fixed.filter((b) => b.platform || b.stair);
   // 🛵 The cabin bike (bike.mjs): B gets on and off; on it the body flies,
@@ -806,11 +812,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     groundY: support?.yMax ?? dome ?? ((slab?.shaftInset && feet < 0 || slab?.ship && feet < slab.yMin && !inPit(player)) ? ABYSS : floorHere),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
-    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid), ...boxes.filter((b) => b.yMax > feet + step),
+    obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid).filter((b) => !b.added || b.yMax > feet + step) /* (🧱 a box put in, cuts.mjs, is a wall only to a body below its top, as a built thing is) */, ...boxes.filter((b) => b.yMax > feet + step),
       ...(player.shut > 0 ? [CAR_DOOR] : [])], // 🛗 riding: the car's door is shut for this body (`shut` ticks to go)
   };
   lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
+  if (climbing) { Object.assign(body, climbVelocity(body, rope, eyeHeightOf(body), climbFast, DT), { onGround: false }); cfg.gravity = 0; delete body.swimming; delete body.boat; } // 🪢 (hand over hand: no fall, no stick)
   const footwork = !wheel && !flat && !afloat && !player.frozen && !sitting;
   delete body.landingHit;
   const headroom = () => ![...cfg.obstacles, ...ledges, ...fixed.filter(b => b.ceiling)].some(b =>
@@ -963,7 +970,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.ragAmount = clamp(from + (next.rag ? DT / .42 : -DT / .60), 0, 1);
     if (!next.ragAmount) delete next.ragAmount;
   }
-  if (poolRoom || (slab?.ship && (next.y < SHIP_SEA.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || SHIP_SEA);
+  // 🪢 (The string: kept on the body while it is down, and a small hop on letting go of it.)
+  if (rope) next.rope = rope; else delete next.rope;
+  if (climbing) { next.climb = true; delete next.boat; delete next.swimming; delete next.poolJump; delete next.leapt; }
+  else if (next.climb) { delete next.climb; next.vy = Math.max(next.vy, ROPE.hop); next.leapt = true; }
+  if (climbing) { /* out of the water */ }
+  else if (poolRoom || (slab?.ship && (next.y < SHIP_SEA.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || SHIP_SEA);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
   if (flat) {
     next.z = next.vz = 0;

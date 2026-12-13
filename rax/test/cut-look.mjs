@@ -33,6 +33,8 @@ try {
   console.log('warned: coming', snap.cuts?.some((c) => c.at > snap.tick));
   room.match.uncut();
   room.match.cut(box, 0.5);
+  room.match.add({ x: -5, y: 1.5, z: 5, w: 3, h: 3, d: 3, color: 0x4f7fb5 }, 0.5);
+  room.match.add({ x: 5, y: 2, z: 4, w: 3, h: 0.4, d: 3 }, 60);
   await delay(9000);
   await page.screenshot({ path: `${out}/cut-3-cut.png` });
   console.log('cut: done', snap.cuts?.every((c) => c.at <= snap.tick));

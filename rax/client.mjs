@@ -7,7 +7,7 @@ import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera } from './skateboard.mjs';
-import { carve, cutsDone, cutsComing } from './cuts.mjs';
+import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck } from './episode-deck.mjs';
 import { voxTokenize, voxWordAt } from './vox.mjs';
@@ -882,8 +882,8 @@ function fixedBoxes(worldTick = snapshot?.tick) {
     if (slabFor !== roof || slabRoom !== room || slabGlassGone !== glassGone) {
       slabFor = roof; slabRoom = room; slabGlassGone = glassGone; slabKept = [...hungHere(), ...(glassGone ? roof.filter((b) => !b.glass) : roof)];
     }
-    const cut = snapshot?.cuts?.length ? cutsDone(snapshot.cuts, worldTick) : null; // ✂️ (cuts.mjs: as on the server, match.mjs walls)
-    return cut?.length ? carve(slabKept, cut) : slabKept;
+    // ✂️🧱 (Boxes cut out and put in while the room runs, cuts.mjs: as on the server, match.mjs walls.)
+    return snapshot?.cuts?.length || snapshot?.adds?.length ? rebuilt(slabKept, cutsDone(snapshot.adds, worldTick), cutsDone(snapshot.cuts, worldTick)) : slabKept;
   }
   if (!hasCar()) return hungHere();
   // (Rebuilt when the room changes: only the plaza has the lobby, only the roof its parapet.)
@@ -5405,8 +5405,8 @@ function oweBodyCamera(notches) {
   wheelOwedCamera = wheelCamera;
   // 🎚️ Each notch of the wrist's travel sings its note (drone-sfx.mjs NOTCHES): the first four out, and the same four home.
   const notchOf = p => clamp(Math.round(-p / WHEEL_NOTCH), 0, 5), a = notchOf(from), b = notchOf(wheelOwedToEye ? 0 : to);
-  for (let k = a + 1; k <= Math.min(b, 4); k++) sfx.wristNotch(k - 1, false);
-  for (let k = Math.min(a - 1, 4); k >= Math.max(b, 1); k--) sfx.wristNotch(4 - k, true);
+  for (let k = a + 1; k <= Math.min(b, 4); k++) sfx.wristNotch(k - 1, false, view.deviceAt?.());
+  for (let k = Math.min(a - 1, 4); k >= Math.max(b, 1); k--) sfx.wristNotch(4 - k, true, view.deviceAt?.());
 }
 function payBodyCamera(elapsed) {
   if (!wheelOwed) return;
@@ -7735,7 +7735,8 @@ function step(now, xr) {
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
       ...((useQueued || continuingFire || (dropQueued && gunHeld)) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
-      drop: dropQueued,
+      drop: dropQueued && !player?.rope, // 🪢 (with the drone's string down the key climbs it, and nothing is dropped: rope.mjs)
+      ...(player?.rope && !typing() && (keys.has('KeyX') || gamepad.paintHeld) ? { climb: true } : {}),
       ...(skatePush ? { push: true } : {}),
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
@@ -8400,7 +8401,7 @@ function step(now, xr) {
     wheelDevice: wheelCamera?.lift,
     droneBody: !crashed && !archived && seat < 0 ? ownBodySeat() : -1,
     droneLocation: freecam,
-    onDevice: (cue) => sfx.device(cue), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
+    onDevice: (cue) => sfx.device(cue, view.deviceAt?.()), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,
@@ -8413,7 +8414,7 @@ function step(now, xr) {
     // (`at`: where in the room the goal is, for a marker over it and a nudge toward it when it is out of sight. The gun where it lies; the nearest head, marked only when it is not in view.)
     goal: voice.goal(downed() ? null
       // ✂️ A box of the room is about to be taken out (cuts.mjs): everyone is told, with the seconds left.
-      : snapshot?.cuts?.some(c => c.at > tick) ? { text: 'stand clear', whole: true, count: String(Math.max(1, Math.ceil((Math.min(...snapshot.cuts.filter(c => c.at > tick).map(c => c.at)) - tick) / HZ))), sub: 'part of the room is being removed', color: 0xff5a5f, tag: 'cut' }
+      : [...(snapshot?.cuts || []), ...(snapshot?.adds || [])].some(c => c.at > tick) ? { text: 'stand clear', whole: true, count: String(Math.max(1, Math.ceil((Math.min(...[...(snapshot.cuts || []), ...(snapshot.adds || [])].filter(c => c.at > tick).map(c => c.at)) - tick) / HZ))), sub: 'the room is being rebuilt', color: 0xff5a5f, tag: 'cut' }
       // (Not on a phone: a page under the prompt there is seldom the focused one, though every touch reaches it, and it said 'click to play' for good.)
       // 🪟 The window is not the one in front, so nothing a pad or a key does reaches it: it says how to come back to it. In the Mac app a controller's Home button, held, brings it forward where System Settings › Game Controllers is set so (window.acFocusButton, which the app sets then: PadRouter.focusScript).
       // 🔇 (Shown and not spoken, 2026-11-29: the wire, the sign-in, a window to come back to and a restart are the page's state, not the game's lines. `silent`, as "grab" is.)
@@ -8438,6 +8439,7 @@ function step(now, xr) {
     tapTo: tapWalk, bikes: crew ? [...(episodePicture.frame.bikes || []), ...(crew.board ? [crew.board] : [])] : snapshot?.bikes || [],
     trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldRocket() ? 800 : heldRail() ? 1200 : heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldRocket() ? 'rocket' : heldRail() ? 'railgun' : heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     glassBroken: snapshot?.glassBroken != null, // 🪞 the glass by the mat, broken (glass.mjs)
+    adds: snapshot?.adds?.length ? cutsDone(snapshot.adds, tick) : null, addsComing: snapshot?.adds?.length ? cutsComing(snapshot.adds, tick) : null, // 🧱 boxes put in, and those on their way
     cuts: snapshot?.cuts?.length ? cutsDone(snapshot.cuts, tick) : null, cutsComing: snapshot?.cuts?.length ? cutsComing(snapshot.cuts, tick) : null, // ✂️ boxes of the room taken out, and those it is warned of (cuts.mjs)
     stage: !!snapshot?.heads, // 👹 heads fly here: no painting, no building, and the controls say so
     roof: !!platformSlab(), // 🏙️ a roof over a street: no planet's hollow under it

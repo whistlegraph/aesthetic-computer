@@ -5,7 +5,8 @@ import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
-import { cutKey, cutMesh, drawCordon } from './cuts.mjs'; // ✂️ boxes of the room taken out while it runs
+import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
+import { ropePoints } from './rope.mjs'; // 🪢 the drone's string down to a body off the raft // ✂️ boxes of the room taken out while it runs
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, DECK_UP } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
@@ -1025,6 +1026,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     });
   const marbleInk = backend === 'canvas2d' ? 0x30353d : 0xf0f3f8;
+  const addModels = new Map(); // 🧱 (a box put in, by its id and the cuts through it)
   const cordons = new Map(), cutFalls = new Map(); // ✂️ (by a cut's id: its cordon while it is warned of, and the piece of the room that falls when it goes)
   // The bowl reserves +4 in raw U so elevated marble decks retain their own finish.
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
@@ -4017,6 +4019,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     items = null,
     bullets = [],
     glassBroken = false, // 🪞 the glass by the mat, broken (glass.mjs)
+    adds = null, addsComing = null, // 🧱 boxes put into the room, and those on their way (cuts.mjs)
     cuts = null, cutsComing = null, // ✂️ boxes of the room taken out, and those it is warned of (cuts.mjs)
     since = 0,
     holding = null,
@@ -5385,6 +5388,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (!cordons.has(c.id)) cordons.set(c.id, model((mesh) => drawCordon(mesh, c)));
           if (Math.floor(now / 180) % 2 || Math.floor(now / 500) % 2) draw(cordons.get(c.id));
         }
+        // 🧱 A box on its way stands as a pale frame; put in, it is drawn solid (less any cut through it).
+        for (const c of addsComing || []) {
+          if (!cordons.has(c.id)) cordons.set(c.id, model((mesh) => drawCordon(mesh, c, [0xf4f6fa, 0x7fd6ff])));
+          if (Math.floor(now / 180) % 2 || Math.floor(now / 500) % 2) draw(cordons.get(c.id));
+        }
+        for (const c of adds || []) {
+          const k = `${c.id}:${cuts?.length ? cutKey(cuts) : ''}`;
+          if (!addModels.has(k)) { cordons.delete(c.id); addModels.set(k, model((mesh) => drawAdd(cuts?.length ? cutMesh(mesh, cuts) : mesh, c))); }
+          draw(addModels.get(k));
+        }
         for (const c of cuts || []) if (cordons.has(c.id)) { cordons.delete(c.id); cutFalls.set(c.id, { made: buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, [c], true), at: now }); }
         for (const [id, fall] of cutFalls) {
           const t = (now - fall.at) / 1000;
@@ -6506,6 +6519,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let base = p.y - CFG.eyeHeight + .61 * (p.proneT || 0) - (scheme ? ducked(p) : 0); // 🦆 a ducking body sits lower
       if (!far) lastPose.set(i, { x: p.x, base, z: p.z, yaw: p.yaw, pitch: p.pitch || 0, vx: p.vx || 0, vy: p.vy || 0, vz: p.vz || 0, at: performance.now() });
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
+      // 🪢 Off the raft: its drone over the rim, and the string down to its hands (rope.mjs).
+      if (p.rope && Number.isFinite(p.rope.x)) {
+        draw(deviceWing(1, Math.floor(now / 40)), p.rope.x, p.rope.y, p.rope.z, p.yaw * Math.PI / 180, 0, 3);
+        const ry = p.yaw * Math.PI / 180; // (to the hands, held up a little ahead of the chest)
+        drawCable(ropePoints(p.rope, [p.x + Math.sin(ry) * .3, base + 1.45, p.z + Math.cos(ry) * .3], !!p.climb), eye, .007, .28);
+      }
       const skating = p.monowheel?.type === 'skateboard';
       const deckYaw = p.yaw * Math.PI / 180;
       const headLead = skating ? skateHeadLead(p) : 0;

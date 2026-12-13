@@ -10,7 +10,7 @@
 // holds the list and sends it in every snapshot, so the server and every
 // page carve the same room. Nothing is restarted and nothing is kept past a
 // restart: a cut that should stay is then taken out of the code.
-export const CUT = Object.freeze({ warn: 10, most: 8, least: 0.5, reach: 80 });
+export const CUT = Object.freeze({ warn: 10, most: 8, least: 0.2, reach: 80 });
 
 const SIDES = [['xMin', 'xMax'], ['yMin', 'yMax'], ['zMin', 'zMax']];
 const round = (n) => Math.round(n * 100) / 100;
@@ -26,6 +26,35 @@ export function cutBox(raw, id, at) {
     box[lo] = round(a); box[hi] = round(b);
   }
   return { id: String(id), at, ...box };
+}
+
+// 🧱 An addition is the other way round (2026-12-13, @jeffrey: "and live addition too should be possible via agent this is rax architecture / building"): a box of the same kind, with a colour, that is solid and drawn from its tick. Until then it stands as a pale frame, and the room is warned as it is of a cut. Additions are put in before the cuts are taken out, so a later cut goes through one.
+export function addBox(raw, id, at) {
+  const box = cutBox(raw, id, at);
+  if (!box) return null;
+  const color = Number.isInteger(raw.color) && raw.color >= 0 && raw.color <= 0xffffff ? raw.color : 0x8d9098;
+  return { ...box, color };
+}
+// What a body meets of the additions: each a box, and its top a floor to stand on.
+const addedTo = new WeakMap();
+export function withAdds(boxes, adds) {
+  if (!adds?.length) return boxes;
+  const kept = addedTo.get(boxes);
+  if (kept && (kept.adds === adds || kept.key === cutKey(adds))) return kept.out;
+  const out = [...boxes];
+  for (const { id, xMin, xMax, yMin, yMax, zMin, zMax } of adds) {
+    const b = { type: 'box', added: id, xMin, xMax, yMin, yMax, zMin, zMax };
+    out.push(b, { ...b, yMin: yMax - 0.03, platform: true });
+  }
+  addedTo.set(boxes, { key: cutKey(adds), adds, out });
+  return out;
+}
+// A room's solids as they stand: the additions in, then the cuts out.
+export const rebuilt = (boxes, adds, cuts) => carve(withAdds(boxes, adds), cuts);
+// 🎨 An addition drawn: a box in its colour, its top a little lighter.
+export function drawAdd({ box }, c) {
+  const lift = (n) => Math.min(255, n + 26), top = (lift(c.color >> 16 & 255) << 16) | (lift(c.color >> 8 & 255) << 8) | lift(c.color & 255);
+  box((c.xMin + c.xMax) / 2, (c.yMin + c.yMax) / 2, (c.zMin + c.zMax) / 2, c.xMax - c.xMin, c.yMax - c.yMin, c.zMax - c.zMin, c.color, c.color, top);
 }
 
 // The cuts that have happened by `tick`, and those the room is still warned of.
