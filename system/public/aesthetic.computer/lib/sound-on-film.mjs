@@ -36,7 +36,7 @@ export function normalizeTapeAudio(
   return { gain, rms, peak, normalized: Math.abs(gain - 1) > 0.001 };
 }
 
-export function attachSoundtrackToFrames(frames, totalSamples) {
+export function attachSoundtrackToFrames(frames, totalSamples, durationMs) {
   if (!Array.isArray(frames) || frames.length === 0 || totalSamples <= 0) {
     return frames;
   }
@@ -45,7 +45,7 @@ export function attachSoundtrackToFrames(frames, totalSamples) {
   const lastAt = frames[frames.length - 1][0];
   const priorAt = frames.length > 1 ? frames[frames.length - 2][0] : firstAt - 1;
   const endAt = lastAt + Math.max(1, lastAt - priorAt);
-  const span = Math.max(1, endAt - firstAt);
+  const span = Math.max(1, durationMs || endAt - firstAt);
   const starts = frames.map((frame) =>
     Math.max(
       0,

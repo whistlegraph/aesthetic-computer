@@ -51,6 +51,7 @@ export default class Synth {
   #clockedTape = false;
   #stretch;
   deckZeroFrame;
+  deckDirection = 1;
   #gridErrorMs;
   #tapeGlide;
   #sampleIndex = 0;
@@ -1054,24 +1055,25 @@ export default class Synth {
     if (!this.#stretch) return;
     const ratio = this.#sampleData.sampleRate / sampleRate;
     const length = this.#sampleEndIndex + 1;
-    const target = ((frame - this.deckZeroFrame) * ratio) % length;
+    const cruise = ratio * this.deckDirection;
+    const target = ((frame - this.deckZeroFrame) * cruise) % length;
     // A long deck joins an already-running piece at the current bar. Later
     // corrections keep the continuous rate glide after a performer's gesture.
     if (this.#gridErrorMs === undefined) {
       this.#sampleIndex = (target + length) % length;
-      this.#sampleSpeed = ratio;
+      this.#sampleSpeed = cruise;
       this.#declick = this.#declickTotal = Math.max(1, Math.round(sampleRate * 0.004));
     }
     let error = target - this.#sampleIndex;
     error -= Math.round(error / length) * length;
     this.#gridErrorMs = error * 1000 / this.#sampleData.sampleRate;
-    if (Math.abs(error) <= 0.5 && Math.abs(this.#sampleSpeed - ratio) < 0.001) {
+    if (Math.abs(error) <= 0.5 && Math.abs(this.#sampleSpeed - cruise) < 0.001) {
       this.#sampleIndex = (target + length) % length;
-      this.#sampleSpeed = ratio;
+      this.#sampleSpeed = cruise;
       return;
     }
     const lean = clamp(this.#gridErrorMs * 0.006, -0.35, 0.35);
-    this.#sampleSpeed += (ratio * (1 + lean) - this.#sampleSpeed) *
+    this.#sampleSpeed += (cruise + ratio * lean - this.#sampleSpeed) *
       (1 - Math.exp(-blockSize / (sampleRate * 0.055)));
   }
 

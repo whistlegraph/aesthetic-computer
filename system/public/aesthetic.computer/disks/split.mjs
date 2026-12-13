@@ -7,6 +7,9 @@ const merry = /^mo(?:\d+(?:\.\d+)?|\.\d+)?\*?(?::|$)/i;
 let group, clockTimer;
 
 function parsePanes(params) {
+  if (params.length === 1 && params[0] === "butterfly") {
+    return {side:false, panes:[["!p4w"], ["!mhk"], ["!or7"], ["!snl"]]};
+  }
   if (params.length === 1 && params[0] === "ground-glass") {
     return {side:false, panes:["quill","reedrim","root","heel"].map(stem => ["video","scrub",stem,"16","60"])};
   }
@@ -125,7 +128,8 @@ function boot({params, colon, dom, notice, send, clock}) {
   if (!layout) { notice("SPLIT NEEDS A PIECE ON EACH SIDE OF |"); return; }
   const {side, panes} = layout;
   const linked = panes.every(lane => merry.test(lane[0]));
-  const decks = panes.every(words => /^video~(?:scrub|synth)(?:~|$)/.test(words.join("~")));
+  const decks = panes.every(words => /^(?:video~)?![a-z0-9]+$/i.test(words.join("~")) ||
+    /^video~(?:scrub|synth)(?:~|$)/.test(words.join("~")));
   const id = linked || decks ? crypto.randomUUID() : null;
   if (decks) {
     const publishClock = async () => {

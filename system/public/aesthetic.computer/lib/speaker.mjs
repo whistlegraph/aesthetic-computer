@@ -496,7 +496,10 @@ class SpeakerProcessor extends AudioWorkletProcessor {
       }
       if (msg.type === "tape:grid") {
         const voice = this.#running[msg.id];
-        if (voice) voice.deckZeroFrame = Number.isSafeInteger(msg.zero) ? msg.zero : null;
+        if (voice) {
+          voice.deckZeroFrame = Number.isSafeInteger(msg.zero) ? msg.zero : null;
+          if (msg.direction === 1 || msg.direction === -1) voice.deckDirection = msg.direction;
+        }
         return;
       }
       if (msg.type === "tape:glide") {

@@ -102,3 +102,48 @@ test("Ground Glass has four synchronized eight-bar parts and an independent kick
   assert.ok(Math.abs(tape.progress() - 10/16) < 1/hz);
   assert.equal(tape.deckState().errorMs, 0);
 });
+
+test("a released deck locks to the reversed network sample and can throw forward again", () => {
+  const pcm = Float32Array.from({length:hz}, (_, i) => ((i * 73) % 827) / 1000);
+  const deck = player(pcm);
+  deck.deckZeroFrame = -hz / 4;
+  for (let frame = 0; frame < 9 * hz; frame += 128) {
+    if (frame === 2 * hz) deck.deckDirection = -1;
+    if (frame === 6 * hz) deck.deckDirection = 1;
+    deck.followDeckGrid(frame, 128);
+    for (let j = 0; j < 128; j++) {
+      const value = deck.next(j);
+      if ((frame >= 5 * hz && frame < 6 * hz) || frame >= 8.5 * hz) {
+        const index = deck.deckDirection * (frame + j - deck.deckZeroFrame);
+        assert.equal(value, pcm[((index % hz) + hz) % hz]);
+      }
+    }
+  }
+});
+
+test("a posted frame tape uses its last exposure when the final frame has a longer hold", async () => {
+  const {attachSoundtrackToFrames, frameIndexForSoundtrackProgress} =
+    await import("../public/aesthetic.computer/lib/sound-on-film.mjs");
+  const frames = [[0], [125], [250]];
+  attachSoundtrackToFrames(frames, hz, 1000);
+  assert.equal(frameIndexForSoundtrackProgress(frames, .124), 0);
+  assert.equal(frameIndexForSoundtrackProgress(frames, .125), 1);
+  assert.equal(frameIndexForSoundtrackProgress(frames, .25), 2);
+  assert.equal(frameIndexForSoundtrackProgress(frames, .999), 2);
+});
+
+test("Butterfly opens four posted tape addresses on the shared deck clock", async () => {
+  let html;
+  const previous = globalThis.location;
+  globalThis.location = new URL("https://aesthetic.computer/split:edge~butterfly");
+  try {
+    boot({params:["butterfly"], colon:["edge"], clock:{resync:async () => true, networkTime:Date.now},
+      send:()=>{}, dom:{html:(parts,...values)=>{html=String.raw({raw:parts},...values);}}});
+    await Promise.resolve();
+    const paths = [...html.matchAll(/src="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll("&amp;", "&"), location));
+    assert.deepEqual(paths.map(u=>u.pathname), ["/!p4w", "/!mhk", "/!or7", "/!snl"]);
+    assert.ok(paths.every(u=>u.searchParams.get("deck") === "1"));
+    assert.ok(paths[0].searchParams.get("splitmix"));
+    assert.equal(new Set(paths.map(u=>u.searchParams.get("splitmix"))).size, 1);
+  } finally {leave(); if (previous) globalThis.location=previous; else delete globalThis.location;}
+});

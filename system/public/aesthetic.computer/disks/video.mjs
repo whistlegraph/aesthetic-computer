@@ -193,6 +193,7 @@ const FLICK_THRESHOLD = 1.2; // Playback-rate magnitude that counts as a throw
 const FLICK_KICK = 0.2;
 
 let penX = null;
+let deckDirection = 1;
 let deckMode = false, dragAxis = null, downY = 0;
 let pitchSemitones = 0, downPitch = 0;
 function setDeckPitch(semitones, send) {
@@ -502,6 +503,8 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
   timeline = null;
   lastCursorScrub = null;
   isSynthTape = false; synthCutAt = null;
+  deckDirection = 1;
+  hud?.qr?.(null);
   deckMode = new URLSearchParams(location.search).get("deck") === "1";
   dragAxis = null; pitchSemitones = 0;
   synthAuto = false;
@@ -530,7 +533,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
     // wedge, 1/√N auto-mix, scrub focus, and the coordinated drop all
     // apply — a recorded tape mixes with synthtape stems on the same
     // UTC beat grid.
-    jamJoin();
+    jamJoin(!deckMode);
     
     // Set loading state
     isLoadingTape = true;
@@ -538,11 +541,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
     tapeLoadProgress = 0;
     tapeLoadMessage = "FETCHING TAPE INFO";
     
-    // Update HUD label + a scannable QR for mobile join.
-    if (hud) {
-      hud.label(`!${tapeCode}`);
-      hud.qr?.(`https://aesthetic.computer/!${tapeCode}`);
-    }
+    hud?.label(`!${tapeCode}`);
     
     // Fetch tape metadata and load
     tapeRequest = new AbortController();
@@ -641,9 +640,7 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
       tapeLoadPhase = "synth";
       tapeLoadProgress = 0;
       tapeLoadMessage = "SYNTHESIZING TAPE";
-      hud?.label(`synthtape ${style}${synthAuto ? " auto" : ""}`);
-      // 📱 QR so a phone can scan in and join the band on this same tape.
-      hud?.qr?.(`https://aesthetic.computer/video~scrub~${style}`);
+      hud?.label(style);
       const index = touring ? tour.currentIndex + 1 : 0;
       const next = touring && (tour.pipeline[index] || (tour.loop && (tour.nextOrder || tour.pipeline)[0]));
       const parts = next && next.piece.split("~");
@@ -1414,7 +1411,7 @@ function sim({ needsPaint, rec, send, clock, sound }) {
         sustained = false;
         slowParked = false;
         scrubAudioSpeed = null;
-        send({type:"recorder:present:seek", content:{releaseDrive:true}});
+        send({type:"recorder:present:seek", content:{releaseDrive:true, direction:deckDirection}});
       } else if (slowParked) {
         // 🐢 A sub-1× park holds its rate — no bearing glide, no PLL.
       } else if (driveDirection < 0) {
@@ -2696,7 +2693,7 @@ function act({
           brakeResume = false;
           scrollScrubbing = false;
           wheelActive = false;
-          resumeTarget = carrying ? scrubSpeed : 1;
+          resumeTarget = carrying ? scrubSpeed : deckDirection;
           // ✊ Grabbing the tape holds it — the drag is anchored at 0×, so
           // a still finger means a still tape and displacement is motion.
           if (!carrying) {
@@ -2795,6 +2792,7 @@ function act({
             Math.min(24, flickVel * (1 + FLICK_KICK)),
           );
           if (deckMode) {
+            if (Math.abs(flickVel) > FLICK_THRESHOLD) deckDirection = Math.sign(flickVel);
             brakeHolding = false;
             sustained = true;
           } else if (brakeHolding) {
