@@ -1,7 +1,7 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { SHIP_SEA } from './bowl-ship.mjs';
-import { CFG } from './world.mjs';
+import { CFG, sinkPhase } from './world.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
@@ -42,7 +42,9 @@ const unit = (v, or = 0) => hold(v, [0, 1], or);
 
 // Zero starts the voice at the lip. Null releases it, with a short tail in water.
 export function fallDepth(p, drop, ship = false) {
-  if (!p?.alive || p.swimming) return null;
+  if (!p?.alive) return null;
+  if (ship && p.seaTicks) return sinkPhase(p) || null;
+  if (p.swimming) return null;
   if (!ship) return p.y < -2.6 && p.vy < -8 ? unit(-p.y / drop) : null;
   if (p.onGround || p.skyEntry || p.climb || p.boat || p.leapt || p.wings) return null;
   if (Math.hypot(p.x, p.z) <= WALK.outer) return null;
@@ -767,11 +769,11 @@ export class Sfx {
       if (i === ownSeat || !players[i]) continue;
       const p = players[i];
       const depth = fallDepth(p, drop, ship);
-      if (depth !== null) this.fallScream(depth, i, p, -p.vy);
+      if (depth !== null) this.fallScream(depth, i, p, -p.vy, !!p.swimming);
       else if (this.screams?.has(i) && !this.waterCry(i, p)) this.stopScream(i);
     }
   }
-  fallScream(depth, key = 'own', at = null, speed = 8) {
+  fallScream(depth, key = 'own', at = null, speed = 8, sinking = false) {
     if (!this.ready) return false;
     const a = this.audio, t = a.currentTime;
     if (depth === null) {
@@ -812,6 +814,14 @@ export class Sfx {
       voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
     }
     const age = t - voice.started, d = unit(depth), rush = unit((speed - 8) / 32);
+    if (sinking) {
+      // Break the vowel into uneven gulps. Water already filters the listener.
+      const bubbles = (.5 + .5 * Math.sin(41*age + 1.8*Math.sin(13*age))) ** 2;
+      voice.src.playbackRate.setTargetAtTime(voice.pitch * (.81 - .4*d + .21*bubbles), t, .018);
+      if (age >= voice.attack)
+        voice.gain.gain.setTargetAtTime(MASTER * (.035 + .34*bubbles) * (1-d*d), t, .012);
+      return true;
+    }
     const bend = voice.contour === 0 ? .30 * Math.sin(Math.min(age * 3, Math.PI)) :
       voice.contour === 1 ? .15 * Math.sin(age * 11) * Math.exp(-age * .7) : -.22 * Math.exp(-age * 3);
     voice.src.playbackRate.setTargetAtTime(voice.pitch * (1.06 + bend - .40 * d + .07 * rush), t, .065);

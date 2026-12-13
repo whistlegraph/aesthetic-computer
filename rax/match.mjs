@@ -33,7 +33,7 @@ import {
   annexOf, PLAIN_ROOF, inTowerOffice,
   stepLifts,
   cityBoxes,
- HORIZON, FALL_Y, skyEntry, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE } from './world.mjs';
+ HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE } from './world.mjs';
 import { airAt } from './air.mjs';
 import { CLEAN_PAD, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
 import { command, commandActive, deviceBox } from './net.mjs';
@@ -1843,10 +1843,15 @@ export class Match {
           const dropIn = (p.fell || s.deathWatched) && !this.arena;
           s.deathWatched = false;
           p = { ...(dropIn ? skyEntry(fresh) : fresh), score: p.score, respawnTick: this.tick };
+          if (s.player.drowned) p.reborn = true;
           if (!dropIn && !this.arena) p.sitting = true;
           s.last = {};
         }
       }
+      // Breath follows the room clock. A slow screen may send several strokes
+      // at once, or none. Once sinking, only acknowledge the latest input.
+      const breath = this.slab?.ship && p.alive ? p.seaTicks || 0 : 0;
+      if (breath >= SWIM_TICKS) commands = [commands.at(-1) || null];
       p.cooldown = Math.max(0, p.cooldown - 1);
       let fire = false;
       // The football runs once per world tick. Keep the actual foot positions
@@ -1878,7 +1883,9 @@ export class Match {
           if (!this.balloons?.control(s, p, input, !!c)) {
             if (this.slab?.ship) p.wrist = this.hasWrist(p.seat);
             const before = p;
-            p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
+            // Each stroke in a batch starts with the same remaining breath.
+            const start = p.alive && p.seaTicks && p.seaTicks !== breath ? { ...p, seaTicks:breath } : p;
+            p = move(start, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
             if ((this.stageScheme === 'practice' || this.stageScheme === TRAINING) && this.bowlPaint && p.alive && p.onGround && !before.onGround &&
                 !before.skyEntry && !p.bike && !p.balloon && before.vy < 0 &&
                 Math.abs(p.y - eyeHeightOf(p) - CLEAN_PAD.height) < .025 &&
@@ -1960,7 +1967,14 @@ export class Match {
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
           const cloudFall = !this.slab?.ship && !!this.stageScheme && p.y < STAGE_CLOUD_BOTTOM;
-          if (p.alive && (p.y < FALL_Y || cloudFall)) {
+          if (p.alive && this.slab?.ship && sinkPhase(p) >= 1) {
+            // Count the fall without a street impact, replay or roof transfer.
+            p = { ...p, fell:true, drowned:true, health:0, alive:false, vx:0, vy:0, vz:0,
+              respawnAt:this.tick + Math.round(.25 * HZ) };
+            this.deaths.push({ seat:p.seat, attacker:-1, fell:true });
+            s.deaths = (s.deaths || 0) + 1;
+            s.last = {};
+          } else if (p.alive && (p.y < FALL_Y || cloudFall)) {
             const impactSpeed = Math.max(0, -p.vy); // Speed into the street before the body stops.
             p = { ...p, fell: true, y: cloudFall ? p.y : FALL_Y, ...(cloudFall ? {cloudFall:true} : {}), health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + Math.round(HZ * (cloudFall ? 1.25 : 2.5)) };
             this.deaths.push({ seat: p.seat, attacker: -1, fell: true });
@@ -1980,7 +1994,7 @@ export class Match {
           const held = this.held(p.seat);
           if (p.alive && tableNade(held) && s.drawNade?.id !== held.id) s.drawNade = {id:held.id, tick:this.tick};
         } else if (c && !c.use) s.drawNade = null;
-        if (c && (c.use || (c.drop && !p.rope) || c.punch || c.kick)) this.useItem(s, p.rope && c.drop ? { ...c, drop: false } : c); // 🪢 (with the drone's string down, drop is the climb: nothing is let go, rope.mjs)
+        if (c && (c.use || c.drop || c.punch || c.kick)) this.useItem(s, c);
         if (c) {
           const point = c.chalk && (this.stageScheme ? this.bowlChalk(p,c.chalk) :
             this.held(p.seat)?.kind !== 'shoot' && c.chalk);
@@ -1997,6 +2011,7 @@ export class Match {
           s.ballSteps.push({ x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, life: p.life });
         fire ||= !!c?.fire;
       }
+      if (breath && !commands.length) p = { ...p, seaTicks:breath + 1 };
       s.player = p;
       if (s.autoFire?.pending.length) this.stepAutoFire(s);
       if (

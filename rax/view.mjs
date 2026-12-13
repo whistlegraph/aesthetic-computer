@@ -1,12 +1,11 @@
 import { panelAxes } from './panel.mjs';
 import {drawDrone} from "./spectator-models.mjs";
-import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, STRING, stringView, SCORE, fadedInk } from './device.mjs';
+import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
 import {damagedFlight} from './drone-parts.mjs';
 import { schemeHeadline, schemeLine, schemeType, schemeCorners, drawSchemeLine } from './scheme-line.mjs';
 import { TRAINING, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { skateHeadLead } from './skateboard.mjs';
 import { cutKey, cutMesh, drawCordon, drawAdd } from './cuts.mjs';
-import { ropePoints } from './rope.mjs'; // 🪢 the drone's string down to a body off the raft // ✂️ boxes of the room taken out while it runs
 import { boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { poseSkateboard, skateTip, DECK_UP, skateFoot, surfaceBank } from './skateboard-model.mjs';
 import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
@@ -481,7 +480,7 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HORIZON, HZ, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HORIZON, HZ, sinkPhase, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
 import { ALPHABET, PALETTE, FRAMES } from './aesel-guide-sprite.mjs';
@@ -3032,6 +3031,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
   resize();
   let lastBalloonCut = -Infinity;
   let flashPulse = null;
+  // The light starts below the sightline. It fills the frame before the
+  // server changes lives, then clears to reveal the bowl from above.
+  let seaLight;
+  function showSeaLight(body, time) {
+    const t = sinkPhase(body);
+    const reveal = body?.reborn ? clamp(1 - (time - body.respawnTick/HZ)/.65, 0, 1) : 0;
+    if (!t && !reveal) {
+      if (seaLight) { seaLight.remove(); seaLight = null; }
+      return;
+    }
+    if (!seaLight) {
+      seaLight = document.createElement('div');
+      seaLight.setAttribute('aria-hidden','true');
+      seaLight.dataset.raxSeaLight = '';
+      seaLight.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1';
+      document.body.append(seaLight);
+    }
+    const y = 50 + 100 * (1 - clamp(-(body.pitch || 0)/87, 0, 1));
+    const size = 2 + 15*t*t + 210 * t**11;
+    seaLight.style.opacity = reveal || (reducedMotion?.matches ? t*t : Math.min(1,t*3));
+    seaLight.style.background = reveal || t >= 1 || reducedMotion?.matches ? '#efffff' :
+      `radial-gradient(circle ${size}vmax at 50% ${y}%, #efffff 46%, #acfffbe6 60%, #41cee5a6 76%, transparent 138%),
+       radial-gradient(circle at 50% ${y}%, #1d8eac45, #00112bc9)`;
+  }
+
   const cloudFalls = new Map();
   let fallCloudMeshes, fallWash = 0, fallWashAt = 0;
   function effect(e) {
@@ -3528,7 +3552,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🪁 Each device's line as it swings (device.mjs tetherStep), by whose it is: 'own' or the seat. A line not drawn for a moment starts afresh.
   const tethers = new Map();
   const sightRadii = new Map(); // 👂 each sound source's ring, its size eased (the scan below)
-  let ropeCam = 0, ropeWas = null, ownRoped = false; // 🪢 how far the picture has gone to the drone over the rim, the last place it kept there, and whether this page's own device is the one on the string (device.mjs stringView)
   let ownDeviceAt = null; // (this page's device out in the air this frame: { x, y, z, at })
   function drawDeviceLine(key, wrist, flight, eye, right, floor) {
     const end = flight.at.map((v, i) => v + flight.along * (i === 1 ? -.045 : right[i] * .09)), at = performance.now();
@@ -4599,15 +4622,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (!me) chalkEyeBend = 0;
     // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
     const deviceFlies = equipped && !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
-    // 🪢 Off the raft the device is the drone on the string: it goes out whatever the view was, and the picture is taken from it (device.mjs stringView).
-    ownRoped = deviceFlies && !replaying && me.alive !== false && Number.isFinite(me.rope?.x);
-    const deviceGoal = ownRoped ? 1 : deviceFlies && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
+    const deviceGoal = deviceFlies && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
     if (returningToWrist && me && seat >= 0) {
       if (deviceFlies && me.alive) deviceOut = 1;
       returningToWrist = false;
     }
     const previousOut = deviceOut;
-    const scrubbing = wheelDevice != null && deviceFlies && !ownRoped && !deckIn && !wristPreview && !replaying && me.alive;
+    const scrubbing = wheelDevice != null && deviceFlies && !deckIn && !wristPreview && !replaying && me.alive;
     deviceAsked = scrubbing ? wheelDevice > DEVICE.eye : deviceGoal === 1;
     deviceOut = scrubbing ? wheelDevice : deviceFlies ? deviceStep(deviceOut, deviceGoal, camDt, { rate: TRY.device ?? (!deviceGoal && (deckIn || wristPreview > 0) ? DEVICE.wristRate : DEVICE.rate), /* (?device=1: a slow flight, for looking at it) */ still: !!reducedMotion?.matches }) : 0;
     const venting = deviceFlies && !replaying && previousOut < BEATS.blades[0] && deviceOut >= BEATS.blades[0];
@@ -4802,14 +4823,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const w = Math.min(1, Math.abs(boomOrbit) / 45) * deviceCam; // (🛸 in the head there is no body to look at)
         for (const k of ['x', 'y', 'z']) aim[k] += (origin[k] - aim[k]) * w;
       }
-      // 🪢 The string is down: the picture goes up to the drone over the rim and looks down the string at the body, and comes back when the body is on the deck.
-      if (ownRoped) ropeWas = { x: me.rope.x, y: me.rope.y, z: me.rope.z };
-      ropeCam = reducedMotion?.matches ? +(ownRoped && third) : Math.max(0, Math.min(1, ropeCam + (ownRoped && third ? 1 : -1) * camDt * STRING.turn));
-      if (ropeCam > 0 && ropeWas && third) {
-        const to = stringView(ropeWas, origin), w = ropeCam * ropeCam * (3 - 2 * ropeCam);
-        eye = { ...eye }; aim = { ...aim };
-        for (const k of ['x', 'y', 'z']) { eye[k] += (to.eye[k] - eye[k]) * w; aim[k] += (to.aim[k] - aim[k]) * w; }
-      } else if (!third) ropeCam = 0;
       if (third && !xr && me.landingDeath && !me.alive) {
         const torso = gore.cameraTargets().find(t => t.seat === seat && t.tick === me.landingDeath.tick);
         if (torso) {
@@ -5174,6 +5187,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
     const submerged = immersion(waterLevel, eye.y);
+    showSeaLight(ship && !xr && !orbit && !replaying && seat >= 0 ? me : null, worldTime);
     if (lensNow) {
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
@@ -6689,20 +6703,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const boardGround = base;
       if (p.bike) drawBike(p, i, base, now, far ? (far.name?.startsWith('@') ? far.name.slice(1) : null) : members.find((m) => m.seat === i)?.handle, far ? -1 : bikes.find((b) => b[5] === i)?.[6] ?? -1); // 🛵 (in first person too: the cabin is round you)
       boardLayNow = null;
-      // 🪢 Off the raft: its drone over the rim, and the string down to its hands (rope.mjs).
-      // (Its own device is that drone, and its line the string: drawn with the wrist below. Only a body with none to send, far off, in a tape or shot down, has this one.)
       const watch = (i === seat && !far) ? equipped : p.wrist !== false;
       if (!watch) devicesSeen.delete(i);
-      if (!watch && p.rope) {
-        // A swimmer with no device can still pull back onto the rail.
-        const k = WALK.railAt / Math.hypot(p.rope.x, p.rope.z);
-        const rail = { x:p.rope.x*k, y:WALK.y+WALK.rail, z:p.rope.z*k };
-        drawCable(ropePoints(rail,[p.x,base+1.35,p.z],!!p.climb), eye, .009, .28);
-      } else if (p.rope && Number.isFinite(p.rope.x) && (far || replaying || (i === seat ? !ownRoped : devicesDown?.get(i) > 0))) {
-        draw(deviceWing(1, Math.floor(now / 40)), p.rope.x, p.rope.y, p.rope.z, p.yaw * Math.PI / 180, 0, 3);
-        const ry = p.yaw * Math.PI / 180; // (to the hands, held up a little ahead of the chest)
-        drawCable(ropePoints(p.rope, [p.x + Math.sin(ry) * .3, base + 1.45, p.z + Math.cos(ry) * .3], !!p.climb), eye, .007, .28);
-      }
       const skating = p.monowheel?.type === 'skateboard';
       const deckYaw = p.yaw * Math.PI / 180;
       const headLead = skating ? skateHeadLead(p) : 0;
@@ -7113,9 +7115,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (!far && i === seat) wristDrawn = lockK > 0 ? pose : null;
             // 🛸 With the device out this body's forearm is bare, here and in a tape of it; the device itself is drawn on its way, and not once it is behind the lens.
             // (Another body's device: told out, it leaves this forearm for the place told and hovers there, following; no longer told, it comes back. Shot down, it is gone at once and the forearm is bare until it has rebuilt, the last of which is seen: the casing grows back. An arm brought up to be read has its screen all the same.)
-            const downLeft = !far && !replaying ? devicesDown?.get(i) || 0 : 0, roped = Number.isFinite(p.rope?.x),
-              // 🪢 (Its string down, another body's device is over the rim where the room keeps it, looking down at the body: not where its page says, which a wall may have stopped short.)
-              told = far || i === seat || replaying || downLeft > 0 ? null : roped ? { ...p.rope, yaw: Math.atan2(p.x - p.rope.x, p.z - p.rope.z) * 180 / Math.PI, pitch: Math.atan2(p.y - p.rope.y, Math.hypot(p.x - p.rope.x, p.z - p.rope.z) || 1e-3) * 180 / Math.PI } : devices?.get(i);
+            const downLeft = !far && !replaying ? devicesDown?.get(i) || 0 : 0;
+            const told = far || i === seat || replaying || downLeft > 0 ? null : devices?.get(i);
             let seen = !far && i !== seat ? devicesSeen.get(i) : null;
             if (seen && (downLeft > 0 || replaying)) { devicesSeen.delete(i); seen = null; }
             if (told && !seen) devicesSeen.set(i, seen = { out: 0, at: [told.x, told.y, told.z], f: [0, 0, 1] });

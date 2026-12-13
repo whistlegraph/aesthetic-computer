@@ -87,7 +87,7 @@ test('a swimmer leaps out of the sea on jump, and with wings on flaps up past th
   const swim = (p, cmd, tick) => move(p, {seq:tick, yaw:0,pitch:0,fwd:0,right:0,buttons:0, ...cmd}, [], tick/HZ, walls, false, null, STAGE_HALF);
   for (const wings of [undefined, 3]) {
     let p = { ...spawn(0), x: 24, z: 0, y: 0, onGround: false, ...(wings ? { wings } : {}) }, tick = 0, top = -Infinity;
-    for (; tick < HZ * 3; tick++) p = swim(p, {}, tick);
+    for (; tick < HZ; tick++) p = swim(p, {}, tick);
     assert.ok(p.swimming);
     for (let n = 0; n < HZ * 6; n++, tick++) {
       const press = n % 20 === 0; // (a press every third of a second: the leap, then the flaps)

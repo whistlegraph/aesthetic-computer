@@ -13,11 +13,10 @@ import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms
 export { STAGE_RACK, STAGE_RADIO, STAGE_FLAG };
 import { BASEMENT, SEA_HALF, floatInPool } from './basement.mjs';
 import { holeAt } from './cuts.mjs';
-import { ROPE, fallen, landed, ropeAnchor, climbVelocity } from './rope.mjs';
 import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
-import { clearSpin, stepSpin, spinStick } from './spin.mjs';
+import { clearSpin } from './spin.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable, jumpsOffBoard } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
@@ -634,6 +633,27 @@ function wheelLand(before, next, half) {
   if (mph > 12) next.landingHit = { mph, up: 0 };
 }
 
+export const SWIM_TICKS = 8 * HZ, SINK_TICKS = Math.round(2.5 * HZ);
+export const sinkPhase = p => clamp(((p?.seaTicks || 0) - SWIM_TICKS) / SINK_TICKS, 0, 1);
+
+// Keep this on the same movement clock as buoyancy and prediction. Once
+// breath runs out, drag arrests the last stroke and the eyes follow the fall.
+function sink(player) {
+  const next = { ...player, seaTicks: player.seaTicks + 1, swimming: true, onGround: false };
+  delete next.leapt;
+  delete next.poolJump;
+  next.sinkPitch ??= player.pitch ?? 0;
+  const t = Math.min(1, sinkPhase(next) * 1.65);
+  next.pitch = next.sinkPitch + (-87 - next.sinkPitch) * t*t*(3-2*t);
+  next.vx *= Math.exp(-2*DT);
+  next.vz *= Math.exp(-2*DT);
+  next.vy += (-7 - next.vy) * (1 - Math.exp(-2.8*DT));
+  next.x += next.vx * DT;
+  next.z += next.vz * DT;
+  next.y += next.vy * DT;
+  return next;
+}
+
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds) {
   if (player.limp && !cmd.rag) cmd = { ...cmd, rag: true };
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
@@ -659,6 +679,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const water = fixed.find((b) => b.water) || null, poolRoom = !!water;
   // 🧱 A platform's block: the only ground there is, with nothing round it.
   const slab = fixed.find((b) => b.slab) || null;
+  if (slab?.ship && player.seaTicks >= SWIM_TICKS) return sink(player);
   const sea = slab?.ship && Number.isFinite(seaSeconds) ? voyage(seaSeconds) : null;
   if (slab?.towerOffice) {
     // Keep distant office furniture out of the repeated per-body contact and
@@ -685,16 +706,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🦆 Ducking (flat rooms): ledges let the body through, a fall is faster,
   // and on the ground the head is lower (bop.mjs).
   const duck = flat && !!cmd.duck;
-  // 🪢 Off the raft, the drone's string is down (rope.mjs): it keeps over the rim on the body's own bearing until the body climbs, and is taken up when the body is back.
-  // A bare swimmer pulls over the rail and lets go automatically once
-  // over the walkway. Only the wrist can hold a body aloft above the deck.
-  const aboard = player.wrist === false && player.climb && player.rope &&
-    Math.hypot(player.rope.x-player.x,player.rope.z-player.z) < .06;
-  const roped = !!slab?.ship && !flat && !player.bike && !player.frozen && !aboard;
-  const rope = !roped ? null : player.climb && player.rope ? player.rope : fallen(player, feet) ? ropeAnchor(player.x, player.z, player.wrist) : player.rope && !landed(player) ? player.rope : null;
-  const climbing = !!(rope && cmd.climb), climbFast = climbing && !!(cmd.buttons & 1);
-  if (climbing) cmd = { ...cmd, fwd: 0, right: 0, buttons: cmd.buttons & ~1, jumpPressed: false };
-  const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat) && !climbing;
+  const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat);
   const solid = fixed.some((b) => b.platform || b.stair || b.ceiling) ? fixed.filter((b) => !b.platform && !b.stair && !b.ceiling && !b.water) : fixed,
     ledges = duck ? [] : fixed.filter((b) => b.platform || b.stair);
   // 🛵 The cabin bike (bike.mjs): B gets on and off; on it the body flies,
@@ -834,7 +846,6 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     body.vx+=current.x*drag;
     body.vz+=current.z*drag;
   }
-  if (climbing) { Object.assign(body, climbVelocity(body, rope, eyeHeightOf(body), climbFast, DT), { onGround: false }); cfg.gravity = 0; delete body.swimming; delete body.boat; } // 🪢 (hand over hand: no fall, no stick)
   const footwork = !wheel && !flat && !afloat && !player.frozen && !sitting;
   delete body.landingHit;
   const headroom = () => ![...cfg.obstacles, ...ledges, ...fixed.filter(b => b.ceiling)].some(b =>
@@ -843,9 +854,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     player.z > b.zMin - CFG.playerRadius && player.z < b.zMax + CFG.playerRadius);
   posture(body, cmd, footwork && !body.balloon && !body.skyEntry && !body.trampoline, headroom, cfg);
   const buttons = footwork ? prepareFootwork(body, cmd, cfg, DT) : cmd.buttons;
-  // 🌀 The foot spin (spin.mjs): upright and on its own feet only.
-  if (footwork && !cmd.rag && !body.prone && !body.layout && !body.limp && !body.balloon && !body.skyEntry && !body.trampoline) stepSpin(body, cmd, cfg, DT);
-  else clearSpin(body);
+  clearSpin(body); // Clear saved spins. Repeated lateral taps are plain strafes.
   const skating = wheel && player.monowheel.type === 'skateboard';
   if (!footwork) clearFootwork(body, skating);
   if (skating) boardWings(body, cmd, cfg); // 🛹🦋 (the bag flies on a board too: footwork.mjs)
@@ -854,9 +863,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const stepCfg = STEP_GRIP && grounded && !afloat && !wheel ? gripped(player, cfg) : cfg;
   let next = body, struck = 0;
   for (let part = 0; part < parts; part++) {
-    const stick = spinStick(body, cmd.fwd || 0, cmd.right || 0); // 🧭 (a push made mid-spin goes the way the view was turned then: spin.mjs)
-    const from = next, stepCmd = { ...cmd, buttons, fwd: stick.fwd, right: -stick.right, dt: DT / parts };
-    const bank = footwork && grounded && slab?.round && !climbing && !support && dome === null &&
+    const from = next, stepCmd = { ...cmd, buttons, fwd: cmd.fwd || 0, right: -(cmd.right || 0), dt: DT / parts };
+    const bank = footwork && grounded && slab?.round && !support && dome === null &&
       !body.trampoline && !body.balloon && !body.layout && !body.prone && !(buttons & 1) &&
       Math.abs(feet - roofAt(player)) < .03 ? footing(player.x, player.z, slab.round, sea?.up) : null;
     let pace = stepCfg;
@@ -958,7 +966,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.vy = player.vy - CFG.gravity * DT; next.onGround = false;
   }
   if (trampoline && !wheel && !(player.skyEntry && trampoline.geometry.flush)) trampolineContact(trampoline, player, next, cmd, eyeHeightOf(player), eyeHeightOf(next), DT, Math.round(time*HZ));
-  if (next.skyEntry && next.onGround) delete next.skyEntry;
+  if (next.skyEntry && next.onGround) { delete next.skyEntry; delete next.reborn; }
   if (footwork && !grounded && next.onGround && !next.trampoline && !poolRoom && !player.skyEntry && !player.balloon) {
     const mph = Math.max(0, -player.vy + cfg.gravity * DT) * 2.236936292;
     const up = headUp(next);
@@ -997,19 +1005,17 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.ragAmount = clamp(from + (next.rag ? DT / .42 : -DT / .60), 0, 1);
     if (!next.ragAmount) delete next.ragAmount;
   }
-  // 🪢 (The string: kept on the body while it is down, and a small hop on letting go of it.)
-  if (rope) next.rope = rope; else delete next.rope;
-  if (climbing) { next.climb = true; delete next.boat; delete next.swimming; delete next.poolJump; delete next.leapt; }
-  else if (next.climb) {
-    delete next.climb;
-    if (!aboard) { next.vy = Math.max(next.vy, ROPE.hop); next.leapt = true; }
-  }
+  delete next.rope;
+  delete next.climb;
   // The deck encloses dry air even when a dipping rim passes sea level.
   const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
   const surface = outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z)} : SHIP_SEA;
-  if (climbing) { /* out of the water */ }
-  else if (poolRoom || (outside && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
+  if (poolRoom || (outside && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
+  // A surface jump or a trough cannot refill the eight seconds. Landing can.
+  if (slab?.ship && !next.onGround && !next.boat && (next.swimming || player.seaTicks))
+    next.seaTicks = (player.seaTicks || 0) + 1;
+  else delete next.seaTicks;
   if (flat) {
     next.z = next.vz = 0;
     next.duck = duck;

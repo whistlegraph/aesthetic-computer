@@ -1,5 +1,5 @@
-// 🪢 A look at the drone's string in a real page (rope.mjs): the body is put in the sea, photographed with the string down, then X is held and it is photographed on the climb.
-//   RAX_HEADLESS=1 RAX_CHROME=/usr/bin/google-chrome node rax/test/rope-look.mjs [dir]
+// Check the former climb input through the full ocean return.
+import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,7 +14,7 @@ const browser = await chromium.launch({ headless: process.env.RAX_HEADLESS === '
 const errors = [];
 let snap = null, failed = false;
 try {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 480, height: 300 } })).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => { try { const data = JSON.parse(payload.toString()); if (data.type === 'snapshot') snap = data; } catch {} }));
   await page.goto(`http://127.0.0.1:${app.server.address().port}/rax/`);
@@ -23,21 +23,26 @@ try {
   await delay(3000);
   const room = [...app.rooms.values()].find((r) => r.match.seats.some((s) => s?.player));
   const body = room.match.seats.find((s) => s?.player).player;
-  Object.assign(body, { x: 0, z: -21, y: 0, vx: 0, vy: 0, vz: 0, onGround: false });
-  await delay(6000);
+  Object.assign(body, { x: 0, z: -21, y: 0, vx: 0, vy: 0, vz: 0, onGround: false, skyEntry:false, pitch:0 });
+  const first = body.life;
   const me = () => snap.players.find(Boolean);
+  for (let i=0;i<200 && !me()?.swimming;i++) await delay(50);
+  assert.ok(me().swimming && !me().rope);
   console.log('in the sea:', 'swimming', !!me().swimming, 'rope', JSON.stringify(me().rope));
-  await page.screenshot({ path: `${out}/rope-0-down.png` });
+  await page.screenshot({ path: `${out}/swim.png` });
   await page.locator('canvas#game').click();
-  await page.dispatchEvent('canvas#game', 'mousemove', { movementX: 0, movementY: -260, bubbles: true }); // (look up at the drone)
   await page.keyboard.down('KeyX');
-  await delay(7000);
+  const glow = page.locator('[data-rax-sea-light]');
+  await page.waitForFunction(() => document.querySelector('[data-rax-sea-light]')?.style.background.includes('radial-gradient'), null, {timeout:18000});
+  assert.ok(me().seaTicks>=480 && !me().climb);
   console.log('held X:', 'climb', !!me().climb, 'y', me().y.toFixed(2));
-  await page.screenshot({ path: `${out}/rope-1-climb.png` });
+  await page.screenshot({ path: `${out}/sink.png` });
   await page.keyboard.up('KeyX');
-  await delay(5000);
+  for (let i=0;i<400 && me().life===first;i++) await delay(50);
+  await glow.waitFor({state:'detached', timeout:5000});
+  assert.ok(me().life===first+1 && me().skyEntry);
   console.log('let go:', 'onGround', me().onGround, 'y', me().y.toFixed(2), 'rope', JSON.stringify(me().rope));
-  await page.screenshot({ path: `${out}/rope-2-back.png` });
+  await page.screenshot({ path: `${out}/return.png` });
 } catch (e) { failed = true; console.error(e); }
 finally { await browser.close(); app.server.close(); }
 console.log(errors.length ? 'page errors:\n' + [...new Set(errors)].join('\n') : 'no page errors');

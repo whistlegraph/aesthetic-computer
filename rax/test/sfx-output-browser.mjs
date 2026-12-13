@@ -32,7 +32,7 @@ try {
   await page.goto('http://127.0.0.1:' + server.address().port);
   const cry = await page.evaluate(async () => {
     const { Sfx, fallDepth } = await import('/sfx.mjs');
-    const rate = 24000, audio = new OfflineAudioContext(1, 3 * rate, rate);
+    const rate = 24000, audio = new OfflineAudioContext(1, 6 * rate, rate);
     const sfx = new Sfx();
     sfx.audio = audio;
     sfx.output = audio.destination;
@@ -41,16 +41,24 @@ try {
     for (let i = 0; i < 200 && !sfx.screamBuffer; i++) await new Promise(resolve => setTimeout(resolve, 10));
     const p = {alive:true, x:17, y:7, z:0, vy:3};
     if (!sfx.fallScream(fallDepth(p, 100, true), 'own', null, -p.vy)) throw Error('missing fall sample');
-    for (const t of [.8, 2.3]) audio.suspend(t).then(() => {
+    const events = [.8, 2.3].map(t => audio.suspend(t).then(() => {
       if (!sfx.waterCry('own', {...p, swimming:true})) sfx.fallScream(null);
-      audio.resume();
-    });
-    const data = (await audio.startRendering()).getChannelData(0);
+      return audio.resume();
+    }));
+    const { SWIM_TICKS, SINK_TICKS, HZ } = await import('/world.mjs');
+    for (let tick=1; tick<=SINK_TICKS; tick++) events.push(audio.suspend(3+tick/HZ).then(() => {
+      const depth = fallDepth({...p, swimming:true, seaTicks:SWIM_TICKS+tick}, 100, true);
+      sfx.fallScream(depth, 'own', null, 7, true);
+      return audio.resume();
+    }));
+    events.push(audio.suspend(5.55).then(() => { sfx.fallScream(null); return audio.resume(); }));
+    const [rendered] = await Promise.all([audio.startRendering(), ...events]);
+    const data = rendered.getChannelData(0);
     const peak = (a,b) => data.subarray(a*rate,b*rate).reduce((v,x) => Math.max(v,Math.abs(x)),0);
-    return {air:peak(0,.8), water:peak(.8,2), after:peak(2.5,3)};
+    return {air:peak(0,.8), water:peak(.8,2), swim:peak(2.5,3), sink:peak(3.1,5), after:peak(5.7,6)};
   });
   console.log('overboard scream', cry);
-  assert.ok(cry.air > .001 && cry.water > .001 && cry.after === 0);
+  assert.ok(cry.air > .001 && cry.water > .001 && cry.swim === 0 && cry.sink > .001 && cry.after === 0);
   for (const fallback of [false, true]) {
     const result = await page.evaluate(async (fallback) => {
       const { Sfx, SpatialTones } = await import('/sfx.mjs');

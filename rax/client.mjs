@@ -1145,7 +1145,7 @@ function stepsOnBoard() {
   return !!steppedOn(snapshot?.bikes, player, mayBoardBike) && canBike();
 }
 // 🛹 A board is dropped as a thing in the hand is (2026-12-13, @jeffrey: "can a board be something u 'x' drop too"): the drop key held with nothing in the hand steps off it and leaves it there. With a thing in the hand the key drops that first.
-const dropsBoard = () => dropQueued && seat >= 0 && !!player?.alive && !!player.monowheel && !player.rope && !holding() && !wearing();
+const dropsBoard = () => dropQueued && seat >= 0 && !!player?.alive && !!player.monowheel && !holding() && !wearing();
 // 🎯 The sights are up: the right button, Z, or the left trigger.
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
@@ -7119,7 +7119,7 @@ function step(now, xr) {
   if (depth !== null) {
     const sixteenth = Math.floor(beatAt(roomUTC()) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
-    if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
+    if (!sfx.fallScream(depth, 'own', null, -player.vy, !!player.swimming) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
   } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
   sfx.otherFalls(sheetOpen && fallsHere ? snapshot?.players : null, seat, TOWER_DROP, fallSlab?.ship);
   sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
@@ -7197,7 +7197,7 @@ function step(now, xr) {
       ? carried.rocket ? 'Rox' : carried.rail ? 'Railgun' : carried.scatter ? 'Shotgun' : carried.auto ? 'SMG' : 'Pistol'
       : carried?.kind === 'phones' ? 'Headphones' : carried?.kind || '');
     // 🛹 (With nothing carried, the board under the feet is what is dropped: the same hold, the same meter. dropsBoard, above.)
-    const boardMine = !carried && seat >= 0 && !!player?.alive && !!player.monowheel && !player.rope && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
+    const boardMine = !carried && seat >= 0 && !!player?.alive && !!player.monowheel && !prompt.open && !chalkMode && !radial.open && !screenHasControls && !typing();
     const dropGesture = padHold('drop ' + (boardMine ? player.monowheel.type || 'board' : name), holds.drop, (mine || boardMine) && dropHeld && !dropConsumed, HOLD_MS.drop);
     if (dropGesture.since != null) holdMeter.throwControl = keyboardX ? '{f}' : '[RT]';
     // 🤾 The other way round too: fire held with a thing in hand, the throw's other half is said (2026-12-06, @jeffrey: "the 'x' to throw never shows up as a contextual controller hint when holding fire").
@@ -7719,8 +7719,7 @@ function step(now, xr) {
       ...(nadeGrip?.released ? {nadeThrow:true} : {}),
       ...(continuingFire && !useQueued ? { repeatUse: true } : {}),
       ...((useQueued || continuingFire || (dropQueued && gunHeld)) && lockOn?.aimTarget ? { lock: lockOn.id } : {}),
-      drop: dropQueued && !player?.rope && !dropsBoard(), // 🪢 (with the drone's string down the key climbs it, and nothing is dropped: rope.mjs)
-      ...(player?.rope && !typing() && (keys.has('KeyX') || gamepad.xHeld) ? { climb: true } : {}),
+      drop: dropQueued && !dropsBoard(),
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
         if (at && heldKind()==='spraypaint') {
@@ -8434,7 +8433,7 @@ function step(now, xr) {
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
     me: mirrorSeat >= 0 ? shownPlayers[mirrorSeat] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
-      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
+      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
