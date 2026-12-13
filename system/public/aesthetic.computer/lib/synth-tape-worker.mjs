@@ -1,3 +1,4 @@
+import { sliceScore, renderSlice } from "./synth-slices.mjs";
 // Prepare one loop away from the display thread. The visible player owns playback.
 self.onmessage = ({data: {duration, style, width}}) => {
   const sampleRate = 48000;
@@ -32,7 +33,9 @@ self.onmessage = ({data: {duration, style, width}}) => {
   const BREAK_KICK = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0];
   const BREAK_SNARE = [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1];
   const BREAK_HAT = [1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1];
-  for (let s = 0; s < sampleCount; s++) {
+  if (Object.hasOwn(sliceScore, style)) {
+    renderSlice(sliceScore[style], pcm, sampleRate);
+  } else for (let s = 0; s < sampleCount; s++) {
     const tt = s / sampleRate;
     const pos = tt / duration;
     const inBeat = tt % BEAT;

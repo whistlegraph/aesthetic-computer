@@ -1,6 +1,73 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "slices": {
+      "title": "slices",
+      "description": "Twelve chopped melody tapes. Play mo1 ^slices for the six-bar phrase at 120 BPM.",
+      "color": "violet",
+      "items": [
+        {
+          "type": "piece",
+          "code": "video~scrub~nick~1",
+          "name": "nick"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~skip~1",
+          "name": "skip"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~glow~1",
+          "name": "glow"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~curl~1",
+          "name": "curl"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~snap~1",
+          "name": "snap"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~slip~1",
+          "name": "slip"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~dusk~1",
+          "name": "dusk"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~turn~1",
+          "name": "turn"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~lift~1",
+          "name": "lift"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~chop~1",
+          "name": "chop"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~hush~1",
+          "name": "hush"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~flip~1",
+          "name": "flip"
+        }
+      ]
+    },
     "cut-test": {
       "title": "cut-test",
       "description": "One-bar calibration tapes at 120 BPM. Each color has its own pitch and every beat has a pulse.",

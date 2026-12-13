@@ -1,6 +1,6 @@
 // One texel per waveform column. The reading head follows continuous playback
 // time; the stored frame table is only needed for scrubbing and export.
-export async function makeSynthGpu(base, {waveMin,waveMax,waveZc,duration,cueColor}) {
+export async function makeSynthGpu(base, tape) {
   let adapter = await navigator.gpu?.requestAdapter();
   if (!adapter || adapter.info?.isFallbackAdapter) {
     adapter = await navigator.gpu?.requestAdapter({featureLevel:"compatibility"});
@@ -18,18 +18,10 @@ export async function makeSynthGpu(base, {waveMin,waveMax,waveZc,duration,cueCol
   }
   try {
     ctx.configure({device,format,alphaMode:"opaque"});
-    const count=waveMin.length, pixels=new Uint8Array(count*4);
-    for(let i=0;i<count;i++){
-      pixels[4*i]=Math.round((waveMin[i]+1)*127.5);
-      pixels[4*i+1]=Math.round((waveMax[i]+1)*127.5);
-      pixels[4*i+2]=Math.round(waveZc[i]*255);
-    }
-    texture=device.createTexture({size:[count,1],format:"rgba8unorm",usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
-    device.queue.writeTexture({texture},pixels,{bytesPerRow:count*4},[count,1]);
-    clock=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    clock=device.createBuffer({size:32,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     const shader=device.createShaderModule({code:`
       @group(0) @binding(0) var wave:texture_2d<f32>;
-      @group(0) @binding(1) var<uniform> view:vec4f;
+      @group(0) @binding(1) var<uniform> view:array<vec4f,2>;
       @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
         let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);
       }
@@ -38,7 +30,7 @@ export async function makeSynthGpu(base, {waveMin,waveMax,waveZc,duration,cueCol
         return vec3f(l)+(k-.5)*((1.-abs(2.*l-1.))*s);
       }
       @fragment fn fs(@builtin(position) p:vec4f)->@location(0) vec4f {
-        let t=view.x; let duration=view.y; let w=view.z; let h=view.w;
+        let t=view[0].x; let duration=view[0].y; let w=view[0].z; let h=view[0].w;
         var color=hsl(fract(t/duration),.60,.16);
         if(p.y>=8 && p.y<h-4){
           let x=fract((t+(p.x-w*.5)/(w*.5))/duration)*duration;
@@ -53,12 +45,38 @@ export async function makeSynthGpu(base, {waveMin,waveMax,waveZc,duration,cueCol
           }
           if(floor(p.x)==floor(w*.5)){color=mix(color,vec3f(1),.35);}
         }
-        ${cueColor ? `if (p.y < 8.) { color = vec3f(${cueColor.join(",")}) / 255.; }` : ""}
+        if (p.y < 8. && view[1].a > 0.) { color = view[1].rgb; }
         return vec4f(color,1.);
       }`});
     const pipeline=await device.createRenderPipelineAsync({layout:"auto",vertex:{module:shader,entryPoint:"vs"},fragment:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"}});
-    const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:texture.createView()},{binding:1,resource:{buffer:clock}}]});
-    const params=new Float32Array([0,duration,canvas.width,canvas.height]);
+    let group;
+    const params = new Float32Array(8);
+    function setTape({waveMin, waveMax, waveZc, duration, cueColor}, width, height) {
+      const count = waveMin.length;
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      if (texture?.width !== count) {
+        texture?.destroy();
+        texture = device.createTexture({size: [count, 1], format: "rgba8unorm",
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
+        group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
+          {binding: 0, resource: texture.createView()}, {binding: 1, resource: {buffer: clock}},
+        ]});
+      }
+      const pixels = new Uint8Array(count * 4);
+      for (let i = 0; i < count; i++) {
+        pixels[i*4] = Math.round((waveMin[i] + 1) * 127.5);
+        pixels[i*4+1] = Math.round((waveMax[i] + 1) * 127.5);
+        pixels[i*4+2] = Math.round(waveZc[i] * 255);
+      }
+      device.queue.writeTexture({texture}, pixels, {bytesPerRow: count * 4}, [count, 1]);
+      params.set([0, duration, width, height, 0, 0, 0, 0]);
+      if (cueColor) {
+        params.set(cueColor.map(value => value / 255), 4);
+        params[7] = 1;
+      }
+    }
+    setTape(tape, base.width, base.height);
     const draw=time=>{
       if(closed) return;
       params[0]=time;device.queue.writeBuffer(clock,0,params);
@@ -67,6 +85,6 @@ export async function makeSynthGpu(base, {waveMin,waveMax,waveZc,duration,cueCol
     };
     canvas.dataset.renderer="synth-webgpu";
     device.lost.then(destroy);
-    return {canvas,draw,destroy,get active(){return !closed;}};
+    return {canvas,draw,setTape,destroy,get active(){return !closed;}};
   }catch(error){destroy();throw error;}
 }

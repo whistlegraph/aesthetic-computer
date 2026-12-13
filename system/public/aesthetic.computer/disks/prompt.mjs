@@ -2188,6 +2188,7 @@ async function route($, text) {
     };
 
     const playing = system.merry;
+    let previousWasTape = false;
     if (bpm) send({type:"merry:address",content:{command:originalCommand}});
     let deadline = null, advance;
     function scheduleAdvance() {
@@ -2269,17 +2270,17 @@ async function route($, text) {
       deadline = (playing.currentPieceStart ?? now) + duration * 1000;
       advance = () => {
         if (system.merry !== playing || !playing.running) return;
-        const nextPiece = pipeline[index + 1] || (playing.loop && (playing.nextOrder || pipeline)[0]);
-        const tape = /^(?:!|video~(?:scrub|synth)(?:~|$))/;
-        if (!playing.fadeDuration && nextPiece && tape.test(piece) && tape.test(nextPiece.piece)) {
-          send({type: "tape:hold-frame"});
-        }
         playing.elapsedTime += duration;
         playing.currentPieceStart = deadline;
         startMerryPiece(index + 1);
       };
       scheduleAdvance();
-      if (!playing.fadeDuration) jump(piece);
+      const isTape = /^(?:!|video~(?:scrub|synth)(?:~|$))/.test(piece);
+      if (!playing.fadeDuration && !playing.cutSynth?.(piece)) {
+        if (previousWasTape && isTape) send({type: "tape:hold-frame"});
+        jump(piece);
+      }
+      previousWasTape = isTape;
     };
 
     // Start at the calculated index (may be > 0 due to UTC sync)

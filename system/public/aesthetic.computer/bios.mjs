@@ -13763,6 +13763,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           warmSynth = null;
           const {pcm,waveMin,waveMax,waveZc} = await candidate.ready;
           if (visit !== synthVisit) return;
+          // Keep the old transport moving while synthesis is pending. Once ready,
+          // retire it and prime the incoming surface in the same presentation turn.
+          if (content.replace && underlayFrame) {
+            stopTapePlayback?.();
+            underlayFrame.remove();
+            underlayFrame = undefined;
+          }
           synthTiming = {preloaded, audioHead:false, drawn:0, since:performance.now(), fps:0};
           const sampleRate=48000, pxPerSec=width/2, waveCols=waveMin.length;
           if (content.warm) {
@@ -13889,6 +13896,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           const audio = new AudioBuffer({numberOfChannels:1,length:pcm.length,sampleRate});
           const mono = audio.getChannelData(0);
           for(let i=0;i<pcm.length;i++) mono[i]=pcm[i]/32768;
+          delete sfxLoaded["tape:audio"]; // The next voice needs the incoming tape's PCM.
           sfx["tape:audio"] = audio;
           window.tapeAudioDecodedWithRunningContext = true; // PCM is already decoded.
           send({
@@ -13910,7 +13918,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
           console.log("🧪 Synthtape ready — presenting");
           await receivedChange({data:{type:"recorder:present",content:{
-            frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cueColor,cutAt:content.cutAt}
+            frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cueColor,cutAt:content.cutAt,fromDownbeat:content.replace}
           }}});
         } catch (error) {
           console.error("🧪 Error synthesizing tape:", error);
@@ -18337,7 +18345,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 }
               });
               
-              tapeSoundId = startTapeAudioLoop(audioPosition, firstTapeAudio ? content?.synth?.cutAt : null);
+              // An in-place musical cut starts at the attack. Late joins still seek to score phase.
+              if (firstTapeAudio && content?.synth?.fromDownbeat) tapeSoundId = startTapeAudioLoop(0);
+              else tapeSoundId = startTapeAudioLoop(audioPosition, firstTapeAudio ? content?.synth?.cutAt : null);
               firstTapeAudio = false;
             }
 
@@ -18695,19 +18705,35 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         underlayFrame.style.cssText = "position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none;";
 
         underlayFrame.appendChild(frameCan);
-        if (content?.synth) {
-          const parent = underlayFrame, data = content.synth;
-          import("./lib/synth-tape-gpu.mjs").then(m => m.makeSynthGpu(frameCan, data)).then(gpu => {
-            if (!gpu) return;
-            if (parent !== underlayFrame || data.visit !== synthVisit || !parent.isConnected) return gpu.destroy();
-            synthGpu?.destroy(); synthGpu = gpu; gpu.draw((currentTapePosition || 0)*data.duration); parent.append(gpu.canvas);
-          }).catch(error => console.warn("Synthtape GPU:", error.message));
-        }
+        const previousGpu = content?.synth && synthGpu?.active ? synthGpu : null;
+        if (previousGpu) synthGpu = null; // Prime the 2D fallback before promoting WebGPU.
         // Insert at the very beginning of body to ensure it's below the wrapper
         document.body.insertBefore(underlayFrame, document.body.firstChild);
         // Start only after the first frame canvas is in the document. This makes
         // cap → video reveal frame zero in the same presentation turn.
         startTapePlayback();
+        if (content?.synth) {
+          const parent = underlayFrame, data = content.synth;
+          const presentGpu = gpu => {
+            if (!gpu) return;
+            if (parent !== underlayFrame || data.visit !== synthVisit || !parent.isConnected) return gpu.destroy();
+            gpu.draw((currentTapePosition || 0) * data.duration);
+            parent.append(gpu.canvas);
+            synthGpu = gpu;
+          };
+          if (previousGpu) {
+            try {
+              previousGpu.setTape(data, frameCan.width, frameCan.height);
+              presentGpu(previousGpu);
+            } catch (error) {
+              previousGpu.destroy();
+              console.warn("Synthtape GPU:", error.message);
+            }
+          } else {
+            import("./lib/synth-tape-gpu.mjs").then(m => m.makeSynthGpu(frameCan, data)).then(presentGpu)
+              .catch(error => console.warn("Synthtape GPU:", error.message));
+          }
+        }
         releaseHeldTapeFrame();
         
         // Hide only the opaque compositor layers during presentation

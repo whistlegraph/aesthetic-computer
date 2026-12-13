@@ -1,6 +1,7 @@
 // Video, 23.1.26.12.01
 // Play back and be able to export / upload a recorded video.
 
+import { sliceScore } from "../lib/synth-slices.mjs";
 import {
   directionalCruiseTarget,
   easeRateToward,
@@ -488,7 +489,7 @@ function synthSpec(rest) {
     let duration = nums[0] || 8; // Four bars by default, break included
     if (rest.includes("bar")) duration = 2;
     const fps = nums[1] || 30;
-    const cue = rest.find((word) => ["pip", "tok", "ting"].includes(word));
+    const cue = rest.find((word) => ["pip", "tok", "ting"].includes(word) || Object.hasOwn(sliceScore, word));
     return { duration, fps, style: cue || style };
 }
 
@@ -672,26 +673,39 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
     // `bar` = a single 2s bar, a bare number = duration in seconds
     // (2s per bar at 120 BPM). Add `auto` for the scripted 🧪 SYNTHSCRUB
     // exercise, reported to the console.
-    const rest = params.slice(1);
-    synthAuto = rest.includes("auto");
-    const { duration, fps, style } = synthSpec(rest);
-    isSynthTape = true;
-    isLoadingTape = true;
-    tapeLoadPhase = "synth";
-    tapeLoadProgress = 0;
-    tapeLoadMessage = "SYNTHESIZING TAPE";
-    hud?.label(`synthtape ${style}${synthAuto ? " auto" : ""}`);
-    // 📱 QR so a phone can scan in and join the band on this same tape.
-    hud?.qr?.(`https://aesthetic.computer/video~scrub~${style}`);
     const tour = system?.merry;
     const touring = tour?.running;
-    jamJoin(!touring); // A merry already owns its downbeat.
-    const index = touring ? tour.currentIndex + 1 : 0;
-    const next = touring && (tour.pipeline[index] || (tour.loop && (tour.nextOrder || tour.pipeline)[0]));
-    const parts = next && next.piece.split("~");
-    const warm = parts && parts[0] === "video" && ["scrub","synth"].includes(parts[1]) ? synthSpec(parts.slice(2)) : null;
-    synthCutAt = touring ? Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.bpm ? tour.bpm / 60 : 1) : null;
-    send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt:synthCutAt } });
+    jamJoin(!touring);
+    const play = (rest, replace) => {
+      synthAuto = rest.includes("auto");
+      const { duration, fps, style } = synthSpec(rest);
+      isSynthTape = true;
+      isLoadingTape = true;
+      tapeLoadPhase = "synth";
+      tapeLoadProgress = 0;
+      tapeLoadMessage = "SYNTHESIZING TAPE";
+      hud?.label(`synthtape ${style}${synthAuto ? " auto" : ""}`);
+      // 📱 QR so a phone can scan in and join the band on this same tape.
+      hud?.qr?.(`https://aesthetic.computer/video~scrub~${style}`);
+      const index = touring ? tour.currentIndex + 1 : 0;
+      const next = touring && (tour.pipeline[index] || (tour.loop && (tour.nextOrder || tour.pipeline)[0]));
+      const parts = next && next.piece.split("~");
+      const warm = parts && parts[0] === "video" && ["scrub","synth"].includes(parts[1]) ? synthSpec(parts.slice(2)) : null;
+      synthCutAt = touring ? Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.bpm ? tour.bpm / 60 : 1) : null;
+      send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt:synthCutAt, replace } });
+    };
+    play(params.slice(1), false);
+    if (touring && !synthAuto) {
+      tour.cutSynth = piece => {
+        const [disk, mode, ...rest] = piece.split("~");
+        if (disk !== "video" || !["scrub", "synth"].includes(mode) || rest.includes("auto") ||
+            isPrinting || isPostingTape || brakeHolding || timelineGrab || scratchDriven() || synthAuto) return false;
+        tapeInfo = null;
+        play(rest, true);
+        if (!tour.bpm) send({type: "rewrite-url-path", content: {path: "/" + piece}});
+        return true;
+      };
+    }
   } else {
     // Try to restore cached video from IndexedDB
     store.retrieve("tape", "local:db", (data) => {
@@ -3414,13 +3428,15 @@ function receive(e) {
       
       // Check if loading is complete
       if (progress === 1) {
-        setTimeout(() => {
+        const finish = () => {
           isLoadingTape = false;
           tapeLoadPhase = "";
           tapeLoadProgress = 0;
           tapeLoadMessage = "";
           requestPaint();
-        }, 500); // Brief delay to show 100% completion
+        };
+        if (isSynthTape) finish();
+        else setTimeout(finish, 500); // Show completion for a downloaded tape.
       }
       
       requestPaint();
@@ -3432,7 +3448,8 @@ function receive(e) {
 }
 
 // Called when leaving the video disk (e.g., pressing escape to go back to prompt)
-function leave({ send, rec }) {
+function leave({ send, rec, system }) {
+  if (system?.merry) delete system.merry.cutSynth;
   tapeRequest?.abort();
   tapeRequest = null;
   console.log("📼 Leaving video disk - stopping tape playback");
