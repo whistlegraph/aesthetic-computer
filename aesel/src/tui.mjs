@@ -1725,6 +1725,8 @@ async function restartInPlace() {
   args.push("--backend", backend.id);
   if (model) args.push("--model", model);
   if (engine.threadId) args.push("--resume", engine.threadId);
+  // The room that was open comes back open (read below, beside the watch).
+  if (state.chat?.open) process.env.AESEL_REIFY_ROOM = state.chat.room; else delete process.env.AESEL_REIFY_ROOM;
   restartArgs = args;
   return finish(0);
 }
@@ -4474,6 +4476,11 @@ slabSession.restore(desktopRestored?.slab);
 // Older auto-selections could come from unrelated paths in command output.
 // Drop those once on reload; explicit piece previews keep their own source.
 if (process.env.AESEL_REIFY_WATCH === "1") setReifyWatch(true);
+if (process.env.AESEL_REIFY_ROOM) {
+  const room = process.env.AESEL_REIFY_ROOM;
+  delete process.env.AESEL_REIFY_ROOM;
+  if (state.chat && ["clock", "system"].includes(room)) state.chat.show(room);
+}
 if (state.media?.source === "pinned") {
   const media = mediaFile(state.media.path, cwd);
   if (media) pinMedia(media);
@@ -4520,7 +4527,9 @@ async function lookForUpdate(force = false) {
 // place with the thread intact. AESEL_AUTO_UPDATE=0 keeps the old banner and
 // leaves it to /update; so does the desktop shell, which runs its own swap.
 let autoUpdating = false;
-const windowBusy = () => state.chat?.open || drainingInput || pasteBuffer !== null || inputDecoder.pending || utf8Decoder.lastNeed || Date.now() - lastEditorInput < 1000 || state.question || state.approval || turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
+// An open room holds a restart only while a line is being written or sent: a
+// room left open to read would otherwise keep an install from ever updating.
+const windowBusy = () => (state.chat?.open && (state.chat.draft || state.chat.pending)) || drainingInput || pasteBuffer !== null || inputDecoder.pending || utf8Decoder.lastNeed || Date.now() - lastEditorInput < 1000 || state.question || state.approval || turnRecovery.active || state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending || harnessSettings.pending || directJobs.running().length > 0;
 async function autoUpdate(update, { asked = false } = {}) {
   if (autoUpdating) return;
   if (!asked && !automaticUpdates) return announceUpdate(update.version, "release");
