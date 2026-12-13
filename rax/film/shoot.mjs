@@ -17,6 +17,7 @@ import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
+import './regions.mjs'; // (🗺️ before the server: the film's hidden regions are up)
 import { createRaxServer } from '../server.mjs';
 import { handleColors } from '../handle-style.mjs';
 import { attachSocketRoute } from '../../lith/socket-routing.mjs';
@@ -589,7 +590,20 @@ async function offlineTake(film, set, d, { log }) {
   film.direct(d).then(() => { done = true; }, (e) => { failure = e; done = true; });
   // 🐕 A take that stops drawing says which step it is waiting on (wall time: the film's clock may be the thing that stopped).
   let at = 'start', seenFrames = -1;
-  const watchdog = setInterval(() => { if (frames === seenFrames) log(`  stuck: frame ${frames} (${written} written) waiting on ${at} for 20 s`); seenFrames = frames; }, 20000);
+  // 🔎 The first time, the page's JavaScript is paused to say where it is: no answer means the page is not running script (its GPU or compositor is the one stuck).
+  let probed = false;
+  const probe = () => {
+    probed = true;
+    let answered = false;
+    cdp.on('Debugger.paused', (e) => {
+      answered = true;
+      log(`  stuck in the page at: ${e.callFrames.slice(0, 8).map((f) => `${f.functionName || '(anonymous)'} ${f.url.split('/').pop().split('?')[0]}:${f.location.lineNumber + 1}`).join(' < ')}`);
+      cdp.send('Debugger.resume').catch(() => {});
+    });
+    cdp.send('Debugger.enable').then(() => cdp.send('Debugger.pause')).catch((e) => log(`  stuck probe: ${e.message}`));
+    setTimeout(() => { if (!answered) log('  stuck probe: the page did not pause in 5 s (no script is running: the GPU or the compositor is what waits)'); }, 5000).unref?.();
+  };
+  const watchdog = setInterval(() => { if (frames === seenFrames) { log(`  stuck: frame ${frames} (${written} written) waiting on ${at} for 20 s`); if (!probed) probe(); } seenFrames = frames; }, 20000);
   watchdog.unref?.();
   while (!done) {
     lap('encode');
