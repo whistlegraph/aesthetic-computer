@@ -2202,6 +2202,7 @@ async function route($, text) {
       playing.bpm = value;
       playing.originalCommand = playing.originalCommand.replace(/^\S+/, token =>
         token.replace(/:bpm\d+(?:\.\d+)?/, ":bpm"+value));
+      playing.retimeSynth?.();
       scheduleAdvance(); needsPaint();
     };
     const startMerryPiece = (index) => {

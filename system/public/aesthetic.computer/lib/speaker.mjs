@@ -54,6 +54,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
   #bpmInSec;
 
   #running = {};
+  #tapeCuts = [];
   #queue = [];
 
   #currentWaveformLeft = [];
@@ -482,6 +483,19 @@ class SpeakerProcessor extends AudioWorkletProcessor {
       }
 
       // Clear the full sample cache.
+      if (msg.type === "tape:queue-cut") {
+        const {id, token, frame, buffer} = msg;
+        this.#tapeCuts = this.#tapeCuts.filter(cut => cut.id !== id || cut.token !== token);
+        if (buffer) {
+          this.#tapeCuts.push({id, token, frame, buffer});
+          this.#tapeCuts.sort((a, b) => a.frame - b.frame);
+        }
+        return;
+      }
+      if (msg.type === "tape:cancel-cuts") {
+        this.#tapeCuts = this.#tapeCuts.filter(cut => cut.id !== msg.id);
+        return;
+      }
       if (msg.type === "cache:clear") {
         if (typeof msg.label === "string") delete sampleStore[msg.label];
         else for (const k in sampleStore) delete sampleStore[k];
@@ -605,6 +619,11 @@ class SpeakerProcessor extends AudioWorkletProcessor {
           // until its own frame, so a scored note lands on the sample however
           // the frames that sent it fell.
           if (Number.isFinite(msg.data.at)) sound.startFrame = Math.round(msg.data.at * sampleRate);
+          const tapeStart = synthOptions.tapeStartFrame;
+          if (msg.data.type === "sample" && Number.isSafeInteger(tapeStart)) {
+            sound.cutTape(synthOptions.buffer, Math.max(0, currentFrame - tapeStart));
+            sound.startFrame = tapeStart;
+          }
           this.#queue.push(sound);
           if (msg.data.probe) {
             this.#report("audio:probe", {
@@ -839,6 +858,11 @@ class SpeakerProcessor extends AudioWorkletProcessor {
     }
 
     for (let s = 0; s < output[0].length; s += 1) {
+      const frame = currentFrame + s;
+      while (this.#tapeCuts.length && this.#tapeCuts[0].frame <= frame) {
+        const cut = this.#tapeCuts.shift();
+        this.#running[cut.id]?.cutTape(cut.buffer, frame - cut.frame);
+      }
       let voices = 0;
 
       // Loop through every instrument in the queue and add it to the output.

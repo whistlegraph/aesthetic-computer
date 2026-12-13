@@ -870,15 +870,10 @@ export default class Synth {
         
         // Handle looping
         if (this.#sampleLoop) {
-          if (this.#sampleIndex > this.#sampleEndIndex) {
-            // Calculate the range length for proper modulo operation
-            const rangeLength = this.#sampleEndIndex - this.#sampleStartIndex;
-            const overshoot = this.#sampleIndex - this.#sampleEndIndex;
-            this.#sampleIndex = this.#sampleStartIndex + (overshoot % rangeLength); // Loop forwards. ➡️
-          } else if (this.#sampleIndex < this.#sampleStartIndex) {
-            const rangeLength = this.#sampleEndIndex - this.#sampleStartIndex;
-            const undershoot = this.#sampleStartIndex - this.#sampleIndex;
-            this.#sampleIndex = this.#sampleEndIndex - (undershoot % rangeLength); // Loop backwards. ⬅️
+          const length = this.#sampleEndIndex - this.#sampleStartIndex + 1;
+          const offset = this.#sampleIndex - this.#sampleStartIndex;
+          if (offset >= length || offset < 0) {
+            this.#sampleIndex = this.#sampleStartIndex + ((offset % length) + length) % length;
           }
         } else {
           // Normal mode: stop when sample ends
@@ -1012,6 +1007,18 @@ export default class Synth {
     }
 
     return out;
+  }
+
+  // Replace a looping tape at an exact output sample. The source already
+  // contains its attack and release; a scrub ramp would change those samples.
+  cutTape(buffer, elapsedFrames) {
+    this.#sampleData = buffer;
+    this.#sampleStartIndex = 0;
+    this.#sampleEndIndex = buffer.length - 1;
+    this.#sampleSpeed = buffer.sampleRate / sampleRate;
+    this.#sampleIndex = (elapsedFrames * this.#sampleSpeed) % buffer.length;
+    this.#declick = 0;
+    this.#pitch = 1;
   }
 
   update({ tone, volume, shift, sampleSpeed, samplePosition, sampleData, pitch, duration = 0.1, ...expression }) {

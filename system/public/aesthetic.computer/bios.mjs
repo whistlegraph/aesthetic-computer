@@ -1217,6 +1217,35 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   let mediaRecorder;
   let synthVisit = 0, warmSynth, warmSynthExpiry, synthGpu;
   let synthTiming = null;
+  let tapeClock, tapeCutToken = 0;
+  function cancelTapeCuts() {
+    if (!tapeClock) return;
+    speakerProcessorNode?.port.postMessage({type: "tape:cancel-cuts", id: tapeClock.id});
+    tapeClock = undefined;
+  }
+  function audibleContextTime() {
+    const stamp = audioContext.getOutputTimestamp?.();
+    return stamp?.performanceTime
+      ? stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000
+      : audioContext.currentTime - (audioContext.outputLatency || 0);
+  }
+  function postNextTapeCut(clock) {
+    const next = clock.next;
+    if (!next?.buffer || !speakerProcessorNode || audioContext.state !== "running") return;
+    next.armed = true;
+    speakerProcessorNode.port.postMessage({type: "tape:queue-cut", id: clock.id, token: next.token,
+      frame: Math.round(next.at * audioContext.sampleRate), buffer: next.buffer});
+  }
+  function queueNextTape(id, start, span, candidate) {
+    if (!id || !Number.isFinite(span) || !candidate) { tapeClock = undefined; return; }
+    const next = {at: start + span, token: ++tapeCutToken, key: candidate.key};
+    const clock = tapeClock = {id, next};
+    candidate.ready.then(({pcm}) => {
+      if (tapeClock !== clock) return;
+      next.buffer = {sampleRate: 48000, length: pcm.length, channels: [Float32Array.from(pcm, x => x / 32768)]};
+      postNextTapeCut(clock);
+    }).catch(() => {}); // A failed preload falls back to the regular player.
+  }
   function prepareSynth(style,duration,width) {
     const worker = new Worker("/aesthetic.computer/lib/synth-tape-worker.mjs", {type:"module"});
     const ready = new Promise((resolve,reject) => {
@@ -4484,7 +4513,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // 📼 If a tape is mid-presentation its soundtrack has been silent —
         // audio decode happens before the worklet exists (cold tape loads).
         // Start it now from the current playhead.
-        if (sfx["tape:audio"] && typeof seekTapePlayback === "function" &&
+        if (!synthTiming && sfx["tape:audio"] && typeof seekTapePlayback === "function" &&
           (!mp4PlaybackVideo?.paused || mp4DrivenVideo === mp4PlaybackVideo)) {
           Object.keys(sfxPlaying).forEach((id) => {
             if (id.startsWith("tape:audio_")) {
@@ -5493,6 +5522,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           to: isFinite(options?.to) ? options.to : 1,
           speed,
           loop: options?.loop || false,
+          tapeStartFrame: options?.tapeStartFrame,
           targetDuration: options?.targetDuration || 0, // Time stretch to target duration (ms), then pitch shift
         },
         volume: isFinite(options?.volume) ? options.volume : 1,
@@ -5541,9 +5571,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // the read head to `fromPosition`. `from` can't express this — in the
   // sample synth it sets the LOOP START boundary, which would trap the loop
   // in the tail of the tape instead of wrapping over the whole thing.
-  function startTapeAudioLoop(fromPosition, cutAt) {
+  function startTapeAudioLoop(fromPosition, cutAt, gridStart) {
     const id = "tape:audio_" + performance.now();
-    playSfx(id, "tape:audio", { loop: true }).then(() => {
+    const tapeStartFrame = Number.isFinite(gridStart) ? Math.round(gridStart * audioContext.sampleRate) : undefined;
+    playSfx(id, "tape:audio", { loop: true, tapeStartFrame }).then(() => {
+      if (tapeStartFrame !== undefined) return;
       let pos = Math.max(0, Math.min(1, fromPosition || 0));
       if (Number.isFinite(cutAt) && mediaRecorderDuration > 0) {
         // Seek to where the merry will be when this quantum reaches the output.
@@ -13730,7 +13762,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       heldTapeTimeout = setTimeout(releaseHeldTapeFrame, 750);
       return;
     }
+    if (type === "tape:retime-cut") {
+      if (tapeClock?.next && Number.isFinite(content)) {
+        tapeClock.next.at = audibleContextTime() + content / 1000;
+        postNextTapeCut(tapeClock);
+      }
+      return;
+    }
     if (type === "tape:leave-synth") {
+      cancelTapeCuts();
       synthVisit++; synthTiming = null;
       synthGpu?.destroy();
       synthGpu = null;
@@ -13765,8 +13805,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           if (visit !== synthVisit) return;
           // Keep the old transport moving while synthesis is pending. Once ready,
           // retire it and prime the incoming surface in the same presentation turn.
+          const scheduled = content.replace && tapeClock?.next.armed && tapeClock.next.key === key &&
+            sfxPlaying[tapeClock.id] ? tapeClock : null;
+          if (!scheduled) cancelTapeCuts();
           if (content.replace && underlayFrame) {
-            stopTapePlayback?.();
+            stopTapePlayback?.(scheduled?.id);
             underlayFrame.remove();
             underlayFrame = undefined;
           }
@@ -13918,7 +13961,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
           console.log("🧪 Synthtape ready — presenting");
           await receivedChange({data:{type:"recorder:present",content:{
-            frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cueColor,cutAt:content.cutAt,fromDownbeat:content.replace}
+            frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cueColor,cutAt:content.cutAt,
+              scheduled, span:content.span, next:content.warm ? warmSynth : null}
           }}});
         } catch (error) {
           console.error("🧪 Error synthesizing tape:", error);
@@ -14492,6 +14536,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "tape:audio-pos") {
+      cancelTapeCuts();
       // Absolute read-head position (0..1) for the tape audio — used by
       // beat jumps and chop repeats to relocate the free-running loop.
       const tapeAudioId = Object.keys(sfxPlaying).find((id) =>
@@ -14513,6 +14558,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
     if (type === "tape:audio-rate") {
       tapeVoiceSpeed = Number.isFinite(content) ? content : 1;
+      if (tapeVoiceSpeed !== 1) cancelTapeCuts();
       // Absolute playback rate for the tape audio — drift-proof, unlike
       // accumulating relative shifts against a piece-side estimate.
       const tapeAudioId = Object.keys(sfxPlaying).find((id) =>
@@ -18111,12 +18157,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
           let tapeSoundId;
 
-          stopTapePlayback = () => {
+          stopTapePlayback = (keepVoice) => {
             continuePlaying = false;
             stopped = true;
-            // Kill all tape audio instances
+            if (tapeClock && tapeClock.id !== keepVoice) cancelTapeCuts();
             Object.keys(sfxPlaying).forEach(id => {
-              if (id.startsWith("tape:audio_")) {
+              if (id !== keepVoice && id.startsWith("tape:audio_")) {
                 sfxPlaying[id]?.kill();
                 delete sfxPlaying[id];
               }
@@ -18313,7 +18359,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             const audioContextReady = audioContext?.state === "running";
             const workletReady = window.audioWorkletReady === true;
             
-            if (shouldHaveAudio && !hasAudioPlaying && audioContextReady && workletReady) {
+            const scheduled = firstTapeAudio && content?.synth?.scheduled;
+            if (shouldHaveAudio && (!hasAudioPlaying || scheduled) && audioContextReady && workletReady) {
               // Calculate CURRENT position BEFORE any decoding
               const currentPlaybackProgress = performance.now() - playbackStart; // ms
               const currentAudioPosition = mediaRecorderDuration > 0
@@ -18337,17 +18384,15 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               // Update global tape position for auto-start sync
               currentTapePosition = audioPosition;
               
-              // Kill any existing tape audio before starting new one
-              Object.keys(sfxPlaying).forEach(id => {
-                if (id.startsWith("tape:audio_")) {
-                  sfxPlaying[id]?.kill();
-                  delete sfxPlaying[id];
-                }
-              });
-              
-              // An in-place musical cut starts at the attack. Late joins still seek to score phase.
-              if (firstTapeAudio && content?.synth?.fromDownbeat) tapeSoundId = startTapeAudioLoop(0);
-              else tapeSoundId = startTapeAudioLoop(audioPosition, firstTapeAudio ? content?.synth?.cutAt : null);
+              if (!scheduled) stopTapeAudioLoops();
+
+              const synth = content?.synth;
+              const onGrid = firstTapeAudio && Number.isFinite(synth?.span) && !checkPackMode();
+              const start = scheduled ? scheduled.next.at : onGrid
+                ? audibleContextTime() + (synth.cutAt - Date.now()) / 1000 : undefined;
+              tapeSoundId = scheduled ? scheduled.id
+                : startTapeAudioLoop(audioPosition, firstTapeAudio ? synth?.cutAt : null, start);
+              if (onGrid) queueNextTape(tapeSoundId, start, synth.span, synth.next);
               firstTapeAudio = false;
             }
 
@@ -18507,7 +18552,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               // so re-phasing every 4th lap keeps AV inside ~20ms with a
               // quarter of the corrections.
               window.__tapeAnchorLap = (window.__tapeAnchorLap || 0) + 1;
-              if (window.__tapeAnchorLap % 4 === 0) {
+              if (window.__tapeAnchorLap % 4 === 0 && tapeClock?.id !== tapeSoundId) {
                 const anchorPos = Math.max(0, gridR) / mediaRecorderDuration;
                 const tapeAudioIdA = Object.keys(sfxPlaying).find((id) =>
                   id.startsWith("tape:audio_"),
@@ -18772,6 +18817,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "recorder:present:pause") {
+      cancelTapeCuts();
       if (underlayFrame && pauseTapePlayback) {
         pauseTapePlayback?.();
       }
@@ -18779,6 +18825,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "recorder:present:seek") {
+      cancelTapeCuts();
       if (underlayFrame && seekTapePlayback) {
         // Support both simple progress value and object with scrubbing options
         if (typeof content === "object") {

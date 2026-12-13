@@ -692,10 +692,15 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
       const parts = next && next.piece.split("~");
       const warm = parts && parts[0] === "video" && ["scrub","synth"].includes(parts[1]) ? synthSpec(parts.slice(2)) : null;
       synthCutAt = touring ? Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.bpm ? tour.bpm / 60 : 1) : null;
-      send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt:synthCutAt, replace } });
+      const span = touring ? tour.pipeline[tour.currentIndex].duration / (tour.bpm ? tour.bpm / 60 : 1) : null;
+      send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt:synthCutAt, replace, span } });
     };
     play(params.slice(1), false);
     if (touring && !synthAuto) {
+      tour.retimeSynth = () => {
+        const end = tour.currentPieceStart + tour.pipeline[tour.currentIndex].duration * 1000;
+        send({type: "tape:retime-cut", content: (end - tour.getUTCTime()) / (tour.bpm / 60)});
+      };
       tour.cutSynth = piece => {
         const [disk, mode, ...rest] = piece.split("~");
         if (disk !== "video" || !["scrub", "synth"].includes(mode) || rest.includes("auto") ||
@@ -3449,7 +3454,10 @@ function receive(e) {
 
 // Called when leaving the video disk (e.g., pressing escape to go back to prompt)
 function leave({ send, rec, system }) {
-  if (system?.merry) delete system.merry.cutSynth;
+  if (system?.merry) {
+    delete system.merry.cutSynth;
+    delete system.merry.retimeSynth;
+  }
   tapeRequest?.abort();
   tapeRequest = null;
   console.log("📼 Leaving video disk - stopping tape playback");
