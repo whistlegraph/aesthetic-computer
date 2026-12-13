@@ -127,6 +127,39 @@ function git(args, timeout = 12000) {
   });
 }
 
+// 🧭 Every machine deploys the same way, so every checkout is wired the same
+// way: `origin` is the knot (comswizzle, ac-deploy and the commit hook all push
+// and compare there) and `github` is the mirror. A checkout cloned from GitHub
+// has them the other way round, and then every one of those tools refuses or
+// compares against the wrong main.
+async function deployRemotes() {
+  const t0 = Date.now();
+  const [origin, github] = await Promise.all([git(["remote", "get-url", "origin"]), git(["remote", "get-url", "github"])]);
+  const ms = Date.now() - t0;
+  const fix = "git remote rename origin github; git remote add origin git@knot.aesthetic.computer:aesthetic.computer/core";
+  if (!origin?.includes("knot.aesthetic.computer")) return { ok: false, ms, note: `origin is ${origin || "unset"}, not the knot — ${fix}` };
+  if (!github?.includes("github.com")) return { ok: false, ms, note: "no `github` remote for the mirror — git remote add github https://github.com/whistlegraph/aesthetic-computer" };
+  return { ok: true, ms, note: "origin is the knot, github the mirror" };
+}
+
+// 🪪 Who this machine deploys as. ac-deploy lets @jeffrey through, known by
+// the AC account the machine is signed in to (~/.ac-token from `ac-login`,
+// the session Aesel reads) or by a git name that carries the handle.
+async function deployIdentity() {
+  const t0 = Date.now();
+  const name = (await git(["config", "user.name"])) || "";
+  let handle = "", why = "not signed in — run ac-login";
+  try {
+    const { freshSession } = await import("../shared/ac-token.mjs");
+    const { verifyAccount } = await import("../aesel/src/account-access.mjs");
+    handle = (await verifyAccount((await freshSession()).access_token)).handle;
+    why = handle ? `signed in as @${handle}` : "signed in, no handle";
+  } catch (error) { if (existsSync(join(homedir(), ".ac-token"))) why = `sign-in not verified (${error?.message || error})`; }
+  const ms = Date.now() - t0;
+  const ok = handle.toLowerCase() === "jeffrey" || /@jeffrey\b/.test(name);
+  return { ok, ms, note: `${why}; git name "${name}"${ok ? "" : " — lith deploys need @jeffrey: run ac-login"}` };
+}
+
 async function mirrorInSync() {
   const t0 = Date.now();
   const tip = async (remote) => {
@@ -242,6 +275,8 @@ const CHECKS = [
 
   // Deploy provenance — reachability says a box answers, not that it answers
   // with the code you shipped.
+  { group: "Deploy", label: "this checkout's remotes", scope: "tool", run: () => deployRemotes() },
+  { group: "Deploy", label: "this machine's identity", scope: "tool", run: () => deployIdentity() },
   { group: "Deploy", label: "knot ↔ github mirror", scope: "prod", run: () => mirrorInSync() },
   { group: "Deploy", label: "oven papermill (papers/)", scope: "prod", run: () => papersMill() },
 
