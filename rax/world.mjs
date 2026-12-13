@@ -3,7 +3,7 @@ import { flippingGun, gripPoint } from './sights.mjs';
 import { officeFurnitureBoxes } from './office-furniture.mjs';
 import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
-import { bowlHeight, bowlRay } from './skate-bowl.mjs';
+import { bowlHeight, bowlRay, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { SHIP_SEA, shipBoxes, voyage, waterSurface } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
@@ -686,8 +686,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // and on the ground the head is lower (bop.mjs).
   const duck = flat && !!cmd.duck;
   // 🪢 Off the raft, the drone's string is down (rope.mjs): it keeps over the rim on the body's own bearing until the body climbs, and is taken up when the body is back.
-  const roped = !!slab?.ship && !flat && !player.bike && !player.frozen;
-  const rope = !roped ? null : player.climb && player.rope ? player.rope : fallen(player, feet) ? ropeAnchor(player.x, player.z) : player.rope && !landed(player) ? player.rope : null;
+  // A bare swimmer pulls over the rail and lets go automatically once
+  // over the walkway. Only the wrist can hold a body aloft above the deck.
+  const aboard = player.wrist === false && player.climb && player.rope &&
+    Math.hypot(player.rope.x-player.x,player.rope.z-player.z) < .06;
+  const roped = !!slab?.ship && !flat && !player.bike && !player.frozen && !aboard;
+  const rope = !roped ? null : player.climb && player.rope ? player.rope : fallen(player, feet) ? ropeAnchor(player.x, player.z, player.wrist) : player.rope && !landed(player) ? player.rope : null;
   const climbing = !!(rope && cmd.climb), climbFast = climbing && !!(cmd.buttons & 1);
   if (climbing) cmd = { ...cmd, fwd: 0, right: 0, buttons: cmd.buttons & ~1, jumpPressed: false };
   const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat) && !climbing;
@@ -845,7 +849,17 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   for (let part = 0; part < parts; part++) {
     const stick = spinStick(body, cmd.fwd || 0, cmd.right || 0); // 🧭 (a push made mid-spin goes the way the view was turned then: spin.mjs)
     const from = next, stepCmd = { ...cmd, buttons, fwd: stick.fwd, right: -stick.right, dt: DT / parts };
-    next = pmove(from, stepCmd, stepCfg);
+    const bank = footwork && grounded && slab?.round && !climbing && !support && dome === null &&
+      !body.trampoline && !body.balloon && !body.layout && !body.prone && !(buttons & 1) &&
+      Math.abs(feet - roofAt(player)) < .03 ? footing(player.x, player.z, slab.round, sea?.up) : null;
+    let pace = stepCfg;
+    if (bank) {
+      const look = direction(stepCmd.yaw ?? from.yaw);
+      const rate = strideScale(bank, look.x*stepCmd.fwd + look.z*stepCmd.right, look.z*stepCmd.fwd - look.x*stepCmd.right);
+      pace = { ...stepCfg, runSpeed:stepCfg.runSpeed*rate, walkSpeed:stepCfg.walkSpeed*rate };
+    }
+    next = pmove(from, stepCmd, pace);
+    if (bank && next.vy <= 0) limitBankStep(from, next, bank, stepCfg.runSpeed, DT);
     if (railed) railStop(parts > 1 ? from : player, next, next.y - eyeHeightOf(next), CFG.playerRadius);
     if (!wheel) continue;
     const took = (skating ? skateWall : wheelWall)(next, pmove(from, stepCmd, { ...stepCfg, obstacles: null }));
@@ -979,7 +993,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🪢 (The string: kept on the body while it is down, and a small hop on letting go of it.)
   if (rope) next.rope = rope; else delete next.rope;
   if (climbing) { next.climb = true; delete next.boat; delete next.swimming; delete next.poolJump; delete next.leapt; }
-  else if (next.climb) { delete next.climb; next.vy = Math.max(next.vy, ROPE.hop); next.leapt = true; }
+  else if (next.climb) {
+    delete next.climb;
+    if (!aboard) { next.vy = Math.max(next.vy, ROPE.hop); next.leapt = true; }
+  }
   // The deck encloses dry air even when a dipping rim passes sea level.
   const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
   const surface = outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z)} : SHIP_SEA;

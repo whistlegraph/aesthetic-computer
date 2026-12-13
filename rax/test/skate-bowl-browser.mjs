@@ -74,6 +74,19 @@ window.crouchedCourt=function(crouchT) {
     roof:true,bare:true,items:[],shadows:false,sunAt:.75});
   return {missing,feet};
 };
+window.walkBank = (pitch) => {
+  let me={...spawn(0),x:0,z:12.6,y:bowlHeight(0,12.6,STAGE_HALF)+CFG.eyeHeight,
+    yaw:0,pitch,alive:true,wrist:false,onGround:true};
+  const slab={...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true};
+  for(let i=0;i<9;i++) {
+    me=move(me,{yaw:0,pitch,fwd:1,right:0,buttons:0},[],i*DT,[slab],false,null,STAGE_HALF);
+    view.render({windSeconds:1800000050,roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,
+      deckIn:true,wheelDevice:1,devicePreview:1,shotSlab:slab,roof:true,bare:true,shadows:false,
+      items:[{kind:'wrist',x:.5,z:10,y:0,wearer:-1}],frameAt:12000+pitch*20+i*1000*DT});
+  }
+  const eye=view.aimOrigin();
+  return {distance:Math.hypot(me.x-eye.x,me.y-eye.y,me.z-eye.z),out:view.deviceProgress(),watch:!!view.wristSpeaker()};
+};
 window.chaseBank = () => {
   const x=0,z=12.5,me={...spawn(0),x,z,y:bowlHeight(x,z,STAGE_HALF)+1.7,alive:true,
     yaw:180,lookYaw:180,lookPitch:-8,bike:true,monowheel:{type:'skateboard',speed:7,roll:0}};
@@ -180,6 +193,11 @@ try{
   }
   const chase=await page.evaluate(()=>chaseBank());
   assert(chase.len>.3 && !chase.blocked,'the chase lens stays clear of the returning bank');
+  for(const pitch of [-62,0]) {
+    const pose=await page.evaluate(p=>walkBank(p),pitch);
+    assert(!pose.watch && !pose.out && pose.distance<.2,JSON.stringify(pose));
+    if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,'walk-'+pitch+'.png')});
+  }
   for(const crouch of [0,.5,1]) {
     const {missing,feet} = await page.evaluate(c=>crouchedCourt(c),crouch);
     assert.equal(missing,0,'no missing roof triangles at crouch '+crouch);

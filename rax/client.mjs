@@ -973,13 +973,18 @@ let yaw = 0,
   eventId = 0;
 let takeoverAt = -Infinity;
 let wheelCamera = null, launchingDrone = false, launchedEye = null, bodyRequest = null;
+// A wearable belongs to a seat. Never inherit another body's camera on entry.
+function hasWrist() {
+  return seat >= 0 && (snapshot?.players?.[seat]?.wrist ?? !(room === STAGE && BARE_STAGE && PLAIN_ROOF));
+}
 function canLaunchFromWrist() {
-  return bodyCameraControls() && (!player.bike || player.monowheel) && !deviceDownLeft(seat)
+  return hasWrist() && bodyCameraControls() && (!player.bike || player.monowheel) && !deviceDownLeft(seat)
     && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player))));
 }
 // 🛸 Training against your own drone (drone-training.mjs): the drone is what is attacking you, so it is not the camera behind you. (2026-12-12, @jeffrey: "when ur playing against ur own drone you obviously cant be in 3rd persin / cuz its attacking you...")
 const droneIsOpponent = () => seat >= 0 && snapshot?.training?.seat === seat && snapshot.training.phase !== 'victory';
 function chooseThird(value) {
+  if (value && !hasWrist()) return;
   if (value && droneIsOpponent()) { streakNote = { text: 'your drone is attacking you', until: performance.now() + 1200, color: 0x65d9ff }; return; }
   // 🛸 Shot down, the device is the camera that is not there: behind the body is not to be had until it has rebuilt (net.mjs DEVICE_REBUILD_MS), and asking says how long.
   const left = value ? deviceDownLeft(seat) : 0;
@@ -1153,7 +1158,7 @@ function stepsOnBoard() {
   return !!steppedOn(snapshot?.bikes, player, mayBoardBike) && canBike();
 }
 // 🛹 A board is dropped as a thing in the hand is (2026-12-13, @jeffrey: "can a board be something u 'x' drop too"): the drop key held with nothing in the hand steps off it and leaves it there. With a thing in the hand the key drops that first.
-const dropsBoard = () => dropQueued && seat >= 0 && !!player?.alive && !!player.monowheel && !player.rope && !holding();
+const dropsBoard = () => dropQueued && seat >= 0 && !!player?.alive && !!player.monowheel && !player.rope && !holding() && !wearing();
 // 🎯 The sights are up: the right button, Z, or the left trigger.
 const sightsUp = () => aimMouse || keys.has('KeyZ') || (gamepad.lt > 0.06 && !ltCancelled);
 function vehicleAction() {
@@ -1339,7 +1344,7 @@ function keepLook() {
 }
 // ⌚ And the wrist with it (2026-12-06, @jeffrey: "if rax reboots when ur radio is on screen it should keep that view and mouse position etc"): up on its radio when the room went, it is up again for the body set down after, on the tab and page it was on, its pointer where it was on the face and its lens as close. (A tape being watched is not kept: the tape went with the room.) `outageLook.wrist`, kept with the look, so a release's reload has it too; a page going away mid-outage says where the pointer got to.
 function raiseKeptWrist(kept) {
-  if (!kept || wristXr || dock) return;
+  if (!hasWrist() || !kept || wristXr || dock) return;
   wristOut = true; wristEntry = null;
   wristTab = ['clock', 'xyz', 'radio', 'history', ...(debugClock ? ['time'] : [])].includes(kept.tab) ? kept.tab : 'xyz';
   wristPage = Number.isInteger(kept.page) && kept.page >= 0 ? kept.page : 0;
@@ -2126,7 +2131,7 @@ function selectTarget(id, keyboard = false, pad = false, trackOnly = false) {
   if (!face) dock = null;
   if (id && !face && !lockOn) {
     thirdBeforeLock = third;
-    if (seat >= 0 && !aimTargets.has(id) && !emptyHandsOnFoot() && !deviceDownLeft(seat)) third = true;
+    if (hasWrist() && !aimTargets.has(id) && !emptyHandsOnFoot() && !deviceDownLeft(seat)) third = true;
   }
   if ((!id || face) && lockOn) third = thirdBeforeLock;
   lockOn = id && !face ? { id, keyboard, pad, wall: farThings.has(id), aimTarget: aimTargets.has(id), cursor: { x: 0.5, y: 0.5 } } : null;
@@ -2640,7 +2645,7 @@ if (query.has('debug'))
     builds: builds.rows(),
     room, park, home, tower, ride, stageScheme: snapshot?.stageScheme,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
-    third, droneView, boomLength, deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
+    third, droneView, boomLength, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
     yaw,
     pitch,
     locked: locked(),
@@ -4065,7 +4070,7 @@ function holding() {
   return !!snapshot?.items?.some((it) => it.holder === seat && seat >= 0);
 }
 // 🦋 Wings on this body's back (wings.mjs): X drops them once the hand is empty (match.mjs useItem).
-const wearing = () => seat >= 0 && !!snapshot?.items?.some((it) => it.wearer === seat);
+const wearing = (includeWrist = true) => seat >= 0 && !!snapshot?.items?.some(it => it.wearer === seat && (includeWrist || it.kind !== 'wrist'));
 // What the held item is: 'shoot', 'poke', 'throw' (or null).
 // 🚁 What a drone has locked on to (or looks at), shown where a held gun's card is: a gun drawn as held, greyed, that a drone cannot fire; a thing with a $code, its code. (view.mjs triggerBox.)
 function droneCard() {
@@ -5499,7 +5504,7 @@ function stickCameraZoom(axis, dt, at, gun) {
       eyeClick(at);
       stickEyeUntil = at + 140;
     }
-  } else if (axis > 0 && wheelZoom === 0) {
+  } else if (hasWrist() && axis > 0 && wheelZoom === 0) {
     chooseThird(true);
     boomLength = BOOM_NEAR;
     keepBoom();
@@ -5528,6 +5533,7 @@ function pinchBoom(amount) {
   if (!third) {
     if (amount < 0) {
       if (wheelZoom > 0) { wheelZoom = clamp(wheelZoom + amount * 1.2, 0, 1); return; } // (a closed lens opens first)
+      if (!hasWrist()) return;
       chooseThird(true); boomLength = BOOM_MIN; keepBoom(); sfx.ringMove(0); pinchCaught = true;
     } else wheelZoom = clamp(wheelZoom + amount * 1.2, 0, 1); // (pinched apart in the eye: the lens closes, as a scroll does)
     return;
@@ -5575,7 +5581,7 @@ function tellHands(xr, now) {
 let handsSent = 0, ghostAskedAt = -Infinity, inHeadset = false;
 function stepGhost(xr, now) {
   xr.handsSent = handsSent;
-  if (!xrBody && seat >= 0 && selfMember?.handle && now - ghostAskedAt > 1500) { ghostAskedAt = now; send({ type: 'take-drone' }); }
+  if (!xrBody && hasWrist() && selfMember?.handle && now - ghostAskedAt > 1500) { ghostAskedAt = now; send({ type: 'take-drone' }); }
 }
 // ✊ Two fists hold the world (immersive.mjs grabStep): what they held as they closed, or null.
 let xrRide0 = [0, 0, 0]; // (where the head was as it got in: from there it leans about in the body's own head)
@@ -5641,7 +5647,7 @@ function stepXRGrab(xr) {
 }
 function stepXRView(xr) {
   stepXRGrab(xr);
-  stepXRStops(xr);
+  if (seat < 0 || hasWrist()) stepXRStops(xr);
   // (Last: the stops above read the headset as it is; from here on it is turned as the room is.)
   turnHeadset(xr, xrTable?.rot || 0);
   xr.grabbing = !!xrGrab;
@@ -5985,7 +5991,7 @@ function finishWristHold(now) {
   wristEntry = null;
 }
 function toggleWristPage(tab = null) {
-  if (!standingBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
+  if (!hasWrist() || !standingBodyReady() || dock || player.bike || wristXr || typing() || radial.open) return;
   if (deckOut() && (tab === null || (!replay?.held && wristTab === tab))) { stowDeck(true); return; }
   if (replay?.held) replay = null;
   wristEntry = null;
@@ -5993,6 +5999,7 @@ function toggleWristPage(tab = null) {
   if (tab !== null) wristAction(tab);
 }
 function watchTape(source) {
+  if (!hasWrist()) return false;
   if (deckOut()) { stowDeck(); return true; }
   if (player?.bike || wristXr) { sfx.refuse(); logNet(player?.bike ? 'no wrist on a bike' : 'no wrist in a headset'); return true; } // (its arms are on the bars, or are its own: there is no wrist to go in to, and it says so; it is never shown any other way)
   if (replay || seat < 0 || player?.alive === false || dock || typing()) return false;
@@ -6121,7 +6128,7 @@ function openDeathWrist(event,data) {
   // 🚫 No replay of a death (2026-12-06, @jeffrey: "can we not have replay anymore"): the body is down a moment, then drops from the sky at its spawn (match.mjs deathWatched). ?deathreplay brings the watching back.
   // 🪞 (But a crash through the glass is shown, and slowly: 2026-12-12, @jeffrey: "and i wish it shuled the replay in slow mo??"; glass.mjs.)
   const mirrorCrash = data.events.some(e => e.type === 'gib' && e.mirror && e.seat === seat && e.tick === event.tick);
-  if (!query.has('deathreplay') && !mirrorCrash) { send({ type: 'linger' }); send({ type: 'rise' }); return; }
+  if (!hasWrist() || (!query.has('deathreplay') && !mirrorCrash)) { send({ type: 'linger' }); send({ type: 'rise' }); return; }
   replay = { at: performance.now(), tick: event.tick, impact: data.players[seat], life: data.players[seat]?.life, seat, scenery: view.keepDeathScenery(weather), sound: simulationRate === 1 ? sfx.captureClip(REPLAY_BACK + .25, REPLAY_ON + .15) : null, log: replayLog.filter(frame => frame.players[seat]?.life === data.players[seat]?.life), full: false };
   replay.held = true; replay.slow = mirrorCrash;
   replay.initialCuts = deathCuts(replay.log, replay.tick, HZ, REPLAY_BACK, REPLAY_ON, replay.slow);
@@ -6266,14 +6273,14 @@ let localIdleBody = false;
 if (ff1Player && !secondPlayer) {
   window.addEventListener('rax-local-idle', () => {
     localIdleBody = true; // (🪑 the room has let the seat go by now, or does as this is heard: A takes the body again either way)
-    if (seat >= 0) send({type:'take-drone'});
+    if (hasWrist()) send({type:'take-drone'});
   });
   window.addEventListener('rax-local-return', () => {
     if (localIdleBody) { localIdleBody = false; takeBody(); }
   });
 }
 function canChooseDrone() {
-  return seat >= 0 && !selfMember?.signedIn && !!(selfMember?.handle || snapshot?.stowedDrones?.includes(seat));
+  return hasWrist() && !selfMember?.signedIn && !!(selfMember?.handle || snapshot?.stowedDrones?.includes(seat));
 }
 function takeDrone() {
   if (!canChooseDrone()) return false;
@@ -6455,7 +6462,7 @@ addEventListener('wheel', (e) => {
     const was = wheelZoom;
     wheelZoom = clamp(wheelZoom + push * (e.ctrlKey ? -0.02 : 0.0045), 0, 1);
     if (!behind && !dock && was > 0 && wheelZoom === 0) { clickIntoFirst(); return; }
-    if (!e.ctrlKey && !behind && (!drone || !dock) && push < 0 && was < 0.001) {
+    if (!e.ctrlKey && !behind && (drone ? !dock : hasWrist()) && push < 0 && was < 0.001) {
       wheelPast -= push;
       if (wheelPast >= (flick ? 60 : 14)) { // (a flick has to mean it to leave the eye; a slow scroll goes on through)
         if (!drone) { chooseThird(true); boomLength = BOOM_NEAR; keepBoom(); } // (🚁 a drone has no view from behind itself: 2026-12-10)
@@ -6805,7 +6812,7 @@ function step(now, xr) {
     board: player?.monowheel ? player.monowheel.type || 'monowheel' : null, air: player?.onGround === false,
     pipeAir: !!player?.monowheel?.pipe?.air, carryingGear: holding() || wearing(),
     cameraStick: false, fists: emptyHandsOnFoot() && !player.balloon && !wristControls(),
-    vehicle: vehicleAction(), canChooseDrone: canChooseDrone(), signedIn: !!selfMember?.handle, canTake: !!selfMember?.canTakeBody,
+    vehicle: vehicleAction(), wrist:hasWrist(), canChooseDrone: canChooseDrone(), signedIn: !!selfMember?.handle, canTake: !!selfMember?.canTakeBody,
     rope: player?.balloonGrip > 0, crown: !!player?.balloon && player.balloonGrip === 0, layout: controller.layout };
   const heldPadControls = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D^', 'Dv', 'D<', 'D>']
     .filter((_, i) => i === 6 ? gamepad.lt > 0.06 : i === 7 ? gamepad.rt > 0.06 : controller.previous[i]);
@@ -7649,10 +7656,16 @@ function step(now, xr) {
     if (seat < 0 || !connected || joining()) launchingDrone = false;
     else if (!canLaunchFromWrist() || view.deviceProgress() >= 1) enterDrone();
   }
+  if (seat >= 0 && !hasWrist()) {
+    third = thirdBeforeLock = launchingDrone = false;
+    wheelCamera = launchedEye = null;
+    wheelOwed = 0;
+    if (wristControls()) stowDeck();
+  }
   if (third && droneIsOpponent()) { third = false; wheelCamera = null; } // 🛸 (it is attacking you: through your own eyes until the training is over)
   if (third && seat >= 0 && deviceDownLeft(seat, now)) third = false; // (shot down: not behind the body by choice until it has rebuilt, on foot or on a board)
   if (seat >= 0 && connected && !joining() && now - deviceAt > 100) {
-    const at = sheetOpen && !replay && !document.hidden && !inHeadset ? view.device() : null;
+    const at = hasWrist() && sheetOpen && !replay && !document.hidden && !inHeadset ? view.device() : null;
     const said = at ? `${at.x.toFixed(1)} ${at.y.toFixed(1)} ${at.z.toFixed(1)} ${Math.round(at.yaw / 5)} ${Math.round(at.pitch / 5)}` : '';
     if (said !== deviceSaid || (at && now - deviceAt > 500)) {
       deviceSaid = said; deviceAt = now;
@@ -7802,7 +7815,7 @@ function step(now, xr) {
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)
     if (!typing() && keys.has('KeyJ')) c.rag = true;
-    const onAir = radioChannel?.id === 'ac' && !player?.phones ? wristVolume : 0;
+    const onAir = hasWrist() && radioChannel?.id === 'ac' && !player?.phones ? wristVolume : 0;
     if (onAir !== (player?.raxRadio ?? 0)) c.raxRadio = onAir;
     if (player?.phones) { const loud = Math.round(phonesLoud * 100); if (loud !== (player.loud ?? -1) && now - loudAt >= PHONES.every) { c.loud = loud; loudAt = now; } }
     if (crouching) c.buttons |= 2;
@@ -7853,7 +7866,7 @@ function step(now, xr) {
       const speed = Math.hypot(player.vx, player.vz);
       if (player.alive && speed >= 9 && !fastKickHeld) { kick.speed(); fastKickHeld = true; }
       if (speed < 6.5 || !player.alive) fastKickHeld = false;
-      hop = statsShown && player.alive && (skating() || (!player.bike && !wearing()))
+      hop = statsShown && player.alive && (skating() || (!player.bike && !wearing(false)))
         ? trackMotion(hop, before, player, c, worldTick, obstacles, fixed, flat(), openEdges(), half(), seaSeconds)
         : null;
     }
@@ -8168,7 +8181,7 @@ function step(now, xr) {
     if (linkedNow !== null && phonesWereLinked !== null && linkedNow !== phonesWereLinked) sfx.phonesLinkTone(linkedNow);
     phonesWereLinked = linkedNow;
     const inPhones = !!phonesNow?.linked;
-    const wrist = feedCamera || !listening || !radioChannel || (phonesBody && !inPhones) ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : inPhones ? ownAt : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
+    const wrist = (seat >= 0 && !hasWrist()) || feedCamera || !listening || !radioChannel || (phonesBody && !inPhones) ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : inPhones ? ownAt : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
     const nearTower = !feedCamera && listening && practiceHere() && !BARE_STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
       at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
     sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
@@ -8177,9 +8190,9 @@ function step(now, xr) {
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
     phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);
     phonesEars = inPhones ? sfx.phonesEars() : null; // 🌊 (each ear and the bass: the air warbles by them, view.mjs)
-    wristBlare = !inPhones && seat >= 0 && player?.alive ? sfx.wristBlare() : null; // 🌊 (…and the watch, blaring)
+    wristBlare = !inPhones && hasWrist() && player?.alive ? sfx.wristBlare() : null; // 🌊 (…and the watch, blaring)
     tendCaptions();
-    tendNowPlaying(listening ? radioChannel || (nearTower ? towerChannel : null) : null);
+    tendNowPlaying(listening ? (hasWrist() && radioChannel) || (nearTower ? towerChannel : null) : null);
     if (at) {
       const f = (!filmingIdle && view.aimForward()) || direction(yaw, pitch);
       const beat = beatAt(roomUTC());
@@ -8336,7 +8349,7 @@ function step(now, xr) {
   // is in the car's frame: it goes up and down with it.
   filmPlayers = shownPlayers;
   filmRide = rideNow;
-  const idleShot = seat >= 0 ? idlePlayerCamera(now, displayed || player) : (idleEntry = null);
+  const idleShot = hasWrist() ? idlePlayerCamera(now, displayed || player) : (idleEntry = null);
   idleFilming = !!idleShot;
   const droneTour = seat < 0 && touring && sheetOpen && !film && !held;
   const fadeStep = Math.min(0.1, elapsed) / (droneTour ? 4 : 0.85);
@@ -8385,7 +8398,7 @@ function step(now, xr) {
   matSoundPhase=soundMat(matSoundPhase, contact, seat >= 0 && !plan.replaying && !document.hidden && sheetOpen ? player?.trampolineBeat : null, sfx);
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   const spinTurn = seat >= 0 && player?.alive && !player.bike && shown === null && !plan.replaying ? (player.spinTurn || 0) + (player.spinRate ? (1 - clamp(debt / DT, 0, 1)) * player.spinSide * player.spinRate * DT : 0) : 0; // 🌀 (between two steps the turn is carried on, so the eye does not step: spin.mjs)
-  const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && seat >= 0 /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+  const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && hasWrist() /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
   view.render({
     frameAt: now,
     fullscreenInsets, matPhase,
@@ -8471,7 +8484,7 @@ function step(now, xr) {
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
     me: mirrorSeat >= 0 ? shownPlayers[mirrorSeat] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
-      : seat >= 0 && player ? { ...displayed, y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
+      : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
@@ -8507,7 +8520,7 @@ function step(now, xr) {
     boomOrbit: replayPass && !worn ? replayPass.orbit : boomOrbit, // ⌚ (a worn tape's camera is the tape's own, on the wrist: the room's stays where it is)
     replayRate: replayPass?.rate ?? 1,
     replayHeld: !!replay?.held, replayWhole: !!replay?.whole,
-    wristTape: worn ? playingTape : seat >= 0 && !downed() ? wristTape(now) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
+    wristTape: worn ? playingTape : hasWrist() && !downed() ? wristTape(now) : null, deckIn: plan.deckIn && seat >= 0, // ⌚ what this body's wrist shows, and whether the eye is in at it (wrist.mjs)
     wristPreview: wristEntry ? clamp((now - wristEntry.at) / HOLD_MS.wrist, 0.02, 1) : 0,
     decks: [...deckSeats].filter(([s, at]) => now - at < 2600 || void deckSeats.delete(s)).map(([s]) => s), // 📟 whose decks are out // 📟 (watched on the deck in hand, by a body that is alive)
     replayPass: replayPass ? replayPass.n : 0,
@@ -8602,8 +8615,8 @@ function step(now, xr) {
     wristPressure: wristInput ? rt : 0,
     wristPushHint: wristInput && now < wristHintUntil && Math.floor((wristHintUntil - now) / 200) % 2 === 0
       ? (controller.layout.startsWith('m30') ? 'C push' : 'RT push') : '',
-    wristFrames, shareWrist: seat>=0 && (members.length>1 || roomSpectators) && ws?.readyState===WebSocket.OPEN ? (tab,image)=>send({type:'wrist-face',in:room,tab,image}) : null,
-    wristPiece: (deckOut() || worn || (seat >= 0 && player?.alive && !xr && (view.wearerFaceVisible() || members.length>1 || roomSpectators))) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
+    wristFrames, shareWrist: hasWrist() && (members.length>1 || roomSpectators) && ws?.readyState===WebSocket.OPEN ? (tab,image)=>send({type:'wrist-face',in:room,tab,image}) : null,
+    wristPiece: (deckOut() || worn || (hasWrist() && player?.alive && !xr && (view.wearerFaceVisible() || members.length>1 || roomSpectators))) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
     zoomClickAge: !third && !wristControls() ? now - wheelClickAt : Infinity,
     nearZoom: now - takeoverAt < 620 ? 1 - .18 * (1 - (now - takeoverAt) / 620) ** 2 : mirrorSeat >= 0 || crashed || spectatorShot || wristControls() ? 1 : focusZoom,
@@ -8669,7 +8682,7 @@ function step(now, xr) {
     freeCursor: freeCursor && pointerSource !== 'pad',
     reticle: !feedCamera && !xr && hosted && sheetOpen && !down && !idleShot,
     reticleShift: reticleShift(now),
-    orbit: xr ? 0 : orbit,
+    orbit: xr || (seat >= 0 && !hasWrist()) ? 0 : orbit,
     cornerScale,
     // (Before the seat is given back, the flight in aims at where this body last stood here, looking where it looked: it used to aim at the room's spawn and jump to the real place, and the real facing, as it landed.)
     flyTo: seat < 0 && hosted && sheetOpen ? gate ? { ...freecam, yaw } : lastBody?.room === room ? { ...lastBody } : spawn(lastSeat >= 0 ? lastSeat : 0, 1, half()) : null,

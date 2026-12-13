@@ -45,6 +45,47 @@ export function bowlHeight(x, z, half) {
   }
 }
 
+// Sample across a sole to smooth the joints between the rendered cone rings.
+// Keep the marble gradient separate from gravity as the vessel rolls.
+export function footing(x, z, half, up = [0,1,0]) {
+  const r = Math.hypot(x,z), sample = d => bowlHeight(Math.min(half,r+d),0,half);
+  const slope = r > .1 && r <= half ? (sample(.08)-sample(-.08))/.16 : 0;
+  const dx = slope*x/(r || 1), dz = slope*z/(r || 1);
+  return { x, z, half, dx, dz, gx:dx*up[1]+up[0], gz:dz*up[1]+up[2] };
+}
+
+// Effort controls speed along the surface. Resolve it back into the horizontal
+// velocity PMove integrates. Running across a contour costs no climb.
+export function strideScale(bank, x, z) {
+  const length = Math.hypot(x,z);
+  if (!length) return 1;
+  const distance = Math.hypot(1, (bank.dx*x + bank.dz*z)/length);
+  const uphill = (bank.gx*x + bank.gz*z)/(length*distance);
+  const effort = uphill > 0 ? 1-.76*uphill : 1-.50*uphill;
+  return effort/distance;
+}
+
+// Crossing the lip at speed can span several rings in one tick. Limit the
+// vertical travel after collision resolution without moving past a collision.
+export function limitBankStep(from, to, bank, speed, dt) {
+  const {half} = bank;
+  if (Math.hypot(to.x,to.z)>half) return;
+  const dx = to.x-from.x, dz = to.z-from.z;
+  const start = bowlHeight(from.x,from.z,half);
+  const rise = t => bowlHeight(from.x+dx*t,from.z+dz*t,half)-start;
+  const dy = rise(1);
+  if (!dy) return;
+  const limit = speed*dt*(dy<0 ? 1.5 : .38);
+  if (Math.abs(dy) <= limit) return;
+  let lo=0, hi=1;
+  for (let i=0; i<8; i++) {
+    const mid = (lo+hi)/2;
+    if (Math.abs(rise(mid)) > limit) hi=mid; else lo=mid;
+  }
+  to.x = from.x+lo*dx; to.z = from.z+lo*dz;
+  to.vx *= lo; to.vz *= lo;
+}
+
 // Intersect each finite cone using its radial cross-section. Reject the
 // extraneous, opposite branch introduced by squaring the cone equation.
 export function bowlRay(o, d, max, half) {

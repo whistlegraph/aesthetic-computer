@@ -50,6 +50,16 @@ test('keyboard chords combine duplicate movement verbs, and mode changes clear r
   assert.deepEqual(heldControlHints(state, 200, 'keys', ['KeyB', 'KeyE'], {drone: true}).map(r => r.action), ['warp home', 'boost']);
 });
 
+test('wrist shortcuts leave the HUD when the device comes off', () => {
+  const state = {};
+  const actions = wrist => heldControlHints(state, 10, 'pad', ['Y','LB','D>'], {wrist}).map(row=>row.action);
+  assert.deepEqual(actions(true),['camera','wrist','wrist history']);
+  assert.deepEqual(actions(false),[]);
+  assert.deepEqual(heldControlHints({},10,'keys',['KeyV','KeyR'],{wrist:false}),[]);
+  assert.deepEqual(heldControlHints({},10,'keys',['Space','KeyS'],{board:'skateboard'}).map(row=>row.action),
+    ['jump off','brake / reverse']);
+});
+
 test('held controls change with the vehicle even if B stays down across the mount', () => {
   const state = {};
   const actions = (keys, context) => heldControlHints(state, 10, 'pad', keys, context).map(row => row.action);

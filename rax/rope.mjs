@@ -19,9 +19,9 @@ export const fallen = (p, feet) => Math.hypot(p.x, p.z) > WALK.outer && feet < W
 // Back: on something, or inside the bowl.
 export const landed = (p) => !!p.onGround || Math.hypot(p.x, p.z) < WALK.inner;
 // Where the drone hovers for a body at (x, z): over the middle of the deck, on that bearing.
-export function ropeAnchor(x, z) {
+export function ropeAnchor(x, z, wrist = true) {
   const a = Math.atan2(x, z), r = (WALK.inner + WALK.railAt) / 2, mm = (n) => Math.round(n * 1000) / 1000;
-  return { x: mm(Math.sin(a) * r), y: mm(WALK.y + ROPE.over), z: mm(Math.cos(a) * r) };
+  return { x: mm(Math.sin(a) * r), y: mm(WALK.y + (wrist ? ROPE.over : WALK.rail)), z: mm(Math.cos(a) * r) };
 }
 // Where a climbing body's eye is headed this step (`eye`: its eye's height over its feet).
 export function ropeTarget(p, rope, eye) {

@@ -1,0 +1,70 @@
+// Launch with the real client, then exercise the optional equipment in the same room.
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {chromium} from 'playwright';
+import {createRaxServer} from '../server.mjs';
+import {STAGE} from '../world.mjs';
+
+const stateDir=await mkdtemp(join(tmpdir(),'rax-wrist-'));
+delete process.env.RAX_BOWL_WRIST;
+const app=createRaxServer({stateDir,guests:true,listHandles:async()=>['tester'],
+  verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
+let browser;
+try {
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  browser=await chromium.launch({args:['--enable-unsafe-webgpu']});
+  const page=await browser.newPage({viewport:{width:640,height:400}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{ window.acTOKEN='tester'; });
+  await page.goto('http://127.0.0.1:'+app.server.address().port+'/?debug');
+  const wait=fn=>page.waitForFunction(fn,null,{timeout:20000});
+  await wait(()=>window.raxDebug?.()?.seat>=0 && window.rax?.state().you.x!=null);
+  const seat=await page.evaluate(()=>window.raxDebug().seat);
+  const match=app.rooms.get(STAGE).match;
+  assert.equal(match.wristMode,'off');
+  await page.mouse.click(320,200);
+  const first=async()=>{
+    await page.waitForTimeout(450);
+    const values=await page.evaluate(()=>{
+      const d=window.raxDebug();
+      return [d.seat,d.wristEquipped,d.third,d.wristOpen,d.deviceProgress];
+    });
+    assert.deepEqual(values,[seat,false,false,false,0]);
+  };
+  await page.keyboard.press('KeyV');
+  await page.mouse.wheel(0,-720);
+  await first();
+  await page.keyboard.press('Tab');
+  await first();
+  console.log('Launch stays in first person through V, wheel and Tab.');
+  match.wristMode='pickup';
+  match.setObjects(match.tapeObjects);
+  const item=match.items.get('bowl-wrist');
+  const p=match.seats[seat].player;
+  Object.assign(item,{x:p.x,z:p.z,y:0});
+  await wait(()=>window.raxDebug().wristEquipped);
+  assert.equal(item.wearer,seat);
+  await page.keyboard.press('Tab');
+  await wait(()=>window.raxDebug().wristOpen);
+  await page.keyboard.press('Tab');
+  await wait(()=>!window.raxDebug().wristOpen);
+  await page.keyboard.press('KeyV');
+  await wait(()=>window.raxDebug().deviceProgress>.9);
+  await page.keyboard.down('KeyX');
+  await wait(()=>!window.raxDebug().wristEquipped);
+  await page.keyboard.up('KeyX');
+  await first();
+  assert.equal(item.wearer,-1);
+  assert.deepEqual(errors,[]);
+  console.log('Pickup enables wrist and drone. X returns to first person.');
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(stateDir,{recursive:true,force:true});
+}

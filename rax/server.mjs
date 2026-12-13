@@ -5,7 +5,7 @@ import { MovementInput } from './movement-input.mjs';
 import { movementPeer } from '../lith/rax-movement-peer.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
-import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE } from './world.mjs';
+import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
 import { commitInfo, deployPhase, deployStageAge } from '../lith/release-info.mjs';
@@ -904,7 +904,7 @@ export function createRaxServer({
   }
   function sendWristFaces(ws, room) {
     for (const m of room.sessions.values()) {
-      if (m.ws !== ws && m.wristFace?.room === room.key && m.wristFace.seat === m.seat) send(ws,m.wristFace);
+      if (m.ws !== ws && m.wristFace?.room === room.key && room.match.hasWrist(m.seat) && m.wristFace.seat === m.seat) send(ws,m.wristFace);
     }
   }
   const sendTower = (ws, key, member) => {
@@ -1919,6 +1919,11 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (key === STAGE) {
         opened.match.bowlPaint = paintStore.map;
         opened.match.platformPaint = platformStore.map;
+        if (BARE_STAGE && PLAIN_ROOF) {
+          const mode = process.env.RAX_BOWL_WRIST;
+          opened.match.wristMode = mode === 'pickup' || mode === 'attached' ? mode : 'off';
+          opened.match.setObjects(store.objects(key));
+        }
         opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));
         opened.match.stageChanged = () => {
           syncStageLoadout(opened.match);
@@ -2530,6 +2535,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (key!==STAGE || !member.ready || waiting || !member.eye || member.respawnAt>Date.now()) return;
         const seat=room.trainerSeat(member);
         if (seat==null) return reply('Bring your player to the bowl');
+        if (!room.match.hasWrist(seat) && data.action !== 'finish') return;
         const match=room.match;
         if (match.training && (match.training.seat!==seat || (match.training.eye && match.training.eye!==member.eye)))
           return reply('Another drone owns this scheme');
@@ -2544,7 +2550,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return reply('Training started',room.parked.get(room.person(member))?.seat===seat);
       }
       if (data?.type === 'take-drone') {
-        if (!member.ready || member.seat<0) return;
+        if (!member.ready || !room.match.hasWrist(member.seat)) return;
         const s=room.match.seats[member.seat];
         if (s?.sideDroneStowed) s.sideDroneStowed=false;
         if (!member.handle) return;
@@ -2709,7 +2715,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 📟 A body with its deck out says so about once a second, and the room passes it on: the others draw the deck in its hand (the word is not kept: it stops, and the deck is gone).
       if (data?.type === 'wrist-face') {
         const at=Date.now();
-        if (member.seat<0 || member.room!==room || data.in!==key || at-(member.wristFaceAt || 0)<300) return;
+        if (!room.match.hasWrist(member.seat) || member.room!==room || data.in!==key || at-(member.wristFaceAt || 0)<300) return;
         member.wristFaceAt=at;
         if (typeof data.tab!=='string' || !/^[a-z-]{1,16}$/.test(data.tab) || !readFace(data.image,false)) return;
         const frame=member.wristFace={type:'wrist-face', room:key, seat:member.seat, name:member.droneName || '', tab:data.tab, image:data.image};
@@ -2719,7 +2725,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (data?.type === 'debug-die' && process.env.RAX_DEBUG_DIE === '1' && member.seat >= 0) { room.match.damage(member.seat, 1000, -1); return; } // (a test's own death: only where the server is started with RAX_DEBUG_DIE=1)
       if ((data?.type === 'linger' || data?.type === 'rise') && member.seat >= 0) { room.match.linger(member.seat, data.type === 'linger'); return; } // 🪽 (death-show.mjs)
-      if (data?.type === 'deck' && member.seat >= 0) {
+      if (data?.type === 'deck' && room.match.hasWrist(member.seat)) {
         const at = Date.now();
         if (at - (member.deckAt || 0) < 400) return;
         member.deckAt = at;
@@ -3045,7 +3051,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // 🛸 A body's device, out behind it (device.mjs, net.mjs devicePose; 2026-12-06, @jeffrey: "going into third person releases the drone"): a seated page says where its camera is, and the room is told so it can be drawn. It is kept apart from `look`: nothing that reads a drone's eye (thrown things, bangs, locks, schemes, training, the map, the balloons) ever reads this. A round does (match.mjs `devices`), at the place kept here, not at one the page claims: held to the leash and stopped short of the first wall from its body's head. `out: false` docks it; unheard of for a second and a half it is docked too; shot down, it is not heard of again until it has rebuilt.
       if (data?.type === 'device' && member.seat >= 0) {
         const body = room.match.seats[member.seat]?.player;
-        if (data.out === false || member.deviceDownUntil > Date.now()) member.device = null;
+        if (!room.match.hasWrist(member.seat) || data.out === false || member.deviceDownUntil > Date.now()) member.device = null;
         else if (Date.now() - (member.device?.at || 0) >= DEVICE_EVERY_MS) {
           const pose = body?.alive ? devicePose(data, body) : null;
           if (pose) member.device = { ...deviceStop(body, pose, (from, dir, max) => room.match.firstSurface(from, dir, max)), at: Date.now() };
@@ -3377,7 +3383,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     for (const room of rooms.values()) {
       const list = [];
       for (const m of room.sessions.values())
-        if (m.seat >= 0 && m.device?.at > fresh && room.match.seats[m.seat]?.player?.alive) list.push([m.seat, m.device.x, m.device.y, m.device.z, m.device.yaw, m.device.pitch]);
+        if (m.device?.at > fresh && room.match.hasWrist(m.seat) && room.match.seats[m.seat]?.player?.alive) list.push([m.seat, m.device.x, m.device.y, m.device.z, m.device.yaw, m.device.pitch]);
       if (!list.length && !room.devicesSeen) continue;
       room.devicesSeen = list.length;
       const word = JSON.stringify({ type: 'devices', list });
@@ -3441,7 +3447,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         // 🚁 Who is looking on here, for rounds to meet; 🏙️ whether a gibbed body has a roof to go to.
         room.match.watchers = [...room.sessions.values()].filter((m) => m.seat < 0 && m.eye && m.eye!==room.match.training?.eye && m.look && Date.now() - m.look.at < 3000 && (m.handle || !(m.settling > Date.now())))
           .map((m) => ({ eye:m.eye, ownerSeat:room.trainerSeat(m),name:m.droneName,x:m.look.x,y:m.look.y,z:m.look.z,yaw:m.look.yaw,lostFans:m.lostFans || 0 }));
-        room.match.devices = [...room.sessions.values()].filter((m) => m.seat >= 0 && m.device && Date.now() - m.device.at < DEVICE_FRESH_MS && room.match.seats[m.seat]?.player?.alive)
+        room.match.devices = [...room.sessions.values()].filter((m) => m.device && room.match.hasWrist(m.seat) && Date.now() - m.device.at < DEVICE_FRESH_MS && room.match.seats[m.seat]?.player?.alive)
           .map((m) => ({ seat: m.seat, x: m.device.x, y: m.device.y, z: m.device.z })); // 🛸 the devices out behind their bodies, for rounds to meet
         room.match.roofBound = !oneRoom && !satellite && key !== ROOF && !!tower.tower.top && !room.match.arena;
         if (room.match.balloons) {

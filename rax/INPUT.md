@@ -54,6 +54,12 @@ Claim format: `Rax Input Decree '26: Pad + Keys + Glass + Feel`.
 - A latch stays on after the button is released.
 - Standalone: rax is the top page. Hosted: rax is in a frame below the AC prompt.
 
+The launch bowl starts in first person. Wrist shortcuts and the personal drone
+require an equipped watch. The server flag `RAX_BOWL_WRIST` defaults to `off`.
+With `pickup`, walk over the watch at (4, 4) to wear it. Hold X to drop it
+after other gear. With `attached`, everyone starts with the watch.
+In the water, hold X to pull yourself onto the walkway.
+
 ## 5. Pad
 
 ### 5.1 Button table

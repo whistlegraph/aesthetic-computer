@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Match } from '../match.mjs';
+import { CFG, DT, move, slabOf, spawn, STAGE_HALF as half } from '../world.mjs';
+import { bowlHeight, footing, strideScale } from '../skate-bowl.mjs';
+import { ANKLE, LEG, newRig, stepRig, standOf } from '../gait.mjs';
+
+const walls = [{...slabOf(half),round:half,ship:true}];
+const at = z => ({...spawn(0),x:0,y:bowlHeight(0,z,half)+CFG.eyeHeight,z,onGround:true,yaw:0});
+const step = (p,fwd=1,sea) => move(p,{yaw:0,pitch:0,fwd,right:0,buttons:0},[],0,walls,false,null,half,null,null,sea);
+
+test('the grounded stride responds to the grade along the path and the moving deck',()=>{
+  const bank=footing(0,12,half);
+  assert.equal(strideScale(bank,1,0),1);
+  assert.ok(strideScale(bank,0,1)<.6);
+  assert.ok(strideScale(bank,0,-1)>strideScale(bank,0,1));
+  assert.ok(step(at(11),-1).vz < step(at(0),-1).vz);
+  assert.ok(step(at(12),1).vz < step(at(0),1).vz);
+  assert.notEqual(step(at(0),1,1).vz,step(at(0),1,8).vz);
+  assert.equal(step(at(0),0,1).vz,0);
+  const air={...at(12),onGround:false,vy:3};
+  assert.equal(step(air,1,1).vz,step(air,1,8).vz);
+});
+
+test('a full-speed approach slows into a climb, crests and follows the bank back down',()=>{
+  let p=at(9), ticks=0;
+  for(;p.z<13.65 && ticks<180;ticks++){
+    const q=step(p);
+    assert.ok(q.onGround && q.z>p.z && q.y>=p.y && q.y-p.y<.12);
+    assert.ok(Math.abs(q.y-CFG.eyeHeight-bowlHeight(0,q.z,half))<1e-6);
+    p=q;
+  }
+  assert.ok(ticks>75 && ticks<150);
+  for(let i=0;i<120 && p.z>10;i++){
+    p=step(p,-1);
+    assert.ok(p.onGround);
+  }
+  assert.ok(p.z<=10);
+});
+
+test('entering the wall at speed from the flat rim keeps a bounded descent',()=>{
+  let p={...at(13.98),vz:-10};
+  for(let i=0;i<18;i++) {
+    const q=step(p,-1);
+    assert.ok(q.z < p.z && q.onGround && p.y-q.y <= CFG.runSpeed*1.5*DT + 1e-6);
+    p=q;
+  }
+});
+
+test('feet on a traverse find separate heights with full-length thigh and shin',()=>{
+  const p={...at(12.1),yaw:90}, bank=footing(p.x,p.z,half), rig=newRig(p,0);
+  const length=(a,b)=>Math.hypot(...a.map((n,i)=>n-b[i]));
+  for(let i=0;i<35;i++){
+    stepRig(rig,p,i*16,bank);
+    const {legs}=standOf(rig,p,p.y-CFG.eyeHeight,i*16);
+    for(const leg of legs) {
+      assert.ok(Math.abs(length(leg.hip,leg.knee)-LEG[0])<1e-6);
+      assert.ok(Math.abs(length(leg.knee,leg.ankle)-LEG[1])<1e-6);
+      if(!leg.down) continue;
+      const [x,y,z]=leg.ankle;
+      assert.ok(Math.abs(y-ANKLE-bowlHeight(x,z,half))<.001);
+      assert.ok(Math.abs(leg.roll)>.4);
+    }
+    assert.ok(Math.abs(legs[0].ankle[1]-legs[1].ankle[1])>.12);
+  }
+  assert.ok(Math.abs(rig.tilt)>.05);
+});
+
+test('the optional wrist belongs to one wearer until dropped and has a pickup cooldown',()=>{
+  const m=new Match(), a=m.join(), b=m.join();
+  m.wristMode='off';
+  m.setObjects([]);
+  assert.equal(m.snapshot().players[a].wrist,false);
+  assert.equal(m.items.has('bowl-wrist'),false);
+  m.wristMode='pickup';
+  m.setObjects([]);
+  Object.assign(m.seats[a].player,{x:4,z:4,onGround:true});
+  m.step();
+  assert.equal(m.snapshot().players[a].wrist,true);
+  assert.equal(m.snapshot().players[b].wrist,false);
+  assert.equal(m.held(a),null);
+  m.seats[a].player.raxRadio=82;
+  m.setObjects([]);
+  assert.equal(m.snapshot().items.find(i=>i.kind==='wrist').wearer,a);
+  m.input(a,[{seq:1,yaw:0,pitch:0,fwd:0,right:0,drop:true}]);
+  m.step();
+  const item=m.items.get('bowl-wrist');
+  assert.equal(m.hasWrist(a),false);
+  assert.equal(m.seats[a].player.raxRadio,undefined);
+  Object.assign(item,{x:4,y:0,z:4,vx:0,vy:0,vz:0});
+  m.step();
+  assert.equal(item.wearer,-1);
+  Object.assign(m.seats[b].player,{x:4,z:4,onGround:true});
+  m.step();
+  assert.equal(item.wearer,b);
+  m.seats[b].player.alive=false;
+  m.stepItems();
+  assert.equal(item.wearer,-1);
+});

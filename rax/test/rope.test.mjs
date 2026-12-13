@@ -22,6 +22,14 @@ test('off the raft the drone keeps over the rim on the body\'s bearing, its stri
   assert.equal(command({ seq: 1, yaw: 0, pitch: 0, fwd: 0, right: 0, buttons: 0, climb: true }).climb, true);
 });
 
+test('without a wrist the rail line pulls a swimmer aboard and releases even with X held', () => {
+  let p = step({...swimmer(),wrist:false,rope:null});
+  assert.equal(p.rope.y,WALK.y+WALK.rail);
+  for (let k=0;k<HZ*10;k++) p = step(p,{climb:true});
+  assert.ok(!p.climb && !p.rope && !p.swimming && p.onGround);
+  assert.ok(Math.abs(p.y-CFG.eyeHeight-WALK.y)<.01);
+});
+
 test('holding drop climbs the string out of the sea to hang under the drone; jump is faster; letting go drops the body on the deck', () => {
   const climb = (fast) => {
     let p = swimmer(), ticks = 0;

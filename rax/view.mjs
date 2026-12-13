@@ -13,7 +13,7 @@ import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
-import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
+import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, WALK } from './bowl-walk.mjs';
 import { paintDrain, paintWash, WASH_END } from './bowl-wash.mjs';
@@ -2258,10 +2258,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   // 🕺 A body's rig (2026-11-28, @jeffrey: "more physical ragdoll sway … actual foot stepping in dynamic direction / hip turning … like a gta character rig"). What a body is doing is read from where it is drawn each frame, and kept from frame to frame: its hips, its lean, its bob, its twist, and its feet, each of which stays where it is put down until it is lifted (2026-11-29: "so we dont ever get weird 'slidey' issues"). The sums are gait.mjs's (stepRig, standOf), where a test runs them too.
   const rigs = new Map();
-  const rigOf = (key, p, now) => {
+  const rigOf = (key, p, now, bank = null) => {
     let r = rigs.get(key);
     if (!r || now < r.at || now - r.at > 400) { r = newRig(p, now); rigs.set(key, r); if (rigs.size > 64) rigs.delete(rigs.keys().next().value); }
-    return stepRig(r, p, now);
+    return stepRig(r, p, now, bank);
   };
   const streetMarks = [], splashModels = [0x8f1119, 0x7a0c14, 0xb5151f, 0x5e0810].map((c) => model(({ box }) => box(0, 0, 0, 0.42, 0.42, 0.42, c, c, c))); // 🏙️ what a fall leaves on the street, and what it throws up there
   const sparkles = [],
@@ -4164,6 +4164,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
     const course = ship ? voyage(windSeconds) : null;
     const skyPose = course && skyFrame(course);
+    const bankOf = p => {
+      const radius = shotSlab?.round;
+      if (!radius || !p.onGround || p.bike || p.sitting || p.prone || p.layout || p.swimming ||
+          Math.hypot(p.x,p.z) > radius || Math.abs(p.y-eyeHeightOf(p)-bowlHeight(p.x,p.z,radius)) > .10) return null;
+      return footing(p.x,p.z,radius,course?.up);
+    };
     const waterAt = p => ship ? waterSurface(course,p.x,p.z) : waterLevelIn(roomKey);
     for (const [index, p] of players.entries()) {
       if (!p) continue;
@@ -4182,6 +4188,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     for (const p of players) if (p && !p.alive && p.landingDeath)
       gore.land({...p.landingDeath, seat:p.seat});
+    const equipped = seat < 0 || me?.wrist !== false;
+    if (!equipped) {
+      third = deckIn = false;
+      idleCamera = wristSeen = wristDrawn = ownDeviceAt = null;
+      wristIn = deviceOut = wristPreview = devicePreview = orbit = 0;
+      wheelDevice = null;
+    }
     const fallenWrist = deckIn && replayHeld && !replayWhole && me && !me.alive && !xr && !bare;
     wristOpen = !!(deckIn && (me?.alive || fallenWrist) && !xr && (!bare || wristHeld));
     skizz = skizzNow;
@@ -4564,7 +4577,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     camDt = Math.max(0, Math.min(0.1, (camNow - (camAt || camNow)) / 1000)); camAt = camNow;
     if (!me) chalkEyeBend = 0;
     // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
-    const deviceFlies = !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
+    const deviceFlies = equipped && !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
     // 🪢 Off the raft the device is the drone on the string: it goes out whatever the view was, and the picture is taken from it (device.mjs stringView).
     ownRoped = deviceFlies && !replaying && me.alive !== false && Number.isFinite(me.rope?.x);
     const deviceGoal = ownRoped ? 1 : deviceFlies && !deckIn && !wristPreview ? Math.max(deviceTarget({ third }), devicePreview) : 0;
@@ -4591,7 +4604,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       eye = origin;
       // 🚶 Through the body's own eye a walk is felt: the eye rises and falls twice a stride and sways once, more the faster it goes, and not at all in the air or on a bike.
       {
-        const pose = rigOf(seat, me, now);
+        const pose = rigOf(seat, me, now, bankOf(me));
         if (seat >= 0 && me.alive) {
           const armed = items?.some(it => it.holder === seat && it.kind === 'shoot');
           if (armed && !third && !xr && !camera && !orbit && !deckIn && !wristIn && !replaying && !me.bike)
@@ -4867,7 +4880,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       eye = { ...eye, y: eye.y + breath };
       aim = { ...aim, y: aim.y + breath };
     }
-    const wristVisible = wristOpen || (seat>=0 && !xr && me?.alive);
+    const wristVisible = wristOpen || (equipped && seat>=0 && !xr && me?.alive);
     const orbitFeed = wristVisible && wristTab === 'orbit' && !xr && me?.alive;
     // A small live camera reuses one picture across several TV frames; the raised deck stays full rate.
     const feedMs = !wristOpen && ff1Player ? Math.floor(now * 15 / 1000) * (1000 / 15) : now;
@@ -4889,7 +4902,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (description) canvas.setAttribute('aria-description',description);
       else canvas.removeAttribute('aria-description');
     }
-    if (wristPiece && seat >= 0 && !xr) {
+    if (equipped && wristPiece && seat >= 0 && !xr) {
       const own = self?.handle?.toLowerCase() || null, t = new Date();
       // 📋 Everyone who has been in rax, not the six best seated here (2026-12-06, @jeffrey: "why doesnt scores show all users who have been in rax"): the server's list with this room's bodies laid over it, made again only when either is another one.
       let scores = null;
@@ -5348,7 +5361,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             projector.draw(handEdge, eye.x + (a.x + dx * q / n) * k, eye.y + (a.y + dy * q / n) * k, eye.z + (a.z + dz * q / n) * k, Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz)), (length / n) * k);
         }
       }
-      drawSlate(xr, eye, [
+      if (equipped) drawSlate(xr, eye, [
         ...(self?.handle ? [[`@${self.handle}`, seat >= 0 ? seatColor(seat) : 0xd0d4e0]] : []),
         ...(roomName ? [[String(roomName).slice(0, 18), 0xd0d4e0]] : []),
         ...(Number.isFinite(deaths) ? [[`lifetime deaths ${Math.round(deaths)}`, 0xe6e6ee]] : []),
@@ -6497,6 +6510,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (mine || frame) wristDisplays.push({x:pose.x,y:pose.y,z:pose.z,n:pose.n,seat:index, tab:mine?wristMenuTab:frame.tab, cols:mine?wristFaces.get('me')?.cols:remoteFaces.get(index)?.cols, shared:!!frame});
       if (!converting && mine && wristShown?.live && !xr && (wristFaces.get('me')?.cols || 0) >= TAPE_COLS) wristTapeInset(pose, wristShown.live, worldTime);
     }
+    for (const it of items || []) if (it.kind === 'wrist' && it.wearer < 0 && !it.away) {
+      drawWatch({ ...poseAt([it.x,it.y+.085,it.z], [0,1,.25]), scale:2 }, false, false, -1);
+    }
     filmActors = null;
     if (fallenWrist) {
       const fw = projector.forward;
@@ -6539,7 +6555,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       boardLayNow = null;
       // 🪢 Off the raft: its drone over the rim, and the string down to its hands (rope.mjs).
       // (Its own device is that drone, and its line the string: drawn with the wrist below. Only a body with none to send, far off, in a tape or shot down, has this one.)
-      if (p.rope && Number.isFinite(p.rope.x) && (far || replaying || (i === seat ? !ownRoped : devicesDown?.get(i) > 0))) {
+      const watch = (i === seat && !far) ? equipped : p.wrist !== false;
+      if (!watch) devicesSeen.delete(i);
+      if (!watch && p.rope) {
+        // A swimmer with no device can still pull back onto the rail.
+        const k = WALK.railAt / Math.hypot(p.rope.x, p.rope.z);
+        const rail = { x:p.rope.x*k, y:WALK.y+WALK.rail, z:p.rope.z*k };
+        drawCable(ropePoints(rail,[p.x,base+1.35,p.z],!!p.climb), eye, .009, .28);
+      } else if (p.rope && Number.isFinite(p.rope.x) && (far || replaying || (i === seat ? !ownRoped : devicesDown?.get(i) > 0))) {
         draw(deviceWing(1, Math.floor(now / 40)), p.rope.x, p.rope.y, p.rope.z, p.yaw * Math.PI / 180, 0, 3);
         const ry = p.yaw * Math.PI / 180; // (to the hands, held up a little ahead of the chest)
         drawCable(ropePoints(p.rope, [p.x + Math.sin(ry) * .3, base + 1.45, p.z + Math.cos(ry) * .3], !!p.climb), eye, .007, .28);
@@ -6576,7 +6599,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (whole || filmEye || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
-        let rig = rigOf(far ? `far:${far.name || i}` : i, p, now);
+        let rig = rigOf(far ? `far:${far.name || i}` : i, p, now, far ? null : bankOf(p));
         if (far || i !== seat) {
           const armed = !far && items?.some(it => it.holder === i && it.kind === 'shoot');
           const firing = !far && shotFlashes.some(f => f.seat === i && now - f.at < 400);
@@ -6718,7 +6741,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           } else if (stand.legs) {
             const leg = stand.legs[side === 1 ? 1 : 0];
             posedLimb(loose, flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
-            drawActor(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, Math.min(0.9, Math.max(0, leg.lift) * 3.2));
+            drawActor(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, leg.pitch + Math.min(0.9, Math.max(0, leg.lift) * 3.2), 1, leg.roll);
           } else {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
@@ -6775,7 +6798,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
           // ⌚ The left arm comes up to be read (2026-11-29): with its deck out (the room says whose: `decks`; this body's own as soon as it is asked for, and for as long as the eye is in at it) the forearm is brought across in front of the chest, the elbow out and low, the screen on it turned up to the wearer's own eye. It comes up and goes down over a fifth of a second or so.
           let up = 0;
-          if (side === -1 && !flail) {
+          if (watch && side === -1 && !flail) {
             const mine = !far && i === seat, out = !far && (p.filmWrist || decks.includes(i) || (mine && deckIn && !replaying));
             rig.raise = (rig.raise || 0) + ((out ? 1 : 0) - (rig.raise || 0)) * Math.min(1, (rig.dt || 0.016) * 9);
             up = Math.max(rig.raise, mine && !replaying ? wristIn : 0); up = up * up * (3 - 2 * up);
@@ -6802,6 +6825,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const held = [at0.x + fw[0] * 0.46 + rt[0] * 0.31 * side, at0.y - 0.42 + fw[1] * 0.46 + step, at0.z + fw[2] * 0.46 + rt[2] * 0.31 * side], low = [right.x * side, -0.8, right.z * side];
             for (let k = 0; k < 3; k++) { to[k] += (held[k] - to[k]) * ready; pole[k] += (low[k] - pole[k]) * ready; }
           } else rig[side === 1 ? 'readyR' : 'readyL'] = 0;
+          if (rig.bank && !wall && !writing && !docked && !up) {
+            // Pump opposite the stepping foot uphill, spread the hands to
+            // balance on a traverse or descent. Keep the elbows articulated.
+            const {gx,gz} = rig.bank, load = Math.hypot(1,gx,gz);
+            const slope = Math.hypot(gx,gz)/load;
+            const front = (gx*ahead.x+gz*ahead.z)/load;
+            const across = (gx*right.x+gz*right.z)/load;
+            const pump = side*beat*Math.min(1,rig.amp*2+(rig.gait.moving ? .3 : 0));
+            const reach = Math.max(0,front)*(.095+.13*pump);
+            const spread = side*(slope-Math.max(0,front))*.18;
+            to[0] += ahead.x*reach + right.x*spread;
+            to[1] += slope*(.10+.13*pump) + side*across*.11;
+            if (!whole) to[1] += Math.max(0,front)*.19*(1-lookingDown);
+            to[2] += ahead.z*reach + right.z*spread;
+          }
           // 🙋 An emote holds the arms (emotes.mjs): the hand where it says from the shoulder, the elbow its way, eased in and out; the room's clock says how far in it is.
           const emote = p.emote && !far && !flail && !wall && !p.bike ? p.emote : null;
           if (emote) {
@@ -6884,7 +6922,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // the authored cuff so the glove stays joined at every pitch.
           if (attached) for (let k = 0; k < 3; k++) wrist[k] = grip.wrist[k];
           posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
-          const worn = side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
+          const worn = watch && side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
           if (fingertip) {
             bone(f.pointingHand, wrist, fingertip);
           } else if (attached) {
@@ -6898,7 +6936,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             }
           }
           // ⌚ The screen on that wrist (wrist.mjs): a band round the forearm, a casing over it and the face on the casing. Its grid is as fine as the eye is near (wristFace, below): sixteen squares across from over a metre off, and finer by steps as it is brought up or the eye goes in to it.
-          if (side === -1) {
+          if (watch && side === -1) {
             const turn = 0.62 * Math.sin(Math.PI * lockK);
             const normal = raised && fw.map((v, k) => -v * Math.cos(turn) + projector.right[k] * Math.sin(turn));
             const pose = raised ? mixPose(worn, poseAt(raised.center, normal), lockK) : worn;

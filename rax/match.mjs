@@ -111,6 +111,7 @@ export class Match {
     this.eventId = 0;
     // Items: transient pose and physics for objects that can be picked up.
     this.items = new Map();
+    this.wristMode = 'attached';
     this.bullets = [];
     // Chalk: strokes of points in the air, per seat; sent when they change.
     this.chalk = Array.from({ length: MAX_PLAYERS }, () => []);
@@ -406,6 +407,7 @@ export class Match {
   setObjects(list = []) {
     if (this.stageScheme === 'tower-trampoline') list = list.filter(o => !o.item);
     this.tapeObjects = list;
+    if (this.wristMode === 'pickup') list = [...list, { id:'bowl-wrist', item:'wrist', house:true, x:4, z:4 }];
     this.objects = list.filter((o) => !o.item);
     // One box around each target's parts: what a round, a poke or a throw meets.
     this.targets = list.filter((o) => o.target && !o.item).map((o) => {
@@ -429,6 +431,7 @@ export class Match {
           x: o.x, y: o.trainingLoan ? -50 : shelf, z: o.z, shelf,
           vx: 0, vy: 0, vz: 0, spin: 0, holder: -1, thrownBy: -1, cool: {}, ready: 0,
           ...(o.item === 'wings' ? { wearer: -1, hp: WINGS.hp } : {}),
+          ...(o.item === 'wrist' ? { wearer:-1 } : {}),
           ...(o.item === 'phones' ? { wearer: -1, tint: o.tint || 1 } : {}), // 🎧
         });
     }
@@ -464,6 +467,10 @@ export class Match {
     return null;
   }
   // 🦋 The bag on a body's back (wings.mjs): apart from the hand, so a body holds a gun and wears wings at once. 🎧 And a pair of headphones on its head (phones.mjs), one of each kind a body. (`kind`: which; none, either.)
+  hasWrist(seat) {
+    return seat >= 0 && (this.wristMode === 'attached' ||
+      (this.wristMode === 'pickup' && this.items.get('bowl-wrist')?.wearer === seat));
+  }
   worn(seat, kind) {
     for (const it of this.items.values()) if (it.wearer === seat && seat >= 0 && (!kind || it.kind === kind)) return it;
     return null;
@@ -475,7 +482,8 @@ export class Match {
       vx: -f.x * 1.5 + (p.vx || 0) * 0.5, vy: 1, vz: -f.z * 1.5 + (p.vz || 0) * 0.5, spin: 0 });
     it.cool[p.seat] = this.tick + HZ;
     if (head) { delete p.phones; delete p.loud; }
-    else { delete p.wings; endWings(p); }
+    else if (it.kind === 'wrist') delete p.raxRadio;
+    else if (it.kind === 'wings') { delete p.wings; endWings(p); }
   }
   // …and shot: a round through the wings, or a blast by them, takes a hit off them. At none the bag is ruined: worn, dropped or picked up again, it neither flaps nor glides (until it goes back to its place on the roof and is mended).
   tearWings(q, attacker, at, n = 1) {
@@ -649,7 +657,7 @@ export class Match {
     if (c.stageScheme !== undefined) return;
     if (c.drop) {
       // 🦋 (X drops the gun first, then the bag: 2026-12-03, @jeffrey: "if you have a gun and a bag you drop the gun first, then the bag"; 🎧 the headphones last)
-      const bag = !it && (this.worn(p.seat, 'wings') || this.worn(p.seat, 'phones'));
+      const bag = !it && (this.worn(p.seat, 'wings') || this.worn(p.seat, 'phones') || this.worn(p.seat, 'wrist'));
       const thrown = it || bag;
       if (thrown && (c.use || (this.waves && it?.kind === 'shoot'))) {
         if (bag) this.unwear(bag, p);
@@ -1276,6 +1284,10 @@ export class Match {
           else it.wearer = -1;
           continue;
         }
+        if (it.kind === 'wrist') {
+          Object.assign(it, { x:p.x, y:p.y-.4, z:p.z, vx:0, vy:0, vz:0 });
+          continue;
+        }
         if (it.kind === 'phones') { Object.assign(it, { x: p.x, y: p.y - 0.1, z: p.z, vx: 0, vy: 0, vz: 0 }); p.phones = it.tint; continue; }
         Object.assign(it, { x: p.x, y: p.y - 0.6, z: p.z, vx: 0, vy: 0, vz: 0 });
         p.wings = it.hp;
@@ -1409,11 +1421,13 @@ export class Match {
       const raised = it.stageSlot != null || (this.walkway && it.y >= PICKUP.under);
       if (!it.fuseAt && !it.spent && (raised || it.y < PICKUP.under) && Math.hypot(it.vx, it.vy, it.vz) < PICKUP.slow)
         for (const o of this.seats.filter(Boolean)) {
-          const q = o.player, bag = it.kind === 'wings' || it.kind === 'phones';
+          const q = o.player, bag = it.wearer === -1;
           if (!q.alive || (bag ? this.worn(q.seat, it.kind) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
-          if (raised && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
+          if (it.kind === 'wrist' && (!q.onGround || q.bike)) continue;
+          if ((raised || it.kind === 'wrist') && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
           if (Math.hypot(q.x - it.x, q.z - it.z) < PICKUP.reach) {
-            if (it.kind === 'phones') { it.wearer = q.seat; q.phones = it.tint; }
+            if (it.kind === 'wrist') it.wearer = q.seat;
+            else if (it.kind === 'phones') { it.wearer = q.seat; q.phones = it.tint; }
             else if (bag) { it.wearer = q.seat; q.wings = it.hp; }
             else it.holder = q.seat;
             it.thrownBy = -1;
@@ -1659,6 +1673,8 @@ export class Match {
   leave(seat) {
     if (this.training?.seat === seat) this.setStageScheme('practice');
     this.chalking[seat] = false;
+    const watch = this.worn(seat,'wrist');
+    if (watch && this.seats[seat]) this.unwear(watch,this.seats[seat].player);
     this.seats[seat] = null;
     if (this.officePatrol.phase) this.updateOffice();
     this.rockets = this.rockets.filter((r) => r.owner !== seat);
@@ -1813,7 +1829,7 @@ export class Match {
           s.last = c;
           if (c.aimRaise && this.held(p.seat)?.kind === 'shoot') p.aimRaise = c.aimRaise;
           else if (p.aimRaise) delete p.aimRaise;
-          if (c.raxRadio !== undefined) p.raxRadio = c.raxRadio;
+          if (c.raxRadio !== undefined) p.raxRadio = this.hasWrist(p.seat) ? c.raxRadio : 0;
           if (c.loud !== undefined && p.phones) p.loud = c.loud; // 🎧 (how loud the wearer's radio is in their ears: phones.mjs)
         }
         let input = c || { yaw: s.last.yaw, pitch: s.last.pitch, freeWalk: s.last.freeWalk, buttons: 0, noInput: true };
@@ -1831,6 +1847,7 @@ export class Match {
           const stood = board ? [p.x, p.y, p.z] : null;
           const stepAside = input.bike && p.bike && !jumpsOffBoard(p, input);
           if (!this.balloons?.control(s, p, input, !!c)) {
+            if (this.slab?.ship) p.wrist = this.hasWrist(p.seat);
             const before = p;
             p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
             if ((this.stageScheme === 'practice' || this.stageScheme === TRAINING) && this.bowlPaint && p.alive && p.onGround && !before.onGround &&
@@ -2055,7 +2072,7 @@ export class Match {
     const run=this.training;
     if (this.stageScheme!==TRAINING || !run) return;
     const target=this.seats[run.seat]?.player;
-    if (!target?.alive || target.life!==run.life) { this.endTraining('failed'); return; }
+    if (!target?.alive || !this.hasWrist(run.seat) || target.life!==run.life) { this.endTraining('failed'); return; }
     let d=this.practiceDrone;
     if (!d) {
       if (this.tick<this.nextPracticeDrone) return;
@@ -2688,7 +2705,7 @@ export class Match {
         this.practiceDrone.yaw,'practice-drone',0,1,null,this.practiceDrone.hp,1,this.training?.name,this.practiceDrone.lostFans]}),
       until: this.until,
       winner: this.winner,
-      players: this.seats.map((s) => s && { ...s.player, kills: s.kills || 0, deaths: s.deaths || 0 }),
+      players: this.seats.map((s,i) => s && { ...s.player, wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
       ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1, ...(b.rider >= 0 && b.from && this.tick - b.lidAt < 60 ? b.from.map((v) => Math.round(v * 100) / 100) : [])]) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are. (🩹 One that takes more than one hit carries [kind, stage, age, bite seat or null, hits left, hits it took whole] after: view.mjs bars it.)
@@ -2712,6 +2729,7 @@ export class Match {
         ...(it.grab ? { grabber: it.grab.seat, reach: Math.min(1, (this.tick - it.grab.start) / it.grab.ticks) } : {}),
         ...(it.stageSlot != null ? { stageSlot: it.stageSlot } : {}), ...(it.rackAt != null && this.tick >= it.rackAt ? { rack: Math.min(1, (this.tick - it.rackAt) / (HZ * .8)) } : {}), ...(it.kind === 'shoot' ? { ammo: it.ammo } : {}), ...(it.rail ? { rail: 1 } : {}), ...(it.rocket ? { rocket: 1 } : {}), ...(it.auto ? { auto: 1 } : {}), ...(it.scatter ? { scatter: 1 } : {}),
         ...(it.kind === 'wings' ? { wearer: it.wearer, hp: it.hp } : {}),
+        ...(it.kind === 'wrist' ? { wearer:it.wearer } : {}),
         ...(it.kind === 'phones' ? { wearer: it.wearer, tint: it.tint } : {}),
       })),
       bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz })),
