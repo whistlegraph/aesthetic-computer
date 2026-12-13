@@ -1,3 +1,4 @@
+import {merryFrameParam} from "../lib/merry-order.mjs";
 // mo, 26.01.10
 // 🎄 Mo - Shorthand for merryo with uniform timing
 // URL examples:
@@ -16,7 +17,7 @@ export function boot({ colon, params, jump }) {
   const timing = first === "*" || /^(?:\d+|\.\d+)\*?$/.test(first) ? first : null;
   const options = [], pieces = [];
   for (const part of [...(colon || []), ...(timing ? timedColon : [])]) {
-    if (/^(?:fade(?:\.\d+)?|bpm\d+(?:\.\d+)?)$/.test(part)) options.push(part);
+    if (/^(?:fade(?:\.\d+)?|bpm\d+(?:\.\d+)?)$/.test(part) || part === "free" || merryFrameParam.test(part)) options.push(part);
     else if (part) pieces.push(part);
   }
   pieces.push(...(timing ? params.slice(1) : params || []));

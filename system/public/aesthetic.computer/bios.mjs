@@ -1234,7 +1234,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (!next?.buffer || !speakerProcessorNode || audioContext.state !== "running") return;
     next.armed = true;
     speakerProcessorNode.port.postMessage({type: "tape:queue-cut", id: clock.id, token: next.token,
-      frame: Math.round(next.at * audioContext.sampleRate), buffer: next.buffer, rate: clock.rate});
+      frame: Math.round(next.at * audioContext.sampleRate), buffer: next.buffer, rate: next.rate ?? clock.rate});
   }
   function queueNextTape(id, start, span, candidate, rate, wallDeadline) {
     if (!id || !Number.isFinite(span) || !candidate) { tapeClock = undefined; return; }
@@ -1807,7 +1807,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const splitQuery = new URLSearchParams(location.search);
   const splitId = splitQuery.get("splitmix");
   const splitPane = Number(splitQuery.get("player"));
-  const splitPeer = window.parent !== window && /^[a-f0-9-]{36}$/i.test(splitId || "") && [1,2].includes(splitPane);
+  const splitCount = Number(splitQuery.get("lanes") || 2);
+  const splitPeer = window.parent !== window && /^[a-f0-9-]{36}$/i.test(splitId || "") &&
+    Number.isSafeInteger(splitCount) && Number.isSafeInteger(splitPane) && splitPane >= 1 && splitPane <= splitCount;
   const splitAudio = splitPeer && window.frameElement && window.parent.__splitFrames?.groupId === splitId
     ? window.parent.__splitFrames : null;
   let splitAuthority;
@@ -5623,7 +5625,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   function startTapeAudioLoop(fromPosition, cutAt, gridStart, tapeRate = 1) {
     const id = "tape:audio_" + performance.now();
     const tapeStartFrame = Number.isFinite(gridStart) ? Math.round(gridStart * audioContext.sampleRate) : undefined;
-    playSfx(id, "tape:audio", { loop: true, tapeStartFrame, tapeRate, volume: new URLSearchParams(location.search).has("splitmix") ? 0.5 : 1 }).then(() => {
+    playSfx(id, "tape:audio", { loop: true, tapeStartFrame, tapeRate, volume: splitPeer ? 1 / splitCount : 1 }).then(() => {
       if (tapeStartFrame !== undefined) return;
       let pos = Math.max(0, Math.min(1, fromPosition || 0));
       if (Number.isFinite(cutAt) && mediaRecorderDuration > 0) {
@@ -7158,12 +7160,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   
   let contentFrame, contentHudLabel;
   let tempoRegion, tempoDrag, tempoRequest, tempoHover = false, tempoClickUntil = 0, cursorNode, oldCursor;
-  function tempoAt(e) {
+  function tempoAt(e, lockOnly = false) {
     if (!tempoRegion) return false;
     const host = wrapper.getBoundingClientRect();
     const x = (e.clientX-host.left)/host.width, y = (e.clientY-host.top)/host.height;
     const r = tempoRegion;
-    return x >= r.x && x <= r.x+r.w && y >= r.y && y <= r.y+r.h;
+    const left = r.x + (lockOnly ? r.w : 0);
+    return (!lockOnly || r.lockWidth > 0) && x >= left && x < r.x+r.w+r.lockWidth && y >= r.y && y <= r.y+r.h;
   }
   function tempoHighlight(on, target) {
     if (on === tempoHover && (!on || target === cursorNode)) return;
@@ -7188,7 +7191,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   }
   let tempoWheelTime = 0, tempoWheelDelta = 0;
   addEventListener("wheel", e => {
-    if (!tempoAt(e) || e.ctrlKey) return;
+    if (!tempoAt(e) || tempoAt(e,true) || e.ctrlKey) return;
     e.preventDefault();e.stopImmediatePropagation();
     const now = performance.now();
     if (now-tempoWheelTime > 180) { tempoRequest=tempoRegion.bpm; tempoWheelDelta=0; }
@@ -7202,6 +7205,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     tempoClickUntil = 0;
     if (e.button !== 0 || !tempoAt(e)) return;
     e.preventDefault();e.stopImmediatePropagation();
+    if (tempoAt(e, true)) send({type:"merry:tempo", content:{toggleLock:true}});
     tempoRequest = tempoRegion.bpm;
     tempoDrag = {id:e.pointerId,x:e.clientX,y:e.clientY,bpm:tempoRegion.bpm,target:e.target,axis:null};
     e.target.setPointerCapture?.(e.pointerId);
@@ -13837,6 +13841,26 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       Promise.all(pending).then(() => send({type: "merry:tapes-prepared", content: {id: content.id}}));
       return;
     }
+    if (type === "tape:arm-join" && splitPeer) {
+      const old = tapeClock;
+      if (!old || !Number.isFinite(content.at)) return;
+      const key = JSON.stringify([content.style, content.duration, 320]);
+      const candidate = openingTapes.get(key) || (warmSynth?.key === key ? warmSynth : prepareSynth(content.style, content.duration, 320));
+      openingTapes.clear();
+      openingTapes.set(key, candidate);
+      clearTimeout(openingExpiry);
+      openingExpiry = setTimeout(() => openingTapes.clear(), 30000);
+      speakerProcessorNode?.port.postMessage({type:"tape:queue-cut", id:old.id, token:old.next.token});
+      const next = {key, token:++tapeCutToken, at:audioTimeAt(content.at), rate:content.rate};
+      const clock = tapeClock = {...old, next};
+      candidate.ready.then(({audio, visual}) => {
+        if (tapeClock !== clock) return;
+        next.visual = visual;
+        next.buffer = {sampleRate:audio.sampleRate, length:audio.length, channels:[audio.getChannelData(0)]};
+        postNextTapeCut(clock);
+      }).catch(() => {});
+      return;
+    }
     if (type === "tape:tempo") {
       const clock = tapeClock, rate = content?.rate ?? content;
       if (clock && Number.isFinite(rate) && rate > 0 && rate !== clock.rate) {
@@ -13973,7 +13997,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               // (zero-cross rate — bass warm, hiss cool), luminance follows
               // its energy, so the ruler shows WHAT is passing through.
               const amp = Math.min(1, (waveMax[c] - waveMin[c]) * 1.2);
-              const hue = Math.round(part === "kit" ? 8 + waveZc[c] * 37 : part === "keys" ? 170 + waveZc[c] * 65 : 30 + waveZc[c] * 170);
+              const hue = Math.round(part === "kit" ? 8 + waveZc[c] * 37 : part === "bass" ? 274 + waveZc[c] * 44 : part === "keys" || part === "top" ? 170 + waveZc[c] * 65 : 30 + waveZc[c] * 170);
               sctx.fillStyle = `hsl(${hue}, 90%, ${Math.round(48 + amp * 30)}%)`;
               const yTop = midY + waveMin[c] * (bandH / 2 - 2);
               const yBot = midY + waveMax[c] * (bandH / 2 - 2);
@@ -18543,7 +18567,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 if (ahead >= 0) {
                   if (!next.showing) synthGpu.setTape(next.visual, pic.width, pic.height);
                   next.showing = true;
-                  time = ahead * tapeClock.rate;
+                  time = ahead * (next.rate ?? tapeClock.rate);
                 }
               }
               synthGpu.draw(time);
@@ -22031,7 +22055,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     const tempo = content.label?.tempoRegion;
     if (tempo) {
       tempoRegion = {x:(content.label.x+tempo.x)/content.width,y:(content.label.y+tempo.y)/content.height,
-        w:tempo.w/content.width,h:tempo.h/content.height,bpm:tempo.bpm};
+        w:tempo.w/content.width,h:tempo.h/content.height,bpm:tempo.bpm,lock:tempo.lock,lockWidth:(tempo.lockWidth || 0)/content.width};
     } else if (!tempoDrag) { tempoRegion=null; if(tempoHover)tempoHighlight(false); }
     window.acMerryTempoBounds = tempoRegion;
     if (contentHudLabel) {

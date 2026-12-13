@@ -14,6 +14,19 @@ export const sliceScore = {
   mist: {part:"keys", bass:41, notes:[0, 72, 0, 77, 0, 0, 81, 0]},
   rune: {part:"keys", bass:43, notes:[79, 0, 82, 0, 0, 77, 74, 0]},
   veil: {part:"keys", bass:36, notes:[79, 0, 76, 0, 72, 0, 0, 0]},
+  // Night Relay. -1 carries the preceding note across a subdivision.
+  lark: {part:"top", notes:[81,-1,77,74,0,77,81,-1]},
+  wisp: {part:"top", notes:[0,81,84,-1,81,0,77,0]},
+  fizz: {part:"top", notes:[74,77,81,0,84,-1,81,0]},
+  peal: {part:"top", notes:[86,-1,-1,0,84,81,0,77]},
+  kite: {part:"top", notes:[0,77,79,-1,81,0,79,77]},
+  hymn: {part:"top", notes:[81,-1,0,77,74,-1,-1,0]},
+  haze: {part:"top", notes:[84,0,81,79,77,-1,0,74]},
+  roost: {part:"top", notes:[77,0,81,77,74,-1,-1,0]},
+  silt: {part:"bass", notes:[38,-1,-1,0,38,0,45,0]},
+  loam: {part:"bass", notes:[38,0,41,0,43,-1,45,0]},
+  mote: {part:"bass", notes:[34,-1,0,41,34,0,36,-1]},
+  rill: {part:"bass", notes:[36,0,43,0,45,0,38,-1]},
   nick: {bass: 38, notes: [74, 0, 0, 77, 0, 81, 79, 0], drums: 0},
   skip: {bass: 38, notes: [0, 77, 74, 0, 72, 0, 69, 72], drums: 1},
   glow: {bass: 43, notes: [79, 0, 82, 0, 0, 81, 79, 77], drums: 2},
@@ -33,7 +46,32 @@ const snares = [0b00010000, 0b10010000, 0b00010000, 0b01010000, 0b01000100, 0b11
 const tau = 2 * Math.PI;
 const hz = note => 440 * 2 ** ((note - 69) / 12);
 
+function renderPitchedLine(slice, pcm, rate) {
+  const low = slice.part === "bass";
+  const swung = n => Math.round((n + (n % 2) * 0.09) * rate / 8);
+  for (let step = 0, offset = 0; offset < pcm.length;) {
+    const note = slice.notes[step % 8];
+    let next = step + 1;
+    while (next - step < 8 && slice.notes[next % 8] === -1) next++;
+    const end = Math.min(pcm.length, swung(next));
+    if (note > 0) {
+      const omega = tau * hz(note);
+      for (let i = offset; i < end; i++) {
+        const t = (i - offset) / rate, phase = omega * t;
+        const gate = Math.min(1, t / 0.003, (end - i) / (rate * 0.014));
+        const tone = low
+          ? 0.64 * Math.exp(-t * 3.2) * (Math.sin(phase) + 0.3 * Math.sin(2 * phase) * Math.exp(-t * 9))
+          : 0.45 * Math.exp(-t * 5.5) * Math.sin(phase + 1.8 * Math.exp(-t * 21) * Math.sin(2 * phase));
+        pcm[i] = Math.tanh(tone) * gate * 32767;
+      }
+    }
+    step = next;
+    offset = end;
+  }
+}
+
 export function renderSlice(slice, pcm, rate) {
+  if (slice.part === "top" || slice.part === "bass") return renderPitchedLine(slice, pcm, rate);
   const bassHz = hz(slice.bass);
   const swung = n => (n + (n % 2) * 0.09) * rate / 8;
   for (let offset = 0, step = 0; offset < pcm.length; step++) {

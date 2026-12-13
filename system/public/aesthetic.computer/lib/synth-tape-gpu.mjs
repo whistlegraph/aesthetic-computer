@@ -41,7 +41,10 @@ export async function makeSynthGpu(base, tape) {
           let half=(h-12.)*.5;let mid=8.+half;
           let bounds=mid+(v.xy*2.-1.)*(half-2.);
           if(p.y>=floor(bounds.x) && p.y<max(floor(bounds.x)+1.,ceil(bounds.y))){
-            let hue=select(select(30.+170.*v.z,8.+37.*v.z,view[1].a == -1.),170.+65.*v.z,view[1].a == -2.);
+            var hue=30.+170.*v.z;
+            if (view[1].a == -1.) { hue=8.+37.*v.z; }
+            if (view[1].a == -2.) { hue=170.+65.*v.z; }
+            if (view[1].a == -3.) { hue=274.+44.*v.z; }
             color=hsl(hue/360.,.90,.48+.30*min(1.,(v.y-v.x)*2.4));
           }
           if(floor(p.x)==floor(w*.5)){color=mix(color,vec3f(1),.35);}
@@ -72,7 +75,7 @@ export async function makeSynthGpu(base, tape) {
       }
       device.queue.writeTexture({texture}, pixels, {bytesPerRow: count * 4}, [count, 1]);
       params.set([0, duration, width, height, 0, 0, 0, 0]);
-      params[7] = part === "kit" ? -1 : part === "keys" ? -2 : 0;
+      params[7] = part === "kit" ? -1 : part === "keys" || part === "top" ? -2 : part === "bass" ? -3 : 0;
       if (cueColor) {
         params.set(cueColor.map(value => value / 255), 4);
         params[7] = 1;

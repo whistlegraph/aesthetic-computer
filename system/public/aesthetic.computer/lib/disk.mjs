@@ -12230,6 +12230,7 @@ async function makeFrame({ data: { type, content } }) {
   if (type === "merry:tempo") {
     const tour = $commonApi.system?.merry;
     if (tour?.running && tour.bpm) {
+      if (content.toggleLock) tour.toggleLock?.();
       if (Number.isFinite(content.bpm)) {
         tour.setBpm(content.bpm);
         send({type:"merry:tempo-applied",content:{bpm:tour.bpm, command:tour.originalCommand}});
@@ -16346,6 +16347,14 @@ async function makeFrame({ data: { type, content } }) {
         hudAnimationState.labelHeight = bufferH;
         h = bufferH;
 
+        if (tour?.bpm && merryLabelCache) {
+          const face = selectedLayout.typeface;
+          const before = merryLabelCache.plain.split(":bpm", 1)[0];
+          tempoRegion = {x:currentHUDLeftPad + Math.max(0, currentHUDScrub) + measureLineWidth(before, face),
+            y:Math.max(0, HUD_TEXT_INSET_Y-2), w:measureLineWidth(":bpm"+tour.bpm, face),
+            h:hudBlockHeight+4, bpm:tour.bpm, lock:tour.lockState,
+            lockWidth:tour.lockState ? measureLineWidth("  ", face) : 0};
+        }
         label = $api.painting(bufferW, bufferH, ($) => {
           // Ensure label renders with clean pan state
           $.unpan();
@@ -16356,6 +16365,16 @@ async function makeFrame({ data: { type, content } }) {
 
 
 
+          if (tempoRegion?.lock) {
+            const x = tempoRegion.x + tempoRegion.w + 2, y = HUD_TEXT_INSET_Y;
+            const open = tempoRegion.lock === "free";
+            $.ink(open ? "yellow" : tempoRegion.lock === "joining" ? "orange" : "cyan");
+            $.box(x, y+4, 6, 4);
+            $.box(x+1, y+1, 1, 3);
+            $.box(x+1, y, 4, 1);
+            $.box(x+4, y+1, 1, open ? 1 : 3);
+            $.ink("black").box(x+2, y+5, 1, 2);
+          }
           let c;
           if (currentHUDTextColor) {
             c = num.shiftRGB(currentHUDTextColor, [255, 255, 255], 0.75);
@@ -16647,12 +16666,6 @@ async function makeFrame({ data: { type, content } }) {
           1,
           Math.round(hudAnimationState.labelHeight || bufferH || currentHUDTextHeight || currentHUDTextBoxHeight || h || 1),
         );
-        if (tour?.bpm && merryLabelCache) {
-          const before = merryLabelCache.plain.split(":bpm",1)[0];
-          const face = selectedLayout.typeface;
-          tempoRegion = {x: currentHUDLeftPad + Math.max(0,currentHUDScrub) + measureLineWidth(before,face),
-            y: Math.max(0,HUD_TEXT_INSET_Y-2), w: measureLineWidth(":bpm"+tour.bpm,face), h:hudBlockHeight+4, bpm:tour.bpm};
-        }
         currentHUDButton.box.x = finalX;
         currentHUDButton.box.y = finalY;
         currentHUDButton.box.w = hitboxWidth;

@@ -1,12 +1,15 @@
-// Split two pieces, or two full commands separated by |.
-// split vertical mo:bpm157 nick skip | mo glow dusk
+import {merryFrame} from "../lib/merry-order.mjs";
+// Split pieces, or full commands separated by |.
+// split horizontal mo*:bpm157 ^top | mo* ^kit | mo* ^bass
 const columns = new Set(["v", "vertical", "side"]);
 const rows = new Set(["h", "horizontal", "stack"]);
 const merry = /^mo(?:\d+(?:\.\d+)?|\.\d+)?\*?(?::|$)/i;
 let group;
 
 function parsePanes(params) {
-  const words = [...params];
+  const words = params.length === 1 && params[0] === "night-relay"
+    ? ["horizontal", "mo*:bpm157:border1:inset2:colorcyan", "^top", "|", "mo*:border1:inset2:colorcoral", "^kit", "|", "mo*:border1:inset2:colorviolet", "^bass"]
+    : [...params];
   const grouped = words.includes("|");
   let side = false;
   if (grouped && (columns.has(words[0]) || rows.has(words[0]))) {
@@ -18,27 +21,30 @@ function parsePanes(params) {
     const [first = "prompt", second = first] = words.filter(word => !rows.has(word));
     return {side, panes: [[first], [second]]};
   }
-  const bar = words.indexOf("|");
-  const panes = [words.slice(0, bar), words.slice(bar + 1)];
-  if (panes.some(lane => !lane.length || lane.includes("|"))) return;
+  const panes = [[]];
+  for (const word of words) {
+    if (word === "|") panes.push([]);
+    else panes.at(-1).push(word);
+  }
+  if (panes.some(lane => !lane.length)) return;
   return {side, panes};
 }
 
 // Runs in the host document, where the two actual frame windows live.
 function connectFrames() {
-  const first = document.getElementById("split-top");
-  const second = document.getElementById("split-bottom");
+  const frames = Array.from(document.querySelectorAll("#content iframe[data-split-pane]"));
+  const [first, second] = frames;
   const target = location.origin;
   const post = (frame, data) => frame.contentWindow?.postMessage(data, target);
   const bridge = {
-    top:first, bottom:second,
+    top:first, bottom:second, frames,
     sendToTop: data => post(first, data),
     sendToBottom: data => post(second, data),
     sendToBoth: data => {post(first, {...data,to:1});post(second, {...data,to:2});}
   };
   const groupId = new URL(first.src).searchParams.get("splitmix");
   if (!groupId) {
-    for (const [i, frame] of [first, second].entries()) {
+    for (const [i, frame] of frames.entries()) {
       const label = document.createElement("div");
       label.className = "split-label";
       label.textContent = "P" + (i + 1) + ": " + decodeURIComponent(new URL(frame.src).pathname.slice(1));
@@ -70,8 +76,13 @@ function connectFrames() {
   window.__splitFrames = bridge;
   function relay(event) {
     if (event.origin !== target || !event.data || typeof event.data !== "object" || event.data._splitRelay) return;
-    if (event.source === first.contentWindow) post(second, {...event.data, from:1, _splitRelay:true});
-    if (event.source === second.contentWindow) post(first, {...event.data, from:2, _splitRelay:true});
+    const from = frames.findIndex(frame => frame.contentWindow === event.source);
+    if (from < 0) return;
+    for (const [i, frame] of frames.entries()) {
+      if (i !== from && (!event.data.to || event.data.to === i+1)) {
+        post(frame, {...event.data, from:from+1, _splitRelay:true});
+      }
+    }
   }
   window.addEventListener("message", relay);
   const removed = new MutationObserver(() => {
@@ -91,29 +102,54 @@ function boot({params, dom, notice, send, clock}) {
   const linked = panes.every(lane => merry.test(lane[0]));
   const id = linked ? crypto.randomUUID() : null;
   if (linked) {
-    const bpm = panes.map(lane => lane[0].match(/:bpm(\d+(?:\.\d+)?)/i)?.[1]).find(Boolean) || "120";
-    for (const lane of panes) lane[0] = lane[0].replace(/:bpm\d+(?:\.\d+)?/i, "") + ":bpm" + bpm;
+    const free = token => token.split(":").includes("free");
+    const tempo = token => token.match(/:bpm(\d+(?:\.\d+)?)/i)?.[1];
+    const bpm = panes.filter(lane => !free(lane[0])).map(lane => tempo(lane[0])).find(Boolean) || "120";
+    for (const lane of panes) {
+      const value = free(lane[0]) ? tempo(lane[0]) || bpm : bpm;
+      lane[0] = lane[0].replace(/:bpm\d+(?:\.\d+)?/i, "").replace(/^[^:]+/, "$&:bpm" + value);
+    }
+    function updateAddress() {
+      const words = ["split", side ? "vertical" : "horizontal", ...panes.flatMap((lane, i) => i ? ["|", ...lane] : lane)];
+      send({type:"rewrite-url-path", content:{path:"/" + words.map(encodeURIComponent).join("~")}});
+    }
     group = new BroadcastChannel("ac-merry-" + id);
     const ready = new Set();
     const synced = clock.resync();
-    let start;
+    let start, transport;
     const timing = (utc, authority) => ({utc, at:Date.now() + utc - clock.networkTime(), authority});
     const channel = group;
     group.onmessage = async ({data}) => {
-      if (data?.type === "set-tempo" && Number.isFinite(data.bpm) && data.bpm >= 20 && data.bpm <= 400) {
-        group.postMessage({type:"tempo", bpm:data.bpm, ...timing(clock.networkTime() + 80, start?.authority)});
-        for (const lane of panes) lane[0] = lane[0].replace(/:bpm[\d.]+/, ":bpm" + data.bpm);
-        const words = ["split", side ? "vertical" : "horizontal", ...panes[0], "|", ...panes[1]];
-        send({type:"rewrite-url-path", content:{path:"/" + words.map(encodeURIComponent).join("~")}});
+      if (data?.type === "lane-state" && Number.isInteger(data.pane) && panes[data.pane-1] &&
+          Number.isFinite(data.bpm) && data.bpm >= 20 && data.bpm <= 400) {
+        const lane = panes[data.pane-1];
+        lane[0] = lane[0].replace(/:free(?=:|$)/g, "").replace(/:bpm[\d.]+/, ":bpm" + data.bpm);
+        if (data.free) lane[0] += ":free";
+        updateAddress();
         return;
       }
-      if (data?.type !== "ready" || ![1,2].includes(data.pane)) return;
+      if (data?.type === "join" && transport) {
+        channel.postMessage({type:"grid", pane:data.pane, ...transport});
+        return;
+      }
+      if (data?.type === "set-tempo" && Number.isFinite(data.bpm) && data.bpm >= 20 && data.bpm <= 400) {
+        if (!transport) return;
+        const change = timing(clock.networkTime() + 80, start.authority);
+        const beat = transport.beat + (change.at - transport.at) * transport.bpm / 60000;
+        transport = {at:change.at, beat, bpm:data.bpm};
+        group.postMessage({type:"tempo", ...change, ...transport});
+        for (const lane of panes) if (!free(lane[0])) lane[0] = lane[0].replace(/:bpm[\d.]+/, ":bpm" + data.bpm);
+        updateAddress();
+        return;
+      }
+      if (data?.type !== "ready" || !Number.isInteger(data.pane) || data.pane < 1 || data.pane > panes.length) return;
       ready.add(data.pane);
-      if (ready.size === 2) {
+      if (ready.size === panes.length) {
         const online = await synced;
         if (group !== channel) return;
         const barMs = 240000 / Number(bpm);
         start ??= timing(Math.ceil((clock.networkTime() + 350) / barMs) * barMs, online ? "NET UTC" : "LOCAL");
+        transport ??= {at:start.at, beat:0, bpm:Number(bpm)};
         channel.postMessage({type:"start", ...start});
       }
     };
@@ -125,6 +161,7 @@ function boot({params, dom, notice, send, clock}) {
     if (density) query.set("density", density);
     if (id) {
       query.set("splitmix", id);
+      query.set("lanes", String(panes.length));
     }
     return "/" + route + "?" + query.toString().replaceAll("&", "&amp;");
   });
@@ -135,15 +172,20 @@ function boot({params, dom, notice, send, clock}) {
       #content .split-label {position:absolute;left:4px;top:4px;z-index:1;pointer-events:none;
         font:10px monospace;color:#ccc;background:#333;padding:2px 6px}
       #content .split-label:last-child {${side ? "left:auto;right:4px" : "top:auto;bottom:4px"}}
-      #content iframe {display:block; flex:1 1 0; min-width:0; min-height:0; width:100%; height:100%; border:0}
+      #content .split-pane {display:flex; flex:1 1 0; min-width:0; min-height:0; box-sizing:border-box; padding:var(--inset)}
+      #content iframe {display:block; min-width:0; min-height:0; width:100%; height:100%; box-sizing:border-box; border:var(--border) solid var(--color)}
     </style>
-    <iframe id="split-top" title="First piece" allow="autoplay" src="${sources[0]}"></iframe>
-    <iframe id="split-bottom" title="Second piece" allow="autoplay" src="${sources[1]}"></iframe>
+    ${sources.map((src, i) => {
+      const {border, inset, color} = merryFrame(panes[i][0]);
+      return `<div class="split-pane" style="--inset:${inset}px;--border:${border}px;--color:${color}">
+        <iframe data-split-pane="${i+1}" id="${["split-top","split-bottom"][i] || "split-" + (i+1)}"
+          title="Piece ${i+1}" allow="autoplay" src="${src}"></iframe></div>`;
+    }).join("")}
     <script>(${connectFrames.toString()})()</script>
   `;
 }
 function leave() { group?.close(); group = undefined; }
 function act({event, jump}) { if (event.is("keyboard:down:Escape")) jump("prompt"); }
 function paint({wipe}) { wipe(18); return false; }
-function meta() { return {title:"Split View", desc:"Run two pieces side by side or stacked."}; }
+function meta() { return {title:"Split View", desc:"Run pieces side by side or stacked."}; }
 export {boot, paint, act, leave, meta};

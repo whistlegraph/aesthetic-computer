@@ -1,3 +1,20 @@
+// Presentation options belong to the lane's command and travel with its URL.
+export const merryFrameParam = /^(?:border\d+|inset\d+|color(?:[a-z]+|[0-9a-f]{6}))$/i;
+
+export function merryFrame(token) {
+  const frame = {border:0, inset:0, color:"white", params:[]};
+  for (const part of token.split(":").slice(1)) {
+    if (!merryFrameParam.test(part)) continue;
+    frame.params.push(part);
+    if (/^color/i.test(part)) {
+      const color = part.slice(5);
+      frame.color = /^[0-9a-f]{6}$/i.test(color) ? "#" + color : color;
+    } else if (/^border/i.test(part)) frame.border = Number(part.slice(6));
+    else frame.inset = Number(part.slice(5));
+  }
+  return frame;
+}
+
 // Entries keep their own duration. The endpoints stay pinned, including at the loop seam.
 export function shuffledMerry(entries, random = Math.random) {
   if (entries.length < 2 || entries[0].piece === entries.at(-1).piece) return null;
@@ -35,7 +52,8 @@ export function merryPrefix(tour) {
   let prefix = uniform ? "mo" + String(seconds).replace(/^0/, "") : tour.loop ? "merryo" : "merry";
   if (tour.naturalTiming) prefix = "mo";
   if (tour.shuffle) prefix += "*";
-  if (tour.bpm) prefix += ":bpm" + tour.bpm;
+  if (tour.bpm) prefix += ":bpm" + tour.bpm + (tour.splitChannel ? "  " : "");
+  for (const param of tour.frameParams || []) prefix += ":" + param;
   if (tour.fadeDuration > 0) prefix += ":fade" + String(tour.fadeDuration).replace(/^0/, "");
   return {prefix, uniform};
 }
@@ -67,4 +85,19 @@ export function merryHudLine(tour, width, step, glyphWidth = 6) {
     used += word.length + 1;
   }
   return {rich, plain};
+}
+
+
+// A pane rejoins at its next piece boundary on the conductor's beat grid.
+export function nextMerryJoin(pipeline, baseTempo, transport, after) {
+  const beat = transport.beat + (after - transport.at) * transport.bpm / 60000;
+  const lengths = pipeline.map(entry => entry.duration * baseTempo / 60);
+  const cycle = lengths.reduce((sum, value) => sum + value, 0);
+  let boundary = Math.max(0, Math.floor(beat / cycle)) * cycle;
+  let index = 0;
+  while (boundary < beat) {
+    boundary += lengths[index];
+    index = (index + 1) % lengths.length;
+  }
+  return {index, beat:boundary, bpm:transport.bpm, at:transport.at + (boundary - transport.beat) * 60000 / transport.bpm};
 }

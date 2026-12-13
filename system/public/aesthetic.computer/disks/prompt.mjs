@@ -95,6 +95,7 @@ function editingOnIOS(input) {
 import { validateHandle } from "../lib/text.mjs";
 import { skyPaper, skyIsDark } from "../lib/sky-paper.mjs";
 import { paintSky } from "../lib/sky-fx.mjs";
+import { merryFrame, nextMerryJoin } from "../lib/merry-order.mjs";
 import { synthSpec } from "../lib/synth-tape-format.mjs";
 import { shuffledMerry } from "../lib/merry-order.mjs";
 import { raxAddress } from "../lib/rax-address.mjs";
@@ -1891,6 +1892,7 @@ async function route($, text) {
     console.log(`🎄 Merry stop requested (${reason})`);
     merryState.running = false;
     merryState.splitChannel?.close();
+    clearTimeout(merryState.joinTimer);
 
     clearTimeout(merryState.advanceTimer);
     if (merryState.paintInterval != null) {
@@ -2247,6 +2249,9 @@ async function route($, text) {
 
     const playing = system.merry;
     playing.splitChannel = splitChannel;
+    playing.lockState = !splitChannel ? null :
+      (splitStart === null || originalCommand.split(/\s+/)[0].split(":").includes("free")) ? "free" : "locked";
+    playing.frameParams = merryFrame(originalCommand.split(/\s+/)[0]).params;
     let wallAnchor = splitStart, scoreAnchor = cycleStartTime;
     if (splitStart !== null) {
       if (splitElapsed >= totalDurationMs) wallAnchor += Math.floor(splitElapsed / totalDurationMs) * totalDurationMs / rate;
@@ -2266,9 +2271,10 @@ async function route($, text) {
       const target = now + (at ? Math.max(0, at - Date.now()) : 0);
       const oldRate = now < clockAt ? previousRate : rate;
       scoreAt = getUTCTime() + (target - now) * oldRate;
-      if (playing.wallTimeForScore && Number.isFinite(at)) {
-        scoreAnchor += (at - wallAnchor) * rate;
-        wallAnchor = at;
+      if (playing.wallTimeForScore) {
+        const editAt = at ?? Date.now();
+        scoreAnchor += (editAt - wallAnchor) * rate;
+        wallAnchor = editAt;
         scoreAt = scoreAnchor;
       }
       previousRate = oldRate;
@@ -2281,15 +2287,68 @@ async function route($, text) {
       playing.retimeSynth?.(at);
       scheduleAdvance(); needsPaint();
     }
-    if (bpm) playing.setBpm = value => {
-      if (splitChannel) splitChannel.postMessage({type:"set-tempo", bpm:value});
-      else applyTempo(value);
-    };
-    if (splitChannel) splitChannel.onmessage = ({data}) => {
-      if (data?.type !== "tempo" || !playing.running || !Number.isFinite(data.at)) return;
-      applyTempo(data.bpm, data.at);
+    function updatePaneAddress() {
       send({type:"merry:tempo-applied", content:{bpm:playing.bpm, command:playing.originalCommand}});
+    }
+    function publishLaneState() {
+      const free = playing.lockState === "free";
+      playing.originalCommand = playing.originalCommand.replace(/^\S+/, token =>
+        token.replace(/:free(?=:|$)/g, "") + (free ? ":free" : ""));
+      splitChannel.postMessage({type:"lane-state", pane:Number(laneQuery.get("player")), free, bpm:playing.bpm});
+      updatePaneAddress();
+    }
+    if (bpm) playing.setBpm = value => {
+      if (playing.lockState === "joining") return;
+      if (playing.lockState === "locked") splitChannel.postMessage({type:"set-tempo", bpm:value});
+      else {
+        applyTempo(value);
+        if (splitChannel) publishLaneState();
+      }
     };
+    if (splitChannel) {
+      const pane = Number(laneQuery.get("player"));
+      playing.toggleLock = () => {
+        if (playing.lockState === "locked") {
+          playing.lockState = "free";
+          publishLaneState();
+        }
+        else if (playing.lockState === "free") {
+          playing.lockState = "joining";
+          splitChannel.postMessage({type:"join", pane});
+        }
+        needsPaint();
+      };
+      splitChannel.onmessage = ({data}) => {
+        if (!playing.running || !Number.isFinite(data?.at)) return;
+        if (data.type === "tempo" && playing.lockState === "locked") {
+          applyTempo(data.bpm, data.at);
+          updatePaneAddress();
+        } else if (playing.lockState === "joining" &&
+                   (data.type === "tempo" || (data.type === "grid" && data.pane === pane))) {
+          clearTimeout(playing.advanceTimer);
+          clearTimeout(playing.joinTimer);
+          const join = nextMerryJoin(pipeline, baseTempo, data, Date.now() + 140);
+          const [disk, mode, ...rest] = pipeline[join.index].piece.split("~");
+          if (disk === "video" && ["scrub", "synth"].includes(mode)) {
+            send({type:"tape:arm-join", content:{...synthSpec(rest), at:join.at, rate:join.bpm/120}});
+          }
+          playing.joinTimer = setTimeout(() => {
+            if (system.merry !== playing || !playing.running) return;
+            playing.lockState = "locked";
+            playing.bpm = join.bpm;
+            playing.originalCommand = playing.originalCommand.replace(/:bpm[\d.]+/, ":bpm"+join.bpm);
+            rate = previousRate = playing.timeRate = join.bpm / baseTempo;
+            wallAnchor = join.at;
+            clockAt = performance.now() + join.at - Date.now();
+            scoreAnchor = scoreAt = cycleStartTime + join.beat * 60000 / baseTempo;
+            playing.currentPieceStart = scoreAt;
+            startMerryPiece(join.index);
+            publishLaneState();
+            needsPaint();
+          }, Math.max(0, join.at - Date.now()));
+        }
+      };
+    }
     const startMerryPiece = (index) => {
       if (system.merry !== playing || !playing.running) {
         return;

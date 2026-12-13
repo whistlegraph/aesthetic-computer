@@ -1,6 +1,80 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "top": {
+      "title": "top",
+      "description": "Night Relay: eight melody cells in D minor.",
+      "color": "cyan",
+      "items": [
+        {
+          "type": "piece",
+          "code": "video~scrub~lark~1",
+          "name": "lark"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~wisp~1",
+          "name": "wisp"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~fizz~1",
+          "name": "fizz"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~peal~1",
+          "name": "peal"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~kite~1",
+          "name": "kite"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~hymn~1",
+          "name": "hymn"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~haze~1",
+          "name": "haze"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~roost~1",
+          "name": "roost"
+        }
+      ]
+    },
+    "bass": {
+      "title": "bass",
+      "description": "Night Relay: four syncopated bass cells in D minor.",
+      "color": "magenta",
+      "items": [
+        {
+          "type": "piece",
+          "code": "video~scrub~silt~1",
+          "name": "silt"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~loam~1",
+          "name": "loam"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~mote~1",
+          "name": "mote"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~rill~1",
+          "name": "rill"
+        }
+      ]
+    },
     "kit": {
       "title": "kit",
       "description": "A three-bar break for the drum half of split.",
