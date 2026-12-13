@@ -987,6 +987,9 @@ export function createRaxServer({
     },
     tabsOf: (sub) => [...connections].filter((m) => m.accountId === sub && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws, handle: m.handle })),
     sendTab: (ws, data) => send(ws, data),
+    // 🔎 (The keeper's agent reads a signed-out screen by its drone's name: agent-lane.mjs.)
+    guestsOf: (drone) => [...connections].filter((m) => !m.handle && !m.accountId && String(m.droneName || '').toLowerCase() === drone && m.ws?.readyState === WebSocket.OPEN).map((m) => ({ ws: m.ws })),
+    keeps: (handle) => !!handle && handle.toLowerCase() === keeper,
   });
   const handle = async (req, res) => {
     let url;

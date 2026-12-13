@@ -9,7 +9,15 @@
 // the room still sees a player and nothing else. The tab can take the stick
 // back at any time; closing either end ends the lane.
 //
-// Agent → server: lane:hello { token, name } · lane:do { id, verb, args } · lane:end
+// 🔎 A guest drone, by its name (2026-12-12, @jeffrey: "through a drone guest
+// name cuz its unique"): the keeper's agent may say `drone` in its hello. The
+// server then finds the signed-out screen flying under that name and reads
+// it at once, with no ⏎ (a phone or a TV has none to press): the plate shows
+// there, and only the calls that change nothing pass (READ_VERBS). A drone's
+// name is shown to the whole room, so the name is never the key: the keeper's
+// token is, as it is for sending a drone away.
+//
+// Agent → server: lane:hello { token, name, drone? } · lane:do { id, verb, args } · lane:end
 // Server → agent: lane:welcome · lane:waiting · lane:asking · lane:flying · lane:done { id, result } · lane:ended { reason }
 // Server → tab:   agent-ask { ask, name } · agent-ask-over { ask } · agent-flying { name } · agent-do { id, verb, args } · agent-gone { reason }
 // Tab → server:   agent-answer { ask, yes } · agent-done { id, result } · agent-release
@@ -17,6 +25,7 @@
 import { randomBytes } from 'node:crypto';
 
 export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say', 'perf']);
+export const READ_VERBS = Object.freeze(['state', 'describe', 'perf']); // (all a guest drone's lane may ask)
 export const LANE_LIMITS = Object.freeze({
   HELLO_MS: 5000, // A socket that has not said hello by then is dropped.
   FIND_MS: 5 * 60 * 1000, // How long an agent waits for a tab to say yes.
@@ -32,6 +41,7 @@ export const LANE_LIMITS = Object.freeze({
 });
 const L = LANE_LIMITS;
 const NAME = /^[\p{L}\p{N} ._'’@()-]{1,40}$/u;
+const DRONE = /^[\p{L}\p{N}_-]{1,40}$/u;
 const ID = (value) => (typeof value === 'string' && value.length <= 64) || (Number.isInteger(value) && value >= 0) ? value : null;
 const bytes = (data) => (typeof data === 'string' ? Buffer.byteLength(data) : data?.length ?? 0);
 const token = () => randomBytes(8).toString('hex');
@@ -45,8 +55,10 @@ export class AgentLane {
   // verify: async (token) → { sub, handle } for a token AC stands behind, else null.
   // tabsOf: (sub) → [{ ws, handle }], that account's open, signed-in tabs.
   // sendTab: (ws, data) → the server's own send to a tab.
-  constructor({ verify, tabsOf, sendTab, timers = { setTimeout, clearTimeout } } = {}) {
-    Object.assign(this, { verify, tabsOf, sendTab, timers });
+  // guestsOf: (drone) → [{ ws }], the signed-out screens flying under that name (lower case).
+  // keeps: (handle) → whether that handle is the keeper, who alone may read a guest.
+  constructor({ verify, tabsOf, sendTab, guestsOf = () => [], keeps = () => false, timers = { setTimeout, clearTimeout } } = {}) {
+    Object.assign(this, { verify, tabsOf, sendTab, guestsOf, keeps, timers });
     this.lanes = new Set();
     this.byTab = new Map(); // tab socket → the lane flying it
     this.asks = new Map(); // ask → { lane, tab }
@@ -56,7 +68,7 @@ export class AgentLane {
   // An agent's socket, already upgraded on /agent (the server refused a page).
   attach(ws) {
     if (this.lanes.size >= L.MAX_LANES) return this.refuse(ws, 4429, 'Busy');
-    const lane = { ws, sub: null, handle: null, name: 'an agent', state: 'hello', tab: null, asked: new Map(), told: false, timer: null, idle: null, until: 0 };
+    const lane = { ws, sub: null, handle: null, drone: null, name: 'an agent', state: 'hello', tab: null, asked: new Map(), told: false, timer: null, idle: null, until: 0 };
     this.lanes.add(lane);
     // Said first and waited for: an older server treats the socket as nothing and the token is never sent.
     say(ws, 'lane:welcome');
@@ -84,6 +96,11 @@ export class AgentLane {
       try { who = await this.verify(m.token); } catch {}
       if (lane.state !== 'verifying') return; // (Left while the token was checked.)
       if (!who?.sub) return this.end(lane, 'Unauthorized', 4401);
+      if (m.drone !== undefined) {
+        if (typeof m.drone !== 'string' || !DRONE.test(m.drone)) return this.end(lane, 'Bad hello', 4400);
+        if (!this.keeps(who.handle)) return this.end(lane, 'only the keeper reads a guest drone', 4403);
+        lane.drone = m.drone.toLowerCase();
+      }
       if ([...this.lanes].filter((l) => l.sub === who.sub && l.state !== 'gone').length >= L.MAX_PER_ACCOUNT) return this.end(lane, 'Too many agents', 4429);
       Object.assign(lane, { sub: who.sub, handle: who.handle || null, state: 'finding', until: Date.now() + L.FIND_MS });
       if (typeof m.name === 'string' && NAME.test(m.name)) lane.name = m.name;
@@ -97,6 +114,7 @@ export class AgentLane {
   // again every couple of seconds, so a tab opened after the hello is found.
   find(lane) {
     if (lane.state !== 'finding' && lane.state !== 'asking') return;
+    if (lane.drone) return this.findGuest(lane);
     if (Date.now() > lane.until) return this.end(lane, lane.asked.size ? 'nobody said yes at the tab' : `no rax tab signed in as ${lane.handle ? '@' + lane.handle : 'you'}`, 4408);
     let tabs = [];
     try { tabs = this.tabsOf(lane.sub) || []; } catch {}
@@ -117,12 +135,33 @@ export class AgentLane {
     lane.timer = this.timers.setTimeout(() => this.find(lane), L.FIND_EVERY_MS);
   }
 
+  // The keeper's lane to a guest drone: the first screen under that name that no lane holds, read from now.
+  findGuest(lane) {
+    if (Date.now() > lane.until) return this.end(lane, `no guest drone called ${lane.drone}`, 4408);
+    let guests = [];
+    try { guests = this.guestsOf(lane.drone) || []; } catch {}
+    const guest = guests.find((g) => !this.byTab.has(g.ws));
+    if (guest) {
+      Object.assign(lane, { state: 'flying', tab: guest.ws });
+      this.byTab.set(guest.ws, lane);
+      this.touch(lane);
+      this.sendTab(guest.ws, { type: 'agent-flying', name: lane.name });
+      return void say(lane.ws, 'lane:flying', { handle: lane.handle, drone: lane.drone });
+    }
+    if (!lane.told) {
+      lane.told = true;
+      say(lane.ws, 'lane:waiting', { handle: lane.handle, drone: lane.drone });
+    }
+    lane.timer = this.timers.setTimeout(() => this.find(lane), L.FIND_EVERY_MS);
+  }
+
   call(lane, m) {
     const id = ID(m.id);
     if (id === null) return;
     const fail = (error) => say(lane.ws, 'lane:done', { id, result: { ok: false, error } });
     if (lane.state !== 'flying') return fail('not flying yet');
     if (!VERBS.includes(m.verb)) return fail(`no such call: ${String(m.verb).slice(0, 24)}`);
+    if (lane.drone && !READ_VERBS.includes(m.verb)) return fail('a guest drone is read only: state, describe, perf');
     const args = m.args === undefined ? [] : m.args;
     if (!Array.isArray(args) || args.length > 2) return fail('args is a list of at most two');
     if ([...this.doing.values()].filter((d) => d.lane === lane).length >= L.MAX_IN_FLIGHT) return fail('too many calls at once');
