@@ -207,6 +207,7 @@ export const houseSmg = ({ id, x, z }) => ({ id, owner: HOUSE, x, z, item: 'shoo
     version: 3, code: '754', geometry: smg(), first: '$754' });
 
 // A room's house things, shaped as the store lists a room's things.
+
 export function rackFor(room, combatSlots = null) {
   const gun = (s) => ({ id: s.id, owner: HOUSE, x: s.x, z: s.z, item: 'shoot', effect: null, house: true,
     version: 2, code: 'm6e', grip: pistolGrip, geometry: pistol(), first: '$m6e' });

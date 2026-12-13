@@ -6,7 +6,8 @@ import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight 
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
 import { pavilionBoxes } from './pavilion.mjs';
-import { glassBoxes, tabletFeet } from './glass.mjs';
+import { SHIP_SEA, shipBoxes } from './bowl-ship.mjs';
+import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
 import { STAGE_RACK, STAGE_RADIO, STAGE_FLAG, stageFurnitureBoxes, wavePlatforms } from './stage-furniture.mjs';
@@ -19,8 +20,7 @@ import { clearSpin, stepSpin, spinStick } from './spin.mjs';
 import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
-import { partitionKey } from './partitions.mjs';
-import { LAKLOK, laklokBoxes } from './laklok.mjs';
+import { inactiveRegion, partitionKey } from './partitions.mjs';
 import { DIVE_ROOM, diveBoxes } from './dive.mjs';
 import { DEFAULT_CFG, newState, pmove } from '../system/public/aesthetic.computer/lib/pmove.mjs';
 
@@ -66,7 +66,7 @@ export const TOWER_DIAL = Object.freeze({ x: STAGE_RADIO.x - .218, y: STAGE_RADI
 export const CONJURE_MS = 60_000;
 export const worldPlace = (id) => id === BASEMENT || id === 'lobby' || id === 'roof' || id === 'east' || /^(floor-|pod-)/.test(id || '') || /^[ew]\d{1,4}[ns]\d{1,4}$/.test(id || '') || (!!cubeOf(id) && !partitionKey(id)); // (🧊 a cube of the lattice, lattice.mjs: until cubes are rooms of their own, every one is home; 🧩 but for the ones that are, partitions.mjs)
 // (🧩 a partition is asked for by its cube or by any of its words, and is its own room: partitions.mjs)
-export const placeFor = (room, one = ONE_ROOM) => (room === PLAZA_WORD ? PLAZA : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
+export const placeFor = (room, one = ONE_ROOM) => (inactiveRegion(room) ? HOME_ROOM : room === PLAZA_WORD ? PLAZA : partitionKey(room) || (one && worldPlace(room) && room !== PLAZA ? HOME_ROOM : room));
 // 🏙️ Where each host stands, for the line beside the ping: home (lith) is in
 // Santa Clara, the satellite in New Jersey. A host not listed shows its name.
 // (Said as the state it is in, two letters, beside the ping. They were 'santa clara' and 'new jersey' until 2026-11-28.)
@@ -151,7 +151,7 @@ export const PLATFORM_DEPTH = 0.4, FALL_Y = -TOWER_DROP + 1.6;
 const ABYSS = -1e4;
 const slabs = new Map();
 export function slabOf(half = WORLD) {
-  if (!slabs.has(half)) slabs.set(half, { ...box(-half, half, -PLATFORM_DEPTH, 0, -half, half), slab: true, ...(PLAIN_ROOF ? { shaftInset: SHAFT_INSET } : {}), ...(PLAIN_ROOF && half === STAGE_HALF ? { round: half } : {}) });
+  if (!slabs.has(half)) slabs.set(half, { ...box(-half, half, -PLATFORM_DEPTH, 0, -half, half), slab: true, ...(PLAIN_ROOF && half === STAGE_HALF && BARE_STAGE ? {ship:true} : PLAIN_ROOF ? { shaftInset: SHAFT_INSET } : {}), ...(PLAIN_ROOF && half === STAGE_HALF ? { round: half } : {}) });
   return slabs.get(half);
 }
 // ⭕ A platform's block is a disc when it is marked `round` (its radius, about its own middle): its box is the square the disc sits in, and these say what of that square is the roof.
@@ -214,7 +214,9 @@ export function stepLifts(ms) {
 // is the top of, the clock tower with its cap and its spire, the billboard's building, the body of the annex's
 // tower, and the street.
 const cities = new Map();
+const NO_CITY = Object.freeze([]);
 export function cityBoxes(half = WORLD) {
+  if (slabOf(half).ship) return NO_CITY;
   if (!cities.has(half)) {
     const drop = TOWER_DROP, c = CLOCK, wide = 2 * c.r + 2.4, T = annexOf(half).tower, hallY = annexOf(half).hallY, shaft = 2 * (half - SHAFT_INSET);
     cities.set(half, [
@@ -357,11 +359,10 @@ function officeRoof(half) {
 const trampolineRoofs = new Map(), trainingRoofs = new Map(), bareRoofs = new Map();
 const roofs = new Map(), practiceRoofs = new Map(), combatRoofs = new Map();
 export const stagePractice = (room, scheme) => room === STAGE && (scheme == null || scheme === 'practice' || scheme === TRAINING);
-let laklokRoof = null;
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === STAGE && BARE_STAGE) {
     // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; out in the clouds to the south, the pavilion's white disc: pavilion.mjs; and on the court by the mat, the glass: glass.mjs)
-    if (!bareRoofs.has(half)) bareRoofs.set(half, slabOf(half).round ? [...officeRoof(half), ...walkBoxes(), ...pavilionBoxes(), ...glassBoxes(), ...tabletFeet] : officeRoof(half));
+    if (!bareRoofs.has(half)) bareRoofs.set(half, slabOf(half).round ? [slabOf(half), ...shipBoxes, ...walkBoxes(), ...pavilionBoxes(), ...glassBoxes()] : officeRoof(half));
     return bareRoofs.get(half);
   }
   if (room === STAGE) {
@@ -383,7 +384,6 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
     return frames.get(decks);
   }
   if (room === DIVE_ROOM) return diveBoxes(); // 🤿 (the cliff over the basin: its ledge, face, walls, steps and water, and no block)
-  if (room === LAKLOK) return (laklokRoof ||= [slabOf(half), ...laklokBoxes()]); // 🔔 (the clock tower's top: its deck is the block, and its belfry stands on it)
   if (PLAIN_ROOF && !roofs.has(half)) roofs.set(half, [slabOf(half), ...(half === STAGE_HALF ? labBoxes() : [])]); // (the block and, under the round one, the lab)
   if (!roofs.has(half)) {
     const out = half + ESCAPE_WIDE, top = -ESCAPE_DROP, list = [slabOf(half)];
@@ -667,7 +667,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   } else if (slab) {
     // 🛤️ (Of the bowl's walkway, bowl-walk.mjs, only the cells within a stride of the body: there are hundreds round the ring.)
     const reach = 1.6 + Math.hypot(player.vx || 0, player.vz || 0) * DT;
-    fixed = fixed.filter((b) => !b.slab && (!b.walk ||
+    fixed = fixed.filter((b) => !b.slab && (!(b.walk || b.ship) ||
       (b.xMax >= player.x - reach && b.xMin <= player.x + reach && b.zMax >= player.z - reach && b.zMin <= player.z + reach)));
   }
   // 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): to a body on foot the floor under it is a pit, so the cloth is what the feet meet. A wheel, a bike and a body dropped in from the sky find the court's own floor there.
@@ -682,7 +682,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🦆 Ducking (flat rooms): ledges let the body through, a fall is faster,
   // and on the ground the head is lower (bop.mjs).
   const duck = flat && !!cmd.duck;
-  const afloat = poolRoom && (player.swimming || player.boat);
+  const afloat = (poolRoom || slab?.ship) && (player.swimming || player.boat);
   const solid = fixed.some((b) => b.platform || b.stair || b.ceiling) ? fixed.filter((b) => !b.platform && !b.stair && !b.ceiling && !b.water) : fixed,
     ledges = duck ? [] : fixed.filter((b) => b.platform || b.stair);
   // 🛵 The cabin bike (bike.mjs): B gets on and off; on it the body flies,
@@ -802,7 +802,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     ...CFG,
     ...(wheel ? {...wheelMotion, ...(player.monowheel.type === 'skateboard' ? {runSpeed: SKATE.top, walkSpeed: SKATE.top} : {}), jumpVelocity: wheelMotion.jumpVelocity + (player.monowheel.type === 'skateboard' ? skatePop(player.monowheel) : Math.max(-1.5, Math.min(4.5, Math.tan(player.monowheel.slope)*player.monowheel.speed*.7))), hVelDecay: player.onGround ? .55 : .997} : {}),
     airCapSpeed: poolRoom || fixed.some(b => b.window) || open === towerSides ? 4.3 : CFG.airCapSpeed,
-    groundY: support?.yMax ?? dome ?? (slab?.shaftInset && feet < 0 ? ABYSS : floorHere),
+    groundY: support?.yMax ?? dome ?? ((slab?.shaftInset && feet < 0 || slab?.ship && feet < slab.yMin && !inPit(player)) ? ABYSS : floorHere),
     ...(afloat ? {runSpeed: player.boat ? 4.3 : 2.4, walkSpeed: 1.7, hVelDecay: player.boat ? 0.955 : 0.88, jumpVelocity: 0, airAccel: undefined} : {}),
     // (A platform has no walls; its block is solid from the side to a body that is down past its top.)
     obstacles: [...(slab ? (feet < slab.yMax - 0.32 && !slab.round && !slab.shaftInset ? [slab] : []) : open?.length ? WALLS.filter((_, i) => !open.includes(SIDES[i])) : WALLS), ...(railed ? solid.filter((b) => b.walk !== 'rail') : solid), ...boxes.filter((b) => b.yMax > feet + step),
@@ -961,7 +961,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     next.ragAmount = clamp(from + (next.rag ? DT / .42 : -DT / .60), 0, 1);
     if (!next.ragAmount) delete next.ragAmount;
   }
-  if (poolRoom) floatInPool(player, next, cmd, DT, water);
+  if (poolRoom || (slab?.ship && (next.y < SHIP_SEA.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || SHIP_SEA);
   else if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; }
   if (flat) {
     next.z = next.vz = 0;

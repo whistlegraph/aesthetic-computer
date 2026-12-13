@@ -1,3 +1,4 @@
+import './enable-cliffs.mjs';
 // 🤿 Dive (dive.mjs): a partition west of the origin's neighbourhood, a cliff
 // over deep water. A body leaps off the ledge, lands in the water alive, swims
 // to the steps and climbs back to the ledge.

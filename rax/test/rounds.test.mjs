@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { Rounds, handOf, ROUND_SPEED } from '../rounds.mjs';
 import { Match } from '../match.mjs';
 import { HZ, HOME_ROOM, HORIZON, slabOf } from '../world.mjs';
-import { partitionKey, roundRouter } from '../partitions.mjs';
-import { laklokBoxes } from '../laklok.mjs';
 
 // 🔫 Rounds keep flying through a quiet stretch, fired rounds show at once,
 // and a fired round hides the server's twin until the server's one ends.
@@ -189,13 +187,12 @@ test('a round flies out over an open side, and ricochets off a closed one', () =
   assert.ok(bounced && !n.outbound.length, 'a closed side is a wall');
 });
 
-test('an incoming round ricochets off the tower pillar before it can hit a player behind it', () => {
+test('an incoming round ricochets off a solid pillar before it can hit a player behind it', () => {
   const tower = new Match();
   tower.join();
   const player = tower.seats[0].player;
   Object.assign(player, { x: -5, y: 1.7, z: 7.3 });
-  tower.setWalls([slabOf(8), ...laklokBoxes()]);
-  tower.routeRound = roundRouter(partitionKey('laklok'), HOME_ROOM, HORIZON);
+  tower.setWalls([slabOf(8), {type:'box',ship:true,xMin:-7.8,xMax:-7,yMin:0,yMax:3,zMin:7,zMax:7.8}]);
   tower.takeRound({ x: -9, y: 1.4, z: 7.3, vx: ROUND_SPEED, vy: 0, vz: 0,
     from: { room: HOME_ROOM, seat: 0 }, by: '@walker' });
   for (let i = 0; i < 15; i++) tower.stepBullets();

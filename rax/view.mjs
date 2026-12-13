@@ -15,9 +15,8 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
-import { tabletPlayer, tabletMeshes, tabletKey, tabletFace } from './bowl-tablet.mjs';
-import { grooveAudio, grooveFilm } from './bowl-groove.mjs';
-import { GLASS, BOWL_TABLET, STAMPLE_TABLET, BEAT_TABLET, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
+import { SHIP_SEA, paintShip, paintSea, paintCrests, voyage } from './bowl-ship.mjs';
+import { GLASS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -37,7 +36,7 @@ import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
 import { createTextures, keyOf } from './textures.mjs';
-import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS, GLASS_SURFACE } from './skin.mjs';
+import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
@@ -394,9 +393,7 @@ import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_ME
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
-import { LAKLOK, paintLaklok } from './laklok.mjs'; // 🔔 the clock tower's top
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
-
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
 import { middle as cubeMiddle } from './lattice.mjs';
@@ -606,7 +603,7 @@ function cutPortrait(tris, first, end, scene, cx, cy, sx, sy, depthBase, redden,
   }
 }
 
-export async function createView(canvas, onSubmit, onRainHits, getMix) {
+export async function createView(canvas, onSubmit, onRainHits) {
   let host, backend;
   let lost = false;
   // 🧊 The card's side of a frame (stalls.mjs): hand-off to finished, the
@@ -723,18 +720,6 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: BANK_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
-  const bowlPlayer = tabletPlayer(getMix), tabletArt = tabletMeshes();
-  textures.register('bowl-ada',bowlPlayer.paint);
-  const groove = tabletPlayer(getMix,grooveFilm,grooveAudio,{sequence:['groove'], location:BEAT_TABLET, level:.34});
-  textures.register('bowl-groove',groove.paint);
-  const tabletDisplays = [[BOWL_TABLET, tabletKey, tabletArt.screen], ...[
-    [STAMPLE_TABLET,'ac-stample'], [BEAT_TABLET,'bowl-groove'],
-  ].map(([at,id]) => {
-    const key=keyOf('fn:'+id+':256');
-    return [at,key,tabletMeshes(key).screen];
-  })];
-  const hideTablet = () => { if(document.hidden){bowlPlayer.leave();groove.leave();} };
-  document.addEventListener('visibilitychange',hideTablet);
   const cloudBed = createCloudBed(model);
   textures.register('stone',stoneTexture);
   textures.register('flagstone', flagstoneTexture);
@@ -1055,6 +1040,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         for (const [a, b, c, colors, uv] of bowl ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
+        if (bowl) paintShip({box});
         if (bowl) drawPavilion({ quad, tri }, { tint }); // ⚪ (the pavilion out in the clouds to the south: pavilion.mjs)
       }
       else if (disc) {
@@ -1219,7 +1205,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   // where it truly is, so that standing on it the feet are on it; and what
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
-  let laklokBelfry = null; // 🔔
+  let oceanMesh, oceanCrests;
   let diveBasin = null, diveCliff = null; // 🤿
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
@@ -4056,7 +4042,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     roomName = null, worldPosition = null,
     outputVolume = null,
     consoleMode = false,
-    commit = null, deployPhase = 0,
+    commit = null, deployPhase = 0, phaseSynced = false,
     version = null, // 🏷️ the build served (client.mjs servedVersion), first on the top line
     droneBoost = 0, droneChase = 0,
     micLevel = null,
@@ -4141,7 +4127,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     wristHeld = false, // ⌚ the wrist was up when the room went: it stays up over the bare picture of an outage
     radio = null,
     wire = null, // 📟 { text, color }: one line of the connection's story, top left, while the room is still up (the server quiet, or just back on new code; a pad's name is not said here but bottom right, padSaid)
-    offline = false, // The sheet is open and the connection is down: the log panel, nothing else.
+    outageAge = null, offline = false, // The sheet is open and the connection is down: the log panel, nothing else.
     noSignal = null, // 📡 { since, mild, hint, line }: no server and no picture held, so that screen and no world; or { cut } (0 to 1) as it gives way to the first picture (no-signal.mjs)
     jobs = [],
     builds = [], // 🧱 this page's own builds, each with its state (client.mjs buildRows): { state, text, note, phase, parts, seconds, tries, name, where, version }
@@ -4160,7 +4146,9 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
   } = {}) {
     revealing = reveal;
-    const waterLevel = waterLevelIn(roomKey);
+    const ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
+    const course = ship ? voyage(windSeconds) : null;
+    const waterLevel = ship ? SHIP_SEA.level : waterLevelIn(roomKey);
     for (const [index, p] of players.entries()) {
       if (!p) continue;
       const key = p.seat ?? p.handle ?? p.id ?? index;
@@ -4284,8 +4272,8 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       const charge = battery && Number.isFinite(battery.level) ? `${Math.round(battery.level * 100)}%` : null, cellInk = battery?.charging ? 0x69bfff : battery?.level < 0.2 ? 0xff6b6b : battery?.level < 0.5 ? 0xffe066 : 0x3fb950; // (⚡ charging is the bolt in the cell, so the percent has no plus)
       // (Each part: what kind it is, its words or its mark, and how far the next stands from it.)
       // (This machine's own readings first; then the connection, where the room is kept and the time, which read together: 2026-11-30, @jeffrey.)
-      const phase = hostUpdate?.phase || deployPhase;
-      const text = phase ? updateLabel(phase, hostUpdate?.label) : version;
+      const phase = phaseSynced ? deployPhase : hostUpdate?.phase || deployPhase;
+      const text = phase ? updateLabel(phase, phase === hostUpdate?.phase ? hostUpdate.label : undefined) : version;
       const line = [
         ...(text ? [{ badge: text, hash: hostUpdate?.hash || version, commit: phase ? null : commit, w: badgeWidth(text), gap: 6 }] : []),
         // 🎮 The pad in the hand and its charge, up here with the machine's own (2026-12-03, @jeffrey: "the xbox controller icon and percentage should be in top bar").
@@ -4950,7 +4938,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     // Ease in the planet as the camera leaves the ground.
     const curvature = eye.y < ground || basement ? 1 : viewCurvature(eye.y - ground, orbit);
     projector.decay = decay;
-    projector.decayAt = now;
+    projector.decayAt = outageAge ?? now;
     projector.card = !xr && backend !== 'canvas2d';
     projector.under = xr ? 0 : 1;
     // 🪐 How much each hung planet is the place the eye is at: 1 on it and close by, 0 from 30 m off.
@@ -5045,7 +5033,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
     if (globalThis.raxSfx) globalThis.raxLens = lensNow && { daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
-    const cloudStage = roomKey === STAGE;
+    const cloudStage = roomKey === STAGE && !ship;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;
     for (const [fallen, cloud] of cloudFalls) {
@@ -5093,9 +5081,10 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const submerged = immersion(waterLevel, eye.y);
     if (lensNow) {
+      lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
-      if (roomKey === DIVE_ROOM) Object.assign(lensNow, { poolEye: [eye.x, eye.y-waterLevel, eye.z, 1],
-        poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
+      if (ship || roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: [eye.x, eye.y-waterLevel, eye.z+(course?.offset || 0), 1],
+        poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: ship ? [-1e6,1e6,-1e6,1e6] : [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
     }
     if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
     grade = grade.trim();
@@ -5163,10 +5152,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       projector.bends = true;
     }
     // 🪞 The glass by the mat (glass.mjs): while it is in sight the world is drawn a second time, from here on (its sky first), from the eye reflected through it, and the glass reads that drawing (2026-12-09).
-    const glassHere = roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && half === STAGE_HALF && !realPlace && !basement && !ledges && !(tower?.here?.number > 0) && !park?.neighbours;
-    const tabletDistance=at=>Math.hypot(eye.x-at.x,eye.y-at.y,eye.z-at.z);
-    bowlPlayer.update(glassHere && !document.hidden,tabletDistance(BOWL_TABLET));
-    groove.update(glassHere && !document.hidden,tabletDistance(BEAT_TABLET));
+    const glassHere = ship && half === STAGE_HALF && !ledges;
     glassSide = glassDistance(eye.x,eye.z) >= 0 ? 1 : -1;
     glassDrawing = glassHere && !glassBroken && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
@@ -5181,6 +5167,14 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       glassFrame = glassCrop(projector); // (🔲 the second drawing on the glass's part of the picture only: glass.mjs)
       glassCamera(mirrorView, projector, glassFrame);
       if (roomSky) mirrorView.replaySky(roomSky);
+    }
+    if (ship && orbit < 1 && !xr?.mixed) {
+      oceanMesh ||= model(paintSea);
+      oceanCrests ||= model(paintCrests);
+      const x = Math.floor(eye.x/160)*160, z = Math.floor(eye.z/32)*32;
+      // Leave depth behind the water plane so the Dive shader can refract it.
+      draw(oceanMesh,eye.x,lensNow?.poolEye ? -18 : 0,eye.z);
+      if (!lensNow?.poolEye) draw(oceanCrests,x,0,z-course.crestOffset);
     }
     if (cloudStage && today && orbit < 1 && !xr?.mixed) {
       const bed = cloudBed(eye,weather,windSeconds,today,skyStep);
@@ -5324,7 +5318,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
         lensNow.ring=[...rgb(focusedPickup ? 0x00ffff : Math.floor(now/350)%2 ? 0xffe8a1 : 0xffcd60),1];
       }
     };
-    if (under && !ledges) {
+    if (!ship && under && !ledges) {
       const riders = basement ? players.slice() : beyond.filter(p => p.boat).map(p => ({ ...p, x: p.x - (skyline?.dx || 0), z: p.z - (skyline?.dz || 0) }));
       if (basement && me && seat >= 0) riders[seat] = me;
       const plaza = skyline || { dx: 0, dy: ground, dz: 0 };
@@ -5362,13 +5356,6 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       }
       // 🪞 The glass itself, out of its own drawing: its rim; and its faces, as glass where it has that drawing this frame, silvered grey where not.
       if (glassHere) {
-        for(const [at,key,screen] of tabletDisplays) {
-          draw(tabletArt.stand,at.x,0,at.z);
-          const distance=tabletDistance(at);
-          if(distance>16 || (!glassDrawing && projector.unseen(screen,at.x,0,at.z,0,0,1,0))) continue;
-          textures.hint(key,distance);
-          if(textures.resolve(key)>=0) draw(screen,at.x,0,at.z);
-        }
         codeTags.push({ ...bowlMirror, y: GLASS.h, compact: true, label: [['$' + bowlMirror.code, 0xc6efff, 0x849aaa]] });
         const g = glassMeshes();
         glassHold = true;
@@ -5382,7 +5369,6 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
         stepShards(glassShards, dt, (x, z) => bowlHeight(x, z, STAGE_HALF));
         if (glassShards.length) draw(shardMesh(glassShards, { eye, horizon: sky, zenith: rgb(today?.zenith ?? PALETTES[paletteName].sky), sun: sunNow }), 0, 0, 0, 0, 0, 1, 0, false);
       } else if (glassShards.length) glassShards = [];
-      if (roomKey === LAKLOK) draw(laklokBelfry ||= model(paintLaklok)); // 🔔 (laklok.mjs: the belfry on the roof, one still model)
       // Landmarks use the same offsets as bodies seen from the other partitions.
       if (!scheme && !(orbit > 0.02)) {
         const far = (W, bowl) => { const k = `${W}:${bowl ? 'bowl' : 'open'}:tower`; if (!arenas.has(k)) arenas.set(k, buildArena(PALETTES[paletteName], W, false, true, bowl)); if (bowl && BARE_STAGE) return [arenas.get(k)]; /* (🪨 the bare roof is a disc in the clouds: no tower under it) */ const c = `${W}:${paletteName}:shaftFar`; if (!arenas.has(c)) arenas.set(c, buildCity(PALETTES[paletteName], W, 'shaftFar')); return [arenas.get(k), arenas.get(c)]; };
@@ -5393,7 +5379,6 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
           if (!m) continue;
           if (part.key === DIVE_ROOM) { draw(diveCliff ||= model(paintDive), m.x, m.y, m.z); continue; }
           for (const made of far(WORLD, false)) draw(made, m.x, m.y, m.z);
-          if (part.key === LAKLOK) draw(laklokBelfry ||= model(paintLaklok), m.x, m.y, m.z);
         }
         const home = roomKey !== STAGE && sightOffset(here, latticeCentre(STAGE, STAGE), HORIZON);
         if (home) {
@@ -5524,7 +5509,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       }
     }
     // Bring in building detail as the flight comes down from the globe.
-    if (skyline && !ledges) {
+    if (!ship && skyline && !ledges) {
       // (Who is seen on the tower from here, and what is built on its floors, as feet in the tower's own metres.)
       const feet = [];
       for (const b of beyond) feet.push({ x: b.x - skyline.dx, y: b.y - CFG.eyeHeight - skyline.dy, z: b.z - skyline.dz }); // (a body's y is its eye)
@@ -6987,7 +6972,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
     }
     projector.cut = cut;
     filmActors = filmSample?.actors;
-    if (roof && !cloudStage) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
+    if (roof && !cloudStage && !ship) for (const m of streetMarks) draw(m.model, m.x, -TOWER_DROP + 0.04, m.z);
     // (A puff is flat on the picture, whichever way the eye looks: all of them lie in planes that never cross, so one hides another cleanly. 2026-11-29)
     const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
     for (const fx of roomKey !== STAGE || practice ? nadeEffects : []) {
@@ -8282,7 +8267,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
           if (shadow) rect(pen + unit, rowTop - (badgeHeight + 1) * unit, .000004, part.w * unit, badgeHeight * unit, INK);
           // 🏠 A rax served from this machine says `local`, in lime, blinking (2026-12-04, @jeffrey: "locals git hash label should be lime green and blinking"): its letters (layer 0) and its rim (layer 3).
           const lime = part.badge === 'local' ? (Math.floor(now / 500) % 2 ? 0xa6ff3a : 0x3f7a12) : null;
-          drawReleaseBadge({ text: part.badge, hash: part.hash, commit: part.commit, time: now },
+          drawReleaseBadge({ text: part.badge, hash: part.hash, commit: part.commit, time: windSeconds * 1000 },
             (x, y, w, h, ink, layer) => rect(pen + x * unit, rowTop - (y + h) * unit, layer * .000001, w * unit, h * unit, lime !== null && (layer === 0 || layer === 3) ? lime : ink));
           if (HOSTED) window.acReleasePainted = hostUpdate;
           pen += (part.w + part.gap) * unit;
@@ -9227,20 +9212,20 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       const outage = netLog.slice(from).slice(-8);
       const back = !!outage.at(-1) && !outage.at(-1).bad;
       const lines = [
-        { text: 'rax is shutting down', color: 0xff6b6b },
+        { text: outageAge === null ? 'room connection lost' : 'rax is shutting down', color: 0xff6b6b },
         ...outage.map((l) => ({ text: `${l.when} ${l.text}`.slice(0, cols), color: l.bad ? 0xff6b6b : l.good ? 0x3fb950 : THEME.text })),
         { text: back ? 'rebooting' : 'waiting for the server', color: THEME.dim },
       ];
       // Sixty letters a second, counted from the first line: a line that
       // arrives late starts typing when the ones above it are done.
-      let budget = Math.floor((now - netSince) / 16);
+      let budget = Math.floor((outageAge ?? (now - netSince)) / 16);
       const shown = [];
       for (const l of lines) {
         if (budget <= 0) break;
         shown.push({ ...l, text: l.text.slice(0, budget), done: budget >= l.text.length });
         budget -= l.text.length + 6;
       }
-      const blink = now % 600 < 400;
+      const blink = (outageAge ?? now) % 600 < 400;
       const key = JSON.stringify([shown, blink, W, H, safeX, safeY, occupiedRows, unit]);
       if (key !== netKey) {
         netKey = key;
@@ -9346,14 +9331,7 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       const across = (1 + wristCursor.x) / 2, down = (1 - wristCursor.y) / 2;
       wristHit = projector.project(...tl.map((v, i) => v + (tr[i] - v) * across + (bl[i] - v) * down), EYE_NEAR);
     }
-    const tablet = !wristHit && !bare && !xr && panels.find(p=>p.texturedFace && p.cursor);
-    if (tablet) {
-      const {across, up} = panelAxes(tablet);
-      const project = (u,v) => projector.project(...[tablet.x,tablet.y,tablet.z].map((n,i)=>
-        n + (.5-u)*tablet.w*across[i] + (.5-v)*tablet.h*up[i]), EYE_NEAR);
-      const hit = project(tablet.cursor.x/tablet.cols, tablet.cursor.y/tablet.rows);
-      showWristPointer(hit,[project(0,0),project(1,0),project(1,1),project(0,1)],Number(tablet.cursor.down));
-    } else showWristPointer(freeCursor && pointerSource === 'mouse' ? null : wristHit, faceCorners, wristPressure);
+    showWristPointer(freeCursor && pointerSource === 'mouse' ? null : wristHit, faceCorners, wristPressure);
     if (wristHit && wristPushHint) {
       const x = Math.round(wristHit.x * W / 2), y = Math.round(wristHit.y * H / 2);
       const w = smallWidth(wristPushHint) * hud.unit;
@@ -11401,20 +11379,6 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
   }
   return {
     canvas,
-    groovePanel: {...tabletFace, x:BEAT_TABLET.x, id:'bowl-groove', label:'Night Relay · ^kit ^bass', piece:{act:groove.act}},
-    attachStample(panel) {
-      let lastFrame=-1, lastPixels;
-      function paint(pixels,w,h) {
-        if(lastFrame===panel.frame && lastPixels===pixels) return false;
-        if(w===panel.cols && h===panel.rows) pixels.set(panel.pixels);
-        else carryPixels(panel.pixels,panel.cols,panel.rows,pixels,w,h);
-        lastFrame=panel.frame;lastPixels=pixels;
-      }
-      paint.aspect=panel.w/panel.h;
-      paint.hz=()=>30;
-      textures.register(panel.id,paint);
-    },
-    tabletPanel: { ...tabletFace, piece: { act: bowlPlayer.act } },
     // ⏱️ Each frame's drawing is timed (eased): when it runs long the lens
     // halves edges less finely and, longer still, the shadows are left out,
     // so a heavy view is a plainer picture and never a stopped one.
@@ -11595,7 +11559,6 @@ export async function createView(canvas, onSubmit, onRainHits, getMix) {
       pointerLayer.remove();
       observer.disconnect();
       removeEventListener('resize', resize);
-      document.removeEventListener('visibilitychange',hideTablet); bowlPlayer.leave();groove.leave();
       deckSurface?.destroy();
       mirrorSurface?.destroy();
       replaySurface?.destroy();

@@ -1,5 +1,5 @@
 import { emoteOf } from './emotes.mjs';
-import { latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
+import { PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
 import { MovementInput } from './movement-input.mjs';
 import { movementPeer } from '../lith/rax-movement-peer.mjs';
@@ -50,7 +50,6 @@ import { labBuilder, inLab, LAB_BAYS, bayAt, MAX_PLAYERS, HZ, HORIZON, DEBUG_RAT
 import { TRAINING_SIGN_IN } from './drone-training.mjs';
 import { devicePose, deviceStop, DEVICE_EVERY_MS, DEVICE_FRESH_MS, DEVICE_REBUILD_MS, bodyRows, bodyRowsFor } from './net.mjs';
 import { schemeFor } from './schemes.mjs';
-import { LAKLOK, laklokSpawn } from './laklok.mjs';
 import { DIVE_ROOM, diveSpawn } from './dive.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
@@ -133,7 +132,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net', 'movement-channel',
-    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'pavilion', 'glass', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'pavilion', 'glass', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
     'objects',
     'object-language',
     'prompt',
@@ -200,7 +199,6 @@ const assets = new Map([
     'ac-piece', // 🧩 real AC disks on world panels
     'ac-window', // 🪟 whole AC pages on world panels
     'partitions', 'partition-chat', // 🧩 the cubes of the lattice that are rooms of their own, 💬 and a partition's chat joined to one of AC's
-    'laklok', // 🔔 laklok, the top of the clock tower: its measurements and drawing
     'dive', // 🤿 the cliff over deep water: its measurements and drawing
     'solids',
     'sky',
@@ -354,6 +352,31 @@ export function createRaxServer({
     return r.ok ? r.json() : null;
   },
 } = {}) {
+  // One UTC timeline for every room on this process, including late arrivals.
+  const lifecycle = { startAt: Date.now() + 4000, stopAt: 0, updateAt: 0, build: null, phase: 0, previousPhase: 0, phaseAt: 0 };
+  function broadcastLifecycle(type = 'lifecycle') {
+    const epoch = Date.now();
+    const message = { type, lifecycle, epoch };
+    if (type === 'restart') message.seconds = Math.max(0, (lifecycle.stopAt - epoch) / 1000);
+    for (const ws of wss.clients) send(ws, message);
+  }
+  function observeBuild(build) {
+    if (build === lifecycle.build) return;
+    const changed = lifecycle.build !== null;
+    lifecycle.build = build;
+    if (changed) {
+      reloadAt = 0;
+      lifecycle.updateAt = Date.now() + 1800;
+      broadcastLifecycle();
+    }
+  }
+  function announceShutdown(noticeMs = 5000) {
+    if (!lifecycle.stopAt) {
+      lifecycle.stopAt = Date.now() + (wss.clients.size ? noticeMs : 0);
+      broadcastLifecycle('restart');
+    }
+    return new Promise(resolve => setTimeout(resolve, Math.max(0, lifecycle.stopAt - Date.now())));
+  }
   const satellite = Array.isArray(onlyRooms) && onlyRooms.length > 0;
   // Where a room is kept, when not here (null: here).
   if (oneRoom && !satellite) roomHosts = {}; // (🏠 one room: nothing is kept on another box)
@@ -375,7 +398,7 @@ export function createRaxServer({
     for (const [ws, m] of seen)
       if (!m.handle && !m.signedIn && seen.some(([, o]) => o !== m && o.handle && o.ip === m.ip) && ws.readyState === WebSocket.OPEN) { send(ws, { type: 'kicked', shadow: true }); ws.close(4005, 'shadow'); }
   };
-  let roundResetAt = 0;
+  let roundResetAt = 0, reloadAt = 0;
   const runningScheme = () => Array.from(rooms).some(([key, room]) =>
     (schemeFor(key) && room.match.count > 0) || (room.match.waves && (room.match.wave > 0 || room.match.openingWaveAt !== null)));
 
@@ -1085,12 +1108,16 @@ export function createRaxServer({
       return;
     }
     if (path === '/release-window' && req.method === 'GET') {
+      const active = runningScheme(), now = Date.now();
+      if (active) reloadAt = 0;
+      else if (!reloadAt) reloadAt = now + (roundResetAt && now - roundResetAt < 5000 ? 1800 : 10000);
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-        .end(JSON.stringify({ reset: roundResetAt, active: runningScheme() }));
+        .end(JSON.stringify({ reset: roundResetAt, active, reloadAt }));
       return;
     }
     if (path === '/health' && req.method === 'GET') {
       const { revision, version, build, sha, date, author, message } = await servedPage();
+      observeBuild(build);
       const commit = message ? { hash: sha.slice(0, 7), date, author, message } : await commitInfo(here, sha);
       res
         .writeHead(200, {
@@ -1104,7 +1131,7 @@ export function createRaxServer({
             persistent: !!stateDir, // false means the room dies with the process
             protocol: PROTOCOL,
             revision: revision.trim(),
-            version, pageBuild: build, commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
+            version, pageBuild: build, lifecycle: { ...lifecycle }, epoch: Date.now(), commit, phase: deployPhase(), stageAgeMs: deployStageAge(),
           }),
         );
       return;
@@ -1400,7 +1427,9 @@ export function createRaxServer({
       // 🏷️ The page names each of its modules by the file's own stamp (when it was written and how long it is), in its import map: `./view.mjs` is asked for as `./view.mjs?v=…`. A browser keeps a module it was handed for minutes whatever this says of caching (the edge answers max-age=60, stale-while-revalidate=300 over it, and WebKit served one four commits old on a reload), so a changed page is given an address nothing has seen. An unchanged one keeps its address and its place in every cache.
       if (asset[0] === 'index.html') {
         const { build, version, stamps } = await servedPage();
+        observeBuild(build);
         body = String(body)
+          .replace('<meta name="rax-debug-regions">', () => '<meta name="rax-debug-regions" content="'+PARTITIONS.map(p=>p.debug).filter(Boolean).join(',')+'">')
           .replace('<meta name="rax-build">', () => `<meta name="rax-build" content="${build}" data-version="${version}">`)
           .replace('{"imports":{', () => `{"imports":{${Object.entries(stamps).map(([name, v]) => `"./${name}":"./${name}?v=${v}",`).join('')}`)
           .replace('src="./client.mjs"', () => `src="./client.mjs?v=${stamps['client.mjs'] || 0}"`);
@@ -1425,6 +1454,7 @@ export function createRaxServer({
     }
   };
   const server = http.createServer(handle);
+  server.once('listening', () => { lifecycle.startAt = Date.now() + 4000; });
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 8192,
@@ -1886,7 +1916,6 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (key === BASEMENT) rooms.get(key).match.spawnAt = seat => ({ x: seat % 4 * 1.2, z: -5 - Math.floor(seat / 4)*0.65, yaw: 0 });
       else if (hasCar(key)) rooms.get(key).match.spawnAt = (seat) => seat === 0 ? { x: 0, z: -5, yaw: 0 }
         : { x: (seat % 2 ? -1 : 1) * 1.5 * Math.ceil((seat % 8 || 8) / 2), z: seat < 9 ? -6.3 : -7.2, yaw: 0 };
-      if (key === LAKLOK) rooms.get(key).match.spawnAt = laklokSpawn; // 🔔 (facing its screens)
       if (key === DIVE_ROOM) rooms.get(key).match.spawnAt = diveSpawn; // 🤿 (on the ledge, facing over the edge)
       if (isArena(key)) rooms.get(key).match.setArena(LEDGES);
       return rooms.get(key);
@@ -2262,7 +2291,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
     };
     send(ws, {
-      type: 'welcome',
+      type: 'welcome', lifecycle, epoch: Date.now(),
       eye: (member.eye ||= randomUUID().slice(0, 8)), // 🚁 its drone's name among the rest, to leave its own undrawn
       seat: member.seat,
       role: member.seat < 0 ? 'spectator' : 'player',
@@ -3062,7 +3091,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (active) member.lastSeatInputAt = Date.now();
       }
       if (data?.type === 'ping' && Number.isFinite(data.at))
-        send(ws, { type: 'pong', at: data.at, tick:room.match.tick });
+        send(ws, { type: 'pong', at: data.at, epoch: Date.now(), tick:room.match.tick });
     }
     ws.on('message', raw => receive(raw));
     ws.on('close', (code) => {
@@ -3337,6 +3366,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   let previous = performance.now(),
     debt = 0;
   let diagnosticStart = previous, loopGapMaxMs = 0, tickMaxMs = 0;
+  const phaseTimer = setInterval(() => {
+    if (!wss.clients.size) return;
+    const phase = deployPhase();
+    if (phase === lifecycle.phase) return;
+    lifecycle.previousPhase = lifecycle.phase;
+    lifecycle.phase = phase;
+    lifecycle.phaseAt = Date.now() + 750;
+    broadcastLifecycle();
+  }, 1000);
   const timer = setInterval(() => {
     const now = performance.now();
     if (diagnostics.enabled) loopGapMaxMs = Math.max(loopGapMaxMs, now - previous);
@@ -3494,7 +3532,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         }
     }
     for (const r of stepped) r.resolve(ticksRun); // ⏱️ (the offline film's frame may be drawn now)
-    if (roundResetAt && runningScheme()) roundResetAt = 0;
+    if ((roundResetAt || reloadAt > Date.now()) && runningScheme()) roundResetAt = reloadAt = 0;
     if (diagnostics.enabled) {
       tickMaxMs = Math.max(tickMaxMs, performance.now() - now);
       if (now - diagnosticStart >= 5000) {
@@ -3510,6 +3548,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   return {
     server,
     startBowlEpisode,
+    announceShutdown,
     // ⏱️ The room's clock for a film shot offline: stepping(true) stops wall time; peek(ms) says how many ticks a step of ms would run; step(ms) runs them and resolves with the count.
     clock: { stepping: (on) => { stepping = !!on; }, peek: (ms) => Math.floor((debt + ms * simulationRate) / (1000 / HZ)), step: (ms) => new Promise((resolve) => stepRequests.push({ ms, resolve })), rate: () => simulationRate, tick: (key) => rooms.get(key)?.match.tick ?? null },
     rooms,
@@ -3533,6 +3572,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const ws of links.keys()) ws.terminate();
       builders.close();
       stopDevLog();
+      clearInterval(phaseTimer);
       clearInterval(braincellTimer);
       clearInterval(timer);
       clearInterval(admitTimer);
@@ -3584,5 +3624,5 @@ if (
     console.log(`rax → http://${host}:${port}`),
   );
   for (const signal of ['SIGINT', 'SIGTERM'])
-    process.once(signal, () => app.close().then(() => process.exit(0)));
+    process.once(signal, () => app.announceShutdown().then(() => app.close()).then(() => process.exit(0)));
 }

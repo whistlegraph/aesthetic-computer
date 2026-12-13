@@ -67,6 +67,8 @@ export function createAgentSurface({ canvas, read, act }) {
     }
     const nearby = things.filter(Boolean).sort((a, b) => a.distance - b.distance);
     return {
+      ...(w.lifecycle && {lifecycle:w.lifecycle}),
+      ...(w.voyage && {voyage:w.voyage}),
       room: w.room, place: w.place, cube: w.cube || null, connected: w.connected, // (cube: { level, x, y, z } of the lattice, lattice.mjs, when the room is one)
       you: {
         name: w.name, handle: w.handle, signedIn: !!w.handle, seated: w.seat >= 0,

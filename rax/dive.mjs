@@ -3,7 +3,7 @@
 // down a cliff into a dive into water … partition a space in rax by the
 // origin with a big cliff so we can try this"). It is a partition
 // (partitions.mjs): a cube of the lattice that is a room of its own, `-4,0,0`,
-// the first cube of the neighbourhood west of the origin's (laklok is east),
+// the first cube of the neighbourhood west of the origin's,
 // reached by its numbers (`rax.ac/~-4,0,0`) or its words (`~dive`, `~cliff`).
 //
 // Bodies arrive on a rock ledge along the south side, facing north over the
@@ -17,10 +17,10 @@
 // server and the page alike.
 
 import { BASEMENT, POOL } from './basement.mjs';
-import { partition } from './partitions.mjs';
+import { DIVE_PARTITION } from './partitions.mjs';
 import { keyOf } from './textures.mjs';
 
-const PART = partition('dive');
+const PART = DIVE_PARTITION;
 export const DIVE_ROOM = PART.key; // `c0xm4y0z0`
 export const DIVE_CUBE = PART.cube, DIVE_WORDS = PART.words, DIVE_ADDRESS = PART.address;
 

@@ -8,9 +8,7 @@
   levels, metres), with `test/lattice.test.mjs`. A cube can be asked for by
   its numbers (`rax.ac/~1,0,-2`), the HUD and `rax.state().cube` say which
   cube you are in. Until cubes are rooms of their own, every cube is home.
-- Live (2026-12-05): the first cubes that are rooms of their own, the partitions
-  (`partitions.mjs`): `4,0,0` is Laklok, the top of a clock tower. Reached by
-  address, or flown to as a drone: it stands where its cube is, 64 m east.
+- The Dive partition at `-4,0,0` is available with `RAX_DEBUG_REGIONS=cliffs`.
 - Not built: every cube a room, going through a face, levels.
 
 Decided by @jeffrey ("defaults", 2026-11-27): going down a level makes you

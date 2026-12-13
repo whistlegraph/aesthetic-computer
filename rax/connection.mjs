@@ -11,6 +11,8 @@ export class Connection {
     this.jitter = 0;
     this.lastReply = null;
     this.samples = 0;
+    this.timeSamples = [];
+    this.utcOffset = null;
     this.lastSnapshot = null;
     this.arrivalJitter = 0;
     this.lastTick = null;
@@ -24,11 +26,16 @@ export class Connection {
     this.pending.set(now, now);
     return { type: 'ping', at: now };
   }
-  reply(at, now) {
+  reply(at, now, epoch) {
     if (!this.pending.has(at)) return false;
     this.pending.delete(at);
     const trip = now - at;
     if (!Number.isFinite(trip) || trip < 0 || trip > 5000) return false;
+    if (Number.isFinite(epoch)) {
+      this.timeSamples.push({ trip, offset: epoch - (at + trip / 2) });
+      if (this.timeSamples.length > 30) this.timeSamples.shift();
+      this.utcOffset = this.timeSamples.reduce((best, sample) => sample.trip <= best.trip ? sample : best).offset;
+    }
     if (this.rtt === null) this.rtt = trip;
     else {
       this.jitter += (Math.abs(trip - this.rtt) - this.jitter) * 0.15;

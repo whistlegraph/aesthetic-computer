@@ -517,7 +517,7 @@ void main() {
       vec2 sampleAt = clamp(ndc*vec2(.5,-.5)+.5,vec2(0.),vec2(1.));
       float depth = 1. / max(.001, nearness(sampleAt,false));
       if (depth > hit) {
-        vec2 wave = vec2(sin(atPlane.x*3.4 + atPlane.y*1.3 + time*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-time*1.7));
+        vec2 wave = vec2(sin(atPlane.x*3.4 + atPlane.y*1.3 + poolR.w*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-poolR.w*1.7));
         float strength = min(1.,(depth-hit)*.8);
         vec2 bend = wave * (.022 / (1.+.08*hit)) * strength;
         vec2 nearby = clamp(sampleAt + bend*vec2(.5,-.5),vec2(0.),vec2(1.));
@@ -1095,7 +1095,7 @@ export class LensScene3DGL {
     gl.uniform1i(u.daylight, l.daylight ? 1 : 0);
     gl.uniform1f(u.qualityLevel, l.qualityLevel || 0);
     for (const key of ['poolEye', 'poolBounds']) gl.uniform4fv(u[key], l[key] || [0,0,0,0]);
-    for (const key of ['poolR', 'poolU', 'poolF']) gl.uniform4f(u[key], ...(l[key] || [0,0,0]), 0);
+    for (const key of ['poolR', 'poolU', 'poolF']) gl.uniform4f(u[key], ...(l[key] || [0,0,0]), key === 'poolR' ? l.poolTime || 0 : 0);
     gl.uniform1f(u.water, l.water || 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);

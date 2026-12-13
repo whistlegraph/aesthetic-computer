@@ -356,7 +356,7 @@ export class Match {
     this.wholeWalls = this.walls;
     if (!this.glassBox) this.glassBrokenAt = null;
     else if (this.glassBrokenAt != null) this.walls = this.wholeWalls.filter(b => !b.glass);
-    this.partitionCover = boxes.filter(b => b.glass || b.belfry || (b.dive && !b.water));
+    this.partitionCover = boxes.filter(b => b.glass || (b.ship && !b.slab && !b.platform) || (b.dive && !b.water));
     this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
   }
@@ -1834,7 +1834,7 @@ export class Match {
           if (left && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
-          const cloudFall = !!this.stageScheme && p.y < STAGE_CLOUD_BOTTOM;
+          const cloudFall = !this.slab?.ship && !!this.stageScheme && p.y < STAGE_CLOUD_BOTTOM;
           if (p.alive && (p.y < FALL_Y || cloudFall)) {
             const impactSpeed = Math.max(0, -p.vy); // Speed into the street before the body stops.
             p = { ...p, fell: true, y: cloudFall ? p.y : FALL_Y, ...(cloudFall ? {cloudFall:true} : {}), health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + Math.round(HZ * (cloudFall ? 1.25 : 2.5)) };

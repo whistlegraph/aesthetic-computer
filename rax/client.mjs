@@ -87,7 +87,7 @@ import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
-import { ReleaseFollower } from './release-follow.mjs';
+import { ReleaseFollower, WorldCues } from './release-follow.mjs';
 import { SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
 import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
@@ -100,7 +100,7 @@ import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
-import { LAKLOK } from './laklok.mjs'; // 🔔 laklok, the top of the clock tower
+import { SHIP_SEA, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
@@ -135,7 +135,7 @@ const stalls = new Stalls({ send: (m) => send(m) });
 // 📡 How each lane brings the room (wire.mjs): the ` panel's wire rows, and a row to the server every five seconds.
 const wire = new WireWatch();
 let wireFrameAt = null, wireWork = 0;
-const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt), () => sfx);
+const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt));
 bootMark('view');
 const chalkTrail = new ChalkTrail();
 const canvas = view.canvas,
@@ -183,9 +183,8 @@ window.addEventListener('pagehide', () => tellApp('cursor:hidden', false));
 let pointerAt = null, pagePointerOn = false;
 function tendPagePointer() {
   const badge = !sightDrag && !!mouseAt && !locked() && view.pairHit(mouseAt.x, mouseAt.y);
-  const tabletPointer = tabletPanels.some(p=>!p.hidden && p.cursor);
-  const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge && !tabletPointer;
-  const cursor = badge ? 'pointer' : on || tabletPointer ? 'none' : '';
+  const on = sheetOpen && !locked() && !document.hidden && pointerSource === 'mouse' && !!pointerAt && !badge;
+  const cursor = badge ? 'pointer' : on ? 'none' : '';
   if (canvas.style.cursor !== cursor) canvas.style.setProperty('cursor', cursor, cursor ? 'important' : '');
   if (on === pagePointerOn) return;
   pagePointerOn = on;
@@ -328,14 +327,7 @@ let dial = { text: '', at: 0 };
 // PAD_MS after one of those (or goes at once on `go`).
 const PAD_MS = 5000;
 const panels = createPanels();
-const bowlPanel = panels.mount(view.tabletPanel);
-bowlPanel.hidden = true;
 const acWin = acWindows(panels, { leave: () => comeOut() }); // 🪟 ac-window.mjs: its own frames, told to nobody
-const groovePanel = panels.mount(view.groovePanel);
-groovePanel.hidden = true;
-const stamplePanel = acWin.all.find(w=>w.def.piece==='stample').panel;
-view.attachStample(stamplePanel);
-const tabletPanels = [bowlPanel,stamplePanel,groovePanel];
 const carPad = panels.mount({
   id: 'car-pad', label: 'elevator keypad', piece: keypad, ...CAR_PAD,
   host: {
@@ -489,7 +481,7 @@ async function mountYard() {
         if (!kioskAudible(id, duration)) return QUIET;
         return yardVoice(id, sfx.hold(Number(tone), { type, at: { x, y, z } }), duration);
       } };
-      const fresh = () => acPiece(slug, { sound, seed: id, clock: () => Date.now() + (clockOffset || 0) });
+      const fresh = () => acPiece(slug, { sound, seed: id, clock: () => roomUTC() });
       const { piece, host } = await fresh();
       const panel = tendKiosk(panels.mount({ id, label: slug, completes: true, piece, host, x, y, z, yaw, ...face, deep: KIOSK_DEEP }));
       // 👥 What this page's pointer does on it is told to the room: a press, a slide while down (twenty a second at the most), a letting go.
@@ -876,7 +868,7 @@ function selectSchemeRow(row) {
 const platformSlab = () => (!worldPlace(room) && !scheme() ? slabOf(half()) : null);
 // 🏙️ The street stops a predicted fall where the server stops the body (match.mjs: under FALL_Y it dies there). The page runs a round trip ahead of the server's word, so without this the eye went on past the street, metres under it at speed, and was then thrown back up when the death came: the skip at the end of a fall.
 const streetStop = (p) => {
-  const stop = room === STAGE ? STAGE_CLOUD_BOTTOM : FALL_Y;
+  const stop = platformSlab()?.ship ? -Infinity : room === STAGE ? STAGE_CLOUD_BOTTOM : FALL_Y;
   return p && p.alive !== false && p.y < stop ? { ...p, y: stop, vy: 0 } : p;
 };
 function fixedBoxes(worldTick = snapshot?.tick) {
@@ -1155,12 +1147,31 @@ function logNet(text, flags = {}) {
 const loadedPage = document.querySelector('meta[name="rax-build"]');
 const bootRevision = loadedPage?.dataset.version || null;
 const release = new ReleaseFollower(loadedPage?.content, sessionStorage);
-let readyBell = release.updated, restartAt = 0;
-const updatedUntil = release.updated ? performance.now() + 9000 : 0;
+let worldCues = new WorldCues(), cueHost = null;
+let cueTimer;
+function receiveTimeline(state) {
+  if (!state) return;
+  worldCues.observe(state);
+  clearTimeout(cueTimer);
+  const schedule = () => {
+    const now = roomUTC();
+    if (ws?.readyState === WebSocket.OPEN && !secondPlayer && sfx.ready)
+      worldCues.schedule(now, (ready, delay) => sfx.releaseCue(ready, delay));
+    const next = Math.min(...[worldCues.startAt, worldCues.updateAt, worldCues.stopAt].filter(at => at > now + 1000));
+    if (Number.isFinite(next)) cueTimer = setTimeout(schedule, next - now - 950);
+  };
+  schedule();
+}
+let restartAt = 0; // Older servers send a relative countdown.
+function roomUTC(now = performance.now()) {
+  return connection.utcOffset === null ? Date.now() + (clockOffset || 0) : now + connection.utcOffset;
+}
 let downSince = null; // when this outage began, for the picture's decay
 // 📉 Going down, the picture comes apart: how far gone, 0 to 1, over the outage's first five seconds.
 function decayOf(now) {
   if (!(sheetOpen && down)) { downSince = null; return 0; }
+  if (worldCues.stopAt && roomUTC(now) >= worldCues.stopAt)
+    return Math.min(1, (roomUTC(now) - worldCues.stopAt) / 5000);
   downSince ??= now;
   return Math.min(1, (now - downSince) / 5000);
 }
@@ -1169,6 +1180,8 @@ let lostSince = null;
 function lostOf(now) {
   const quiet = sheetOpen && (down || stale === room || (ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held));
   if (!quiet) { lostSince = null; return 0; }
+  if (worldCues.stopAt && roomUTC(now) >= worldCues.stopAt)
+    return Math.min(1, (roomUTC(now) - worldCues.stopAt) / 6000) ** 1.3;
   lostSince ??= now;
   return Math.min(1, (now - lostSince) / 6000) ** 1.3;
 }
@@ -1226,6 +1239,7 @@ function setDebugBoxes(on) {
 let padSaid = null; // 🎮 { text, until }: the pad just touched, named for a few seconds
 const padsTold = new Set(); // 🎮 the pads the server has been told of, each once a page
 // Check the loaded page against the server, regardless of whether its socket survived the release.
+let reloadAt = 0;
 let servedVersion = bootRevision?.slice(0, 7), servedCommit = null, deployPhase = 0, stageSince = null;
 const releaseJSON = async (path) => {
   const response = await fetch(new URL(path, import.meta.url), { cache: 'no-store', signal: AbortSignal.timeout(4000) });
@@ -1235,20 +1249,20 @@ async function pollRelease() {
   try {
     const health = await releaseJSON('./health');
     if (health) {
-      const previous = release.target;
+      if (!cueHost || cueHost === location.host) receiveTimeline(health.lifecycle);
       release.observe(health.pageBuild);
-      if (!previous && release.target && !secondPlayer) sfx.releaseCue(false);
       if (!release.target) {
         servedVersion = health.version?.slice(0, 7);
         servedCommit = health.commit;
       }
       deployPhase = health.phase || 0;
       stageSince = deployPhase && Number.isFinite(health.stageAgeMs) ? performance.now() - health.stageAgeMs : null;
-      if (release.target && release.canReload(await releaseJSON('./release-window'), sheetOpen && scheme()) && release.take()) {
-        keepLook();
-        location.reload();
-        return;
-      }
+      if (release.target) {
+        const window = await releaseJSON('./release-window');
+        if (Number.isFinite(window?.reloadAt)) {
+          reloadAt = window.active ? 0 : window.reloadAt;
+        } else if (release.canReload(window, sheetOpen && scheme())) reloadAt = roomUTC();
+      } else reloadAt = 0;
     }
   } catch { /* A dropped connection alone never schedules an update. */ }
   setTimeout(pollRelease, release.target ? 800 : deployPhase ? 2000 : document.hidden ? 15000 : consoleMode || query.has('follow') ? 3000 : 5000);
@@ -1277,7 +1291,7 @@ addEventListener('pagehide', () => { if (outageLook) keepLook(); });
 // 📺 The wrist's own face loses its signal with the room (2026-12-06, @jeffrey: "ur radio screen should skizz out on connection / reload"; wrist.mjs wristSkizz, drawn by the view on the face's pixels): hardest as the socket goes and as the room answers again, a steady break-up between that grows with the quiet (`lost`, lostOf's), clean a second after the welcome.
 let skizzCutAt = -Infinity, skizzBackAt = -Infinity, skizzNow = 0;
 function skizzOf(now, lost) {
-  const burst = (at, ms) => Math.max(0, 1 - (now - at) / ms) ** 1.5;
+  const burst = (at, ms) => now < at ? 0 : Math.max(0, 1 - (now - at) / ms) ** 1.5;
   const waking = !lost && outageLook?.wrist && Date.now() - outageLook.at < 8000; // (the room has answered and the body is not yet set down)
   return Math.min(1, Math.max(lost > 0 ? .3 + .5 * lost : 0, waking ? .7 : 0, burst(skizzCutAt, 700), burst(skizzBackAt, 1000)));
 }
@@ -1411,7 +1425,7 @@ function holdSound(take) {
     if (error?.name === 'AbortError') setTimeout(() => { if (turn === soundTurn) holdSound(false); }, 0);
   });
 }
-const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden && soundsHere, clock: () => Date.now() + (clockOffset || 0) });
+const sfx = new Sfx({ audible: () => sheetOpen && !document.hidden && soundsHere, clock: () => roomUTC() });
 const mouseSound = new MouseSound(sfx, { locked: () => document.pointerLockElement === canvas }).attach(document);
 if (globalThis.navigator?.locks?.request && !ff1Player && new URLSearchParams(location.search).get('sound') !== 'all') {
   soundsHere = false;
@@ -1424,7 +1438,7 @@ const voice = { goal: (goal) => goal, say() {}, saying: () => null, drop() {}, w
 const notepatScreen = createNotepatScreen({
   at: kioskPlan('lobby').find(p => p.id === 'yard-notepat'), sfx,
   audible: () => room === 'lobby' && sheetOpen && !document.hidden && soundsHere,
-  clock: () => Date.now() + (clockOffset || 0) + (connection.rtt || 0) / 2, send: message => send(message),
+  clock: () => roomUTC() + (connection.rtt || 0) / 2, send: message => send(message),
 });
 // 🍎 AC's native app starts a page's sound itself once the page has booted (it may play with no gesture), by the word AC's own pages answer to. Standing alone, rax answers to it too, so its sound comes back after the app loads it afresh. (Under the prompt the prompt's page has the word.)
 try { if (window.parent === window && !window.AC) window.AC = { startAudio: () => { void sfx.wake(); return { state: sfx.audio?.state || 'suspended' }; } }; } catch {}
@@ -1695,7 +1709,7 @@ function droneHit(from, to) {
   const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, len = Math.hypot(dx, dy, dz);
   if (len < 1e-4) return null;
   // (The land, or a floor of the tower: the eye coming down on to it.)
-  const land = platformSlab() ? -TOWER_DROP + 0.15 : FLOOR + 0.01; // (round a roof the land is the street, far down; elsewhere the floor)
+  const land = platformSlab()?.ship ? -Infinity : platformSlab() ? -TOWER_DROP + 0.15 : FLOOR + 0.01; // (round a roof the land is the street, far down; elsewhere the floor)
   if (from.y > land && to.y <= land) return to;
   const hit = droneSolidHit(from, to, droneObstacles());
   if (hit) return { ...hit, solid: true };
@@ -1889,7 +1903,6 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
   const add = (id, name, point, box) => aimTargets.set(id, {
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
-  groovePanel.hidden = bowlPanel.hidden = !bowlMirrorHere() || !!scheme();
   if (bowlMirrorHere()) add(bowlMirror.id, bowlMirror.name, bowlMirror, bowlMirror.box);
   // 🧍 Every other body in the room, to a drone and to a body alike (2026-12-12, @jeffrey: "make sure players can be locked on by other players").
   // A drone's nearest-thing lock prefers them (peer); a body's ranks them by distance with the rest (body).
@@ -2606,7 +2619,6 @@ tidyAddress();
 // agent read the same state the eye does, and press the same inputs.
 const placeName = (id) =>
   id === HOME_ROOM ? `The origin, cube ${cubeFull(ORIGIN)}, an open platform`
-  : id === LAKLOK ? `Laklok, the top of the clock tower, cube ${cubeFull(cubeFromKey(LAKLOK))}`
   : id === 'lobby' ? 'The plaza, at the foot of the tower'
   : id === BASEMENT ? 'The basement'
   : aloft(id) ? (tower?.here?.number ? `Floor ${tower.here.number} of the tower${tower.here.handle ? `, @${tower.here.handle}'s` : ''}` : 'Up the tower')
@@ -2618,7 +2630,7 @@ const agentSurface = createAgentSurface({
     const me = selfMember || members.find((m) => (seat >= 0 ? m.seat === seat : false)) || null;
     const named = (m) => (m?.handle ? `@${m.handle}` : m?.name || 'someone');
     return {
-      room, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
+      room, lifecycle: { startAt: worldCues.startAt, stopAt: worldCues.stopAt, updateAt: worldCues.updateAt, utc: roomUTC() }, voyage: platformSlab()?.ship && room===STAGE ? voyage(roomUTC()/1000) : null, place: placeName(room), cube: room === HOME_ROOM ? ORIGIN : null, connected: ws?.readyState === WebSocket.OPEN && !!snapshot && stale !== room,
       seat, player, eye: seat < 0 ? freecam : null, yaw, pitch, balloons: snapshot?.balloons,
       officePatrol: snapshot?.officePatrol?.participants.includes(seat) ? snapshot.officePatrol : null,
       holding: seat >= 0 ? snapshot?.items?.find(item => item.holder === seat)?.id : null,
@@ -3083,6 +3095,16 @@ function connect(adopt = null) {
     }
     if ((data.type === 'panels' || data.type === 'tower-station') && typeof data.towerStation === 'string')
       towerChannel = wristStations.find(s => s.id === data.towerStation) || null;
+    if (data.lifecycle) {
+      if (data.type === 'welcome' && cueHost !== new URL(socket.url).host) {
+        if (cueHost || new URL(socket.url).host !== location.host) worldCues = new WorldCues();
+        cueHost = new URL(socket.url).host;
+      }
+      if (data.type === 'welcome' && Number.isFinite(data.epoch) && !netClock) clockOffset = data.epoch - Date.now();
+      receiveTimeline(data.lifecycle);
+      if (data.type === 'lifecycle' && data.lifecycle.build && new URL(socket.url).host === location.host)
+        release.observe(data.lifecycle.build);
+    }
     if (data.type === 'welcome') {
       wristFrames.clear();
       debugClock = DEBUG_RATES.includes(data.simulationRate) || filmRate(data.simulationRate);
@@ -3105,7 +3127,7 @@ function connect(adopt = null) {
         dropPicture();
         if (data.seat >= 0) raiseKeptWrist(outageLook?.wrist); // ⌚ (seated at once: up already when the body is set down)
       }
-      stale = null; skizzBackAt = messageAt;
+      stale = null; skizzBackAt = worldCues.startAt ? messageAt - (roomUTC(messageAt) - worldCues.startAt) : messageAt;
     }
     if (data.type === 'welcome' || data.type === 'role') {
       lastStamp = undefined;
@@ -3324,7 +3346,7 @@ function connect(adopt = null) {
     if (data.type === 'hands' && typeof data.id === 'string' && handsValid(data.hands) && headValid(data.head)) farHands.set(data.id, { seat: data.seat, hands: handsUnpacked(data.hands), head: data.head || null, ride: Number.isInteger(data.ride) ? data.ride : null, at: performance.now() });
     if (data.type === 'wrist-face' && data.room===room && Number.isInteger(data.seat)) wristFrames.set(data.seat,data);
     if (data.type === 'deck' && Number.isInteger(data.seat)) deckSeats.set(data.seat, performance.now());
-    if (data.type === 'restart' && data.seconds > 0 && Number.isFinite(data.seconds)) restartAt = performance.now() + data.seconds * 1000;
+    if (data.type === 'restart' && !data.lifecycle && data.seconds > 0 && Number.isFinite(data.seconds)) restartAt = performance.now() + data.seconds * 1000;
     if (data.type === 'pad-colour') {
       // 🎨 What this handle's pad is drawn in. A colour chosen on this machine before colours went with the handle is handed up once, where the room has none.
       const local = controller.id ? padColour({ id: controller.id, index: controller.index }) : null;
@@ -3373,7 +3395,7 @@ function connect(adopt = null) {
       }
     if (data.type === 'dev-log')
       for (const d of data.entries.slice(-1)) if (d.kind !== 'done') sfx.dev(d.kind);
-    if (data.type === 'pong' && connection.reply(data.at,messageAt))
+    if (data.type === 'pong' && connection.reply(data.at,messageAt,data.epoch))
       matClock.hear(data.tick,messageAt,messageAt-data.at,HZ*simulationRate,true);
     if ((data.type === 'welcome' || data.type === 'episode-screen') && data.episodeScreen) studioMonitor.setTape(data.episodeScreen);
     if (data.type === 'episode-status') episodeStatus(data.text);
@@ -3767,7 +3789,7 @@ function connect(adopt = null) {
     pending = [];
     // 🧊 The room as last seen stays up, and the body in it, for the breakdown to play over (`stale`).
     keepLook();
-    if (snapshot) { stale = room; skizzCutAt = performance.now(); return; }
+    if (snapshot) { stale = room; skizzCutAt = performance.now() - (worldCues.stopAt ? roomUTC() - worldCues.stopAt : 0); return; }
     objects = [];
     members = [];
     selfMember = null;
@@ -5666,7 +5688,7 @@ function tendNowPlaying(channel) {
 }
 function subtitleNow() {
   if (!captionSource) return null;
-  const now = Date.now() + (clockOffset || 0);
+  const now = roomUTC();
   for (let i = captionCues.length - 1; i >= 0; i--) {
     const c = captionCues[i];
     if (c.utc <= now) return now < c.utc + c.ms ? c.text : null;
@@ -5700,7 +5722,7 @@ function hudPosition(p, lift = 0, sky = plazaFrom()) {
 }
 function watchData(p) {
   const phase = query.has('sun') ? Number(query.get('sun')) : skyPhase();
-  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < waterLevelIn(room)) };
+  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (platformSlab()?.ship ? SHIP_SEA.level : waterLevelIn(room))) };
 }
 function wristMenuNow() {
   if (watchingDeath() && reel.active) return reel;
@@ -6581,7 +6603,12 @@ function step(now, xr) {
   const padFocused = !document.hidden && (document.hasFocus() || ff1Player);
   const asleep = !padFocused && !document.hidden && sheetOpen && !touch.active && !COARSE && !xr;
   const elapsed = Math.max(0, (now - last) / 1000);
-  const worldClock = Date.now() + (clockOffset || 0);
+  const worldClock = roomUTC(now);
+  if (reloadAt && worldClock >= reloadAt && !(sheetOpen && scheme()) && release.take()) {
+    keepLook();
+    location.reload();
+    return;
+  }
   const second = Math.floor(worldClock / 1000);
   if (!filmWeather && localForecast && second !== weatherSecond) {
     weather = weatherAt(localForecast, second);
@@ -7004,13 +7031,13 @@ function step(now, xr) {
       billboardCodes = BILLBOARD.codes; billboardShown = -1; // (one a minute, in turn, by the room's clock, so everyone sees the same one)
     }
     if (room === STAGE && billboardCodes.length) {
-      const turn = Math.floor((Date.now() + (clockOffset || 0)) / 60000) % billboardCodes.length;
+      const turn = Math.floor((roomUTC()) / 60000) % billboardCodes.length;
       if (turn !== billboardShown) { billboardShown = turn; setWalls({ west: billboardCodes[turn] }, BILLBOARD_RES); }
     }
   }
   // 😱 Falling off the roof, a scream: not one held cry but an arpeggio of short ones on the room's own sixteenths, a voice in a throat (sfx.mjs scream), each lower as the street comes up.
   if (seat >= 0 && player?.alive !== false && room !== STAGE && (room === DIVE_ROOM || platformSlab()) && player && !player.swimming && player.y < -2.6 && (player.vy ?? 0) < -8) { // (past the fire escape's own floor and falling fast: a jump, or a drop down to the office, is not a fall)
-    const sixteenth = Math.floor(beatAt(Date.now() + (clockOffset || 0)) * 4);
+    const sixteenth = Math.floor(beatAt(roomUTC()) * 4);
     // (A real scream, held and sliding down in pitch the whole way: sfx.mjs fallScream. Until it has come over the wire, the notes.)
     const depth = Math.min(1, -player.y / TOWER_DROP);
     if (!sfx.fallScream(depth, 'own', null, -player.vy) && sixteenth !== screamStep) { screamStep = sixteenth; sfx.scream(sixteenth, depth); }
@@ -7245,10 +7272,10 @@ function step(now, xr) {
     activeSeconds += Math.min(0.1, elapsed);
   const connected = ws?.readyState === WebSocket.OPEN && snapshot && stale !== room;
   const pictured = connected || (snapshot && stale === room); // 🧊 (an outage: the room as last seen is still drawn)
-  if (readyBell && sfx.ready && connected && !secondPlayer) {
-    readyBell = false;
-    sfx.releaseCue(true);
-  }
+  if (sfx.ready && connected && !secondPlayer)
+    worldCues.schedule(roomUTC(), (ready, delay) => sfx.releaseCue(ready, delay));
+  const restartIn = worldCues.stopAt ? worldCues.stopAt - worldClock : restartAt - now;
+  const startedAgo = worldClock - worldCues.startAt;
   let spectatorShot = null;
   let droneThrust = 0, manualFlight = false;
   const mirrorSeat = !xr && !film && !held && selfMember?.canTakeBody ? ownBodySeat() : -1;
@@ -7838,19 +7865,7 @@ function step(now, xr) {
     // 🖥️ Gone in to one, its mouse is the one moved over its whole face (`dockLook`), however far off the eye stands.
     const inside = dock?.cursor && dock.way > 0 ? panelOf(dock.id) : null;
     if (!screenFingers.size) {
-      let pointed = inside ? {panel:inside,...dock.cursor,t:dock.to.back} : dock || lockOn ? null : onPanel;
-      if (freeCursor && !locked() && pointerSource==='mouse' && (!dock || inside?.texturedFace)) {
-        const ray = mouseAt && view.aimRay(mouseAt.x,mouseAt.y);
-        if(pointed?.panel.texturedFace) pointed=null;
-        if(ray) for(const panel of tabletPanels) {
-          if(panel.hidden || (inside && inside!==panel)) continue;
-          const hit=panelHit(panel,view.aimOrigin() || origin,ray,dock ? Infinity : PANEL_REACH);
-          if(!hit || (pointed && pointed.t < hit.t)) continue;
-          if(inside) dock.cursor={x:hit.x,y:hit.y};
-          pointed={panel,...hit};
-        }
-      }
-      panels.point(pointed);
+      panels.point(inside ? {panel:inside,...dock.cursor,t:dock.to.back} : dock || lockOn ? null : onPanel);
     }
     // 🧩 A piece on a panel is aimed at from any distance, as anything that stands here is.
     if (seen) { nearest = seen.t; focusObject = seen.panel.label ? panelFocus(seen.panel) : onPanel ? null : focusObject; }
@@ -7999,7 +8014,7 @@ function step(now, xr) {
   {
     const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
-    sfx.waterAt(at && sheetOpen ? immersion(waterLevelIn(room), at.y) : 0);
+    sfx.waterAt(at && sheetOpen ? immersion((platformSlab()?.ship ? SHIP_SEA.level : waterLevelIn(room)), at.y) : 0);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
@@ -8027,7 +8042,7 @@ function step(now, xr) {
     tendNowPlaying(listening ? radioChannel || (nearTower ? towerChannel : null) : null);
     if (at) {
       const f = (!filmingIdle && view.aimForward()) || direction(yaw, pitch);
-      const beat = beatAt(Date.now() + (clockOffset || 0));
+      const beat = beatAt(roomUTC());
       const enemies = shownHeads.filter(h=>isThreat(h[5],snapshot?.training));
       for (const d of snapshot?.drones || []) enemies.push(['bot:' + d.id, d.x, d.y, 0]);
       for (const b of beyond.values()) {
@@ -8121,7 +8136,7 @@ function step(now, xr) {
     if (body) updateXRContacts(xr, { ...body, y: body.y + (seat >= 0 ? lift : 0) });
     else releaseXRContacts();
   } else if (xr) releaseXRContacts();
-  acWin.tick({ room, bowl: !bowlPanel.hidden, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
+  acWin.tick({ room, at: displayed || freecam, inside: dock?.way > 0 ? dock.id : null, now }); // 🪟
   partChat.tick(connected ? partition(room)?.chat : null); // 💬
   // 🧭 An eye that flies into a partition's cube is in it, and one that flies out of it is home, at the same place in the lattice (partitions.mjs crossing).
   if (connected && seat < 0 && !dock && !held && !addressVisit && !query.has('film')) {
@@ -8286,7 +8301,7 @@ function step(now, xr) {
       : seat < 0 && authState === 'failed' ? { text: authTries < 2 ? 'sign-in did not go through: trying again' : 'sign-in failed: reload to try again', silent: true, symbol: 'lock', whole: true, color: 0xff6b6b }
       : signingIn() ? { text: authState === 'slow' ? 'still signing in' : 'signing in', silent: true, symbol: 'lock', whole: true, color: 0x8fd3ff }
       : asleep ? null
-      : restartAt > now ? { text: 'room restarting', silent: true, whole: true, count: `${Math.ceil((restartAt - now) / 1000)}s`, color: 0xffdf78 }
+      : restartIn > 0 ? { text: 'room restarting', silent: true, whole: true, count: `${Math.ceil(restartIn / 1000)}s`, color: 0xffdf78 }
       : officePatrol && seat >= 0 && inTowerOffice(player) ? {
         text:officePatrol.phase === 'cleared' ? 'Office clear' : 'Office patrol', silent:true, whole:true,
         count:officePatrol.phase === 'active' ? String(officePatrol.soldiers.length) : '',
@@ -8390,7 +8405,7 @@ function step(now, xr) {
     droneChase: chaseMix,
     micCaption: micCaption && now < micCaption.until ? micCaption.text : null,
     consoleMode,
-    version: servedVersion, commit: servedCommit, deployPhase, stageAge: stageSince === null ? null : performance.now() - stageSince,
+    version: servedVersion, commit: servedCommit, deployPhase: worldCues.phaseAt ? (worldClock < worldCues.phaseAt ? worldCues.previousPhase : worldCues.phase) : deployPhase, phaseSynced: worldCues.phaseAt > 0, stageAge: stageSince === null ? null : performance.now() - stageSince,
     objects,
     prompt,
     chat: {
@@ -8482,7 +8497,7 @@ function step(now, xr) {
     builderNames,
     netLog,
     connected: !down, // connecting counts; a dead or long-silent socket shows the log
-    offline: sheetOpen && down,
+    offline: sheetOpen && down, outageAge: worldCues.stopAt ? Math.max(0, worldClock - worldCues.stopAt) : null,
     // 📡 (the screen in place of the world; or, for a quarter of a second after, what is left of it over the first picture)
     noSignal: signal.shown ? { since: signal.since, mild: reducedMotion.matches, hint: sheetShown, line: signalLine({ tries: connectAttempts - openedAfter + healthTries, seconds: (now - signal.since) / 1000, online: navigator.onLine !== false }) }
       : signalCut(signal, now) !== null && !reducedMotion.matches ? { cut: signalCut(signal, now) } : null,
@@ -8496,8 +8511,9 @@ function step(now, xr) {
     wire: !sheetOpen || down ? null
       : ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held
         ? { text: `no word from the server ${((now - connection.lastSnapshot) / 1000).toFixed(1)} s`, color: 0xffe066 }
-        : release.target ? { text: 'update ready · waiting for a quiet room', color: 0xffdf78 }
-        : connected && now < updatedUntil ? { text: 'rax updated', color: 0x3fb950 }
+        : release.target && worldClock >= worldCues.updateAt ? { text: 'update ready · waiting for a quiet room', color: 0xffdf78 }
+        : connected && startedAgo >= 0 && startedAgo < 3500 ? { text: 'room online'.slice(0, 1 + Math.floor(startedAgo / 32)), color: 0x3fb950 }
+        : connected && worldCues.updateAt && worldClock >= worldCues.updateAt && worldClock - worldCues.updateAt < 9000 ? { text: 'rax updated', color: 0x3fb950 }
         : streakNote && now < streakNote.until ? streakNote : null,
     cursor: sight || sightGlide,
     cursorHover: sight && (sightDrag || (pointer && overSight(sight, pointer.x, pointer.y))) ? { gun: heldKind() === 'shoot' && !!player?.alive, punch: officeFists(), dragging: !!sightDrag } : null,
