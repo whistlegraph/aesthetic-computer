@@ -47,6 +47,7 @@ export default class Synth {
   #gmSamples;
   #gmRootHz;
   #sampleData; // Specific to `sample`.
+  #clockedTape = false;
   #sampleIndex = 0;
   #declick = 0; // Samples left in the post-relocation attack ramp
   #declickTotal = 1;
@@ -858,7 +859,12 @@ export default class Synth {
           const gB = Math.sin((Math.PI * offB) / W);
           value = rd(offA) * gA + rd(offB) * gB;
         } else {
-          value = bufferData[floor(this.#sampleIndex)];
+          const i = floor(this.#sampleIndex);
+          value = bufferData[i];
+          if (this.#clockedTape && this.#sampleIndex !== i) {
+            const next = i < this.#sampleEndIndex ? i + 1 : this.#sampleStartIndex;
+            value += (bufferData[next] - value) * (this.#sampleIndex - i);
+          }
         }
         // 🍿 Declick: after a samplePosition relocation (chop loops, beat
         // jumps), ramp back in over ~4ms so the jump never pops.
@@ -1011,14 +1017,19 @@ export default class Synth {
 
   // Replace a looping tape at an exact output sample. The source already
   // contains its attack and release; a scrub ramp would change those samples.
-  cutTape(buffer, elapsedFrames) {
+  cutTape(buffer, elapsedFrames, rate = 1) {
+    this.#clockedTape = true;
     this.#sampleData = buffer;
     this.#sampleStartIndex = 0;
     this.#sampleEndIndex = buffer.length - 1;
-    this.#sampleSpeed = buffer.sampleRate / sampleRate;
+    this.setTapeRate(rate);
     this.#sampleIndex = (elapsedFrames * this.#sampleSpeed) % buffer.length;
     this.#declick = 0;
     this.#pitch = 1;
+  }
+
+  setTapeRate(rate) {
+    this.#sampleSpeed = rate * this.#sampleData.sampleRate / sampleRate;
   }
 
   update({ tone, volume, shift, sampleSpeed, samplePosition, sampleData, pitch, duration = 0.1, ...expression }) {

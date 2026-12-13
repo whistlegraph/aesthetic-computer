@@ -2988,6 +2988,8 @@ let loadFailure;
 // 🎄 Piece code cache for merry preloading
 // Maps piece slug -> { code, blobUrl, type: 'mjs' | 'lisp' }
 const pieceCodeCache = new Map();
+const openingTapeRequests = new Map();
+let openingTapeId = 0;
 
 // Duration tracking for playlist progress bar (similar to tape system)
 let durationStartTime = null;  // When the piece started (null if no duration) - using performance.now()
@@ -3587,6 +3589,16 @@ const $commonApi = {
   },
 
   // 🎄 Preload piece modules for merry pipelines (prevents network latency during fast cycling)
+  preloadSynthTapes(specs) {
+    if (!specs.length) return;
+    const id = ++openingTapeId;
+    return new Promise(resolve => {
+      const done = () => { clearTimeout(timeout); openingTapeRequests.delete(id); resolve(); };
+      const timeout = setTimeout(done, 3000); // A failed optional preload must not stall the player.
+      openingTapeRequests.set(id, done);
+      send({type: "merry:prepare-tapes", content: {id, specs}});
+    });
+  },
   preloadPieces: async function preloadPieces(pieceNames, onProgress) {
     if (!pieceNames || pieceNames.length === 0) return;
 
@@ -12298,6 +12310,7 @@ async function makeFrame({ data: { type, content } }) {
 
   // 📊 Twice a second while the readout is up: the page's collections and
   // long frames, and memory / CPU when the host can see its processes.
+  if (type === "merry:tapes-prepared") { openingTapeRequests.get(content.id)?.(); return; }
   if (type === "merry:tempo") {
     const tour = $commonApi.system?.merry;
     if (tour?.running && tour.bpm) {

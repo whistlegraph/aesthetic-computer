@@ -1234,17 +1234,24 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (!next?.buffer || !speakerProcessorNode || audioContext.state !== "running") return;
     next.armed = true;
     speakerProcessorNode.port.postMessage({type: "tape:queue-cut", id: clock.id, token: next.token,
-      frame: Math.round(next.at * audioContext.sampleRate), buffer: next.buffer});
+      frame: Math.round(next.at * audioContext.sampleRate), buffer: next.buffer, rate: clock.rate});
   }
-  function queueNextTape(id, start, span, candidate) {
+  function queueNextTape(id, start, span, candidate, rate) {
     if (!id || !Number.isFinite(span) || !candidate) { tapeClock = undefined; return; }
     const next = {at: start + span, token: ++tapeCutToken, key: candidate.key};
-    const clock = tapeClock = {id, start, next};
-    candidate.ready.then(({pcm}) => {
+    const clock = tapeClock = {id, start, next, rate, pendingVisualRates: []};
+    candidate.ready.then(({audio}) => {
       if (tapeClock !== clock) return;
-      next.buffer = {sampleRate: 48000, length: pcm.length, channels: [Float32Array.from(pcm, x => x / 32768)]};
+      next.buffer = {sampleRate: audio.sampleRate, length: audio.length, channels: [audio.getChannelData(0)]};
       postNextTapeCut(clock);
     }).catch(() => {}); // A failed preload falls back to the regular player.
+  }
+  const openingTapes = new Map();
+  let openingExpiry;
+  function takeOpeningTape(key) {
+    const tape = openingTapes.get(key);
+    openingTapes.delete(key);
+    return tape;
   }
   function prepareSynth(style,duration,width) {
     const worker = new Worker("/aesthetic.computer/lib/synth-tape-worker.mjs", {type:"module"});
@@ -1253,8 +1260,35 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       worker.onerror = event => {worker.terminate();reject(Error(event.message || "Synth worker failed"));};
       worker.postMessage({style,duration,width});
     });
-    ready.catch(() => {}); // A discarded preload has no consumer.
-    return {key:JSON.stringify([style,duration,width]),ready};
+    const prepared = ready.then(({pcm, waveMin, waveMax, waveZc}) => {
+      const sampleRate = 48000;
+      const wavBytes = new ArrayBuffer(44 + pcm.length * 2);
+      const dv = new DataView(wavBytes);
+      const writeStr = (off, str) => {
+        for (let c = 0; c < str.length; c++) dv.setUint8(off + c, str.charCodeAt(c));
+      };
+      writeStr(0, "RIFF");
+      dv.setUint32(4, 36 + pcm.length * 2, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      dv.setUint32(16, 16, true);
+      dv.setUint16(20, 1, true); // PCM
+      dv.setUint16(22, 1, true); // Mono
+      dv.setUint32(24, sampleRate, true);
+      dv.setUint32(28, sampleRate * 2, true);
+      dv.setUint16(32, 2, true);
+      dv.setUint16(34, 16, true);
+      writeStr(36, "data");
+      dv.setUint32(40, pcm.length * 2, true);
+      new Int16Array(wavBytes, 44).set(pcm);
+
+      const audio = new AudioBuffer({numberOfChannels:1,length:pcm.length,sampleRate});
+      const mono = audio.getChannelData(0);
+      for(let i=0;i<pcm.length;i++) mono[i]=pcm[i]/32768;
+      return {wavBytes, audio, waveMin, waveMax, waveZc};
+    });
+    prepared.catch(() => {}); // A discarded preload has no consumer.
+    return {key:JSON.stringify([style,duration,width]),ready:prepared};
   }
   let recordedFrames = [];
   let recordedPieceChanges = []; // Track piece changes during recording
@@ -5523,6 +5557,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           speed,
           loop: options?.loop || false,
           tapeStartFrame: options?.tapeStartFrame,
+          tapeRate: options?.tapeRate,
           targetDuration: options?.targetDuration || 0, // Time stretch to target duration (ms), then pitch shift
         },
         volume: isFinite(options?.volume) ? options.volume : 1,
@@ -5571,10 +5606,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // the read head to `fromPosition`. `from` can't express this — in the
   // sample synth it sets the LOOP START boundary, which would trap the loop
   // in the tail of the tape instead of wrapping over the whole thing.
-  function startTapeAudioLoop(fromPosition, cutAt, gridStart) {
+  function startTapeAudioLoop(fromPosition, cutAt, gridStart, tapeRate = 1) {
     const id = "tape:audio_" + performance.now();
     const tapeStartFrame = Number.isFinite(gridStart) ? Math.round(gridStart * audioContext.sampleRate) : undefined;
-    playSfx(id, "tape:audio", { loop: true, tapeStartFrame }).then(() => {
+    playSfx(id, "tape:audio", { loop: true, tapeStartFrame, tapeRate }).then(() => {
       if (tapeStartFrame !== undefined) return;
       let pos = Math.max(0, Math.min(1, fromPosition || 0));
       if (Number.isFinite(cutAt) && mediaRecorderDuration > 0) {
@@ -7132,7 +7167,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   }
   let tempoAddressTimer;
   function merryAddress(command) {
-    if (!/^mo(?:\d+|\.\d+)\*?:/i.test(command || "") || checkPackMode()) return;
+    if (!/^mo(?:\d+|\.\d+)?\*?:/i.test(command || "") || checkPackMode()) return;
     const path = "/" + command.trim().split(/\s+/).map(word => encodeURIComponent(word).replace(/%3A/gi,":")).join("~");
     frozenUrlPath = path + location.search + location.hash;
     performHistoryRewrite(frozenUrlPath,false);
@@ -13762,10 +13797,37 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       heldTapeTimeout = setTimeout(releaseHeldTapeFrame, 750);
       return;
     }
-    if (type === "tape:retime-cut") {
-      if (tapeClock?.next && Number.isFinite(content)) {
-        tapeClock.next.at = audibleContextTime() + content / 1000;
-        postNextTapeCut(tapeClock);
+    if (type === "merry:prepare-tapes") {
+      clearTimeout(openingExpiry);
+      openingTapes.clear();
+      const pending = [];
+      for (const {style, duration} of content.specs.slice(0, 2)) {
+        const key = JSON.stringify([style, duration, 320]);
+        if (openingTapes.has(key)) continue;
+        const tape = prepareSynth(style, duration, 320);
+        openingTapes.set(key, tape);
+        pending.push(tape.ready.catch(() => { if (openingTapes.get(key) === tape) openingTapes.delete(key); }));
+      }
+      openingExpiry = setTimeout(() => openingTapes.clear(), 30000);
+      Promise.all(pending).then(() => send({type: "merry:tapes-prepared", content: {id: content.id}}));
+      return;
+    }
+    if (type === "tape:tempo") {
+      const clock = tapeClock, rate = content;
+      if (clock && Number.isFinite(rate) && rate > 0 && rate !== clock.rate) {
+        const hz = audioContext.sampleRate;
+        // Let the worklet apply the speed and deadline edit together at a known
+        // frame. Preserve the material already played at the previous speed.
+        const frame = Math.ceil(audioContext.currentTime * hz) + 256;
+        const at = frame / hz, ratio = clock.rate / rate;
+        const audible = audibleContextTime();
+        clock.pendingVisualRates = clock.pendingVisualRates.filter(edit => edit.until > audible);
+        clock.pendingVisualRates.push({until: at, start: clock.start, end: clock.next.at, rate: clock.rate});
+        clock.start = at + (clock.start - at) * ratio;
+        clock.next.at = at + (clock.next.at - at) * ratio;
+        clock.rate = rate;
+        speakerProcessorNode?.port.postMessage({type: "tape:tempo", id: clock.id,
+          token: clock.next.token, frame, nextFrame: Math.round(clock.next.at * hz), rate});
       }
       return;
     }
@@ -13798,10 +13860,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           startSound();
           clearTimeout(warmSynthExpiry);
           const key = JSON.stringify([style,duration,width]);
-          const preloaded = warmSynth?.key === key;
-          const candidate = preloaded ? warmSynth : prepareSynth(style,duration,width);
+          const warm = takeOpeningTape(key) || (warmSynth?.key === key && warmSynth);
+          const preloaded = Boolean(warm);
+          const candidate = warm || prepareSynth(style,duration,width);
           warmSynth = null;
-          const {pcm,waveMin,waveMax,waveZc} = await candidate.ready;
+          const {audio,wavBytes,waveMin,waveMax,waveZc} = await candidate.ready;
           if (visit !== synthVisit) return;
           // Keep the old transport moving while synthesis is pending. Once ready,
           // retire it and prime the incoming surface in the same presentation turn.
@@ -13814,10 +13877,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             underlayFrame = undefined;
           }
           synthTiming = {preloaded, audioHead:false, drawn:0, since:performance.now(), fps:0};
-          const sampleRate=48000, pxPerSec=width/2, waveCols=waveMin.length;
+          const pxPerSec=width/2, waveCols=waveMin.length;
           if (content.warm) {
             const next = content.warm;
-            warmSynth = prepareSynth(next.style, Math.min(30,Math.max(1,next.duration || 8)),width);
+            const nextDuration = Math.min(30, Math.max(1, next.duration || 8));
+            warmSynth = takeOpeningTape(JSON.stringify([next.style, nextDuration, width])) ||
+              prepareSynth(next.style, nextDuration, width);
             warmSynthExpiry = setTimeout(() => { warmSynth = null; }, 60000);
           }
           recordedFrames.length = 0;
@@ -13915,30 +13980,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
           // (Soundtrack was synthesized above, before the frames, so the
           // ruler could render its waveform.)
-          const wavBytes = new ArrayBuffer(44 + pcm.length * 2);
-          const dv = new DataView(wavBytes);
-          const writeStr = (off, str) => {
-            for (let c = 0; c < str.length; c++) dv.setUint8(off + c, str.charCodeAt(c));
-          };
-          writeStr(0, "RIFF");
-          dv.setUint32(4, 36 + pcm.length * 2, true);
-          writeStr(8, "WAVE");
-          writeStr(12, "fmt ");
-          dv.setUint32(16, 16, true);
-          dv.setUint16(20, 1, true); // PCM
-          dv.setUint16(22, 1, true); // Mono
-          dv.setUint32(24, sampleRate, true);
-          dv.setUint32(28, sampleRate * 2, true);
-          dv.setUint16(32, 2, true);
-          dv.setUint16(34, 16, true);
-          writeStr(36, "data");
-          dv.setUint32(40, pcm.length * 2, true);
-          new Int16Array(wavBytes, 44).set(pcm);
-
           window.tapeAudioArrayBuffer = wavBytes;
-          const audio = new AudioBuffer({numberOfChannels:1,length:pcm.length,sampleRate});
-          const mono = audio.getChannelData(0);
-          for(let i=0;i<pcm.length;i++) mono[i]=pcm[i]/32768;
           delete sfxLoaded["tape:audio"]; // The next voice needs the incoming tape's PCM.
           sfx["tape:audio"] = audio;
           window.tapeAudioDecodedWithRunningContext = true; // PCM is already decoded.
@@ -13962,7 +14004,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           console.log("🧪 Synthtape ready — presenting");
           await receivedChange({data:{type:"recorder:present",content:{
             frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cueColor,cutAt:content.cutAt,
-              scheduled, replacing:content.replace, span:content.span, next:content.warm ? warmSynth : null}
+              scheduled, replacing:content.replace, rate:content.tapeRate || 1, span:content.span, next:content.warm ? warmSynth : null}
           }}});
         } catch (error) {
           console.error("🧪 Error synthesizing tape:", error);
@@ -18391,8 +18433,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               const start = scheduled ? scheduled.next.at : onGrid
                 ? audibleContextTime() + (synth.cutAt - Date.now()) / 1000 : undefined;
               tapeSoundId = scheduled ? scheduled.id
-                : startTapeAudioLoop(audioPosition, firstTapeAudio ? synth?.cutAt : null, start);
-              if (onGrid) queueNextTape(tapeSoundId, start, synth.span, synth.next);
+                : startTapeAudioLoop(audioPosition, firstTapeAudio ? synth?.cutAt : null, start, synth?.rate);
+              if (onGrid) queueNextTape(tapeSoundId, start, synth.span, synth.next, synth.rate);
               firstTapeAudio = false;
             }
 
@@ -18410,10 +18452,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               if (content?.synth && tapeClock?.id === activeTapeSoundId && activeTapeSoundId) {
                 // The worklet keeps one voice across cuts. Its last report can
                 // describe the previous tape; the scheduled output sample cannot.
-                const elapsed = Math.max(0, audibleContextTime() - tapeClock.start);
-                const slot = tapeClock.next.at - tapeClock.start;
+                const audible = audibleContextTime();
+                const queued = tapeClock.pendingVisualRates.find(edit => edit.until > audible);
+                const start = queued?.start ?? tapeClock.start, rate = queued?.rate ?? tapeClock.rate;
+                const elapsed = Math.max(0, audible - start);
+                const slot = (queued?.end ?? tapeClock.next.at) - start;
                 const end = Math.max(0, slot - 1 / audioContext.sampleRate);
-                soundOnFilmProgress = (Math.min(elapsed, end) * 1000 % playbackDurationMs) / playbackDurationMs;
+                soundOnFilmProgress = (Math.min(elapsed, end) * rate * 1000 % playbackDurationMs) / playbackDurationMs;
                 if (synthTiming) synthTiming.audioHead = true;
               } else if (Number.isFinite(audioProgress)) {
                 let head = audioProgress;

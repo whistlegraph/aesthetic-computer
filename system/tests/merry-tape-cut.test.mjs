@@ -37,4 +37,20 @@ test("a queued tape starts on its output sample, including inside a worklet bloc
   cut(257, 2, [0]);
   send({type: "tape:cancel-cuts", id});
   assert.ok(render(256).every(x => x > 0));
+
+  // Drag the tempo between samples of the current loop. The old boundary moves,
+  // the read head continues from the same sample, and the new tape inherits 0.5x.
+  cut(425, 3, [0.25, 0.5]);
+  send({type: "tape:tempo", id, token: 3, frame: 401, nextFrame: 449, rate: 0.5});
+  const edited = render(384);
+  const old = [0.5, 0.75, 1], next = [0.25, 0.5];
+  for (let i = 0; i < edited.length; i++) {
+    const frame = i + 384;
+    const position = frame < 401 ? frame - 165 : frame < 449
+      ? 401 - 165 + (frame - 401) / 2 : (frame - 449) / 2;
+    const samples = frame < 449 ? old : next;
+    const index = Math.floor(position) % samples.length;
+    const value = samples[index] + (position % 1) * (samples[(index + 1) % samples.length] - samples[index]);
+    assert.ok(Math.abs(edited[i] - gain * value) < 1e-6, "live tempo at sample " + frame);
+  }
 });

@@ -2081,7 +2081,23 @@ async function route($, text) {
     }
 
     // 🎄📦 Preload all piece modules before starting (prevents network latency during transitions)
-    const pieceNames = pipeline.map(p => p.piece);
+    // Recipes share one disk module; their PCM and waveforms are separate assets.
+    const pieceNames = [...new Set(pipeline.map(({piece}) => /^(?:video~|!)/.test(piece) ? "video" : piece))];
+    let openingIndex = 0;
+    if (!shuffle && !bpm && !pipeline.some(entry => entry.postedCode)) {
+      const total = pipeline.reduce((sum, entry) => sum + entry.duration, 0);
+      let position = ((clock?.time?.()?.getTime?.() ?? Date.now()) / 1000) % total;
+      while (openingIndex < pipeline.length - 1 && position >= pipeline[openingIndex].duration) {
+        position -= pipeline[openingIndex++].duration;
+      }
+    }
+    const opening = [pipeline[openingIndex], pipeline[openingIndex + 1] || (loop && pipeline[0])];
+    const specs = opening.flatMap(entry => {
+      if (!entry) return [];
+      const [disk, mode, ...rest] = entry.piece.split("~");
+      return disk === "video" && (mode === "scrub" || mode === "synth") ? [synthSpec(rest)] : [];
+    });
+    const tapesPrepared = $.preloadSynthTapes?.(specs);
     if (preloadPieces) {
       console.log("🎄📦 Preloading pieces:", pieceNames);
       // Drive the loading bar with real per-piece progress (0.05 → 1.0).
@@ -2090,6 +2106,7 @@ async function route($, text) {
         needsPaint();
       });
     }
+    await tapesPrepared;
     // Loaded — fill the bar, drop the spinner, and sound a "go" chime so the
     // tour's start is audible (a quick ascending C5→G5 over the Enter beep).
     progressBar = 1.0;
@@ -2104,7 +2121,10 @@ async function route($, text) {
 
     // Helper function to get UTC-synced time
     const utc = () => clock?.time?.()?.getTime?.() || Date.now();
-    let clockAt = performance.now(), scoreAt = utc(), rate = bpm ? bpm / 60 : 1;
+    // Natural tape lengths are seconds at their authored 120 BPM. Explicit moN
+    // slots retain their existing beat-count notation when a BPM is supplied.
+    const baseTempo = naturalTiming ? 120 : 60;
+    let clockAt = performance.now(), scoreAt = utc(), rate = bpm ? bpm / baseTempo : 1;
     const getUTCTime = () => bpm ? scoreAt + (performance.now() - clockAt) * rate : utc();
 
     const totalDuration = pipeline.reduce((sum, p) => sum + p.duration, 0);
@@ -2153,7 +2173,7 @@ async function route($, text) {
       paintInterval: null,
       loop,
       cycleCount: 0,
-      shuffle, bpm, naturalTiming,
+      shuffle, bpm, naturalTiming, timeRate: rate,
       nextOrder: shuffle ? shuffledMerry(pipeline) : null,
       originalCommand, // Store for backspace editing
       getUTCTime, // Store the helper for use in setTimeout calculations
@@ -2206,7 +2226,8 @@ async function route($, text) {
     }
     if (bpm) playing.setBpm = value => {
       if (!Number.isFinite(value) || value < 20 || value > 400 || value === playing.bpm) return;
-      scoreAt = getUTCTime(); clockAt = performance.now(); rate = value / 60;
+      scoreAt = getUTCTime(); clockAt = performance.now(); rate = value / baseTempo;
+      playing.timeRate = rate;
       playing.bpm = value;
       playing.originalCommand = playing.originalCommand.replace(/^\S+/, token =>
         token.replace(/:bpm\d+(?:\.\d+)?/, ":bpm"+value));

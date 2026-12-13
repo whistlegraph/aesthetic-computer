@@ -665,15 +665,14 @@ function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system
       const next = touring && (tour.pipeline[index] || (tour.loop && (tour.nextOrder || tour.pipeline)[0]));
       const parts = next && next.piece.split("~");
       const warm = parts && parts[0] === "video" && ["scrub","synth"].includes(parts[1]) ? synthSpec(parts.slice(2)) : null;
-      synthCutAt = touring ? Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.bpm ? tour.bpm / 60 : 1) : null;
-      const span = touring ? tour.pipeline[tour.currentIndex].duration / (tour.bpm ? tour.bpm / 60 : 1) : null;
-      send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt:synthCutAt, replace, span } });
+      synthCutAt = touring ? Date.now() - (tour.getUTCTime() - tour.currentPieceStart) / (tour.timeRate || 1) : null;
+      const span = touring ? tour.pipeline[tour.currentIndex].duration / (tour.timeRate || 1) : null;
+      send({ type: "tape:play-synth", content: { duration, fps, style, warm, cutAt:synthCutAt, replace, span, tapeRate: tour?.bpm ? tour.bpm / 120 : 1 } });
     };
     play(params.slice(1), false);
     if (touring && !synthAuto) {
       tour.retimeSynth = () => {
-        const end = tour.currentPieceStart + tour.pipeline[tour.currentIndex].duration * 1000;
-        send({type: "tape:retime-cut", content: (end - tour.getUTCTime()) / (tour.bpm / 60)});
+        send({type: "tape:tempo", content: tour.bpm / 120});
       };
       tour.cutSynth = piece => {
         const [disk, mode, ...rest] = piece.split("~");

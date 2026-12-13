@@ -484,12 +484,20 @@ class SpeakerProcessor extends AudioWorkletProcessor {
 
       // Clear the full sample cache.
       if (msg.type === "tape:queue-cut") {
-        const {id, token, frame, buffer} = msg;
+        const {id, token, frame, buffer, rate = 1} = msg;
         this.#tapeCuts = this.#tapeCuts.filter(cut => cut.id !== id || cut.token !== token);
         if (buffer) {
-          this.#tapeCuts.push({id, token, frame, buffer});
+          this.#tapeCuts.push({id, token, frame, buffer, rate});
           this.#tapeCuts.sort((a, b) => a.frame - b.frame);
         }
+        return;
+      }
+      if (msg.type === "tape:tempo") {
+        const {id, token, frame, nextFrame, rate} = msg;
+        const pending = this.#tapeCuts.find(cut => cut.id === id && cut.token === token);
+        if (pending) { pending.frame = nextFrame; pending.rate = rate; }
+        this.#tapeCuts.push({id, frame, rate});
+        this.#tapeCuts.sort((a, b) => a.frame - b.frame);
         return;
       }
       if (msg.type === "tape:cancel-cuts") {
@@ -621,7 +629,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
           if (Number.isFinite(msg.data.at)) sound.startFrame = Math.round(msg.data.at * sampleRate);
           const tapeStart = synthOptions.tapeStartFrame;
           if (msg.data.type === "sample" && Number.isSafeInteger(tapeStart)) {
-            sound.cutTape(synthOptions.buffer, Math.max(0, currentFrame - tapeStart));
+            sound.cutTape(synthOptions.buffer, Math.max(0, currentFrame - tapeStart), synthOptions.tapeRate);
             sound.startFrame = tapeStart;
           }
           this.#queue.push(sound);
@@ -861,7 +869,9 @@ class SpeakerProcessor extends AudioWorkletProcessor {
       const frame = currentFrame + s;
       while (this.#tapeCuts.length && this.#tapeCuts[0].frame <= frame) {
         const cut = this.#tapeCuts.shift();
-        this.#running[cut.id]?.cutTape(cut.buffer, frame - cut.frame);
+        const voice = this.#running[cut.id];
+        if (cut.buffer) voice?.cutTape(cut.buffer, frame - cut.frame, cut.rate);
+        else voice?.setTapeRate(cut.rate);
       }
       let voices = 0;
 
