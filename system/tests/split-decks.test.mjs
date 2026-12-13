@@ -141,7 +141,7 @@ test("Butterfly opens four posted tape addresses on the shared deck clock", asyn
       send:()=>{}, dom:{html:(parts,...values)=>{html=String.raw({raw:parts},...values);}}});
     await Promise.resolve();
     const paths = [...html.matchAll(/src="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll("&amp;", "&"), location));
-    assert.deepEqual(paths.map(u=>u.pathname), ["/!2bx", "/!5mj", "/!psh", "/!2xz"]);
+    assert.deepEqual(paths.map(u=>u.pathname), ["/!tto", "/!5mj", "/!psh", "/!2xz"]);
     assert.ok(paths.every(u=>u.searchParams.get("deck") === "1"));
     assert.ok(paths[0].searchParams.get("splitmix"));
     assert.equal(new Set(paths.map(u=>u.searchParams.get("splitmix"))).size, 1);

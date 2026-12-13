@@ -1,4 +1,8 @@
-"""Print four eight-bar AC tapes from the Butterfly drawing score and Notepat take."""
+"""Print four eight-bar AC tapes from the Butterfly drawing score and Notepat take.
+
+The lead uses Jeffrey's recorded Whistlegraph performance and pop/bin/autotune.py.
+Run with Pillow, NumPy, soundfile, pyworld and FFmpeg with the rubberband filter.
+"""
 import argparse
 from array import array
 from bisect import bisect_right
@@ -8,6 +12,8 @@ import math
 from pathlib import Path
 import random
 import subprocess
+import sys
+import tempfile
 import wave
 import zipfile
 
@@ -50,7 +56,49 @@ def events(part, syllables):
     return score
 
 
-def soundtrack(part, score, drop):
+def jeffrey_vocal(take, pop, syllables):
+    # The archived pen performance. Entries are in the original recording's
+    # timebase, before stretching. Keep "but" and "ter" on distinct attacks.
+    attacks = [.12, 1.14, 1.94, 3.13, 3.81, 5.13, 6.36, 7.60, 8.23, 8.73,
+               10.16, 11.19, 12.59, 13.72, 14.92, 15.53, 16.20, 17.39, 18.01, 18.63]
+    ends = attacks[1:] + [20.34]
+    with tempfile.TemporaryDirectory() as scratch:
+        work = Path(scratch)
+        source = work / "performance.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(take), "-vn", "-ac", "1", "-ar", "24000",
+                        "-af", "highpass=f=85,lowpass=f=10000", str(source)], check=True)
+        targets = []
+        for start, end, syl in zip(attacks, ends, syllables, strict=True):
+            targets.append(dict(label=syl["label"], note=syl["note"], t=start, dur=end-start))
+        target_file = work / "notes.json"
+        target_file.write_text(json.dumps(targets))
+        tuned = work / "lead.wav"
+        subprocess.run([sys.executable, str(pop / "bin/autotune.py"), str(source), str(tuned),
+                        "--targets", str(target_file), "--preserve", ".66", "--glide-ms", "15"], check=True)
+        lead = array("f", [0]) * (STEP * STEPS)
+        for step, following, start, end in zip(ONSETS, ONSETS[1:] + [STEPS], attacks, ends, strict=True):
+            # Allow the consonant to finish before the next attack. Leave room
+            # for the label's answers after the held ends of the four phrases.
+            length = min((following-step) / 8 - .018, (end-start) * 1.08, 1.08)
+            tempo = (end-start) / length
+            filters = (f"atrim=start={start}:end={end},asetpts=PTS-STARTPTS,"
+                       f"rubberband=tempo={tempo:.7f}:formant=preserved,"
+                       f"aresample={RATE},apad,atrim=duration={length:.6f},"
+                       f"afade=t=in:d=0.005,afade=t=out:st={length-.022:.6f}:d=0.022")
+            data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(tuned), "-af", filters,
+                                            "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"])
+            clip = array("f", data)
+            # Keep the consonants intelligible without flattening the long vowels.
+            rms = math.sqrt(sum(v*v for v in clip) / len(clip))
+            if rms < .0005:
+                raise ValueError(f"Missing vocal at step {step}")
+            gain = min(.215 / rms, .77 / max(abs(v) for v in clip), 4)
+            for i, value in enumerate(clip):
+                lead[step * STEP + i] = value * gain
+        return lead
+
+
+def soundtrack(part, score, drop, lead=None):
     pcm = array("f", [0]) * (STEP * STEPS)
     rng = random.Random(404)
     for k, (step, hz, duration) in enumerate(score):
@@ -82,6 +130,9 @@ def soundtrack(part, score, drop):
         for step, gain in [(21, .62), (56, .43), (117, .54)]:
             for i, sample in enumerate(voice):
                 pcm[step * STEP + i] += gain * sample / 32768
+    if lead is not None:
+        for i, sample in enumerate(lead):
+            pcm[i] = .43 * pcm[i] + sample
     out = BytesIO()
     with wave.open(out, "wb") as w:
         w.setparams((1, 2, RATE, 0, "NONE", ""))
@@ -171,13 +222,17 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("out", type=Path)
     args.add_argument("--pop", type=Path, default=Path(__file__).resolve().parents[2])
+    args.add_argument("--take", default="https://assets.aesthetic.computer/whistlegraph/index/posts/7427025009693986079.mp4",
+                      help="Jeffrey's archived Butterfly performance, as a local file or URL")
+    args.add_argument("--part", choices=list(PALETTES), help="print one tape")
     opts = args.parse_args()
     opts.out.mkdir(parents=True, exist_ok=True)
     syllables = json.loads((opts.pop / "imab/melody.json").read_text())["sylls"]
     frames = drawing_frames(opts.pop / "imab/canvas/imab-canvas-paper.mp4")
-    for part in PALETTES:
+    for part in ([opts.part] if opts.part else PALETTES):
         score = events(part, syllables)
-        audio = soundtrack(part, score, opts.pop / "teknull/samples/prutti-aesthetic-dot-computer.wav")
+        lead = jeffrey_vocal(opts.take, opts.pop, syllables) if part == "wing" else None
+        audio = soundtrack(part, score, opts.pop / "teknull/samples/prutti-aesthetic-dot-computer.wav", lead)
         with wave.open(BytesIO(audio), "rb") as recording:
             pcm = array("h", recording.readframes(recording.getnframes()))
         attacks = [row[0] for row in score]
