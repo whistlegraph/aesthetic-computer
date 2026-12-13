@@ -3,6 +3,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cleanText, headerAction, proStatus, renderFrame, renderGenrePicker, textWidth, wrapText } from "../src/render.mjs";
 
+test("reply mentions follow the signed-in handle when its saved colors arrive", () => {
+  const state = {
+    profile: { name: "pro" }, account: "@tester", input: "",
+    entries: [{ kind: "assistant", text: "@Tester said hello to @others." }],
+  };
+  const line = (color = true) => renderFrame(state, 80, 16, color).split("\n").find(row => cleanText(row).includes("said hello"));
+  const before = line();
+  state.handleColors = Array.from(state.account, (_, i) => [13, 45, 80 + i]);
+  const painted = line();
+  assert.ok(painted.includes(Array.from("@Tester", (ch, i) => `\x1b[38;2;13;45;${80 + i}m${ch}`).join("")));
+  assert.equal(painted.split("said hello")[1], before.split("said hello")[1]);
+  assert.ok(line(false).includes("@Tester said hello to @others."));
+  state.account = "@second";
+  assert.equal(line(), before);
+});
+
 test("the footer meters the active provider and fits Codex usage in a narrow terminal", async () => {
   const { proStatus } = await import("../src/render.mjs");
   const base = {

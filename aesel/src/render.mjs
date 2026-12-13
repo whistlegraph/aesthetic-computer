@@ -100,8 +100,8 @@ export function coloredHandle(account,colors,useColor=true,hover=false){
 
 // A handle named in a reply, coloured the same way. A wrap can split one: the
 // tail of a split handle takes the tail of its colours.
-function handleInk(handle, value, saved) {
-  const all = handleCharacterColors(handle, saved), chars = Array.from(value);
+function handleInk(handle, value, all = handleCharacterColors(handle)) {
+  const chars = Array.from(value);
   const rgb = value.startsWith('@') ? all : all.slice(all.length - chars.length);
   return chars.map((ch, i) => `${pageInk(rgb[i] || all.at(-1))}${ch}`).join('') + color.reset + color.ground;
 }
@@ -453,7 +453,7 @@ export function markdown(source) {
   return { text: out.join("\n"), spans };
 }
 
-function outputRows(source,width,useColor,tone,code=false,prose=false,ink=null){
+function outputRows(source,width,useColor,tone,code=false,prose=false,ink=null,identity=null){
   const read = prose && !code ? markdown(source) : { text: source, spans: [] };
   const text = read.text;
   const links=Array.from(text.matchAll(/https?:\/\/[^\s<>"'`]+/g),m=>{const url=m[0].replace(/[.,;!?)\]}]+$/g,'');return {start:m.index,end:m.index+url.length,tone:'soft',url};});
@@ -465,7 +465,10 @@ function outputRows(source,width,useColor,tone,code=false,prose=false,ink=null){
   return wrapText(text,width).map(line=>{
     const start=Math.max(cursor,text.indexOf(line,cursor));cursor=start+line.length;
     return syntaxLine(text,spans,start,cursor,(role,value,span)=>{
-      if(useColor&&!ink&&span?.handle)return handleInk(span.handle,value);
+      if (useColor && !ink && span?.handle) {
+        const own = identity?.account === span.handle.toLowerCase();
+        return handleInk(span.handle, value, own ? identity.colors : undefined);
+      }
       const painted=ink?ink(role==='text'?tone:role,value):paint(useColor,role==='text'?tone:role,value);
       return useColor&&span?.url?`\x1b]8;;${preferApp(span.url)}\x07\x1b[4m${painted}\x1b[24m\x1b]8;;\x07`:painted;
     });
@@ -627,14 +630,17 @@ function planAge(ms) {
 // rows, including syntax and links, instead of repainting the full history.
 // Content, layout and appearance are part of the key; streamed edits miss it.
 const entryCache = new Map();
-function entryLines(entry, width, useColor, gutter = "wide") {
-  const key = JSON.stringify([entry.kind, entry.text, entry.from, entry.wave, width, useColor, gutter, TYPED_STYLE, CORNERS, LIGHT, entry.detail || DETAIL, entry.fold || 0, entry.caret || 0, entry.pulse || 0, pageBackground]);
+function entryLines(entry, width, useColor, gutter = "wide", profile = null) {
+  // Profile colors can arrive after the first frame. Only replies with
+  // mentions need to be repainted when the signed-in palette changes.
+  const identity = entry.kind === "assistant" && entry.text.includes("@") ? profile : null;
+  const key = JSON.stringify([entry.kind, entry.text, entry.from, entry.wave, width, useColor, gutter, TYPED_STYLE, CORNERS, LIGHT, entry.detail || DETAIL, entry.fold || 0, entry.caret || 0, entry.pulse || 0, pageBackground, identity]);
   if (entryCache.has(key)) {
     const rows = entryCache.get(key);
     entryCache.delete(key); entryCache.set(key, rows);
     return rows;
   }
-  const rows = drawEntryLines(entry, width, useColor, gutter);
+  const rows = drawEntryLines(entry, width, useColor, gutter, identity);
   // Large streaming replies should not retain a copy of every partial version.
   if (key.length <= 16000) {
     entryCache.set(key, rows);
@@ -643,7 +649,7 @@ function entryLines(entry, width, useColor, gutter = "wide") {
   return rows;
 }
 
-function drawEntryLines(entry, width, useColor, gutter = "wide") {
+function drawEntryLines(entry, width, useColor, gutter, identity) {
   // Older checkpoints may still contain tool payloads. They never return to
   // the page; current activity has its own bounded feed below it.
   if (entry.kind === 'command' || entry.kind === 'change') return [];
@@ -703,10 +709,10 @@ function drawEntryLines(entry, width, useColor, gutter = "wide") {
     const onGround=(line)=>codeGround?`${codeBackground()}${fit(line,Math.max(1,width-prefix.length))}\x1b[49m`:line;
     if(!fenced&&entry.kind==='assistant'&&part.includes('|')&&splitTables(part).some(p=>p.table)){
       const room=Math.max(1,width-prefix.length);
-      for(const piece of splitTables(part.replace(/^\n|\n$/g,'')))rows.push(...(piece.table?tableRows(piece.text,room,useColor):outputRows(piece.text,room,useColor,bodyTone,false,true)));
+      for(const piece of splitTables(part.replace(/^\n|\n$/g,'')))rows.push(...(piece.table?tableRows(piece.text,room,useColor):outputRows(piece.text,room,useColor,bodyTone,false,true,null,identity)));
       continue;
     }
-    if(!fenced){rows.push(...outputRows(part.replace(/^\n|\n$/g,''),Math.max(1,width-prefix.length-(typed?(TYPED_STYLE==='bubble'?2:TYPED_STYLE==='outline'?4:0):0)),useColor,bodyTone,entry.kind==='command'||entry.kind==='change',entry.kind==='assistant',typed&&TYPED_STYLE==='bubble'?(r,v)=>cloudInk(r,v,TYPED_TINT):null).map(onGround));continue;}
+    if(!fenced){rows.push(...outputRows(part.replace(/^\n|\n$/g,''),Math.max(1,width-prefix.length-(typed?(TYPED_STYLE==='bubble'?2:TYPED_STYLE==='outline'?4:0):0)),useColor,bodyTone,entry.kind==='command'||entry.kind==='change',entry.kind==='assistant',typed&&TYPED_STYLE==='bubble'?(r,v)=>cloudInk(r,v,TYPED_TINT):null,identity).map(onGround));continue;}
     const code=part.replace(/^\n|\n$/g,''),spans=syntaxSpans(code);
     let offset=0;
     for(const line of code.split("\n")){
@@ -1262,7 +1268,7 @@ function chatMessageRows(message, width, useColor, chat) {
       // Like the web chat: the colours they chose when those fit the handle, else one solid handle colour, never the letter palette.
       const chosen = span.type === "handle" ? chat.colors?.saved(span.text) : null;
       const fits = Array.isArray(chosen) && chosen.length === Array.from(span.text).length;
-      const inked = useColor && span.type === "handle" && fits ? handleInk(span.text, value, chosen) : paint(useColor, span.type === "handle" ? "handle" : role, value);
+      const inked = useColor && span.type === "handle" && fits ? handleInk(span.text, value, handleCharacterColors(span.text, chosen)) : paint(useColor, span.type === "handle" ? "handle" : role, value);
       return useColor ? `\x1b]8;;${preferApp(span.url)}\x07\x1b[4m${inked}\x1b[24m\x1b]8;;\x07` : inked;
     });
     const hits = spans.filter(span => span.start < cursor && span.end > start).map(span => {
@@ -1385,6 +1391,9 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
       ? side
       : null;
   const contentWidth = qr ? width - qr.width - 2 : width - 2;
+  const identity = useColor && state.account?.startsWith("@") && state.handleColors?.length === state.account.length
+    ? { account: state.account.toLowerCase(), colors: state.handleColors } : null;
+  const linesFor = entry => entryLines(entry, contentWidth, useColor, pro ? "narrow" : "wide", identity);
   state.askHits = [];
   const latest = state.entries.findLast(entry => ["user", "assistant"].includes(entry.kind));
   const shaped = !state.busy && latest?.kind === "assistant" && /^\s*ask:/im.test(latest.text) ? utilitext.read(latest.text) : null;
@@ -1421,23 +1430,23 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
           const reply = grouped[fitIndex];
           const feedReserve = state.busy ? Math.min(4, Math.max(1, Math.floor(height / 6))) : 0;
           let after = 0;
-          for (let i = fitIndex + 1; i < grouped.length; i += 1) after += entryLines(grouped[i], contentWidth, useColor, "narrow").length;
+          for (let i = fitIndex + 1; i < grouped.length; i += 1) after += linesFor(grouped[i]).length;
           // What you asked stays on screen above the answer.
           const asked = grouped[fitIndex - 1]?.kind === "user"
-            ? entryLines({ ...grouped[fitIndex - 1], kind: "typed" }, contentWidth, useColor, "narrow").length : 0;
+            ? linesFor({ ...grouped[fitIndex - 1], kind: "typed" }).length : 0;
           const room = transcriptRows - feedReserve - after - asked - 1;
           if (SHAPED.test(reply.text || "")) {
             const levels = utilitext.LEVELS;
             for (let at = levels.indexOf(DETAIL); at >= 0; at -= 1) {
               fitDetail = levels[at];
-              if (entryLines({ ...reply, detail: fitDetail }, contentWidth, useColor, "narrow").length <= room) break;
+              if (linesFor({ ...reply, detail: fitDetail }).length <= room) break;
             }
             if (fitDetail === DETAIL) fitDetail = "";
           }
           // Still taller than the room — a long plain reply, or a shaped one
           // at its signal — shows its first page and says how much is folded.
           // Not while it streams: the tail is what you are watching then.
-          const rows = entryLines({ ...reply, ...(fitDetail ? { detail: fitDetail } : {}) }, contentWidth, useColor, "narrow").length;
+          const rows = linesFor({ ...reply, ...(fitDetail ? { detail: fitDetail } : {}) }).length;
           if (!state.busy && room >= 4 && rows > room) fitFold = room - 1;
           // What /fit asks the model to write the answer into.
           state.fitRoom = fitFold ? room - 2 : 0;
@@ -1456,12 +1465,12 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
         let index=grouped.length-1;
         for(;index>=0&&covered<needed;index--){
           const entry=index===fitIndex&&(fitDetail||fitFold||streamCaret||askPulse)?{...grouped[index],...(fitDetail?{detail:fitDetail}:{}),...(fitFold?{fold:fitFold}:{}),...(streamCaret?{caret:streamCaret}:{}),...(askPulse?{pulse:askPulse}:{})}:grouped[index];
-          const lines = entryLines(pro && entry.kind === "user" ? { ...entry, kind: "typed", ...(index === working ? { wave: Math.floor((state.mascotMs || 0) / 120) } : {}) } : entry, contentWidth, useColor, pro ? "narrow" : "wide");
+          const lines = linesFor(pro && entry.kind === "user" ? { ...entry, kind: "typed", ...(index === working ? { wave: Math.floor((state.mascotMs || 0) / 120) } : {}) } : entry);
           // A cloud's rows are not ruled; the flag rides along with the row.
           if (pro && (entry.kind === "assistant" || entry.kind === "user")) for (const line of lines) unruled.add(line);
           if (optionEntry && entry.id === optionEntry && options.length && !state.settings && !state.approval && !state.dropdown && !state.walletPausedAt) {
             const text = question ? entry.text.split("\n")[0] : entry.text.replace(/^\s*options?:[^\n]*$/gim, "");
-            const choiceLines = entryLines({...entry, text}, contentWidth, useColor, pro ? "narrow" : "wide").slice();
+            const choiceLines = linesFor({...entry, text}).slice();
             options.forEach((option, index) => {
               const key = "ask-option:" + index;
               const detail = option.description || (option.does !== option.label && option.does) || "";
