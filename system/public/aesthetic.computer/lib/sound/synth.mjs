@@ -1,4 +1,5 @@
 import { within, lerp, clamp } from "../num.mjs";
+import { TIME_STIFFNESS, TIME_DAMPING } from "../scratch-physics.mjs";
 import { TapeStretch } from "./tape-stretch.mjs";
 import { FormantBank, vowelBands } from "./formant.mjs";
 const { abs, floor, round, sin, cos, PI, min, max, random, pow } = Math;
@@ -71,6 +72,8 @@ export default class Synth {
   #returningTime = false;
   #returnStep = 0;
   #returnGap;
+  #timeSpring;
+  #timeSpringWeight;
   #tapeGlide;
   #sampleIndex = 0;
   #declick = 0; // Samples left in the post-relocation attack ramp
@@ -957,7 +960,22 @@ export default class Synth {
           const u = (++glide.step - 0.5) / glide.frames;
           this.#sampleSpeed = glide.from + (glide.to - glide.from) * u * u * (3 - 2 * u);
         }
-        if (this.#returningTime) this.#sampleSpeed += this.#returnStep;
+        const spring = this.#timeSpring;
+        if (spring) {
+          // Integrate on the device clock. One displacement drives both the
+          // signed read head velocity and the string in the tape graph.
+          spring.velocity -= (TIME_STIFFNESS * this.#timeSpringWeight + TIME_DAMPING * spring.velocity) * spring.dt;
+          this.#timeSpringWeight += spring.velocity * spring.dt;
+          if (this.#returningTime) {
+            if (spring.velocity > 0 && this.#timeSpringWeight < 0) spring.rebounded = true;
+            spring.phaseRate += this.#returnStep;
+          }
+          if (Math.abs(this.#timeSpringWeight) < .00015 && Math.abs(spring.velocity) < .006) {
+            this.#timeSpringWeight = 0;
+            this.#timeSpring = undefined;
+          }
+          this.#sampleSpeed = spring.cruise + spring.pull * this.#timeSpringWeight + spring.phaseRate;
+        } else if (this.#returningTime) this.#sampleSpeed += this.#returnStep;
         this.#sampleIndex += this.#sampleSpeed;
         if (glide && glide.step === glide.frames) {
           this.#sampleSpeed = glide.to;
@@ -1143,7 +1161,7 @@ export default class Synth {
     const target = ((frame - this.deckZeroFrame) * cruise) % length;
     // A long deck joins an already-running piece at the current bar. Later
     // corrections keep the continuous rate glide after a performer's gesture.
-    if (this.#gridErrorMs === undefined) {
+    if (this.#gridErrorMs === undefined && !this.#returningTime) {
       this.#sampleIndex = (target + length) % length;
       this.#sampleSpeed = cruise;
       this.#declick = this.#declickTotal = Math.max(1, Math.round(sampleRate * 0.004));
@@ -1151,6 +1169,13 @@ export default class Synth {
     let error = target - this.#sampleIndex;
     error -= Math.round(error / length) * length;
     this.#gridErrorMs = error * 1000 / this.#sampleData.sampleRate;
+    if (this.#timeSpring && this.#returningTime) {
+      // A rejoin can deliver the new signed grid after the release message.
+      if (this.#timeSpring.cruise !== cruise) this.#springToCruise(this.deckDirection);
+      // Let the first rebound sound. Then steer phase underneath its tail so
+      // the deck starts recovering the grid without waiting for the last ring.
+      if (!this.#timeSpring?.rebounded) return;
+    }
     // A displaced needle can be bars away. Pick up the current shared sample
     // immediately, overlapping the outgoing grain to keep the splice quiet.
     if (!this.#returningTime && (Math.abs(this.#gridErrorMs) > 40 || this.#sampleSpeed * cruise < 0)) {
@@ -1168,7 +1193,7 @@ export default class Synth {
       this.#gridErrorMs = 0;
       return;
     }
-    if (Math.abs(error) <= 0.5 && Math.abs(this.#sampleSpeed - cruise) < 0.001) {
+    if (!this.#timeSpring && Math.abs(error) <= 0.5 && Math.abs(this.#sampleSpeed - cruise) < 0.001) {
       this.#sampleIndex = (target + length) % length;
       this.#sampleSpeed = cruise;
       this.#returningTime = false;
@@ -1184,7 +1209,8 @@ export default class Synth {
       this.#returnGap = gap;
       const correction = this.deckDirection * clamp(12 * gap / this.#sampleData.sampleRate, -.88, 4);
       const seconds = blockSize / sampleRate;
-      this.#returnStep = (cruise + ratio * correction - this.#sampleSpeed) *
+      const baseRate = this.#timeSpring ? cruise + this.#timeSpring.phaseRate : this.#sampleSpeed;
+      this.#returnStep = (cruise + ratio * correction - baseRate) *
         (1 - Math.exp(-seconds / .045)) / blockSize;
       return;
     }
@@ -1193,8 +1219,17 @@ export default class Synth {
       (1 - Math.exp(-blockSize / (sampleRate * 0.021)));
   }
 
+  #springToCruise(direction) {
+    const cruise = direction * this.#sampleData.sampleRate / sampleRate;
+    this.#tapeGlide = undefined;
+    this.#returnStep = 0;
+    const pull = this.#sampleSpeed - cruise;
+    this.#timeSpring = pull ? {cruise, pull, velocity:0, phaseRate:0, rebounded:false, dt:1 / sampleRate} : undefined;
+    this.#timeSpringWeight = pull ? 1 : 0;
+  }
+
   deckState() {
-    if (this.#stretch) return {errorMs:this.deckZeroFrame == null ? null : this.#gridErrorMs,
+    if (this.#stretch) return {timeSpring:this.#timeSpringWeight, errorMs:this.deckZeroFrame == null ? null : this.#gridErrorMs,
       rate:this.#sampleSpeed * sampleRate / this.#sampleData.sampleRate, pitch:this.#pitch, audiblePitch:this.#readPitch};
   }
 
@@ -1204,6 +1239,8 @@ export default class Synth {
   }
 
   setTapeRate(rate) {
+    this.#timeSpring = this.#timeSpringWeight = undefined;
+    this.#returningTime = false;
     this.#tapeGlide = undefined;
     this.#sampleSpeed = rate * this.#sampleData.sampleRate / sampleRate;
   }
@@ -1245,15 +1282,20 @@ export default class Synth {
         (this.#futureVolume - this.volume) / this.#volumeUpdatesTotal;
     }
 
+    if (Number.isFinite(scrubRate) || Number.isFinite(scrubPosition) || recordBrake || Number.isFinite(sampleSpeed)) {
+      this.#timeSpring = this.#timeSpringWeight = undefined;
+    }
     if (this.#stretch && (soloCruise === 1 || soloCruise === -1)) {
       this.#braking = this.#returningTime = false;
       this.#scrubHead = undefined;
-      this.glideTapeRate(soloCruise, Math.round(.45 * sampleRate));
+      this.#springToCruise(soloCruise);
     }
     if (this.#stretch && releaseTime) {
       this.#returningTime = true;
-      this.#returnStep = 0;
+      this.#braking = false;
+      this.#scrubHead = undefined;
       this.#returnGap = undefined;
+      this.#springToCruise(this.deckDirection);
     }
     if (this.#sampleLoop && Number.isFinite(scrubPosition)) {
       this.#returningTime = false;

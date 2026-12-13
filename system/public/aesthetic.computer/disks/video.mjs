@@ -126,15 +126,14 @@ function paintTimeline(ink, screen, rec, review) {
     const timeActive = timeDrag || stickTime || scrollScrubbing;
     const pitchActive = pitchDrag || stickPitch || wheelPitchUntil > 0;
     const timeWeight = timeActive ? 1 : timeReturn
-      ? releasedTimeString(timeReturn, performance.now(), rec.phaseErrorMs) : 0;
+      ? releasedTimeString(timeReturn, performance.now(), rec.timeSpring) : 0;
     const pitchWeight = pitchActive ? 1 : pitchReturn
       ? Math.max(-.35, Math.min(1, semitones / pitchReturn.semitones)) : 0;
     const held = Math.max(Math.abs(timeWeight), Math.abs(pitchWeight));
     paintTapeStrings(ink, screen.width, top, .5 + (gripX - .5) * held, .5 + (gripY - .5) * held,
       timeActive ? reachX : (timeReturn?.pull || 0) * timeWeight,
       pitchActive ? reachY : (pitchReturn?.pull || 0) * pitchWeight);
-    if (!timeActive && timeReturn && Math.abs(timeWeight) < .001 &&
-        Math.abs((rec.audibleRate ?? deckDirection) - deckDirection) < .001) timeReturn = undefined;
+    if (!timeActive && timeReturn && timeWeight === 0) timeReturn = undefined;
     if (!pitchActive && pitchReturn && Math.abs(pitchWeight) < .001) pitchReturn = undefined;
   }
   ink(255, 51, 68).box(0, y - 1, screen.width, 3);

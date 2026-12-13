@@ -21,6 +21,7 @@ import { Keyboard } from "./lib/keyboard.mjs";
 import { notepatHasEditor, focusNotepatSurface } from "./lib/notepat-focus.mjs";
 import { fastNotepatKey } from "./lib/notepat-latency.mjs";
 import { Gamepad } from "./lib/gamepad.mjs";
+import { bakedCanvasPlayer, loadBakedTape } from "./lib/baked-tape.mjs";
 import { connectWaveTrail } from "./lib/wave-trail.mjs";
 import { createOutputWaveform } from "./lib/output-waveform.mjs";
 import { startCapturingMotion, stopCapturingMotion } from "./lib/motion.mjs";
@@ -1284,6 +1285,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     for (const job of synthJobs.values()) job.reject(error);
     synthJobs.clear();
   }
+  function trimSynthRecipes() {
+    let bytes = [...synthRecipes.values()].reduce((sum, item) => sum + item.bytes, 0);
+    while (bytes > 12 * 1024 * 1024 || synthRecipes.size > 8) {
+      const oldest = synthRecipes.values().next().value;
+      synthRecipes.delete(oldest.key);
+      bytes -= oldest.bytes;
+    }
+  }
   function prepareSynth(style,duration,width) {
     const key = JSON.stringify([style,duration,width]);
     const cached = synthRecipes.get(key);
@@ -1300,7 +1309,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
     const ready = new Promise((resolve,reject) => {
       if (!synthWorker) {
-        const worker = synthWorker = new Worker("/aesthetic.computer/lib/synth-tape-worker.mjs?reuse=1", {type:"module"});
+        const worker = synthWorker = new Worker("/aesthetic.computer/lib/synth-tape-worker.mjs?reuse=2", {type:"module"});
         worker.onmessage = ({data}) => {
           if (worker !== synthWorker) return;
           const id = data.id ?? synthJobs.keys().next().value;
@@ -1315,7 +1324,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       synthJobs.set(id,{resolve,reject});
       synthWorker.postMessage({id,style,duration,width});
     });
-    const prepared = ready.then(async ({pcm, waveMin, waveMax, waveZc, part, figure}) => {
+    const prepared = ready.then(async ({pcm, waveMin, waveMax, waveZc, part, figure, baked}) => {
       const sampleRate = 48000;
       const wavBytes = new ArrayBuffer(44 + pcm.length * 2);
       const dv = new DataView(wavBytes);
@@ -1341,8 +1350,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const mono = audio.getChannelData(0);
       for(let i=0;i<pcm.length;i++) mono[i]=pcm[i]/32768;
       const cueColor = {pip: [255, 110, 54], tok: [58, 218, 195], ting: [185, 127, 255]}[style];
-      const visual = {waveMin, waveMax, waveZc, duration, cueColor, part, style, figure};
-      if (figure) {
+      const visual = {waveSamples:figure && !baked ? mono : undefined, waveMin, waveMax, waveZc, duration, cueColor, part, style, figure};
+      if (baked) {
+        visual.baked=await loadBakedTape(style);
+        candidate.bytes+=visual.baked.byteLength;
+        trimSynthRecipes();
+      } else if (figure) {
         try {
           const disc = await import("./lib/instrument-disc.mjs");
           [visual.discImage,visual.scenery] = await Promise.all([disc.loadDisc(figure),disc.loadDisc(disc.sceneryFor(style))]);
@@ -1352,12 +1365,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     });
     const candidate = {key, ready:prepared, bytes:Math.ceil(duration * 48000) * 6 + Math.ceil(duration * width / 2) * 12 + 44};
     synthRecipes.set(key, candidate);
-    let bytes = [...synthRecipes.values()].reduce((sum, item) => sum + item.bytes, 0);
-    while (bytes > 12 * 1024 * 1024 || synthRecipes.size > 8) {
-      const oldest = synthRecipes.values().next().value;
-      synthRecipes.delete(oldest.key);
-      bytes -= oldest.bytes;
-    }
+    trimSynthRecipes();
     prepared.catch(() => { if (synthRecipes.get(key) === candidate) synthRecipes.delete(key); });
     return candidate;
   }
@@ -14103,10 +14111,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             warmSynthExpiry = setTimeout(() => { warmSynth = null; }, 60000);
           }
           recordedFrames.length = 0;
+          const drawBaked=bakedCanvasPlayer();
           const discGeometry = new Float32Array(11);
           const drawSynthFrame = (i, sctx, pitch=1, trail=null, rate=1) => {
             const {waveMin,waveMax,waveZc,cueColor,part,discImage,style} = drawing;
             const t = i / fps; // seconds
+            if (drawing.baked) return drawBaked(sctx,drawing.baked,t,width,height);
             if (discImage) { disc.drawInstrument(sctx,drawing,t,width,height,discGeometry,pitch,trail,rate); return; }
             const progress = totalFrames > 1 ? i / (totalFrames - 1) : 0;
             // Position-hue background: an instant "where am I" cue. Full
@@ -18617,8 +18627,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             if (recordedFrames[f]) {
               const seekPic = recordedFrames[f][1];
               if (seekPic?.synth !== undefined && window.__synthFrameDraw) {
-                if (synthGpu?.active && !render) synthGpu.draw(progress * playbackDurationMs / 1000,sfxProgress[tapeSoundId]?.deck?.audiblePitch,readSynthTrail(),sfxProgress[tapeSoundId]?.deck?.rate);
-                else window.__synthFrameDraw(seekPic.synth, fctx,sfxProgress[tapeSoundId]?.deck?.audiblePitch,readSynthTrail(),sfxProgress[tapeSoundId]?.deck?.rate);
+                if (synthGpu?.active && !render) synthGpu.draw(progress * playbackDurationMs / 1000,sfxProgress[tapeSoundId]?.deck?.audiblePitch,synthGpu?.illustrated || content?.synth?.discImage ? readSynthTrail() : null,sfxProgress[tapeSoundId]?.deck?.rate);
+                else window.__synthFrameDraw(seekPic.synth, fctx,sfxProgress[tapeSoundId]?.deck?.audiblePitch,synthGpu?.illustrated || content?.synth?.discImage ? readSynthTrail() : null,sfxProgress[tapeSoundId]?.deck?.rate);
               } else {
                 fctx.putImageData(seekPic, 0, 0);
               }

@@ -594,3 +594,110 @@ test("the inlet follows signed travel and the outlet keeps previously played aud
   trail.pixels.fill(0);render(1);
   assert.equal(dots.get(head+30),1);
 });
+
+test("Silver Room contains four independent vocal parts and finished frames in every section",async()=>{
+  const {openBakedTape}=await import("../public/aesthetic.computer/lib/baked-tape.mjs");
+  const {gunzipSync}=await import("node:zlib");
+  const root=new URL("../public/aesthetic.computer/",import.meta.url);
+  const {bags}=JSON.parse(await readFile(new URL("bags.json",root)));
+  const colors=(rgba)=>{
+    let cyan=0,amber=0,red=0;
+    for(let i=0;i<rgba.length;i+=4){
+      const r=rgba[i],g=rgba[i+1],b=rgba[i+2];
+      if(r<125 && g>190 && b>200)cyan++;
+      if(r>210 && g>130 && g<205 && b<106)amber++;
+      if(r===255 && g===0 && b===0)red++;
+    }
+    return {cyan,amber,red};
+  };
+  for(const [shot,section] of bags.quartet.items.entries()) {
+    assert.ok(section.code.startsWith("split:quad:edge~"));
+    const styles=Array.from(section.code.matchAll(/!s-([a-z]+)-8-60/g),m=>m[1]);
+    const stems=styles.map(style=>sliceScore[style]);
+    assert.deepEqual(stems.map(s=>s.figure),["ada","june","ruth","bea"]);
+    const sum=new Float32Array(8*hz);
+    for (const [i,stem] of stems.entries()) {
+      assert.ok(stem.baked && stem.timbre==="singer" && stem.shot===shot);
+      const pcm=new Int16Array(sum.length);renderSlice(stem,pcm,hz);
+      assert.ok(pcm.some(sample=>sample>1000));
+      for(let j=0;j<sum.length;j++)sum[j]+=pcm[j]/65536;
+      const compressed=await readFile(new URL("media/silver-room/"+styles[i]+".frames.gz",root));
+      const raw=gunzipSync(compressed);
+      const clip=openBakedTape(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length));
+      assert.deepEqual([clip.width,clip.height,clip.frames,clip.fps],[320,180,480,60]);
+      const pixels=new Uint8Array(clip.width*clip.height*4);
+      clip.decode(clip.indexAt(2.125),pixels);
+      const ink=colors(pixels);
+      assert.ok(ink.red && ink.cyan && ink.amber,styles[i]);
+      const reference=pixels.slice();
+      clip.decode(clip.indexAt(3.5),pixels);
+      assert.notDeepEqual(pixels,reference);
+      clip.decode(clip.indexAt(2.125-8),pixels);
+      assert.deepEqual(pixels,reference);
+    }
+    let peak=0;for(const v of sum)peak=Math.max(peak,Math.abs(v));
+    assert.ok(peak<.90);
+  }
+});
+
+test("the time string follows the sounding spring across signed cruises, split grids and device rates", async t => {
+  const {releasedTimeString} = await import("../public/aesthetic.computer/lib/pitch-string.mjs");
+  t.after(() => { globalThis.sampleRate = hz; });
+  for (const deviceRate of [44100, 48000, 96000]) {
+    globalThis.sampleRate = deviceRate;
+    const sourceRate = 48000, source = new Float32Array(sourceRate * 3);
+    for (const split of [true,false]) for (const direction of [-1,1]) {
+      const deck = player(source,sourceRate);
+      const block = 128, start = -.65 * direction;
+      deck.deckDirection = direction;
+      if (split) { deck.deckZeroFrame = -8192; deck.followDeckGrid(0,block); }
+      deck.deckZeroFrame = null;
+      deck.update({sampleSpeed:start, pitch:1.25});
+      const head = deck.progress();
+      deck.update(split ? {releaseTime:true} : {soloCruise:direction});
+      assert.equal(deck.progress(),head);
+      if (split) deck.deckZeroFrame = -8192;
+      let firstCrossing, trough=0, prior=head, settled, phaseSteering=false;
+      for (let i=0; i<deviceRate*.60; i++) {
+        if (split && i%block===0) deck.followDeckGrid(i,block);
+        deck.next(i%block);
+        const {rate,pitch,timeSpring} = deck.deckState();
+        assert.equal(pitch,1.25);
+        if (timeSpring !== 0) {
+          const freeRate = direction + (start-direction)*timeSpring;
+          if (!split || i < deviceRate*.12) assert.ok(Math.abs(rate-freeRate) < 1e-12);
+          else if (Math.abs(rate-freeRate) > .005) phaseSteering=true;
+          const t=(i+1)/deviceRate;
+          assert.ok(Math.abs(timeSpring-releasedTimeString({at:0},1000*t,undefined)) < .001);
+          assert.equal(releasedTimeString({at:0},1000*t,timeSpring),timeSpring);
+        } else if (settled === undefined) settled=i/deviceRate;
+        if (timeSpring < 0 && firstCrossing===undefined) firstCrossing=i/deviceRate;
+        trough=Math.min(trough,timeSpring);
+        const position=deck.progress(), delta=(position-prior)*(source.length-1);
+        const traveled=delta-Math.round(delta/source.length)*source.length;
+        assert.ok(Math.abs(traveled - rate*sourceRate/deviceRate) < .00001, [deviceRate,split,direction,i,traveled,rate]);
+        prior=position;
+      }
+      assert.ok(firstCrossing>.08 && firstCrossing<.10);
+      assert.ok(trough < -.11 && trough > -.13);
+      assert.ok(settled > .38 && settled < .6);
+      if (split) assert.ok(phaseSteering, "net phase starts recovering while the string still rings");
+      if (!split) assert.ok(Math.abs(deck.deckState().rate-direction) < 1e-12);
+    }
+  }
+});
+
+test("regrabbing a ringing time string cancels its return from the current sample", () => {
+  const deck = player(new Float32Array(hz));
+  deck.update({sampleSpeed:3});
+  deck.update({soloCruise:1});
+  for (let i=0; i<.1*hz; i++) deck.next(i%128);
+  const state=deck.deckState(), head=deck.progress();
+  assert.ok(state.timeSpring<0);
+  deck.update({scrubRate:-.625});
+  assert.equal(deck.progress(),head);
+  assert.equal(deck.deckState().rate,state.rate);
+  assert.equal(deck.deckState().timeSpring,undefined);
+  for (let i=0; i<.2*hz; i++) deck.next(i%128);
+  assert.equal(deck.deckState().rate,-.625);
+});

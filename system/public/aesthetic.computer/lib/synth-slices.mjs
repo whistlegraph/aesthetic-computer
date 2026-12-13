@@ -1,3 +1,4 @@
+import {quartetScore} from "./quartet-score.mjs";
 import {duetScore,singDuet} from "./duet-score.mjs";
 import {cityScore,renderCityBreak} from "./city-score.mjs";
 import {ferryScore} from "./ferry-score.mjs";
@@ -12,6 +13,7 @@ export const sliceScore = {
   ...ferryScore,
   ...cityScore,
   ...duetScore,
+  ...quartetScore,
   drummer: {...groundGlass.heel, figure:"drummer"},
   // Answer *p6b6's four-second A–D–E figure. Leave its attacks open,
   // bring the low D in late, then walk F–E into the next A.

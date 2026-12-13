@@ -2921,6 +2921,7 @@ class Recorder {
   printProgress = 0;
   presentProgress = 0;
   get audiblePitch() { return fpsHud.deckPitch; }
+  get timeSpring() { return fpsHud.deckTimeSpring; }
   get audibleRate() { return fpsHud.deckRate; }
   get phaseErrorMs() { return fpsHud.deckPhaseError; }
   printing = false; // Set by a callback from `bios`.
@@ -12795,7 +12796,7 @@ async function makeFrame({ data: { type, content } }) {
   }
 
   if (type === "sfx:killed") {
-    if (content.id === fpsHud.deckVoice) fpsHud.deckPhaseError = fpsHud.deckRate = fpsHud.deckPitch = fpsHud.deckVoice = undefined;
+    if (content.id === fpsHud.deckVoice) fpsHud.deckPhaseError = fpsHud.deckTimeSpring = fpsHud.deckRate = fpsHud.deckPitch = fpsHud.deckVoice = undefined;
     sfxKillReceivers[content.id]?.();
     return;
   }
@@ -12811,6 +12812,7 @@ async function makeFrame({ data: { type, content } }) {
       fpsHud.deckPitch = content.deck.audiblePitch;
       fpsHud.deckRate = content.deck.rate;
       fpsHud.deckPhaseError = content.deck.errorMs;
+      fpsHud.deckTimeSpring = content.deck.timeSpring;
     }
     sfxProgressReceivers[content.id]?.(content); // Resolve the progress report.
     return;

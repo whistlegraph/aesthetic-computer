@@ -32,6 +32,8 @@ for(const [shot,[first,second,drums,girl,boy]] of songs.entries()) {
 const vowels=[[875,1450,3100],[460,1050,2700],[650,2180,3020],[415,2350,3200]];
 export function singDuet(score,pcm,rate) {
   const bright=score.figure==="mina", tau=2*Math.PI;
+  const {formant=bright?1.15:1.05,vibratoHz=bright?5.4:4.8,vibratoDepth=.005,
+    breath:air=.032,attack=.012}=score.singer || {};
   const amplitude=32767*score.level;
   let noise=23;
   for(let step=0,start=0;start<pcm.length;) {
@@ -45,21 +47,21 @@ export function singDuet(score,pcm,rate) {
       const harmonics=Math.min(16,Math.floor(rate*.46/f0)), weights=new Float64Array(harmonics);
       let total=0;
       for(let h=1;h<=harmonics;h++) {
-        const resonance=(f,w)=>Math.exp(-.5*((h*f0-f*(bright?1.15:1.05))/w)**2);
+        const resonance=(f,w)=>Math.exp(-.5*((h*f0-f*formant)/w)**2);
         const weight=(.53/h+resonance(formants[0],150)+.53*resonance(formants[1],195)+.22*resonance(formants[2],235))/Math.sqrt(h);
         weights[h-1]=weight; total+=weight;
       }
       let phase=0;
       for(let i=start;i<end;i++) {
         const t=(i-start)/rate;
-        phase+=tau*f0/rate*(1-.043*Math.exp(-t*31)+.005*Math.sin(tau*(bright?5.4:4.8)*t));
+        phase+=tau*f0/rate*(1-.043*Math.exp(-t*31)+vibratoDepth*Math.sin(tau*vibratoHz*t));
         // Recursive harmonic oscillator keeps the inner loop to two trig calls per sample.
         const sin=Math.sin(phase), twiceCos=2*Math.cos(phase);
         let prev=0,current=sin,voice=0;
         for(const weight of weights){voice+=weight*current;const following=twiceCos*current-prev;prev=current;current=following;}
         noise=(Math.imul(1664525,noise)+1013904223)>>>0;
-        const breath=(noise/2147483648-1)*.032*Math.exp(-t*60);
-        const gate=Math.min(1,t/.012,(end-1-i)/(.025*rate));
+        const breath=(noise/2147483648-1)*air*Math.exp(-t*60);
+        const gate=Math.min(1,t/attack,(end-1-i)/(.025*rate));
         pcm[i]=Math.tanh((voice/total*1.45+breath)*gate)*amplitude;
       }
     }

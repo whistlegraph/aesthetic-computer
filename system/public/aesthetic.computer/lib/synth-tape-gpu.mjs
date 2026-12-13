@@ -1,5 +1,5 @@
-import {trailSize,trailStorage} from "./wave-trail.mjs";
-import {waveSlope, discGeometry, discPose, discSize, stridePose, headRadius, pitchTint, pitchTints, sceneryShot} from "./instrument-disc.mjs";
+import {visibleBins,trailStorage,cyclePoints,waveDetail} from "./wave-trail.mjs";
+import {waveColors,waveSlope, discGeometry, discPose, discSize, stridePose, headRadius, pitchTint, pitchTints, sceneryShot} from "./instrument-disc.mjs";
 // One texel per waveform column. The reading head follows continuous playback
 // time; the stored frame table is only needed for scrubbing and export.
 export async function makeSynthGpu(base, tape) {
@@ -39,6 +39,10 @@ export async function makeSynthGpu(base, tape) {
       }
       @fragment fn fs(@builtin(position) p:vec4f)->@location(0) vec4f {
         let t=view[0].x; let duration=view[0].y; let w=view[0].z; let h=view[0].w;
+        if(view[1].a == -5.) {
+          let pixel=vec2i(p.xy*vec2f(textureDimensions(wave))/vec2f(w,h));
+          return textureLoad(wave,pixel,0);
+        }
         var color=hsl(fract(t/duration),.60,.16);
         var top=8.;
         if(view[1].a == -4.) {
@@ -67,21 +71,31 @@ export async function makeSynthGpu(base, tape) {
           let inlet=max(1.,floor(w*.22));
           if(dx < -inlet){return vec4f(color,1.);}
           let span=max(1.,w-floor(contact.x)-1.);
-          let col=i32(fract(t/duration-dx*view[6].w/view[5].z)*view[5].z);
+          let dist=abs(dx);
+          let fineSpan=select(0.,max(4.,floor(select(span,inlet,dx<0.)*.42)),view[1].r>0.);
+          let offset=select(dx,sign(dx)*(2.+.5*(dist-fineSpan)),fineSpan>0. && dist>fineSpan);
+          let col=i32(fract(t/duration-offset*view[6].w/view[5].z)*view[5].z);
           var bounds=textureLoad(wave,vec2i(col,0),0).rg*2.-1.;
-          if(view[6].y>=0. && dx>${headRadius}.) {
+          if(dist>${headRadius}. && dist<=fineSpan) {
+            let y=i32(textureDimensions(wave).y)-2;
+            let a=textureLoad(wave,vec2i(i32((dist-1.)*${cyclePoints-1}./fineSpan),y),0).rg;
+            let b=textureLoad(wave,vec2i(i32(dist*${cyclePoints-1}./fineSpan),y),0).rg;
+            let pair=select(vec2f(a.y,b.y),vec2f(a.x,b.x),dx<0.)*2.-1.;
+            bounds=vec2f(min(pair.x,pair.y),max(pair.x,pair.y));
+          } else if(view[6].y>=0. && dx>${headRadius}.) {
             let stretch=clamp(.75+.25*abs(view[6].w),.75,1.5);
-            let age=i32(floor((dx-${headRadius+1}.)*${trailSize}./(span*stretch)));
+            let age=max(0,i32(floor((dx-fineSpan-${headRadius+1}.)*${visibleBins}./(max(1.,span-fineSpan)*stretch)))+select(0,1,fineSpan>0.));
             let slot=(i32(view[6].x)-age+${trailStorage})%${trailStorage};
             let past=textureLoad(wave,vec2i(slot,i32(textureDimensions(wave).y)-1),0).rg;
             bounds=select(vec2f(0),vec2f(-past.x,past.y),age<i32(view[6].y));
           }
           let near=max(0.,1.-abs(dx)/(w*.24));
           let center=contact.y+h*(dx/w)*(view[6].z+.15*dx/w);
-          let ys=center+bounds*h*select(.13+.17*near,.095,dx<0.)*min(1.,.12+abs(dx)/12.);
+          let ys=center+bounds*h*select(.17+.21*near,.15,dx<0.)*min(1.,.12+abs(dx)/12.);
           if(p.y>=floor(ys.x) && p.y<max(floor(ys.x)+1.,ceil(ys.y))) {
-            let alpha=select(.72-.30*dx/span,.19+.25*(1.+dx/inlet),dx<0.);
-            color=select(mix(color,view[1].rgb,alpha),vec3f(1,0,0),dx>=0. && dx<=${headRadius}.);
+            let alpha=select(.97-.22*dx/span,.78+.16*(1.+dx/inlet),dx<0.);
+            let ink=select(vec3f(${waveColors.played.join(",")}),vec3f(${waveColors.incoming.join(",")}),dx<0.)/255.;
+            color=select(mix(color,ink,alpha),vec3f(1,0,0),dx>=0. && dx<=${headRadius}.);
           }
           return vec4f(color,1.);
         }
@@ -111,14 +125,16 @@ export async function makeSynthGpu(base, tape) {
     const geometry = new Float32Array(11);
     let uploadedDisc, uploadedScenery;
     const crop = geometry.subarray(7,11);
-    let lastTrail, lastVersion;
+    let lastTrail, lastVersion, visual, frameBytes, lastFrame;
     const params = new Float32Array(28);
-    function setTape({waveMin, waveMax, waveZc, duration, cueColor, part, style, figure:nextFigure, discImage:disc, scenery}, width, height) {
+    function setTape(score, width, height) {
+      visual=score;
+      const {waveMin,waveMax,waveZc,duration,cueColor,part,style,figure:nextFigure,discImage:disc,scenery}=score;
       scoreStyle = style; figure = nextFigure; scene=sceneryShot(style);
       const count = waveMin.length;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
-      const texWidth = Math.max(trailStorage, count, disc?.width || 0, scenery?.width || 0), texHeight = 2 + (disc?.height || 0) + (scenery?.height || 0);
+      const texWidth = score.baked?.width ?? Math.max(trailStorage, count, disc?.width || 0, scenery?.width || 0), texHeight = score.baked?.height ?? (3 + (disc?.height || 0) + (scenery?.height || 0));
       if (texture?.width !== texWidth || texture.height !== texHeight) {
         texture?.destroy(); lastTrail=undefined; uploadedDisc=uploadedScenery=undefined;
         texture = device.createTexture({size: [texWidth, texHeight], format: "rgba8unorm",
@@ -126,6 +142,13 @@ export async function makeSynthGpu(base, tape) {
         group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
           {binding: 0, resource: texture.createView()}, {binding: 1, resource: {buffer: clock}},
         ]});
+      }
+      canvas.dataset.frameSource=score.baked ? "baked" : "generated";
+      if(score.baked) {
+        params.set([0,duration,width,height,0,0,0,-5]);
+        if(frameBytes?.length!==texWidth*texHeight*4) frameBytes=new Uint8Array(texWidth*texHeight*4);
+        lastFrame=-1;
+        return;
       }
       if (disc && disc !== uploadedDisc) {
         device.queue.copyExternalImageToTexture({source:disc}, {texture, origin:[0,1]}, [disc.width,disc.height]);
@@ -145,7 +168,7 @@ export async function makeSynthGpu(base, tape) {
       params.set([0, duration, width, height, 0, 0, 0, 0]);
       params[21]=1+(disc?.height || 0); params[22]=count;
       params[7] = disc ? -4 : part === "kit" ? -1 : part === "keys" || part === "top" ? -2 : part === "bass" ? -3 : 0;
-      if (disc) params.set(part==="bass" ? [.99,.67,.79] : part==="kit" ? [1,.77,.49] : [.60,.95,.88],4);
+      if (disc) params[4]=score.waveSamples?.length ? 1 : 0;
       if (cueColor) {
         params.set(cueColor.map(value => value / 255), 4);
         params[7] = 1;
@@ -154,7 +177,16 @@ export async function makeSynthGpu(base, tape) {
     setTape(tape, base.width, base.height);
     const draw=(time,pitch=1,trail=null,rate=1)=>{
       if(closed) return;
-      if (params[7] === -4) {
+      if(visual.baked) {
+        const frame=visual.baked.indexAt(time);
+        if(frame!==lastFrame) {
+          visual.baked.decode(frame,frameBytes);
+          device.queue.writeTexture({texture},frameBytes,{bytesPerRow:texture.width*4},[texture.width,texture.height]);
+          lastFrame=frame;
+        }
+      } else if (params[7] === -4) {
+        const detail=waveDetail(visual,time,rate,trail);
+        if (detail) device.queue.writeTexture({texture,origin:[0,texture.height-2]},detail,{},[cyclePoints,1]);
         if (trail?.length && (trail!==lastTrail || trail.version!==lastVersion)) {
           device.queue.writeTexture({texture,origin:[0,texture.height-1]},trail.pixels,{},[trailStorage,1]);
           lastTrail=trail; lastVersion=trail.version;

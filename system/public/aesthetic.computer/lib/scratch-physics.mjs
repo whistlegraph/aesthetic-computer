@@ -1,5 +1,10 @@
 export const SCRATCH_SECONDS_PER_SCREEN = 1.75;
 
+// Per-second coefficients shared by the sample-clock spring and its
+// display fallback when a deck has no audio voice.
+export const TIME_STIFFNESS = 900;
+export const TIME_DAMPING = 34;
+
 // Stample adds this signed amount to a voice's running rate for each
 // logical pixel the material travels. No movement leaves that rate intact.
 export function stampleRateShift(deltaPixels) {

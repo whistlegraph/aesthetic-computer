@@ -1,3 +1,5 @@
+import { TIME_STIFFNESS, TIME_DAMPING } from "./scratch-physics.mjs";
+
 // A strand spans the graph, pinned at both ends. Time and pitch share the
 // same curve, turned ninety degrees so a diagonal pull can bend both.
 function paintStrand(ink, along, across, gripFraction, deflection, vertical, home = .5) {
@@ -45,12 +47,10 @@ export function paintTapeStrings(ink, width, height, x, y, dx, dy) {
   paintStrand(ink, width, height, x + dx, dy, false, y);
 }
 
-export function releasedTimeString(release, now, errorMs) {
+export function releasedTimeString(release, now, audioWeight) {
+  if (Number.isFinite(audioWeight)) return audioWeight;
   const t = Math.max(0, (now - release.at) / 1000);
-  if (release.error === undefined && Number.isFinite(errorMs) && Math.abs(errorMs) > 2) release.error = errorMs;
-  if (release.error !== undefined && Number.isFinite(errorMs)) {
-    return Math.max(-.35, Math.min(1, errorMs / release.error));
-  }
-  // If the release was already in phase, let the visible tension dissipate.
-  return t < .85 ? Math.exp(-8*t) * (Math.cos(12*t) + 2/3*Math.sin(12*t)) : 0;
+  const decay = TIME_DAMPING / 2;
+  const w = Math.sqrt(TIME_STIFFNESS - decay * decay);
+  return t < .6 ? Math.exp(-decay*t) * (Math.cos(w*t) + decay/w*Math.sin(w*t)) : 0;
 }

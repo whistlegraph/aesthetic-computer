@@ -1,6 +1,33 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "quartet": {
+      "title": "Silver Room",
+      "description": "Four older women sing a cappella at 90 BPM. Play the quartet with mo8* ^quartet.",
+      "color": "amber",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-adaair-8-60~|~!s-juneair-8-60~|~!s-ruthair-8-60~|~!s-beaair-8-60",
+          "name": "Gather"
+        },
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-adalace-8-60~|~!s-junelace-8-60~|~!s-ruthlace-8-60~|~!s-bealace-8-60",
+          "name": "Thread"
+        },
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-adarise-8-60~|~!s-junerise-8-60~|~!s-ruthrise-8-60~|~!s-bearise-8-60",
+          "name": "Lift"
+        },
+        {
+          "type": "piece",
+          "code": "split:quad:edge~!s-adarest-8-60~|~!s-junerest-8-60~|~!s-ruthrest-8-60~|~!s-bearest-8-60",
+          "name": "Resolve"
+        }
+      ]
+    },
     "duet": {
       "title": "Bandstand",
       "description": "Mina and Remy trade sung syllables over a live drum part. Four eight-second sections. Play with mo8* ^duet.",

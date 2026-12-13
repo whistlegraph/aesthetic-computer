@@ -197,9 +197,9 @@ test("the two tape strings meet at the displacement of the finger in every quadr
   }
   const release = {at:100};
   assert.equal(releasedTimeString(release,100,null),1);
-  assert.equal(releasedTimeString(release,120,440),1);
-  assert.equal(releasedTimeString(release,400,220),.5);
-  assert.equal(releasedTimeString(release,800,-22),-.05);
+  assert.equal(releasedTimeString(release,120,.95),.95);
+  assert.equal(releasedTimeString(release,150,.35),.35);
+  assert.equal(releasedTimeString(release,240,-.11),-.11);
   assert.equal(releasedTimeString(release,1200,0),0);
 });
 
