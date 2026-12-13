@@ -48,3 +48,83 @@ export function footRows({ unit = 1, width, height, safeX, safeY, wide, count })
   const step = (height < 240 * unit ? 11 : 14) * unit, h = step * count, lift = 6 * unit, w = wide + 2 * unit;
   return { step, lift, box: { x: width - safeX - w, y: height - safeY - h - lift, w, h }, up: (i) => (count - 1 - i) * step };
 }
+
+// 🕰️ The time of day as the top right says it: the hour bright, the minutes paler, the seconds dim, and am or pm
+// in orange by day and violet by night. Parts are { t, c, gap }, gaps in type pixels.
+export function clockSpans(date) {
+  const text = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
+  const digits = text.match(/^(\d+):(\d+):(\d+)\s*(.*)$/);
+  if (!digits) return [{ t: text, c: 0xd0d4e0, gap: 0 }];
+  const [, hour, minute, seconds, half] = digits, byDay = date.getHours() >= 6 && date.getHours() < 18;
+  const spans = [
+    { t: hour, c: 0xffffff, gap: 1 }, { t: ':', c: 0x8b90a0, gap: 1 },
+    { t: minute, c: 0xd0d4e0, gap: 1 }, { t: ':', c: 0x8b90a0, gap: 1 },
+    { t: seconds, c: 0x8b90a0, gap: half ? 3 : 0 },
+  ];
+  if (half) spans.push({ t: half, c: byDay ? 0xffb86b : 0xb46bff, gap: 0 });
+  return spans;
+}
+
+// The top right's line, fitted: all of it when it fits in `available`, else the version and the time, else the
+// version alone. `widthOf(parts)` measures in type pixels; `available` is in HUD pixels. Returns { line, wide }.
+export function fitTopRight(line, clock, available, widthOf, unit = 1) {
+  const wide = widthOf(line);
+  if (line[0]?.badge && wide * unit > available) {
+    const compact = [line[0], ...clock];
+    if (widthOf(compact) * unit > available) return { line: [line[0]], wide: line[0].w };
+    return { line: compact, wide: widthOf(compact) };
+  }
+  return { line, wide };
+}
+
+// Each action has its own colour, shared by its words and its key caps, so the eye finds a control by colour
+// (2026-11-08). Separators stay dim. A world may lend words of its own (`extra`).
+export const ACTION_COLORS = {
+  move: 0x6bb6ff, turn: 0x8fd3ff, look: 0x8fd3ff, jump: 0x3fb950, jumps: 0x3fb950,
+  camera: 0xb46bff, build: 0xffe066, builds: 0xffe066, use: 0xff9f43, drop: 0xff6b6b,
+  cursor: 0x00ffff, paint: 0xff7ac8, chalk: 0xe8e8e8, rooms: 0x2ec4b6, 'lock on': 0x00ffff, lock: 0x00ffff, watch: 0x00ffff, hunt: 0x00ffff, release: 0x00ffff, remove: 0xff6b6b, cancel: 0xff6b6b, prompt: 0xb0b0ff, '$ list': 0xffd28a, list: 0xffd28a, chat: 0x9be7a0,
+  change: 0xffe066, next: 0x00ffff, unlock: 0x00ffff,
+  train: 0xd7a6ff, up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, boost: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
+};
+const actionWord = (text) => text.replace(/^[\s:]*(drag to )?/, '').trim();
+export const actionColor = (text, extra = null) => extra?.[actionWord(text)] ?? ACTION_COLORS[actionWord(text)] ?? null;
+// Split a text run on its separators: the verbs take their colours, the slashes and colons stay dim.
+const colourWords = (s, extra) =>
+  s.text.split(/(\s*\/\s*)/).filter(Boolean).map((t) => {
+    const c = /^\s*\/\s*$/.test(t) ? null : actionColor(t, extra);
+    return { ...s, text: t, color: c ?? s.color };
+  });
+// Verbs take their colours and each key cap the colour of the action it leads to (the next verb); separators stay dim.
+export function colourRow(spans, extra = null) {
+  const out = spans.flatMap((s) => (s.text && !s.badge ? colourWords(s, extra) : [s]));
+  for (let i = out.length - 1, next = null; i >= 0; i--) {
+    const s = out[i];
+    if (s.cap) { if (next) out[i] = { ...s, color: next }; }
+    else if (s.text && actionColor(s.text, extra) !== null) next = s.color;
+    else if (s.text && /\//.test(s.text)) next = null;
+  }
+  return out;
+}
+// A legend's lines as rows of spans, lit while their keys are down. A line is a string in hintSpans' words
+// ("[LS] move / [RS] look") or a list of words and [cap, code] keys. `spansOf(line, color, own)` is hintSpans
+// (highlight.mjs), passed in so this file stays free of a renderer; `held` is { keys: [codes], pad: [badges] }.
+export function legendSpanRows(input, held, lines, spansOf, dim, own = false, extra = null) {
+  const down = new Set(held?.[input === 'keys' ? 'keys' : input] || []);
+  const lit = (code) => (Array.isArray(code) ? code.some((c) => down.has(c)) : down.has(code));
+  return lines.map((line) => {
+    const spans =
+      typeof line === 'string'
+        ? spansOf(line, dim, own).map((s) => (s.badge && down.has(s.badge) ? { ...s, lit: true } : s))
+        : line.map((part) => (typeof part === 'string' ? { text: part, color: dim } : { cap: part[0], lit: lit(part[1]) }));
+    return Object.assign(colourRow(spans, extra), { legend: true }); // (marked, so a small screen can say it in its keys alone: briefRow)
+  });
+}
+
+// 🪪 The bottom left, as rax stands it: the name on the bottom margin at the corner, and the portrait's frame over
+// it. Top-left coordinates in HUD pixels: `portrait` is the picture (24 square), `frame` the picture and its rim,
+// `name` the top left of the name's 10-row line. `rise` is how far the picture's foot stands over the margin.
+export function cornerCard({ unit = 1, height, safeX, safeY, rise = 14 }) {
+  const S = 24 * unit, x = safeX + unit, foot = height - safeY - rise * unit;
+  return { portrait: { x, y: foot - S, w: S, h: S }, frame: { x: x - unit, y: foot - S - unit, w: S + 2 * unit, h: S + 2 * unit },
+    name: { x: safeX, y: height - safeY - ROW * unit } };
+}

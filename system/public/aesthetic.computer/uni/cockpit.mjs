@@ -6,11 +6,15 @@ import { GpuFrame } from "../lib/gpu-frame.mjs";
 import { berth, capturePad, clamp, land, RAD, reading, restored, rax, padPosition, speed, steer, themes, tick, wrap } from "./flight.mjs";
 import { label, rgb, shadowed } from "./atlas.mjs";
 import { drawSky } from "./sky.mjs";
+import { drawDash } from "./dash.mjs";
 import { droneAxes } from "../lib/drone-controls.mjs";
 import { createFrameChart } from "../lib/frame-chart.mjs";
 import { Controller, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP } from "../../../../rax/controller.mjs";
 import { AXIS } from "../../../../rax/symbols.mjs";
-import { ROW, placeSpans, topLeft, footRows } from "../../../../rax/hud-strips.mjs";
+import { ROW, placeSpans, topLeft } from "../../../../rax/hud-strips.mjs";
+import { drawSpans, smallSpanWidth } from "../../../../rax/highlight.mjs";
+import { INK, actionRow, drawCard, drawFoot, drawTopRight, legendRows, painter } from "./strips.mjs";
+import { dashLayout } from "./dash.mjs";
 
 export const flightKey = "uni:flight";
 export const keys = ["space","x","f","g","b","c","y","v","t","escape","w","s","a","d","e","arrowleft","arrowright","arrowup","arrowdown"];
@@ -20,7 +24,6 @@ const paper = { ink:[236,242,238], shade:[12,14,20], soft:dim, key:mint, axis:[A
 const print = { ink:[32,40,52], shade:[244,246,240], soft:[82,96,110], key:[14,112,104],
   axis:[AXIS.x,AXIS.y,AXIS.z].map(c=>rgb(c).map(v=>Math.round(v*.58))) };
 // The stick, arrow, drag and finger rates are rax's: LOOK in rax/controller.mjs (INPUT.md 8.2).
-const hintKeys = { keys:{main:"space",enter:"f",home:"b",chart:"c"}, pad:{main:"A",enter:"X",home:"B"}, touch:{} };
 
 export class Cockpit {
   // host: save(ship), visit(room), and optionally density(step) and debug().
@@ -58,6 +61,11 @@ export class Cockpit {
     this.lastBuild=0;
     this.timing=null;
     this.reportTime=(kind,ms)=>{ if(this.profiler) this.timing={kind,ms}; };
+    // Rax's corners (strips.mjs), from the host: the build served ({ version, commit }, rax's /health) and the
+    // signed-in handle ("@name"), each null when not known.
+    this.release = null;
+    this.handle = null;
+    this.legendAt = 0; this.legendInput = ""; this.legendDocked = null; // (the controls are shown a while after the hand or the mooring changes, as rax's are)
   }
 
   setProfiler(on) {
@@ -245,33 +253,41 @@ export class Cockpit {
     this.hits.length=0;
     f.reset();
     const scene=this.scene=drawSky(f,s,this.orbit,this.gaze,w,h,now);
+    // From the seat the console stands under the sky (dash.mjs); its screen is the chart's door too.
+    const dash=s.camera==="cockpit" ? drawDash(f,s,w,h,{inReach:this.inReach,entering:this.entering}) : null;
+    if (dash) this.hits.push({id:"chart",...dash.screen});
     // The corner is the system's: AC's label keeps its place and its tap (back
     // to the prompt); where the ship is reads on the row under it.
     const m=6, top=this.label?20:m;
     if (this.label) shadowed(f,this.label,m,m,type.ink,type.shade);
+    // The top right is rax's line: the build, the frame meter and the time (strips.mjs).
+    this.frameChart.sample(now);
+    const clock=w>=120 ? drawTopRight(f,{width:w,safeX:m,safeY:m,release:this.release,frameChart:this.frameChart,now}) : null;
     // The top left is laid out as rax's is (rax/hud-strips.mjs): the place as x,y,z
     // in the axes' colours, then a dim hint, here the chart's; all of it takes the tap.
     const [px,py,pz]=s.position, [ix,iy,iz]=type.axis;
     const spans=placeSpans({x:px,y:py,z:pz},{x:ix,y:iy,z:iz},type.soft,h>w);
     const wide=spans.reduce((n,span)=>n+span.text.length,0)*6;
-    const chartKey=hintKeys[this.input].chart, hint=(chartKey?"["+chartKey+"] ":"")+"chart";
-    const strip=topLeft({width:w,height:h,safeX:m,safeY:top,label:{wide,small:wide},hint:hint.length*6,
+    // (The hint is in rax's small type with its key cap, as rax's "esc to prompt" is.)
+    const hint=actionRow(this.input==="keys"?"{c} chart":this.input==="pad"?"[BACK] chart":"chart",this.chart?0xffffff:0x8a8f9e), hintW=smallSpanWidth(hint,1);
+    const strip=topLeft({width:w,height:h,safeX:m,safeY:top,label:{wide,small:wide},hint:hintW,clock,
       press:this.input==="touch"?44/this.pixel+top-m:0}); // (a finger's 44 CSS pixels, from the block's own top under the label)
     let x=strip.label.x;
     for (const span of spans) { shadowed(f,span.text,x,strip.label.y,span.color,type.shade); x+=span.text.length*6; }
-    shadowed(f,hint,strip.hint.x,strip.hint.y,this.chart?type.ink:type.soft,type.shade);
+    const p=painter(f); drawSpans(p,hint,strip.hint.x+hintW/2,-strip.hint.y-2,1,{shadow:INK,tiny:true}); p.paint();
     this.hits.push({id:"chart",...strip.rect});
-    this.drawHints(w,h,type,m);
+    // The bottom left is rax's card: a portrait and the name under it (strips.mjs).
+    if (w>=200 && h>=120) drawCard(f,{height:h,safeX:m,safeY:m,handle:this.handle,shade:type.shade});
+    this.drawHints(w,h,type,m,now);
     if (this.chart) this.drawChart(w,h,top+strip.rows*ROW,m);
     if (this.profiler) {
-      this.frameChart.sample(now);
       const build=performance.now()-start;
       this.lastBuild=this.lastBuild?this.lastBuild*.9+build*.1:build;
       const rows=[this.backend==="webgpu"?(this.software?"WGPU (CPU)":"WGPU"):this.backend==="webgl2"?"WebGL2":"GPU frame",
         "Build "+this.lastBuild.toFixed(1)+"ms"];
       if(this.timing) rows.push(this.timing.kind+" "+this.timing.ms.toFixed(1)+"ms");
       rows.push(scene.count+" faces",scene.batches+" draws");
-      const fit=this.frameChart.layout(rows,{screenW:w,screenH:h,top:w<220?top+14:m,margin:m});
+      const fit=this.frameChart.layout(rows,{screenW:w,screenH:h,top:clock?clock.y+clock.h+2:w<220?top+14:m,margin:m}); // (under the top right's line)
       this.frameChart.draw({
         box:(x,y,bw,bh,c,layer,alpha=1)=>{ f.ink(...rgb(c),255*alpha); f.box(fit.left+x,fit.top+y,bw,bh); },
         text:(str,x,y,c)=>label(f,str,fit.left+x,fit.top+y,rgb(c))
@@ -280,31 +296,38 @@ export class Cockpit {
     return f;
   }
 
-  // The foot, as rax's stands (rax/hud-strips.mjs): a row for each thing the hand
-  // can do here, in the bottom right, and a row with a key takes a tap.
-  drawHints(w,h,type,m) {
-    const s=this.ship, f=this.frame, names=hintKeys[this.input];
-    let items;
-    if (this.entering) items=[{text:"entering rax"}];
-    else if (s.docked) items=[{id:"main",text:"lift off"},{id:"enter",text:"enter rax"}];
-    else if (this.inReach) items=[{id:"main",text:"land on rax"}];
+  // The foot, as rax's stands (rax/hud-strips.mjs, drawn by strips.mjs): what the hand can do here, in rax's key
+  // caps and pad badges, a row with an action taking a tap; over them, while moored and for a while after the hand
+  // or the mooring changes, the controls (rax's drone legend, as uni flies). From the seat the console says the
+  // range and the speed; outside, or where it is hidden, the foot does.
+  drawHints(w,h,type,m,now) {
+    const s=this.ship, input=this.input;
+    if (input!==this.legendInput || s.docked!==this.legendDocked) { this.legendInput=input; this.legendDocked=s.docked; this.legendAt=now; }
+    const pad=input==="pad", say=(keys,button,words)=>input==="keys"?"{"+keys+"} "+words:pad?"["+button+"] "+words:words;
+    const rows=[];
+    if (input!=="touch" && (s.docked || now-this.legendAt<14000)) rows.push(...legendRows(input,this.heldControls()));
+    const act=(id,line)=>rows.push(Object.assign(actionRow(line),{id}));
+    if (this.entering) rows.push(actionRow("entering rax",0x8a8f9e));
+    else if (s.docked) { act("main",say("space","A","lift off")); act("enter",say("f","X","enter rax")); }
+    else if (this.inReach) act("main",say("space","A","land on rax"));
     else {
-      const range=reading(s).range;
-      items=[{id:"home",text:s.course?"cancel":"home"},{text:range.toFixed(1)+"u"},{text:speed(s).toFixed(1)+"u/s"}];
+      act("home",say("b","B",s.course?"cancel":"home"));
+      if (!(s.camera==="cockpit" && dashLayout(w,h)))
+        rows.push([{text:reading(s).range.toFixed(1)+"u  "+speed(s).toFixed(1)+"u/s",color:0x8a8f9e}]);
     }
-    for (const item of items) {
-      item.key=item.id && names[item.id];
-      item.wide=((item.key ? item.key.length+3 : 0)+item.text.length)*6;
+    for (const hit of drawFoot(this.frame,{width:w,height:h,safeX:m,safeY:m,rows})) this.hits.push(hit);
+  }
+
+  // What the hand holds down, for the legend to light: key names, and the pad's buttons as rax's badges name them.
+  heldControls() {
+    const names=["A","B","X","Y","LB","RB","LT","RT","BACK","START","L3","R3"], pad=this.pads?.[0], pressed=[];
+    if (pad) {
+      pad.buttons?.forEach((b,i)=>{ if (names[i] && (b?.pressed || b?.value>.5)) pressed.push(names[i]); });
+      const a=pad.axes||[];
+      if (Math.hypot(a[0]||0,a[1]||0)>.3) pressed.push("LS");
+      if (Math.hypot(a[2]||0,a[3]||0)>.3) pressed.push("RS");
     }
-    const foot=footRows({width:w,height:h,safeX:m,safeY:m,wide:Math.max(...items.map(item=>item.wide)),count:items.length});
-    const {box,step,lift}=foot;
-    for (const [i,item] of items.entries()) {
-      let x=Math.round(box.x+(box.w-item.wide)/2);
-      const y=box.y+box.h+lift-ROW-foot.up(i); // (the last row's foot on the margin)
-      if (item.key) { shadowed(f,"["+item.key+"]",x,y,type.key,type.shade); x+=(item.key.length+3)*6; }
-      shadowed(f,item.text,x,y,item.id?type.ink:type.soft,type.shade);
-      if (item.id) this.hits.push({id:item.id,x:box.x-4,y:y-(step-ROW)/2,w:w-box.x+4,h:step});
-    }
+    return {keys:[...this.held], pad:pressed};
   }
 
   drawChart(w,h,top,m) {

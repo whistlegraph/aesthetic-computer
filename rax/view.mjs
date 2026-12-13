@@ -95,7 +95,7 @@ import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
-import { placeSpans, topLeft, footRows } from './hud-strips.mjs';
+import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
@@ -297,44 +297,14 @@ const sticklessDrone = (p) => [
   'hold [L][R]: [D+] look',
   `[${p.lock}] watch / [B] warp / [Y] camera`,
 ];
-// Each action has its own colour, shared by its words and its key caps, so
-// the eye finds a control by colour (2026-11-08). Separators stay dim.
-const ACTION_COLORS = {
-  move: 0x6bb6ff, turn: 0x8fd3ff, look: 0x8fd3ff, jump: 0x3fb950, jumps: 0x3fb950,
-  camera: 0xb46bff, build: 0xffe066, builds: 0xffe066, use: 0xff9f43, drop: 0xff6b6b,
-  cursor: 0x00ffff, paint: 0xff7ac8, chalk: 0xe8e8e8, rooms: 0x2ec4b6, 'lock on': 0x00ffff, lock: 0x00ffff, watch: 0x00ffff, hunt: 0x00ffff, release: 0x00ffff, remove: 0xff6b6b, cancel: 0xff6b6b, prompt: 0xb0b0ff, '$ list': 0xffd28a, list: 0xffd28a, chat: 0x9be7a0,
-  change: 0xffe066, next: 0x00ffff, unlock: 0x00ffff,
-  train: 0xd7a6ff, up: 0x3fb950, down: 0xff9f43, roll: 0xff7ac8, zoom: 0x8fd3ff, density: 0xb0b0ff, fast: 0xffe066, boost: 0xffe066, drone: 0xb46bff, warp: 0x5ef2c8, bike: 0x5ef2c8, 'full screen': 0xb0b0ff,
-};
-const actionColor = (text) => {
-  const word = text.replace(/^[\s:]*(drag to )?/, '').trim();
-  return ACTION_COLORS[word] ?? null;
-};
-// Split a text run on its separators: the verbs take their colours, the
-// slashes and colons stay dim.
-const colourWords = (s) =>
-  s.text.split(/(\s*\/\s*)/).filter(Boolean).map((t) => {
-    const c = /^\s*\/\s*$/.test(t) ? null : actionColor(t);
-    return { ...s, text: t, color: c ?? s.color };
-  });
+// Each action has its own colour, shared by its words and its key caps (2026-11-08): the colours, and the rows they
+// colour, are hud-strips.mjs's now, where uni's cockpit says its controls in them too.
 // held: { keys: [codes], pad: [badges], touch: ['left' | 'right'] } from the client.
 function legendRows(input, held = {}, table = LEGEND) {
-  const down = new Set(held[input === 'keys' ? 'keys' : input] || []);
-  const lit = (code) => (Array.isArray(code) ? code.some((c) => down.has(c)) : down.has(code));
   // (A pad with no sticks has rows of its own; a table that is neither of these, as a game's, is said in its buttons by hintSpans.)
   const profile = input === 'pad' && PROFILES[padLayoutShown()];
   const own = profile && (table === LEGEND ? sticklessLegend(profile) : (table === DRONE_LEGEND || table === CONSOLE_DRONE_LEGEND) ? sticklessDrone(profile) : null);
-  return (own || table[input] || table.keys).map((line) => {
-    const spans =
-      typeof line === 'string'
-        ? hintSpans(line, THEME.dim, !!own).map((s) => (s.badge && down.has(s.badge) ? { ...s, lit: true } : s))
-        : line.map((part) =>
-            typeof part === 'string'
-              ? { text: part, color: THEME.dim }
-              : { cap: part[0], lit: lit(part[1]) },
-          );
-    return Object.assign(colourRow(spans), { legend: true }); // (marked, so a small screen can say it in its keys alone: briefRow)
-  });
+  return legendSpanRows(input, held, own || table[input] || table.keys, hintSpans, THEME.dim, !!own); // (hud-strips.mjs)
 }
 // 🔘 A row of the controls said short, for a small screen (2026-11-28, @jeffrey: "just list available buttons … only show action name when button is pressed"): its keys stand alone, and a key's action is named only while that key is down.
 function briefRow(row) {
@@ -347,8 +317,6 @@ function briefRow(row) {
   while (out.length && out[out.length - 1].text === ' ') out.pop();
   return out;
 }
-// Verbs take their colours and each key cap the colour of the action it
-// leads to (the next verb); separators stay dim.
 function flightDashBacking(left,top,w,h,unit,ink=0x18212b) {
   return model(({rect})=>{
     rect(-left-w+2*unit, top-h, .000004, w-4*unit, h, ink);
@@ -357,16 +325,6 @@ function flightDashBacking(left,top,w,h,unit,ink=0x18212b) {
   });
 }
 
-function colourRow(spans) {
-  const out = spans.flatMap((s) => (s.text && !s.badge ? colourWords(s) : [s]));
-  for (let i = out.length - 1, next = null; i >= 0; i--) {
-    const s = out[i];
-    if (s.cap) { if (next) out[i] = { ...s, color: next }; }
-    else if (s.text && ACTION_COLORS[s.text.replace(/^[\s:]*(drag to )?/, '').trim()]) next = s.color;
-    else if (s.text && /\//.test(s.text)) next = null;
-  }
-  return out;
-}
 import { radialSlots, ringGeometry } from './radial.mjs';
 import { AIM_HEAD, aimWeight, reachGrip, aimedGrip, carryPose, flippingGun, gripPoint } from './sights.mjs';
 import { profile } from './profile.mjs';
@@ -4283,18 +4241,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       clockSecond = second;
       clockDate = new Date(second * 1000);
       clockText = clockDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toLowerCase().replace(/\s+/g, ' ');
-      const byDay = clockDate.getHours() >= 6 && clockDate.getHours() < 18;
-      const digits = clockText.match(/^(\d+):(\d+):(\d+)\s*(.*)$/);
-      clockTime = [{ t: clockText, c: 0xd0d4e0, gap: 0 }];
-      if (digits) {
-        const [, hour, minute, seconds, half] = digits;
-        clockTime = [
-          { t: hour, c: 0xffffff, gap: 1 }, { t: ':', c: 0x8b90a0, gap: 1 },
-          { t: minute, c: 0xd0d4e0, gap: 1 }, { t: ':', c: 0x8b90a0, gap: 1 },
-          { t: seconds, c: 0x8b90a0, gap: half ? 3 : 0 },
-        ];
-        if (half) clockTime.push({ t: half, c: byDay ? 0xffb86b : 0xb46bff, gap: 0 });
-      }
+      clockTime = clockSpans(clockDate); // (hud-strips.mjs: uni's top right tells the time the same)
     }
     let hostUpdate;
     if (HOSTED) {
@@ -4330,14 +4277,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ...clockTime,
       ];
       const widthOf = parts => parts.reduce((w, part, n) => w + (part.t ? smallWidth(part.t) : part.w) + (n < parts.length - 1 ? part.gap : 0), 0);
-      const wide = widthOf(line);
       const available = tvHud ? statusWidth - 2 * tvHud.safeX : layoutWidth - 2 * hud.safeX;
-      if (text && wide * hud.unit > available) {
-        const compact = [line[0], ...clockTime];
-        if (widthOf(compact) * hud.unit > available) return { line: [line[0]], wide: line[0].w };
-        return { line: compact, wide: widthOf(compact) };
-      }
-      return { line, wide };
+      return fitTopRight(line, clockTime, available, widthOf, hud.unit); // (hud-strips.mjs)
     })();
     if (tv && !secondPlayer && (now - statusPaintAt >= 120 || tv.raxStatusStrip?.width !== statusWidth)) {
       statusPaintAt = now;

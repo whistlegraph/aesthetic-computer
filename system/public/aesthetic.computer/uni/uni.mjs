@@ -4,6 +4,7 @@
 import { createFrameRenderer } from "../lib/gpu-frame-renderer.mjs";
 import { makeAtlas } from "./atlas.mjs";
 import { Cockpit, flightKey } from "./cockpit.mjs";
+import { readRelease } from "./strips.mjs";
 import { readGamepads } from "../lib/gamepad.mjs";
 import { projectPixelFrame, stepPixelDensity } from "../lib/pixel-frame.mjs";
 
@@ -29,6 +30,7 @@ function setProfiler(on) {
 }
 cockpit.setTheme(location.pathname.match(/\/uni~(light|dark|ambient)\/?$/)?.[1]);
 function resume() { cockpit.resume(stored("rax-eye")); }
+readRelease().then(release => { cockpit.release = release; }); // (rax's build, for the top right)
 resume();
 window.addEventListener("pageshow",resume);
 window.addEventListener("pagehide",() => cockpit.save());

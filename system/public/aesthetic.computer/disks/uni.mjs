@@ -13,6 +13,7 @@
 // right-drag looks around, the wheel zooms. A finger on the sky flies and steers.
 import { makeAtlas } from "../uni/atlas.mjs";
 import { Cockpit, flightKey, keys } from "../uni/cockpit.mjs";
+import { readRelease } from "../uni/strips.mjs";
 
 let cockpit, atlas, sendAtlas, error, bootId = 0, previous = 0, warmed = false, bootedAt = 0;
 // The pads as rax's Controller wants them, kept up from AC's pad events.
@@ -43,11 +44,13 @@ export async function boot({ gpuFrame, store, send, params=[] }) {
     cockpit.label = "uni";
     cockpit.setTheme(params[0]);
     cockpit.resume(eye);
+    const shown = cockpit;
+    readRelease().then(release => { if (shown===cockpit) shown.release = release; }); // (rax's build, for the top right)
     bootedAt = performance.now();
   } catch (e) { if (id===bootId) error = e.message; }
 }
 
-export function paint({ screen, gpuFrame, wipe, hud, send }) {
+export function paint({ screen, gpuFrame, wipe, hud, send, handle }) {
   if (!cockpit || !gpuFrame.available) {
     wipe(8,14,32).ink(166,214,198).write(error || (cockpit?"Waiting for GPU":"Loading uni"),{center:"xy"});
     return;
@@ -56,6 +59,7 @@ export function paint({ screen, gpuFrame, wipe, hud, send }) {
   // Rax loads once the ship is beside it, so the way in does not wait.
   if (!warmed && now-bootedAt>1200 && (cockpit.ship.docked || cockpit.inReach)) { warmed = true; sheet(send,"ready"); }
   cockpit.label = hud?.hidden?.() ? null : "uni";
+  cockpit.handle = handle?.() || null; // (the name in the bottom left, as rax has it)
   cockpit.setProfiler(Boolean(hud?.frameChartBounds?.()));
   cockpit.backend=gpuFrame.backend;
   cockpit.software=gpuFrame.software;
