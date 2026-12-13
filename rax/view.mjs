@@ -14,7 +14,8 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
 import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
-import { GLASS, bowlMirror, glassMeshes, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
+import { tabletPlayer, tabletMeshes, tabletKey } from './bowl-tablet.mjs';
+import { GLASS, BOWL_TABLET, bowlMirror, glassMeshes, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -603,7 +604,7 @@ function cutPortrait(tris, first, end, scene, cx, cy, sx, sy, depthBase, redden,
   }
 }
 
-export async function createView(canvas, onSubmit, onRainHits) {
+export async function createView(canvas, onSubmit, onRainHits, getMix) {
   let host, backend;
   let lost = false;
   // 🧊 The card's side of a frame (stalls.mjs): hand-off to finished, the
@@ -719,6 +720,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: BANK_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  const bowlPlayer = tabletPlayer(getMix), tabletArt = tabletMeshes();
+  textures.register('bowl-ada',bowlPlayer.paint);
+  const hideTablet = () => { if(document.hidden)bowlPlayer.leave(); };
+  document.addEventListener('visibilitychange',hideTablet);
   const cloudBed = createCloudBed(model);
   textures.register('stone',stoneTexture);
   textures.register('flagstone', flagstoneTexture);
@@ -5189,6 +5194,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 🪞 The glass by the mat (glass.mjs): while it is in sight the world is drawn a second time, from here on (its sky first), from the eye reflected through it, and the glass reads that drawing (2026-12-09).
     const glassHere = roomKey === STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && half === STAGE_HALF && !realPlace && !basement && !ledges && !(tower?.here?.number > 0) && !park?.neighbours;
+    const tabletDistance=Math.hypot(eye.x-BOWL_TABLET.x,eye.y-BOWL_TABLET.y,eye.z-BOWL_TABLET.z);
+    bowlPlayer.update(glassHere && !document.hidden,tabletDistance);
     glassSide = eye.z >= GLASS.z ? 1 : -1;
     glassDrawing = glassHere && !hallCopies && !xr && backend !== 'canvas2d' && projector.card && globalThis.raxGlass !== false &&
       Math.abs(eye.z - GLASS.z) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
@@ -5425,6 +5432,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
       // 🪞 The glass itself, out of its own drawing: its rim; and its faces, as glass where it has that drawing this frame, silvered grey where not.
       if (glassHere) {
+        draw(tabletArt.stand,BOWL_TABLET.x,0,BOWL_TABLET.z);
+        if(tabletDistance<=16 && (glassDrawing || !projector.unseen(tabletArt.screen,BOWL_TABLET.x,0,BOWL_TABLET.z,0,0,1,0))){
+          textures.hint(tabletKey,tabletDistance);
+          if(textures.resolve(tabletKey)>=0)draw(tabletArt.screen,BOWL_TABLET.x,0,BOWL_TABLET.z);
+        }
         codeTags.push({ ...bowlMirror, y: GLASS.h, compact: true, label: [['$' + bowlMirror.code, 0xc6efff, 0x849aaa]] });
         const g = glassMeshes();
         glassHold = true;
@@ -11600,6 +11612,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       pointerLayer.remove();
       observer.disconnect();
       removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange',hideTablet); bowlPlayer.leave();
       deckSurface?.destroy();
       mirrorSurface?.destroy();
       replaySurface?.destroy();

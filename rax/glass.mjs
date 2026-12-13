@@ -27,6 +27,11 @@ import { GLASS_SURFACE, setSkin } from './skin.mjs';
 // ring the bodies arrive on (world.mjs BOWL_SPAWN).
 export const GLASS = Object.freeze({ x: 0, z: 6.5, w: 4, h: 5, thick: 0.1, rim: 0.08 });
 
+// Landscape listening tablet, east of the glass and facing the mat.
+export const BOWL_TABLET = Object.freeze({x:GLASS.x+GLASS.w/2+.83, y:1.17, z:GLASS.z-.46});
+export const tabletFoot = Object.freeze({type:'box',xMin:BOWL_TABLET.x-.30,xMax:BOWL_TABLET.x+.30,
+  yMin:0,yMax:.94,zMin:BOWL_TABLET.z-.25,zMax:BOWL_TABLET.z+.25});
+
 // The KidLisp score describes the same pane and four frame rails as the live mirror.
 const halfWidth = GLASS.w / 2, halfDepth = GLASS.thick / 2, lip = halfDepth + 0.01;
 const inside = halfWidth - GLASS.rim, top = GLASS.h - GLASS.rim;

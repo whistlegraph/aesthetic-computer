@@ -134,7 +134,7 @@ const stalls = new Stalls({ send: (m) => send(m) });
 // 📡 How each lane brings the room (wire.mjs): the ` panel's wire rows, and a row to the server every five seconds.
 const wire = new WireWatch();
 let wireFrameAt = null, wireWork = 0;
-const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt));
+const view = await createView(document.getElementById('game'), () => stalls.submitted(), (hits, length, dt) => sfx.rainHits(hits, length, dt), () => sfx);
 bootMark('view');
 const chalkTrail = new ChalkTrail();
 const canvas = view.canvas,
