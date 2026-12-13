@@ -8980,16 +8980,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.overlay(mesh, W, H);
       }
     } else flightDash = null;
-    // 🌀 The drift cursor (spin.mjs): the eye whirls with the body, the aim does not. A mark rides a ring round
-    // the middle, at the top when the eye is on the aim: that way is where the legs go and a shot flies.
+    // 🌀 The drift cursor (spin.mjs): the eye whirls with the body, the aim does not. The mark is in the room, where the aim points
+    // (2026-12-13, @jeffrey: "can the yellow cursor dot make more sense spatially?"; it rode a ring round the middle of the screen): a spot
+    // twelve metres out along the aim, so it sweeps across the picture as the room does and is on what a shot will fly at. With the aim out
+    // of the picture it waits at the edge it will come back in by, pointing that way.
     if (Number.isFinite(spinAim) && !bare) {
-      const u = hud.unit, a = spinAim * Math.PI / 180, r = 22 * u;
-      const x = Math.round(-Math.sin(a) * r / u) * u, y = Math.round(Math.cos(a) * r / u) * u;
+      const u = hud.unit, f = projector.forward, e = projector.eye;
+      const out = direction(Math.atan2(f[0], f[2]) * 180 / Math.PI + spinAim, me?.lookPitch ?? me?.pitch ?? 0);
+      const s = projector.project(e.x + out.x * 12, e.y + out.y * 12, e.z + out.z * 12);
+      const seen = s && Math.abs(s.x) < .94 && Math.abs(s.y) < .9;
+      const left = ((spinAim % 360) + 360) % 360 < 180, edge = W / 2 - 9 * u; // (positive is to the left)
+      const x = Math.round((seen ? s.x * W / 2 : left ? -edge : edge) / u) * u, y = seen ? Math.round(s.y * H / 2 / u) * u : 0;
       projector.overlay(model(({ rect: raw }) => {
         const rect = flip(raw);
         rect(x - 2.5 * u, y - 2.5 * u, 0.000002, 5 * u, 5 * u, INK);
         rect(x - 1.5 * u, y - 1.5 * u, 0, 3 * u, 3 * u, 0xffd750);
-        rect(-u / 2, r + 4 * u, 0, u, 2 * u, THEME.dim); // (the top of the ring: dead ahead)
+        if (!seen) for (let k = 1; k <= 3; k++) rect(x + (left ? -1 : 1) * (2.5 + k) * u - u / 2, y - (3.5 - k) * u, 0, u, (7 - 2 * k) * u, 0xffd750); // (an arrowhead out toward the edge)
       }), W, H);
     }
     const dashboardRide = me?.monowheel;
