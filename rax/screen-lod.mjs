@@ -25,6 +25,7 @@ const SLACK = 1.2;
 // the grid it has now (0 for none); `seen` is false when it is out of view.
 export function screenDetail(distance, { cols = 0, seen = true } = {}) {
   let i = SCREEN_TIERS.findIndex((t) => distance < t.within);
+  if (i < 0) i = SCREEN_TIERS.length - 1; // (a distance that is no number, as when an eye or a wrist has no place yet this frame: the coarsest grid, never a thrown frame)
   const held = SCREEN_TIERS.findIndex((t) => t.cols === cols);
   // Coming away from a finer grid: keep it a little longer.
   if (held >= 0 && held < i && distance < SCREEN_TIERS[held].within * SLACK) i = held;

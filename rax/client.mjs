@@ -7599,7 +7599,7 @@ function step(now, xr) {
         freecam.vx += nx * 0.7; freecam.vz += nz * 0.7;
       }
       // 💥 (Only a drone flown: not on its way home, docked, warping, in a headset or a game's own screen.)
-      const hit = !crashed && !warp && !dock && !xr && !scheme() && connected && droneHit(was, freecam);
+      const hit = !crashed && !warp && !dock && !xr && !scheme() && !film && connected && droneHit(was, freecam); // (🎬 a film's camera is no drone: put in a body's eyes it would crash into that body, and the crash camera would take the shot for the respawn)
       if (hit) {
         watchDroneDeath(hit, now, true);
         send({ type: 'crash', x: hit.x, y: hit.y, z: hit.z, solid: !!hit.solid });

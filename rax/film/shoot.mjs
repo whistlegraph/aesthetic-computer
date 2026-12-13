@@ -127,6 +127,12 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
     pageURL: (room = 'lobby') => `${base}/?film=${film.name}&room=${room}`,
     // 🔒 Offline: the page is asked what tick it holds, and asked again until it holds `tick` (the room's, after a step), so a frame
     // is drawn of the room as stepped and not of the snapshot before: what the director told the page is in by then too (the line is ordered).
+    // 🎞️ The stage sends its next composed frame (offline): answered once it knows, so a frame drawn after this is the one sent.
+    async wantFrame(ms = 5000) {
+      const n = ++synced, answer = heard((d) => d.op === 'framing' && d.n === n, ms, 'the camera page');
+      tell({ op: 'frame', n });
+      await answer;
+    },
     async sync(tick, ms = 5000) {
       const started = Date.now();
       for (let n = ++synced; ; n = ++synced) {
@@ -379,9 +385,17 @@ export async function cameraPage(url, { size = [1280, 720], cache = null, record
   }
   // 🎞️ Offline: Chrome's headless shell under frame control (HeadlessExperimental.beginFrame): the page's clock is virtual and a frame
   // is drawn only when asked for, so a box with no GPU (WebGL2 through SwiftShader) draws the same frames as one with, just slower.
-  const browser = await chromium.launch(offline ? { headless: true,
+  // The headless shell has no frame control on macOS (it traps on the first frame, SwiftShader or not, 2026-12-12), so on a Mac the
+  // offline take runs in Chrome itself, headless, on the GPU: the page's clock is still virtual and advanced a frame at a time, and each
+  // frame is asked of the stage (op 'frame') once the clock stands at it; the display's own frames in between draw the same still room.
+  // On Linux RAX_FILM_OFFLINE_GPU=1 keeps frame control but draws on a GPU through Vulkan (not yet tried).
+  const byFrame = offline && process.platform !== 'darwin', gpu = !!process.env.RAX_FILM_OFFLINE_GPU;
+  const browser = await chromium.launch(offline && byFrame ? { headless: true,
     args: ['--enable-begin-frame-control', '--run-all-compositor-stages-before-draw', '--disable-new-content-rendering-timeout', '--disable-threaded-animation', '--disable-threaded-scrolling', '--disable-checker-imaging',
-      '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', ...(process.env.RAX_FILM_CHROME_ARGS || '').split(' ').filter(Boolean)] }
+      ...(gpu ? ['--enable-gpu', ...(linux ? ['--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] : [])] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
+      '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', ...(process.env.RAX_FILM_CHROME_ARGS || '').split(' ').filter(Boolean)] }
+  : offline ? { channel: 'chrome', headless: true,
+    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', ...(process.env.RAX_FILM_CHROME_ARGS || '').split(' ').filter(Boolean)] }
   : headless ? { headless: true,
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] }
   : { channel: 'chrome', headless: false,
@@ -390,6 +404,7 @@ export async function cameraPage(url, { size = [1280, 720], cache = null, record
   const page = await browser.newPage({ viewport: { width: size[0], height: size[1] } });
   if (offline) await page.addInitScript(() => { window.raxFrameControl = true; (function f(t) { window.raxFrameTime = t; requestAnimationFrame(f); })(0); }); // (stage.mjs: finish the card's work inside the frame, so no poll of it burns the virtual clock)
   page.on('pageerror', (e) => log(`camera page error: ${e.message}`));
+  if (process.env.RAX_FILM_CONSOLE) page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') log(`camera page ${m.type()}: ${m.text().slice(0, 400)}`); });
   // 🌞 A film's `hour` (0–24, Los Angeles, as sky.mjs keeps it): the page's clock is moved on to that hour today, so a take shot at night can be lit by day. Only the page's Date.now moves; frames and physics keep their own time.
   if (hour != null) {
     const la = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date()).map((p) => [p.type, Number(p.value)]));
@@ -432,7 +447,7 @@ export async function cameraPage(url, { size = [1280, 720], cache = null, record
   if (fit < 1) { await page.evaluate((k) => { const h = document.documentElement; h.style.transformOrigin = '0 0'; h.style.transform = `scale(${k})`; }, fit); log(`camera page shown at ${Math.round(fit * 100)}% to fit the screen (the film is drawn at ${size[0]}x${size[1]})`); }
   if (record) await page.evaluate(async () => { window.__rec = (await import('/film/recorder.mjs')).installRecorder((c) => window.raxRecord(c)); });
   browser.page = page;
-  if (offline) browser.cdp = await page.context().newCDPSession(page);
+  if (offline) { browser.cdp = await page.context().newCDPSession(page); browser.byFrame = byFrame; }
   return browser;
 }
 
@@ -522,7 +537,7 @@ export async function shoot(name, { open = false, chrome = false, offline = fals
 // page draws it, the stage sends its composed pixels up the control line and ffmpeg writes them into the film.
 // However long a frame takes to draw, the film comes out at the film's rate, the same on any machine.
 async function offlineTake(film, set, d, { log }) {
-  const fps = film.fps || 60, dt = 1000 / fps, [W, H] = film.size || [1280, 720], cdp = d.browser.cdp;
+  const fps = film.fps || 60, dt = 1000 / fps, [W, H] = film.size || [1280, 720], cdp = d.browser.cdp, byFrame = d.browser.byFrame;
   const ffmpeg = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg';
   const mp4 = join(set.out, `${set.take}.mp4`);
   await mkdir(set.out, { recursive: true });
@@ -531,18 +546,36 @@ async function offlineTake(film, set, d, { log }) {
   set.app.clock.stepping(true);
   await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
   let encoder = null, written = 0, missed = 0, extra = 0, done = false, failure = null, stepsRun = 0, frames = 0;
+  const spent = { room: 0, clock: 0, frame: 0, encode: 0 }; // (ms in each part of a frame, for the log)
+  const lap = (() => { let at = Date.now(); return (part) => { const now = Date.now(); spent[part] += now - at; at = now; }; })();
   // 🕰️ The page's clock is steered, not trusted: each frame's budget is what brings it to frames × dt, read back from the page itself (a poll on the card can still spend virtual time).
   const pageNow = async () => (await cdp.send('Runtime.evaluate', { expression: 'performance.now()', returnByValue: true })).result.value;
   const pageStart = await pageNow();
   let drift = 0;
   // 🎟️ A frame's timestamp (what requestAnimationFrame hands the page, which the client keeps as `now`) is wall time under frame control unless told: it is told the page's own clock,
   // in Chrome's ticks, found once from a frame stamped with a known tick (ticks must only go forward, so the stamp is a little past Chrome's clock now).
-  await cdp.send('Performance.enable');
-  const ticksNow = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'Timestamp').value * 1000;
-  let lastTicks = (await ticksNow()) + 30;
-  await cdp.send('HeadlessExperimental.beginFrame', { frameTimeTicks: lastTicks, interval: dt });
-  const ticksOrigin = lastTicks - (await cdp.send('Runtime.evaluate', { expression: 'window.raxFrameTime', returnByValue: true })).result.value;
+  let lastTicks = 0, ticksOrigin = 0;
+  if (byFrame) {
+    await cdp.send('Performance.enable');
+    const ticksNow = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'Timestamp').value * 1000;
+    lastTicks = (await ticksNow()) + 30;
+    await cdp.send('HeadlessExperimental.beginFrame', { frameTimeTicks: lastTicks, interval: dt });
+    ticksOrigin = lastTicks - (await cdp.send('Runtime.evaluate', { expression: 'window.raxFrameTime', returnByValue: true })).result.value;
+  }
   const frameTicks = (pageTime) => (lastTicks = Math.max(lastTicks + 0.001, ticksOrigin + pageTime));
+  // Without frame control the clock is run to the frame and the stage asked for one; the display's next frame draws it (immersive.mjs hands the page's clock to the frame).
+  const budgetSpent = () => new Promise((ok) => cdp.once('Emulation.virtualTimeBudgetExpired', ok));
+  const toFrame = async (pageTime) => {
+    if (byFrame) {
+      await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: Math.max(0.5, pageTime - (await pageNow())) });
+      await set.wantFrame();
+      await cdp.send('HeadlessExperimental.beginFrame', { frameTimeTicks: frameTicks(pageTime), interval: dt });
+    } else {
+      const budget = pageTime - (await pageNow());
+      if (budget > 0) { const spent = budgetSpent(); await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget }); await spent; }
+      await set.wantFrame();
+    }
+  };
   const started = Date.now();
   const roll = d.roll;
   d.roll = async () => {
@@ -554,25 +587,42 @@ async function offlineTake(film, set, d, { log }) {
     await roll();
   };
   film.direct(d).then(() => { done = true; }, (e) => { failure = e; done = true; });
+  // 🐕 A take that stops drawing says which step it is waiting on (wall time: the film's clock may be the thing that stopped).
+  let at = 'start', seenFrames = -1;
+  const watchdog = setInterval(() => { if (frames === seenFrames) log(`  stuck: frame ${frames} (${written} written) waiting on ${at} for 20 s`); seenFrames = frames; }, 20000);
+  watchdog.unref?.();
   while (!done) {
+    lap('encode');
+    at = 'clock.advance';
     await clock.advance(dt);
     const n = set.app.clock.peek(dt);
+    at = 'actors tick';
     if (n) await Promise.all(d.actors.map((a) => a.tick(n))); // (each move is in the room before it steps)
+    at = 'room step';
     stepsRun += await set.app.clock.step(dt);
+    at = 'page sync';
     await set.sync(set.app.clock.tick(set.state().room || film.room)); // (and the page holds the stepped room before it draws)
     frames++;
-    await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: Math.max(0.5, pageStart + frames * dt - (await pageNow())) });
-    await cdp.send('HeadlessExperimental.beginFrame', { frameTimeTicks: frameTicks(pageStart + frames * dt), interval: dt });
+    lap('room');
+    at = 'toFrame (page clock + frame ask)';
+    await toFrame(pageStart + frames * dt);
+    at = 'pageNow';
     drift = (await pageNow()) - (pageStart + frames * dt);
+    lap('clock');
     if (encoder && !failure) {
+      at = 'nextFrame';
       const got = await set.nextFrame().catch(() => null);
+      lap('frame');
       if (!got) { missed++; continue; }
       extra += got.extra;
+      at = 'encoder drain';
       if (!encoder.stdin.write(got.frame)) await once(encoder.stdin, 'drain');
+      at = 'loop';
       written++;
-      if (written % (fps * 5) === 0) log(`  ${(written / fps).toFixed(0)} s of film in ${((Date.now() - started) / 1000).toFixed(0)} s · ${stepsRun} ticks · rate ${set.app.clock.rate()} · page ${drift >= 0 ? '+' : ''}${drift.toFixed(1)} ms · wire ${set.state().wire ?? 'ok'} · ${d.actors.map((a) => `@${a.handle} ${a.me ? `${a.me.x.toFixed(1)},${a.me.y.toFixed(1)},${a.me.z.toFixed(1)}${a.me.swimming ? ' swimming' : ''}` : '-'}`).join(' · ')}`);
+      if (written % (fps * 5) === 0) log(`  ${(written / fps).toFixed(0)} s of film in ${((Date.now() - started) / 1000).toFixed(0)} s · ${stepsRun} ticks · rate ${set.app.clock.rate()} · page ${drift >= 0 ? '+' : ''}${drift.toFixed(1)} ms · ${Object.entries(spent).map(([k, v]) => `${k} ${(v / Math.max(1, frames)).toFixed(0)}`).join(' ')} ms/frame · wire ${set.state().wire ?? 'ok'} · ${d.actors.map((a) => `@${a.handle} ${a.me ? `${a.me.x.toFixed(1)},${a.me.y.toFixed(1)},${a.me.z.toFixed(1)}${a.me.swimming ? ' swimming' : ''}` : '-'}`).join(' · ')}`);
     }
   }
+  clearInterval(watchdog);
   if (encoder) { encoder.stdin.end(); await once(encoder, 'close'); }
   if (failure) throw failure;
   log(`offline: page clock ${drift >= 0 ? '+' : ''}${drift.toFixed(1)} ms off the film at the end; its last frame stamped ${((await cdp.send('Runtime.evaluate', { expression: 'window.raxFrameTime - performance.now()', returnByValue: true })).result.value).toFixed(1)} ms off its clock`);

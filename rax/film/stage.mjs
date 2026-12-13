@@ -38,7 +38,7 @@ export function stage({ canvas, world, travel, weather }) {
   let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0, tape = null, captionMode = 'line';
   let focus = 0, submerged = 0, lastWet = -Infinity;
   let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
-  let offline = false, grab = null; // 🎞️ (shoot.mjs --offline: each composed frame's pixels go up the control line, raw RGBA)
+  let offline = false, grab = null, wanted = 0; // 🎞️ (shoot.mjs --offline: a composed frame's pixels go up the control line, raw RGBA, when one is asked for)
   const wrists = new Map();
   const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
   const unseen = new Set(), hidden = new Map(); // 👁️ handles the camera is looking out of (not drawn), and their bodies this frame (for the blocking)
@@ -148,6 +148,7 @@ export function stage({ canvas, world, travel, weather }) {
     }
     if (d.op === 'wrap' && recorder?.state === 'recording') recorder.stop();
     if (d.op === 'sync') { tell({ op: 'synced', n: d.n, tick: world().connection?.lastTick ?? null }); return; } // 🔒 (offline: the director asks what tick the page has before it draws)
+    if (d.op === 'frame') { wanted = d.n; tell({ op: 'framing', n: d.n }); return; } // 🎞️ (offline: the next composed frame is sent)
     if (d.op === 'wrap' && offline) {
       offline = false;
       try { await fetch(new URL(`./blocking?name=${encodeURIComponent(take)}`, import.meta.url), { method: 'POST', body: JSON.stringify(blocking) }); } catch {}
@@ -293,7 +294,8 @@ export function stage({ canvas, world, travel, weather }) {
         if (t > counter.seconds + (counter.hold ?? 1.5)) counter = null;
       }
       tape?.draw(out, (now - rolledAt) / 1000, focus, submerged, Math.min(4,(now-lastWet)/1000));
-      if (offline) {
+      if (offline && wanted) {
+        wanted = 0;
         const src = tape?.canvas || out;
         let data;
         if (src === out) data = ctx.getImageData(0, 0, W, H).data;

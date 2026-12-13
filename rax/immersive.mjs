@@ -193,7 +193,9 @@ export function immersive({ frame, getYaw, transition, release }) {
   let gl, draw, desktopFrame, probeId = 0;
   function desktop(now) {
     desktopFrame = window.requestAnimationFrame(desktop);
-    frame(now);
+    // 🎞️ In a film's offline take (shoot.mjs --offline) the page's clock is virtual and the display's is not: the frame is told the page's.
+    // (Every display frame is drawn, not only the one the take asks for: the wrist's taps settle over the frames between, 2026-12-12.)
+    frame(window.raxFrameControl ? performance.now() : now);
   }
   desktopFrame = window.requestAnimationFrame(desktop);
   async function probe() {

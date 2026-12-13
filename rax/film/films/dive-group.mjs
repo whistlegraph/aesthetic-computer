@@ -142,8 +142,8 @@ export default {
       await wait(1.9);
       for (const d of divers) d.control.fwd = 1;
       async function until(test, label, timeout = 3000) {
-        const start = Date.now();
-        while (!test()) { if (Date.now()-start > timeout) throw Error(label + ' ' + JSON.stringify(divers.map(d => [d.body().z,d.body().vz,d.body().footTrick,d.body().footFrames]))); await wait(.009); }
+        const start = clock.now(); // (the film's clock: offline, a frame takes longer than wall time allows)
+        while (!test()) { if (clock.now()-start > timeout) throw Error(label + ' ' + JSON.stringify(divers.map(d => [d.body().z,d.body().vz,d.body().footTrick,d.body().footFrames]))); await wait(.009); }
       }
       await until(() => divers.every(d => d.body().vz >= 8.7 && d.body().z > -6.7), 'run-up');
       for (const d of divers) d.tuck(true);
