@@ -45,3 +45,26 @@ test('reload waits for a quiet reset or ten quiet seconds; active play and rollb
   now += 10001;
   assert.equal(r.canReload(quiet, false), true);
 });
+
+test('unequal packet delays and monotonic clock origins produce the same UTC audio deadline', async () => {
+  const { WorldCues } = await import('../release-follow.mjs');
+  const { Connection } = await import('../connection.mjs');
+  const epoch = 1800000000000;
+  const message = { startAt: epoch - 4000, updateAt: epoch + 1000, stopAt: epoch + 4700 };
+  for (const [origin, trip] of [[10000, 16], [120000, 180]]) {
+    const clock = new Connection(), cues = new WorldCues();
+    const sent = clock.probe(origin);
+    clock.reply(sent.at, origin + trip, epoch + trip / 2);
+    cues.observe(message);
+    cues.observe({ ...message, stopAt: 0 });
+    const played = [];
+    for (const elapsed of [trip, trip + 5, 4140, 4700, 9000]) {
+      const now = origin + elapsed + clock.utcOffset;
+      cues.schedule(now, (_, delay) => played.push(now + delay * 1000));
+    }
+    assert.deepEqual(played, [message.updateAt, message.stopAt]);
+    const late = new WorldCues();
+    late.observe(message);
+    late.schedule(epoch + 10000, () => assert.fail('expired cue replayed'));
+  }
+});

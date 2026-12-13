@@ -17,8 +17,12 @@ const app = createRaxServer({
 });
 await app.ready;
 app.server.listen(port, '127.0.0.1', () => console.log(`[rax satellite] ${rooms.join(', ')} on 127.0.0.1:${port}, for pages from ${origins.join(', ')}`));
+let closing = false;
 for (const signal of ['SIGTERM', 'SIGINT'])
-  process.on(signal, () => {
+  process.on(signal, async () => {
+    if (closing) return;
+    closing = true;
+    await app.announceShutdown();
     app.close().catch(() => {}).finally(() => process.exit(0));
     setTimeout(() => process.exit(0), 8000).unref();
   });

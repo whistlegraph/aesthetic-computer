@@ -1,3 +1,4 @@
+import './enable-cliffs.mjs';
 // 🤿 A look at the dive (dive.mjs) in a browser: arrive on the ledge, look over the edge, run off it, and pictures of the fall and the water.
 // node test/dive-browser.mjs <out-dir>
 import { once } from 'node:events';

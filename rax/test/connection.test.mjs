@@ -137,3 +137,45 @@ test('duplicate handle: a mirror watches until it takes the seat over; the older
     a.close();await once(a,'close');assert.equal(app.rooms.get('watch').match.seats.filter(Boolean).length,2);
   } finally {for(const s of sockets)s.terminate();await app.close();}
 });
+
+test('two rooms and a late join receive identical process deadlines', async t => {
+  const app = createRaxServer({ guests: true, listHandles: async () => [] });
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const host = '127.0.0.1:' + app.server.address().port;
+  const clients = [];
+  t.after(async () => { for (const ws of clients) ws.terminate(); await app.close(); });
+  async function join(room) {
+    const ws = new WebSocket('ws://' + host + '/play?protocol=' + PROTOCOL + '&room=' + room);
+    clients.push(ws);
+    const [raw] = await once(ws, 'message');
+    const welcome = JSON.parse(raw);
+    assert.equal(welcome.type, 'welcome');
+    return { ws, timeline: welcome.lifecycle };
+  }
+  const nextNotice = ws => new Promise(resolve => {
+    function read(raw) {
+      const data = JSON.parse(raw);
+      if (data.type !== 'restart') return;
+      ws.off('message', read);
+      resolve(data.lifecycle);
+    }
+    ws.on('message', read);
+  });
+  const a = await join('origin'), b = await join('studio');
+  assert.equal(a.timeline.startAt, b.timeline.startAt);
+  const notices = Promise.all([nextNotice(a.ws), nextNotice(b.ws)]);
+  const closing = app.announceShutdown(400);
+  const [first, second] = await notices;
+  assert.deepEqual(first, second);
+  await delay(40);
+  const late = await join('origin');
+  assert.deepEqual(late.timeline, first);
+  const health = await (await fetch('http://' + host + '/health')).json();
+  assert.equal(health.lifecycle.stopAt, first.stopAt);
+  assert.equal(health.lifecycle.startAt, first.startAt);
+  assert.ok(health.epoch < first.stopAt);
+  await closing;
+  assert.ok(Date.now() >= first.stopAt);
+});

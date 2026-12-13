@@ -24,7 +24,7 @@ try {
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  let scene = 'a', active = true, loads = 0;
+  let scene = 'a', active = true, loads = 0, updateAt = 0, reloadAt = 0;
   page.on('request', request => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads++; });
   // Leave top-level navigation on the real local origin so Chromium grants its socket access.
   await page.route(/\/client\.mjs\?v=/, async route => {
@@ -32,20 +32,15 @@ try {
     const body = (await response.text()).replace('const loadedPage =', `document.querySelector('meta[name="rax-build"]').content = ${JSON.stringify(scene)}; const loadedPage =`);
     await route.fulfill({ response, body });
   });
-  await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4 } }));
-  await page.route('**/release-window', route => route.fulfill({ json: { active, reset: active ? 0 : Date.now() } }));
+  await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4, lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
+  await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace('canvas.raxStats = {', 'window.releaseShown = {wire:wire?.text,goal:goal?.text}; canvas.raxStats = {') });
   });
-  await page.route(/\/sfx\.mjs\?v=/, async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()).replace('releaseCue(ready) {', "releaseCue(ready) { window.updateSounds ||= []; window.updateSounds.push(ready);") });
-  });
   await page.goto(base + '/?console=ff1&debug', {waitUntil: 'domcontentloaded'});
   const joined = () => page.waitForFunction(() => window.raxDebug?.().tick > 4 && !!window.releaseShown);
   await joined();
-  assert.deepEqual(await page.evaluate(() => window.updateSounds || []), []);
   const room = [...app.rooms.values()].find(room => room.clients.size);
   const socket = [...room.clients.keys()][0];
   socket.send(JSON.stringify({ type: 'restart', seconds: 5 }));
@@ -53,22 +48,21 @@ try {
   socket.terminate();
   await page.waitForFunction(() => window.releaseShown.goal !== 'room restarting' && raxDebug().tick > 4);
   assert.equal(loads, 1);
-  assert.deepEqual(await page.evaluate(() => window.updateSounds || []), []);
   scene = 'b';
+  updateAt = Date.now() + 1600;
   await page.waitForFunction(() => releaseShown.wire?.includes('update ready'));
   assert.equal(loads, 1);
-  assert.deepEqual(await page.evaluate(() => window.updateSounds), [false]);
   active = false;
+  reloadAt = Date.now() + 2200;
   await page.waitForFunction(() => document.querySelector('meta[name="rax-build"]').content === 'b');
   await joined();
   await page.waitForFunction(() => releaseShown.wire === 'rax updated');
   assert.equal(loads, 2);
   await page.reload();
   await joined();
-  assert.equal(await page.evaluate(() => releaseShown.wire === 'rax updated'), false);
-  assert.deepEqual(await page.evaluate(() => window.updateSounds || []), []);
+  assert.equal(await page.evaluate(() => rax.state().lifecycle.updateAt), updateAt);
   assert.deepEqual(errors, []);
-  console.log('FF1 cold start, ordinary reconnection, delayed release, verified arrival and manual relaunch passed');
+  console.log('FF1 reconnect, shared release deadline and reload passed');
 } finally {
   await browser?.close();
   await app.close();

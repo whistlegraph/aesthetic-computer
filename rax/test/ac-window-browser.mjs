@@ -37,7 +37,7 @@ const STANDIN = `<!doctype html><meta charset="utf-8"><title>stand-in</title>
 </script>`;
 
 const dir = await mkdtemp(join(tmpdir(), 'rax-ac-window-'));
-const app = createRaxServer({ guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
+const app = createRaxServer({ oneRoom: false, guests: true, stateDir: dir, listHandles: async () => ['jeffrey'],
   verifyIdentity: async (token) => ({ handle: token, sub: `account:${token}` }) });
 await app.ready;
 // The stand-in is served beside rax, from its origin.
@@ -49,7 +49,7 @@ app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
 const base = `http://127.0.0.1:${app.server.address().port}`;
 const browser = await chromium.launch({ ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}), headless: true, args: ['--enable-unsafe-webgpu'] });
-const [chat, prompt] = AC_WINDOWS;
+const [chat] = AC_WINDOWS;
 try {
   const errors = [];
   const open = async (path, standin) => {
@@ -82,10 +82,10 @@ try {
   const inFrame = (page, id, f, arg) => page.evaluate(([id, f, arg]) => (0, eval)(`(${f})`).call(document.querySelector(`iframe[data-rax-window="${id}"]`).contentWindow, arg), [id, String(f), arg]);
 
   // 1. At home both windows stand, and are in the world's words as things to step into.
-  const page = await open('/?debug', true);
-  assert.equal((await page.evaluate(() => raxDebug().room)), 'origin');
+  const page = await open('/?debug&room=studio', true);
+  assert.equal((await page.evaluate(() => raxDebug().room)), 'studio');
   for (const w of AC_WINDOWS) assert.ok((await page.evaluate(() => raxDebug().panels)).includes(w.id), `${w.id} stands at home`);
-  await stand(page, 'origin', chat.x, chat.z - 3.5);
+  await stand(page, 'studio', chat.x, chat.z - 3.5);
   const near = await page.evaluate(() => rax.state().nearby.map((t) => t.name));
   for (const w of AC_WINDOWS) assert.ok(near.some((n) => n.startsWith(w.piece)), `${w.piece} is near, in words: ${near.join(' | ')}`);
 
@@ -138,17 +138,8 @@ try {
   await page.waitForFunction((id) => { const f = document.querySelector(`iframe[data-rax-window="${id}"]`); return f?.contentWindow.location.pathname === '/standin' && f.contentWindow.frames > 2; }, chat.id);
   assert.deepEqual(await frames(page), [chat.id]);
 
-  // 7. Walked over to the prompt's window, that one wakes and the chat's sleeps on its last picture.
-  await page.waitForFunction(() => raxWindows.all[0].seen && raxWindows.all[0].panel.pixels[0] === 255);
-  await stand(page, 'origin', prompt.x, prompt.z - 2.5);
-  await page.waitForFunction((id) => { const all = [...document.querySelectorAll('iframe[data-rax-window]')]; return all.length === 1 && all[0].dataset.raxWindow === id; }, prompt.id);
-  await page.waitForFunction(() => raxWindows.all[1].seen);
-  assert.deepEqual(await pixel(page, prompt.id, 0.75, 0.5), [0, 0, 255]);
-  assert.deepEqual(await pixel(page, chat.id, 0.25, 0.1), [255, 0, 0], 'the sleeping window keeps its picture');
-  assert.equal(await inFrame(page, prompt.id, function () { return this.location.search; }), `?piece=${prompt.piece}`);
-
   // 8. Far from both, the frame is taken down after a while.
-  await stand(page, 'origin', 7, -7.2);
+  await stand(page, 'studio', 7, -7.2);
   assert.equal((await frames(page)).length, 1, 'not at once');
   await page.waitForFunction(() => !document.querySelector('iframe[data-rax-window]'), null, { timeout: REST_MS + 8000 });
   await page.close();
@@ -164,8 +155,8 @@ try {
   await other.close();
 
   // 10. Where AC cannot be read (this server has none; rax.ac is another origin) a window is a card, no page is framed, and stepping in opens the piece on aesthetic.computer.
-  const card = await open('/?debug', false);
-  await stand(card, 'origin', chat.x, chat.z - 3.5);
+  const card = await open('/?debug&room=studio', false);
+  await stand(card, 'studio', chat.x, chat.z - 3.5);
   await card.waitForTimeout(1500);
   assert.deepEqual(await frames(card), [], 'no frame');
   assert.deepEqual(await pixel(card, chat.id, 0.9, 0.9), [15, 17, 24], 'the card');

@@ -544,7 +544,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
       let sampleAt = clamp(ndc*vec2f(.5,-.5)+.5,vec2f(0.),vec2f(1.));
       let depth = 1. / max(.001, nearness(sampleAt,false));
       if (depth > hit) {
-        let wave = vec2f(sin(atPlane.x*3.4 + atPlane.y*1.3 + u.time*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-u.time*1.7));
+        let wave = vec2f(sin(atPlane.x*3.4 + atPlane.y*1.3 + u.poolR.w*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-u.poolR.w*1.7));
         let strength = min(1.,(depth-hit)*.8);
         let bend = wave * (.022 / (1.+.08*hit)) * strength;
         let nearby = clamp(sampleAt + bend*vec2f(.5,-.5),vec2f(0.),vec2f(1.));
@@ -1131,7 +1131,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (this.scalesDirty) { device.queue.writeBuffer(this.scaleBuffer, 0, this.scaleData); this.scalesDirty = false; }
     device.queue.writeBuffer(this.uniform, 0, new Float32Array([l.sx, l.sy, l.wide, l.lens, fovea, l.idle || 0, l.dither || 0, (l.time ?? performance.now() / 1000) % 1000, ...(shadow?.shade || [1, 1, 1]), l.glaze ?? this.glaze, l.blur?.[0] || 0, l.blur?.[1] || 0, l.focus > 0 ? 1 / l.focus : 0, l.dof || 0, clear[0], clear[1], clear[2], l.mist ?? 1, ...(l.detailCenter || [0, 0]), l.scan || 0, Number(!!l.readingDisplay), ...(l.ring || [0, 0, 0, 0]), l.flight || 0, l.qualityLevel || 0, l.radio?.delay || 0, l.radio?.uneven || 0, ...(l.screenBounds || [-1, -1, 1, 1]), ...(l.glassBounds || [-1, -1, 1, 1]), l.grain || 0,
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
-      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), 0, ...(l.poolU || [0,0,0]), 0, ...(l.poolF || [0,0,0]), 0, ...(l.poolBounds || [0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
+      ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), 0, ...(l.poolF || [0,0,0]), 0, ...(l.poolBounds || [0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];

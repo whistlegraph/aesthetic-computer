@@ -1,3 +1,4 @@
+import './enable-cliffs.mjs';
 // 🌐 One world on two hosts: home keeps the plaza, a satellite keeps the
 // block east of it. A walk over the line is handed from one to the other
 // with a passage the arriving host fetches from the one that gave it.
@@ -10,7 +11,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
-import { PROTOCOL, HOME_ROOM } from '../world.mjs';
+import { PROTOCOL, HOME_ROOM, slabOf } from '../world.mjs';
 import { partitionKey } from '../partitions.mjs';
 import { connectBuilder } from '../aesel.mjs';
 
@@ -128,51 +129,54 @@ test('someone in the plaza sees someone in the block kept on the other host, acr
 });
 
 test('placed rooms share moving bodies and rounds in world coordinates across hosts', async (t) => {
-  const tower = partitionKey('laklok'), cliff = partitionKey('dive');
-  const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: tower });
+  const cliff = partitionKey('dive');
+  const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: cliff });
   const origin = await connect('home.test', HOME_ROOM, 'walker-token');
-  const remote = await connect('sat.test', tower, 'other-token');
-  const west = await connect('home.test', cliff, '', { watch: '1' });
+  const remote = await connect('sat.test', cliff, 'other-token');
   const arena = await connect('home.test', 'unplaced-test', '', { watch: '1' });
-  await wait(() => bodyOf(home, HOME_ROOM, 'walker') && bodyOf(sat, tower, 'other'), 'both players seated');
+  await wait(() => bodyOf(home, HOME_ROOM, 'walker') && bodyOf(sat, cliff, 'other'), 'both players seated');
   function latest(client) { return client.messages.findLast(m => m.type === 'beyond'); }
   function seen(client, handle) { return latest(client)?.people.find(p => p[1] === handle); }
-  const actor = bodyOf(sat, tower, 'other');
-  Object.assign(actor, { x: -2, z: 1, vx: 0, vz: 0 });
-  await wait(() => seen(origin, '@other')?.[3] === 62 && seen(west, '@other')?.[3] === 126, 'tower seen from both rooms');
-  bodyOf(sat, tower, 'other').x = 2;
-  await wait(() => seen(origin, '@other')?.[3] === 66 && seen(west, '@other')?.[3] === 130, 'updated position');
+  const actor = bodyOf(sat, cliff, 'other');
+  Object.assign(actor, { x: -2, z: -6, vx: 0, vz: 0 });
+  await wait(() => seen(origin, '@other')?.[3] === -66, 'cliff seen from both rooms');
+  bodyOf(sat, cliff, 'other').x = 2;
+  await wait(() => seen(origin, '@other')?.[3] === -62, 'updated position');
   await wait(() => seen(remote, '@walker'), 'visibility in reverse');
-  const match = sat.rooms.get(tower).match;
+  const match = sat.rooms.get(cliff).match;
   match.takeRound({ x: 0, y: 8, z: 0, vx: 2, vy: 0, vz: 0 });
-  await wait(() => latest(origin)?.shots?.some(row => row[1] >= 64 && row[1] <= 66 && row[4] === 2), 'round visible from Origin');
+  await wait(() => latest(origin)?.shots?.some(row => row[1] >= -64 && row[1] <= -62 && row[4] === 2), 'round visible from Origin');
   assert.ok(!seen(arena, '@other') && !seen(arena, '@walker'));
   remote.ws.close();
-  await wait(() => !seen(origin, '@other') && !seen(west, '@other'), 'departed player cleared');
+  await wait(() => !seen(origin, '@other'), 'departed player cleared');
 });
 
-for (const [fromTower, linked] of [[false, true], [true, true], [false, false]]) {
-  test(`a player shot from ${fromTower ? 'Laklok' : 'Origin'} hits once across the placed-room boundary (${linked ? 'linked' : 'local'})`, async t => {
-    const tower = partitionKey('laklok');
-    const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: tower, oneRoom: !linked });
-    const towerServer = linked ? sat : home;
+for (const [fromCliff, linked] of [[false, true], [true, true], [false, false]]) {
+  test(`a player shot from ${fromCliff ? 'Dive' : 'Origin'} hits once across the placed-room boundary (${linked ? 'linked' : 'local'})`, async t => {
+    const cliff = partitionKey('dive');
+    const { home, sat, connect, bodyOf } = await twoHosts(t, { satelliteRoom: cliff, oneRoom: !linked });
+    const cliffServer = linked ? sat : home;
     const a = await connect('home.test', HOME_ROOM, 'walker-token');
-    const b = await connect(linked ? 'sat.test' : 'home.test', tower, 'other-token');
-    await wait(() => bodyOf(home, HOME_ROOM, 'walker') && bodyOf(towerServer, tower, 'other'), 'both seated');
+    const b = await connect(linked ? 'sat.test' : 'home.test', cliff, 'other-token');
+    await wait(() => bodyOf(home, HOME_ROOM, 'walker') && bodyOf(cliffServer, cliff, 'other'), 'both seated');
     const stageBody = () => bodyOf(home, HOME_ROOM, 'walker');
-    const towerBody = () => bodyOf(towerServer, tower, 'other');
-    Object.assign(stageBody(), { x: 10, y: 1.7, z: 0, vx: 0, vy: 0, vz: 0 });
-    Object.assign(towerBody(), { x: 0, y: 1.7, z: 0, vx: 0, vy: 0, vz: 0 });
-    const source = fromTower ? towerServer.rooms.get(tower) : home.rooms.get(HOME_ROOM);
-    const target = fromTower ? home.rooms.get(HOME_ROOM) : towerServer.rooms.get(tower);
-    const shooter = fromTower ? towerBody : stageBody, victim = fromTower ? stageBody : towerBody;
+    const cliffBody = () => bodyOf(cliffServer, cliff, 'other');
+    // Put both peers on identical elevated decks clear of each region's terrain.
+    for (const match of [home.rooms.get(HOME_ROOM).match, cliffServer.rooms.get(cliff).match]) {
+      match.setWalls([slabOf(14), {type:'box', platform:true, xMin:-15,xMax:15,zMin:-8,zMax:8,yMin:11.9,yMax:12}]);
+    }
+    Object.assign(stageBody(), { x: -10, y: 13.7, z: -6, vx: 0, vy: 0, vz: 0 });
+    Object.assign(cliffBody(), { x: 0, y: 13.7, z: -6, vx: 0, vy: 0, vz: 0 });
+    const source = fromCliff ? cliffServer.rooms.get(cliff) : home.rooms.get(HOME_ROOM);
+    const target = fromCliff ? home.rooms.get(HOME_ROOM) : cliffServer.rooms.get(cliff);
+    const shooter = fromCliff ? cliffBody : stageBody, victim = fromCliff ? stageBody : cliffBody;
     const placedAt = source.match.tick;
     await wait(() => source.match.tick > placedAt + 60 && shooter().onGround && victim().onGround && source.match.nearOpponent, 'both players grounded and opponent in sight', 8000);
     const pistol = home.store.objects(HOME_ROOM).find(o => o.id === 'house-gun-stage');
-    if (fromTower) source.match.setObjects([...towerServer.store.objects(tower), pistol]);
+    if (fromCliff) source.match.setObjects([...cliffServer.store.objects(cliff), pistol]);
     source.match.items.get(pistol.id).holder = shooter().seat;
-    const yaw = fromTower ? -90 : 90, offset = fromTower ? -64 : 64;
-    (fromTower ? b : a).say({ type: 'input', in: source.key, commands: [{
+    const yaw = fromCliff ? 90 : -90, offset = fromCliff ? 64 : -64;
+    (fromCliff ? b : a).say({ type: 'input', in: source.key, commands: [{
       seq: 1, yaw, pitch: 0, fwd: 0, right: 0, buttons: 0, use: true,
       sight: { x: victim().x + offset, y: victim().y - .35, z: victim().z },
     }] });

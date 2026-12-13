@@ -43,3 +43,38 @@ export class ReleaseFollower {
     return true;
   }
 }
+
+// UTC deadlines survive delivery jitter. Audio can be queued ahead on its own
+// clock. A late join renders the current phase and skips expired one-shots.
+export class WorldCues {
+  constructor() {
+    this.startAt = this.stopAt = this.updateAt = 0;
+    this.phaseAt = this.phase = this.previousPhase = 0;
+    this.played = new Map();
+  }
+
+  observe(state) {
+    if (!Number.isSafeInteger(state?.startAt) || state.startAt <= 0) return;
+    if (state.startAt < this.startAt) return;
+    if (state.startAt > this.startAt) {
+      this.startAt = state.startAt;
+      this.stopAt = this.updateAt = this.phaseAt = this.phase = this.previousPhase = 0;
+    }
+    if (Number.isSafeInteger(state.phaseAt) && state.phaseAt >= this.phaseAt) {
+      this.phaseAt = state.phaseAt;
+      this.phase = state.phase;
+      this.previousPhase = state.previousPhase;
+    }
+    for (const key of ['stopAt', 'updateAt'])
+      if (Number.isSafeInteger(state[key])) this[key] = Math.max(this[key], state[key]);
+  }
+
+  schedule(now, play) {
+    for (const key of ['startAt', 'updateAt', 'stopAt']) {
+      const at = this[key], remaining = at - now;
+      if (!at || remaining < -40 || remaining > 1000 || this.played.get(key) === at) continue;
+      this.played.set(key, at);
+      play(key === 'startAt', Math.max(0, remaining) / 1000);
+    }
+  }
+}

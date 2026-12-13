@@ -664,40 +664,13 @@ system's label on every AC piece, SCREEN.md). The host answers with
 the world too; the open world is one history entry at `/rax/`. Standalone,
 the rax label goes to the homepage.
 
-## Partitions, and Laklok
+## Origin and debug regions
 
-A partition is a cube of the lattice (`GEOMETRY.md`) that is a room of its own (`partitions.mjs`).
-Every other cube asked for by its numbers is still home; a partition has its own authority and
-its own block, and is reached by its numbers or by a word. They stand in a neighbourhood beside
-the origin's (another level-1 cube), never among the cubes round the origin. It can be flown to: a
-partition's tower is seen from home where its cube is, an eye (a drone) that flies into the cube is
-in the partition, and one that flies out is home at the same place in the lattice (`crossing`).
-No face is walked through yet: a body gets there by address, or by going as a drone and taking a
-body there. One more line in `PARTITIONS` is one more partition.
+Origin is a skate bowl on the deck of a ship. Its course follows the shared clock. `rax.state().voyage` reports latitude, longitude, heading and speed in metres per second.
 
-**Laklok** is the first: `rax.ac/~4,0,0` (also `~laklok`, `~laer-klokken`, `~klokken`), the Laer
-Klokken chat as the top of a clock tower (`laklok.mjs`). Bodies arrive in the belfry: the deck is
-the room's block, four pillars carry the clock's housing over it with a dial on each side, a spire
-over that, a bell in the middle, a rail round the edge. Whoever goes over the rail falls and is
-stood on the top again. It is the structure only: no screen stands on it, and the dials have no
-hands yet.
+Rax announces planned shutdowns, startups and page updates in UTC. Connected clients schedule the cues against the room clock. A page joining late picks up the current animation phase. Eligible pages reload together after the room goes quiet.
 
-**partition-chat** (`partition-chat.mjs`): a partition may name one of AC's chat rooms as its
-chat (`chat` in `PARTITIONS`; Laklok's is `laer-klokken`). While a page stands in that partition:
-
-- **In**: what is said in the AC room is heard in rax's own chat buffer as it is said, and the
-  last three lines on coming in. Its letters are ASCII, so `æ ø å` are written `ae oe aa`.
-- **Out**: a line this page's body says there (Enter, `say`) is also said in the AC room, with
-  where the body stood in the lattice on the end: `hej rax 63.5,1.7,-2.2`.
-
-Whose word it is: each page opens its own socket to AC's chat server and sends its own line with
-its own AC sign-in, as the `laklok` piece does. So the chat server alone says who may write (a
-handle, not muted), the line is under the writer's handle, and rax's server takes no part and
-holds no secret. A page with no sign-in (a drone) hears the room and says nothing into it. A line
-ending in rax's stamp is not heard back, since the partition heard it from rax already. Outside
-the partition nothing is heard and no socket is open. Checks: `test/laklok.test.mjs` (the
-partitions too); in a real page, `test/laklok-browser.mjs` (on poorslice or panda, not on a desk
-Mac; AC's chat server is a stand-in there).
+Start a local server with `RAX_DEBUG_REGIONS=cliffs npm run rax` to open the Dive cliffs at `/~dive`. The server sends its enabled regions to the page so room addresses, flight crossings and visible landmarks agree. The default world opens in the bowl.
 
 ## Toward unirax
 

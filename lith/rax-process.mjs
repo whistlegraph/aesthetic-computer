@@ -41,17 +41,11 @@ for (const signal of ['SIGTERM', 'SIGINT'])
   process.on(signal, () => {
     if (closing) return;
     closing = true;
-    // TERM grants a real countdown. INT, used by both fast release paths, closes immediately.
-    const sockets = [...app.rooms.values()].flatMap((room) => [...room.clients.keys()]);
-    if (signal === 'SIGTERM') {
-      const notice = JSON.stringify({ type: 'restart', seconds: NOTICE_MS / 1000 });
-      for (const ws of sockets) { try { ws.send(notice); } catch {} }
-    }
     const go = () => {
       // What is in the air and where the ball lies are written down on the way out.
       try { rmSync(card, { force: true }); } catch {}
       app.close().catch(() => {}).finally(() => process.exit(0));
       setTimeout(() => process.exit(0), 8000).unref();
     };
-    if (sockets.length && signal === 'SIGTERM') setTimeout(go, NOTICE_MS); else go();
+    app.announceShutdown(signal === 'SIGTERM' ? NOTICE_MS : 1500).then(go);
   });

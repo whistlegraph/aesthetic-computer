@@ -6,8 +6,6 @@ import { OfficePatrol } from './office-patrol.mjs';
 import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
-import { paneAt, PANES, inHall, HALL, HEAL as GLASS_HEAL } from './mirrors.mjs';
-const GLASS_SLACK = HALL.back + 0.12; // 🪞 (a pane is met from either side of its wall: mirrors.mjs paneAt)
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -351,10 +349,7 @@ export class Match {
     this.officeSolids = boxes.filter(b => b.office);
     this.officeCover = this.officeSolids.filter(b => b.office === 'wall' || b.office === 'furniture');
     this.waveSolids = boxes.filter(b => b.wavePlatform);
-    this.partitionCover = boxes.filter(b => b.hallWall || b.belfry || (b.dive && !b.water));
-    // 🪞 The hall of mirrors' walls (mirrors.mjs): rounds meet them as they meet the block, and break the glass on them.
-    this.hallSolids = boxes.filter(b => b.hallWall);
-    this.glass ??= new Map(); // a broken pane's index → the tick it broke
+    this.partitionCover = boxes.filter(b => (b.ship && !b.slab && !b.platform) || (b.dive && !b.water));
     this.walkway = boxes.some(b => b.walk); // 🛤️ (the deck round the bowl's lip, bowl-walk.mjs)
     this.slab = boxes.find((b) => b.slab) || null; // 🧱 a platform's block (world.mjs slabOf): rounds meet it and nothing round it
   }
@@ -508,12 +503,7 @@ export class Match {
     return !this.nearOpponent && !this.zombies.length && !this.drones.some(d => d.alive) &&
       this.seats.filter(s => s?.player.alive).length < 2;
   }
-  // 🪞 Whether a body stands in the hall of mirrors (mirrors.mjs), where the glass is what is shot at: there, alone, the safety is off.
-  inMirrorHall(p) {
-    return !!p && !!this.hallSolids?.length && inHall(p.x, p.z) && p.y > HALL.y - 0.5 && p.y < HALL.y + HALL.tall;
-  }
   gunSafeFor(seat) {
-    if (this.inMirrorHall(this.seats[seat]?.player) && this.phase !== 'countdown' && this.phase !== 'finished') return false;
     return this.gunSafe || (!!this.training && this.training.seat!==seat);
   }
   safetyClick(s) {
@@ -909,15 +899,6 @@ export class Match {
       this.roundSolidsAll = [...this.partitionCover, ...(this.waveSolids || [])];
     }
     return this.roundSolidsAll;
-  }
-  // 🪞 A round at a wall of the hall of mirrors: the pane it meets there breaks, if it is whole (mirrors.mjs). Glass heals after GLASS_HEAL seconds.
-  breakGlass(at, dir) {
-    if (!this.hallSolids?.length) return false;
-    const pane = paneAt(at, GLASS_SLACK);
-    if (pane < 0 || this.glass.has(pane)) return false;
-    this.glass.set(pane, this.tick);
-    this.emit('glass', { pane, at: { x: at.x, y: at.y, z: at.z }, dir: { x: dir.x, y: dir.y, z: dir.z }, seed: this.tick });
-    return true;
   }
   projectileContact(from, dir, travel, time, ignoreSeat, owner = ignoreSeat, bulletsOnly = false) {
     let body = null, target = null, at = travel;
@@ -1440,7 +1421,6 @@ export class Match {
   // moment. Headshots kill.
   stepBullets() {
     const time = this.tick / HZ;
-    if (this.glass?.size) for (const [pane, at] of this.glass) if (this.tick - at > GLASS_HEAL * HZ) this.glass.delete(pane); // 🪞 (glass made whole again)
     for (const b of this.bullets) {
       b.px = b.x;
       b.py = b.y;
@@ -1455,13 +1435,6 @@ export class Match {
         // (A target is solid too: met at the same spot, the target takes the round.)
         if (surface && (target || watcher || zombie || wing || contact.balloon ? surface.t < at - 0.01 : surface.t <= at)) {
           Object.assign(b, along(b, dir, Math.max(0, surface.t - 0.02)));
-          // 🪞 A round that breaks a pane of the hall of mirrors is spent in the wall behind it (one round, one pane); where the glass is already gone it ricochets off the wall as off any.
-          if (this.hallSolids?.length && !surface.normal.y) {
-            if (this.breakGlass(b, dir)) { b.dead = true; break; }
-            // 🕳️ (Where a pane is already broken there is nothing behind it: the round flies on through, out of the hall or into it.)
-            const hole = paneAt(b, GLASS_SLACK);
-            if (hole >= 0 && this.glass.has(hole)) { Object.assign(b, along(b, dir, (HALL.back + 0.12) / Math.max(0.2, Math.abs(PANES[hole].axis === 'x' ? dir.x : dir.z)))); continue; }
-          }
           const v = reflect({ x: b.vx, y: b.vy, z: b.vz }, surface.normal);
           Object.assign(b, { vx: v.x, vy: v.y, vz: v.z });
           b.bounces++;
@@ -1824,7 +1797,7 @@ export class Match {
           if (left && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
-          const cloudFall = !!this.stageScheme && p.y < STAGE_CLOUD_BOTTOM;
+          const cloudFall = !this.slab?.ship && !!this.stageScheme && p.y < STAGE_CLOUD_BOTTOM;
           if (p.alive && (p.y < FALL_Y || cloudFall)) {
             const impactSpeed = Math.max(0, -p.vy); // Speed into the street before the body stops.
             p = { ...p, fell: true, y: cloudFall ? p.y : FALL_Y, ...(cloudFall ? {cloudFall:true} : {}), health: 0, alive: false, gibbed: true, vx: 0, vy: 0, vz: 0, respawnAt: this.tick + Math.round(HZ * (cloudFall ? 1.25 : 2.5)) };
@@ -2573,11 +2546,9 @@ export class Match {
       ...(this.officePatrol.phase ? {officePatrol:this.officePatrol.snapshot()} : {}),
       ...(this.balloons ? { balloons: this.balloons.snapshot() } : {}),
       ...(this.trampoline ? { trampoline: this.trampoline.snapshot() } : {}),
-      ...(this.hallSolids?.length ? { glass: [...this.glass.keys()] } : {}), // 🪞 (the hall of mirrors' broken panes)
       decalEpoch: this.decalEpoch,
       decalStartId: this.decalStartId || 0,
       gunSafe: this.gunSafe,
-      ...(this.hallSolids?.length ? { hallSafeOff: this.seats.flatMap((s, i) => this.inMirrorHall(s?.player) ? [i] : []) } : {}), // 🪞 (the seats whose safety the hall turns off)
       ...(this.seats.some(s=>s?.sideDroneStowed) && {stowedDrones:this.seats.flatMap(s=>s?.sideDroneStowed?[s.player.seat]:[])}),
       ...(this.seats.some(s=>s?.trainingResult) && {trainingResults:this.seats.map(s=>s?.trainingResult || null)}),
       ...(this.training && {training:{...this.training,

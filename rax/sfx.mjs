@@ -1952,13 +1952,21 @@ export class Sfx {
   }
 
   // Build ring.
-  releaseCue(ready) {
+  releaseCue(ready, delay = 0) {
+    // voice/noise scale delays for replays. The release follows the wall clock.
+    if (!this.ready) return;
+    const output = this.audio.getOutputTimestamp?.();
+    const now = performance.now();
+    const latency = output?.performanceTime > 0 && Math.abs(now - output.performanceTime) < 1000
+      ? this.audio.currentTime - (output.contextTime + (now - output.performanceTime) / 1000)
+      : this.audio.outputLatency || 0;
+    const at = Math.max(0, delay - Math.max(0, latency)) * (this.rate || 1);
     if (ready) {
-      this.voice(523.25, .52, {type:'sine', volume:.095});
-      this.voice(659.25, .86, {type:'sine', volume:.08, at:.20});
+      this.voice(523.25, .52, {type:'sine', volume:.095, at});
+      this.voice(659.25, .86, {type:'sine', volume:.08, at:at + .20 * (this.rate || 1)});
     } else {
-      this.noise(.38, {from:260, to:2400, volume:.045});
-      this.voice(380, .37, {type:'sine', slide:.22, volume:.045});
+      this.noise(.38, {from:260, to:2400, volume:.045, at});
+      this.voice(380, .37, {type:'sine', slide:.22, volume:.045, at});
     }
   }
   ringOpen() {
