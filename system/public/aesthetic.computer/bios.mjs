@@ -7235,7 +7235,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         content: {
           needsRender,
           updateCount,
-          fpsHud: fpsHud.on, // The worker draws the readout itself.
+          fpsHud: fpsHud.on && !window.acRaxSheet?.profiling, // Keep the live Rax chart through Escape.
           pixels: pixelsBuffer,
           audioTime: audioContext?.currentTime || 0,
           audioBpm: sound.bpm, // TODO: Turn this into a messaging thing.
@@ -16895,7 +16895,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     }
 
     if (type === "fps:hud") {
-      setFpsHud(content?.toggle ? !fpsHud.on : content?.on);
+      if (content?.toggle && window.acRaxSheet?.profiling) window.acRaxSheet.toggleProfiler();
+      else setFpsHud(content?.toggle ? !fpsHud.on : content?.on);
       return;
     }
 

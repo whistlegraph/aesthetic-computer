@@ -15,12 +15,15 @@ const overGame = window.parent !== window && (window.frameElement?.dataset?.raxW
 const gameOrigin = overGame && document.referrer ? new URL(document.referrer).origin : location.origin;
 const game = (action, value) => parent.postMessage({ type: "rax:prompt", action, value }, gameOrigin);
 if (overGame) addEventListener("message", e => {
-  if (e.source !== parent || e.origin !== gameOrigin || e.data?.type !== "rax:paper") return;
+  if (e.source !== parent || e.origin !== gameOrigin) return;
+  if (e.data?.type === "rax:paper:chart") return showChart(e.data.box);
+  if (e.data?.type !== "rax:paper") return;
+  gameChart = e.data.open && e.data.chart;
   if (e.data.open) resumePrompt();
   else pausePrompt();
 });
 
-let frame, blueprint = false;
+let frame, blueprint = false, gameChart = false;
 let state = "cold"; // cold | parked | moving | open
 let pausedLoop = false;
 let awaitingCaret = 0, caretTrip = 0;
@@ -38,6 +41,18 @@ const post = (message) =>
 // 📐 The prompt's pixel grid (bios sets window.acFrameGrid on every frame):
 // the guest lays its pixels on it, so the world and the paper share one scale.
 const grid = () => window.acFrameGrid || null;
+
+// The chart is already in the WebGPU image. Leave just that rectangle
+// uncovered on light and dark paper. Coordinates arrive in CSS pixels.
+function showChart(box) {
+  const sheet = stage();
+  if (!sheet) return;
+  if (!box || !window.acRaxSheet.profiling) { sheet.style.clipPath = ""; return; }
+  const rect = sheet.getBoundingClientRect();
+  const x = (box.x - rect.left) + "px", y = (box.y - rect.top) + "px";
+  const r = (box.x + box.w - rect.left) + "px", b = (box.y + box.h - rect.top) + "px";
+  sheet.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x} ${y}, ${r} ${y}, ${r} ${b}, ${x} ${b}, ${x} ${y})`;
+}
 const stage = () => document.getElementById("aesthetic-computer");
 
 // The sheet owns this sprite across the paper, the flight, and ordinary aiming.
@@ -641,8 +656,10 @@ setInterval(() => {
 addEventListener("message", (e) => {
   if (!frame || e.origin !== location.origin || e.source !== frame.contentWindow) return;
   const d = e.data || {};
+  if (d.type === "rax:sheet:chart") return showChart(d.box);
   if (d.type === "rax:sheet:hello") {
     said = true;
+    gameChart = !!d.chart;
     placeCursor();
     loading(false);
     // This module can load after bios last reported focus: ask the window.
@@ -700,6 +717,7 @@ function windowFocus(focused) {
 // (`rest`); a covered one does nothing. bios calls this on every piece load.
 let away = false;
 function offstage(on) {
+  if (on && window.acRaxSheet.profiling) showChart(null);
   if (overGame) { away = !!on; placeCursor(); game("piece", away); return; }
   on = !!on && state !== "open" && state !== "moving";
   if (on === away) return;
@@ -739,7 +757,8 @@ function nativeCursorHidden(on) {
 function framed() {
   placeCursor();
   placeLoader();
-  if (said) post({ type: "rax:sheet", grid: grid() });
+  if (overGame) game("grid", grid());
+  else if (said) post({ type: "rax:sheet", grid: grid() });
 }
 
 // 🌗 The prompt's theme (its `dark` / `light` commands can differ from the
@@ -751,7 +770,13 @@ function theme(value) {
   if (said && dark !== null) post({ type: "rax:sheet", dark });
 }
 
-window.acRaxSheet = { aim, get traveling() { return state !== "open"; }, get cornerWeight() { return 1 - Math.min(1, y / Math.max(1, innerHeight)); }, popstate, framed, windowFocus, offstage, get up() { return state === "open" || state === "moving"; } }; // (`up`: rax has the screen, and the pad with it)
+window.acRaxSheet = {
+  get profiling() { return gameChart && !away && (overGame || blueprint); },
+  toggleProfiler() {
+    if (overGame) game("toggle-chart");
+    else post({ type: "rax:sheet", toggleChart: true });
+  },
+  aim, get traveling() { return state !== "open"; }, get cornerWeight() { return 1 - Math.min(1, y / Math.max(1, innerHeight)); }, popstate, framed, windowFocus, offstage, get up() { return state === "open" || state === "moving"; } }; // (`up`: rax has the screen, and the pad with it)
 
 // Messages from the prompt piece:
 //   { action: "warm" }   load the guest on idle
@@ -763,7 +788,7 @@ export function raxSheet({ action, value } = {}) {
   // 🪟 This page is in a window in the world (rax/ac-window.mjs): it opens no world of its own.
   if (overGame) {
     if (action === "show" || action === "visit") game("show", value);
-    if (action === "warm") game("ready");
+    if (action === "warm") game("ready", grid());
     if (action === "entry") { entryVisible = !!value; placeCursor(); }
     if (action === "near") near = value > 1;
     return;
