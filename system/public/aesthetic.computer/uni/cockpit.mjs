@@ -217,8 +217,11 @@ export class Cockpit {
     const tilt = -g.lookY*STICK_PITCH+(Number(held.has("arrowup"))-Number(held.has("arrowdown")))*ARROW_PITCH;
     if (turn || tilt) { this.look(-turn*dt,tilt*dt); if (this.gaze.yaw || this.gaze.pitch) this.centring=true; }
     const {forward,right} = droneAxes(this.codes,g.fwd,g.right);
+    const thrust=clamp(forward+Number(this.throttle!==null),-1,1), strafe=clamp(right,-1,1);
+    // Moored, a push on WASD or the left stick is the lift-off: no key comes first.
+    if (this.ship.docked && !this.entering && (thrust || strafe)) { this.ship.docked=false; this.save(); }
     tick(this.ship,seconds,{
-      thrust:clamp(forward+Number(this.throttle!==null),-1,1), strafe:clamp(right,-1,1),
+      thrust, strafe,
       boost:Math.max(Number(held.has("e")),g.rt||0),
     });
     // A reload in flight comes back near where the ship was.

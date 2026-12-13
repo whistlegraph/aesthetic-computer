@@ -23,7 +23,7 @@ export function padPosition(pad) {
 }
 export function initial() {
   const pad = { x: 0, y: 0, z: 0, yaw: 57, pitch: 1, room: null };
-  return { position: padPosition(pad), yaw: pad.yaw, pitch: pad.pitch, pad, docked: true, theme: "ambient", course: false, camera:"exterior", velocity:[0,0,0] };
+  return { position: padPosition(pad), yaw: pad.yaw, pitch: pad.pitch, pad, docked: true, theme: "ambient", course: false, camera:"cockpit", velocity:[0,0,0] };
 }
 const finite = (v) => Number.isFinite(v) && Math.abs(v) < 1e9;
 export function restored(value) {
@@ -32,7 +32,7 @@ export function restored(value) {
       !value.pad || !["x", "y", "z", "yaw", "pitch"].every((k) => finite(value.pad[k])) ||
       typeof value.docked !== "boolean") return initial();
   return { position:value.position, yaw:value.yaw, pad:value.pad, docked:value.docked, groundVisit:value.groundVisit,
-    theme:themes.includes(value.theme)?value.theme:"ambient", pitch: clamp(value.pitch, -85, 85), course: false, camera:value.camera==="cockpit"?"cockpit":"exterior", velocity:[0,0,0] };
+    theme:themes.includes(value.theme)?value.theme:"ambient", pitch: clamp(value.pitch, -85, 85), course: false, camera:value.camera==="exterior"?"exterior":"cockpit", velocity:[0,0,0] };
 }
 export function capturePad(ship, state) {
   const p = state?.you;
