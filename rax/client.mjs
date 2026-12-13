@@ -1,7 +1,7 @@
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
-import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
+import { bowlHeight, bowlRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH } from './skate-bowl.mjs';
 import { BowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
@@ -1465,6 +1465,10 @@ for (const type of ['pointerdown', 'pointermove']) {
   });
 }
 // 💓 (Heard from the chest, so from a third-person camera, a drone or a death show it is further off and to a side: sfx.mjs heartHeard.)
+const playFootfall = strike => {
+  const slab = platformSlab();
+  sfx.footfall(strike, slab && player ? slabOut(slab,player.x,player.z) : 0);
+};
 const playVitals = (beat, inhale, bpm) => sfx.vitals(beat, inhale, bpm, player ? { x: player.x, y: player.y - .55, z: player.z } : null);
 // 🪟 One window sounds (2026-12-05, @jeffrey: "resource sharing across multiple windows"): with four of the Mac app's open on one room, each ran the whole of the room's sound and the room was heard four times over. The windows of one origin share a lock (Web Locks); the one last focused takes it from whichever has it, and the rest are quiet with their sound's clock stopped. One that closes hands it to the next in line. (`?sound=all` or no Web Locks: every window sounds, as before.)
 let soundsHere = true, soundTurn = 0, soundQueued = null;
@@ -3971,8 +3975,9 @@ canvas.addEventListener('paste', (e) => {
   prompt.insert(e.clipboardData?.getData('text') || '');
 });
 // Keyboard Enter, the controller's X and the ring's centre all land here.
+const drawingReach = () => heldKind()==='spraypaint' ? SPRAY_REACH : BOWL_CHALK_REACH;
 function canMarkBowl() {
-  return room === STAGE && heldKind() === 'chalk' && seat >= 0 && player?.alive && !player.bike &&
+  return room === STAGE && (heldKind() === 'chalk' || heldKind()==='spraypaint') && seat >= 0 && player?.alive && !player.bike &&
     sheetOpen && !down && !away && !typing() && !radial.open && !wristControls() && !dock && !replay;
 }
 // Capture a surface point while the pointer and camera still describe the same frame.
@@ -3980,7 +3985,7 @@ function chalkSurface(pointer, distant = false) {
   const eye = view.aimOrigin(), ray = pointer ? view.aimRay(pointer.x,pointer.y) : view.aimForward();
   if (!eye || !ray) return null;
   const reach = Math.hypot(eye.x-player.x,eye.y-player.y,eye.z-player.z) +
-    (distant ? half()*2 : BOWL_CHALK_REACH);
+    (distant ? half()*2 : drawingReach());
   const walls = fixedBoxes(), marble = bowlRay(eye,ray,reach,half());
   const stone = platformTopRay(walls,eye,ray,marble?.t ?? reach);
   const hit = stone || marble;
@@ -3995,10 +4000,10 @@ function markOnBowl(pointer) {
 }
 function chalkContact(at,stone) {
   const dx=at.x-player.x, dy=at.y-player.y, dz=at.z-player.z, distance=Math.hypot(dx,dy,dz);
-  if (distance < .01 || distance > BOWL_CHALK_REACH) return null;
+  if (distance < .01 || distance > drawingReach()) return null;
   const dir={x:dx/distance,y:dy/distance,z:dz/distance};
   const walls=fixedBoxes();
-  const reachable=stone ? platformTopRay(walls,player,dir,BOWL_CHALK_REACH) : bowlChalkPoint(player,dir,half());
+  const reachable=stone ? platformTopRay(walls,player,dir,drawingReach()) : bowlChalkPoint(player,dir,half(),drawingReach());
   if (!reachable || Math.hypot(reachable.x-at.x,reachable.z-at.z) > .06) return null;
   const blockers=[...walls, ...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)];
   if (blockers.some(b => !b.slab && (rayBox(player,dir,b,distance) < distance-.03))) return null;
@@ -4688,7 +4693,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (canMarkBowl() && !chalkPointer) {
     chalkPointer = {id:e.pointerId,x:e.offsetX,y:e.offsetY};
     chalkTrail.clear();
-    const surface = e.pointerType==='mouse' && third && freeCursor && chalkSurface(chalkPointer,true);
+    const surface = e.pointerType==='mouse' && third && freeCursor && heldKind()==='chalk' && chalkSurface(chalkPointer,true);
     if (surface && !surface.stone) {
       chalkPointer.follow = true;
       chalkEdges.length = 0;
@@ -7786,6 +7791,11 @@ function step(now, xr) {
       ...(skatePush ? { push: true } : {}),
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
+        if (at && heldKind()==='spraypaint') {
+          chalkLocal = [at];
+          sfx.spray(at.pressure ?? 1);
+          return at;
+        }
         if (at) {
           const last = chalkLocal.at(-1);
           const gap = last ? Math.hypot(at.x-last.x, at.y-last.y, at.z-last.z) : 0;
@@ -8143,7 +8153,6 @@ function step(now, xr) {
     // ⭕ On a roof the ear knows where the feet are (2026-11-29, @jeffrey): a step is higher the further out from the middle it falls, and within EDGE_NEAR of the edge the shoes squeal, more the nearer it is (sfx.mjs edge), on the ground or in the air over it.
     const roofUnder = seat >= 0 ? platformSlab() : null, EDGE_NEAR = 1.8;
     sfx.motion(travel, turn, seat >= 0 && movingBody.onGround && !movingBody.bike && !movingBody.boat,
-      roofUnder ? Math.min(1, slabOut(roofUnder, movingBody.x, movingBody.z)) : 0,
       movingBody.prone ? 'crawl' : movingBody.footTrick === 'slide' ? 'slide' : 'step');
     const brink = roofUnder && movingBody.y > 0 && !movingBody.bike ? slabEdge(roofUnder, movingBody.x, movingBody.z) : Infinity;
     sfx.edge(brink > 0 && brink < EDGE_NEAR ? (1 - brink / EDGE_NEAR) * (0.35 + 0.65 * Math.min(1, speed / 6 + (movingBody.onGround ? 0 : 0.6))) : 0);
@@ -8167,7 +8176,9 @@ function step(now, xr) {
   {
     const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
-    sfx.waterAt(at && sheetOpen ? immersion((platformSlab()?.ship ? waterSurface(voyage(worldClock/1000),at.x,at.z) : waterLevelIn(room)), at.y) : 0);
+    const ocean = platformSlab()?.ship && voyage(worldClock/1000);
+    if (ocean && sheetOpen && !document.hidden) sfx.breaker(ocean.wash);
+    sfx.waterAt(at && sheetOpen ? immersion((ocean ? waterSurface(ocean,at.x,at.z) : waterLevelIn(room)), at.y) : 0);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;
@@ -8436,6 +8447,7 @@ function step(now, xr) {
     droneBody: !crashed && !archived && seat < 0 ? ownBodySeat() : -1,
     droneLocation: freecam,
     onDevice: (cue) => sfx.device(cue, view.deviceAt?.()), // 🛸 the wrist's screen leaving the arm to be the camera, and docking (device.mjs)
+    onFootfall: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !film && !document.hidden ? playFootfall : null,
     onVitals: sheetOpen && sheetShown && !resting && !prompt.open && !plan.replaying && !xr && !film && !document.hidden ? playVitals : null,
     sheetCursor: hosted ? sameOriginHost()?.acRaxSheet : null,
     officePatrol: then ? then.officePatrol : officePatrol,

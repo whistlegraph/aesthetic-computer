@@ -1,7 +1,7 @@
 import { itemOfObject, targetOfObject, autoOfObject, scatterOfObject } from './item-words.mjs';
 import { guestName } from './guest-name.mjs';
 import { TRAINING, WEAPONS, trainingLoan } from './drone-training.mjs';
-import { houseSmg, houseRox, rackFor, nadesFor, wingsFor, chalkFor, phonesFor } from './armory.mjs';
+import { houseSmg, houseRox, rackFor, nadesFor, wingsFor, chalkFor, sprayFor, phonesFor } from './armory.mjs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, copyFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -188,9 +188,8 @@ export class ObjectStore {
       : [];
     if (room === STAGE && BARE_STAGE) {
       const [phones] = phonesFor(room);
-      // 🛤️ (Each on its own pad on the walkway round the bowl, bowl-walk.mjs, and nothing lying in the bowl to be skated over: 2026-12-06, @jeffrey: "so they are more like powerup spots".)
-      // 🧹 (Only the headphones for launch: bowl-walk.mjs PAD_ITEMS. The wings, the SMG and the rox are out of the bowl.)
-      return [phones].filter(o => PAD_ITEMS.includes(o.id)).map(onPad).filter(here).concat(loan);
+      // The can sits on the marble opposite the skateboard.
+      return [phones].filter(o => PAD_ITEMS.includes(o.id)).map(onPad).concat(sprayFor(room)).filter(here).concat(loan);
     }
     if (room === STAGE && this.stageScheme === 'tower-trampoline') return this.stored(room).filter(o => !o.item && here(o));
     return this.stored(room).concat(loan,rackFor(room, this.combatSlots), room === STAGE && this.combatSlots ? [] : nadesFor(room), chalkFor(room), wingsFor(room), room === STAGE && this.combatSlots ? [] : phonesFor(room)).filter(here) // (the lobby's house guns, armory.mjs; 🦋 the roof's wings and 🎧 headphones)
@@ -225,7 +224,7 @@ export class ObjectStore {
   }
   whereIs(id) {
     for (const [room, list] of Object.entries(this.data.rooms)) if (list.some((o) => o.id === id)) return room;
-    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room, this.combatSlots).concat(nadesFor(room), wingsFor(room), phonesFor(room)).some((o) => o.id === id)) return room;
+    for (const room of ['lobby', 'east', STAGE]) if (rackFor(room, this.combatSlots).concat(nadesFor(room), sprayFor(room), wingsFor(room), phonesFor(room)).some((o) => o.id === id)) return room;
     return null;
   }
   stored(room) {

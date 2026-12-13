@@ -12,7 +12,7 @@ export function voyage(seconds) {
     offset:distance%(20*Math.PI), crestOffset:distance%32, ...adrift(seconds-epoch)};
 }
 const RAD=Math.PI/180;
-export const SEA_PERIOD = 150;
+export const SEA_PERIOD = 60;
 export const WASH_AT = 10;
 export function tide(seconds) {
   const t = seconds - epoch, cycle = Math.floor(t / SEA_PERIOD);
@@ -78,7 +78,7 @@ const smooth = x => {
 // Polar cross section shared by the wave mesh and swimmer buoyancy.
 export function breaker(t,a) {
   const crest=WALK.outer+(5-t)*6+3*(1-Math.cos(a))+.45*Math.sin(7*a+t);
-  const height=(10.2+.5*Math.cos(19*a+3*t))*Math.cos(a)**2*smooth((1.48-Math.abs(a))/.45)*smooth(t/2)*smooth((8-t)/2);
+  const height=(14.8+.85*Math.cos(19*a+3*t))*(.42+.58*Math.cos(a)**2)*smooth((1.48-Math.abs(a))/.45)*smooth(t/2)*smooth((8-t)/2);
   return {crest,height};
 }
 export function breakerRise({crest,height},r) {

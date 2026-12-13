@@ -141,12 +141,15 @@ export function stepVitals(r, seat, armed, firing, health = 100, now = r.at) {
   r.heartPhase ??= (seat * 0.31) % 1;
   r.breathPhase ??= (seat * 0.47) % 1;
   r.excitement = firing ? 1 : (r.excitement || 0) * Math.exp(-dt / 2.6);
-  const effort = Math.min(1, Math.hypot(r.vf, r.vs) / 7);
+  const speed = Math.hypot(r.vf, r.vs);
+  const climb = r.bank ? Math.max(0, (r.bank.gx*(r.gait?.vx || 0)+r.bank.gz*(r.gait?.vz || 0))) : 0;
+  const effort = Math.min(1, (speed+2*climb) / 7);
   const target = rest + (armed ? 12 : 0) + 38 * effort + 30 * r.excitement + 14 * (1 - health / 100);
   r.bpm += (target - r.bpm) * (1 - Math.exp(-dt / (target > r.bpm ? 1.15 : 5.5)));
   r.heartPhase += dt * r.bpm / 60;
   r.breathPhase += dt * (13 + (r.bpm - rest) * 0.29) / 60;
   r.beat = r.heartPhase >= 1;
+  r.pulses = (r.pulses || 0) + Math.floor(r.heartPhase);
   r.inhale = r.breathPhase >= 1;
   r.heartPhase %= 1;
   r.breathPhase %= 1;
@@ -184,18 +187,38 @@ export function stepGait(g, b, dt) {
   const ux = moving ? g.vx / speed : 0, uz = moving ? g.vz / speed : 0;
   const grade = b.bank ? b.bank.dx*ux + b.bank.dz*uz : 0;
   const stretch = Math.hypot(1,grade);
-  const stride = 2 * stepOf(speed*stretch)/stretch, stance = stanceOf(speed*stretch)/stretch;
+  // One stride per heartbeat. The left and right contacts divide it in two.
+  // A slow shuffle takes just one step per pulse. Change gear at a downbeat
+  // so acceleration never moves a planted foot or jumps the phase.
+  const pulse = moving && b.ground && Number.isFinite(b.pulse);
+  if (pulse && (g.lastPulse == null || Math.floor(b.pulse) > Math.floor(g.lastPulse))) {
+    g.stepsPerBeat = speed*stretch < (g.stepsPerBeat===1 ? 1.55 : 1.1) ? 1 : 2;
+  }
+  const stride = pulse ? Math.max(.5,120*speed/(b.bpm*g.stepsPerBeat)) : 2 * stepOf(speed*stretch)/stretch;
+  const stance = Math.min(stride*.575,stanceOf(speed*stretch)/stretch);
   // Extend contact into the cut until the leg reaches its normal release limit.
   const duty = (g.duty = stance / stride + (b.cutLoad || 0) * .14);
   g.still = moving ? 0 : g.still + dt;
-  if (moving || !b.ground) g.phase += far / stride; // (the count goes by the ground covered; in the air too, so a run that hops comes down in step)
+  g.strike = null;
+  const before = Math.floor(2*g.phase);
+  if (pulse && g.lastPulse != null) {
+    const beats = Math.floor(b.pulse) - Math.floor(g.lastPulse);
+    const completed = Math.floor(g.lastPulse % 1 * g.lastSteps);
+    g.phase = (before - completed + beats*g.lastSteps + b.pulse%1*g.stepsPerBeat)/2;
+  } else if (moving || !b.ground) g.phase += far / stride;
   const off = (i) => [feet[i].x - b.hips[i][0], feet[i].z - b.hips[i][1]];
   // Setting off from a stand: the foot that is ahead, the way it now goes, is the one stood on, as far through its stand as it is already behind where a footfall would have put it; the other is half a stride on from that, which lifts it at once for a first step shorter than the rest.
-  if (moving && !was && b.ground) {
+  if (moving && (!was || (pulse && g.lastPulse == null)) && b.ground) {
     const along = [off(0), off(1)].map((o) => o[0] * ux + o[1] * uz), front = along[0] >= along[1] ? 0 : 1;
     g.phase = Math.floor(g.phase) + 1 + duty * Math.max(0, Math.min(0.98, 0.5 - along[front] / stance)) - front * 0.5;
+    if (pulse) g.phase = Math.floor(2*g.phase)/2 + ((b.pulse*g.stepsPerBeat)%1)/2;
     feet.forEach((f, i) => { if (f.down) f.stand = Math.floor(g.phase + i * 0.5 + 1e-9); });
   }
+  if (pulse && g.lastPulse != null && Math.floor(2*g.phase)>before && far>.0001) {
+    g.strike = {side:Math.floor(2*g.phase)%2, accent:!b.beat, travel:Math.min(1,speed*stretch/10)};
+  }
+  g.lastPulse = pulse ? b.pulse : null;
+  g.lastSteps = g.stepsPerBeat;
   feet.forEach((f, i) => {
     const hip = b.hips[i], at = g.phase + i * 0.5, cycle = Math.floor(at + 1e-9), c = at - cycle, [ox, oz] = off(i);
     if (!b.ground) {
@@ -220,11 +243,14 @@ export function stepGait(g, b, dt) {
       // (The leg has run out before the count says so: a start, a stop, a turn. A body that is going would have to drop its hips more than 4 cm in a frame to keep the foot, and no leg reaches one half a metre off. It is lifted now: to come down at once if it should be standing, or at its next footfall, or under the hip of a body that stands.)
       const d = Math.hypot(ox, oz);
       if (f.down && (d > FAR || (moving && sinkFor(d, b.high) > g.sink + 0.04))) { if (!moving) swing(f, ox, oz, 0, 0, true); else if (c < duty) { swing(f, ox, oz, at, at); f.stand = cycle; } else swing(f, ox, oz, at, cycle + 1); }
-      return;
+      // If a late release coincides with this foot's beat, finish the
+      // contact in this frame, even on the first stride after a stop.
+      if (f.down || g.strike?.side !== i) return;
     }
     // 🦵 A foot in the air: by the count when the body is going (never quicker than 90 ms, never slower than 0.7 s), by the clock when it stands (0.17 s a step).
     const span = f.to - f.from, counted = moving && !f.timed;
-    const u = (f.u = Math.min(1, counted ? Math.min(f.u + dt / 0.09, Math.max(span > 1e-6 ? (at - f.from) / span : 1, f.u + dt / 0.7)) : f.u + dt / 0.17));
+    const landing = g.strike?.side === i;
+    const u = (f.u = landing ? 1 : Math.min(1, counted ? Math.min(f.u + dt / 0.09, Math.max(span > 1e-6 ? (at - f.from) / span : 1, f.u + dt / 0.7)) : f.u + dt / 0.17));
     // Where it comes down: half a stand ahead of its hip the way the body goes (less if it is late), or under the hip of a body that is standing.
     const lead = counted ? Math.max(-stance / 2, stance / 2 - Math.max(0, at - f.to) * stride) : 0;
     const apart = (i ? 1 : -1) * .065 * (b.cutLoad || 0);
@@ -237,7 +263,7 @@ export function stepGait(g, b, dt) {
     f.x = hip[0] + f.ox + (f.tx - f.ox) * s + ux * m; f.z = hip[1] + f.oz + (f.tz - f.oz) * s + uz * m;
     f.lift = f.lift0 * (1 - u) + Math.sin(Math.PI * u) * (moving ? Math.min(0.3, 0.06 + 0.024 * speed) : 0.05);
     f.yaw = turn(f.yaw0, b.yaw, s);
-    if (u >= 1) { f.down = true; f.yaw = turn(f.yaw0, b.yaw, 1); f.stand = counted ? Math.floor(f.to + 1e-9) : cycle; }
+    if (u >= 1) { f.down = true; f.yaw = turn(f.yaw0, b.yaw, 1); f.stand = counted && !landing ? Math.floor(f.to + 1e-9) : cycle; }
   });
   // 🧍 Standing: a foot left out from under its hip, or turned from the way the legs now face, is stepped back under it, the worse one first, one at a time. (Turned round quickly, it does not wait for the other: a foot more than 70 degrees off is lifted at once, and the body hops round.)
   if (b.ground && !moving && g.still > 0.12) {
@@ -257,11 +283,13 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) 
   const g = r.gait, run = Math.max(0, Math.min(1, (0.5 - g.duty) / 0.15));
   // (A walk is highest over the planted foot; a run is highest between two footfalls.)
   base += r.dip - .085*r.cutLoad + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(r.breathPhase === undefined ? now / 900 + seed : TAU * r.breathPhase) * (0.012 + (r.excitement || 0) * 0.01) * (1 - 0.7 * r.amp);
-  if (loose) { g.set = false; g.sink = 0; return { base, legs: null }; }
+  if (loose) { g.set = false; g.strike = g.lastPulse = null; g.sink = 0; return { base, legs: null }; }
   const ahead = direction(p.yaw), right = direction(p.yaw - 90), go = direction(p.yaw - (r.hip * 180) / Math.PI);
   const lx = ahead.x * Math.sin(r.lean) + right.x * Math.sin(r.tilt), lz = ahead.z * Math.sin(r.lean) + right.z * Math.sin(r.tilt), top = HIP_HIGH * Math.cos(r.lean) * Math.cos(r.tilt);
   const hips = [-1, 1].map((side) => [p.x + right.x * HIP_WIDE * side + lx * HIP_HIGH, p.z + right.z * HIP_WIDE * side + lz * HIP_HIGH]);
-  if (r.dt > 0) { stepGait(g, { x: p.x, z: p.z, bank, hips, yaw: (p.yaw * Math.PI) / 180 - r.hip, fore: go, ground: r.ground, tuck: !p.layout && !!(p.footButtons & 2), cutLoad: r.cutLoad, high: base + top - floor - ANKLE }, r.dt); r.dt = 0; }
+  if (r.dt > 0) { stepGait(g, { x: p.x, z: p.z, bank, hips,
+    pulse: p.prone || p.swimming || p.boat || p.sitting || p.footTrick==='slide' || p.layout ? null : r.pulses+r.heartPhase,
+    bpm:r.bpm, beat:r.beat, yaw: (p.yaw * Math.PI) / 180 - r.hip, fore: go, ground: r.ground, tuck: !p.layout && !!(p.footButtons & 2), cutLoad: r.cutLoad, high: base + top - floor - ANKLE }, r.dt); r.dt = 0; }
   r.phase = TAU * g.phase + Math.PI * (1 - g.duty); // (the arms, the twist and the bob go by the same count: π is the left foot under the body)
   base -= g.sink * (1 - r.slide);
   base += (Math.max(floor + .19 - top, base - .13) - base) * r.slide;

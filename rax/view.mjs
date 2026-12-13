@@ -13,7 +13,7 @@ import {cabinGeometry,HINGE,rideSource} from './ride-geometry.mjs';
 import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-models.mjs';
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
-import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings } from './skate-bowl.mjs';
+import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, WALK } from './bowl-walk.mjs';
 import { paintDrain, paintWash, WASH_END } from './bowl-wash.mjs';
@@ -4096,7 +4096,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     board = [], // 📋 [kills, deaths] by seat, for the board on the clock tower
     enemiesLeft = 0,
     heads = [], // 👹 [id, x, y, z, yaw]: the heads flying in at the stage (match.mjs stepHeads)
-    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
+    wave = 0, waveElapsed, waveScore = null, waveTick = 0, onVitals = null, onFootfall = null, onDevice = null, devicePreview = 0, wheelDevice = null, droneBody = -1, droneLocation = null, sheetCursor = null,
     farHands = [], // ✋ other people's hands in headsets, in the room's metres: [{ seat, hands: [{ side, fingers }] }]
     nadeArcDots = null, nadeDraw = null, shotPose = null, shotActors = [], shotHeads = [], heldMuzzle = null, shotSlab = null, shotOpen = null, roomKey = null, subtitle = null, episodeCamera = false, episodeHud = null, agentFlying = false, nowPlaying = null, seatNotice = null, phonesLink = null, stationWave = null, speakerPressure = 0, capsMode = false, myHandle = null,
     realPlace = null, // 🗺️ a real place, { model, keys } (real-place.mjs): drawn as the room's ground in place of its own
@@ -4407,6 +4407,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const profileMember = self || members.find(m => seat >= 0 ? m.seat === seat : owner && m.owner === owner);
     const profileIcon = !xr && profileMember ? modeIcon : null;
     const modeBox = modeIcon && !profileIcon && bare && !xr ? hudPack.reserve(modeIcon, 'bl', 11*hud.unit,9*hud.unit) : null;
+    const spraying = seat>=0 && items?.some(it=>it.holder===seat && it.kind==='spraypaint');
     const heldChalk = seat >= 0 && items?.find(it=>it.holder===seat && it.kind==='chalk');
     let chalkBox;
     if (heldChalk && !bare && !radial && !xr) {
@@ -5872,6 +5873,35 @@ export async function createView(canvas, onSubmit, onRainHits) {
           // 🔫 (In a headset, in the body: the thing is in the real right hand, pointing as the hand points.)
           if (it.holder === seat && xr?.heldAt) at = { x: eye.x + xr.heldAt.x, y: eye.y + xr.heldAt.y - 0.02, z: eye.z + xr.heldAt.z };
         }
+        if (object.item === 'spraypaint') {
+          if (it.away) continue;
+          const tip = holder && (it.holder===seat ? chalkLocal.at(-1) : it.sprayTip);
+          if (holder) {
+            // The can stays upright in the palm. Its nozzle leans into a pass.
+            pitch *= .38;
+            if (tip) yaw=Math.atan2(tip.x-at.x,tip.z-at.z);
+            const hand = {x:at.x,y:at.y+.12,z:at.z,yaw,pitch};
+            gripOf.set(it.holder,{...hand,reach:1,wrist:gripPoint(hand,[0,0,-.095])});
+            const [x,y,z]=gripPoint(hand,[0,-.135,0]);
+            at={x,y,z};
+          }
+          draw(sourceFrame(object.geometry,0).vertices,at.x,at.y,at.z,yaw,pitch,holder ? 1 : 1.28);
+          if (tip) {
+            const start=gripPoint({...at,yaw,pitch},[0,.353,.032]);
+            const plume=model(({tri})=>{
+              for(let n=0;n<48;n++) {
+                const t=(n*.618+now*.0034)%1, a=n*2.4, r=t*t*(.03+.09*(n%7)/6);
+                const x=start[0]+(tip.x-start[0])*t+r*Math.sin(a);
+                const y=start[1]+(tip.y-start[1])*t+r*Math.cos(a);
+                const z=start[2]+(tip.z-start[2])*t+r*Math.sin(2*a);
+                const w=.002+.012*t;
+                tri([x-w,y,z-w],[x,y+w,z+w],[x+w,y-w,z],n%4 ? SPRAY_INK : 0xffabbf);
+              }
+            });
+            draw(plume,0,0,0,0,0,1,0,false);
+          }
+          continue;
+        }
         let gunRoll = 0;
         let chalkShape;
         if (object.item === 'chalk') {
@@ -6630,6 +6660,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
           base -= writing.sink;
         }
         const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY);
+        if (i===seat && !far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
+          rig.gait.heardAt=now;
+          onFootfall?.(rig.gait.strike);
+        }
         base = p.sitting ? floorY - .51 : stand.base;
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
@@ -7314,7 +7348,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const named = (o) => (!ship && o.code ? `$${o.code}` : o.name || o.geometry?.name || "object");
       const verb = holding ? { shoot: 'shoot', poke: 'poke', throw: 'throw' }[holding.item] : null;
       const carry = holding && !hold?.throwControl && !docked && !deckIn && !wristPreview
-        ? holding.item === 'chalk'
+        ? holding.item === 'spraypaint' ? null : holding.item === 'chalk'
           ? pad ? '[RT] draw' : third && freeCursor && pointerSource==='mouse' ? 'drag a chalk path' : 'drag to draw'
           : pad
           ? `[RT] ${verb} / hold [X] drop`
@@ -7440,7 +7474,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const still = now - movedAt > STILL_MS;
       const learning = now - (seatedAt ?? now) < INTRO_MS;
       const movement = movingLines(input, tried);
-      const footLines = learning ? (still || !movement.length ? introLines(input) : movement) : [];
+      const footLines = learning ? (still || !movement.length ? introLines(input).slice(0,equipped ? 2 : 1) : movement) : [];
       introRows = showLegend && !bare && !returnToKeys && !scheme && !me?.bike && !me?.trampolineBeat && me?.alive && !(wristIn > 0.6) && !deckIn && !wristPreview && seatedAt !== null && footLines.length
         ? footLines.map((line) => colourRow(hintSpans(line, THEME.text))) : null;
       const rows = bare
@@ -7554,7 +7588,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           : { ...span, color: span.text.includes('+') ? 0xffe066 : PAPER });
         rows.push([{ ...chord[0], debugChord: true }, ...chord.slice(1), { text: ' ' + (debugHold?.label || 'debug'), color: PAPER }]);
       }
-      if ((hold?.throwControl || throwHint) && !bare && !replaying)
+      if (!spraying && (hold?.throwControl || throwHint) && !bare && !replaying)
         rows.push(colourRow(hintSpans((hold?.throwControl || throwHint) + ' throw', THEME.text)));
       if (daylightHintUntil > now && !prompt.open && !saying) {
         rows.length = 0;
@@ -10887,7 +10921,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
     });
     for (const key of chalkModels.keys()) if (!liveChalk.has(key)) chalkModels.delete(key);
-    if (chalkLocal.length && seat >= 0 && !(chalkLocal.at(-1).pressure != null && (paintedBowl || platformPaint))) {
+    if (!spraying && chalkLocal.length && seat >= 0 && !(chalkLocal.at(-1).pressure != null && (paintedBowl || platformPaint))) {
       const mine = chalkLocalContinues && chalk[seat]?.at(-1)?.at(-1);
       const tail = mine ? [mine,...chalkLocal] : chalkLocal;
       draw(chalkMesh(tail,roomKey===STAGE ? (items.find(i=>i.holder===seat && i.kind==='chalk')?.chalkColor ?? 0xfff2d5) : chalkInk(seat)),0,0,0);
@@ -11446,6 +11480,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
+      wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)

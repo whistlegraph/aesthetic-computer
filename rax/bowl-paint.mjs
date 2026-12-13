@@ -138,6 +138,19 @@ export class BowlPaint {
       this.pixel(u,v,color,Math.round(opacity*edge*(.58+.42*hash(u,v,seed))),mode);
     });
   }
+  spray(from, to, color, seed, distance) {
+    // A close pass lays a solid line. Pull away for a diffuse fan of droplets.
+    const pressure = to.pressure ?? 1;
+    const radius = (.064+.048*distance)*(.65+.35*pressure);
+    this.segmentPixels(from || to,to,radius,(u,v,d)=>{
+      const t = d/radius;
+      if (t>=1) return;
+      const grain = hash(u,v,seed);
+      const mist = (1-t*t)**2;
+      if (grain > .085+.95*mist) return;
+      this.pixel(u,v,color,Math.round((25+164*mist)*pressure*(.75+.5*grain)));
+    });
+  }
   chalk(from, to, swatch, seat, speed = 2, pressure = 1, previousPressure = pressure) {
     const red = Math.round((swatch >> 16) * 0.64 + 255 * 0.36);
     const green = Math.round(((swatch >> 8) & 255) * 0.64 + 250 * 0.36);

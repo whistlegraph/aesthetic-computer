@@ -60,6 +60,13 @@ With `pickup`, walk over the watch at (4, 4) to wear it. Hold X to drop it
 after other gear. With `attached`, everyone starts with the watch.
 In the water, hold X to pull yourself onto the walkway.
 
+Walk over the pink can opposite the skateboard. Aim at the marble and hold
+the mouse button or RT, or drag a finger to spray. Move closer for a thin
+line. X drops the can. The breaker washes the paint away every minute.
+
+Walking and running put two steps on each heartbeat. The second foot plays
+the snare. A slow shuffle takes one step per beat.
+
 ## 5. Pad
 
 ### 5.1 Button table
@@ -512,7 +519,7 @@ The legends are in `rax/view.mjs` (`LEGEND`, `DRONE_LEGEND`, `sticklessLegend`, 
 
 ### Skateboards and monowheels
 
-The bare bowl has a skateboard near the center and an SMG beside the headphones. The SMG stays safed in the bare bowl. Sign in to start a scheme by menu or throw. Hold Y (keyboard Q) for drone mode, open Train with D-pad Up (T), move left/right between fields, change Weapon or Gibs with up/down, then choose Start. The drone approaches in blue, dispenses the weapon in yellow, takes position in orange and turns red to attack. A thrown gun that hits a drone piloted from another screen on your account also starts a scheme with that gun. The scheme headline above the crosshair shows the drone, Gib count and next action when the phase changes. Between events it settles to elapsed time and one action. A body hit scores one Gib. Each fan can be knocked off separately, weakening lift and steering. Losing the last fan also counts as a Gib. Each Gib chimes and brings back the headline. The result shows the final score for six seconds. A winning drone returns and spins in its normal finish. A solo win stows it until you hold Y or press Q. Other pilots keep their drones. When your magazine empties, the drone returns in yellow with a fresh weapon. The kill count carries over. Dying ends the scheme. Reopen Train to restart or finish. In the full practice setup, two monowheels and a skateboard park on the west side. Approach one and tap **Y**, D-pad left or keyboard **B** to ride. The view stays as it was: first person, or third person while your device is out. Keyboard **V** lets the device out or docks it. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
+The bare bowl has a skateboard and spray can near the center. Drone training requires the wrist. Sign in to start a scheme by menu or throw. Hold Y (keyboard Q) for drone mode, open Train with D-pad Up (T), move left/right between fields, change Weapon or Gibs with up/down, then choose Start. The drone approaches in blue, dispenses the weapon in yellow, takes position in orange and turns red to attack. A thrown gun that hits a drone piloted from another screen on your account also starts a scheme with that gun. The scheme headline above the crosshair shows the drone, Gib count and next action when the phase changes. Between events it settles to elapsed time and one action. A body hit scores one Gib. Each fan can be knocked off separately, weakening lift and steering. Losing the last fan also counts as a Gib. Each Gib chimes and brings back the headline. The result shows the final score for six seconds. A winning drone returns and spins in its normal finish. A solo win stows it until you hold Y or press Q. Other pilots keep their drones. When your magazine empties, the drone returns in yellow with a fresh weapon. The kill count carries over. Dying ends the scheme. Reopen Train to restart or finish. In the full practice setup, two monowheels and a skateboard park on the west side. Approach one and tap **Y**, D-pad left or keyboard **B** to ride. The view stays as it was: first person, or third person while your device is out. Keyboard **V** lets the device out or docks it. Press the same control again to step off. A tap on a loose board also walks over and mounts it.
 
 On a monowheel, point the left stick or **WASD** toward your destination on screen. The monowheel carves toward that heading, whatever way the camera faces. Release to coast and orbit with the right stick, mouse or arrow keys. **A** or **Space** jumps.
 

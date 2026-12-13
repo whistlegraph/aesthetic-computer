@@ -58,4 +58,24 @@ try {
   assert.ok(rows.first.duck < rows.boom4.duck && rows.boom4.duck < 1, 'the mix ducks less from further off');
   assert.ok(Math.abs(peak(rows.nanBody) - peak(rows.first)) < 1e-3, 'a body not finite is heard as before');
   console.log('heart: spatial, finite');
+  const peaks=await page.evaluate(async()=>{
+    const {Sfx}=await import('/rax/sfx.mjs');
+    const rate=48000, audio=new OfflineAudioContext(2,rate*3,rate);
+    window.AudioContext=function(){ return audio; };
+    const sfx=new Sfx();
+    sfx.heal=sfx.loadScream=()=>{};
+    Object.defineProperty(sfx,'ready',{get:()=>true});
+    await sfx.wake(); await sfx.protected; sfx.frame();
+    const schedule=(t,fn)=>audio.suspend(t).then(()=>{sfx.frame();fn();audio.resume();});
+    schedule(.2,()=>sfx.footfall({side:0,travel:.6,accent:false}));
+    schedule(.6,()=>sfx.footfall({side:1,travel:.6,accent:true}));
+    schedule(1,()=>sfx.spray(.8));
+    schedule(1.5,()=>sfx.breaker({cycle:0,age:5}));
+    const samples=(await audio.startRendering()).getChannelData(0);
+    return [.2,.6,1,1.5].map(t=>samples.subarray(t*rate,(t+.22)*rate)
+      .reduce((peak,sample)=>Math.max(peak,Math.abs(sample)),0));
+  });
+  console.log('step, snare, can, breaker',peaks);
+  for (const peak of peaks) assert.ok(peak>0 && peak<=1);
+
 } finally { await browser?.close(); server.close(); }

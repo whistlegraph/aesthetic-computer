@@ -77,11 +77,11 @@ export function paintWash({quad,tri},course) {
       const age=t-4.55-travel-.06*ripples;
       const surge=smooth(age/.48), edge=Math.exp(-((age-.42)**2)/.13);
       const retreat=smooth((radius+1.2-r+.24*ripples)/1.2);
-      const spill=2.25*Math.exp(-((t-5.55)**2)/1.7)*Math.max(0,Math.cos(a))**4*(r/WALK.outer)**3;
+      const spill=3.1*Math.exp(-((t-5.55)**2)/1.7)*Math.max(0,Math.cos(a))**4*(r/WALK.outer)**3;
       const whirl=Math.sin(4*angle+5.5*Math.log(1+r)+4*t)*(1-Math.exp(-r));
       const pool=depth*(1-.85*Math.exp(-r*r*3))+.034*remaining*(whirl+.4*ripples);
       const wet=surge*retreat*smooth((WASH_END-t)*1.4);
-      const y=h+wet*(Math.max(.066,pool/(1+h))+.46*edge+spill)-.075*(1-wet);
+      const y=h+wet*(Math.max(.066,pool/(1+h))+.83*edge+spill)-.075*(1-wet);
       const foam=4.7*edge+1.1*whirl+.64*ripples+2.6*(1-retreat);
       row.push({p:[u,y,v],ink:shade(3.7+foam),dry:wet===0});
     }
@@ -95,7 +95,7 @@ export function paintWash({quad,tri},course) {
     if(r>WALK.outer) continue;
     const a=bow+Math.atan2(x,z), p=point(a,r,0);
     const h=r>WALK.inner?WALK.y:bowlHeight(p[0],p[2],WALK.inner);
-    const y=h+.62+.23*Math.sin(i*21+t*3)+1.9*Math.exp(-((t-5.55)**2)/1.7)*Math.max(0,z/WALK.outer)**3;
+    const y=h+.91+.28*Math.sin(i*21+t*3)+2.5*Math.exp(-((t-5.55)**2)/1.7)*Math.max(0,z/WALK.outer)**3;
     const w=.05+.15*Math.cos(i*3.85)**2, c=Math.cos(bow), s=Math.sin(bow);
     quad([p[0]-w*c,y,p[2]+w*s],[p[0],y+.055,p[2]+.04],[p[0]+w*c,y,p[2]-w*s],
       [p[0],y-.025,p[2]-.04],i%4?0xc9fff2:0xffffff);

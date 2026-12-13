@@ -126,8 +126,10 @@ export function bowlRay(o, d, max, half) {
 
 
 export const BOWL_CHALK_REACH = 4.5;
-export function bowlChalkPoint(origin, dir, half) {
-  const hit = bowlRay(origin, dir, BOWL_CHALK_REACH, half);
+export const SPRAY_REACH = 7;
+export const SPRAY_INK = 0xff167d;
+export function bowlChalkPoint(origin, dir, half, reach = BOWL_CHALK_REACH) {
+  const hit = bowlRay(origin, dir, reach, half);
   if (!hit || hit.normal.y <= 0) return null;
   const x = origin.x + dir.x * hit.t, z = origin.z + dir.z * hit.t;
   return { x, y: bowlHeight(x,z,half), z };

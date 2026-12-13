@@ -258,3 +258,31 @@ test('the head turns about the top of the neck, not the feet', async () => {
     if (lean === 0.35) assert.ok(Math.hypot(n[0] - h[0], n[1] - h[1], n[2] - h[2]) > 0.1);
   }
 });
+
+test('contacts and snare stay on the pulse as effort changes, across frame rates', () => {
+  for (const fps of [15,30,60,144]) for (const speed of [1,3,10]) {
+    const p = {x:0,z:0,yaw:0,onGround:true}, rig = newRig(p,0);
+    let previous, beats = 0, snares = 0;
+    for (let i=0; i<fps*10; i++) {
+      const t = 1000*i/fps;
+      if (i<fps*9) p.z += speed/fps;
+      p.onGround = i<fps*8 || i>=fps*9;
+      stepRig(rig,p,t);
+      stepVitals(rig,0,false,false);
+      standOf(rig,p,0,t);
+      const hit = rig.gait.strike;
+      if (i>=fps*8) assert.equal(hit,null,'no strikes midair or at rest');
+      if (!hit) continue;
+      assert.ok(rig.gait.feet[hit.side].down);
+      assert.notEqual(previous,hit.side);
+      previous = hit.side;
+      const phase = rig.heartPhase - (hit.accent ? .5 : 0);
+      assert.ok(phase>=0 && phase<=rig.bpm/(60*fps)+1e-8);
+      if (hit.accent) snares++;
+      else beats++;
+    }
+    assert.ok(beats>=8);
+    if (speed===1) assert.equal(snares,0);
+    else assert.ok(Math.abs(beats-snares)<=1);
+  }
+});

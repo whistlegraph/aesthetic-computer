@@ -7,7 +7,7 @@ import { landingDamage } from './landing.mjs';
 import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, trampolineHeight } from './trampoline.mjs';
 import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
-import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
+import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, WASH_AT } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
@@ -240,20 +240,38 @@ export class Match {
   }
 
   bowlChalk(p, at) {
-    if (at.pressure === 0 || !p.alive || !this.stageScheme || this.held(p.seat)?.kind !== 'chalk') return null;
+    const tool = this.held(p.seat)?.kind;
+    if (at.pressure === 0 || !p.alive || !this.stageScheme || (tool !== 'chalk' && tool !== 'spraypaint')) return null;
+    if (tool === 'spraypaint' && (p.bike || !this.bowlPaint)) return null;
+    const reach = tool === 'spraypaint' ? SPRAY_REACH : BOWL_CHALK_REACH;
     const x = Math.round(at.x * 100) / 100, z = Math.round(at.z * 100) / 100;
     const board=this.stageScheme === 'flying-heads' ? paintPlatformAt(this.walls,x,z,at.y,.18) : null;
     const y = board ? board.yMax : bowlHeight(x,z,this.half);
     if ((!board && Math.hypot(x,z)>this.half) || Math.abs(y-at.y) > .15) return null;
     const dx=x-p.x, dy=y-p.y, dz=z-p.z, distance=Math.hypot(dx,dy,dz);
-    if (distance < .01 || distance > BOWL_CHALK_REACH) return null;
+    if (distance < .01 || distance > reach) return null;
     const dir = {x:dx/distance, y:dy/distance, z:dz/distance};
-    const point = board ? platformTopRay(this.walls,p,dir,BOWL_CHALK_REACH) : bowlChalkPoint(p,dir,this.half);
+    const point = board ? platformTopRay(this.walls,p,dir,reach) : bowlChalkPoint(p,dir,this.half,reach);
     if (!point || Math.hypot(point.x-x,point.z-z) > .06) return null;
     const before = distance-.03;
     const boxes = [...this.walls, ...objectBoxes(this.objects,this.tick/HZ)];
     if (boxes.some(b => !b.slab && rayBox(p,dir,b,before) < before)) return null;
     return {x,y,z,...(at.pressure != null ? {pressure:at.pressure} : {}),...(board ? {platform:board.wavePlatform} : {})};
+  }
+  spray(can, p, point) {
+    if (!point || point.platform) { delete can.sprayTip; return; }
+    const last = can.sprayTip;
+    const gap = last ? Math.hypot(last.x-point.x,last.y-point.y,last.z-point.z) : Infinity;
+    // A release clears the tip immediately. Keep nearby samples joined
+    // through a slow frame, but break after a stall or handoff.
+    const join = gap < 1.5 && can.painter === p.seat && this.tick-can.tipAt < HZ;
+    can.tipAt = this.tick;
+    if (join && gap < .035 && this.tick-can.paintAt < HZ/10) return;
+    const range = Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z);
+    this.bowlPaint.spray(join ? last : null,point,SPRAY_INK,this.tick+p.seat,range);
+    can.painter = p.seat;
+    can.sprayTip = point;
+    can.paintAt = this.tick;
   }
   addChalk(seat, at, stick = null) {
     const p = this.seats[seat]?.player;
@@ -343,6 +361,7 @@ export class Match {
 
   cleanBowl() {
     this.bowlPaint.clear();
+    for (const it of this.items.values()) delete it.sprayTip;
     this.chalk.forEach((strokes, seat) => {
       const kept = strokes.filter(stroke => stroke[0]?.platform);
       if (kept.length === strokes.length) return;
@@ -503,6 +522,7 @@ export class Match {
     const h = this.hand(p);
     const seat = this.seats[p.seat];
     if (seat?.autoFire?.gun === it) delete seat.autoFire;
+    if (it.kind === 'spraypaint') delete it.sprayTip;
     Object.assign(it, {
       holder: -1,
       x: h.x, y: Math.max(0.05, h.y), z: h.z,
@@ -687,7 +707,7 @@ export class Match {
       }
       return;
     }
-    if (!c.use || it.kind === 'chalk') return;
+    if (!c.use || it.kind === 'chalk' || it.kind === 'spraypaint') return;
     if (it.justGrabbed && c.repeatUse) return;
     it.justGrabbed = false;
     if (it.kind === 'shoot' && it.ammo === 0) {
@@ -1423,8 +1443,8 @@ export class Match {
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
           if (!q.alive || (bag ? this.worn(q.seat, it.kind) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
-          if (it.kind === 'wrist' && (!q.onGround || q.bike)) continue;
-          if ((raised || it.kind === 'wrist') && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
+          if ((it.kind === 'wrist' || it.kind === 'spraypaint') && (!q.onGround || q.bike)) continue;
+          if ((raised || it.kind === 'wrist' || it.kind === 'spraypaint') && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
           if (Math.hypot(q.x - it.x, q.z - it.z) < PICKUP.reach) {
             if (it.kind === 'wrist') it.wearer = q.seat;
             else if (it.kind === 'phones') { it.wearer = q.seat; q.phones = it.tint; }
@@ -1960,8 +1980,9 @@ export class Match {
             if (point) { stick.chalkTip = point; stick.tipAt = this.tick; }
             else delete stick.chalkTip;
           }
-          if (point) this.addChalk(p.seat, point, stick?.kind === 'chalk' ? stick : null);
-          this.chalking[p.seat] = !!point;
+          if (stick?.kind === 'spraypaint') this.spray(stick,p,point);
+          else if (point) this.addChalk(p.seat, point, stick?.kind === 'chalk' ? stick : null);
+          this.chalking[p.seat] = !!point && stick?.kind !== 'spraypaint';
         }
         if (s.ballSteps && p.alive)
           s.ballSteps.push({ x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, life: p.life });
@@ -2722,6 +2743,7 @@ export class Match {
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' && (it.spent || it.thrownBy >= 0) ? {inFlight:true} : {}), ...(it.awayUntil ? { away: true } : {}),
+        ...(it.kind === 'spraypaint' && it.holder>=0 && it.sprayTip && this.tick-it.tipAt<10 ? {sprayTip:it.sprayTip} : {}),
         ...(it.kind === 'chalk' ? { chalkLeft:it.chalkLeft ?? 1, chalkColor:it.chalkColor ?? CHALK_COLORS[0],
           ...(it.holder >= 0 && it.chalkTip && this.tick-it.tipAt <= 12 ? {chalkTip:{...it.chalkTip}} : {}) } : {}),
         ...(tableNade(it) ? { effect: it.effect, ...(this.seats[it.holder]?.drawNade?.id === it.id

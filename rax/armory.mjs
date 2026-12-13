@@ -286,6 +286,25 @@ export function nadesFor(room) {
   });
 }
 
+// Upright aerosol can. The last band is the crimp, above it the nozzle.
+let sprayModel;
+export function sprayFor(room) {
+  if (room !== STAGE) return [];
+  sprayModel ||= sourceGeometry({name:'Spray paint',source:`
+    (repeat 8 i (rotate y (* i .785398)
+      (ink (+ 185 (* 8 i)) 23 126)
+      (quad -.033 0 .078 .033 0 .078 .033 .282 .078 -.033 .282 .078)
+      (ink 255 218 157)
+      (quad -.033 .17 .079 .033 .15 .079 .033 .18 .079 -.033 .20 .079)
+      (ink 205 222 229)
+      (tri -.033 .282 .078 .033 .282 .078 0 .349 0)))
+    (ink 48 48 62) (slab -.025 .319 -.025 .025 .339 .025)
+    (ink 254 55 146) (slab -.021 .333 -.021 .021 .372 .021)
+    (ink 36 27 53) (slab -.01 .344 .021 .01 .361 .03)`});
+  return [{id:'house-spraypaint',owner:HOUSE,house:true,item:'spraypaint',x:-2.2,z:-1.2,
+    geometry:sprayModel,version:1}];
+}
+
 const chalkNames = ['cream', 'coral', 'gold', 'mint', 'sky', 'lilac', 'rose'];
 export function chalkFor(room) {
   if (room !== STAGE) return [];

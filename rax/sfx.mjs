@@ -1415,8 +1415,29 @@ export class Sfx {
     v.out.gain.setTargetAtTime(0.02 * n * n * MASTER, t, 0.03);
     if (n) v.out.gain.setTargetAtTime(0, t + 0.15, 0.05);
   }
-  // (`out`: where on a roof the feet are, 0 its middle and 1 its edge: a step is up to a major third higher the further out it falls, so the ear knows the ground it is on.)
-  motion(travel = 0, turn = 0, onFoot = false, out = 0, gait = 'step') {
+  // The sole carries the low thud. The other foot answers the heart with
+  // a short snare of filtered noise, heavier on a fast or uphill stride.
+  footfall({side,accent,travel}, out = 0) {
+    if (!this.ready) return;
+    const pitch = (side ? 184 : 165) * 2 ** (unit(out)/3);
+    this.voice(pitch,.092,{type:'triangle',slide:.62,volume:.018+.011*travel});
+    this.noise(.04+.035*travel,{from:920+740*travel,to:250,volume:.012+.008*travel});
+    if (accent) this.wet(this.output,this.audio.currentTime,.125,
+      {from:3400,to:1350,q:.75,volume:.023+.018*travel});
+  }
+  breaker(wash) {
+    if (!this.ready || wash.age<1 || wash.age>10 || this.heardWave===wash.cycle) return;
+    this.heardWave=wash.cycle;
+    const t=this.audio.currentTime, bus=this.environmentOutput();
+    this.wet(bus,t,12-wash.age,{from:170,to:620,attack:Math.max(.06,5-wash.age),q:.55,volume:.11,wobble:1.7});
+    this.wet(bus,t+Math.max(0,4.6-wash.age),6,{from:2400,to:430,attack:.34,q:.5,volume:.055});
+  }
+  spray(pressure) {
+    if (!this.ready || !pressure || this.audio.currentTime<this.nextSpray) return;
+    this.nextSpray=this.audio.currentTime+.055;
+    this.wet(this.output,this.audio.currentTime,.16,{from:5600,to:3900,q:.85,volume:.045*pressure});
+  }
+  motion(travel = 0, turn = 0, onFoot = false, gait = 'step') {
     if (!this.ready) return;
     const active = travel > 0 || turn > 0;
     if (!active && !this.motionActive) return;
@@ -1429,21 +1450,7 @@ export class Sfx {
         this.noise(duration, {from:(slide ? 640 : 310) + travel*290, to:slide ? 170 : 90, volume:(slide ? .032 : .018)*Math.sqrt(travel)});
         this.nextScuff = t + (slide ? duration*.65 : .29);
       }
-      this.lastStrideAt = null;
-    } else if (onFoot && travel > 0) {
-      if (this.lastStrideAt == null || t - this.lastStrideAt > 0.2) this.stride = 1;
-      else this.stride += (t - this.lastStrideAt) * (1.15 + 2 * travel);
-      this.lastStrideAt = t;
-      if (this.stride >= 1) {
-        this.stride %= 1;
-        this.leftFoot = !this.leftFoot;
-        const pitch = (this.leftFoot ? 184 : 165) * 2 ** ((4 * Math.max(0, Math.min(1, out))) / 12);
-        this.voice(pitch, 0.105, { slide: 0.52, volume: 0.022 + 0.014 * travel });
-        const heel = this.leftFoot ? 1 : .88;
-        this.noise(.035 + .045 * travel, { from:heel*(830+760*travel), to:260, volume:.012+.01*travel });
-        if (travel > .55) this.noise(.065, {at:.055, from:560*heel, to:180, volume:.009*travel});
-      }
-    } else this.lastStrideAt = null;
+    }
     if (!this.motionVoices) {
       this.motionVoices = ['sine', 'triangle'].map(type => {
         const tone = a.createOscillator(), out = a.createGain();
