@@ -14,7 +14,6 @@ import { mirrorCamera } from './marble-mirror.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk } from './bowl-walk.mjs';
-import { drawPavilion } from './pavilion.mjs'; // ⚪ the white disc south of the bowl
 import { SHIP_SEA, paintShip, paintSea, paintCrests, voyage, skyYaw, fromDeck, seaFrame } from './bowl-ship.mjs';
 import { GLASS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -1042,7 +1041,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         for (const [a, b, c, colors, uv] of bowl ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
         if (bowl) paintShip({box, quad});
-        if (bowl) drawPavilion({ quad, tri }, { tint }); // ⚪ (the pavilion out in the clouds to the south: pavilion.mjs)
       }
       else if (disc) {
         const rings = bowl ? [...new Set([0,...bowlRings(W),W])].sort((a,b)=>a-b) : [0,W];
