@@ -29,6 +29,14 @@ const SIZED = 8e-4; // twice the area in the picture over which a shape counts a
 // triangle drawn; a corner made by cutting or halving takes the blend of
 // the two it lies between, so a gradient and a texture run on unbroken.
 const ATTR = 5, POOL = 65536;
+function readCorners(A, vertices, i, skin, s, layer) {
+  const worn = layer >= 0 || layer === GLASS_SURFACE || layer === OCEAN_SURFACE;
+  for (let j = 0; j < 3; j++) {
+    const k = i + j * 6, o = j * ATTR;
+    A[o] = vertices[k + 3]; A[o + 1] = vertices[k + 4]; A[o + 2] = vertices[k + 5];
+    A[o + 3] = worn ? skin[s + 1 + j * 2] : 0; A[o + 4] = worn ? skin[s + 2 + j * 2] : 0;
+  }
+}
 export const SKY_SCALE = .97 * FAR / 2350;
 export const LOOK_FOV = 85, LOOK_LENS = 0.8;
 // 🧩 A large still shape's pieces: for each CHUNK faces in a row, the ball round them (x, y, z, radius, in the shape's own metres). Made once the shape has been drawn three times with the same numbers (a sample of them, as resident.mjs reads one), and made again when they change.
@@ -778,23 +786,26 @@ export class Projector {
       if (!whole && z0 < near && z1 < near && z2 < near) continue;
       const s = skin ? (i / 18) * SKIN_FLOATS : -1;
       if (skin) this.layer = skin[s] === SMOOTH_SURFACE ? SMOOTH_SURFACE : (skin[s] === GLASS_SURFACE || skin[s] === OCEAN_SURFACE) ? (this.textures ? skin[s] : -1) : this.textures && skin[s] >= 0 ? this.textures(skin[s]) : -1; // (🪞 the glass is glass where textures are worn: where it is the card's, not passed over flat)
-      if (flat && z0 >= near && z1 >= near && z2 >= near) {
+      // The GPU bends textured faces in the same pass as plain ones.
+      // Reject offscreen faces before gathering colours and UVs. Only a
+      // clipped face needs interpolated attributes on this path.
+      if (still && z0 >= near && z1 >= near && z2 >= near) {
         const ax = a[0] * scaleX / z0 + shiftX, ay = a[1] * scaleY / z0 + shiftY;
         const bx = a[3] * scaleX / z1 + shiftX, by = a[4] * scaleY / z1 + shiftY;
         const cx = a[6] * scaleX / z2 + shiftX, cy = a[7] * scaleY / z2 + shiftY;
         if ((ax < -1 && bx < -1 && cx < -1) || (ax > 1 && bx > 1 && cx > 1) ||
             (ay < -1 && by < -1 && cy < -1) || (ay > 1 && by > 1 && cy > 1)) continue;
         if (this.scene.triangleCount >= this.scene.maxTriangles) { this.overflow = true; return; }
-        this.emit(ax, ay, z0, bx, by, z1, cx, cy, z2, i + 3, i + 9, i + 15, 1, vertices);
+        if (flat) {
+          this.emit(ax, ay, z0, bx, by, z1, cx, cy, z2, i + 3, i + 9, i + 15, 1, vertices);
+        } else {
+          readCorners(A, vertices, i, skin, s, this.layer);
+          this.emit(ax, ay, z0, bx, by, z1, cx, cy, z2, 0, ATTR, 2 * ATTR);
+        }
         continue;
       }
       // The triangle's three corners: records 0, 5 and 10 (their colours, and their places on its texture if it wears one).
-      for (let j = 0; j < 3; j++) {
-        const k = i + j * 6, o = j * ATTR;
-        A[o] = vertices[k + 3]; A[o + 1] = vertices[k + 4]; A[o + 2] = vertices[k + 5];
-        const worn = this.layer >= 0 || this.layer === GLASS_SURFACE || this.layer === OCEAN_SURFACE;
-        A[o + 3] = worn ? skin[s + 1 + j * 2] : 0; A[o + 4] = worn ? skin[s + 2 + j * 2] : 0;
-      }
+      readCorners(A, vertices, i, skin, s, this.layer);
       this.top = 3 * ATTR;
       // Only triangles that straddle the plane need a clipping polygon.
       if (whole || (a[2] >= near && a[5] >= near && a[8] >= near)) {

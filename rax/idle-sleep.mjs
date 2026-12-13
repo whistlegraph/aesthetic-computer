@@ -18,3 +18,18 @@ export function idleSleep({ quiet = 4000 } = {}) {
     },
   };
 }
+
+// Keep the live view behind Prompt moving at 30 Hz. Carry fractional
+// display frames across draws (e.g. 4 or 5 ticks at 144 Hz). After a
+// stall, start from the current frame without replaying missed draws.
+export function livePaperPacer() {
+  let due = 0, interval = 0;
+  return (now, ceiling) => {
+    const step = 1000 / Math.min(30, ceiling);
+    if (step !== interval || now - due >= step) due = now;
+    interval = step;
+    if (now + 0.5 < due) return false;
+    due += step;
+    return true;
+  };
+}

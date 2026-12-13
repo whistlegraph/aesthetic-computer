@@ -69,7 +69,7 @@ import { Stalls } from './stalls.mjs';
 import { profile } from './profiler.mjs';
 import { showCamera, showPhase, cutAt, riseLeft, SHOW } from './death-show.mjs';
 import { frameGuard, errorPanel } from './frame-guard.mjs';
-import { idleSleep } from './idle-sleep.mjs';
+import { idleSleep, livePaperPacer } from './idle-sleep.mjs';
 import { accountToken, accountExpected, askAccount, warmSignIn, sameOriginHost } from './account.mjs';
 import { immersive, wristOf, pokerOf, SLATE_LIFT, SLATE_REACH, handsPacked, handsValid, handsUnpacked, tableEye, fistOf, grabStart, grabStep, turnHeadset, handAim, headPacked, headValid, tapStep } from './immersive.mjs';
 import { readGamepads, Controller, neutralPad, LOOK, TURN_RIM, TURN_BOOST, TURN_RAMP, HOLD_MS, TRIGGER_BREAK, TRIGGER_RESET, trigger, holdTap } from './controller.mjs';
@@ -1063,6 +1063,7 @@ const lcd = LCD ? (() => {
   };
 })() : null;
 let lastBackgroundFrameAt = 0;
+const livePaperDue = livePaperPacer();
 const presentation = new LocalPresentation(),
   playback = new SnapshotClock(),
   remoteEase = new RemoteEase(),
@@ -6621,13 +6622,12 @@ function frame(now, xr) {
     if (now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
     return;
   }
-  // With the paper down, the room still turns smoothly but draws on whole
-  // display frames at most UNDERLAY_FPS times a second (every other frame at
-  // 144 Hz), and BACKGROUND_FPS behind a background window, half the work on
-  // a 120 Hz display (2026-11-08). A focused prompt on jastow's 144 Hz
-  // screens drew the world at full rate, most of a core a window (2026-12-08).
+  // Esc keeps the room and sound live through the translucent prompt.
+  // The cold corner preview has its own turn rate and idle sleep above.
   const paced = !sheetOpen;
-  if (paced) {
+  if (blueprint) {
+    if (!livePaperDue(now, resting ? BACKGROUND_FPS : UNDERLAY_FPS)) return;
+  } else if (paced) {
     if (now - lastBackgroundFrameAt < 1000 / (resting ? BACKGROUND_FPS : UNDERLAY_FPS) - 2) return;
     lastBackgroundFrameAt = now;
   }

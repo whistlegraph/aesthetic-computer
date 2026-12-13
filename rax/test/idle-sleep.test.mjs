@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { idleSleep } from '../idle-sleep.mjs';
+import { idleSleep, livePaperPacer } from '../idle-sleep.mjs';
+
+test('the live view under Prompt draws 30 times per second across refresh rates', () => {
+  for (const hz of [60, 90, 120, 144, 165, 240]) {
+    const due = livePaperPacer();
+    let count = 0;
+    for (let tick = 0; tick < hz * 10; tick++) if (due(tick * 1000 / hz, 72)) count++;
+    assert.equal(count, 300, String(hz));
+  }
+});
+
+test('the live view skips missed frames and respects the slower LCD mode', () => {
+  const due = livePaperPacer();
+  assert.ok(due(15, 72));
+  assert.ok(due(6000, 72));
+  assert.ok(!due(6010, 72));
+  assert.ok(due(6040, 12));
+  assert.ok(!due(6120, 12));
+  assert.ok(due(6124, 12));
+  assert.ok(due(6130, 72));
+});
 
 const still = { parked: true, busy: false };
 

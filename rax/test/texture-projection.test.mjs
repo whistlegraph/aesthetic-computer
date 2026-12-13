@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Projector } from '../project.mjs';
-import { setSkin, SKIN_FLOATS } from '../skin.mjs';
+import { setSkin, SKIN_FLOATS, GLASS_SURFACE, OCEAN_SURFACE, SMOOTH_SURFACE } from '../skin.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 
 const corners = (points, colors) => new Float32Array(points.flatMap((p, i) => [...p, ...colors[i]]));
@@ -15,6 +15,26 @@ function setup(maxTriangles = 4096) {
   return { scene, p };
 }
 const RGB = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+
+test('direct GPU projection matches the general path for textured, clipped and offscreen faces', () => {
+  const faces = [
+    corners([[-1, 0, 2], [0, 1, 4], [0, 0, 2]], RGB),
+    corners([[20, 0, 2], [22, 1, 2], [20, 1, 3]], RGB),
+    corners([[-.01, 0, -1], [.01, .01, 1], [.01, -.01, 1]], RGB),
+  ];
+  function render(Type, layer) {
+    const { scene, p } = setup(8);
+    Object.assign(p, { card: true, lens: .8, stretch: .9, shiftX: .1, shiftY: -.2, textures: () => 3 });
+    const mesh = new Type(faces.flatMap(face => [...face]));
+    setSkin(mesh, new Float32Array(faces.flatMap(() => [layer, .2, .1, 1, 0, 1, 1])));
+    p.draw(mesh);
+    assert.equal(scene.triangleCount, 3);
+    return [scene.frameVertices(), scene.uvs.slice(0, scene.triangleCount * 12)];
+  }
+  // Only Float32 meshes use the fast path. Both inputs have identical values.
+  for (const layer of [7, GLASS_SURFACE, OCEAN_SURFACE, SMOOTH_SURFACE, -1])
+    assert.deepEqual(render(Float32Array, layer), render(Float64Array, layer));
+});
 
 test('each corner keeps its own colour (no longer the first corner\'s for all three)', () => {
   const { scene, p } = setup();
