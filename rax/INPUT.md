@@ -54,7 +54,8 @@ Claim format: `Rax Input Decree '26: Pad + Keys + Glass + Feel`.
 - A latch stays on after the button is released.
 - Standalone: rax is the top page. Hosted: rax is in a frame below the AC prompt.
 
-The launch camera descends into the bowl, then stays in first person.
+A fresh visit starts with the same first-person drop as a sky respawn.
+Reduced motion skips the drop. Returning from Prompt keeps your place.
 Roll the mouse wheel up to zoom in and down to zoom out.
 Wrist shortcuts and the personal drone
 require an equipped watch. The server flag `RAX_BOWL_WRIST` defaults to `off`.

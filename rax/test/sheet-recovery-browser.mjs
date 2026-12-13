@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
-import { STAGE } from '../world.mjs';
+import { STAGE, SKY_ENTRY_PITCH } from '../world.mjs';
 const app = createRaxServer({ guests: true, prefix: '/rax' });
 await app.ready; app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
 const base = `http://127.0.0.1:${app.server.address().port}`;
@@ -24,6 +24,11 @@ try {
     top.ff1Pad.buttons[11] = { pressed, value: Number(pressed) };
   }, pressed);
   const errors = [];
+  const entries=[];
+  page.on('websocket',ws=>{
+    const url=new URL(ws.url());
+    if(url.pathname.endsWith('/play') && url.searchParams.get('entry')==='sky') entries.push(url.pathname);
+  });
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
   await page.route('**/rax/rax-corner.mjs', async route=>route.fulfill({contentType:'text/javascript',
     body:await readFile(new URL('../../system/public/aesthetic.computer/lib/rax-corner.mjs',import.meta.url),'utf8')}));
@@ -52,6 +57,7 @@ try {
   const frame = page.frames().find(f => f.url().includes('embed=prompt'));
   const connected = () => frame.waitForFunction(() => document.querySelector('canvas')?.raxStats?.connection?.samples >= 1);
   await connected();
+  assert.equal(entries.length,1,'one fresh drop after the host uncovers the game');
   console.log('Connected');
   const before = await page.evaluate(() => paints);
   const clients = app.rooms.get(STAGE).clients;
@@ -81,6 +87,7 @@ try {
   await page.waitForFunction(() => document.querySelector('iframe').style.zIndex === '1000');
   await connected();
   assert.equal(await page.evaluate(() => pauses), 2);
+  assert.equal(entries.length,2,'return from Prompt preserves the existing body after a page reload');
   await frame.waitForFunction(()=>window.rax.state().connected);
   const live = [...app.rooms.get(STAGE).clients.keys()];
   await frame.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',key:'Escape',bubbles:true})));
@@ -95,8 +102,26 @@ try {
     raxSheet({action:'warm'});
     </script>`}));
   console.log('Hosted passed');
+  await page.addInitScript(()=>{
+    window.entrySamples=[];
+    requestAnimationFrame(function sample(){
+      const d=window.raxDebug?.();
+      if(d?.player && d.origin && window.entrySamples.length<120) {
+        const {x,y,z}=d.player,eye=d.origin;
+        window.entrySamples.push({y,eye:eye.y,offset:Math.hypot(x-eye.x,z-eye.z),orbit:d.orbitMix,third:d.third,pitch:d.pitch});
+      }
+      if(window.entrySamples.length<120) requestAnimationFrame(sample);
+    });
+  });
   await page.goto(base+'/rax/?debug');
   await page.waitForFunction(()=>window.rax?.state()?.connected && window.raxDebug?.()?.orbitMix===0);
+  await page.waitForFunction(()=>window.entrySamples?.length && window.entrySamples.at(-1).y<2);
+  const frames=await page.evaluate(()=>window.entrySamples);
+  console.log('First and last entry frames',frames[0],frames.at(-1));
+  assert.ok(frames[0].y>10 && frames[0].eye>10,'start in the sky');
+  assert.equal(frames[0].pitch,SKY_ENTRY_PITCH);
+  assert.ok(frames.every(f=>f.offset<.5 && Math.abs(f.eye-f.y)<1.5 && !f.third && !f.orbit),'the eye stays on the descending body');
+  const drops=entries.length;
   await page.mouse.click(220,180);
   await page.waitForFunction(()=>window.raxDebug().locked && window.raxDebug().audible);
   await page.keyboard.press('Escape');
@@ -108,6 +133,7 @@ try {
   assert.equal(page.frames().length,2,'no recursive world');
   await prompt.locator('input').evaluate(el=>el.ownerDocument.defaultView.sheet({action:'show'}));
   await page.waitForFunction(()=>window.raxDebug().sheetOpen && !window.raxDebug().blueprint);
+  assert.equal(entries.length,drops,'a live Prompt return does not spawn again');
   assert.deepEqual(errors, []);
   console.log('Sheet recovery passed: relay disconnect, guest reload, HUD, native meter, prompt resume and re-entry.');
 } finally { await browser.close(); await app.close(); }

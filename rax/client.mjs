@@ -45,7 +45,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
@@ -3082,6 +3082,11 @@ function unseat(keepMotion = false, keepPicture = false) {
   authState = null; joinAt = performance.now();
   joiningUntil = performance.now() + 7000;
 }
+// Cold entry is the same fall as a sky respawn. The preview looks
+// down from the spawn until the server supplies the first pose.
+let entryView = null;
+const coldBowl = () => !connectAttempts && room === STAGE && BARE_STAGE && !held && !passage &&
+  !addressVisit && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
 function connect(adopt = null) {
   setMicIdentity(null);
   bootMark('connect');
@@ -3090,9 +3095,12 @@ function connect(adopt = null) {
   // ask the server to keep the seat for the handle (no guest name first).
   const account = accountExpected() ? accountToken() : null;
   url.search = new URLSearchParams({ room, protocol: PROTOCOL, mirror: '1', stay: '1', ...(passage ? { passage } : {}), ...(account ? { account: '1' } : {}), ...(query.has('film') || (!account && addressVisit) ? { watch: '1' } : {}) }); // (stay: one socket from room to room)
+  if (!adopt && coldBowl()) {
+    url.searchParams.set('entry','sky');
+    entryView = skyEntry(spawn(0,1,half()));
+  } else entryView = null;
   unseat(false, stale === room); // 🧊 (back after an outage: the last picture stays until the room's welcome)
-  // Entering from the paper already has a camera flight into the roof.
-  flightStarted = sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
+  flightStarted = !entryView && sheetOpen && !held && (!hosted || sheetShown) ? performance.now() : null;
   flightLanded = null;
   notice = held ? '' : 'CONNECTING';
   // 🚶 Walking over a seam you are still you and the line is still the line:
@@ -6447,14 +6455,9 @@ document.addEventListener('visibilitychange', () => {
 let bareAt = 0, sheetShown = !hosted;
 let lastBody = null;
 let orbitMix = hosted ? 1 : 0;
-let approachAt = null;
-const directEntry = !hosted && !query.has('film') && !secondPlayer && !consoleMode && !reducedMotion.matches;
-function orbitStep(now) {
-  if (blueprint || reducedMotion.matches) return orbitMix = 0;
-  if (hosted) return orbitMix = sameOriginHost()?.acRaxSheet?.cornerWeight ?? (sheetOpen ? 0 : 1);
-  if (!directEntry || room !== STAGE || !snapshot || down) return orbitMix = 0;
-  approachAt ??= now;
-  return orbitMix = clamp(1 - (now - approachAt) / 3200, 0, 1);
+function orbitStep() {
+  if (!hosted || blueprint || reducedMotion.matches || (sheetOpen && room === STAGE)) return orbitMix = 0;
+  return orbitMix = sameOriginHost()?.acRaxSheet?.cornerWeight ?? (sheetOpen ? 0 : 1);
 }
 // 🧊 Stalls (stalls.mjs): gaps in the picture and what filled them, reported
 // as numbers to /rax/stalls and shown beside the fps readout.
@@ -7358,6 +7361,7 @@ function step(now, xr) {
   else if (!snapshot.players[ghostOf]?.alive) ghostOf = snapshot.players.findIndex((p) => p?.alive);
   const mirrorSeat = ownMirror >= 0 ? ownMirror : ghostOf;
   const waitingForPlayer = room===STAGE && ghost && mirrorSeat<0;
+  if (player || mirrorSeat >= 0 || waitingForPlayer || gate || room !== STAGE) entryView = null;
   document.body.classList.toggle('body-mirror', ownMirror >= 0);
   if (mirrorSeat >= 0) {
     following = ownMirror >= 0;
@@ -8224,7 +8228,7 @@ function step(now, xr) {
   for (const p of yardPanels) p.hidden = room !== 'lobby';
   hushIdleKiosks(now);
   carPad.y = CAR_PAD.y + lift;
-  const orbit = orbitStep(now);
+  const orbit = orbitStep();
   const miniature = orbit >= 0.94;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
@@ -8436,7 +8440,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: mirrorSeat >= 0 || xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: mirrorSeat >= 0 ? null : feedCamera || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: mirrorSeat >= 0 ? null : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     mirrored: mirrorSeat >= 0,
     spectator: seat < 0 && mirrorSeat < 0 && !waitingForPlayer && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
@@ -8690,7 +8694,7 @@ function changeSheet(open, live = false) {
   if (!open) {
     sheetShown = false;
     addressVisit = null;
-    if (!hosted) approachAt = -Infinity;
+    entryView = null;
     if (wristControls()) stowDeck();
     if (dock) comeOut();
     if (micTalkAt) { micTalkAt = 0; macMic?.talk(false); }
@@ -8713,7 +8717,10 @@ function changeSheet(open, live = false) {
   parked = false;
   last = performance.now();
   debt = 0;
-  if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
+  // Wait for the host to uncover the game. Otherwise the entire descent
+  // can finish behind the paper before the first visible frame.
+  if (hosted && open && !sheetShown && coldBowl()) entryView = skyEntry(spawn(0,1,half()));
+  else if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
   if (!open) return;
   if (!(seat >= 0 && player)) shownAt = performance.now();
   canvas.focus();
@@ -8776,7 +8783,10 @@ if (hosted) {
     // The HUD shows only between the paper's full drop and the start of its
     // return, so nothing pops in or out mid-fade (2026-11-03).
     // (The room no longer scales with the crosshair's hover blink.)
-    if (e.data.phase === 'opened') sheetShown = true;
+    if (e.data.phase === 'opened') {
+      sheetShown = true;
+      if (sheetOpen && entryView && coldBowl()) connect();
+    }
     if ('open' in e.data) changeSheet(e.data.open === true, e.data.blueprint === true);
     else { syncMic(); headset.show(sheetOpen && sheetShown); }
   });

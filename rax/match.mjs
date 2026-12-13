@@ -1603,10 +1603,13 @@ export class Match {
 
   // Many players share one room. The second arrival starts a match; anyone
   // after that drops into the match already running instead of resetting it.
-  join() {
+  join(dropIn = false) {
     const seat = this.seats.indexOf(null);
     if (seat < 0) return -1;
-    this.seats[seat] = { player: this.fresh(seat), ack: 0, queue: [], last: {} };
+    const fresh = this.fresh(seat);
+    const player = dropIn && !this.arena ? { ...skyEntry(fresh), respawnTick: this.tick } : fresh;
+    this.seats[seat] = { player, ack: 0, queue: [], last: {} };
+    if (player.skyEntry) this.seats[seat].entryUntil = this.tick + 5*HZ;
     // Someone arriving never moves or stops whoever is already here: the
     // match is simply on (a round that ends still resets, with its countdown).
     if (this.count === 2 && this.phase === 'waiting') {
@@ -1792,6 +1795,14 @@ export class Match {
     if (this.phase === 'countdown' && this.tick >= this.until) this.phase = 'playing';
     const shots = [];
     for (const s of this.seats.filter(Boolean)) {
+      // Wait for the first simulation frame from the new screen. A slow
+      // renderer can spend the entire drop preparing its first picture.
+      // No input budget accrues while waiting, and a silent client falls too.
+      if (s.entryUntil) {
+        if (s.player.skyEntry && s.player.alive && !s.queue.length && this.tick < s.entryUntil) continue;
+        if (s.player.skyEntry) s.player.respawnTick = this.tick;
+        delete s.entryUntil;
+      }
       // ⏱️ A player moves by their own commands, one per tick of their own
       // time, as in Quake: a command that arrives late is still run, in the
       // order sent, so the server ends where the client predicted and a

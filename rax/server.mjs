@@ -1974,7 +1974,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     // 🧵 stay=1: this page keeps its one socket from room to room (relocate).
     const stays = url.searchParams.get('stay') === '1';
     let passageAsked = url.searchParams.get('passage');
-    const member = room.add(ws, nativeAccount || webAccount || watching || waiting);
+    const dropIn = key === STAGE && BARE_STAGE && !watching && !waiting && !passageAsked &&
+      url.searchParams.get('entry') === 'sky';
+    const member = room.add(ws, nativeAccount || webAccount || watching || waiting, dropIn);
     member.country = ws.country || null;
     // 🚁 drone=1: this screen looks on by choice (it left as a drone and comes back as one). It is given no body until it asks (`take-body`), even when it is the handle's only screen.
     member.drone = url.searchParams.get('drone') === '1';
@@ -2271,7 +2273,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       room.assign(member.handle);
       const rest = geography.geography.whereabouts(handle),
         body = room.match.seats[member.seat]?.player;
-      if (!arrived && !takeover && body && rest?.room === key) {
+      if (!arrived && !takeover && body && !body.skyEntry && rest?.room === key) {
         const edge = BLOCK / 2 - 0.4; // inside the walls
         body.x = Math.max(-edge, Math.min(edge, rest.x));
         body.z = Math.max(-edge, Math.min(edge, rest.z));

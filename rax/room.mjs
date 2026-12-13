@@ -21,7 +21,7 @@ export class Room {
     this.parked = new Map();
     this.members = Array(MAX_PLAYERS).fill(null);
   }
-  add(ws, pending = false) {
+  add(ws, pending = false, dropIn = false) {
     const record = {
       ws, room: this,
       seat: -1,
@@ -30,6 +30,7 @@ export class Room {
       owner: null,
       droneName: null,
       ready: !pending,
+      dropIn,
       welcomed: false,
     };
     this.connections.add(record);
@@ -135,7 +136,12 @@ export class Room {
         this.match.leave(r.seat);
         r.seat = -1;
       }
-    for (const r of selected) if (r.seat < 0) r.seat = this.match.join();
+    for (const r of selected) {
+      // Only a newly created body arrives from above. A handover or a
+      // parked body already has a pose and consumes the request too.
+      if (r.seat < 0) r.seat = this.match.join(r.dropIn && this.key === STAGE && this.match.stageScheme === 'practice');
+      if (r.seat >= 0) r.dropIn = false;
+    }
     this.members = Array(MAX_PLAYERS).fill(null);
     for (const { seat, about } of this.parked.values()) this.members[seat] = { ...about, seat, role: 'player', idle: true };
     for (const r of this.sessions.values()) {
