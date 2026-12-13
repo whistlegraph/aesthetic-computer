@@ -463,17 +463,23 @@ const proneHeight = (height, amount = 0) => height + (proneEye - height) * amoun
 export const eyeHeightOf = p => proneHeight(CFG.eyeHeight + (CFG.crouchEyeHeight - CFG.eyeHeight) * (p?.crouchT || 0), p?.proneT);
 
 function posture(body, cmd, active, headroom, cfg) {
-  if (!cmd.posturePress && !body.postureWindow && !body.layout && !body.prone && !body.layoutT && !body.proneT) return;
+  if (!cmd.posturePress && !body.postureWindow && !body.layout && !body.prone && !body.layoutT && !body.proneT && !body.limp) return;
   const grounded = body.onGround;
   if (!active) {
-    for (const k of ['layout','layoutT','prone','proneT','postureWindow']) delete body[k];
+    for (const k of ['layout','layoutT','prone','proneT','postureWindow','limp']) delete body[k];
     return;
   }
   const window = body.postureWindow || 0;
   if (window > 1) body.postureWindow = window - 1;
   else delete body.postureWindow;
   if (cmd.posturePress && !cmd.noInput) {
-    if (body.layout || body.prone) {
+    // 🪢 Duck, lay, rag: three quick taps of crouch (2026-12-12, @jeffrey: "'duck' 'lay' 'rag' are the three steps").
+    // A tap soon after the lay goes limp; any later tap stands back up.
+    if ((body.layout || body.prone) && window && !body.limp) {
+      body.limp = true;
+      delete body.postureWindow;
+    } else if (body.layout || body.prone || body.limp) {
+      delete body.limp;
       if (!grounded || headroom()) {
         delete body.layout;
         delete body.prone;
@@ -482,10 +488,11 @@ function posture(body, cmd, active, headroom, cfg) {
     } else if (window) {
       body.layout = true;
       if (grounded) body.prone = true;
-      delete body.postureWindow;
+      body.postureWindow = 17;
     } else body.postureWindow = 17;
   }
   if (body.prone && (cmd.buttons & 1) && headroom()) {
+    delete body.limp;
     delete body.prone;
     delete body.layout;
   }
@@ -627,6 +634,7 @@ function wheelLand(before, next, half) {
 }
 
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline) {
+  if (player.limp && !cmd.rag) cmd = { ...cmd, rag: true };
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
   const WALLS = wallsOf(half);
