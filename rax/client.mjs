@@ -5302,6 +5302,9 @@ function scrollBodyCamera(delta) {
     const elapsed = clamp((now - (wheelCamera.at || now-32))/1000, .012, .10);
     sfx.dockScrub(after, (after-before)/elapsed);
   }
+  // 🎣 Past the wrist the wheel pays the cable out and reels it in, a note a notch (2026-12-12, @jeffrey: "can the zooming out and in wheel with cable retracting in and out / be arpeggiated?"): where it arrives is the lowest, and each notch further out the next of the chord, so out climbs and in comes down.
+  const cableOf = p => Math.round(-p / WHEEL_NOTCH) - 5, was = cableOf(wheelCamera.position), is = cableOf(position);
+  for (let n = was; n !== is;) { n += Math.sign(is - was); if (n >= 0) sfx.cable(n, is > was); }
   wheelCamera.position = position;
   // Release at the first-person notch to center the lens. At the balance
   // point let momentum finish the trip. Every other partial pose can idle.

@@ -1205,6 +1205,14 @@ export class Sfx {
     singWristLines(this.audio);
     singNotch(this, step, home);
   }
+  // 🎣 The cable paid out or reeled in by a notch (client.mjs scrollBodyCamera): a pluck up C's chord from C3, a third or a fourth a notch, and the reel's click under it (brighter coming in).
+  cable(step, out) {
+    if (!this.ready || !this.audible()) return;
+    const n = Math.max(0, Math.min(12, step | 0)), pitch = 130.81 * 2 ** (Math.floor(n / 3) + [0, 4, 7][n % 3] / 12);
+    this.voice(pitch, .24, { type: 'triangle', volume: .05, slide: out ? 1 : .985 });
+    this.voice(pitch * 2, .09, { type: 'sine', volume: .018 });
+    this.noise(.022, { from: out ? 2600 : 4200, to: out ? 1200 : 2200, volume: .02 });
+  }
   focusPeering(amount) {
     if (!this.ready || !this.audible() || this.audio.currentTime < (this.nextFocusTone || 0)) return;
     this.nextFocusTone = this.audio.currentTime + .065;
