@@ -72,6 +72,47 @@ A film is a module in `films/` (see `films/tower.mjs`):
   - `d.weather({ rain, snow, cloud, wind })`: the sky for the take.
   - `await d.roll()` starts the recording; returning from `direct` ends it.
 
+## Offline: a take with no GPU, the same frames
+
+```
+node rax/film/shoot.mjs dive-on-two --offline [--capture 540x960] [--record]
+```
+
+`--offline` shoots the film without wall time in the loop, so a box with no
+GPU and no display (the oven) draws the same film as a Mac with one; it only
+takes longer. Nothing is forked: it is the production client in Chrome's
+headless shell under frame control (`HeadlessExperimental.beginFrame`, the
+page's clock virtual), drawing through its own WebGL2 backend (SwiftShader in
+software). The pieces, each one frame at a time:
+
+- `clock.mjs`: the director's and the actors' clock, virtual offline; every
+  `wait`, `line`, `ramp` and walk sleeps on it and wakes when the frame comes.
+- `server.mjs` `app.clock`: the room's clock stops taking wall time and
+  steps by request (`step(ms)`, one room tick a frame at 60; a `ramp` steps
+  less a frame, so slow motion holds); each actor sends exactly one command a
+  tick.
+- `stage.mjs`: the composed frame (titles, words, the tape) goes up the
+  control line as raw pixels instead of into a MediaRecorder, and ffmpeg
+  writes the film at the film's own rate. `--capture` draws the world smaller
+  (the stage still composes at the film's size); `--record` keeps the draw
+  lists as data, as ever.
+- Three clocks had to be told apart before a take came out whole, and the
+  rules are in the code (shoot.mjs `offlineTake`, stage.mjs, server.mjs):
+  the page's timers are virtual, but a frame's timestamp (what
+  `requestAnimationFrame` hands the client as `now`) is wall time unless
+  the frame is stamped with the page's own clock, so the client thought the
+  server silent for minutes and showed its outage screen; the card's work
+  is finished inside the frame, since the GL lens host polls a fence on a
+  timer and the poll ran the virtual clock on while SwiftShader worked;
+  and the room's wall-time rules (the idle seat at three minutes, the
+  heartbeat) are off under the film clock, because a take spends minutes of
+  wall time on seconds of film.
+- `compare-takes.mjs a.raxrec b.raxrec`: two recordings frame by frame, the
+  same models in the same places under the same camera, within an epsilon.
+  An offline take checked against a GPU take of the same film is the machine's
+  word that the frames are the game's; pixels then differ only by rasteriser
+  rounding.
+
 ## Sound
 
 Everything a film hears comes from something in the world, heard from the

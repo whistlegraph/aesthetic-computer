@@ -6,7 +6,8 @@ import { HZ, PROTOCOL } from '../world.mjs';
 import { aim, turn } from './camera.mjs';
 import { inCar } from '../elevator.mjs';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { clock } from './clock.mjs';
+const sleep = (ms) => clock.sleep(ms);
 
 export class Actor {
   // `base` is the server (http://127.0.0.1:8798); `token` is what the server's
@@ -35,7 +36,8 @@ export class Actor {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.search = new URLSearchParams({ room, protocol: PROTOCOL, account: '1', ...(passage ? { passage } : {}) });
     const ws = (this.ws = new WebSocket(url));
-    Object.assign(this, { room, seat: -1, me: null, seq: 0, sent: [], tower: null });
+    Object.assign(this, { room, seat: -1, me: null, seq: 0, sent: [], tower: null, pinged: 0 });
+    ws.on('close', (code, reason) => { if (ws === this.ws) console.error(`actor @${this.handle}: socket closed ${code}${reason?.length ? ' ' + reason : ''}`); });
     ws.on('message', (raw) => {
       if (ws !== this.ws) return;
       const d = JSON.parse(raw);
@@ -71,7 +73,7 @@ export class Actor {
     const dt = 1000 / HZ;
     let last = performance.now(), owed = 0;
     this.rate ||= 1;
-    this.timer = setInterval(() => {
+    if (!clock.virtual) this.timer = setInterval(() => {
       const now = performance.now();
       owed += (now - last) * this.rate;
       last = now;
@@ -101,6 +103,8 @@ export class Actor {
     }
     this.sent = this.sent.slice(-12);
     this.send({ type: 'input', commands: this.sent });
+    // 🔒 Offline (clock.mjs virtual), the room steps only once this is in: a ping after it, answered in order, says so.
+    if (clock.virtual) { const at = ++this.pinged; this.send({ type: 'ping', at }); return this.until((d) => d.type === 'pong' && d.at === at, 5000, 'the room to hear the move'); }
   }
   get at() { return this.me ? { x: this.me.x, y: this.me.y, z: this.me.z } : null; }
   wait(seconds) { return sleep(seconds * 1000); }
@@ -117,11 +121,11 @@ export class Actor {
   // Walk to a spot. `pace` is how hard the stick is pushed: 0.35 strolls, 1 runs.
   async walkTo(x, z, { pace = 0.4, within = 0.2, turnFirst = 0.35, patience = 12 } = {}) {
     if (turnFirst) await this.face([x, z], turnFirst);
-    const end = Date.now() + patience * 1000;
+    const end = clock.now() + patience * 1000;
     for (;;) {
       const dx = x - this.me.x, dz = z - this.me.z, far = Math.hypot(dx, dz);
       if (far <= within) break;
-      if (Date.now() > end) { this.control.fwd = 0; throw Error(`@${this.handle} could not reach ${x}, ${z} (at ${this.me.x.toFixed(2)}, ${this.me.z.toFixed(2)})`); }
+      if (clock.now() > end) { this.control.fwd = 0; throw Error(`@${this.handle} could not reach ${x}, ${z} (at ${this.me.x.toFixed(2)}, ${this.me.z.toFixed(2)})`); }
       this.control.yaw = aim(this.me, { x, y: this.me.y, z }).yaw;
       this.control.fwd = Math.min(pace, Math.max(0.18, far * 0.5)); // ease into the mark
       await sleep(1000 / 30);
@@ -153,8 +157,8 @@ export class Actor {
   async mount(on = true) {
     if (!!this.me?.bike === on) return;
     this.control.bike = true; // (once: B is a toggle, so pressing again could undo it)
-    const end = Date.now() + 3000;
-    while (!!this.me?.bike !== on && Date.now() < end) await sleep(20);
+    const end = clock.now() + 3000;
+    while (!!this.me?.bike !== on && clock.now() < end) await sleep(20);
     if (!!this.me?.bike !== on) throw Error(`@${this.handle} could not get ${on ? "on" : "off"} the bike (at ${this.me?.x?.toFixed(2)}, ${this.me?.y?.toFixed(2)}, ${this.me?.z?.toFixed(2)}; bikes ${JSON.stringify((this.bikes || []).map((b) => b.slice(0, 6)))})`);
   }
   // Hold the bike's lift (space) or let it sink (shift) for `seconds`.
@@ -166,11 +170,11 @@ export class Actor {
   // 🛵 Fly the bike to a point in the air [x, y, z] (y at the eyes): it looks
   // there and goes, easing in as it arrives. `pace` is the throttle.
   async flyTo(x, y, z, { pace = 0.8, within = 0.8, patience = 20 } = {}) {
-    const end = Date.now() + patience * 1000;
+    const end = clock.now() + patience * 1000;
     for (;;) {
       const dx = x - this.me.x, dy = y - this.me.y, dz = z - this.me.z, far = Math.hypot(dx, dy, dz);
       if (far <= within) break;
-      if (Date.now() > end) { this.control.fwd = 0; throw Error(`@${this.handle} could not fly to ${x}, ${y}, ${z}`); }
+      if (clock.now() > end) { this.control.fwd = 0; throw Error(`@${this.handle} could not fly to ${x}, ${y}, ${z}`); }
       const to = aim(this.me, { x, y, z });
       this.control.yaw = to.yaw;
       this.control.pitch = Math.max(-70, Math.min(70, to.pitch ?? Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI));

@@ -33,7 +33,8 @@ export function stage({ canvas, world, travel, weather }) {
   let fade = { from: 0, to: 0, at: 0, seconds: 0 }; // black over the picture, 0 … 1
   let card = null, caption = null, captionAt = null, captionMoved = 0, counter = null, cross = false, flash = null; // (cross, flash: the fall screen's crosshair and white hit)
   let out = null, ctx = null, recorder = null, chunks = [], take = null, frames = 0, tape = null, captionMode = 'line';
-  let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
+  let rolledAt = 0, blocking = [];
+  let offline = false, grab = null; // 🎞️ (shoot.mjs --offline: each composed frame's pixels go up the control line, raw RGBA) // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
   const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
   const unseen = new Set(), hidden = new Map(); // 👁️ handles the camera is looking out of (not drawn), and their bodies this frame (for the blocking)
   const find = (handle) => {
@@ -49,7 +50,7 @@ export function stage({ canvas, world, travel, weather }) {
   // The director asks who is in view by name: say who is here, four times a second.
   setInterval(() => {
     const w = world();
-    tell({ op: 'state', room: w.room, connected: !!w.connected, frames, hidden: document.hidden, riding: !!w.ride?.moving,
+    tell({ op: 'state', room: w.room, connected: !!w.connected, frames, hidden: document.hidden, riding: !!w.ride?.moving, since: w.since, wire: w.wire?.text || null, silence: w.silence, t: performance.now(),
       here: (w.members || []).filter((m) => m.handle && m.seat >= 0 && w.players?.[m.seat]).map((m) => m.handle.toLowerCase()) });
   }, 250);
   const fadeNow = (now) => {
@@ -83,6 +84,7 @@ export function stage({ canvas, world, travel, weather }) {
       tape = null;
       captionMode = d.captions === 'words' ? 'words' : 'line'; // (💬 --captions words: only the word being said)
       if (d.look === 'tape') try { tape = createTape(...d.size); } catch (error) { tell({ op: 'note', text: `no tape: ${error.message}` }); }
+      if (d.offline) { offline = true; recorder = null; take = d.take; rolledAt = performance.now(); blocking = []; tell({ op: 'rolling' }); return; }
       const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
       recorder = new MediaRecorder((tape?.canvas || out).captureStream(d.fps || 60), { mimeType: type, videoBitsPerSecond: d.bitrate || 16e6 });
       chunks = [];
@@ -104,6 +106,12 @@ export function stage({ canvas, world, travel, weather }) {
       tell({ op: 'rolling' });
     }
     if (d.op === 'wrap' && recorder?.state === 'recording') recorder.stop();
+    if (d.op === 'sync') { tell({ op: 'synced', n: d.n, tick: world().connection?.lastTick ?? null }); return; } // 🔒 (offline: the director asks what tick the page has before it draws)
+    if (d.op === 'wrap' && offline) {
+      offline = false;
+      try { await fetch(new URL(`./blocking?name=${encodeURIComponent(take)}`, import.meta.url), { method: 'POST', body: JSON.stringify(blocking) }); } catch {}
+      tell({ op: 'uploaded', ok: true, bytes: 0 });
+    }
   });
 
   return {
@@ -141,7 +149,7 @@ export function stage({ canvas, world, travel, weather }) {
     frame(now) {
       frames++;
       if (!ctx) return;
-      if (recorder?.state === 'recording') {
+      if (recorder?.state === 'recording' || offline) {
         const w = world(), at = {}, r = (v) => Math.round(v * 1000) / 1000;
         for (const m of w.members || []) {
           const p = m.handle && m.seat >= 0 && (w.players?.[m.seat] || hidden.get(m.handle.toLowerCase()));
@@ -214,6 +222,19 @@ export function stage({ canvas, world, travel, weather }) {
         if (t > counter.seconds + (counter.hold ?? 1.5)) counter = null;
       }
       tape?.draw(out, (now - rolledAt) / 1000);
+      if (offline) {
+        const src = tape?.canvas || out;
+        let data;
+        if (src === out) data = ctx.getImageData(0, 0, W, H).data;
+        else {
+          grab ||= Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true });
+          grab.drawImage(src, 0, 0);
+          data = grab.getImageData(0, 0, W, H).data;
+        }
+        socket.send(data.buffer);
+      }
+      // 🎞️ Under frame control the card's work is finished inside the frame (lens-host-gl.mjs polls a fence on a timer, and a virtual clock would run on while it waits).
+      if (window.raxFrameControl) try { canvas.getContext('webgl2')?.finish(); } catch {}
     },
   };
 }

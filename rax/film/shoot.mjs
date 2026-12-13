@@ -23,9 +23,10 @@ import { attachSocketRoute } from '../../lith/socket-routing.mjs';
 import { Actor } from './actor.mjs';
 import { spoken } from './voices.mjs';
 import { mixTake, stationURL } from './sound.mjs';
+import { clock } from './clock.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => clock.sleep(ms); // (real, or the film's virtual clock when shot --offline)
 const PAGE_MODULES = ['stage.mjs', 'camera.mjs', 'overlay.mjs', 'tape.mjs'];
 
 // A film's own rax, with the routes the camera page needs.
@@ -84,11 +85,14 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
   const wss = new WebSocketServer({ noServer: true });
   let page = null, state = { room: null, here: [], connected: false }, drewAt = 0, stalled = 0;
   const listeners = new Set();
+  let frames = [], frameWaiter = null; // 🎞️ (offline: the stage sends each composed frame's pixels up this line)
+  let synced = 0; // (sync: the count of questions to the page)
   attachSocketRoute(server, ['/film/control'], (req, socket, head) =>
     wss.handleUpgrade(req, socket, head, (ws) => {
       page?.close();
       page = ws;
-      ws.on('message', (raw) => {
+      ws.on('message', (raw, isBinary) => {
+        if (isBinary) { frames.push(Buffer.from(raw)); frameWaiter?.(); return; }
         const d = JSON.parse(raw);
         if (d.op === 'state') {
           // A browser stops drawing a tab it thinks nobody can see; a take
@@ -121,6 +125,27 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
     stalled: () => stalled,
     watchStalls() { stalled = 0; drewAt = Date.now(); },
     pageURL: (room = 'lobby') => `${base}/?film=${film.name}&room=${room}`,
+    // 🔒 Offline: the page is asked what tick it holds, and asked again until it holds `tick` (the room's, after a step), so a frame
+    // is drawn of the room as stepped and not of the snapshot before: what the director told the page is in by then too (the line is ordered).
+    async sync(tick, ms = 5000) {
+      const started = Date.now();
+      for (let n = ++synced; ; n = ++synced) {
+        const answer = heard((d) => d.op === 'synced' && d.n === n, ms, 'the camera page');
+        tell({ op: 'sync', n });
+        const got = await answer;
+        if (tick === null || got.tick === null || got.tick >= tick) return got.tick;
+        if (Date.now() - started > ms) throw Error(`the camera page holds tick ${got.tick}, the room is at ${tick}`);
+        await new Promise((r) => setTimeout(r, 2));
+      }
+    },
+    // The latest frame the stage has sent since the last call (waits up to `ms` for one): offline, one is asked for a frame drawn.
+    async nextFrame(ms = 10000) {
+      if (!frames.length) await new Promise((ok, fail) => { frameWaiter = ok; setTimeout(() => fail(Error('no frame came from the camera page')), ms).unref?.(); });
+      frameWaiter = null;
+      const last = frames[frames.length - 1], extra = frames.length - 1;
+      frames = [];
+      return { frame: last, extra };
+    },
     connected: () => !!page,
     async close() { page?.close(); wss.close(); await app.close(); server.close(); },
   };
@@ -130,9 +155,9 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
 export function director(film, set) {
   const actors = [];
   // 🔊 What the take hears, by the second from the roll: each line spoken and each cue (sound.mjs mixes them).
-  const sound = { rolledAt: 0, cues: [] };
+  const sound = { rolledAt: 0, rolledWall: 0, cues: [] }; // (rolledAt on the film's clock; rolledWall for the radio, recorded in wall time)
   let clockRate = 1; // ⏱️ (the room's clock as the director last set it: ramp())
-  const since = () => (sound.rolledAt ? (Date.now() - sound.rolledAt) / 1000 : 0);
+  const since = () => (sound.rolledWall ? (clock.now() - sound.rolledAt) / 1000 : 0);
   // 🎨 Each speaker's handle colours, a letter each as AC keeps them (a film's own `colors` first, then aesthetic.computer's),
   // asked for once at the top so a line never waits on them: the subtitles are in them.
   const inks = new Map();
@@ -144,9 +169,9 @@ export function director(film, set) {
   };
   for (const h of film.handles || []) inksOf(h);
   const until = async (test, ms, what) => {
-    const end = Date.now() + ms;
+    const end = clock.now() + ms;
     while (!test()) {
-      if (Date.now() > end) throw Error(`timed out waiting for ${what} (the camera page says ${JSON.stringify(set.state())})`);
+      if (clock.now() > end) throw Error(`timed out waiting for ${what} (the camera page says ${JSON.stringify(set.state())})`);
       await sleep(50);
     }
   };
@@ -248,9 +273,10 @@ export function director(film, set) {
     counter: (from, to, { seconds = 1.6, label = '', hold = 1.5 } = {}) => set.tell({ op: 'counter', from, to, seconds, label, hold }),
     async roll() {
       const rolling = set.heard((d) => d.op === 'rolling', 5000, 'roll');
-      set.tell({ op: 'roll', size: film.size || [1280, 720], fps: film.fps || 60, bitrate: film.bitrate, take: set.take, look: film.look, captions: film.captions });
+      set.tell({ op: 'roll', size: film.size || [1280, 720], fps: film.fps || 60, bitrate: film.bitrate, take: set.take, look: film.look, captions: film.captions, offline: !!set.offline });
       await rolling;
-      sound.rolledAt = Date.now();
+      sound.rolledAt = clock.now();
+      sound.rolledWall = Date.now();
     },
     actors,
     sound,
@@ -294,13 +320,35 @@ const transcode = (webm, mp4, fps) => new Promise((ok, fail) => {
 // headless Linux Chrome has no GPU. `cache` is a directory of what the page
 // would fetch from aesthetic.computer (index.json: { url: file }), for a box
 // that cannot reach it; anything else from there is left unanswered.
-async function cameraPage(url, { size = [1280, 720], cache = null, record = null, hour = null, log }) {
+export async function cameraPage(url, { size = [1280, 720], cache = null, record = null, hour = null, offline = false, log }) {
   const { chromium } = await import('playwright');
   const linux = process.platform === 'linux';
-  const browser = await chromium.launch({ channel: 'chrome', headless: false,
-    args: ['--enable-unsafe-webgpu', `--window-size=${size[0]},${size[1] + 120}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--autoplay-policy=no-user-gesture-required',
+  // (RAX_FILM_HEADLESS=1: a box with no display and no GPU, like the oven. Playwright's own Chromium, headless, drawing
+  // WebGL2 through SwiftShader in software: slow, so shoot with --capture small and --record, and bake the take.)
+  const headless = process.env.RAX_FILM_HEADLESS === '1';
+  // 🪟 On a screen, the window is the film's size only when that fits: a vertical film is taller than any Mac's screen, and the page
+  // showed its top-left corner (2026-12-12, @jeffrey: "the viewport is always messed up when I'm looking at them"). The page itself stays
+  // the film's size (the viewport is emulated, the recording untouched); what is shown is the page scaled by `fit` to the screen.
+  let fit = 1;
+  if (!offline && !headless && process.platform === 'darwin') {
+    try {
+      const { execSync } = await import('node:child_process');
+      const [, , sw, sh] = execSync(`osascript -e 'tell application "Finder" to get bounds of window of desktop'`, { encoding: 'utf8', timeout: 5000 }).trim().split(/,\s*/).map(Number);
+      if (sw > 0 && sh > 0) fit = Math.min(1, (sh - 160) / size[1], (sw - 40) / size[0]);
+    } catch {}
+  }
+  // 🎞️ Offline: Chrome's headless shell under frame control (HeadlessExperimental.beginFrame): the page's clock is virtual and a frame
+  // is drawn only when asked for, so a box with no GPU (WebGL2 through SwiftShader) draws the same frames as one with, just slower.
+  const browser = await chromium.launch(offline ? { headless: true,
+    args: ['--enable-begin-frame-control', '--run-all-compositor-stages-before-draw', '--disable-new-content-rendering-timeout', '--disable-threaded-animation', '--disable-threaded-scrolling', '--disable-checker-imaging',
+      '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', ...(process.env.RAX_FILM_CHROME_ARGS || '').split(' ').filter(Boolean)] }
+  : headless ? { headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] }
+  : { channel: 'chrome', headless: false,
+    args: ['--enable-unsafe-webgpu', `--window-size=${Math.round(size[0] * fit)},${Math.round(size[1] * fit) + 120}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--autoplay-policy=no-user-gesture-required',
       ...(linux ? ['--enable-gpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan', '--use-vulkan=native', '--use-angle=vulkan'] : [])] });
   const page = await browser.newPage({ viewport: { width: size[0], height: size[1] } });
+  if (offline) await page.addInitScript(() => { window.raxFrameControl = true; (function f(t) { window.raxFrameTime = t; requestAnimationFrame(f); })(0); }); // (stage.mjs: finish the card's work inside the frame, so no poll of it burns the virtual clock)
   page.on('pageerror', (e) => log(`camera page error: ${e.message}`));
   // 🌞 A film's `hour` (0–24, Los Angeles, as sky.mjs keeps it): the page's clock is moved on to that hour today, so a take shot at night can be lit by day. Only the page's Date.now moves; frames and physics keep their own time.
   if (hour != null) {
@@ -341,11 +389,15 @@ async function cameraPage(url, { size = [1280, 720], cache = null, record = null
     };
   }
   await page.goto(url);
+  if (fit < 1) { await page.evaluate((k) => { const h = document.documentElement; h.style.transformOrigin = '0 0'; h.style.transform = `scale(${k})`; }, fit); log(`camera page shown at ${Math.round(fit * 100)}% to fit the screen (the film is drawn at ${size[0]}x${size[1]})`); }
   if (record) await page.evaluate(async () => { window.__rec = (await import('/film/recorder.mjs')).installRecorder((c) => window.raxRecord(c)); });
+  browser.page = page;
+  if (offline) browser.cdp = await page.context().newCDPSession(page);
   return browser;
 }
 
-export async function shoot(name, { open = false, chrome = false, cache = null, record = false, capture = null, size = null, look = undefined, captions = undefined, port = 8798, log = console.log } = {}) {
+export async function shoot(name, { open = false, chrome = false, offline = false, cache = null, record = false, capture = null, size = null, look = undefined, captions = undefined, port = 8798, log = console.log } = {}) {
+  if (offline) chrome = true;
   const film = { ...(await import(`./films/${name}.mjs`)).default };
   // (`size`: shoot the film at another frame than its own, e.g. 1080x1920 for a vertical Short; the take is named for it.)
   if (size) { film.size = size; film.name = `${film.name}-${size.join('x')}`; }
@@ -364,7 +416,7 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
     // A window of its own, so the page is in front and drawing.
     if (open) spawn('open', ['-na', 'Google Chrome', '--args', '--new-window', url], { stdio: 'ignore', detached: true }).unref();
     // (`capture`: the camera page smaller than the film, so a machine with no GPU draws it faster and records more frames a second; a bake draws them again at the film's size.)
-    if (chrome) d.browser = await cameraPage(url, { size: capture || film.size, hour: film.hour ?? null, cache, log, record: record ? join(set.out, `${set.take}.raxrec`) : null });
+    if (chrome) d.browser = await cameraPage(url, { size: capture || film.size, hour: film.hour ?? null, cache, log, offline, record: record ? join(set.out, `${set.take}.raxrec`) : null });
     // 🎞️ Record from the roll to the wrap, as the picture is.
     if (d.browser?.record) { const roll = d.roll; d.roll = async () => { await roll(); await d.browser.record.start(); }; }
     const end = Date.now() + 120000;
@@ -372,6 +424,7 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
     let drawn = -1, told = false;
     for (;;) {
       const st = set.state();
+      if (offline && set.connected() && st.connected) break; // (under frame control nothing is drawn until asked)
       if (set.connected() && st.connected && !st.hidden && st.frames > drawn && drawn >= 0) break;
       if (set.connected() && st.hidden && !told) { told = true; log('the camera page is hidden: bring its Chrome tab to the front'); }
       if (set.connected() && st.connected) drawn = st.frames ?? drawn;
@@ -382,21 +435,31 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
     if (film.tagScale) d.tags(true); // (names over heads at the film's own size from the first frame)
     const uploaded = new Promise((ok) => set.takes.set(set.take, ok));
     set.watchStalls();
-    await film.direct(d);
-    const stall = set.stalled();
-    const radio = await d.radio?.stop();
-    await d.browser?.record?.stop();
-    set.tell({ op: 'wrap' });
-    const answer = await set.heard((m) => m.op === 'uploaded', 60000, 'the take');
-    if (!answer.ok) throw Error(`the take did not upload: ${answer.error || 'refused'}`);
-    const webm = await uploaded;
-    const mp4 = await transcode(webm, webm.replace(/\.webm$/, '.mp4'), film.fps || 60);
+    let mp4, stall = 0, radio;
+    if (offline) {
+      mp4 = await offlineTake(film, set, d, { log });
+      radio = await d.radio?.stop();
+      await d.browser?.record?.stop();
+      set.tell({ op: 'wrap' });
+      const answer = await set.heard((m) => m.op === 'uploaded', 60000, 'the take');
+      if (!answer.ok) throw Error(`the take did not upload: ${answer.error || 'refused'}`);
+    } else {
+      await film.direct(d);
+      stall = set.stalled();
+      radio = await d.radio?.stop();
+      await d.browser?.record?.stop();
+      set.tell({ op: 'wrap' });
+      const answer = await set.heard((m) => m.op === 'uploaded', 60000, 'the take');
+      if (!answer.ok) throw Error(`the take did not upload: ${answer.error || 'refused'}`);
+      const webm = await uploaded;
+      mp4 = await transcode(webm, webm.replace(/\.webm$/, '.mp4'), film.fps || 60);
+    }
     if (stall > 600) throw Error(`the camera page stopped drawing for ${(stall / 1000).toFixed(1)} s (keep its Chrome window visible and in front); the broken take is ${mp4}`);
     // 🔊 A film with lines or a radio is heard as well as seen (sound.mjs; run it again on the take to remix).
     if (film.lines?.length || radio) {
       await writeFile(mp4.replace(/\.mp4$/, '.sound.json'), JSON.stringify({
         film: film.name, blocking: `${set.take}.blocking.json`, cues: d.sound.cues,
-        radio: radio && { file: basename(radio.file), who: film.radio.who, station, now: radio.now || null, rolled: (radio.stoppedAt - d.sound.rolledAt) / 1000 },
+        radio: radio && { file: basename(radio.file), who: film.radio.who, station, now: radio.now || null, rolled: offline ? (clock.now() - d.sound.rolledAt) / 1000 : (radio.stoppedAt - d.sound.rolledWall) / 1000 },
       }, null, 1));
       await mixTake(mp4, { log });
     }
@@ -409,16 +472,81 @@ export async function shoot(name, { open = false, chrome = false, cache = null, 
   }
 }
 
+
+// 🎞️ A take shot offline: the film's clock is virtual (clock.mjs), the room's clock steps by request (server.mjs
+// app.clock), the camera page is under frame control, and every frame is asked for in turn: the director and the
+// actors move, each actor sends one command a room tick, the room ticks, the page's clock advances a frame and the
+// page draws it, the stage sends its composed pixels up the control line and ffmpeg writes them into the film.
+// However long a frame takes to draw, the film comes out at the film's rate, the same on any machine.
+async function offlineTake(film, set, d, { log }) {
+  const fps = film.fps || 60, dt = 1000 / fps, [W, H] = film.size || [1280, 720], cdp = d.browser.cdp;
+  const ffmpeg = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg';
+  const mp4 = join(set.out, `${set.take}.mp4`);
+  await mkdir(set.out, { recursive: true });
+  clock.virtual = true;
+  set.offline = true;
+  set.app.clock.stepping(true);
+  await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
+  let encoder = null, written = 0, missed = 0, extra = 0, done = false, failure = null, stepsRun = 0, frames = 0;
+  // 🕰️ The page's clock is steered, not trusted: each frame's budget is what brings it to frames × dt, read back from the page itself (a poll on the card can still spend virtual time).
+  const pageNow = async () => (await cdp.send('Runtime.evaluate', { expression: 'performance.now()', returnByValue: true })).result.value;
+  const pageStart = await pageNow();
+  let drift = 0;
+  // 🎟️ A frame's timestamp (what requestAnimationFrame hands the page, which the client keeps as `now`) is wall time under frame control unless told: it is told the page's own clock,
+  // in Chrome's ticks, found once from a frame stamped with a known tick (ticks must only go forward, so the stamp is a little past Chrome's clock now).
+  await cdp.send('Performance.enable');
+  const ticksNow = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'Timestamp').value * 1000;
+  let lastTicks = (await ticksNow()) + 30;
+  await cdp.send('HeadlessExperimental.beginFrame', { frameTimeTicks: lastTicks, interval: dt });
+  const ticksOrigin = lastTicks - (await cdp.send('Runtime.evaluate', { expression: 'window.raxFrameTime', returnByValue: true })).result.value;
+  const frameTicks = (pageTime) => (lastTicks = Math.max(lastTicks + 0.001, ticksOrigin + pageTime));
+  const started = Date.now();
+  const roll = d.roll;
+  d.roll = async () => {
+    encoder = spawn(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(fps), '-i', '-',
+      '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', mp4], { stdio: ['pipe', 'ignore', 'pipe'] });
+    let err = '';
+    encoder.stderr.on('data', (c) => { err += c; });
+    encoder.on('close', (code) => { if (code) failure ||= Error(`ffmpeg: ${err.trim() || code}`); });
+    await roll();
+  };
+  film.direct(d).then(() => { done = true; }, (e) => { failure = e; done = true; });
+  while (!done) {
+    await clock.advance(dt);
+    const n = set.app.clock.peek(dt);
+    if (n) await Promise.all(d.actors.map((a) => a.tick(n))); // (each move is in the room before it steps)
+    stepsRun += await set.app.clock.step(dt);
+    await set.sync(set.app.clock.tick(set.state().room || film.room)); // (and the page holds the stepped room before it draws)
+    frames++;
+    await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: Math.max(0.5, pageStart + frames * dt - (await pageNow())) });
+    await cdp.send('HeadlessExperimental.beginFrame', { frameTimeTicks: frameTicks(pageStart + frames * dt), interval: dt });
+    drift = (await pageNow()) - (pageStart + frames * dt);
+    if (encoder && !failure) {
+      const got = await set.nextFrame().catch(() => null);
+      if (!got) { missed++; continue; }
+      extra += got.extra;
+      if (!encoder.stdin.write(got.frame)) await once(encoder.stdin, 'drain');
+      written++;
+      if (written % (fps * 5) === 0) log(`  ${(written / fps).toFixed(0)} s of film in ${((Date.now() - started) / 1000).toFixed(0)} s · ${stepsRun} ticks · rate ${set.app.clock.rate()} · page ${drift >= 0 ? '+' : ''}${drift.toFixed(1)} ms · wire ${set.state().wire ?? 'ok'} · ${d.actors.map((a) => `@${a.handle} ${a.me ? `${a.me.x.toFixed(1)},${a.me.y.toFixed(1)},${a.me.z.toFixed(1)}${a.me.swimming ? ' swimming' : ''}` : '-'}`).join(' · ')}`);
+    }
+  }
+  if (encoder) { encoder.stdin.end(); await once(encoder, 'close'); }
+  if (failure) throw failure;
+  log(`offline: page clock ${drift >= 0 ? '+' : ''}${drift.toFixed(1)} ms off the film at the end; its last frame stamped ${((await cdp.send('Runtime.evaluate', { expression: 'window.raxFrameTime - performance.now()', returnByValue: true })).result.value).toFixed(1)} ms off its clock`);
+  log(`offline: ${written} frames (${(written / fps).toFixed(2)} s) drawn in ${((Date.now() - started) / 1000).toFixed(0)} s; ${stepsRun} room ticks; ${missed} frames missed, ${extra} extra`);
+  return mp4;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [name, ...flags] = process.argv.slice(2);
-  if (!name) { console.error('usage: shoot.mjs <film> [--open | --chrome [--cache dir] [--record [--capture 480x270]]] [--size 1080x1920] [--look tape|none] [--captions line|words] [--port n]'); process.exit(2); }
+  if (!name) { console.error('usage: shoot.mjs <film> [--open | --chrome [--cache dir] [--record [--capture 480x270]]] [--offline] [--size 1080x1920] [--look tape|none] [--captions line|words] [--port n]'); process.exit(2); }
   const capture = flags.includes('--capture') ? flags[flags.indexOf('--capture') + 1].split('x').map(Number) : null;
   const size = flags.includes('--size') ? flags[flags.indexOf('--size') + 1].split('x').map(Number) : null;
   const port = flags.includes('--port') ? Number(flags[flags.indexOf('--port') + 1]) : 8798;
   const cache = flags.includes('--cache') ? resolve(flags[flags.indexOf('--cache') + 1]) : null;
   const look = flags.includes('--look') ? flags[flags.indexOf('--look') + 1] : undefined;
   const captions = flags.includes('--captions') ? flags[flags.indexOf('--captions') + 1] : undefined;
-  shoot(name, { open: flags.includes('--open'), chrome: flags.includes('--chrome'), record: flags.includes('--record'), capture, size, look, captions, cache, port }).then(() => process.exit(0), (error) => {
+  shoot(name, { open: flags.includes('--open'), chrome: flags.includes('--chrome'), offline: flags.includes('--offline'), record: flags.includes('--record'), capture, size, look, captions, cache, port }).then(() => process.exit(0), (error) => {
     console.error(`cut: ${error.message}`);
     process.exit(1);
   });

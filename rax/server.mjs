@@ -349,6 +349,8 @@ export function createRaxServer({
   if ((prefix && !/^\/[a-z0-9-]+$/.test(prefix)) || (alias && (!prefix || !/^\/[a-z0-9-]+$/.test(alias))))
     throw new Error('Invalid mount path');
   let simulationRate = 1;
+  // ⏱️ A film shot offline (rax/film/shoot.mjs --offline): the room's clock stops taking wall time and advances only by app.clock.step(ms), one frame at a time.
+  let stepRequests = [], stepping = false;
   const rooms = new Map();
   // 🚪 Drones the keeper has sent away, by name (a browser's own, kept across its reconnects), until the server starts again (2026-12-03, @jeffrey: "can we kick siya drone? … close it").
   const barredDrones = new Set();
@@ -658,7 +660,7 @@ export function createRaxServer({
   let awaySwept = 0;
   function sweepAway() {
     const now = (awaySwept = Date.now());
-    for (const room of rooms.values()) room.expireIdleSeats(now);
+    if (debugClock !== 'film') for (const room of rooms.values()) room.expireIdleSeats(now); // (a film's cast stands where it is put for as long as the take needs, in wall time)
     for (const [roomKey, room] of rooms) for (const key of [...room.parked.keys()]) {
       if (typeof key !== 'string') continue;
       const at = `${roomKey}\n${key}`;
@@ -2290,7 +2292,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (!proven) return;
       proven = false;
       ws.ping('prove');
-      setTimeout(() => { if (!proven) ws.terminate(); }, 1500).unref?.();
+      setTimeout(() => { if (!proven && debugClock !== 'film') ws.terminate(); }, 1500).unref?.(); // (a film's page under frame control answers no ping between frames)
     };
     ws.on('pong', payload => {
       const echo = payload.toString(), paintAt = paintInFlight.get(ws);
@@ -2314,7 +2316,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     });
     probe();
     const heartbeat = setInterval(() => {
-      if (!alive) return ws.terminate();
+      if (!alive && debugClock !== 'film') return ws.terminate(); // (a film's page under frame control answers no ping between frames)
       alive = false;
       probe();
     }, 10000);
@@ -2388,7 +2390,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (data?.type === 'debug-rate') {
         // (A film's clock, debugClock 'film' (rax/film/shoot.mjs), takes any rate down to a twentieth, so a take can ramp into slow motion and out.)
-        const allowed = DEBUG_RATES.includes(data.rate) || (debugClock === 'film' && Number.isFinite(data.rate) && data.rate >= 0.05 && data.rate <= 1);
+        const allowed = DEBUG_RATES.includes(data.rate) || (debugClock === 'film' && Number.isFinite(data.rate) && data.rate >= 0 && data.rate <= 1);
         if (debugClock && allowed && data.rate !== simulationRate) {
           simulationRate = data.rate;
           for (const client of wss.clients) send(client, { type: 'debug-rate', rate: simulationRate });
@@ -3332,11 +3334,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     }
     // After a stall the world catches up (to half a second): ticks lost here
     // would leave every player's commands waiting behind the world's clock.
-    debt += Math.min(500, now - previous) * simulationRate;
+    if (!stepping) debt += Math.min(500, now - previous) * simulationRate;
     previous = now;
+    const stepped = stepRequests.splice(0);
+    for (const r of stepped) debt += r.ms * simulationRate; // (a slowed room steps less a frame: ramps hold offline)
+    let ticksRun = 0;
     if (Date.now() - awaySwept >= 1000) sweepAway();
     while (debt >= 1000 / HZ) {
       debt -= 1000 / HZ;
+      ticksRun++;
       if (satellite) {
         // ⚽ Home's balls, told to whoever is near them here.
         if (rooms.size) tellBall(farBallsHeard.balls.some((b) => Math.hypot(b.vx, b.vy, b.vz) > 0.01));
@@ -3471,6 +3477,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           else builders.broadcast(was.origin);
         }
     }
+    for (const r of stepped) r.resolve(ticksRun); // ⏱️ (the offline film's frame may be drawn now)
     if (roundResetAt && runningScheme()) roundResetAt = 0;
     if (diagnostics.enabled) {
       tickMaxMs = Math.max(tickMaxMs, performance.now() - now);
@@ -3487,6 +3494,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
   return {
     server,
     startBowlEpisode,
+    // ⏱️ The room's clock for a film shot offline: stepping(true) stops wall time; peek(ms) says how many ticks a step of ms would run; step(ms) runs them and resolves with the count.
+    clock: { stepping: (on) => { stepping = !!on; }, peek: (ms) => Math.floor((debt + ms * simulationRate) / (1000 / HZ)), step: (ms) => new Promise((resolve) => stepRequests.push({ ms, resolve })), rate: () => simulationRate, tick: (key) => rooms.get(key)?.match.tick ?? null },
     rooms,
     horde,
     ball,
