@@ -1878,14 +1878,16 @@ function updateAimTargets(now, simNow, shownHeads, balloons, worldTime, officePa
     id, aimTarget: true, geometry: { name }, ...point, box,
   });
   if (bowlMirrorHere()) add(bowlMirror.id, bowlMirror.name, bowlMirror, bowlMirror.box);
-  if (seat < 0) {
-    const own = ownBodySeat();
+  // 🧍 Every other body in the room, to a drone and to a body alike (2026-12-12, @jeffrey: "make sure players can be locked on by other players").
+  // A drone's nearest-thing lock prefers them (peer); a body's ranks them by distance with the rest (body).
+  {
+    const own = seat < 0 ? ownBodySeat() : seat;
     (snapshot?.players || []).forEach((body, i) => {
       if (!body?.alive || i === own) return;
       const member = members.find(m => m.seat === i);
       const box = bodyBox(body);
       add('seat:' + i, member?.handle ? '@' + member.handle : member?.name || 'player',
-        { ...boxMiddle(box), peer: true }, box);
+        { ...boxMiddle(box), ...(seat < 0 ? { peer: true } : { body: true }) }, box);
     });
   }
   for (const row of snapshot?.bikes || []) {
@@ -2111,7 +2113,7 @@ const combatRoom = () => !!scheme() || room === STAGE || !!snapshot?.waves;
 function padTargetDistance(id) {
   const from = seat < 0 ? freecam : player, point = spotOf(id);
   if (!from || !point || (seat < 0 && id.startsWith('eye:') && !point.peer)) return null;
-  const aerialReach = point.peer || id.startsWith('eye:') || isSchemeDrone(point.kind);
+  const aerialReach = point.peer || point.body || id.startsWith('eye:') || isSchemeDrone(point.kind);
   if (combatRoom() && !aerialReach && !enemyTarget(id)) return null;
   const dx = point.x - from.x, dy = point.y - from.y, dz = point.z - from.z;
   const distance = Math.hypot(dx, dy, dz);
@@ -2133,7 +2135,7 @@ function nearestEnemy(drones = false) {
   let best = null, nearest = Infinity, drone = null, droneNear = Infinity;
   for (const t of aimTargets.values()) {
     const enemy = enemyTarget(t.id);
-    if (!enemy && !(drones && (t.peer || t.id.startsWith('eye:') || isSchemeDrone(t.kind)))) continue;
+    if (!enemy && !(drones && (t.peer || t.body || t.id.startsWith('eye:') || isSchemeDrone(t.kind)))) continue;
     const d = enemy ? lockScore(t.id, padTargetDistance(t.id)) : padTargetDistance(t.id);
     if (d === null) continue;
     if (enemy && d < nearest) { best = t; nearest = d; }
@@ -2230,7 +2232,7 @@ function carry(elapsed, now, turned) {
 const CAPS_SWITCH = 0.75, CAPS_HOLD_MS = 4000;
 let capsHeldUntil = 0;
 function autoLockDistance(id) {
-  if (id.startsWith('soldier:') || (seat < 0 && id.startsWith('eye:')) || aimTargets.get(id)?.peer) return padTargetDistance(id);
+  if (id.startsWith('soldier:') || (seat < 0 && id.startsWith('eye:')) || aimTargets.get(id)?.peer || aimTargets.get(id)?.body) return padTargetDistance(id);
   const from = seat < 0 ? freecam : player, point = from && spotOf(id);
   if (!point) return null;
   return Math.hypot(point.x - from.x, point.y - from.y, point.z - from.z);
@@ -2310,7 +2312,7 @@ function cycleLock(dir, keyboard = false) {
   const list = selectables()
     .filter(id => !combatCycle || lockThreat(id))
     .filter(id => {
-      if (aimTargets.get(id)?.peer) return padTargetDistance(id) !== null;
+      if (aimTargets.get(id)?.peer || aimTargets.get(id)?.body) return padTargetDistance(id) !== null;
       if (automatic) return !id.startsWith('eye:') || current.id === id;
       return !fromPad || padTargetDistance(id) !== null;
     })
@@ -7131,7 +7133,7 @@ function step(now, xr) {
     }
   } else soldierSteps.clear();
   updateAimTargets(now, simNow, renderedHeads, renderedBalloons,tick/HZ,officePatrol);
-  const shotActors = gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle) : [];
+  const shotActors = gunHeld ? [...aimTargets.values()].filter(a => !a.vehicle && !a.body) : [];
   tendPagePointer();
   sightGlide = null;
   if (lockGlide) {
