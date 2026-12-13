@@ -100,7 +100,7 @@ Walk within 56 cm for a quick grab in 0.13 s. Release RT and squeeze again to fi
 
 ### Movement tricks
 
-Hold J to go limp. Release J to straighten and swim or stand. The Rag button on the wrist’s Clock screen toggles the same pose hands-free.
+Hold J to go limp. Release J to straighten and swim or stand.
 
 Double-tap B on the ground to lie prone and crawl. In the air, double-tap B to lay out flat. Tap B once to straighten before touchdown. C, Shift and left Ctrl use the same gesture on keys. A hard flat or head-first landing costs health, and a fatal impact leaves a ragdoll to watch.
 

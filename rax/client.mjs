@@ -1004,7 +1004,7 @@ let useQueued = false,
   dropQueued = false,
   throwQueued = false, dropConsumed = false, keyXPressed = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
-let posturePressQueued = false, wristRag = false;
+let posturePressQueued = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
 let jumpQueued = false,
   audio,
@@ -5684,8 +5684,7 @@ function wristMenuNow() {
   }
   if (tab === 'radio') rows.push(...wristRadioRows(wristStations, radioChannel));
   if (tab === 'clock') {
-    const tools = [...(lastTape?.log?.length ? [{ id:'replay', label:'replay' }] : []),
-      { id:'rag', label:wristRag ? 'Stand' : 'Rag' }, ...(debugClock ? [{ id:'time', label:'time' }] : [])];
+    const tools = [...(lastTape?.log?.length ? [{ id:'replay', label:'replay' }] : []), ...(debugClock ? [{ id:'time', label:'time' }] : [])];
     const width = 1.84 / tools.length;
     tools.forEach((tool, i) => rows.push({ ...tool, x0: -.92 + i * width, x1: -.94 + (i + 1) * width, y0: -.42, y1: -.04 }));
   }
@@ -5741,7 +5740,6 @@ function wristAction(id) {
     }
     return true;
   }
-  if (id === 'rag') { wristRag = !wristRag; stowDeck(); return true; }
   if (id === 'camera-os') { stowDeck(); return episodeCommand('/episode monitor'); }
   if (id === 'episode') {
     stowDeck();
@@ -7563,12 +7561,10 @@ function step(now, xr) {
     pendingScheme = null;
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
     if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
-    if (!player?.alive || player.bike || flat()) wristRag = false;
-    if (!typing() && (keys.has('KeyJ') || wristRag)) c.rag = true;
+    if (!typing() && keys.has('KeyJ')) c.rag = true;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)
-    if (!player?.alive || player.bike || flat()) wristRag = false;
-    if (!typing() && (keys.has('KeyJ') || wristRag)) c.rag = true;
+    if (!typing() && keys.has('KeyJ')) c.rag = true;
     const onAir = radioChannel?.id === 'ac' && !player?.phones ? wristVolume : 0;
     if (onAir !== (player?.raxRadio ?? 0)) c.raxRadio = onAir;
     if (player?.phones) { const loud = Math.round(phonesLoud * 100); if (loud !== (player.loud ?? -1) && now - loudAt >= PHONES.every) { c.loud = loud; loudAt = now; } }
