@@ -823,7 +823,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   }
   if (u.water > 0.) {
     let metres = 1. / max(.02, nearness(select(farAt, sharpAt, within), within));
-    rgb = mix(rgb, vec3f(.013, .081, .12), u.water * (1. - exp(-.13 * metres)));
+    rgb = mix(rgb, vec3f(.013, .081, .12), u.water * (1. - exp(-.11 * metres)));
   }
   rgb = mix(rgb,vec3f(.034,.29,.31),poolMix) + vec3f(.76,.92,.79)*poolGlint;
   rgb = rgb*(1.-drops.z) + vec3f(.86,.96,1.)*drops.w;

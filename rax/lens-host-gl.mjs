@@ -786,7 +786,7 @@ void main() {
   }
   if (water > 0.) {
     float metres = 1. / max(.02, nearness(within ? sharpAt : farAt, within));
-    rgb = mix(rgb, vec3(.013, .081, .12), water * (1. - exp(-.13 * metres)));
+    rgb = mix(rgb, vec3(.013, .081, .12), water * (1. - exp(-.11 * metres)));
   }
   rgb = mix(rgb,vec3(.034,.29,.31),poolMix) + vec3(.76,.92,.79)*poolGlint;
   rgb = rgb*(1.-drops.z) + vec3(.86,.96,1.)*drops.w;

@@ -384,7 +384,7 @@ export function oceanShader(wgsl) {
     ${f} lift=atSea.y+1.4;
     ${f} ridge=lift*(5.4+2.3*wind)+3.8*shear+4.6*wind;
     ${f} chop=mid*seaNoise(p+across*wind+along*(.32*lift+.55*shear),61.);
-    ${f} rough=.8+.72*wind+.44*shear+.32*field.b;
+    ${f} rough=.68+.61*wind+.37*shear+.32*field.b;
     ${f} a=sin(ridge+.8*sin(.3*p.x-.4*p.y+shear));
     ${f} b=cos(1.74*ridge+2.1*chop+3.*shear+.4*sin(.6*p.y+.2*p.x));
     ${f} d=sin(2.65*ridge+3.2*chop+1.6*a+shear);
@@ -405,7 +405,7 @@ export function oceanShader(wgsl) {
     ${f} day=.35+.65*sky.a;
     ${v} reflected=mix(sky.rgb,zenith,smoothstep(.0,.77,dot(refl,up)));
     ${f} scatter=clamp(.15+.52*facing+.48*field.b+.16*(sx-sz)+.07*mid*(a+b)+.16*wind+.09*shear,0.,1.);
-    ${v} body=mix(${v3}(.012,.095,.205),${v3}(.012,.64,.66),scatter*scatter)*day;
+    ${v} body=mix(${v3}(.012,.14,.24),${v3}(.012,.68,.69),scatter*scatter)*day;
     ${f} haze=smoothstep(90.,880.,length(eye));
     ${v} sea=mix(body,reflected,.045+.64*pow(grazing,4.))+sun*sky.a*${v3}(1.,.94,.78);
     // Reflect the flared wall in the moving normals. In deck space the
