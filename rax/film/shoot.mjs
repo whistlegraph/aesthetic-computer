@@ -522,8 +522,8 @@ export async function shoot(name, { open = false, chrome = false, offline = fals
       mp4 = await transcode(webm, webm.replace(/\.webm$/, '.mp4'), film.fps || 60);
     }
     if (stall > 600) throw Error(`the camera page stopped drawing for ${(stall / 1000).toFixed(1)} s (keep its Chrome window visible and in front); the broken take is ${mp4}`);
-    // 🔊 A film with lines or a radio is heard as well as seen (sound.mjs; run it again on the take to remix).
-    if (film.lines?.length || radio) {
+    // 🔊 A film with lines, a radio or cues is heard as well as seen (sound.mjs; run it again on the take to remix).
+    if (film.lines?.length || radio || d.sound.cues.length) {
       await writeFile(mp4.replace(/\.mp4$/, '.sound.json'), JSON.stringify({
         film: film.name, blocking: `${set.take}.blocking.json`, cues: d.sound.cues,
         radio: radio && { file: basename(radio.file), who: film.radio.who, station, now: radio.now || null, rolled: offline ? (clock.now() - d.sound.rolledAt) / 1000 : (radio.stoppedAt - d.sound.rolledWall) / 1000 },
@@ -684,7 +684,7 @@ async function offlineTake(film, set, d, { log }) {
     frames++;
     lap('room');
     const pageTime = pageStart + frames * dt, tick = set.app.clock.tick(set.state().room || film.room);
-    if (encoder) while (asked - written >= LAG && !failure) { at = 'encoder (the pump is ahead)'; await new Promise((ok) => { caughtUp = ok; setTimeout(ok, 1000).unref?.(); }); caughtUp = null; }
+    if (encoder && process.env.RAX_FILM_NO_PIXELS !== '1') while (asked - written >= LAG && !failure) { at = 'encoder (the pump is ahead)'; await new Promise((ok) => { caughtUp = ok; setTimeout(ok, 1000).unref?.(); }); caughtUp = null; }
     const want = encoder && !failure ? { n: ++asked, t: pageTime, tick } : null;
     const framed = want && set.heard((x) => x.op === 'framed' && x.n === want.n, 30000, `frame ${want.n} (held: clock ${pageTime.toFixed(1)}, tick ${tick})`); // (heard from before it is asked for)
     if (byFrame) {
