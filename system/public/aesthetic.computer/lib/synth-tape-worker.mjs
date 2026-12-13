@@ -287,5 +287,5 @@ self.onmessage = ({data: {duration, style, width}}) => {
     waveZc[c] = Math.min(1, zc / Math.max(1, (colEnd - colStart) / 4) * 6);
   }
 
-  self.postMessage({pcm,waveMin,waveMax,waveZc}, [pcm.buffer,waveMin.buffer,waveMax.buffer,waveZc.buffer]);
+  self.postMessage({part:sliceScore[style]?.part, pcm,waveMin,waveMax,waveZc}, [pcm.buffer,waveMin.buffer,waveMax.buffer,waveZc.buffer]);
 };

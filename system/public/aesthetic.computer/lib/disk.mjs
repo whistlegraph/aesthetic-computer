@@ -2849,7 +2849,11 @@ function fpsHudMeters() {
       timing.ms.toFixed(2) + " ms " + timing.kind,
       Math.round(timing.frame.vertexBytes / 1024) + " KiB verts");
   }
-  if (fpsHud.tapeFps > 0) rows.push("WebGPU", Math.round(fpsHud.tapeFps) + " tape fps");
+  if (fpsHud.split) rows.push("P" + fpsHud.split.pane + " " + (fpsHud.split.authority || "syncing"));
+  if (fpsHud.tapeFps > 0) {
+    rows.push("WebGPU", Math.round(fpsHud.tapeFps) + " tape fps");
+    if (fpsHud.split?.width) rows.push(fpsHud.split.width + "x" + fpsHud.split.height);
+  }
   if (w) {
     rows.push({ label: "wk", value: w.busy, text: `${Math.round(w.busy * 100)}%` });
     rows.push({ label: "pnt", value: w.paintMs / 16.7, text: `${w.paintMs.toFixed(1)}` });
@@ -3171,6 +3175,7 @@ let docs; // Memorized by `requestDocs`.
 let baseTime = Date.now(); // Virtual clock base
 let baseReal = Date.now(); // Real time at last baseTime
 let clockFetching = false;
+let clockRequest;
 let lastServerTime = undefined;
 const clockReadings = []; // Recent { rtt, offset } readings from /api/clock.
 let clockOffset = 0; // Smoothed offset from server
@@ -3264,7 +3269,7 @@ const $commonApi = {
   hd, // 🖼️ Native-resolution Canvas2D layer (see the hd() definition above).
   clock: {
     offset: function () {
-      if (clockFetching) return;
+      if (clockFetching) return clockRequest;
 
       // Skip API calls in OBJKT mode or SPIDER mode
       if (getPackMode() || (typeof window !== 'undefined' && window.acSPIDER)) {
@@ -3275,7 +3280,7 @@ const $commonApi = {
       clockFetching = true;
       const t0 = Date.now();
 
-      fetch("/api/clock")
+      clockRequest = fetch("/api/clock", {cache:"no-store", signal:AbortSignal.timeout(4000)})
         .then((response) => {
           if (!response.ok) {
             return response.text().then((err) => {
@@ -3289,6 +3294,7 @@ const $commonApi = {
           return response.text().then((serverTimeISO) => {
             const t1 = Date.now();
             const serverTime = new Date(serverTimeISO).getTime();
+            if (!Number.isFinite(serverTime)) throw Error("Invalid network clock response");
 
             // Assume serverTime is the midpoint of request
             const rtt = t1 - t0;
@@ -3311,17 +3317,21 @@ const $commonApi = {
 
             lastServerTime = serverTime;
             clockFetching = false;
+            return true;
           });
         })
         .catch((err) => {
           console.error("Clock:", err);
           clockFetching = false;
         });
+      return clockRequest;
     },
 
     resync: function () {
-      $commonApi.clock.offset();
+      return $commonApi.clock.offset();
     },
+
+    networkTime: () => baseTime + (Date.now() - baseReal),
 
     time: function () {
       return new Date(playbackClock.time());
@@ -12236,6 +12246,7 @@ async function makeFrame({ data: { type, content } }) {
   }
   if (type === "fps:stats") {
     fpsHud.tapeFps = content.tapeFps || 0;
+    fpsHud.split = content.split;
     fpsHud.native = content.native || null; // The graph shows long frames itself.
     fpsHud.gc = 0;
     return;

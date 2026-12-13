@@ -43,7 +43,7 @@ let glitchCrush = 6; // Bit depth (2-12)
 let glitchRate = 1600; // Sample hold rate (Hz)
 let glitchJitter = 0.15; // Jitter in hold length (0-1)
 
-const sampleStore = {}; // A global store for sample buffers previously added.
+
 
 class SpeakerProcessor extends AudioWorkletProcessor {
   // TODO: Fix current Firefox bug with private fields: https://bugzilla.mozilla.org/show_bug.cgi?id=1435826
@@ -54,6 +54,7 @@ class SpeakerProcessor extends AudioWorkletProcessor {
   #bpmInSec;
 
   #running = {};
+  #sampleStore = {}; // Samples belong to this port, including in shared split contexts.
   #tapeCuts = [];
   #queue = [];
 
@@ -365,8 +366,8 @@ class SpeakerProcessor extends AudioWorkletProcessor {
         const runningLabels = Object.values(this.#running).map(s => s?.sampleLabel).filter(Boolean);
         // console.log(`🔴 SPEAKER: sample:update for "${label}", running: ${runningIds.length} sounds, labels: [${runningLabels.join(', ')}]`);
         // Update the stored sample buffer
-        if (sampleStore[label]) {
-          sampleStore[label] = buffer;
+        if (this.#sampleStore[label]) {
+          this.#sampleStore[label] = buffer;
           // console.log(`🔴 SPEAKER: Updated sampleStore["${label}"]`);
         }
         // Update all running sounds that are using this sample
@@ -505,8 +506,8 @@ class SpeakerProcessor extends AudioWorkletProcessor {
         return;
       }
       if (msg.type === "cache:clear") {
-        if (typeof msg.label === "string") delete sampleStore[msg.label];
-        else for (const k in sampleStore) delete sampleStore[k];
+        if (typeof msg.label === "string") delete this.#sampleStore[msg.label];
+        else for (const k in this.#sampleStore) delete this.#sampleStore[k];
         return;
       }
 
@@ -534,9 +535,9 @@ class SpeakerProcessor extends AudioWorkletProcessor {
             // buffer.
 
             if (typeof data.options.buffer === "string") {
-              data.options.buffer = sampleStore[data.options.buffer];
+              data.options.buffer = this.#sampleStore[data.options.buffer];
             } else {
-              sampleStore[data.options.label] = data.options.buffer;
+              this.#sampleStore[data.options.label] = data.options.buffer;
             }
 
             // console.log("Buffer:", data.options.buffer, data.options.label);

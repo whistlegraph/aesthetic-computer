@@ -1,6 +1,19 @@
 // One second per tape: two beats at 120 BPM. Each pair completes a bar.
 // A zero rests the lead for a sixteenth; consecutive notes retrigger the chop.
 export const sliceScore = {
+  // Six half-bars per lane. The downbeat lives in the kit, the harmony in the keys.
+  thud: {part:"kit", bass:38, drums:0},
+  rim:  {part:"kit", bass:38, drums:1},
+  dust: {part:"kit", bass:38, drums:2},
+  tick: {part:"kit", bass:38, drums:4},
+  drag: {part:"kit", bass:38, drums:5},
+  roll: {part:"kit", bass:38, drums:3},
+  reed: {part:"keys", bass:38, notes:[0, 74, 0, 77, 0, 81, 0, 79]},
+  pool: {part:"keys", bass:43, notes:[79, 0, 0, 77, 0, 74, 0, 0]},
+  iris: {part:"keys", bass:34, notes:[0, 77, 0, 81, 0, 84, 81, 0]},
+  mist: {part:"keys", bass:41, notes:[0, 72, 0, 77, 0, 0, 81, 0]},
+  rune: {part:"keys", bass:43, notes:[79, 0, 82, 0, 0, 77, 74, 0]},
+  veil: {part:"keys", bass:36, notes:[79, 0, 76, 0, 72, 0, 0, 0]},
   nick: {bass: 38, notes: [74, 0, 0, 77, 0, 81, 79, 0], drums: 0},
   skip: {bass: 38, notes: [0, 77, 74, 0, 72, 0, 69, 72], drums: 1},
   glow: {bass: 43, notes: [79, 0, 82, 0, 0, 81, 79, 77], drums: 2},
@@ -15,8 +28,8 @@ export const sliceScore = {
   flip: {bass: 45, notes: [81, 0, 79, 76, 0, 73, 69, 73], drums: 1},
 };
 
-const kicks = [0b01001001, 0b00100001, 0b01000001, 0b10000101];
-const snares = [0b00010000, 0b10010000, 0b00010000, 0b01010000];
+const kicks = [0b01001001, 0b00100001, 0b01000001, 0b10000101, 0b00010001, 0b10100001];
+const snares = [0b00010000, 0b10010000, 0b00010000, 0b01010000, 0b01000100, 0b11010000];
 const tau = 2 * Math.PI;
 const hz = note => 440 * 2 ** ((note - 69) / 12);
 
@@ -27,7 +40,7 @@ export function renderSlice(slice, pcm, rate) {
     const index = step % 8;
     const end = Math.min(pcm.length, Math.round(swung(step + 1)));
     const length = (end - offset) / rate;
-    const note = slice.notes[index];
+    const note = slice.notes?.[index] || 0;
     const freq = hz(note);
     const kick = kicks[slice.drums] & (1 << index);
     const snare = snares[slice.drums] & (1 << index);
@@ -50,7 +63,9 @@ export function renderSlice(slice, pcm, rate) {
       const clap = snare ? (index === 4 ? 0.6 : 0.26) * Math.exp(-t * 34) *
         (bright + 0.5 * Math.sin(tau * 183 * t)) : 0;
       const hat = (index % 2 ? 0.17 : 0.08) * bright * Math.exp(-t * (index === 6 ? 28 : 110));
-      pcm[i] = Math.tanh((lead + bass + thump + clap + hat) * attack * release) * 32767;
+      const signal = slice.part === "kit" ? thump + clap + hat :
+        slice.part === "keys" ? lead + bass : lead + bass + thump + clap + hat;
+      pcm[i] = Math.tanh(signal * attack * release) * 32767;
     }
     offset = end;
   }

@@ -1890,6 +1890,7 @@ async function route($, text) {
 
     console.log(`🎄 Merry stop requested (${reason})`);
     merryState.running = false;
+    merryState.splitChannel?.close();
 
     clearTimeout(merryState.advanceTimer);
     if (merryState.paintInterval != null) {
@@ -2130,9 +2131,29 @@ async function route($, text) {
     const utc = () => clock?.time?.()?.getTime?.() || Date.now();
     // Natural tape lengths are seconds at their authored 120 BPM. Explicit moN
     // slots retain their existing beat-count notation when a BPM is supplied.
+    const laneQuery = new URLSearchParams(location.search);
+    const splitId = laneQuery.get("splitmix");
+    let splitChannel, splitStart = null;
+    if (bpm && splitId && /^[a-f0-9-]{36}$/i.test(splitId)) {
+      splitChannel = new BroadcastChannel("ac-merry-" + splitId);
+      splitStart = await new Promise(resolve => {
+        const timeout = setTimeout(() => resolve(null), 6000);
+        splitChannel.onmessage = ({data}) => {
+          if (data?.type !== "start" || !Number.isFinite(data.at)) return;
+          clearTimeout(timeout);
+          resolve(data.at);
+          send({type:"split:authority", content:data.authority});
+        };
+        splitChannel.postMessage({type:"ready", pane:Number(laneQuery.get("player"))});
+      });
+    }
     const baseTempo = naturalTiming ? 120 : 60;
     let clockAt = performance.now(), scoreAt = utc(), rate = bpm ? bpm / baseTempo : 1;
-    const getUTCTime = () => bpm ? scoreAt + (performance.now() - clockAt) * rate : utc();
+    let previousRate = rate;
+    const getUTCTime = () => {
+      const elapsed = performance.now() - clockAt;
+      return bpm ? scoreAt + elapsed * (elapsed < 0 ? previousRate : rate) : utc();
+    };
 
     const totalDuration = pipeline.reduce((sum, p) => sum + p.duration, 0);
     
@@ -2144,10 +2165,12 @@ async function route($, text) {
     
     // Calculate how far into the current cycle we are (based on UTC epoch)
     // This means all devices will calculate the same position in the cycle
-    const cyclePosition = shuffle || bpm || pipeline.some(entry => entry.postedCode) ? 0 : now % totalDurationMs;
+    const splitElapsed = splitStart === null ? null : (Date.now() - splitStart) * rate;
+    const cyclePosition = splitElapsed !== null ? Math.max(0, splitElapsed) % totalDurationMs :
+      shuffle || bpm || pipeline.some(entry => entry.postedCode) ? 0 : now % totalDurationMs;
     
     // Calculate the start of the current cycle (when it began in UTC)
-    const cycleStartTime = now - cyclePosition;
+    const cycleStartTime = now - cyclePosition - Math.min(0, splitElapsed ?? 0);
     
     // Calculate which piece we should be on and how far into it
     let accumulatedDuration = 0;
@@ -2223,6 +2246,12 @@ async function route($, text) {
     };
 
     const playing = system.merry;
+    playing.splitChannel = splitChannel;
+    let wallAnchor = splitStart, scoreAnchor = cycleStartTime;
+    if (splitStart !== null) {
+      if (splitElapsed >= totalDurationMs) wallAnchor += Math.floor(splitElapsed / totalDurationMs) * totalDurationMs / rate;
+      playing.wallTimeForScore = score => wallAnchor + (score - scoreAnchor) / rate;
+    }
     let previousWasTape = false;
     if (bpm) send({type:"merry:address",content:{command:originalCommand}});
     let deadline = null, advance;
@@ -2231,15 +2260,35 @@ async function route($, text) {
       if (deadline !== null && playing.running)
         playing.advanceTimer = setTimeout(advance, Math.max(0, (deadline - getUTCTime()) / rate));
     }
-    if (bpm) playing.setBpm = value => {
+    function applyTempo(value, at) {
       if (!Number.isFinite(value) || value < 20 || value > 400 || value === playing.bpm) return;
-      scoreAt = getUTCTime(); clockAt = performance.now(); rate = value / baseTempo;
+      const now = performance.now();
+      const target = now + (at ? Math.max(0, at - Date.now()) : 0);
+      const oldRate = now < clockAt ? previousRate : rate;
+      scoreAt = getUTCTime() + (target - now) * oldRate;
+      if (playing.wallTimeForScore && Number.isFinite(at)) {
+        scoreAnchor += (at - wallAnchor) * rate;
+        wallAnchor = at;
+        scoreAt = scoreAnchor;
+      }
+      previousRate = oldRate;
+      clockAt = target;
+      rate = value / baseTempo;
       playing.timeRate = rate;
       playing.bpm = value;
       playing.originalCommand = playing.originalCommand.replace(/^\S+/, token =>
         token.replace(/:bpm\d+(?:\.\d+)?/, ":bpm"+value));
-      playing.retimeSynth?.();
+      playing.retimeSynth?.(at);
       scheduleAdvance(); needsPaint();
+    }
+    if (bpm) playing.setBpm = value => {
+      if (splitChannel) splitChannel.postMessage({type:"set-tempo", bpm:value});
+      else applyTempo(value);
+    };
+    if (splitChannel) splitChannel.onmessage = ({data}) => {
+      if (data?.type !== "tempo" || !playing.running || !Number.isFinite(data.at)) return;
+      applyTempo(data.bpm, data.at);
+      send({type:"merry:tempo-applied", content:{bpm:playing.bpm, command:playing.originalCommand}});
     };
     const startMerryPiece = (index) => {
       if (system.merry !== playing || !playing.running) {

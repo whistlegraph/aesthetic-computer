@@ -1226,7 +1226,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   function audibleContextTime() {
     const stamp = audioContext.getOutputTimestamp?.();
     return stamp?.performanceTime
-      ? stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000
+      ? stamp.contextTime + ((splitAudio ? window.parent.performance.now() : performance.now()) - stamp.performanceTime) / 1000
       : audioContext.currentTime - (audioContext.outputLatency || 0);
   }
   function postNextTapeCut(clock) {
@@ -1236,9 +1236,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     speakerProcessorNode.port.postMessage({type: "tape:queue-cut", id: clock.id, token: next.token,
       frame: Math.round(next.at * audioContext.sampleRate), buffer: next.buffer, rate: clock.rate});
   }
-  function queueNextTape(id, start, span, candidate, rate) {
+  function queueNextTape(id, start, span, candidate, rate, wallDeadline) {
     if (!id || !Number.isFinite(span) || !candidate) { tapeClock = undefined; return; }
-    const next = {at: start + span, token: ++tapeCutToken, key: candidate.key};
+    const next = {at: Number.isFinite(wallDeadline) ? audioTimeAt(wallDeadline) : start + span, token: ++tapeCutToken, key: candidate.key};
     const clock = tapeClock = {id, start, next, rate, pendingVisualRates: []};
     candidate.ready.then(({audio, visual}) => {
       if (tapeClock !== clock) return;
@@ -1261,7 +1261,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       worker.onerror = event => {worker.terminate();reject(Error(event.message || "Synth worker failed"));};
       worker.postMessage({style,duration,width});
     });
-    const prepared = ready.then(({pcm, waveMin, waveMax, waveZc}) => {
+    const prepared = ready.then(({pcm, waveMin, waveMax, waveZc, part}) => {
       const sampleRate = 48000;
       const wavBytes = new ArrayBuffer(44 + pcm.length * 2);
       const dv = new DataView(wavBytes);
@@ -1287,7 +1287,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const mono = audio.getChannelData(0);
       for(let i=0;i<pcm.length;i++) mono[i]=pcm[i]/32768;
       const cueColor = {pip: [255, 110, 54], tok: [58, 218, 195], ting: [185, 127, 255]}[style];
-      const visual = {waveMin, waveMax, waveZc, duration, cueColor};
+      const visual = {waveMin, waveMax, waveZc, duration, cueColor, part};
       return {wavBytes, audio, visual};
     });
     prepared.catch(() => {}); // A discarded preload has no consumer.
@@ -1804,6 +1804,14 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // "ac:fps-hud" carries it across reloads, frames and windows (the storage
   // event updates the others live).
   const fpsHud = { on: false };
+  const splitQuery = new URLSearchParams(location.search);
+  const splitId = splitQuery.get("splitmix");
+  const splitPane = Number(splitQuery.get("player"));
+  const splitPeer = window.parent !== window && /^[a-f0-9-]{36}$/i.test(splitId || "") && [1,2].includes(splitPane);
+  const splitAudio = splitPeer && window.frameElement && window.parent.__splitFrames?.groupId === splitId
+    ? window.parent.__splitFrames : null;
+  let splitAuthority;
+  if (splitAudio) window.addEventListener("pagehide", () => speakerProcessorNode?.disconnect(), {once:true});
   const reportFrameTime = (kind, ms, frame) => {
     if (fpsHud.on) send({type: "gpu-frame-timing", content: {kind, ms, frame}});
   };
@@ -1820,7 +1828,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       fx: typeof sample.fx === "string" ? sample.fx.slice(0,16) : ""}});
   };
   function setFpsHud(on, persist = true) {
-    on = !!on;
+    on = splitPeer || !!on;
     if (on === fpsHud.on) return;
     fpsHud.on = on;
     if (persist) try { localStorage.setItem("ac:fps-hud", on ? "1" : "0"); } catch {}
@@ -1877,6 +1885,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           worstMs: Math.round(hudStats.worst),
           native,
           tapeFps: synthGpu?.active && synthTiming?.fps || 0,
+          split: splitPeer ? {pane:splitPane, authority:splitAuthority, width:synthGpu?.canvas.width,
+            height:synthGpu?.canvas.height} : null,
         },
       }); } catch {}
       hudStats.gc = hudStats.long = hudStats.worst = 0;
@@ -1886,6 +1896,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   addEventListener("storage", (e) => {
     if (e.key === "ac:fps-hud") setFpsHud(e.newValue === "1", false);
   });
+  if (splitPeer) setFpsHud(true, false);
   window.acFpsHud = setFpsHud;
   try { if (localStorage.getItem("ac:fps-hud") === "1") setFpsHud(true); } catch {}
 
@@ -3924,7 +3935,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     return false;
   }
   function restAudio(now) {
-    if (audioRested || !audioContext || audioContext.state !== "running") return;
+    if (splitAudio || audioRested || !audioContext || audioContext.state !== "running") return;
     if (now - restingSince < 3000) return; // Resting for a while,
     if (now - lastSilentReportAt > 500) return; // just measured silent,
     if (now - lastAudibleAt < 3000) return; // and silent for 3 s.
@@ -4046,10 +4057,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     const requestedTargetSampleRate = targetSampleRate;
     let sampleRateFallback = false;
     try {
-      audioContext = new AudioContext({
-        latencyHint,
-        sampleRate: targetSampleRate,
-      });
+      const options = {latencyHint, sampleRate:targetSampleRate};
+      audioContext = splitAudio ? splitAudio.audio(options) : new AudioContext(options);
     } catch (error) {
       if (targetSampleRate === 48000) throw error;
       sampleRateFallback = true;
@@ -4059,7 +4068,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         `🎧 AudioContext rejected ${requestedTargetSampleRate}Hz; falling back to 48000Hz`,
         error,
       );
-      audioContext = new AudioContext({ latencyHint, sampleRate: 48000 });
+      const options = {latencyHint, sampleRate:48000};
+      audioContext = splitAudio ? splitAudio.audio(options) : new AudioContext(options);
     }
 
     const baseLatency = Number(audioContext.baseLatency) || 0;
@@ -4397,7 +4407,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // Normal mode - load from server
             const baseUrl = "/aesthetic.computer/lib/speaker.mjs";
             const cacheBuster = /*debug ?*/ `?time=${new Date().getTime()}`; // : "";
-            workletUrl = baseUrl + cacheBuster;
+            workletUrl = baseUrl + (splitAudio ? "?split=" + splitId : cacheBuster);
           }
           
           // 🎵 WORKLET LOADING LOGGING
@@ -5415,6 +5425,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // pairs the sample at the speaker with its performance time, so output
   // latency is counted; without one, it is estimated from the context.
   function audioTimeAt(epochMs) {
+    if (splitAudio) return splitAudio.audioTimeAt(epochMs);
     const perfMs = epochMs - performance.timeOrigin;
     const out = audioContext.getOutputTimestamp?.();
     if (out?.performanceTime > 0 && out.contextTime > 0)
@@ -5612,7 +5623,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   function startTapeAudioLoop(fromPosition, cutAt, gridStart, tapeRate = 1) {
     const id = "tape:audio_" + performance.now();
     const tapeStartFrame = Number.isFinite(gridStart) ? Math.round(gridStart * audioContext.sampleRate) : undefined;
-    playSfx(id, "tape:audio", { loop: true, tapeStartFrame, tapeRate }).then(() => {
+    playSfx(id, "tape:audio", { loop: true, tapeStartFrame, tapeRate, volume: new URLSearchParams(location.search).has("splitmix") ? 0.5 : 1 }).then(() => {
       if (tapeStartFrame !== undefined) return;
       let pos = Math.max(0, Math.min(1, fromPosition || 0));
       if (Number.isFinite(cutAt) && mediaRecorderDuration > 0) {
@@ -7286,7 +7297,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       currentBackgroundTrack = null;
 
       try {
-        if (audioContext) {
+        if (audioContext && !splitAudio) {
           await audioContext.close();
         }
       } catch (e) {
@@ -13801,6 +13812,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
     if (type === "merry:prepare-tapes") {
+      if (splitPeer) startSound();
       clearTimeout(openingExpiry);
       openingTapes.clear();
       const pending = [];
@@ -13812,16 +13824,29 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         pending.push(tape.ready.catch(() => { if (openingTapes.get(key) === tape) openingTapes.delete(key); }));
       }
       openingExpiry = setTimeout(() => openingTapes.clear(), 30000);
+      if (splitPeer) {
+        // The first output stamp can still describe silence from before this
+        // AudioContext started. Warm both outputs before choosing the UTC bar.
+        pending.push((async () => {
+          const until = performance.now() + 1200;
+          while (performance.now() < until && !(audioContext?.getOutputTimestamp?.().contextTime > 0.2)) {
+            await new Promise(resolve => setTimeout(resolve, 12));
+          }
+        })());
+      }
       Promise.all(pending).then(() => send({type: "merry:tapes-prepared", content: {id: content.id}}));
       return;
     }
     if (type === "tape:tempo") {
-      const clock = tapeClock, rate = content;
+      const clock = tapeClock, rate = content?.rate ?? content;
       if (clock && Number.isFinite(rate) && rate > 0 && rate !== clock.rate) {
         const hz = audioContext.sampleRate;
         // Let the worklet apply the speed and deadline edit together at a known
         // frame. Preserve the material already played at the previous speed.
-        const frame = Math.ceil(audioContext.currentTime * hz) + 256;
+        const earliest = Math.ceil(audioContext.currentTime * hz) + 256;
+        const frame = Number.isFinite(content?.at)
+          ? Math.max(earliest, Math.round(audioTimeAt(content.at) * hz))
+          : earliest;
         const at = frame / hz, ratio = clock.rate / rate;
         const audible = audibleContextTime();
         clock.pendingVisualRates = clock.pendingVisualRates.filter(edit => edit.until > audible);
@@ -13868,7 +13893,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           const candidate = warm || prepareSynth(style,duration,width);
           warmSynth = null;
           const {audio, wavBytes, visual} = await candidate.ready;
-          const {waveMin, waveMax, waveZc, cueColor} = visual;
+          const {waveMin, waveMax, waveZc, cueColor, part} = visual;
           if (visit !== synthVisit) return;
           // Keep the old transport moving while synthesis is pending. Once ready,
           // retire it and prime the incoming surface in the same presentation turn.
@@ -13888,7 +13913,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               underlayFrame = undefined;
             }
           }
-          synthTiming = {preloaded, audioHead:false, drawn:0, since:performance.now(), fps:0};
+          if (content.replace && synthTiming) {
+            synthTiming.preloaded = preloaded;
+            synthTiming.audioHead = false;
+          } else synthTiming = {preloaded, audioHead:false, drawn:0, since:performance.now(), fps:0};
           const pxPerSec=width/2, waveCols=waveMin.length;
           if (content.warm) {
             const next = content.warm;
@@ -13945,7 +13973,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
               // (zero-cross rate — bass warm, hiss cool), luminance follows
               // its energy, so the ruler shows WHAT is passing through.
               const amp = Math.min(1, (waveMax[c] - waveMin[c]) * 1.2);
-              const hue = Math.round(30 + waveZc[c] * 170);
+              const hue = Math.round(part === "kit" ? 8 + waveZc[c] * 37 : part === "keys" ? 170 + waveZc[c] * 65 : 30 + waveZc[c] * 170);
               sctx.fillStyle = `hsl(${hue}, 90%, ${Math.round(48 + amp * 30)}%)`;
               const yTop = midY + waveMin[c] * (bandH / 2 - 2);
               const yBot = midY + waveMax[c] * (bandH / 2 - 2);
@@ -14014,7 +14042,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
           console.log("🧪 Synthtape ready — presenting");
           await receivedChange({data:{type:"recorder:present",content:{
-            frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cueColor,cutAt:content.cutAt,
+            frameTape:true,synth:{visit,...visual,cutAt:content.cutAt,
               scheduled, replacing:content.replace, rate:content.tapeRate || 1, span:content.span, next:content.warm ? warmSynth : null}
           }}});
         } catch (error) {
@@ -16578,6 +16606,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       window.acReleaseLayout = content;
       return;
     }
+    if (type === "split:authority") { splitAuthority = content; return; }
     if (type === "merry:address") { merryAddress(content.command); return; }
     if (type === "merry:tempo-applied") {
       clearTimeout(tempoAddressTimer);
@@ -18444,11 +18473,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
               const synth = content?.synth;
               const onGrid = firstTapeAudio && Number.isFinite(synth?.span) && !checkPackMode();
-              const start = scheduled ? scheduled.next.at : onGrid
-                ? audibleContextTime() + (synth.cutAt - Date.now()) / 1000 : undefined;
+              const start = scheduled ? scheduled.next.at : onGrid ? audioTimeAt(synth.cutAt) : undefined;
               tapeSoundId = scheduled ? scheduled.id
                 : startTapeAudioLoop(audioPosition, firstTapeAudio ? synth?.cutAt : null, start, synth?.rate);
-              if (onGrid) queueNextTape(tapeSoundId, start, synth.span, synth.next, synth.rate);
+              if (onGrid) queueNextTape(tapeSoundId, start, synth.span, synth.next, synth.rate,
+                splitPeer ? synth.cutAt + synth.span * 1000 : undefined);
               firstTapeAudio = false;
             }
 
@@ -22816,7 +22845,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         UI.spinner(uiCtx, now);
       }
 
-      if (debug && frameCached && content.loading !== true) UI.cached(uiCtx); // Pause icon.
+      if (debug && frameCached && content.loading !== true && !splitPeer && currentPiece !== "aesthetic.computer/disks/split") UI.cached(uiCtx); // Pause icon.
 
       if (content.aeselPreview && !content.loading && !freezeFrameFrozen) {
         window.dispatchEvent(new CustomEvent("aesel-preview", {detail: {...content.aeselPreview, kind: "painted"}}));

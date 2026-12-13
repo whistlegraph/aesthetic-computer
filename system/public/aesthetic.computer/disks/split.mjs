@@ -1,162 +1,149 @@
-// Split, 2024.3.03.15.46.29.905
-// Run two instances of aesthetic computer inside itself, side by side.
-// Updated 2025.12.25 - Added inter-frame messaging, orientation support, CDP hooks
+// Split two pieces, or two full commands separated by |.
+// split vertical mo:bpm157 nick skip | mo glow dusk
+const columns = new Set(["v", "vertical", "side"]);
+const rows = new Set(["h", "horizontal", "stack"]);
+const merry = /^mo(?:\d+(?:\.\d+)?|\.\d+)?\*?(?::|$)/i;
+let group;
 
-/* #region 📚 README 
-  Split creates two AC instances in a single browser window.
-  
-  Usage:
-    /split~piece           - Same piece in both frames
-    /split~piece1~piece2   - Different pieces top/bottom
-    /split~1v1             - Two 1v1 instances for local multiplayer testing
-  
-  Query params passed to frames:
-    ?player=1 or ?player=2  - Identifies which split pane
-    ?nogap                  - Removes the gap around the piece
-  
-  Inter-frame communication:
-    Frames can send messages to each other via parent.postMessage
-    Parent relays messages between frames with { from: 1|2, ... }
-#endregion */
+function parsePanes(params) {
+  const words = [...params];
+  const grouped = words.includes("|");
+  let side = false;
+  if (grouped && (columns.has(words[0]) || rows.has(words[0]))) {
+    side = columns.has(words.shift());
+  }
+  if (!grouped) {
+    // The original trailing h / horizontal flag puts standalone pieces side by side.
+    side = words.includes("h") || words.includes("horizontal");
+    const [first = "prompt", second = first] = words.filter(word => !rows.has(word));
+    return {side, panes: [[first], [second]]};
+  }
+  const bar = words.indexOf("|");
+  const panes = [words.slice(0, bar), words.slice(bar + 1)];
+  if (panes.some(lane => !lane.length || lane.includes("|"))) return;
+  return {side, panes};
+}
 
-/* #region 🏁 TODO 
-  - [-] Fix white style flash.
-  - [] Add horizontal split option (~hsplit flag)
-  - [] Add resizable divider
-  + Done
-  - [x] Add inter-frame message relay
-  - [x] Make it so that `split` has an escape of some kind?
-  - [x] Take care of `gap` spacing.
-#endregion */
+// Runs in the host document, where the two actual frame windows live.
+function connectFrames() {
+  const first = document.getElementById("split-top");
+  const second = document.getElementById("split-bottom");
+  const target = location.origin;
+  const post = (frame, data) => frame.contentWindow?.postMessage(data, target);
+  const bridge = {
+    top:first, bottom:second,
+    sendToTop: data => post(first, data),
+    sendToBottom: data => post(second, data),
+    sendToBoth: data => {post(first, {...data,to:1});post(second, {...data,to:2});}
+  };
+  const groupId = new URL(first.src).searchParams.get("splitmix");
+  if (!groupId) {
+    for (const [i, frame] of [first, second].entries()) {
+      const label = document.createElement("div");
+      label.className = "split-label";
+      label.textContent = "P" + (i + 1) + ": " + decodeURIComponent(new URL(frame.src).pathname.slice(1));
+      frame.after(label);
+    }
+  }
+  let context;
+  let audioEpoch;
+  if (groupId) {
+    bridge.groupId = groupId;
+    bridge.audio = options => {
+      if (!context || context.state === "closed") {
+        context = new AudioContext(options);
+        audioEpoch = undefined;
+      }
+      return context;
+    };
+    bridge.audioTimeAt = epoch => {
+      // Both worklets address the very same device frame for a UTC deadline.
+      if (audioEpoch === undefined) {
+        const stamp = context.getOutputTimestamp();
+        audioEpoch = stamp.contextTime > 0
+          ? performance.timeOrigin + stamp.performanceTime - stamp.contextTime * 1000
+          : Date.now() - (context.currentTime - (context.outputLatency || 0)) * 1000;
+      }
+      return (epoch - audioEpoch) / 1000;
+    };
+  }
+  window.__splitFrames = bridge;
+  function relay(event) {
+    if (event.origin !== target || !event.data || typeof event.data !== "object" || event.data._splitRelay) return;
+    if (event.source === first.contentWindow) post(second, {...event.data, from:1, _splitRelay:true});
+    if (event.source === second.contentWindow) post(first, {...event.data, from:2, _splitRelay:true});
+  }
+  window.addEventListener("message", relay);
+  const removed = new MutationObserver(() => {
+    if (first.isConnected) return;
+    removed.disconnect();
+    if (context && context.state !== "closed") context.close().catch(() => {});
+    window.removeEventListener("message", relay);
+    if (window.__splitFrames === bridge) delete window.__splitFrames;
+  });
+  removed.observe(document.body, {subtree:true, childList:true});
+}
 
-// export const nohud = true;
-
-let topFrame = null;
-let bottomFrame = null;
-
-function boot({ params, dom: { html }, net: { waitForPreload } }) {
-  // Parse pieces from params (split~piece1~piece2 or split~piece)
-  const piece1 = params[0] || 'prompt';
-  const piece2 = params[1] || params[0] || 'prompt';
-  
-  // Check for flags
-  const horizontal = params.includes('h') || params.includes('horizontal');
-  
-  html`
-    <style>
-      #content {
-        display: flex;
-        flex-direction: ${horizontal ? 'row' : 'column'};
-        height: 100vh;
-        width: 100vw;
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-        background: rgb(32, 32, 48);
+function boot({params, dom, notice, send, clock}) {
+  const layout = parsePanes(params);
+  if (!layout) { notice("SPLIT NEEDS A PIECE ON EACH SIDE OF |"); return; }
+  const {side, panes} = layout;
+  const linked = panes.every(lane => merry.test(lane[0]));
+  const id = linked ? crypto.randomUUID() : null;
+  if (linked) {
+    const bpm = panes.map(lane => lane[0].match(/:bpm(\d+(?:\.\d+)?)/i)?.[1]).find(Boolean) || "120";
+    for (const lane of panes) lane[0] = lane[0].replace(/:bpm\d+(?:\.\d+)?/i, "") + ":bpm" + bpm;
+    group = new BroadcastChannel("ac-merry-" + id);
+    const ready = new Set();
+    const synced = clock.resync();
+    let start;
+    const timing = (utc, authority) => ({utc, at:Date.now() + utc - clock.networkTime(), authority});
+    const channel = group;
+    group.onmessage = async ({data}) => {
+      if (data?.type === "set-tempo" && Number.isFinite(data.bpm) && data.bpm >= 20 && data.bpm <= 400) {
+        group.postMessage({type:"tempo", bpm:data.bpm, ...timing(clock.networkTime() + 80, start?.authority)});
+        for (const lane of panes) lane[0] = lane[0].replace(/:bpm[\d.]+/, ":bpm" + data.bpm);
+        const words = ["split", side ? "vertical" : "horizontal", ...panes[0], "|", ...panes[1]];
+        send({type:"rewrite-url-path", content:{path:"/" + words.map(encodeURIComponent).join("~")}});
+        return;
       }
-      iframe {
-        box-sizing: border-box;
-        flex: 1;
-        border: none;
-        background: rgb(32, 32, 48);
-      }
-      #split-top {
-        border: none;
-        ${horizontal 
-          ? 'border-right: 4px solid rgb(64, 64, 96);' 
-          : 'border-bottom: 4px solid rgb(64, 64, 96);'}
-      }
-      .split-label {
-        position: absolute;
-        font-family: monospace;
-        font-size: 10px;
-        color: rgba(255, 255, 255, 0.5);
-        background: rgba(64, 64, 96, 0.8);
-        padding: 2px 6px;
-        z-index: 100;
-        pointer-events: none;
-      }
-      #label-top {
-        top: 4px;
-        left: 4px;
-      }
-      #label-bottom {
-        ${horizontal ? 'top: 4px; right: 4px;' : 'bottom: 4px; left: 4px;'}
-      }
-    </style>
-    <div id="label-top" class="split-label">P1: ${piece1}</div>
-    <iframe id="split-top" src="/${piece1}?nogap&player=1"></iframe>
-    <iframe id="split-bottom" src="/${piece2}?nogap&player=2"></iframe>
-    <div id="label-bottom" class="split-label">P2: ${piece2}</div>
-  `;
-  
-  // Set up inter-frame message relay
-  setTimeout(() => {
-    topFrame = document.getElementById('split-top');
-    bottomFrame = document.getElementById('split-bottom');
-    
-    // Listen for messages from child frames
-    window.addEventListener('message', (event) => {
-      // Only handle messages from our iframes
-      if (event.source === topFrame?.contentWindow) {
-        // Message from top frame - relay to bottom
-        if (bottomFrame?.contentWindow) {
-          bottomFrame.contentWindow.postMessage({ 
-            ...event.data, 
-            from: 1,
-            _splitRelay: true 
-          }, '*');
-        }
-      } else if (event.source === bottomFrame?.contentWindow) {
-        // Message from bottom frame - relay to top
-        if (topFrame?.contentWindow) {
-          topFrame.contentWindow.postMessage({ 
-            ...event.data, 
-            from: 2,
-            _splitRelay: true 
-          }, '*');
-        }
-      }
-    });
-    
-    // Expose frame references for CDP control
-    window.__splitFrames = {
-      top: topFrame,
-      bottom: bottomFrame,
-      sendToTop: (msg) => topFrame?.contentWindow?.postMessage(msg, '*'),
-      sendToBottom: (msg) => bottomFrame?.contentWindow?.postMessage(msg, '*'),
-      sendToBoth: (msg) => {
-        topFrame?.contentWindow?.postMessage({ ...msg, to: 1 }, '*');
-        bottomFrame?.contentWindow?.postMessage({ ...msg, to: 2 }, '*');
+      if (data?.type !== "ready" || ![1,2].includes(data.pane)) return;
+      ready.add(data.pane);
+      if (ready.size === 2) {
+        const online = await synced;
+        if (group !== channel) return;
+        const barMs = 240000 / Number(bpm);
+        start ??= timing(Math.ceil((clock.networkTime() + 350) / barMs) * barMs, online ? "NET UTC" : "LOCAL");
+        channel.postMessage({type:"start", ...start});
       }
     };
-    
-    console.log('🎮 Split frames initialized:', { piece1, piece2 });
-  }, 100);
-}
-
-// 🎨 Paint
-function paint({ wipe }) {
-  wipe(32, 32, 48);
-  return false;
-}
-
-// 🎪 Act
-function act({ event: e, needsPaint }) {
-  if (e.is("dark-mode") || e.is("light-mode")) needsPaint();
-  
-  // Escape key - go back to prompt
-  if (e.is("keyboard:down:Escape")) {
-    window.location.href = '/';
   }
+  const sources = panes.map((words, index) => {
+    const route = words.map(word => encodeURIComponent(word).replace(/%3A/gi, ":")).join("~");
+    const query = new URLSearchParams({nogap:"true", player:String(index+1)});
+    const density = new URLSearchParams(location.search).get("density");
+    if (density) query.set("density", density);
+    if (id) {
+      query.set("splitmix", id);
+    }
+    return "/" + route + "?" + query.toString().replaceAll("&", "&amp;");
+  });
+  dom.html`
+    <style>
+      #content {position:absolute; inset:0; display:flex; flex-direction:${side ? "row" : "column"};
+        width:100%; height:100%; padding:0; margin:0; background:#121212; pointer-events:auto}
+      #content .split-label {position:absolute;left:4px;top:4px;z-index:1;pointer-events:none;
+        font:10px monospace;color:#ccc;background:#333;padding:2px 6px}
+      #content .split-label:last-child {${side ? "left:auto;right:4px" : "top:auto;bottom:4px"}}
+      #content iframe {display:block; flex:1 1 0; min-width:0; min-height:0; width:100%; height:100%; border:0}
+    </style>
+    <iframe id="split-top" title="First piece" allow="autoplay" src="${sources[0]}"></iframe>
+    <iframe id="split-bottom" title="Second piece" allow="autoplay" src="${sources[1]}"></iframe>
+    <script>(${connectFrames.toString()})()</script>
+  `;
 }
-
-// 📰 Meta
-function meta() {
-  return {
-    title: "Split View",
-    desc: "Run two AC instances side by side for local multiplayer testing",
-  };
-}
-
-export { boot, paint, act, meta };
+function leave() { group?.close(); group = undefined; }
+function act({event, jump}) { if (event.is("keyboard:down:Escape")) jump("prompt"); }
+function paint({wipe}) { wipe(18); return false; }
+function meta() { return {title:"Split View", desc:"Run two pieces side by side or stacked."}; }
+export {boot, paint, act, leave, meta};

@@ -41,7 +41,8 @@ export async function makeSynthGpu(base, tape) {
           let half=(h-12.)*.5;let mid=8.+half;
           let bounds=mid+(v.xy*2.-1.)*(half-2.);
           if(p.y>=floor(bounds.x) && p.y<max(floor(bounds.x)+1.,ceil(bounds.y))){
-            color=hsl((30.+170.*v.z)/360.,.90,.48+.30*min(1.,(v.y-v.x)*2.4));
+            let hue=select(select(30.+170.*v.z,8.+37.*v.z,view[1].a == -1.),170.+65.*v.z,view[1].a == -2.);
+            color=hsl(hue/360.,.90,.48+.30*min(1.,(v.y-v.x)*2.4));
           }
           if(floor(p.x)==floor(w*.5)){color=mix(color,vec3f(1),.35);}
         }
@@ -51,7 +52,7 @@ export async function makeSynthGpu(base, tape) {
     const pipeline=await device.createRenderPipelineAsync({layout:"auto",vertex:{module:shader,entryPoint:"vs"},fragment:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"}});
     let group;
     const params = new Float32Array(8);
-    function setTape({waveMin, waveMax, waveZc, duration, cueColor}, width, height) {
+    function setTape({waveMin, waveMax, waveZc, duration, cueColor, part}, width, height) {
       const count = waveMin.length;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
@@ -71,6 +72,7 @@ export async function makeSynthGpu(base, tape) {
       }
       device.queue.writeTexture({texture}, pixels, {bytesPerRow: count * 4}, [count, 1]);
       params.set([0, duration, width, height, 0, 0, 0, 0]);
+      params[7] = part === "kit" ? -1 : part === "keys" ? -2 : 0;
       if (cueColor) {
         params.set(cueColor.map(value => value / 255), 4);
         params[7] = 1;

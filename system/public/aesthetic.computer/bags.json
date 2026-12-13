@@ -1,6 +1,80 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "kit": {
+      "title": "kit",
+      "description": "A three-bar break for the drum half of split.",
+      "color": "orange",
+      "items": [
+        {
+          "type": "piece",
+          "code": "video~scrub~thud~1",
+          "name": "thud"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~rim~1",
+          "name": "rim"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~dust~1",
+          "name": "dust"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~tick~1",
+          "name": "tick"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~drag~1",
+          "name": "drag"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~roll~1",
+          "name": "roll"
+        }
+      ]
+    },
+    "keys": {
+      "title": "keys",
+      "description": "A three-bar bass and pluck answer for the other half of split.",
+      "color": "cyan",
+      "items": [
+        {
+          "type": "piece",
+          "code": "video~scrub~reed~1",
+          "name": "reed"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~pool~1",
+          "name": "pool"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~iris~1",
+          "name": "iris"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~mist~1",
+          "name": "mist"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~rune~1",
+          "name": "rune"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~veil~1",
+          "name": "veil"
+        }
+      ]
+    },
     "slices": {
       "title": "slices",
       "description": "Twelve chopped melody tapes. Play mo ^slices for the six-bar phrase at 120 BPM.",
