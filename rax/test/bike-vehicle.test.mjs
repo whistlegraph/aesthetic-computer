@@ -1,6 +1,7 @@
 // 🛵 A bike is a thing in the room: stood beside, got in to; left where it is, and it falls.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CFG, move, slabOf, STAGE_HALF } from '../world.mjs';
 import { Match } from '../match.mjs';
 import { command } from '../net.mjs';
 import { BOARD, lidAt, LID_TICKS, boardable } from '../bike.mjs';
@@ -75,4 +76,24 @@ test('getting in is a hop from where the body stood, and getting out a hop off t
   assert.equal(g.snapshot().bikes[0].length, 7, 'said only while it matters');
   p = run(1, { bike: true });
   assert.ok(!p.bike && p.vy > 3 && Math.hypot(p.vx, p.vz) > 2, `thrown up and out: vy ${p.vy}`);
+});
+
+test('the room releases the skateboard and agrees with the predicted jump without a sideways kick', () => {
+  const g = new Match();
+  g.setStageScheme('practice');
+  g.half = STAGE_HALF;
+  g.setWalls([{ ...slabOf(STAGE_HALF), round: STAGE_HALF }]);
+  const seat = g.join(), p = g.seats[seat].player;
+  const board = g.bikes.find(b => b.id === 'skateboard-1');
+  Object.assign(p, { x: board.x, y: CFG.eyeHeight, z: board.z, yaw: 0, onGround: true,
+    bike: true, monowheel: { type: 'skateboard', speed: 6, roll: 0 }, vx: 0, vy: 0, vz: 6 });
+  board.rider = seat;
+  const jump = cmd(1, { bike: true, buttons: 1, jumpPressed: true });
+  const predicted = move(p, jump, g.objects, 0, g.walls, false, g.open, g.half);
+  g.input(seat, [jump]);
+  g.step();
+  const actual = g.seats[seat].player;
+  assert.equal(board.rider, -1);
+  assert.ok(!actual.bike && !actual.monowheel && !actual.onGround && actual.vy > 9);
+  for (const key of ['vx', 'vy', 'vz', 'x', 'y', 'z']) assert.equal(actual[key], predicted[key], key);
 });

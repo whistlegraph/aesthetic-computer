@@ -208,7 +208,7 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
 }
 const SKATE_LEGEND = {
   keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
-    [['space', 'Space'], ' ollie / ', ['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
+    [['s', 'KeyS'], ['s', 'KeyS'], ' ollie / ', ['space', 'Space'], ' jump off'], [['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
   pad: ['[LS] push / brake / reverse · sides: carve', '[X] push', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
   touch: [],
 };

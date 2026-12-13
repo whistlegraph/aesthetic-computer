@@ -45,7 +45,7 @@ import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs'
 import { clearFootwork } from './footwork.mjs';
 import { EMOTES, EMOTE_MOST } from './emotes.mjs';
 import { WINGS, endWings, wingHit } from './wings.mjs';
-import { BIKE, bikeYaw, clearBikeTricks, rideable, mountTarget } from './bike.mjs';
+import { BIKE, bikeYaw, clearBikeTricks, rideable, mountTarget, jumpsOffBoard } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
 import { ROUND_SPEED, PICKUP, bodyRay, NECK, biteY, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
@@ -1808,7 +1808,7 @@ export class Match {
         // Waiting is a movement warmup; the match countdown locks both spawns.
         if (this.phase === 'playing' || this.phase === 'waiting') {
           const stood = board ? [p.x, p.y, p.z] : null;
-          const left = input.bike && p.bike;
+          const stepAside = input.bike && p.bike && !jumpsOffBoard(p, input);
           if (!this.balloons?.control(s, p, input, !!c)) {
             const before = p;
             p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline);
@@ -1897,7 +1897,7 @@ export class Match {
           }
           if (board && p.bike) { board.rider = p.seat; board.lidAt = this.tick; board.from = stood; } // (where it stood: the hop in is drawn from there, bike.mjs hopAt)
           // 🤸 Getting out is a hop too: up and out over the left side.
-          if (left && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }
+          if (stepAside && !p.bike) { const out = direction((input.yaw ?? p.yaw) + 90); p = { ...p, vy: Math.max(p.vy || 0, 5.5), vx: (p.vx || 0) + out.x * 3.2, vz: (p.vz || 0) + out.z * 3.2, onGround: false }; }
           // 🧱 Fallen off a platform: stood back where bodies arrive, the score kept.
           // 🏙️ Fallen off the roof, all the way to the street: the body comes apart there, is seen a moment, and stands on the roof again (☠️ a death, counted as a fall).
           const cloudFall = !this.slab?.ship && !!this.stageScheme && p.y < STAGE_CLOUD_BOTTOM;

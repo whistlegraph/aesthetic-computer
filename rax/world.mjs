@@ -18,7 +18,7 @@ import { objectBoxes } from './objects.mjs';
 import { towerSides, carDoor } from './elevator.mjs';
 import { boardWings, clearFootwork, landFootwork, prepareFootwork, wallBeside } from './footwork.mjs';
 import { clearSpin, stepSpin, spinStick } from './spin.mjs';
-import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable } from './bike.mjs';
+import { BIKE, clearBikeTricks, finishBikeStep, fly, rideable, jumpsOffBoard } from './bike.mjs';
 import { topOf } from './orbits.mjs';
 import { fromKey as cubeOf } from './lattice.mjs';
 import { inactiveRegion, partitionKey } from './partitions.mjs';
@@ -789,7 +789,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     player = {...player, monowheel:drive.state};
     cmd = drive.cmd;
   } else if (player.bike) {
-    player = clearBikeTricks({ ...player, bike: false, onGround: false });
+    // Jump from the wheels with normal foot physics and the board's momentum.
+    const jumping = jumpsOffBoard(player, cmd);
+    if (jumping && !player.onGround) cmd = { ...cmd, jumpPressed: false };
+    player = clearBikeTricks({ ...player, bike: false, onGround: jumping && player.onGround });
     delete player.monowheel;
   } // got off (or rode somewhere a bike is not): from here the body falls
   // (🛗 A lift's pad moves under the feet between one tick and the next: it is still what the body stands on a little way off it, and it is asked before the floor it rises from.)

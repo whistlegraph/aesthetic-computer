@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CFG, move, spawn, STAGE_HALF, slabOf } from '../world.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
-import { SKATE, landingCameraYaw, skateCamera, skateLand, skateSteps } from '../skateboard.mjs';
+import { SKATE, ollieGesture, landingCameraYaw, skateCamera, skateLand, skateSteps } from '../skateboard.mjs';
 import { walkBoxes, WALK } from '../bowl-walk.mjs';
 import { command } from '../net.mjs';
 import { trickHints } from '../trick-hud.mjs';
@@ -74,6 +74,42 @@ test('back pushes from rest, coasts, brakes through zero and drives in either di
   }
   assert.equal(run(mount(), 30, { fwd: -.2 }).monowheel.speed, 0);
   assert.equal(run(mount(), 30, { fwd: -1, duck: true }).monowheel.speed, 0);
+});
+
+test('ollies need a quick back double tap or reversal, never held braking or two forward kicks', () => {
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const keys = ollieGesture(), stick = ollieGesture();
+    assert.equal(keys.tap(a, 0), false);
+    assert.equal(keys.tap(b, 250), a < 0 || b < 0);
+    assert.equal(stick.sample(a, 0), false);
+    assert.equal(stick.sample(a * .5, 80), false);
+    assert.equal(stick.sample(a, 100), false);
+    assert.equal(stick.sample(0, 130), false);
+    assert.equal(stick.sample(b, 180), a < 0 || b < 0);
+    assert.equal(stick.sample(b, 181), false);
+  }
+  const input = ollieGesture();
+  assert.equal(input.sample(-1, 0), false);
+  assert.equal(input.sample(1, 251), false);
+  assert.equal(input.sample(-1, 300), true);
+  input.reset();
+  assert.equal(input.sample(-1, 320), false);
+  input.reset();
+  assert.equal(input.sample(-1, 340), false);
+});
+
+test('jumping off keeps the ride velocity, while an ollie carries the deck', () => {
+  for (const speed of [-8, 0, 8]) {
+    const p = rolling(speed, 0, 0, 0);
+    const jump = { bike: true, jumpPressed: true, buttons: 1, yaw: 0 };
+    const off = advance(p, jump);
+    assert.ok(!off.onGround && !off.monowheel && !off.bike && off.vy > 9);
+    assert.ok(Math.abs(off.vz - speed) < .01 && Math.abs(off.vx) < .01);
+    const air = advance(p, { buttons: 1, yaw: 0 });
+    assert.ok(!air.onGround && air.bike && air.monowheel && air.vy > 0);
+    const bail = advance(air, jump);
+    assert.ok(!bail.bike && !bail.monowheel && bail.vy < air.vy);
+  }
 });
 
 test('the stick tilts the board: across it leans and carves, tighter when slow; back drags the tail', () => {
@@ -188,6 +224,7 @@ test('push and flip cross the wire as presses; the hints show forward, tricks an
   assert.deepEqual(trickHints(p, 'keys'), []);
   assert.deepEqual(trickHints({ ...p, onGround: false }, 'pad'), ['flick [LS]: tricks']);
   assert.deepEqual(trickHints({ ...p, onGround: false, monowheel: { ...p.monowheel, pipe: { air: 5 } } }, 'pad'), ['locked to the bowl · [A] break free']);
+  assert.deepEqual(trickHints({ ...p, onGround: false, monowheel: { ...p.monowheel, pipe: { air: 5 } } }, 'keys'), ['locked to the bowl · {space} jump off']);
 });
 test('the model: built once, a deck, two trucks and four wheels posed without new meshes', () => {
   const a = skateParts(), b = skateParts();

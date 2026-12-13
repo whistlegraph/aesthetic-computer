@@ -8,7 +8,7 @@ export function trickHints(p, input, touchScheme, locked, wall = true) {
     const ride = p.monowheel;
     if (!pad && !keys) return [];
     if (ride.bail > 0) return ['bail'];
-    if (!p.onGround && ride.pipe) return [pad ? 'locked to the bowl · [A] break free' : 'locked to the bowl · {space} break free'];
+    if (!p.onGround && ride.pipe) return [pad ? 'locked to the bowl · [A] break free' : 'locked to the bowl · {space} jump off'];
     if (!p.onGround) return ride.flip && ride.flip < 1 ? [] : [pad ? 'flick [LS]: tricks' : '{a}{d}{s}{w} flick or {c}: tricks'];
     return [];
   }

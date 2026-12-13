@@ -6,7 +6,7 @@ import { BowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
 import { boardType, isRideBoard } from './monowheel.mjs';
-import { skateCamera } from './skateboard.mjs';
+import { skateCamera, ollieGesture } from './skateboard.mjs';
 import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck } from './episode-deck.mjs';
@@ -1014,6 +1014,11 @@ let useQueued = false,
   bikeQueued = false; // 🛵 B was pressed: on or off the bike with the next command
 let posturePressQueued = false;
 let crouchToggled = false, sitPressAt = null, sitQueued = false, sitWasCrouched = false;
+const ollie = ollieGesture();
+function popBoard() {
+  queueJump();
+  sfx.jump();
+}
 let jumpQueued = false,
   audio,
   notice = 'CONNECTING';
@@ -4809,6 +4814,7 @@ function releaseInput({ keepKeys = false } = {}) {
   keys.clear();
   crouchToggled = false;
   firingKeys.clear();
+  ollie.reset();
   jumpQueued = aimMouse = false;
 }
 // 🖱️ The mouse taken again (a build asked for re-captures it) keeps the keys
@@ -5164,7 +5170,11 @@ document.addEventListener('keydown', (e) => {
   if (CONTROL_KEYS.includes(e.code) || (e.key.length === 1 && !e.metaKey && !e.ctrlKey)) e.preventDefault();
   if (!e.repeat && ['KeyC','ControlLeft','ShiftLeft','ShiftRight'].includes(e.code) && !typing() && !chalkMode && !dock && player?.alive && !player.bike && !flat()) posturePressQueued = true;
   if (e.code !== 'KeyZ' || !e.repeat) keys.add(e.code);
+  // Keep short taps even when both edges arrive between simulation frames.
+  if (!e.repeat && skating() && player.onGround && (e.code === 'KeyS' || e.code === 'KeyW') &&
+      ollie.tap(e.code === 'KeyS' ? -1 : 1, performance.now())) popBoard();
   if (seat >= 0 && e.code === 'Space' && !e.repeat) {
+    if (skating()) bikeQueued = true;
     queueJump();
     if (!player?.trampolineBeat) sfx.jump();
   }
@@ -7690,6 +7700,8 @@ function step(now, xr) {
   const aimPace = 1 - (1 - AIM_PACE) * aimRaise;
   const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const walkFwd = prompt.open ? 0 : (dock ? 0 : gamepad.fwd) + pad.fwd + (driven?.fwd || 0) + (tapped?.fwd || 0);
+  if (!skating() || !player.onGround || dock || typing() || radial.open) ollie.reset();
+  else if (ollie.sample(gamepad.fwd + pad.fwd, performance.now())) popBoard();
   const walkRight = prompt.open ? 0 : (dock ? 0 : gamepad.right) + pad.right + (driven?.right || 0) + (tapped?.right || 0);
   if (!player?.alive || player.bike || flat() || dock || typing()) {
     posturePressQueued = false; crouchToggled = false; sitPressAt = null; sitQueued = false;
@@ -7749,7 +7761,7 @@ function step(now, xr) {
         1,
       ) * aimPace,
       // 🦘 A jump is a press, on the keys as on a pad (2026-11-29: Space held jumped again at every landing and A held did not). Held on, the button still counts where a hold is meant: on a bike, which it lifts, and off the ground, where it climbs a ledge (world.mjs), for both. On the ground it is the press alone.
-      buttons: jumpQueued || ((keys.has('Space') || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
+      buttons: jumpQueued || (((!skating() && keys.has('Space')) || gamepad.hold) && (!!player?.bike || !!player?.trampoline || player?.onGround === false)) ? 1 : 0,
       use: (throwQueued || ((nade ? !!nadeGrip?.released : useQueued || !!continuingFire) && !safety)) && !screenHasControls,
       ...(canPunch && punchQueued && !dropQueued && !pendingScheme ? {punch:punchQueued} : {}),
       ...(pullingNade ? {nadePull:true} : {}),
@@ -7785,7 +7797,7 @@ function step(now, xr) {
     }
     pendingScheme = null;
     // Holding jump in the air climbs ledges. Only a new press triggers a trick.
-    if ((c.buttons & 1) && !player?.bike && !flat()) c.jumpPressed = jumpQueued;
+    if ((c.buttons & 1) && (!player?.bike || (skating() && c.bike)) && !flat()) c.jumpPressed = jumpQueued;
     if (!typing() && keys.has('KeyJ')) c.rag = true;
     if (posturePressQueued) { c.posturePress = true; posturePressQueued = false; }
     // 🎧 (No more than every PHONES.every ms, and only while the room has it otherwise.)

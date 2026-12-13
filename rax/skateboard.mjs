@@ -80,6 +80,31 @@ export const TRICKS = {
 };
 const flicked = (fwd, right) => Math.abs(right) >= Math.abs(fwd) ? (right < 0 ? 'left' : 'right') : (fwd < 0 ? 'back' : 'fwd');
 
+// A pair of taps within a quarter second. Keep repeated forward kicks free.
+export function ollieGesture() {
+  let stick = 0, last = 0, at = 0;
+  function tap(dir, now) {
+    if (last && now - at <= 250 && (dir < 0 || last < 0)) {
+      last = 0;
+      return true;
+    }
+    last = dir;
+    at = now;
+    return false;
+  }
+  return {
+    tap,
+    sample(axis, now) {
+      const dir = Math.abs(axis) >= SKATE.flickOut ? Math.sign(axis)
+        : Math.abs(axis) < SKATE.flickIn ? 0 : stick;
+      if (dir === stick) return false;
+      stick = dir;
+      return !!dir && tap(dir, now);
+    },
+    reset() { stick = last = 0; },
+  };
+}
+
 // `cmd.push` is a legacy press, one command each; `cmd.flip` (C on the keys) a kickflip press; `cmd.duck` (B held) the crouch.
 // (`feet`: the height the wheels are at, world.mjs; without it the bank is summed step by step.)
 export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {

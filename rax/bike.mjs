@@ -142,6 +142,10 @@ export function boardable(bikes, p, allowed) {
 }
 
 const isSkateboard = b => (Array.isArray(b) ? b[0] : b?.id)?.startsWith('skateboard-');
+// Space sends the existing dismount and fresh jump together. A plain dismount
+// still steps to the side, and an ollie keeps the rider on the deck.
+export const jumpsOffBoard = (p, cmd) =>
+  p.monowheel?.type === 'skateboard' && !!cmd.bike && !!cmd.jumpPressed && !!(cmd.buttons & 1);
 export const STEP_ON = { reach: 0.55, clear: 0.95 };
 export function steppedOn(bikes, p, allowed, tick) {
   if (!p?.onGround || !Math.hypot(p.vx || 0, p.vz || 0)) return null;

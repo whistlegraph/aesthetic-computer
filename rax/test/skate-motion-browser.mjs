@@ -9,7 +9,7 @@ import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-skate-motion-'));
-const app = createRaxServer({ stateDir, guests: true, debugClock: true, listHandles: async () => [] });
+const app = createRaxServer({ stateDir, guests: true, debugClock: 'film', listHandles: async () => [] });
 let browser;
 try {
   await app.ready;
@@ -59,24 +59,36 @@ try {
   await page.keyboard.up('w');
   await page.keyboard.up('Alt');
   await waitRoom(() => board.rider === seat);
+  await page.waitForTimeout(270); // A deliberate brake, outside the W–S flick window.
   await page.keyboard.down('s');
   await page.waitForFunction(() => raxDebug().hop?.forecast?.points.at(-1)?.foot[2] < raxDebug().player.z - 1);
   await waitRoom(p => p.monowheel?.speed < -2);
   await page.keyboard.up('s');
   await capture('reverse');
-  await page.keyboard.press('Space');
+  await page.waitForTimeout(270);
+  // Even if both taps fit inside a single slow software-rendered frame.
+  await page.evaluate(() => {
+    for (const type of ['keydown', 'keyup', 'keydown', 'keyup'])
+      document.dispatchEvent(new KeyboardEvent(type, { key: 's', code: 'KeyS', bubbles: true }));
+  });
   await page.waitForFunction(() => raxDebug().hop?.board && raxDebug().hop.forecast?.landing);
+  await waitRoom(p => board.rider === seat && p.monowheel && !p.onGround);
   await capture('ollie');
-  await page.keyboard.press('b');
-  await page.waitForFunction(() => !raxDebug().hop);
-  await waitRoom(p => board.rider === -1 && p.onGround);
+  await waitRoom(p => p.onGround && board.rider === seat);
+  await page.waitForFunction(() => raxDebug().hop?.board && !raxDebug().hop.takeoff);
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => raxDebug().hop?.forecast?.landing && !raxDebug().hop.board);
+  await waitRoom(p => board.rider === -1 && !p.bike && !p.onGround && p.vy > 0);
+  await capture('jump-off');
+  await page.keyboard.up('Space');
+  await waitRoom(p => p.onGround && !p.bike);
   await page.keyboard.press('Space');
   await page.waitForFunction(() => raxDebug().hop?.forecast?.landing && !raxDebug().hop.board);
   await capture('hop');
   await page.keyboard.press('Backquote');
   await page.waitForFunction(() => !raxDebug().hop);
   assert.deepEqual(errors, []);
-  console.log('Walk-on, reverse, ollie, dismount and bunny hop passed in Chromium.');
+  console.log('Walk-on, reverse, S–S ollie, Space jump-off and bunny hop passed in Chromium.');
 } finally {
   await browser?.close();
   await app.close();
