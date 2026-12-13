@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { voiceFrom, voiceLine } from '../vox-line.mjs';
+import { voxWordAt, voxTokenize, voxWords } from '../../system/public/aesthetic.computer/lib/vox.mjs';
+import { episodeInk } from '../episode-hud.mjs';
+
+const text = 'hello there rax';
+const alignment = {
+  characters: [...text],
+  character_start_times_seconds: [...text].map((_, i) => i * 0.1),
+  character_end_times_seconds: [...text].map((_, i) => i * 0.1 + 0.1),
+};
+const reply = { url: 'https://art.aesthetic.computer/tts-cache/jeffrey/x.mp3', alignment };
+
+test('a voiced line carries one timed word for each shown word', () => {
+  const voice = voiceFrom(reply);
+  assert.equal(voice.words.length, voxTokenize(text).length);
+  assert.equal(voice.duration, 1.5);
+  assert.equal(voxWordAt(voice.words, 0.7), 1);
+  assert.equal(voxWordAt(voice.words, -1), -1);
+});
+
+test('a delivery tag is not a word', () => {
+  const tagged = '[shouts] hi';
+  const words = voxWords({ characters: [...tagged], character_start_times_seconds: [...tagged].map((_, i) => i), character_end_times_seconds: [...tagged].map((_, i) => i + 1) });
+  assert.deepEqual(words.map(w => w.w), ['hi']);
+});
+
+test('audio from anywhere but AC is refused', () => {
+  assert.equal(voiceFrom({ url: 'https://example.com/x.mp3', alignment }), null);
+  assert.equal(voiceFrom({ url: reply.url, alignment: null }), null);
+});
+
+test('the same line is asked of the voice once', async () => {
+  let calls = 0;
+  const ask = async () => (calls++, { ok: true, json: async () => reply });
+  await voiceLine('said twice', ask);
+  await voiceLine('said twice', ask);
+  assert.equal(calls, 1);
+});
+
+test('a sung subtitle plates the word being said and greys the words to come', () => {
+  const inks = new Set();
+  episodeInk(1280, 720, { text, speaker: '@jeffrey', said: 1 }, (x, y, w, h, color) => {
+    assert.ok(w > 0 && h > 0 && x >= 0 && y >= 0 && y + h <= 720);
+    inks.add(color);
+  });
+  for (const ink of [0xff9a76, 0xfffdf4, 0x8d8798, 0x4d431f]) assert.ok(inks.has(ink));
+});

@@ -48,6 +48,7 @@ import {
 import { emojiDraftLayout, emojiMetrics, hasEmoji } from "./common/laklok-emoji.mjs";
 import { cssColors } from "../lib/num.mjs";
 import { iOS } from "../lib/platform.mjs";
+import { VOX_ICON_W, VOX_INKS, voxIconBoxes, voxTokenize, voxWordAt } from "../lib/vox.mjs";
 import { AGENT_MARK, drawAgentMark, linkAgents } from "../lib/agent-mark.mjs";
 
 // 🎨 A chatter may dye their own words with `\red\…\reset\` — that's a feature
@@ -416,16 +417,12 @@ let youtubeModalVideoId = null; // Current video in modal
 // token i, so the highlight is an index lookup, not a text match.
 const VOX_HANDLES = new Set(["prutti", "jeffrey"]);
 const VOX_CHIP_GAP = 4;
-const VOX_ICON_W = 8; // Cone in cols 0–3, then two waves at cols 5 and 7.
 const VOX_HIT_PAD = 2; // Grab room around the glyph — it is a touch target.
-const VOX_CONE_ROWS = [1, 2, 3, 4, 3, 2, 1]; // Row widths, all left-aligned.
 
-// A right-pointing cone with two sound waves. At seven pixels tall a lettered
-// chip is a smudge, but this silhouette still reads as both play and speaker.
+// The speaker glyph, its word tokens and its word clock live in lib/vox.mjs:
+// rax's room chat draws and times a spoken line with the same code.
 function voxIcon(ink, color, x, y) {
-  VOX_CONE_ROWS.forEach((w, row) => ink(...color).box(x, y + row, w, 1));
-  ink(...color).box(x + 5, y + 2, 1, 3); // Near wave.
-  ink(...color).box(x + 7, y + 1, 1, 5); // Far wave.
+  for (const [bx, by, w, h] of voxIconBoxes()) ink(...color).box(x + bx, y + by, w, h);
 }
 let vox = null; // { messageId, phase: "loading"|"playing", words, tokens,
 //                  prefix, playing, wordIndex, duration, awaitingProgress }
@@ -461,17 +458,6 @@ function voxAudioSource(link) {
   try { host = new URL(link).hostname; } catch { return link; }
   if (host === "aesthetic.computer" || host.endsWith(".aesthetic.computer")) return link;
   return { path: `/api/og-audio?url=${encodeURIComponent(link)}`, extension };
-}
-
-// Whitespace tokens with char offsets — same split as the server tokenizer.
-function voxTokenize(text) {
-  const tokens = [];
-  const re = /\S+/g;
-  let m;
-  while ((m = re.exec(text))) {
-    tokens.push({ start: m.index, end: m.index + m[0].length });
-  }
-  return tokens;
 }
 
 // A message's tappable width. `layout.width` measures the text box alone, but
@@ -2053,10 +2039,10 @@ function paint(
       layout.vox.y = timestampY; // Absolute, matching what we draw.
       const active = vox && vox.messageId === message.id;
       let voxColor;
-      if (active && vox.phase === "loading") voxColor = [255, 235, 180];
-      else if (active) voxColor = [190, 255, 80];
+      if (active && vox.phase === "loading") voxColor = VOX_INKS.loading;
+      else if (active) voxColor = VOX_INKS.speaking;
       else if (layout.vox.linked) voxColor = layout.vox.over ? [150, 240, 255] : [80, 185, 220];
-      else voxColor = layout.vox.over ? [255, 220, 120] : [255, 170, 60];
+      else voxColor = layout.vox.over ? VOX_INKS.over : VOX_INKS.rest;
       voxIcon(ink, voxColor, voxX + VOX_HIT_PAD, timestampY);
     }
 
@@ -5086,11 +5072,7 @@ function sim({ api, num, send, net, store }) {
     if (t > (vox.duration || 0) + 1.5) {
       vox = null;
     } else {
-      let index = -1;
-      for (let i = 0; i < vox.words.length; i += 1) {
-        if (t >= vox.words[i].s) index = i;
-        else break;
-      }
+      const index = voxWordAt(vox.words, t);
       if (index !== vox.wordIndex) {
         vox.wordIndex = index;
       }

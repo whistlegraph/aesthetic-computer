@@ -87,6 +87,11 @@ function stampInk(width, height, rows, rect) {
   });
 }
 
+// 🌈 A sung word's colour: each word of a line takes the next of these in turn.
+const WORD_INKS = [0xff9a76, 0xffe066, 0x8ff0a4, 0x80d9ff, 0xc9a7ff, 0xff8fc7];
+const wordInk = (i) => WORD_INKS[((i % WORD_INKS.length) + WORD_INKS.length) % WORD_INKS.length];
+const shade = (c, k) => (Math.round((c >> 16 & 255) * k) << 16) | (Math.round((c >> 8 & 255) * k) << 8) | Math.round((c & 255) * k);
+
 // MatrixChunky glyphs in the same coordinates as the room HUD and the tape.
 export function episodeInk(width, height, graphics, rect) {
   if (graphics?.stamp) stampInk(width, height, graphics.stamp, rect);
@@ -110,15 +115,34 @@ export function episodeInk(width, height, graphics, rect) {
   }
   const size = Math.min(unit, maxWidth / Math.max(...lines.map(measure)));
   const blockHeight = lines.length * 10 * size;
-  const center = graphics.closeUp ? 0.91 : 0.68;
+  // 🗣️ A line said aloud in the room (client.mjs voxLine) carries `said`, the index of the word being spoken: it sits low, under the arms, and its words take their colours one by one.
+  const sung = Number.isInteger(graphics.said);
+  const center = graphics.closeUp ? 0.91 : sung ? 0.86 : 0.68;
   const top = Math.min(height * center - blockHeight / 2, height * 0.98 - blockHeight);
-  const ink = subtitleInks[graphics.speaker] ?? 0xfff9ee;
+  const plain = subtitleInks[graphics.speaker] ?? 0xfff9ee;
+  // (Sung: the word being said stands on a plate of its own colour, darkened; the words already said keep their colours; the ones to come wait in grey.)
+  if (sung) {
+    let word = 0;
+    for (const [line, text] of lines.entries()) {
+      let x = (width - measure(text) * size) / 2;
+      for (const part of text.split(' ')) {
+        const span = measure(part) * size;
+        if (word === graphics.said) rect(x - 2 * size, top + (line * 10 - 1.5) * size, span + 3 * size, 11 * size, shade(wordInk(word), 0.3));
+        x += span + measure(' ') * size;
+        word++;
+      }
+    }
+  }
   // Paint the whole outline first so adjacent strokes stay joined.
   for (const outline of [true, false]) {
     const edge = outline ? Math.max(0.65, size * 0.46) : 0;
+    let word = 0;
     for (const [line, text] of lines.entries()) {
       let x = (width - measure(text) * size) / 2;
-      for (const [w, h, dx, dy, advance, rows] of letters(text)) {
+      const shown = Array.from(text);
+      for (const [at, [w, h, dx, dy, advance, rows]] of letters(text).entries()) {
+        if (shown[at] === ' ') word++;
+        const ink = !sung ? plain : word > graphics.said ? 0x8d8798 : word === graphics.said ? 0xfffdf4 : wordInk(word);
         for (let row = 0; row < h; row++) {
           for (let col = 0; col < w; ) {
             if (!(rows[row] & (128 >> col))) {
@@ -138,6 +162,7 @@ export function episodeInk(width, height, graphics, rect) {
         }
         x += advance * size;
       }
+      word++;
     }
   }
 }

@@ -96,6 +96,7 @@ import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbank
 import { heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
+import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
 import { unifontLine } from './unifont.mjs';
 import { glide } from './dock.mjs';
 import { noSignalFrame, GROUND as SIGNAL_GROUND } from './no-signal.mjs';
@@ -2531,6 +2532,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let headsetRects = [];
   let wristHitBox = null;
   let mouseLookRect = null;
+  let chatVoxBoxes = []; // 🗣️ the speaker chips after voiced chat lines, as fractions of the picture (y down): [{ x0, x1, y0, y1, line }]
+  const voxInk = (name) => { const [r, g, b] = VOX_INKS[name]; return (r << 16) | (g << 8) | b; };
   let tapControlsVisible = false, keymapOpenedAt = -Infinity, sightDragged = false; // (`sightDragged`: the free cursor has been dragged this visit, so its next word is the double-click)
   // 🧭 No stack of keys in the corner (2026-12-03, @jeffrey: "less of a stack of buttons in corner … nothing in corner other than the tricks"): a key is said where it acts, while it does. Coming in, a short line says how to move and where the rest are (the wrist), and goes; getting on a bike its keys stand a few seconds; the jump's tip comes after a run, a few times.
   // 🎨 A drone's name in colours of its own (2026-12-03, @jeffrey: "the drone needs its own name colors"): a run of hues from the name itself, the same every time; and a handle's in exactly its own, one a character of "@handle" as AC keeps them ("the handle colors in bottom left should be true to users handle"), its colours not shifted onto the drone's name before it.
@@ -4510,6 +4513,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // The stats sit flush in the top right: under the mode icon when there is one, else at the edge (the controls moved bottom-right).
     mouseLookRect = null;
+    if (!chat?.lines?.length) chatVoxBoxes = [];
     eyeAim = freeCursor && cursor && canvas.clientWidth ? { x: Math.max(-1, Math.min(1, cursor.x / canvas.clientWidth * 2 - 1)), y: Math.max(-1, Math.min(1, 1 - cursor.y / canvas.clientHeight * 2)) } : null;
     if (tapControlsVisible && !freeCursor && input === 'keys') keymapOpenedAt = now;
     tapControlsVisible = showMouseLookShortcut;
@@ -7765,19 +7769,38 @@ export async function createView(canvas, onSubmit, onRainHits) {
           };
           // Bottom up, newest first.
           let y = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 64 * unit;
+          chatVoxBoxes = [];
           for (const line of [...chat.lines].reverse()) {
             const who = line.handle ? `@${line.handle}` : line.name || `guest ${line.seat + 1}`;
             const room = Math.max(8, columns - who.length - 1);
-            const words = line.text.split(' '), rows = [''];
-            for (const w of words) {
-              if ((rows.at(-1) + ' ' + w).trim().length > room) rows.push('');
+            const words = line.text.split(' '), rows = [''], firsts = [0];
+            for (const [n, w] of words.entries()) {
+              if ((rows.at(-1) + ' ' + w).trim().length > room) { rows.push(''); firsts.push(n); }
               rows[rows.length - 1] = (rows.at(-1) + ' ' + w).trim().slice(0, room);
             }
+            // 🗣️ A line with a voice (client.mjs voxLine) ends in the speaker chip chat has (lib/vox.mjs): amber at rest, pale while it loads, lime while it is said, and then the word being said is lit on a plate.
+            const saying = chat.vox?.line === line ? chat.vox : null;
             for (let k = rows.length - 1; k >= 0; k--) {
               let x = left;
               if (k === 0) x = run(who + ' ', left, y, line.handle ? line.colors : PAPER, !!line.handle);
               else x = left + (who.length + 1) * 6 * unit;
-              run(rows[k], x, y, THEME.text);
+              const end = run(rows[k], x, y, THEME.text);
+              if (saying && saying.word >= firsts[k] && saying.word < (firsts[k + 1] ?? words.length)) {
+                const column = words.slice(firsts[k], saying.word).reduce((sum, w) => sum + w.length + 1, 0), word = words[saying.word];
+                if (column + word.length <= rows[k].length) {
+                  const wx = x + column * 6 * unit;
+                  rect(wx - unit, y + unit, 0.000004, word.length * 6 * unit + unit, 10 * unit, 0x2c4a12);
+                  run(word, wx, y, voxInk('speaking'));
+                }
+              }
+              if (line.vox && k === rows.length - 1) {
+                const cx = end + 4 * unit, ink = voxInk(saying ? (saying.loading ? 'loading' : 'speaking') : 'rest');
+                for (const [bx, by, w, h] of voxIconBoxes()) {
+                  rect(cx + (bx + 1) * unit, y + (2 + VOX_ICON_H - by - h) * unit, 0.000002, w * unit, h * unit, INK);
+                  rect(cx + bx * unit, y + (3 + VOX_ICON_H - by - h) * unit, 0, w * unit, h * unit, ink);
+                }
+                chatVoxBoxes.push({ x0: (cx - 3 * unit + W / 2) / W, x1: (cx + 11 * unit + W / 2) / W, y0: (H / 2 - y - 12 * unit) / H, y1: (H / 2 - y) / H, line });
+              }
               y += step;
             }
           }
@@ -11554,6 +11577,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const x = (cssX * layoutWidth / canvas.clientWidth - r.x) / r.w;
       const y = (cssY * layoutHeight / canvas.clientHeight - r.y) / r.h;
       return captured || (x >= 0 && x <= 1 && y >= 0 && y <= 1) ? { x: Math.max(-1, Math.min(1, 2*x-1)), y: Math.max(-1, Math.min(1, 1-2*y)) } : null;
+    },
+    // 🗣️ The voiced chat line whose speaker chip is under this point, or null.
+    chatVoxAt(cssX, cssY) {
+      const fx = cssX / canvas.clientWidth, fy = cssY / canvas.clientHeight;
+      return chatVoxBoxes.find(b => fx >= b.x0 && fx <= b.x1 && fy >= b.y0 && fy <= b.y1)?.line || null;
     },
     cornerHit(cssX, cssY) {
       if (!cornerRect) return false;

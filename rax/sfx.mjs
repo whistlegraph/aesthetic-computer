@@ -1150,6 +1150,34 @@ export class Sfx {
     p.connect(this.output);
     return p;
   }
+  // 🗣️ A spoken line from a mouth that moves (client.mjs voxPlay): → { at(point), time(), stop() }. `time()` is the seconds said so far, -1 once it is over.
+  // A mouth within half a metre of the ear (your own, through your own eyes) is heard in the head, with no side to it.
+  speech(buffer, at = null) {
+    if (!this.ready || !buffer) return null;
+    const a = this.audio, src = a.createBufferSource(), gain = a.createGain(), pan = a.createPanner ? a.createPanner() : null;
+    let over = false;
+    const began = a.currentTime + 0.03;
+    src.buffer = buffer;
+    gain.gain.value = 0.9 * MASTER;
+    if (pan) Object.assign(pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 3, maxDistance: 80, rolloffFactor: 1.2 });
+    const place = (p) => {
+      if (!pan) return;
+      const L = a.listener, ear = { x: L.positionX ? L.positionX.value : NaN, y: L.positionY ? L.positionY.value : NaN, z: L.positionZ ? L.positionZ.value : NaN };
+      if (!validPoint(p) || (validPoint(ear) && Math.hypot(p.x - ear.x, p.y - ear.y, p.z - ear.z) < 0.5)) p = validPoint(ear) ? ear : { x: 0, y: 0, z: 0 };
+      if (pan.positionX) { pan.positionX.value = p.x; pan.positionY.value = p.y; pan.positionZ.value = p.z; }
+      else pan.setPosition?.(p.x, p.y, p.z);
+    };
+    place(at);
+    src.connect(gain);
+    if (pan) gain.connect(pan).connect(this.output); else gain.connect(this.output);
+    src.onended = () => { over = true; src.disconnect(); gain.disconnect(); pan?.disconnect(); };
+    src.start(began);
+    return {
+      at: place,
+      time: () => over ? -1 : Math.max(0, a.currentTime - began),
+      stop: () => { if (over) return; over = true; try { src.stop(); } catch {} },
+    };
+  }
   sampleOutput(at) {
     const gain = this.audio.createGain();
     gain.gain.value = 0.35 * MASTER;

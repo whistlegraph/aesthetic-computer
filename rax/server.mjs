@@ -58,6 +58,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { AgentLane } from './agent-lane.mjs';
+import { voiceLine, VOICED } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
 import { createCommunalNotepat } from './communal-notepat.mjs';
@@ -242,7 +243,7 @@ const assets = new Map([
   ['/episode-deck.mjs', ['episode-deck.mjs', 'text/javascript']],
   ['/voice/manifest.json', ['voice/manifest.json', 'application/json']],
   ...(() => { try { return Object.values(JSON.parse(readBall(new URL('./voice/manifest.json', import.meta.url), 'utf8')).clips).map((c) => [`/voice/${c.file}`, [`voice/${c.file}`, 'audio/mpeg']]); } catch { return []; } })(),
-  ...['chunky-font', 'gamepad', 'drone-controls', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack'].map(name => [
+  ...['chunky-font', 'gamepad', 'drone-controls', 'note-colors', 'rax-audience', 'visit-model', 'hud-pack', 'vox'].map(name => [
     `/${name}.mjs`, [`../system/public/aesthetic.computer/lib/${name}.mjs`, 'text/javascript'],
   ]),
   ['/system/public/aesthetic.computer/lib/gamepad.mjs', ['../system/public/aesthetic.computer/lib/gamepad.mjs', 'text/javascript']],
@@ -2660,6 +2661,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           const who = room.public(member);
           const message = { type: 'said', seat: who.seat, handle: who.handle, name: who.name, colors: who.colors, text: clean(text) };
           for (const client of room.clients.keys()) send(client, message);
+          // 🗣️ What @jeffrey enters is what @jeffrey says (2026-12-12): the line comes back a moment later in the voice, with its word times, for every screen in the room to play from the body's mouth.
+          if (VOICED.has(String(who.handle || '').toLowerCase())) void voiceLine(message.text).then((voice) => {
+            if (!voice || !room.sessions.has(ws)) return;
+            const voiced = { type: 'voiced', seat: who.seat, text: message.text, ...voice };
+            for (const client of room.clients.keys()) send(client, voiced);
+          });
         });
         return;
       }

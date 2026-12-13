@@ -1,0 +1,35 @@
+// 🗣️ A chat line in its speaker's own voice. The room asks AC's /api/say for
+// the line once (the `jeffrey` voice: his ElevenLabs clone on eleven_v4), with
+// the time of every word, and hands every screen the audio's address and that
+// timing table (lib/vox.mjs). The same line asked again is the same answer.
+import { voxWords } from '../system/public/aesthetic.computer/lib/vox.mjs';
+
+// Whose lines are voiced: the handles /api/say has a consented voice for.
+export const VOICED = new Set(['jeffrey']);
+const SAY = process.env.RAX_SAY_URL || 'https://aesthetic.computer/api/say';
+const KEPT = 64;
+const said = new Map(); // text → Promise<{ audio, words, duration } | null>
+
+// What /api/say sent back, as the room tells it: null when it cannot be played.
+export function voiceFrom(reply) {
+  const audio = typeof reply?.url === 'string' && /^https:\/\/[a-z0-9.-]+\.aesthetic\.computer\//.test(reply.url) ? reply.url : null;
+  const words = voxWords(reply?.alignment);
+  if (!audio || !words.length) return null;
+  return { audio, words, duration: words.at(-1).e };
+}
+
+export function voiceLine(text, ask = fetch) {
+  if (said.has(text)) return said.get(text);
+  const line = (async () => {
+    const res = await ask(SAY, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: text, provider: 'jeffrey', withTimestamps: true }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!res.ok) throw new Error(`say ${res.status}`);
+    return voiceFrom(await res.json());
+  })().catch((error) => { console.warn('🗣️ voice:', error?.message || error); said.delete(text); return null; });
+  said.set(text, line);
+  if (said.size > KEPT) said.delete(said.keys().next().value);
+  return line;
+}

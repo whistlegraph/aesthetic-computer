@@ -9,6 +9,7 @@ import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera } from './skateboard.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck } from './episode-deck.mjs';
+import { voxTokenize, voxWordAt } from './vox.mjs';
 import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
 import { DEVICE, deviceUnfold, outsideView } from './device.mjs';
@@ -1073,7 +1074,47 @@ const prompt = new Prompt();
 // it. The same text entry as the build prompt, with a flat cursor.
 const chat = new Prompt();
 const CHAT_MAX = 140, CHAT_SHOWN_MS = 14000;
-let chatLog = []; // { at, handle, name, colors, text }
+let chatLog = []; // { at, handle, name, colors, text, vox }
+// 🗣️ A line said aloud (2026-12-12, @jeffrey: "so what i enter is what i say"): the room sends a voiced handle's line back with its audio and word times (server.mjs `voiced`, vox-line.mjs).
+// It plays once as it arrives, from its speaker's mouth; the chip after the line in the chat plays it again (a press while it plays stops it).
+let voxLine = null; // { line, seat, words, wordIndex, voice (sfx.speech) }: the one line being said
+const voxBuffers = new Map(); // its audio's address → Promise<AudioBuffer>
+function voxStop() { voxLine?.voice?.stop(); voxLine = null; }
+const voxMouth = (at) => {
+  const p = at === seat ? player : snapshot?.players?.[at];
+  return p ? { x: p.x, y: p.y - 0.12, z: p.z } : null; // (the mouth, under the eyes)
+};
+async function voxPlay(line) {
+  if (!line?.vox) return;
+  if (voxLine?.line === line) return voxStop();
+  voxStop();
+  const my = voxLine = { line, seat: line.seat, words: line.vox.words, tokens: voxTokenize(line.text), wordIndex: -1, voice: null };
+  const url = line.vox.audio;
+  try {
+    if (!sfx.ready) throw new Error('no sound yet');
+    if (!voxBuffers.has(url)) {
+      voxBuffers.set(url, fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('voice ' + r.status))).then(b => sfx.audio.decodeAudioData(b)));
+      if (voxBuffers.size > 12) voxBuffers.delete(voxBuffers.keys().next().value);
+    }
+    const buffer = await voxBuffers.get(url);
+    if (voxLine !== my) return;
+    my.voice = sfx.speech(buffer, voxMouth(my.seat));
+    if (!my.voice) voxLine = null;
+  } catch (error) {
+    voxBuffers.delete(url);
+    if (voxLine === my) voxLine = null;
+  }
+}
+// (Each frame: the word being said, and the voice kept at the mouth as its body moves.)
+function voxFrame() {
+  const v = voxLine;
+  if (!v?.voice) return;
+  const t = v.voice.time();
+  if (t < 0 || !chatLog.includes(v.line)) return voxStop();
+  v.wordIndex = voxWordAt(v.words, t);
+  const mouth = voxMouth(v.seat);
+  if (mouth) v.voice.at(mouth);
+}
 const SEAT_NOTICE_MS = 12000; let seatIdleAt = null, seatIdleForced = false; // 🪑 when the room last let this screen's idle seat go
 let seatActiveAt = null; // 🪑 the wall time of the last thing sent that the room counts as a hand on this seat (net.mjs SEAT_IDLE_MS): the FF1's countdown runs to the room's own moment (2026-12-06, @jeffrey: "it should follow the server idle rules")
 // 💬 partition-chat (partition-chat.mjs): in a partition with a chat, AC's room is heard in this buffer, and this page's own lines are said there too, as its own handle.
@@ -3432,6 +3473,15 @@ function connect(adopt = null) {
         void partChat.say(data.text, { x: player.x + mid.x, y: player.y + mid.y, z: player.z + mid.z });
       }
     }
+    if (data.type === 'voiced' && typeof data.text === 'string' && typeof data.audio === 'string' && /^https:\/\/[a-z0-9.-]+\.aesthetic\.computer\//.test(data.audio) && Array.isArray(data.words)) {
+      const line = chatLog.findLast(l => l.seat === data.seat && l.text === data.text.slice(0, CHAT_MAX) && !l.vox);
+      const words = data.words.filter(w => Number.isFinite(w?.s) && Number.isFinite(w?.e)).slice(0, 80);
+      if (line && words.length) {
+        line.vox = { audio: data.audio, words };
+        line.at = performance.now(); // (shown for as long again, now that it is said)
+        void voxPlay(line);
+      }
+    }
     const tvSocket = ff1Player && socket === ws && socket.url.startsWith('wss://') &&
       ['rax.ac', 'aesthetic.computer'].includes(new URL(socket.url).hostname.replace(/^p[2-4]\.rax\.ac$/, 'rax.ac')); // (🧵 a view apart is at p2, p3 or p4.rax.ac)
     if (tvSocket && data.type === 'remember-tv' && /^[a-f0-9]{64}$/.test(data.grant))
@@ -3842,6 +3892,8 @@ canvas.addEventListener('click', (e) => {
     canvas.focus();
     return void capture(true);
   }
+  const voxHit = !locked() && view.chatVoxAt(e.offsetX, e.offsetY); // 🗣️ (the speaker chip after a voiced chat line: say it again, or stop it)
+  if (voxHit) return void voxPlay(voxHit);
   const mode = !locked() && view.headsetHit(e.offsetX, e.offsetY);
   if (mode) return void headset.enter(mode);
   if (!locked() && view.cornerHit(e.offsetX, e.offsetY)) return leave();
@@ -7091,12 +7143,13 @@ function step(now, xr) {
   } else if (!sfx.waterCry('own', player)) { screamStep = -1; sfx.fallScream(null); }
   sfx.otherFalls(sheetOpen && room !== STAGE && (room === DIVE_ROOM || platformSlab()) ? snapshot?.players : null, seat, TOWER_DROP);
   sfx.otherHops(sheetOpen && room !== STAGE ? snapshot?.players : null, seat); // 🐇 (everyone else's jumps, where they jump)
+  voxFrame();
   const gunHeld = seat >= 0 && heldKind() === 'shoot', rt = gamepad.rt || 0;
   if (snapshot?.balloons && sfx.ready) sfx.prepareRack();
   const gunAmmo = gunHeld ? snapshot?.items?.find(it => it.holder === seat)?.ammo : null;
   const emptyGun = gunAmmo === 0;
   const officeCombat = room === STAGE && inTowerOffice(player) && snapshot?.officePatrol?.phase === 'active';
-  const safety = gunHeld && !emptyGun && !officeCombat && (!snapshot?.glassSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
+  const safety = gunHeld && !emptyGun && !officeCombat && !heldRocket() && (!snapshot?.glassSafeOff?.includes(seat) && ((snapshot?.training && snapshot.training.seat!==seat) || (snapshot?.gunSafe ?? (snapshot?.heads?.length === 0))));
   if (!firingKeys.size && !mouseFiring && rt <= TRIGGER_RESET) safetyHeld = false;
   const screenHasControls = wristControls() || wristInput || !!dock || !!screenPress || padHolds;
   if (screenHasControls) {
@@ -8000,7 +8053,9 @@ function step(now, xr) {
   const crew = episodePicture?.show;
   const feedCamera = !xr && episodePicture?.camera;
   const captionsVisible = crew && !xr && sheetOpen && sheetShown && !down && !(feedCamera && cleanEpisode);
-  const episodeHud = captionsVisible ? episodeGraphics(crew, episodePicture.tick, HZ, feedCamera ? crew.filmedAt : undefined) : null;
+  // 🗣️ (No episode playing: a line being said aloud is subtitled as an episode's are, low under the arms, its words lit one by one as they are said.)
+  const episodeHud = captionsVisible ? episodeGraphics(crew, episodePicture.tick, HZ, feedCamera ? crew.filmedAt : undefined)
+    : voxLine?.voice && !xr && sheetOpen && sheetShown && !down ? { text: voxLine.line.text, speaker: voxLine.line.handle ? '@' + voxLine.line.handle : 'someone', said: voxLine.wordIndex } : null;
   announceEpisode(episodeHud);
   currentTake = feedCamera ? crew?.take : null;
   // 🛹 Every ridden skateboard in the room rolls on its four wheels where it is (skate-sfx.mjs); your own as predicted.
@@ -8461,7 +8516,8 @@ function step(now, xr) {
       open: chat.open,
       text: chat.text,
       cursor: chat.cursor,
-      lines: chatLog.filter((l) => chat.open || now - l.at < CHAT_SHOWN_MS),
+      lines: chatLog.filter((l) => chat.open || now - l.at < CHAT_SHOWN_MS || voxLine?.line === l),
+      vox: voxLine && { line: voxLine.line, word: voxLine.wordIndex, loading: !voxLine.voice }, // 🗣️ (the line being said, and which of its words)
       lift: liftLine && chat.open,
     },
     tower: hasCar() ? { ...(tower || { here: null }), count: standing(), lift, screen: carScreen(rideNow) } : null,
