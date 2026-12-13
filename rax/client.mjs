@@ -27,7 +27,7 @@ import { startRaxAudience } from './rax-audience.mjs';
 import { actionShot, flyover, homeDroneShot } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
-import { rideable, boardable, vehicleGauge, steppedOn, clearOfBoards } from './bike.mjs';
+import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
 import { SPIN, spinRpm } from './spin.mjs';
 import { ENEMIES, jawPhase, munchEnvelope } from './enemies.mjs';
 import { hungFor } from './orbits.mjs';
@@ -49,7 +49,7 @@ import { reconcile, interpolate, tapeFrame, sampleBalloons, command as wireComma
 import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
-import { hopFoot, projectHop } from './hop-preview.mjs';
+import { trackMotion } from './hop-preview.mjs';
 import { MicMeter, openFF1Mic } from './mic-meter.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
@@ -1138,8 +1138,8 @@ let hop = null;
 let selfMember = null;
 let ownPadColour; // 🎨 the signed-in player's pad colour as the room keeps it (a number, null for none, undefined before it is told): it goes with the handle, not the pad (pad-colour.mjs)
 const mayBoardBike = (row) => !row[0].startsWith('bike-@') || row[0].slice(6) === selfMember?.handle?.toLowerCase();
-const nearbyBike = (p, bikes = snapshot?.bikes) => boardable(bikes, p, mayBoardBike);
-// 🏃 Run over a free skateboard and you are on it, with no key (bike.mjs steppedOn). Off one, the body must get clear of the boards before the next is stepped on, so getting off is not getting on again.
+const nearbyBike = (p, bikes = snapshot?.bikes) => mountTarget(bikes, p, mayBoardBike);
+// 🏃 Walk onto a free skateboard and you are on it, with no key (bike.mjs steppedOn). Off one, the body must get clear of the boards before the next is stepped on, so getting off is not getting on again.
 let stepArmed = true;
 function stepsOnBoard() {
   if (seat < 0 || !player?.alive || player.balloon || room === BASEMENT) return false;
@@ -1155,7 +1155,7 @@ function vehicleAction() {
   if (seat < 0 || !player?.alive || player.balloon) return null;
   if (player.bike) return player.monowheel ? 'leave ' + (player.monowheel.type || 'monowheel') : 'leave bike';
   if (room === BASEMENT) return canUseBoat(player) ? (player.boat ? 'leave boat' : 'board boat') : null;
-  const bike = nearbyBike(player);
+  const bike = boardable(snapshot?.bikes, player, mayBoardBike);
   if (!bike || !canBike()) return null;
   const type = boardType(bike);
   return type ? 'ride ' + type : 'board bike';
@@ -4394,7 +4394,11 @@ function runToward(x, y, now) {
 function tapWalkStep(now, elapsed, stick) {
   if (!tapWalk) return null;
   const far = player ? Math.hypot(tapWalk.x - player.x, tapWalk.z - player.z) : 0;
-  if (tapWalk.board && player && far < 1.6) { bikeQueued = true; return (tapWalk = null); }
+  if (tapWalk.board && player) {
+    if (boardType(tapWalk.board) === 'skateboard') {
+      if (player.bike) return (tapWalk = null);
+    } else if (far < 1.6) { bikeQueued = true; return (tapWalk = null); }
+  }
   if (!player || down || stick || now > tapWalk.until || far < (tapWalk.grab ? 0.15 : 0.35) || (tapWalk.grab && !tapWalk.board && !goalGun())) return (tapWalk = null);
   if (Math.hypot(player.x - tapWalk.last.x, player.z - tapWalk.last.z) > 0.25) { tapWalk.last = { x: player.x, z: player.z }; tapWalk.stuckAt = now; }
   else if (now - tapWalk.stuckAt > 1000) return (tapWalk = null);
@@ -7836,23 +7840,9 @@ function step(now, xr) {
       const speed = Math.hypot(player.vx, player.vz);
       if (player.alive && speed >= 9 && !fastKickHeld) { kick.speed(); fastKickHeld = true; }
       if (speed < 6.5 || !player.alive) fastKickHeld = false;
-      // (No hop forecast on a bike or under wings: a flap or a glide is not the arc it draws, and its rings stood under the body all the way down.)
-      const geared = player.bike || wearing();
-      if (!statsShown || !player.alive || geared || hop?.life !== player.life) hop = null;
-      if (statsShown && player.alive && !geared) {
-        if (tookOff)
-          hop = { life: player.life, start: Math.hypot(before.vx, before.vz), gain: 0, steps: 0, landed: false, takeoff: hopFoot(before), forecast: null };
-        if (hop && !hop.landed) {
-          hop.steps++;
-          hop.gain = speed - hop.start;
-          hop.landed = player.onGround;
-          if (hop.landed) hop.forecast = null;
-          else if (hop.steps % 4 === 1) {
-            hop.forecast = projectHop(player, c, hop.start, worldTick, obstacles, fixed, flat(), openEdges(), half());
-            hop.forecast.fromStep = hop.steps;
-          }
-        }
-      }
+      hop = statsShown && player.alive && (skating() || (!player.bike && !wearing()))
+        ? trackMotion(hop, before, player, c, worldTick, obstacles, fixed, flat(), openEdges(), half())
+        : null;
     }
     if (c.use && !c.drop && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
       lastShotAt = performance.now();
@@ -8580,7 +8570,7 @@ function step(now, xr) {
     mouseLookHovered: !!hovered?.mouseLook,
     touchButtons: caps.filter(b => !b.mouseLook).map((b) => ({ ...b, hovered: b === hovered, held: [...touch.pressed.values()].some((p) => p.name === b.name) })),
     input: controlMode(), // (🎮 a pad remembered from before the reload counts until it is pressed again, or the keys are)
-    physicsDebug: statsShown && !plan.replaying && player?.alive && !player.bike
+    physicsDebug: statsShown && !plan.replaying && player?.alive && (!player.bike || skating())
       ? { grounded: player.onGround, speed: Math.hypot(player.vx, player.vz), vy: player.vy, hop } : null,
     debugRate: debugClock ? simulationRate : null,
     below60Ms: stalls.below60Ms,

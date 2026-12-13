@@ -45,7 +45,7 @@ import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs'
 import { clearFootwork } from './footwork.mjs';
 import { EMOTES, EMOTE_MOST } from './emotes.mjs';
 import { WINGS, endWings, wingHit } from './wings.mjs';
-import { BIKE, bikeYaw, clearBikeTricks, rideable, boardable } from './bike.mjs';
+import { BIKE, bikeYaw, clearBikeTricks, rideable, mountTarget } from './bike.mjs';
 import { BOP, DRONE, lands, landsOnDrone, arenaSpawn, drones, stepDrone } from './bop.mjs';
 import { ROUND_SPEED, PICKUP, bodyRay, NECK, biteY, biteReach, biteWindupMs, gunAim, lockDirection, sightDirection, cube, watcherBox, targetBox } from './hitboxes.mjs'; // 🔲 the sizes things are met at, kept where the debugging layer draws them from
 
@@ -1800,7 +1800,7 @@ export class Match {
         // 🛵 B, on foot: only beside a free bike, and it is that bike that is got in to. Riding: the bike is left where it is.
         let board = null;
         if (input.bike && !p.bike && !this.walls.some((b) => b.water)) {
-          board = boardable(this.bikes.filter(k => !k.owner || this.mayBoard?.(p.seat, k.owner)), p);
+          board = mountTarget(this.bikes, p, k => !k.owner || this.mayBoard?.(p.seat, k.owner), this.tick);
           if (!board) input = { ...input, bike: false };
         }
         else if (input.bike && p.bike) { const b = this.bikes.find((k) => k.rider === p.seat); if (b) Object.assign(b, { x: p.x, y: p.y, z: p.z, yaw: bikeYaw(p), rider: -1, vy: 0, lidAt: this.tick }); }

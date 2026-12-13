@@ -1,6 +1,6 @@
 // 🛹 The skateboard rides as Oskiewar's boards do (xbox/live/actions.mjs `travel`,
 // board mode, and oskiewar.js, the pool): it rolls on what it has, the stick
-// forward is a throttle, a foot push adds speed in strokes on top of it,
+// along the deck is a throttle, a foot push adds speed in strokes on top of it,
 // friction bleeds it slowly and the stick carves, sharper the slower it goes.
 // (2026-12-05, @jeffrey: "the 'b' to boost on board is weird it should be x to
 // kick no ?", "b could be like for kick flips when in air", "and better physics
@@ -70,7 +70,7 @@ function lipHeight(half) {
 
 // 🎛️ The stick tilts the board (2026-12-05, @jeffrey: "left stick could be tilt",
 // "hold b for hold crouch", "and kick flip etc"): across, the deck leans on its
-// edge and carves that way; back drags the tail; forward through a bank pumps.
+// edge and carves that way; oppose the roll to brake, then push the other way.
 // In the air, the stick flicked out from the middle is a trick:
 export const TRICKS = {
   left: { name: 'kickflip', roll: 1, spin: 0 },
@@ -98,18 +98,25 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
   const level = Math.cos(old.slope || 0); // (the speed is along the surface, the body's velocity along the ground under it)
   const cap = p.onGround ? (groundSpeed + SKATE.kick + .6) / Math.max(.05, level) : Infinity;
   let speed = Math.sign(old.speed || 0) * Math.min(Math.abs(old.speed || 0), cap);
-  const way = speed < -.5 ? -1 : 1;
+  // A held direction brakes to a stop before the other foot starts pushing.
+  // Stay with a natural rollback when pumping through a bowl transition.
+  // Releasing and pressing forward again still brakes a backward roll.
+  const pumpingBack = half && old.up && !old.braking && speed < 0 && fwd > .48;
+  const drive = pumpingBack ? -1 : Math.abs(fwd) > .48 ? Math.sign(fwd) : 0;
+  const opposing = drive * speed < 0;
+  const way = Math.sign(speed) || drive || 1;
   // Keep explicit push commands from older clients compatible with held-forward strokes.
   const bail = Math.max(0, (old.bail || 0) - dt);
   const footing = p.onGround && !pipe?.air && Math.abs(grade) < .4 && !bail;
   let stroke = old.stroke || 0, queued = !!old.queued, taps = old.taps || 0, shove = footing ? old.shove || 0 : 0; // (`shove`: the m/s of a kick the foot has still to give)
   let cadence = Math.max(0, (old.cadence || 0) - dt);
-  const cruisePush = footing && !stroke && !cadence && fwd > .48 &&
+  const cruisePush = footing && !stroke && !cadence && drive && !opposing &&
     Math.abs(grade) <= .18 && Math.abs(speed) < SKATE.pushTop && !cmd.duck;
   // 🕹️ The stick flicked up from the middle is a kick, each time.
   const up = fwd >= SKATE.flickOut ? true : fwd < SKATE.flickIn ? false : !!old.up;
-  const flickPush = up && !old.up && !cmd.duck && p.onGround && Math.abs(grade) <= .18;
-  if (cruisePush || cmd.push || flickPush) {
+  const flickPush = up && !old.up && !opposing && !cmd.duck && p.onGround && Math.abs(grade) <= .18;
+  if (opposing) { shove = taps = 0; queued = false; }
+  if (cruisePush || (cmd.push && !opposing) || flickPush) {
     if (footing) cadence = SKATE.cruiseCadence;
     if ((cmd.push || flickPush) && footing) taps++; // (a kick asked for: the strokes of a held stick are drawn, and give nothing)
     if ((!stroke || stroke > SKATE.kickAt) && footing) stroke = 1e-3; // (past its kick, a tap starts the next stroke now)
@@ -126,10 +133,10 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
     if (stroke >= 1) { stroke = queued && footing ? 1e-3 : 0; queued = false; }
   }
   if (!stroke || !footing) taps = 0;
-  // 🛼 The throttle: forward held on the flat, the board closes on the push top; faster than that already, it is left alone.
-  if (footing && fwd > .48 && Math.abs(grade) <= .18 && !cmd.duck) {
-    const gap = (way * SKATE.pushTop * fwd - speed) * way;
-    if (gap > 0) speed += way * Math.min(gap, Math.min(gap * SKATE.pushRate, SKATE.pushAccel) * dt);
+  // Both ends of the deck have the same throttle. Preserve faster downhill rolls.
+  if (footing && drive && !opposing && Math.abs(grade) <= .18 && !cmd.duck) {
+    const gap = SKATE.pushTop * Math.abs(fwd) - Math.abs(speed);
+    if (gap > 0) speed += drive * Math.min(gap, Math.min(gap * SKATE.pushRate, SKATE.pushAccel) * dt);
   }
   // 🦶 The foot pushes for as long as it is on the ground.
   if (shove) {
@@ -146,11 +153,11 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
     speed -= Math.sign(speed) * Math.min(v, (SKATE.roll + SKATE.drag * v) * dt);
     // The stick along the way it rolls: through a bank that pumps (the knees
     // loading the transition); against it, the board powerslides to a stop.
-    const along = fwd; // (forward: lean over the nose; back: down on the tail)
-    if (v > 1 && along < -.5) {
+    const along = pumpingBack ? fwd : fwd * Math.sign(speed);
+    if (opposing) {
       braking = true;
       slide = Math.max(-1, Math.min(1, right / .7)); // (across as well: the board comes side-on and the wheels scrub)
-      speed -= Math.sign(speed) * Math.min(v, (SKATE.brake + (SKATE.slide - SKATE.brake) * Math.abs(slide)) * dt);
+      speed -= Math.sign(speed) * Math.min(Math.abs(speed), (SKATE.brake + (SKATE.slide - SKATE.brake) * Math.abs(slide)) * dt);
     } else if (v > .5 && half && (along > .5 || (SKATE.auto && along > -.3 && riding && !bail && v * v / 2 + SKATE.gravity * h < SKATE.gravity * (lipHeight(half) + SKATE.autoAir)))) {
       const a = p.yaw * rad, back = v * level * dt * Math.sign(speed);
       const bend = Math.abs(Math.atan(grade) - Math.atan(wheelGrade(p.x - Math.sin(a) * back, p.z - Math.cos(a) * back, p.yaw, half)));

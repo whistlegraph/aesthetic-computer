@@ -155,8 +155,10 @@ try {
   const skate = match.bikes.find(b => b.id === 'skateboard-1');
   assert.ok(skate);
   await stand(skate.x,skate.z + .4);
-  await tap(3);
+  await hint(null);
+  await page.keyboard.down('s');
   await page.waitForFunction(() => testSnapshot.players[raxDebug().seat].monowheel?.type === 'skateboard');
+  await page.keyboard.up('s');
   await page.evaluate(async () => {
     const { Sfx } = await import('./sfx.mjs');
     const rev = Sfx.prototype.boardRev;

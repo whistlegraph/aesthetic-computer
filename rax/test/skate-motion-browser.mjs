@@ -1,0 +1,84 @@
+// node rax/test/skate-motion-browser.mjs
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+import { STAGE } from '../world.mjs';
+
+const stateDir = await mkdtemp(join(tmpdir(), 'rax-skate-motion-'));
+const app = createRaxServer({ stateDir, guests: true, debugClock: true, listHandles: async () => [] });
+let browser;
+try {
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
+  const errors = [];
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+  await page.addInitScript(() => {
+    localStorage.setItem('ac:fps-hud', '1');
+    localStorage.setItem('rax:debug-until', String(Date.now() + 180000));
+  });
+  await page.goto('http://127.0.0.1:' + app.server.address().port + '/?debug&grain=0');
+  page.setDefaultTimeout(12000);
+  await page.waitForFunction(() => window.raxDebug?.().player && raxDebug().seat >= 0);
+  for (const rate of [.5, .25]) {
+    await page.keyboard.press('Shift+Backslash');
+    await page.waitForFunction(rate => raxDebug().simulationRate === rate, rate);
+  }
+  if (!await page.evaluate(() => raxDebug().third)) await page.keyboard.press('v');
+  const seat = await page.evaluate(() => raxDebug().seat);
+  const match = app.rooms.get(STAGE).match;
+  const board = match.bikes.find(b => b.id === 'skateboard-1');
+  assert.ok(board);
+  const player = match.seats[seat].player;
+  Object.assign(player, { x: board.x, y: board.y, z: board.z - 1, yaw: 0, pitch: -18,
+    vx: 0, vy: 0, vz: 0, onGround: true, life: player.life + 1 });
+  await page.waitForFunction(z => Math.abs(raxDebug().player.z - z) < .1, board.z - 1);
+  const capture = async name => {
+    if (process.env.RAX_SKATE_CAPTURE) await page.screenshot({path:join(process.env.RAX_SKATE_CAPTURE, name + '.png')});
+  };
+  const waitRoom = async predicate => {
+    for (let i = 0; i < 240; i++) {
+      if (predicate(match.seats[seat].player)) return;
+      await page.waitForTimeout(50);
+    }
+    assert.fail('Room did not reach ' + predicate);
+  };
+  await page.keyboard.press('b');
+  await page.waitForFunction(() => document.querySelector('#game').raxStats?.rideHint === null);
+  assert.equal(board.rider, -1);
+  await capture('parked');
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('w');
+  await page.waitForFunction(() => raxDebug().hop?.board && raxDebug().hop.forecast?.points.length > 1);
+  await page.keyboard.up('w');
+  await page.keyboard.up('Alt');
+  await waitRoom(() => board.rider === seat);
+  await page.keyboard.down('s');
+  await page.waitForFunction(() => raxDebug().hop?.forecast?.points.at(-1)?.foot[2] < raxDebug().player.z - 1);
+  await waitRoom(p => p.monowheel?.speed < -2);
+  await page.keyboard.up('s');
+  await capture('reverse');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => raxDebug().hop?.board && raxDebug().hop.forecast?.landing);
+  await capture('ollie');
+  await page.keyboard.press('b');
+  await page.waitForFunction(() => !raxDebug().hop);
+  await waitRoom(p => board.rider === -1 && p.onGround);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => raxDebug().hop?.forecast?.landing && !raxDebug().hop.board);
+  await capture('hop');
+  await page.keyboard.press('Backquote');
+  await page.waitForFunction(() => !raxDebug().hop);
+  assert.deepEqual(errors, []);
+  console.log('Walk-on, reverse, ollie, dismount and bunny hop passed in Chromium.');
+} finally {
+  await browser?.close();
+  await app.close();
+  await rm(stateDir, { recursive: true, force: true });
+}

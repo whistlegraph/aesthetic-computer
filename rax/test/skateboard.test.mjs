@@ -57,6 +57,25 @@ test('held forward is a throttle to the push top (Oskiewar’s), release coasts,
   air = advance(air, { push: true, yaw: 0 });
   assert.ok(!air.monowheel.stroke, 'no push in the air');
 });
+test('back pushes from rest, coasts, brakes through zero and drives in either direction', () => {
+  const back = run(mount(), 30, { fwd: -1 });
+  assert.ok(back.z < -1 && back.vz < -10 && back.monowheel.speed < -10);
+  assert.ok(!back.monowheel.braking && back.yaw === 0);
+  const coast = run(back, 10);
+  assert.ok(coast.z < back.z && coast.monowheel.speed > back.monowheel.speed);
+  for (const sign of [-1, 1]) {
+    const start = rolling(3 * sign, 0, 0, 0);
+    const held = { fwd: -sign };
+    const brake = advance(start, held);
+    assert.ok(brake.monowheel.braking && brake.monowheel.speed * sign > 0);
+    const reversed = run(brake, 60, held);
+    assert.ok(reversed.monowheel.speed * sign < -4 && reversed.vz * sign < -4);
+    assert.ok(!reversed.monowheel.braking);
+  }
+  assert.equal(run(mount(), 30, { fwd: -.2 }).monowheel.speed, 0);
+  assert.equal(run(mount(), 30, { fwd: -1, duck: true }).monowheel.speed, 0);
+});
+
 test('the stick tilts the board: across it leans and carves, tighter when slow; back drags the tail', () => {
   const turned = (speed) => {
     let p = rolling(speed, 0, 0, 90);
@@ -165,8 +184,8 @@ test('push and flip cross the wire as presses; the hints show forward, tricks an
   assert.ok(c.push && c.flip);
   assert.ok(!('push' in command({ seq: 1, fwd: 0, right: 0, yaw: 0, pitch: 0, push: 1 })));
   const p = { ...spawn(0), alive: true, bike: true, onGround: true, monowheel: { type: 'skateboard', speed: 0 } };
-  assert.deepEqual(trickHints(p, 'pad'), ['[LS] forward to skate']);
-  assert.deepEqual(trickHints(p, 'keys'), ['{w} forward to skate']);
+  assert.deepEqual(trickHints(p, 'pad'), []);
+  assert.deepEqual(trickHints(p, 'keys'), []);
   assert.deepEqual(trickHints({ ...p, onGround: false }, 'pad'), ['flick [LS]: tricks']);
   assert.deepEqual(trickHints({ ...p, onGround: false, monowheel: { ...p.monowheel, pipe: { air: 5 } } }, 'pad'), ['locked to the bowl · [A] break free']);
 });
@@ -551,12 +570,21 @@ test('the board lies on the bank: turned over to the ground across it, its middl
   assert.ok(Math.abs(y(2) - flat[2][1]) < .01 && y(5) > flat[5][1] + .05, 'weight back: the tail wheels stay down and the nose lifts');
 });
 
-test('a free skateboard is stepped on at a run and rolls off at the run; not at a walk, off the ground, or just let go', async () => {
-  const { steppedOn, clearOfBoards } = await import('../bike.mjs');
+test('walk or run onto a free skateboard, keeping momentum and clearing it after dismount', async () => {
+  const { steppedOn, clearOfBoards, boardable, mountTarget } = await import('../bike.mjs');
   const row = ['skateboard-1', 2, CFG.eyeHeight, 3, 0, -1, -1];
   const runner = { ...spawn(0), x: 2.2, z: 2.8, y: CFG.eyeHeight, vx: 0, vz: 4, onGround: true };
   assert.equal(steppedOn([row], runner), row);
-  assert.equal(steppedOn([row], { ...runner, vz: 1 }), null, 'a walk steps over it');
+  const walking = { ...runner, vz: 1 };
+  assert.equal(steppedOn([row], walking), row);
+  assert.equal(steppedOn([row], { ...runner, vz: 0 }), null);
+  assert.equal(boardable([row], walking), null, 'no manual ride action');
+  const parked = { id: row[0], x: row[1], y: row[2], z: row[3], rider: -1, lidAt: 5 };
+  assert.equal(mountTarget([parked], walking, null, 64), null);
+  assert.equal(mountTarget([parked], walking, null, 65), parked);
+  assert.equal(mountTarget([parked], { ...walking, x: 3 }, null, 65), null);
+  assert.equal(mountTarget([row], walking), row);
+  assert.equal(mountTarget([row], walking, () => false), null);
   assert.equal(steppedOn([row], { ...runner, onGround: false }), null);
   assert.equal(steppedOn([row], { ...runner, x: 3.2 }), null, 'beside it is not on it');
   assert.equal(steppedOn([['skateboard-1', 2, CFG.eyeHeight, 3, 0, -1, 12]], runner), null, 'one just let go is left');

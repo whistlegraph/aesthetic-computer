@@ -33,7 +33,9 @@ Backquote shows the physics overlay. With the overlay up, Shift+backslash also c
 Everyone connected to that server shares the speed. Physics still advances in 1/60-second steps.
 On foot, the chart shows ground contact, horizontal and vertical speed, ticks since takeoff through landing,
 and horizontal speed gained over the hop. The last hop stays up until the next takeoff.
-In flight, an arc from your feet predicts up to one second with your current heading and input.
+Walk or run onto a free skateboard. Hold S or pull back to brake, then roll backward. Press B or Y to step off.
+For hops and skating, blue traces the last second of travel. The forecast shows half a second of rolling or up to one second of flight with your current input. Crossbars mark 0.2 seconds.
+The pink line follows the front truck and the blue line follows the rear. The white line shows the surface normal.
 The landing ring and signed crosshair readout show the projected horizontal speed change since takeoff.
 Green gains speed, orange stays within 0.05 m/s, and red loses speed. Camera look, frame timing, and network latency use real time.
 

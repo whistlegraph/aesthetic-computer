@@ -47,7 +47,7 @@ import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
-import { gainInk, hopFoot } from './hop-preview.mjs';
+import { gainInk, motionLines } from './hop-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
 import { HudStrokes } from './hud-strokes.mjs';
 import { shotDirection, shotContact, shotPixel, still as stillShapes, moving as movingShapes, lines as shapeLines } from './hitboxes.mjs';
@@ -207,9 +207,9 @@ function segmentedDigit(rect, ch, cx, y, unit, ink, bottom, top) {
   }
 }
 const SKATE_LEGEND = {
-  keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' tail'], [['w', 'KeyW'], ' push'],
+  keys: [[['a', 'KeyA'], ['d', 'KeyD'], ' lean / ', ['s', 'KeyS'], ' brake / reverse'], [['w', 'KeyW'], ' push'],
     [['space', 'Space'], ' ollie / ', ['shift', 'ShiftLeft'], ' crouch'], [['c', 'KeyC'], ' kickflip in air'], [['v', 'KeyV'], ' camera'], [['b', 'KeyB'], ' step off']],
-  pad: ['[LS] forward: push · sides: carve', '[X] push', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
+  pad: ['[LS] push / brake / reverse · sides: carve', '[X] push', '[RS] orbit', '[A] ollie', '[B] hold: crouch', '[Y] step off'],
   touch: [],
 };
 const rideLegend = p => p.monowheel?.type === 'skateboard' ? SKATE_LEGEND : WHEEL_LEGEND;
@@ -6250,6 +6250,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (b[5] >= 0) return;
       const ownedBy = typeof b[0] === 'string' && b[0].startsWith('bike-@') ? b[0].slice(6) : null;
       const render=()=>drawBike({ x: b[1], y: b[2], z: b[3], yaw: b[4], vx: 0, vy: 0, vz: 0, monowheel:isRideBoard(b) ? {type:boardType(b)} : null }, n, b[2] - CFG.eyeHeight, now, ownedBy, b[6]);
+      if (boardType(b) === 'skateboard') return render();
       if(!ownedBy || seat<0 || ownedBy===self?.handle?.toLowerCase()) {
         ringPickup(b[0],render);
         if(!(lensNow && projector.marks))
@@ -6372,23 +6373,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const flight = stats && physicsDebug && me?.alive && !deckIn && !bare && !xr && !camera && !docked
       ? physicsDebug.hop : null;
     if (flight?.forecast) {
-      const { points, fromStep, landingGain } = flight.forecast;
-      const lines = [];
-      let from = hopFoot(me);
-      for (const point of points) {
-        if (fromStep + point.step <= flight.steps) continue;
-        lines.push([...from, ...point.foot, gainInk(point.gain)]);
-        from = point.foot;
-      }
-      const ring = ([x, y, z], radius, ink) => {
-        for (let i = 0; i < 12; i++) {
-          const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6;
-          lines.push([x + radius * Math.cos(a), y, z + radius * Math.sin(a),
-            x + radius * Math.cos(b), y, z + radius * Math.sin(b), ink]);
-        }
-      };
-      ring(flight.takeoff, 0.18, 0xd0d4e0);
-      if (landingGain !== null) ring(points.at(-1).foot, 0.38, gainInk(landingGain));
+      const lines = motionLines(me, flight);
       if (lensNow && projector.hudRuns) hudStrokes.project(lines,projector,layoutWidth,layoutHeight);
       else projector.draw(wireMesh(lines, eye, 0.006));
     }
@@ -8660,7 +8645,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const { grounded, speed, vy, hop } = physicsDebug;
           motion.push({ icon: grounded ? 'ground' : 'air', label: 'spd', value: Math.min(1, speed / 12), text: speed.toFixed(1) });
           motion.push({ icon: vy < 0 ? 's' : 'n', label: 'vert', swing: Math.max(-1, Math.min(1, vy / 10)), text: signed(vy) });
-          if (hop) motion.push({ icon: 'hop', label: 'hop', text: hop.steps + 't' }, { icon: 'plus', label: 'gain', swing: Math.max(-1, Math.min(1, hop.gain / 2)), text: signed(hop.gain, 2) });
+          if (hop?.board && grounded) motion.push({ icon: 'fast', label: 'roll', text: signed(me.monowheel?.speed || 0) });
+          else if (hop) motion.push({ icon: 'hop', label: 'hop', text: hop.steps + 't' }, { icon: 'plus', label: 'gain', swing: Math.max(-1, Math.min(1, hop.gain / 2)), text: signed(hop.gain, 2) });
         }
       }
       if (weather && at) {
@@ -9835,7 +9821,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         const projectedGain = flight?.forecast?.landingGain;
         if (projectedGain != null && !screenCursor && !lockCursor && !hold && !afraid) {
-          const label = `${projectedGain >= 0 ? '+' : ''}${projectedGain.toFixed(2)} m/s`;
+          const gain = Math.abs(projectedGain) < .005 ? 0 : projectedGain;
+          const label = `${gain > 0 ? '+' : ''}${gain.toFixed(2)} m/s`;
           const top = (box ? Math.min(cy0 - half, box.bottom) : cy0 - half) - (objectHintSpans ? 14 : 6) * unit;
           small(label, cx0 + unit, top - unit, 0.000002, unit, INK);
           small(label, cx0, top, 0, unit, gainInk(projectedGain));
