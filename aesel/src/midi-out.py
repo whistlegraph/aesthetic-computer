@@ -2,7 +2,10 @@
 
 Reads one command per line on stdin:  on CH NOTE VEL · off CH NOTE · prog CH N · quiet
 Windows only: winmm drives the Microsoft GS Wavetable Synth (or a device named in
-AESEL_MIDI_DEVICE, by index or by part of its name)."""
+AESEL_MIDI_DEVICE, by index or by part of its name). That synth is over 200 ms
+late, so midi-synth.cs and midi-out.ps1 serve first; this is the fallback and the
+named-device path.
+Prints `ready` once the device is open."""
 import ctypes as c
 import os
 import sys
@@ -41,6 +44,7 @@ def serve():
     handle = c.c_void_p()
     if winmm.midiOutOpen(c.byref(handle), c.c_uint(pick(winmm)), 0, 0, 0):
         return
+    print("ready", flush=True)
 
     def send(status, a=0, b=0):
         winmm.midiOutShortMsg(handle, status | (a << 8) | (b << 16))

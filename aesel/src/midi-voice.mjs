@@ -1,13 +1,59 @@
-// The typing voice and concert mode: General MIDI through midi-out.py.
+// The typing voice and concert mode: General MIDI through midi-synth.cs, then
+// midi-out.ps1, then midi-out.py, each where the one before will not start.
 // A terminal reports key presses and no releases, so a note sounds for a short
 // while after the press, and a held key (its auto-repeat) keeps it going.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { configDir } from "./paths.mjs";
+import { configDir, cacheDir } from "./paths.mjs";
 
-const worker = fileURLToPath(new URL("./midi-out.py", import.meta.url));
+const beside = name => fileURLToPath(new URL(`./${name}`, import.meta.url));
+const WINDOWS = process.env.SystemRoot || "C:\\Windows";
+// Aesel's own synth answers in about 20 ms, the WinRT synth in about 35, and
+// winmm's wavetable synth in over 200. winmm stays for a device named in
+// AESEL_MIDI_DEVICE, and as the last fallback.
+const NATIVE = ["midi-synth"];
+const WINRT = [join(WINDOWS, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+  "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", beside("midi-out.ps1")];
+const WINMM = ["python", "-I", "-B", beside("midi-out.py")];
+
+// Aesel's synth is built once per version of midi-synth.cs, with the C#
+// compiler every Windows has. `done` gets the program's path, or null.
+function nativeSynth(done) {
+  let told = false;
+  const tell = exe => { if (!told) { told = true; done(exe); } };
+  try {
+    const source = beside("midi-synth.cs"), dir = cacheDir();
+    const name = `midi-synth-${createHash("sha256").update(readFileSync(source)).digest("hex").slice(0, 12)}`;
+    const exe = join(dir, `${name}.exe`);
+    if (existsSync(refusal(exe))) return tell(null);
+    if (existsSync(exe)) return tell(exe);
+    const csc = ["Framework64", "Framework"].map(bits => join(WINDOWS, "Microsoft.NET", bits, "v4.0.30319", "csc.exe")).find(existsSync);
+    if (!csc) return tell(null);
+    mkdirSync(dir, { recursive: true });
+    const partial = join(dir, `${name}.${process.pid}.exe`);
+    const build = spawn(csc, ["-nologo", "-optimize+", "-debug-", `-out:${partial}`, source], { stdio: "ignore", windowsHide: true });
+    build.once("error", () => tell(null));
+    build.once("exit", code => {
+      try { if (code === 0) renameSync(partial, exe); } catch {}
+      // A build that did not land goes, and what earlier versions left.
+      try {
+        rmSync(partial, { force: true });
+        for (const old of readdirSync(dir)) if (old.startsWith("midi-synth-") && !old.startsWith(`${name}.`)) rmSync(join(dir, old), { force: true });
+      } catch {}
+      tell(existsSync(exe) ? exe : null);
+    });
+  } catch { tell(null); }
+}
+// Windows may refuse to run a program built here; Smart App Control does. It
+// is asked once: a refused build is removed and marked, and not made again.
+const refusal = exe => exe.replace(/\.exe$/, ".refused");
+function refused(command) {
+  if (!/midi-synth-\w+\.exe$/.test(command)) return;
+  try { writeFileSync(refusal(command), ""); rmSync(command, { force: true }); } catch {}
+}
 
 export const FAMILIES = ["Piano", "Chromatic Percussion", "Organ", "Guitar", "Bass", "Strings", "Ensemble", "Brass", "Reed", "Pipe", "Synth Lead", "Synth Pad", "Synth Effects", "Ethnic", "Percussive", "Sound Effects"];
 export const PROGRAMS = ("Acoustic Grand Piano,Bright Acoustic Piano,Electric Grand Piano,Honky-tonk Piano,Electric Piano 1,Electric Piano 2,Harpsichord,Clavinet," +
@@ -59,18 +105,47 @@ export function voiceItems() {
 }
 
 export function midiVoice({ redraw = () => {} } = {}) {
-  let child = null, unavailable = process.platform !== "win32", program = -1;
+  const workers = process.env.AESEL_MIDI_DEVICE ? [WINMM] : [NATIVE, WINRT, WINMM];
+  let child = null, ready = false, unavailable = process.platform !== "win32", program = -1, wanted = null;
+  let building = false, closes = 0;
   const timers = new Map(), started = new Map();
   const held = new Set();
-  const send = line => {
-    if (unavailable) return false;
-    if (!child) {
-      const proc = spawn("python", ["-I", "-B", worker], { stdio: ["pipe", "ignore", "ignore"] });
-      child = proc;
-      const stopped = () => { if (child === proc) { child = null; unavailable = true; program = -1; } };
-      proc.once("error", stopped); proc.once("exit", stopped); proc.stdin.on("error", stopped);
-      program = -1;
+  // A worker prints one line once its synth is open. Nothing is sent before
+  // that, so keys pressed while it starts are not played late in a clump.
+  const start = () => {
+    if (unavailable || child || building) return;
+    if (workers[0] === NATIVE) {
+      building = true;
+      const closed = closes;
+      nativeSynth(exe => {
+        building = false;
+        if (exe) workers[0] = [exe]; else workers.shift();
+        if (closed === closes) start();
+      });
+      return;
     }
+    const [command, ...args] = workers[0];
+    // A worker that stops hands over to the next; the last one leaves no voice.
+    const next = () => { if (workers.length > 1) { workers.shift(); start(); } else unavailable = true; };
+    let proc;
+    try { proc = spawn(command, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true }); }
+    catch { refused(command); next(); return; }
+    child = proc; ready = false; program = -1;
+    const stopped = () => {
+      if (child !== proc) return;
+      child = null; ready = false; program = -1;
+      next();
+    };
+    proc.once("error", () => { refused(command); stopped(); });
+    proc.once("exit", stopped); proc.stdin.on("error", stopped);
+    proc.stdout.once("data", () => {
+      if (child !== proc) return;
+      ready = true;
+      if (wanted) { const [voiceProgram, note] = wanted; wanted = null; voice.preview(voiceProgram, note); }
+    });
+  };
+  const send = line => {
+    if (!child || !ready) return false;
     if (child.stdin.writable && child.stdin.writableLength < 4096) { child.stdin.write(line + "\n"); return true; }
     return false;
   };
@@ -79,14 +154,18 @@ export function midiVoice({ redraw = () => {} } = {}) {
     clearTimeout(timers.get(note)); timers.delete(note); started.delete(note);
     if (held.delete(note)) { send(`off 0 ${note}`); redraw(); }
   };
-  return {
+  const voice = {
     get available() { return !unavailable; },
     get held() { return held; },
+    // Opens the synth ahead of the first note; that takes about half a second.
+    warm() { start(); },
     // `sustain` is how long the note rings after the press; a repeat of the
     // same key (a held key) extends it a little at a time, so a hold ends soon
     // after the finger lifts.
     note(voiceProgram, note, velocity = 96, sustain = 220) {
       if (unavailable || note < 0 || note > 127) return false;
+      start();
+      if (!ready) return false;
       select(voiceProgram);
       const now = Date.now(), first = started.get(note);
       const repeat = first !== undefined && held.has(note);
@@ -100,6 +179,9 @@ export function midiVoice({ redraw = () => {} } = {}) {
     // A voice heard once, as the picker moves over it.
     preview(voiceProgram, note = 64) {
       if (unavailable) return false;
+      start();
+      // One asked for while the synth opens is heard when it is ready.
+      if (!ready) { wanted = [voiceProgram, note]; return true; }
       select(voiceProgram);
       stop(note);
       send(`on 0 ${note} 90`); held.add(note);
@@ -112,10 +194,12 @@ export function midiVoice({ redraw = () => {} } = {}) {
     close() {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear(); started.clear(); held.clear();
-      try { child?.stdin.end(); } catch {}
-      child = null;
+      const proc = child;
+      child = null; ready = false; wanted = null; closes += 1;
+      try { proc?.stdin.end(); } catch {}
     },
   };
+  return voice;
 }
 
 export function noteFor(key, octave) {

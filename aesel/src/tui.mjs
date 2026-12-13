@@ -1180,6 +1180,7 @@ function toggleConcert(on = !state.concert) {
   if (on && !midi.available) { addEntry("notice", "Concert mode needs Windows MIDI. It is not available here."); return redraw(); }
   state.concert = on;
   if (on && !state.voice) state.voice = { program: 0, name: PROGRAMS[0] };
+  if (on) midi.warm();
   if (!on) midi.quiet();
   redraw();
 }
@@ -4534,6 +4535,8 @@ dressOwnGround();
 process.stdin.setRawMode(true);
 process.stdin.resume();
 startNativeGamepad();
+// A saved typing voice opens its synth now, so the first key already sounds.
+if (state.voice) setTimeout(() => midi.warm(), 300).unref?.();
 process.stdin.on("data", handleKeys);
 process.stdout.on("resize", () => { redraw(true);refreshAppearance(); });
 process.on("SIGWINCH", () => { frameDiff.reset(); lastLayout = ""; lastProvider = ""; lastConversation = ""; lastPrompt = ""; redraw(); });
