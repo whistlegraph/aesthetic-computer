@@ -1392,15 +1392,19 @@ function redraw(immediate = false) {
     // key) made it flicker. Only a large repaint, or a cursor not on screen
     // yet, hides it; a small frame paints and moves it, still shown.
     const cursorMoved = (state.cursorCell ? state.cursorCell.row + ":" + state.cursorCell.col : "") !== cursorMark;
+    // The input cursor is painted into the bar (render.mjs), so the terminal's
+    // own stays hidden and is never toggled per frame, which is what flickered.
+    // AESEL_REAL_CURSOR=1 brings the terminal cursor back.
+    const realCursor = process.env.AESEL_REAL_CURSOR === "1";
     const hide = !cursorShown || (output && output.length > 1500);
-    if (state.cursorCell && !process.env.AESEL_DESKTOP) tail = `\x1b[${state.cursorCell.row};${state.cursorCell.col}H${hide ? "\x1b[2 q\x1b[?25h" : ""}`; // steady block (DECSCUSR)
+    if (realCursor && state.cursorCell && !process.env.AESEL_DESKTOP) tail = `\x1b[${state.cursorCell.row};${state.cursorCell.col}H${hide ? "\x1b[2 q\x1b[?25h" : ""}`; // steady block (DECSCUSR)
     else if (cursorShown) tail = "\x1b[?25l";
-    if (output) process.stdout.write(process.env.AESEL_DESKTOP ? output + tail : "\x1b[?2026h" + (hide ? "\x1b[?25l" : "") + output + tail + "\x1b[?2026l");
+    if (output) process.stdout.write(process.env.AESEL_DESKTOP ? output + tail : "\x1b[?2026h" + (realCursor && hide ? "\x1b[?25l" : "") + output + tail + "\x1b[?2026l");
     // An idle frame with nothing to paint writes nothing: re-sending the same
     // cursor position makes some terminals restart the blink.
     else if (tail && (hide || cursorMoved)) process.stdout.write(tail);
     cursorMark = state.cursorCell ? state.cursorCell.row + ":" + state.cursorCell.col : "";
-    cursorShown = Boolean(state.cursorCell);
+    cursorShown = realCursor && Boolean(state.cursorCell);
     tickCursorHue();
   } finally {
     drawing = false;

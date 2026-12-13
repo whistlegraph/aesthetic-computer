@@ -1331,7 +1331,9 @@ function networkChatFrame(state, width, height, useColor) {
   const at = cursor - start;
   const hints = [`Message ${chatRooms[chat.room]} · Enter send · Tab room · ↑↓ scroll · Esc back`, `Message ${chatRooms[chat.room]} · Tab room · Esc back`, `Message ${chatRooms[chat.room]}`];
   const hint = hints.find(text => textWidth(text) <= width - 1) || hints.at(-1);
-  const inner = chars.length ? `${start > 0 ? "‹" : ""}${shown.join("")}` : `${ink(palette.muted)}${clipText(hint, width - 1)}`;
+  // A painted block, not the terminal cursor: hiding and showing that one on every frame is what flickered.
+  const block = ch => `[7m${ch}[27m`;
+  const inner = chars.length ? `${start > 0 ? "‹" : ""}${shown.slice(0, at).join("")}${block(shown[at] ?? " ")}${shown.slice(at + 1).join("")}` : `${block(" ")}${ink(palette.muted)}${clipText(hint, width - 2)}`;
   state.cursorCell = { row: height - shape.bottom.length + shape.bottom.indexOf("bar") + 1, col: 1 + (start > 0 ? 1 : 0) + textWidth(shown.slice(0, at).join("")) };
   const bar = `${barBg}${ink(palette.text)}${fit(inner, width)}${useColor ? color.reset : ""}`;
   const statusBar = proStatus({ ...state, chatStatus: chatStatus(state) }, width, useColor, shape);
@@ -1564,7 +1566,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
       // No painted block: the terminal's own cursor stands here and blinks
       // the way it does everywhere else. The frame says where it goes.
       const lead = `${chip}${shape.prompt ? `${shape.prompt} ` : ""}${start > 0 ? "‹" : ""}`;
-      inner = `${chip ? `${ink(palette.highlight)}${chip}${ink(palette.text)}` : ""}${shape.prompt ? `${ink(palette.prompt)}${shape.prompt}${ink(palette.text)} ` : ""}${start > 0 ? "‹" : ""}${shown.slice(0, at).join("")}${under === " " && at >= shown.length ? "" : under}${shown.slice(at + 1).join("")}`;
+      inner = `${chip ? `${ink(palette.highlight)}${chip}${ink(palette.text)}` : ""}${shape.prompt ? `${ink(palette.prompt)}${shape.prompt}${ink(palette.text)} ` : ""}${start > 0 ? "‹" : ""}${shown.slice(0, at).join("")}[7m${at >= shown.length ? " " : under}[27m${shown.slice(at + 1).join("")}`;
       state.cursorCell = { row: height - shape.bottom.length + shape.bottom.indexOf("bar") + 1, col: 1 + textWidth(lead) + textWidth(shown.slice(0, at).join("")) };
     }
     // The words start on the bar's first cell: the purple is the margin.
