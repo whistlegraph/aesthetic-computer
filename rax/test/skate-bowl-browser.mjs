@@ -35,7 +35,11 @@ Projector.prototype.veils=function(points) {
 };
 Projector.prototype.draw=function(mesh,...args) {
   const skin=skinOf(mesh);
-  if(skin?.[0]===OCEAN_SURFACE && seaY===undefined) seaY=mesh[1];
+  if(skin?.[0]===OCEAN_SURFACE && seaY===undefined) {
+    for(let i=0;i<mesh.length;i+=6) if(Math.hypot(mesh[i],mesh[i+2])>=20) {
+      seaY=mesh[i+1]; break;
+    }
+  }
   if(!found && skin && mesh.length>1800) {
     const rings=new Set(),angles=new Set(), pipeHeights=new Set();
     let stoneFaces=0, jointDepth=0;
@@ -149,7 +153,8 @@ window.swell=async (age,position) => {
   const board=position==='board';
   const camera=board?{x:-.8,y:1.15,z:-2,yaw:0,pitch:-25}:position==='sea'?{x:28,y:11,z:-24,yaw:-48,pitch:-14}:
     position==='rim'?{x:0,y:5.8,z:15,yaw:15,pitch:-13}:
-    position==='swim'?{x:0,y:-2.1,z:24,yaw:12,pitch:0}:
+    position==='swim'?{x:0,y:-.15,z:24,yaw:12,pitch:0}:
+    position==='hull'?{x:0,y:1.6,z:-39,yaw:0,pitch:0}:
     position==='deck'?{x:-2,y:1.65,z:-7,yaw:8,pitch:3}:
     {x:8,y:17,z:-17,yaw:-25,pitch:-40};
   for(let i=0;i<3;i++) {
@@ -231,7 +236,7 @@ try{
     assert(width===1.5 && segments>40,'wide motion strokes including contact rings');
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,board?'board.png':'hop.png')});
   }
-  const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[36,'sea'],[33,'rim'],[32,'swim'],[4,'sea'],[5.5,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
+  const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[36,'sea'],[24,'hull'],[26,'hull'],[28,'hull'],[33,'rim'],[32,'swim'],[4,'sea'],[5.5,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
     [[37,'board'],[35,'sea'],[36,'sea'],[4,'sea'],[8,'top'],[20,'top']];
   let lastSea;
   for(const [age,pos] of phases) {

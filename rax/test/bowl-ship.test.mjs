@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CFG, HZ, move, slabOf, spawn, STAGE_HALF } from '../world.mjs';
-import { SHIP_SEA, shipBoxes, voyage, openWater, oceanGrid, surfAt, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
 import { Match } from '../match.mjs';
 import { reconcile } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
@@ -122,6 +122,49 @@ test('the barge has bounded pitch, roll and heave and an offshore camera stays l
     low=Math.min(low,c.heave); high=Math.max(high,c.heave);
   }
   assert.ok(tilt>.07 && tilt<.2 && high-low>1 && high-low<4);
+});
+
+test('the hull displaces the sea below the court and drifts under a level camera',()=>{
+  const at={x:0,y:4,z:-39}, mesh=oceanGrid();
+  assert.ok(hullRadius(SHIP_SEA.level)>14);
+  const first=voyage(start+24.35), xs=[], ys=[];
+  for(let t=0;t<60;t++) {
+    const c=voyage(start+t), eye=seaEye(c,at,1);
+    const plane=seaFrame(c,eye);
+    assert.ok(Math.abs(plane.height-(at.y-SHIP_SEA.level))<1e-8);
+    assert.ok(Math.abs(seaEye(c,at,0).y-at.y)<1e-8);
+    xs.push(eye.x); ys.push(eye.y);
+    const v=mesh.update(c,at);
+    let wet=0,total=0;
+    for(let i=0;i<v.length;i+=6) {
+      const r=Math.hypot(v[i],v[i+2]), level=v[i+1];
+      if(r<11.5) assert.ok(level<0,'no salt water through the floor');
+      if(Math.abs(r-14)<.001) {
+        total++;
+        if(level>-4.7) wet++;
+      }
+    }
+    assert.ok(total && wet/total>.75,'the tub remains immersed across the swell');
+  }
+  assert.ok(Math.max(...xs)-Math.min(...xs)>3);
+  assert.ok(Math.max(...ys)-Math.min(...ys)>2);
+  assert.deepEqual(voyage(start+24.35),first,'replay after the history cache turns over');
+});
+
+test('the vessel passes a drifting swimmer but the hull stays sheltered',()=>{
+  const course=voyage(start+23), walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true},...shipBoxes];
+  const x=0,z=25;
+  const current=seaCurrent(course,x,z);
+  const length=Math.hypot(current.x,current.z);
+  assert.ok(length>.4 && length<2.4);
+  const near=seaCurrent(course,0,15);
+  assert.ok(Math.hypot(near.x,near.z)<.02);
+  let p={...spawn(0),x,z,y:waterSurface(course,x,z)+.48,vx:0,vz:0,onGround:false,swimming:true};
+  for(let i=1;i<=HZ*2;i++) {
+    p=move(p,{seq:i,buttons:0,yaw:0,fwd:0,right:0},[],i/HZ,walls,false,null,STAGE_HALF,
+      undefined,undefined,start+23+i/HZ);
+  }
+  assert.ok((p.x-x)*current.x+(p.z-z)*current.z>.4*length);
 });
 
 test('coasting feels the deck tilt and predicted commands replay on the same swell', () => {

@@ -37,7 +37,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, glassCrop: vec4f }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, glassCrop: vec4f, seaEye: vec4f }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -244,7 +244,7 @@ ${oceanShader(true)}
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(in.tex.w - (${GLASS_SURFACE}.)) < .5) { c = glassPixel(in.tex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, layer.scale, vec2f(layer.shiftX, layer.shiftY), layer.lamp, layer.sky, layer.glassCrop); }
-  if (abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(in.tex.xy / invZ, c, eyePoint, layer.up, layer.east.xyz, layer.lamp, layer.sky, layer.zenith.rgb, max(length(uvDX),length(uvDY))); }
+  if (abs(in.tex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(in.tex.xy / invZ, c, eyePoint, layer.up, layer.east.xyz, layer.lamp, layer.sky, layer.zenith.rgb, layer.seaEye.xyz, max(length(uvDX),length(uvDY))); }
   // 🌫️ How near, in two bytes: the root in the green and the rest of it in the fourth. In one byte the far land came in steps, and the air drew them as stripes (2026-11-30).
   let nv = sqrt(clamp(in.tex.z * .5, 0., 1.));
   out.screen.g = floor(nv * 255.) / 255.;
@@ -1016,7 +1016,7 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
   allocateLayers() {
     const { device } = this;
     // Two pictures of the world: the whole of it, and its middle larger.
-    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 192, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
+    this.layers = [0, 1].map(() => ({ zoom: device.createBuffer({ size: 208, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) }));
     this.bindWorldLayers();
   }
   bindWorldLayers() {
@@ -1138,10 +1138,10 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
       l.pivot || 0, l.reach > 0 ? l.reach * this.canvas.width : 1e4, (l.unit || 1 / 320) * this.canvas.width, ...(l.slide || [0, 0, 0]), l.chroma || 0, ...(l.bang || [0, 0, 0, 0]),
       ...(l.radioSource || [0, 0, 0, 0]), ...(l.radioProject || [0, 0, 0, 0]), ...warbleData(l.warble), ...(l.warbleBass || [0, 0, 0, 0]), ...(l.lamp || [0, 0, 0, 0]), ...(l.lampColor || [0, 0, 0, 0]), this.canvas.width / (l.hudWidth || this.canvas.width), l.bokeh || 0, l.lost?.[0] || 0, l.lost?.[1] || 0, Number(!!l.daylight), Number(!!l.darkOutline), l.squint || 0, l.water || 0, ...(l.poolEye || [0,0,0,0]), ...(l.poolR || [0,0,0]), l.poolTime || 0, ...(l.poolU || [0,0,0]), 0, ...(l.poolF || [0,0,0]), 0, ...(l.poolBounds || [0,0,0,0])])); // 📉 (lost: no word from the server; 🎥 bokeh sits in what was the struct's own gap before it)
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
-    const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null;
+    const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), 0, 0, ...glassCrop]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), 0, 0, ...glassCrop]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), 0, 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), 0]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), 0, 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), 0]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const residents = !worldOnly && !!this.resident?.flush();
     const encoder = device.createCommandEncoder();

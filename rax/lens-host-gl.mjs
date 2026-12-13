@@ -77,7 +77,7 @@ uniform sampler2DArray pictures;
 uniform vec2 scales[${TEXTURE_LAYERS}];
 uniform float metal; // ✨ the texture layer that is metal this frame (-1: none), and what it shines by (lens-host.mjs Layer)
 uniform vec2 scale, shift;
-uniform vec3 up, east, lamp;
+uniform vec3 up, east, lamp, seaEye;
 uniform vec4 sky;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outScreen;
@@ -236,7 +236,7 @@ void main() {
   }
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);
-  if (abs(vTex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(vTex.xy / invZ, c, eyePoint, up, east, lamp, sky, zenith, max(length(uvDX),length(uvDY))); }
+  if (abs(vTex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(vTex.xy / invZ, c, eyePoint, up, east, lamp, sky, zenith, seaEye, max(length(uvDX),length(uvDY))); }
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
@@ -763,7 +763,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'sky'];
+const WORLD_NAMES = ['zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1016,8 +1016,9 @@ export class LensScene3DGL {
       gl.activeTexture(gl.TEXTURE0);
       if (this.scalesDirty || P !== this.worldProgram) gl.uniform2fv(P.at.scales, this.scaleData); // (the kept shapes' program is told each frame it draws: it may not have drawn when they last changed)
       // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
-      const m = lens && metal && (metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = P.at;
+      const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = P.at;
       gl.uniform4fv(w.glassCrop, glassCrop);
+      gl.uniform3fv(w.seaEye, m?.seaEye || [0,0,0]);
       gl.uniform1i(w.mirrorReady, mirrorReady ? 1 : 0); gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
       if (portal) {
         gl.uniform4fv(w.portalHead,portal,0,4);

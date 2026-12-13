@@ -3,7 +3,7 @@ import { WALK } from './bowl-walk.mjs';
 
 // The deck is the multiplayer coordinate frame. The bowl sails a great
 // circle, so a reconnect or another observer gets the same position.
-export const SHIP_SEA = Object.freeze({water:true, level:-3.1, bottom:-72});
+export const SHIP_SEA = Object.freeze({water:true, level:-1.4, bottom:-72});
 const epoch = Date.UTC(2026,11,13)/1000, speed = 1.8, radius = 6371000;
 export function voyage(seconds) {
   const distance=(seconds-epoch)*speed, angle=(distance/radius)%(2*Math.PI);
@@ -20,51 +20,123 @@ export function tide(seconds) {
   return { cycle, age: t - cycle * SEA_PERIOD };
 }
 
-// Steady-state response of a damped floating body to crossing swells.
-// Average the slope across the waterline beam. Long swells lift the whole
-// tub, short ones partly cancel. No integration history is needed on join.
 // Height in metres, period in seconds, direction and crest sharpening.
-// Deep water dispersion sets the wavelength. The short cross seas do
-// most of the breaking but have little leverage across the full beam.
+// Deep water dispersion sets the wavelength.
 const swells = [
   [.77,11,.28,.08], [.46,7.3,1.96,.12], [.82,5.2,-.39,.28],
   [.48,3.95,.81,.29], [.29,3.16,-1.28,.31], [.18,2.56,.18,.32],
 ].map(([height,period,bearing,sharp]) => {
-  const w=2*Math.PI/period, k=w*w/9.81, beam=k*13.1;
-  const response = natural => {
-    const r=w/natural, spring=1-r*r, damping=1.3*r;
-    return [height/Math.hypot(spring,damping), Math.atan2(damping,spring)];
-  };
-  return {w, k, height, sharp, x:Math.sin(bearing), z:Math.cos(bearing), heave:response(1.45),
-    tilt:response(1.05), spread:Math.sin(beam)/beam};
+  const w=2*Math.PI/period;
+  return {w,k:w*w/9.81,height,sharp,x:Math.sin(bearing),z:Math.cos(bearing)};
 });
-function adrift(t) {
-  const spin=(t*.36+16*Math.sin(t/97)+7*Math.sin(t/41+1.3))%360;
-  const drift=[7*Math.sin(t/53)+3*Math.sin(t/23+.7),4*Math.sin(t/71+2)];
-  let lift=0, sx=0, sz=0;
-  const waves=[], angle=spin*RAD, ca=Math.cos(angle), sa=Math.sin(angle);
-  for (const {w,k,x,z,height,sharp,heave,tilt,spread} of swells) {
-    const phase=w*t+k*(x*drift[0]+z*(t*speed+drift[1]));
-    waves.push({phase:phase%(2*Math.PI), kx:k*(x*ca-z*sa), kz:k*(z*ca+x*sa),height,sharp,k});
-    lift+=heave[0]*Math.cos(phase-heave[1])*spread;
-    const slope=-k*tilt[0]*Math.sin(phase-tilt[1])*spread;
-    sx+=x*slope; sz+=z*slope;
+
+// The tub's cross-section from the walkway's outer edge down and in to the keel: [radius, height, colour of the band below].
+const tub=[[16.4,3.88,0x6d6a68],[16.25,2.3,0x625f5e],[15.5,.4,0x595757],[14.65,-.75,0x983e32],[14.1,-1.5,0x373e46],[13.3,-2.75,0x303943],[12.6,-3.45,0x30343c],[10.4,-4.7,0x34363c],[0,-5.1,0]];
+// Intersect the same flared profile the renderer draws.
+export function hullRadius(y) {
+  if(y>=tub[0][1]) return tub[0][0];
+  for(let i=1;i<tub.length;i++) {
+    const [r,h]=tub[i];
+    if(y<h) continue;
+    const [outer,top]=tub[i-1];
+    return r+(outer-r)*(y-h)/(top-h);
   }
-  const wash=tide(t+epoch);
-  // The approaching crest raises the bow, then the shipped water weighs
-  // down that side. The hull settles with a damped return swing.
-  const hit=wash.age-5, rise=Math.exp(-hit*hit/2.8);
-  const ring=hit>0 ? Math.sin(hit*1.55)*Math.exp(-hit*.38) : 0;
-  const load=Math.max(0,Math.min(1,(hit-1)/3,(16-hit)/11));
-  sz+=.105*rise-.12*ring;
-  lift+=.87*rise-.52*ring-.32*load;
+  return 0;
+}
+
+// A large floating body responds to displaced volume across its whole
+// footprint. Two equal-area rings of columns sample the sea under the tub.
+// Their upward forces act through their own lever arms, so a short wave
+// under one side can roll the deck without lifting the far side as much.
+const waterlineRadius=hullRadius(SHIP_SEA.level), columns=[];
+for(let i=0;i<24;i++) {
+  const a=i*Math.PI/12, r=waterlineRadius*(i%2 ? Math.sqrt(.75) : .5);
+  const x=r*Math.sin(a), z=r*Math.cos(a);
+  columns.push({x,z,draft:i%2 ? 2.25 : 3.45,
+    phase:swells.map(w=>w.k*(x*w.x+z*w.z))});
+}
+function passage(t) {
+  let x=7*Math.sin(t/53)+3*Math.sin(t/23+.7), z=4*Math.sin(t/71+2);
+  // The horizontal component of wave orbital motion leads the lift by
+  // a quarter cycle. Only long swells carry the full beam sideways.
+  for(const w of swells) {
+    const surge=w.height*Math.sin((w.w+w.k*w.z*speed)*t)/(1+(w.k*waterlineRadius)**2);
+    x+=w.x*surge; z+=w.z*surge;
+  }
+  const hit=tide(t+epoch).age-5;
+  z-=1.55*Math.exp(-((hit-1.5)**2)/6);
+  return [x,z];
+}
+const rate=15, pressureCache=new Map(), motionCache=new Map();
+function pressure(tick) {
+  if(pressureCache.has(tick)) return pressureCache.get(tick);
+  const t=tick/rate, [x,z]=passage(t);
+  const phases=swells.map(w=>w.w*t+w.k*(x*w.x+(z+t*speed)*w.z));
+  const heights=[];
+  for(const col of columns) {
+    let height=0;
+    for(let i=0;i<swells.length;i++) {
+      const w=swells[i], c=Math.cos(phases[i]+col.phase[i]);
+      height+=w.height*(c+w.sharp*(c*c-.5));
+    }
+    heights.push(height);
+  }
+  const age=tide(t+epoch).age;
+  // The steep breaker strikes the outside of the bow. The water retained
+  // on deck then weighs down the tub until it drains.
+  const impact=Math.exp(-((age-4.83)**2)/.85);
+  const load=smooth((age-5)/2)*smooth((20-age)/10);
+  const sample={heights,impact,load};
+  if(pressureCache.size>=256) pressureCache.delete(pressureCache.keys().next().value);
+  pressureCache.set(tick,sample);
+  return sample;
+}
+// Reconstruct a short damped history at a shared tick. A new viewer, the
+// server and a replay all obtain the same pose, including during a breaker.
+function floatAt(tick) {
+  if(motionCache.has(tick)) return motionCache.get(tick);
+  let lift=0,sx=0,sz=0,vy=0,vx=0,vz=0;
+  for(let ago=120;ago>=0;ago--) {
+    const {heights,impact,load}=pressure(tick-ago);
+    let force=0, mx=0,mz=0;
+    for(let i=0;i<columns.length;i++) {
+      const {x,z,draft}=columns[i];
+      // A column clear of the water can lose only its own buoyancy.
+      const depth=Math.max(-draft,heights[i]-lift-sx*x-sz*z);
+      force+=depth; mx+=x*depth; mz+=z*depth;
+    }
+    const torque=4/(columns.length*waterlineRadius*waterlineRadius);
+    vy+=(3.25*(force/columns.length+1.08*impact-.38*load)-2.12*vy)/rate;
+    vx+=(4.7*mx*torque-2.18*vx)/rate;
+    vz+=(4.7*(mz*torque+.119*impact-.012*load)-2.18*vz)/rate;
+    lift+=vy/rate; sx+=vx/rate; sz+=vz/rate;
+  }
+  const pose={lift,sx,sz};
+  if(motionCache.size>=64) motionCache.delete(motionCache.keys().next().value);
+  motionCache.set(tick,pose);
+  return pose;
+}
+function adrift(t) {
+  const spin=(t*.36+16*Math.sin(t/97)+7*Math.sin(t/41+1.3)+3.4*Math.sin(t/9))%360;
+  const drift=passage(t), wash=tide(t+epoch);
+  const angle=spin*RAD, ca=Math.cos(angle), sa=Math.sin(angle);
+  const waves=swells.map(({w,k,x,z,height,sharp})=>{
+    const phase=w*t+k*(x*drift[0]+z*(t*speed+drift[1]));
+    return {phase:phase%(2*Math.PI), kx:k*(x*ca-z*sa), kz:k*(z*ca+x*sa),height,sharp,k};
+  });
+  const tick=Math.floor(t*rate), f=t*rate-tick;
+  const a=floatAt(tick), b=floatAt(tick+1);
+  const lift=a.lift+f*(b.lift-a.lift), sx=a.sx+f*(b.sx-a.sx), sz=a.sz+f*(b.sz-a.sz);
   const pitch=Math.atan(sz), roll=-Math.atan(sx), yaw=-spin*RAD;
   const c=Math.cos(yaw), s=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch), cr=Math.cos(roll), sr=Math.sin(roll);
   // Columns of the sea-to-deck rotation, in the renderer's Y-X-Z order.
   const right=[c*cr+s*sp*sr,cp*sr,-s*cr+c*sp*sr];
   const up=[-c*sr+s*sp*cr,cp*cr,s*sr+c*sp*cr];
   const forward=[s*cp,-sp,c*cp];
-  return {spin,drift,heave:-lift,pitch,roll,right,up,forward,wash,waves,
+  // A wide shot tracks the route while the vessel drifts within the frame.
+  const dx=drift[0]-5*Math.sin(t/53), dz=drift[1]-2.5*Math.sin(t/71+2);
+  const sway=[dx*ca-dz*sa,dz*ca+dx*sa];
+  return {spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
 }
 export const bowBearing = course => ((course.heading+course.spin)%360+360)%360;
@@ -123,6 +195,13 @@ export function surfAt(course,{x,y,z}) {
   const exposure=(.28+.72*smooth(r/16))*(1-smooth((y-5)/38));
   return exposure*(.18+.82*smooth(.5+height*.26));
 }
+// The solver uses deck coordinates. Water slips aft past the moving
+// vessel, with less relative flow in the shelter of the hull.
+export function seaCurrent(course,x,z) {
+  const r=Math.hypot(x,z), heading=course.spin*RAD;
+  const slip=course.speed*smooth((r-waterlineRadius)/23);
+  return {x:Math.sin(heading)*slip,z:-Math.cos(heading)*slip};
+}
 export function waterSurface(course,x,z) {
   const r=Math.hypot(x,z);
   if(r<13) return seaLevel(course,x,z);
@@ -134,14 +213,25 @@ export function waterSurface(course,x,z) {
 }
 // Outside the rail a drone can keep the horizon level. Rotate its basis
 // from deck up toward sea up without changing its compass heading.
+function weightedUp(course,weight) {
+  const [x,y,z]=course.up, l=Math.hypot(x*weight,1+(y-1)*weight,z*weight);
+  return [x*weight/l,(1+(y-1)*weight)/l,z*weight/l];
+}
 export function stabilize(camera,course,weight) {
-  const [x,y,z]=course.up;
-  const length=Math.hypot(x*weight,1+(y-1)*weight,z*weight);
-  const a=x*weight/length, b=(1+(y-1)*weight)/length, c=z*weight/length;
+  const [a,b,c]=weightedUp(course,weight);
   for(const key of ['right','up','forward']) {
     const [u,v,w]=camera[key], dot=a*u+c*w, k=v-dot/(1+b);
     camera[key]=[u+a*k,b*v-dot,w+c*k];
   }
+}
+// Rotate the camera position about the waterline just like its basis.
+// Otherwise a pitching deck swings the horizon around the lens, while
+// a point on the hull stays locked to the middle of the screen.
+export function seaEye(course,eye,weight) {
+  const [a,b,c]=weightedUp(course,weight);
+  const u=eye.x-course.sway[0]*weight, w=eye.z-course.sway[1]*weight, v=eye.y-SHIP_SEA.level;
+  const dot=a*u+c*w, k=v-dot/(1+b);
+  return {...eye,x:u+a*k,y:SHIP_SEA.level+course.heave*weight+b*v-dot,z:w+c*k};
 }
 export function seaFrame(course,eye) {
   const {right,up,forward,drift,crestOffset}=course;
@@ -157,14 +247,12 @@ export function seaFrame(course,eye) {
 
 // 🛟 The bowl is its own raft (2026-12-12, @jeffrey: "can we remove the boat elements … i just wanted the raxbowl in water … like it itself was a raft"). There is no hull, bridge or mast: the bowl's outside runs on down from the walkway as a round tub that sits in the sea. (A stair came up out of the water on the port side until 2026-12-13, @jeffrey: "lets remove the stairs for now": a swimmer leaps out of the sea and flaps up on the wings, basement.mjs LEAP.)
 const TURN=Math.PI*2, at=(angle,r)=>[Math.sin(angle)*r,Math.cos(angle)*r]; // (the rim's own angle: 0 north (+z), a quarter turn east)
-// The tub's cross-section from the walkway's outer edge down and in to the keel: [radius, height, colour of the band below].
-const tub=[[16.4,3.88,0x6d6a68],[16.25,2.3,0x625f5e],[15.5,.4,0x595757],[14.1,-1.5,0x4d4c4e],[13.3,-2.75,0xb65946],[12.6,-3.45,0x3d3f45],[10.4,-4.7,0x34363c],[0,-5.1,0]];
 const parts=[];
 function plate(x,z,w,d,lo,hi,color,top=color,drawn=true) {
   parts.push({type:'box',ship:true,xMin:x-w/2,xMax:x+w/2,zMin:z-d/2,zMax:z+d/2,yMin:lo,yMax:hi,color,top,drawn});
 }
 // What a swimmer meets under the bowl: square posts shoulder to shoulder on the tub's circle at the waterline (a ring cannot be one box), not drawn.
-const posts=96, wall=13.1, side=wall*Math.sin(Math.PI/posts)*2+.06;
+const posts=96, wall=waterlineRadius, side=wall*Math.sin(Math.PI/posts)*2+.06;
 for(let k=0;k<posts;k++) { const [x,z]=at(k*TURN/posts,wall); plate(x,z,side,side,-5.2,-.4,0,0,false); }
 export const shipBoxes=Object.freeze(parts.flatMap(b=>[b,{...b,yMin:b.yMax-.03,platform:true}]));
 export function paintShip({box,quad}) {
@@ -200,15 +288,18 @@ export function oceanGrid() {
       const r=rings[j], spacing=Math.max(r*TURN/spokes,r-(rings[j-1] || 0));
       for(const [u,v] of directions) {
         const x=cx+r*u,z=cz+r*v, a=c*x+s*z,b=c*z-s*x;
-        const y=openWater(course,x,z,sample,spacing);
+        const radius=Math.hypot(x,z);
+        // Displaced water cannot poke through the dry court. Keep the
+        // hidden part of the sheet inside the tub, below the stone.
+        const y=Math.min(openWater(course,x,z,sample,spacing),-.35+Math.max(0,radius-11.8)*1.7);
         const {dx,dz,crest}=sample;
         // The bow parts the water. Two trails spread astern and disperse.
-        const hull=13+.85*(y-seaLevel(course,x,z));
-        const rim=Math.abs(Math.hypot(x,z)-hull);
-        const bow=smooth(1-rim/2.6)*(.85+.32*b/14);
-        const trail=Math.abs(Math.abs(a)-13+b*.21);
-        const wake=b<0 ? smooth(-b/6)*smooth(1+b/68)*smooth(1-trail/(1.7-b*.04)) : 0;
-        const foam=Math.min(1,Math.max(bow,.72*wake,smooth((crest-.16)/.24)));
+        const rim=radius<21 ? Math.abs(radius-hullRadius(y)) : Infinity;
+        const runup=smooth(.5+.36*(y-SHIP_SEA.level));
+        const bow=smooth(1-rim/(2.3+runup))*(.82+.24*runup+.28*b/waterlineRadius);
+        const trail=Math.abs(Math.abs(a)-waterlineRadius+b*.24-.65*Math.sin(b*.62+course.ripples[1]));
+        const wake=b<0 ? smooth(-b/6)*smooth(1+b/75)*smooth(1-trail/(2.2-b*.06)) : 0;
+        const foam=Math.min(1,Math.max(bow,.86*wake,smooth((crest-.16)/.24)));
         rows[index++]=x; rows[index++]=y; rows[index++]=z;
         if(shaded) {
           rows[index++]=.5+.5*dx; rows[index++]=.5+.5*dz; rows[index++]=foam;
@@ -240,8 +331,8 @@ export function oceanGrid() {
 export function oceanShader(wgsl) {
   const f=wgsl?'let':'float', v=wgsl?'let':'vec3', v3=wgsl?'vec3f':'vec3';
   const head=wgsl
-    ? 'fn oceanPixel(p:vec2f, field:vec3f, eye:vec3f, up:vec3f, east:vec3f, lamp:vec3f, sky:vec4f, zenith:vec3f, footprint:f32) -> vec3f'
-    : 'vec3 oceanPixel(vec2 p, vec3 field, vec3 eye, vec3 up, vec3 east, vec3 lamp, vec4 sky, vec3 zenith, float footprint)';
+    ? 'fn oceanPixel(p:vec2f, field:vec3f, eye:vec3f, up:vec3f, east:vec3f, lamp:vec3f, sky:vec4f, zenith:vec3f, origin:vec3f, footprint:f32) -> vec3f'
+    : 'vec3 oceanPixel(vec2 p, vec3 field, vec3 eye, vec3 up, vec3 east, vec3 lamp, vec4 sky, vec3 zenith, vec3 origin, float footprint)';
   return `${head} {
     ${f} fine=1.-smoothstep(.035,.32,footprint);
     ${f} mid=1.-smoothstep(.18,1.2,footprint);
@@ -265,9 +356,26 @@ export function oceanShader(wgsl) {
     ${v} body=mix(${v3}(.012,.095,.205),${v3}(.012,.64,.66),scatter*scatter)*day;
     ${f} haze=smoothstep(90.,880.,length(eye));
     ${v} sea=mix(body,reflected,.045+.64*pow(grazing,4.))+sun*sky.a*${v3}(1.,.94,.78);
+    // Reflect the flared wall in the moving normals. In deck space the
+    // rim is a circle at y=3.88 and the red waterline is just below zero.
+    ${v} north=cross(up,east);
+    ${v} atSea=origin+${v3}(dot(eye,east),dot(eye,up),dot(eye,north));
+    ${f} radius=length(atSea.xz);
+    ${v} bounce=${v3}(dot(refl,east),dot(refl,up),dot(refl,north))
+      +(.025*mid+.046*fine)*${v3}(e+grain,d-grain,d*e);
+    ${f} speed2=max(.001,dot(bounce.xz,bounce.xz));
+    ${f} towards=-dot(atSea.xz,bounce.xz);
+    ${f} disc=towards*towards-speed2*(radius*radius-15.6*15.6);
+    ${f} travel=max(0.,(towards-sqrt(max(0.,disc)))/speed2);
+    ${f} hitY=atSea.y+travel*bounce.y;
+    ${f} hull=smoothstep(0.,42.,disc)*smoothstep(0.,3.,towards)*(1.-smoothstep(2.9,5.,hitY))
+      *smoothstep(-2.5,-.8,hitY)*smoothstep(12.,14.,radius)*smoothstep(-.09,.1,bounce.y);
+    ${f} shade=1.-.40*(1.-smoothstep(14.,20.,radius))*smoothstep(10.,14.,radius);
+    ${v} stripe=mix(${v3}(.17,.041,.025),${v3}(.08,.115,.14),smoothstep(-1.,.15,hitY))*day;
+    ${v} water=mix(sea*shade,stripe,hull*(.34+.36*grazing));
     ${f} lace=.12*mid*(a+b)+fine*(.10*d*e+.20*grain);
     ${f} foam=smoothstep(.35,.84,field.b+lace)*smoothstep(.08,.42,field.b);
     ${v} cap=${v3}(.78,.975,.98)*day*(.77+.25*facing+.10*lace);
-    return mix(mix(sea,cap,foam),sky.rgb,haze*.88);
+    return mix(mix(water,cap,foam),sky.rgb,haze*.88);
   }`;
 }

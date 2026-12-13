@@ -5,7 +5,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, waterSurface } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -827,6 +827,13 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   };
   lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
+  if (sea && afloat && !poolRoom && !body.frozen) {
+    // Apply drag relative to the water before pmove handles collisions.
+    // Its velocity lerp multiplies the incoming velocity by hVelDecay.
+    const current=seaCurrent(sea,body.x,body.z), drag=1/cfg.hVelDecay-1;
+    body.vx+=current.x*drag;
+    body.vz+=current.z*drag;
+  }
   if (climbing) { Object.assign(body, climbVelocity(body, rope, eyeHeightOf(body), climbFast, DT), { onGround: false }); cfg.gravity = 0; delete body.swimming; delete body.boat; } // 🪢 (hand over hand: no fall, no stick)
   const footwork = !wheel && !flat && !afloat && !player.frozen && !sitting;
   delete body.landingHit;

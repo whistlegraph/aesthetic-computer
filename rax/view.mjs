@@ -18,7 +18,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, WALK } from './bowl-walk.mjs';
 import { paintDrain, paintWash, spindrift, WASH_END } from './bowl-wash.mjs';
-import { SHIP_SEA, paintShip, oceanGrid, voyage, skyFrame, fromDeck, seaLevel, waterSurface, stabilize } from './bowl-ship.mjs';
+import { paintShip, oceanGrid, voyage, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -4956,14 +4956,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const flipping = firstPersonFlip(flyer); // (its spread still widens the sight's gap)
     // 24 mm short-axis gate. The same lens fits landscape and portrait camera tapes.
     const shotFov = camera?.focalLength > 0 ? (2 * Math.atan(12 / camera.focalLength) * 180) / Math.PI : undefined;
-    const offshore = ship && camera && freeLook && !camera.cinematic
-      ? Math.min(1, Math.max(0, (Math.hypot(eye.x,eye.z)-WALK.outer)/6)) : 0;
+    const offshore = ship && !xr && (orbit>0 || (camera && freeLook))
+      ? clamp((Math.hypot(eye.x,eye.z)-WALK.outer)/12,0,1) : 0;
+    let balance=0;
     if (offshore) {
-      const rise = (seaLevel(course,eye.x,eye.z)-SHIP_SEA.level)*offshore;
-      eye = {...eye, y:eye.y+rise};
-      aim = {...aim, y:aim.y+rise};
+      const next=seaEye(course,eye,offshore);
+      aim={...aim,x:aim.x+(next.x-eye.x),y:aim.y+(next.y-eye.y),z:aim.z+(next.z-eye.z)};
+      eye=next;
+    } else if(course && freeLook && !camera && !third && me && !reducedMotion?.matches) {
+      // Let the head balance against roll without moving the aiming ray.
+      const dx=aim.x-eye.x,dz=aim.z-eye.z;
+      const bank=(course.up[0]*dz-course.up[2]*dx)/Math.max(.001,Math.hypot(dx,aim.y-eye.y,dz));
+      balance=clamp(.58*bank,-.07,.07);
     }
-    projector.camera(eye, aim, aspect, roll + slideBank, shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
+    projector.camera(eye, aim, aspect, roll + slideBank + balance, shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
     if (offshore) stabilize(projector,course,offshore);
     else if (course && freeLook && !camera && third && me?.monowheel?.type==='skateboard')
       stabilize(projector,course,.45);
@@ -11485,6 +11491,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     casting = false;
     if (ship || visibleMetal || roofLayer >= 0 || flagstoneLayer >= 0) {
       metalNow ||= shineOf(lamp, !lamp ? .8 : lamp === sunNow ? 1 : .5);
+      if (ship) metalNow.seaEye=[eye.x,eye.y,eye.z];
       metalNow.zenith = today ? rgb(today.zenith) : sky.slice(0, 3);
     }
     // 🌊 In first person the cups are either side of the eye: the air at the left and right of the view is pushed by each ear.
