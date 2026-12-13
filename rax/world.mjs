@@ -5,7 +5,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, waterSurface } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -634,7 +634,7 @@ function wheelLand(before, next, half) {
   if (mph > 12) next.landingHit = { mph, up: 0 };
 }
 
-export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline) {
+export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds) {
   if (player.limp && !cmd.rag) cmd = { ...cmd, rag: true };
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
@@ -659,6 +659,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const water = fixed.find((b) => b.water) || null, poolRoom = !!water;
   // 🧱 A platform's block: the only ground there is, with nothing round it.
   const slab = fixed.find((b) => b.slab) || null;
+  const sea = slab?.ship && Number.isFinite(seaSeconds) ? voyage(seaSeconds) : null;
   if (slab?.towerOffice) {
     // Keep distant office furniture out of the repeated per-body contact and
     // ledge passes. Include the reach of a climb and the full upcoming stride.
@@ -773,7 +774,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
       }
     }
     const grade = wheelGrade(player.x,player.z,player.yaw,slab?.round);
-    const drive = (player.monowheel.type === 'skateboard' ? skateDrive : wheelDrive)(player, cmd, DT, grade, slab?.round, feet);
+    const drive = (player.monowheel.type === 'skateboard' ? skateDrive : wheelDrive)(player, cmd, DT, grade, slab?.round, feet, sea?.up);
     if (player.monowheel.type !== 'skateboard' && player.monowheel.pipe?.air && !drive.state.pipe) {
       const f = direction(player.yaw);
       // Tip the vertical velocity out at 45 degrees when the rider releases the chord.
@@ -979,8 +980,11 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (rope) next.rope = rope; else delete next.rope;
   if (climbing) { next.climb = true; delete next.boat; delete next.swimming; delete next.poolJump; delete next.leapt; }
   else if (next.climb) { delete next.climb; next.vy = Math.max(next.vy, ROPE.hop); next.leapt = true; }
+  // The deck encloses dry air even when a dipping rim passes sea level.
+  const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
+  const surface = outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z)} : SHIP_SEA;
   if (climbing) { /* out of the water */ }
-  else if (poolRoom || (slab?.ship && (next.y < SHIP_SEA.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || SHIP_SEA);
+  else if (poolRoom || (outside && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
   if (flat) {
     next.z = next.vz = 0;

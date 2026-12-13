@@ -133,7 +133,7 @@ const assets = new Map([
     'mic-meter',
     'hop-preview',
     'net', 'movement-channel',
-    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
+    'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
     'objects',
     'object-language',
     'prompt',

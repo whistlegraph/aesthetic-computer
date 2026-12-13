@@ -19,7 +19,7 @@ function contact(p, round) {
     dz: bank ? wheelGrade(p.x, p.z, 0, round) : 0 };
 }
 
-export function projectHop(player, input, startSpeed, tick, objects, fixed, flat, open, half) {
+export function projectHop(player, input, startSpeed, tick, objects, fixed, flat, open, half, seaSeconds) {
   const points = [];
   let body = player, airborne = !player.onGround;
   // Continue held controls, never replay a one-shot kick, flip or mount.
@@ -27,7 +27,7 @@ export function projectHop(player, input, startSpeed, tick, objects, fixed, flat
   const rolling = skating(player) && !airborne;
   const round = fixed?.find(b => b.slab)?.round;
   for (let step = 1; step <= HZ; step++) {
-    body = move(body, held, objects, (tick + step) * DT, fixed, flat, open, half);
+    body = move(body, held, objects, (tick + step) * DT, fixed, flat, open, half, undefined, undefined, seaSeconds + step*DT);
     if (!body.onGround) airborne = true;
     const landed = airborne && body.onGround;
     if (step % interval === 0 || landed) {
@@ -43,7 +43,7 @@ export function projectHop(player, input, startSpeed, tick, objects, fixed, flat
 
 // Called only with the FPS display open. Sample the actual path at 20 Hz.
 // A board also travels between jumps and can leave the lip without a jump press.
-export function trackMotion(last, before, player, input, tick, objects, fixed, flat, open, half) {
+export function trackMotion(last, before, player, input, tick, objects, fixed, flat, open, half, seaSeconds) {
   const board = skating(player), lift = before.onGround && !player.onGround;
   if (last?.life !== player.life || last?.board !== board) last = null;
   if (!board && (!last || lift) && !(lift && (input.buttons & 1) && player.vy > 0)) return null;
@@ -66,7 +66,7 @@ export function trackMotion(last, before, player, input, tick, objects, fixed, f
   else if (last.steps % refresh === 1) {
     last.previous = last.forecast;
     last.forecast = projectHop(player, input, last.start,
-      tick, objects, fixed, flat, open, half);
+      tick, objects, fixed, flat, open, half, seaSeconds);
     last.forecast.fromStep = last.steps;
     last.forecast.origin = hopFoot(player);
   }

@@ -546,7 +546,16 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
       let sampleAt = clamp(ndc*vec2f(.5,-.5)+.5,vec2f(0.),vec2f(1.));
       let depth = 1. / max(.001, nearness(sampleAt,false));
       if (depth > hit) {
-        let wave = vec2f(sin(atPlane.x*3.4 + atPlane.y*1.3 + u.poolR.w*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-u.poolR.w*1.7));
+        var wave = vec2f(sin(atPlane.x*3.4 + atPlane.y*1.3 + u.poolR.w*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-u.poolR.w*1.7));
+        // The open sea has crossing swells. Break up the regular ripple
+        // pattern and filter out short waves toward the horizon.
+        if (u.poolEye.w > 1.5) {
+          let a = sin(.3*atPlane.x + .5*atPlane.y + u.poolR.w*.8);
+          let b = cos(.7*atPlane.x - .2*atPlane.y - u.poolR.w*.6 + a);
+          let detail = vec2f(sin(3.4*atPlane.x + 1.3*atPlane.y + u.poolR.w*2.2 + 3.*a + b),
+                             cos(4.3*atPlane.y - 1.7*atPlane.x - u.poolR.w*1.7 + 2.*b - a));
+          wave = detail*(1.-smoothstep(35.,150.,hit)) + vec2f(a+b*.4,b-a*.3)*.65;
+        }
         let strength = min(1.,(depth-hit)*.8);
         let bend = wave * (.022 / (1.+.08*hit)) * strength;
         let nearby = clamp(sampleAt + bend*vec2f(.5,-.5),vec2f(0.),vec2f(1.));

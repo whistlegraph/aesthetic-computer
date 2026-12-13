@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, HOME_ROOM } from '../world.mjs';
+import { SEA_PERIOD, WASH_AT } from '../bowl-ship.mjs';
 import { PAINT_TILE } from '../bowl-paint.mjs';
 
 async function until(check) {
@@ -51,7 +52,13 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     }
     const fast = connect(true);
     await until(() => fast.tick > 0);
-    const map = app.rooms.get(HOME_ROOM).match.bowlPaint;
+    const match = app.rooms.get(HOME_ROOM).match, map = match.bowlPaint;
+    // Exercise the launch bowl with a controlled tide, even when the test
+    // runtime defaults to the full stage.
+    const nextWash = (Math.floor(Date.now()/1000/SEA_PERIOD)+1)*SEA_PERIOD + WASH_AT;
+    let seconds = nextWash - 1;
+    match.now = () => seconds*1000;
+
     for (let x = 0; x < PAINT_TILE * 8; x++)
       for (let y = 0; y < PAINT_TILE; y++) map.pixel(x, y, 0x334455, 255);
     map.finish();
@@ -73,7 +80,10 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     player.ws.pong(player.heldPing);
     await until(() => player.tiles.size >= 8 && player.tiles.get(0) === revision);
     assert.equal(player.resets, 1);
-    map.clear();
+    // Joining rebuilds the room solids, so select the ship after both joins.
+    if (!match.slab?.ship) match.slab = {...match.slab,ship:true};
+    await until(() => match.lastWash !== undefined);
+    seconds = nextWash + .1;
     await until(() => player.resets === 2 && fast.resets === 2);
     assert.equal(player.tiles.size, 0);
   } finally {

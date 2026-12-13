@@ -16,7 +16,8 @@ import { mirrorCamera } from './marble-mirror.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, WALK } from './bowl-walk.mjs';
-import { SHIP_SEA, paintShip, paintSea, paintCrests, voyage, skyYaw, fromDeck, seaFrame } from './bowl-ship.mjs';
+import { paintDrain, paintWash, WASH_END } from './bowl-wash.mjs';
+import { SHIP_SEA, paintShip, paintSea, paintCrests, voyage, skyFrame, fromDeck, seaFrame, seaLevel, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -1019,7 +1020,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         for (const [a, b, c, colors, uv] of bowl && BOWL_MAT ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
-        if (bowl) paintShip({box, quad});
+        if (bowl) { paintShip({box, quad}); paintDrain({quad,tri}); }
       }
       else if (disc) {
         const rings = bowl ? [...new Set([0,...bowlRings(W),W])].sort((a,b)=>a-b) : [0,W];
@@ -1183,7 +1184,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // where it truly is, so that standing on it the feet are on it; and what
   // stands on it (within `hold` of its middle) is drawn with it.
   let hungNow = [];
-  let oceanMesh, oceanCrests;
+  let oceanMesh, oceanCrests, washMesh, washFrame;
   let diveBasin = null, diveCliff = null; // 🤿
   // ✨ The glass by the mat, broken (glass.mjs): its shards on the court, and when they were last moved on.
   let glassShards = [], glassShardsAt = 0;
@@ -4162,7 +4163,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     revealing = reveal;
     const ship = roomKey===STAGE && BARE_STAGE && PLAIN_ROOF && !scheme && !realPlace && !basement && !park?.neighbours && !(tower?.here?.number>0);
     const course = ship ? voyage(windSeconds) : null;
-    const waterLevel = ship ? SHIP_SEA.level + course.heave : waterLevelIn(roomKey); // 🌊 (the raft rides up and down: bowl-ship.mjs adrift)
+    const skyPose = course && skyFrame(course);
+    const waterAt = p => ship ? waterSurface(course,p.x,p.z) : waterLevelIn(roomKey);
     for (const [index, p] of players.entries()) {
       if (!p) continue;
       const key = p.seat ?? p.handle ?? p.id ?? index;
@@ -4171,8 +4173,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const fell = was ? Math.max(was.fell, (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000)) : 0;
       if (p.swimming && was && !was.swimming && fell > 2) splash(p.x, p.y - 0.5, p.z, fell);
       let bubbleAt = was?.bubbleAt ?? 0;
-      if (p.alive && p.swimming && p.y < waterLevel && at >= bubbleAt) {
-        breatheBubbles(p, waterLevel, at);
+      const bubbleLevel = p.swimming && waterAt(p);
+      if (p.alive && p.swimming && p.y < bubbleLevel && at >= bubbleAt) {
+        breatheBubbles(p, bubbleLevel, at);
         bubbleAt = at + 85;
       }
       swimmingWas.set(key, { bubbleAt, swimming: !!p.swimming, y: p.y, at, fell: p.swimming ? 0 : Math.max(0, (was ? (was.y - p.y) / Math.max(0.008, (at - was.at) / 1000) : 0)) });
@@ -4928,7 +4931,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const flipping = firstPersonFlip(flyer); // (its spread still widens the sight's gap)
     // 24 mm short-axis gate. The same lens fits landscape and portrait camera tapes.
     const shotFov = camera?.focalLength > 0 ? (2 * Math.atan(12 / camera.focalLength) * 180) / Math.PI : undefined;
+    const offshore = ship && camera && freeLook && !camera.cinematic
+      ? Math.min(1, Math.max(0, (Math.hypot(eye.x,eye.z)-WALK.outer)/6)) : 0;
+    if (offshore) {
+      const rise = (seaLevel(course,eye.x,eye.z)-SHIP_SEA.level)*offshore;
+      eye = {...eye, y:eye.y+rise};
+      aim = {...aim, y:aim.y+rise};
+    }
     projector.camera(eye, aim, aspect, roll + slideBank, shotFov ?? (freeLook ? LOOK_FOV + 11 * droneBoost : undefined));
+    if (offshore) stabilize(projector,course,offshore);
+    else if (course && freeLook && !camera && third && me?.monowheel?.type==='skateboard')
+      stabilize(projector,course,.45);
     // 🤸 In a flip the eye turns with the body, about the hip, by the body's own turn (trick-hud.mjs flipEye):
     // the picture is then what the head sees, however it was looking when it left the ground.
     sideBank = 0;
@@ -5106,12 +5119,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let grade = !projector.card && idleEffect ? `contrast(${1 + 0.08 * idleEffect}) saturate(${1 - 0.06 * idleEffect})` : '';
     if (flashWash > .001) grade += ` contrast(${(1 - flashWash) / (1 + flashWash)}) brightness(${1 + flashWash})`;
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
+    const sea = course && seaFrame(course,eye);
+    const waterLevel = waterAt(eye);
     const submerged = immersion(waterLevel, eye.y);
     if (lensNow) {
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
-      if (ship || roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: course ? [seaFrame(course, eye).water[0], eye.y-waterLevel, seaFrame(course, eye).water[1], 1] : [eye.x, eye.y-waterLevel, eye.z, 1],
-        poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: ship ? [-1e6,1e6,-1e6,1e6] : [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
+      if (ship || roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: sea ? [sea.water[0], sea.height, sea.water[1], 2] : [eye.x, eye.y-waterLevel, eye.z, 1],
+        poolR: sea ? sea.vector(projector.right) : projector.right,
+        poolU: sea ? sea.vector(projector.up) : projector.up,
+        poolF: sea ? sea.vector(projector.forward) : projector.forward, poolBounds: ship ? [-1e6,1e6,-1e6,1e6] : [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
     }
     if (submerged && !lensNow) grade += ` brightness(${1 - submerged * 0.20}) sepia(${submerged * 0.5}) hue-rotate(${submerged * 105}deg)`;
     grade = grade.trim();
@@ -5171,7 +5188,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (let i = 0; i < layers.length; i++) {
         const first = host.scene.triangleCount;
         projector.skyLayer = xr ? 0 : i + 1;
-        draw(layers[i], eye.x, eye.y, eye.z, course ? skyYaw(course) : 0, 0, SKY_SCALE);
+        draw(layers[i], eye.x, eye.y, eye.z, skyPose?.yaw ?? 0, skyPose?.pitch ?? 0, SKY_SCALE, skyPose?.roll ?? 0);
         projector.skyLayer = 0;
         const depth = xr ? -(i + 1) : 1 - (i + 1) / 0x400000;
         for (let k = first * 18 + 2; k < host.scene.triangleCount * 18; k += 6) host.scene.vertices[k] = depth;
@@ -5199,10 +5216,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (ship && orbit < 1 && !xr?.mixed) {
       oceanMesh ||= model(paintSea);
       oceanCrests ||= model(paintCrests);
-      const sea = seaFrame(course, eye); // 🌊 (the sea slides and turns past the deck as the raft drifts and spins)
-      // Leave depth behind the water plane so the Dive shader can refract it.
-      draw(oceanMesh,eye.x,lensNow?.poolEye ? -18 : course.heave,eye.z);
-      if (!lensNow?.poolEye) for (const [x, z] of sea.tiles) draw(oceanCrests,x,course.heave,z,sea.yaw);
+      // The ocean and sky share one tilted horizon. The bowl, actors and
+      // contact points stay in deck coordinates throughout the rotation.
+      draw(oceanMesh,eye.x,seaLevel(course,eye.x,eye.z)-(lensNow?.poolEye ? 18 : 0),eye.z,sea.yaw,course.pitch,1,course.roll);
+      if (!lensNow?.poolEye) for (const [x,y,z] of sea.tiles)
+        draw(oceanCrests,x,y,z,sea.yaw,course.pitch,1,course.roll);
+      if (course.wash.age < WASH_END) {
+        // Reuse one sheet between eyes and high refresh frames.
+        const frame = Math.floor(windSeconds*30);
+        if (frame !== washFrame) {
+          washFrame = frame;
+          washMesh = model(mesh=>paintWash(mesh,course));
+        }
+        draw(washMesh,0,0,0,0,0,1,0,false);
+      } else washMesh = washFrame = null;
     }
     if (cloudStage && today && orbit < 1 && !xr?.mixed) {
       const bed = cloudBed(eye,weather,windSeconds,today,skyStep);
@@ -6144,6 +6171,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const e = projector.eye, { unit } = hud, tags = [], u = unit;
       const seen = new Map();
       for (const t of codeTags) {
+        // Launch view keeps the scan's sound names and enemy health bars.
+        if (ship && !t.hits && (t.weapon || t.code)) continue;
         const far = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z), reach = t.reach ?? (t.weapon ? 14 : 32);
         if (far > reach || far < .6) continue;
         const s = projector.project(t.x, t.y, t.z);
@@ -6156,7 +6185,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const level = Math.round(fade * 16);
         if (!level) continue;
         const dim = far > reach * .6 ? 1 : 0; // (far ones in the darker pair)
-        const spans = t.label ? t.label.map(([text, bright, dark]) => ({ text, color: dim ? dark : bright })) : !t.code ? [] : t.weapon
+        const spans = t.label ? t.label.map(([text, bright, dark]) => ({ text, color: dim ? dark : bright })) : !t.code || ship ? [] : t.weapon
           ? [{ text: '$', color: [0xffd485, 0xb08a3e][dim] }, { text: t.code, color: [0xfff3b0, 0xc9b26a][dim] }]
           : [{ text: '$', color: [0xff6b6b, 0xa84444][dim] }, { text: t.code, color: [0xffb0b0, 0xc06a6a][dim] }];
         const words = spans.map((sp) => sp.text).join(''); // (what the label says: a $code, or a sound's name)
@@ -6568,7 +6597,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const setBack = !whole ? 1 : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
         if (setBack) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = (EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight) * setBack, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight * setBack; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
-        const swimmingUnder = p.swimming && p.y < waterLevel;
+        const swimmingUnder = p.swimming && p.y < waterAt(p);
         const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
@@ -7244,7 +7273,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           { text: l.slice(at + 1), color: THEME.text },
         ].filter((x) => x.block || x.text);
       };
-      const named = (o) => (o.code ? `$${o.code}` : o.geometry.name);
+      const named = (o) => (!ship && o.code ? `$${o.code}` : o.name || o.geometry?.name || "object");
       const verb = holding ? { shoot: 'shoot', poke: 'poke', throw: 'throw' }[holding.item] : null;
       const carry = holding && !hold?.throwControl && !docked && !deckIn && !wristPreview
         ? holding.item === 'chalk'
@@ -8144,7 +8173,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       });
       projector.overlay(buttons, W, H);
     }
-    const codeURL = scanner && focusObject?.code && !radial && !bare
+    const codeURL = !ship && scanner && focusObject?.code && !radial && !bare
       ? `https://aesthetic.computer/$${focusObject.code}` : null;
     const codeTag = codeURL ? joinCode(codeURL) : null;
     const codeSize = codeTag && compactQr(codeTag, pixelScale, devicePixelRatio);

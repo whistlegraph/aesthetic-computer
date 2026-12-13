@@ -70,14 +70,14 @@ window.crouchedCourt=function(crouchT) {
   me.y=eyeHeightOf(me);
   const camera={x:21,y:13,z:-6,yaw:-75,pitch:-30,cinematic:true};
   missing=0; feet=null;
-  view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,camera,third:true,
+  view.render({windSeconds:1800000050,roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,camera,third:true,
     roof:true,bare:true,items:[],shadows:false,sunAt:.75});
   return {missing,feet};
 };
 window.chaseBank = () => {
   const x=0,z=12.5,me={...spawn(0),x,z,y:bowlHeight(x,z,STAGE_HALF)+1.7,alive:true,
     yaw:180,lookYaw:180,lookPitch:-8,bike:true,monowheel:{type:'skateboard',speed:7,roll:0}};
-  view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,
+  view.render({windSeconds:1800000050,roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,
     wheelDevice:1,shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:5});
   const eye=view.aimOrigin(), chest={x,y:me.y-.55,z};
   const dx=eye.x-x,dy=eye.y-chest.y,dz=eye.z-z,len=Math.hypot(dx,dy,dz);
@@ -97,7 +97,7 @@ window.pipeChase = progress => {
     me.onGround=true;
     delete me.monowheel.pipe;
   }
-  view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,wheelDevice:1,
+  view.render({windSeconds:1800000050,roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,wheelDevice:1,
     shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:4,frameAt:5000+t*1000});
   const eye=view.aimOrigin();
   return {height:eye.y-(me.y-eyeHeightOf(me)), pitch:cam.pitch, distance:Math.hypot(eye.x,eye.z-z),
@@ -123,17 +123,29 @@ window.debugJump = async board => {
   try {
     me.lookYaw=34; me.lookPitch=-16;
     for(let i=0;i<5;i++) {
-      view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,wheelDevice:1,
+      view.render({windSeconds:1800000050,roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,wheelDevice:1,
         shotSlab:slab,roof:true,stats:true,physicsDebug:{hop,fraction:i/5,vy:me.vy,speed:Math.hypot(me.vx,me.vz),grounded:me.onGround},shadows:false,boomLength:4});
       await new Promise(requestAnimationFrame);
     }
   } finally { HudStrokes.prototype.project=project; }
   return {width,segments};
 };
+window.swell=async (age,position) => {
+  const board=position==='board';
+  const camera=board?{x:-.8,y:1.15,z:-2,yaw:0,pitch:-25}:position==='sea'?{x:28,y:11,z:-24,yaw:-48,pitch:-14}:
+    position==='deck'?{x:-2,y:1.65,z:-7,yaw:8,pitch:3}:
+    {x:8,y:17,z:-17,yaw:-25,pitch:-40};
+  for(let i=0;i<3;i++) {
+    view.render({windSeconds:Date.UTC(2026,11,13)/1000+age,roomKey:STAGE,half:STAGE_HALF,seat:-1,
+      camera,roof:true,bare:!board,stageScheme:'practice',items:[],shadows:false,sunAt:.43,
+      bikes:board?[['skateboard-1',-.8,CFG.eyeHeight,0,73,-1,0]]:[]});
+    await new Promise(requestAnimationFrame);
+  }
+};
 window.bowlShot=async function(wave,close) {
   found=null;
   const camera=close?{x:-3,y:1.6,z:-6,yaw:78,pitch:0}:{x:18,y:15,z:19,yaw:-136,pitch:-28};
-  for(let i=0;i<6;i++){view.render({roomKey:STAGE,half:STAGE_HALF,seat:-1,camera,roof:true,bare:true,stageScheme:wave?'flying-heads':'practice',wave:1,items:[],shadows:false,sunAt:.43});await new Promise(requestAnimationFrame);}
+  for(let i=0;i<6;i++){view.render({windSeconds:1800000050,roomKey:STAGE,half:STAGE_HALF,seat:-1,camera,roof:true,bare:true,stageScheme:wave?'flying-heads':'practice',wave:1,items:[],shadows:false,sunAt:.43});await new Promise(requestAnimationFrame);}
   return found;
 };`;
 let browser;
@@ -178,5 +190,12 @@ try{
     assert(width===1.5 && segments>40,'wide motion strokes including contact rings');
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,board?'board.png':'hop.png')});
   }
+  const phases=process.env.RAX_BOWL_CAPTURE ? [[37,'board'],[35,'sea'],[4,'sea'],[5.5,'deck'],[6,'top'],[8,'top'],[11,'deck'],[14,'top'],[20,'top']] :
+    [[37,'board'],[4,'sea'],[8,'top'],[20,'top']];
+  for(const [age,pos] of phases) {
+    await page.evaluate(([t,p])=>swell(t,p),[age,pos]);
+    if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,'wash-'+age+'.png')});
+  }
+  assert.deepEqual(errors,[]);
   console.log('Stage geometry, coping, court visibility and motion overlays passed.');
 }finally{await browser?.close();await app.close();await rm(dir,{recursive:true,force:true});}

@@ -524,6 +524,15 @@ void main() {
       float depth = 1. / max(.001, nearness(sampleAt,false));
       if (depth > hit) {
         vec2 wave = vec2(sin(atPlane.x*3.4 + atPlane.y*1.3 + poolR.w*2.2), cos(atPlane.y*4.3-atPlane.x*1.7-poolR.w*1.7));
+        // The open sea has crossing swells. Break up the regular ripple
+        // pattern and filter out short waves toward the horizon.
+        if (poolEye.w > 1.5) {
+          float a = sin(.3*atPlane.x + .5*atPlane.y + poolR.w*.8);
+          float b = cos(.7*atPlane.x - .2*atPlane.y - poolR.w*.6 + a);
+          vec2 detail = vec2(sin(3.4*atPlane.x + 1.3*atPlane.y + poolR.w*2.2 + 3.*a + b),
+                             cos(4.3*atPlane.y - 1.7*atPlane.x - poolR.w*1.7 + 2.*b - a));
+          wave = detail*(1.-smoothstep(35.,150.,hit)) + vec2(a+b*.4,b-a*.3)*.65;
+        }
         float strength = min(1.,(depth-hit)*.8);
         vec2 bend = wave * (.022 / (1.+.08*hit)) * strength;
         vec2 nearby = clamp(sampleAt + bend*vec2(.5,-.5),vec2(0.),vec2(1.));

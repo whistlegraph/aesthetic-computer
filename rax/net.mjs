@@ -83,13 +83,13 @@ export function seatIdleSeconds(lastAt, now) {
   return left > 0 && left <= SEAT_WARN_MS / 1000 ? left : 0;
 }
 
-export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = []) {
+export function reconcile(authority, pending, ack, objects = [], tick = 0, fixed = [], flat = false, open = null, half = WORLD, bikeFor, trampoline, riders = [], epoch) {
   const remaining = pending.filter((c) => c.seq > ack);
   return {
     player: remaining.reduce((p, c, i) => {
       const stepTick = tick + i + 1;
       const walls = typeof fixed === 'function' ? fixed(stepTick) : fixed;
-      const next = move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined, trampoline);
+      const next = move(p, c, objects, stepTick / HZ, walls, flat, open, half, c.bike && !p.bike ? bikeFor?.(p) : undefined, trampoline, epoch/1000 + (i+1)/HZ);
       trampoline?.step(riders, 1/HZ, next);
       return next;
     }, {

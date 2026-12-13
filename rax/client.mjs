@@ -102,7 +102,7 @@ import { MAX_FOCUS_ZOOM, screenRows, carryPixels } from './screen-lod.mjs';
 import { tapeDots, tapePlan, escapeStep, wristPiece, wristPointer, wristApps, wristRadioRows, wristXYZ, wristTheme } from './wrist.mjs';
 import { weatherAt } from './weather.mjs';
 import { acWindows } from './ac-window.mjs'; // 🪟 whole AC pages on world panels
-import { SHIP_SEA, voyage } from './bowl-ship.mjs';
+import { waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
@@ -5850,7 +5850,7 @@ function hudPosition(p, lift = 0, sky = plazaFrom()) {
 }
 function watchData(p) {
   const phase = query.has('sun') ? Number(query.get('sun')) : skyPhase();
-  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (platformSlab()?.ship ? SHIP_SEA.level : waterLevelIn(room))) };
+  return { xyz:wristXYZ(hudPosition(p, liftAt(performance.now()))), theme:wristTheme(sun(phase), weather?.cloud, p?.y < (p && platformSlab()?.ship ? waterSurface(voyage(roomUTC()/1000),p.x,p.z) : waterLevelIn(room))) };
 }
 function wristMenuNow() {
   if (watchingDeath() && reel.active) return reel;
@@ -6554,7 +6554,7 @@ function applyPrediction() {
 
   }
   predictedTrampoline = data.trampoline && trampolineGeometry(data.stageScheme, BARE_STAGE) ? new Trampoline(data.trampoline, trampolineGeometry(data.stageScheme, BARE_STAGE)) : null;
-  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players);
+  const result = reconcile(own, pending, data.acks[seat], solids(), data.tick, fixedBoxes, flat(), openEdges(), half(), (p) => nearbyBike(p, data.bikes), predictedTrampoline, data.players, data.epoch);
   // How far the server's word moved us from where we thought we were: zero
   // when prediction holds (?debug reads it).
   if (player && !changedLife) {
@@ -7838,7 +7838,8 @@ function step(now, xr) {
       const before = player;
       const worldTick = Math.max(snapshot.tick, predictionTick) + pending.length;
       const obstacles = solids(), fixed = fixedBoxes(worldTick);
-      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline));
+      const seaSeconds = snapshot.epoch/1000 + (worldTick-snapshot.tick)/HZ;
+      player = streetStop(move(player, c, obstacles, worldTick / HZ, fixed, flat(), openEdges(), half(), c.bike && !player.bike ? nearbyBike(player) : undefined, predictedTrampoline, seaSeconds));
       predictedTrampoline?.step(snapshot.players, 1/HZ, player);
       if (player.monowheel && !before.monowheel) {
         // 🛸 On a board the picture is what it was (2026-12-06, @jeffrey: "first person on vehicles should be the default / unless ur drones out"): through the rider's own eye with the device docked, from behind with it out. Getting on no longer lets it out.
@@ -7853,7 +7854,7 @@ function step(now, xr) {
       if (player.alive && speed >= 9 && !fastKickHeld) { kick.speed(); fastKickHeld = true; }
       if (speed < 6.5 || !player.alive) fastKickHeld = false;
       hop = statsShown && player.alive && (skating() || (!player.bike && !wearing()))
-        ? trackMotion(hop, before, player, c, worldTick, obstacles, fixed, flat(), openEdges(), half())
+        ? trackMotion(hop, before, player, c, worldTick, obstacles, fixed, flat(), openEdges(), half(), seaSeconds)
         : null;
     }
     if (c.use && !c.drop && !c.stageScheme && !emptyGun && player?.alive && gunHeld) {
@@ -8153,7 +8154,7 @@ function step(now, xr) {
   {
     const body = displayed || player, filmingIdle = !!idleEntry?.shot && seat >= 0 && body?.alive;
     const at = filmingIdle ? { x: body.x, y: body.y, z: body.z } : view.aimOrigin() || (seat < 0 ? freecam : body);
-    sfx.waterAt(at && sheetOpen ? immersion((platformSlab()?.ship ? SHIP_SEA.level : waterLevelIn(room)), at.y) : 0);
+    sfx.waterAt(at && sheetOpen ? immersion((platformSlab()?.ship ? waterSurface(voyage(worldClock/1000),at.x,at.z) : waterLevelIn(room)), at.y) : 0);
     const listening = at && sheetOpen && connected && !down && !replay && !watchingDeath() && !document.hidden;
     // 🛰️ (A drone signed in as you, over your body on another screen, hears your radio from that body: before, a drone had no wrist, so the radio stopped. 2026-12-05, @jeffrey: "how come when i go into drone mode on jeffrey also i can no longer hear his radio?")
     const ownBody = seat < 0 ? ownBodySeat() : -1, ownAt = ownBody >= 0 ? snapshot?.players?.[ownBody] : null;

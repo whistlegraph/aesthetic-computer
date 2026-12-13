@@ -9,6 +9,7 @@ import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
+import { tide, WASH_AT } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -337,6 +338,18 @@ export class Match {
       return cut ? out : strokes;
     });
     return fallen;
+  }
+
+  cleanBowl() {
+    this.bowlPaint.clear();
+    this.chalk.forEach((strokes, seat) => {
+      const kept = strokes.filter(stroke => stroke[0]?.platform);
+      if (kept.length === strokes.length) return;
+      this.chalk[seat] = kept;
+      this.chalking[seat] = false;
+      this.chalkWhole.add(seat);
+      this.chalkDirty = true;
+    });
   }
 
   // What to send since last time: whole seats first, then point ops.
@@ -1729,6 +1742,14 @@ export class Match {
     if (this.cuts.length && cutsDone(this.cuts, this.tick).length !== this.cutsNow.length) this.cutsNow = cutsDone(this.cuts, this.tick);
     if (this.adds.length && cutsDone(this.adds, this.tick).length !== this.addsNow.length) this.addsNow = cutsDone(this.adds, this.tick);
     this.tick++;
+    const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
+    if (seaSeconds != null && this.bowlPaint) {
+      // One authoritative reset under the foam. A reconnect or first tick
+      // after a restart must not erase fresh marks from the same cycle.
+      const wash = tide(seaSeconds-WASH_AT).cycle;
+      if (this.lastWash != null && wash > this.lastWash) this.cleanBowl();
+      this.lastWash = Math.max(this.lastWash ?? wash, wash);
+    }
     if (this.stageScheme === 'flying-heads' && this.tick - this.waveChangedAt <= WAVE_PLATFORM_TICKS) this.refreshWaveWalls?.();
     for (const b of this.walls) if (b.lift) { stepLifts(this.now()); break; } // 🛗 the annex's lift, where the clock has it
     if (this.phase === 'finished' && this.tick >= this.until) this.reset();
@@ -1811,21 +1832,13 @@ export class Match {
           const stepAside = input.bike && p.bike && !jumpsOffBoard(p, input);
           if (!this.balloons?.control(s, p, input, !!c)) {
             const before = p;
-            p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline);
+            p = move(p, input, this.objects, this.tick / HZ, this.walls, !!this.arena, this.open, this.half, board, this.trampoline, seaSeconds);
             if ((this.stageScheme === 'practice' || this.stageScheme === TRAINING) && this.bowlPaint && p.alive && p.onGround && !before.onGround &&
                 !before.skyEntry && !p.bike && !p.balloon && before.vy < 0 &&
                 Math.abs(p.y - eyeHeightOf(p) - CLEAN_PAD.height) < .025 &&
                 Math.abs(p.x - CLEAN_PAD.x) <= (CLEAN_PAD.width - .12) / 2 &&
                 Math.abs(p.z - CLEAN_PAD.z) <= (CLEAN_PAD.depth - .12) / 2) {
-              this.bowlPaint.clear();
-              this.chalk.forEach((strokes, seat) => {
-                const kept = strokes.filter(stroke => stroke[0]?.platform);
-                if (kept.length === strokes.length) return;
-                this.chalk[seat] = kept;
-                this.chalking[seat] = false;
-                this.chalkWhole.add(seat);
-                this.chalkDirty = true;
-              });
+              this.cleanBowl();
             }
             if (p.landingHit) this.landBody(s, p, before);
           }

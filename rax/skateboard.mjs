@@ -107,7 +107,7 @@ export function ollieGesture() {
 
 // `cmd.push` is a legacy press, one command each; `cmd.flip` (C on the keys) a kickflip press; `cmd.duck` (B held) the crouch.
 // (`feet`: the height the wheels are at, world.mjs; without it the bank is summed step by step.)
-export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
+export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
   const old = p.monowheel, r = Math.hypot(p.x, p.z);
   const fwd = cmd.fwd || 0, right = cmd.right || 0;
   const stick = Math.min(1, Math.hypot(fwd, right));
@@ -192,6 +192,12 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet) {
     const rise = riding && old.h !== undefined ? h - old.h : null;
     if (rise !== null && Math.abs(speed) > SKATE.stall) speed = Math.sign(speed) * Math.sqrt(Math.max(0, speed * speed - 2 * SKATE.gravity * rise));
     else speed -= SKATE.gravity * grade / Math.hypot(1, grade) * dt;
+    // Project gravity along the wheels in the tilting deck frame. The
+    // marble rise above already accounts for the vertical component.
+    if (seaUp && riding && !braking && Math.abs(speed) > .2) {
+      const a = p.yaw * rad;
+      speed -= SKATE.gravity * dt * (seaUp[0]*Math.sin(a) + seaUp[2]*Math.cos(a)) / Math.hypot(1, grade);
+    }
     speed = Math.max(-TOP, Math.min(TOP, speed));
   }
   // 🌀 Carving: as fast as the wheels hold at this speed, never faster than a kickturn.
