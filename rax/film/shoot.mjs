@@ -93,7 +93,7 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
       page?.close();
       page = ws;
       ws.on('message', (raw, isBinary) => {
-        if (isBinary) { frames.push(Buffer.from(raw)); frameWaiter?.(); return; }
+        if (isBinary) { frames.push(Buffer.isBuffer(raw) ? raw : Buffer.from(raw)); frameWaiter?.(); return; }
         const d = JSON.parse(raw);
         if (d.op === 'state') {
           // A browser stops drawing a tab it thinks nobody can see; a take
@@ -134,11 +134,11 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
       tell({ op: 'frame', n });
       await answer;
     },
-    async sync(tick, ms = 5000) {
+    async sync(tick, ms = 5000, want = null) {
       const started = Date.now();
       for (let n = ++synced; ; n = ++synced) {
         const answer = heard((d) => d.op === 'synced' && d.n === n, ms, 'the camera page');
-        tell({ op: 'sync', n });
+        tell({ op: 'sync', n, ...(want ? { want } : {}) });
         const got = await answer;
         if (tick === null || got.tick === null || got.tick >= tick) return got.tick;
         if (Date.now() - started > ms) throw Error(`the camera page holds tick ${got.tick}, the room is at ${tick}`);
@@ -152,6 +152,14 @@ export async function studio(film, { port = 0, out = resolve(here, 'out') } = {}
       const last = frames[frames.length - 1], extra = frames.length - 1;
       frames = [];
       return { frame: last, extra };
+    },
+    // 🎞️ Every frame's pixels the stage has sent since the last call, in order (waits up to `ms` for one): the fast take sends each frame it is asked for.
+    async framesIn(ms = 10000) {
+      if (!frames.length) await new Promise((ok, fail) => { frameWaiter = ok; setTimeout(() => fail(Error('no pixels came from the camera page')), ms).unref?.(); });
+      frameWaiter = null;
+      const all = frames;
+      frames = [];
+      return all;
     },
     connected: () => !!page,
     async close() { page?.close(); wss.close(); await app.close(); server.close(); },
@@ -301,10 +309,11 @@ export function director(film, set) {
     counter: (from, to, { seconds = 1.6, label = '', hold = 1.5 } = {}) => set.tell({ op: 'counter', from, to, seconds, label, hold }),
     async roll() {
       const rolling = set.heard((d) => d.op === 'rolling', 5000, 'roll');
-      set.tell({ op: 'roll', size: film.size || [1280, 720], fps: film.fps || 60, bitrate: film.bitrate, take: set.take, look: film.look, captions: film.captions, offline: !!set.offline });
-      await rolling;
+      set.tell({ op: 'roll', yuv: !!set.yuv, size: film.size || [1280, 720], fps: film.fps || 60, bitrate: film.bitrate, take: set.take, look: film.look, captions: film.captions, offline: !!set.offline, lazy: !!set.lazy, ring: !!set.ring, noPixels: process.env.RAX_FILM_NO_PIXELS === '1' });
+      const answer = await rolling;
       sound.rolledAt = clock.now();
       sound.rolledWall = Date.now();
+      return answer;
     },
     actors,
     sound,
@@ -547,7 +556,9 @@ async function offlineTake(film, set, d, { log }) {
   set.app.clock.stepping(true);
   await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
   let encoder = null, written = 0, missed = 0, extra = 0, done = false, failure = null, stepsRun = 0, frames = 0;
-  const spent = { room: 0, clock: 0, frame: 0, encode: 0 }; // (ms in each part of a frame, for the log)
+  const ringOn = process.env.RAX_FILM_RING !== '0';
+  set.ring = ringOn; set.lazy = ringOn && !byFrame; set.yuv = ringOn && process.env.RAX_FILM_YUV !== '0'; // (yuv: RAX_FILM_YUV=0 reads RGBA back) // (the roll tells the stage: film/stage.mjs)
+  const spent = { room: 0, sync: 0, clock: 0, draw: 0, frame: 0, encode: 0 }; // (ms in each part of a frame, for the log)
   const lap = (() => { let at = Date.now(); return (part) => { const now = Date.now(); spent[part] += now - at; at = now; }; })();
   // 🕰️ The page's clock is steered, not trusted: each frame's budget is what brings it to frames × dt, read back from the page itself (a poll on the card can still spend virtual time).
   const pageNow = async () => (await cdp.send('Runtime.evaluate', { expression: 'performance.now()', returnByValue: true })).result.value;
@@ -579,13 +590,24 @@ async function offlineTake(film, set, d, { log }) {
   };
   const started = Date.now();
   const roll = d.roll;
+  let rollHold = null; // (while the stage rolls the room stands: no film time passes unrecorded)
+  // 🎚️ RAX_FILM_ENCODER: slow (x264, the default off macOS), medium (x264, the default on a Mac, where x264 at slow is what keeps the take waiting), or vt (the Mac's own hardware h264).
+  const encoderName = process.env.RAX_FILM_ENCODER || (process.platform === 'darwin' ? 'medium' : 'slow');
+  const encoderArgs = { slow: ['-c:v', 'libx264', '-preset', 'slow', '-crf', '15'], medium: ['-c:v', 'libx264', '-preset', 'medium', '-crf', '15'],
+    vt: ['-c:v', 'h264_videotoolbox', '-q:v', '80', '-profile:v', 'high'] }[encoderName];
+  if (!encoderArgs) throw Error(`RAX_FILM_ENCODER: no encoder called ${encoderName} (slow, medium or vt)`);
   d.roll = async () => {
-    encoder = spawn(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(fps), '-i', '-',
-      '-c:v', 'libx264', '-preset', 'slow', '-crf', '15', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', mp4], { stdio: ['pipe', 'ignore', 'pipe'] });
+    let release;
+    rollHold = new Promise((ok) => { release = ok; });
+    const rolled = await roll().finally(() => { rollHold = null; release(); });
+    const yuv = !!rolled?.yuv; // (the stage says which: a take without the tape look comes up RGBA)
+    log(`offline: frames come up as ${yuv ? 'yuv420p' : 'rgba'}; encoder ${encoderName}`);
+    encoder = spawn(ffmpeg, ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', yuv ? 'yuv420p' : 'rgba', '-s', `${W}x${H}`, '-r', String(fps), '-i', '-',
+      ...encoderArgs, '-pix_fmt', 'yuv420p', '-movflags', process.env.RAX_FILM_FRAGMENTS ? '+frag_keyframe+empty_moov' : '+faststart', '-an', mp4], { stdio: ['pipe', 'ignore', 'pipe'] });
     let err = '';
     encoder.stderr.on('data', (c) => { err += c; });
     encoder.on('close', (code) => { if (code) failure ||= Error(`ffmpeg: ${err.trim() || code}`); });
-    await roll();
+    return rolled;
   };
   film.direct(d).then(() => { done = true; }, (e) => { failure = e; done = true; });
   // 🐕 A take that stops drawing says which step it is waiting on (wall time: the film's clock may be the thing that stopped).
@@ -603,9 +625,103 @@ async function offlineTake(film, set, d, { log }) {
     cdp.send('Debugger.enable').then(() => cdp.send('Debugger.pause')).catch((e) => log(`  stuck probe: ${e.message}`));
     setTimeout(() => { if (!answered) log('  stuck probe: the page did not pause in 5 s (no script is running: the GPU or the compositor is what waits)'); }, 5000).unref?.();
   };
-  const watchdog = setInterval(() => { if (frames === seenFrames) { log(`  stuck: frame ${frames} (${written} written) waiting on ${at} for 20 s`); if (!probed) probe(); } seenFrames = frames; }, 20000);
+  const watchdog = setInterval(() => {
+    if (frames === seenFrames) {
+      log(`  stuck: frame ${frames} (${written} written) waiting on ${at} for 20 s`);
+      cdp.send('Runtime.evaluate', { expression: 'JSON.stringify(window.raxFrameWhy?.() ?? null)', returnByValue: true, timeout: 3000 })
+        .then((r) => log(`  the page: ${r.result.value}`), () => {});
+      if (!probed) probe();
+    }
+    seenFrames = frames;
+  }, 20000);
   watchdog.unref?.();
-  while (!done) {
+  // 🎞️ The fast take (2026-12-13; RAX_FILM_RING=0 runs the one before): one question a frame, and the pixels come up behind it.
+  // On a Mac the page draws a film frame only when it is asked for, once its clock stands at the frame's time and the room's tick
+  // has come (film/stage.mjs, raxFrameHold): the clock's budget and the ask go out together and the page answers 'framed' when it
+  // has drawn. Under frame control (Linux) the ask rides on the sync, then the clock's budget and the frame. Either way the frame
+  // leaves the GPU through the tape's readback ring (tape.mjs) without waiting, and a writer puts the pixels into ffmpeg in order.
+  // (and the pump stays at most LAG frames ahead of what ffmpeg has taken: frames waiting on the line wait in the page's memory, 3 MB each)
+  const LAG = 8;
+  let lastT = pageStart, asked = 0, stopAt = null, caughtUp = null;
+  const writing = (async () => {
+    if (!ringOn) return;
+    while (process.env.RAX_FILM_NO_PIXELS !== '1' && (stopAt === null || written < stopAt)) {
+      const all = await set.framesIn(stopAt === null ? 2000 : 30000).catch((e) => { if (stopAt !== null) throw e; return []; });
+      for (const bytes of all) {
+        if (!encoder) continue;
+        if (!encoder.stdin.write(bytes)) await once(encoder.stdin, 'drain');
+        written++;
+        caughtUp?.();
+        if (written % (fps * 5) === 0) log(`  ${(written / fps).toFixed(0)} s of film in ${((Date.now() - started) / 1000).toFixed(0)} s · ${asked} asked · ${stepsRun} ticks · rate ${set.app.clock.rate()} · page ${drift >= 0 ? '+' : ''}${drift.toFixed(1)} ms · ${Object.entries(spent).map(([k, v]) => `${k} ${(v / Math.max(1, frames)).toFixed(0)}`).join(' ')} ms/frame · ${d.actors.map((a) => `@${a.handle} ${a.me ? `${a.me.x.toFixed(1)},${a.me.y.toFixed(1)},${a.me.z.toFixed(1)}${a.me.swimming ? ' swimming' : ''}` : '-'}`).join(' · ')}`);
+      }
+    }
+  })();
+  // 🔬 RAX_FILM_PROFILE=<second>: the page's JavaScript is profiled for two seconds of film from then, into <take>.cpuprofile (open in Chrome's DevTools, or summed by the log).
+  const profileAt = process.env.RAX_FILM_PROFILE ? Math.round(Number(process.env.RAX_FILM_PROFILE) * fps) : -1;
+  const profile = async (start) => {
+    if (start) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); return; }
+    const { profile: p } = await cdp.send('Profiler.stop');
+    const file = join(set.out, `${set.take}.cpuprofile`);
+    await writeFile(file, JSON.stringify(p));
+    const self = new Map(), byId = new Map(p.nodes.map((n) => [n.id, n])), dts = p.timeDeltas;
+    p.samples.forEach((id, i) => { const n = byId.get(id), f = n.callFrame, key = `${f.functionName || '(anonymous)'} ${f.url.split('/').pop().split('?')[0]}:${f.lineNumber + 1}`; self.set(key, (self.get(key) || 0) + (dts[i] || 0) / 1000); });
+    const total = [...self.values()].reduce((a, b) => a + b, 0);
+    log(`  profile → ${file} (${(total / 1000).toFixed(1)} s sampled over ${2 * fps} frames)`);
+    for (const [k, ms] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 25)) log(`    ${(ms / (2 * fps)).toFixed(2).padStart(7)} ms/frame  ${k}`);
+  };
+  while (!done && ringOn) {
+    if (rollHold) { at = 'roll'; await rollHold; }
+    if (frames === profileAt) await profile(true);
+    if (profileAt >= 0 && frames === profileAt + 2 * fps) await profile(false);
+    lap('encode');
+    at = 'clock.advance';
+    await clock.advance(dt);
+    const n = set.app.clock.peek(dt);
+    at = 'actors tick';
+    if (n) await Promise.all(d.actors.map((a) => a.tick(n))); // (each move is in the room before it steps)
+    at = 'room step';
+    stepsRun += await set.app.clock.step(dt);
+    frames++;
+    lap('room');
+    const pageTime = pageStart + frames * dt, tick = set.app.clock.tick(set.state().room || film.room);
+    if (encoder) while (asked - written >= LAG && !failure) { at = 'encoder (the pump is ahead)'; await new Promise((ok) => { caughtUp = ok; setTimeout(ok, 1000).unref?.(); }); caughtUp = null; }
+    const want = encoder && !failure ? { n: ++asked, t: pageTime, tick } : null;
+    const framed = want && set.heard((x) => x.op === 'framed' && x.n === want.n, 30000, `frame ${want.n} (held: clock ${pageTime.toFixed(1)}, tick ${tick})`); // (heard from before it is asked for)
+    if (byFrame) {
+      at = 'page sync';
+      await set.sync(tick, 5000, want).catch((e) => log(`  ${e.message}`)); // (the page holds the stepped room, and knows the frame is wanted)
+      lap('sync');
+      at = 'page clock + beginFrame';
+      await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: Math.max(0.5, pageTime - lastT) });
+      await cdp.send('HeadlessExperimental.beginFrame', { frameTimeTicks: frameTicks(pageTime), interval: dt });
+      lap('clock');
+    } else {
+      at = 'page clock';
+      const budget = pageTime - lastT;
+      if (budget > 0.01) { const spentNow = budgetSpent(); await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget }); await spentNow; }
+      lap('clock');
+    }
+    if (want) {
+      at = `framed ${want.n}`;
+      if (!byFrame) await set.sync(tick, 5000, want).catch((e) => log(`  ${e.message}`)); // (the page draws it as soon as it holds the tick)
+      const m = await framed.catch(async (e) => {
+        const why = await cdp.send('Runtime.evaluate', { expression: 'JSON.stringify(window.raxFrameWhy?.() ?? null)', returnByValue: true, timeout: 3000 }).then((r) => r.result.value, (x) => x.message);
+        throw Error(`${e.message}; the page: ${why}`);
+      });
+      lastT = m.t;
+      if (m.tick != null && m.tick < tick) missed++; // (drawn before its tick came: counted, as a frame that is not the room's)
+      lap('draw');
+    } else lastT = pageTime;
+    drift = lastT - pageTime;
+    if (process.env.RAX_FILM_NO_PIXELS === '1' && frames % (fps * 5) === 0) log(`  ${frames / fps} s drawn (no pixels) in ${((Date.now() - started) / 1000).toFixed(0)} s · ${Object.entries(spent).map(([k, v]) => `${k} ${(v / frames).toFixed(0)}`).join(' ')} ms/frame`);
+  }
+  if (ringOn) {
+    stopAt = asked;
+    at = 'flush';
+    if (encoder && set.connected()) { const flushed = set.heard((x) => x.op === 'flushed', 30000, 'flush'); set.tell({ op: 'flush' }); await flushed; }
+    await writing;
+  }
+  while (!done && !ringOn) {
     lap('encode');
     at = 'clock.advance';
     await clock.advance(dt);

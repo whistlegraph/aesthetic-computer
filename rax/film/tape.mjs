@@ -103,8 +103,37 @@ void main() {
   outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }`;
 
+// 🎞️ The offline take's frame as ffmpeg's yuv420p (BT.601, limited range: what ffmpeg's own conversion from RGBA makes), packed four bytes
+// to a texel so it reads back as RGBA: rows 0..H-1 are Y, then U, then V, each chroma row of the image half a packed row. A quarter
+// of the bytes of RGBA a pixel go up the line (Chrome's WebSocket carries an 8 MB frame slowly). Needs width a multiple of 8, height of 4.
+const YUV = `#version 300 es
+precision highp float;
+uniform sampler2D img;
+uniform vec2 size;
+out vec4 outColor;
+vec3 px(float x, float y) { return texelFetch(img, ivec2(int(x), int(size.y - 1.0 - y)), 0).rgb; }
+float Y(vec3 c) { return (16.0 + 65.481 * c.r + 128.553 * c.g + 24.966 * c.b) / 255.0; }
+float U(vec3 c) { return (128.0 - 37.797 * c.r - 74.203 * c.g + 112.0 * c.b) / 255.0; }
+float V(vec3 c) { return (128.0 + 112.0 * c.r - 93.786 * c.g - 18.214 * c.b) / 255.0; }
+void main() {
+  float r = floor(gl_FragCoord.y), cx = floor(gl_FragCoord.x), W = size.x, H = size.y;
+  vec4 v;
+  if (r < H) {
+    for (int i = 0; i < 4; i++) v[i] = Y(px(cx * 4.0 + float(i), r));
+  } else {
+    float q = r - H; bool isV = q >= H / 4.0; if (isV) q -= H / 4.0;
+    float halfRow = W / 8.0, second = cx >= halfRow ? 1.0 : 0.0, y2 = 2.0 * (2.0 * q + second), x0 = (cx - second * halfRow) * 4.0;
+    for (int i = 0; i < 4; i++) {
+      float x2 = 2.0 * (x0 + float(i));
+      vec3 c = (px(x2, y2) + px(x2 + 1.0, y2) + px(x2, y2 + 1.0) + px(x2 + 1.0, y2 + 1.0)) * 0.25;
+      v[i] = isV ? V(c) : U(c);
+    }
+  }
+  outColor = v;
+}`;
+
 // A tape for frames `width` by `height`: `draw(source, seconds)` puts a composed canvas through it; `canvas` is what to record.
-export function createTape(width, height) {
+export function createTape(width, height, { yuv = false } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
   const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
@@ -115,15 +144,19 @@ export function createTape(width, height) {
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error('tape shader: ' + gl.getShaderInfoLog(s));
     return s;
   };
-  const program = gl.createProgram();
-  gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
-  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error('tape program: ' + gl.getProgramInfoLog(program));
-  const texture = () => {
+  const link = (fragment) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, shader(gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fragment));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error('tape program: ' + gl.getProgramInfoLog(p));
+    return p;
+  };
+  const program = link(FRAGMENT);
+  const texture = (w = width, h = height) => {
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     return t;
   };
@@ -133,8 +166,12 @@ export function createTape(width, height) {
   const at = (name) => gl.getUniformLocation(program, name);
   gl.uniform1i(at('frame'), 0); gl.uniform1i(at('last'), 1); gl.uniform2f(at('size'), width, height);
   let k = 0;
+  const RING = 4, pending = [], spare = [], overflow = []; let upright = null, grabChecked = false, yuvProgram = null; // (🎞️ the offline readback ring: grab, ready)
+  if (yuv && (width % 8 || height % 4)) throw Error(`a yuv tape needs a width a multiple of 8 and a height of 4, not ${width}x${height}`);
+  const packedW = width / 4, packedH = height * 1.5, bytesPerFrame = yuv ? width * height * 1.5 : width * height * 4;
   return {
     canvas,
+    overflow, // (frames a full ring had to wait for, ahead of ready()'s: whoever sends takes these first)
     draw(from, seconds, focus = 0, underwater = 0, dryAge = 4) {
       gl.viewport(0, 0, width, height);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, source);
@@ -151,5 +188,58 @@ export function createTape(width, height) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       k = 1 - k;
     },
+    // 🎞️ An offline take's frames leave the GPU without waiting for it (2026-12-13, @jeffrey: "dump to gpu texture then export … async
+    // then refill"): `grab()` turns the frame just drawn upright into a texture of its own, starts reading it into one of a few pixel
+    // buffers and fences it, and returns at once; `ready()` hands over the frames whose fences are through, oldest first, as RGBA rows
+    // top first (what ffmpeg reads). With `wait` it waits for every one (the end of a take). The ring holds RING frames: a grab with
+    // the ring full waits for the oldest first.
+    grab() {
+      if (!upright) {
+        upright = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, upright);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, yuv ? texture(packedW, packedH) : texture(), 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (yuv) { yuvProgram = link(YUV); gl.useProgram(yuvProgram); gl.uniform1i(gl.getUniformLocation(yuvProgram, 'img'), 0); gl.uniform2f(gl.getUniformLocation(yuvProgram, 'size'), width, height); gl.useProgram(program); }
+      }
+      if (pending.length >= RING) handOver(true, 1);
+      const pbo = spare.pop() || gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      if (!pbo.sized) { gl.bufferData(gl.PIXEL_PACK_BUFFER, bytesPerFrame, gl.STREAM_READ); pbo.sized = true; }
+      // (the frame just drawn is in buffers[1 - k]; GL's rows run from the bottom, so it is turned upright on the way, or packed as yuv420p)
+      if (yuv) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, upright);
+        gl.viewport(0, 0, packedW, packedH);
+        gl.useProgram(yuvProgram);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, screens[1 - k]);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.useProgram(program);
+      } else {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffers[1 - k]); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, upright);
+        gl.blitFramebuffer(0, 0, width, height, 0, height, width, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      }
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, upright);
+      gl.readPixels(0, 0, yuv ? packedW : width, yuv ? packedH : height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      pending.push({ pbo, fence: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) });
+      if (!grabChecked) { grabChecked = true; const e = gl.getError(); if (e) console.warn(`tape grab: GL error ${e}`); }
+      gl.flush();
+    },
+    ready(wait = false) { const out = []; handOver(wait, Infinity, out); return out; },
+    get pending() { return pending.length; },
   };
+  // (a frame is handed over when its fence is through: `send(bytes)` is called with a view that is reused, so it must be sent or copied at once)
+  function handOver(wait, most, out = null) {
+    while (pending.length && most-- > 0) {
+      const { pbo, fence } = pending[0];
+      if (!wait && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) break;
+      pending.shift();
+      gl.deleteSync(fence);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      const bytes = new Uint8Array(bytesPerFrame);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, bytes);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      spare.push(pbo);
+      (out || overflow).push(bytes);
+    }
+  }
 }

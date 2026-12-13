@@ -39,6 +39,21 @@ export function stage({ canvas, world, travel, weather }) {
   let focus = 0, submerged = 0, lastWet = -Infinity;
   let rolledAt = 0, blocking = []; // 🔊 where the camera and everyone stood, each recorded frame (sound.mjs hears the take from it)
   let offline = false, grab = null, wanted = 0; // 🎞️ (shoot.mjs --offline: a composed frame's pixels go up the control line, raw RGBA, when one is asked for)
+  // 🎞️ The fast offline take (shoot.mjs, ring): `wanted` is { n, t, tick }, the frame asked for, its time on the page's clock and the room's tick it shows.
+  // `lazy` (a Mac's take, where the display runs its own frames): nothing is drawn until a frame is asked for, the clock stands at its
+  // time and the room's tick has come (immersive.mjs asks window.raxFrameHold), so each film frame is drawn once. `ring`: its pixels leave
+  // through the tape's readback ring (tape.mjs grab, ready) and go up as they come, after a 'framed' word with the page's clock and tick.
+  let lazy = false, ring = false, noPixels = false; // (noPixels: a timing test, RAX_FILM_NO_PIXELS=1: frames drawn, none read back)
+  const sendPixels = (wait = false) => {
+    if (!tape) return;
+    for (const bytes of tape.overflow.splice(0)) socket.send(bytes);
+    for (const bytes of tape.ready(wait)) socket.send(bytes);
+  };
+  window.raxFramePoll = () => { if (ring) sendPixels(); };
+  window.raxFrameWhy = () => ({ wanted, now: performance.now(), tick: world().tick, room: world().room, pending: tape?.pending ?? null, lazy, ring, offline, drawnN, stageFrames: frames }); // (🐕 what a held frame waits for: shoot.mjs's watchdog asks)
+  // (A lazy take's display frames draw nothing once it rolls: each film frame is drawn once, when a sync carrying it finds the room's tick come.)
+  window.raxFrameHold = () => lazy && offline;
+  let drawnN = 0;
   const wrists = new Map();
   const speaking = new Map(); // 👄 handle → { mouth, at }: a line being said, its jaw every 40 ms (voices.mjs)
   const unseen = new Set(), hidden = new Map(); // 👁️ handles the camera is looking out of (not drawn), and their bodies this frame (for the blocking)
@@ -124,8 +139,8 @@ export function stage({ canvas, world, travel, weather }) {
       // 📼 A film with `look: 'tape'` is recorded through tape.mjs: each composed frame goes through it, and the recorder records what comes out.
       tape = null;
       captionMode = d.captions === 'words' ? 'words' : 'line'; // (💬 --captions words: only the word being said)
-      if (d.look === 'tape') try { tape = createTape(...d.size); } catch (error) { tell({ op: 'note', text: `no tape: ${error.message}` }); }
-      if (d.offline) { offline = true; recorder = null; take = d.take; rolledAt = performance.now(); blocking = []; tell({ op: 'rolling' }); return; }
+      if (d.look === 'tape') try { tape = createTape(...d.size, { yuv: !!(d.offline && d.ring && d.yuv) }); } catch (error) { tell({ op: 'note', text: `no tape: ${error.message}` }); }
+      if (d.offline) { offline = true; lazy = !!d.lazy; ring = !!d.ring; noPixels = !!d.noPixels; recorder = null; take = d.take; rolledAt = performance.now(); blocking = []; tell({ op: 'rolling', yuv: !!(tape && ring && d.yuv) }); return; } // (yuv: the frames come up as yuv420p, from the tape)
       const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
       recorder = new MediaRecorder((tape?.canvas || out).captureStream(d.fps || 60), { mimeType: type, videoBitsPerSecond: d.bitrate || 16e6 });
       chunks = [];
@@ -147,8 +162,16 @@ export function stage({ canvas, world, travel, weather }) {
       tell({ op: 'rolling' });
     }
     if (d.op === 'wrap' && recorder?.state === 'recording') recorder.stop();
-    if (d.op === 'sync') { tell({ op: 'synced', n: d.n, tick: world().connection?.lastTick ?? null }); return; } // 🔒 (offline: the director asks what tick the page has before it draws)
-    if (d.op === 'frame') { wanted = d.n; tell({ op: 'framing', n: d.n }); return; } // 🎞️ (offline: the next composed frame is sent)
+    if (d.op === 'sync') {
+      if (d.want && d.want.n !== drawnN) {
+        wanted = d.want;
+        if (lazy && offline && (world().tick ?? d.want.tick) >= d.want.tick) { drawnN = d.want.n; window.raxDrawNow?.(); } // (drawn now: 'framed' and its pixels go up before the answer)
+      }
+      tell({ op: 'synced', n: d.n, tick: world().tick ?? null });
+      return;
+    } // 🔒 (offline: the director asks what tick the page has before it draws)
+    if (d.op === 'frame') { wanted = d.want || d.n; if (!d.want) tell({ op: 'framing', n: d.n }); return; }
+    if (d.op === 'flush') { sendPixels(true); tell({ op: 'flushed' }); return; } // 🎞️ (the end of a take: every frame still in the ring) // 🎞️ (offline: the next composed frame is sent)
     if (d.op === 'wrap' && offline) {
       offline = false;
       try { await fetch(new URL(`./blocking?name=${encodeURIComponent(take)}`, import.meta.url), { method: 'POST', body: JSON.stringify(blocking) }); } catch {}
@@ -294,7 +317,14 @@ export function stage({ canvas, world, travel, weather }) {
         if (t > counter.seconds + (counter.hold ?? 1.5)) counter = null;
       }
       tape?.draw(out, (now - rolledAt) / 1000, focus, submerged, Math.min(4,(now-lastWet)/1000));
-      if (offline && wanted) {
+      if (offline && wanted && ring) {
+        const n = wanted.n;
+        wanted = 0;
+        if (tape && !noPixels) tape.grab();
+        tell({ op: 'framed', n, t: performance.now(), tick: world().tick ?? null });
+        if (noPixels) {} else if (tape) sendPixels();
+        else socket.send(ctx.getImageData(0, 0, W, H).data.buffer);
+      } else if (offline && wanted) {
         wanted = 0;
         const src = tape?.canvas || out;
         let data;

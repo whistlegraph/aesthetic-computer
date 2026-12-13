@@ -195,9 +195,13 @@ export function immersive({ frame, getYaw, transition, release }) {
     desktopFrame = window.requestAnimationFrame(desktop);
     // 🎞️ In a film's offline take (shoot.mjs --offline) the page's clock is virtual and the display's is not: the frame is told the page's.
     // (Every display frame is drawn, not only the one the take asks for: the wrist's taps settle over the frames between, 2026-12-12.)
+    // (🎞️ A fast offline take on a Mac: the frames the take has not asked for are not drawn, and the ones read back leave: film/stage.mjs.)
+    if (window.raxFrameControl) { window.raxFramePoll?.(); if (window.raxFrameHold?.()) return; }
     frame(window.raxFrameControl ? performance.now() : now);
   }
   desktopFrame = window.requestAnimationFrame(desktop);
+  // 🎞️ (A fast offline take on a Mac draws the frame it asks for at once, from its message: a paused virtual clock brings no display frames. film/stage.mjs)
+  if (window.raxFrameControl) window.raxDrawNow = () => frame(performance.now());
   async function probe() {
     const id = ++probeId;
     const supported = await Promise.all(['immersive-ar', 'immersive-vr'].map(async mode => {

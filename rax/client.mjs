@@ -791,7 +791,7 @@ if (query.has('film'))
   void import('./film/stage.mjs').then((m) => {
     film = m.stage({ canvas, travel: (to, riding) => travel(to, true, null, riding || null),
       weather: (w) => { filmWeather = true; weather = { rain: 0, snow: 0, cloud: 0, wind: 0, gust: 0, from: 270, rise: 0.25, set: 0.75, ...weather, ...w, at: Date.now() }; sunTimes(weather.rise, weather.set); },
-      world: () => ({ room, members, watchData, players: filmPlayers, connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
+      world: () => ({ room, tick: snapshot?.tick ?? null, members, watchData, players: filmPlayers, connected: ws?.readyState === WebSocket.OPEN, ride: filmRide }) });
   }).catch(() => {});
 let filmPlayers = [], filmRide = null;
 const hasCar = () => room === BASEMENT || room === 'lobby' || aloft(room);
