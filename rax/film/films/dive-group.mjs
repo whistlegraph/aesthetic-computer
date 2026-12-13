@@ -6,6 +6,7 @@
 // each and sound.mjs makes a "hup" from the mouth and the push off from the feet). The radio is on @jeffrey's wrist (KPBJ).
 import { DIVE_ROOM, DIVE_WATER } from '../../dive.mjs';
 import { aim, turn } from '../camera.mjs';
+import { clock } from '../clock.mjs'; // (the film's clock: wall time on a screen, the take's own offline)
 
 const LIP = -4;
 // Nova and @jeffrey a metre apart at the edge, facing out over it (north, +z: a body's right is -x). @prutti comes up on @jeffrey's left.
@@ -14,14 +15,19 @@ const EYE = { kind: 'eye', who: 'prutti', focalLength: 18, shake: 0.5, float: 1.
 
 // 👀 One keeps their eyes on someone (aim eased after them) until `stop()`: `at` is how far under that one's eyes to look.
 function watch(actor, who, at = 0) {
-  const timer = setInterval(() => {
-    const me = actor.me, them = who.me;
-    if (!me || !them) return;
-    const want = aim(me, { x: them.x, y: them.y - at, z: them.z });
-    actor.control.yaw = (actor.control.yaw + turn(actor.control.yaw, want.yaw) * 0.2 + 360) % 360;
-    actor.control.pitch += (Math.max(-85, Math.min(85, want.pitch)) - actor.control.pitch) * 0.2;
-  }, 1000 / 30);
-  return () => clearInterval(timer);
+  let on = true;
+  (async () => {
+    while (on) {
+      const me = actor.me, them = who.me;
+      if (me && them) {
+        const want = aim(me, { x: them.x, y: them.y - at, z: them.z });
+        actor.control.yaw = (actor.control.yaw + turn(actor.control.yaw, want.yaw) * 0.2 + 360) % 360;
+        actor.control.pitch += (Math.max(-85, Math.min(85, want.pitch)) - actor.control.pitch) * 0.2;
+      }
+      await clock.sleep(1000 / 30);
+    }
+  })();
+  return () => { on = false; };
 }
 // 👁️ The eyes, eased over `seconds`, to a point [x, y, z] (y in the room's metres).
 async function lookAt(actor, [x, y, z], seconds = 0.5) {
@@ -31,7 +37,7 @@ async function lookAt(actor, [x, y, z], seconds = 0.5) {
     const k = i / steps, e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
     actor.control.yaw = (from.yaw + turn(from.yaw, want.yaw) * e + 360) % 360;
     actor.control.pitch = from.pitch + (Math.max(-85, Math.min(85, want.pitch)) - from.pitch) * e;
-    await new Promise((r) => setTimeout(r, (seconds * 1000) / steps));
+    await clock.sleep((seconds * 1000) / steps);
   }
 }
 
