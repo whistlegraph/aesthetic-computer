@@ -14,6 +14,13 @@ publishing also rebuilds automatically. Check fitting with
 `node system/backend/auth0-branding/test-fit.mjs`, then inspect a fresh hosted
 transaction with the draft applied before publishing only `--only template`.
 
+The card is centred by CSS alone (a flex item with auto margins), so it stays
+centred when `fit.js` is off; the script only supplies the scale. The pane
+follows `prefers-color-scheme`, with the colours in `login.css` so Braincells
+keeps the light `card.css` base. Published 2026-12-12 as a style-only swap into
+the live template: the Rax drone badge block below was not live then and was
+left unpublished, so a full `publish.mjs --only template` will ship it too.
+
 Rax device pairing uses the application metadata `rax_pair=device`. The shared
 browser client selects the same styling with the literal `ext-rax=pair`.
 Browser pairing also passes the socket’s public drone name as `ext-rax-drone`. The hosted badge uses the room’s drone sprite and font_1, embedded at build time. The template receives no Rax
