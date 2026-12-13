@@ -25,7 +25,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover, homeDroneShot } from './flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -1682,10 +1682,22 @@ const DRONE_HOME = { x: -3, y: 2.1, z: -WORLD + 2, yaw: 28, pitch: -7 };
 let freecam = { ...DRONE_HOME };
 // Passive cameras never publish a drone. A guest stays with one live player until they leave.
 let ghostOf = -1, watchOnly = false;
-const attractShot = (t, radius = 15, height = 6.5) => {
-  const a = t / 9;
-  return { x: Math.sin(a) * radius, y: height, z: Math.cos(a) * radius, lx: 0, ly: 1.2, lz: 0 };
-};
+let guestMode = 'orbit', guestViewAt = -Infinity;
+const liveSubject = m => m.seat >= 0 && !m.idle && snapshot?.players[m.seat]?.alive;
+const guestInBowl = () => watchOnly && room === STAGE && !selfMember?.handle;
+function nextGuestShot() {
+  if (ghostOf < 0) return;
+  if (guestMode === 'orbit') guestMode = 'chase';
+  else if (guestMode === 'chase') {
+    const active = members.filter(liveSubject);
+    const next = active[active.findIndex(m => m.seat === ghostOf) + 1];
+    if (next) ghostOf = next.seat;
+    else guestMode = 'overview';
+  } else {
+    guestMode = 'orbit';
+    ghostOf = members.find(liveSubject)?.seat ?? -1;
+  }
+}
 // B moves the requesting eye at the peak of the warp, beside a targeted drone or home.
 const WARP_MS = 700;
 let warp = null;
@@ -1958,7 +1970,7 @@ function stopTracking() {
   if (mode) sfx.capsLock(false); else sfx.ringBack();
   if (lockOn) selectTarget(null);
 }
-const clickTrackFree = () => ws?.readyState === WebSocket.OPEN && snapshot && !typing() && !prompt.open && !chat.open && !radial.open && !dock && !chalkMode && !deckOut() && !watchingDeath() && (seat < 0 || player?.alive);
+const clickTrackFree = () => !watchOnly && ws?.readyState === WebSocket.OPEN && snapshot && !typing() && !prompt.open && !chat.open && !radial.open && !dock && !chalkMode && !deckOut() && !watchingDeath() && (seat < 0 || player?.alive);
 let lockOn = null,
   thirdBeforeLock = false;
 // The same moving box supplies aim, lock tracking and the on-screen brackets.
@@ -2657,7 +2669,7 @@ if (query.has('debug'))
     simulationRate, hop, wristOpen: deckOut(), wristTab, wristPage, wristPoint: wristCursor, wristZoom: wristMagnification, wristSkizz: skizzNow, wristSnapshots: replay?.log?.length || 0, tick: snapshot?.tick,
     pending: pending.length,
     rtt: connection.rtt,
-    ghostOf, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
+    ghostOf, guestMode, watchOnly, focus: focusObject?.id || null, warpPeer: warp?.peerId || null, warpHint:peerWarpHint.amount, warping: !!warp,
     droneDeathAt: crashed?.at ?? null, pendingDeathTapes: pendingDeaths.size, hasDeathTape: !!lastTape,
     lock: lockOn?.id || null,
     keyboardLockEnabled, clickLockMode,
@@ -3943,6 +3955,10 @@ canvas.addEventListener('click', (e) => {
   // The invite and object code each open their own destination.
   const link = !locked() && view.linkAt(e.offsetX, e.offsetY);
   if (link) return void window.open(link, '_blank', 'noopener');
+  if (guestInBowl()) {
+    if (!touchy(e) && !typing() && !radial.open) nextGuestShot();
+    return;
+  }
   if (!locked() && !freeCursor && !touchy(e) && room === STAGE && !holding() && !wristControls() &&
       !typing() && !dock && !radial.open && player?.alive && !player.bike) {
     tapOrder(e.offsetX, e.offsetY, performance.now(), true);
@@ -3961,7 +3977,7 @@ function lockMouseAt(x, y) {
   void capture(true);
 }
 canvas.addEventListener('dblclick', (e) => {
-  if (!freeCursor || !sheetOpen || typing() || e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
+  if (watchOnly || !freeCursor || !sheetOpen || typing() || e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
   e.preventDefault();
   if (!canSpray()) lockMouseAt(e.offsetX, e.offsetY);
 });
@@ -4707,6 +4723,11 @@ canvas.addEventListener('pointerdown', (e) => {
   if (view.cornerHit(e.offsetX, e.offsetY)) return leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
+  if (guestInBowl() && !typing() && !radial.open) {
+    captureFinger(e.pointerId);
+    touch.down(e, canvas.clientWidth, canvas.clientHeight, performance.now());
+    return;
+  }
   // ⌚ In first person, a finger on your own watch opens it (2026-12-01, @jeffrey: "tap / touch the users wrist when in first person … not an actual button").
   if (touch.scheme === 'tap' && !third && seat >= 0 && !typing() && !radial.open && !chalkMode && view.wornWristHit?.(e.offsetX, e.offsetY)) {
     touch.active = true; toggleWristPage(); return;
@@ -5169,6 +5190,7 @@ document.addEventListener('keydown', (e) => {
     queueJump();
     if (!player?.trampolineBeat) sfx.jump();
   }
+  if (guestInBowl() && e.code === 'KeyV' && !e.repeat) nextGuestShot();
   if (seat >= 0 && e.code === 'KeyV' && !e.repeat) chooseThird(!third);
   if (e.code === 'KeyY' && !e.repeat && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey && !dock) keyY.down = keyY.pressed = true;
   // 🚁 Looking on, F fills the screen (as VIEW does on a pad) and B warps.
@@ -6960,6 +6982,7 @@ function step(now, xr) {
     if (event.type === 'run-end' && tapWalk?.run) tapWalk = null;
     if (event.type === 'tap' && !event.menu && !radial.open) {
       if (deckOut()) stowDeck();
+      else if (guestInBowl() && !typing()) nextGuestShot();
       else tapOrder(event.x, event.y, now);
     }
     if (event.type === 'tap' && radial.open && event.menu) {
@@ -7352,14 +7375,13 @@ function step(now, xr) {
   const ghost = ownMirror < 0 && seat < 0 && connected && !joining() && !!selfMember && !selfMember.handle && !xr && !film && !held && !addressVisit && !(myEye && snapshot?.training?.eye === myEye);
   watchOnly = ghost || ownMirror >= 0;
   if (!ghost || !snapshot) ghostOf = -1;
-  else {
-    // A parked body may still be alive after its player leaves.
-    const live = m => m.seat >= 0 && !m.idle && snapshot.players[m.seat]?.alive;
-    if (!members.some(m => m.seat === ghostOf && live(m))) ghostOf = members.find(live)?.seat ?? -1;
+  else if (!members.some(m => m.seat === ghostOf && liveSubject(m))) {
+    ghostOf = members.find(liveSubject)?.seat ?? -1;
   }
-  const mirrorSeat = ownMirror >= 0 ? ownMirror : ghostOf;
-  const waitingForPlayer = room===STAGE && ghost && mirrorSeat<0;
-  if (player || mirrorSeat >= 0 || waitingForPlayer || gate || room !== STAGE) entryView = null;
+  const bowlGuest = ghost && room === STAGE;
+  if (!bowlGuest || ghostOf < 0) guestMode = 'orbit';
+  const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
+  if (player || mirrorSeat >= 0 || bowlGuest || gate || room !== STAGE) entryView = null;
   document.body.classList.toggle('body-mirror', ownMirror >= 0);
   if (mirrorSeat >= 0) {
     following = ownMirror >= 0;
@@ -7373,14 +7395,15 @@ function step(now, xr) {
       yaw = body.yaw;
       pitch = body.pitch;
     }
-  } else if (waitingForPlayer) {
-    // Circle inside the rim on room time, without steering or a physical camera.
-    const t = worldClock / 1000;
-    spectatorShot = attractShot(t, half() * .72, 5 + 1.6 * Math.cos(t / 4.5));
-    const { x, y, z, ly } = spectatorShot;
-    yaw = Math.atan2(-x, -z) * 180 / Math.PI;
-    pitch = Math.atan2(ly - y, Math.hypot(x, z)) * 180 / Math.PI;
-    Object.assign(freecam, { x, y, z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
+  } else if (bowlGuest) {
+    const subject = ghostOf >= 0 ? shownBody(ghostOf, tick, now).p : null;
+    spectatorShot = guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf);
+    ({ yaw, pitch } = spectatorShot);
+    Object.assign(freecam, { x: spectatorShot.x, y: spectatorShot.y, z: spectatorShot.z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
+    const shared = selfMember.guestView;
+    if ((shared?.mode !== guestMode || shared.subject !== ghostOf) && now - guestViewAt >= 200) {
+      if (send({ type: 'guest-view', in: room, mode: guestMode, subject: ghostOf })) guestViewAt = now;
+    }
     droneRoll = 0;
     touring = null;
     following = false;
@@ -7419,7 +7442,10 @@ function step(now, xr) {
         }
       } else spectatorShot = action;
     }
-    if (ghost && !spectatorShot) spectatorShot = attractShot(worldClock / 1000); // 👻 (nobody to ride in: the room, turning)
+    if (ghost && !spectatorShot) {
+      const a = worldClock / 9000;
+      spectatorShot = { x: 15 * Math.sin(a), y: 6.5, z: 15 * Math.cos(a), lx: 0, ly: 1.2, lz: 0 };
+    }
 
     const trainingEye=snapshot?.training?.eye===myEye && myEye && snapshot?.practiceDrone;
     if (trainingEye && !dock && !xr) {
@@ -8441,7 +8467,7 @@ function step(now, xr) {
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
     idleCamera: mirrorSeat >= 0 || xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: mirrorSeat >= 0 ? null : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    camera: mirrorSeat >= 0 ? null : bowlGuest ? spectatorShot : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
     mirrored: mirrorSeat >= 0,
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),

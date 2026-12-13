@@ -26,6 +26,49 @@ const TOWER_HALF = 11; // the tower's footprint and a drone's width of air round
 export const solidAt = (x, y, z, roof) =>
   (Math.abs(x) < 8.6 && z > 0.9 && z < 8.6 && y < 12.5) || (Math.abs(x) < 8.8 && Math.abs(z) < 8.8 && y > 11.5 && y < roof + 1);
 
+// The guest camera and its gold eye use the same room clock and body pose.
+// Only a change of shot or subject needs to cross the network.
+export function guestShot(mode, body, seconds, half, subject = 0) {
+  let x, y, z, lx = 0, ly = 1.2, lz = 0, focalLength = 12;
+  if (!body) {
+    const a = seconds / 9;
+    x = half * .72 * Math.sin(a);
+    y = 5 + 1.6 * Math.cos(2 * a);
+    z = half * .72 * Math.cos(a);
+  } else if (mode === 'overview') {
+    // The short side of the lens contains the rim, even on a tall phone.
+    x = 0;
+    y = half * 1.72;
+    z = -half * .62;
+    ly = 2;
+    focalLength = 14;
+  } else {
+    lx = body.x;
+    ly = body.y - .55;
+    lz = body.z;
+    if (mode === 'chase') {
+      const yaw = (body.lookYaw ?? body.yaw) * Math.PI / 180;
+      x = lx - 4.4 * Math.sin(yaw);
+      z = lz - 4.4 * Math.cos(yaw);
+      // Lift before crossing the steep bank, including when just outside the rim.
+      const bank = Math.max(0, Math.min(1, (Math.hypot(x, z) / half - .66) / .31));
+      y = Math.max(body.y + 1.25, 2.9 + 3.4 * bank * bank);
+      focalLength = 18;
+    } else {
+      // Give orbits around different players distinct positions on the same path.
+      const a = seconds * .38 + .24 * Math.sin(seconds * .9) + subject * 2.4;
+      x = 4.2 * Math.sin(a);
+      z = 3.5 * Math.cos(a);
+      const rise = Math.max(0, 1 - Math.hypot(lx - x, lz - z) / 3);
+      y = Math.max(3.45 + .45 * Math.sin(3 * a) + .09 * Math.sin(seconds * 4), (body.y + 1.55) * rise);
+      focalLength = Math.max(10, Math.min(28, 2.4 * Math.hypot(lx - x, ly - y, lz - z)));
+    }
+  }
+  const yaw = Math.atan2(lx - x, lz - z) * 180 / Math.PI;
+  const pitch = Math.atan2(ly - y, Math.hypot(lx - x, lz - z)) * 180 / Math.PI;
+  return { x, y, z, lx, ly, lz, yaw, pitch, focalLength };
+}
+
 // Each spectator sees the same room clock and eye IDs. Even spacing is shared
 // without a leader, so one drone can leave or take the controls independently.
 export function homeDroneShot(eye, peers, seconds) {

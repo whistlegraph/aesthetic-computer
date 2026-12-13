@@ -1,7 +1,7 @@
 // 🛫 The idle flyover: a path with no corners that comes round.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover, homeDroneShot } from '../flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -65,5 +65,30 @@ test('idle eyes share a spaced flight pattern over origin and look toward one an
   for (const peers of [[], [{id:'xoke',x:120,y:8,z:60}]]) {
     const shot=homeDroneShot('tuyo',peers,10);
     assert.deepEqual([shot.lx,shot.ly,shot.lz],[0,2,0]);
+  }
+});
+
+test('the gold eye and guest camera agree on the player, rim and empty bowl', () => {
+  const half = 14, player = { x: 0, y: 1.7, z: 0, yaw: 0 };
+  const empty = guestShot('orbit', null, 0, half);
+  assert.ok(empty.y > 3 && empty.z > 9);
+  assert.notEqual(guestShot('orbit', null, 2, half).x, empty.x);
+  for (const yaw of [0, 90, 180, 270]) {
+    const a = yaw * Math.PI / 180;
+    const shot = guestShot('chase', { ...player, yaw }, 0, half);
+    const behind = (player.x - shot.x) * Math.sin(a) + (player.z - shot.z) * Math.cos(a);
+    assert.ok(Math.abs(behind - 4.4) < .001);
+    assert.ok(shot.y > player.y && shot.pitch < 0);
+  }
+  assert.ok(guestShot('chase', { ...player, z: -10 }, 0, half).y > 5);
+  const overview = guestShot('overview', player, 0, half);
+  // Project every point on the rim into the camera's narrower field.
+  const pitch = overview.pitch * Math.PI / 180;
+  for (let i = 0; i < 96; i++) {
+    const a = i * Math.PI / 48;
+    const x = half * Math.sin(a), y = 4.1 - overview.y, z = half * Math.cos(a) - overview.z;
+    const forward = y * Math.sin(pitch) + z * Math.cos(pitch);
+    const up = y * Math.cos(pitch) - z * Math.sin(pitch);
+    assert.ok(Math.max(Math.abs(x), Math.abs(up)) * overview.focalLength / (12 * forward) < .94);
   }
 });

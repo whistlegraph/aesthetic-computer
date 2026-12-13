@@ -14,11 +14,11 @@ import { PROTOCOL, STAGE } from '../world.mjs';
 const palette = [0xff2171, 0xfd2e24, 0xff9933, 0xedff1f, 0x22ff11, 0x35deeb, 0x516eff, 0xcf25eb];
 const dir = await mkdtemp(join(tmpdir(), 'rax-ghost-phone-'));
 const app = createRaxServer({
-  guests: false, oneRoom: true, stateDir: dir, listHandles: async () => ['jeffrey'],
+  guests: false, oneRoom: true, stateDir: dir, listHandles: async () => ['jeffrey', 'testpeer'],
   verifyIdentity: async token => ({ handle: token, sub: 'test:' + token }),
   resolveHandleColors: async () => palette.map(c => ({ r: c >> 16, g: c >> 8 & 255, b: c & 255 })),
 });
-let browser, peer;
+let browser, peer, second;
 try {
   await app.ready;
   app.server.listen(0, '127.0.0.1');
@@ -47,6 +47,11 @@ try {
   };
   await orbit();
   peer = new WebSocket('ws://' + host + '/play?room=' + STAGE + '&protocol=' + PROTOCOL + '&stay=1&account=1');
+  let shared;
+  peer.on('message', raw => {
+    const msg = JSON.parse(raw);
+    if (msg.type === 'presence') shared = msg.members.find(m => !m.handle)?.guestView;
+  });
   await once(peer, 'open');
   peer.send(JSON.stringify({ type: 'identity' }));
   peer.send(JSON.stringify({ type: 'account', accessToken: 'jeffrey' }));
@@ -58,9 +63,16 @@ try {
   });
   const before = await state();
   assert.equal(before.focus, null, 'the camera should not offer to watch its own subject');
+  const checkShot = async (mode, subject = before.ghostOf) => {
+    await page.waitForFunction(mode => raxDebug().guestMode === mode, mode, { timeout: 5000 });
+    for (let i = 0; i < 100 && (shared?.mode !== mode || shared?.subject !== subject); i++)
+      await page.waitForTimeout(50);
+    assert.deepEqual(shared, { mode, subject }, 'the player is told which camera to draw');
+    assert.deepEqual(await state(), { ghostOf: subject, focus: null, lock: null });
+  };
+  await checkShot('orbit');
   await page.touchscreen.tap(195, 422);
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.deepEqual(await state(), { ghostOf: before.ghostOf, focus: null, lock: null });
+  await checkShot('chase');
 
   // Read the name strip left to right. The neutral "+ " must not shift the saved colors.
   const { width, height, data } = PNG.sync.read(await page.screenshot());
@@ -70,12 +82,28 @@ try {
     if (palette.includes(color)) seen.add(color);
   }
   assert.deepEqual([...seen], palette, 'all eight colors of @jeffrey in order');
+
+  second = new WebSocket(peer.url);
+  await once(second, 'open');
+  second.send(JSON.stringify({ type: 'identity' }));
+  second.send(JSON.stringify({ type: 'account', accessToken: 'testpeer' }));
+  await page.waitForFunction(() => window.raxOthersShown?.filter(Boolean).length === 2);
+  const next = await page.evaluate(current => raxOthersShown.findIndex((p, i) => p && i !== current), before.ghostOf);
+  await page.touchscreen.tap(195, 422);
+  await checkShot('chase', next);
+  await page.touchscreen.tap(195, 422);
+  await checkShot('overview', next);
+  assert.ok((await page.evaluate(() => raxDebug().eye.y)) > 20);
+  await page.keyboard.press('v');
+  await checkShot('orbit');
+  second.terminate();
   peer.terminate();
   await orbit();
   assert.deepEqual(looks, [], 'a guest never publishes a spectator drone');
   assert.deepEqual(errors, []);
-  console.log('Guest orbits, follows the player without targeting, sees handle colors, then resumes orbit.');
+  console.log('Guest cycles through two players and overview, sees handle colors, then resumes orbit.');
 } finally {
+  second?.terminate();
   peer?.terminate();
   await browser?.close();
   await app.close();

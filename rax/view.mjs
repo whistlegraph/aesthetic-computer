@@ -1,3 +1,4 @@
+import { guestShot } from './flyover.mjs';
 import { panelAxes } from './panel.mjs';
 import {drawDrone} from "./spectator-models.mjs";
 import { DEVICE, BEATS, droneBearing, wristDistance, takeoffCards, takeoffCard, soundDeviceTravel, drawDeviceLegs, deviceTarget, deviceStep, deviceLens, deviceArm, deviceOver, deviceReach, deviceFlight, deviceHover, drawDeviceRotors, tetherStep, SCORE, fadedInk } from './device.mjs';
@@ -7242,15 +7243,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🪞 In the glass a body seen through its own eye is whole, head and all, where it stands (tapeBody: as a wrist's tape draws one), and nowhere else.
     if (glassSelf && me && me.alive !== false) tapeBody(glassOnly, me, seat, now, fighterFor(seat, members.find((m) => m.seat === seat)?.colors), 'glass', gripOf.get(seat));
     section(5);
-    // One eye for the guest audience. Its path belongs to the bowl, independent
-    // of any player, and it has no drone name, sound, marker or collision.
-    if (roomKey === STAGE && !watchOnly && self?.seat >= 0 && !replaying && !episodeCamera &&
-        members.some(m => m.seat < 0 && !m.handle)) {
-      const t = windSeconds, a = t * .38 + .24 * Math.sin(t * .9);
-      const x = 4.2 * Math.sin(a), z = 3.5 * Math.cos(a), y = 2.6 + .43 * Math.sin(3 * a) + .09 * Math.sin(t * 4);
-      const dx = eye.x - x, dz = eye.z - z, distance = Math.hypot(dx, dz);
-      if (Math.hypot(distance, eye.y - y) > .55)
-        draw(guestEyeModel(), x, y, z, Math.atan2(dx, dz), Math.atan2(y - eye.y, distance), 1, 0, false);
+    // Guests using the same shot share one visible eye. It faces exactly
+    // where their camera looks and never enters the list of piloted drones.
+    if (roomKey === STAGE && !watchOnly && self?.seat >= 0 && !replaying && !episodeCamera) {
+      const shown = new Set();
+      for (const m of members) {
+        if (!m.guestView || m.seat >= 0 || m.handle) continue;
+        const { mode, subject } = m.guestView;
+        const key = mode === 'overview' ? mode : mode + subject;
+        if (shown.has(key)) continue;
+        shown.add(key);
+        const body = subject === seat ? me : players[subject];
+        const shot = guestShot(mode, body?.alive ? body : null, windSeconds, half, subject);
+        if (Math.hypot(shot.x - eye.x, shot.y - eye.y, shot.z - eye.z) > .55)
+          draw(guestEyeModel(), shot.x, shot.y, shot.z, shot.yaw * Math.PI / 180, -shot.pitch * Math.PI / 180, 1, 0, false);
+      }
     }
     // 🚁 Piloted quadcopters, hovering with a small bob,
     // leaning into the way it goes (nose down ahead, banked to the side),

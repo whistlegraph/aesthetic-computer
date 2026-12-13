@@ -177,6 +177,7 @@ export class Room {
       seat: r.seat,
       role: r.seat < 0 ? 'spectator' : 'player',
       handle: r.handle,
+      ...(r.seat < 0 && !r.handle && r.guestView && { guestView: r.guestView }),
       ...(r.seat >= 0 && r.reticle !== undefined && { reticle: r.reticle }),
       ...(r.ff1 && { surface: 'ff1' }),
       ...(r.country && { country: r.country }), // 🏳️ (server.mjs: from Cloudflare, two letters)

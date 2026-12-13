@@ -2525,6 +2525,18 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             ws.diagnosticJobs.has(id) && Date.now() - ws.diagnosticJobs.get(id) <= 300000) : [] });
         return;
       }
+      // Share a camera selection only. A guest never drives a physical eye.
+      if (data?.type === 'guest-view') {
+        if (key !== STAGE || !member.ready || member.seat >= 0 || member.handle ||
+            !['orbit', 'chase', 'overview'].includes(data.mode) ||
+            !Number.isInteger(data.subject) || data.subject < -1 || data.subject >= MAX_PLAYERS ||
+            now - (member.guestViewAt ?? -Infinity) < 100) return;
+        if (member.guestView?.mode === data.mode && member.guestView.subject === data.subject) return;
+        member.guestViewAt = now;
+        member.guestView = { mode: data.mode, subject: data.subject };
+        room.broadcast();
+        return;
+      }
       // 🪞 A drone that follows its own body (or has been taken back by hand).
       if (data?.type === 'follow') {
         member.following = data.on === true;
