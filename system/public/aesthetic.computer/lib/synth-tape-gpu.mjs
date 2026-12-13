@@ -1,6 +1,6 @@
 // One texel per waveform column. The reading head follows continuous playback
 // time; the stored frame table is only needed for scrubbing and export.
-export async function makeSynthGpu(base, {waveMin,waveMax,waveZc,duration}) {
+export async function makeSynthGpu(base, {waveMin,waveMax,waveZc,duration,cueColor}) {
   let adapter = await navigator.gpu?.requestAdapter();
   if (!adapter || adapter.info?.isFallbackAdapter) {
     adapter = await navigator.gpu?.requestAdapter({featureLevel:"compatibility"});
@@ -53,6 +53,7 @@ export async function makeSynthGpu(base, {waveMin,waveMax,waveZc,duration}) {
           }
           if(floor(p.x)==floor(w*.5)){color=mix(color,vec3f(1),.35);}
         }
+        ${cueColor ? `if (p.y < 8.) { color = vec3f(${cueColor.join(",")}) / 255.; }` : ""}
         return vec4f(color,1.);
       }`});
     const pipeline=await device.createRenderPipelineAsync({layout:"auto",vertex:{module:shader,entryPoint:"vs"},fragment:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"}});

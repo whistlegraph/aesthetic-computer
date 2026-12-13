@@ -2269,6 +2269,11 @@ async function route($, text) {
       deadline = (playing.currentPieceStart ?? now) + duration * 1000;
       advance = () => {
         if (system.merry !== playing || !playing.running) return;
+        const nextPiece = pipeline[index + 1] || (playing.loop && (playing.nextOrder || pipeline)[0]);
+        const tape = /^(?:!|video~(?:scrub|synth)(?:~|$))/;
+        if (!playing.fadeDuration && nextPiece && tape.test(piece) && tape.test(nextPiece.piece)) {
+          send({type: "tape:hold-frame"});
+        }
         playing.elapsedTime += duration;
         playing.currentPieceStart = deadline;
         startMerryPiece(index + 1);

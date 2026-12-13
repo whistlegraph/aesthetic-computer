@@ -40,7 +40,7 @@ export function merryPrefix(tour) {
 }
 
 // Move each interior word toward its new slot, left to right. Entries may share a name.
-export function merryHudLine(tour, width, step) {
+export function merryHudLine(tour, width, step, glyphWidth = 6) {
   const {prefix, uniform} = merryPrefix(tour);
   const order = tour.previousOrder && step < tour.pipeline.length ? tour.previousOrder.slice() : tour.pipeline;
   if (order !== tour.pipeline) {
@@ -57,7 +57,7 @@ export function merryHudLine(tour, width, step) {
     const duration = uniform ? "" : entry.duration + "-";
     const label = entry.label || entry.piece;
     const word = duration + label;
-    const separator = used + word.length + 1 > Math.max(12, Math.floor((width - 8)/5)) ? "\n" : " ";
+    const separator = used + word.length + 1 > Math.max(12, Math.floor((width - 8)/glyphWidth)) ? "\n" : " ";
     if (separator === "\n") used = 0;
     plain += separator + word;
     rich += separator + (duration ? slash+"cyan"+slash+duration : "")

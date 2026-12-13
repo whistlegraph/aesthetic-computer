@@ -6,6 +6,7 @@ self.onmessage = ({data: {duration, style, width}}) => {
   const TAU = Math.PI * 2;
   const BEAT = 0.5; // 120 BPM
   const BAR = BEAT * 4;
+  const cueHz = { pip: 375, tok: 750, ting: 1500 }[style];
   // Roots quantized to 0.5Hz — whole cycles per 2s bar: ~E2 C2 G2 D2.
   const bassRoots = [82.5, 65.5, 98, 73.5];
   // Plucks quantized to 4Hz — whole cycles per quarter-beat note.
@@ -40,7 +41,11 @@ self.onmessage = ({data: {duration, style, width}}) => {
     const noise = nz - Math.floor(nz) - 0.5;
     let v = 0;
 
-    if (style === "break") {
+    if (cueHz) {
+      // The quiet pilot identifies a cut even between beat accents.
+      const accent = beatIdx === 0 ? 0.55 : 0.28;
+      v = (0.085 + accent * Math.exp(-inBeat * 32)) * Math.sin(TAU * cueHz * tt);
+    } else if (style === "break") {
       const step16 = Math.floor(tt / STEP) % 16;
       const inStep = tt % STEP;
       if (BREAK_KICK[step16]) {

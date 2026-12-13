@@ -15991,10 +15991,11 @@ async function makeFrame({ data: { type, content } }) {
         const index = tour.displayPiece || tour.currentIndex;
         if (merryLabelCache?.tour !== tour || merryLabelCache.index !== index || merryLabelCache.step !== step ||
             merryLabelCache.hover !== tour.tempoHover || merryLabelCache.bpm !== tour.bpm || merryLabelCache.cycle !== tour.cycleCount || merryLabelCache.width !== screen.width) {
-          merryLabelCache = {tour, index, step, hover:tour.tempoHover, bpm:tour.bpm, cycle: tour.cycleCount, width: screen.width, ...merryHudLine(tour, screen.width, step)};
+          merryLabelCache = {tour, index, step, hover:tour.tempoHover, bpm:tour.bpm, cycle: tour.cycleCount, width: screen.width, ...merryHudLine(tour, screen.width, step, tf?.blockWidth || DEFAULT_TYPEFACE_BLOCK_WIDTH)};
         }
-        if (currentHUDTxt !== merryLabelCache.rich || !forceTinyHudLabel) {
-          $api.hud.tinyLabel(true);
+        if (currentHUDQR) $api.hud.qr(null);
+        if (currentHUDTxt !== merryLabelCache.rich || forceTinyHudLabel) {
+          $api.hud.tinyLabel(false);
           $api.hud.label(merryLabelCache.rich, undefined, 0, merryLabelCache.plain);
         }
       } else merryLabelCache = undefined;
@@ -17366,7 +17367,7 @@ async function makeFrame({ data: { type, content } }) {
       const shouldShowQRForClock = isClockPieceWithCode; // Always show for clock pieces
 
       // Skip ALL pixelated HUD overlays in device mode (device.html has DOM-based overlays)
-      if (!isDeviceModeQR && (shouldShowQRForKidLisp || shouldShowQRForClock) && !hideLabel) {
+      if (!tour?.running && !isDeviceModeQR && (shouldShowQRForKidLisp || shouldShowQRForClock) && !hideLabel) {
         // console.log("🎵 [QR Debug] Entering QR generation for clock");
         try {
           // For clock pieces with cached code, use the cached clock code directly

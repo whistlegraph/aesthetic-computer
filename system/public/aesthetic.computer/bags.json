@@ -1,6 +1,28 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "cut-test": {
+      "title": "cut-test",
+      "description": "One-bar calibration tapes at 120 BPM. Each color has its own pitch and every beat has a pulse.",
+      "color": "cyan",
+      "items": [
+        {
+          "type": "piece",
+          "code": "video~scrub~pip~2",
+          "name": "pip"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~tok~2",
+          "name": "tok"
+        },
+        {
+          "type": "piece",
+          "code": "video~scrub~ting~2",
+          "name": "ting"
+        }
+      ]
+    },
     "tapes": {
       "title": "tapes",
       "description": "scrubbable synthtapes - grab, scratch, flick, dip; every loop is seam-perfect",

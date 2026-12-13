@@ -488,7 +488,8 @@ function synthSpec(rest) {
     let duration = nums[0] || 8; // Four bars by default, break included
     if (rest.includes("bar")) duration = 2;
     const fps = nums[1] || 30;
-    return { duration, fps, style };
+    const cue = rest.find((word) => ["pip", "tok", "ting"].includes(word));
+    return { duration, fps, style: cue || style };
 }
 
 function boot({ wipe, rec, gizmo, jump, notice, store, params, send, hud, system }) {
@@ -782,6 +783,7 @@ function cancelTapeDraft(send) {
 // 🎨 Paint (Executes every display frame)
 function paint({
   api,
+  system,
   wipe,
   ink,
   ui,
@@ -825,8 +827,9 @@ function paint({
     canvasTransparencyEnsured = true;
   }
 
-  // Always start transparent — underlay video shows through every frame.
+  // Keep the merry handoff transparent until playback can draw its timeline.
   wipe(0, 0, 0, 0);
+  if (system?.merry?.running && isLoadingTape && !presenting && !isPrinting && tapeLoadProgress === 0) return true;
 
   if (presenting && (rec.playbackSource || isSynthTape || tapeRequest) && !isPrinting) {
     if (!tapeInfo && !isMp4Tape) send({ type: "tape:get-info" });

@@ -7155,6 +7155,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   },true);
 
   let ticketWrapper;
+  let heldTapeFrame, heldTapeTimeout;
+  function releaseHeldTapeFrame() {
+    clearTimeout(heldTapeTimeout);
+    heldTapeFrame?.remove();
+    heldTapeFrame = undefined;
+  }
   let underlayFrame;  // const bakedCan = document.createElement("canvas", {
   //  willReadFrequently: true,
   // });
@@ -13700,6 +13706,30 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // timecode, position hue, per-frame parity flicker) plus a soundtrack
     // whose pitch encodes tape position, so scrub speed, direction, inertia,
     // and AV sync can all be judged against ground truth. Entry: `video scrub`.
+    if (type === "tape:hold-frame") {
+      const source = underlayFrame?.querySelector("video, canvas");
+      if (!source) return;
+      const frame = document.createElement("canvas");
+      frame.width = source.videoWidth || source.width;
+      frame.height = source.videoHeight || source.height;
+      if (!frame.width || !frame.height) return;
+      const context = frame.getContext("2d");
+      if (window.__synthFrameDraw && recordedFrames.length) {
+        const index = Math.min(recordedFrames.length - 1, Math.floor((currentTapePosition || 0) * recordedFrames.length));
+        window.__synthFrameDraw(index, context);
+      } else {
+        try { context.drawImage(source, 0, 0); } catch { return; }
+      }
+      releaseHeldTapeFrame();
+      frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated;z-index:-1";
+      frame.style.objectFit = getComputedStyle(source).objectFit;
+      frame.dataset.tapeHold = "";
+      underlayFrame.after(frame);
+      heldTapeFrame = frame;
+      // A cancelled or failed navigation must also release the snapshot.
+      heldTapeTimeout = setTimeout(releaseHeldTapeFrame, 750);
+      return;
+    }
     if (type === "tape:leave-synth") {
       synthVisit++; synthTiming = null;
       synthGpu?.destroy();
@@ -13741,6 +13771,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             warmSynthExpiry = setTimeout(() => { warmSynth = null; }, 60000);
           }
           recordedFrames.length = 0;
+          const cueColor = { pip: [255, 110, 54], tok: [58, 218, 195], ting: [185, 127, 255] }[style];
           const drawSynthFrame = (i, sctx) => {
             const t = i / fps; // seconds
             const progress = totalFrames > 1 ? i / (totalFrames - 1) : 0;
@@ -13748,6 +13779,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // 360° wheel so the hue is CONTINUOUS across the loop seam.
             sctx.fillStyle = `hsl(${Math.round(progress * 360) % 360}, 60%, 16%)`;
             sctx.fillRect(0, 0, width, height);
+
+            if (cueColor) {
+              sctx.fillStyle = `rgb(${cueColor.join(",")})`;
+              sctx.fillRect(0, 0, width, 8);
+            }
 
             // Scrolling ruler: the tape's timeline slides horizontally under
             // a fixed center playhead, so scrub velocity reads directly as
@@ -13874,7 +13910,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
           console.log("🧪 Synthtape ready — presenting");
           await receivedChange({data:{type:"recorder:present",content:{
-            frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cutAt:content.cutAt}
+            frameTape:true,synth:{visit,waveMin,waveMax,waveZc,duration,cueColor,cutAt:content.cutAt}
           }}});
         } catch (error) {
           console.error("🧪 Error synthesizing tape:", error);
@@ -13935,6 +13971,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         });
       };
 
+      if (heldTapeFrame) {
+        const held = heldTapeFrame;
+        const reveal = () => { if (held === heldTapeFrame && video.isConnected) releaseHeldTapeFrame(); };
+        if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(reveal);
+        else video.addEventListener("loadeddata", reveal, {once: true});
+      }
       const audioPrepared = bindVideoTapeTransport(video, send, present);
       video.onerror = () => {
         console.error("📼 MP4 tape failed to load:", mp4Url);
@@ -18666,6 +18708,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // Start only after the first frame canvas is in the document. This makes
         // cap → video reveal frame zero in the same presentation turn.
         startTapePlayback();
+        releaseHeldTapeFrame();
         
         // Hide only the opaque compositor layers during presentation
         // Keep the main canvas visible - the piece uses wipe(0,0,0,0) for transparency
