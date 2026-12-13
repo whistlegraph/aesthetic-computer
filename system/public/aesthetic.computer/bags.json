@@ -1,6 +1,33 @@
 {
   "$schema": "curated media bags — admin (@jeffrey) only for now. Each item has a `type` (piece | painting | kidlisp | tape) and a `code` used to open it. bag.mjs lists a bag by name; ^<name> at the prompt opens it.",
   "bags": {
+    "duet": {
+      "title": "Bandstand",
+      "description": "Mina and Remy trade sung syllables over a live drum part. Four eight-second sections. Play with mo8* ^duet.",
+      "color": "coral",
+      "items": [
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-hello-8-60~|~!s-echo-8-60~|~!s-brush-8-60",
+          "name": "Call"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-skipup-8-60~|~!s-reply-8-60~|~!s-sticks-8-60",
+          "name": "Answer"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-round-8-60~|~!s-follow-8-60~|~!s-rollin-8-60",
+          "name": "Round"
+        },
+        {
+          "type": "piece",
+          "code": "split:edge~vertical~!s-homeward-8-60~|~!s-hum-8-60~|~!s-tapout-8-60",
+          "name": "Together"
+        }
+      ]
+    },
     "city": {
       "title": "Night Line",
       "description": "A six-bar break at 180 BPM. Play the rooftop fan, subway bass and station speaker through four city scenes with mo8* ^city.",

@@ -513,3 +513,73 @@ test("the emitted wave follows the wren's moving bill and tint follows audible p
   assert.ok(pitchTint(1.01)>0 && pitchTint(1.01)<pitchTint(1.25));
   assert.equal(pitchTint(NaN),0);
 });
+
+test("the played trail retains the audible pane across cuts and long device latency", async () => {
+  const {connectWaveTrail,trailHz,trailSize,trailStorage}=await import("../public/aesthetic.computer/lib/wave-trail.mjs");
+  let bin=0,reads=0,detached=false;
+  const rate=48000;
+  const analyser={getFloatTimeDomainData(out){
+    reads++;
+    // Only the first stem sounds. The second starts silent at bin 90.
+    for(let i=0;i<out.length;i++){
+      const frame=Math.round(context.currentTime*rate)-out.length+i;
+      out[i]=frame>=0 && frame<89*rate/trailHz ? (i%2 ? -.25 : 1) : 0;
+    }
+  },disconnect(){}};
+  const context={sampleRate:rate,get currentTime(){return bin/trailHz;},createAnalyser:()=>analyser};
+  const trail=connectWaveTrail({context,connect(){},disconnect(node){assert.equal(node,analyser);detached=true;}});
+  const read=()=>trail.read((bin-20)/trailHz); // Device is 250ms behind rendering.
+  for(;bin<=100;bin++)read();
+  assert.equal(trail.pixels[trail.head*4+1],255);
+  assert.equal(trail.pixels[trail.head*4],128);
+  for(;bin<=120;bin++)read();
+  assert.equal(trail.pixels[trail.head*4+1],0);
+  assert.equal(trail.pixels[((trail.head-14+trailStorage)%trailStorage)*4+1],255);
+  bin--;const before=reads;read();assert.equal(reads,before);
+  bin+=1000;read();
+  assert.ok(trail.pixels.every(v=>v===0));
+  assert.equal(trail.length,trailSize);
+  trail.close();assert.ok(detached);
+});
+
+test("Bandstand trades the lead, sings in canon, then closes together", async () => {
+  const {bags}=JSON.parse(await readFile(new URL("../public/aesthetic.computer/bags.json",import.meta.url)));
+  const pieces=bags.duet.items.map(i=>Array.from(i.code.matchAll(/!s-([a-z]+)-8-60/g),m=>sliceScore[m[1]]));
+  for(const [shot,stems] of pieces.entries()){
+    assert.deepEqual(stems.map(s=>s.figure),["mina","remy","drummer"]);
+    assert.ok(stems.every(s=>s.shot===shot && s.notes.length===64 && s.scenery==="bandstand"));
+  }
+  const [girl,boy]=pieces[0];
+  assert.ok(girl.notes[0]>0 && boy.notes.slice(0,16).every(n=>n===0));
+  assert.ok(boy.notes[16]>0 && girl.notes.slice(16,32).every(n=>n===0));
+  assert.equal(pieces[2][0].notes[0]-pieces[2][1].notes[8],12);
+  const [lead,harmony]=pieces.at(-1);
+  assert.equal(lead.notes[48]-harmony.notes[48],12);
+});
+
+test("the inlet follows signed travel and the outlet keeps previously played audio", async () => {
+  const {drawInstrument}=await import("../public/aesthetic.computer/lib/instrument-disc.mjs");
+  const {trailSize,trailStorage}=await import("../public/aesthetic.computer/lib/wave-trail.mjs");
+  const g=new Float32Array(11),width=320,height=180;
+  const tape={style:"hello",figure:"mina",discImage:{height:160},scenery:{},duration:8,
+    waveMin:new Float32Array(1280),waveMax:new Float32Array(1280)};
+  const trail={length:trailSize,head:0,pixels:new Uint8Array(trailStorage*4)};
+  trail.pixels.fill(192);
+  const dots=new Map();
+  const ctx={canvas:{},save(){},restore(){},translate(){},scale(){},drawImage(){},
+    fillRect(x,y,w,h){dots.set(x,h);}};
+  function render(rate){
+    dots.clear();drawInstrument(ctx,tape,3,width,height,g,1,trail,rate);
+    return Math.floor(g[4]);
+  }
+  const head=render(1);
+  tape.waveMax[3*160+18]=1;
+  render(1);
+  assert.ok(dots.get(head-18)>4);
+  assert.ok(dots.get(head+30)>4);
+  render(-1);
+  assert.equal(dots.get(head-18),1);
+  assert.ok(dots.get(head+30)>4);
+  trail.pixels.fill(0);render(1);
+  assert.equal(dots.get(head+30),1);
+});

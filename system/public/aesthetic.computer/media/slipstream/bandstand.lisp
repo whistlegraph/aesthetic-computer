@@ -1,0 +1,41 @@
+; A small open-air stage. Four lighting cues from afternoon to the last bow.
+wipe (- 139 (* f 15)) (- 177 (* f 18)) (- 175 (* f 5))
+ink 235 190 140
+circle (+ 43 (* 38 f)) (+ 38 (* 13 f)) 14
+ink 124 148 143
+tri 0 109 60 61 125 109
+tri 63 106 159 54 257 106
+tri 210 110 268 73 331 110
+ink 77 113 111
+circle 15 102 25
+circle 37 100 18
+circle 141 100 15
+circle 189 104 24
+circle 282 102 25
+circle 314 101 23
+ink 141 98 96
+box 0 0 320 8
+tri 0 8 70 9 0 41
+tri 320 8 251 9 320 42
+ink 235 168 122
+line 0 14 96 27
+line 96 27 226 20
+line 226 20 320 5
+ink 211 113 107
+tri 23 17 39 19 29 30
+tri 121 26 137 25 132 36
+tri 245 17 260 15 256 27
+ink 246 203 133
+tri 67 23 81 25 72 36
+tri 180 23 195 22 191 35
+ink 109 85 90
+box 0 120 320 40
+ink 168 128 112
+box 0 120 320 4
+line 0 133 320 133
+line 0 149 320 149
+ink 87 73 85
+line 49 134 40 149
+line 119 124 118 132
+line 230 134 244 149
+line 0 154 320 154

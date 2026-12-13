@@ -1,4 +1,5 @@
-import {discGeometry, discPose, discSize, stridePose, headRadius, pitchTint, pitchTints, sceneryShot} from "./instrument-disc.mjs";
+import {trailSize,trailStorage} from "./wave-trail.mjs";
+import {waveSlope, discGeometry, discPose, discSize, stridePose, headRadius, pitchTint, pitchTints, sceneryShot} from "./instrument-disc.mjs";
 // One texel per waveform column. The reading head follows continuous playback
 // time; the stored frame table is only needed for scrubbing and export.
 export async function makeSynthGpu(base, tape) {
@@ -19,10 +20,10 @@ export async function makeSynthGpu(base, tape) {
   }
   try {
     ctx.configure({device,format,alphaMode:"opaque"});
-    clock=device.createBuffer({size:96,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    clock=device.createBuffer({size:112,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     const shader=device.createShaderModule({code:`
       @group(0) @binding(0) var wave:texture_2d<f32>;
-      @group(0) @binding(1) var<uniform> view:array<vec4f,6>;
+      @group(0) @binding(1) var<uniform> view:array<vec4f,7>;
       @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
         let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);
       }
@@ -63,13 +64,24 @@ export async function makeSynthGpu(base, tape) {
           let contact=view[3].xy;
           color=waveHead(color,p.xy,contact);
           let dx=floor(p.x)-floor(contact.x);
-          if(dx<0.) {return vec4f(color,1.);}
-          let col=i32(fract(t/duration-dx/view[5].z)*view[5].z);
-          let bounds=textureLoad(wave,vec2i(col,0),0).rg*2.-1.;
-          let near=max(0.,1.-abs(p.x-contact.x)/(w*.24));
-          let ys=contact.y+bounds*h*(.13+.17*near)*min(1.,.12+dx/12.);
+          let inlet=max(1.,floor(w*.22));
+          if(dx < -inlet){return vec4f(color,1.);}
+          let span=max(1.,w-floor(contact.x)-1.);
+          let col=i32(fract(t/duration-dx*view[6].w/view[5].z)*view[5].z);
+          var bounds=textureLoad(wave,vec2i(col,0),0).rg*2.-1.;
+          if(view[6].y>=0. && dx>${headRadius}.) {
+            let stretch=clamp(.75+.25*abs(view[6].w),.75,1.5);
+            let age=i32(floor((dx-${headRadius+1}.)*${trailSize}./(span*stretch)));
+            let slot=(i32(view[6].x)-age+${trailStorage})%${trailStorage};
+            let past=textureLoad(wave,vec2i(slot,i32(textureDimensions(wave).y)-1),0).rg;
+            bounds=select(vec2f(0),vec2f(-past.x,past.y),age<i32(view[6].y));
+          }
+          let near=max(0.,1.-abs(dx)/(w*.24));
+          let center=contact.y+h*(dx/w)*(view[6].z+.15*dx/w);
+          let ys=center+bounds*h*select(.13+.17*near,.095,dx<0.)*min(1.,.12+abs(dx)/12.);
           if(p.y>=floor(ys.x) && p.y<max(floor(ys.x)+1.,ceil(ys.y))) {
-            color=select(mix(color,view[1].rgb,.48+.38*near),vec3f(1,0,0),abs(dx)<=${headRadius}.);
+            let alpha=select(.72-.30*dx/span,.19+.25*(1.+dx/inlet),dx<0.);
+            color=select(mix(color,view[1].rgb,alpha),vec3f(1,0,0),dx>=0. && dx<=${headRadius}.);
           }
           return vec4f(color,1.);
         }
@@ -99,15 +111,16 @@ export async function makeSynthGpu(base, tape) {
     const geometry = new Float32Array(11);
     let uploadedDisc, uploadedScenery;
     const crop = geometry.subarray(7,11);
-    const params = new Float32Array(24);
+    let lastTrail, lastVersion;
+    const params = new Float32Array(28);
     function setTape({waveMin, waveMax, waveZc, duration, cueColor, part, style, figure:nextFigure, discImage:disc, scenery}, width, height) {
       scoreStyle = style; figure = nextFigure; scene=sceneryShot(style);
       const count = waveMin.length;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
-      const texWidth = Math.max(count, disc?.width || 0, scenery?.width || 0), texHeight = 1 + (disc?.height || 0) + (scenery?.height || 0);
+      const texWidth = Math.max(trailStorage, count, disc?.width || 0, scenery?.width || 0), texHeight = 2 + (disc?.height || 0) + (scenery?.height || 0);
       if (texture?.width !== texWidth || texture.height !== texHeight) {
-        texture?.destroy(); uploadedDisc=uploadedScenery=undefined;
+        texture?.destroy(); lastTrail=undefined; uploadedDisc=uploadedScenery=undefined;
         texture = device.createTexture({size: [texWidth, texHeight], format: "rgba8unorm",
           usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | (disc ? GPUTextureUsage.RENDER_ATTACHMENT : 0)});
         group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
@@ -139,9 +152,15 @@ export async function makeSynthGpu(base, tape) {
       }
     }
     setTape(tape, base.width, base.height);
-    const draw=(time,pitch=1)=>{
+    const draw=(time,pitch=1,trail=null,rate=1)=>{
       if(closed) return;
       if (params[7] === -4) {
+        if (trail?.length && (trail!==lastTrail || trail.version!==lastVersion)) {
+          device.queue.writeTexture({texture,origin:[0,texture.height-1]},trail.pixels,{},[trailStorage,1]);
+          lastTrail=trail; lastVersion=trail.version;
+        }
+        params[24]=trail?.head || 0; params[25]=trail?.length ?? -1;
+        params[26]=waveSlope(figure,pitch); params[27]=rate;
         const pose=discPose(time,scoreStyle);
         discGeometry(params[2],params[3],innerWidth/Math.max(1,innerHeight),figure,geometry,time,uploadedDisc.height===2*discSize,pose,scene);
         params.set(geometry,8);
@@ -155,6 +174,6 @@ export async function makeSynthGpu(base, tape) {
     };
     canvas.dataset.renderer="synth-webgpu";
     device.lost.then(destroy);
-    return {canvas,draw,setTape,destroy,get active(){return !closed;}};
+    return {canvas,draw,setTape,destroy,get active(){return !closed;},get illustrated(){return params[7]===-4;}};
   }catch(error){destroy();throw error;}
 }

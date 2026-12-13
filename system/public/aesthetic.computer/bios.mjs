@@ -21,6 +21,7 @@ import { Keyboard } from "./lib/keyboard.mjs";
 import { notepatHasEditor, focusNotepatSurface } from "./lib/notepat-focus.mjs";
 import { fastNotepatKey } from "./lib/notepat-latency.mjs";
 import { Gamepad } from "./lib/gamepad.mjs";
+import { connectWaveTrail } from "./lib/wave-trail.mjs";
 import { createOutputWaveform } from "./lib/output-waveform.mjs";
 import { startCapturingMotion, stopCapturingMotion } from "./lib/motion.mjs";
 import { speak, speakAPI } from "./lib/speech.mjs";
@@ -1216,7 +1217,19 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   // Media Recorder
   let mediaRecorder;
   let synthVisit = 0, warmSynth, warmSynthExpiry, synthGpu;
-  let synthTiming = null;
+  let synthTiming = null, synthTrail;
+  function closeSynthTrail() {
+    synthTrail?.close();
+    synthTrail=undefined;
+  }
+  function readSynthTrail() {
+    if (!speakerGain || speakerGain.context.state!=="running") return synthTrail;
+    if (synthTrail?.source!==speakerGain) {
+      closeSynthTrail();
+      synthTrail=connectWaveTrail(speakerGain);
+    }
+    return synthTrail.read(audibleContextTime());
+  }
   let tapeClock, tapeCutToken = 0;
   function cancelTapeCuts() {
     if (!tapeClock) return;
@@ -1907,6 +1920,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     window.addEventListener("pagehide", () => window.parent.removeEventListener("ac-split-clock", inheritSplitClock), {once:true});
   }
   if (splitAudio) window.addEventListener("pagehide", () => {
+    closeSynthTrail();
     speakerProcessorNode?.port.postMessage({type:"split:dispose"});
     speakerProcessorNode?.disconnect();
     analyserSrc?.disconnect();
@@ -13919,7 +13933,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const context = frame.getContext("2d");
       if (window.__synthFrameDraw && recordedFrames.length) {
         const index = Math.min(recordedFrames.length - 1, Math.floor((currentTapePosition || 0) * recordedFrames.length));
-        window.__synthFrameDraw(index, context);
+        const deck=window.__tapeTelemetry;
+        window.__synthFrameDraw(index,context,deck?.audiblePitch,synthTrail,deck?.rate);
       } else {
         try { context.drawImage(source, 0, 0); } catch { return; }
       }
@@ -14015,6 +14030,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (type === "tape:leave-synth") {
       cancelTapeCuts();
       synthVisit++; synthTiming = null;
+      closeSynthTrail();
       releaseSynthWorker();
       synthRecipes.clear();
       clearTimeout(warmSynthExpiry);
@@ -14088,10 +14104,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
           recordedFrames.length = 0;
           const discGeometry = new Float32Array(11);
-          const drawSynthFrame = (i, sctx, pitch=1) => {
+          const drawSynthFrame = (i, sctx, pitch=1, trail=null, rate=1) => {
             const {waveMin,waveMax,waveZc,cueColor,part,discImage,style} = drawing;
             const t = i / fps; // seconds
-            if (discImage) { disc.drawInstrument(sctx,drawing,t,width,height,discGeometry,pitch); return; }
+            if (discImage) { disc.drawInstrument(sctx,drawing,t,width,height,discGeometry,pitch,trail,rate); return; }
             const progress = totalFrames > 1 ? i / (totalFrames - 1) : 0;
             // Position-hue background: an instant "where am I" cue. Full
             // 360° wheel so the hue is CONTINUOUS across the loop seam.
@@ -18473,7 +18489,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // Track total recording time for video export duration control
           let totalRecordingStart = null;
 
-          let tapeSoundId, lastDrawnPitch;
+          let tapeSoundId, lastDrawnPitch, lastTrailVersion;
 
           stopTapePlayback = (keepVoice) => {
             continuePlaying = false;
@@ -18601,8 +18617,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             if (recordedFrames[f]) {
               const seekPic = recordedFrames[f][1];
               if (seekPic?.synth !== undefined && window.__synthFrameDraw) {
-                if (synthGpu?.active && !render) synthGpu.draw(progress * playbackDurationMs / 1000,sfxProgress[tapeSoundId]?.deck?.audiblePitch);
-                else window.__synthFrameDraw(seekPic.synth, fctx,sfxProgress[tapeSoundId]?.deck?.audiblePitch);
+                if (synthGpu?.active && !render) synthGpu.draw(progress * playbackDurationMs / 1000,sfxProgress[tapeSoundId]?.deck?.audiblePitch,readSynthTrail(),sfxProgress[tapeSoundId]?.deck?.rate);
+                else window.__synthFrameDraw(seekPic.synth, fctx,sfxProgress[tapeSoundId]?.deck?.audiblePitch,readSynthTrail(),sfxProgress[tapeSoundId]?.deck?.rate);
               } else {
                 fctx.putImageData(seekPic, 0, 0);
               }
@@ -18796,7 +18812,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // Resize fctx here if the width and
             // height is different.
             const pic = recordedFrames[f][1];
-            const visualPitch=sfxProgress[tapeSoundId]?.deck?.audiblePitch ?? 1;
+            const deck=sfxProgress[tapeSoundId]?.deck;
+            const visualPitch=deck?.audiblePitch ?? 1;
+            const visualRate=deck?.rate ?? tapeClock?.rate ?? 1;
+            const trail=content?.synth && pic.synth!==undefined && !render && (synthGpu?.illustrated || (!synthGpu?.active && content.synth.discImage)) ? readSynthTrail() : null;
             if (
               fctx.canvas.width !== pic.width ||
               fctx.canvas.height !== pic.height
@@ -18820,7 +18839,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                   time = ahead * (next.rate ?? tapeClock.rate);
                 }
               }
-              synthGpu.draw(time,visualPitch);
+              synthGpu.draw(time,visualPitch,trail,visualRate);
               if (synthTiming && synthGpu.active) {
                 synthTiming.drawn++;
                 const elapsed = performance.now() - synthTiming.since;
@@ -18835,16 +18854,16 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // otherwise (per-pane main-thread canvas work). Synth frames
             // are placeholders rendered on demand (memory: ~10KB vs 55MB).
             if (f !== window.__lastTapeDrawnF || fctx.__lastTapeCanvas !== fctx.canvas ||
-                (pic.synth !== undefined && !synthGpu?.active && lastDrawnPitch !== visualPitch)) {
+                (pic.synth !== undefined && !synthGpu?.active && (lastDrawnPitch !== visualPitch || lastTrailVersion!==trail?.version))) {
               const rafPic = recordedFrames[f][1];
               if (rafPic?.synth !== undefined && window.__synthFrameDraw) {
-                if (!synthGpu?.active || render) window.__synthFrameDraw(rafPic.synth, fctx,visualPitch);
+                if (!synthGpu?.active || render) window.__synthFrameDraw(rafPic.synth, fctx,visualPitch,trail,visualRate);
               } else {
                 fctx.putImageData(rafPic, 0, 0);
               }
               window.__lastTapeDrawnF = f;
               fctx.__lastTapeCanvas = fctx.canvas;
-              lastDrawnPitch=visualPitch;
+              lastDrawnPitch=visualPitch; lastTrailVersion=trail?.version;
             }
 
             // 📼 Render multi-tape manager frames (for tv.mjs smooth transitions)
@@ -19154,7 +19173,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           import("./lib/synth-tape-gpu.mjs").then(m => m.makeSynthGpu(frameCan, data)).then(gpu => {
             if (!gpu) return;
             if (parent !== underlayFrame || data.visit !== synthVisit || !parent.isConnected) return gpu.destroy();
-            gpu.draw((window.currentTapeProgress || 0) * data.duration);
+            const deck=window.__tapeTelemetry;
+            gpu.draw((window.currentTapeProgress || 0)*data.duration,deck?.audiblePitch,
+              gpu.illustrated ? readSynthTrail() : null,deck?.rate);
             parent.append(gpu.canvas);
             synthGpu = gpu;
           }).catch(error => console.warn("Synthtape GPU:", error.message));

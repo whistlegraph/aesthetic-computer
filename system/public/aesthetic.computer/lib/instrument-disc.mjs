@@ -1,3 +1,4 @@
+import {trailSize,trailStorage} from "./wave-trail.mjs";
 import {groundKickAt} from "./ground-glass.mjs";
 
 import {sliceScore, scoreStepTime} from "./synth-slices.mjs";
@@ -40,7 +41,7 @@ export function loadDisc(figure) {
 
 // Sprite-space sounding points. On profile bills the third coordinate tracks
 // the midpoint between the fixed upper tip and the moving lower tip.
-const contacts = {vent:[84,78],subway:[99,108],station:[116,64],tug:[130,103],buoy:[97,84],horn:[112,62],drummer:[105,76],bassist:[102,83],bells:[113,75],wren:[131,42,3.5],
+const contacts = {mina:[104,62,2],remy:[103,64,2],vent:[84,78],subway:[99,108],station:[116,64],tug:[130,103],buoy:[97,84],horn:[112,62],drummer:[105,76],bassist:[102,83],bells:[113,75],wren:[131,42,3.5],
   finch:[127,59,2.5],owl:[80,77],hatbird:[85,90],heron:[142,47.5,3.5],
   swift:[131,42,3.5],dove:[127,59,2.5],starling:[131,42,3.5],rail:[138,59,2.5]};
 const defaultContact=[80,80];
@@ -50,7 +51,7 @@ export function pitchTint(pitch) {
   if (!(pitch>0) || pitch===1) return 0;
   return Math.max(-1,Math.min(1,Math.log2(pitch)))*.27;
 }
-const scenerySeats = {tug:0,buoy:1,horn:2,vent:0,subway:1,station:2};
+const scenerySeats = {mina:0,remy:1,drummer:2,tug:0,buoy:1,horn:2,vent:0,subway:1,station:2};
 const framing = [[.90,.27],[1.12,.58],[1.32,.72],[1.03,.40]];
 export function sceneryFor(style) { return sliceScore[style]?.scenery || "marsh"; }
 export function sceneryShot(style) { return sliceScore[style]?.shot; }
@@ -87,7 +88,12 @@ export function discGeometry(width,height,aspect,figure,out,t=0,running=false,po
   const seatOffset=scene===undefined ? 0 : (scenerySeats[figure] || 0)*cropW;
   out[7]=(320-cropW)*center+scroll+seatOffset; out[8]=(160-cropH)*.52; out[9]=cropW; out[10]=cropH;
 }
-export function drawInstrument(ctx,score,t,width,height,geometry,pitch=1) {
+// Slope is expressed in pane-height per pane-width so the visual angle survives resizing.
+export function waveSlope(figure,pitch) {
+  const resting=figure==="mina" ? -.27 : figure==="remy" ? .16 : figure==="drummer" ? -.19 : -.065;
+  return resting-pitchTint(pitch)*.56;
+}
+export function drawInstrument(ctx,score,t,width,height,geometry,pitch=1,trail=null,rate=1) {
   const aspect=ctx.canvas.isConnected ? innerWidth/innerHeight : width/height;
   const running=score.discImage.height===2*discSize;
   const pose=discPose(t,score.style);
@@ -118,17 +124,30 @@ export function drawInstrument(ctx,score,t,width,height,geometry,pitch=1) {
   const waveInk=score.part==="bass" ? "#fcacca" : score.part==="kit" ? "#ffc47e" : "#9af1e1";
   const head=Math.floor(x0);
   drawWaveHead(ctx,head,y0);
-  // Sound leaves the source. Older PCM columns travel away from the mouth.
-  for(let x=head;x<width;x++) {
-    const dx=x-head;
-    const col=((Math.floor(t*count/score.duration-dx)%count)+count)%count;
-    const near=Math.max(0,1-Math.abs(x-x0)/(width*.24));
-    const scale=height*(.13+.17*near)*Math.min(1,.12+dx/12);
-    const lo=y0+score.waveMin[col]*scale, hi=y0+score.waveMax[col]*scale;
-    const active=Math.abs(x-head)<=headRadius;
-    ctx.globalAlpha=active ? 1 : .48+.38*near;
+  const slope=waveSlope(score.figure,pitch);
+  const span=Math.max(1,width-head-1);
+  const stretch=Math.max(.75,Math.min(1.5,.75+.25*Math.abs(rate)));
+  const inlet=Math.max(1,Math.floor(width*.22));
+  for(let x=Math.max(0,head-inlet);x<width;x++) {
+    const dx=x-head, incoming=dx<0;
+    const near=Math.max(0,1-Math.abs(dx)/(width*.24));
+    const center=y0+height*(dx/width)*(slope+.15*dx/width);
+    const scale=height*(incoming ? .095 : .13+.17*near)*Math.min(1,.12+Math.abs(dx)/12);
+    let low,high;
+    if (trail && dx>headRadius) {
+      const age=Math.floor((dx-headRadius-1)*trailSize/(span*stretch));
+      const slot=(trail.head-age+trailStorage)%trailStorage;
+      low=age<trail.length ? -trail.pixels[slot*4]/255 : 0;
+      high=age<trail.length ? trail.pixels[slot*4+1]/255 : 0;
+    } else {
+      const col=((Math.floor(t*count/score.duration-dx*rate)%count)+count)%count;
+      low=score.waveMin[col]; high=score.waveMax[col];
+    }
+    const lo=Math.floor(center+low*scale), hi=Math.ceil(center+high*scale);
+    const active=dx>=0 && dx<=headRadius;
+    ctx.globalAlpha=active ? 1 : incoming ? .19+.25*(1+dx/inlet) : .72-.30*dx/span;
     ctx.fillStyle=active ? "red" : waveInk;
-    ctx.fillRect(x,Math.floor(lo),1,Math.max(1,Math.ceil(hi)-Math.floor(lo)));
+    ctx.fillRect(x,lo,1,Math.max(1,hi-lo));
   }
   ctx.globalAlpha=1;
 }

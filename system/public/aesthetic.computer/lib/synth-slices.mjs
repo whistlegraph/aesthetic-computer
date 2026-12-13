@@ -1,3 +1,4 @@
+import {duetScore,singDuet} from "./duet-score.mjs";
 import {cityScore,renderCityBreak} from "./city-score.mjs";
 import {ferryScore} from "./ferry-score.mjs";
 import {birdChoir, renderBirdHats} from "./bird-choir.mjs";
@@ -10,6 +11,7 @@ export const sliceScore = {
   ...birdChoir,
   ...ferryScore,
   ...cityScore,
+  ...duetScore,
   drummer: {...groundGlass.heel, figure:"drummer"},
   // Answer *p6b6's four-second A–D–E figure. Leave its attacks open,
   // bring the low D in late, then walk F–E into the next A.
@@ -132,6 +134,7 @@ function renderPitchedLine(slice, pcm, rate) {
 }
 
 export function renderSlice(slice, pcm, rate) {
+  if (slice.timbre==="singer") return singDuet(slice,pcm,rate);
   if (slice.timbre==="breakkit") return renderCityBreak(slice,pcm,rate);
   if (slice.hatBird) return renderBirdHats(slice,pcm,rate,pitchedStepTime);
   if (slice.percussion) return renderGroundDrums(slice.percussion, pcm, rate);
