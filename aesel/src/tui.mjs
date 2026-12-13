@@ -1465,7 +1465,7 @@ function redraw(immediate = false) {
 
 let desktopPending = null;
 let desktopAnnounced = null;
-let finishing = false;
+let finishing = false, quitVia = "";
 let desktopTimer = null;
 let desktopHandoff = false;
 let desktopSave = Promise.resolve();
@@ -1531,7 +1531,7 @@ async function requestDesktop(action) {
     await desktopSave.catch(() => {});
     await writeDesktopControl({ sessionPath: desktopSessionPath, controlPath: process.env.AESEL_DESKTOP_CONTROL, snapshot: captureDesktop(), action });
     desktopPending = null;
-    await finish(75);
+    await finish(75, "handoff");
   } catch (error) {
     desktopPending = null;
     desktopAnnounced = null;
@@ -1552,7 +1552,7 @@ async function closeOut() {
     await shutdownAnimation();
     closeWindowAfterExit();
   }
-  return finish();
+  return finish(0, "close-out");
 }
 
 async function shutdownAnimation() {
@@ -1817,12 +1817,26 @@ async function restartInPlace() {
   // The room that was open comes back open (read below, beside the watch).
   if (state.chat?.open) process.env.AESEL_REIFY_ROOM = state.chat.room; else delete process.env.AESEL_REIFY_ROOM;
   restartArgs = args;
-  return finish(0);
+  return finish(0, "reify");
 }
 
-async function finish(code = 0) {
+function interruptTurn() {
+  state.interruptFor="user";turnRecovery.reset();
+  state.status = "interrupting";
+  redraw();
+  engine.interrupt().catch((error) => {
+    if(state.status!=='interrupting')return;
+    engine.close();engine.turnId=null;recoveryNeedsReconnect=true;
+    cancelRecovery();addEntry('notice',`Connection stopped: ${conciseFailure(error)}`);redraw();
+  });
+}
+
+// `via` names what asked for the close (a key, a command, a signal); it goes in
+// the transcript's closed event, so a quit nobody meant can be traced.
+async function finish(code = 0, via = "") {
   if (closing || finishing) return;
   finishing = true;
+  quitVia = via;
   directJobs.kill();
   if(turnRecovery.active)cancelRecovery();
   clearTimeout(reifyTimer); reifyTimer = null;
@@ -1836,6 +1850,9 @@ async function finish(code = 0) {
           const listener = ({ method }) => { if (method === "turn/completed") done(); };
           const timer = setTimeout(() => done(new Error("The current turn has not stopped yet; retry quit when idle.")), 5000);
           engine.on("notification", listener);
+          // A quit stops the turn but is not a decision about the follow-ups
+          // typed behind it: they stay queued, are saved, and resume sends them.
+          state.interruptFor = "quit";
           Promise.resolve(engine.interrupt()).catch(done);
         });
       }
@@ -1852,6 +1869,7 @@ async function finish(code = 0) {
     } catch (error) {
       addEntry("error", `Cannot ${restartArgs ? "reify" : "quit"} safely: session state could not be saved (${error.message}).`);
       finishing = false;
+      if (state.interruptFor === "quit") state.interruptFor = null;
       restartArgs = null; reifyPending = false;
       process.stdin.resume();
 startNativeGamepad();
@@ -1879,11 +1897,13 @@ startNativeGamepad();
   slabSession.close({preserve: Boolean(restartArgs)});
   transcript.event("engine", { status: "closed", engine: backend.id, model: state.model || model,
     // Why it closed, so a reader does not take a reify for a crash.
-    reason: restartArgs ? "reify" : code === 143 ? "terminated" : code === 75 ? "handoff" : code ? "error" : "quit", code });
+    reason: restartArgs ? "reify" : code === 143 ? "terminated" : code === 75 ? "handoff" : code ? "error" : "quit", code, ...(quitVia ? { via: quitVia } : {}) });
   transcript.close();
   engine.close();
   surfaceControls.close();
-  await harnessBridge.close();
+  // Bounded: the screen is still the alt-screen here with the keys off, so a
+  // bridge that never closes would read as a frozen terminal.
+  await Promise.race([Promise.resolve(harnessBridge.close()).catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500).unref())]);
   draftBroadcast.close();
   if (restartArgs && updateReload && frameDiff.lines?.length && !desktopSessionPath && process.env.TERM !== "dumb") {
     for (let phase = 0; phase < 4; phase++) {
@@ -1914,6 +1934,10 @@ startNativeGamepad();
   // Keep the saved thread’s piece, including an untouched blank, resumable.
   // All durable saves/uploads above have settled; sockets must not delay desktop exit.
   if(desktopSessionPath) process.exit(code);
+  // A terminal session leaves once its loop drains. A handle left open (a
+  // child slow to die, a socket) must not keep a quit process alive behind
+  // the shell prompt, so this unref'd timer ends it if the loop has not.
+  if (!restartArgs) setTimeout(() => process.exit(code), 2000).unref();
   if (restartArgs && canReify) {
     if (repairDirectory) process.env.AESEL_REPAIR_DIR = repairDirectory;
     becomeNewCode([...process.execArgv, fileURLToPath(new URL('./launch.mjs',import.meta.url)), ...restartArgs]);
@@ -2627,9 +2651,9 @@ function handleNotification({ method, params = {} }) {
       // An interrupt is a decision about everything you were going to say, not
       // just the turn that was running, so ctrl-c drops the queue with it. An
       // urgent inbox line interrupts to go first, not to cancel the rest.
-      const forInbox = state.interruptFor === "inbox", stoppedByUser=state.interruptFor === "user";
+      const forInbox = state.interruptFor === "inbox", stoppedByUser=state.interruptFor === "user", forQuit = state.interruptFor === "quit";
       state.interruptFor = null;
-      if (params.turn?.status === "interrupted" && state.queued.length && !forInbox) {
+      if (params.turn?.status === "interrupted" && state.queued.length && !forInbox && !forQuit) {
         const dropped = state.queued.length;
         state.queued.length = 0;
         for (const entry of state.entries) delete entry.awaitingTurn;
@@ -2883,7 +2907,7 @@ function commandLogout() {
   const removed = session.logout();
   refreshAccount();
   addEntry("notice", removed ? "Signed out" : "Already signed out");
-  return finish();
+  return finish(0, "/logout");
 }
 
 function commandAutopublish(argumentText) {
@@ -3390,7 +3414,7 @@ async function submitInput(submittedText, submittedMessages = null) {
     if(command==='/retry'){
       try{requestRecoveryRetry();}catch(error){flash(error.message);redraw();}return;
     }
-    if (command === "/quit" || command === "/exit") return finish();
+    if (command === "/quit" || command === "/exit") return finish(0, command);
     if (command === "/close") return closeOut();
     if ((command === "/laer" || command === "/messages") && state.chat) return toggleMessages();
     if (command === "/about") {
@@ -3675,7 +3699,7 @@ async function submitInput(submittedText, submittedMessages = null) {
     if (command === "/logout") return commandLogout();
     if (command === "/delete-erase-and-forget-me") {
       void forgetMe({ session, cwd, eraseAt: "exit", ask: forgetTalk.ask, say: forgetTalk.say })
-        .then((result) => result.quit && finish(), (error) => { addEntry("error", errorText(error)); redraw(); });
+        .then((result) => result.quit && finish(0, "forget-me"), (error) => { addEntry("error", errorText(error)); redraw(); });
       return redraw();
     }
     if (command === "/whoami") {
@@ -3925,7 +3949,7 @@ async function startTurn(text, { from = "", recovery = false } = {}) {
       ? accountError.message + " Send again to retry."
       : accountError.message + " Reopen a to complete account setup.");
     state.queued = [];
-    return finish();
+    return finish(0, "account-error");
   }
   // A typed message carries the file it is about; a retry carries it again.
   const about = recovery ? recoveryRequest?.about : !from ? state.subject : null;
@@ -4273,27 +4297,27 @@ function handleKey(input) {
     if(!state.busy&&state.queued.length){state.queued=[];clearTimeout(inputBatchTimer);inputBatchTimer=null;for(const entry of state.entries)delete entry.awaitingTurn;return redraw();}
     if (performanceAbort) { performanceAbort.abort(new Error("Benchmark cancelled.")); return; }
     if (state.question) { settleQuestion(declineQuestion(state.question)); flash('question declined'); return redraw(); }
-    if (state.busy) {
-      state.interruptFor="user";turnRecovery.reset();
-      state.status = "interrupting";
-      redraw();
-      engine.interrupt().catch((error) => {
-        if(state.status!=='interrupting')return;
-        engine.close();engine.turnId=null;recoveryNeedsReconnect=true;
-        cancelRecovery();addEntry('notice',`Connection stopped: ${conciseFailure(error)}`);redraw();
-      });
-    } else {
-      finish();
-    }
+    if (state.busy) interruptTurn();
+    else finish(0, "ctrl-c");
     return;
   }
+  // Esc twice quits an idle session. While a turn runs it stops the turn, as
+  // ctrl-c does: Esc is the stop key elsewhere, and quitting on it threw away
+  // a working turn.
   if (input === "\x1b" && !desktopSessionPath) {
-    if (Date.now() < (state.quitUntil || 0)) { clearTimeout(quitTimer); return finish(); }
+    if (Date.now() < (state.quitUntil || 0)) {
+      clearTimeout(quitTimer); state.quitUntil = 0;
+      if (state.busy) { interruptTurn(); return; }
+      return finish(0, "esc-esc");
+    }
     state.quitUntil = Date.now() + 1600;
     quitTimer = setTimeout(() => { state.quitUntil = 0; redraw(); }, 1600);
     return redraw();
   }
-  if (input === "\u0004" && !state.input) return finish();
+  if (input === "\u0004" && !state.input) {
+    if (state.busy) { flash("ctrl-c stops the turn · ctrl-d quits when idle"); return redraw(); }
+    return finish(0, "ctrl-d");
+  }
   if (input === "\u000c") { frameDiff.reset(); return redraw(); }
   if (input === "\u0001") state.cursor = 0;
   else if (input === "\u0005") state.cursor = Array.from(state.input).length;
@@ -4543,8 +4567,8 @@ process.on("SIGWINCH", () => { frameDiff.reset(); lastLayout = ""; lastProvider 
 if (desktopSessionPath) process.on("SIGUSR2", () => {
   readDesktopIntent(process.env.AESEL_DESKTOP_INTENT).then(requestDesktop).catch((error) => { addEntry("error", errorText(error)); redraw(); });
 });
-process.on("SIGTERM", () => finish(143));
-process.on("SIGHUP", () => finish(129));
+process.on("SIGTERM", () => finish(143, "SIGTERM"));
+process.on("SIGHUP", () => finish(129, "SIGHUP"));
 markStartup('input-ready');
 nativeTerminalPhase('ready');
 
@@ -4559,7 +4583,7 @@ session.watch().on("change", () => {
   braincellsAt = 0; void refreshBraincells();
   // Signing out ends a signed-in session; one that runs without an account
   // (an engine the person's own sign-in or key pays for) carries on.
-  if (!accountless && (!session.signedIn || !session.handle)) { void finish(); return; }
+  if (!accountless && (!session.signedIn || !session.handle)) { void finish(0, "signed-out"); return; }
   refreshAccount(true);
   redraw();
 });

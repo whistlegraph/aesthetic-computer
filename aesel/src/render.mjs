@@ -1650,7 +1650,7 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   // He dances while the machine has the floor and stands while it is yours —
   // the one fact the interface would otherwise need a row and a word to say.
   const guy = paintedMascot(state, useColor);
-  const helpText = state.quitUntil > Date.now() ? " Esc again to quit" : state.settings ? " ↑ ↓ choose · Tab field · Enter select · Apply saves · Esc cancel" : state.about ? " Esc back · ↑/↓ scroll"
+  const helpText = state.quitUntil > Date.now() ? (state.busy ? " Esc again to stop" : " Esc again to quit") : state.settings ? " ↑ ↓ choose · Tab field · Enter select · Apply saves · Esc cancel" : state.about ? " Esc back · ↑/↓ scroll"
     : state.scrollOffset ? ` ${state.scrollOffset} lines above · End latest`
     : state.hover === "about" ? " aesel home · click"
     : state.hover === "profile" ? " Open profile in browser · click"
@@ -2247,7 +2247,7 @@ export function proStatus(state, width, useColor, shape = state.layout || {}, po
     media: state.media ? `${state.media.glyph} ${clipText(state.media.name, Math.max(12, Math.floor(width / 3)))}` : "",
     // The little guy dances on the line while the machine has the floor, and
     // beside him the seconds, the way Claude Code counts them.
-      activity: state.quitUntil > Date.now() ? "Esc again to quit" : state.recoveryNotice || state.connectionNotice || (state.busy ? mascotRow(state.mascotMs ?? 0, true) : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
+      activity: state.quitUntil > Date.now() ? (state.busy ? "Esc again to stop" : "Esc again to quit") : state.recoveryNotice || state.connectionNotice || (state.busy ? mascotRow(state.mascotMs ?? 0, true) : state.selection && !state.selection.active ? "selected · Enter copies · Esc clears" : state.flash && state.flash.until > Date.now() ? state.flash.text : state.status === "connecting" ? "connecting…" : state.status === "offline" ? "offline" : state.scrollOffset ? `${state.scrollOffset} lines above · End latest` : ""),
     inbox: queuedInbox ? `${queuedInbox} inbox queued` : "",
     // The typing voice and its keys. Shown once a voice or concert mode is chosen, and offered as ♪ before.
     voice: state.concert ? `♪ ${state.voice?.name || "voice"} · oct ${state.octave} ${"x".repeat(12)}` : state.voiceAvailable === false ? "" : state.voice ? `♪ ${clipText(state.voice.name, 18)} ${"x".repeat(12)}` : "♪",
