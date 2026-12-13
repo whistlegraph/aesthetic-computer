@@ -68,7 +68,10 @@ try {
   await page.waitForFunction(()=>raxDebug().freeCursor);
   await page.evaluate(()=>{pad.axes[2]=.9;pad.axes[4]=1;});
   await page.waitForFunction(()=>raxDebug().dock.cursor.x>145);
-  await page.evaluate(()=>{pad.axes[2]=0;pad.axes[4]=-1;});
+  await page.evaluate(()=>{pad.axes[2]=0;pad.axes[3]=-.75;});
+  await page.waitForFunction(()=>bendRate>1.12);
+  await page.evaluate(()=>{pad.axes[3]=0;pad.axes[4]=-1;});
+  await page.waitForFunction(()=>bendRate===1);
   const before = await page.evaluate(()=>offsets.length);
   const point = (u,v) => page.evaluate(([f,u,v])=>{
     const a=f.pitch*Math.PI/180, up=(.5-v)*f.h;

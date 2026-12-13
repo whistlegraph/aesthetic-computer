@@ -6794,6 +6794,12 @@ function step(now, xr) {
     dock.cursor = towerDial.stepCursor(dock.cursor.y, gamepad.dup ? -1 : 1, wristStations.length);
     panels.point({ panel: towerDialPanel, ...dock.cursor, t: dock.to.back });
   }
+  // A mouse can leave a focused screen with no hover. A pad press owns the
+  // dock cursor immediately, including its first frame after mouse input.
+  if (dock?.way > 0 && !radial.open && !typing() && (gamepad.select || gamepad.use)) {
+    const panel = panelOf(dock.id);
+    if (panel) panels.point({panel,...dock.cursor,t:dock.to.back});
+  }
   // A and RT both hold a panel at its cursor until the last button lifts.
   if (!radial.open && !typing() && !chalkMode && panels.hot && (gamepad.select || gamepad.use)) {
     if (!padHolds) padHolds = panels.press();
