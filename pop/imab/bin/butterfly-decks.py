@@ -7,15 +7,17 @@ import json
 import math
 from pathlib import Path
 import random
+import subprocess
 import wave
 import zipfile
 
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageOps
 
 RATE = 48000
 STEP = RATE // 8  # sixteenth at 120 BPM
 BARS = 8
 STEPS = BARS * 16
+FPS = 24
 WIDTH, HEIGHT = 192, 64
 ONSETS = [0, 6, 10, 13, 18, 32, 37, 43, 47, 51, 64, 70, 74, 80, 89, 94, 98, 106, 111, 115]
 FREQ = {"C4": 261.626, "D4": 293.665, "E4": 329.628, "F4": 349.228, "G4": 391.995, "C5": 523.251}
@@ -87,20 +89,53 @@ def soundtrack(part, score, drop):
     return out.getvalue()
 
 
-def score_cells(sheet):
-    cells = []
-    for i in range(20):
-        w, h = sheet.width // 10, sheet.height // 2
-        x, y = i % 10 * w, i // 10 * h
-        rgb = sheet.crop((x + 7, y + 8, x + w - 7, y + int(h * .71)))
-        r, g, b = rgb.split()
-        ink = ImageOps.invert(g).point(lambda v: min(255, max(0, (v - 72) * 2)))
-        wet = ImageChops.subtract(r, g).point(lambda v: min(255, max(0, (v - 30) * 3)))
-        cells.append((ink, wet))
-    return cells
+def drawing_frames(movie):
+    # The paper film develops each cell in six exposures and holds it for three.
+    # Isolate the registered drawing on the paper above its handwritten lyric.
+    size = (112, 140)
+    decoded = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", str(movie), "-frames:v", "180",
+        "-vf", "crop=356:456:180:280,scale=112:140", "-pix_fmt", "rgb24",
+        "-f", "rawvideo", "-"
+    ])
+    frame_bytes = size[0] * size[1] * 3
+    if len(decoded) != 180 * frame_bytes:
+        raise ValueError("Expected nine exposures for each of the twenty drawing cells")
+    frames = []
+    for offset in range(0, len(decoded), frame_bytes):
+        rgb = Image.frombytes("RGB", size, decoded[offset:offset + frame_bytes])
+        r, g, _ = rgb.split()
+        ink = ImageOps.invert(g).point(lambda v: min(255, max(0, (v - 63) * 2)))
+        wet = ImageChops.subtract(r, g).point(lambda v: min(255, max(0, (v - 24) * 3)))
+        frames.append((ink, wet))
+    return frames
 
 
-def picture(part, cell, step, pulse):
+def waveform(draw, pcm, sample, bg, ink, accent):
+    # A half-second crosses the strip. Min/max retains even a one-sample attack.
+    per_pixel = RATE // (WIDTH * 2)
+    center = WIDTH // 2
+    middle = HEIGHT - 8
+    shadow = tuple(round(a * .76 + b * .24) for a, b in zip(ImageColor.getrgb(bg), ImageColor.getrgb(ink)))
+    trace = []
+    for x in range(WIDTH):
+        start = (sample + (x - center) * per_pixel) % len(pcm)
+        stop = start + per_pixel
+        span = pcm[start:stop]
+        if stop > len(pcm):
+            span.extend(pcm[:stop - len(pcm)])
+        high = middle - round(max(span) * 8 / 32768)
+        low = middle - round(min(span) * 8 / 32768)
+        draw.line((x, high, x, low), fill=shadow)
+        # Magnify 32 ms around the same needle so individual cycles stay legible.
+        value = pcm[(sample + (x - center) * 8) % len(pcm)] / 32768
+        trace.append((x, middle - round(math.copysign(abs(value) ** .65, value) * 7)))
+    draw.line(trace, fill=ink)
+    draw.point((center, middle - 6), fill=accent)
+    draw.point((center, middle + 6), fill=accent)
+
+
+def picture(part, cell, step, pulse, pcm, sample):
     bg, ink, accent = PALETTES[part]
     image = Image.new("RGB", (WIDTH, HEIGHT), bg)
     phase = .5 + .5 * math.sin(TAU * step / 32)
@@ -123,6 +158,10 @@ def picture(part, cell, step, pulse):
         size = round(65 + 29 * pulse)
         for x, flip in [(62, True), (131, False)]:
             stamp(x - size / 2, 33 - size / 2, size, size, flip)
+    # Leave a separate strip so the ink cannot obscure the trace.
+    image = image.resize((WIDTH, HEIGHT - 16), Image.Resampling.LANCZOS)
+    image = ImageOps.expand(image, border=(0, 0, 0, 16), fill=bg)
+    waveform(ImageDraw.Draw(image), pcm, sample, bg, ink, accent)
     buf = BytesIO()
     image.save(buf, format="PNG")
     return buf.getvalue()
@@ -135,20 +174,27 @@ def main():
     opts = args.parse_args()
     opts.out.mkdir(parents=True, exist_ok=True)
     syllables = json.loads((opts.pop / "imab/melody.json").read_text())["sylls"]
-    cells = score_cells(Image.open(opts.pop / "imab/canvas/imab-canvas-paper-cells.jpg").convert("RGB"))
+    frames = drawing_frames(opts.pop / "imab/canvas/imab-canvas-paper.mp4")
     for part in PALETTES:
         score = events(part, syllables)
         audio = soundtrack(part, score, opts.pop / "teknull/samples/prutti-aesthetic-dot-computer.wav")
+        with wave.open(BytesIO(audio), "rb") as recording:
+            pcm = array("h", recording.readframes(recording.getnframes()))
         attacks = [row[0] for row in score]
         timing = []
         with zipfile.ZipFile(opts.out / (part + ".zip"), "w", compression=zipfile.ZIP_DEFLATED) as tape:
-            for frame in range(STEPS * 2):
-                step = frame / 2
+            for frame in range(len(pcm) * FPS // RATE):
+                sample = frame * RATE // FPS
+                step = sample / STEP
+                syllable = bisect_right(ONSETS, step) - 1
+                end = ONSETS[syllable + 1] if syllable + 1 < len(ONSETS) else STEPS
+                exposure = min(8, int(9 * (step - ONSETS[syllable]) / (end - ONSETS[syllable])))
+                cell = frames[syllable * 9 + exposure]
                 age = step - attacks[max(0, bisect_right(attacks, step)-1)]
                 pulse = math.exp(-max(0, age) * 1.75)
                 name = f"frame-{frame:05d}.png"
-                tape.writestr(name, picture(part, cells[bisect_right(ONSETS, step)-1], step, pulse))
-                timing.append(dict(frame=frame, filename=name, timestamp=frame * 62.5, duration=62.5))
+                tape.writestr(name, picture(part, cell, step, pulse, pcm, sample))
+                timing.append(dict(frame=frame, filename=name, timestamp=frame * 1000 / FPS, duration=1000 / FPS))
             tape.writestr("soundtrack.wav", audio)
             tape.writestr("timing.json", json.dumps(timing))
             tape.writestr("metadata.json", json.dumps(dict(duration=16000, frameCount=len(timing),

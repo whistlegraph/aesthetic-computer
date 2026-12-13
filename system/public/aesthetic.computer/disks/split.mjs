@@ -8,7 +8,7 @@ let group, clockTimer;
 
 function parsePanes(params) {
   if (params.length === 1 && params[0] === "butterfly") {
-    return {side:false, panes:[["!p4w"], ["!mhk"], ["!or7"], ["!snl"]]};
+    return {side:false, panes:[["!2bx"], ["!5mj"], ["!psh"], ["!2xz"]]};
   }
   if (params.length === 1 && params[0] === "ground-glass") {
     return {side:false, panes:["quill","reedrim","root","heel"].map(stem => ["video","scrub",stem,"16","60"])};
