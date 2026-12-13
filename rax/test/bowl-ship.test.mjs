@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CFG, HZ, move, slabOf, spawn, STAGE_HALF } from '../world.mjs';
+import { CFG, HZ, move, slabOf, spawn, STAGE_HALF, SWIM_TICKS } from '../world.mjs';
 import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, seaEye, hullRadius, seaCurrent, bowBearing, fromDeck, seaFrame, seaLevel, waterSurface, stabilize, skyFrame, WASH_AT, SEA_PERIOD } from '../bowl-ship.mjs';
 import { Match } from '../match.mjs';
 import { reconcile } from '../net.mjs';
@@ -48,7 +48,7 @@ test('the ship sails on a shared great circle and floats a swimmer alongside', (
   const walls = [{ ...slabOf(STAGE_HALF), round: STAGE_HALF, ship: true }, ...shipBoxes];
   for (const [x,y] of [[24,0], [0,-9]]) {
     let p = { ...spawn(0), x, z: 0, y, onGround: false };
-    for (let tick = 0; tick < HZ * 3; tick++) {
+    for (let tick = 0; tick < SWIM_TICKS; tick++) {
       p = move(p, {seq:tick, yaw:0,pitch:0,fwd:0,right:0,buttons:0}, [], tick/HZ, walls, false, null, STAGE_HALF);
       if (x === 0) assert.ok(p.y < 0, 'a swimmer under the keel stays below deck');
     }
@@ -89,13 +89,17 @@ test('a swimmer leaps out of the sea on jump, and with wings on flaps up past th
     let p = { ...spawn(0), x: 24, z: 0, y: 0, onGround: false, ...(wings ? { wings } : {}) }, tick = 0, top = -Infinity;
     for (; tick < HZ; tick++) p = swim(p, {}, tick);
     assert.ok(p.swimming);
-    for (let n = 0; n < HZ * 6; n++, tick++) {
+    const duration = wings ? HZ * 6 : SWIM_TICKS - p.seaTicks;
+    for (let n = 0; n < duration; n++, tick++) {
       const press = n % 20 === 0; // (a press every third of a second: the leap, then the flaps)
       p = swim(p, { buttons: press && (wings || n === 0) ? 1 : 0, jumpPressed: press && (wings || n === 0) }, tick);
       assert.equal(fallDepth(p, 100, true), null);
       top = Math.max(top, p.y);
     }
-    if (wings) assert.ok(top - CFG.eyeHeight > 3.88, `feet above the walkway: ${top}`);
+    if (wings) {
+      assert.ok(top - CFG.eyeHeight > 3.88, `feet above the walkway: ${top}`);
+      assert.ok(!p.seaTicks, 'flying out ends the swim');
+    }
     else { assert.ok(top > SHIP_SEA.level + 2.5, `a leap: ${top}`); assert.ok(p.swimming, 'and back in the sea'); }
   }
 });

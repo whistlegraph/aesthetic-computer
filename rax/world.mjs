@@ -633,7 +633,7 @@ function wheelLand(before, next, half) {
   if (mph > 12) next.landingHit = { mph, up: 0 };
 }
 
-export const SWIM_TICKS = 8 * HZ, SINK_TICKS = Math.round(2.5 * HZ);
+export const SWIM_TICKS = 2 * HZ, SINK_TICKS = Math.round(1.25 * HZ);
 export const sinkPhase = p => clamp(((p?.seaTicks || 0) - SWIM_TICKS) / SINK_TICKS, 0, 1);
 
 // Keep this on the same movement clock as buoyancy and prediction. Once
@@ -643,11 +643,11 @@ function sink(player) {
   delete next.leapt;
   delete next.poolJump;
   next.sinkPitch ??= player.pitch ?? 0;
-  const t = Math.min(1, sinkPhase(next) * 1.65);
+  const t = Math.min(1, (next.seaTicks - SWIM_TICKS) / (.5 * HZ));
   next.pitch = next.sinkPitch + (-87 - next.sinkPitch) * t*t*(3-2*t);
   next.vx *= Math.exp(-2*DT);
   next.vz *= Math.exp(-2*DT);
-  next.vy += (-7 - next.vy) * (1 - Math.exp(-2.8*DT));
+  next.vy += (-14 - next.vy) * (1 - Math.exp(-5.6*DT));
   next.x += next.vx * DT;
   next.z += next.vz * DT;
   next.y += next.vy * DT;
@@ -1012,8 +1012,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const surface = outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z)} : SHIP_SEA;
   if (poolRoom || (outside && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
-  // A surface jump or a trough cannot refill the eight seconds. Landing can.
-  if (slab?.ship && !next.onGround && !next.boat && (next.swimming || player.seaTicks))
+  // Keep counting through surface jumps and troughs, but let a wing flap fly free.
+  const flewOut = next.leapt && !next.swimming && next.flaps > (player.flaps || 0);
+  if (slab?.ship && !next.onGround && !next.boat && !flewOut && (next.swimming || player.seaTicks))
     next.seaTicks = (player.seaTicks || 0) + 1;
   else delete next.seaTicks;
   if (flat) {

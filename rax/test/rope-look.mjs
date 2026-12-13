@@ -5,12 +5,13 @@ import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { createRaxServer } from '../server.mjs';
+import { HZ, SWIM_TICKS, SINK_TICKS } from '../world.mjs';
 
 const out = process.argv[2] || new URL('../../tmp/rax/', import.meta.url).pathname;
 await mkdir(out, { recursive: true });
 const app = createRaxServer({ guests: true, prefix: '/rax' });
 app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
-const browser = await chromium.launch({ headless: process.env.RAX_HEADLESS === '1', ...(process.env.RAX_CHROME ? { executablePath: process.env.RAX_CHROME } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ headless: process.env.RAX_HEADLESS === '1', ...(process.env.RAX_CHROME ? { executablePath: process.env.RAX_CHROME } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-webgpu', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 const errors = [];
 let snap = null, failed = false;
 try {
@@ -21,6 +22,8 @@ try {
   await page.locator('canvas#game').waitFor({ state: 'visible' });
   for (let k = 0; k < 400 && !snap?.players?.some(Boolean); k++) await delay(50);
   await delay(3000);
+  await page.locator('canvas#game').click();
+  await page.keyboard.down('KeyX');
   const room = [...app.rooms.values()].find((r) => r.match.seats.some((s) => s?.player));
   const body = room.match.seats.find((s) => s?.player).player;
   Object.assign(body, { x: 0, z: -21, y: 0, vx: 0, vy: 0, vz: 0, onGround: false, skyEntry:false, pitch:0 });
@@ -30,11 +33,14 @@ try {
   assert.ok(me().swimming && !me().rope);
   console.log('in the sea:', 'swimming', !!me().swimming, 'rope', JSON.stringify(me().rope));
   await page.screenshot({ path: `${out}/swim.png` });
-  await page.locator('canvas#game').click();
-  await page.keyboard.down('KeyX');
   const glow = page.locator('[data-rax-sea-light]');
-  await page.waitForFunction(() => document.querySelector('[data-rax-sea-light]')?.style.background.includes('radial-gradient'), null, {timeout:18000});
-  assert.ok(me().seaTicks>=480 && !me().climb);
+  await page.waitForFunction(() => {
+    const light = document.querySelector('[data-rax-sea-light]');
+    const y = light?.style.background.match(/vmax at 50% ([\d.]+)%/);
+    return y && Number(y[1]) <= 90 && Number(light.style.opacity) >= .75;
+  }, null, {timeout:5000});
+  assert.ok(me().seaTicks >= SWIM_TICKS && me().seaTicks < SWIM_TICKS + SINK_TICKS && !me().climb);
+  console.log('light visible after', me().seaTicks/HZ, 'seconds in the sea');
   console.log('held X:', 'climb', !!me().climb, 'y', me().y.toFixed(2));
   await page.screenshot({ path: `${out}/sink.png` });
   await page.keyboard.up('KeyX');
