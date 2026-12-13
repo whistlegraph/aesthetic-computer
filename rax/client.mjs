@@ -6407,7 +6407,9 @@ function windowFocused() {
   if (!hosted) return false;
   try { return sameOriginHost()?.document?.hasFocus?.() === true; } catch { return false; }
 }
-window.raxWatch = () => ({ watched: stalls.watched, hidden: document.hidden, focus: document.hasFocus(), hostFocus: windowFocused(), hosted, sheetShown, sheetOpen, resting, away });
+// 📱 (An Android web view says neither has it, whoever is touching it. A device with touch alone has no other window to be behind: there, shown is watched, and `document.hidden` says when the app is put away.)
+const TOUCH_ALONE = (() => { try { return matchMedia('(hover: none) and (pointer: coarse)').matches; } catch { return false; } })();
+window.raxWatch = () => ({ watched: stalls.watched, hidden: document.hidden, focus: document.hasFocus(), hostFocus: windowFocused(), touchAlone: TOUCH_ALONE, hosted, sheetShown, sheetOpen, resting, away });
 window.raxStatsPanel = (on) => (setStats(!!on), statsShown);
 // ⏱️ Where a few seconds of the main thread went (profiler.mjs): the browser's own sampler where it has one (Chrome on a `?profile` page), else every rax class method timed. For an agent or a test: test/profile-app.mjs.
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.raxDie = () => send({ type: 'debug-die' }); window.raxDeathShow = () => ({ show: deathShow, replay: !!replay, flagged: !!replay?.show }); } // 🪽 (local only, and the server must allow it)
@@ -6534,7 +6536,7 @@ function frame(now, xr) {
   debugBoxes = boxesUntil > Date.now();
   bootMark('frame');
   // 🧊 A gap since the last frame, while someone is in the room looking.
-  stalls.begin(now, !document.hidden && (windowFocused() || (ff1Player && canvas.clientWidth > 1)) && (hosted ? sheetShown : true) && !resting && !away, {
+  stalls.begin(now, !document.hidden && (windowFocused() || TOUCH_ALONE || (ff1Player && canvas.clientWidth > 1)) && (hosted ? sheetShown : true) && !resting && !away, {
     building: jobs.length, objects: objects.length, pending: pending.length,
     rtt: Number.isFinite(connection.rtt) ? connection.rtt : undefined,
     backend: canvas.raxStats?.backend, qualityLevel: canvas.raxStats?.qualityLevel, agent: AGENT, hosted,
