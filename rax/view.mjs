@@ -4638,7 +4638,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       } else camFrom = null;
       if (!third) boomWasThird = false;
       if (third) {
-        const back = { x: -dir.x, y: -dir.y + 0.22, z: -dir.z },
+        const bowlChase = !camera && !xr && me.monowheel?.type === 'skateboard' && shotSlab?.round &&
+          me.y > 0 && Math.hypot(me.x, me.z) <= shotSlab.round;
+        // Read the bank under the rider even on the first frame after landing,
+        // before the board has recorded another contact height.
+        const bank = bowlChase && (me.onGround || me.monowheel.pipe)
+          ? Math.min(1, bowlHeight(me.x, me.z, shotSlab.round) / .8) : 0;
+        const back = { x: -dir.x, y: -dir.y + .22 - .11 * bank, z: -dir.z },
           len = Math.hypot(back.x, back.y, back.z);
         if (boomOrbit) {
           const a = (boomOrbit * Math.PI) / 180, bx = back.x, bz = back.z;
@@ -4668,9 +4674,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // (Drawn in close, under a metre or so, it rises a little as it comes, so the last of the way in is over the back of the head and not through the skull.)
         eye.y += 0.22 * (1 - Math.min(1, boom / 1.2)) * (boomOrbit ? 0 : 1);
+        // Keep horizontal trail without hanging high above a descending rider.
+        eye.y -= .8 * bank * Math.max(0, camFrom.y - origin.y);
         eye.y = Math.max(eye.y, me.y - eyeHeightOf(me) + 0.3);
-        if (!camera && !xr && me.monowheel?.type === 'skateboard' && shotSlab?.round &&
-            me.y > 0 && Math.hypot(me.x,me.z) <= shotSlab.round) {
+        if (bowlChase) {
           // The bowl wraps behind the rider on re-entry. Stop the chase lens on
           // the near side of the bank, including its shoulder offset and lag.
           const chest = {x:me.x, y:me.y-.55, z:me.z};

@@ -331,8 +331,8 @@ export function skateCamera(player, yaw, pitch, dt) {
       const entryAngle = Math.atan2(pipe.along, pipe.out) / rad;
       const sweep = (entryAngle < 0 ? 1 : -1) * (180 - 2 * Math.abs(entryAngle));
       const targetYaw = out - entryAngle + orbit * sweep;
-      const dip = Math.sin(Math.PI * progress);
-      const targetPitch = 8 - 40 * orbit - 17 * dip * dip;
+      // Turn toward the landing without swinging the boom up over the rider.
+      const targetPitch = 14 - 20 * orbit;
       return { yaw: turnTo(targetYaw, 12, 360), pitch: tipTo(targetPitch, 10) };
     }
     // In a transfer the landing stays ahead. Follow the flight path a quarter
@@ -344,19 +344,22 @@ export function skateCamera(player, yaw, pitch, dt) {
   }
   const steep = Math.abs(ride?.slope || 0) > .5; // (on the wall: its line is nearly straight up, so the bearing is taken from the bowl)
   const climb = Math.max(-18, Math.min(18, (ride?.slope || 0) / rad * .4 * Math.sign(ride?.speed || 1)));
+  // Ease into a lower chase angle as the wheels climb off the flat court.
+  const bank = Math.min(1, (ride?.h || 0) / .8);
+  const bankPitch = -10 + climb + bank * (8 - Math.min(0, climb) * .6);
   if (flat >= .8) {
     const heading = Math.atan2(vx, vz) / rad;
     const radius = Math.hypot(player.x, player.z);
     // On the curved bank, sight a short way around the rim in the direction
     // of travel. A radial approach gets the normal straight-up-the-wall view.
     const tangent = ride?.h > 0 && radius > 0 ? (player.z * vx - player.x * vz) / (radius * flat) : 0;
-    const carve = Math.min(1, (ride?.h || 0) / .8) * tangent * tangent;
+    const carve = bank * tangent * tangent;
     const lead = carve ? Math.max(-24, Math.min(24, .28 * flat * tangent / radius / rad)) * carve : 0;
     return { yaw: turnTo(heading + lead, 2.2 + Math.min(4, flat / 4) + 2 * carve, 240),
-      pitch: tipTo(-10 + climb - 15 * carve, 3 + 2 * carve) };
+      pitch: tipTo(bankPitch - 7 * carve, 3 + 2 * carve) };
   }
-  if (steep && Math.abs(player.vy || 0) > 1) return { yaw: turnTo(rising ? out : out + 180, 5, 240), pitch: tipTo(rising ? 14 : -14, 3) };
-  return { yaw, pitch: tipTo(-10 + climb, 3) };
+  if (steep && Math.abs(player.vy || 0) > 1) return { yaw: turnTo(rising ? out : out + 180, 5, 240), pitch: tipTo(rising ? 14 : -7, 3) };
+  return { yaw, pitch: tipTo(bankPitch, 3) };
 }
 
 // Off the board's feet: most of the speed gone, and no push for a moment.

@@ -299,7 +299,7 @@ test('the bowl camera looks into both carves and leaves a radial approach aligne
     const p = { x: 0, z: 13, vx: side * 12, vz: 0, onGround: true, monowheel: { h: 1.6, speed: 12 } };
     let cam = { yaw: 180 - side * 90, pitch: -10 };
     for (let i = 0; i < 60; i++) cam = skateCamera(p, cam.yaw, cam.pitch, 1 / 60);
-    assert.ok((cam.yaw - (180 - side * 90)) * side > 10 && cam.pitch < -22);
+    assert.ok((cam.yaw - (180 - side * 90)) * side > 10 && cam.pitch > -12 && cam.pitch < -6);
     assert.equal(skateCamera({ ...p, vx: 0, vz: 12 }, 0, -10, 1 / 60).yaw, 0);
   }
 });
@@ -321,7 +321,7 @@ test('the camera follows an ollie across a four-metre gap through the landing', 
   assert.equal(p.y, 2 + CFG.eyeHeight);
 });
 
-test('the pipe camera spots the transition at the apex and settles on the return heading before touchdown', () => {
+test('the pipe camera turns at rider height and settles on the return heading before touchdown', () => {
   const distance = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
   for (const hz of [30, 60, 144]) for (const along of [-2, 0, 2]) {
     const bearing = -5 * Math.PI / 180, launchVy = 16;
@@ -336,10 +336,10 @@ test('the pipe camera spots the transition at the apex and settles on the return
       cam = skateCamera(rider, cam.yaw, cam.pitch, 1 / hz);
       assert.ok(distance(cam.yaw, previous.yaw) <= 360 / hz + 1e-6);
       if (i === Math.round(hz * launchVy / CFG.gravity)) {
-        assert.ok(distance(cam.yaw, landing) < 65 && cam.pitch < -28, 'ramp visible at the apex');
+        assert.ok(distance(cam.yaw, landing) < 65 && cam.pitch > -2 && cam.pitch < 12, 'near level at the apex');
       }
       if (i === Math.round(hz * 1.5 * launchVy / CFG.gravity)) {
-        assert.ok(distance(cam.yaw, landing) < 8 && cam.pitch < -32, 'lined up during descent');
+        assert.ok(distance(cam.yaw, landing) < 8 && cam.pitch >= -7 && cam.pitch < 0, 'shallow look down the return');
       }
     }
   }

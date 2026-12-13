@@ -1,6 +1,7 @@
 // Measure the stage surface and coping in the meshes submitted by the game.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp,rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,8 +13,9 @@ import {createView} from './view.mjs';
 import {Projector} from './project.mjs';
 import {skinOf} from './skin.mjs';
 import {nameOf} from './textures.mjs';
+import {skateCamera} from './skateboard.mjs';
 import {bowlHeight,bowlRings,bowlRay} from './skate-bowl.mjs';
-import {STAGE,STAGE_HALF,spawn,eyeHeightOf} from './world.mjs';
+import {CFG,STAGE,STAGE_HALF,spawn,eyeHeightOf} from './world.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas);
 const draw=Projector.prototype.draw;
 let found=null, watchingCourt=false, missing=0, feet;
@@ -73,10 +75,25 @@ window.chaseBank = () => {
   const x=0,z=12.5,me={...spawn(0),x,z,y:bowlHeight(x,z,STAGE_HALF)+1.7,alive:true,
     yaw:180,lookYaw:180,lookPitch:-8,bike:true,monowheel:{type:'skateboard',speed:7,roll:0}};
   view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,
-    shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:5});
+    wheelDevice:1,shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:5});
   const eye=view.aimOrigin(), chest={x,y:me.y-.55,z};
   const dx=eye.x-x,dy=eye.y-chest.y,dz=eye.z-z,len=Math.hypot(dx,dy,dz);
   return {len,blocked:!!bowlRay(chest,{x:dx/len,y:dy/len,z:dz/len},len,STAGE_HALF)};
+};
+window.pipeChase = progress => {
+  const launchVy=12, z=.965*STAGE_HALF, t=2*launchVy*progress/CFG.gravity;
+  const me={...spawn(0),x:0,z,y:bowlHeight(0,z,STAGE_HALF)+CFG.eyeHeight+launchVy*t-CFG.gravity*t*t/2,
+    vx:0,vz:0,vy:launchVy-CFG.gravity*t,alive:true,onGround:false,yaw:180*progress,bike:true,
+    monowheel:{type:'skateboard',speed:13,roll:0,slope:1.2*Math.cos(Math.PI*progress),
+      pipe:{launchVy,out:4,along:0,r:z,air:4}}};
+  let cam={yaw:0,pitch:10};
+  for(let i=0;i<=Math.round(t*60);i++)
+    cam=skateCamera({...me,vy:launchVy-CFG.gravity*i/60},cam.yaw,cam.pitch,1/60);
+  me.lookYaw=cam.yaw; me.lookPitch=cam.pitch;
+  view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,wheelDevice:1,
+    shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:4,frameAt:5000+t*1000});
+  const eye=view.aimOrigin();
+  return {above:eye.y-me.y, distance:Math.hypot(eye.x,eye.z-z), pitch:cam.pitch};
 };
 window.bowlShot=async function(wave,close) {
   found=null;
@@ -87,7 +104,7 @@ window.bowlShot=async function(wave,close) {
 let browser;
 try{
   await app.ready;app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
-  browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-webgpu']});
+  browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined,args:['--enable-unsafe-webgpu']});
   const page=await browser.newPage({viewport:{width:640,height:400}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/client.mjs*',r=>r.fulfill({contentType:'application/javascript',body:probe}));
@@ -104,6 +121,12 @@ try{
       assert(shape.verticalError<.00001 && shape.uvError<.000001);
     }
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,close?'bowl-bank.png':wave?'bowl-wave.png':'bowl-stage.png')});
+  }
+  for(const progress of [.25,.5,.75,.95]) {
+    const frame=await page.evaluate(p=>pipeChase(p),progress);
+    if (progress === .5) assert(Math.abs(frame.above) < .5, 'camera near eye height at the apex');
+    assert(frame.above < 1.2 && frame.distance > 3, 'the lens stays low and behind the rider');
+    if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,'pipe-'+progress+'.png')});
   }
   const chase=await page.evaluate(()=>chaseBank());
   assert(chase.len>.3 && !chase.blocked,'the chase lens stays clear of the returning bank');
