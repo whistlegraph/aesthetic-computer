@@ -173,6 +173,13 @@ export function deviceFlight(docked, lens, forward, out, left = [0, 0, 0], face 
   return { at, n, along: glide, legs, flutter, unfold: deviceUnfold(out), hidden: !face && (out >= BEATS.glide[0] || (out > BEATS.rise[0] && near < DEVICE.lens)) };
 }
 
+// 🪢 On the string (rope.mjs; 2026-12-13, @jeffrey: "can it be that the actual camera with the lead is the one the rax guy climbs"): off the raft the device is the drone over the rim, its line the string, and the picture is taken from it. `rope`: where it keeps; `body`: the eye of the body below. The lens looks down at the chest, a little outside it, so it never looks straight down at a body hanging under it. (`turn`: how fast the picture goes there and back, a second.)
+export const STRING = { past: 0.35, turn: 3 };
+export function stringView(rope, body) {
+  const r = Math.hypot(rope.x, rope.z) || 1;
+  return { eye: { x: rope.x, y: rope.y, z: rope.z }, aim: { x: body.x + rope.x / r * STRING.past, y: body.y - 0.55, z: body.z + rope.z / r * STRING.past } };
+}
+
 // Hovering, seen from outside, it lies nearly flat as a quadcopter does: its
 // face up and tipped back a little from the way it looks, its rotors level,
 // its underside (the lens) down toward what it films.

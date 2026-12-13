@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Sfx } from '../sfx.mjs';
 import { readFile } from 'node:fs/promises';
-import { DEVICE, BEATS, droneBearing, wristDistance, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors } from '../device.mjs';
+import { DEVICE, BEATS, droneBearing, wristDistance, beat, deviceTarget, deviceStep, deviceArm, deviceLens, deviceUnfold, deviceFlight, drawDeviceRotors, stringView } from '../device.mjs';
 
 test('the device is out behind the body and docked everywhere else', () => {
   assert.equal(deviceTarget({ third: true }), 1);
@@ -138,4 +138,13 @@ test('rapidly reversing the drawings and docking starts each sound on its contac
   for (const cue of ['clasp', 'brace', 'rotors', 'lift', 'rotors', 'brace', 'clasp', 'dock']) Sfx.prototype.device.call(sound, cue);
   assert.equal(hits.length, 11);
   assert.ok(hits.every(delay => delay === 0));
+});
+
+test('on the string the picture is taken from the drone over the rim, and never straight down', () => {
+  const rope = { x: 0, y: 8.6, z: -15.075 }, sea = { x: 0, y: 0, z: -21 }, v = stringView(rope, sea);
+  assert.deepEqual(v.eye, rope);
+  assert.ok(v.aim.y < sea.y, 'it looks down at the chest');
+  const under = stringView(rope, { x: rope.x, y: rope.y - 1.1, z: rope.z });
+  assert.ok(Math.hypot(under.aim.x - under.eye.x, under.aim.z - under.eye.z) > 0.3, 'a body hanging under it is still looked at from a slant');
+  assert.ok(Math.hypot(under.aim.x, under.aim.z) > Math.hypot(under.eye.x, under.eye.z), 'outward, so the picture does not turn over as the body comes in');
 });
