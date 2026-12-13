@@ -27,7 +27,7 @@ import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
 import { objectBoxes, distantBoxes } from './objects.mjs';
 import { worldMap, peopleNow } from './map.mjs';
 import { raxMarkSVG } from './rax-mark.mjs';
-import { manual, renderManual } from '../system/public/raxdocs-manual.mjs';
+import { manual, renderManual } from './manual.mjs';
 import { WEATHER_URL, CLEAR, weatherAt, read as readWeather } from './weather.mjs';
 import { hungFor } from './orbits.mjs';
 import { atriumRoof, aloft, storeyWindows, towerSides, SLAB, clearOfCar, altitude, floorsNear, rideSeconds, rideEase, shutTicks, ROOF, roofOf, roofNumber, roofWalls, storeyAt, storeyOf, PARAPET } from './elevator.mjs';
