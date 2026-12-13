@@ -21,7 +21,7 @@ export const DIVE_PARTITION = Object.freeze({name:'dive',words:['dive','cliff','
 const configured = globalThis.process?.env?.RAX_DEBUG_REGIONS ??
   globalThis.document?.querySelector('meta[name="rax-debug-regions"]')?.content ?? '';
 const enabled = new Set(configured.split(',').map(s=>s.trim()));
-export const PARTITIONS = Object.freeze([DIVE_PARTITION].filter(p=>!p.debug || enabled.has(p.debug)));
+export const PARTITIONS = Object.freeze([DIVE_PARTITION].filter(p=>!p.debug || enabled.has(p.debug) || enabled.has('all'))); // ('all': every hidden region, as a film shoot asks: film/regions.mjs)
 export const inactiveRegion = room => ['laklok','laer-klokken','klokken','c0x4y0z0','4,0,0'].includes(room) ||
   (!PARTITIONS.includes(DIVE_PARTITION) && [DIVE_PARTITION.key,DIVE_PARTITION.address,...DIVE_PARTITION.words].includes(room));
 
