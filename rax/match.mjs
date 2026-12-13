@@ -41,7 +41,7 @@ import { command, commandActive, deviceBox } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
-import { RACK_RETURN_SECONDS, sprayFor } from './armory.mjs';
+import { RACK_RETURN_SECONDS, waveSprays } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
@@ -290,7 +290,7 @@ export class Match {
     if (hit) {
       point=hit.tip;
       if (can.lastLens!==hit.key || this.tick-can.lensAt>=HZ/5) {
-        this.emit('eye-paint',{key:hit.key,normal:hit.normal});
+        this.emit('eye-paint',{key:hit.key,normal:hit.normal,ink:can.sprayColor});
         can.lastLens=hit.key;
         can.lensAt=this.tick;
       }
@@ -303,7 +303,7 @@ export class Match {
     can.tipAt = this.tick;
     if (join && gap < .035 && this.tick-can.paintAt < HZ/18) return;
     const range = Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z);
-    if (!point.air) this.bowlPaint.spray(join ? last : null,point,SPRAY_INK,this.tick+p.seat,range);
+    if (!point.air) this.bowlPaint.spray(join ? last : null,point,can.sprayColor,this.tick+p.seat,range);
     can.painter = p.seat;
     can.sprayTip = point;
     can.paintAt = this.tick;
@@ -414,6 +414,7 @@ export class Match {
     const cans = (this.waveItems || []).filter(o => this.items.get(o.id)?.holder >= 0);
     const angle = Math.PI - voyage(seconds).spin * Math.PI / 180;
     const board = cycle % 2 === 0;
+    const sprays = board ? null : waveSprays(cycle, cans);
     const drops = [];
     for (const lane of board ? [0] : [-1, 0, 1]) {
       const a = angle + lane*.62 + .35*Math.sin(cycle*2.4);
@@ -424,7 +425,7 @@ export class Match {
         const home = {x, z, y:CFG.eyeHeight, yaw:a*180/Math.PI + 90};
         this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999, washed:true});
       } else {
-        cans.push({...sprayFor(STAGE)[0], id, x, z});
+        cans.push({...sprays[lane+1], id, x, z});
       }
       drops.push({id, a, radius, lane, board});
     }
@@ -520,7 +521,8 @@ export class Match {
     for (const o of list.filter((o) => o.item)) {
       ids.add(o.id);
       const it = this.items.get(o.id);
-      const pigment = o.item === 'chalk' ? {chalkColor:o.chalkColor ?? CHALK_COLORS[0]} : {};
+      const pigment = o.item === 'chalk' ? {chalkColor:o.chalkColor ?? CHALK_COLORS[0]}
+        : o.item === 'spraypaint' ? {sprayColor:o.sprayColor ?? SPRAY_INK} : {};
       const shelf = o.stageSlot != null || (this.waves && o.item==='chalk') ? this.waveDeckHeight() : o.house ? o.shelf || 0 : 0;
       if (it?.kind==='chalk' && it.holder<0 && !it.awayUntil && it.x===it.home.x && it.z===it.home.z && Math.abs(it.y-it.shelf)<.08) it.y=shelf;
       if (it) Object.assign(it, { ...pigment, kind: o.item, rail: !!o.rail, rocket: !!o.rocket, auto: !!o.auto, scatter: !!o.scatter, effect: o.effect || null, home: { x: o.x, z: o.z }, shelf, house: !!o.house, carried: !!o.carried, stageSlot: o.stageSlot, twin: o.twin || null, muzzle: o.item === 'shoot' ? muzzleOf(o.geometry) : null });
@@ -2879,6 +2881,7 @@ export class Match {
       rockets: this.rockets.map((r) => ({ ...r })),
       items: [...this.items.values()].map((it) => ({
         id: it.id, kind: it.kind, x: it.x, y: it.y, z: it.z, holder: it.holder, spin: it.spin, ...(it.kind === 'shoot' && (it.spent || it.thrownBy >= 0) ? {inFlight:true} : {}), ...(it.awayUntil ? { away: true } : {}),
+        ...(it.kind === 'spraypaint' ? {sprayColor:it.sprayColor} : {}),
         ...(it.kind === 'spraypaint' && it.holder>=0 && it.sprayTip && this.tick-it.tipAt<10 ? {sprayTip:it.sprayTip} : {}),
         ...(it.kind === 'chalk' ? { chalkLeft:it.chalkLeft ?? 1, chalkColor:it.chalkColor ?? CHALK_COLORS[0],
           ...(it.holder >= 0 && it.chalkTip && this.tick-it.tipAt <= 12 ? {chalkTip:{...it.chalkTip}} : {}) } : {}),

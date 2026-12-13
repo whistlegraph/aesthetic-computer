@@ -4115,8 +4115,11 @@ function droneCard() {
   return { scan: true, geometry: target.geometry, code: target.code,
     kind: target.item !== 'shoot' ? 'none' : (it?.rocket || target.rocket) ? 'rocket' : (it?.rail || target.rail) ? 'railgun' : (it?.scatter || target.scatter) ? 'shotgun' : (it?.auto || target.auto) ? 'smg' : 'pistol' };
 }
+function heldItem() {
+  return seat >= 0 ? snapshot?.items?.find(it => it.holder === seat) : null;
+}
 function heldKind() {
-  return (seat >= 0 && snapshot?.items?.find((it) => it.holder === seat)?.kind) || null;
+  return heldItem()?.kind ?? null;
 }
 // 🔫 The held gun fires for as long as its trigger is held (an SMG: match.mjs `auto`).
 const heldAuto = () => seat >= 0 && !!snapshot?.items?.find((it) => it.holder === seat)?.auto;
@@ -7745,14 +7748,15 @@ function step(now, xr) {
       drop: dropQueued && !dropsBoard(),
       chalk: (() => {
         const at = trailStep ? trailStep.mark : chalkPoint();
-        if (at && heldKind()==='spraypaint') {
+        const can = at && heldItem();
+        if (can?.kind==='spraypaint') {
           const hit=sprayEye(player,at,members,i=>i===seat ? player : snapshot?.players[i],worldClock/1000,half());
           const tip=hit?.tip ?? at;
           if (!tip.air) {
             const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
             bowlPaint ??= new LocalBowlPaint();
             if (!chalkLocal.length || chalkLocal.at(-1).air) bowlPaint.last=null;
-            bowlPaint.preview(now,at,SPRAY_INK,sentSeq+seat,range);
+            bowlPaint.preview(now,at,can.sprayColor ?? SPRAY_INK,sentSeq+seat,range);
           }
           chalkLocal = [tip];
           sfx.spray(at.pressure ?? 1);

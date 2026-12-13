@@ -1,3 +1,4 @@
+import { SPRAY_INK } from './skate-bowl.mjs';
 import { CHALK_COLORS } from './bowl-chalk.mjs';
 import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX, GEAR_TABLE, gearSlotX } from './stage-furniture.mjs';
 import { PHONE_INKS } from './phones.mjs';
@@ -287,22 +288,44 @@ export function nadesFor(room) {
 }
 
 // Upright aerosol can. The last band is the crimp, above it the nozzle.
-let sprayModel;
-export function sprayFor(room) {
-  if (room !== STAGE) return [];
-  sprayModel ||= sourceGeometry({name:'Spray paint',source:`
+// Contrasting trios. Leave enough colors for every seat plus a fresh wave.
+const sprayColors = [
+  SPRAY_INK, 0x00e6d4, 0xffc400,
+  0x723dff, 0x8be820, 0xff5324,
+  0x137cff, 0xff85ad, 0x00b865,
+  0xff9020, 0xbc28f4, 0x63deff,
+  0x00665a, 0xff2535, 0xeeff32,
+  0x2735bc, 0xffb777, 0x44ff91,
+  0x922064, 0x00a3bc, 0xfff2cf,
+];
+export function waveSprays(cycle, held) {
+  const used = new Set(held.map(can => can.sprayColor));
+  const start = Math.floor(cycle / 2) * 3 % sprayColors.length;
+  return sprayColors.slice(start).concat(sprayColors.slice(0, start))
+    .filter(color => !used.has(color)).slice(0, 3).map(sprayCan);
+}
+
+const sprayModels = new Map();
+function sprayCan(sprayColor) {
+  const rgb = [sprayColor >> 16, sprayColor >> 8 & 255, sprayColor & 255];
+  const shade = rgb.map(c => `(+ ${Math.floor(c*.72)} (* ${(c*.04).toFixed(2)} i))`).join(' ');
+  if (!sprayModels.has(sprayColor)) sprayModels.set(sprayColor, sourceGeometry({name:'Spray paint',source:`
     (repeat 8 i (rotate y (* i .785398)
-      (ink (+ 185 (* 8 i)) 23 126)
+      (ink ${shade})
       (quad -.033 0 .078 .033 0 .078 .033 .282 .078 -.033 .282 .078)
       (ink 255 218 157)
       (quad -.033 .17 .079 .033 .15 .079 .033 .18 .079 -.033 .20 .079)
       (ink 205 222 229)
       (tri -.033 .282 .078 .033 .282 .078 0 .349 0)))
     (ink 48 48 62) (slab -.025 .319 -.025 .025 .339 .025)
-    (ink 254 55 146) (slab -.021 .333 -.021 .021 .372 .021)
-    (ink 36 27 53) (slab -.01 .344 .021 .01 .361 .03)`});
-  return [{id:'house-spraypaint',owner:HOUSE,house:true,item:'spraypaint',x:-2.2,z:-1.2,
-    geometry:sprayModel,version:1}];
+    (ink ${rgb.join(" ")}) (slab -.021 .333 -.021 .021 .372 .021)
+    (ink 36 27 53) (slab -.01 .344 .021 .01 .361 .03)`}));
+  return {id:'house-spraypaint',owner:HOUSE,house:true,item:'spraypaint',x:-2.2,z:-1.2,
+    sprayColor,geometry:sprayModels.get(sprayColor),version:1};
+}
+
+export function sprayFor(room) {
+  return room === STAGE ? [sprayCan(SPRAY_INK)] : [];
 }
 
 const chalkNames = ['cream', 'coral', 'gold', 'mint', 'sky', 'lilac', 'rose'];

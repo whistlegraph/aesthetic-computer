@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import {Match} from '../match.mjs';
 import {BowlPaint} from '../bowl-paint.mjs';
 import {sprayGrip,gripPoint} from '../sights.mjs';
-import {sprayFor} from '../armory.mjs';
-import {CFG, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
+import {sprayFor,waveSprays} from '../armory.mjs';
+import {sourceFrame} from '../object-language.mjs';
+import {CFG, MAX_PLAYERS, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
 import {SPRAY_INK, SPRAY_REACH, bowlHeight} from '../skate-bowl.mjs';
 import {SEA_PERIOD, WASH_AT, breaker} from '../bowl-ship.mjs';
 
@@ -20,6 +21,50 @@ function coverage(paint) {
   }
   return {pixels,opacity};
 }
+
+test('wave colors rotate and stay distinct even with a can in every hand',()=>{
+  const m=new Match();
+  m.onWaveItems=items=>m.setObjects(items);
+  const held=new Map();
+  for (let cycle=1;cycle<=31;cycle+=2) {
+    m.washAshore(cycle,cycle*SEA_PERIOD);
+    const cans=m.snapshot().items;
+    assert.equal(cans.length,held.size+3);
+    assert.equal(new Set(cans.map(can=>can.sprayColor)).size,cans.length);
+    for (const can of cans) {
+      if (held.has(can.id)) assert.equal(can.sprayColor,held.get(can.id));
+      else if (held.size<MAX_PLAYERS) {
+        m.items.get(can.id).holder=held.size;
+        held.set(can.id,can.sprayColor);
+      }
+    }
+    m.washAshore(cycle+1,(cycle+1)*SEA_PERIOD);
+    assert.equal(m.items.size,held.size);
+  }
+  assert.equal(held.size,MAX_PLAYERS);
+});
+
+test('each can has its own model and paints its own pigment',()=>{
+  const m=new Match();
+  const colors=new Set(), models=new Set();
+  for(const wave of [1,3]) {
+    m.washAshore(wave,wave*SEA_PERIOD);
+    m.setObjects(m.waveItems);
+    for(const o of m.waveItems) {
+      const can=m.items.get(o.id);
+      colors.add(o.sprayColor);
+      models.add(sourceFrame(o.geometry).vertices.slice(3,6).join(','));
+      m.bowlPaint=new BowlPaint();
+      m.spray(can,{seat:0,x:0,y:1,z:0},{x:0,y:0,z:1});
+      const {bytes}=m.bowlPaint.tiles.values().next().value;
+      const i=bytes.findIndex((v,j)=>j%4===3 && v>0);
+      assert.ok(i>=3);
+      assert.equal(bytes[i-3]<<16 | bytes[i-2]<<8 | bytes[i-1],o.sprayColor);
+    }
+  }
+  assert.equal(colors.size,6);
+  assert.equal(models.size,6);
+});
 
 test('distance widens a pass, pressure and repeat dabs build opacity',()=>{
   const dab=(distance,pressure,count=1)=>{
@@ -107,7 +152,7 @@ test('the nozzle moves with strides and trails a sweep without moving the paint 
 });
 
 test('air spray stops at solids, coats the shared eye and breaks a wet stroke',()=>{
-  const m=new Match(), [object]=sprayFor(STAGE);
+  const m=new Match(), [object]=waveSprays(3,[]);
   m.half=STAGE_HALF;
   m.setStageScheme('practice');
   const slab={...slabOf(STAGE_HALF),ship:true,round:STAGE_HALF};
@@ -134,13 +179,14 @@ test('air spray stops at solids, coats the shared eye and breaks a wet stroke',(
   const hits=m.snapshot().events.filter(e=>e.type==='eye-paint');
   assert.equal(hits.length,1);
   assert.equal(hits[0].key,'chase'+seat);
+  assert.equal(hits[0].ink,object.sprayColor);
   assert.ok(hits[0].normal[2]>.95);
   const {sprayTip}=m.snapshot().items.find(it=>it.id===can.id);
   assert.ok(sprayTip.air && sprayTip.pressure===.6);
   assert.ok(Math.abs(Math.hypot(sprayTip.x-eye.x,sprayTip.y-eye.y,sprayTip.z-eye.z)-EYE_RADIUS)<1e-6);
   const colors=[];
-  drawGuestEye({quad:(a,b,c,d,inks)=>colors.push(...inks)},20,{normal:hits[0].normal,ink:SPRAY_INK});
-  assert.ok(colors.includes(SPRAY_INK) && new Set(colors).size>20);
+  drawGuestEye({quad:(a,b,c,d,inks)=>colors.push(...inks)},20,{normal:hits[0].normal,ink:hits[0].ink});
+  assert.ok(colors.includes(object.sprayColor) && new Set(colors).size>20);
   assert.equal(m.bowlPaint.tiles.size,0);
   let from;
   m.bowlPaint.spray=last=>{from=last};

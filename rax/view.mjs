@@ -2258,14 +2258,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const smokeStepOf = (d) => Math.max(0, Math.min(SMOKE_STEPS - 1, Math.round(Math.log(Math.max(d, 1e-6)) / Math.log(SMOKE_FADE))));
   const smokeShown = []; // this frame's puffs, to be drawn at its end: [far, picture, x, y, z, wide, roll]
   let smokeAt = 0; // when the smoke was last stepped
-  const smokeModel = (c, n) => {
+  const smokeModel = (c, n, light = tint(c, 1.45)) => {
     const lobes = [[0, 0, 0.3]];
     for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + n * 1.3; lobes.push([Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.17 + 0.1 * lump(n, k)]); }
-    const inks = [tint(c, 0.62), c, tint(c, 1.45)];
+    const inks = [tint(c, 0.62), c, light];
     return { lattice: SMOKE_GRAINS.map((grain) => SMOKE.levels.map((d) => smokePicture(n, lobes, inks, d, grain))), clear: Array.from({ length: SMOKE_STEPS }, (_, k) => smokeClear(n, lobes, inks, SMOKE_FADE ** k, 20)) };
   };
-  const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map(smokeModel);
-  const aerosol = smokeModel(0xff4796, 5);
+  const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => smokeModel(c, n));
+  const aerosols = new Map();
+  function aerosolFor(ink) {
+    if (!aerosols.has(ink)) {
+      const mist = smokeModel(mixInk(ink, 0xffffff, .18), 5, mixInk(ink, 0xffffff, .5));
+      mist.aerosol = true;
+      aerosols.set(ink, mist);
+    }
+    return aerosols.get(ink);
+  }
   let mistAt = -Infinity;
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
@@ -3103,7 +3111,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const lensLife = 6000;
   function effect(e) {
     if (e.type === 'eye-paint') {
-      eyePaint.set(e.key,{normal:e.normal, ink:SPRAY_INK, born:performance.now(), meshes:[]});
+      eyePaint.set(e.key,{normal:e.normal, ink:e.ink ?? SPRAY_INK, born:performance.now(), meshes:[]});
       return;
     }
     if (e.type === 'frag' && e.cloudFall && e.at) {
@@ -3412,7 +3420,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   }
   const guestEye = [], eyeStar = model(drawEyeStar);
   // A loose cluster on the glass. The middle stays legible as the drops run off.
-  function lensSpots({tri}, normal, size, age) {
+  function lensSpots({tri}, normal, size, age, ink) {
+    const shine = mixInk(ink, 0xffffff, .58);
     const cx = normal[0]*.29, cy = normal[1]*.29;
     for (let i=0;i<66;i++) {
       const angle=i*2.4, d=.08+.36*lump(31,i);
@@ -3428,7 +3437,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       let previous=rim(0);
       for (let j=1;j<=10;j++) {
         const next=rim(j*Math.PI/5);
-        tri(center,previous,next,j===4 ? 0xff9bc6 : SPRAY_INK);
+        tri(center,previous,next,j===4 ? shine : ink);
         previous=next;
       }
     }
@@ -5913,7 +5922,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Mirror targets are opaque. Use the stippled particle mesh there while
     // keeping the transparent, depth-sorted wisps for the direct view.
     let reflectedMist = 0;
-    const reflectMist = (x,y,z,size,roll,density) => {
+    const reflectMist = (aerosol,x,y,z,size,roll,density) => {
       if (!(glassDrawing || mirrorDrawing || bankDrawing || deckReceiver) || density < .02) return;
       const f = glassDrawing || mirrorDrawing ? mirrorView.forward : deckReceiver ? deckView.forward : projector.forward;
       const yaw = Math.atan2(-f[0],-f[2]), pitch = Math.asin(clamp(f[1],-1,1));
@@ -6087,6 +6096,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         if (object.item === 'spraypaint') {
           if (it.away) continue;
+          const ink = it.sprayColor ?? SPRAY_INK;
           const tip = holder && (it.holder===seat && !mirrored ? chalkLocal.at(-1) : it.sprayTip);
           let roll=0;
           if (holder) {
@@ -6107,11 +6117,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 const a=i*Math.PI/8, x=sprayAim.x+Math.cos(a)*size*r, z=sprayAim.z+Math.sin(a)*size*r;
                 return [x,bowlHeight(x,z,shotSlab?.round || STAGE_HALF)+.018,z];
               };
-              for (let i=0;i<16;i++) quad(edge(i,1),edge(i,.74),edge(i+1,.74),edge(i+1,1),SPRAY_INK);
+              for (let i=0;i<16;i++) quad(edge(i,1),edge(i,.74),edge(i+1,.74),edge(i+1,1),ink);
             });
             draw(ring,0,0,0,0,0,1,0,false);
           }
           if (tip && !blueprint) {
+            const aerosol = aerosolFor(ink), shine = mixInk(ink, 0xffffff, .55);
             const start=gripPoint({...at,yaw,pitch,roll},[0,.353,.032]);
             // Overlapping wisps widen from the nozzle. On impact the
             // mist rolls away with the same wind as the rest of the smoke.
@@ -6126,7 +6137,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
               const depth=(x-eye.x)*projector.forward[0]+(y-eye.y)*projector.forward[1]+(z-eye.z)*projector.forward[2];
               const thin=(.16-.105*t)*pressure;
               if (projector.card) {
-                reflectMist(x,y,z,wide,a,thin);
+                reflectMist(aerosol,x,y,z,wide,a,thin);
                 smokeShown.push([depth,aerosol.clear[smokeStepOf(thin)],x,y,z,wide,a]);
               }
               else draw(aerosol.lattice[0][smokeLevel(thin)],x,y,z,faceYaw,facePitch,wide,a);
@@ -6146,7 +6157,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 const y=start[1]+(tip.y-start[1])*t+r*Math.cos(a);
                 const z=start[2]+(tip.z-start[2])*t+r*Math.sin(2*a);
                 const w=.002+.012*t;
-                tri([x-w,y,z-w],[x,y+w,z+w],[x+w,y-w,z],n%4 ? SPRAY_INK : 0xffabbf);
+                tri([x-w,y,z-w],[x,y+w,z+w],[x+w,y-w,z],n%4 ? ink : shine);
               }
             });
             draw(plume,0,0,0,0,0,1,0,false);
@@ -7459,7 +7470,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (let i = smokes.length - 1; i >= 0; i--) {
         const s = smokes[i];
         if (now < s.born) continue;
-        if (s.model===aerosol) {
+        if (s.model.aerosol) {
           if (roomKey!==STAGE || now-s.born>=1000*s.life) { smokes.splice(i,1); continue; }
           s.floor=bowlHeight(s.x,s.z,shotSlab?.round || STAGE_HALF);
         }
@@ -7467,9 +7478,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (smokeGone(s)) { smokes.splice(i, 1); continue; }
         // (It sways a little and does not turn right over, so its light side stays up; it is drawn as wide as it is.)
         const wide = 1.7 * s.size, far = Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z), thin = smokeDensity(s) * (s.opacity ?? 1) * (0.75 + 0.5 * Math.abs(s.spin) / 0.8), roll = Math.sin(s.age * 0.5 + s.spin * 9) * 0.3;
-        if (s.model===aerosol) {
+        if (s.model.aerosol) {
           if (blueprint) continue;
-          if (projector.card) reflectMist(s.x,s.y,s.z,wide,roll,thin);
+          if (projector.card) reflectMist(s.model,s.x,s.y,s.z,wide,roll,thin);
         }
         if (projector.card) smokeShown.push([(s.x - eye.x) * projector.forward[0] + (s.y - eye.y) * projector.forward[1] + (s.z - eye.z) * projector.forward[2], s.model.clear[smokeStepOf(thin)], s.x, s.y, s.z, wide, roll]);
         else draw(s.model.lattice[wide > SMOKE_NEAR * far ? 1 : 0][smokeLevel(thin)], s.x, s.y, s.z, faceYaw, facePitch, wide, roll);
@@ -11639,7 +11650,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (lensMark) {
       const age = Math.max(0,(now-lensMark.born)/lensLife);
-      const spots = model(pen => lensSpots(pen,lensMark.normal,Math.min(W,H),age));
+      const spots = model(pen => lensSpots(pen,lensMark.normal,Math.min(W,H),age,lensMark.ink));
       projector.overlay(spots,W,H,true,.76*Math.min(1,2*(1-age)));
     }
     // 🌧️ Rain and snow, half-clear, over all the world and its smoke.
@@ -11815,7 +11826,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
-      reflectedMist, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol:smokes.filter(s=>s.model===aerosol).length,
+      reflectedMist, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol:smokes.filter(s=>s.model.aerosol).length,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
