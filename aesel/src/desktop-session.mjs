@@ -23,7 +23,9 @@ export function validateDesktopSession(snapshot, cwd) {
   if (snapshot.artifactId !== undefined && (!/^[a-f0-9-]{36}$/.test(snapshot.artifactId) || !Number.isSafeInteger(snapshot.artifactVersion) || snapshot.artifactVersion < 1)) throw new Error("Invalid saved artifact reference.");
   if (snapshot.effort !== undefined && (typeof snapshot.effort !== "string" || !/^[a-z0-9-]{0,40}$/.test(snapshot.effort))) throw new Error("Invalid saved effort.");
   const ui = snapshot.ui;
-  const queuedLine = v => typeof v === "string" || (v && v.inbox === true && typeof v.from === "string" && typeof v.text === "string" && Object.keys(v).every(k => ["inbox", "from", "text"].includes(k)));
+  const queuedLine = v => typeof v === "string" || (v && v.inbox === true && typeof v.from === "string" && typeof v.text === "string" &&
+    (v.ticketId === undefined || (v.from === "rax:@jeffrey" && typeof v.ticketId === "string" && /^rax-[a-f0-9]{16}$/.test(v.ticketId))) &&
+    Object.keys(v).every(k => ["inbox", "from", "text", "ticketId"].includes(k)));
   if (!ui || !Array.isArray(ui.entries) || !ui.entries.every((e) => e && typeof e.id === "string" && typeof e.kind === "string" && typeof e.text === "string") || typeof ui.input !== "string" || !Array.isArray(ui.history) || !ui.history.every(v => typeof v === "string") || !Array.isArray(ui.queued) || !ui.queued.every(queuedLine) || !Number.isInteger(ui.cursor) || ui.cursor < 0 || ui.cursor > Array.from(ui.input).length) throw new Error("Invalid desktop transcript or draft.");
   if (typeof snapshot.engine?.threadId !== "string" || ((snapshot.backend === "ac" || snapshot.engine?.messages !== undefined) && (!Array.isArray(snapshot.engine.messages) || !Number.isSafeInteger(snapshot.engine.turns) || snapshot.engine.turns < 0))) throw new Error("Invalid desktop engine history.");
   if (snapshot.engine.relayCursor !== undefined && (!Number.isSafeInteger(snapshot.engine.relayCursor) || snapshot.engine.relayCursor < 0)) throw new Error("Invalid relay cursor.");

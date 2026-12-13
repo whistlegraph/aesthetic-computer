@@ -13,8 +13,10 @@ test("drives a thread without opening a managed client", async () => {
     args: [path.join(directory, "fake-app-server.mjs")],
   });
   const deltas = [];
+  const childStates = [];
   const completed = new Promise((resolve) => {
     engine.on("notification", (message) => {
+      if (message.method === "thread/status/changed") childStates.push(message.params.status.type);
       if (message.method === "item/agentMessage/delta") deltas.push(message.params.delta);
       if (message.method === "turn/completed") resolve(message.params.turn.status);
     });
@@ -29,6 +31,8 @@ test("drives a thread without opening a managed client", async () => {
   const turn = await engine.startTurn("run the tests");
   assert.equal(turn.turn.id, "turn-1");
   assert.equal(await completed, "completed");
+  assert.equal(engine.turnId, "turn-1");
+  assert.deepEqual(childStates, ["idle"]);
   assert.equal(deltas.join(""), "Tests pass.");
   engine.close();
 });

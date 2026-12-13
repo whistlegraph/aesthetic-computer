@@ -851,7 +851,7 @@ const memories = sessionMemory({ session, sessionId: slabSession.sessionId, priv
 // never through the keyboard. The socket is optional: a path too long to bind
 // leaves the file queue, which `drainFile` still reads.
 const inbox = new Inbox({ sessionId: slabSession.sessionId });
-const missions = raxLoop({ session, inbox, notify(text) {
+const missions = raxLoop({ session, inbox, provider: () => backend.id, notify(text) {
   if (!closing) { addEntry("notice", text); redraw(); }
 } });
 // The pro frame's shape, read from layouts/pro.json under ~/.config/aesel's
@@ -872,7 +872,7 @@ inbox.on("message", receiveInbox);
 async function openInbox(){
   try {
     slabSession.inboxSocket(await inbox.open());
-    missions.resume();
+    missions.resume(state.queued);
   } catch (error) {
     addEntry("notice", `Inbox socket unavailable · ${errorText(error)} · messages.jsonl still drains`);
     redraw();
@@ -1980,6 +1980,7 @@ const turnRecovery=new TurnRecovery({
   exhausted:error=>{
     recoveryPaused=true;state.busy=false;state.status='failed';
     updateEntry('engine-recovery','error',`Connection recovery paused: ${conciseFailure(error)} · /retry to continue`);
+    missions.board.phase("paused");
     slabSession.awaitingInput('connection recovery paused');saveDesktopIdle();redraw();
   },
   stalled:()=>recoverEngine(new Error('The provider connection timed out.'),{reconnect:true}),
@@ -2000,6 +2001,7 @@ const turnRecovery=new TurnRecovery({
   },
 });
 function recoverEngine(error,{reconnect=false}={}){
+  missions.board.phase("retrying");
   if(closing||finishing)return;
   if (backend.id === "codex" && /thread (?:not found|.*already has an active writer)/i.test(error?.message || "")) {
     engine.threadId = null; // A new provider thread receives the checkpoint conversation.
@@ -2017,6 +2019,7 @@ function recoverEngine(error,{reconnect=false}={}){
   turnRecovery.schedule(error);saveDesktopIdle();redraw();
 }
 function cancelRecovery(){
+  missions.board.phase('paused');
   if(turnRecovery.active&&state.busy){engine.close();recoveryNeedsReconnect=true;}
   turnRecovery.reset();recoveryPaused=true;state.recoveryNotice='Recovery stopped · /retry';
   state.busy=false;state.status='ready';slabSession.interrupted();saveDesktopIdle();redraw();
@@ -2471,10 +2474,17 @@ function handleNotification({ method, params = {} }) {
     return;
   }
   switch (method) {
+    case "thread/started":
+      missions.board.child(params.thread);
+      break;
+    case "thread/status/changed":
+      missions.board.thread(params.threadId, params.status?.type);
+      break;
     case "turn/started":
       sounds.play("think", -.18);
       if(recoveryRequest)recoveryRequest.accepted=true;
       completedTurns.delete(params.turn?.id);
+      missions.board.started();
       beginTurnActivity(state, params.turn?.id || engine.turnId || randomUUID(), engine.threadId || '');
       pendingModelGlyphs="";resetModelGlyphs=true;
       state.activityText="";state.activityIntent="";state.activityStage="";state.activityMessageId=null;state.activityTools?.clear();state.toolsNow?.clear();state.toolNow="";
@@ -2503,10 +2513,12 @@ function handleNotification({ method, params = {} }) {
     case "turn/usage": {
       state.energy.add(params.model || state.model || model, params.usage);
       recordTurnUsage(state, params.usage || {});
+      missions.board.usage(state.turnActivity);
       break;
     }
     case "thread/tokenUsage/updated": {
       const receipt = recordCodexUsage(state, params, params.model || state.model || model);
+      if (receipt) missions.board.usage(state.turnActivity);
       if (receipt) transcript.event("response_receipt", receipt);
       break;
     }
@@ -2535,6 +2547,7 @@ function handleNotification({ method, params = {} }) {
       }
       break;
     case "item/started": {
+      missions.board.worker(params.item, false);
       observeToolActivity(state, method, params.item);
       noteMedia(params.item);
       if (process.env.AESEL_DESKTOP && /(?:^|__)ac_frame(?:$|\s)/.test(String(params.item?.tool || ""))) process.stdout.write('\x1b]777;aesel-camera:request\x07');
@@ -2551,6 +2564,7 @@ function handleNotification({ method, params = {} }) {
       break;
     }
     case "item/completed": {
+      missions.board.worker(params.item, true);
       noteMedia(params.item, true);
       const item = params.item;
       if (pro) {
@@ -2605,6 +2619,7 @@ function handleNotification({ method, params = {} }) {
       // message of its own, so the meter reads it from here when it is there.
       if (params.turn?.usage) state.energy.add(params.turn.model || state.model || model, params.turn.usage);
       const finalReply=state.entries.find(e=>e.id===state.activityMessageId);if(finalReply)delete finalReply.activityOnly;
+      missions.board.usage(state.turnActivity);
       const usageReceipt = finishTurnActivity(state, params.turn?.status || 'completed');
       if (usageReceipt && !process.env.AESEL_DESKTOP) state.entries.push(usageReceipt);
       state.activityText="";state.activityIntent="";state.activityStage="";state.activityMessageId=null;state.activityTools?.clear();state.toolsNow?.clear();state.toolNow="";
@@ -2661,6 +2676,7 @@ function handleNotification({ method, params = {} }) {
       state.interruptFor = null;
       if (params.turn?.status === "interrupted" && state.queued.length && !forInbox && !forQuit) {
         const dropped = state.queued.length;
+        missions.board.dropQueue();
         state.queued.length = 0;
         for (const entry of state.entries) delete entry.awaitingTurn;
         addEntry("notice", `Stopped · ${dropped} follow-up messages were not sent.`);
@@ -2668,6 +2684,8 @@ function handleNotification({ method, params = {} }) {
       if(failure&&connectionFailure(failure)&&!stoppedByUser) {
         recoverEngine(failure);
       }else{
+        const result = params.turn?.status;
+        missions.board.finish(result === "interrupted" ? "stopped" : failure || result === "failed" ? "failed" : "done");
         turnRecovery.reset();recoveryPaused=false;recoveryRequest=null;
       }
       journalFinalMessages();
@@ -2714,6 +2732,7 @@ const approvalQueue = new ApprovalQueue();
 let notifiedApproval = null;
 function showPendingApproval() {
   const pending = approvalQueue.current;
+  missions.board.phase(pending ? "approval" : "working");
   state.approval = pending ? {id:pending.id, method:pending.method, subject:pending.subject, keys:Object.keys(pending.responses).filter(key=>["y","a","n"].includes(key)), choicesText:pending.choicesText} : null;
   if (state.approval) {
     slabSession.awaitingInput("aesel needs approval");
@@ -3278,6 +3297,7 @@ async function commandNew() {
     state.sessionId=randomUUID();state.eggName=proxEggName(state.sessionId);state.threadCode='';
     rememberThreadId(backend.id,engine.threadId,state.sessionId);void registerThread();
     state.entries=[];
+    missions.board.dropQueue();
     state.input='';state.cursor=0;state.queued=[];state.scrollOffset=0;state.plan=null;
     slabSession.connected(engine.threadId, backend.id);
     saveDesktopIdle();
@@ -3338,7 +3358,7 @@ function drainQueue() {
   // the history, and goes to the engine on its own rather than in a batch.
   if (state.queued[0]?.inbox) {
     const next = state.queued.shift();
-    return void startTurn(next.text, { from: next.from }).catch((error) => {
+    return void startTurn(next.text, { from: next.from, ticketId: next.ticketId }).catch((error) => {
       addEntry("error", errorText(error));
       redraw();
     });
@@ -3361,6 +3381,7 @@ function receiveInbox(message) {
   state.entries.push({ id: `inbox-${message.id}`, kind: "inbox", from, text: cleanText(message.text) });
   transcript.event("inbox", { from, id: message.id, urgency: message.urgency, text: message.text });
   const line = { inbox: true, from, text: message.stamped };
+  if (missions.board.waiting(message.id)) line.ticketId = message.id;
   if (message.urgency === "urgent" && state.busy) {
     state.queued.unshift(line);
     state.interruptFor = "inbox";
@@ -3375,7 +3396,7 @@ function receiveInbox(message) {
     state.queued.push(line);
     addEntry("notice", `Queued · inbox from ${from}`);
   } else {
-    startTurn(line.text, { from }).catch((error) => {
+    startTurn(line.text, { from, ticketId: line.ticketId }).catch((error) => {
       addEntry("error", errorText(error));
       redraw();
     });
@@ -3957,7 +3978,14 @@ function inboxReport() {
 
 // Hand a line to the engine. A typed line was shown and remembered on the way
 // in; an inbox line was shown when it arrived and is nobody's to recall with ↑.
-async function startTurn(text, { from = "", recovery = false } = {}) {
+async function startTurn(text, { from = "", recovery = false, ticketId } = {}) {
+  if (!recovery && recoveryPaused) missions.board.finish("stopped");
+  if (ticketId) {
+    // Reserve the turn before the asynchronous account check. Another ticket
+    // arriving during that check belongs in the queue.
+    state.busy = true;
+    missions.board.begin(ticketId);
+  }
   if(!recovery){turnRecovery.reset();recoveryPaused=false;recoveryRequest={text,from,accepted:false,submitted:false};}
   let accountError = null;
   try { await session.requireAccount(); }
@@ -4032,7 +4060,7 @@ async function startTurn(text, { from = "", recovery = false } = {}) {
     state.status = "failed";
     if(recovery)throw error;
     if(connectionFailure(error)||error.bridgeFailure||/thread not found|already has an active writer/i.test(error.message))recoverEngine(error,{reconnect:true});
-    else {recoveryRequest=null;addEntry("error",conciseFailure(error));slabSession.awaitingInput('turn failed');}
+    else {missions.board.finish("failed");recoveryRequest=null;addEntry("error",conciseFailure(error));slabSession.awaitingInput('turn failed');}
     redraw();
     // A turn that never started emits no turn/completed, so the queue has to be
     // let go from here too or it waits for a turn that will never come.

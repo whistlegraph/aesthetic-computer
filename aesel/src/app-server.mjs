@@ -255,6 +255,10 @@ export class AppServer extends EventEmitter {
       return;
     }
 
+    // Keep child thread status for the ticket display. A helper's own turn
+    // must never replace the parent's turn ID, meter or completion.
+    if (this.threadId && message.params?.threadId && message.params.threadId !== this.threadId &&
+        ["turn/started", "turn/completed", "turn/usage"].includes(message.method)) return;
     if (message.method === "turn/started") this.turnId = message.params?.turn?.id || this.turnId;
     if (message.method === "account/rateLimits/updated") {
       const limits = message.params?.rateLimits;

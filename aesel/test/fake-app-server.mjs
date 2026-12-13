@@ -52,6 +52,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       method: "turn/started",
       params: { threadId: "thread-1", turn: { id: "turn-1", status: "inProgress", items: [] } },
     });
+    if (message.params.input[0].text === "run the tests") {
+      send({ method: "turn/started", params: { threadId: "child", turn: { id: "helper" } } });
+      send({ method: "thread/status/changed", params: { threadId: "child", status: { type: "idle" } } });
+      send({ method: "turn/completed", params: { threadId: "child", turn: { id: "helper", status: "failed" } } });
+    }
     send({
       method: "item/commandExecution/requestApproval",
       id: 900,

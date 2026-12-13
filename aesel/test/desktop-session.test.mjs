@@ -18,6 +18,7 @@ async function fixture(t) {
 }
 test("a desktop restart restores actual AC history, thread ID, draft and queue exactly", async (t) => {
   const { root, engine, snapshot } = await fixture(t);
+  snapshot.ui.queued.push({ inbox: true, from: "rax:@jeffrey", text: "queued request", ticketId: "rax-1234567890abcdef" });
   const file = join(root, "session.json");
   await writeDesktopSession(file, snapshot);
   const restored = await readDesktopSession(file, root);
