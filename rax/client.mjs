@@ -2626,7 +2626,7 @@ const agentSurface = createAgentSurface({
       }),
       objects: objects.filter((o) => Number.isFinite(o.x)).map((o) => {
         const it = snapshot?.items?.find((x) => x.id === o.id);
-        return { id: o.id, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
+        return { id: o.id, code: o.code, x: it ? it.x : o.x, z: it ? it.z : o.z, y: it ? it.y + 0.18 : undefined, name: o.geometry?.name || o.name || (o.item ? 'something to pick up' : 'a made thing') };
       }).concat(bowlMirrorHere() ? [bowlMirror] : [], (snapshot?.bikes || []).map(row => boardObject(row, boardType(row), CFG.eyeHeight)).filter(Boolean)),
       screens: [
         ...screens.map((s) => ({ id: `screen:${s.id}`, x: s.x, z: s.z, name: `the screen showing $${s.code}` })),
