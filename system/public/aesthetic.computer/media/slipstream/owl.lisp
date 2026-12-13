@@ -1,10 +1,5 @@
 ; Owl. The note opens its round beak within a pale facial disc.
 wipe 255 0 255
-ink 190 140 98
-box 52 123 52 3
-ink 222 168 102
-line 68 119 64 126
-line 87 119 91 126
 ink 137 127 148
 circle 78 90 31
 tri 50 82 46 117 65 103

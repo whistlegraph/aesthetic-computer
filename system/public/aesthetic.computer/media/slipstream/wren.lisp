@@ -1,10 +1,5 @@
 ; A wren whistles upward. The lower mandible drops on the syllable.
 wipe 255 0 255
-ink 231 165 94
-line 67 101 64 127
-line 80 101 84 127
-line 64 127 54 129
-line 84 127 95 129
 ink 36 132 135
 tri 52 88 27 44 28 82
 circle 71 85 28

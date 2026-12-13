@@ -460,3 +460,56 @@ test("instrument shots preserve square pixels in both wide and portrait panes", 
     assert.ok(Math.abs(g[9]/g[10]-aspect)<.0001);
   }
 });
+
+test("a bird retraces its stride, scenery and red PCM column on reverse and repeat", async () => {
+  const {drawInstrument,discGeometry,stridePose,headRadius}=await import("../public/aesthetic.computer/lib/instrument-disc.mjs");
+  const width=320, height=180, duration=8, count=width*duration/2;
+  const score={figure:"wren",style:"wren",duration,discImage:{height:320},scenery:{},
+    waveMin:new Float32Array(count),waveMax:new Float32Array(count)};
+  function frame(t) {
+    const draws=[],red=[];
+    const ctx={canvas:{},save(){},restore(){},translate(){},scale(){},
+      drawImage(...args){draws.push(args);},
+      fillRect(...args){if(this.fillStyle==="red") red.push(args);}};
+    const geometry=new Float32Array(11);
+    drawInstrument(ctx,score,t,width,height,geometry);
+    return {geometry,draws,red};
+  }
+  // Put one transient in the exact source bucket at this fractional time.
+  const t=3.4375, col=Math.floor(t*count/duration);
+  score.waveMin[col]=-.85; score.waveMax[col]=.95;
+  const live=frame(t), head=Math.floor(live.geometry[4]);
+  assert.deepEqual(live.red.slice(1).map(r=>r[0]),Array.from({length:headRadius+1},(_,i)=>head+i));
+  assert.ok(live.red[1][3]>height*.05,"the live PCM peak is red");
+  const shifted=frame(t+1/(count/duration));
+  assert.equal(shifted.red[1][3],1);
+  assert.ok(shifted.red[2][3]>height*.05,"emitted PCM travels away from the mouth");
+  assert.equal(live.draws.at(-2)[1],stridePose(t)*160);
+  assert.equal(live.draws.at(-2)[2],160);
+  const next=frame(t+.0625);
+  assert.notEqual(live.draws.at(-2)[1],next.draws.at(-2)[1]);
+  assert.equal(next.geometry[7]-live.geometry[7],5);
+  assert.deepEqual(frame(t),live);
+  assert.deepEqual(frame(t-duration),live);
+  assert.deepEqual(frame(t+duration),live);
+  score.waveMin.fill(0); score.waveMax.fill(0);
+  assert.ok(frame(t).red.some(r=>r[0]===head && r[3]>1),"needle survives rests");
+  const rest=new Float32Array(11);
+  discGeometry(width,height,width/height,"bassist",rest,t);
+  assert.ok(rest[7]<live.geometry[7],"stationary instruments keep their framing");
+});
+
+test("the emitted wave follows the wren's moving bill and tint follows audible pitch", async () => {
+  const {discGeometry,pitchTint}=await import("../public/aesthetic.computer/lib/instrument-disc.mjs");
+  for (const aspect of [.5,1,2.8]) for(let pose=0;pose<12;pose++) {
+    const g=new Float32Array(11);
+    discGeometry(320,180,aspect,"wren",g,3,true,pose);
+    const upperTip=39, lowerTip=45+7*Math.cos(pose*Math.PI/6);
+    assert.ok(Math.abs((g[5]-g[1])*160/g[3]-(upperTip+lowerTip)/2)<.0001);
+    assert.ok(g[4]<=320*.65+.001);
+  }
+  assert.equal(pitchTint(1),0);
+  assert.equal(pitchTint(2),-pitchTint(.5));
+  assert.ok(pitchTint(1.01)>0 && pitchTint(1.01)<pitchTint(1.25));
+  assert.equal(pitchTint(NaN),0);
+});

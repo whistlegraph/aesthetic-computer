@@ -12,7 +12,7 @@ import {
   scratchProgressDelta,
   scratchRateFromMotion,
   smoothScratchRate,
-  stampleRateShift,
+  tapeRateShift,
 } from "../lib/scratch-physics.mjs";
 
 /* #region ✏️ todo
@@ -183,6 +183,7 @@ let elasticAnchorX = null;
 // back to 1× when the wheel goes quiet.
 let scrollScrubbing = false;
 let lastScrollAt = 0;
+let wheelTravel = 0;
 
 // 👇 Tap dip: a single tap presses the platter for an instant — the rate
 // dips toward 0 and springs back up, one quick audible wow.
@@ -1569,6 +1570,8 @@ function act({
     ((rec?.presentProgress ?? 0) > 0);
 
 
+  // A resting stick emits no new event when the tape finishes loading.
+  if (deckMode && e.is("recorder:presented")) send({type:"tape:stick-ready"});
   // Handle system messages first
   if (handleSystemMessage({ event: e, rec, needsPaint, jump })) {
     return; // Exit early if a system message was handled
@@ -2742,7 +2745,7 @@ function act({
       const d = deckMode ? e.x || 0 : e.x || e.y || 0;
       if (d && (!deckMode || crossedBendThreshold(d, e.y || 0))) {
         if (!isScrubbing) {
-          if (deckMode) scrubSpeed = deckDirection;
+          if (deckMode) { scrubSpeed = deckDirection; wheelTravel = 0; }
           inertiaActive = false;
           brakeHolding = false;
           brakeResume = false;
@@ -2762,11 +2765,13 @@ function act({
         }
         scrubMoved = true;
         // Expressive range: two-finger scroll can push way past the drag's
-        // reach — up to ±24×. Negated so scroll direction matches drag
-        // direction (natural scrolling inverts the wheel deltas).
-        scrubSpeed = deckMode ? Math.max(-24, Math.min(24, scrubSpeed + stampleRateShift(d)))
-          : Math.max(-24, Math.min(24, scrubSpeed * 0.6 - d * 0.35));
-        if (deckMode) { timeReturn = undefined; reachX = (deckDirection - scrubSpeed) / (.03 * Math.max(1, screen.width)); }
+        // reach — up to ±24×.
+        if (deckMode) {
+          wheelTravel += d;
+          scrubSpeed = Math.max(-24, Math.min(24, deckDirection + tapeRateShift(wheelTravel)));
+          timeReturn = undefined;
+          reachX = wheelTravel / Math.max(1, screen.width);
+        } else scrubSpeed = Math.max(-24, Math.min(24, scrubSpeed * 0.6 - d * 0.35));
         lastScrollAt = performance.now();
         nudgeTapeAudioSpeed(send, scrubSpeed);
         triggerRender();
@@ -2880,9 +2885,10 @@ function act({
           penX = x;
           if (Math.abs(dx) > 2) scrubMoved = true;
           if (deckMode) {
-            // Rotate Stample's pad gesture through ninety degrees. Integrate
-            // pixel travel into the current voice rate, without moving its head.
-            scrubSpeed = Math.max(-24, Math.min(24, scrubSpeed + stampleRateShift(x - priorX)));
+            // Measure both samples from the grab so fine control is independent
+            // of event frequency and retracing the pull restores the original rate.
+            const change = tapeRateShift(dx) - tapeRateShift(priorX - elasticAnchorX);
+            scrubSpeed = Math.max(-24, Math.min(24, scrubSpeed + change));
             nudgeTapeAudioSpeed(send, scrubSpeed);
             triggerRender();
             return;

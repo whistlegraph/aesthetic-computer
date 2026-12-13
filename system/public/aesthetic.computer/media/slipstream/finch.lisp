@@ -1,10 +1,5 @@
 ; Finch. A coral breast and short seed bill.
 wipe 255 0 255
-ink 233 175 114
-line 68 103 62 123
-line 82 102 82 125
-line 62 123 53 125
-line 82 125 94 126
 ink 203 109 119
 tri 57 94 24 104 47 74
 circle 75 82 29

@@ -1,11 +1,13 @@
+// Both a solo deck and a split seat use the same center dead zone and gain.
+export function performanceAxis(value) {
+  const distance = Math.min(1, Math.max(0, (Math.abs(value || 0) - .12) / .88));
+  return Math.sign(value || 0) * distance * (.45 + .55 * distance);
+}
+
 // Installed in the split document. Poll only while a connected pad can perform.
-export function connectSplitGamepads(bridge) {
+export function connectSplitGamepads(bridge, axis = performanceAxis) {
   const players = new Map(), previous = new Map();
   let raf = 0;
-  const axis = value => {
-    const distance = Math.min(1, Math.max(0, (Math.abs(value || 0)-.12)/.88));
-    return Math.sign(value || 0)*distance*(.45+.55*distance);
-  };
   function release() {
     for (const frame of previous.keys()) {
       frame.contentWindow?.acSplitStick?.(0,0);

@@ -1,4 +1,4 @@
-import {connectSplitGamepads} from "../lib/split-gamepads.mjs";
+import {connectSplitGamepads, performanceAxis} from "../lib/split-gamepads.mjs";
 import {bagItemAddress, generatedTapeRecipe} from "../lib/bag-address.mjs";
 import {merryFrame} from "../lib/merry-order.mjs";
 // Split pieces, or full commands separated by |. Use split:edge for a one-pixel seam.
@@ -48,7 +48,7 @@ function isClockedLane(words) {
 }
 
 // Runs in the host document with the pane windows and their shared audio device.
-function connectFrames(upcoming, connectPads, columns) {
+function connectFrames(upcoming, connectPads, columns, axis) {
   const frames = Array.from(document.querySelectorAll("#content iframe[data-split-pane]"));
   const firstPane = frames[0].parentElement;
   const target = location.origin;
@@ -226,7 +226,7 @@ function connectFrames(upcoming, connectPads, columns) {
     };
   }
   window.__splitFrames = bridge;
-  const stopPads = groupId && connectPads(bridge);
+  const stopPads = groupId && connectPads(bridge, axis);
   function relay(event) {
     if (event.origin !== target || !event.data || typeof event.data !== "object" || event.data._splitRelay) return;
     const from = frames.findIndex(frame => frame.contentWindow === event.source);
@@ -426,7 +426,7 @@ async function boot({params, colon, dom, notice, send, clock, system}) {
         <iframe data-split-pane="${i+1}" id="${["split-top","split-bottom"][i] || "split-" + (i+1)}"
           title="Piece ${i+1}" allow="autoplay" src="${src.replaceAll("&", "&amp;")}"></iframe></div>`;
     }).join(edge && !gridSize ? '<div class="split-edge" aria-hidden="true"></div>' : "")}
-    <script>(${connectFrames.toString()})(${JSON.stringify(upcoming || null)}, ${connectSplitGamepads.toString()}, ${gridSize || 1})</script>
+    <script>(${connectFrames.toString()})(${JSON.stringify(upcoming || null)}, ${connectSplitGamepads.toString()}, ${gridSize || 1}, ${performanceAxis.toString()})</script>
   `;
 }
 function leave() {

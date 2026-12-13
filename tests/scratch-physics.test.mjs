@@ -8,6 +8,7 @@ import {
   scratchRateFromMotion,
   smoothScratchRate,
   stampleRateShift,
+  tapeRateShift,
 } from "../system/public/aesthetic.computer/lib/scratch-physics.mjs";
 
 test("scratch travel represents a physical time span, not the whole tape", () => {
@@ -54,21 +55,32 @@ test("release cruise preserves the direction of the throw", () => {
 test("horizontal stretch holds a signed tempo at the same fraction of any pane", () => {
   for (const width of [160, 320, 640]) {
     assert.equal(elasticScrubRate(1, 0, width), 1);
-    assert.equal(elasticScrubRate(1, width / 8, width), .5);
-    assert.equal(elasticScrubRate(1, width / 4, width), 0);
-    assert.equal(elasticScrubRate(1, width / 2, width), -1);
-    assert.equal(elasticScrubRate(-1, -width / 2, width), 1);
-    assert.equal(elasticScrubRate(0, -width / 8, width), .5);
-    assert.equal(elasticScrubRate(1, -2 * width, width), 4);
+    assert.equal(elasticScrubRate(1, width / 8, width), 1.3875);
+    assert.equal(elasticScrubRate(1, -width / 4, width), 0);
+    assert.equal(elasticScrubRate(1, -width / 2, width), -1);
+    assert.equal(elasticScrubRate(-1, width / 2, width), 1);
+    assert.equal(elasticScrubRate(0, width / 8, width), .3875);
+    assert.equal(elasticScrubRate(1, 2 * width, width), 4);
   }
 });
 
-test("horizontal tape scrubbing reproduces the measured Stample trajectory in logical pixels", () => {
-  const positions = [0,6,20,32,44,44,31,0,-12];
-  const expected = [1,.82,.4,.04,-.32,-.32,.07,1,1.36];
-  let rate=1;
-  for (let i=1; i<positions.length; i++) {
-    rate+=stampleRateShift(positions[i]-positions[i-1]);
-    assert.ok(Math.abs(rate-expected[i])<1e-9);
+test("tape has a fine center, both axes retain their signed full-throw response", () => {
+  assert.equal(stampleRateShift(1), -.03);
+  assert.ok(Math.abs(stampleRateShift(-44) - 1.32) < 1e-12);
+  assert.ok(tapeRateShift(1) > 0 && tapeRateShift(1) < .006);
+  assert.equal(tapeRateShift(-12), -tapeRateShift(12));
+  const turn = 1 / .03;
+  for (const sign of [-1, 1]) {
+    assert.equal(tapeRateShift(sign * turn), sign);
+    assert.equal(tapeRateShift(sign * 44), stampleRateShift(-sign * 44));
+    const slope = (tapeRateShift(sign * (turn + .001)) - tapeRateShift(sign * (turn - .001))) / (sign * .002);
+    assert.ok(Math.abs(slope - .03) < .00001);
+  }
+  for (const width of [160, 320]) {
+    const fine = elasticScrubRate(1, .01 * width, width);
+    assert.ok(fine > 1 && fine < 1.008);
+    assert.equal(elasticScrubRate(1, -.25 * width, width), 0);
+    assert.equal(elasticScrubRate(1, -.5 * width, width), -1);
+    assert.equal(elasticScrubRate(1, .5 * width, width), 3);
   }
 });

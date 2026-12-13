@@ -1,9 +1,5 @@
 ; A chick stamps two brass hi-hats shut on the attack.
 wipe 255 0 255
-ink 137 153 144
-box 84 88 4 42
-line 86 127 68 136
-line 86 127 99 136
 ink 234 169 83
 tri 56 90 86 85 117 90
 box 55 90 63 2

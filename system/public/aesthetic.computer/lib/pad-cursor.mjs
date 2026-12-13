@@ -55,6 +55,7 @@
 // `window.acPieceReadsPad`); PAD_PIECES names the ones from before that.
 
 import { BUTTON, connectedPads, padHasFocus } from "./gamepad.mjs";
+import { performanceAxis } from "./split-gamepads.mjs";
 import { padDeck } from "./pad-deck.mjs";
 import { aim, grammar, offer, more, SLICES, PETALS, SIGNS, FACE } from "./pad-ring.mjs";
 
@@ -69,7 +70,19 @@ const SIZE = 3;
 // Pieces known to read the pad: START is theirs (a pause, a rematch).
 const PAD_PIECES = /(?:^|\/)(?:1v1|arena|fight|gamepad|gameboy|land|nes|toss|rax)(?:[.:~]|$)/;
 
-export function padCursor({ canvas, piece }) {
+export function padCursor({ canvas, piece, performanceMode = () => undefined, playStick }) {
+  let stickX = 0, stickY = 0;
+  function playSolo(pads) {
+    let x = 0, y = 0;
+    for (const pad of pads) {
+      const ax = performanceAxis(pad.axes[0]), ay = performanceAxis(pad.axes[1]);
+      if (Math.abs(ax) > Math.abs(x)) x = ax;
+      if (Math.abs(ay) > Math.abs(y)) y = ay;
+    }
+    if (x === stickX && y === stickY) return;
+    stickX = x; stickY = y;
+    playStick(x, y);
+  }
   let x, y; // Where the cursor is, in CSS pixels (kept fractional).
   let cell; // The piece pixel last told to the pen, as "x,y".
   let point = { clientX: 0, clientY: 0 }; // The visible hotspot, in page coordinates.
@@ -245,7 +258,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
   function tick(now) {
     raf = 0;
     const pads = connectedPads();
-    if (!pads.length) { was = []; both = viewUsed = hand = false; window.acMimeSheet?.stick(0); deck.hide(); return hide(); } // Woken again by `gamepadconnected`.
+    if (!pads.length) { playSolo([]); was = []; both = viewUsed = hand = false; window.acMimeSheet?.stick(0); deck.hide(); return hide(); } // Woken again by `gamepadconnected`.
     raf = requestAnimationFrame(tick);
     const dt = min(0.05, (now - last) / 1000); // A stalled frame is not a leap.
     last = now;
@@ -273,6 +286,7 @@ html.pad-cursor #pad-cursor { display: block; }`;
     // Rax has the screen and the pad while its sheet is up; a window nobody
     // is looking at moves nothing.
     if (!padHasFocus() || window.acRaxSheet?.up) {
+      playSolo([]);
       if (on[BUTTON.VIEW]) viewUsed = true;
       window.acMimeSheet?.stick(0);
       deck.hide();
@@ -310,6 +324,18 @@ html.pad-cursor #pad-cursor { display: block; }`;
     // The Mac app receives the same button directly through GameController.
     if (edge.r3 && !navigator.userAgent.includes("AestheticMac")) {
       window.acFpsHud?.(localStorage.getItem("ac:fps-hud") !== "1");
+    }
+
+    // The split conductor routes sticks by seat. A solo deck has one seat.
+    // Claim both sticks before either can move a cursor or synthesize a wheel.
+    const controlMode = performanceMode();
+    if (controlMode || stickX || stickY) playSolo(controlMode === "solo" ? pads : []);
+    if (controlMode) {
+      document.documentElement.classList.remove("prompt-pointer-hidden");
+      hide();
+      deck.hide();
+      if (edge.start) escape();
+      return;
     }
 
     // The stick pushed furthest leads. (The 8BitDo Micro's axes past the
@@ -467,6 +493,8 @@ html.pad-cursor #pad-cursor { display: block; }`;
   const realKey = (e) => { if (e.isTrusted) hand = false; };
   window.addEventListener("keydown", realKey, true);
 
+  window.addEventListener("blur", () => playSolo([]));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) playSolo([]); });
   window.addEventListener("gamepadconnected", wake);
   wake(); // A pad already here (the tick stops itself if there is none).
 }

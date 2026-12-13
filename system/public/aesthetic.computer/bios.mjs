@@ -1869,6 +1869,19 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     ? window.parent.__splitFrames : null;
   const standaloneDeck = !!splitAudio && splitQuery.get("deck") === "1";
   let soloDeck = false;
+  let heldStickX = 0, heldStickY = 0;
+  function playDeckStick(x, y) {
+    heldStickX = x; heldStickY = y;
+    send({type:"split:stick", content:{x,y}});
+  }
+  function padPerformanceMode() {
+    if (splitAudio || window.__splitFrames?.groupId) return "split";
+    if (soloDeck) return "solo";
+    // A held controller can wake before a cold tape or its split has booted.
+    // Reserve the sticks during that interval as well.
+    if (/^\/(?:!|%21|video~(?:!|%21|scrub~|synth~))/i.test(location.pathname) ||
+        (!window.__splitFrames && /^\/split(?:[~:]|$)/i.test(location.pathname))) return "loading";
+  }
   let deckPitch = 1;
   let splitAuthority;
   function inheritSplitClock() {
@@ -1878,7 +1891,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     send({type:"split:clock-offset", content:reading.offset});
   }
   if (splitAudio) {
-    window.acSplitStick = (x,y) => send({type:"split:stick",content:{x,y}});
+    window.acSplitStick = playDeckStick;
     // A cued seat can change scores in its existing worker and AudioWorklet.
     // Its original deck mode is fixed at boot. Other mode changes navigate.
     window.acCueSplitPiece = raw => {
@@ -14041,7 +14054,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           warmSynth = null;
           const {audio, wavBytes, visual} = await candidate.ready;
           let drawing = visual;
-          const disc = standaloneDeck || visual.discImage ? await import("./lib/instrument-disc.mjs") : null;
+          const disc = await import("./lib/instrument-disc.mjs");
           if (visit !== synthVisit) return;
           // Keep the old transport moving while synthesis is pending. Once ready,
           // retire it and prime the incoming surface in the same presentation turn.
@@ -14075,10 +14088,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
           recordedFrames.length = 0;
           const discGeometry = new Float32Array(11);
-          const drawSynthFrame = (i, sctx) => {
+          const drawSynthFrame = (i, sctx, pitch=1) => {
             const {waveMin,waveMax,waveZc,cueColor,part,discImage,style} = drawing;
             const t = i / fps; // seconds
-            if (discImage) { disc.drawInstrument(sctx,drawing,t,width,height,discGeometry); return; }
+            if (discImage) { disc.drawInstrument(sctx,drawing,t,width,height,discGeometry,pitch); return; }
             const progress = totalFrames > 1 ? i / (totalFrames - 1) : 0;
             // Position-hue background: an instant "where am I" cue. Full
             // 360° wheel so the hue is CONTINUOUS across the loop seam.
@@ -14117,15 +14130,17 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // The soundtrack's actual waveform, scrolling with the ruler
             // (wrapped past the seam like the panels).
             const midY = bandTop + bandH / 2;
+            const head=Math.floor(width/2);
+            disc.drawWaveHead(sctx,head,midY);
             for (let x = 0; x < width; x++) {
-              let c = Math.round(t * pxPerSec + x - width / 2);
+              let c = Math.floor(t * waveCols / duration + x - head);
               c = ((c % waveCols) + waveCols) % waveCols;
               // 🌈 Chromatic texture: hue follows the audio's brightness
               // (zero-cross rate — bass warm, hiss cool), luminance follows
               // its energy, so the ruler shows WHAT is passing through.
               const amp = Math.min(1, (waveMax[c] - waveMin[c]) * 1.2);
               const hue = Math.round(part === "kit" ? 8 + waveZc[c] * 37 : part === "bass" ? 274 + waveZc[c] * 44 : part === "keys" || part === "top" ? 170 + waveZc[c] * 65 : 30 + waveZc[c] * 170);
-              sctx.fillStyle = `hsl(${hue}, 90%, ${Math.round(48 + amp * 30)}%)`;
+              sctx.fillStyle = Math.abs(x-head)<=disc.headRadius ? "red" : `hsl(${hue}, 90%, ${Math.round(48 + amp * 30)}%)`;
               const yTop = midY + waveMin[c] * (bandH / 2 - 2);
               const yBot = midY + waveMax[c] * (bandH / 2 - 2);
               sctx.fillRect(
@@ -14135,13 +14150,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                 Math.max(1, Math.abs(yBot - yTop)),
               );
             }
-
-            // (No parity chip, timecode, or baked-in progress bar anymore —
-            // the diagnostics served their purpose; the piece draws the red
-            // bottom marker from live playback state.)
-            // Subtle center reading-head marker the ruler slides beneath.
-            sctx.fillStyle = "rgba(255, 255, 255, 0.35)";
-            sctx.fillRect(Math.floor(width / 2), 8, 1, height - 12);
 
           };
 
@@ -14796,6 +14804,10 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       return;
     }
 
+    if (type === "tape:stick-ready") {
+      if (heldStickX || heldStickY) playDeckStick(heldStickX, heldStickY);
+      return;
+    }
     if (type === "tape:telemetry") {
       // Stash on window so an external jam/test harness can read live
       // rate + net-time sync offset numerically.
@@ -16041,7 +16053,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         if (padCursorStarted || reelHosted) return;
         padCursorStarted = true;
         window.removeEventListener("gamepadconnected", startPadCursor);
-        import("./lib/pad-cursor.mjs").then(({ padCursor }) => padCursor({ canvas, piece: () => currentPiece })).catch(() => {});
+        import("./lib/pad-cursor.mjs").then(({ padCursor }) => padCursor({
+          canvas,
+          piece: () => currentPiece,
+          performanceMode: padPerformanceMode,
+          playStick: playDeckStick,
+        })).catch(() => {});
       };
       window.addEventListener("gamepadconnected", startPadCursor);
       whenPieceShows(startPadCursor);
@@ -18456,7 +18473,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           // Track total recording time for video export duration control
           let totalRecordingStart = null;
 
-          let tapeSoundId;
+          let tapeSoundId, lastDrawnPitch;
 
           stopTapePlayback = (keepVoice) => {
             continuePlaying = false;
@@ -18584,8 +18601,8 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             if (recordedFrames[f]) {
               const seekPic = recordedFrames[f][1];
               if (seekPic?.synth !== undefined && window.__synthFrameDraw) {
-                if (synthGpu?.active && !render) synthGpu.draw(progress * playbackDurationMs / 1000);
-                else window.__synthFrameDraw(seekPic.synth, fctx);
+                if (synthGpu?.active && !render) synthGpu.draw(progress * playbackDurationMs / 1000,sfxProgress[tapeSoundId]?.deck?.audiblePitch);
+                else window.__synthFrameDraw(seekPic.synth, fctx,sfxProgress[tapeSoundId]?.deck?.audiblePitch);
               } else {
                 fctx.putImageData(seekPic, 0, 0);
               }
@@ -18779,6 +18796,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // Resize fctx here if the width and
             // height is different.
             const pic = recordedFrames[f][1];
+            const visualPitch=sfxProgress[tapeSoundId]?.deck?.audiblePitch ?? 1;
             if (
               fctx.canvas.width !== pic.width ||
               fctx.canvas.height !== pic.height
@@ -18802,7 +18820,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
                   time = ahead * (next.rate ?? tapeClock.rate);
                 }
               }
-              synthGpu.draw(time);
+              synthGpu.draw(time,visualPitch);
               if (synthTiming && synthGpu.active) {
                 synthTiming.drawn++;
                 const elapsed = performance.now() - synthTiming.since;
@@ -18816,15 +18834,17 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             // a 60-144Hz display wastes 50-80% of putImageData calls
             // otherwise (per-pane main-thread canvas work). Synth frames
             // are placeholders rendered on demand (memory: ~10KB vs 55MB).
-            if (f !== window.__lastTapeDrawnF || fctx.__lastTapeCanvas !== fctx.canvas) {
+            if (f !== window.__lastTapeDrawnF || fctx.__lastTapeCanvas !== fctx.canvas ||
+                (pic.synth !== undefined && !synthGpu?.active && lastDrawnPitch !== visualPitch)) {
               const rafPic = recordedFrames[f][1];
               if (rafPic?.synth !== undefined && window.__synthFrameDraw) {
-                if (!synthGpu?.active || render) window.__synthFrameDraw(rafPic.synth, fctx);
+                if (!synthGpu?.active || render) window.__synthFrameDraw(rafPic.synth, fctx,visualPitch);
               } else {
                 fctx.putImageData(rafPic, 0, 0);
               }
               window.__lastTapeDrawnF = f;
               fctx.__lastTapeCanvas = fctx.canvas;
+              lastDrawnPitch=visualPitch;
             }
 
             // 📼 Render multi-tape manager frames (for tv.mjs smooth transitions)

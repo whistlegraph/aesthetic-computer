@@ -6,10 +6,22 @@ export function stampleRateShift(deltaPixels) {
   return -.03 * deltaPixels;
 }
 
-// In a split the playing platter has a neutral signed rate. One quarter
-// screen of material pulled right subtracts one turn under the fixed head.
+// Keep small bends precise, reaching the full linear gain with a continuous
+// slope at the edge of the fine-control range.
+function fineTravel(delta, range) {
+  const t = Math.min(1, Math.abs(delta) / range);
+  return delta * (.1 + .9 * t * (2 - t));
+}
+
+// Signed change from the original grab. Right on a tape corresponds to up
+// on Stample. Both reach the same gain at a full turn of displacement.
+export function tapeRateShift(deltaX) {
+  return stampleRateShift(-fineTravel(deltaX, 1 / .03));
+}
+
+// A quarter screen to the right adds one turn to the signed cruising rate.
 export function elasticScrubRate(rest, deltaX, screenWidth) {
-  return Math.max(-4, Math.min(4, rest - 4 * deltaX / Math.max(1, screenWidth)));
+  return Math.max(-4, Math.min(4, rest + fineTravel(4 * deltaX / Math.max(1, screenWidth), 1)));
 }
 
 export function scratchProgressDelta(
