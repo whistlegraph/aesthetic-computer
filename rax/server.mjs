@@ -2701,6 +2701,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         saidAt = now;
         const text = data.text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
         if (!text) return;
+        if (agentLane.mission(member, text)) return;
         void chatFilter().then((clean) => {
           if (!room.sessions.has(ws)) return;
           const who = room.public(member);
@@ -3632,6 +3633,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       clearInterval(fadeTimer);
       for (const remove of detach) remove();
       for (const ws of wss.clients) ws.terminate();
+      for (const ws of agentWss.clients) ws.terminate();
+      await new Promise((resolve) => agentWss.close(resolve));
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => builderWss.close(resolve));
       await Promise.all([paintStore.save(),platformStore.save()]);

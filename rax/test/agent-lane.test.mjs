@@ -247,3 +247,39 @@ test('a guest drone not there yet is waited for', async () => {
   fire(LANE_LIMITS.FIND_EVERY_MS);
   assert.equal(amy.last().type, 'lane:flying');
 });
+
+test('only the verified keeper can deliver an addressed ticket to one session', async () => {
+  const { lane, to, fire } = guestSetup();
+  const subscribe = async token => {
+    const agent = new Socket();
+    lane.attach(agent);
+    agent.say({ type: 'lane:missions', token });
+    await tick();
+    return agent;
+  };
+  assert.equal((await subscribe('b')).closed.code, 4403);
+  const watcher = await subscribe('a');
+  assert.equal(watcher.last().type, 'lane:listening');
+  assert.equal((await subscribe('a2')).closed.code, 4409);
+  const ws = new Socket();
+  const member = { ws, signedIn: true, handle: 'amy', accountId: ACCOUNTS.a.sub };
+  const request = 'aesel check the frame rate';
+  assert.equal(lane.mission({ ...member, signedIn: false }, request), false);
+  assert.equal(lane.mission({ ...member, accountId: ACCOUNTS.b.sub }, request), true);
+  assert.match(to(ws).at(-1).text, /Loop off/);
+  assert.equal(lane.mission(member, 'hello aesel'), false);
+  assert.equal(lane.mission(member, 'aesel status'), true);
+  assert.equal(watcher.last().type, 'lane:listening');
+  assert.equal(lane.mission(member, request), true);
+  const ticket = watcher.last();
+  assert.equal(ticket.task, 'check the frame rate');
+  watcher.say({ type: 'lane:ack', id: ticket.id, ok: true });
+  assert.equal(to(ws).at(-1).text, 'Ticket ' + ticket.id.slice(0, 6) + ' queued');
+  assert.equal(lane.mission(member, request), true);
+  fire(8000);
+  assert.match(to(ws).at(-1).text, /delivery unknown/);
+  assert.equal(lane.mission(member, 'aesel stop'), true);
+  assert.equal(lane.mission(member, request), true);
+  assert.match(to(ws).at(-1).text, /Loop off/);
+  assert.equal(watcher.closed.code, 1000);
+});

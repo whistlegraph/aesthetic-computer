@@ -12,6 +12,7 @@ const ACCOUNTS = { 'amy-token': { sub: 'auth0|amy', handle: 'amy' }, 'bo-token':
 
 test('an agent connects to its own signed-in tab without a prompt', async () => {
   const app = createRaxServer({
+    keeper: 'amy',
     verifyIdentity: async (token) => {
       if (ACCOUNTS[token]) return ACCOUNTS[token];
       throw Error('not authenticated');
@@ -68,6 +69,24 @@ test('an agent connects to its own signed-in tab without a prompt', async () => 
     amy.ws.send(JSON.stringify({ type: 'agent-done', id: call.id, result: { ok: true, room: 'lane' } }));
     const done = await wait(() => agent.messages.find((m) => m.type === 'lane:done' && m.id === 2), 'the answer');
     assert.deepEqual(done.result, { ok: true, room: 'lane' });
+
+    // A second connection takes addressed requests without controlling a tab.
+    const loop = await open(agentAt);
+    tabs.push(loop);
+    await wait(() => loop.said('lane:welcome'));
+    loop.ws.send(JSON.stringify({ type: 'lane:missions', token: 'amy-token' }));
+    await wait(() => loop.said('lane:listening'));
+    bo.ws.send(JSON.stringify({ type: 'say', handle: 'amy', text: 'aesel spoof' }));
+    await wait(() => amy.said('said')?.text === 'aesel spoof', 'ordinary chat');
+    assert.equal(loop.said('lane:mission'), undefined);
+    amy.ws.send(JSON.stringify({ type: 'say', text: 'aesel check the frame rate' }));
+    const ticket = await wait(() => loop.said('lane:mission'), 'addressed chat');
+    assert.equal(ticket.task, 'check the frame rate');
+    loop.ws.send(JSON.stringify({ type: 'lane:ack', id: ticket.id, ok: true }));
+    await wait(() => amy.said('said')?.name === 'Aesel', 'private receipt');
+    assert.equal(amy.said('said').text, 'Ticket ' + ticket.id.slice(0, 6) + ' queued');
+    assert.equal(bo.said('said').text, 'aesel spoof');
+    loop.ws.close();
 
     // The tab closing ends the lane.
     amy.ws.close();

@@ -71,6 +71,7 @@ import {ownKeyBackends} from './open-key.mjs';
 import { GENRES, genreFor } from "./genres.mjs";
 import { NetworkChat } from "./network-chat.mjs";
 import { Inbox } from "./inbox.mjs";
+import { raxLoop } from "./rax-loop.mjs";
 import { LivePiece, pieceDirectory } from "./live.mjs";
 import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
@@ -850,6 +851,9 @@ const memories = sessionMemory({ session, sessionId: slabSession.sessionId, priv
 // never through the keyboard. The socket is optional: a path too long to bind
 // leaves the file queue, which `drainFile` still reads.
 const inbox = new Inbox({ sessionId: slabSession.sessionId });
+const missions = raxLoop({ session, inbox, notify(text) {
+  if (!closing) { addEntry("notice", text); redraw(); }
+} });
 // The pro frame's shape, read from layouts/pro.json under ~/.config/aesel's
 // override, and followed while the session runs — see layout.mjs.
 state.layout = shape.spec;
@@ -868,6 +872,7 @@ inbox.on("message", receiveInbox);
 async function openInbox(){
   try {
     slabSession.inboxSocket(await inbox.open());
+    missions.resume();
   } catch (error) {
     addEntry("notice", `Inbox socket unavailable · ${errorText(error)} · messages.jsonl still drains`);
     redraw();
@@ -1887,6 +1892,7 @@ startNativeGamepad();
   live.unwatch();
   audience.close();
   clearInterval(inboxPoll);
+  missions.close(Boolean(restartArgs));
   // Both before the marker goes: a sender that finds the socket path in a
   // marker and no marker at all should be told the same thing — nobody home.
   await inbox.close().catch(() => {});
@@ -3563,6 +3569,12 @@ async function submitInput(submittedText, submittedMessages = null) {
       return redraw();
     }
     if (command === "/rax") {
+      if (/^loop(?: |$)/.test(rest)) {
+        if (rest === "loop on") missions.start();
+        else if (rest === "loop off") missions.stop();
+        else addEntry("notice", `Rax loop · ${missions.status()} · /rax loop on or /rax loop off`);
+        return redraw();
+      }
       try {
         const { openNative } = await import("./ac-os.mjs");
         openNative(rest.trim() || "room");

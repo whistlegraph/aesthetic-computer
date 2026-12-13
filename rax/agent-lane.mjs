@@ -3,6 +3,7 @@
 // also inspect a guest drone by name, limited to READ_VERBS.
 // The token travels in the first frame after welcome, never in the URL.
 // Agent → server: lane:hello { token, name, drone? } · lane:do { id, verb, args } · lane:end
+// lane:missions { token } subscribes to the keeper's own addressed chat, without flying a tab.
 // Server → agent: lane:welcome · lane:waiting · lane:flying · lane:done { id, result } · lane:ended { reason }
 // Server → tab:   agent-flying { name } · agent-do { id, verb, args } · agent-gone { reason }
 // Tab → server:   agent-done { id, result } · agent-release
@@ -47,6 +48,7 @@ export class AgentLane {
     this.lanes = new Set();
     this.byTab = new Map(); // tab socket → the lane flying it
     this.doing = new Map(); // call id → { lane, id, timer }
+    this.missions = null;
   }
 
   // An agent's socket, already upgraded on /agent (the server refused a page).
@@ -73,25 +75,65 @@ export class AgentLane {
     try { m = bytes(data) <= (lane.state === 'hello' ? L.MAX_HELLO_BYTES : L.MAX_ASK_BYTES) ? JSON.parse(data.toString()) : null; } catch {}
     if (!m || lane.state === 'gone') return;
     if (lane.state === 'hello') {
-      if (m.type !== 'lane:hello' || typeof m.token !== 'string' || !m.token || m.token.length > 4096) return this.end(lane, 'Bad hello', 4400);
+      if (!['lane:hello', 'lane:missions'].includes(m.type) || typeof m.token !== 'string' || !m.token || m.token.length > 4096) return this.end(lane, 'Bad hello', 4400);
       lane.state = 'verifying';
       this.timers.clearTimeout(lane.timer);
       let who = null;
       try { who = await this.verify(m.token); } catch {}
       if (lane.state !== 'verifying') return; // (Left while the token was checked.)
       if (!who?.sub) return this.end(lane, 'Unauthorized', 4401);
+      if (m.type === 'lane:missions') {
+        if (!this.keeps(who.handle)) return this.end(lane, 'Keeper only', 4403);
+        if (this.missions) return this.end(lane, 'Another session is listening', 4409);
+        this.missions = Object.assign(lane, { state: 'missions', sub: who.sub, pending: new Map() });
+        this.touch(lane);
+        return say(lane.ws, 'lane:listening', { handle: who.handle });
+      }
       if (m.drone !== undefined) {
         if (typeof m.drone !== 'string' || !DRONE.test(m.drone)) return this.end(lane, 'Bad hello', 4400);
         if (!this.keeps(who.handle)) return this.end(lane, 'only the keeper reads a guest drone', 4403);
         lane.drone = m.drone.toLowerCase();
       }
-      if ([...this.lanes].filter((l) => l.sub === who.sub && l.state !== 'gone').length >= L.MAX_PER_ACCOUNT) return this.end(lane, 'Too many agents', 4429);
+      if ([...this.lanes].filter((l) => l.sub === who.sub && l.state !== 'gone' && l !== this.missions).length >= L.MAX_PER_ACCOUNT) return this.end(lane, 'Too many agents', 4429);
       Object.assign(lane, { sub: who.sub, handle: who.handle || null, state: 'finding', until: Date.now() + L.FIND_MS });
       if (typeof m.name === 'string' && NAME.test(m.name)) lane.name = m.name;
       return this.find(lane);
     }
     if (m.type === 'lane:end') return this.end(lane, 'the agent ended it', 1000);
+    if (lane === this.missions) {
+      if (m.type === 'lane:ping') { this.touch(lane); return say(lane.ws, 'lane:pong'); }
+      if (m.type === 'lane:ack') lane.pending.get(m.id)?.(m.ok === true ? 'queued' : 'not queued');
+      return;
+    }
     if (m.type === 'lane:do') return this.call(lane, m);
+  }
+
+  // Use the socket's verified account, never a name or ID supplied in chat.
+  // The receipt goes to that socket alone. No replay across reconnects.
+  mission(member, text) {
+    const lane = this.missions;
+    if (!member.signedIn || !member.accountId || !this.keeps(member.handle)) return false;
+    const match = /^aesel\s+(.+)$/i.exec(text);
+    if (!match) return false;
+    const ws = member.ws;
+    const note = text => this.sendTab(ws, { type: 'said', seat: -1, name: 'Aesel', text });
+    if (!lane || member.accountId !== lane.sub) {
+      note('Loop off. Use /rax loop on in Aesel.');
+      return true;
+    }
+    const task = match[1].trim();
+    if (/^status$/i.test(task)) { note('Listening'); return true; }
+    if (/^stop$/i.test(task)) { note('Stopped listening'); this.end(lane, 'Stopped in Rax'); return true; }
+    const id = token();
+    const finish = result => {
+      if (!lane.pending.delete(id)) return;
+      this.timers.clearTimeout(timer);
+      note(`Ticket ${id.slice(0, 6)} ${result}`);
+    };
+    const timer = this.timers.setTimeout(() => finish('delivery unknown'), 8000);
+    lane.pending.set(id, finish);
+    if (!say(lane.ws, 'lane:mission', { id, task })) finish('not queued');
+    return true;
   }
 
   find(lane) {
@@ -138,7 +180,7 @@ export class AgentLane {
 
   touch(lane) {
     this.timers.clearTimeout(lane.idle);
-    lane.idle = this.timers.setTimeout(() => this.end(lane, 'idle', 4408), L.IDLE_MS);
+    lane.idle = this.timers.setTimeout(() => this.end(lane, 'idle', 4408), lane === this.missions ? 65000 : L.IDLE_MS);
   }
 
   // A tab's own message on its /play socket. True when it was one of these.
@@ -169,6 +211,10 @@ export class AgentLane {
   end(lane, reason, code = 1000) {
     if (lane.state === 'gone') return;
     lane.state = 'gone';
+    if (lane === this.missions) {
+      this.missions = null;
+      for (const finish of lane.pending.values()) finish('delivery unknown');
+    }
     this.timers.clearTimeout(lane.timer);
     this.timers.clearTimeout(lane.idle);
     for (const [key, doing] of this.doing) {

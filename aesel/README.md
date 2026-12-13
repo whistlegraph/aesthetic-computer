@@ -343,6 +343,19 @@ The pilot reads the live room, chooses actions, and reports the result.
 Press Escape in the cockpit to return to Aesel. The cockpit runs
 on its own as `node src/rax-cockpit.mjs`.
 
+For @jeffrey in a development checkout, `/rax loop on` listens for Rax chat
+requests beginning with `aesel `. Try `aesel check the frame rate`.
+The Rax server checks both accounts and sends the request to one listening
+session. A private ticket receipt confirms delivery to the inbox. Aesel
+works through tickets in order with its usual approvals. Code changes call
+for tests, a scoped Rax release and live verification. Outcomes appear here.
+
+Use `/rax loop` for status and `/rax loop off` to stop listening.
+In Rax, `aesel status` and `aesel stop` work while connected.
+The signed-in keeper's addressed requests stay out of public chat even
+when the loop is off. Missed messages are never replayed.
+The loop survives a session reload and ends when the session closes.
+
 never more than one at a time, and never twice for the same bytes — and it
 flushes the pending save on exit. Disable it with `--no-autopublish`, `/autopublish off`, or
 `AESEL_AUTOPUBLISH=0`. Native notebooks save their own per-thread publication

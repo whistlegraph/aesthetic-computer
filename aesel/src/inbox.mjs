@@ -218,6 +218,12 @@ export class Inbox extends EventEmitter {
     }
   }
 
+  // In-process sources use the same validation, log and duplicate check as the socket.
+  accept(raw) {
+    const { message } = normalize(JSON.stringify(raw), this.sessionId);
+    return !!message && (this.seen.has(message.id) || this.#deliver(message));
+  }
+
   #deliver(message) {
     if (this.seen.has(message.id)) return false;
     if (!this.#record(message)) return false;
