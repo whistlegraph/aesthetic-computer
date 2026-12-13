@@ -1259,7 +1259,10 @@ function chatMessageRows(message, width, useColor, chat) {
     const painted = syntaxLine(text, spans, start, cursor, (role, value, span) => {
       if (!span) return value;
       // A handle in the colours its owner chose, once known (HandleColorBook); the character palette meanwhile.
-      const inked = useColor && span.type === "handle" ? handleInk(span.text, value, chat.colors?.saved(span.text)) : paint(useColor, role, value);
+      // Like the web chat: the colours they chose when those fit the handle, else one solid handle colour, never the letter palette.
+      const chosen = span.type === "handle" ? chat.colors?.saved(span.text) : null;
+      const fits = Array.isArray(chosen) && chosen.length === Array.from(span.text).length;
+      const inked = useColor && span.type === "handle" && fits ? handleInk(span.text, value, chosen) : paint(useColor, span.type === "handle" ? "handle" : role, value);
       return useColor ? `\x1b]8;;${preferApp(span.url)}\x07\x1b[4m${inked}\x1b[24m\x1b]8;;\x07` : inked;
     });
     const hits = spans.filter(span => span.start < cursor && span.end > start).map(span => {
