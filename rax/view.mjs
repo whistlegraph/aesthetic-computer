@@ -15,7 +15,7 @@ import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, bowlRay, bowlRings } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { drawWalk } from './bowl-walk.mjs';
+import { drawWalk, WALK } from './bowl-walk.mjs';
 import { SHIP_SEA, paintShip, paintSea, paintCrests, voyage, skyYaw, fromDeck, seaFrame } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
@@ -4674,10 +4674,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         // (Drawn in close, under a metre or so, it rises a little as it comes, so the last of the way in is over the back of the head and not through the skull.)
         eye.y += 0.22 * (1 - Math.min(1, boom / 1.2)) * (boomOrbit ? 0 : 1);
-        // Keep horizontal trail without hanging high above a descending rider.
-        eye.y -= .8 * bank * Math.max(0, camFrom.y - origin.y);
+        // Drop toward the deck on the bank and follow the rider down without
+        // vertical lag. Fade the drop out as the drone returns to the head.
+        eye.y -= bank * (1.1 * Math.min(1, boom / 2) + Math.max(0, camFrom.y - origin.y));
         eye.y = Math.max(eye.y, me.y - eyeHeightOf(me) + 0.3);
         if (bowlChase) {
+          // Ease inside the handrail before it passes between the lens and board.
+          const radius = Math.hypot(eye.x, eye.z), inside = WALK.railAt - .2;
+          if (bank && radius > inside) {
+            const t = Math.min(1, Math.max(0, (WALK.y + WALK.rail + 2 - eye.y) / 1.6));
+            const scale = 1 - bank * t * t * (3 - 2 * t) * (1 - inside / radius);
+            eye.x *= scale;
+            eye.z *= scale;
+          }
           // The bowl wraps behind the rider on re-entry. Stop the chase lens on
           // the near side of the bank, including its shoulder offset and lag.
           const chest = {x:me.x, y:me.y-.55, z:me.z};

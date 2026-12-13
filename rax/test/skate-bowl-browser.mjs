@@ -14,6 +14,7 @@ import {Projector} from './project.mjs';
 import {skinOf} from './skin.mjs';
 import {nameOf} from './textures.mjs';
 import {skateCamera} from './skateboard.mjs';
+import {WALK} from './bowl-walk.mjs';
 import {bowlHeight,bowlRings,bowlRay} from './skate-bowl.mjs';
 import {CFG,STAGE,STAGE_HALF,spawn,eyeHeightOf} from './world.mjs';
 const canvas=document.querySelector('#game'), view=await createView(canvas);
@@ -90,10 +91,15 @@ window.pipeChase = progress => {
   for(let i=0;i<=Math.round(t*60);i++)
     cam=skateCamera({...me,vy:launchVy-CFG.gravity*i/60},cam.yaw,cam.pitch,1/60);
   me.lookYaw=cam.yaw; me.lookPitch=cam.pitch;
+  if(progress===1) {
+    me.onGround=true;
+    delete me.monowheel.pipe;
+  }
   view.render({roomKey:STAGE,half:STAGE_HALF,me,players:[me],seat:0,third:true,wheelDevice:1,
     shotSlab:{round:STAGE_HALF},roof:true,bare:true,shadows:false,boomLength:4,frameAt:5000+t*1000});
   const eye=view.aimOrigin();
-  return {above:eye.y-me.y, distance:Math.hypot(eye.x,eye.z-z), pitch:cam.pitch};
+  return {height:eye.y-(me.y-eyeHeightOf(me)), distance:Math.hypot(eye.x,eye.z-z),
+    insideRail:Math.hypot(eye.x,eye.z)<WALK.railAt};
 };
 window.bowlShot=async function(wave,close) {
   found=null;
@@ -122,10 +128,12 @@ try{
     }
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,close?'bowl-bank.png':wave?'bowl-wave.png':'bowl-stage.png')});
   }
-  for(const progress of [.25,.5,.75,.95]) {
+  for(const progress of [.25,.5,.75,.95,1]) {
     const frame=await page.evaluate(p=>pipeChase(p),progress);
-    if (progress === .5) assert(Math.abs(frame.above) < .5, 'camera near eye height at the apex');
-    assert(frame.above < 1.2 && frame.distance > 3, 'the lens stays low and behind the rider');
+    if(process.env.RAX_BOWL_CAPTURE) console.log(progress,frame);
+    if (progress === .5) assert(frame.height < .9, 'drone below waist height at the apex');
+    assert(frame.height >= .299 && frame.height < 1.55 && frame.distance > 2, 'the lens stays low and behind the rider');
+    if (progress === 1) assert(frame.insideRail, 'the rail stays behind the drone at landing');
     if(process.env.RAX_BOWL_CAPTURE) await page.screenshot({path:join(process.env.RAX_BOWL_CAPTURE,'pipe-'+progress+'.png')});
   }
   const chase=await page.evaluate(()=>chaseBank());
