@@ -168,3 +168,17 @@ test("headless Prox exposes a path-free public Mediascholar status", async (t) =
   assert.equal(response.status, 200);
   assert.equal((await response.json()).system, "mediascholar");
 });
+
+test("headless Prox serves a desktop publisher's sessions beside its agents", async () => {
+  const root = await mkdtemp(join(tmpdir(), "prox-worker-"));
+  try {
+    const desktopFile = join(root, "local.json");
+    await writeFile(desktopFile, JSON.stringify({ host: "box", entries: [
+      { id: "s1", name: "Vezale", kind: "session", status: "working", subject: "rax", updated: 5 },
+      { id: "", name: "nameless" },
+    ] }));
+    const config = workerConfig({ PROX_WORKER_LEDGER_DIR: root, PROX_WORKER_HOST: "box", PROX_WORKER_DESKTOP_FILE: desktopFile, PROX_WORKER_LOCAL_FILE: join(root, "worker.json") });
+    const ledger = await buildLedger(config, "100.64.0.9");
+    assert.deepEqual(ledger.entries.map((e) => [e.name, e.kind, e.host]), [["vezale", "session", "box"]]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
