@@ -211,7 +211,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cachedResponse = await cache.match(cacheKey);
-        if (cachedResponse) return cachedResponse;
+        if (cachedResponse) return workerResponse(event.request, cachedResponse);
         const networkResponse = await fetch(event.request);
         if (networkResponse.ok && networkResponse.status === 200) {
           const store = (async () => {
@@ -286,10 +286,21 @@ self.addEventListener('fetch', (event) => {
           }
           return fetchPromise;
         });
-      })
+      }).then(response => workerResponse(event.request, response))
     );
   }
 });
+
+// The code is shared, but each worker reads its own query from self.location.
+function workerResponse(request, response) {
+  if (request.destination !== 'worker' || !response.ok || !response.url || response.url === request.url) return response;
+  // A cached Response carries the URL of the request that populated the cache.
+  // An empty response URL lets Fetch assign this worker's actual request URL.
+  const headers = new Headers(response.headers);
+  headers.delete('content-encoding');
+  headers.delete('content-length');
+  return new Response(response.body, {status:response.status, statusText:response.statusText, headers});
+}
 
 // Race a network-first fetch against NETWORK_FIRST_TIMEOUT_MS, then hand out
 // the cached copy and let the fetch finish in the background.
@@ -535,7 +546,7 @@ function buildHandles(event, url) {
     const build = buildForClient(event.clientId);
     if (!build || !build.files[filePath(url)]) return false; // the network-first path
   }
-  event.respondWith(serveFromBuild(event, url));
+  event.respondWith(serveFromBuild(event, url).then(response => workerResponse(request, response)));
   return true;
 }
 
