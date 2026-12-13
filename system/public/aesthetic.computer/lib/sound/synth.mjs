@@ -1055,6 +1055,13 @@ export default class Synth {
     const ratio = this.#sampleData.sampleRate / sampleRate;
     const length = this.#sampleEndIndex + 1;
     const target = ((frame - this.deckZeroFrame) * ratio) % length;
+    // A long deck joins an already-running piece at the current bar. Later
+    // corrections keep the continuous rate glide after a performer's gesture.
+    if (this.#gridErrorMs === undefined) {
+      this.#sampleIndex = (target + length) % length;
+      this.#sampleSpeed = ratio;
+      this.#declick = this.#declickTotal = Math.max(1, Math.round(sampleRate * 0.004));
+    }
     let error = target - this.#sampleIndex;
     error -= Math.round(error / length) * length;
     this.#gridErrorMs = error * 1000 / this.#sampleData.sampleRate;

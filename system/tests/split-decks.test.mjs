@@ -72,3 +72,33 @@ test("Lark and Silt return to the drum loop's exact PCM after a reverse throw an
     }
   }
 });
+
+test("Ground Glass has four synchronized eight-bar parts and an independent kick", async () => {
+  const {synthSpec} = await import("../public/aesthetic.computer/lib/synth-tape-format.mjs");
+  const names = ["quill", "reedrim", "root", "heel"];
+  // Render the complete score at a smaller rate. Compare actual PCM and
+  // the kick's empty subdivisions, including the pickup before the repeat.
+  const rate = 8000, bar = 2 * rate;
+  for (const name of names) {
+    assert.equal(synthSpec([name]).duration, 16);
+    const pcm = new Int16Array(bar * 8);
+    renderSlice(sliceScore[name], pcm, rate);
+    for (let b = 0; b < 8; b++) {
+      assert.ok(pcm.subarray(b * bar, (b + 1) * bar).some(v => v !== 0), name+" bar "+(b+1));
+    }
+    assert.notDeepEqual(pcm.subarray(0, 4 * bar), pcm.subarray(4 * bar), name+" varies on return");
+    if (name === "heel") {
+      const hasHit = (b, step) => pcm.subarray(b*bar+step*bar/16, b*bar+(step+1)*bar/16).some(v=>v!==0);
+      assert.equal(hasHit(0, 0), true);
+      assert.equal(hasHit(0, 4), false);
+      assert.equal(hasHit(4, 4), true);
+      assert.equal(hasHit(3, 15), true);
+    }
+  }
+  // An already-running performance can be several bars in when a pane opens.
+  const tape = player(new Float32Array(16 * hz));
+  tape.deckZeroFrame = -10 * hz;
+  tape.followDeckGrid(0, 128);
+  assert.ok(Math.abs(tape.progress() - 10/16) < 1/hz);
+  assert.equal(tape.deckState().errorMs, 0);
+});

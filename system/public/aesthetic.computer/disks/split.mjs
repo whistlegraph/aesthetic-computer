@@ -7,6 +7,9 @@ const merry = /^mo(?:\d+(?:\.\d+)?|\.\d+)?\*?(?::|$)/i;
 let group, clockTimer;
 
 function parsePanes(params) {
+  if (params.length === 1 && params[0] === "ground-glass") {
+    return {side:false, panes:["quill","reedrim","root","heel"].map(stem => ["video","scrub",stem,"16","60"])};
+  }
   const words = params.length === 1 && params[0] === "night-relay"
     ? ["horizontal", "mo*:bpm157:border1:inset2:colorcyan", "^top", "|", "mo*:border1:inset2:colorcoral", "^kit", "|", "mo*:border1:inset2:colorviolet", "^bass"]
     : [...params];

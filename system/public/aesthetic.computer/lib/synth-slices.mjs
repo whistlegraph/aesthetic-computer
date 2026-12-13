@@ -1,6 +1,9 @@
+import {groundGlass, renderGroundDrums} from "./ground-glass.mjs";
+
 // One second per tape: two beats at 120 BPM. Each pair completes a bar.
 // A zero rests the lead for a sixteenth; consecutive notes retrigger the chop.
 export const sliceScore = {
+  ...groundGlass,
   // Six half-bars per lane. The downbeat lives in the kit, the harmony in the keys.
   thud: {part:"kit", bass:38, drums:0},
   rim:  {part:"kit", bass:38, drums:1},
@@ -50,9 +53,9 @@ function renderPitchedLine(slice, pcm, rate) {
   const low = slice.part === "bass";
   const swung = n => Math.round((n + (n % 2) * 0.09) * rate / 8);
   for (let step = 0, offset = 0; offset < pcm.length;) {
-    const note = slice.notes[step % 8];
+    const note = slice.notes[step % slice.notes.length];
     let next = step + 1;
-    while (next - step < 8 && slice.notes[next % 8] === -1) next++;
+    while (next - step < slice.notes.length && slice.notes[next % slice.notes.length] === -1) next++;
     const end = Math.min(pcm.length, swung(next));
     if (note > 0) {
       const omega = tau * hz(note);
@@ -71,6 +74,7 @@ function renderPitchedLine(slice, pcm, rate) {
 }
 
 export function renderSlice(slice, pcm, rate) {
+  if (slice.percussion) return renderGroundDrums(slice.percussion, pcm, rate);
   if (slice.part === "top" || slice.part === "bass") return renderPitchedLine(slice, pcm, rate);
   const bassHz = hz(slice.bass);
   const swung = n => (n + (n % 2) * 0.09) * rate / 8;

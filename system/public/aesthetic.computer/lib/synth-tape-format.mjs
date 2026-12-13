@@ -23,10 +23,10 @@ export function synthSpec(rest) {
                         : rest.includes("bell") || rest.includes("bells")
                           ? "bell"
                           : "bed";
+    const cue = rest.find((word) => ["pip", "tok", "ting"].includes(word) || Object.hasOwn(sliceScore, word));
     const nums = rest.map(parseFloat).filter((n) => Number.isFinite(n));
-    let duration = nums[0] || 8; // Four bars by default, break included
+    let duration = nums[0] || (sliceScore[cue]?.bars ?? 4) * 2; // Four bars by default, break included
     if (rest.includes("bar")) duration = 2;
     const fps = nums[1] || 30;
-    const cue = rest.find((word) => ["pip", "tok", "ting"].includes(word) || Object.hasOwn(sliceScore, word));
     return { duration: Math.max(1, Math.min(30, duration)), fps, style: cue || style };
 }
