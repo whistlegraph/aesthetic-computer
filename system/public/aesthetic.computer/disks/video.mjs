@@ -105,44 +105,19 @@ function resetScratch(send) {
   nudgeTapeAudioSpeed(send, 1, true);
 }
 
-function paintTimeline(api, ink, screen, rec, review) {
+function paintTimeline(ink, screen, rec, review) {
   const position = timelineGrab?.progress ?? (scratchDriven() ? scrubCurrentProgress : rec.presentProgress);
   const progress = Number.isFinite(position) ? Math.max(0, Math.min(1, position)) : 0;
-  let left = 5;
-  let top = screen.height - CONTROL_RAIL_HEIGHT - 9;
-  let height = 9;
-  let right = screen.width - 6;
-  if (rec.playbackSource?.controls === "wrist") {
-    height = 14;
-    top = screen.height - height;
-  } else if (!review) {
-    height = 16;
-    top = screen.height - height;
-    ink(16, 16, 18).box(0, top, screen.width, height);
-    const duration = tapeInfo?.totalDuration;
-    // Reserve the same clock column while loading and across different tape lengths.
-    const clockW = api.text.width("00:00.0 / 00:00.0", "MatrixChunky8");
-    if (right - left - clockW > 88) {
-      if (duration > 0) {
-        const tenths = duration < 10;
-        ink(228).write(`${tapeTime(progress * duration, tenths)} / ${tapeTime(duration, tenths)}`,
-          { x: right - clockW, y: top + Math.floor(height / 2) - 4 }, false, undefined, false, "MatrixChunky8");
-      }
-      right -= clockW + 7;
-    }
-  }
-  right = Math.max(left + 1, right);
-  timeline = { left, right, top, bottom: top + height };
+  const wrist = rec.playbackSource?.controls === "wrist";
+  const height = wrist ? 14 : review ? 9 : 16;
+  const bottom = screen.height - (review && !wrist ? CONTROL_RAIL_HEIGHT : 0);
+  const top = bottom - height;
+  const right = Math.max(0, screen.width - 1);
+  timeline = { left: 0, right, top, bottom };
   const y = top + Math.floor(height / 2);
-  const head = left + Math.round((right - left) * progress);
-  ink(100).box(left, y - 1, right - left + 1, 3);
-  ink(255, 51, 68).box(left, y - 1, head - left + 1, 3);
-  ink(255, 125, 135).box(head - 1, y - 4, 3, 9);
-}
-
-function tapeTime(seconds, tenths = false) {
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}${tenths ? "." + (Math.floor(seconds * 10) % 10) : ""}`;
+  const head = Math.round(right * progress);
+  ink(255, 51, 68).box(0, y - 1, screen.width, 3);
+  ink(255).box(head, y - 4, 1, 9);
 }
 
 // Tape info from bios
@@ -823,7 +798,7 @@ function paint({
   wipe(0, 0, 0, 0);
   const touring = system?.merry?.running;
   if (touring && isLoadingTape && !presenting && !isPrinting) {
-    paintTimeline(api, ink, screen, rec, false);
+    paintTimeline(ink, screen, rec, false);
     return true;
   }
 
@@ -833,7 +808,7 @@ function paint({
     }
     if (!tapeInfo && !isMp4Tape) send({ type: "tape:get-info" });
     if (!playing && !timelineGrab && !(touring && isLoadingTape) && rec.playbackSource?.controls !== "wrist") ink(255, 200).write("||", { center: "xy" });
-    paintTimeline(api, ink, screen, rec, false);
+    paintTimeline(ink, screen, rec, false);
     return true;
   }
 
@@ -1155,7 +1130,7 @@ function paint({
   }
   
   if (presenting && !isPrinting && !isLoadingTape) {
-    paintTimeline(api, ink, screen, rec, true);
+    paintTimeline(ink, screen, rec, true);
   }
 
   // Show completion message if active
@@ -1556,7 +1531,7 @@ function act({
     const end = cancelled || e.is("lift");
     if (e.is("touch") || e.is("draw") || end) {
       const { left, right } = timelineGrab.track;
-      if (!cancelled && Number.isFinite(e.x)) timelineGrab.progress = Math.max(0, Math.min(1, (e.x - left) / (right - left)));
+      if (!cancelled && Number.isFinite(e.x)) timelineGrab.progress = Math.max(0, Math.min(1, (e.x - left) / Math.max(1, right - left)));
       send({ type: "recorder:present:seek", content: { progress: timelineGrab.progress, scrubbing: !end, scrubEnd: end } });
       if (end) {
         if (timelineGrab.resume) rec.play();

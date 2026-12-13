@@ -1926,9 +1926,24 @@ async function route($, text) {
   // or `^pads:5` — into that bag's piece codes, re-applying the duration wrapper
   // to each. Lets `merryo ^pads` / `mo5 ^pads` tour every piece in a bag using
   // the existing merry logic. (Bags live in /aesthetic.computer/bags.json.)
-  let merryBagCache = null;
   const expandMerryBags = async (params) => {
     const out = [];
+    let bags = {};
+    const aliases = new Map();
+    try {
+      const response = await fetch("/aesthetic.computer/bags.json", {signal: AbortSignal.timeout(4000)});
+      if (!response.ok) throw Error(response.statusText);
+      bags = (await response.json()).bags || {};
+      for (const bag of Object.values(bags)) {
+        for (const {name, code} of bag.items || []) {
+          if (!name || !/^video~(?:scrub|synth)~/.test(code)) continue;
+          const label = name.trim().toLowerCase().replace(/\s+/g, "-");
+          aliases.set(label, aliases.has(label) && aliases.get(label) !== code ? null : code);
+        }
+      }
+    } catch (error) {
+      console.warn("Could not load merry bags:", error);
+    }
     for (const raw of params) {
       const param = (raw || "").trim();
       if (!param) continue;
@@ -1947,16 +1962,7 @@ async function route($, text) {
       }
       if (core.startsWith("^") && core.length > 1) {
         const name = core.slice(1).toLowerCase();
-        if (!merryBagCache) {
-          try {
-            const res = await fetch("/aesthetic.computer/bags.json");
-            merryBagCache = (await res.json())?.bags || {};
-          } catch (err) {
-            console.warn("🎒 merry: could not load bags.json", err);
-            merryBagCache = {};
-          }
-        }
-        const bag = merryBagCache[name];
+        const bag = Object.hasOwn(bags, name) && bags[name];
         if (bag && Array.isArray(bag.items) && bag.items.length) {
           console.log(`🎒 merry: expanding ^${name} → ${bag.items.length} pieces`);
           for (const it of bag.items) {
@@ -1973,7 +1979,8 @@ async function route($, text) {
         console.warn(`🎒 merry: no bag named ^${name} (or empty) — skipping`);
         continue;
       }
-      out.push({token:param});
+      const code = aliases.get(core.toLowerCase());
+      out.push(code ? {token: durPrefix + code + durSuffix, label: core} : {token: param});
     }
     return out;
   };

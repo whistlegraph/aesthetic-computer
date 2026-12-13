@@ -1240,8 +1240,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     if (!id || !Number.isFinite(span) || !candidate) { tapeClock = undefined; return; }
     const next = {at: start + span, token: ++tapeCutToken, key: candidate.key};
     const clock = tapeClock = {id, start, next, rate, pendingVisualRates: []};
-    candidate.ready.then(({audio}) => {
+    candidate.ready.then(({audio, visual}) => {
       if (tapeClock !== clock) return;
+      next.visual = visual;
       next.buffer = {sampleRate: audio.sampleRate, length: audio.length, channels: [audio.getChannelData(0)]};
       postNextTapeCut(clock);
     }).catch(() => {}); // A failed preload falls back to the regular player.
@@ -1285,7 +1286,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       const audio = new AudioBuffer({numberOfChannels:1,length:pcm.length,sampleRate});
       const mono = audio.getChannelData(0);
       for(let i=0;i<pcm.length;i++) mono[i]=pcm[i]/32768;
-      return {wavBytes, audio, waveMin, waveMax, waveZc};
+      const cueColor = {pip: [255, 110, 54], tok: [58, 218, 195], ting: [185, 127, 255]}[style];
+      const visual = {waveMin, waveMax, waveZc, duration, cueColor};
+      return {wavBytes, audio, visual};
     });
     prepared.catch(() => {}); // A discarded preload has no consumer.
     return {key:JSON.stringify([style,duration,width]),ready:prepared};
@@ -13864,17 +13867,26 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           const preloaded = Boolean(warm);
           const candidate = warm || prepareSynth(style,duration,width);
           warmSynth = null;
-          const {audio,wavBytes,waveMin,waveMax,waveZc} = await candidate.ready;
+          const {audio, wavBytes, visual} = await candidate.ready;
+          const {waveMin, waveMax, waveZc, cueColor} = visual;
           if (visit !== synthVisit) return;
           // Keep the old transport moving while synthesis is pending. Once ready,
           // retire it and prime the incoming surface in the same presentation turn.
           const scheduled = content.replace && tapeClock?.next.armed && tapeClock.next.key === key &&
             sfxPlaying[tapeClock.id] ? tapeClock : null;
+          // Keep drawing the outgoing tape until the cut reaches the output device.
+          while (scheduled && tapeClock === scheduled && audibleContextTime() < scheduled.next.at &&
+                 visit === synthVisit && !document.hidden) {
+            await new Promise(requestAnimationFrame);
+          }
+          if (visit !== synthVisit) return;
           if (!scheduled) cancelTapeCuts();
           if (content.replace && underlayFrame) {
             stopTapePlayback?.(scheduled?.id);
-            underlayFrame.remove();
-            underlayFrame = undefined;
+            if (!synthGpu?.active) {
+              underlayFrame.remove();
+              underlayFrame = undefined;
+            }
           }
           synthTiming = {preloaded, audioHead:false, drawn:0, since:performance.now(), fps:0};
           const pxPerSec=width/2, waveCols=waveMin.length;
@@ -13886,7 +13898,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
             warmSynthExpiry = setTimeout(() => { warmSynth = null; }, 60000);
           }
           recordedFrames.length = 0;
-          const cueColor = { pip: [255, 110, 54], tok: [58, 218, 195], ting: [185, 127, 255] }[style];
           const drawSynthFrame = (i, sctx) => {
             const t = i / fps; // seconds
             const progress = totalFrames > 1 ? i / (totalFrames - 1) : 0;
@@ -18157,16 +18168,19 @@ async function boot(parsed, bpm = 60, resolution, debug) {
           }
         }
 
-        underlayFrame = document.createElement("div");
-        underlayFrame.id = "underlay";
-
-        const frameCan = document.createElement("canvas");
+        const retainedSurface = content?.synth?.replacing && synthGpu?.active && underlayFrame?.isConnected;
+        if (!retainedSurface) {
+          underlayFrame = document.createElement("div");
+          underlayFrame.id = "underlay";
+        }
+        const frameCan = retainedSurface ? underlayFrame.firstElementChild : document.createElement("canvas");
         const fctx = frameCan.getContext("2d");
         if (content?.portrait) frameCan.style.cssText = "object-fit:contain;background:black";
 
         if (recordedFrames.length > 0) {
-          frameCan.width = recordedFrames[0][1].width;
-          frameCan.height = recordedFrames[0][1].height;
+          const {width, height} = recordedFrames[0][1];
+          if (frameCan.width !== width) frameCan.width = width;
+          if (frameCan.height !== height) frameCan.height = height;
         }
 
         // CSS handles layout: `canvas` rule gives position:absolute; top:0; left:0,
@@ -18491,7 +18505,19 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
             if (synthGpu && pic.synth !== undefined && !render) {
               const ms = isScrubbing || speedDriven ? f * playbackDurationMs / recordedFrames.length : performance.now() - playbackStart;
-              synthGpu.draw(ms / 1000);
+              let time = ms / 1000;
+              // The disk timer can arrive after this display frame. Present the
+              // prepared waveform on the same output clock as the queued PCM.
+              const next = tapeClock?.next;
+              if (!isScrubbing && !speedDriven && next?.armed && next.visual && tapeClock.id === tapeSoundId) {
+                const ahead = audibleContextTime() - next.at;
+                if (ahead >= 0) {
+                  if (!next.showing) synthGpu.setTape(next.visual, pic.width, pic.height);
+                  next.showing = true;
+                  time = ahead * tapeClock.rate;
+                }
+              }
+              synthGpu.draw(time);
               if (synthTiming && synthGpu.active) {
                 synthTiming.drawn++;
                 const elapsed = performance.now() - synthTiming.since;
@@ -18802,35 +18828,31 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         // z-index: -1 places it below the main canvas (1), glaze (2), and UI (6)
         underlayFrame.style.cssText = "position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none;";
 
-        underlayFrame.appendChild(frameCan);
-        const previousGpu = content?.synth && synthGpu?.active ? synthGpu : null;
-        if (previousGpu) synthGpu = null; // Prime the 2D fallback before promoting WebGPU.
-        // Insert at the very beginning of body to ensure it's below the wrapper
-        document.body.insertBefore(underlayFrame, document.body.firstChild);
-        // Start only after the first frame canvas is in the document. This makes
-        // cap → video reveal frame zero in the same presentation turn.
+        if (!retainedSurface) {
+          underlayFrame.appendChild(frameCan);
+          document.body.insertBefore(underlayFrame, document.body.firstChild);
+        }
+        const data = content?.synth;
+        if (retainedSurface) {
+          try {
+            if (!data.scheduled?.next.showing) synthGpu.setTape(data, frameCan.width, frameCan.height);
+          } catch (error) {
+            synthGpu.destroy();
+            synthGpu = null;
+            console.warn("Synthtape GPU:", error.message);
+          }
+        }
+        window.__lastTapeDrawnF = -1;
         startTapePlayback();
-        if (content?.synth) {
-          const parent = underlayFrame, data = content.synth;
-          const presentGpu = gpu => {
+        if (data && !synthGpu?.active) {
+          const parent = underlayFrame;
+          import("./lib/synth-tape-gpu.mjs").then(m => m.makeSynthGpu(frameCan, data)).then(gpu => {
             if (!gpu) return;
             if (parent !== underlayFrame || data.visit !== synthVisit || !parent.isConnected) return gpu.destroy();
-            gpu.draw((currentTapePosition || 0) * data.duration);
+            gpu.draw((window.currentTapeProgress || 0) * data.duration);
             parent.append(gpu.canvas);
             synthGpu = gpu;
-          };
-          if (previousGpu) {
-            try {
-              previousGpu.setTape(data, frameCan.width, frameCan.height);
-              presentGpu(previousGpu);
-            } catch (error) {
-              previousGpu.destroy();
-              console.warn("Synthtape GPU:", error.message);
-            }
-          } else {
-            import("./lib/synth-tape-gpu.mjs").then(m => m.makeSynthGpu(frameCan, data)).then(presentGpu)
-              .catch(error => console.warn("Synthtape GPU:", error.message));
-          }
+          }).catch(error => console.warn("Synthtape GPU:", error.message));
         }
         releaseHeldTapeFrame();
         

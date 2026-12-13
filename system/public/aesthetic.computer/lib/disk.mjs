@@ -391,56 +391,6 @@ const HUD_LABEL_TEXT_MARGIN = 0;
 const KIDLISP_HUD_WRAP_CHARACTER_LIMIT = 28;
 const MIN_HUD_WRAP_WIDTH = 120;
 
-// ✨ Corner label hover drift. Each character wanders on its own soft spring —
-// a slow sideways sway plus an upward hop — so the word reads as alive and
-// pressable while staying legible. Amplitudes are px, speeds are rad/ms
-// (periods of 1.5–3s), and the whole thing scales by an eased 0..1 amount so
-// it wakes up and settles instead of snapping. The hit box never moves.
-const HUD_DRIFT_X = 1.5;
-const HUD_DRIFT_Y = 2;
-const HUD_DRIFT_EASE_IN_MS = 220;
-const HUD_DRIFT_EASE_OUT_MS = 380;
-// Golden-ratio scattered phases, so neighbouring letters never move in step.
-const HUD_DRIFT_PHASES = Float32Array.from(
-  { length: 64 },
-  (_, i) => ((i * 0.6180339887) % 1) * Math.PI * 2,
-);
-
-function hudDriftEase(amount) {
-  return amount * amount * (3 - 2 * amount); // smoothstep
-}
-
-function hudDriftX(i, t, ease) {
-  const p = HUD_DRIFT_PHASES[i & 63];
-  return (
-    HUD_DRIFT_X *
-    ease *
-    (0.65 * Math.sin(t * 0.0021 + p) + 0.35 * Math.sin(t * 0.0037 + p * 1.7))
-  );
-}
-
-function hudDriftY(i, t, ease) {
-  const p = HUD_DRIFT_PHASES[(i + 17) & 63];
-  // |sin| hops: sharp at the floor, soft at the top — the bounce.
-  return -HUD_DRIFT_Y * ease * Math.abs(Math.sin(t * 0.0028 + p));
-}
-
-// Resolve a `\code\` (or a shadow's "r,g,b") the way `write` does; `reset`
-// falls back to the label's base color.
-function hudCodeColor(code, base) {
-  if (!code) return base;
-  if (Array.isArray(code)) return code;
-  const s = code.trim();
-  const lower = s.toLowerCase();
-  if (lower === "reset" || lower === "default" || lower === "base") return base;
-  if (s.includes(",")) {
-    const parts = s.split(",").map((n) => parseInt(n.trim(), 10) || 0);
-    while (parts.length < 3) parts.push(0);
-    return parts.slice(0, 4);
-  }
-  return graph.findColor(s) ?? base;
-}
-
 function resolveTypefaceInstance(typefaceRef) {
   if (!typefaceRef) return undefined;
   if (typefaceRef instanceof Typeface) return typefaceRef;
@@ -769,61 +719,6 @@ function drawHudLabelText(
     shouldWrap,
     typefaceName,
   );
-}
-
-// Hover twin of drawHudLabelText: one `write` per character so each can sit
-// on its own drift offset. Two passes — all shadows first, then all glyphs —
-// so no letter's shadow lands on a drifted neighbour. Color codes are walked
-// with splitColorCodes, and `\n` starts a new line; wrapped text doesn't come
-// here. `i` counts drawn characters and picks the phase.
-function drawHudLabelDrift(
-  $,
-  text,
-  { x, y, typefaceName, typeface, textColor, lineStep, t, ease },
-) {
-  if (!text) return;
-  const parts = splitColorCodes(text);
-  const perCodeShadows = parts.length > 1; // plain labels keep a flat black shadow
-  const blockWidth = typeface?.blockWidth || DEFAULT_TYPEFACE_BLOCK_WIDTH;
-  for (let pass = 0; pass < 2; pass++) {
-    const shadow = pass === 0;
-    let color = textColor;
-    let cx = x,
-      cy = y,
-      i = 0;
-    for (let p = 0; p < parts.length; p++) {
-      if (p % 2 === 1) {
-        color = hudCodeColor(parts[p], textColor);
-        continue;
-      }
-      const run = parts[p];
-      for (let j = 0; j < run.length; j++) {
-        const ch = run[j];
-        if (ch === "\n") {
-          cx = x;
-          cy += lineStep;
-          continue;
-        }
-        if (ch !== " ") {
-          const dx = Math.round(cx + hudDriftX(i, t, ease));
-          const dy = Math.round(cy + hudDriftY(i, t, ease));
-          if (shadow) {
-            $.ink(
-              perCodeShadows
-                ? hudCodeColor(getShadowColorForText(color), "black")
-                : "black",
-            );
-            $.write(ch, { x: dx + 1, y: dy + 1 }, undefined, undefined, false, typefaceName);
-          } else {
-            $.ink(color);
-            $.write(ch, { x: dx, y: dy }, undefined, undefined, false, typefaceName);
-          }
-        }
-        cx += typeface?.getAdvance?.(ch) ?? blockWidth;
-        i++;
-      }
-    }
-  }
 }
 
 export const noWorker = { onMessage: undefined, postMessage: undefined };
@@ -2141,8 +2036,6 @@ let currentPath,
   currentHUDButtonActive = false, // Global flag to block other button interactions when HUD is active
   currentHUDButtonDirectTouch = false, // Track if HUD button was directly tapped (not rolled over)
   currentHUDHovered = false, // Pointer is over the corner label (passive, no press)
-  currentHUDHoverAmount = 0, // 0..1 — how far the hover drift has eased in
-  currentHUDHoverClock = 0, // performance.now() of the last ease step
   currentHUDScrub = 0,
   currentHUDScrubReadyState = null, // null | "share" | "edit"
   currentHUDLabelFontName,
@@ -3621,9 +3514,10 @@ const $commonApi = {
       }
 
       try {
+        const options = {cache: "no-store", signal: AbortSignal.timeout(5000)};
         // Try .mjs first, then .lua, then .lisp
         const mjsUrl = `${baseUrl}/aesthetic.computer/disks/${piece}.mjs?v=${Date.now()}`;
-        let response = await fetch(mjsUrl, { cache: 'no-store' });
+        let response = await fetch(mjsUrl, options);
 
         if (response.ok) {
           const code = await response.text();
@@ -3634,7 +3528,7 @@ const $commonApi = {
 
         // Try .lua
         const luaUrl = `${baseUrl}/aesthetic.computer/disks/${piece}.lua?v=${Date.now()}`;
-        response = await fetch(luaUrl, { cache: 'no-store' });
+        response = await fetch(luaUrl, options);
 
         if (response.ok) {
           const code = await response.text();
@@ -3645,7 +3539,7 @@ const $commonApi = {
 
         // Try .lisp
         const lispUrl = `${baseUrl}/aesthetic.computer/disks/${piece}.lisp?v=${Date.now()}`;
-        response = await fetch(lispUrl, { cache: 'no-store' });
+        response = await fetch(lispUrl, options);
 
         if (response.ok) {
           const code = await response.text();
@@ -8436,6 +8330,19 @@ let firstLoad = true;
 let notice, noticeTimer, noticeColor, noticeOpts; // Renders a full-screen notice on piece-load if present.
 let overlay2D = null; // A per-frame vector display-list drawn on uiCtx (api.overlay).
 
+function recoverFailedJump(slug) {
+  loading = false;
+  leaving = false;
+  const tour = $commonApi.system.merry;
+  if (!tour?.running) return false;
+  const command = tour.originalCommand || "";
+  $commonApi.system.stopMerryPipeline({ reason: "load failure", jumpAfter: false });
+  $commonApi.jump("prompt" + (command ? "~" + command.replace(/~/g, " ") : ""));
+  send({type: "keyboard:unlock"});
+  $commonApi.notice("COULD NOT LOAD " + slug, ["yellow", "red"]);
+  return true;
+}
+
 async function load(
   parsed, // If parsed is not an object, then assume it's source code.
   fromHistory = false,
@@ -9304,7 +9211,7 @@ async function load(
         );
         loadFailure = err;
         $commonApi.net.loadFailureText = err.message + "\n" + sourceCode;
-        loading = false;
+        if (recoverFailedJump(slug)) return false;
 
         // Only return a 404 if the error type is correct.
         if (firstLoad && (err.message === "404" || err.message === "403")) {
@@ -9346,7 +9253,7 @@ async function load(
       }
       loadFailure = err;
       $commonApi.net.loadFailureText = err.message + "\n" + (sourceCode || "");
-      loading = false;
+      if (recoverFailedJump(slug)) return false;
 
       // Only return a 404 if the error type is correct.
       if (firstLoad && (err.message === "404" || err.message === "403")) {
@@ -11064,7 +10971,6 @@ async function load(
     currentHUDButton = undefined;
     backHint = null;
     currentHUDHovered = false;
-    currentHUDHoverAmount = 0;
     currentHUDScrub = 0;
     currentHUDLeftPad = 0;
     currentHUDQR = null; // Reset QR code when loading new piece
@@ -14847,8 +14753,7 @@ async function makeFrame({ data: { type, content } }) {
           // Corner prompt button.
           if (!TV_MODE) {
             currentHUDButton?.act(e, {
-              // Passive rollover — the label tints and shakes like a
-              // TextButton so it reads as pressable before you commit.
+              // Change the label tint on rollover.
               hover: () => {
                 currentHUDHovered = true;
                 if (backHint && backHint.leaving == null) backHint.leaving = performance.now() - backHint.since;
@@ -16430,19 +16335,6 @@ async function makeFrame({ data: { type, content } }) {
         hudAnimationState.labelHeight = bufferH;
         h = bufferH;
 
-        // Ease the hover drift in and out (clamped dt so a stalled tab can't
-        // leap), then keep painting until it has fully settled.
-        {
-          const now = performance.now();
-          const dt = Math.min(50, now - currentHUDHoverClock);
-          currentHUDHoverClock = now;
-          currentHUDHoverAmount =
-            currentHUDHovered && !currentHUDButton?.down
-              ? Math.min(1, currentHUDHoverAmount + dt / HUD_DRIFT_EASE_IN_MS)
-              : Math.max(0, currentHUDHoverAmount - dt / HUD_DRIFT_EASE_OUT_MS);
-        }
-        if (currentHUDHovered || currentHUDHoverAmount > 0) $api.needsPaint();
-
         label = $api.painting(bufferW, bufferH, ($) => {
           // Ensure label renders with clean pan state
           $.unpan();
@@ -16499,21 +16391,17 @@ async function makeFrame({ data: { type, content } }) {
             }
 
             const baseX = currentHUDLeftPad + qrOffset;
-            // ✨ Rollover: tint toward the press green and let each character
-            // drift on its own spring (hudDriftX/Y) — the "I'm alive" cue a
-            // TextButton gives before a press, loosened up per letter.
-            const hoverEase = hudDriftEase(currentHUDHoverAmount);
             // Keep text fixed while scrubbing left; only right-scrub shifts label content.
             const hudTextX = baseX + HUD_LABEL_TEXT_MARGIN + Math.max(0, currentHUDScrub);
             const hudTextY = HUD_TEXT_INSET_Y; // Internal padding; offset keeps the prompt baseline.
             const typefaceNameForWrite = selectedHudFont;
             const hasColorCodes = textContainsColorCodes(text);
             const baseTextColor =
-              hoverEase > 0
+              currentHUDHovered && !currentHUDButton?.down
                 ? num.shiftRGB(
                     graph.findColor(currentHUDTextColor || "white"),
                     [0, 255, 0],
-                    0.4 * hoverEase,
+                    0.4,
                   )
                 : currentHUDTextColor || "white";
 
@@ -16522,38 +16410,18 @@ async function makeFrame({ data: { type, content } }) {
             // Subtract the left margin since text starts at x=HUD_LABEL_TEXT_MARGIN
             const wrapBounds = isKidlispPiece ? ($api.screen.width - 6 - HUD_LABEL_TEXT_MARGIN) : undefined;
 
-            // Drift places glyphs itself, so it takes any label that fits on
-            // one line — including kidlisp-flagged ones (a piece named after
-            // a kidlisp word, like `line`, gets wrapBounds too). A label that
-            // really wraps keeps the tint and lets text.box break its lines.
-            const fitsOneLine =
-              !text?.includes("\n") &&
-              (selectedLayout?.wrappedLines?.length ?? 1) <= 1;
-            if (hoverEase > 0 && (wrapBounds === undefined || fitsOneLine)) {
-              drawHudLabelDrift($, text, {
-                x: hudTextX,
-                y: hudTextY,
-                typefaceName: typefaceNameForWrite,
-                typeface: selectedTypeface,
-                textColor: baseTextColor,
-                lineStep: hudBlockHeight + 1,
-                t: currentHUDHoverClock,
-                ease: hoverEase,
-              });
-            } else {
-              drawHudLabelText($, text, {
-                x: hudTextX,
-                y: hudTextY,
-                typefaceName: typefaceNameForWrite,
-                textColor: baseTextColor,
-                shadowColor: "black",
-                shadowOffsetX: 1,
-                shadowOffsetY: 1,
-                preserveColors: hasColorCodes,
-                bounds: wrapBounds,
-                // wordWrap defaults to true when bounds is set, enabling character wrapping
-              });
-            }
+            drawHudLabelText($, text, {
+              x: hudTextX,
+              y: hudTextY,
+              typefaceName: typefaceNameForWrite,
+              textColor: baseTextColor,
+              shadowColor: "black",
+              shadowOffsetX: 1,
+              shadowOffsetY: 1,
+              preserveColors: hasColorCodes,
+              bounds: wrapBounds,
+              // wordWrap defaults to true when bounds is set, enabling character wrapping
+            });
 
             // ✨ Custom Superscript (e.g. ".com") - draw after the text in cyan
             if (showCustomSuperscript) {
