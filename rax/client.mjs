@@ -3579,13 +3579,16 @@ function connect(adopt = null) {
       chalkVersion++;
       if (data.seat === seat || !Number.isInteger(data.seat)) chalkLocal = [];
     }
+    if (data.type === 'paint-stroke') {
+      (data.platform ? platformPaint : bowlPaint)?.applyStroke(data);
+    }
     if ((data.type === 'bowl-paint' || data.type === 'platform-paint') && Array.isArray(data.tiles)) {
       if (data.type === 'platform-paint') {
         if (!platformPaint || data.reset) platformPaint = new BowlPaint(true);
         for (const row of data.tiles) if (Array.isArray(row)) platformPaint.apply(row);
       } else {
         if (!bowlPaint || data.reset) bowlPaint = new LocalBowlPaint();
-        if (data.reset && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'bowl-wash-ready'}));
+        if (data.reset && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'bowl-wash-ready',strokes:true}));
         if (data.wash) bowlPaint.applyWash(data.wash);
         for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row, data.ack);
         if (data.reset && data.snapshot) restoreBowl(socket, bowlPaint, data.snapshot);

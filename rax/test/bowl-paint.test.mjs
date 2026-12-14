@@ -413,3 +413,51 @@ test('spray is visible immediately, builds up and yields to server tiles or a wa
   local.expire(6000);
   assert.equal(local.tiles.size,0);
 });
+
+test('live strokes blend once over confirmed pixels while a local pass is pending', () => {
+  const room = new BowlPaint(), local = new LocalBowlPaint(), messages = [];
+  const point = {x:0, z:11.7, pressure:.85};
+  room.onStroke = (stroke, before, revision) => {
+    const ids = before.map(([id]) => id);
+    messages.push(JSON.parse(JSON.stringify({stroke, ids, revision})));
+  };
+  const compare = () => {
+    assert.equal(local.tiles.size, room.tiles.size);
+    for (const [id, tile] of room.tiles) {
+      assert.equal(local.tiles.get(id).rev, tile.rev);
+      assert.deepEqual(local.tiles.get(id).bytes, tile.bytes);
+    }
+  };
+  room.spray(null, point, 0xff0000, 11, 4);
+  local.applyStroke(messages[0]);
+  compare();
+  const old = [...room.tiles.keys()].map(id => room.packet(id));
+  local.preview(10, point, 0x22ff00, 42, 2, 7);
+  const visible = sample(local, point.x, point.z);
+  room.chalk(undefined, point, 0x3333ff, 3, 2, .4);
+  local.applyStroke({...messages[1], ack:6});
+  assert.deepEqual(sample(local, point.x, point.z), visible);
+  room.spray(null, point, 0x22ff00, 43, 2);
+  local.applyStroke({...messages[2], ack:7});
+  assert.equal(local.pending.size, 0);
+  compare();
+  local.restore(old);
+  for (const message of messages) local.applyStroke(message);
+  compare();
+  room.weather();
+  local.applyWash({revision:room.revision, ids:[...room.wash.before.keys()]});
+  room.spray(point, {...point, x:.6}, 0xaa4411, 55, 4);
+  local.applyStroke(messages[3]);
+  compare();
+});
+
+test('live chalk keeps platform coordinates flat at the edge of the map', () => {
+  const room = new BowlPaint(true), local = new BowlPaint(true);
+  room.onStroke = (stroke, before, revision) => {
+    local.applyStroke({stroke, ids:before.map(([id]) => id), revision});
+  };
+  room.chalk({x:0,z:12}, {x:.4,z:12.3}, 0xff3040, 4, 3, .7, .2);
+  assert.ok(local.tiles.size);
+  assert.equal(local.tiles.size, room.tiles.size);
+  for (const id of room.tiles.keys()) assert.deepEqual(local.packet(id), room.packet(id));
+});

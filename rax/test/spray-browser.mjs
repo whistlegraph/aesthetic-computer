@@ -108,7 +108,7 @@ try {
   const send=member.ws.send.bind(member.ws), delayed=[];
   let delayPaint=true;
   member.ws.send=(message,...args)=>{
-    if (delayPaint && typeof message==='string' && message.startsWith('{"type":"bowl-paint"'))
+    if (delayPaint && typeof message==='string' && (message.startsWith('{"type":"bowl-paint"') || message.startsWith('{"type":"paint-stroke"')))
       delayed.push([message,...args]);
     else send(message,...args);
   };

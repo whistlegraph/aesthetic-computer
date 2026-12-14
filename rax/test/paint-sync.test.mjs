@@ -126,3 +126,67 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     await app.close();
   }
 });
+
+test('live strokes pass an unacknowledged bulk tile and legacy viewers still converge', async () => {
+  const app = createRaxServer({ guests:true, listHandles:async () => [] });
+  const sockets = [];
+  try {
+    await app.ready;
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    function watch(live) {
+      const url = new URL('ws://127.0.0.1:' + app.server.address().port + '/play');
+      url.search = new URLSearchParams({room:HOME_ROOM, protocol:PROTOCOL, watch:'1'});
+      const ws = new WebSocket(url, {autoPong:false});
+      sockets.push(ws);
+      const view = {paint:new LocalBowlPaint(), strokes:[], batches:0};
+      ws.on('ping', data => {
+        if (live && data.toString().startsWith('paint:') && !view.ping) view.ping = data;
+        else ws.pong(data);
+      });
+      ws.on('message', raw => {
+        const msg = JSON.parse(raw);
+        if (msg.type === 'bowl-paint') {
+          view.batches++;
+          for (const row of msg.tiles) view.paint.apply(row);
+          if (live && msg.reset) {
+            ws.send(JSON.stringify({type:'bowl-wash-ready', strokes:true}));
+            ws.ping('ready');
+          }
+        }
+        if (msg.type === 'paint-stroke') {
+          view.strokes.push(msg);
+          view.paint.applyStroke(msg);
+        }
+      });
+      ws.on('pong', () => { view.ready = true; });
+      return {ws, view};
+    }
+    const {ws, view} = watch(true), legacy = watch(false).view;
+    await until(() => view.ping && view.ready && legacy.batches);
+    const map = app.rooms.get(HOME_ROOM).match.bowlPaint;
+    const a = {x:0, z:0, pressure:.7}, b = {...a, x:.5};
+    map.spray(null, a, 0xff3300, 12, 3);
+    map.spray(a, b, 0x0044ff, 13, 3);
+    map.chalk(b, {...b, z:.4}, 0x55ff55, 2);
+    await until(() => view.strokes.length === 3);
+    assert.equal(view.batches, 1);
+    assert.deepEqual(view.strokes.map(m => m.stroke[0]), ['spray','spray','chalk']);
+    const matches = paint => [...map.tiles].every(([id,t]) => paint.tiles.get(id)?.rev === t.rev);
+    assert.ok(matches(view.paint));
+    // A tile modified outside the brush stream must come back in full.
+    map.pixel(512,512,0x112233,255);
+    map.finish();
+    map.spray(null, a, 0x00ff00, 14, 3);
+    await until(() => view.strokes.length === 4);
+    assert.ok(!matches(view.paint));
+    ws.pong(view.ping);
+    await until(() => matches(view.paint) && matches(legacy.paint));
+    assert.equal(legacy.strokes.length, 0);
+    for (const [id,t] of map.tiles) for (const peer of [view,legacy])
+      assert.deepEqual(peer.paint.tiles.get(id).bytes, t.bytes);
+  } finally {
+    for (const ws of sockets) ws.terminate();
+    await app.close();
+  }
+});

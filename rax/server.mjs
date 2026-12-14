@@ -870,6 +870,24 @@ export function createRaxServer({
   // checkpoint happens to reuse the same tile revision numbers.
   const paintBoot = randomUUID();
   const paintPath = () => '/bowl-paint/' + paintBoot + '/' + paintStore.map.epoch + '/';
+  // Deliver accepted brush samples in the simulation tick, even with a
+  // bulk paint packet in flight. Only replay over an exact known base.
+  // Missing tiles and congested sockets catch up through sendPaint.
+  function sendStroke(room, map, stroke, before, revision) {
+    for (const [ws, seat] of room.clients) {
+      if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 8192) continue;
+      const cursors = paintCursors.get(ws), cursor = cursors?.get(map);
+      if (!cursors?.get(room.match.bowlPaint)?.strokes || cursor?.epoch !== map.epoch) continue;
+      const ids = [];
+      for (const [id, base] of before) {
+        if (base > cursor.restored && cursor.tiles.get(id) !== base) continue;
+        ids.push(id);
+        cursor.tiles.set(id, revision);
+      }
+      if (ids.length) send(ws, {type:'paint-stroke', platform:map.square, stroke, ids, revision,
+        ack:room.match.seats[seat]?.ack});
+    }
+  }
   function sendPaint(ws, map, cursors, ack) {
     if (!map) return false;
     let cursor = cursors.get(map);
@@ -1970,6 +1988,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         opened.match.bowlPaint = paintStore.map;
         opened.match.guestSessions = () => opened.sessions.values();
         opened.match.platformPaint = platformStore.map;
+        for (const map of [paintStore.map, platformStore.map])
+          map.onStroke = (...args) => sendStroke(opened, map, ...args);
         if (BARE_STAGE && PLAIN_ROOF) {
           store.waveItems = [];
           opened.match.onWaveItems = items => {
@@ -2510,7 +2530,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (typeof data?.in === 'string' && data.in !== key) return;
       if (data?.type === 'bowl-wash-ready') {
         const cursor = paintCursors.get(ws)?.get(room.match.bowlPaint);
-        if (cursor) cursor.washReady = true;
+        if (cursor) {
+          cursor.washReady = true;
+          cursor.strokes = data.strokes === true;
+        }
         return;
       }
       if (data?.type === 'bowl-restored') {

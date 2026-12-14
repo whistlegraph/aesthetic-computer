@@ -190,7 +190,7 @@ export class BowlPaint {
       }
     }
   }
-  segmentPixels(from, to, radius, color, mode, opacity) {
+  segmentPixels(from, to, radius, color, mode, opacity, stroke) {
     if (![from.x, from.z, to.x, to.z].every(Number.isFinite)) return;
     const dx = to.x - from.x,
       dz = to.z - from.z,
@@ -217,7 +217,12 @@ export class BowlPaint {
         if (d <= radius + .015) return opacity(u,v,d,along);
       }, (u,v,amount) => this.pixel(u,v,color,amount,mode), frame);
     }
+    // Only the room records strokes. Capture the tiles' input revisions
+    // before finish stamps them all with the same output revision.
+    const before = stroke && this.onStroke && this.dirty.size
+      ? Array.from(this.dirty, id => [id, this.tiles.get(id).rev || 0]) : null;
     this.finish();
+    if (before) this.onStroke(stroke, before, this.revision);
   }
   line(from, to, radius, color, opacity, seed = 0, mode = 'normal') {
     this.segmentPixels(from,to,radius,color,mode,(u,v,d)=>{
@@ -238,7 +243,7 @@ export class BowlPaint {
       // A wet center on contact, with room in the feathered edge for
       // successive passes to build both coverage and opacity.
       return Math.round((38+176*mist)*pressure*(.84+.32*grain));
-    });
+    }, this.onStroke && ['spray', from, to, color, seed, distance]);
   }
   chalk(from, to, swatch, seat, speed = 2, pressure = 1, previousPressure = pressure) {
     const red = Math.round((swatch >> 16) * 0.64 + 255 * 0.36);
@@ -266,7 +271,7 @@ export class BowlPaint {
       }
       const load = previousPressure + (pressure - previousPressure) * along;
       return Math.round(opacity * load);
-    });
+    }, this.onStroke && ['chalk', from, to, swatch, seat, speed, pressure, previousPressure]);
   }
   blood(x, z, size, shade) {
     const radius = Math.max(0.035, Math.min(2, size * 0.48)),
@@ -311,7 +316,7 @@ export class BowlPaint {
     const t = this.tiles.get(id);
     return [id, t.rev, (t.encoded ||= encode(t.bytes))];
   }
-  apply([id, rev, raw]) {
+  apply([id, rev, raw], ack) {
     if (
       !Number.isInteger(id) ||
       id < 0 ||
@@ -323,10 +328,35 @@ export class BowlPaint {
       return false;
     const bytes = decode(raw);
     if (!bytes) return false;
-    this.tiles.set(id, { rev, bytes, encoded: raw });
+    return this.install(id, { rev, bytes, encoded: raw }, ack);
+  }
+  install(id, tile) {
+    this.tiles.set(id, tile);
+    const rev = tile.rev;
     this.revision = Math.max(this.revision, rev);
     this.generation++;
     return true;
+  }
+  // Replay on confirmed pixels only. A local preview may already contain
+  // this pass, and a late join snapshot may already be further ahead.
+  applyStroke({stroke, ids, revision, ack}) {
+    const [kind, ...args] = stroke;
+    if (kind !== 'spray' && kind !== 'chalk') return;
+    const pass = new BowlPaint(this.square);
+    const targets = [];
+    for (const id of ids) {
+      const pending = this.pending?.get(id);
+      const base = pending ? pending.original : this.tiles.get(id);
+      if (base && base.rev >= revision) continue;
+      if (base) pass.tiles.set(id, {bytes:base.bytes.slice()});
+      targets.push(id);
+    }
+    if (!targets.length) return;
+    pass[kind](...args);
+    for (const id of targets) {
+      const tile = pass.tiles.get(id);
+      if (tile) this.install(id, {rev:revision, bytes:tile.bytes}, ack);
+    }
   }
 }
 
@@ -415,18 +445,16 @@ export class LocalBowlPaint extends BowlPaint {
     for (const id of this.dirty) this.tiles.get(id).rev=revision;
     this.dirty.clear();
   }
-  apply(row, ack) {
-    const id=row[0], saved=this.pending.get(id);
-    if (saved?.original && row[1]<=saved.original.rev) return false;
-    const preview = saved && ack < saved.seq && this.tiles.get(id);
-    if (!super.apply(row)) return false;
-    if (preview) {
-      saved.original = this.tiles.get(id);
-      this.tiles.set(id, preview);
+  install(id, tile, ack) {
+    const saved = this.pending.get(id);
+    if (saved?.original && tile.rev <= saved.original.rev) return false;
+    if (saved && ack < saved.seq) {
+      saved.original = tile;
+      this.revision = Math.max(this.revision, tile.rev);
       return true;
     }
     this.pending.delete(id);
-    return true;
+    return super.install(id, tile);
   }
   expire(now) {
     for (const [id, entry] of this.pending) {
