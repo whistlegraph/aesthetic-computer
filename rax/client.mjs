@@ -257,12 +257,22 @@ function leave() {
   if (hosted) toHost({ type:'rax:sheet:leave' });
   else paper.show();
 }
-// Escape goes straight to AC, including while the wrist or a menu has focus.
+// Escape backs out of a world screen first. Keep the return flight
+// inside Rax even if the same press also releases pointer lock.
+function leaveScreen() {
+  if (!dock) return false;
+  if (dock.way > 0) {
+    pointScreen('lift');
+    pressLock();
+  }
+  return true;
+}
 window.addEventListener('keydown', e => {
   if (!sheetOpen || inHeadset || (e.code !== 'Escape' && e.key !== 'Escape')) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   if (!e.repeat) {
+    if (leaveScreen()) return;
     agentFlight.key('Escape');
     if (chat.open && !liftLine) clearSayDraft();
     leave();
@@ -4084,7 +4094,7 @@ canvas.addEventListener('click', (e) => {
   if (voxHit) return void voxPlay(voxHit);
   const mode = !locked() && view.headsetHit(e.offsetX, e.offsetY);
   if (mode) return void headset.enter(mode);
-  if (!locked() && view.cornerHit(e.offsetX, e.offsetY)) return leave();
+  if (!locked() && view.cornerHit(e.offsetX, e.offsetY)) return leaveScreen() || leave();
   if (!touchy(e) && !locked() && selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   // The invite and object code each open their own destination.
   const link = !locked() && view.linkAt(e.offsetX, e.offsetY);
@@ -4855,7 +4865,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const mode = view.headsetHit(e.offsetX, e.offsetY);
   if (mode) { headsetTap = { id: e.pointerId, mode }; captureFinger(e.pointerId); return; }
   e.preventDefault();
-  if (view.cornerHit(e.offsetX, e.offsetY)) return leave();
+  if (view.cornerHit(e.offsetX, e.offsetY)) return leaveScreen() || leave();
   if (view.linkAt(e.offsetX, e.offsetY)) return; // the click opens the link
   if (selfMember?.canTakeBody && view.handleHit(e.offsetX, e.offsetY)) return takeBody();
   if (guestInBowl() && !typing() && !radial.open) {
@@ -5040,10 +5050,15 @@ document.addEventListener('pointerlockchange', () => {
     if (pagePointerOn) positionPagePointer();
   }
   // Browsers can reserve Escape for pointer unlock without delivering a key.
+  // Capture the screen before the focus delay: the camera may already
+  // be back in the world by the time the timer runs.
+  const screenAtUnlock = dock;
   // Ignore intentional unlocks for text entry, a tab switch, XR or an outage.
   setTimeout(() => {
     if (sheetOpen && ws?.readyState === WebSocket.OPEN && !locked() && !freeCursor && !typing() && !radial.open && !inHeadset &&
-        !down && document.hasFocus() && !document.hidden) leave();
+        !down && document.hasFocus() && !document.hidden && dock === screenAtUnlock) {
+      if (!leaveScreen()) leave();
+    }
   }, 100);
 });
 let firstLockedMove = false;

@@ -91,3 +91,9 @@ test('a can names its own action alongside movement',()=>{
   assert.deepEqual(actions('keys',['KeyW','KeyF','KeyE']),['move','spray']);
   assert.deepEqual(actions('pad',['LS','RT']),['move','spray']);
 });
+
+test('Escape leaves a focused screen before the prompt', () => {
+  const action = docked => heldControlHints({}, 0, 'keys', ['Escape'], {docked})[0].action;
+  assert.equal(action(true), 'leave screen');
+  assert.equal(action(false), 'prompt');
+});

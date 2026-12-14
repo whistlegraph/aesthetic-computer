@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { raxMarkTiny } from '../rax-mark.mjs';
 import { joinCode, joinPatchNight } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
-import { shirtCode, backPatchEdge, createTextures, keyOf, nameOf, parseName, tierOf } from '../textures.mjs';
+import { SHIRT, shirtCode, backPatchEdge, createTextures, keyOf, nameOf, parseName, tierOf } from '../textures.mjs';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 function rig(over = {}) {
@@ -55,6 +55,11 @@ test('the shirt QR keeps its modules and an opaque, palette-matched border', () 
       assert.equal(rgb(69 + 4 * x, 190 + 3 * y), parseInt(color.slice(1), 16));
   };
   checkAddress();
+  // Below the rear torso ring every pixel must be plain shirt fabric,
+  // including the corners and bottom border of the address.
+  const waist = Math.floor(width * (.5 + (SHIRT.center - .925) / SHIRT.width));
+  for (let y = waist; y < width; y++)
+    for (let x = 0; x < width; x++) assert.equal(rgb(x,y), 0xcc0000);
   t.tick(1);
   assert.equal(sent.length, 1);
   t.finish('shirtqr', backPatchEdge(cells.length, 0x00ff00));

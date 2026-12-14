@@ -54,9 +54,9 @@ export function parseName(name) {
   return { kind: 'unknown', ref: head, still: true, size };
 }
 
-// The shirt maps a square in rest space. The lower margin holds
-// the HUD mark just above the bottom row of the torso mesh.
-export const SHIRT = { width: .54, center: 1.05, margin: 12 };
+// Map the entire badge above the .925 m torso ring, where the back
+// starts rounding under the hips. Leave the QR square in rest space.
+export const SHIRT = { width: .41, center: 1.114, margin: 12 };
 export function shirtCode(cells) {
   const span = cells.length + 2 * SHIRT.margin;
   const paint = (pixels, w, h) => {

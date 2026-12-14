@@ -62,6 +62,7 @@ try {
     reads++;
     return route.fulfill({headers,contentType:'image/png',body:PNG.sync.write(art)});
   });
+  await page.route('**/prompt', route => route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
   await page.goto('http://' + host + '/?debug&film&gl=1&room=' + STAGE);
   await page.waitForFunction(() => window.raxDebug?.().tick > 5 && raxDebug().panels.includes('pool-panel'));
   const look = await page.evaluate(() =>
@@ -129,6 +130,24 @@ try {
     }, {probe,...POOL_PANEL});
     assert.deepEqual(result, {full:true,margins:true}, probe);
   }
+  // Browsers may report Escape as a key, a pointer unlock, or both.
+  for (const key of [true,false]) {
+    await page.evaluate(() => document.querySelector('#game').requestPointerLock());
+    await page.waitForFunction(() => raxDebug().locked);
+    if (key) await page.keyboard.press('Escape');
+    await page.evaluate(() => document.exitPointerLock());
+    await page.waitForFunction(() => !raxDebug().locked && !raxDebug().dock);
+    await page.waitForTimeout(150);
+    assert.ok(await page.evaluate(() => raxDebug().sheetOpen && !raxDebug().blueprint),
+      'leaving a screen stays in Rax');
+    if (key) {
+      await page.waitForFunction(() => raxDebug().focus === 'panel:pool-panel');
+      await page.keyboard.press('f');
+      await page.waitForFunction(() => raxDebug().dock?.t === 1);
+    }
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => raxDebug().blueprint);
   assert.deepEqual(errors,[]);
   console.log('Billboard, Pool Panel aim, dock, shared tuning, speaker position and shutdown passed.');
 } finally {

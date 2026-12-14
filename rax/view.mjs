@@ -2021,7 +2021,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         skin[s] = shirtKey;
         for (let k = 0; k < 3; k++) {
           const j = 3 * ids[i+k];
-          skin[s+1+2*k] = .5 - TRUNK_REST[j] / SHIRT.width;
+          // The shoulders can extend beyond the print. Keep the fabric
+          // colour at the edge instead of wrapping the texture.
+          skin[s+1+2*k] = clamp(.5 - TRUNK_REST[j] / SHIRT.width, 0, 1);
           skin[s+2+2*k] = .5 + (SHIRT.center - TRUNK_REST[j+1]) / SHIRT.width;
           fl.print.push((i+k)*6 + 3);
         }
@@ -9492,7 +9494,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const padTag = seats && tv?.raxPadTags?.[side];
       if (padTag) label.push({ text: padTag.t + (worldPosition ? ' ' : ''), color: padTag.c, gap: 0 });
       if (worldPosition) label.push(...placeSpans(worldPosition, AXIS, THEME.dim, H > W && !seats));
-      const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : '{esc} to prompt', THEME.dim);
+      const hint = (seats && secondPlayer) || (input === 'touch' && !freeCursor) ? [] : hintSpans(input === 'pad' ? (HOSTED ? '[START] to prompt' : 'hold [START] to prompt') : docked ? '{esc} leave screen' : '{esc} to prompt', THEME.dim);
       const hintW = smallSpanWidth(hint, unit);
       // (Where the place and its hint stand is the top strip's own: hud-strips.mjs topLeft, which uni's cockpit reads too.)
       const strip = topLeft({ unit, width: W, height: H, safeX, safeY, label: { wide: spanWidthOf(label, unit), small: smallSpanWidth(label, unit) },
