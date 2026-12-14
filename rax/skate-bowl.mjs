@@ -128,6 +128,16 @@ export function bowlRay(o, d, max, half) {
 export const BOWL_CHALK_REACH = 4.5;
 export const SPRAY_REACH = 7;
 export const SPRAY_INK = 0xff167d;
+export const RAINBOW_CAN = -1; // Outside the packed RGB range.
+export const RAINBOW = [0xff2048, 0xff8700, 0xffdf00, 0x36e740, 0x00dfff, 0x315cff, 0xbf3dff];
+export function sprayInk(color = SPRAY_INK, seq = 0) {
+  if (color !== RAINBOW_CAN) return color;
+  const t = seq / 10, i = Math.floor(t), f = t - i;
+  const a = RAINBOW[i % RAINBOW.length], b = RAINBOW[(i+1) % RAINBOW.length];
+  const channel = shift => Math.round(((a >> shift) & 255)*(1-f) + ((b >> shift) & 255)*f);
+  return channel(16) << 16 | channel(8) << 8 | channel(0);
+}
+export const canRideAndPaint = p => !p.bike || p.monowheel?.type === 'skateboard';
 // Only paint rays include the flat walkway. Keep the nearest visible face
 // so the lip still blocks a spray directed through the bank.
 export function bowlPaintRay(origin, dir, reach, half, walk) {

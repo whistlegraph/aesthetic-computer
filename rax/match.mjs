@@ -8,7 +8,7 @@ import { Trampoline, TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineGeometry, tram
 import { SKATE } from './skateboard.mjs';
 import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { sprayEye } from './flyover.mjs';
-import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
+import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
 import { tide, voyage, WASH_AT, bowlLevel, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
@@ -281,7 +281,7 @@ export class Match {
   bowlChalk(p, at) {
     const tool = this.held(p.seat)?.kind;
     if (at.pressure === 0 || !p.alive || !this.stageScheme || (tool !== 'chalk' && tool !== 'spraypaint')) return null;
-    if (tool === 'spraypaint' && (p.bike || !this.bowlPaint)) return null;
+    if (!canRideAndPaint(p) || (tool === 'spraypaint' && !this.bowlPaint)) return null;
     const reach = tool === 'spraypaint' ? SPRAY_REACH : BOWL_CHALK_REACH;
     if (at.air) {
       if (tool !== 'spraypaint') return null;
@@ -305,14 +305,15 @@ export class Match {
     if (boxes.some(b => !b.slab && rayBox(p,dir,b,before) < before)) return null;
     return {x,y,z,...(at.pressure != null ? {pressure:at.pressure} : {}),...(board ? {platform:board.wavePlatform} : {})};
   }
-  spray(can, p, point) {
+  spray(can, p, point, seq = this.tick) {
     if (!point || point.platform) { delete can.sprayTip; return; }
+    const ink = sprayInk(can.sprayColor, seq);
     const hit = this.guestSessions && sprayEye(p,point,this.guestSessions(),
       i=>this.seats[i]?.player,this.now()/1000,this.half);
     if (hit) {
       point=hit.tip;
       if (can.lastLens!==hit.key || this.tick-can.lensAt>=HZ/5) {
-        this.emit('eye-paint',{key:hit.key,normal:hit.normal,ink:can.sprayColor});
+        this.emit('eye-paint',{key:hit.key,normal:hit.normal,ink});
         can.lastLens=hit.key;
         can.lensAt=this.tick;
       }
@@ -325,9 +326,9 @@ export class Match {
     can.tipAt = this.tick;
     if (join && gap < .035 && this.tick-can.paintAt < HZ/18) return;
     const range = Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z);
-    if (!point.air) this.bowlPaint.spray(join ? last : null,point,can.sprayColor,this.tick+p.seat,range);
+    if (!point.air) this.bowlPaint.spray(join ? last : null,point,ink,this.tick+p.seat,range);
     can.painter = p.seat;
-    can.sprayTip = point;
+    can.sprayTip = {...point, ink};
     can.paintAt = this.tick;
   }
   addChalk(seat, at, stick = null) {
@@ -1609,7 +1610,7 @@ export class Match {
           // Reach floating paint and chalk from the waterline as well as from below.
           const paintTool = it.kind === 'spraypaint' || waveArt(it);
           const diving = this.slab?.ship && q.swimming && !q.seaTicks;
-          if ((it.kind === 'wrist' || paintTool) && ((!q.onGround && !diving) || q.bike)) continue;
+          if ((it.kind === 'wrist' || paintTool) && ((!q.onGround && !diving) || (q.bike && !(paintTool && canRideAndPaint(q))))) continue;
           const swimming = diving && paintTool;
           if (swimming) {
             if (it.y < q.y - CFG.eyeHeight - PICKUP.under || it.y > q.y + PICKUP.under) continue;
@@ -2230,7 +2231,7 @@ export class Match {
             if (point) { stick.chalkTip = point; stick.tipAt = this.tick; }
             else delete stick.chalkTip;
           }
-          if (stick?.kind === 'spraypaint') this.spray(stick,p,point);
+          if (stick?.kind === 'spraypaint') this.spray(stick,p,point,c.seq);
           else if (point) this.addChalk(p.seat, point, stick?.kind === 'chalk' ? stick : null);
           this.chalking[p.seat] = !!point && stick?.kind !== 'spraypaint';
         }

@@ -15,7 +15,7 @@ import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { SprayCloud } from './spray-particles.mjs';
-import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK } from './skate-bowl.mjs';
+import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, drawBankArt, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
@@ -6310,8 +6310,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         if (object.item === 'spraypaint') {
           if (it.away) continue;
-          const ink = it.sprayColor ?? SPRAY_INK;
           const tip = holder && (it.holder===seat && !mirrored ? chalkLocal.at(-1) : it.sprayTip);
+          const ink = tip?.ink ?? sprayInk(it.sprayColor, waveTick);
           let roll=0;
           if (holder) {
             const aim = tip || (it.holder===seat && sprayAim);

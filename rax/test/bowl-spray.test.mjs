@@ -11,7 +11,7 @@ import {cssColors} from '../../system/public/aesthetic.computer/lib/num.mjs';
 import {sprayFor,waveSprays} from '../armory.mjs';
 import {sourceFrame} from '../object-language.mjs';
 import {CFG, MAX_PLAYERS, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
-import {SPRAY_INK, SPRAY_REACH, bowlHeight} from '../skate-bowl.mjs';
+import {SPRAY_INK, SPRAY_REACH, bowlHeight, RAINBOW_CAN, sprayInk} from '../skate-bowl.mjs';
 import {SEA_PERIOD, WASH_AT, breaker} from '../bowl-ship.mjs';
 
 function coverage(paint) {
@@ -200,11 +200,12 @@ test('air spray stops at solids, coats the shared eye and breaks a wet stroke',(
   assert.equal(from,null);
 });
 
-test('seven trios rotate through 21 distinct AC palette colors', () => {
+test('wave rotation includes black, white, silver and one striped rainbow can', () => {
   const palette = new Set(Object.values(cssColors).map(([r,g,b]) => (r << 16) | (g << 8) | b));
-  const colors = Array.from({length:7}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
-  assert.equal(new Set(colors).size, 21);
-  for (const color of colors) assert.ok(palette.has(color));
+  const colors = Array.from({length:9}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
+  assert.equal(new Set(colors).size, 25);
+  for (const color of [0,0xffffff,0xc0c0c0,RAINBOW_CAN]) assert.ok(colors.includes(color));
+  for (const color of colors) if (color!==RAINBOW_CAN) assert.ok(palette.has(color));
   assert.equal(sprayFor(STAGE)[0].sprayColor, colors[0]);
 });
 
@@ -258,4 +259,31 @@ test('spray crosses the lip without moving existing paint tiles',()=>{
     const tile=paint.tiles.get(keyOf(u,v));
     assert.ok(tile.bytes[4*(u%PAINT_TILE)+3]>0);
   }
+});
+
+test('rolling over a can lets a skater spray a rainbow without dismounting',()=>{
+  const m=new Match(), object=waveSprays(7,[]).find(o=>o.sprayColor===RAINBOW_CAN);
+  m.half=STAGE_HALF;
+  m.setStageScheme('practice');
+  m.setWalls([{...slabOf(STAGE_HALF),ship:true,round:STAGE_HALF}]);
+  m.bowlPaint=new BowlPaint();
+  m.setObjects([object]);
+  const seat=m.join(), can=m.items.get(object.id);
+  const p=m.seats[seat].player;
+  Object.assign(p,{x:object.x,z:object.z,y:CFG.eyeHeight,onGround:true,vx:0,vy:0,vz:2,
+    bike:true,monowheel:{type:'skateboard',speed:2,roll:0}});
+  m.bikes=[{id:'skateboard-bowl-1',rider:seat,x:p.x,y:p.y,z:p.z,yaw:0}];
+  m.now=()=>Date.UTC(2026,11,13);
+  const point={x:p.x,y:0,z:p.z+3};
+  for(let seq=1;seq<=16;seq++) {
+    m.input(seat,[{seq,buttons:0,yaw:0,pitch:-35,fwd:1,right:0,chalk:point}]);
+    m.step();
+    assert.equal(can.holder,seat);
+    assert.equal(m.seats[seat].player.monowheel.type,'skateboard');
+  }
+  assert.ok(coverage(m.bowlPaint).pixels>0);
+  assert.notEqual(sprayInk(RAINBOW_CAN,1),can.sprayTip.ink);
+  assert.equal(can.sprayTip.ink,sprayInk(RAINBOW_CAN,can.paintAt));
+  assert.equal(m.bowlChalk({...p,monowheel:null},point),null);
+  assert.equal(m.bowlChalk(m.seats[seat].player,{...point,z:100}),null);
 });

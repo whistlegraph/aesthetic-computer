@@ -3,7 +3,7 @@ import { promptLayer } from './prompt-layer.mjs';
 import { TRAINING, WEAPONS, trainerRows, isSchemeDrone, isThreat } from './drone-training.mjs';
 import { sampleOfficePatrol, soldierStride } from './office-props.mjs';
 import { ChalkTrail } from './chalk-trail.mjs';
-import { bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
+import { bowlHeight, bowlPaintRay, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, sprayInk, canRideAndPaint } from './skate-bowl.mjs';
 import { BowlPaint, LocalBowlPaint } from './bowl-paint.mjs';
 import { MatClock, soundMat } from './trampoline-clock.mjs';
 import { Trampoline, sampleTrampoline, trampolineGeometry } from './trampoline.mjs';
@@ -4138,7 +4138,7 @@ canvas.addEventListener('paste', (e) => {
 // Keyboard Enter, the controller's X and the ring's centre all land here.
 const drawingReach = () => heldKind()==='spraypaint' ? SPRAY_REACH : BOWL_CHALK_REACH;
 function canMarkBowl() {
-  return room === STAGE && (heldKind() === 'chalk' || heldKind()==='spraypaint') && seat >= 0 && player?.alive && !player.bike &&
+  return room === STAGE && (heldKind() === 'chalk' || heldKind()==='spraypaint') && seat >= 0 && player?.alive && canRideAndPaint(player) &&
     sheetOpen && !down && !away && !typing() && !radial.open && !wristControls() && !dock && !replay;
 }
 const sprayWalk = walls => heldKind() === 'spraypaint' && walls.some(b => b.walk === 'deck') ? WALK : null;
@@ -7946,9 +7946,9 @@ function step(now, xr) {
             const range=Math.hypot(at.x-player.x,at.y-player.y,at.z-player.z);
             bowlPaint ??= new LocalBowlPaint();
             if (!chalkLocal.length || chalkLocal.at(-1).air) bowlPaint.last=null;
-            bowlPaint.preview(now,at,can.sprayColor ?? SPRAY_INK,sentSeq+seat,range,seq);
+            bowlPaint.preview(now,at,sprayInk(can.sprayColor,seq),sentSeq+seat,range,seq);
           }
-          chalkLocal = [tip];
+          chalkLocal = [{...tip,ink:sprayInk(can.sprayColor,seq)}];
           sfx.spray(at.pressure ?? 1);
           return at;
         }
