@@ -64,7 +64,8 @@ try {
   await page.keyboard.up('KeyX');
   assert.equal(match.seats[seat].player.kickTick,undefined);
   assert.deepEqual(legacy,[]);
-  assert.ok(!match.bikes.some(b=>b.id.startsWith('skateboard')));
+  assert.equal(match.bikes.filter(b=>b.id.startsWith('skateboard')).length,1);
+  assert.ok(await page.evaluate(()=>window.raxDebug().wristEquipped));
   assert.equal(app.store.objects(STAGE).filter(o=>o.item==='spraypaint').length,3);
   let can=match.items.get(canId);
   assert.ok(can);

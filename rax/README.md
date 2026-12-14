@@ -674,7 +674,7 @@ the rax label goes to the homepage.
 
 Origin is a skate bowl afloat: the bowl is its own raft, a round tub in the sea. A swimmer jumps to leap out of the water, and with the butterfly wings on flaps up to the walkway. Its course follows the shared clock, and so do its slow spin, its drift off the course and its heave; the sea and the sky turn round the deck to match. `rax.state().voyage` reports latitude, longitude, heading and speed in metres per second, with `spin` (degrees from the course), `drift` (metres) and `heave` (metres).
 
-For launch the bowl is bare: one skateboard. The trampoline, the glass, the headphones, the SMG, the wings and the rox are switched off (`trampoline.mjs` `BOWL_MAT`, `glass.mjs` `GLASS_STANDS`, `bowl-walk.mjs` `PAD_ITEMS`).
+Each player enters the bowl wearing a wristband and adds one skateboard that anyone can ride. The trampoline, the glass, the headphones, the SMG, the wings and the rox are switched off (`trampoline.mjs` `BOWL_MAT`, `glass.mjs` `GLASS_STANDS`, `bowl-walk.mjs` `PAD_ITEMS`).
 
 A body that goes over the rail is not lost. Its drone leaves it and keeps over the walkway on the body's bearing, with its string let down. That drone is the body's own camera, off the wrist, and the string is its lead: the picture is taken from it, looking down the string, until the body is back on the deck (`device.mjs` `stringView`). Hold the drop key (X, or the pad's drop) to climb the string, whatever is in the hand: nothing is dropped while the string is down. Hold jump as well to climb twice as fast. Let go to drop off; under the drone that is on to the deck (`rope.mjs`).
 

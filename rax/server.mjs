@@ -1997,7 +1997,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             builders.broadcast(STAGE);
           };
           const mode = process.env.RAX_BOWL_WRIST;
-          opened.match.wristMode = mode === 'pickup' || mode === 'attached' ? mode : 'off';
+          opened.match.wristMode = mode === 'pickup' || mode === 'off' ? mode : 'attached';
           opened.match.setObjects(store.objects(key));
         }
         opened.match.refreshWaveWalls = () => opened.match.setWalls(solidsFor(key));

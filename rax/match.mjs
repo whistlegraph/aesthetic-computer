@@ -20,7 +20,7 @@ import {
   FRAG_LIMIT, KICK,
   MAX_PLAYERS,
   FIRE_COOLDOWN,
-  spawn,
+  spawn, spawnPoint,
   move,
   direction,
   rayBox, airSprayPoint,
@@ -431,7 +431,10 @@ export class Match {
     const board = cycle % 2 === 0;
     const sprays = board ? null : waveSprays(cycle, cans);
     const drops = [];
-    for (const lane of board ? [0] : [-1, 0, 1]) {
+    // A spectator-only bowl can still get a drifting deck. Players already
+    // have a full set, so a breaker must not add another one.
+    const lanes = board ? (this.count ? [] : [0]) : [-1, 0, 1];
+    for (const lane of lanes) {
       const a = angle + lane*.62 + .35*Math.sin(cycle*2.4);
       const radius = 4.5 + 1.2*Math.sin(cycle + lane*2);
       const x = Math.sin(a)*radius, z = Math.cos(a)*radius;
@@ -801,7 +804,10 @@ export class Match {
       this.openingWaveAt = this.tick + 3 * HZ;
     }
     this.stageChanged?.();
-    if (mode === 'practice' || mode === TRAINING) this.parkBikes();
+    if (mode === 'practice' || mode === TRAINING) {
+      this.seats.forEach((s, seat) => { if (s) this.parkBowlBoard(seat); });
+      this.parkBikes();
+    }
   }
   useItem(s, c) {
     const p = s.player,
@@ -1767,8 +1773,34 @@ export class Match {
       if (!this.waves) this.clearDecals();
       this.phase = 'playing';
     }
+    this.parkBowlBoard(seat);
     this.parkBikes();
     return seat;
+  }
+
+  // One shared deck per body. Park just to the right of the walk into
+  // the bowl, clear of the landing and out of the drain's wave cargo.
+  parkBowlBoard(seat) {
+    if (!BARE_STAGE || !PLAIN_ROOF || (this.stageScheme !== 'practice' && this.stageScheme !== TRAINING)) return;
+    if (this.bikes.some(b => b.bowlSeat === seat)) return;
+    this.bikes = this.bikes.filter(b => !b.washed);
+    const {x, z, yaw} = spawnPoint(seat, this.half);
+    const f = direction(yaw);
+    const home = {x:x + 2.55*f.x + .85*f.z, z:z + 2.55*f.z - .85*f.x, y:CFG.eyeHeight, yaw};
+    this.bikes.push({id:`skateboard-bowl-${++this.bikeId}`, bowlSeat:seat, ...home, home, rider:-1, vy:0, lidAt:-999});
+  }
+
+  removeBowlBoard(seat) {
+    const assigned = this.bikes.find(b => b.bowlSeat === seat);
+    if (!assigned) return;
+    // Anyone can step on any deck. Keep another player's ride intact,
+    // even if the two players traded boards.
+    const remove = this.bikes.find(b => b.bowlSeat != null && b.rider === seat) ||
+      (assigned.rider < 0 ? assigned : this.bikes.find(b => b.bowlSeat != null && b.rider < 0));
+    if (!remove) return;
+    assigned.bowlSeat = remove.bowlSeat;
+    assigned.home = remove.home;
+    this.bikes.splice(this.bikes.indexOf(remove), 1);
   }
 
   // 🛵 A bike for each body here, four at the most, parked in a row beside where bodies arrive: there to be walked up to and got in to. (Not in a room where none may be ridden.)
@@ -1866,6 +1898,7 @@ export class Match {
     this.chalking[seat] = false;
     const watch = this.worn(seat,'wrist');
     if (watch && this.seats[seat]) this.unwear(watch,this.seats[seat].player);
+    this.removeBowlBoard(seat);
     this.seats[seat] = null;
     if (this.officePatrol.phase) this.updateOffice();
     this.rockets = this.rockets.filter((r) => r.owner !== seat);

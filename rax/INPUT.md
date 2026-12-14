@@ -58,15 +58,17 @@ A fresh visit starts with the same first-person drop as a sky respawn.
 Reduced motion skips the drop. Returning from Prompt keeps your place.
 Roll the mouse wheel up to zoom in and down to zoom out.
 Wrist shortcuts and the personal drone
-require an equipped watch. The server flag `RAX_BOWL_WRIST` defaults to `off`.
-With `pickup`, walk over the watch at (4, 4) to wear it. Press X to drop it
-after other gear. With `attached`, everyone starts with the watch.
+require an equipped watch. Everyone starts wearing one by default
+(`RAX_BOWL_WRIST=attached`). With `pickup`, walk over the watch at (4, 4)
+to wear it. Press X to drop it after other gear. Use `off` to disable watches.
 In the water, hold X to pull yourself onto the walkway.
 
 The bowl stays in first person when you stop moving. Another tab mirrors
 the same view until you click or move there.
 
-Walk over the pink can opposite the skateboard. Drag on the marble with
+Walk onto a skateboard to ride it. Each player adds one to the bowl.
+
+Walk over a spray can to pick it up. Drag on the marble with
 a mouse or finger. In mouse-look, hold the left button and turn. F, E or
 RT also spray. The pink ring shows where the paint will land. Move closer
 for a thin line. Hold still to build up color in the drifting mist.

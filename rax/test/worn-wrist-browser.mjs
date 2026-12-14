@@ -8,7 +8,7 @@ import { createRaxServer } from '../server.mjs';
 import { STAGE } from '../world.mjs';
 
 const stateDir = await mkdtemp(join(tmpdir(), 'rax-wrist-'));
-process.env.RAX_BOWL_WRIST='attached';
+delete process.env.RAX_BOWL_WRIST;
 const app = createRaxServer({ stateDir, guests: true, listHandles: async () => [] });
 let browser;
 try {
@@ -51,7 +51,10 @@ try {
     if(process.env.RAX_WRIST_WARNING_CAPTURE && !flags) await page.screenshot({path:process.env.RAX_WRIST_WARNING_CAPTURE});
     match.heads=[];match.zombies=match.zombies.filter(z=>!z.head);
     await page.waitForFunction(()=>document.querySelector('#game').raxStats.wristWarnings===0);
-    match.resetWaves();await page.keyboard.press('Tab');await closed();
+    match.resetWaves();
+    // Let the client show the wrist again after the stage transition.
+    await page.waitForFunction(()=>raxDebug().stageScheme==='practice' && raxDebug().wristOpen && raxDebug().wristBounds);
+    await page.keyboard.press('Tab');await closed();
     await page.keyboard.press('$');
     await page.waitForFunction(()=>raxDebug().wristTab==='history' && raxDebug().wristOpen && raxDebug().wristBounds);
     await page.keyboard.press('Tab');await closed();

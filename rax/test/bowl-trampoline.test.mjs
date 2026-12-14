@@ -87,13 +87,20 @@ test('a jump off the stone lands on the mat as a bounce, at any state of the clo
 });
 
 // (2026-12-06, @jeffrey: "yeah go ahead": bodies arrived in the middle, on the cloth, and two on one screen inside each other.)
-test('a seat arrives on the stone round the mat: no two in one place, each facing in, well inside the court, with no board parked', () => {
+test('a seat arrives on the stone round the mat: no two in one place, each facing in, well inside the court, with one skateboard per player clear of all landings', () => {
   const m = new Match();
   m.half = H;
   m.setStageScheme('practice');
   m.setWalls(roof);
   const spots = Array.from({ length: MAX_PLAYERS }, () => m.seats[m.join()].player);
-  assert.ok(!m.bikes.some(b => b.id.startsWith('skateboard')));
+  assert.equal(m.bikes.length, MAX_PLAYERS);
+  assert.equal(new Set(m.bikes.map(b => b.id)).size, MAX_PLAYERS);
+  assert.ok(m.snapshot().players.every(p => p.wrist));
+  for (const [i, b] of m.bikes.entries()) {
+    assert.ok(b.id.startsWith('skateboard-'));
+    for (const p of spots) assert.ok(Math.hypot(b.x - p.x, b.z - p.z) > .95);
+    for (const q of m.bikes.slice(0, i)) assert.ok(Math.hypot(b.x - q.x, b.z - q.z) > 1);
+  }
   assert.ok(!new ObjectStore().objects(STAGE).some(o=>o.item==='spraypaint'));
   assert.equal(spots.length, 16);
   for (const [i, p] of spots.entries()) {
@@ -201,6 +208,9 @@ test('the court is open where the mat is: no stone inside the pad, none lost out
   assert.ok(Math.abs(area(near(stones)) - area(near(cut)) - 20 * r * r * Math.sin(Math.PI / 20)) < 1e-6);
 });
 
+// The bowl also has permanent pad items. Count just the wave cargo.
+const cargo = items => Array.from(items).filter(o => o.id.startsWith('spray-wave-'));
+
 async function waveMatch() {
   const {BowlPaint} = await import('../bowl-paint.mjs');
   const {WASH_AT, SEA_PERIOD} = await import('../bowl-ship.mjs');
@@ -223,29 +233,58 @@ async function waveMatch() {
   return {m,store,advance,get broadcasts() { return broadcasts; }};
 }
 
-test('each breaker delivers a board or three cans and only takes loose wave drops', async () => {
+test('a handover adds no board and leaving keeps another player on a borrowed board', async () => {
+  const {m,advance} = await waveMatch();
+  const a = m.join(), b = m.join(), borrowed = m.bikes[1];
+  Object.assign(m.seats[a].player,body(borrowed.x,borrowed.z),{vz:2});
+  m.input(a,[{seq:1, yaw:0, pitch:0, buttons:0, fwd:1, right:0, bike:true}]);
+  advance(0,10);
+  assert.equal(borrowed.rider,a);
+  m.handover(a);
+  assert.equal(m.bikes.length,2);
+  m.leave(b);
+  advance(0,11);
+  assert.deepEqual(m.bikes,[borrowed]);
+  assert.equal(borrowed.rider,a);
+  assert.equal(m.join(),b);
+  assert.equal(m.bikes.length,2);
+  m.leave(a);
+  assert.equal(m.bikes.length,1);
+  assert.equal(m.bikes[0].rider,-1);
+  m.setStageScheme('flying-heads');
+  assert.equal(m.bikes.length,0);
+  m.setStageScheme('practice');
+  assert.equal(m.bikes.length,1);
+  m.leave(b);
+  assert.equal(m.bikes.length,0);
+});
+
+test('breakers deliver cans without duplicating or taking player skateboards', async () => {
   const wave = await waveMatch(), {m,store,advance} = wave;
   advance(0,-.1);
   assert.equal(m.bikes.length,0);
   advance(0,.1);
-  const board = m.bikes[0];
-  assert.ok(board.id.startsWith('skateboard-') && board.y > CFG.eyeHeight + 2);
+  const drift = m.bikes[0];
+  assert.ok(drift.id.startsWith('skateboard-') && drift.y > CFG.eyeHeight + 2);
   advance(0,4);
-  assert.ok(board.y > CFG.eyeHeight && Math.hypot(board.x,board.z)<10);
+  assert.ok(drift.y > CFG.eyeHeight && Math.hypot(drift.x,drift.z)<10);
   advance(0,9);
-  assert.equal(board.y,CFG.eyeHeight);
+  assert.equal(drift.y,CFG.eyeHeight);
   assert.equal(wave.broadcasts,1);
   const seat = m.join();
+  assert.equal(m.bikes.length,1);
+  assert.ok(!m.bikes.includes(drift));
+  const board = m.bikes[0];
   Object.assign(m.seats[seat].player,body(board.x,board.z),{vz:2});
   m.input(seat,[{seq:1, yaw:0, pitch:0, buttons:0, fwd:1, right:0, bike:true}]);
   advance(0,10);
   assert.equal(board.rider,seat);
   advance(1,.1);
   assert.equal(board.rider,seat);
-  assert.equal(m.items.size,3);
-  assert.ok(store.objects(STAGE).every(o=>o.item==='spraypaint' && o.geometry));
+  assert.equal(cargo(m.items.values()).length,3);
+  assert.ok(cargo(store.objects(STAGE)).every(o=>o.item==='spraypaint' && o.geometry));
   advance(1,10);
-  const can = [...m.items.values()][0], painter = m.join();
+  const can = cargo(m.items.values())[0], painter = m.join();
   Object.assign(m.seats[painter].player,{x:can.x, z:can.z, y:CFG.eyeHeight, onGround:true});
   advance(1,11);
   assert.equal(can.holder,painter);
@@ -253,14 +292,15 @@ test('each breaker delivers a board or three cans and only takes loose wave drop
   assert.equal(m.items.get(can.id),can);
   advance(2,9);
   assert.equal(m.bikes.length,2);
-  assert.equal(m.items.size,1);
+  assert.equal(cargo(m.items.values()).length,1);
   assert.equal(can.holder,painter);
   advance(3,9);
-  assert.equal(m.bikes.length,1);
-  assert.equal(m.items.size,4);
+  assert.equal(m.bikes.length,2);
+  assert.equal(board.rider,seat);
+  assert.equal(cargo(m.items.values()).length,4);
   assert.equal(wave.broadcasts,4);
-  assert.equal(store.objects(STAGE).length,4);
-  assert.equal(m.snapshot().items.length,4);
+  assert.equal(cargo(store.objects(STAGE)).length,4);
+  assert.equal(cargo(m.snapshot().items).length,4);
 });
 
 test('the drain takes loose wave cargo through the grate and a swimmer can save a can', async () => {
@@ -282,7 +322,7 @@ test('the drain takes loose wave cargo through the grate and a swimmer can save 
 
   advance(1,.1);
   advance(1,DRAIN_AT-WASH_AT);
-  const [can,...loose] = m.items.values();
+  const [can,...loose] = cargo(m.items.values());
   drain(1,DRAIN_AT,25);
   assert.ok(can.y>1 && radius(can)<radius(can.home));
   const seat = m.join();
@@ -292,6 +332,6 @@ test('the drain takes loose wave cargo through the grate and a swimmer can save 
   drain(1,26,WASH_END);
   assert.ok(loose.every(o=>radius(o)<.15 && o.y<0));
   assert.equal(can.holder,seat);
-  assert.deepEqual(store.objects(STAGE).map(o=>o.id),[can.id]);
-  assert.deepEqual(m.snapshot().items.map(o=>o.id),[can.id]);
+  assert.deepEqual(cargo(store.objects(STAGE)).map(o=>o.id),[can.id]);
+  assert.deepEqual(cargo(m.snapshot().items).map(o=>o.id),[can.id]);
 });

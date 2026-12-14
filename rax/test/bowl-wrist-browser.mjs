@@ -9,7 +9,7 @@ import {createRaxServer} from '../server.mjs';
 import {STAGE} from '../world.mjs';
 
 const stateDir=await mkdtemp(join(tmpdir(),'rax-wrist-'));
-delete process.env.RAX_BOWL_WRIST;
+process.env.RAX_BOWL_WRIST='off';
 const app=createRaxServer({stateDir,guests:true,listHandles:async()=>['tester'],
   verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
 let browser;
