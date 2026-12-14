@@ -40,8 +40,8 @@ function walker(p, bed = new Trampoline([], mat)) {
   return w;
 }
 
-test('the numbers: a round mat in the middle of the court, its rest surface the floor, the pit inside the roof', { skip: !BOWL_MAT }, () => {
-  assert.ok(BARE_STAGE);
+test('the numbers: a round mat in the middle of the court, its rest surface the floor, the pit inside the roof', () => {
+  assert.ok(BARE_STAGE && BOWL_MAT);
   assert.equal(trampolineGeometry('practice', true), mat);
   assert.deepEqual([mat.x, mat.z, mat.height], [0, 0, 0]);
   assert.ok(2 * mat.half >= 3 && 2 * mat.half <= 4 && mat.half + mat.ring < BOWL_COURT / 2);
@@ -166,9 +166,10 @@ test('a skateboard crosses the middle as if the mat were plain court', () => {
   }
 });
 
-test('the match has the mat on the bare roof, tells it in every snapshot, and keeps it over a restart', { skip: !BOWL_MAT }, () => {
+test('the match has the mat on the bare roof, tells it in every snapshot, and keeps it over a restart', () => {
   const stage = () => {
     const m = new Match();
+    m.now = () => 0; // Dry court, independent of the wall clock.
     m.half = H;
     m.setStageScheme('practice');
     m.setWalls(roof);
@@ -366,6 +367,32 @@ test('wave cans glide between batches of four snapshots and pickups stay immedia
   assert.equal(sampleWaveItems(history,tick-1)[0],released);
   history.push({tick:tick+3,items:[]});
   assert.deepEqual(sampleWaveItems(history,tick-1),[]);
+});
+
+test('the centre mat releases swimmers and springs again after the pool drains', () => {
+  const bed = new Trampoline([],mat);
+  let p = body(0,0), tick = 0;
+  function step(seconds, buttons=0) {
+    const cmd = {seq:++tick, yaw:0, pitch:0, fwd:0, right:0, buttons};
+    p = move(p,cmd,[],tick/HZ,roof,false,null,H,undefined,bed,seconds);
+    bed.step([p],1/HZ);
+  }
+  for (let i=0;i<HZ;i++) step(9+i/HZ);
+  assert.ok(p.trampoline);
+  for (let i=0;i<13*HZ;i++) step(10+i/HZ);
+  for (let i=0;i<HZ;i++) {
+    step(23+i/HZ);
+    assert.ok(!p.trampoline && !p.trampolineBeat);
+  }
+  assert.ok(p.swimming);
+  for (let i=0;i<20*HZ;i++) step(24+i/HZ);
+  assert.ok(!p.swimming && p.trampoline);
+  let peak = 0;
+  for (let i=0;i<2*HZ;i++) {
+    step(44+i/HZ, i<20 ? 1 : 0);
+    peak = Math.max(peak,feet(p));
+  }
+  assert.ok(peak>2.5);
 });
 
 test('the drain gathers floating gear around the grate and leaves it on the dry court', async () => {

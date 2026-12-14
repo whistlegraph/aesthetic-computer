@@ -685,6 +685,15 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
   const WALLS = wallsOf(half);
+  const slab = fixed.find((b) => b.slab) || null;
+  const sea = slab?.ship && Number.isFinite(seaSeconds) ? voyage(seaSeconds) : null;
+  // A swimmer over the drain must not load the cloth or carry a pending bounce.
+  const swimDepth = CFG.eyeHeight - .48;
+  if (sea && trampoline?.geometry === BOWL_TRAMPOLINE) {
+    const age = sea.wash.age;
+    if (drainSurface(bowlLevel(age), drainStrength(age), Math.hypot(player.x,player.z)) > swimDepth)
+      trampoline = null;
+  }
   if ((player.trampoline || player.trampolineBeat) && (!trampoline || !player.alive || player.bike || player.balloon || cmd.bike)) {
     player = {...player};
     delete player.trampoline;
@@ -703,10 +712,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (hung.length) fixed = fixed.filter((b) => !b.ball);
   // 🌊 Water among the room's solids (the inner sea's POOL, or the cliff's basin: dive.mjs): a body in it swims.
   const water = fixed.find((b) => b.water) || null, poolRoom = !!water;
-  // 🧱 A platform's block: the only ground there is, with nothing round it.
-  const slab = fixed.find((b) => b.slab) || null;
   if (slab?.ship && !player.leapt && player.seaTicks >= SWIM_TICKS) return sink(player);
-  const sea = slab?.ship && Number.isFinite(seaSeconds) ? voyage(seaSeconds) : null;
   if (slab?.towerOffice) {
     // Keep distant office furniture out of the repeated per-body contact and
     // ledge passes. Include the reach of a climb and the full upcoming stride.
@@ -1056,7 +1062,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const pool = sea && !outside && (!riding || washedOff) && !next.balloon && !next.skyEntry ? bowlLevel(sea.wash.age) : 0;
   const level = pool && drainSurface(pool,drainStrength(sea.wash.age),Math.hypot(next.x,next.z));
   const bed = level > 0 ? bowlHeight(next.x,next.z,slab.round) : 0;
-  const inBowl = level > bed + CFG.eyeHeight - .48;
+  const inBowl = level > bed + swimDepth;
   const surface = inBowl ? {level, bottom:bed} :
     outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z,next.y)} : SHIP_SEA;
   if (poolRoom || ((outside || inBowl) && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);

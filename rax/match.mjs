@@ -773,7 +773,7 @@ export class Match {
     if (mode !== TRAINING) this.training = null;
     const towerMat = mode === 'tower-trampoline';
     if (this.waves) this.clearWaveState();
-    const mat = trampolineGeometry(mode,BARE_STAGE); // (🧹 none in the bowl for launch: trampoline.mjs BOWL_MAT)
+    const mat = trampolineGeometry(mode,BARE_STAGE);
     this.trampoline = mode === 'flying-heads' || !mat ? null : new Trampoline([],mat); // 🤸 (on the bare roof it is the mat sunk in the bowl's court: trampoline.mjs BOWL_TRAMPOLINE)
     this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
