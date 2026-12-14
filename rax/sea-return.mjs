@@ -68,16 +68,24 @@ ${wgsl ? 'fn bendSea(p:vec2f, invZ:f32) -> vec2f' :
   ${triple} point = ${v3}(xy,z);
   ${triple} world = ${wgsl ? 'layer.seaEye.xyz' : 'seaEye'} +
     ${v3}(dot(point,side),dot(point,vertical),dot(point,along));
-  // Keep the landing, railing, horizon and nearby body stable. Let a
-  // pair of ripples pass through the banks as the harmonic resolves.
+  // Fold the banks, coping and rail together. The centre stays open
+  // for the returning body and the swell dies out beyond the deck.
   ${f} r = length(world.xz);
-  ${f} bank = smoothstep(3.,8.,r)*(1.-smoothstep(11.,14.,r))
-    *(1.-smoothstep(4.,7.,abs(world.y)))*smoothstep(1.,4.,z);
+  ${f} bank = smoothstep(1.8,7.,r)*(1.-smoothstep(16.6,20.,r))
+    *(1.-smoothstep(5.5,9.,abs(world.y)))*smoothstep(1.,11.,z);
   if (bank <= 0.) { return p; }
-  ${f} phase = (1.-amount)*6.;
-  ${f} fold = sin(.88*world.x + .46*world.z - phase)
-    + .55*sin(.82*world.z - .52*world.x + phase);
-  ${triple} offset = amount*bank*fold*(.85*vertical + .42*side - .21*along);
+  ${pair} n = world.xz/r;
+  ${triple} radial = side*n.x + along*n.y;
+  // Three high crests tied to the bowl's axes. A shorter transverse
+  // wave travels down their sides as the hum falls an octave.
+  ${f} crest = n.x*(n.x*n.x-3.*n.y*n.y);
+  ${f} phase = (1.-amount)*7.;
+  ${f} fold = sin(.72*r + 2.4*n.y - phase);
+  ${f} shear = sin(.57*world.x - .39*world.z + phase);
+  ${f} spread = r*(.205*crest + .068*fold);
+  ${f} lift = r*(.10 + .205*crest) + 1.6*fold;
+  ${triple} offset = amount*bank*(radial*spread + vertical*lift
+    + (along*n.x - side*n.y)*1.45*shear);
   return origin + (xy+offset.xy)*focal/(z+offset.z);
 }`;
 }

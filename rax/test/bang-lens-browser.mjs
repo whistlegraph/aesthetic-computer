@@ -98,6 +98,10 @@ try {
       const bank = await bent(12);
       assert(difference(bank, (await frame(null,12)).data) > 1000, backend+' warped geometry');
       assert(difference(bank, await bent(6)) > 1000, backend+' depth-dependent folds');
+      // At depth 15 every stripe corner is at least 15 m from centre.
+      // A bend that stops at the 14 m coping leaves this entire mesh flat.
+      const rim = difference(await bent(15), (await frame(null,15)).data);
+      assert(rim > 1000, backend+' fold the outer walkway too: '+rim);
       assert.deepEqual(await bent(12,30), (await frame(null,12)).data, backend+' leave the ocean still at the same depth');
       assert.deepEqual((await earFrame([])).data, silent.data, backend+' release the bend');
       const distant = await cross(60,80);
