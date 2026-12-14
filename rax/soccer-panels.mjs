@@ -1,5 +1,5 @@
 import { model } from './paint.mjs';
-import { SERVE } from './bowl-soccer.mjs';
+import { SERVE, wallPoint } from './bowl-soccer.mjs';
 
 const sides = 40, turn = Math.PI * 2;
 const point = (r, a, y) => [r*Math.sin(a), y, r*Math.cos(a)];
@@ -13,22 +13,23 @@ function ring({quad}, r, y, outer, top, color) {
   }
 }
 
-const outline = SERVE.corners.map(([x,z]) => [x-SERVE.x,z-SERVE.z]);
-function band({quad}, inner, y, outer, top, ink, offset = false) {
-  const at = ([x,z],s,h) => [x*s+(offset?SERVE.x:0),h,z*s+(offset?SERVE.z:0)];
+const outline = SERVE.corners;
+function band({quad}, inner, y, outer, top, ink, grout = false) {
+  const at = ([x,z],scale,h) => wallPoint(x*scale,h,z*scale);
   outline.forEach((a,i) => {
-    const b = outline[(i+1)%outline.length];
-    quad(at(a,inner,y),at(a,outer,top),at(b,outer,top),at(b,inner,y),ink);
+    const j = (i+1)%outline.length, b = outline[j];
+    quad(at(a,inner,y),grout ? SERVE.edge[i] : at(a,outer,top),
+      grout ? SERVE.edge[j] : at(b,outer,top),at(b,inner,y),ink);
   });
 }
 
 export function soccerSockets(mesh) {
-  band(mesh,0,-1.14,1,-1.14,0x040b17,true);
-  band(mesh,1,-1.14,1,-.38,[0x071226,0x24434d,0x24434d,0x071226],true);
-  band(mesh,1,-.38,1,-.32,0xffb734,true);
-  band(mesh,1,-.32,1,-.025,0x192b36,true);
-  band(mesh,.94,.003,1,-.025,0x2b5558,true);
-  band(mesh,.915,.004,.94,.003,0x6bffdc,true);
+  band(mesh,0,-1.14,.94,-1.14,0x040b17);
+  band(mesh,.94,-1.14,.94,-.38,[0x071226,0x24434d,0x24434d,0x071226]);
+  band(mesh,.94,-.38,.94,-.32,0xffb734);
+  band(mesh,.94,-.32,.94,.003,0x192b36);
+  band(mesh,.94,.003,1,0,0x2b5558,true);
+  band(mesh,.915,.004,.94,.003,0x6bffdc);
 }
 
 function football({tri, quad}) {
@@ -51,14 +52,17 @@ function football({tri, quad}) {
 
 export function soccerCovers() {
   const lid = model(mesh => {
-    band(mesh,0,-.036,1,-.036,[0x40968b,0x195960,0x195960,0x40968b]);
+    band(mesh,0,-.036,.94,-.036,[0x40968b,0x195960,0x195960,0x40968b]);
     band(mesh,.825,-.031,.85,-.031,0x9effe2);
-    football(mesh);
+    const transform = draw => (...args) => {
+      const ink = args.pop();
+      draw(...args.map(p=>wallPoint(...p)),ink);
+    };
+    football({tri:transform(mesh.tri),quad:transform(mesh.quad)});
   });
-  const zs = outline.map(([,z]) => z);
-  const travel = Math.max(...zs)-Math.min(...zs)+.05;
+  const travel = Math.max(...outline.map(p=>p[1]))-Math.min(...outline.map(p=>p[1]))+.05;
   return (draw, panels) => {
     const open = panels?.serve || 0;
-    if (open < 1) draw(lid,SERVE.x,0,SERVE.z+open*travel);
+    if (open < 1) draw(lid,0,0,open*travel);
   };
 }

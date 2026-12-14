@@ -32,7 +32,7 @@ try {
     return page;
   }
   const viewer = await join('&film');
-  if (process.env.SOCCER_CAPTURE) await viewer.evaluate(()=>setInterval(()=>raxLook({x:3,y:4,z:-1.7,yaw:0,pitch:-48}),16));
+  if (process.env.SOCCER_CAPTURE) await viewer.evaluate(()=>setInterval(()=>raxLook({x:-8,y:2.4,z:0,yaw:-90,pitch:-5}),16));
   const actor = await join('');
   await actor.waitForFunction(()=>window.raxDebug().seat >= 0 && window.raxDebug().player?.x != null);
   const seat = await actor.evaluate(()=>raxDebug().seat);
@@ -48,19 +48,19 @@ try {
   if (process.env.SOCCER_CAPTURE) await viewer.screenshot({path:process.env.SOCCER_CAPTURE});
   for (const key of ['Slash','KeyO']) {
     if (key==='KeyO') room.bowlBall = createBowlSoccer(match);
-    Object.assign(here(), {x:SERVE.x,z:SERVE.z-1,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
+    Object.assign(here(), {x:-10.2,z:SERVE.z+1.1,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
     await actor.waitForFunction(({x,z})=>{
       const {player,soccer} = raxDebug();
-      return soccer?.phase==='ready' && Math.hypot(player.x-x, player.z-z)<1.6 && player.y<2;
+      return soccer?.phase==='ready' && Math.hypot(player.x-x, player.z-z)<3.2 && player.y<2;
     }, SERVE);
     console.log(key, here().x, here().y, here().z);
     await actor.keyboard.press(key);
     await viewer.waitForFunction(()=>cues.includes('pop'), null, {timeout:15000});
     await actor.waitForFunction(()=>raxDebug().soccer?.phase==='play');
     assert.equal(room.bowlBall.panels.phase,'play');
-    for (let i=0; i<60 && room.bowlBall.ball.x>SERVE.x-2; i++) await actor.waitForTimeout(50);
-    assert.ok(room.bowlBall.ball.x <= SERVE.x-2, 'ball shot clear of the stone');
-    Object.assign(room.bowlBall.ball,{x:GOAL.x+2.5,y:BALL.r,z:GOAL.z,vx:-2,vy:0,vz:0});
+    for (let i=0; i<60 && room.bowlBall.ball.x<SERVE.x+2; i++) await actor.waitForTimeout(50);
+    assert.ok(room.bowlBall.ball.x >= SERVE.x+2, 'ball shot clear of the stone');
+    Object.assign(room.bowlBall.ball,{x:-9,y:BALL.r,z:GOAL.z,vx:-10,vy:2,vz:0});
     await viewer.waitForFunction(()=>cues.filter(c=>c==='pop').length===2,null,{timeout:15000});
     for (const page of [actor,viewer]) {
       await page.waitForFunction(()=>cues.length>=6);

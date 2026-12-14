@@ -5,7 +5,7 @@ import WebSocket from 'ws';
 
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { createBowlSoccer, SERVE, GOAL, insideSocket } = await import('../bowl-soccer.mjs');
+const { createBowlSoccer, SERVE, GOAL, insideSocket, atServe } = await import('../bowl-soccer.mjs');
 const { BALL, createBowlBall, ballAt } = await import('../ball.mjs');
 const { CFG, STAGE, STAGE_HALF } = await import('../world.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
@@ -52,9 +52,9 @@ test('a new player sees the closed panel and an empty practice court', {timeout:
         if (msg.type === 'ball') resolve(msg);
       });
     });
-    assert.deepEqual([b.x,b.z],[SERVE.x,SERVE.z]);
+    assert.ok(b.x < SERVE.x-BALL.r && Math.abs(b.z-SERVE.z) < .001);
     assert.deepEqual(b.panels,{phase:'ready',serve:0,goal:0});
-    assert.ok(b.y < -BALL.r);
+    assert.ok(b.y < SERVE.y);
     const {match} = app.rooms.get(STAGE);
     assert.equal(match.bikes.length,0);
     assert.equal(match.onWaveItems,undefined);
@@ -65,17 +65,19 @@ test('a new player sees the closed panel and an empty practice court', {timeout:
   }
 });
 
-test('a nearby player releases one ball, a low kick scores and the same stone returns it', () => {
+test('a nearby player releases one ball, a kick up the wall scores and the same stone returns it', () => {
   let bodies = [];
   const game = createBowlSoccer({now:()=>0, ballBodies:()=>bodies});
-  const player = {x:SERVE.x,z:SERVE.z,y:CFG.eyeHeight,alive:true};
+  const player = {x:-10.2,z:SERVE.z,y:CFG.eyeHeight,alive:true};
   const b = game.ball;
   assert.equal(game.open({...player,alive:false}),false);
   assert.equal(game.open({...player,y:10}),false);
   assert.equal(game.open({...player,x:-8}),false);
   assert.equal(game.step(),false);
   assert.equal(GOAL,SERVE);
-  assert.ok(insideSocket(SERVE.x,SERVE.z,BALL.r));
+  assert.ok(SERVE.y > 1.5);
+  assert.equal(atServe({...player,x:SERVE.x,y:CFG.eyeHeight+SERVE.y}),true);
+  assert.ok(insideSocket(0,0,BALL.r));
   for (const [x,z] of SERVE.corners) assert.ok(!insideSocket(x,z,BALL.r));
   assert.ok(game.open(player));
   assert.equal(game.open(player),false);
@@ -93,14 +95,20 @@ test('a nearby player releases one ball, a low kick scores and the same stone re
   assert.equal(game.panels.serve,1);
   assert.equal(game.panels.goal,1);
   assert.equal(b.y,BALL.r);
-  assert.ok(!insideSocket(b.x,b.z));
+  assert.ok(b.x > SERVE.x+3);
   assert.equal(game.open(player),false);
-  Object.assign(b,{x:GOAL.x,y:1.1,z:GOAL.z,vx:9});
+  Object.assign(b,{x:GOAL.x,y:GOAL.y+2,z:GOAL.z,vx:9});
   step();
   assert.equal(game.panels.phase,'play');
+  // A shot into the adjacent stone must rebound without scoring.
+  Object.assign(b,{x:-9,y:BALL.r,z:2,vx:-10,vy:2,vz:0});
+  for (let i=0;i<90;i++) {
+    step();
+    assert.equal(game.panels.phase,'play');
+  }
   for (let round=0; round<2; round++) {
-    Object.assign(b,{x:GOAL.x+1.45,y:BALL.r,z:GOAL.z,vx:0,vy:0,vz:0});
-    bodies = [{x:b.x+.55,y:CFG.eyeHeight,z:b.z,vx:-3,vz:0}];
+    Object.assign(b,{x:-9,y:BALL.r,z:GOAL.z,vx:0,vy:0,vz:0});
+    bodies = [{x:b.x+.55,y:CFG.eyeHeight,z:b.z,vx:-6,vz:0}];
     step();
     bodies = [];
     let shut = false, emerged = false;
@@ -108,11 +116,11 @@ test('a nearby player releases one ball, a low kick scores and the same stone re
       step();
       if (game.panels.phase === 'scored') {
         assert.equal(game.panels.goal,0);
-        assert.ok(b.y < -BALL.r);
+        assert.ok(b.y < SERVE.y);
         shut = true;
       }
-      if (game.panels.phase === 'pop' && b.y>0) {
-        assert.ok(shut && game.panels.serve === 1 && b.x === SERVE.x);
+      if (game.panels.phase === 'pop' && b.x>SERVE.x) {
+        assert.ok(shut && game.panels.serve === 1 && b.y > SERVE.y);
         emerged = true;
       }
     }

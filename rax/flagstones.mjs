@@ -90,13 +90,13 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     if (Math.hypot(u, v) > most + size * 1.5) continue;
     // Reserve one larger Voronoi cell on the flat court. Its neighbours
     // are clipped by the same bisectors as the moving stone.
-    if (socket && Math.hypot(u-socket.x,v-socket.z) < socket.spacing) continue;
+    if (socket && Math.hypot(u-socket.u,v-socket.v) < socket.spacing) continue;
     const seed = { u, v, i, k };
     seeds.push(seed);
     cells.set(`${i},${k}`, seed);
   }
   if (socket) {
-    const seed = {u:socket.x, v:socket.z, i:Math.floor(socket.x/size), k:Math.floor(socket.z/size), socket:true};
+    const seed = {u:socket.u, v:socket.v, i:Math.floor(socket.u/size), k:Math.floor(socket.v/size), socket:true};
     seeds.push(seed);
     cells.set([seed.i,seed.k].join(','), seed);
   }
@@ -115,7 +115,7 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
   for (const seed of seeds) {
     if (onlyCell && onlyCell !== socket && (onlyCell.i !== seed.i || onlyCell.k !== seed.k)) continue;
     if (socket && onlyCell === socket && !seed.socket) continue;
-    const range = socket && Math.hypot(seed.u-socket.x,seed.v-socket.z) < 6 ? 4 : 2;
+    const range = socket && Math.hypot(seed.u-socket.u,seed.v-socket.v) < 6 ? 4 : 2;
     const R = size * 2.2;
     let poly = [[seed.u - R, seed.v - R], [seed.u - R, seed.v + R], [seed.u + R, seed.v + R], [seed.u + R, seed.v - R]];
     for (let di = -range; di <= range && poly.length; di++) for (let dk = -range; dk <= range && poly.length; dk++) {
@@ -136,7 +136,15 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     // Corners in the order the floor turns (as view.mjs's rings were): by angle about the stone's middle.
     poly.sort((p, q) => Math.atan2(p[0] - cu, p[1] - cv) - Math.atan2(q[0] - cu, q[1] - cv));
     if (seed.socket) {
-      socket.capture?.(poly);
+      // Match the split grout edges of adjacent bank stones.
+      if (socket.capture) {
+        const edge = poly.flatMap(([u,v],i) => {
+          const [x,z] = poly[(i+1)%poly.length];
+          return [place(u,v),place((u+x)/2,(v+z)/2)];
+        });
+        for (const vertex of edge) vertex[1] -= .025;
+        socket.capture(place(seed.u,seed.v),edge);
+      }
       continue;
     }
     const f = .84 + .26 * hash(seed.i, seed.k, 3), warm = .97 + .06 * hash(seed.i, seed.k, 4);
