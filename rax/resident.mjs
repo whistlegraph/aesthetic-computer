@@ -285,6 +285,7 @@ out vec3 vColor;
 out vec4 vTex;
 out vec2 vAt;
 out vec3 vEdge;
+out float vWave;
 vec4 texel(int t) { return texelFetch(shapeData, ivec2(t & ${SHAPE_ROW - 1}, t >> ${Math.log2(SHAPE_ROW)}), 0); }
 float residentDepth(float z) {
   if (z <= frame[1].x) return frame[0].x - frame[0].y / z;
@@ -293,7 +294,7 @@ float residentDepth(float z) {
 }
 void main() {
   gl_Position = vec4(2., 2., 2., 1.);
-  vColor = vec3(0.); vTex = vec4(0., 0., 0., -1.); vAt = vec2(0.); vEdge = vec3(0.);
+  vColor = vec3(0.); vTex = vec4(0., 0., 0., -1.); vAt = vec2(0.); vEdge = vec3(0.); vWave = 0.;
   int face = gl_VertexID / 6, slot = gl_VertexID % 6;
   float near = frame[1].w;
   vec4 marks = inst[3], lens = inst[4];
@@ -377,7 +378,9 @@ void main() {
   if (marks.z < -.5) depth = 1. + marks.z / 4194304.; // (🌌 a layer of the sky)
   vec3 colour = qc[ids[corner]];
   float w = 1. / max(1e-4, z[corner]);
-  gl_Position = vec4((bendSea(mine, w) - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
+  vec3 bent = bendSea(mine, w);
+  vWave = bent.z;
+  gl_Position = vec4((bent.xy - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
   vColor = vec3(colour.r, colour.g + marks.x, colour.b + marks.y + (worn >= 0. ? 8. : 0.));
   vTex = vec4(0., 0., w, worn < -1.5 ? ${SMOOTH_SURFACE}. : -1.);
   if (worn >= 0.) vTex = vec4(quv[ids[corner]] * w, w, worn);
@@ -509,7 +512,9 @@ fn residentDepth(z: f32) -> f32 {
   if (inst.marks.z < -.5) { depth = 1. + inst.marks.z / 4194304.; } // (🌌 a layer of the sky: 1 - layer / 0x400000, as the page writes it)
   let colour = qc[ids[corner]];
   let w = 1. / max(1e-4, z[corner]);
-  out.position = vec4f((bendSea(mine, w) - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
+  let bent = bendSea(mine, w);
+  out.wave = bent.z;
+  out.position = vec4f((bent.xy - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
   // 🖼️ A textured face's blue is lifted by 8 and its place on the texture goes over its distance (project.mjs emit): u/z, v/z, 1/z, layer.
   out.color = vec3f(colour.r, colour.g + inst.marks.x, colour.b + inst.marks.y + select(0., 8., worn >= 0.));
   out.tex = vec4f(0., 0., w, select(-1., ${SMOOTH_SURFACE}., worn < -1.5));

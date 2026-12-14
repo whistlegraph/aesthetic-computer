@@ -1,4 +1,4 @@
-import { returnShader, seaVertexShader } from './sea-return.mjs';
+import { returnShader, seaVertexShader, seaWireShader } from './sea-return.mjs';
 import { outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
@@ -45,8 +45,11 @@ out vec3 vColor;
 out vec4 vTex;
 out vec2 vAt;
 out vec3 vEdge;
+out float vWave;
 void main() {
-  gl_Position = vec4((bendSea(position.xy, tex.z) - detailCenter) * zoom, position.z, 1.);
+  vec3 bent = bendSea(position.xy, tex.z);
+  vWave = bent.z;
+  gl_Position = vec4((bent.xy - detailCenter) * zoom, position.z, 1.);
   if (position.z < -.5) gl_Position = vec4(2., 2., 2., 1.); // the HUD's: not in the world's picture
   vColor = color;
   vTex = tex;
@@ -63,7 +66,9 @@ in vec3 vColor;
 in vec4 vTex;
 in vec2 vAt;
 in vec3 vEdge;
+in float vWave;
 uniform bool asleep, daylight, blueprint;
+uniform float seaBend;
 uniform vec4 portalHead, portalFoot, portalMap;
 uniform int roof;
 uniform bool mirrorReady;
@@ -110,7 +115,10 @@ ${marbleNormalShader(false)}
 ${glassShader(false)}
 ${cloudShader(false)}
 ${oceanShader(false)}
+${seaWireShader(false)}
 void main() {
+  vec3 wireWidth = vec3(0.);
+  if (seaBend > 0.) wireWidth = fwidth(vEdge);
   if (blueprint) {
     vec3 width = max(fwidth(vEdge),vec3(.0001));
     vec3 edge = vEdge / width;
@@ -249,6 +257,10 @@ void main() {
   // 🪞 The glass (glass.mjs): a mirror, read off the second drawing.
   if (abs(vTex.w - (${GLASS_SURFACE}.)) < .5) c = glassPixel(vTex.xy / invZ, eyePoint, stoneDX, stoneDY, uvDX, uvDY, scale, shift, lamp, sky, glassCrop);
   if (abs(vTex.w - (${OCEAN_SURFACE}.)) < .5) { c = oceanPixel(vTex.xy / invZ, c, eyePoint, up, east, lamp, sky, zenith, seaEye, max(length(uvDX),length(uvDY))); }
+  if (seaBend > 0.) {
+    vec3 wire = seaWire(c, vEdge, wireWidth, vWave);
+    if (vTex.w != ${OCEAN_SURFACE}. && c.r < 1.5) c = wire;
+  }
   // 🌫️ (How near, in two bytes: the root in the green and what the green could not hold in the fourth, so far off the air has no steps in it: lens-host.mjs.)
   float nv = sqrt(clamp(vTex.z * .5, 0., 1.)), hi = floor(nv * 255.) / 255.;
   outScreen = vec4(screen, hi, ring > .5 ? 1. : kept * .4, (nv - hi) * 255.); // 🌫️ (and beside it how near the surface is: lens-host.mjs)
@@ -815,7 +827,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['seaBend', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['seaBend', 'seaFront', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1072,6 +1084,7 @@ export class LensScene3DGL {
       const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = P.at;
       gl.uniform4fv(w.glassCrop, glassCrop);
       gl.uniform1f(w.seaBend, l.seaBend || 0);
+      gl.uniform1f(w.seaFront, l.seaFront ?? 0);
       gl.uniform3fv(w.seaEye, m?.seaEye || [0,0,0]);
       gl.uniform1i(w.mirrorReady, mirrorReady ? 1 : 0); gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
       if (portal) {

@@ -12,6 +12,9 @@ const browser = await chromium.launch({channel:'chrome',args:['--enable-unsafe-w
 try {
   for (const backend of ['Canvas','WebGPU','WebGL']) {
     const page = await browser.newPage();
+    page.on('console', msg => {
+      if (/validation error|error while parsing WGSL/i.test(msg.text())) console.error(msg.text().slice(0,800));
+    });
     await page.route('**/lens-test', route=>route.fulfill({contentType:'text/html',body:'<canvas></canvas>'}));
     await page.goto('http://127.0.0.1:'+app.server.address().port+'/lens-test');
     await page.evaluate(async backend=>{
@@ -26,7 +29,7 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, warble, saveSea, crossing, still, seaBend, eyeX=0, offset=0, water=0, calmSea=false})=>{
+      window.picture = ({bang, depth, warble, saveSea, crossing, still, seaBend, seaFront, eyeX=0, offset=0, water=0, calmSea=false})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -37,7 +40,7 @@ try {
           host.scene.uvs[i] = depth > 0 ? 1/depth : 0;
           host.scene.uvs[i+1] = -1;
         }
-        const lens = {water,calmSea,saveSea, crossing, still, seaBend, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
+        const lens = {water,calmSea,saveSea, crossing, still, seaBend, seaFront, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
         // Aim down at the bowl from twelve metres above its centre.
         const metal = {layer:-1, east:[1,0,0], up:[0,0,-1], seaEye:[eyeX,12,0], shift:[0,0],lamp:[0,0,-1]};
         host.present({metal,clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
@@ -90,12 +93,19 @@ try {
         }, [sea,sky,still,offset,phase])).split(',')[1], 'base64')).data;
       const difference = (a,b) => a.reduce((n,v,i) => n + Number(Math.abs(v-b[i]) > 20), 0);
       // Hold the projection fixed and move the striped mesh through the bend.
-      const bent = async (depth,eyeX=0) => PNG.sync.read(Buffer.from((await page.evaluate(
-        input => window.picture(input), {depth,eyeX,seaBend:1})).split(',')[1], 'base64')).data;
+      const bent = async (depth,eyeX=0,seaFront=12) => PNG.sync.read(Buffer.from((await page.evaluate(
+        input => window.picture(input), {depth,eyeX,seaFront,seaBend:1})).split(',')[1], 'base64')).data;
       for (const depth of [.5,80]) {
         assert.deepEqual(await bent(depth), (await frame(null,depth)).data, backend+' near and far stay fixed');
       }
       const bank = await bent(12);
+      // With a fixed camera and grey geometry only the passing wave can
+      // colour the triangle edges. Both sides of the wave return to grey.
+      const lit = data => data.filter((v,i) => i%4===0 && Math.abs(v-data[i+2])>45).length;
+      const ahead = await bent(12,0,3), behind = await bent(12,0,27);
+      assert(lit(bank) > 100,backend+' lit wire edges: '+lit(bank));
+      assert.equal(lit(ahead)+lit(behind),0,backend+' wire follows the wave');
+      assert(difference(bank,ahead)>1000,backend+' move the wave through the bank');
       assert(difference(bank, (await frame(null,12)).data) > 1000, backend+' warped geometry');
       assert(difference(bank, await bent(6)) > 1000, backend+' depth-dependent folds');
       // At depth 15 every stripe corner is at least 15 m from centre.

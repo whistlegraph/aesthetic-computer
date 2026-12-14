@@ -485,7 +485,7 @@ import {
   HORIZON, HZ, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
-import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion } from './sea-return.mjs';
+import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion, waveRadius, stoneSeeds, stoneShards } from './sea-return.mjs';
 import { ALPHABET, PALETTE, FRAMES } from './aesel-guide-sprite.mjs';
 
 // The guide's standing pose, trimmed to its ink and batched into horizontal runs.
@@ -1044,7 +1044,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // The bowl reserves +4 in raw U so elevated marble decks retain their own finish.
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
-  let tileMesh;
+  let tileMesh, returnStones;
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -1059,6 +1059,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const tiles = bowl && !tileMesh ? bankGlass() : null;
         const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace: tiles?.face });
         if (tiles) tileMesh = tiles.mesh();
+        if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
         for (const [a, b, c, colors, uv] of bowl && BOWL_MAT ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
@@ -5339,7 +5340,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
     const submerged = immersion(waterLevel, eye.y);
-    if (lensNow && motion) lensNow.seaBend = motion.bend;
+    if (lensNow && motion) {
+      lensNow.seaBend = motion.bend;
+      lensNow.seaFront = waveRadius(seaMix, returning, motion.rush);
+    }
     if (lensNow && (saveSea || seaMix)) {
       lensNow.saveSea = saveSea;
       lensNow.crossing = seaMix;
@@ -6839,6 +6843,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
     const showDrops = ship && !replaying && !blueprint && !xr && !reducedMotion?.matches;
+    if (showDrops && returnStones && lensNow?.seaBend && (seaMix || returning)) {
+      const shards = model(({tri}) => stoneShards(returnStones, lensNow.seaFront, lensNow.seaBend, tri));
+      draw(shards,0,0,0,0,0,1,0,false);
+    }
     for (const [i, drop] of drops) {
       const p = i === seat && me ? me : players[i];
       if (!showDrops || !p?.alive || p.life !== drop.life || worldTime < drop.start) drops.delete(i);

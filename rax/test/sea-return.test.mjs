@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceCrossing, bodyForm, chest, dropLines, emitter, materialize, returnMotion } from '../sea-return.mjs';
+import { advanceCrossing, bodyForm, chest, dropLines, emitter, materialize, returnMotion, stoneSeeds, stoneShards, waveRadius } from '../sea-return.mjs';
 import { Sfx } from '../sfx.mjs';
 
 test('a stale death notice and a late spawn never stall or jump the blend', () => {
@@ -56,6 +56,42 @@ test('stone and breath share one continuous sweep across lives', () => {
   assert.ok(returnMotion(0, 15).rush < returnMotion(0, 30).rush);
   assert.deepEqual(returnMotion(0, 0), rest);
   assert.deepEqual(returnMotion(0, -1), rest);
+});
+
+test('the wave crosses lives continuously and follows the descending note', () => {
+  const crest = waveRadius(.8,false,1);
+  assert.equal(crest,waveRadius(.8,true,1));
+  assert.equal(waveRadius(1,true,1),waveRadius(0,true,1));
+  let prev = crest;
+  for (let h=30;h>=0;h-=.25) {
+    const {rush} = returnMotion(0,h);
+    const r = waveRadius(0,true,rush);
+    assert.ok(r >= prev);
+    prev = r;
+  }
+  assert.ok(prev > 20);
+});
+
+test('real stone corners shed solid chips, hollow frames and smaller flakes only at the front', () => {
+  const face = [[8,0,0],[9,0,0],[8,0,1]];
+  const [seed] = stoneSeeds([face]);
+  const fragments = (speed,front,strength=1) => {
+    const tris = [];
+    stoneShards([{...seed,speed}],front,strength,(a,b,c) => tris.push([a,b,c]));
+    return tris;
+  };
+  assert.deepEqual(fragments(.9,0),[]);
+  assert.deepEqual(fragments(.9,24),[]);
+  assert.deepEqual(fragments(.9,seed.radius,0),[]);
+  for (const speed of [.5,.9]) {
+    const crest = seed.radius-1.4+(5.5+3*speed)/2;
+    const pieces = fragments(speed,crest);
+    assert.equal(pieces.length, speed===.5 ? 8 : 18);
+    assert.ok(pieces.flat().every(([x,y,z])=> Number.isFinite(x+z) && y>2));
+    assert.deepEqual(fragments(speed,crest),pieces);
+    const first = fragments(speed,seed.radius-1.3999)[0][0];
+    assert.ok(Math.hypot(first[0]-8,first[1],first[2])<.001);
+  }
 });
 
 test('entry streaks move in space and the spire grows from the impact', () => {
