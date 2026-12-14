@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTextures, keyOf, nameOf, parseName, tierOf } from '../textures.mjs';
+import { backPatchEdge, createTextures, keyOf, nameOf, parseName, tierOf } from '../textures.mjs';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 function rig(over = {}) {
@@ -16,6 +16,42 @@ function rig(over = {}) {
   const t = createTextures({ host, loaders, now: () => clock, ...over });
   return { t, sent, steps, advance: (ms) => (clock += ms), at: () => clock };
 }
+
+test('back QR follows the shirt only at its rounded edges and stays cached between palette changes', () => {
+  const { t, sent } = rig();
+  const key = keyOf('fn:liveqr:232');
+  const paint = (pixels, w) => {
+    pixels.fill(255);
+    for (let y = 32; y < 200; y++) for (let x = 32; x < 200; x++) {
+      const i = 4 * (w * y + x);
+      if ((x >> 3 ^ y >> 3) & 1) pixels.fill(0, i, i + 3);
+    }
+  };
+  paint.still = true;
+  t.register('liveqr', paint);
+  t.finish('liveqr', backPatchEdge(21, p => p[1] > 1.04 ? 0x0000ff : 0xff0000));
+  t.resolve(key);
+  t.tick(0);
+  const { pixels, width } = t.picture(key);
+  const original = new Uint8ClampedArray(pixels.length);
+  paint(original, width);
+  const at = (x, y) => 4 * (y * width + x);
+  assert.equal(pixels[3], 0);
+  for (let y = 16; y < 216; y++) {
+    assert.deepEqual(pixels.subarray(at(16, y), at(216, y)), original.subarray(at(16, y), at(216, y)));
+  }
+  for (let x = 1; x <= 16; x++) assert.ok(pixels[at(x, 70)] >= pixels[at(x - 1, 70)]);
+  assert.ok(pixels[at(8, 70)] > 40 && pixels[at(8, 70)] < 120);
+  assert.ok(pixels[at(0, 70) + 2] > 150);
+  assert.ok(pixels[at(0, 170)] > 150);
+  t.tick(1);
+  assert.equal(sent.length, 1);
+  t.finish('liveqr', backPatchEdge(21, 0x00ff00));
+  t.tick(2);
+  assert.equal(sent.length, 2);
+  assert.ok(pixels[at(0, 70) + 1] > 150);
+  assert.ok(pixels[at(0, 70) + 2] < 2);
+});
 
 test('names say what makes them', () => {
   assert.deepEqual(parseName('#abc'), { kind: 'painting', ref: 'abc', still: true, size: 0 });

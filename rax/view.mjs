@@ -39,7 +39,7 @@ import { iphoneDisplay, iphonePixelSize } from './ac/lib/iphone-display.mjs';
 import { createFrameChart } from './ac/lib/frame-chart.mjs';
 import { apart, ff1Player, localSeat, paneOffset, preferredPad, secondPlayer, splitSeats, tvWindow } from './pair-desk.mjs';
 import { createSplitDisplay, FrameQuality, LensScene3D, lensWide, unlens, TEXTURE_SIZE, TEXTURE_LAYERS } from './lens-host.mjs';
-import { createTextures, keyOf } from './textures.mjs';
+import { backPatchEdge, createTextures, keyOf } from './textures.mjs';
 import { wearAll, objectSkin, skinOf, setSkin, SKIN_FLOATS } from './skin.mjs';
 import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
@@ -736,6 +736,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🖼️ Textures (textures.mjs): paintings, pictures and KidLisp, on the card's layers.
   const replayLayer = TEXTURE_LAYERS - 1, stampLayer = replayLayer - 1;
   const textures = createTextures({ host, layers: BANK_LAYER, maxSize: TEXTURE_SIZE, loaders: textureLoaders });
+  let backPatchInk;
   const cloudBed = createCloudBed(model);
   textures.register('stone',stoneTexture);
   textures.register('flagstone', flagstoneTexture);
@@ -6948,6 +6949,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}`, f);
+        if (globalThis.liveQR && !far && whole && i === globalThis.station?.host && backPatchInk !== f.torsoInk) {
+          backPatchInk = f.torsoInk;
+          textures.finish('liveqr', backPatchEdge(globalThis.liveQR.size, backPatchInk));
+        }
         const torso = loose?.blendFrame(loose.torso, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);
         if (torso) fleshPose(flesh, ...torso);
         else fleshPose(flesh, p.x, base, p.z, trunkYaw, rig.lean, rig.tilt);

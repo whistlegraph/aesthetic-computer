@@ -51,6 +51,34 @@ export function parseName(name) {
   return { kind: 'unknown', ref: head, still: true, size };
 }
 
+// The broadcast back patch spans 46 cm, with four white modules around
+// the code. Feather only the outer two. Alpha is a cutout in the lens,
+// so blend the white into the shirt's gradient before uploading.
+export function backPatchEdge(size, torsoInk) {
+  return (pixels, w, h) => {
+    const span = size + 8;
+    for (let y = 0; y < h; y++) {
+      const v = (y + 0.5) / h;
+      const ink = typeof torsoInk === 'function' ? torsoInk([0, 1.27 - 0.46 * v, 0]) : torsoInk;
+      const dy = Math.max(0, 2 - Math.min(v, 1 - v) * span);
+      for (let x = 0; x < w; x++) {
+        const dx = Math.max(0, 2 - (Math.min(x, w - 1 - x) + 0.5) * span / w);
+        if (!dx && !dy) continue;
+        const i = (y * w + x) * 4;
+        const t = Math.hypot(dx, dy) / 2;
+        if (t >= 1) { pixels[i + 3] = 0; continue; }
+        // A screen is unlit, unlike the fabric beneath it. Shade its rim
+        // and let the fabric colour carry a little farther into the border.
+        const blend = t * (2 - t);
+        for (let c = 0; c < 3; c++) {
+          const shirt = 0.65 * ((ink >> (16 - 8 * c)) & 255);
+          pixels[i + c] += (shirt - pixels[i + c]) * blend;
+        }
+      }
+    }
+  };
+}
+
 // host: { texture(layer, picture) → bytes } · layers, maxSize: the array's
 // loaders: { kidlisp(code, { width, height }) → { step() → pixels, width, height },
 //            painting(code, size) → picture, image(url, size) → picture }
@@ -58,6 +86,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
   const sources = new Map(); // key → source
   const resident = new Array(layers).fill(null); // layer → key
   const drawn = {}; // functions by name, for fn: textures
+  const finishes = new Map();
   let frame = 0;
   const totals = { uploads: 0, bytes: 0, steps: 0, stepMs: 0, evictions: 0 };
   // 🎛️ Overrides for the bench: a size or a rate for all, still for all, or no budget.
@@ -132,6 +161,14 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
         .map(s => [s.key, s.picture]));
     },
     register(name, fn) { drawn[name] = fn; },
+    // Repaint from the original when a still texture's finish changes.
+    finish(name, fn) {
+      finishes.set(name, fn);
+      for (const s of sources.values()) if (s.kind === 'fn' && s.ref === name) {
+        s.held = false;
+        s.dueAt = 0;
+      }
+    },
     // The projector's question: this texture's layer, or -1 (and it is asked for).
     resolve(key) {
       const s = source(key);
@@ -173,6 +210,7 @@ export function createTextures({ host, layers = 64, maxSize = 256, loaders = {},
           const p = s.picture, begun = now();
           const paint = drawn[s.ref];
           const changed = paint(p.pixels, p.width, p.height, t / 1000);
+          if (changed !== false) finishes.get(s.ref)?.(p.pixels, p.width, p.height);
           totals.steps++; totals.stepMs += now() - begun;
           s.dueAt = t + 1000 / (config.hz || paint.hz?.(s.distance) || hzOf(s));
           if (changed !== false) s.frames++;
