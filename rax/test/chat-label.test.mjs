@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chatLayout, chatColors, chatGlyphCache, drawChatLabel } from '../chat-label.mjs';
+import { handleInk } from '../paint.mjs';
+
+test('only TikTok comments replace the prefix with the icon and reserve its width', () => {
+  const line = { source: 'tiktok', name: 'TikTok @🧑🏽‍🎨🇯🇵❤️', text: 'hello' };
+  const label = chatLayout(line, 32);
+  assert.deepEqual(label.name.map(g => g.ch), ['@', '🧑🏽‍🎨', '🇯🇵', '❤️']);
+  assert.equal(label.indent, 10);
+  assert.equal(chatLayout(line, 32), label);
+  assert.deepEqual(chatLayout(line, 12).name.map(g => g.ch), ['@', '🧑🏽‍🎨']);
+  assert.equal(chatLayout({ ...line, source: undefined }, 32).name[0].ch, 'T');
+  const dots = [];
+  drawChatLabel({ rect: (...args) => dots.push(args), text() {}, unit: 1 }, label, [], 0, 0);
+  assert.ok(dots.some(([x, , z, , , ink]) => x < 10 && z === 0 && ink === 0x41f8f9));
+});
+
+test('AC colors start at @ and follow handles across seat changes', () => {
+  const colors = [{ r: 4, g: 23, b: 77 }, { r: 200, g: 110, b: 20 }];
+  const line = { handle: 'A', seat: 1, text: 'ok' };
+  const members = [{ seat: 1, handle: 'another', colors: [] }, { seat: 2, handle: 'a', colors }];
+  const inks = [];
+  const paint = { unit: 1, text: (ch, x, y, z, unit, ink) => { if (!z) inks.push([ch, ink]); } };
+  drawChatLabel(paint, chatLayout(line, 24), chatColors(line, members), 0, 0);
+  assert.deepEqual(inks, [['@', 0x04174d], ['A', 0xc86e14]]);
+  assert.equal(chatColors({ ...line, colors }, []), colors);
+  inks.length = 0;
+  drawChatLabel(paint, chatLayout(line, 24), chatColors(line, []), 0, 0);
+  assert.deepEqual(inks, [['@', handleInk([], 0)], ['A', handleInk([], 1)]]);
+  assert.deepEqual(chatColors({ ...line, source: 'tiktok' }, members), []);
+});
+
+test('wrapped graphemes retain their speech index and measured word offset', () => {
+  const layout = chatLayout({ name: 'Bob', text: 'hi 🥳 1234567👨‍👧' }, 12);
+  assert.deepEqual(layout.rows.map(row => row.map(({ index, offset, width }) => [index, offset, width])),
+    [[[0, 0, 2], [1, 3, 2]], [[2, 0, 7]], [[2, 0, 2]]]);
+  assert.equal(layout.rows.at(-1)[0].letters[0].ch, '👨‍👧');
+});
+
+test('glyph cache reads each cluster once, merges pixels and evicts old entries', () => {
+  let reads = 0;
+  const data = new Uint8ClampedArray(400);
+  data.set([255, 0, 0, 255, 255, 0, 0, 255]);
+  const cache = chatGlyphCache(() => ({ getContext: () => ({
+    clearRect() {}, fillText() {}, getImageData() { reads++; return { data }; },
+  }) }));
+  assert.deepEqual(cache('💜'), [{ x: 0, y: 0, ink: 0xff0000, w: 2 }]);
+  cache('💜');
+  assert.equal(reads, 1);
+  for (let i = 0; i < 128; i++) cache(String(i));
+  cache('💜');
+  assert.equal(reads, 130);
+  assert.deepEqual(chatGlyphCache(() => null)('💜'), []);
+});

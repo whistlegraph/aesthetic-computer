@@ -77,6 +77,25 @@ try {
     const p = await page.evaluate(() => { raxLook({yaw:0,pitch:0}); return raxDebug().player; });
     pose = [p.x,2.85,p.z+4.5,180,0];
     await expectBadge(true, width);
+    ws.send(JSON.stringify({type:'tv-chat',user:'👩🏿‍🎨🌊',text:'hello Rax'}));
+    // Count cyan and red note edges in the left HUD, away from the world eye.
+    const deadline = Date.now() + 12000;
+    for (;;) {
+      await page.waitForTimeout(300);
+      const image = await page.screenshot();
+      const { data } = PNG.sync.read(image);
+      let cyan = 0, red = 0;
+      for (let y = height - 180; y < height - 50; y++) for (let x = 0; x < 32; x++) {
+        const i = (width * y + x) * 4;
+        if (data[i] < 90 && data[i+1] > 200 && data[i+2] > 200) cyan++;
+        if (data[i] > 200 && data[i+1] < 110 && data[i+2] < 130) red++;
+      }
+      if (cyan >= 8 && red >= 8) {
+        if (process.env.EYE_PREVIEW) await writeFile(process.env.EYE_PREVIEW+'-chat-'+width+'.png', image);
+        break;
+      }
+      assert.ok(Date.now() < deadline, 'missing TikTok comment icon at '+width);
+    }
   }
   clearInterval(timer);
   ws.close();

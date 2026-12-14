@@ -1,0 +1,124 @@
+import { handleInk, INK, PAPER } from './paint.mjs';
+import { symbolSquares } from './symbols.mjs';
+
+const segmenter = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const layouts = new WeakMap();
+
+// Widths in six-pixel cells. Keep font_1 for ordinary text. A composed
+// emoji, a flag or a character outside the font occupies two cells.
+function cells(s) {
+  const cell = ch => ({ ch, width: /^[ -~·—]$/.test(ch) ? 1 : 2 });
+  return segmenter ? Array.from(segmenter.segment(s), g => cell(g.segment)) : Array.from(s, cell);
+}
+
+export function chatLayout(line, columns) {
+  const saved = layouts.get(line);
+  if (saved?.columns === columns) return saved;
+  const tiktok = line.source === 'tiktok';
+  const title = tiktok ? (line.name || '@viewer').replace(/^TikTok /, '') :
+    line.handle ? '@' + line.handle : line.name || 'guest ' + (line.seat + 1);
+  const name = [];
+  let indent = tiktok ? 3 : 1; // two cells for the icon, one following the name
+  for (const glyph of cells(title)) {
+    if (indent + glyph.width > columns - Math.min(8, Math.floor(columns / 2))) break;
+    name.push(glyph);
+    indent += glyph.width;
+  }
+  const room = columns - indent, rows = [[]];
+  let used = 0;
+  for (const [index, word] of line.text.split(' ').entries()) {
+    if (!word) continue;
+    const letters = cells(word);
+    const width = letters.reduce((sum, g) => sum + g.width, 0);
+    if (used && used + 1 + width > room) { rows.push([]); used = 0; }
+    if (used) used++;
+    for (const glyph of letters) {
+      if (used + glyph.width > room) { rows.push([]); used = 0; }
+      let run = rows.at(-1).at(-1);
+      if (run?.index !== index) {
+        run = { index, offset: used, width: 0, letters: [] };
+        rows.at(-1).push(run);
+      }
+      run.letters.push(glyph);
+      run.width += glyph.width;
+      used += glyph.width;
+    }
+  }
+  const layout = { tiktok, columns, name, indent, rows };
+  layouts.set(line, layout);
+  return layout;
+}
+
+export function chatColors(line, members) {
+  if (line.source === 'tiktok') return [];
+  if (!line.handle) return line.name && line.seat >= 0 ? [] : null;
+  if (line.colors?.length) return line.colors;
+  // Partition chat can arrive without colors. A seat may have changed owners.
+  return members.find(m => m.handle?.toLowerCase() === line.handle.toLowerCase())?.colors || [];
+}
+
+// Read a new glyph once. Coalesce neighboring pixels of the same ink.
+// Keep only a bounded set, independent of chat history or number of viewers.
+export function chatGlyphCache(makeCanvas = () => document.createElement('canvas')) {
+  const cache = new Map();
+  let ctx;
+  return ch => {
+    if (cache.has(ch)) return cache.get(ch);
+    const dots = [];
+    try {
+      if (!ctx) {
+        const canvas = makeCanvas();
+        canvas.width = canvas.height = 10;
+        ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.font = '8px "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'white';
+      }
+      ctx.clearRect(0, 0, 10, 10);
+      ctx.fillText(ch, 5, 5, 10);
+      const { data } = ctx.getImageData(0, 0, 10, 10);
+      for (let i = 0; i < 100; i++) {
+        const k = 4 * i;
+        if (data[k + 3] < 64) continue;
+        const x = i % 10, y = Math.floor(i / 10);
+        const ink = (data[k] << 16) | (data[k + 1] << 8) | data[k + 2];
+        const last = dots.at(-1);
+        if (last?.y === y && last.x + last.w === x && last.ink === ink) last.w++;
+        else dots.push({ x, y, ink, w: 1 });
+      }
+    } catch { /* Canvas unavailable. Use the font's question mark. */ }
+    if (cache.size >= 128) cache.delete(cache.keys().next().value);
+    cache.set(ch, dots);
+    return dots;
+  };
+}
+const glyph = chatGlyphCache();
+
+export function drawChatLabel({ rect, text, unit }, label, colors, x, y) {
+  if (label.tiktok) {
+    rect(x, y - 8 * unit, 0.000002, 10 * unit, 10 * unit, INK);
+    symbolSquares('tiktok', PAPER, (c, r, ink) =>
+      rect(x + c * unit, y + (1 - r) * unit, 0, unit, unit, ink));
+    x += 12 * unit;
+  }
+  drawChatLetters({ rect, text, unit }, label.name, x, y, PAPER, colors);
+}
+
+export function drawChatLetters({ rect, text, unit }, letters, x, y, color, colors) {
+  for (const [i, { ch, width }] of letters.entries()) {
+    const dots = width > 1 && glyph(ch);
+    const ink = colors ? handleInk(colors, i) : color;
+    if (dots?.length) {
+      for (const d of dots)
+        rect(x + d.x * unit, y + (1 - d.y) * unit, 0, d.w * unit, unit, d.ink === PAPER ? ink : d.ink);
+    } else {
+      const cx = x + (width * 3 - .5) * unit;
+      const letter = width > 1 ? '?' : ch;
+      text(letter, cx + unit, y - unit, 0.000002, unit, INK, !!colors);
+      text(letter, cx, y, 0, unit, ink, !!colors);
+    }
+    x += width * 6 * unit;
+  }
+  return x;
+}

@@ -356,6 +356,7 @@ import { CALLER_SIZE, CALLER_INK, CALLER_GROUND, callerRows, callerLoud, callerL
 import { FACE_COLS, FACE_ROWS, scaleFace, encodeFace, readFace } from './wrist-share.mjs';
 import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_MENU_COLS, wristPiecePixels, wristSkizz, wristPose, raisedWrist, wristDetail, wristThreats, wristPixels, wristCorners, tapeCamera, wristOrbitCamera, insetTriangles, wristHand, readingArm } from './wrist.mjs';
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
+import { chatLayout, chatColors, drawChatLabel, drawChatLetters } from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
 import { raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
@@ -8332,45 +8333,31 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const rect = (x, y, z, w, h, color) => worldRect(-x - w, y, z, w, h, color);
           const left = -W / 2 + safeX + 2, step = 11 * unit;
           const columns = Math.max(12, Math.floor((W * 0.55) / (6 * unit)));
-          const run = (s, x, y, color, handle) => {
-            const cx = x + ((s.length * 6 - 1) * unit) / 2;
-            (handle ? handleText : text)(s, cx + unit, y - unit, 0.000002, unit, handle ? shadowInk(s) : INK);
-            (handle ? handleText : text)(s, cx, y, 0, unit, color);
-            return x + s.length * 6 * unit;
-          };
+          const pen = { rect, text, unit };
           // Bottom up, newest first.
           let y = Math.max(-H / 2 + safeY + 9 * unit, (panelTop ?? -Infinity) + 12 * unit) + 64 * unit;
           chatVoxBoxes = [];
           for (const line of [...chat.lines].reverse()) {
-            const who = line.handle ? `@${line.handle}` : line.name || `guest ${line.seat + 1}`;
-            const room = Math.max(8, columns - who.length - 1);
-            const words = line.text.split(' '), rows = [''], firsts = [0];
-            for (const [n, w] of words.entries()) {
-              if ((rows.at(-1) + ' ' + w).trim().length > room) { rows.push(''); firsts.push(n); }
-              rows[rows.length - 1] = (rows.at(-1) + ' ' + w).trim().slice(0, room);
-            }
-            // 🗣️ A line with a voice (client.mjs voxLine) ends in the speaker chip chat has (lib/vox.mjs): amber at rest, pale while it loads, lime while it is said, and then the word being said is lit on a plate.
+            const layout = chatLayout(line, columns);
+            const { rows, indent } = layout;
             const saying = chat.vox?.line === line ? chat.vox : null;
             for (let k = rows.length - 1; k >= 0; k--) {
-              let x = left;
-              if (k === 0) x = run(who + ' ', left, y, line.handle ? line.colors : PAPER, !!line.handle);
-              else x = left + (who.length + 1) * 6 * unit;
-              const end = run(rows[k], x, y, THEME.text);
-              if (saying && saying.word >= firsts[k] && saying.word < (firsts[k + 1] ?? words.length)) {
-                const column = words.slice(firsts[k], saying.word).reduce((sum, w) => sum + w.length + 1, 0), word = words[saying.word];
-                if (column + word.length <= rows[k].length) {
-                  const wx = x + column * 6 * unit;
-                  rect(wx - unit, y + unit, 0.000004, word.length * 6 * unit + unit, 10 * unit, 0x2c4a12);
-                  run(word, wx, y, voxInk('speaking'));
-                }
+              if (k === 0) drawChatLabel(pen, layout, chatColors(line, members), left, y);
+              let end = left + indent * 6 * unit;
+              for (const word of rows[k]) {
+                const x = left + (indent + word.offset) * 6 * unit;
+                const speaking = saying?.word === word.index;
+                if (speaking) rect(x - unit, y - 8 * unit, 0.000004, (word.width * 6 + 1) * unit, 10 * unit, 0x2c4a12);
+                end = drawChatLetters(pen, word.letters, x, y, speaking ? voxInk('speaking') : THEME.text);
               }
               if (line.vox && k === rows.length - 1) {
+                const chipY = y - 9 * unit; // font_1 paints down from y
                 const cx = end + 4 * unit, ink = voxInk(saying ? (saying.loading ? 'loading' : 'speaking') : 'rest');
                 for (const [bx, by, w, h] of voxIconBoxes()) {
-                  rect(cx + (bx + 1) * unit, y + (2 + VOX_ICON_H - by - h) * unit, 0.000002, w * unit, h * unit, INK);
-                  rect(cx + bx * unit, y + (3 + VOX_ICON_H - by - h) * unit, 0, w * unit, h * unit, ink);
+                  rect(cx + (bx + 1) * unit, chipY + (2 + VOX_ICON_H - by - h) * unit, 0.000002, w * unit, h * unit, INK);
+                  rect(cx + bx * unit, chipY + (3 + VOX_ICON_H - by - h) * unit, 0, w * unit, h * unit, ink);
                 }
-                chatVoxBoxes.push({ x0: (cx - 3 * unit + W / 2) / W, x1: (cx + 11 * unit + W / 2) / W, y0: (H / 2 - y - 12 * unit) / H, y1: (H / 2 - y) / H, line });
+                chatVoxBoxes.push({ x0: (cx - 3 * unit + W / 2) / W, x1: (cx + 11 * unit + W / 2) / W, y0: (H / 2 - chipY - 12 * unit) / H, y1: (H / 2 - chipY) / H, line });
               }
               y += step;
             }
