@@ -28,10 +28,10 @@ export function episodeClock(frames) {
 }
 
 // One pickup of the same live station, even when several wrists are in earshot.
-export function radioWrist(players, camera) {
+export function radioWrist(players, camera, live = false) {
   let best, loudest = 0;
   for (const p of players) {
-    if (!p?.alive || p.phones) continue;
+    if (!p?.alive || p.phones || (live && (!p.wrist || !p.raxRadio))) continue;
     // Early Origin takes predate the station field. The skater carries the set.
     const volume = (p.raxRadio ?? (p.episodeRole === 'skater' ? 82 : 0)) / 100;
     if (!volume) continue;
@@ -42,6 +42,22 @@ export function radioWrist(players, camera) {
     if (distance < 24 && level > loudest) { loudest = level; best = { at, volume }; }
   }
   return best;
+}
+
+// The LIVE spectator has no local wrist. Listen to the shared pool speaker
+// and public wrist transmissions at the host's position, through the game mix.
+export function liveRadios(sfx, players, listener, speaker, channel, volume) {
+  let wrist = listener && radioWrist(players, listener, true);
+  let tower = listener && speaker && volume && channel;
+  if (wrist && tower?.id === 'ac') {
+    // Avoid two decoders and a delayed copy of the same station.
+    const level = (at, gain, reach) => gain / Math.max(1,
+      Math.hypot(at.x - listener.x, at.y - listener.y, at.z - listener.z) / reach);
+    if (level(wrist.at, wrist.volume, .7) > level(speaker, volume, 3)) tower = null;
+    else wrist = null;
+  }
+  sfx.roomRadio('tower', tower ? speaker : null, channel, volume);
+  sfx.roomRadio('wrist', wrist?.at, wristStations[0], wrist?.volume || 0);
 }
 
 function cameraMic(sfx) {

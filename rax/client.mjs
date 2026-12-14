@@ -10,7 +10,7 @@ import { boardType, isRideBoard } from './monowheel.mjs';
 import { skateCamera, ollieGesture } from './skateboard.mjs';
 import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
-import { episodeDeck } from './episode-deck.mjs';
+import { episodeDeck, liveRadios } from './episode-deck.mjs';
 import { voxTokenize, voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -8271,10 +8271,14 @@ function step(now, xr) {
     const nearTower = !feedCamera && listening && (BARE_STAGE ? atPool() : practiceHere()) &&
       Math.hypot(at.x - speaker.x, at.y - speaker.y, at.z - speaker.z) < (sfx.radios?.has('tower') ? 35 : 30);
     const volume = BARE_STAGE ? pool.volume : 1;
-    sfx.roomRadio('tower', nearTower && volume ? speaker : null, towerChannel, volume);
     // 🎧 In headphones the wrist radio is in both ears, louder and wider (sfx.mjs phones), and how loud it is there throws the head about (phones.mjs): told to the room with the commands.
     sfx.phones(inPhones);
-    sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
+    if (globalThis.liveQR && watchOnly && room === STAGE) {
+      liveRadios(sfx, snapshot?.players || [], listening ? at : null, nearTower ? speaker : null, towerChannel, volume);
+    } else {
+      sfx.roomRadio('tower', nearTower && volume ? speaker : null, towerChannel, volume);
+      sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
+    }
     phonesLoud = easeLoud(phonesLoud, inPhones ? sfx.phonesLevel() : 0, elapsed);
     phonesEars = inPhones ? sfx.phonesEars() : null; // 🌊 (each ear and the bass: the air warbles by them, view.mjs)
     wristBlare = !inPhones && hasWrist() && player?.alive ? sfx.wristBlare() : null; // 🌊 (…and the watch, blaring)
