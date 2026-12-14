@@ -6,7 +6,7 @@ import { flagstones } from '../flagstones.mjs';
 import { BOWL_LIP, BOWL_COURT, bowlHeight } from '../skate-bowl.mjs';
 import { PICKUP } from '../hitboxes.mjs';
 import { houseSmg, houseRox, wingsFor, phonesFor } from '../armory.mjs';
-import { drawBankArt, WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
+import { drawBankArt, poolFaces, WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
 
 // (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
 const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF, shaftInset: .6 }, roof = [slab, ...walkBoxes()];
@@ -85,7 +85,38 @@ test('a body steps up on to a pad and takes what is there; a body at the coping 
   assert.equal(gun.holder, seat);
 });
 
-test('Mime covers a continuous 4:3 patch on the bank opposite the mirror', () => {
+test('Mime covers twelve complete stones with one upright picture and open joints', () => {
+  const faces = poolFaces(), centers = new Set(), triangles = new Map();
+  const key = p => p.map(v=>v.toFixed(6)).join();
+  let origin, pitch;
+  flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF),{
+    court:BOWL_COURT,bankFace(a,b,c) {
+      faces.face(a,b,c);
+      triangles.set(key(a),(triangles.get(key(a)) || 0)+1);
+    }
+  });
+  faces.mural((a,b,c,ink,{texture,uv}) => {
+    assert.equal(texture,77);
+    const center = key([a[0],a[1]-.007,a[2]-.012]);
+    centers.add(center);
+    triangles.set(center,triangles.get(center)-1);
+    for (const [i,[x,y,z]] of [a,b,c].entries()) {
+      const [u,v] = uv[i];
+      assert.ok(z < -11 && u>=0 && v>=0 && u<=1 && v<=1);
+      origin ??= {x,y,u,v};
+      if (Math.abs(u-origin.u)>1e-6) pitch ??= (x-origin.x)/(u-origin.u);
+      if (pitch) {
+        assert.ok(pitch>5 && pitch<6);
+        assert.ok(Math.abs(x-origin.x-(u-origin.u)*pitch)<1e-6);
+        assert.ok(Math.abs(y-origin.y+(v-origin.v)*pitch*3/4)<1e-6);
+      }
+    }
+  },77);
+  assert.equal(centers.size,12);
+  for (const center of centers) assert.equal(triangles.get(center),0);
+});
+
+test('the sign stencil still covers a continuous rectangle across bevels', () => {
   const stones = flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF),{court:BOWL_COURT});
   let area = 0, near = -Infinity, far = Infinity;
   drawBankArt(stones, (a,b,c,ink,{texture,uv}) => {

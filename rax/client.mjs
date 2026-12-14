@@ -8907,6 +8907,7 @@ function step(now, xr) {
     screens: sceneScreens,
     screenPrograms,
     notepatVoices: notepatScreen.voices,
+    poolSurface: poolPanel.hidden ? null : pool.surface,
     poolPainting: poolPanel.hidden ? null : gallery(roomUTC(), POOL_PANEL.cols, POOL_PANEL.rows),
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
     bare: !!feedCamera || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film || !!idleShot,

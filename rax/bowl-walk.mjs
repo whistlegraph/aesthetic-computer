@@ -13,19 +13,18 @@ import { bowlHeight, BOWL_SIDES } from './skate-bowl.mjs';
 const half = TOWER_TRAMPOLINE.half; // (world.mjs STAGE_HALF: the round roof's radius)
 // `railAt`: the rail's circle, a hand in from the deck's edge. `cells` and `posts`: how many boxes the deck and the rail are (a ring cannot be one box).
 export const WALK = Object.freeze({ inner: half, outer: half + 2.4, y: bowlHeight(half, 0, half), thick: .22, rail: 1, railAt: half + 2.15, cells: 192, posts: 256 });
-// Sink the display and speaker into one east-bank stone. The glass is at
-// depth zero, between the front lip and the backing inside the socket.
+// The controls sit just ahead of a whole east-bank stone. Keep the same
+// plane for pointing, the speaker, and the image under them.
 const panelWidth = .78, yaw = 87.4, pitch = 16;
 const a = yaw*Math.PI/180, tilt = pitch*Math.PI/180;
 const along = d => ({ x:13.333 - d*Math.cos(a), y:3.12, z:.62 + d*Math.sin(a) });
 export const POOL_PANEL = Object.freeze({ ...along(-panelWidth/8), yaw, pitch,
   w:panelWidth, h:panelWidth*3/4, cols:208, rows:156 });
 export const POOL_SPEAKER = Object.freeze(along(panelWidth/2));
-export const POOL_INSET = Object.freeze({ i:11, k:0, ...along(0), depth:-.018,
+export const POOL_INSET = Object.freeze({ i:11, k:0, ...along(0), depth:.012,
   across:[Math.cos(a), 0, -Math.sin(a)],
   up:[Math.sin(a)*Math.sin(tilt), Math.cos(tilt), Math.cos(a)*Math.sin(tilt)],
-  normal:[Math.sin(a)*Math.cos(tilt), -Math.sin(tilt), Math.cos(a)*Math.cos(tilt)],
-  halfWidth:panelWidth*5/8 + .004, halfHeight:POOL_PANEL.h/2 + .004, bevel:.018, back:.005 });
+  normal:[Math.sin(a)*Math.cos(tilt), -Math.sin(tilt), Math.cos(a)*Math.cos(tilt)] });
 // (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
 export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
 // What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.
@@ -126,9 +125,53 @@ export function drawWalk({ quad, tri }, { stone, deck, metal, tint }) {
   });
 }
 
-// Opposite the mirror (+z), project one upright image across the actual
-// bank triangles, including the bevels. Clip in elevation, preserving the
-// stones' depth. The surface stays rideable and has no separate collider.
+// Receive the inner triangles used by bankGlass. Select by centre so a
+// picture never cuts through a stone, and leave the bevels unpainted.
+export function poolFaces() {
+  const gallery = [], radio = [];
+  function face(a,b,c,panel) {
+    if (panel === POOL_INSET) radio.push([a,b,c]);
+    else if (a[2] < -11 && Math.abs(a[0]) <= 2.2 && a[1] >= .6 && a[1] <= 3.5)
+      gallery.push([a,b,c]);
+  }
+  // A single undistorted 4:3 picture covers every selected corner.
+  // Leave half a texel at the extremes so sampling cannot wrap the far edge.
+  function project(triangles, xy) {
+    const corners = triangles.flat().map(xy);
+    const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
+    const left = Math.min(...xs), right = Math.max(...xs);
+    const bottom = Math.min(...ys), top = Math.max(...ys);
+    const {cols,rows} = POOL_PANEL;
+    const pitch = Math.max((right-left)/(cols-1),(top-bottom)/(rows-1));
+    return p => {
+      const [x,y] = xy(p);
+      return [.5+(x-(left+right)/2)/(cols*pitch), .5-(y-(top+bottom)/2)/(rows*pitch)];
+    };
+  }
+  function mural(tri, texture) {
+    const uv = project(gallery, ([x,y]) => [x,y]);
+    for (const corners of gallery) {
+      const points = corners.map(([x,y,z]) => [x,y+.007,z+.012]);
+      tri(...points,0xffffff,{texture,uv:corners.map(uv)});
+    }
+  }
+  function dial(tri, texture, controls = false) {
+    const {normal, across, up} = POOL_INSET;
+    const {x,y,z,w,h} = POOL_PANEL;
+    const dot = (p,axis) => (p[0]-x)*axis[0]+(p[1]-y)*axis[1]+(p[2]-z)*axis[2];
+    // Continue the control wallpaper at its original pitch out to the grout.
+    const uv = controls
+      ? p => [.5-dot(p,across)/w, .5-dot(p,up)/h]
+      : project(radio, p => [-dot(p,across),dot(p,up)]);
+    for (const corners of radio) {
+      const points = corners.map(p => p.map((v,i) => v-POOL_INSET.depth/2*normal[i]));
+      tri(...points,0xffffff,{texture,uv:corners.map(uv)});
+    }
+  }
+  return {face,mural,dial};
+}
+
+// Rectangular stencils, including the west-bank sign, also cover bevels.
 export function drawBankArt(stones, tri, texture) {
   const half = 2.4, low = .3, high = 3.9;
   function clip(poly, axis, limit, sign) {

@@ -17,7 +17,8 @@ import { sprayRadius } from './bowl-paint.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { drawWalk, drawBankArt, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
+import { paintRozWallpaper, rozFrame } from './roz-wallpaper.mjs';
+import { drawWalk, drawBankArt, poolFaces, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawTanker, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, paintShip, oceanGrid, voyage, bowlLevel, DRAIN_AT, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bankGlassVisible, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
@@ -1123,7 +1124,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
   const signKey = keyOf('fn:whistlegraph:228');
-  let tileMesh, artFace, signFace, returnStones;
+  let tileMesh, artFace, dialFace, slideFace, signFace, returnStones;
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -1136,10 +1137,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // 🪨 The bare roof's floor: flagstones, a Voronoi cell each, no two alike and no gap between (flagstones.mjs; 2026-12-05, @jeffrey: "can we make the floor not marble … more plain … panels … voronoi style … no gap … no regularity so its like a stone wall").
       if (disc && BARE_STAGE) {
         const tiles = bowl && !tileMesh ? bankGlass() : null;
-        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace: tiles?.face, bankInset: bowl && POOL_INSET });
+        const faces = tiles && poolFaces();
+        const bankFace = tiles && ((a,b,c,panel) => {
+          tiles.face(a,b,c);
+          faces.face(a,b,c,panel);
+        });
+        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace, bankInset: bowl && POOL_INSET });
         if (tiles) {
           tileMesh = tiles.mesh();
-          artFace = screen(model(({ tri }) => drawBankArt(stones, tri, artKey)));
+          artFace = screen(model(({ tri }) => faces.mural(tri, artKey)));
+          slideFace = screen(model(({ tri }) => faces.dial(tri, slideKey)));
+          dialFace = screen(model(({ tri }) => faces.dial(tri, dialKey, true)));
           signFace = screen(model(({ tri }) => westBankSign(stones, tri, signKey)));
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
@@ -2461,17 +2469,37 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tri(point(rings[4], i), point(rings[4], i + 1), [0, 0, -.039 + excursion], 0xb7c4c8);
     }
   }));
-  // One texture shared by the curved bank, refreshed only on a new frame.
-  const artKey = keyOf(`fn:pool-art:${POOL_PANEL.cols}`);
-  let currentArt, uploadedArt;
-  const paintArt = (pixels, w, h) => {
-    if (!currentArt || currentArt === uploadedArt) return false;
-    if (w === POOL_PANEL.cols && h === POOL_PANEL.rows) pixels.set(currentArt);
-    else carryPixels(currentArt, POOL_PANEL.cols, POOL_PANEL.rows, pixels, w, h);
-    uploadedArt = currentArt;
+  // The bank fits each slide. The east wall uses its full-bleed crop.
+  function exhibit(name) {
+    let uploaded;
+    const paint = (pixels,w,h) => {
+      const image = paint.image;
+      if (!image || uploaded === image) return false;
+      if (w === POOL_PANEL.cols && h === POOL_PANEL.rows) pixels.set(image);
+      else carryPixels(image, POOL_PANEL.cols, POOL_PANEL.rows, pixels, w, h);
+      uploaded = image;
+    };
+    paint.aspect = POOL_PANEL.cols / POOL_PANEL.rows;
+    textures.register(name, paint);
+    return paint;
+  }
+  const artKey = keyOf(`fn:pool-art:${POOL_PANEL.cols}`), paintArt = exhibit('pool-art');
+  const slideKey = keyOf(`fn:pool-slide:${POOL_PANEL.cols}`), paintSlide = exhibit('pool-slide');
+  const dialKey = keyOf('fn:pool-dial:32');
+  let dialTab, dialFrame;
+  const paintDial = (pixels,width,height) => {
+    const now = performance.now();
+    const frame = dialTab === 'radio' ? rozFrame(now) : dialTab;
+    if (frame === dialFrame) return false;
+    dialFrame = frame;
+    if (dialTab === 'radio') paintRozWallpaper({pixels,width,height},now);
+    else {
+      const ground = dialTab === 'tickets' ? [16,20,36,255] : [16,32,58,255];
+      for (let i=0;i<pixels.length;i+=4) pixels.set(ground,i);
+    }
   };
-  paintArt.aspect = POOL_PANEL.cols / POOL_PANEL.rows;
-  textures.register('pool-art', paintArt);
+  paintDial.aspect = 4/3;
+  textures.register('pool-dial', paintDial);
   const poolGrille = model(({ box, small }) => {
     small('POOL', 0, 2.88, -.05, .078, 0x68efff);
     for (let i=0; i<4; i++) box(0, -2.65-i*.19, -.05, 1.57, .07, .05, 0x37455c);
@@ -4439,7 +4467,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     corner = false,
     screens = [],
     screenPrograms = new Map(),
-    poolPainting = null,
+    poolPainting = null, poolSurface = null,
     panels = [], // 🖼️ world panels (panel.mjs): { id, x, y, z, yaw, w, h, deep, cols, rows, pixels, frame, cursor: { x, y, down } | null }
     bare = false, // Behind the prompt's curtain: no panel, hint or legend.
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
@@ -4864,7 +4892,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // more slowly than the drain. Use ship time even after a camera cut.
     const age = course?.wash.age ?? 0;
     bankStamp.level = bowlLevel(age > DRAIN_AT ? DRAIN_AT + (age-DRAIN_AT)*.6 : age);
-    currentArt = poolPainting;
+    paintArt.image = poolPainting;
+    dialTab = typeof poolSurface === 'string' ? poolSurface : null;
+    paintSlide.image = dialTab ? null : poolSurface;
     textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
     if (pendingGridSize) {
       host.resize(...pendingGridSize);
@@ -11772,11 +11802,16 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(cone, x, y, z, yaw, pitch, 4.6*scale, 0, false);
         const {up} = panelAxes(p);
         draw(speakerCones[16], x+rise*up[0], y+rise*up[1], z+rise*up[2], yaw, pitch, 2.45*scale);
+        if (paintSlide.image && slideFace) {
+          if (textures.resolve(slideKey) >= 0) draw(slideFace,0,0,0);
+          continue;
+        }
+        if (dialFace && textures.resolve(dialKey) >= 0) draw(dialFace,0,0,0);
       }
       if (!p.texturedFace) {
         let kept = panelModels.get(p.id);
         if (!kept) panelModels.set(p.id, (kept = { frame: -1 }));
-        const glass = p.label || p.id === 'car-pad'
+        const glass = p.id !== 'pool-panel' && (p.label || p.id === 'car-pad')
           ? glassAt(eye, p.x, p.y, p.z, yaw, p.w, today?.horizon ?? PALETTES[paletteName].sky, p.id, zoom) : null;
         const distance = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) / zoom;
         const tier = screenDetail(distance * SCREEN_SPAN / p.w, { level: qualityLevel, cols: kept.tier });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPanel, panelAxes } from '../panel.mjs';
-import { POOL_PANEL, POOL_SPEAKER, POOL_INSET, WALK } from '../bowl-walk.mjs';
+import { POOL_PANEL, POOL_SPEAKER, POOL_INSET, poolFaces, WALK } from '../bowl-walk.mjs';
 import { BOWL_COURT, bowlHeight, bowlRay } from '../skate-bowl.mjs';
 import { flagstones } from '../flagstones.mjs';
 import { bowlLevel, DRAIN_AT } from '../bowl-ship.mjs';
@@ -36,9 +36,11 @@ test('the screen and speaker fit inside one flagstone, clear of the grout and wa
   assert.ok(Math.abs(local(speaker,across)+p.w*5/8)<1e-9);
   assert.ok(Math.abs(local(speaker,through))<1e-9);
   const edges = [], centers = new Set();
-  const stones = flagstones(WALK.inner,(x,z)=>bowlHeight(x,z,WALK.inner),{
+  const faces = poolFaces();
+  flagstones(WALK.inner,(x,z)=>bowlHeight(x,z,WALK.inner),{
     court:BOWL_COURT, bankInset:POOL_INSET,
-    bankFace(a,b,c) {
+    bankFace(a,b,c,panel) {
+      faces.face(a,b,c,panel);
       if (Math.abs(local(a,through)-POOL_INSET.depth)>1e-9) return;
       centers.add(a.join());
       for (const v of [b,c]) assert.ok(Math.abs(local(v,through)-POOL_INSET.depth)<1e-9);
@@ -46,20 +48,26 @@ test('the screen and speaker fit inside one flagstone, clear of the grout and wa
     }
   });
   assert.equal(centers.size,1);
-  const {depth, back} = POOL_INSET;
-  assert.ok(depth < 0 && back > 0, 'glass sits behind the stone lip and ahead of the backing');
-  const flat = d => stones.filter(t => t.slice(0,3).every(v => Math.abs(local(v,through)-d)<1e-9));
-  const lip = flat(depth), backing = flat(back);
-  assert.equal(backing.length,2);
-  assert.ok(lip.length >= edges.length);
-  const area = (a,b,c) => Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;
-  const stoneArea = edges.reduce((sum,[a,b]) => sum+area([0,0],a,b),0);
-  const lipArea = lip.reduce((sum,t) => sum+area(...t.slice(0,3).map(v=>[local(v,across),local(v,up)])),0);
-  const opening = 4*(POOL_INSET.halfWidth+POOL_INSET.bevel)*(POOL_INSET.halfHeight+POOL_INSET.bevel);
-  assert.ok(Math.abs(stoneArea-lipArea-opening)<1e-8, 'the cut leaves a clear opening in the stone');
-  const bevels = stones.filter(t => t.slice(0,3).some(v=>Math.abs(local(v,through)-depth)<1e-9) &&
-    t.slice(0,3).some(v=>Math.abs(local(v,through)-back)<1e-9));
-  assert.equal(bevels.length,8);
+  assert.ok(edges.length > 8, 'irregular outline follows the curved, split bank edges');
+  for (const controls of [false,true]) {
+    let count = 0;
+    faces.dial((a,b,c,ink,{texture,uv}) => {
+      assert.equal(texture,77);
+      for (const [i,v] of [b,c].entries()) {
+        const point = [-local(v,across),local(v,up)];
+        const [u,t] = uv[i+1];
+        const [x,y] = edges[count][i];
+        assert.ok(Math.hypot(point[0]-x,point[1]-y)<1e-9,'glass reaches each stone edge');
+        const d = local(v,through);
+        assert.ok(d>0 && d<POOL_INSET.depth,'controls sit ahead of the picture and the stone');
+        if (controls) {
+          assert.ok(Math.abs(u-(.5+x/p.w))<1e-9 && Math.abs(t-(.5-y/p.h))<1e-9);
+        } else assert.ok(u>=0 && t>=0 && u<=1 && t<=1,'no image wrap');
+      }
+      count++;
+    },77,controls);
+    assert.equal(count,edges.length);
+  }
 
   for (const height of [-p.h/2,p.h/2]) {
     for (const side of [-p.w/2,p.w*3/4]) {

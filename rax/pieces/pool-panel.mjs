@@ -156,6 +156,7 @@ export function poolPiece(radio, slide = typeof document === 'undefined' ? null 
     }
   }});
   return {
+    get surface() { return shown ?? tab; },
     get volume() { return volume / 100; },
     receive(board, now) {
       queue.receive(board, now);

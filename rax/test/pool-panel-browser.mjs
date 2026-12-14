@@ -67,7 +67,7 @@ try {
   await page.waitForFunction(() => window.raxDebug?.().tick > 5 && raxDebug().panels.includes('pool-panel'));
   const look = await page.evaluate(() =>
     setInterval(() => raxLook({x:0,y:1.7,z:0,yaw:180,pitch:2}), 16));
-  // The billboard must be legible from the bowl floor, upright and unmirrored.
+  // The gallery must be legible from the bowl floor, upright and unmirrored.
   const corners = [[341,222,255,0,0], [379,222,0,255,0], [341,258,255,0,255], [379,258,0,255,255]];
   let visible = false;
   for (let i=0; !visible && i<12; i++) {
@@ -80,6 +80,13 @@ try {
   assert.ok(visible, 'public Mime on the bank opposite the mirror');
   assert.equal(await page.evaluate(() => raxDebug().focus), null);
   await page.evaluate(id => clearInterval(id), look);
+  if (process.env.ART_CAPTURE) {
+    const side = await page.evaluate(({x,y,z}) =>
+      setInterval(() => raxLook({x:x-2.4,y,z:z-1,yaw:90,pitch:0}),16), POOL_PANEL);
+    await page.waitForTimeout(850);
+    await page.screenshot({path:process.env.ART_CAPTURE+'.stone.png'});
+    await page.evaluate(id=>clearInterval(id),side);
+  }
   await page.evaluate(({x,y,z,w}) => {
     raxSfx.wake();
     setInterval(() => raxLook({x:x-2,y,z:z+w/4,yaw:90,pitch:0}), 16);
@@ -89,6 +96,7 @@ try {
     m.look && Math.abs(m.look.x - (POOL_PANEL.x-2)) < .1);
   for (let i=0; !near() && i<100; i++) await page.waitForTimeout(100);
   assert.ok(near(), 'room received the drone position at the wall');
+  if (process.env.ART_CAPTURE) await page.screenshot({path:process.env.ART_CAPTURE+'.radio.png'});
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => raxSfx.radios?.get('tower')?.channel.id === 'kpbj' && raxSfx.towerWave()?.some(v => v > .2));
   assert.deepEqual(other.events, ['kpbj']);
@@ -149,7 +157,7 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => raxDebug().blueprint);
   assert.deepEqual(errors,[]);
-  console.log('Billboard, Pool Panel aim, dock, shared tuning, speaker position and shutdown passed.');
+  console.log('Stone gallery, Pool Panel aim, dock, shared tuning, speaker position and shutdown passed.');
 } finally {
   for (const ws of sockets) ws.close();
   await browser?.close();
