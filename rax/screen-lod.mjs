@@ -8,6 +8,56 @@
 // from the eye to the screen's middle.
 export const MAX_FOCUS_ZOOM = 2.5;
 export const OBJECT_PROXY_DISTANCE = 64;
+// Measure the active client's presentation clock separately from the room's
+// fixed tick. One slow frame cannot resize the targets, and a cheap renderer
+// on a refresh-capped display keeps its detail.
+export class FrameQuality {
+  level = 0;
+  last = null;
+  elapsed = 0;
+  frames = 0;
+  missed = 0;
+  busy = 0;
+  recovery = 0;
+  severe = 0;
+
+  sample(now, active, workMs, gpuMs) {
+    const gap = now - (this.last ?? now);
+    this.last = active ? now : null;
+    if (!active || gap <= 0 || gap > 250) {
+      this.elapsed = this.frames = this.missed = this.busy = this.recovery = this.severe = 0;
+      return;
+    }
+    this.elapsed += gap;
+    this.frames++;
+    if (gap > 19) this.missed++;
+    if (workMs >= 9 || gpuMs >= 13) this.busy++;
+    if (this.elapsed < 1100) return;
+    // Only halve the world resolution after two busy windows below 25 fps
+    // at the old floor. A stable 30 Hz display keeps its existing detail.
+    this.severe = this.level === 3 && this.elapsed > 40 * this.frames &&
+      this.busy >= this.frames * .5 ? this.severe + 1 : 0;
+    if (this.missed >= this.frames * .22 && this.busy >= this.frames * .2) {
+      if (this.level < 3 || this.severe >= 2) this.level++;
+      this.recovery = 0;
+    } else if (this.missed < this.frames * .06 && this.busy < this.frames * .25) {
+      if (++this.recovery >= 8) {
+        this.level = Math.max(0, this.level - 1);
+        this.recovery = 0;
+      }
+    } else this.recovery = 0;
+    this.elapsed = this.frames = this.missed = this.busy = 0;
+  }
+}
+
+export const WORLD_SCALES = [1, .85, .72, .6, .5];
+
+// Distance is already corrected for zoom. Keep close objects at full detail.
+export function objectProxyScale(distance, level) {
+  const end = level === 4 ? 36 : OBJECT_PROXY_DISTANCE;
+  return Math.max(0, Math.min(1, (distance - (end - 16)) / 16));
+}
+
 export const SCREEN_SPAN = 4;
 export const SCREEN_TIERS = [
   { within: 1.5, cols: 256, hz: 20 },
@@ -23,7 +73,8 @@ export const screenRows = (cols) => Math.round((cols * 9) / 16);
 const SLACK = 1.2;
 // The grid and the step rate for a screen `distance` metres off. `cols` is
 // the grid it has now (0 for none); `seen` is false when it is out of view.
-export function screenDetail(distance, { cols = 0, seen = true } = {}) {
+export function screenDetail(distance, { cols = 0, seen = true, level = 0 } = {}) {
+  if (level === 4 && distance > 4) distance += distance - 4;
   let i = SCREEN_TIERS.findIndex((t) => distance < t.within);
   if (i < 0) i = SCREEN_TIERS.length - 1; // (a distance that is no number, as when an eye or a wrist has no place yet this frame: the coarsest grid, never a thrown frame)
   const held = SCREEN_TIERS.findIndex((t) => t.cols === cols);

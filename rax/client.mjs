@@ -6779,7 +6779,7 @@ function frame(now, xr) {
   // Full rate for a beat after the paper is back, so the return never stutters.
   // (The corner world runs at full rate: stepping it at 20 fps made the
   // turning room's edges flicker, 2026-11-03.)
-  const began = performance.now();
+  const began = performance.now(), previousDraw = canvas.raxStats;
   let predicted = 0;
   try {
     applyPrediction();
@@ -6795,7 +6795,9 @@ function frame(now, xr) {
   // 🥀 Under the prompt, say about once a second that the room drew: the
   // host's page wears away when nothing on it draws (lib/decay.mjs).
   if (hosted && now - toldDrewAt > 1000) { toldDrewAt = now; toHost({ type: 'rax:sheet:drew' }); }
-  stalls.end({ work: performance.now() - began, render: canvas.raxStats?.cpuMs || 0, predict: predicted });
+  const drawStats = canvas.raxStats !== previousDraw ? canvas.raxStats : null;
+  stalls.end({ work: performance.now() - began, render: drawStats?.cpuMs || 0, predict: predicted,
+    sections: drawStats?.sectionMs, triangles: drawStats?.triangles, gpuMax: drawStats?.gpu?.max });
   wireWork = performance.now() - began;
   if (movement) wire.lane(movement.status());
   const wireRow = wire.tick(now);

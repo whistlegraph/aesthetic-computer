@@ -168,7 +168,39 @@ test('pace rows validate totals and quality and retain only performance fields',
   const data = { fps: 30, watchedMs: 5000, below60Ms: 4000, qualityLevel: 3, backend: 'webgpu' };
   assert.deepEqual(framePaceRow({ ...data, handle: 'private' }, { at: 1, session: 'test' }),
     { at: 1, session: 'test', ...data });
-  for (const invalid of [{ below60Ms: 6000 }, { watchedMs: -1 }, { fps: Infinity }, { qualityLevel: 4 }])
+  for (const invalid of [{ below60Ms: 6000 }, { watchedMs: -1 }, { fps: Infinity }, { qualityLevel: 5 }])
     assert.equal(framePaceRow({ ...data, ...invalid }), null);
   assert.equal(stallRow({ cause: 'render', gap: 80, qualityLevel: 2 }).qualityLevel, 2);
+});
+
+test('pace averages fresh watched draws, keeps GPU peak and clears each interval', () => {
+  const sent = [], s = new Stalls({ send: m => sent.push(m) });
+  const context = { backend: 'webgpu', qualityLevel: 4 };
+  const sections = new Float32Array(8).fill(1);
+  s.begin(0, false);
+  s.end({ render: 999, sections, gpuMax: 999 });
+  for (let i = 0; i <= 250; i++) {
+    s.begin(i * 20, true, context);
+    if (i < 2) {
+      sections[0] = i ? 20 : 10;
+      s.end({ render: i ? 34 : 24, sections, triangles: 100 + 2 * i, gpuMax: i ? 4 : 11 });
+    } else s.end({ work: 1 });
+  }
+  const row = framePaceRow(sent[0]);
+  assert.equal(row.draws, 2);
+  assert.equal(row.renderMs, 29);
+  assert.equal(row.triangles, 101);
+  assert.equal(row.gpuMaxMs, 11);
+  assert.equal(row.sectionMs.world, 15);
+  assert.equal(row.sectionMs['hud+card'], 1);
+  assert.equal(stallRow({ cause: 'render', gap: 80, qualityLevel: 4 }).qualityLevel, 4);
+  sent[0].sectionMs.handle = 'private';
+  assert.deepEqual(framePaceRow(sent[0]).sectionMs, row.sectionMs);
+  for (const v of [-1, Infinity, 60001, '42', null]) {
+    sent[0].sectionMs.world = v;
+    assert.equal(framePaceRow(sent[0]).sectionMs, undefined);
+  }
+  for (let i = 251; i <= 500; i++) s.begin(i * 20, true, context);
+  assert.equal(sent[1].sectionMs, undefined);
+  assert.equal(sent[1].gpuMaxMs, undefined);
 });

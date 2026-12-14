@@ -384,7 +384,16 @@ when its average FPS rounds below 60. Hidden or unfocused time is excluded.
 `GET /stalls` includes a bounded `framePace` history, sampled about every
 five active seconds even during smooth play. Each sample includes the latest
 one-second FPS, cumulative `below60Ms` and `watchedMs` for the page, and
-`qualityLevel` (0–3 for 100%, 85%, 72%, 60%). Compare successive samples
+`qualityLevel` (0–4 for 100%, 85%, 72%, 60%, 50%). Level 4 requires two
+consecutive busy windows below 25 FPS at level 3. It simplifies distant
+objects and reduces distant screen resolution and update rates.
+
+For each interval, `draws` counts fresh watched draws. `renderMs`, `sectionMs`
+and `triangles` are per-draw means. Section timings cover main-thread work
+from world drawing through HUD and submission. Earlier setup also contributes
+to `renderMs`. Optional `gpuMaxMs` is the longest observed completion delay,
+including queueing. FPS and quality describe the end of the interval.
+Compare successive samples
 from the same connection, since their time counters are cumulative.
 
 The stall counter also checks whether a callback submitted a scene. On the

@@ -45,7 +45,8 @@ import { loaders as textureLoaders } from './texture-loaders.mjs';
 import { BOP, DRONE, ducked } from './bop.mjs';
 import { groundsOf, promenade, GROUNDS, SPAN } from './park.mjs';
 import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREEN_Z, STOREY, ATRIUM, SLAB, LEG, storeyOf, storeyAt, heightOf, LOBBY_FRONT, DOOR, DOOR_HEIGHT, PLANTERS, PLANTER, roofSolids, standsOn } from './elevator.mjs';
-import { OBJECT_PROXY_DISTANCE, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
+import { RENDER_SECTIONS as SECTIONS } from './stalls.mjs';
+import { objectProxyScale, WORLD_SCALES, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
 import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
@@ -1734,7 +1735,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const mixPose = (a, b, k) => poseAt([0, 1, 2].map((i) => [a.x, a.y, a.z][i] + ([b.x, b.y, b.z][i] - [a.x, a.y, a.z][i]) * k), [0, 1, 2].map((i) => a.n[i] + (b.n[i] - a.n[i]) * k));
   // 📼 The tape's own camera (wrist.mjs insetTriangles), and what the room is made of this frame, kept as it is drawn so the tape can draw the same room again from that camera (`roomRec` while it is being kept).
   // ⏱️ What each part of a frame's drawing took, for measuring from outside (window.raxSections, read by rax/test/fight-perf-app.mjs): the time since the last mark goes to the part that mark began, eased over frames, with the longest since it was last read. Fixed arrays: no garbage.
-  const SECTIONS = ['world', 'things', 'shadows', 'heads', 'bodies+wrist', 'drones', 'rounds', 'hud+card'];
+
   const sectionEase = new Float32Array(SECTIONS.length), sectionLong = new Float32Array(SECTIONS.length), sectionNow = new Float32Array(SECTIONS.length);
   let sectionAt = 0, sectionOn = -1;
   const section = (i) => {
@@ -5296,7 +5297,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     radioLook = radioSeen;
     const worldWaves = { ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
-    const worldScale = [1, .85, .72, .6][qualityLevel];
+    const worldScale = WORLD_SCALES[qualityLevel];
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
@@ -5919,7 +5920,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const distance = Math.hypot(ox + object.x - eye.x, oy - eye.y, oz + object.z - eye.z) / zoom;
       // Grow the distant silhouette within the detailed model before retiring
       // the details. Both tiers are available well before a block handoff.
-      const proxyScale = object.coarse ? 1 : clamp((distance - 48) / (OBJECT_PROXY_DISTANCE - 48), 0, 1);
+      const proxyScale = object.coarse ? 1 : objectProxyScale(distance, qualityLevel);
       if (scenery) scenery.objects.push({ id: object.id, x: ox + object.x, y: oy, z: oz + object.z, proxyScale });
       if (proxyScale > 0) {
         const shape = object.geometry;
@@ -11504,7 +11505,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const s of screens) {
       const span = SCREEN_SPAN, base = 0.4, y = s.y || 0;
       const far = Math.hypot(s.x - eye.x, y + 1.525 - eye.y, s.z - eye.z) / zoom;
-      const detail = screenDetail(far, { cols: s.cols || 0, seen: screenSeen(eye, look, s) });
+      const detail = screenDetail(far, { level: qualityLevel, cols: s.cols || 0, seen: screenSeen(eye, look, s) });
       const yaw = ((s.yaw || 0) * Math.PI) / 180;
       draw(standingFrame, s.x, y, s.z, yaw);
       if (scenery) scenery.screens.push({ id: s.id, x: s.x, y, z: s.z, cols: s.cols || 0 });
@@ -11556,7 +11557,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const glass = p.label || p.id === 'car-pad'
           ? glassAt(eye, p.x, p.y, p.z, yaw, p.w, today?.horizon ?? PALETTES[paletteName].sky, p.id, zoom) : null;
         const distance = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) / zoom;
-        const tier = screenDetail(distance * SCREEN_SPAN / p.w, { cols: kept.tier });
+        const tier = screenDetail(distance * SCREEN_SPAN / p.w, { level: qualityLevel, cols: kept.tier });
         kept.tier = tier.cols;
         const cols = p.cursor || (p.crisp && tier.cols >= 128) ? p.cols : Math.min(p.cols, tier.cols);
         if (kept.frame !== p.frame || kept.glassKey !== glass?.key || kept.cols !== cols) {
@@ -11985,7 +11986,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       frameGeometry: stats ? host.frameGeometry : undefined, triangles: host.scene.triangleCount, residentFaces: host.resident?.faces || 0, residentShapes: host.resident?.count || 0,
       drawCalls: 1,
       qualityLevel, worldScale,
-      cpuMs: (section(-1), performance.now() - start),
+      cpuMs: (section(-1), performance.now() - start), sectionMs: sectionNow,
       gpu,
     };
   }

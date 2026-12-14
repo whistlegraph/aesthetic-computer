@@ -14,6 +14,7 @@
 //   draw  callbacks ran but one or more produced no scene before the next submission
 export const QUIET_MS = 160;
 export const STALL_MS = 50;
+export const RENDER_SECTIONS = ['world', 'things', 'shadows', 'heads', 'bodies+wrist', 'drones', 'rounds', 'hud+card'];
 export const FRAME_RING = 600; // (ten seconds at 60)
 const TYPES = new Set(['welcome', 'role', 'presence', 'handle-history', 'braincells', 'chalk', 'chalk-ops',
   'dev-log', 'pong', 'identity', 'objects', 'jobs', 'build-accepted', 'build-result', 'snapshot']);
@@ -54,6 +55,8 @@ export class Stalls {
     this.watchedMs = 0;
     this.below60Ms = 0;
     this.lastPaceMs = 0;
+    this.sectionTotals = new Float64Array(RENDER_SECTIONS.length);
+    this.draws = this.renderTotal = this.triangleTotal = this.gpuMax = 0;
     this.ringAt = 0;
     this.ringCount = 0;
   }
@@ -138,7 +141,18 @@ export class Stalls {
         if (fps < 60) this.below60Ms += this.windowMs;
         if (this.watchedMs - this.lastPaceMs >= 5000) {
           this.lastPaceMs = this.watchedMs;
-          this.send({ type: 'frame-pace', fps, watchedMs: Math.round(this.watchedMs),
+          const timings = {};
+          if (this.draws) {
+            const mean = (sum) => Math.round(100 * sum / this.draws) / 100;
+            timings.draws = this.draws;
+            timings.renderMs = mean(this.renderTotal);
+            timings.triangles = Math.round(this.triangleTotal / this.draws);
+            timings.sectionMs = Object.fromEntries(RENDER_SECTIONS.map((key, i) => [key, mean(this.sectionTotals[i])]));
+            if (this.gpuMax > 0) timings.gpuMaxMs = Math.round(this.gpuMax * 100) / 100;
+            this.sectionTotals.fill(0);
+            this.draws = this.renderTotal = this.triangleTotal = this.gpuMax = 0;
+          }
+          this.send({ type: 'frame-pace', fps, ...timings, watchedMs: Math.round(this.watchedMs),
             below60Ms: Math.round(this.below60Ms), qualityLevel: context.qualityLevel, backend: context.backend });
         }
         this.windowMs = this.windowFrames = 0;
@@ -168,7 +182,14 @@ export class Stalls {
     this.lastSubmit = at;
   }
   // The frame's own cost, once it is drawn.
-  end({ work = 0, render = 0, predict = 0 }) {
+  end({ work = 0, render = 0, predict = 0, sections, triangles = 0, gpuMax = 0 }) {
+    if (this.watched && sections?.length === RENDER_SECTIONS.length) {
+      this.draws++;
+      this.renderTotal += render;
+      this.triangleTotal += triangles;
+      this.gpuMax = Math.max(this.gpuMax, gpuMax);
+      for (let i = 0; i < sections.length; i++) this.sectionTotals[i] += sections[i];
+    }
     this.work = work;
     this.render = render;
     this.predict = predict;
@@ -199,7 +220,7 @@ const NUMBERS = ['ago', 'gap', 'work', 'render', 'predict', 'message', 'late', '
 const CAUSE = /^(render|step|starved|net|gpu|draw|socket:[a-z-]{1,20})$/;
 const ENUMS = { backend: ['webgpu', 'webgl2'], agent: ['app', 'safari', 'chrome', 'firefox', 'other'] };
 function validQuality(level) {
-  return Number.isInteger(level) && level >= 0 && level <= 3;
+  return Number.isInteger(level) && level >= 0 && level <= 4;
 }
 export function framePaceRow(data, { at = Date.now(), session = '' } = {}) {
   if (!Number.isSafeInteger(data.watchedMs) || data.watchedMs < 1000 ||
@@ -207,6 +228,16 @@ export function framePaceRow(data, { at = Date.now(), session = '' } = {}) {
       !Number.isInteger(data.fps) || data.fps < 0 || data.fps > 1000 || !validQuality(data.qualityLevel)) return null;
   const row = { at, session, fps: data.fps, watchedMs: data.watchedMs, below60Ms: data.below60Ms, qualityLevel: data.qualityLevel };
   if (ENUMS.backend.includes(data.backend)) row.backend = data.backend;
+  // Older clients have no breakdown. Never echo arbitrary keys or strings.
+  const ms = (v) => Number.isFinite(v) && v >= 0 && v <= 60000;
+  if (Number.isInteger(data.draws) && data.draws > 0 && data.draws <= 10000 &&
+      ms(data.renderMs) && RENDER_SECTIONS.every((k) => ms(data.sectionMs?.[k]))) {
+    row.draws = data.draws;
+    row.renderMs = data.renderMs;
+    row.sectionMs = Object.fromEntries(RENDER_SECTIONS.map((k) => [k, data.sectionMs[k]]));
+    if (ms(data.gpuMaxMs)) row.gpuMaxMs = data.gpuMaxMs;
+    if (Number.isInteger(data.triangles) && data.triangles >= 0 && data.triangles <= 1e8) row.triangles = data.triangles;
+  }
   return row;
 }
 export function stallRow(data, { at = Date.now(), session = '', revision = '' } = {}) {

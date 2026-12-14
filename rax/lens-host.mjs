@@ -868,42 +868,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f, @locati
 
 // The flat picture's scale beside the screen's: under 1 (wider) so the
 // screen's corners find their places in it. sx, sy are the screen's.
-// Measure the active client's presentation clock separately from the room's
-// fixed tick. One slow frame cannot resize the targets, and a cheap renderer
-// on a refresh-capped display keeps its detail.
-export class FrameQuality {
-  level = 0;
-  last = null;
-  elapsed = 0;
-  frames = 0;
-  missed = 0;
-  busy = 0;
-  recovery = 0;
-
-  sample(now, active, workMs, gpuMs) {
-    const gap = now - (this.last ?? now);
-    this.last = active ? now : null;
-    if (!active || gap <= 0 || gap > 250) {
-      this.elapsed = this.frames = this.missed = this.busy = this.recovery = 0;
-      return;
-    }
-    this.elapsed += gap;
-    this.frames++;
-    if (gap > 19) this.missed++;
-    if (workMs >= 9 || gpuMs >= 13) this.busy++;
-    if (this.elapsed < 1100) return;
-    if (this.missed >= this.frames * .22 && this.busy >= this.frames * .2) {
-      this.level = Math.min(3, this.level + 1);
-      this.recovery = 0;
-    } else if (this.missed < this.frames * .06 && this.busy < this.frames * .25) {
-      if (++this.recovery >= 8) {
-        this.level = Math.max(0, this.level - 1);
-        this.recovery = 0;
-      }
-    } else this.recovery = 0;
-    this.elapsed = this.frames = this.missed = this.busy = 0;
-  }
-}
+export { FrameQuality } from './screen-lod.mjs';
 
 // Pack the world, its shadow volumes, then the straight HUD into disjoint
 // vertex-buffer ranges. Upload each contiguous source run directly and keep
