@@ -1,3 +1,16 @@
+// One arc for the projection and the sound. Sinking and height come
+// from the body, so the handoff between lives needs no local timer.
+function ease(t) {
+  t = Math.max(0, Math.min(1, t));
+  return t*t*(3-2*t);
+}
+export function returnMotion(sunk, altitude = null) {
+  const air = altitude != null;
+  const rush = air ? ease(altitude/30) : ease((sunk-.44)/.56);
+  const pull = air ? 0 : ease(sunk/.44)*(1-rush);
+  return { focal: 1 + .34*pull - .18*rush, pull, rush };
+}
+
 // Save the submerged view with sqrt(1 / (2*z)) in alpha, the same scale
 // as the scene's distance mask. The incoming view keeps its live depth.
 export function returnShader(wgsl) {

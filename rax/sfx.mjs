@@ -2,6 +2,7 @@ import { takeoffCards, hzOf } from './device.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { SHIP_SEA } from './bowl-ship.mjs';
 import { CFG, sinkPhase } from './world.mjs';
+import { returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
@@ -765,9 +766,10 @@ export class Sfx {
     this.screams.delete(key);
     const { src, gain } = voice, t = this.audio.currentTime;
     holdGain(gain.gain, t);
-    const end = t + (release ?? (voice.tones ? .14 : .05));
+    const end = t + (release ?? (voice.tones ? .32 : .05));
     gain.gain.linearRampToValueAtTime(0, end);
     for (const source of voice.tones || [src]) source.stop(end);
+    voice.air?.stop(end);
   }
   waterAt(wet) {
     if (!this.wetGain || wet === this.lastWater) return;
@@ -777,9 +779,9 @@ export class Sfx {
     this.wetGain.gain.setTargetAtTime(0.7 * wet, t, 0.06);
     this.dryGain.gain.setTargetAtTime(1 - wet, t, 0.06);
   }
-  // Let the shout close into a voiced, gently descending "mmm". One
-  // envelope per swimmer, including the brief wait below the surface.
-  seaHum(key, at) {
+  // The hum and breath share one envelope from splash through touchdown.
+  // Keep the oscillators running across the change of lives.
+  seaHum(key, at, sunk, altitude = null) {
     this.screams ||= new Map();
     let voice = this.screams.get(key);
     if (!voice?.tones) {
@@ -790,18 +792,40 @@ export class Sfx {
       gain.gain.linearRampToValueAtTime(.105 * MASTER, t + .38);
       gain.gain.setTargetAtTime(.073 * MASTER, t + .48, .52);
       gain.connect(out);
+      const throat = a.createGain();
+      throat.connect(gain);
       const tones = [1, .52, .23].map((level, i) => {
         const o = a.createOscillator(), partial = a.createGain();
         o.frequency.setValueAtTime(147 * (i+1), t);
         o.frequency.exponentialRampToValueAtTime(110 * (i+1), t + .55);
         partial.gain.value = level;
-        o.connect(partial).connect(gain);
+        o.connect(partial).connect(throat);
         o.start(t);
         return o;
       });
+      const air = a.createBufferSource(), band = a.createBiquadFilter(), breath = a.createGain();
+      air.buffer = this.goreNoise();
+      air.loop = true;
+      band.type = 'bandpass';
+      band.Q.value = .78;
+      band.frequency.value = 460;
+      breath.gain.value = .28;
+      air.connect(band).connect(breath).connect(gain);
+      air.start(t, Math.random());
       tones[0].onended = () => { gain.disconnect(); if (out !== this.output) out.disconnect(); };
-      voice = { tones, gain, out };
+      voice = { tones, gain, out, throat, air, band, breath };
       this.screams.set(key, voice);
+    }
+    const { pull, rush } = returnMotion(sunk, altitude);
+    const t = this.audio.currentTime;
+    // Draw in to a muffled breath, then open up the air as the field
+    // widens. Bend the same three partials down to the boom's octave.
+    const landing = altitude == null ? 0 : 1-rush;
+    voice.band.frequency.setTargetAtTime(460 - 220*pull + 1950*rush, t, .07);
+    voice.breath.gain.setTargetAtTime(.28 + .48*pull + 1.65*rush + .38*landing, t, .06);
+    voice.throat.gain.setTargetAtTime(1 - .64*rush - .50*landing, t, .09);
+    if (altitude != null) for (const tone of voice.tones) {
+      tone.detune.setTargetAtTime(-1200*landing, t, .075);
     }
     if (at && voice.out.positionX) {
       voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
@@ -817,8 +841,12 @@ export class Sfx {
     }
   }
   waterCry(key, p) {
-    if (p?.alive && p.swimming && p.seaTicks && this.ready) return this.seaHum(key, key === 'own' ? null : p);
-    if (p?.drowned && this.screams?.get(key)?.tones) return true;
+    if (p?.alive && p.reborn && p.skyEntry && this.ready)
+      return this.seaHum(key, key === 'own' ? null : p, 1, p.y - CFG.eyeHeight);
+    if (p?.alive && p.swimming && p.seaTicks && this.ready)
+      return this.seaHum(key, key === 'own' ? null : p, sinkPhase(p));
+    if (p?.drowned && this.ready && this.screams?.get(key)?.tones)
+      return this.seaHum(key, key === 'own' ? null : p, 1);
     const voice = this.screams?.get(key);
     if (!voice || !p?.alive || !p.swimming) return false;
     const t = this.audio.currentTime;
@@ -855,7 +883,7 @@ export class Sfx {
       if (key === 'own') this.fallbackCry = null;
       return false;
     }
-    if (sinking) return this.seaHum(key, at);
+    if (sinking) return this.seaHum(key, at, depth);
     if (this.screams?.get(key)?.tones) this.stopScream(key);
     this.loadScream();
     if (!this.screamBuffer) {

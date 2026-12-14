@@ -62,6 +62,20 @@ try {
   await page.evaluate(() => {
     const sfx = window.raxSfx, boom = sfx.landingBoom;
     window.booms = 0;
+    const sweep = window.sweep = { min:1, max:1, continuous:true };
+    let voice;
+    function observe() {
+      const lens = window.raxLens, now = sfx.screams?.get('own');
+      if (lens) {
+        sweep.min = Math.min(sweep.min, lens.seaFocal);
+        sweep.max = Math.max(sweep.max, lens.seaFocal);
+        if (lens.crossing > .1 && now?.air) voice ??= now;
+        if (voice && lens.crossing === 0 && lens.seaFocal < .96) sweep.carried = now === voice;
+        if (voice && lens.seaFocal < .96 && now !== voice) sweep.continuous = false;
+      }
+      if (!window.booms) requestAnimationFrame(observe);
+    }
+    observe();
     sfx.landingBoom = function(at) {
       if (at === null) window.booms++;
       return boom.call(this, at);
@@ -104,13 +118,17 @@ try {
     approach = me().vy;
     await delay(20);
   }
-  assert.ok(me().onGround && me().life === first+1 && !me().reborn);
+  assert.ok(me().onGround && me().life === first+1 && !me().reborn,
+    `expected landing on life ${first+1}, got life ${me().life} at y=${me().y} vy=${me().vy} reborn=${me().reborn}`);
   assert.ok(approach < 0 && approach > -4, `soft approach: ${approach}`);
   console.log('last downward speed before landing', (-approach).toFixed(2), 'm/s');
   await delay(140/app.clock.rate());
   await page.screenshot({ path: `${out}/land.png` });
   await page.waitForFunction(() => window.booms > 0, null, {timeout:3000});
   assert.equal(await page.evaluate(() => window.booms), 1);
+  const sweep = await page.evaluate(() => ({...window.sweep, end:window.raxLens.seaFocal}));
+  console.log('lens and breath', sweep);
+  assert.ok(sweep.max > 1.23 && sweep.min < .88 && sweep.end === 1 && sweep.continuous && sweep.carried);
 } catch (e) { failed = true; console.error(e); }
 finally { await browser.close(); app.server.close(); }
 console.log(errors.length ? 'page errors:\n' + [...new Set(errors)].join('\n') : 'no page errors');

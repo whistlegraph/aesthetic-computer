@@ -485,7 +485,7 @@ import {
   HORIZON, HZ, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
-import { dropLines } from './sea-return.mjs';
+import { dropLines, returnMotion } from './sea-return.mjs';
 import { ALPHABET, PALETTE, FRAMES } from './aesel-guide-sprite.mjs';
 
 // The guide's standing pose, trimmed to its ink and batched into horizontal runs.
@@ -5107,14 +5107,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const until = me.drowned ? clamp(me.respawnAt/HZ - worldTime, 0, seaHold) : (1-sunk)*SINK_TICKS/HZ + seaHold;
       seaMix = Math.max(.001, (beforeSpawn-until)/crossTime);
       eye = skyEntry(spawn(seat, me.life+1, half));
-      if (!reducedMotion?.matches) {
-        // A shallow sideways approach gives the deck and sea parallax.
-        // Match both position and velocity at the start of the real drop.
-        const side = direction(eye.yaw + 90), drift = 4*until*until;
-        eye.x += side.x * drift;
-        eye.z += side.z * drift;
-        eye.y += 3*until + 4*until*until;
-      }
+      if (!reducedMotion?.matches) eye.y += 3*until + 4*until*until;
       aim = along(eye, direction(eye.yaw, eye.pitch), 100);
     } else if (crossing && me.reborn && seaLife != null && me.life === seaLife+1) {
       seaMix = Math.min(1, (beforeSpawn + Math.max(0, worldTime-me.respawnTick/HZ))/crossTime);
@@ -5207,8 +5200,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     } else { screenFrame = null; frameLayoutKey = ''; }
     const zoom = orbit <= 0 ? 1 + (nearZoom - 1) * (1 - wristK) : 1;
-    projector.sx *= zoom;
-    projector.sy *= zoom;
+    // Narrow along the sightline, open through the tear and restore the
+    // player's chosen field by touchdown. Keep the HUD and aim centred.
+    const returning = crossing && me.reborn && me.skyEntry;
+    const seaFocal = !reducedMotion?.matches && (sunk || returning)
+      ? returnMotion(sunk, returning ? me.y - CFG.eyeHeight : null).focal : 1;
+    projector.sx *= zoom * seaFocal;
+    projector.sy *= zoom * seaFocal;
     // 📼 (No tape takes the picture any more, and nothing is painted round one: a death's own was drawn small in the middle of a dark set, with the room put away for it, until 2026-11-30. Every tape is on the wrist's screen now, in the room: wristTapeInset.)
     if (xr) {
       // 🪑 (The room on a table: the eye is over it, as far off as the head is from the table, times the room's smallness. immersive.mjs tableEye.)
@@ -5221,7 +5219,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Resolve the far globe into paper pixels before the canvas is enlarged.
     // Sample fine world edges at higher resolution as the lens closes. Keep
     // the HUD on its own grid and cap the existing GPU targets at 2×.
-    const over = Math.min(2, Math.max(1 / projector.stretch, Math.round(zoom * 2) / 2));
+    // Keep the render targets at their usual size through the FOV sweep.
+    const baseStretch = seaFocal === 1 ? projector.stretch
+      : lensWide(projector.sx / seaFocal, projector.sy / seaFocal, projector.lens);
+    const over = Math.min(2, Math.max(1 / baseStretch, Math.round(zoom * 2) / 2));
     // Project the previous sightline into the current wide texture. Sampling
     // toward it leaves a trail behind moving scenery. Use a fixed shutter time
     // so the same pan has the same exposure at different refresh rates.
@@ -5273,7 +5274,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, crossing:seaMix, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, crossing:seaMix, seaFocal, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE && !ship;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;

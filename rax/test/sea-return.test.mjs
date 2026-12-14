@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dropLines } from '../sea-return.mjs';
+import { dropLines, returnMotion } from '../sea-return.mjs';
 import { Sfx } from '../sfx.mjs';
+
+test('lens and breath share one continuous sweep across lives', () => {
+  const rest = { focal:1, pull:0, rush:0 };
+  assert.deepEqual(returnMotion(0), rest);
+  assert.ok(returnMotion(.44).focal > 1);
+  assert.deepEqual(returnMotion(1), returnMotion(0, 30));
+  assert.ok(returnMotion(0, 30).focal < 1);
+  assert.ok(returnMotion(0, 15).rush < returnMotion(0, 30).rush);
+  assert.deepEqual(returnMotion(0, 0), rest);
+  assert.deepEqual(returnMotion(0, -1), rest);
+});
 
 test('entry streaks move in space and the spire grows from the impact', () => {
   const p = { x:2, y:12, z:-7, seat:2 };

@@ -81,26 +81,47 @@ try {
       if (!sfx.waterCry('own', {drowned:true})) throw Error('hum cut short');
       return audio.resume();
     }));
-    events.push(audio.suspend(2.7).then(() => { sfx.fallScream(null); return audio.resume(); }));
-    events.push(audio.suspend(5).then(() => { sfx.landingBoom(null); return audio.resume(); }));
+    for (let tick=0; tick<2.3*HZ; tick++) events.push(audio.suspend(2.7+tick/HZ).then(() => {
+      const voice = sfx.screams.get('own');
+      const height = 30*(1-tick/(2.3*HZ))**2;
+      if (!sfx.waterCry('own', {...p, reborn:true, skyEntry:true, y:1.7+height}) ||
+          !voice?.air || voice !== sfx.screams.get('own')) throw Error('breath restarted');
+      return audio.resume();
+    }));
+    events.push(audio.suspend(5).then(() => {
+      sfx.fallScream(null);
+      sfx.landingBoom(null);
+      return audio.resume();
+    }));
     const [rendered] = await Promise.all([audio.startRendering(), ...events]);
     const data = rendered.getChannelData(0);
     const peak = (a,b) => data.subarray(a*rate,b*rate).reduce((v,x) => Math.max(v,Math.abs(x)),0);
     const amplitude = (hz, start) => {
       let x = 0, y = 0;
       for (let i=0; i<rate; i++) {
-        const angle = i*2*Math.PI*hz/rate, v = data[start*rate+i];
+        const angle = i*2*Math.PI*hz/rate, v = data[Math.round(start*rate)+i];
         x += v*Math.cos(angle);
         y += v*Math.sin(angle);
       }
       return 2*Math.hypot(x,y)/rate;
     };
+    // Measure both the continuous signal and the rush of high frequencies
+    // as the field opens, independent of the low sustained partials.
+    function rms(start, duration, high = false) {
+      let sum = 0;
+      const from = Math.round(start*rate), count = Math.round(duration*rate);
+      for (let i=from; i<from+count; i++) sum += (data[i] - (high ? data[i-1] : 0))**2;
+      return Math.sqrt(sum/count);
+    }
+    const floor = Math.min(...Array.from({length:86}, (_,i) => rms(.8 + i*.05,.05)));
     return {air:peak(0,.8), water:peak(.8,1.4), hum:[110,220,330,275].map(hz => amplitude(hz,1.5)),
-      gap:peak(2.9,5), boom:peak(5,5.3), resonance:[55,110,165,330].map(hz => amplitude(hz,5.2)), after:peak(7.3,8)};
+      floor, pull:rms(1.5,.25,true), rush:rms(2.6,.4,true), release:rms(4.5,.35,true),
+      boom:peak(5,5.3), resonance:[55,110,165,330].map(hz => amplitude(hz,5.35)), after:peak(7.3,8)};
   });
   console.log('overboard scream, hum and landing', cry);
-  assert.ok(cry.air > .001 && cry.water > .001 && cry.gap === 0 && cry.after === 0);
-  assert.ok(cry.hum[0] > .08 && cry.hum[1] > .04 && cry.hum[2] > .02 && cry.hum[3] < .001);
+  assert.ok(cry.air > .001 && cry.water > .001 && cry.floor > .01 && cry.after === 0);
+  assert.ok(cry.rush > 2*cry.pull && cry.rush > 2*cry.release);
+  assert.ok(cry.hum[0] > .08 && cry.hum[1] > .04 && cry.hum[2] > .02 && cry.hum[3] < cry.hum[2]/4);
   assert.ok(cry.boom > .12 && cry.boom < 1 && cry.resonance.every(x => x > .001));
   for (const fallback of [false, true]) {
     const result = await page.evaluate(async (fallback) => {
