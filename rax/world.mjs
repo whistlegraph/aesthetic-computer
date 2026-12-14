@@ -676,6 +676,11 @@ function sink(player) {
   return next;
 }
 
+// A board can float in water too shallow to swim in. Allow for rounded
+// snapshots and a tick of receding water when testing the deck height.
+const deckAfloat = (sea, x, y, z) => sea &&
+  Math.max(0, y - CFG.eyeHeight) <= boardWaterline(sea.wash.age, x, z) + .02;
+
 export function move(player, cmd, objects = [], time = 0, fixed = [], flat = false, open = null, half = WORLD, board, trampoline, seaSeconds) {
   if (cmd.rag && !flat && !player.bike && !player.boat && !player.balloon)
     cmd = { ...cmd, fwd: 0, right: 0, jumpPressed: false, buttons: player.swimming ? (cmd.buttons & 2) : 0 };
@@ -719,9 +724,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   const inPit = p => !!pit && !riding && Math.hypot(p.x - pit.x, p.z - pit.z) < pit.half;
   const roofAt = p => {
     if (inPit(p)) return -pit.pit;
-    const bed = slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
-    return sea && riding && player.monowheel?.type === 'skateboard' ?
-      Math.max(bed,boardWaterline(sea.wash.age,p.x,p.z)) : bed;
+    return slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
   };
   // ✂️ (A cut through the floor is a hole in it: cuts.mjs.)
   const groundAt = p => poolRoom ? water.bottom : slab && (!onSlab(slab, p.x, p.z) || (slab.holes && holeAt(slab, p.x, p.z, roofAt(p)))) ? ABYSS : roofAt(p);
@@ -738,6 +741,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🛵 The cabin bike (bike.mjs): B gets on and off; on it the body flies,
   // hovering over the highest thing under it, and a build stops it.
   // (Getting on is judged where the body stands; once on, only water or a side-on arena takes the bike away: a roof just stops it rising.)
+  if (cmd.bike && !player.bike && boardType(board) === 'skateboard') {
+    const [x,y,z] = Array.isArray(board) ? board.slice(1,4) : [board.x,board.y,board.z];
+    if (player.swimming || deckAfloat(sea, x, y, z)) board = null;
+  }
   const riding = cmd.bike ? !player.bike && board !== null && rideable(fixed, flat, player) : !!player.bike && !flat && !poolRoom;
   const wheel = riding && (player.monowheel || (!player.bike && isRideBoard(board)));
   if (wheel && !player.bike) {
@@ -1045,7 +1052,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   delete next.climb;
   // The deck separates a temporary swimming pool from the open sea.
   const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
-  const pool = sea && !outside && !riding && !next.balloon && !next.skyEntry ? bowlLevel(sea.wash.age) : 0;
+  const washedOff = skating && !outside && deckAfloat(sea, next.x, next.y, next.z);
+  const pool = sea && !outside && (!riding || washedOff) && !next.balloon && !next.skyEntry ? bowlLevel(sea.wash.age) : 0;
   const level = pool && drainSurface(pool,drainStrength(sea.wash.age),Math.hypot(next.x,next.z));
   const bed = level > 0 ? bowlHeight(next.x,next.z,slab.round) : 0;
   const inBowl = level > bed + CFG.eyeHeight - .48;
@@ -1053,6 +1061,11 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     outside && sea ? {...SHIP_SEA, level:waterSurface(sea,next.x,next.z,next.y)} : SHIP_SEA;
   if (poolRoom || ((outside || inBowl) && (next.y < surface.level + 1.75 || player.swimming))) floatInPool(player, next, cmd, DT, water || surface);
   else { if (next.boat || next.swimming) { delete next.boat; delete next.swimming; delete next.poolJump; } if (next.leapt && next.onGround) delete next.leapt; } // (🐬 a leap out of the sea lasts until the body is down: basement.mjs)
+  if (washedOff || (skating && next.swimming)) {
+    next.bike = false;
+    delete next.monowheel;
+    clearBikeTricks(next);
+  }
   // Keep counting through surface jumps and troughs, but let a wing flap fly free.
   const flewOut = next.leapt && !next.swimming && next.flaps > (player.flaps || 0);
   if (slab?.ship && !inBowl && !next.onGround && !next.boat && !flewOut && (next.swimming || player.seaTicks)) {

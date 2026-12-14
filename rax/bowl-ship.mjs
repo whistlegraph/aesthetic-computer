@@ -28,7 +28,7 @@ export const drainStrength = age => smooth((age-DRAIN_AT)/5)*smooth((WASH_END-ag
 export const drainSurface = (level, strength, r) =>
   level - Math.min(.32,level*.65)*strength/(1+2*r*r);
 
-// A deck rides at the same waterline with or without a rider.
+// A loose deck floats with its wheels just below the surface.
 export const boardWaterline = (age,x,z) =>
   drainSurface(bowlLevel(age),drainStrength(age),Math.hypot(x,z)) - .08;
 

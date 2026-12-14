@@ -238,12 +238,12 @@ test('a handover adds no board and leaving keeps another player on a borrowed bo
   const a = m.join(), b = m.join(), borrowed = m.bikes[1];
   Object.assign(m.seats[a].player,body(borrowed.x,borrowed.z),{vz:2});
   m.input(a,[{seq:1, yaw:0, pitch:0, buttons:0, fwd:1, right:0, bike:true}]);
-  advance(0,10);
+  advance(0,31);
   assert.equal(borrowed.rider,a);
   m.handover(a);
   assert.equal(m.bikes.length,2);
   m.leave(b);
-  advance(0,11);
+  advance(0,32);
   assert.deepEqual(m.bikes,[borrowed]);
   assert.equal(borrowed.rider,a);
   assert.equal(m.join(),b);
@@ -277,10 +277,12 @@ test('breakers deliver cans without duplicating or taking player skateboards', a
   const board = m.bikes[0];
   Object.assign(m.seats[seat].player,body(board.x,board.z),{vz:2});
   m.input(seat,[{seq:1, yaw:0, pitch:0, buttons:0, fwd:1, right:0, bike:true}]);
-  advance(0,10);
+  advance(0,31); // mount on the dry court
   assert.equal(board.rider,seat);
+  m.input(seat,[{seq:2,yaw:0,pitch:0,buttons:0,fwd:1,right:0}]);
   advance(1,.1);
-  assert.equal(board.rider,seat);
+  assert.equal(board.rider,-1);
+  assert.ok(!m.seats[seat].player.bike);
   assert.equal(cargo(m.items.values()).length,3);
   assert.ok(cargo(store.objects(STAGE)).every(o=>o.item==='spraypaint' && o.geometry));
   advance(1,10);
@@ -296,7 +298,8 @@ test('breakers deliver cans without duplicating or taking player skateboards', a
   assert.equal(can.holder,painter);
   advance(3,9);
   assert.equal(m.bikes.length,2);
-  assert.equal(board.rider,seat);
+  assert.equal(board.rider,-1);
+  assert.equal(m.bikes[0],board);
   assert.equal(cargo(m.items.values()).length,4);
   assert.equal(wave.broadcasts,4);
   assert.equal(cargo(store.objects(STAGE)).length,4);
@@ -352,29 +355,57 @@ test('a swimmer can take a floating can while it is still drifting in', async ()
   assert.equal(can.drifting,false);
 });
 
-test('swim onto a player skateboard and stay on the surface as it moves', async () => {
-  const {steppedOn,clearOfBoards} = await import('../bike.mjs');
+test('swimmers pass floating skateboards without mounting them', async () => {
+  const {mountTarget} = await import('../bike.mjs');
   const {m,advance} = await waveMatch();
   const seat = m.join(), board = m.bikes[0];
   Object.assign(board,{x:3,z:0});
-  advance(0,9); // room opened mid-pool, before the first cargo broadcast
+  advance(0,9);
   assert.ok(board.y > CFG.eyeHeight+2);
-  const swimmer = Object.assign(m.seats[seat].player,body(4,0),{y:3.03,swimming:true,onGround:false,vz:1});
-  const bikes = m.snapshot().bikes;
-  assert.equal(steppedOn(bikes,swimmer),bikes[0]);
-  assert.equal(steppedOn(m.bikes,swimmer,null,m.tick),board);
-  assert.equal(clearOfBoards(bikes,swimmer),false);
-  assert.equal(steppedOn(bikes,{...swimmer,seaTicks:2}),null);
-  assert.equal(steppedOn(bikes,{...swimmer,vz:0}),null);
-  assert.equal(steppedOn(bikes,{...swimmer,x:6}),null);
-  for (let seq=1;seq<=HZ;seq++) {
-    m.input(seat,[{seq,yaw:0,pitch:0,buttons:0,fwd:1,right:0,bike:seq===1}]);
-    advance(0,9+seq/HZ);
-    const rider = m.seats[seat].player;
-    assert.equal(board.rider,seat);
-    assert.ok(rider.bike && !rider.swimming && rider.y>CFG.eyeHeight+2);
-  }
-  assert.ok(board.z>.2);
+  const swimmer = Object.assign(m.seats[seat].player,body(3,0),{y:3.03,swimming:true,onGround:false,vz:1});
+  assert.equal(mountTarget(m.snapshot().bikes,swimmer),null);
+  assert.equal(mountTarget(m.bikes,swimmer,null,m.tick),null);
+  m.input(seat,[{seq:1,yaw:0,pitch:0,buttons:0,fwd:1,right:0,bike:true}]);
+  advance(0,9+1/HZ);
+  assert.equal(board.rider,-1);
+  assert.ok(m.seats[seat].player.swimming && !m.seats[seat].player.bike);
+});
+
+test('a wave unseats the rider, floats the board and leaves it rideable after draining', async () => {
+  const {m,advance} = await waveMatch();
+  const seat = m.join(), board = m.bikes[0];
+  const mount = (seq,age) => {
+    Object.assign(m.seats[seat].player,body(board.x,board.z),{swimming:false,vz:1});
+    m.input(seat,[{seq,yaw:0,pitch:0,buttons:0,fwd:1,right:0,bike:true}]);
+    advance(0,age);
+  };
+  mount(1,-2);
+  assert.equal(board.rider,seat);
+  m.input(seat,[{seq:2,yaw:0,pitch:0,buttons:0,fwd:1,right:0}]);
+  advance(0,5);
+  assert.equal(board.rider,-1);
+  assert.ok(m.seats[seat].player.swimming && !m.seats[seat].player.monowheel);
+  assert.ok(board.y > CFG.eyeHeight+2);
+  for (let i=5*HZ+1;i<=31*HZ;i++) advance(0,i/HZ);
+  mount(3,32);
+  assert.equal(board.rider,seat);
+});
+
+test('prediction rejects a floating deck in the shallows and allows jumping over water', async () => {
+  const {boardWaterline} = await import('../bowl-ship.mjs');
+  const epoch = Date.UTC(2026,11,13)/1000;
+  const board = ['skateboard-1',3,CFG.eyeHeight,0,0,-1,-1];
+  const cmd = {yaw:0,pitch:0,buttons:0,fwd:1,right:0};
+  const step = (p,age,bike=false) => move(p,{...cmd,bike},[],0,roof,false,null,H,board,null,epoch+age);
+  const rider = step(body(3,0),5,true);
+  assert.ok(rider.bike);
+  board[2] += boardWaterline(10,3,0);
+  assert.ok(!step(body(3,0),10,true).bike);
+  assert.ok(!step(rider,10).bike);
+  const airborne = step({...rider,y:CFG.eyeHeight+4,onGround:false,vy:-1},15);
+  assert.ok(airborne.bike);
+  const landing = step({...airborne,y:CFG.eyeHeight+2.45},15);
+  assert.ok(!landing.bike && !landing.monowheel);
 });
 
 test('the current collects a loose player deck without losing it or its seat', async () => {
