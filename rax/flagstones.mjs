@@ -61,7 +61,7 @@ export function flagstoneGroundShader(wgsl) {
 
 // colorAt(i, k) and bankInset address a stone by its stable seed coordinates.
 // `half`: the disc's radius. `heightAt(x, z)`: the floor's height there (the bowl). `court`: where the bank begins.
-export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset } = {}) {
+export function flagstones(half, heightAt, { court = half, size = 1.3, stone, colorAt, bankFace, bankInset, socket, onlyCell } = {}) {
   // The floor's profile, unrolled: the distance along it (s) for each radius (r), and back.
   const N = 400, rs = [], ss = [];
   let s = 0, py = heightAt(0, 0);
@@ -88,9 +88,17 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
   for (let i = -n; i <= n; i++) for (let k = -n; k <= n; k++) {
     const u = (i + .15 + .7 * hash(i, k, 1)) * size, v = (k + .15 + .7 * hash(i, k, 2)) * size;
     if (Math.hypot(u, v) > most + size * 1.5) continue;
+    // Reserve one larger Voronoi cell on the flat court. Its neighbours
+    // are clipped by the same bisectors as the moving stone.
+    if (socket && Math.hypot(u-socket.x,v-socket.z) < socket.spacing) continue;
     const seed = { u, v, i, k };
     seeds.push(seed);
     cells.set(`${i},${k}`, seed);
+  }
+  if (socket) {
+    const seed = {u:socket.x, v:socket.z, i:Math.floor(socket.x/size), k:Math.floor(socket.z/size), socket:true};
+    seeds.push(seed);
+    cells.set([seed.i,seed.k].join(','), seed);
   }
   // The rim as a many-sided polygon, to clip the outer stones to.
   const SIDES = 96, rim = Array.from({ length: SIDES }, (_, j) => {
@@ -105,9 +113,12 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     seeds.sort((a, b) => sector(a) - sector(b) || (a.u*a.u + a.v*a.v) - (b.u*b.u + b.v*b.v));
   }
   for (const seed of seeds) {
+    if (onlyCell && onlyCell !== socket && (onlyCell.i !== seed.i || onlyCell.k !== seed.k)) continue;
+    if (socket && onlyCell === socket && !seed.socket) continue;
+    const range = socket && Math.hypot(seed.u-socket.x,seed.v-socket.z) < 6 ? 4 : 2;
     const R = size * 2.2;
     let poly = [[seed.u - R, seed.v - R], [seed.u - R, seed.v + R], [seed.u + R, seed.v + R], [seed.u + R, seed.v - R]];
-    for (let di = -2; di <= 2 && poly.length; di++) for (let dk = -2; dk <= 2 && poly.length; dk++) {
+    for (let di = -range; di <= range && poly.length; di++) for (let dk = -range; dk <= range && poly.length; dk++) {
       const o = cells.get(`${seed.i + di},${seed.k + dk}`);
       if (o && o !== seed) poly = clip(poly, seed.u, seed.v, o.u, o.v);
     }
@@ -124,6 +135,10 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     cu /= poly.length; cv /= poly.length;
     // Corners in the order the floor turns (as view.mjs's rings were): by angle about the stone's middle.
     poly.sort((p, q) => Math.atan2(p[0] - cu, p[1] - cv) - Math.atan2(q[0] - cu, q[1] - cv));
+    if (seed.socket) {
+      socket.capture?.(poly);
+      continue;
+    }
     const f = .84 + .26 * hash(seed.i, seed.k, 3), warm = .97 + .06 * hash(seed.i, seed.k, 4);
     const panel = bankInset && seed.i === bankInset.i && seed.k === bankInset.k ? bankInset : null;
     const base = shade(panel?.color ?? colorAt?.(seed.i, seed.k) ?? stone ?? mineral(seed.i, seed.k), f), middle = shade(base, 1.025), edge = shade(base, .72);

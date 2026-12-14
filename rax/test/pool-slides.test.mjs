@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { POOL_PANEL } from '../bowl-walk.mjs';
 import { createPanel } from '../panel.mjs';
 import { mimeSlides, poolPiece, poolSlides } from '../pieces/pool-panel.mjs';
 
@@ -76,10 +77,10 @@ test('the radio stays on a plain background when idle and after leaving a tab', 
   let station;
   const piece = poolPiece({clock:()=>0,stations:()=>[{id:'ac',label:'ac'}],
     current:()=>null,tune:id=>station=id,status:()=>'off',signal:()=>({})});
-  const panel = createPanel({piece,cols:208,rows:156});
+  const panel = createPanel({piece,...POOL_PANEL});
   panel.step();
   assert.equal(piece.surface,'radio');
-  assert.deepEqual([...panel.pixels.slice(0,4)], [16,32,58,255]);
+  assert.deepEqual([...panel.pixels.slice(0,4)], [9,23,38,255]);
   panel.act('touch',50,75);
   panel.act('lift',50,75);
   panel.step();

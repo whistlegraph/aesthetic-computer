@@ -14,7 +14,7 @@ try {
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   const base = 'http://127.0.0.1:'+app.server.address().port+'/?debug&gl=1';
-  browser = await chromium.launch({args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  browser = await chromium.launch({channel:process.env.RAX_CHROME_CHANNEL || undefined,args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   const errors = [];
   async function join(extra) {
     const page = await browser.newPage({viewport:process.env.SOCCER_CAPTURE && extra ? {width:720,height:480} : {width:320,height:200}, reducedMotion:'reduce'});
@@ -32,7 +32,7 @@ try {
     return page;
   }
   const viewer = await join('&film');
-  if (process.env.SOCCER_CAPTURE) await viewer.evaluate(()=>setInterval(()=>raxLook({x:0,y:6,z:-5,yaw:0,pitch:-42}),16));
+  if (process.env.SOCCER_CAPTURE) await viewer.evaluate(()=>setInterval(()=>raxLook({x:3,y:4,z:-1.7,yaw:0,pitch:-48}),16));
   const actor = await join('');
   await actor.waitForFunction(()=>window.raxDebug().seat >= 0 && window.raxDebug().player?.x != null);
   const seat = await actor.evaluate(()=>raxDebug().seat);
@@ -58,7 +58,9 @@ try {
     await viewer.waitForFunction(()=>cues.includes('pop'), null, {timeout:15000});
     await actor.waitForFunction(()=>raxDebug().soccer?.phase==='play');
     assert.equal(room.bowlBall.panels.phase,'play');
-    Object.assign(room.bowlBall.ball,{x:GOAL.x+1.6,y:BALL.r,z:GOAL.z,vx:-2,vy:0,vz:0});
+    for (let i=0; i<60 && room.bowlBall.ball.x>SERVE.x-2; i++) await actor.waitForTimeout(50);
+    assert.ok(room.bowlBall.ball.x <= SERVE.x-2, 'ball shot clear of the stone');
+    Object.assign(room.bowlBall.ball,{x:GOAL.x+2.5,y:BALL.r,z:GOAL.z,vx:-2,vy:0,vz:0});
     await viewer.waitForFunction(()=>cues.filter(c=>c==='pop').length===2,null,{timeout:15000});
     for (const page of [actor,viewer]) {
       await page.waitForFunction(()=>cues.length>=6);

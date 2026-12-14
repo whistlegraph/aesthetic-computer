@@ -16,7 +16,7 @@ import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
-import { SERVE, GOAL } from './bowl-soccer.mjs';
+import { SERVE } from './bowl-soccer.mjs';
 import { soccerCovers, soccerSockets } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, poolFaces, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
@@ -1059,7 +1059,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           tiles.face(a,b,c);
           faces.face(a,b,c,panel);
         });
-        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace, bankInset: bowl && POOL_INSET });
+        const stones = flagstones(W, (x, z) => bowl ? bowlHeight(x, z, W) : 0, { court: BOWL_COURT, bankFace, bankInset: bowl && POOL_INSET, socket: bowl && SERVE });
         if (tiles) {
           tileMesh = tiles.mesh();
           dialFace = screen(model(({ tri }) => faces.dial(tri, dialKey)));
@@ -1069,7 +1069,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         let court = stones;
         if (bowl) {
           if (BOWL_MAT) court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
-          for (const {x,z,r} of [SERVE, GOAL]) court = holed(court, x, z, r);
           soccerSockets({quad});
         }
         for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
@@ -2389,15 +2388,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tri(point(rings[4], i), point(rings[4], i + 1), [0, 0, -.039 + excursion], 0xb7c4c8);
     }
   }));
-  const dialKey = keyOf('fn:pool-dial:32');
-  let dialTab, dialFrame;
-  const paintDial = pixels => {
-    if (dialTab === dialFrame) return false;
-    dialFrame = dialTab;
-    const ground = dialTab === 'tickets' ? [16,20,36,255] : [16,32,58,255];
-    for (let i=0;i<pixels.length;i+=4) pixels.set(ground,i);
+  const dialKey = keyOf('fn:pool-dial:256');
+  let dialPanel, dialFrame = -1, dialPixels;
+  const paintDial = (pixels,w,h) => {
+    if (!dialPanel || (dialPanel.frame === dialFrame && pixels === dialPixels)) return false;
+    dialPixels = pixels;
+    dialFrame = dialPanel.frame;
+    const {pixels:src,cols,rows} = dialPanel;
+    if (cols === w && rows === h) pixels.set(src);
+    else carryPixels(src,cols,rows,pixels,w,h);
   };
-  paintDial.aspect = 4/3;
+  paintDial.hz = () => 20;
   textures.register('pool-dial', paintDial);
   const poolGrille = model(({ box, small }) => {
     small('POOL', 0, 2.88, -.05, .078, 0x68efff);
@@ -4761,7 +4762,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sky = [...rgb(orbit === 1 ? PALETTES[paletteFor()].sky : today ? today.horizon : PALETTES[paletteName].sky), 1];
     targetRinged = false;
     const ringTarget = (id) => { const on = !!lensNow && !!projector.marks && !!id && focusObject?.id === id; if (on) targetRinged = true; return on; };
-    dialTab = poolSurface;
+    dialPanel = panels.find(p => p.id === 'pool-panel');
     textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
     if (pendingGridSize) {
       host.resize(...pendingGridSize);
@@ -11662,17 +11663,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const p of panels) {
       const yaw = ((p.yaw || 0) * Math.PI) / 180;
       const pitch = ((p.pitch || 0) * Math.PI) / 180;
-      if (p.id === 'pool-panel') {
+      const stoneRadio = p.id === 'pool-panel';
+      if (stoneRadio && poolSurface !== 'tickets') {
         const {x,y,z} = POOL_SPEAKER;
-        const scale = p.w/10, rise = 1.8*scale;
+        const scale = .078, rise = 1.8*scale;
         draw(poolGrille, x, y, z, yaw, pitch, scale);
         const cone = speakerCones[16 + Math.round(clamp(speakerPressure, -1, 1) * 16)];
         draw(cone, x, y, z, yaw, pitch, 4.6*scale, 0, false);
         const {up} = panelAxes(p);
         draw(speakerCones[16], x+rise*up[0], y+rise*up[1], z+rise*up[2], yaw, pitch, 2.45*scale);
-        if (dialFace && textures.resolve(dialKey) >= 0) draw(dialFace,0,0,0);
       }
-      if (!p.texturedFace) {
+      if (stoneRadio) {
+        if (dialFace && textures.resolve(dialKey) >= 0) draw(dialFace,0,0,0);
+        if (scenery) scenery.panels.push({id:p.id,x:p.x,y:p.y,z:p.z,cols:p.cols});
+      } else if (!p.texturedFace) {
         let kept = panelModels.get(p.id);
         if (!kept) panelModels.set(p.id, (kept = { frame: -1 }));
         const glass = p.id !== 'pool-panel' && (p.label || p.id === 'car-pad')

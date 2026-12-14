@@ -5,7 +5,7 @@ import WebSocket from 'ws';
 
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { createBowlSoccer, SERVE, GOAL } = await import('../bowl-soccer.mjs');
+const { createBowlSoccer, SERVE, GOAL, insideSocket } = await import('../bowl-soccer.mjs');
 const { BALL, createBowlBall, ballAt } = await import('../ball.mjs');
 const { CFG, STAGE, STAGE_HALF } = await import('../world.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
@@ -53,7 +53,7 @@ test('a new player sees the closed panel and an empty practice court', {timeout:
       });
     });
     assert.deepEqual([b.x,b.z],[SERVE.x,SERVE.z]);
-    assert.deepEqual(b.panels,{phase:'ready',serve:0,goal:1});
+    assert.deepEqual(b.panels,{phase:'ready',serve:0,goal:0});
     assert.ok(b.y < -BALL.r);
     const {match} = app.rooms.get(STAGE);
     assert.equal(match.bikes.length,0);
@@ -65,7 +65,7 @@ test('a new player sees the closed panel and an empty practice court', {timeout:
   }
 });
 
-test('a nearby player releases one ball, a low kick scores and another hatch returns it', () => {
+test('a nearby player releases one ball, a low kick scores and the same stone returns it', () => {
   let bodies = [];
   const game = createBowlSoccer({now:()=>0, ballBodies:()=>bodies});
   const player = {x:SERVE.x,z:SERVE.z,y:CFG.eyeHeight,alive:true};
@@ -74,6 +74,9 @@ test('a nearby player releases one ball, a low kick scores and another hatch ret
   assert.equal(game.open({...player,y:10}),false);
   assert.equal(game.open({...player,x:-8}),false);
   assert.equal(game.step(),false);
+  assert.equal(GOAL,SERVE);
+  assert.ok(insideSocket(SERVE.x,SERVE.z,BALL.r));
+  for (const [x,z] of SERVE.corners) assert.ok(!insideSocket(x,z,BALL.r));
   assert.ok(game.open(player));
   assert.equal(game.open(player),false);
   const cues = [];
@@ -87,9 +90,10 @@ test('a nearby player releases one ball, a low kick scores and another hatch ret
   for (let i=0; i<1200; i++) step();
   assert.deepEqual(cues,['open','pop']);
   assert.equal(game.panels.phase,'play');
-  assert.equal(game.panels.serve,0);
+  assert.equal(game.panels.serve,1);
   assert.equal(game.panels.goal,1);
   assert.equal(b.y,BALL.r);
+  assert.ok(!insideSocket(b.x,b.z));
   assert.equal(game.open(player),false);
   Object.assign(b,{x:GOAL.x,y:1.1,z:GOAL.z,vx:9});
   step();
@@ -115,6 +119,6 @@ test('a nearby player releases one ball, a low kick scores and another hatch ret
     assert.ok(emerged);
     assert.deepEqual(cues.splice(-5),['kick','net','goal','open','pop']);
     assert.equal(game.panels.goal,1);
-    assert.equal(game.panels.serve,0);
+    assert.equal(game.panels.serve,1);
   }
 });

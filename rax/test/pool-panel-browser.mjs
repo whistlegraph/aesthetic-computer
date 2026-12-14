@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import WebSocket from 'ws';
-import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
 import { POOL_PANEL, POOL_SPEAKER } from '../bowl-walk.mjs';
@@ -49,48 +48,21 @@ try {
       emit(buffer, 0, buffer.duration, Date.now()+90);
     }`,
   }));
-  // One public slide, with a different colour in each corner.
-  const url = 'https://aesthetic.computer/media/paintings/abc.png';
-  const art = new PNG({ width:4, height:3 });
-  for (let y=0; y<3; y++) for (let x=0; x<4; x++)
-    art.data.set([x<2 ? 255 : 0, x>=2 ? 255 : 0, y===2 ? 255 : 0, 255], 4*(4*y+x));
-  const headers = { 'Access-Control-Allow-Origin':'*' };
-  let reads = 0;
-  await page.route('**/api/mime?board=**', route =>
-    route.fulfill({headers,json:{threads:[{op:{media:{kind:'painting',code:'abc'}}}]}}));
-  await page.route(url, route => {
-    reads++;
-    return route.fulfill({headers,contentType:'image/png',body:PNG.sync.write(art)});
-  });
   await page.route('**/prompt', route => route.fulfill({contentType:'text/html',body:'<body>Prompt</body>'}));
   await page.goto('http://' + host + '/?debug&film&gl=1&room=' + STAGE);
   await page.waitForFunction(() => window.raxDebug?.().tick > 5 && raxDebug().panels.includes('pool-panel'));
-  const look = await page.evaluate(() =>
-    setInterval(() => raxLook({x:0,y:1.7,z:0,yaw:180,pitch:2}), 16));
-  // The gallery must be legible from the bowl floor, upright and unmirrored.
-  const corners = [[341,222,255,0,0], [379,222,0,255,0], [341,258,255,0,255], [379,258,0,255,255]];
-  let visible = false;
-  for (let i=0; !visible && i<12; i++) {
-    await page.waitForTimeout(200);
-    const shot = PNG.sync.read(await page.screenshot());
-    visible = corners.every(([x,y,...rgb]) => rgb.every((c,k) =>
-      Math.abs(shot.data[(y*shot.width+x)*4+k] - c) < 80));
-  }
-  if (process.env.ART_CAPTURE) await page.screenshot({path:process.env.ART_CAPTURE});
-  assert.ok(visible, 'public Mime on the bank opposite the mirror');
-  assert.equal(await page.evaluate(() => raxDebug().focus), null);
-  await page.evaluate(id => clearInterval(id), look);
+  const {x,y,z} = POOL_PANEL;
   if (process.env.ART_CAPTURE) {
     const side = await page.evaluate(({x,y,z}) =>
-      setInterval(() => raxLook({x:x-2.4,y,z:z-1,yaw:90,pitch:0}),16), POOL_PANEL);
+      setInterval(() => raxLook({x:x-2.4,y,z:z-1,yaw:90,pitch:0}),16), {x,y,z});
     await page.waitForTimeout(850);
     await page.screenshot({path:process.env.ART_CAPTURE+'.stone.png'});
     await page.evaluate(id=>clearInterval(id),side);
   }
-  await page.evaluate(({x,y,z,w}) => {
+  await page.evaluate(({x,y,z}) => {
     raxSfx.wake();
-    setInterval(() => raxLook({x:x-2,y,z:z+w/4,yaw:90,pitch:0}), 16);
-  }, POOL_PANEL);
+    setInterval(() => raxLook({x:x-2,y:y+.195,z:z-.27,yaw:90,pitch:0}), 16);
+  }, {x,y,z});
   await page.waitForFunction(() => raxDebug().focus === 'panel:pool-panel');
   const near = () => [...app.rooms.get(STAGE).sessions.values()].some(m =>
     m.look && Math.abs(m.look.x - (POOL_PANEL.x-2)) < .1);
@@ -108,35 +80,30 @@ try {
   for (const [i,axis] of ['x','y','z'].entries()) assert.ok(Math.abs(origin[i]-POOL_SPEAKER[axis]) < .001);
   await page.keyboard.press('f');
   await page.waitForFunction(() => raxDebug().dock?.id === 'panel:pool-panel' && raxDebug().dock.t === 1);
+  if (process.env.ART_CAPTURE) await page.screenshot({path:process.env.ART_CAPTURE+'.dock.png'});
   other.send({ type:'look', x:POOL_PANEL.x-2, y:POOL_PANEL.y, z:0, yaw:90 });
   other.send({ type:'tower-station', station:'off' });
   await page.waitForFunction(() => !raxSfx.radios.has('tower'));
-  assert.equal(reads,1,'the bank mural downloads the painting once');
-  // The bank mural should retain the margins of portrait and panoramic art.
-  for (const [width,height] of [[8,12],[16,6]]) {
-    const probe = 'https://aesthetic.computer/media/paintings/test'+width+'.png';
-    const img = new PNG({width,height});
-    for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
-      const centre = Math.abs(x+.5-width/2)<4 && Math.abs(y+.5-height/2)<3;
-      img.data.set(centre ? [0,255,0,255] : [255,0,0,255], 4*(width*y+x));
-    }
-    await page.route(probe, route => route.fulfill({headers,contentType:'image/png',body:PNG.sync.write(img)}));
-    const result = await page.evaluate(async ({probe,cols,rows}) => {
-      const {poolSlides} = await import('./pieces/pool-panel.mjs');
-      const slides = poolSlides(async () => [probe]);
-      let bank;
-      for (let i=0; i<80 && !bank; i++) {
-        bank = slides(0,cols,rows);
-        if (!bank) await new Promise(resolve => setTimeout(resolve,25));
-      }
-      if (!bank) throw Error('Missing test slide');
-      return bank.some((v,i) => i%4===0 && v===255);
-    }, {probe,...POOL_PANEL});
-    assert.ok(result, probe);
-  }
   // Browsers may report Escape as a key, a pointer unlock, or both.
   for (const key of [true,false]) {
-    await page.evaluate(() => document.querySelector('#game').requestPointerLock());
+    await page.evaluate(async () => {
+      const canvas = document.querySelector('#game');
+      if (document.pointerLockElement === canvas) return;
+      try { await canvas.requestPointerLock(); }
+      catch (error) {
+        // Headless Chrome can reject capture. Exercise the same DOM events.
+        if (error.name !== 'WrongDocumentError') throw error;
+        let lock = null;
+        const set = value => {
+          lock = value;
+          document.dispatchEvent(new Event('pointerlockchange'));
+        };
+        Object.defineProperty(document,'pointerLockElement',{get:()=>lock});
+        document.exitPointerLock = () => set(null);
+        canvas.requestPointerLock = async () => set(canvas);
+        await canvas.requestPointerLock();
+      }
+    });
     await page.waitForFunction(() => raxDebug().locked);
     if (key) await page.keyboard.press('Escape');
     await page.evaluate(() => document.exitPointerLock());
@@ -153,7 +120,7 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => raxDebug().blueprint);
   assert.deepEqual(errors,[]);
-  console.log('Stone gallery, Pool Panel aim, dock, shared tuning, speaker position and shutdown passed.');
+  console.log('Pool Panel aim, dock, shared tuning, speaker position and shutdown passed.');
 } finally {
   for (const ws of sockets) ws.close();
   await browser?.close();

@@ -1,5 +1,5 @@
 import { model } from './paint.mjs';
-import { SERVE, GOAL } from './bowl-soccer.mjs';
+import { SERVE } from './bowl-soccer.mjs';
 
 const sides = 40, turn = Math.PI * 2;
 const point = (r, a, y) => [r*Math.sin(a), y, r*Math.cos(a)];
@@ -13,24 +13,22 @@ function ring({quad}, r, y, outer, top, color) {
   }
 }
 
-function socket(mesh, {x, z, r}, accent) {
-  const local = {quad: (a,b,c,d,color) => {
-    for (const p of [a,b,c,d]) { p[0] += x; p[2] += z; }
-    mesh.quad(a,b,c,d,color);
-  }};
-  // The moving cover passes through a slot just under the paving.
-  ring(local, 0,-1.12, r,-1.12, 0x050710);
-  ring(local, r,-1.12, r,-.32, [0x050710,0x293344,0x293344,0x050710]);
-  ring(local, r,-.32, r,-.27, accent);
-  ring(local, r,-.27, r,0, 0x293344);
-  ring(local, r,0, r+.04,.014, 0x121720);
-  ring(local, r+.04,.014, r+.13,.014, i => i%5 ? accent : dark);
-  ring(local, r+.13,.014, r+.18,.004, 0x313943);
+const outline = SERVE.corners.map(([x,z]) => [x-SERVE.x,z-SERVE.z]);
+function band({quad}, inner, y, outer, top, ink, offset = false) {
+  const at = ([x,z],s,h) => [x*s+(offset?SERVE.x:0),h,z*s+(offset?SERVE.z:0)];
+  outline.forEach((a,i) => {
+    const b = outline[(i+1)%outline.length];
+    quad(at(a,inner,y),at(a,outer,top),at(b,outer,top),at(b,inner,y),ink);
+  });
 }
 
 export function soccerSockets(mesh) {
-  socket(mesh, SERVE, 0x44f3ce);
-  socket(mesh, GOAL, 0xffb438);
+  band(mesh,0,-1.14,1,-1.14,0x040b17,true);
+  band(mesh,1,-1.14,1,-.38,[0x071226,0x24434d,0x24434d,0x071226],true);
+  band(mesh,1,-.38,1,-.32,0xffb734,true);
+  band(mesh,1,-.32,1,-.025,0x192b36,true);
+  band(mesh,.94,.003,1,-.025,0x2b5558,true);
+  band(mesh,.915,.004,.94,.003,0x6bffdc,true);
 }
 
 function football({tri, quad}) {
@@ -52,15 +50,15 @@ function football({tri, quad}) {
 }
 
 export function soccerCovers() {
-  const lid = (r, ink, logo) => model(mesh => {
-    ring(mesh, 0,-.036, r,-.036, ink);
-    ring(mesh, r-.11,-.03, r-.08,-.03, dark);
-    if (logo) football(mesh);
+  const lid = model(mesh => {
+    band(mesh,0,-.036,1,-.036,[0x40968b,0x195960,0x195960,0x40968b]);
+    band(mesh,.825,-.031,.85,-.031,0x9effe2);
+    football(mesh);
   });
-  const serve = lid(SERVE.r, 0x279b91, true);
-  const goal = lid(GOAL.r, 0xe89428, false);
+  const zs = outline.map(([,z]) => z);
+  const travel = Math.max(...zs)-Math.min(...zs)+.05;
   return (draw, panels) => {
-    for (const [at, cover, open] of [[SERVE, serve, panels?.serve || 0], [GOAL, goal, panels?.goal || 0]])
-      if (open < 1) draw(cover, at.x, 0, at.z + open * at.r * 2.02);
+    const open = panels?.serve || 0;
+    if (open < 1) draw(lid,SERVE.x,0,SERVE.z+open*travel);
   };
 }

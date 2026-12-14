@@ -212,7 +212,7 @@ export function panelHit(panel, origin, dir, reach = Infinity, captured = false)
   const x = ((panel.w / 2 - (ox + dx * t)) / panel.w) * panel.cols;
   const y = ((panel.h / 2 - (oy + dy * t)) / panel.h) * panel.rows;
   if (captured) return {t,x:Math.max(0,Math.min(panel.cols-1,x)),y:Math.max(0,Math.min(panel.rows-1,y))};
-  return x >= 0 && y >= 0 && x < panel.cols && y < panel.rows ? { t, x, y } : null;
+  return x >= 0 && y >= 0 && x < panel.cols && y < panel.rows && (!panel.contains || panel.contains(x,y)) ? { t, x, y } : null;
 }
 
 // A tracked fingertip touches the glass from its front. Once down, a wider

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPanel, panelAxes } from '../panel.mjs';
+import { createPanel, panelAxes, panelHit } from '../panel.mjs';
 import { POOL_PANEL, POOL_SPEAKER, POOL_INSET, poolFaces, WALK } from '../bowl-walk.mjs';
 import { BOWL_COURT, bowlHeight, bowlRay } from '../skate-bowl.mjs';
 import { flagstones } from '../flagstones.mjs';
@@ -33,7 +33,7 @@ test('the screen and speaker fit inside one flagstone, clear of the grout and wa
   const local = (v,axis) => (v[0]-p.x)*axis[0]+(v[1]-p.y)*axis[1]+(v[2]-p.z)*axis[2];
   const speaker = [POOL_SPEAKER.x,POOL_SPEAKER.y,POOL_SPEAKER.z];
   assert.ok(Math.abs(p.w/p.h-p.cols/p.rows)<1e-9);
-  assert.ok(Math.abs(local(speaker,across)+p.w*5/8)<1e-9);
+  assert.ok(p.contains((.5-local(speaker,across)/p.w)*p.cols,(.5-local(speaker,up)/p.h)*p.rows));
   assert.ok(Math.abs(local(speaker,through))<1e-9);
   const edges = [], centers = new Set();
   const faces = poolFaces();
@@ -65,39 +65,37 @@ test('the screen and speaker fit inside one flagstone, clear of the grout and wa
   },77);
   assert.equal(count,edges.length);
 
-  for (const height of [-p.h/2,p.h/2]) {
-    for (const side of [-p.w/2,p.w*3/4]) {
-      for (const [[x,y],[u,v]] of edges) {
-        const margin = ((u-x)*(height-y)-(v-y)*(side-x))/Math.hypot(u-x,v-y);
-        assert.ok(margin>.04,'the whole display clears every beveled edge');
-      }
-      const [x,y,z] = [p.x,p.y,p.z].map((n,i)=>n+up[i]*height-across[i]*side);
-      const face = {x,y,z};
-      assert.ok(face.y > bowlLevel(DRAIN_AT) && face.y < WALK.y);
-      const wall = bowlRay(face,{x:through[0],y:through[1],z:through[2]},.07,WALK.inner);
-      assert.ok(wall && wall.t > .005,'the physical bank cannot block aiming');
-    }
+  for (const [col,row,inside] of [[86,68,true],[171,164,true],[150,194,true],[8,8,false],[225,206,false]]) {
+    const height = (.5-row/p.rows)*p.h, side = (col/p.cols-.5)*p.w;
+    const [x,y,z] = [p.x,p.y,p.z].map((n,i)=>n+up[i]*height-across[i]*side);
+    const dir = {x:through[0],y:through[1],z:through[2]};
+    const hit = panelHit(p,{x:x-dir.x,y:y-dir.y,z:z-dir.z},dir);
+    assert.equal(!!hit,inside);
+    if (!inside) continue;
+    assert.ok(y > bowlLevel(DRAIN_AT) && y < WALK.y);
+    const wall = bowlRay({x,y,z},dir,.07,WALK.inner);
+    assert.ok(wall && wall.t > .005,'the physical bank cannot block aiming');
   }
 });
 
 test('Pool Panel shares station and off, but volume and tab stay local', () => {
   const room = {}, a = listener(room), b = listener(room);
-  a.tap(50,75,150);
+  a.tap(86,68,165);
   assert.equal(room.station,undefined);
-  a.tap(50,75);
+  a.tap(86,68);
   assert.equal(room.station,'ac');
-  b.tap(50,75);
+  b.tap(86,68);
   assert.equal(room.station,null);
-  a.tap(125,102);
+  a.tap(46,164);
   assert.equal(a.piece.volume,.9);
   assert.equal(b.piece.volume,1);
-  a.tap(155,132); // Clock
-  a.tap(150,75);
+  a.tap(150,194); // Clock
+  a.tap(86,98);
   assert.equal(room.station,null);
-  b.tap(150,75);
+  b.tap(86,98);
   assert.equal(room.station,'kpbj');
-  a.tap(50,133);
-  a.tap(50,102);
+  a.tap(80,194);
+  a.tap(86,128);
   assert.equal(room.station,'r8dio');
 });
 
@@ -108,16 +106,16 @@ test('private ticket page survives tab changes, and goes away on disconnect', ()
   a.panel.step();
   const privateFace = a.panel.pixels.slice();
   assert.notDeepEqual(b.panel.pixels, privateFace);
-  a.tap(100,10);
+  a.tap(110,30);
   assert.notDeepEqual(a.panel.pixels, privateFace);
   a.piece.receive(board, performance.now());
-  a.tap(50,75);
+  a.tap(86,68);
   assert.equal(room.station,'ac');
-  a.tap(170,132);
+  a.tap(160,194);
   assert.deepEqual(a.panel.pixels,privateFace);
   a.piece.receive(null,performance.now());
   a.panel.step();
   assert.notDeepEqual(a.panel.pixels,privateFace);
-  a.tap(50,75);
+  a.tap(86,68);
   assert.equal(room.station,null);
 });

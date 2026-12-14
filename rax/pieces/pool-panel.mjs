@@ -1,11 +1,8 @@
 // The room shares a station. Each visitor has their own wrist controls,
 // volume and tab. Only a private ticket feed can open the Aesel page.
-import { wristPiece, wristRadioRows } from '../wrist.mjs';
+import { poolSpan, POOL_PANEL } from '../bowl-walk.mjs';
+import { painter } from '../panel.mjs';
 import { ticketQueue, paint as paintTickets } from './tickets.mjs';
-
-const apps = [{ id:'radio', label:'Radio' }, { id:'clock', label:'Clock' }];
-const privateApps = [...apps, { id:'tickets', label:'Aesel' }];
-const back = (x,y) => x >= 75 && x < 133 && y >= 0 && y < 20;
 
 // The public Mime boards resolve visibility. Only render pixels from AC.
 // Never request post-supplied URLs, execute code or forward credentials.
@@ -131,20 +128,32 @@ export function poolSlides(files = mimeSlides, read = readSlide) {
   };
 }
 
+// The left edges follow the bevel. The right edges leave a bay for the
+// physical speaker cones. Drawing and picking share these scan lines.
+const mint = '#89ffe1', coal = '#091726', amber = '#ffbb61';
+function rowAt(y) {
+  const [l,r] = poolSpan(y);
+  if (y >= 55 && y < 145) {
+    const i = Math.floor((y-55)/30);
+    return {l:l+8, r:151-Math.floor((y-55)*.11), id:'station'+i};
+  }
+  if (y >= 151 && y < 177) return {l:l+10,r:r-10,id:'volume'};
+  if (y >= 182 && y < 207) return {l:l+10,r:r-10,id:'tabs'};
+}
+function control(x,y,tab,privateFeed) {
+  if (!POOL_PANEL.contains(x,y)) return;
+  if (tab === 'tickets') return y >= 19 && y < 48 ? 'radio' : undefined;
+  const row = rowAt(y);
+  if (!row || x < row.l || x >= row.r) return;
+  if (row.id === 'tabs') return (privateFeed ? ['radio','clock','tickets'] : ['radio','clock'])[Math.floor((x-row.l)/(row.r-row.l)*(privateFeed?3:2))];
+  if (tab === 'clock') return;
+  if (row.id === 'volume') return x < (row.l+row.r)/2 ? 'down' : 'up';
+  if ((y-55)%30 < 27) return row.id;
+}
 export function poolPiece(radio) {
   const queue = ticketQueue();
-  let tab = 'radio', privateFeed = false, returning = false, volume = 100;
+  let tab = 'radio', privateFeed = false, pressed, volume = 100, tickets;
   let dirty = true, next = 0;
-  const face = wristPiece({ radioWallpaper:false, press(id) {
-    if (id.startsWith('tune:')) {
-      const station = id.slice(5);
-      radio.tune(station === radio.current()?.id ? null : station);
-    } else if (id === 'volume-up' || id === 'volume-down') {
-      volume = Math.max(0, Math.min(100, volume + (id === 'volume-up' ? 10 : -10)));
-    } else if (id === 'clock' || id === 'radio' || (privateFeed && id === 'tickets')) {
-      tab = id;
-    }
-  }});
   return {
     get surface() { return tab; },
     get volume() { return volume / 100; },
@@ -153,46 +162,96 @@ export function poolPiece(radio) {
       if (!!board !== privateFeed) {
         privateFeed = !!board;
         tab = privateFeed ? 'tickets' : 'radio';
-        returning = false;
+        pressed = null;
         dirty = true;
       }
     },
-    act(api) {
-      const e = api.event;
-      if (tab === 'tickets') {
-        if (e.is('touch')) returning = back(e.x,e.y);
-        if (e.is('lift')) {
-          if (returning && back(e.x,e.y)) tab = 'radio';
-          returning = false;
-          dirty = true;
-        }
-      } else {
-        face.act(api);
-        if (e.is('touch') || e.is('lift')) dirty = true;
-      }
+    act({event:e}) {
+      if (!e.is('touch') && !e.is('lift')) return;
+      dirty = true;
+      const id = control(e.x,e.y,tab,privateFeed);
+      if (e.is('touch')) { pressed = id; return; }
+      const hit = id && pressed === id;
+      pressed = null;
+      if (!hit) return;
+      if (id.startsWith('station')) {
+        const station = radio.stations()[Number(id.slice(7))];
+        if (station) radio.tune(station.id === radio.current()?.id ? null : station.id);
+      } else if (id === 'up' || id === 'down') {
+        volume = Math.max(0,Math.min(100,volume+(id === 'up' ? 10 : -10)));
+      } else tab = id;
     },
-    paint(api) {
-      if (tab === 'tickets') {
-        const changed = paintTickets({ ...api, queue, force:dirty });
-        dirty = false;
-        if (changed === false) return false;
-        api.ink('#271f46').box(75, 0, 58, 20);
-        api.ink('#ffffff').write('Radio', { center:'x', y:6 });
-        return;
-      }
+    paint({wipe,ink,text,screen}) {
       const now = performance.now();
       if (!dirty && now < next) return false;
       next = now + 100;
+      if (tab === 'tickets') {
+        tickets ??= painter(156,155);
+        if (paintTickets({...tickets,queue,force:dirty}) === false) return false;
+      }
       dirty = false;
-      const selected = radio.current();
-      const date = new Date(radio.clock());
-      face.set({ items:privateFeed ? privateApps : apps, tab, overlayCursor:true,
-        time:{ h:date.getUTCHours(), m:date.getUTCMinutes() },
-        rows:tab === 'radio' ? wristRadioRows(radio.stations(), selected) : [],
-        radioStatus:'Pool ' + (selected && !volume ? selected.label : radio.status()) + ' ' + volume + '%',
-        ...(tab === 'radio' ? radio.signal() : {}),
+      wipe(coal);
+      const selected = radio.current(), date = new Date(radio.clock());
+      const time = date.toISOString().slice(11,16);
+      const label = (str,x,y,size,color) => ink(color).write(str,{x:x-Math.floor(text.width(str,size)/2),y,size});
+      const tabs = privateFeed ? ['Radio','Clock','Aesel'] : ['Radio','Clock'];
+      for (let y=0;y<256;y++) {
+        const [l,r] = poolSpan(y);
+        if (!r) continue;
+        ink('#1e4957').box(l+3,y,r-l-6,1);
+        ink(coal).box(l+5,y,r-l-10,1);
+        const row = rowAt(y);
+        if (!row || tab === 'tickets') continue;
+        if (row.id === 'tabs') {
+          tabs.forEach((name,i) => {
+            const dx = (row.r-row.l)/tabs.length;
+            const active = (name === 'Aesel' ? 'tickets' : name.toLowerCase()) === tab;
+            ink(active ? amber : '#284156').box(row.l+i*dx,y,dx-2,1);
+          });
+        } else if (tab === 'radio' && row.id === 'volume') {
+          ink('#203e50').box(row.l,y,row.r-row.l,1);
+        } else if (tab === 'radio' && (y-55)%30 < 27) {
+          const i = Math.floor((y-55)/30);
+          const on = radio.stations()[i]?.id === selected?.id;
+          ink(pressed === row.id ? amber : on ? mint : '#17374b').box(row.l,y,row.r-row.l,1);
+          ink(on ? coal : mint).box(row.l+3,y,2,1);
+        }
+      }
+      if (tab === 'tickets') {
+        for (let y=0;y<155;y++)
+          screen.pixels.set(tickets.screen.pixels.subarray(y*624,(y+1)*624),((y+49)*256+39)*4);
+        label('Radio',118,26,2,mint);
+        return;
+      }
+      const nav = rowAt(194);
+      tabs.forEach((name,i) => label(name,nav.l+(i+.5)*(nav.r-nav.l)/tabs.length-1,190,1,
+        (tab==='tickets'?'aesel':tab) === name.toLowerCase() ? coal : '#fff5df'));
+      if (tab === 'clock') {
+        label(time,93,85,3,mint);
+        label('UTC',94,121,2,amber);
+        return;
+      }
+      const {radioWave,radioNow} = radio.signal();
+      const title = radioNow?.title || (selected ? radio.status() : 'OFF');
+      let line = String(title).slice(0,22);
+      while (line && text.width(line)>100) line=line.slice(0,-1);
+      label(line,119,17,1,selected ? mint : amber);
+      for (let i=0;i<65;i++) {
+        const trace = radioWave?.channels[i<33 ? 0 : 1];
+        const j = Math.floor(i%33*(trace?.length || 0)/66)*2;
+        const peak = Math.max(Math.abs(trace?.[j] || 0),Math.abs(trace?.[j+1] || 0));
+        const h = Math.min(10,1+Math.round(peak*.6));
+        ink(i<33 ? mint : amber).box(60+i*2,39-h,1,2*h);
+      }
+      radio.stations().forEach((station,i) => {
+        const y=68+i*30, row=rowAt(y);
+        const size=text.width(station.label,2) <= row.r-row.l-16 ? 2 : 1;
+        label(station.label,(row.l+row.r)/2+2,y-4*size,size,
+          selected?.id === station.id || pressed === row.id ? coal : '#f7f5e7');
       });
-      face.paint(api);
+      label('-',46,155,2,mint);
+      label('+',171,155,2,mint);
+      for (let i=0;i<10;i++) ink(i*10<volume ? mint : '#45606e').box(65+i*9,160-i/2,6,8+i/2);
     },
   };
 }

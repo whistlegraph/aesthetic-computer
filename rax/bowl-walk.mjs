@@ -8,7 +8,8 @@
 // (world.mjs roofBoxes), where each thing lies (object-store.mjs) and what is
 // drawn (view.mjs buildArena).
 import { TOWER_TRAMPOLINE } from './trampoline.mjs';
-import { bowlHeight, BOWL_SIDES } from './skate-bowl.mjs';
+import { flagstones } from './flagstones.mjs';
+import { bowlHeight, BOWL_SIDES, BOWL_COURT } from './skate-bowl.mjs';
 
 const half = TOWER_TRAMPOLINE.half; // (world.mjs STAGE_HALF: the round roof's radius)
 // `railAt`: the rail's circle, a hand in from the deck's edge. `cells` and `posts`: how many boxes the deck and the rail are (a ring cannot be one box).
@@ -18,13 +19,45 @@ export const WALK = Object.freeze({ inner: half, outer: half + 2.4, y: bowlHeigh
 const panelWidth = .78, yaw = 87.4, pitch = 16;
 const a = yaw*Math.PI/180, tilt = pitch*Math.PI/180;
 const along = d => ({ x:13.333 - d*Math.cos(a), y:3.12, z:.62 + d*Math.sin(a) });
-export const POOL_PANEL = Object.freeze({ ...along(-panelWidth/8), yaw, pitch,
-  w:panelWidth, h:panelWidth*3/4, cols:208, rows:156 });
 export const POOL_SPEAKER = Object.freeze(along(panelWidth/2));
 export const POOL_INSET = Object.freeze({ i:11, k:0, ...along(0), depth:.012,
   across:[Math.cos(a), 0, -Math.sin(a)],
   up:[Math.sin(a)*Math.sin(tilt), Math.cos(tilt), Math.cos(a)*Math.sin(tilt)],
   normal:[Math.sin(a)*Math.cos(tilt), -Math.sin(tilt), Math.cos(a)*Math.cos(tilt)] });
+// One atlas covers the whole inset. The same outline drives the controls,
+// pointer mask and the mesh, including the split edges along the bank.
+const origin = along(.06);
+const [ux,uy,uz] = POOL_INSET.up;
+export const POOL_PANEL = Object.freeze({
+  x:origin.x-.12*ux, y:origin.y-.12*uy, z:origin.z-.12*uz, yaw,pitch,
+  w:1.66, h:1.66, cols:256, rows:256, contains:poolContains,
+});
+function panelUV(p) {
+  const {x,y,z,w,h} = POOL_PANEL;
+  const dot = axis => (p[0]-x)*axis[0]+(p[1]-y)*axis[1]+(p[2]-z)*axis[2];
+  return [.5-dot(POOL_INSET.across)/w,.5-dot(POOL_INSET.up)/h];
+}
+let spans;
+export function poolSpan(y) {
+  if (!spans) {
+    const edges = [];
+    flagstones(half,(x,z)=>bowlHeight(x,z,half), {
+      court:BOWL_COURT, onlyCell:POOL_INSET, bankInset:POOL_INSET,
+      bankFace(_,b,c) { edges.push([panelUV(b),panelUV(c)]); },
+    });
+    spans = Array.from({length:256},(_,row) => {
+      const t = (row+.5)/256, xs = [];
+      for (const [[a,b],[c,d]] of edges)
+        if ((b>t)!==(d>t)) xs.push(256*(a+(c-a)*(t-b)/(d-b)));
+      return xs.length ? [Math.ceil(Math.min(...xs)),Math.floor(Math.max(...xs))] : [0,0];
+    });
+  }
+  return spans[Math.floor(y)];
+}
+function poolContains(x,y) {
+  const span = poolSpan(y);
+  return !!span && x >= span[0] && x < span[1];
+}
 // (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
 export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
 // What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.
@@ -141,7 +174,7 @@ export function poolFaces() {
     const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
     const left = Math.min(...xs), right = Math.max(...xs);
     const bottom = Math.min(...ys), top = Math.max(...ys);
-    const {cols,rows} = POOL_PANEL;
+    const cols = 208, rows = 156;
     const pitch = Math.max((right-left)/(cols-1),(top-bottom)/(rows-1));
     return p => {
       const [x,y] = xy(p);
@@ -156,13 +189,10 @@ export function poolFaces() {
     }
   }
   function dial(tri, texture) {
-    const {normal, across, up} = POOL_INSET;
-    const {x,y,z,w,h} = POOL_PANEL;
-    const dot = (p,axis) => (p[0]-x)*axis[0]+(p[1]-y)*axis[1]+(p[2]-z)*axis[2];
-    const uv = p => [.5-dot(p,across)/w, .5-dot(p,up)/h];
+    const {normal} = POOL_INSET;
     for (const corners of radio) {
       const points = corners.map(p => p.map((v,i) => v-POOL_INSET.depth/2*normal[i]));
-      tri(...points,0xffffff,{texture,uv:corners.map(uv)});
+      tri(...points,0xffffff,{texture,uv:corners.map(panelUV)});
     }
   }
   return {face,mural,dial};
