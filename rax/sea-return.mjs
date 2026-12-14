@@ -44,37 +44,41 @@ export function returnMotion(sunk, altitude = null) {
   const pull = air ? 0 : ease(sunk/.44)*(1-rush);
   // Leave a little tension in the stone for the last few metres.
   const bend = air ? .68*ease(altitude/25) + .32*ease(altitude/5) : ease((sunk-.12)/.68);
-  return { focal: 1 + .34*pull - .18*rush, pull, rush, bend };
+  return { focal: 1 + .02*pull - .01*rush, pull, rush, bend };
 }
 
-// Displace the actual triangle corners before rasterization. Both streams
-// use eye-space metres so a prop, its paint and the bank beneath it follow
-// the same curve, even when the prop becomes resident midway through.
+// Recover each corner in the bowl's coordinates using the ocean basis.
+// The stone folds in place even when the player turns away from the centre.
 export function seaVertexShader(wgsl) {
+  const triple = wgsl ? 'let' : 'vec3', v3 = wgsl ? 'vec3f' : 'vec3';
   const f = wgsl ? 'let' : 'float', pair = wgsl ? 'let' : 'vec2';
   const v = wgsl ? 'vec2f' : 'vec2';
   return `
 ${wgsl ? 'fn bendSea(p:vec2f, invZ:f32) -> vec2f' :
-  'uniform vec2 scale, shift; uniform float seaBend; vec2 bendSea(vec2 p, float invZ)'} {
+  'uniform vec3 up, east, seaEye; uniform vec2 scale, shift; uniform float seaBend; vec2 bendSea(vec2 p, float invZ)'} {
   ${f} amount = ${wgsl ? 'layer.seaBend' : 'seaBend'};
   if (amount == 0. || invZ <= .014 || invZ >= 1.) { return p; }
   ${pair} focal = ${wgsl ? 'layer.scale' : 'scale'};
   ${pair} origin = ${wgsl ? 'vec2f(layer.shiftX, layer.shiftY)' : 'shift'};
   ${f} z = 1./invZ;
   ${pair} xy = (p-origin)*z/focal;
-  ${f} r = length(xy);
-  // A helical pinch travels up the banks. Twist the centre farther
-  // than the rim, leaving the distant sea and the player's face alone.
-  ${f} k = amount*smoothstep(1.,5.,z)*(1.-smoothstep(42.,70.,z))
-    *(1.-smoothstep(19.,36.,r));
-  ${f} core = 1./(1.+.012*r*r);
-  ${f} angle = k*(1.85*core + .015*z);
-  ${pair} turn = ${v}(cos(angle),sin(angle));
-  ${pair} q = xy*turn.x + ${v}(-xy.y,xy.x)*turn.y;
-  ${pair} n = q/max(2.,r);
-  ${f} pleat = n.x*(n.x*n.x-3.*n.y*n.y);
-  ${f} radius = 1. + k*(.18 - .66*core + .29*pleat);
-  return origin + q*radius*invZ*focal;
+  ${triple} vertical = ${wgsl ? 'layer.up' : 'up'};
+  ${triple} side = ${wgsl ? 'layer.east.xyz' : 'east'};
+  ${triple} along = cross(vertical,side);
+  ${triple} point = ${v3}(xy,z);
+  ${triple} world = ${wgsl ? 'layer.seaEye.xyz' : 'seaEye'} +
+    ${v3}(dot(point,side),dot(point,vertical),dot(point,along));
+  // Keep the landing, railing, horizon and nearby body stable. Let a
+  // pair of ripples pass through the banks as the harmonic resolves.
+  ${f} r = length(world.xz);
+  ${f} bank = smoothstep(3.,8.,r)*(1.-smoothstep(11.,14.,r))
+    *(1.-smoothstep(4.,7.,abs(world.y)))*smoothstep(1.,4.,z);
+  if (bank <= 0.) { return p; }
+  ${f} phase = (1.-amount)*6.;
+  ${f} fold = sin(.88*world.x + .46*world.z - phase)
+    + .55*sin(.82*world.z - .52*world.x + phase);
+  ${triple} offset = amount*bank*fold*(.85*vertical + .42*side - .21*along);
+  return origin + (xy+offset.xy)*focal/(z+offset.z);
 }`;
 }
 
@@ -118,10 +122,10 @@ ${wgsl ? 'fn crossSea(p:vec2f, ray:vec2f, sky:vec3f, invZ:f32, phase:f32, motion
   ${color} a = fissure(ray, 5.-travel, -1., width);
   ${color} b = fissure(ray, 7.5-travel, 0., width*1.22);
   ${color} c = fissure(ray, 10.-travel, 1., width*1.47);
-  ${scalar} bend = pulse*(.065*a.z + .044*b.z + .028*c.z);
+  ${scalar} bend = pulse*(.018*a.z + .012*b.z + .008*c.z);
   // Sample near and far separately. Warping one UV by its own depth
   // would stretch the water across the silhouette as it moves.
-  ${pair} drift = (p*.68 + ${v}(.05,.19))*phase;
+  ${pair} drift = (p*.09 + ${v}(.018,.105))*phase;
   ${pair} distant = uv - axis*(drift*.03 + ${v}(bend,-bend*.45));
   ${pair} closeUp = uv - axis*drift;
   ${wgsl ? 'let' : 'vec4'} sea = ${fetch('distant')};
