@@ -50,7 +50,7 @@ import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
-import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
+import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -8580,7 +8580,7 @@ function step(now, xr) {
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   const spinTurn = seat >= 0 && player?.alive && !player.bike && shown === null && !plan.replaying ? (player.spinTurn || 0) + (player.spinRate ? (1 - clamp(debt / DT, 0, 1)) * player.spinSide * player.spinRate * DT : 0) : 0; // 🌀 (between two steps the turn is carried on, so the eye does not step: spin.mjs)
   const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && hasWrist() /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
-  view.render({
+  const scene = {
     frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
     fullscreenInsets, matPhase,
     reveal: deathView?.reveal || null, deathRise: deathShow && showPhase(deathShow, now) === 'watch' ? { left: riseLeft(deathShow, now), of: SHOW.watch } : null, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
@@ -8895,7 +8895,9 @@ function step(now, xr) {
       context: watchOnly ? null : hintContext,
       touch: [...(touch.stick ? ['left'] : []), ...(touch.look ? ['right'] : [])],
     },
-  });
+  };
+  if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
+  view.render(scene);
   // The profiler belongs to the world. Let its pixels through both
   // translucent layers without copying them into Prompt's frame buffer.
   if ((blueprint && statsShown) || chartClip) {

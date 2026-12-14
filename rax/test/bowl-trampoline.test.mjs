@@ -306,6 +306,68 @@ test('breakers deliver cans without duplicating or taking player skateboards', a
   assert.equal(cargo(m.snapshot().items).length,4);
 });
 
+test('incoming wave gear crosses the bank without snapping down to the water', async () => {
+  for (const cycle of [0,1]) {
+    const {m,advance} = await waveMatch();
+    advance(cycle,-.1);
+    let previous;
+    for (let i=0;i<HZ;i++) {
+      advance(cycle,i/HZ);
+      const heights = (cycle ? cargo(m.items.values()) : m.bikes).map(o=>o.y);
+      assert.equal(heights.length,cycle ? 3 : 1);
+      if (i>HZ*.35) heights.forEach((y,j)=>{
+        assert.ok(Math.abs(y-previous[j])<.13, 'vertical step '+(y-previous[j]));
+      });
+      previous = heights;
+    }
+  }
+});
+
+test('loose decks preserve millimetre motion as the drain slows', async () => {
+  const {m,advance} = await waveMatch();
+  advance(0,-.1);
+  advance(0,0);
+  for (let i=0;i<HZ;i++) {
+    advance(0,20+i/HZ);
+    const b = m.bikes[0], [,x,y,z,yaw] = m.snapshot().bikes[0];
+    assert.ok(Math.hypot(b.x-x,b.y-y,b.z-z)<.001);
+    assert.ok(Math.abs(b.yaw-yaw)<=.051);
+  }
+});
+
+test('wave cans glide between batches of four snapshots and pickups stay immediate', async () => {
+  const {sampleWaveItems} = await import('../net.mjs');
+  const {SnapshotClock} = await import('../presentation.mjs');
+  const {m,advance} = await waveMatch();
+  advance(1,-.1);
+  const clock = new SnapshotClock(), history = [], shown = [];
+  for (let frame=0;frame<120;frame++) {
+    const now = frame*1000/(2*HZ);
+    if (frame%8===0) for (let i=0;i<4;i++) {
+      advance(1,2+history.length/HZ);
+      const snap = m.snapshot();
+      history.push(snap);
+      clock.receive(snap.tick,now);
+    }
+    const tick = clock.sample(now);
+    if (tick>=history[0].tick) shown.push(cargo(sampleWaveItems(history,tick))[0]);
+  }
+  assert.ok(shown.length>100);
+  for (let i=1;i<shown.length;i++) {
+    const a=shown[i-1], b=shown[i];
+    const step=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+    assert.ok(step>0 && step<.04,'step '+step);
+  }
+  const can = shown.at(-1), held = {...can,holder:1}, released = {...can,x:can.x+.1};
+  const tick = history.at(-1).tick;
+  history.push({tick:tick+1,items:[held]});
+  assert.equal(sampleWaveItems(history,tick-1)[0],held);
+  history.push({tick:tick+2,items:[released]});
+  assert.equal(sampleWaveItems(history,tick-1)[0],released);
+  history.push({tick:tick+3,items:[]});
+  assert.deepEqual(sampleWaveItems(history,tick-1),[]);
+});
+
 test('the drain gathers floating gear around the grate and leaves it on the dry court', async () => {
   const {WASH_AT,DRAIN_AT,WASH_END} = await import('../bowl-ship.mjs');
   const {m,store,advance} = await waveMatch();
@@ -332,6 +394,7 @@ test('the drain gathers floating gear around the grate and leaves it on the dry 
   Object.assign(m.seats[seat].player,body(can.x,can.z),{y:can.y+.9,swimming:true,onGround:false});
   drain(1,25,26);
   assert.equal(can.holder,seat);
+  assert.ok(loose.every(o=>!o.spin), 'settling cans do not start spinning');
   drain(1,26,WASH_END);
   drain(1,WASH_END,WASH_END+18); // past the house return timer
   assert.ok(loose.every(o=>radius(o)>.4 && radius(o)<.55 && o.y>=0 && o.y<.05));

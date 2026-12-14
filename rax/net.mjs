@@ -207,37 +207,52 @@ export function tapeFrame(history, tick, whole = true) {
   return { snap, next, players };
 }
 
-// Draw a loose skateboard on the room clock. Walk back only through its
-// current run so a new dismount never slides back to an earlier parking spot.
+// Walk back only through the current run of loose poses. Never blend a
+// pickup, a return home (>1 m/tick), or across a gap in the room clock.
+function loosePose(history, tick, latest, find, distance) {
+  let b = latest, end = history.at(-1).tick;
+  for (let i = history.length - 2; i >= 0; i--) {
+    const snap = history[i], span = end - snap.tick;
+    const a = find(snap);
+    if (!a || span < 0 || span > 6) break;
+    if (!span) continue; // Keep the last update for a repeated tick.
+    if (distance(a,b) > span) break;
+    if (snap.tick <= tick) return [a, b, (tick - snap.tick) / span];
+    b = a;
+    end = snap.tick;
+  }
+  // Playback still precedes the release. Hold its first loose pose.
+  return [b, b, 0];
+}
+
 const looseSkateboard = row => row[5] < 0 && boardType(row) === 'skateboard';
+const boardDistance = (a,b) => Math.hypot(b[1]-a[1], b[2]-a[2], b[3]-a[3]);
 export function sampleSkateboards(history, tick) {
   const latest = history.at(-1);
   const bikes = latest?.bikes;
   if (!bikes?.some(looseSkateboard) || tick >= latest.tick) return bikes;
   return bikes.map(row => {
     if (!looseSkateboard(row)) return row;
-    let b = row, end = latest.tick;
-    for (let i = history.length - 2; i >= 0; i--) {
-      const snap = history[i], span = end - snap.tick;
-      const a = snap.bikes?.find(r => r[0] === row[0]);
-      if (!a || a[5] >= 0 || span < 0 || span > 6) break;
-      if (!span) continue; // Keep the last update for a repeated tick.
-      // A return home is instantaneous. Even at top speed a board
-      // travels less than one metre per tick.
-      if (Math.hypot(b[1]-a[1], b[2]-a[2], b[3]-a[3]) > span) break;
-      if (snap.tick <= tick) {
-        const t = (tick - snap.tick) / span;
-        const pose = row.slice();
-        for (let j = 1; j <= 3; j++) pose[j] = a[j] + (b[j] - a[j]) * t;
-        pose[4] = a[4] + (((b[4] - a[4]) % 360 + 540) % 360 - 180) * t;
-        return pose;
-      }
-      b = a;
-      end = snap.tick;
-    }
-    // Playback still precedes the release. Hold its first loose pose,
-    // keeping ownership, pickup timing and wheel sound from the latest row.
-    return b === row ? row : [row[0], b[1], b[2], b[3], b[4], ...row.slice(5)];
+    const [a,b,t] = loosePose(history, tick, row,
+      snap => snap.bikes?.find(r => r[0] === row[0] && r[5] < 0), boardDistance);
+    if (a === row) return row;
+    const pose = row.slice();
+    for (let j = 1; j <= 3; j++) pose[j] = a[j] + (b[j] - a[j]) * t;
+    pose[4] = a[4] + (((b[4] - a[4]) % 360 + 540) % 360 - 180) * t;
+    return pose;
+  });
+}
+
+const looseCan = it => it.kind === 'spraypaint' && it.holder < 0 && !it.away && it.id.startsWith('spray-wave-');
+const canDistance = (a,b) => Math.hypot(b.x-a.x, b.y-a.y, b.z-a.z);
+export function sampleWaveItems(history, tick, items = history.at(-1)?.items) {
+  if (!items?.some(looseCan) || tick >= history.at(-1)?.tick) return items;
+  return items.map(it => {
+    if (!looseCan(it)) return it;
+    const [a,b,t] = loosePose(history, tick, it,
+      snap => snap.items?.find(o => o.id === it.id && looseCan(o)), canDistance);
+    if (a === it) return it;
+    return { ...it, x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t, z: a.z+(b.z-a.z)*t };
   });
 }
 

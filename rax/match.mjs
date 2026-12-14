@@ -106,9 +106,13 @@ function coastingBoard(b, rider) {
 }
 
 function bikeRow(b, tick) {
-  const round = v => Math.round(v * 100) / 100;
+  // A slow current can move a loose deck just a few mm per tick.
+  const looseDeck = b.rider < 0 && (b.washed || b.bowlSeat != null);
+  const scale = looseDeck ? 1000 : 100;
+  const round = v => Math.round(v * scale) / scale;
+  const yaw = looseDeck ? Math.round(b.yaw * 10) / 10 : Math.round(b.yaw);
   const since = tick - b.lidAt;
-  const row = [b.id, round(b.x), round(b.y), round(b.z), Math.round(b.yaw), b.rider, since < 60 ? since : -1];
+  const row = [b.id, round(b.x), round(b.y), round(b.z), yaw, b.rider, since < 60 ? since : -1];
   if (b.rider >= 0 && b.from && since < 60) row.push(...b.from.map(round));
   // Only an empty rolling deck needs its own sound state. A rider's
   // speed and contact are already in the player snapshot.
@@ -484,6 +488,8 @@ export class Match {
     if (!level) return;
     const flow = drainStrength(age);
     const sweep = (item, board) => {
+      // The incoming wave already sets the height as cargo clears the bank.
+      if (item.drifting) return;
       const base = board ? CFG.eyeHeight : 0;
       const y = item.y - base;
       if (y < -.5 || y > level + .1 || item.backAt || item.awayUntil ||
@@ -1479,7 +1485,7 @@ export class Match {
       }
       // Ballistics: gravity, walls and solid objects, a bouncy floor.
       const previousY = it.y;
-      it.vy -= G * DT;
+      if (!it.drifting) it.vy -= G * DT;
       const speed = Math.hypot(it.vx, it.vy, it.vz);
       if (it.spent || (!tableNade(it) && it.thrownBy >= 0 && speed >= 5)) {
         const dir = speed ? { x: it.vx / speed, y: it.vy / speed, z: it.vz / speed } : { x: 0, y: -1, z: 0 };
@@ -1529,7 +1535,9 @@ export class Match {
             Object.assign(it, along(it, dir, Math.max(0, hit.t - 0.02)));
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
             Object.assign(it, { vx: v.x, vy: v.y, vz: v.z });
-            it.spin = (it.spin || 0) * 0.7 + sp * 0.4;
+            // As the pool empties, gravity alone mustn't spin up resting cans.
+            if (sp > G * DT || !it.id.startsWith('spray-wave-'))
+              it.spin = (it.spin || 0) * 0.7 + sp * 0.4;
             if (sp > 3) this.emit('bounce', { item: it.id, at: { x: it.x, y: it.y, z: it.z } });
           } else Object.assign(it, along(it, dir, travel));
         }
