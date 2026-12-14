@@ -3449,11 +3449,9 @@ function connect(adopt = null) {
       send({ type: 'identity', token, ...(ff1Player && { surface: 'ff1', where: secondPlayer ? 'pad' : window.top !== window ? 'framed' : 'top' }) });
       void (async () => {
         let accessToken = await (account || accountToken());
-        // Signed in here but no token yet (a slow link times the sign-in out):
-        // seat as a guest for now and keep asking; the server names the seat
-        // the moment the handle verifies, so the login is never dropped.
+        // A host can still be refreshing the token after a restart. Let the
+        // server keep its bounded sign-in hold through the first retry.
         for (let i = 0; !accessToken && account && i < 4 && ws === socket; i++) {
-          if (i === 0) send({ type: 'account-none' });
           await new Promise((r) => setTimeout(r, 2500 * (i + 1)));
           if (ws === socket) accessToken = await accountToken();
         }

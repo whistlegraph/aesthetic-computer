@@ -800,6 +800,28 @@ export function createRaxServer({
       if (list) data.screens[GROUND] = list.filter((s) => !(s.owner == null && /^lobby-/.test(s.id || '')));
     })).catch((e) => console.error('rax: lobby screens not removed:', e?.message || e));
   const profiles = new Map();
+  // Carry public RGBs across a rolling restart, never an identity or a seat.
+  // Only a verified handle can use them, while its current palette loads.
+  const paletteFile = stateDir && resolve(stateDir, 'rejoin-colors.json');
+  const rejoinColors = new Map();
+  let rejoinUntil = 0;
+  if (paletteFile) try {
+    const { until, palettes } = JSON.parse(readBall(paletteFile, 'utf8'));
+    if (until > Date.now()) {
+      rejoinUntil = until;
+      for (const [handle, colors] of palettes) rejoinColors.set(handle, colors);
+    }
+  } catch {} // first boot
+  const keepColors = async () => {
+    if (!paletteFile) return;
+    const palettes = [];
+    for (const [handle, { colors }] of profiles) if (colors) palettes.push([handle, colors]);
+    await mkdirBall(stateDir, { recursive: true });
+    await writeBall(paletteFile + '.tmp', JSON.stringify({ until: Date.now() + 60000, palettes }));
+    await renameBall(paletteFile + '.tmp', paletteFile);
+  };
+  const previousColors = handle => Date.now() < rejoinUntil && rejoinColors.get(handle);
+
   const colorsFor = (handle) => {
     let cached = profiles.get(handle);
     if (!cached || Date.now() - cached.at > 60000) {
@@ -2317,6 +2339,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         member.following = true;
         member.selfFlown = true;
       }
+      const profile = colorsFor(handle);
+      member.colors = profile.colors || incumbent?.colors ||
+        (member.handle === handle && member.colors) || previousColors(handle) || null;
       member.handle = handle;
       member.accountId = account.sub;
       agentLane.syncTickets(member);
@@ -2368,7 +2393,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           body.y += stairHeight(body.z);
       }
       arrive();
-      void colorsFor(handle).promise.then((colors) => {
+      void profile.promise.then((colors) => {
         if (colors) for (const current of rooms.values()) current.setHandleColors(handle, colors);
       });
       return true;
@@ -2391,7 +2416,17 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
           catch (e) { failed = e; if (n < VERIFY_TRIES - 1) await new Promise((go) => setTimeout(go, 600 * (n + 1))); }
         }
         if (failed) throw failed;
-        signIn(account, token);
+        // On a cold start give the first palette a short head start. A slow
+        // profile service must never keep a verified player out of the room.
+        const handle = handleOf(account);
+        if (handle && !member.ready && !watching && !waiting && !previousColors(handle)) {
+          const profile = colorsFor(handle);
+          let timer;
+          await Promise.race([profile.promise, new Promise(resolve => {
+            timer = setTimeout(resolve, 500);
+          })]).finally(() => clearTimeout(timer));
+        }
+        if (room.sessions.has(ws)) signIn(account, token);
       } catch {
         /* Unverified sessions remain guests: and the page is told the check did not go through, so it can say so and ask again. */
         send(ws, { type: 'auth', state: 'failed' });
@@ -2767,7 +2802,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (data?.type === 'cancel-build' && owner && member.seat >= 0)
         builders.cancel(owner, key);
-      if (data?.type === 'account') void identifyAccount(data.accessToken).finally(seatGuest);
+      if (data?.type === 'account' && !accountAttempted) void identifyAccount(data.accessToken).finally(seatGuest);
       if (data?.type === 'account-none') seatGuest();
       // 📱 Looking on with nobody signed in: a code a phone can sign this
       // socket in with (pairing.mjs). A reload is a new socket: scan again.
@@ -3205,7 +3240,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         }
       }
       // A spectator's eye sets the drone position and its contact with stage balloons.
-      if (data?.type === 'look' && member.seat < 0 && !(member.respawnAt > Date.now()) && [data.x, data.y, data.z, data.yaw].every(Number.isFinite)) {
+      if (data?.type === 'look' && (member.ready || watching) && member.seat < 0 && !(member.respawnAt > Date.now()) && [data.x, data.y, data.z, data.yaw].every(Number.isFinite)) {
         member.look = { x: clamp(data.x, -4000, 4000), y: clamp(data.y, -50000, 50000), z: clamp(data.z, -4000, 4000), yaw: data.yaw % 360, pitch: clamp(Number(data.pitch) || 0, -90, 90), at: Date.now() };
         const match = room.match;
         if (!waiting) match.balloons?.droneContact(member, member.look, data.flight, b => match.popBalloon(b, -1));
@@ -3809,6 +3844,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       await notepat.close();
       await kiosks.keep();
       await keepFlights();
+      await keepColors().catch(() => {});
       // Everything is written down: what still holds a connection (a browser's
       // keep-alive, a radio or subtitle stream) is let go, or close() waits on
       // it until rax-process.mjs gives up after eight seconds.
