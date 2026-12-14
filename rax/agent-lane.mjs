@@ -8,7 +8,10 @@
 // Server → tab:   agent-flying { name } · agent-do { id, verb, args } · agent-gone { reason }
 // Tab → server:   agent-done { id, result } · agent-release
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 export const VERBS = Object.freeze(['state', 'describe', 'walkTo', 'look', 'move', 'stop', 'use', 'drop', 'jump', 'say', 'perf', 'stats']);
 export const READ_VERBS = Object.freeze(['state', 'describe', 'perf', 'stats']); // (all a guest drone's lane may ask: three that change nothing, and that screen's own ` panel)
@@ -48,16 +51,20 @@ function ticketSummary(task) {
   return title.slice(0, cut >= 24 ? cut : 45) + '...';
 }
 
+// The listener resends IDs after a restart. Match its verified account and
+// the full ticket ID without saving either identifier or the original chat.
+const summaryKey = (sub, id) => createHash('sha256').update(sub).update(':').update(id).digest('hex');
+const titleLimit = 64;
 const phases = new Set(['queued', 'working', 'approval', 'retrying', 'paused', 'done', 'failed', 'stopped']);
 const label = s => typeof s === 'string' && /^[a-z\d_-]{1,24}$/i.test(s);
 const count = n => Number.isSafeInteger(n) && n >= 0;
-function ticketBoard(m, summaries) {
+function ticketBoard(m, summaries, sub) {
   if (!label(m.machine) || !label(m.agent) || !count(m.waiting) ||
       !Array.isArray(m.tickets) || m.tickets.length > 5) return null;
   const tickets = [];
   for (const t of m.tickets) {
     if (typeof t?.id !== 'string' || !/^rax-[a-f0-9]{16}$/.test(t.id) || !phases.has(t.status)) return null;
-    const summary = summaries.get(t.id.slice(4));
+    const summary = summaries.get(summaryKey(sub, t.id.slice(4)));
     tickets.push({
       id: t.id.slice(4, 10), status: t.status,
       ...(summary && { summary }),
@@ -77,12 +84,43 @@ export class AgentLane {
   // sendTab: (ws, data) → the server's own send to a tab.
   // guestsOf: (drone) → [{ ws }], the signed-out screens flying under that name (lower case).
   // keeps: (handle) → whether that handle is the keeper, who alone may read a guest.
-  constructor({ verify, tabsOf, sendTab, guestsOf = () => [], keeps = () => false, timers = { setTimeout, clearTimeout } } = {}) {
+  constructor({ verify, tabsOf, sendTab, stateDir, guestsOf = () => [], keeps = () => false, timers = { setTimeout, clearTimeout } } = {}) {
     Object.assign(this, { verify, tabsOf, sendTab, guestsOf, keeps, timers });
     this.lanes = new Set();
     this.byTab = new Map(); // tab socket → the lane flying it
     this.doing = new Map(); // call id → { lane, id, timer }
     this.missions = null;
+    this.summaries = new Map();
+    this.saved = Promise.resolve();
+    this.stateDir = stateDir;
+    if (stateDir) {
+      this.titleFile = resolve(stateDir, 'ticket-titles.json');
+      try {
+        const rows = JSON.parse(readFileSync(this.titleFile, 'utf8'));
+        if (Array.isArray(rows)) for (const row of rows.slice(-titleLimit)) {
+          if (Array.isArray(row) && typeof row[0] === 'string' && /^[a-f0-9]{64}$/.test(row[0]) &&
+              typeof row[1] === 'string' && row[1].length <= 48) this.summaries.set(row[0], row[1]);
+        }
+      } catch {} // Missing or damaged titles must not prevent a room from starting.
+    }
+  }
+
+  rememberTitle(lane, id, title) {
+    this.summaries.set(summaryKey(lane.sub, id), title);
+    if (this.summaries.size > titleLimit) this.summaries.delete(this.summaries.keys().next().value);
+    if (this.titleFile) this.saved = this.saved.then(async () => {
+      await mkdir(this.stateDir, { recursive:true });
+      const temp = this.titleFile + '.tmp';
+      await writeFile(temp, JSON.stringify([...this.summaries]), { mode:0o600 });
+      await rename(temp, this.titleFile);
+    }).catch(() => console.warn('Rax could not save ticket titles'));
+
+    // A board may arrive before its receipt. Update that row immediately.
+    const index = lane.ticketIds?.indexOf('rax-' + id);
+    if (index >= 0) {
+      lane.board.tickets[index].summary = title;
+      for (const member of this.tabsOf(lane.sub)) this.syncTickets(member);
+    }
   }
 
   // An agent's socket, already upgraded on /agent (the server refused a page).
@@ -119,7 +157,7 @@ export class AgentLane {
       if (m.type === 'lane:missions') {
         if (!this.keeps(who.handle)) return this.end(lane, 'Keeper only', 4403);
         if (this.missions) return this.end(lane, 'Another session is listening', 4409);
-        this.missions = Object.assign(lane, { state: 'missions', sub: who.sub, pending: new Map(), summaries: new Map() });
+        this.missions = Object.assign(lane, { state: 'missions', sub: who.sub, pending: new Map() });
         this.touch(lane);
         return say(lane.ws, 'lane:listening', { handle: who.handle });
       }
@@ -137,8 +175,9 @@ export class AgentLane {
     if (lane === this.missions) {
       if (m.type === 'lane:ping') { this.touch(lane); return say(lane.ws, 'lane:pong'); }
       if (m.type === 'lane:tickets') {
-        const board = ticketBoard(m, lane.summaries);
+        const board = ticketBoard(m, this.summaries, lane.sub);
         if (!board) return;
+        lane.ticketIds = m.tickets.map(t => t.id);
         lane.board = board;
         for (const member of this.tabsOf(lane.sub)) this.syncTickets(member);
       }
@@ -174,11 +213,7 @@ export class AgentLane {
     const finish = result => {
       if (!lane.pending.delete(id)) return;
       this.timers.clearTimeout(timer);
-      if (result === 'queued') {
-        // Keep only recent titles, keyed by the full ID for this listener.
-        lane.summaries.set(id, ticketSummary(task));
-        if (lane.summaries.size > 64) lane.summaries.delete(lane.summaries.keys().next().value);
-      }
+      if (result === 'queued') this.rememberTitle(lane, id, ticketSummary(task));
       note(`Ticket ${id.slice(0, 6)} ${result}`);
     };
     const timer = this.timers.setTimeout(() => finish('delivery unknown'), 8000);

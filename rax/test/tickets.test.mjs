@@ -36,6 +36,16 @@ test('blocked work has no countdown and a disconnected feed clears its history',
   assert.equal(queue.read(4*minute).tickets[0].time, '~6m left');
 });
 
+test('an older ticket without a title keeps its status and estimate without a placeholder', () => {
+  const queue = piece.ticketQueue(), data = board('working','queued');
+  delete data.tickets[0].summary;
+  queue.receive(data, performance.now());
+  const lines = [], g = painter(208,156);
+  g.write = value => lines.push(value);
+  piece.paint({...g, queue});
+  assert.deepEqual(lines, ['Aesel','1 queued','abcde0','working','~6m left','abcde1','queued','~12m left','Task 1']);
+});
+
 test('the side panel fits five summaries and repaints only when pixels change', () => {
   const queue = piece.ticketQueue(), data = board('working','queued','queued','stopped','done');
   data.tickets[4].summary = 'W'.repeat(48);

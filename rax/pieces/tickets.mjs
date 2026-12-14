@@ -67,10 +67,12 @@ export function paint({ screen, wipe, ink, text, queue, force }) {
     const color = colors[status] || '#ffcd76';
     if (i%2) ink('#1b2136').box(0,y,w,stride);
     ink(color).box(0,y+2,2,stride-4);
-    ink('#bac4e8').write(id, { x:6, y:y+1 });
-    ink(color).write(status, { x:40, y:y+1 });
-    ink(color).write(time, { x:w-6-text.width(time), y:y+1 });
-    const title = summary || 'Summary unavailable';
+    const top = y + (summary ? 1 : Math.floor((stride-text.height(1))/2));
+    ink('#bac4e8').write(id, { x:6, y:top });
+    ink(color).write(status, { x:40, y:top });
+    ink(color).write(time, { x:w-6-text.width(time), y:top });
+    if (!summary) return;
+    const title = summary;
     let cut = title.length;
     while (cut && text.width(title.slice(0,cut)) > w-12) cut--;
     if (cut < title.length) cut = title.lastIndexOf(' ',cut) > 12 ? title.lastIndexOf(' ',cut) : cut;

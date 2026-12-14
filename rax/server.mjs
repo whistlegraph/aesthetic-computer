@@ -1042,6 +1042,7 @@ export function createRaxServer({
   });
   // Prefer the most recently controlled tab of the verified account, newest on a tie.
   const agentLane = new AgentLane({
+    stateDir,
     verify: async (token) => {
       const account = await verifyOnce(token).catch(() => null);
       return account?.sub ? { sub: account.sub, handle: handleOf(account) } : null;
@@ -3751,6 +3752,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const ws of wss.clients) ws.terminate();
       for (const ws of agentWss.clients) ws.terminate();
       await new Promise((resolve) => agentWss.close(resolve));
+      await agentLane.saved;
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => builderWss.close(resolve));
       await Promise.all([paintStore.save(),platformStore.save()]);

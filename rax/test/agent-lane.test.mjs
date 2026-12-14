@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AgentLane, LANE_LIMITS } from '../agent-lane.mjs';
 
 class Socket extends EventEmitter {
@@ -182,11 +185,12 @@ test('one account keeps at most two agents, and a tab is flown by one at a time'
 });
 
 // 🔎 A guest drone, by name: the keeper's agent alone, read only, with no ⏎.
-function guestSetup() {
+function guestSetup(stateDir) {
   const timers = [];
   const guests = []; // { ws, drone }
   const told = new Map();
   const lane = new AgentLane({
+    stateDir,
     verify: async (token) => ACCOUNTS[token] || null,
     tabsOf: () => [],
     guestsOf: (drone) => guests.filter((g) => g.drone === drone && g.ws.readyState === 1),
@@ -284,8 +288,10 @@ test('only the verified keeper can deliver an addressed ticket to one session', 
   assert.equal(watcher.closed.code, 1000);
 });
 
-test('queue titles follow the full acknowledged Rax ID and expire with the listener', async () => {
-  const { lane, to } = guestSetup();
+test('queue titles survive listener and server restarts for the same verified account and full ID', async t => {
+  const stateDir = await mkdtemp(join(tmpdir(), 'rax-titles-'));
+  t.after(() => rm(stateDir, { recursive:true, force:true }));
+  let { lane, to } = guestSetup(stateDir);
   const member = { ws: new Socket(), signedIn: true, handle: 'amy', accountId: ACCOUNTS.a.sub };
   async function listen() {
     const watcher = new Socket();
@@ -318,5 +324,22 @@ test('queue titles follow the full acknowledged Rax ID and expire with the liste
   assert(titles[0].length <= 48);
   assert.deepEqual(titles.slice(1), ['show summaries in the queue', undefined, undefined]);
   watcher.close();
+  const next = await listen();
+  assert.deepEqual(update(next), titles);
+  next.close();
+  await lane.saved;
+  const file = join(stateDir, 'ticket-titles.json');
+  const saved = await readFile(file, 'utf8');
+  assert.equal((await stat(file)).mode & 0o077, 0);
+  assert.equal(JSON.parse(saved).length, 2);
+  for (const text of [member.accountId, first.slice(4), 'Could we', 'display cutout', 'do not display', 'spoofed'])
+    assert.ok(!saved.includes(text));
+  ({ lane, to } = guestSetup(stateDir));
+  const restarted = await listen();
+  assert.deepEqual(update(restarted), titles);
+  restarted.close();
+  // Even if the keeper handle transfers, old titles belong to the original account.
+  lane.verify = async () => ({ sub:ACCOUNTS.b.sub, handle:member.handle });
+  member.accountId = ACCOUNTS.b.sub;
   assert(update(await listen()).every(title => title === undefined));
 });
