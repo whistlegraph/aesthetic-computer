@@ -912,6 +912,7 @@
       // phone signed in to AC (/api/device-pair, the fight piece's way), the
       // screen is that handle's. The token stays on this page, kept as AC keeps
       // a handed session (session-aesthetic); the game only ever gets the name.
+      const query = new URLSearchParams(location.search);
       const AUTH0_CLIENT = "LVdZaMbyXctkGfZDnpzDATB5nR0ZhmMt"; // AC's own sign-in, on this origin
       let account = null, pairing = null, pairTimer = 0;
       const shared = (a) => a ? { handle: a.handle, colors: a.colors } : null;
@@ -951,14 +952,14 @@
         return { handle: "@" + handle.toUpperCase(), colors };
       }
       function showAccount() {
-        const text = new URLSearchParams(location.search).get("label");
+        const text = query.get("label");
         if (text) {
           $("ac-label").hidden = false;
           $("ac-label").textContent = text;
         }
         port?.postMessage({ type: "account", account: shared(account) });
         const playing = !!document.documentElement.dataset.playing;
-        if (account || !playing) { clearTimeout(pairTimer); pairing = null; $("sign-in").hidden = true; return; }
+        if (query.has("noauth") || account || !playing) { clearTimeout(pairTimer); pairing = null; $("sign-in").hidden = true; return; }
         if (pairing?.code) $("sign-in").hidden = false;
         else if (!pairing) startPairing();
       }
@@ -1015,7 +1016,9 @@
       $("sign-in").addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); signIn(); }
       });
-      readProfile(storedWho()).then((who) => { if (who && !account) { account = who; showAccount(); } });
+      if (!query.has("noauth")) {
+        readProfile(storedWho()).then((who) => { if (who && !account) { account = who; showAccount(); } });
+      }
       async function poll() {
         if (!id || loading || local) return;
         loading = true;
@@ -1074,7 +1077,6 @@
           fail(e);
         }
       }
-      const query = new URLSearchParams(location.search);
       const browse = query.get("browse");
       if (browse) {
         $("welcome").hidden = true;

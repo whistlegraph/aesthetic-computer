@@ -815,9 +815,19 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
 <section aria-labelledby="examples">
 <h2 class="web-ribbon" id="examples">Play an example</h2>
 <div class="web-panel examples">
-  <p class="picks" role="group" aria-label="Runtime"><button class="web-button" aria-pressed="true" data-piece="starfield" data-note="Stars stream out from the middle: an ES module on the AC Disk API.">AC JavaScript</button> <button class="web-button" aria-pressed="false" data-piece="moon-jellies" data-note="Jellyfish drift up through rising bubbles, in twelve lines of KidLisp.">KidLisp</button> <button class="web-button" aria-pressed="false" data-piece="p5-flow" data-note="Sixteen hundred particles drift along a noise field and leave trails; move the pointer to stir them, click for new colors.">p5.js</button> <button class="web-button" aria-pressed="false" data-piece="l5-bloom" data-note="Six rings of petals turn against each other and change color; hold the pointer down to throw sparks.">L5 Lua</button> <button class="web-button" aria-pressed="false" data-piece="lp-hello" data-note="Twelve circles trace a figure eight; press for a green circle. Needs WebGPU, and takes a few seconds to load.">libprocessing</button> <button class="web-button" aria-pressed="false" data-piece="gameboy~wave-editor" data-note="A Game Boy ROM in an emulator: the d-pad reshapes the wave its sound chip plays, and A and B change the pitch.">Game Boy</button> <button class="web-button" aria-pressed="false" data-piece="nes~catch" data-note="A NES cartridge Aesel assembled from one 6502 file: move the basket left and right to catch the falling gems.">NES</button> <a id="example-open" href="https://aesthetic.computer/starfield">Open piece</a></p>
-  <iframe id="example" src="https://aesthetic.computer/starfield?noauth" title="AC JavaScript example: starfield" loading="lazy" allow="autoplay; fullscreen"></iframe>
-  <p class="fine" id="example-note">Stars stream out from the middle: an ES module on the AC Disk API.</p>
+  <p class="picks" role="group" aria-label="Runtime">
+    <button class="web-button" aria-pressed="true" data-piece="starfield" data-note="Stars stream out from the middle: an ES module on the AC Disk API.">AC JavaScript</button>
+    <button class="web-button" aria-pressed="false" data-piece="moon-jellies" data-note="Jellyfish drift up through rising bubbles, in twelve lines of KidLisp.">KidLisp</button>
+    <button class="web-button" aria-pressed="false" data-piece="p5-flow" data-note="Sixteen hundred particles drift along a noise field and leave trails; move the pointer to stir them, click for new colors.">p5.js</button>
+    <button class="web-button" aria-pressed="false" data-piece="l5-bloom" data-note="Six rings of petals turn against each other and change color; hold the pointer down to throw sparks.">L5 Lua</button>
+    <button class="web-button" aria-pressed="false" data-piece="lp-hello" data-note="Twelve circles trace a figure eight in WebGPU. Press to add a green circle.">libprocessing</button>
+    <button class="web-button" aria-pressed="false" data-piece="oskie~bell-garden" data-embed="oskie/?example=bell-garden" data-note="Bell Garden · Hold where you want to walk. Ring all eight bells to hear them together.">Oskie</button>
+    <button class="web-button" aria-pressed="false" data-piece="gameboy~wave-editor" data-note="A Game Boy ROM in an emulator: the d-pad reshapes the wave its sound chip plays, and A and B change the pitch.">Game Boy</button>
+    <button class="web-button" aria-pressed="false" data-piece="nes~catch" data-note="A NES cartridge Aesel assembled from one 6502 file: move the basket left and right to catch the falling gems.">NES</button>
+    <a id="example-open" href="https://aesthetic.computer/starfield">Open piece</a>
+  </p>
+  <iframe id="example" src="https://aesthetic.computer/starfield?noauth" title="AC JavaScript example: starfield" loading="lazy" allow="autoplay; fullscreen; gamepad"></iframe>
+  <p class="fine" id="example-note" aria-live="polite">Stars stream out from the middle: an ES module on the AC Disk API.</p>
 </div>
 </section>
 </div>
@@ -1057,12 +1067,34 @@ footer{font-size:13px;margin-top:22px;padding-top:8px;border-top:1px solid var(-
   // Examples: one AC piece per runtime, one in the frame at a time, so
   // libprocessing's WebGPU runtime is only fetched once it is picked. "Open piece" keeps the plain address.
   const picks = [...document.querySelectorAll('.picks button')];
-  for (const pick of picks) pick.onclick = () => {
-    const url = `https://aesthetic.computer/${pick.dataset.piece}`;
+  const example = document.getElementById('example');
+  const note = document.getElementById('example-note');
+  let selection = 0;
+  for (const pick of picks) pick.onclick = async () => {
+    const current = ++selection;
+    const {piece, embed} = pick.dataset;
+    const base = 'https://aesthetic.computer/';
+    let preview = embed || piece;
+    let title = `${pick.textContent} example: ${piece}`;
+    let caption = pick.dataset.note;
     for (const other of picks) other.setAttribute('aria-pressed', String(other === pick));
-    Object.assign(document.getElementById('example'), {src: `${url}?noauth`, title: `${pick.textContent} example: ${pick.dataset.piece}`});
-    document.getElementById('example-open').href = url;
-    document.getElementById('example-note').textContent = pick.dataset.note;
+    document.getElementById('example-open').href = base + piece;
+    if (piece === 'lp-hello') {
+      // The native renderer rejects software adapters. Run the same source
+      // in p5 there, and keep the full link pointed at libprocessing.
+      note.textContent = 'Checking WebGPU…';
+      let adapter;
+      try { adapter = await navigator.gpu?.requestAdapter(); } catch {}
+      if (current !== selection) return;
+      if (!adapter || adapter.info?.isFallbackAdapter) {
+        preview = 'p5-figure-eight';
+        title = 'p5.js preview of lp-hello';
+        caption = 'WebGPU unavailable. This p5.js preview runs the same sketch. Press to add a green circle.';
+      }
+    }
+    example.title = title;
+    example.src = base + preview + (preview.includes('?') ? '&' : '?') + 'noauth';
+    note.textContent = caption;
   };
 
   // Changes: the latest commits to Aesel's source, read from the deployed checkout.
