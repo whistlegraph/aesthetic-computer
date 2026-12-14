@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {Match} from '../match.mjs';
 import {BowlPaint} from '../bowl-paint.mjs';
 import {sprayGrip,gripPoint} from '../sights.mjs';
+import {cssColors} from '../../system/public/aesthetic.computer/lib/num.mjs';
 import {sprayFor,waveSprays} from '../armory.mjs';
 import {sourceFrame} from '../object-language.mjs';
 import {CFG, MAX_PLAYERS, STAGE, STAGE_HALF, slabOf} from '../world.mjs';
@@ -193,4 +194,12 @@ test('air spray stops at solids, coats the shared eye and breaks a wet stroke',(
   m.spray(can,p,{x:.1,y:.05,z:0,air:true});
   m.spray(can,p,{x:.3,y:0,z:0});
   assert.equal(from,null);
+});
+
+test('seven trios rotate through 21 distinct AC palette colors', () => {
+  const palette = new Set(Object.values(cssColors).map(([r,g,b]) => (r << 16) | (g << 8) | b));
+  const colors = Array.from({length:7}, (_, i) => waveSprays(2*i+1, [])).flat().map(can => can.sprayColor);
+  assert.equal(new Set(colors).size, 21);
+  for (const color of colors) assert.ok(palette.has(color));
+  assert.equal(sprayFor(STAGE)[0].sprayColor, colors[0]);
 });

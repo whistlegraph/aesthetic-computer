@@ -132,3 +132,103 @@ export function groundShadow(out, at, box, px, py, pz, yaw, scale, light, ground
   }
   return at;
 }
+
+// Rigid parts repeat their corners in every face. Keep one xyz per point.
+const positions = new WeakMap();
+export function shadowPoints(mesh) {
+  let points = positions.get(mesh);
+  if (!points) {
+    const seen = new Set(), xyz = [];
+    for (let i = 0; i < mesh.length; i += 6) {
+      const x = mesh[i], y = mesh[i + 1], z = mesh[i + 2];
+      const key = x + ',' + y + ',' + z;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      xyz.push(x, y, z);
+    }
+    points = Float32Array.from(xyz);
+    positions.set(mesh, points);
+  }
+  return points;
+}
+
+// Project each section of a posed body onto the plane facing the light.
+// Split at the joints so a bent limb casts around the bend. Only the
+// outline needs walls, independent of how many triangles make up the skin.
+export class MeshShadow {
+  vertices = new Float32Array(1024 * FLOATS);
+  projected = new Float64Array(256 * 5);
+  outline = [];
+
+  volume(parts, light, tolerance, near = 0.015, far = 30) {
+    const { x: lx, y: ly, z: lz } = light;
+    const h = Math.hypot(lx, ly);
+    const ux = h ? ly / h : 1, uy = h ? -lx / h : 0;
+    // v = light cross u, so a counterclockwise cap faces down the ray.
+    const vx = -lz * uy, vy = lz * ux, vz = lx * uy - ly * ux;
+    let at = 0;
+    for (const {points, start, end, x, y, z, yaw, pitch, scale, roll} of parts) {
+      const size = (end - start) / 3 * 5;
+      if (size < 15) continue;
+      if (this.projected.length < size) this.projected = new Float64Array(size);
+      const p = this.projected, loop = this.outline;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+      let left = 0, right = 0;
+      for (let i = start, j = 0; i < end; i += 3, j += 5) {
+        const a = points[i] * scale, b = points[i + 1] * scale, c = points[i + 2] * scale;
+        const rx = a * cr - b * sr, ry = a * sr + b * cr, rz = ry * sp + c * cp;
+        const X = rx * cy + rz * sy, Y = ry * cp - c * sp, Z = -rx * sy + rz * cy;
+        p[j] = X * ux + Y * uy;
+        p[j + 1] = X * vx + Y * vy + Z * vz;
+        p[j + 2] = X + x; p[j + 3] = Y + y; p[j + 4] = Z + z;
+        if (p[j] < p[left]) left = j;
+        if (p[j] > p[right]) right = j;
+      }
+      if (left === right) continue;
+      loop.length = 0;
+      this.edge(left, right, size, tolerance);
+      this.edge(right, left, size, tolerance);
+      const n = loop.length;
+      if (n < 3) continue;
+      const required = at + (4 * n - 4) * FLOATS;
+      if (this.vertices.length < required) {
+        const larger = new Float32Array(Math.max(required, this.vertices.length * 2));
+        larger.set(this.vertices);
+        this.vertices = larger;
+      }
+      const out = this.vertices;
+      const put = (i, t) => {
+        const j = loop[i];
+        out[at] = p[j + 2] + lx * t;
+        out[at + 1] = p[j + 3] + ly * t;
+        out[at + 2] = p[j + 4] + lz * t;
+        at += 6;
+      };
+      for (let i = 1; i + 1 < n; i++) {
+        put(0, near); put(i + 1, near); put(i, near);
+        put(0, far); put(i, far); put(i + 1, far);
+      }
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        put(i, near); put(j, near); put(j, far);
+        put(i, near); put(j, far); put(i, far);
+      }
+    }
+    return this.vertices.subarray(0, at);
+  }
+
+  // QuickHull, dropping details smaller than the distance tolerance.
+  edge(a, b, size, tolerance) {
+    const p = this.projected, dx = p[b] - p[a], dy = p[b + 1] - p[a + 1];
+    let best = tolerance * Math.sqrt(dx * dx + dy * dy), tip = -1;
+    for (let i = 0; i < size; i += 5) {
+      const d = (p[i] - p[a]) * dy - (p[i + 1] - p[a + 1]) * dx;
+      if (d > best) { best = d; tip = i; }
+    }
+    if (tip < 0) this.outline.push(a);
+    else {
+      this.edge(a, tip, size, tolerance);
+      this.edge(tip, b, size, tolerance);
+    }
+  }
+}

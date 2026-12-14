@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shadowVolume, VOLUME_TRIANGLES, trianglesIn, reach, shadeFor } from '../shadow.mjs';
+import { MeshShadow, shadowPoints, shadowVolume, VOLUME_TRIANGLES, trianglesIn, reach, shadeFor } from '../shadow.mjs';
 import { skyAt } from '../sky.mjs';
 
 const unit = (x, y, z) => { const n = Math.hypot(x, y, z); return { x: x / n, y: y / n, z: z / n }; };
@@ -80,4 +80,45 @@ test('shadows reach the ground and no further than they must; a low sun casts no
   assert.equal(shadeFor(-0.5), null);
   assert.deepEqual(shadeFor(0.9), [0.8, 0.82, 0.88]);
   assert.ok(shadeFor(0.15)[0] > 0.8 && shadeFor(0.15)[0] < 1, 'fading in after sunrise');
+});
+
+function meshVolume(parts, light, tolerance = 0.001) {
+  const out = new MeshShadow().volume(parts, light, tolerance, 0, 1);
+  const tris = [];
+  for (let i = 0; i < out.length; i += 18) tris.push([0, 6, 12].map(k => Array.from(out.subarray(i+k, i+k+3))));
+  return tris;
+}
+
+const part = points => ({points, start:0, end:points.length, x:0, y:0, z:0, yaw:0, pitch:0, roll:0, scale:1});
+
+test('mesh shadow follows a rounded outline and stays closed while the player turns and flips', () => {
+  const ring = Array.from({length:8}, (_, i) => [Math.cos(i*Math.PI/4), 0, Math.sin(i*Math.PI/4)]).flat();
+  const head = part([...ring, 0,1,0, 0,-1,0]);
+  const down = meshVolume([head], unit(0,-1,0));
+  assert.ok(Math.abs(signed(down) - 2*Math.SQRT2) < 1e-5, 'octagon area, excluding box corners');
+  for (const light of [unit(0,-1,0), unit(1,-2,3), unit(0,0,-1)]) {
+    for (const pitch of [0, 0.3, Math.PI, -1.5]) {
+      const tris = meshVolume([{...head, pitch, yaw:0.71, roll:0.23, scale:0.5, x:3, y:-2, z:1}], light);
+      assert.equal(open(tris), 0);
+      assert.ok(signed(tris) > 0);
+    }
+  }
+});
+
+test('joint sections leave the inside of a bend open and follow the moving skin', () => {
+  const points = [0,0,0, 1,0,0, 0,0,2, 1,0,2, 1,0,1, 3,0,1, 3,0,2];
+  const sections = [{...part(points), end:12}, {...part(points), start:9}];
+  const cast = () => meshVolume(sections, unit(0,-1,0));
+  assert.equal(open(cast()), 0);
+  assert.equal(signed(cast()), 4);
+  points[15] = points[18] = 2;
+  assert.equal(signed(cast()), 3);
+  points.fill(0);
+  assert.deepEqual(cast(), []);
+});
+
+test('rigid shadow positions ignore color and repeated triangle corners', () => {
+  const mesh = new Float32Array([1,2,3, 0,0,0, 4,5,6, 0,0,0, 1,2,3, 1,1,1]);
+  assert.deepEqual([...shadowPoints(mesh)], [1,2,3,4,5,6]);
+  assert.equal(shadowPoints(mesh), shadowPoints(mesh));
 });

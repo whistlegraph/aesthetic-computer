@@ -1,4 +1,4 @@
-import { SPRAY_INK } from './skate-bowl.mjs';
+import { cssColors } from '../system/public/aesthetic.computer/lib/num.mjs';
 import { CHALK_COLORS } from './bowl-chalk.mjs';
 import { rackSlotX, NADE_SLOTS, NADE_TABLE, nadeSlotX, GEAR_TABLE, gearSlotX } from './stage-furniture.mjs';
 import { PHONE_INKS } from './phones.mjs';
@@ -290,14 +290,17 @@ export function nadesFor(room) {
 // Upright aerosol can. The last band is the crimp, above it the nozzle.
 // Contrasting trios. Leave enough colors for every seat plus a fresh wave.
 const sprayColors = [
-  SPRAY_INK, 0x00e6d4, 0xffc400,
-  0x723dff, 0x8be820, 0xff5324,
-  0x137cff, 0xff85ad, 0x00b865,
-  0xff9020, 0xbc28f4, 0x63deff,
-  0x00665a, 0xff2535, 0xeeff32,
-  0x2735bc, 0xffb777, 0x44ff91,
-  0x922064, 0x00a3bc, 0xfff2cf,
-];
+  'deeppink', 'turquoise', 'gold',
+  'blueviolet', 'lawngreen', 'orangered',
+  'dodgerblue', 'hotpink', 'seagreen',
+  'darkorange', 'magenta', 'lightskyblue',
+  'teal', 'red', 'yellow',
+  'navy', 'peachpuff', 'springgreen',
+  'mediumvioletred', 'deepskyblue', 'ivory',
+].map(name => {
+  const [r, g, b] = cssColors[name]; // Same named palette as AC's colors.mjs.
+  return (r << 16) | (g << 8) | b;
+});
 export function waveSprays(cycle, held) {
   const used = new Set(held.map(can => can.sprayColor));
   const start = Math.floor(cycle / 2) * 3 % sprayColors.length;
@@ -325,7 +328,7 @@ function sprayCan(sprayColor) {
 }
 
 export function sprayFor(room) {
-  return room === STAGE ? [sprayCan(SPRAY_INK)] : [];
+  return room === STAGE ? [sprayCan(sprayColors[0])] : [];
 }
 
 const chalkNames = ['cream', 'coral', 'gold', 'mint', 'sky', 'lilac', 'rose'];

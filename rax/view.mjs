@@ -47,7 +47,7 @@ import { CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, carSolids, carScreenSolids, CAR_SCREE
 import { OBJECT_PROXY_DISTANCE, SCREEN_SPAN, screenDetail, screenSeen, carryPixels } from './screen-lod.mjs';
 import { episodeInk } from './episode-hud.mjs';
 import { model, INK, PAPER, rgb, tint, audit, boxesOf } from './paint.mjs';
-import { shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
+import { MeshShadow, shadowPoints, shadowVolume, groundShadow, VOLUME_TRIANGLES, SLAB_TRIANGLES, reach, shadeFor } from './shadow.mjs';
 import { describeCrossing } from './solids.mjs';
 import { gainInk, motionLines } from './hop-preview.mjs';
 import { actorRay, bossBody, formedEnemy } from './boss-shape.mjs';
@@ -1898,6 +1898,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
   for (const row of SOFT.torso) TRUNK_ROWS.push(row.map((q) => (TRUNK_P.push(...q.p), TRUNK_N.push(...q.n), TRUNK_P.length / 3 - 1)));
   const TRUNK_REST = Float32Array.from(TRUNK_P), TRUNK_FACING = Float32Array.from(TRUNK_N), TRUNK_COUNT = TRUNK_REST.length / 3;
   const FLESH_COUNT = TRUNK_COUNT + FLESH_LIMBS.reduce((n, l) => n + l.count, 0);
+  // Adjacent sections share their joint ring, even when bent.
+  for (const form of FLESH_LIMBS) {
+    const ringAt = joint => 3 * (1 + FLESH_SIDES * form.rings.findIndex(([where, t]) => where === joint && t === 0.5));
+    const root = ringAt(-1), bend = ringAt(-2), ring = FLESH_SIDES * 3;
+    form.shadowRanges = [[0, root + ring], [root, bend + ring], [bend, form.count * 3]];
+  }
   const fleshScratch = new Float64Array(12);
   // 🫁 Each trunk breathes and bends on a spine (spine.mjs): `breathe` each frame from its rig, `bend` for each point of its skin before it is turned.
   const fleshBreathe = spineBreathe, fleshBend = spineBend;
@@ -3215,7 +3221,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // 🌑 While the sun is up, every model drawn standing in the world is also
   // noted with where it stands, so its boxes can cast shadows at the end of
   // the frame: the model, then x, y, z, yaw and scale, flat in one list.
-  const casters = [], actorCasters = [];
+  const casters = [], actorCasters = [], playerCasters = [];
+  const playerShadow = new MeshShadow();
   let casting = false;
   const SHADOW_BUDGET = 14000; // triangles of shadow volume in a frame, at most
   const SHADOW_SIGHT = 45; // metres from the eye a box still casts
@@ -4732,7 +4739,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌙 With the sun down the moon casts (it stands across the sky from the sun: sky.mjs), and its shadows are faint: the night is lit a little all over.
     const lamp = !sunNow ? null : sunNow.y >= 0 ? sunNow : { x: -sunNow.x, y: -sunNow.y, z: -sunNow.z };
     const shade = !blueprint && lamp && !headset && !xr && host.shadows && shadows && orbit < 0.6 ? shadeFor(lamp.y, lamp === sunNow ? undefined : MOON_SHADE) : null;
-    casters.length = actorCasters.length = 0;
+    casters.length = actorCasters.length = playerCasters.length = 0;
     casting = !!shade;
     let eye = { x: 15, y: 19, z: -22 },
       aim = { x: 0, y: 0, z: 0 };
@@ -6656,21 +6663,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const posedLimb = (loose, flesh, limb, a, b, c) => {
       loose?.blendLimb(limb, a, b, c);
       fleshLimb(flesh, limb, a, b, c);
-      if (!casting || Math.hypot(a[0] - eye.x, a[2] - eye.z) > shadowReach * zoom) return;
-      const width = limb < 2 ? 0.12 : 0.15;
-      const castBone = (from, to) => {
-        const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
-        const length = Math.hypot(dx, dy, dz);
-        if (!length) return;
-        const box = { x: 0, y: 0, z: length / 2, w: width, h: width, d: length };
-        const yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, Math.hypot(dx, dz));
-        if (bodyFlip) {
-          const [x, y, z, ry, rx, scale, roll] = bodyFlip(...from, yaw, pitch);
-          actorCasters.push({ box, x, y, z, yaw: ry, pitch: rx, scale, roll });
-        } else actorCasters.push({ box, x: from[0], y: from[1], z: from[2], yaw, pitch, scale: 1, roll: 0 });
-      };
-      castBone(a, b);
-      castBone(b, c);
     };
     section(3);
     // 👹 The heads that fly in at the stage: red, jawed, looking where they go, with a small bob.
@@ -6878,6 +6870,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (glassDrawing && !whole && !tileView) glassHold = glassSelf = true; // 🪞 (set back and headless, as through its own eye, is not how the glass shows it: below)
       if (whole || filmEye || (!xr && i === seat && (!p.bike || p.monowheel))) { // (🛹 on a board the rider looks down at its own legs and the deck)
         bodyFlip = whole ? backflipPose(p, base) : null;
+        const distance = casting ? Math.hypot(p.x - eye.x, p.z - eye.z) / zoom : Infinity;
+        const parts = distance <= shadowReach ? [] : null;
+        if (parts) playerCasters.push({distance, parts});
+        const castPart = (points, x, y, z, yaw, pitch, scale, roll, start = 0, end = points.length) => {
+          if (bodyFlip) [x, y, z, yaw, pitch, scale, roll] = bodyFlip(x, y, z, yaw, pitch, scale, roll);
+          parts.push({points, start, end, x, y, z, yaw, pitch, scale, roll});
+        };
+        const drawPart = (made, x, y, z, yaw, pitch = 0, scale = 1, roll = 0) => {
+          draw(made, x, y, z, yaw, pitch, scale, roll, false);
+          if (parts) castPart(shadowPoints(made), x, y, z, yaw, pitch, scale, roll);
+        };
         // 🕺 The rig (rigOf): where the body gives and leans this frame. The trunk, the head and the face are one piece, leaned and rolled about the feet and turned a little with the stride; the limbs hang from where that puts the hips and shoulders.
         let rig = rigOf(far ? `far:${far.name || i}` : i, p, now, far ? null : bankOf(p));
         if (far || i !== seat) {
@@ -6977,8 +6980,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           glassOnly(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
           if (p.phones) glassOnly(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt);
         }
-        castActor(boxesOf(f.head), hx, hb, hz, headYaw, headLean, 1, headTilt);
-        castActor(boxesOf(f.torso), flesh.ox, flesh.oy, flesh.oz, flesh.yaw, torso?.[4] ?? rig.lean, 1, torso?.[5] ?? rig.tilt);
+        if (parts) castPart(shadowPoints(f.head), hx, hb, hz, headYaw, headLean, 1, headTilt);
         if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
         if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt, false);
@@ -7011,7 +7013,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const step = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 1.1 : swing * stride * 0.85 - (rig.ground ? 0 : 0.35);
           const armPitch = swimmingUnder ? -2.65 + 0.35 * Math.sin(now / 230 + side) : flail ? -2.5 + Math.sin(now / 47 + side * 1.9) * 0.75 : (ship ? -.09 : -.3) + swing * stride * .6 - rig.lean * .6 + Math.sin(now / 1100 + side) * .04 * still - (!ship && side === 1 ? (p.pitch * Math.PI) / 180 * 0.4 : 0);
           // 🦵 A leg: from the hip, where the trunk has put it, to the foot, which is where it was put down on the ground, or in the air on its way to its next step (gait.mjs); the knee bends the way the hips face. The shoe is flat while it stands, turned as it was set down, and toes down as it comes off the ground.
-          const bone = (made, a, b2) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; draw(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
+          const bone = (made, a, b2, render = draw) => { const dx = b2[0] - a[0], dy = b2[1] - a[1], dz = b2[2] - a[2]; render(made, a[0], a[1], a[2], Math.atan2(dx, dz), -Math.atan2(dy, Math.hypot(dx, dz))); };
           const kickAge = worldTime - p.kickTick / HZ;
           if (!far && p.kickSide === side && kickAge >= 0 && kickAge < KICK.duration) {
             const root = onTrunk(.125*side,.74);
@@ -7021,18 +7023,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             };
             const leg = kickingLeg(rest,ahead,kickAge,!whole);
             posedLimb(loose, flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
-            drawActor(f.shoe,leg.ankle[0],leg.ankle[1]-.075,leg.ankle[2],yaw,leg.shoePitch);
+            drawPart(f.shoe,leg.ankle[0],leg.ankle[1]-.075,leg.ankle[2],yaw,leg.shoePitch);
           } else if (p.sitting) {
             const joint = (lateral, forward, y) => [p.x + right.x*lateral + ahead.x*forward, y, p.z + right.z*lateral + ahead.z*forward];
             const hip = joint(.13*side, 0, base+.74);
             const knee = joint(.33*side, .24, floorY+.17);
             const ankle = joint(-.11*side, .32, floorY+.1+(side > 0 ? .045 : 0));
             posedLimb(loose, flesh, side === 1 ? 3 : 2, hip, knee, ankle);
-            drawActor(f.shoe, ankle[0], ankle[1]-.05, ankle[2], yaw-side*1.1);
+            drawPart(f.shoe, ankle[0], ankle[1]-.05, ankle[2], yaw-side*1.1);
           } else if (stand.legs) {
             const leg = stand.legs[side === 1 ? 1 : 0];
             posedLimb(loose, flesh, side === 1 ? 3 : 2, leg.hip, leg.knee, leg.ankle);
-            drawActor(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, leg.pitch + Math.min(0.9, Math.max(0, leg.lift) * 3.2), 1, leg.roll);
+            drawPart(f.shoe, leg.ankle[0], leg.ankle[1] - 0.075, leg.ankle[2], leg.yaw, leg.pitch + Math.min(0.9, Math.max(0, leg.lift) * 3.2), 1, leg.roll);
           } else {
             // (Flailing, they run on the air; on a bike they hang under the hips.)
             const go = direction(hipDeg), hip = onTrunk(0.125 * side, 0.74), reach = flail ? Math.sin(now / 55 + (side === 1 ? Math.PI : 0)) * 0.34 : 0;
@@ -7062,8 +7064,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             posedLimb(loose, flesh, side === 1 ? 3 : 2, [hip.x, hip.y, hip.z], knee, ankle);
             if (planted) {
               const [nx, ny, nz] = planted.normal;
-              drawActor(f.shoe, ankle[0]-.075*nx, ankle[1]-.075*ny, ankle[2]-.075*nz, legYaw, planted.pitch, 1, planted.roll);
-            } else drawActor(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
+              drawPart(f.shoe, ankle[0]-.075*nx, ankle[1]-.075*ny, ankle[2]-.075*nz, legYaw, planted.pitch, 1, planted.roll);
+            } else drawPart(f.shoe, ankle[0], ankle[1] - 0.075, ankle[2], legYaw, Math.min(0.9, (ankle[1] - floorY - 0.075) * 3.2));
           }
           const real = !far && riders.get(i)?.hands.find((h) => h.side === (side === 1 ? 'right' : 'left'))?.fingers[0][0];
           if (real) {
@@ -7228,13 +7230,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           posedLimb(loose, flesh, side === 1 ? 1 : 0, S, elbow, wrist);
           const worn = watch && side === -1 ? wristPose({ elbow, wrist, head: eyeAt, left: [-right.x, 0, -right.z], raise: up }) : null;
           if (fingertip) {
-            bone(f.pointingHand, wrist, fingertip);
+            bone(f.pointingHand, wrist, fingertip, drawPart);
           } else if (attached) {
             const { x, y, z, yaw, pitch } = grip.pose;
-            draw(closedHand(f, grip.socket), x, y, z, yaw, pitch, 1, grip.pose.roll || 0);
+            drawPart(closedHand(f, grip.socket), x, y, z, yaw, pitch, 1, grip.pose.roll || 0);
           } else {
             const hand = wristHand({ elbow, wrist });
-            draw(punching ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
+            drawPart(punching ? f.fist : f.hand, hand.x, hand.y, hand.z, hand.yaw, hand.pitch);
             if (punching && canvas.raxStats) {
               (punchHands ||= []).push({seat:i, side, firstPerson:!whole, spot:projector.project(hand.x, hand.y, hand.z)});
             }
@@ -7338,6 +7340,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
           }
         }
         const mesh = fleshMade(flesh);
+        if (parts) {
+          const skin = (start, end) => castPart(flesh.P, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, start, end);
+          skin(0, TRUNK_COUNT * 3);
+          for (let k = 0; k < FLESH_LIMBS.length; k++) {
+            if (!flesh.on[k]) continue;
+            const offset = flesh.limbAt[k];
+            for (const [a, b] of FLESH_LIMBS[k].shadowRanges) skin(offset + a, offset + b);
+          }
+        }
         const recorded = filmActors ? { ...packBodyPose(flesh), skin: skinOf(mesh) } : mesh;
         draw(mesh, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, false, recorded);
         bodyFlip = null;
@@ -11680,7 +11691,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // 🌑 The shadow volumes go last in the stream; the host counts them in
     // its stencil and shades what lies inside (scene3d-webgpu.mjs).
     let shadow = null;
-    if (casting && (casters.length || ballCasters.length || actorCasters.length)) {
+    if (casting && (casters.length || ballCasters.length || actorCasters.length || playerCasters.length)) {
       const first = host.scene.triangleCount;
       // What the shadows may take of the frame: a share of it, so they cost no more than a few milliseconds to work out.
       const most = Math.min(first + Math.round(SHADOW_MOST * worldScale * worldScale), host.scene.maxTriangles - 64);
@@ -11717,6 +11728,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         projector.draw(ballVolume, ballCasters[i], ballCasters[i+1], ballCasters[i+2], lightYaw, lightPitch);
         if (projector.overflow || host.scene.triangleCount > most) {
           host.scene.triangleCount = before;
+          break;
+        }
+      }
+      // Submit a complete player at a time, nearest first. A partial
+      // volume would leave the stencil open across the rest of the scene.
+      playerCasters.sort((a, b) => a.distance - b.distance);
+      for (const {distance, parts} of playerCasters) {
+        const before = host.scene.triangleCount;
+        const volume = playerShadow.volume(parts, light, Math.min(0.02, 0.003 + distance * 0.0007));
+        if (volume.length) projector.draw(volume);
+        if (projector.overflow || host.scene.triangleCount > most) {
+          host.scene.triangleCount = before;
+          projector.overflow = false;
           break;
         }
       }
