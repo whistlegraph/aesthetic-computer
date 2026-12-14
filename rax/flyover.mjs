@@ -1,4 +1,6 @@
 import { direction } from './world.mjs';
+import { isThreat } from './drone-training.mjs';
+import { ENEMIES } from './enemies.mjs';
 import { DEVICE_FRESH_MS } from './net.mjs';
 import { EYE_RADIUS } from './spectator-models.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
@@ -249,9 +251,9 @@ export function homeDroneShot(eye, peers, seconds) {
 // someone paint. Leave a short window for the operator's detail shots.
 export function liveGroupDirector() {
   let prev;
-  return (now, cast, body, items, walk, aspect) => {
-    if (cast.length < 2) { prev = null; return null; }
-    const points = [];
+  return (now, cast, body, items, walk, aspect, heads = [], training) => {
+    if (cast.length < 2 && !heads.length) { prev = null; return null; }
+    let points = [];
     let count = 0;
     for (const {seat} of cast) {
       const p = body(seat);
@@ -265,14 +267,30 @@ export function liveGroupDirector() {
       if (tip && !tip.air && Math.hypot(tip.x-p.x, tip.y-p.y, tip.z-p.z) < 5)
         points.push({x:tip.x, y:tip.y, z:tip.z, r:.2});
     }
-    if (count < 2) { prev = null; return null; }
-    const mid = axis => (Math.min(...points.map(p => p[axis])) + Math.max(...points.map(p => p[axis]))) / 2;
+    // Use the poses being drawn, including heads arriving beyond the rim.
+    const enemies = [];
+    for (const [id,x,y,z,,kind,stage] of heads) {
+      if (!isThreat(kind, training) || !Number.isFinite(x+y+z)) continue;
+      const enemy = ENEMIES[kind];
+      const r = enemy?.stages?.[stage ?? 0]?.r ?? enemy?.r ?? .6;
+      enemies.push({id,x,y,z,r:r+.35});
+    }
+    if (count < 2 && !enemies.length) { prev = null; return null; }
     const dt = prev ? (now - prev.at) / 1000 : Infinity;
-    const cut = dt > .5 || dt < 0;
+    const reset = dt > .5 || dt < 0;
+    const start = reset ? now : prev.start;
+    const age = (now - start) / 1000;
+    // Give the oldest attacker a short tracking shot between wide shots.
+    // Stay with its ID through reordering, cutting wide if it disappears.
+    const close = age % 12 >= 2 && age % 12 < 5;
+    const target = close ? prev?.target ?? enemies[0]?.id : undefined;
+    const lead = enemies.find(e => e.id === target);
+    if (lead) points = [lead];
+    else points.push(...enemies);
+    const cut = reset || prev.lead !== lead?.id;
+    const mid = axis => (Math.min(...points.map(p => p[axis])) + Math.max(...points.map(p => p[axis]))) / 2;
     const follow = (a, b, rate) => cut ? b : b + (a-b)*Math.exp(-rate*dt);
     const lx = follow(prev?.lx, mid('x'), 7), ly = follow(prev?.ly, mid('y'), 7), lz = follow(prev?.lz, mid('z'), 7);
-    const start = cut ? now : prev.start;
-    const age = (now - start) / 1000;
     const side = cut ? Math.atan2(-lx, -lz) : prev.side;
     const az = side + .55 * Math.sin(age * .15);
     const span = Math.max(...points.map(p => Math.hypot(p.x-lx, p.y-ly, p.z-lz) + p.r));
@@ -293,8 +311,9 @@ export function liveGroupDirector() {
         9.6 * depth / (Math.min(1, aspect) * (Math.abs(up)+p.r)));
     }
     const focalLength = Math.min(lens, follow(prev?.focalLength, lens, 2));
-    prev = {at:now, start, side, lx, ly, lz, back, focalLength};
-    if (age % 24 >= 20) return null;
+    prev = {at:now, start, side, lx, ly, lz, back, focalLength, target, lead:lead?.id};
+    // In a solo encounter, return to the player every twelve seconds.
+    if (count === 1 ? age % 12 >= 8 : age % 24 >= 20) return null;
     return {x,y,z,lx,ly,lz, yaw:Math.atan2(lx-x, lz-z)*180/Math.PI,
       pitch:-Math.atan2(rise, back)*180/Math.PI, focalLength, focusDistance, aperture:8};
   };

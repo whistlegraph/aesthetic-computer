@@ -7566,7 +7566,7 @@ function step(now, xr) {
     } else if (onAir && ghostOf >= 0) {
       const cast = members.filter(liveSubject);
       groupShot = liveGroup(now, cast, i => shownBody(i, tick, now).p ?? snapshot.players[i],
-        snapshot.items, WALK, canvas.width / Math.max(1, canvas.height));
+        snapshot.items, WALK, canvas.width / Math.max(1, canvas.height), renderedHeads, snapshot.training);
       if (groupShot) globalThis.livePOV = false;
     }
   }

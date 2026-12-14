@@ -237,3 +237,50 @@ test('LIVE returns to the solo director when a partner leaves the bowl', () => {
   assert.equal(shoot(64,cast.slice(0,1),()=>a,[],WALK,9/16),null);
   assert.ok(take(80,b));
 });
+
+test('LIVE fits the solo player and airborne enemies, then follows one by ID until it leaves', () => {
+  const view = new Projector();
+  for (const aspect of [9/16, 16/9]) {
+    const shoot = liveGroupDirector();
+    const take = (now, rows) => shoot(now, [{seat:0}], () => host, [], WALK, aspect, rows);
+    const boss = ['a', 21, 13, -10, 0, 'brass-molar', 0];
+    const head = ['b', -6, 2, 4, 0];
+    const wide = take(0, [boss, head]);
+    view.camera(wide, {x:wide.lx,y:wide.ly,z:wide.lz}, aspect, 0, 2*Math.atan(12/wide.focalLength)*180/Math.PI);
+    for (const [x,y,z] of [[0,0,0], [0,1.9,0], [-6,2,4], [21,14.5,-10], [22.5,13,-10]]) {
+      const p = view.project(x,y,z);
+      assert.ok(p && Math.abs(p.x) < .9 && Math.abs(p.y) < .9);
+    }
+    for (let now = 250; now < 2000; now += 250) take(now, [boss, head]);
+    const close = take(2000, [boss, head]);
+    assert.deepEqual([close.lx, close.ly, close.lz], boss.slice(1,4));
+    const follow = take(2100, [head, ['a',20,12,-10,0,'brass-molar',1]]);
+    assert.ok(follow.lx > 20 && follow.lx < 21 && follow.ly > 12 && follow.ly < 13);
+    assert.equal(take(2200, [head]).lx, -3, 'back to the player and the remaining enemy');
+    assert.equal(take(2300, []), null, 'hand back to the solo director');
+  }
+});
+
+test('LIVE excludes friendly drones and follows the trainer only during attack', () => {
+  const shoot = liveGroupDirector();
+  const rows = [['friend', -10, 3, 2, 0, 'friendly-drone'], ['trainer', 4, 3, 2, 0, 'practice-drone']];
+  const take = (now, phase) => shoot(now, [{seat:0}], () => host, [], WALK, 9/16, rows, {phase});
+  assert.equal(take(0,'approach'), null);
+  assert.equal(take(100,'attack').lx, 2);
+  assert.equal(take(200,'retreat'), null);
+});
+
+test('LIVE alternates solo play, the encounter and the enemy, and reacquires after a respawn', () => {
+  const shoot = liveGroupDirector();
+  const take = (now, id, x) => shoot(now, [{seat:0}], () => host, [], WALK, 9/16, [[id,x,3,0,0]]);
+  for (let now = 0; now < 24000; now += 100) {
+    const shot = take(now, 'first', 8);
+    const age = now % 12000;
+    if (age >= 8000) assert.equal(shot, null, 'operator follows the player');
+    else assert.equal(shot.lx, age >= 2000 && age < 5000 ? 8 : 4);
+  }
+  for (let now = 27000; now <= 29000; now += 100) {
+    const shot = take(now, 'next', -6);
+    assert.equal(shot.lx, now < 29000 ? -3 : -6);
+  }
+});
