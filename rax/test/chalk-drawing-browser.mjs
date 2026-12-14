@@ -13,12 +13,12 @@ import {sourceFrame} from './object-language.mjs';
 import {chalkForm,chalkSprite,CHALK_SCALE,CHALK_AXIS_Y} from './chalk-tool.mjs';
 import {Projector} from './project.mjs';
 import {wingModel, IRID_BINS} from './wings.mjs';
-import {model} from './paint.mjs';
+import {model,boxesOf} from './paint.mjs';
 import {gripPoint} from './sights.mjs';
 import {spawn,STAGE,STAGE_HALF} from './world.mjs';
 const canvas=document.querySelector('#game'),view=await createView(canvas);
 const object=${JSON.stringify(chalkFor(STAGE)[0])}, vertices=sourceFrame(object.geometry).vertices, p={...spawn(0),x:0,y:1.7,z:0,yaw:0,pitch:-63};
-let form,drawn,dust=0, diagnose=false, projected=[];
+let form,drawn,dust=0, diagnose=false, projected=[], headEyes=[];
 const wings=new Set(), masks=new WeakMap();
 for(const side of [-1,1]) for(const part of ['upper','lower']) for(const cheap of [true,false])
   for(let bin=0;bin<IRID_BINS;bin++) wings.add(wingModel(model,part,side,0,bin,cheap));
@@ -30,6 +30,9 @@ function solidColor(mesh,r,g,b) {
 }
 const draw=Projector.prototype.draw;
 Projector.prototype.draw=function(m,x,y,z,yaw,pitch,scale,...rest){
+  // Track the avatar's head hull separately for each camera, including reflections.
+  const hull=boxesOf(m)?.[0];
+  if(hull?.y===1.59 && hull.w===.42 && hull.d===.36) headEyes.push({...this.eye});
   if(form && m?.length===form.vertices.length && Math.abs(m[3]-form.vertices[3])<.0001) drawn={x,y,z,yaw,pitch,scale};
   if(m?.length===216 && Math.abs(m[3]-0x55/255)<.001 && Math.abs(m[4]-0xdf/255)<.001 && Math.abs(m[5]-0x95/255)<.001) dust++;
   if(diagnose && wings.has(m)) m=solidColor(m,1,0,1);
@@ -54,8 +57,8 @@ window.compareChalk=()=>{
   }
   return photo.toDataURL('image/png').split(',')[1];
 };
-window.frame=async ({writing,third,peer,left,x,wing=false,diagnostic=false})=>{
-  diagnose=diagnostic;
+window.frame=async ({writing,third=false,peer,left,x,wing=false,diagnostic=false,wrist=third})=>{
+  diagnose=diagnostic; p.wrist=wrist;
   if(wing) p.wings=3; else delete p.wings;
   dust=0; const chalkColor=0x55df95; form=chalkForm(vertices,left,chalkColor);
   const tip={x,y:.018,z:.54}, holder=peer?1:0;
@@ -63,18 +66,22 @@ window.frame=async ({writing,third,peer,left,x,wing=false,diagnostic=false})=>{
     ...(writing&&peer?{chalkTip:tip}:{})};
   const players=peer?[null,{...p,seat:1}]:[p];
   const camera=third||peer?{x:-2.6,y:1.35,z:1.7,yaw:122,pitch:-12}:null;
+  let headFrames=0;
   for(let i=0;i<22;i++) {
+    headEyes=[];
     projected=[];
-    view.render({me:peer?null:p,players,seat:peer?-1:0,third,camera,half:STAGE_HALF,roomKey:STAGE,roof:true,
+    view.render({me:peer?null:p,players,seat:peer?-1:0,third,wheelDevice:third?1:0,camera,half:STAGE_HALF,roomKey:STAGE,roof:true,
       stageScheme:'practice',objects:[object],items:[prop],chalk:writing?Array.from({length:holder+1},(_,i)=>i===holder?[[{x:x-.65,y:.018,z:.54},tip]]:[]):[],
       chalkLocal:writing&&!peer?[tip]:[],
       shadows:false,stats:true,worldTime:performance.now()/1000});
+    const lens=view.aimOrigin();
+    if(headEyes.some(e=>Math.hypot(e.x-lens.x,e.y-lens.y,e.z-lens.z)<.02)) headFrames++;
     await new Promise(requestAnimationFrame);
   }
   const nib=gripPoint(drawn,[0,CHALK_AXIS_Y*CHALK_SCALE,form.nibZ*CHALK_SCALE]);
   const eye=view.aimOrigin(),ray=view.aimForward();
   const mark=projected.find(p=>Math.hypot(p.eye.x-eye.x,p.eye.y-eye.y,p.eye.z-eye.z)<.02);
-  return {drawn,nib,dust,eye,ray,mark,sprite:chalkSprite(form),grid:canvas.raxStats.grid,
+  return {drawn,nib,dust,eye,ray,mark,headFrames,sprite:chalkSprite(form),grid:canvas.raxStats.grid,
     box:canvas.raxStats.hudRegions.find(b=>b.id==='chalk'), backend:canvas.raxStats.backend};
 };`;
 const server=createRaxServer({guests:false,listHandles:async()=>[]});let browser;
@@ -93,6 +100,8 @@ try {
       ['third',true,true,false,.3,-.22],['peer',true,true,true,.25,-.21],['peer-moving',true,true,true,.25,-.39]]) {
       const row=await page.evaluate(s=>frame(s),{writing,third,peer,left,x});
       assert.equal(row.backend,ff1?'webgl2':'webgpu');
+      if(third) assert(row.headFrames>0,'external camera sees the writer’s head');
+      else assert.equal(row.headFrames,0,'bare first-person view stays clear');
       if(peer) assert.equal(row.box,undefined);
       else {
         const image=PNG.sync.read(await page.screenshot()), bounds=await page.locator('#game').boundingBox();
@@ -118,7 +127,8 @@ try {
     }
     for(const x of [-.25,.25]) {
       const capture=async(writing,diagnostic=true)=>{
-        const state=await page.evaluate(s=>frame(s),{x,writing,left:1,wing:true,diagnostic});
+        const state=await page.evaluate(s=>frame(s),{x,writing,left:1,wing:true,diagnostic,wrist:true});
+        assert.equal(state.headFrames,0,'wrist equipped: head stays hidden through the stroke and recovery');
         const img=PNG.sync.read(await page.screenshot());
         let wings=0, nibPixels=0, crossed=0;
         const norm=q=>[(1+q.x)*img.width/2,(1-q.y)*img.height/2];
