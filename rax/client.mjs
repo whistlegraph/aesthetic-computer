@@ -27,7 +27,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover, guestShot, homeDroneShot, sprayEye } from './flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, sprayEye, wristDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -1902,6 +1902,7 @@ function droneHit(from, to) {
 let freecamPlaced = false;
 let lookAt = 0, lookSaid = ''; // When and what this eye last told the room of itself.
 // 🛸 The devices out in this room, by their bodies' seats (server.mjs tellDevices; never this page's own), and when and what this page last said of its own.
+const liveWristShot = wristDirector();
 let devices = new Map(), deviceAt = 0, deviceSaid = '';
 // (`devicesDown`: whose was shot down, this page's own too, and until when by this page's clock.)
 const devicesDown = new Map(), deviceDownLeft = (who, now = performance.now()) => Math.max(0, (devicesDown.get(who) || 0) - now);
@@ -7510,9 +7511,23 @@ function step(now, xr) {
   const bowlGuest = ghost && room === STAGE;
   if (!bowlGuest || ghostOf < 0) guestMode = 'orbit';
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
-  if (player || mirrorSeat >= 0 || bowlGuest || gate || room !== STAGE) entryView = null;
+  // The TikTok operator installs its subject picker and mirror cuts above.
+  // Override both during a wrist shot, including the spatial audio subject.
+  let wristShot = null;
+  if (globalThis.liveSubjectSeat) {
+    const host = globalThis.station?.host;
+    const active = bowlGuest && !globalThis.liveStandby && host >= 0 && !deviceDownLeft(host, now) &&
+      members.some(m => m.seat === host && m.handle === 'jeffrey' && liveSubject(m));
+    wristShot = liveWristShot(active && devices.get(host), snapshot?.players[host], now);
+    if (wristShot) {
+      ghostOf = globalThis.station.subject = host;
+      globalThis.livePOV = false;
+    }
+  }
+  const useMirror = !wristShot && mirrorSeat >= 0;
+  if (player || useMirror || bowlGuest || gate || room !== STAGE) entryView = null;
   document.body.classList.toggle('body-mirror', ownMirror >= 0);
-  if (mirrorSeat >= 0) {
+  if (useMirror) {
     following = ownMirror >= 0;
     if (ownMirror >= 0 && (followSaid?.ws !== ws || !followSaid.on)) {
       followSaid = { ws, on: true, auto: true };
@@ -7526,7 +7541,7 @@ function step(now, xr) {
     }
   } else if (bowlGuest) {
     const subject = ghostOf >= 0 ? shownBody(ghostOf, tick, now).p : null;
-    spectatorShot = guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf);
+    spectatorShot = wristShot ?? (guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf));
     ({ yaw, pitch } = spectatorShot);
     Object.assign(freecam, { x: spectatorShot.x, y: spectatorShot.y, z: spectatorShot.z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
     const shared = selfMember.guestView;
@@ -8600,17 +8615,17 @@ function step(now, xr) {
     // stands in the car while it runs rides with it.
     players: crew ? [...(episodePicture.players || shownPlayers), ...episodePicture.cast] : lift ? shownPlayers.map((p) => (p && inCar(p) ? { ...p, y: p.y + lift } : p)) : shownPlayers,
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
-    me: mirrorSeat >= 0 ? shownPlayers[mirrorSeat] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
+    me: useMirror ? shownPlayers[mirrorSeat] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
       : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
       : held ? { ...held, ...(displayed || {}), y: (displayed || held).y + lift, yaw, pitch } : seat < 0 ? null : spawn(seat, 1, half()),
     debug: !!scheme() && debugBoxes,
     hitboxes: statsShown ? { fixed: fixedBoxes(), open: openEdges() } : null, // 🔲 with the debugging layer: what this body is moved against (the lists move() is handed, above), for the view to draw every volume from
-    idleCamera: mirrorSeat >= 0 || xr || feedCamera ? null : idleShot,
+    idleCamera: useMirror || xr || feedCamera ? null : idleShot,
     idleEffect: idleShot?.weight ?? (seat < 0 ? smooth(droneIdleWeight) : 0),
-    camera: mirrorSeat >= 0 ? null : bowlGuest ? spectatorShot : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
-    mirrored: mirrorSeat >= 0,
+    camera: useMirror ? null : bowlGuest ? spectatorShot : feedCamera || entryView || (deathView ? deathView.camera : crashed ? crashed.camera : xr ? (seat < 0 && !held ? { ...freecam, yaw, pitch } : null) : (fixedCamera() ? schemeCamera(displayed || player, shownPlayers, elapsed) : dock && !filmShot ? { ...dock.eye, face: { x: dock.face.x, y: dock.face.y, z: dock.face.z, yaw: dock.face.yaw, pitch: dock.face.pitch, w: dock.face.w, h: dock.face.h, fw: dock.face.fw, fh: dock.face.fh }, back: dock.to.back, dockZoom: dock.to.zoom, flat: smooth(dock.t), roll: seat < 0 ? droneRoll : 0 } : seat < 0 && !held ? { ...freecam, ...(!spectatorShot && !filmShot && chaseMix > 0.005 ? droneBack(chaseMix) : {}), ...(droneFocus && { focusDistance: droneFocus, aperture: 2.8 }), roll: droneRoll, yaw, pitch, ...(filmShot ? { flat: filmShot.flat, zoom: filmShot.zoom, focalLength: filmShot.focalLength, aperture: filmShot.aperture, focusDistance: filmShot.focusDistance } : {}) } : null)),
+    mirrored: useMirror,
     watchOnly,
     spectator: seat < 0 && !watchOnly && !joining(),
     spectatorFocus: spectatorShot && { x: spectatorShot.lx, y: spectatorShot.ly, z: spectatorShot.lz },
@@ -8631,7 +8646,7 @@ function step(now, xr) {
       ? vehicleGauge(seat < 0 ? freecam : player, seat < 0) || (seat >= 0 && player?.alive && player.spinRate ? { spin: spinRpm(player) } : null) : null,
     spinAim: spinTurn && !outside ? -spinTurn : null, // 🌀 where the aim is from where the spinning eye looks, degrees to the left: the drift cursor
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
-    seat: mirrorSeat >= 0 ? mirrorSeat : feedCamera ? -1 : seat,
+    seat: useMirror ? mirrorSeat : feedCamera ? -1 : seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
     third: outside,
     scheme: scheme(),
@@ -8739,7 +8754,7 @@ function step(now, xr) {
     wristPiece: (deckOut() || worn || (hasWrist() && player?.alive && !xr && (view.wearerFaceVisible() || members.length>1 || roomSpectators))) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
     zoomClickAge: !third && !wristControls() ? now - wheelClickAt : Infinity,
-    nearZoom: now - takeoverAt < 620 ? 1 - .18 * (1 - (now - takeoverAt) / 620) ** 2 : mirrorSeat >= 0 || crashed || spectatorShot || wristControls() ? 1 : focusZoom,
+    nearZoom: now - takeoverAt < 620 ? 1 - .18 * (1 - (now - takeoverAt) / 620) ** 2 : useMirror || crashed || spectatorShot || wristControls() ? 1 : focusZoom,
     wristMagnification,
     scanner: droneLens,
     steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)

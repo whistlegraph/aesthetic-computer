@@ -1,3 +1,4 @@
+import { DEVICE_FRESH_MS } from './net.mjs';
 import { EYE_RADIUS } from './spectator-models.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 
@@ -28,6 +29,49 @@ const TOWER_HALF = 11; // the tower's footprint and a drone's width of air round
 // What of the tower is solid to a drone: the glass hall on the ground (the north half of its footprint, up to the first floor), and the floors over it up to the roof. Under the first floor, south of the hall's front, is open air between the legs.
 export const solidAt = (x, y, z, roof) =>
   (Math.abs(x) < 8.6 && z > 0.9 && z < 8.6 && y < 12.5) || (Math.abs(x) < 8.8 && Math.abs(z) < 8.8 && y > 11.5 && y < roof + 1);
+
+// A LIVE cut borrows only the camera pose the room already sees. Take the
+// launch, then give the director most of each lap for the other players.
+export function wristDirector() {
+  let seat = -1, start = 0, last = 0, shot = null;
+  return (device, body, now) => {
+    if (!device || !body?.alive || body.wrist === false || now - device.at >= DEVICE_FRESH_MS) {
+      seat = -1;
+      shot = null;
+      return null;
+    }
+    const { x, y, z, yaw, pitch } = device;
+    // The first report can still be inside the head during liftoff.
+    if (Math.hypot(x - body.x, y - body.y, z - body.z) < .42) {
+      shot = null;
+      return null;
+    }
+    if (seat !== device.seat || now - last >= DEVICE_FRESH_MS) {
+      seat = device.seat;
+      start = now;
+      shot = null;
+    }
+    const elapsed = now - start, dt = now - last;
+    last = now;
+    if (elapsed >= 5000 && elapsed % 24000 >= 4000) {
+      shot = null;
+      return null;
+    }
+    // The wire updates at most ten times a second. Ease between reports,
+    // crossing north by the short arc. Never glide in from another shot.
+    if (!shot || Math.hypot(x - shot.x, y - shot.y, z - shot.z) > 8) {
+      shot = { x, y, z, yaw, pitch, wristSeat: seat };
+    } else {
+      const k = 1 - Math.exp(-dt / 75);
+      shot.x += (x - shot.x) * k;
+      shot.y += (y - shot.y) * k;
+      shot.z += (z - shot.z) * k;
+      shot.yaw = (shot.yaw + ((yaw - shot.yaw + 540) % 360 - 180) * k + 360) % 360;
+      shot.pitch += (pitch - shot.pitch) * k;
+    }
+    return shot;
+  };
+}
 
 // The guest camera and its gold eye use the same room clock and body pose.
 // Only a change of shot or subject needs to cross the network.

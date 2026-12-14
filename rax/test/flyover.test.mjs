@@ -1,7 +1,7 @@
 // 🛫 The idle flyover: a path with no corners that comes round.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover, guestShot, homeDroneShot } from '../flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, wristDirector } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -91,4 +91,35 @@ test('the gold eye and guest camera agree on the player, rim and empty bowl', ()
     const up = y * Math.cos(pitch) - z * Math.sin(pitch);
     assert.ok(Math.max(Math.abs(x), Math.abs(up)) * overview.focalLength / (12 * forward) < .94);
   }
+});
+
+const host = { x: 0, y: 1.7, z: 0, alive: true, wrist: true };
+const airborne = { seat: 0, x: 0, y: 2.5, z: -3, yaw: 358, pitch: -15 };
+test('LIVE takes the launch, returns to other artists, then visits the wrist again', () => {
+  const choose = wristDirector();
+  const shot = at => choose({ ...airborne, at }, host, at);
+  assert.equal(choose({ ...airborne, ...host, at: 0 }, host, 0), null, 'wait for head clearance');
+  for (let t = 0; t <= 28000; t += 100) {
+    const frame = shot(100 + t);
+    if (t < 5000 || (t >= 24000 && t < 28000)) {
+      assert.equal(frame.wristSeat, 0);
+      assert.equal(frame.z, -3);
+    } else assert.equal(frame, null);
+  }
+  assert.equal(choose(null, host, 28200), null);
+  assert.ok(shot(28300), 'a fresh launch takes priority again');
+});
+
+test('the wrist follows live poses smoothly and drops lost devices immediately', () => {
+  const choose = wristDirector();
+  const d = { ...airborne, at: 100 };
+  choose(d, host, 100);
+  const moved = choose({ ...d, x: 2, yaw: 2, pitch: 5 }, host, 180);
+  assert.ok(moved.x > 0 && moved.x < 2);
+  assert.ok(moved.yaw < 2 || moved.yaw > 358, 'short turn through north');
+  assert.ok(moved.pitch > -15 && moved.pitch < 5);
+  assert.equal(choose(d, host, 1600), null);
+  assert.equal(choose({ ...d, at: 1700 }, { ...host, wrist: false }, 1700), null);
+  assert.equal(choose({ ...d, at: 1800 }, { ...host, alive: false }, 1800), null);
+  assert.equal(choose({ ...d, at: 1900, seat: 3, x: 4 }, host, 1900).x, 4);
 });

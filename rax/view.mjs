@@ -7431,7 +7431,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
               glassAlone = false;
             } else if (!fly && !away) drawWatch(pose, mine, !far && decks.includes(i), i, p.filmWrist ? { wearable: p.filmWrist, tab: p.filmWrist.tab } : !mine && !far && !replaying && wristFrames?.get(i));
             glassHold = held;
-            if (seen?.out > DEVICE.bare) {
+            // Keep tracking the airborne device, but keep its casing and
+            // tether out of its own LIVE shot.
+            if (seen?.out > DEVICE.bare && camera?.wristSeat !== i) {
               const g = deviceFlight(pose, { x: seen.at[0], y: seen.at[1], z: seen.at[2] }, seen.f, seen.out, [-right.x, 0, -right.z], deviceHover(seen.f), deviceOver({ x: eyeAt[0], y: eyeAt[1], z: eyeAt[2] }, [direction(p.yaw).x, direction(p.yaw).z]));
               if (!beaconTarget) drawBeacon(worn, droneBearing(worn, g.at, aimYaw), now);
               const air = { ...poseAt(g.at, g.n), scale: 1 + (DEVICE.seen - 1) * g.along };
