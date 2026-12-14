@@ -245,6 +245,7 @@ test('the ticket strip keeps its ID visible, fits a narrow screen and reports on
     assert(![...shown].some(s => s.startsWith('$')));
   }
   assert.deepEqual(ticketRows(null), []);
+  assert.deepEqual(ticketRows({ ...board, tickets: [], waiting: 0 }, 400, s => s.length * 5, 0), []);
 });
 
 test('queue summaries stay readable with their ticket status and measured spend', async () => {

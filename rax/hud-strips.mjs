@@ -132,7 +132,7 @@ export function cornerCard({ unit = 1, height, safeX, safeY, rise = 14 }) {
 // Keep request titles beside their IDs. On a phone give the title its own
 // line if needed, and cycle the worker details in groups that fit.
 export function ticketRows(board, available, measure, second) {
-  if (!board) return [];
+  if (!board?.tickets?.length) return [];
   const { tickets, machine, waiting } = board;
   const ticket = tickets[0];
   const ink = { working: 0x60e7ff, done: 0x69edac, failed: 0xff6868, stopped: 0xff997a };
@@ -151,10 +151,9 @@ export function ticketRows(board, available, measure, second) {
     }
     return lines;
   };
-  const agent = part(ticket?.agent || board.agent, 0xffabed);
+  const agent = part(ticket.agent || board.agent, 0xffabed);
   const host = part(machine, 0xb5caff);
   const tag = part('aesel', 0xffabed);
-  if (!ticket) return groups([tag, part('listening', 0x69edac), agent, host]).slice(0, 2);
   function addTitle(lines, title) {
     if (!title || !lines.length) return;
     let line = lines.at(-1);

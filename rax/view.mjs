@@ -8188,15 +8188,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
       // A phone has send and cancel as caps; the key hints are for keys.
       const typing = (saying || (prompt.open && !radial && !prompt.busy)) && input !== 'touch';
       const enterHint = typing ? hintSpans(chat?.lift ? '{enter} ride / {up} {down} a floor' : saying ? '{enter} say' : '{enter} build', THEME.dim) : null;
-      const escHint = typing ? hintSpans('{esc} cancel', THEME.dim) : null;
-      // Stack the chart below the controls while their help is visible.
-      let hintOffset = 0;
-      if (buildLines.length && !prompt.open && !saying) {
-        const rightWidth = Math.max(0, ...visible.map((row) => smallSpanWidth(row, unit)));
-        const wireWidth = wire ? wire.text.length * 6 * unit : 0;
-        if (promptX + Math.max(buildWidth, wireWidth) + 2 * unit > width - safeX - rightWidth)
-          hintOffset += (buildLines.length + (wireWidth ? 1 : 0)) * 10 * unit;
-      }
       // Prepare the corner rows at their preferred position. Pack them after the target and HUD.
       const legendWidth = Math.ceil(Math.max(0, ...visible.map(row => smallSpanWidth(row, unit))));
       const legendHeight = 14 * visible.length * unit;
@@ -8211,7 +8202,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
       const travel = visible.flatMap(row => row.filter(s => s.badge && held.analog?.[s.badge] != null).map(s => badgeTravel(s.badge)));
-      const key = JSON.stringify([visible, travel, chordFill, width, height, bump, hintOffset, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
+      const key = JSON.stringify([visible, travel, chordFill, width, height, bump, prompt.open, saying, !!chat?.lift, !!radial, !!wallCode, !!enterHint, legendAt?.x, legendAt?.y]);
       if (key !== promptKey) {
         promptKey = key;
         promptModel = model(({ rect: worldRect, text, small }) => {
@@ -8234,11 +8225,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
                 drawSpans({ rect, text, small }, enterHint, -width / 2 + ox + widths[i] + 4 * unit + hw / 2, y, unit, { shadow: INK, tiny: true });
               }
             });
-            // The way out sits top-right, where the legend rests while walking.
-            if (escHint) {
-              const ew = smallSpanWidth(escHint, unit);
-              drawSpans({ rect, text, small }, escHint, width / 2 - safeX - ew / 2, height / 2 - safeY - hintOffset - 2 * unit, unit, { shadow: INK, tiny: true });
-            }
           } else if (legendAt) { // (no rows, no room asked: nothing to draw. Without this the whole frame stopped here whenever the controls were away, as they are while down, and everything drawn after them was lost: 2026-11-27.)
             // The controls and the hint, bottom-right, compact: MatrixChunky8
             // with small key caps and badges (2026-11-08).
@@ -8264,6 +8250,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!promptModel) { /* nothing made yet */ }
       else if (legendAt) cornerHint = { mesh: promptModel, box: legendAt };
       else hudOverlay('controls', promptModel, width, height);
+      // Ticket rows can change without a keystroke. Place cancel independently of the cached text.
+      if (typing) {
+        const hint = hintSpans('{esc} cancel', THEME.dim);
+        const w = smallSpanWidth(hint, unit);
+        const panel = hudBounds(promptModel, width, height);
+        const at = placeMarker(width, height, { x: width - safeX - w, y: chartTop, w, h: 12 * unit },
+          [...hudPack.taken, panel], 2 * unit);
+        if (at) {
+          const cancel = model(({ rect, text, small }) => {
+            drawSpans({ rect: flip(rect), text, small }, hint, at.x + w / 2 - width / 2,
+              height / 2 - at.y - 3 * unit, unit, { shadow: INK, tiny: true });
+          });
+          hudOverlay('cancel-hint', cancel, width, height);
+          chartTop = Math.max(chartTop, at.y + at.h + 2 * unit);
+        }
+      }
     }
     section(7);
     // The portrait frame extends one pixel left of the image. Put its visible
