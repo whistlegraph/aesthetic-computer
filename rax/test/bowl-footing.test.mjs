@@ -66,6 +66,30 @@ test('feet on a traverse find separate heights with full-length thigh and shin',
   assert.ok(Math.abs(rig.tilt)>.05);
 });
 
+test('an attached wrist goes dark on death and returns with the next life',()=>{
+  const m=new Match(), a=m.join(), b=m.join();
+  m.setWalls(walls);
+  const life=m.seats[a].player.life;
+  assert.equal(m.hasWrist(a),true);
+  m.damage(a,1000,b);
+  assert.equal(m.hasWrist(a),false);
+  assert.equal(m.snapshot().players[a].wrist,false);
+  assert.equal(m.snapshot().players[b].wrist,true);
+  m.input(a,[{seq:1,yaw:0,pitch:0,fwd:0,right:0,raxRadio:82}]);
+  m.step();
+  assert.ok(!m.snapshot().players[a].raxRadio);
+  assert.equal(m.hasWrist(a),false);
+  m.tick=m.seats[a].player.respawnAt-1;
+  m.input(a,[{seq:2,yaw:0,pitch:0,fwd:0,right:0}]);
+  m.step();
+  const reborn=m.snapshot().players[a];
+  assert.equal(reborn.life,life+1);
+  assert.equal(reborn.wrist,true);
+  assert.equal(m.seats[a].player.wrist,true);
+  m.leave(a);
+  assert.equal(m.hasWrist(a),false);
+});
+
 test('the optional wrist belongs to one wearer until dropped and has a pickup cooldown',()=>{
   const m=new Match(), a=m.join(), b=m.join();
   m.wristMode='off';
@@ -94,6 +118,7 @@ test('the optional wrist belongs to one wearer until dropped and has a pickup co
   m.step();
   assert.equal(item.wearer,b);
   m.seats[b].player.alive=false;
+  assert.equal(m.hasWrist(b),false);
   m.stepItems();
   assert.equal(item.wearer,-1);
 });

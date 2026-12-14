@@ -638,7 +638,7 @@ export class Match {
   }
   // 🦋 The bag on a body's back (wings.mjs): apart from the hand, so a body holds a gun and wears wings at once. 🎧 And a pair of headphones on its head (phones.mjs), one of each kind a body. (`kind`: which; none, either.)
   hasWrist(seat) {
-    return seat >= 0 && (this.wristMode === 'attached' ||
+    return !!this.seats[seat]?.player.alive && (this.wristMode === 'attached' ||
       (this.wristMode === 'pickup' && this.items.get('bowl-wrist')?.wearer === seat));
   }
   worn(seat, kind) {
@@ -2050,6 +2050,7 @@ export class Match {
           s.deathWatched = false;
           p = { ...(dropIn ? skyEntry(fresh, s.player.drowned) : fresh), score: p.score, respawnTick: this.tick };
           if (!dropIn && !this.arena) p.sitting = true;
+          s.player = p; // Wrist checks during this tick need the new life.
           s.last = {};
         }
       }
