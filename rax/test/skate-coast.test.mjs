@@ -4,6 +4,8 @@ import { Match } from '../match.mjs';
 import { CFG, HZ, slabOf, STAGE_HALF } from '../world.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
 import { hopAt } from '../bike.mjs';
+import { sampleSkateboards } from '../net.mjs';
+import { SnapshotClock } from '../presentation.mjs';
 
 function dismount(speed, { z = 0, yaw = 0, height = 0, vy = 0, jump = false, walls = [], round = STAGE_HALF } = {}) {
   const match = new Match();
@@ -54,6 +56,54 @@ test('an airborne board retains its arc and rolls on after landing', () => {
   assert.ok(Math.abs(board.y - CFG.eyeHeight) < .01);
   assert.ok(board.z > 3);
   assert.equal(row()[7].onGround, true);
+});
+
+test('an empty deck advances every frame when snapshots arrive four at a time', () => {
+  const { match, board } = dismount(-6);
+  const clock = new SnapshotClock(), history = [], shown = [];
+  for (let frame = 0; frame < 120; frame++) {
+    const now = frame * 1000 / (2 * HZ);
+    if (frame % 8 === 0) {
+      for (let i = 0; i < 4; i++) {
+        match.step();
+        const snap = match.snapshot();
+        history.push(snap);
+        clock.receive(snap.tick, now);
+      }
+    }
+    const tick = clock.sample(now);
+    const row = sampleSkateboards(history, tick).find(b => b[0] === board.id);
+    if (tick >= history[0].tick) shown.push(row[3]);
+  }
+  assert.ok(shown.length > 100);
+  for (let i = 1; i < shown.length; i++) {
+    const step = shown[i-1] - shown[i];
+    assert.ok(step > 0 && step < .065, 'one smooth reverse step: ' + step);
+  }
+});
+
+test('only loose skateboard poses blend, by ID and across north, without changing the snapshots', () => {
+  const a = ['skateboard-wave-2',1,2,3,359,-1,1];
+  const b = [a[0],1.4,2.2,2.6,1,-1,3,{speed:5}];
+  const bike = ['bike-1',0,0,0,0,-1,-1];
+  const history = [{tick:10,bikes:[a,bike]}, {tick:12,bikes:[bike,b]}];
+  const original = structuredClone(history);
+  const [other, deck] = sampleSkateboards(history,11);
+  assert.equal(other,bike);
+  assert.deepEqual(deck,[a[0],1.2,2.1,2.8,360,-1,3,b[7]]);
+  assert.deepEqual(history,original);
+  assert.deepEqual(sampleSkateboards([...history,history[1]],11)[1],deck);
+  assert.equal(sampleSkateboards(history,13)[1],b);
+  assert.equal(sampleSkateboards([...history,{tick:13}],11),undefined);
+});
+
+test('a mount, release or return home never slides across the court', () => {
+  const id = 'skateboard-1';
+  const at = (tick,x,rider=-1) => ({tick,bikes:[[id,x,2,0,0,rider,-1]]});
+  const ride = at(10,0,1), release = at(11,.1), rolling = at(12,.2);
+  assert.equal(sampleSkateboards([ride,release,rolling],9)[0][1],.1);
+  assert.equal(sampleSkateboards([rolling,at(13,.3,0)],12)[0][5],0);
+  assert.equal(sampleSkateboards([rolling,at(13,10)],12.5)[0][1],10);
 });
 
 test('walking onto the coasting deck gives control back to the rider', () => {

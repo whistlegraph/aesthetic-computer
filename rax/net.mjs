@@ -1,4 +1,5 @@
 import { clamp, move, HZ, WORLD, MAX_HALF } from './world.mjs';
+import { boardType } from './monowheel.mjs';
 
 // Only input crosses the authority boundary: never client positions, damage or dt.
 export function command(raw) {
@@ -201,6 +202,40 @@ export function tapeFrame(history, tick, whole = true) {
     return blendPose(p, q, t);
   });
   return { snap, next, players };
+}
+
+// Draw a loose skateboard on the room clock. Walk back only through its
+// current run so a new dismount never slides back to an earlier parking spot.
+const looseSkateboard = row => row[5] < 0 && boardType(row) === 'skateboard';
+export function sampleSkateboards(history, tick) {
+  const latest = history.at(-1);
+  const bikes = latest?.bikes;
+  if (!bikes?.some(looseSkateboard) || tick >= latest.tick) return bikes;
+  return bikes.map(row => {
+    if (!looseSkateboard(row)) return row;
+    let b = row, end = latest.tick;
+    for (let i = history.length - 2; i >= 0; i--) {
+      const snap = history[i], span = end - snap.tick;
+      const a = snap.bikes?.find(r => r[0] === row[0]);
+      if (!a || a[5] >= 0 || span < 0 || span > 6) break;
+      if (!span) continue; // Keep the last update for a repeated tick.
+      // A return home is instantaneous. Even at top speed a board
+      // travels less than one metre per tick.
+      if (Math.hypot(b[1]-a[1], b[2]-a[2], b[3]-a[3]) > span) break;
+      if (snap.tick <= tick) {
+        const t = (tick - snap.tick) / span;
+        const pose = row.slice();
+        for (let j = 1; j <= 3; j++) pose[j] = a[j] + (b[j] - a[j]) * t;
+        pose[4] = a[4] + (((b[4] - a[4]) % 360 + 540) % 360 - 180) * t;
+        return pose;
+      }
+      b = a;
+      end = snap.tick;
+    }
+    // Playback still precedes the release. Hold its first loose pose,
+    // keeping ownership, pickup timing and wheel sound from the latest row.
+    return b === row ? row : [row[0], b[1], b[2], b[3], b[4], ...row.slice(5)];
+  });
 }
 
 // Render envelope and string on the same clock. Spawns and pops take effect

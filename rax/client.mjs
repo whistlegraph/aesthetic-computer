@@ -48,7 +48,7 @@ import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
 import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
-import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
+import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
@@ -8184,6 +8184,7 @@ function step(now, xr) {
   if (sightFrame(droneLens && connected, i => { const m = members.find(m => m.seat === i); return m?.handle ? '@' + m.handle : m?.name || null; })) heardBodies(snapshot?.players, seat);
   const episodePicture = showDeck.sample(snapshot, now, HZ, sheetOpen && !document.hidden && !down && !replay && !!sfx.ready);
   const crew = episodePicture?.show;
+  const shownBikes = crew ? episodePicture.frame.bikes : snapshot && sampleSkateboards(history, tick);
   const feedCamera = !xr && episodePicture?.camera;
   const captionsVisible = crew && !xr && sheetOpen && sheetShown && !down && !(feedCamera && cleanEpisode);
   // 🗣️ (No episode playing: a line being said aloud is subtitled as an episode's are, low under the arms, its words lit one by one as they are said.)
@@ -8195,7 +8196,7 @@ function step(now, xr) {
   if (connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() && !episodePicture?.paused) {
     const riders = crew ? [...(episodePicture.players || snapshot.players), ...crew.cast] : snapshot?.players || [];
     try {
-      skateRoom(sfx, crew ? episodePicture.frame.bikes : snapshot?.bikes, riders, seat,
+      skateRoom(sfx, shownBikes, riders, seat,
         episodePicture?.playback ? null : player, CFG.eyeHeight, episodePicture?.microphone, episodePicture?.rate);
     } catch (error) { console.warn('🛹 skate sound', error); }
   }
@@ -8557,7 +8558,7 @@ function step(now, xr) {
       : snapshot.left ? { text: 'blast!', silent: true, symbol: 'head', count: `${snapshot.left} left`, sub: `wave ${snapshot.wave}`, color: 0xff5a5f, tag: 'head' }
       : snapshot.waveCount ? { text: 'first wave', silent: true, symbol: 'wait', count: String(snapshot.waveCount), beat: Math.max(0, Math.min(1, (tick - waveBeatTick) / HZ)), color: 0xffe066, tag: 'clock', reducedMotion: reducedMotion.matches, edgeOnly: true } : null) : null),
     // (With a gun in hand: always, so the gun's own picture is there; the pressure's line only where a pad gives pressure.)
-    tapTo: tapWalk, bikes: crew ? [...(episodePicture.frame.bikes || []), ...(crew.board ? [crew.board] : [])] : snapshot?.bikes || [],
+    tapTo: tapWalk, bikes: crew?.board ? [...(shownBikes || []), crew.board] : shownBikes || [],
     trigger: !gunHeld && seat < 0 && !screenHasControls ? droneCard() : gunHeld && !screenHasControls ? { safetyAt: safety ? safetyAt : -Infinity, curve: rtCurve.length ? rtCurve : clickTooth(performance.now()), value: rtCurve.at(-1) ?? (firingKeys.size || mouseFiring ? 1 : 0), breakAt: TRIGGER_BREAK, resetAt: TRIGGER_RESET, armed: rtArmed, firedAt: Math.max(rtFiredAt, lastShotAt), shotAt: ownShotAt, cool: heldRocket() ? 800 : heldRail() ? 1200 : heldScatter() ? 800 : heldAuto() ? 90 : 300, /* (ms until it is ready again: match.mjs SCATTER_SECONDS, AUTO_SECONDS and a pistol's 0.3) */ kind: heldRocket() ? 'rocket' : heldRail() ? 'railgun' : heldScatter() ? 'shotgun' : heldAuto() ? 'smg' : 'pistol', code: objects.find((o) => o.id === snapshot?.items?.find((it) => it.holder === seat)?.id)?.code || null } : null,
     glassBroken: snapshot?.glassBroken != null, // 🪞 the glass by the mat, broken (glass.mjs)
     adds: snapshot?.adds?.length ? cutsDone(snapshot.adds, tick) : null, addsComing: snapshot?.adds?.length ? cutsComing(snapshot.adds, tick) : null, // 🧱 boxes put in, and those on their way
