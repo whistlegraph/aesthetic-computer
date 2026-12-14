@@ -5,7 +5,7 @@ import { SHIP_SEA, shipBoxes, seaLegs, voyage, openWater, oceanGrid, surfAt, sea
 import { Match } from '../match.mjs';
 import { reconcile, movementCorrection } from '../net.mjs';
 import { BowlPaint } from '../bowl-paint.mjs';
-import { BowlDye, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
+import { BowlDye, drawTanker, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from '../bowl-wash.mjs';
 import { inactiveRegion, PARTITIONS } from '../partitions.mjs';
 import { newRig, stepRig, standOf } from '../gait.mjs';
 import { footing } from '../skate-bowl.mjs';
@@ -74,6 +74,36 @@ test('the bowl is its own raft: it turns, drifts and heaves by the clock alone, 
   assert.equal(sea.tiles.length, 3);
   assert.ok(sea.tiles.some(([x, , z]) => Math.hypot(x - 3, z + 4) < 180));
   assert.ok(shipBoxes.every(box => box.yMax <= 3.9), 'nothing stands above the walkway');
+});
+
+test('the burning tanker holds its offshore bearing as the bowl turns and heels', () => {
+  const start = Date.UTC(2026,11,14)/1000;
+  function sample(seconds) {
+    const course = voyage(seconds);
+    const {vector, yaw} = seaFrame(course, {x:0,y:0,z:0});
+    const parts = [];
+    drawTanker((mesh,x,y,z,turn,pitch,scale,roll,shadow) => {
+      assert.ok(Math.abs(turn-yaw)<1e-10);
+      assert.equal(pitch, course.pitch);
+      assert.equal(roll, course.roll);
+      assert.equal(shadow, false);
+      assert.ok(scale > 0 && Number.isFinite(scale));
+      const [u,v,w] = vector([x,y-SHIP_SEA.level-course.heave,z]);
+      parts.push([u+course.drift[0], v, w+course.drift[1], scale]);
+    }, course, seconds);
+    return parts;
+  }
+  const first = sample(start);
+  for (const elapsed of [0, 5, 63, 192, 480]) {
+    const [[x,y,z], ...fireAndSmoke] = sample(start+elapsed);
+    assert.ok(Math.abs(x)<1e-6 && Math.abs(y)<1e-6 && Math.abs(z-first[0][2])<1e-6 && z>300);
+    assert.ok(fireAndSmoke.every(([,height]) => height>0));
+    assert.ok(fireAndSmoke.some(([,height]) => height>80));
+  }
+  const next = sample(start+.25);
+  assert.notEqual(first[1][3], next[1][3]);
+  assert.notEqual(first.at(-1)[1], next.at(-1)[1]);
+  assert.deepEqual(sample(start), first);
 });
 
 test('the cliffs are opt-in and retired room names lead home', () => {
