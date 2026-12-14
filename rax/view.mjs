@@ -5447,7 +5447,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const combatRoof = roomKey === STAGE && stageScheme === 'flying-heads';
     const paintedBowl=roomKey===STAGE && bowlPaint;
     host.setBowlPaint?.(paintedBowl || null);
-    host.setPlatformPaint?.(combatRoof ? platformPaint : null);
+    const raisedDecks = combatRoof && !BARE_STAGE;
+    host.setPlatformPaint?.(raisedDecks ? platformPaint : null);
     const radioSeen = practice && !xr && !reducedMotion?.matches
       ? { delay: linkRadio?.delay || 0, uneven: linkRadio?.uneven || 0, pressure: speakerPressure,
         // The pool TV, stone lip and speaker stay rigid inside the first metre.
@@ -5953,7 +5954,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       mirrorCamera(mirrorView, projector);
       mirrorView.replaySky(roomSky);
     }
-    if (!blueprint && combatRoof && !xr && now-deckAt>=(ff1Player || backend==='canvas2d'?95:48)) {
+    if (!blueprint && raisedDecks && !xr && now-deckAt>=(ff1Player || backend==='canvas2d'?95:48)) {
       deckReceiver=nextDeckReflection(wavePlatforms(wave,waveElapsed),projector,deckStamps,now);
       if (deckReceiver) {
         if (!deckSurface) {
@@ -5965,7 +5966,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         mirrorCamera(deckView,projector,deckReceiver.yMax);
         deckView.replaySky(roomSky);
       }
-    } else if (!combatRoof) {
+    } else if (!raisedDecks) {
       if (deckStamps.length) { deckStamps.length=0; deckRows.fill(0);stoneBoards=null; }
     }
     for (const m of staged) {
@@ -6163,7 +6164,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     if (roomKey === STAGE) {
       if (!BARE_STAGE) drawOffice(draw,eye);
-      if (combatRoof) {
+      if (raisedDecks) {
         const boards = wavePlatforms(wave,waveElapsed);
         if(boards!==stoneBoards){for(const b of boards)stoneCoordinates(b,deckRows);stoneBoards=boards;}
         const receiver=deckReceiver;
@@ -6171,7 +6172,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(waveDecks(boards),0,0,0);
         deckReceiver=receiver;
         if (scenery) scenery.wavePlatforms = boards;
-        const doorHeight = wavePlatformTop(wave, waveElapsed);
+      }
+      if (combatRoof) {
+        const doorHeight = raisedDecks ? wavePlatformTop(wave, waveElapsed) : 0;
         const doors = new Map();
         for (const o of objects) if (o.stageSlot != null && !doors.has(o.stageSlot)) doors.set(o.stageSlot, o);
         for (const [slot, at] of doors) {

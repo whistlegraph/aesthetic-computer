@@ -592,11 +592,13 @@ test('the walkway button starts shared Flying Heads waves until the last player 
   m.useItem(s, press);
   assert.equal(m.stageScheme, 'flying-heads');
   assert.equal(m.openingWaveAt, m.tick + 3 * HZ);
-  const deck = m.walls.find(w => w.wavePlatform === 'deck');
-  for (const i of [a, b]) assert.equal(m.seats[i].player.y, deck.yMax + CFG.eyeHeight);
+  assert.ok(!m.walls.some(w => w.wavePlatform));
+  for (const i of [a, b]) assert.equal(m.seats[i].player.y, CFG.eyeHeight);
+  for (const wave of [1, 2, 7]) assert.strictEqual(roofBoxes(H, STAGE, 'flying-heads', wave, 25), roof);
   for (let i = 0; i < 3 * HZ; i++) m.step();
   assert.equal(m.wave, 1);
   assert.ok(m.heads.length);
+  assert.ok(m.heads.every(head => head.y > 8 && head.vy < 0));
   m.damage(a, 150, -1);
   m.step();
   assert.equal(m.stageScheme, 'flying-heads');

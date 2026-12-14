@@ -753,7 +753,7 @@ export class Match {
     this.emit('safety', { seat: s.player.seat });
   }
   waveDeckHeight() {
-    return this.stageScheme === 'flying-heads' ? wavePlatformTop(this.wave, this.tick - this.waveChangedAt) : 0;
+    return !BARE_STAGE && this.stageScheme === 'flying-heads' ? wavePlatformTop(this.wave, this.tick - this.waveChangedAt) : 0;
   }
   waveSpawn(seat) {
     const y = this.waveDeckHeight() + CFG.eyeHeight;
@@ -2005,7 +2005,7 @@ export class Match {
       this.driftAshore(age);
       this.lastWash = Math.max(this.lastWash ?? wash, wash);
     }
-    if (this.stageScheme === 'flying-heads' && this.tick - this.waveChangedAt <= WAVE_PLATFORM_TICKS) this.refreshWaveWalls?.();
+    if (!BARE_STAGE && this.stageScheme === 'flying-heads' && this.tick - this.waveChangedAt <= WAVE_PLATFORM_TICKS) this.refreshWaveWalls?.();
     for (const b of this.walls) if (b.lift) { stepLifts(this.now()); break; } // 🛗 the annex's lift, where the clock has it
     if (this.phase === 'finished' && this.tick >= this.until) this.reset();
     if (this.phase === 'countdown' && this.tick >= this.until) this.phase = 'playing';

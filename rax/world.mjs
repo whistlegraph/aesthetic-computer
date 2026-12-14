@@ -366,7 +366,7 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
       const floor = slabOf(half).round ? [slabOf(half), ...shipBoxes, ...walkBoxes(), ...glassBoxes()] : officeRoof(half);
       bareRoofs.set(half, [...floor, ...stageFurnitureBoxes(false, true)]);
     }
-    if (practice !== 'flying-heads' && practice !== false) return bareRoofs.get(half);
+    return bareRoofs.get(half);
   }
   if (room === STAGE) {
     if (practice === 'tower-trampoline') {
@@ -382,7 +382,7 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
       return practiceRoofs.get(half);
     }
     if (!combatRoofs.has(half)) combatRoofs.set(half, {
-      base: BARE_STAGE ? bareRoofs.get(half) : [...officeRoof(half), ...stageFurnitureBoxes(false)],
+      base: [...officeRoof(half), ...stageFurnitureBoxes(false)],
       frames: new WeakMap(),
     });
     const { base, frames } = combatRoofs.get(half), decks = wavePlatforms(wave, elapsedTicks);
