@@ -17,6 +17,7 @@ let changeDensity = () => {};
 const cockpit = new Cockpit(stored(flightKey), {
   save(ship) { try { sessionStorage.setItem(flightKey,JSON.stringify(ship)); } catch {} },
   visit(room) { location.assign(room ? "/rax/?room="+encodeURIComponent(room) : "/rax/"); },
+  open(address) { location.assign(/^https?:/.test(address) ? address : "/"+address); }, // 🌌 a MIME (uni/mimes.mjs)
   density: step => changeDensity(step), // View + D-pad, as in rax
   debug: () => setProfiler(!cockpit.profiler), // L3 + R3 held
   fullscreen() { // View held, as in rax: the app's window, else the page

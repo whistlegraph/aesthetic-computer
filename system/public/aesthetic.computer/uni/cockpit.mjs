@@ -6,6 +6,7 @@ import { GpuFrame } from "../lib/gpu-frame.mjs";
 import { bearing, berth, capturePad, clamp, difference, land, RAD, reading, restored, rax, padPosition, speed, steer, themes, tick, vector, wrap } from "./flight.mjs";
 import { label, rgb, shadowed } from "./atlas.mjs";
 import { drawSky } from "./sky.mjs";
+import { nearest, REACH } from "./mimes.mjs";
 import { drawDash } from "./dash.mjs";
 import { droneAxes } from "../lib/drone-controls.mjs";
 import { createFrameChart } from "../lib/frame-chart.mjs";
@@ -95,10 +96,26 @@ export class Cockpit {
 
   get inReach() { return !this.ship.docked && reading(this.ship).range <= berth; }
 
+  // 🌌 The MIME the ship is beside, if any (mimes.mjs): F or X opens it.
+  get mimeInReach() {
+    if (this.ship.docked || this.inReach) return null;
+    const near = nearest(this.ship.position);
+    return near && near.range <= REACH + near.place.radius ? near.place : null;
+  }
+
+  // Out of uni into the MIME: the host takes its address (a $code, painting~#code, !code, or a piece's path).
+  openMime(place) {
+    if (!place?.address || !this.host.open) return;
+    this.chart=false; this.clearInput(); this.ship.course=false; this.save();
+    this.host.open(place.address);
+  }
+
   get status() {
     const s = this.ship;
     if (s.docked) return "Moored at Rax";
     if (this.inReach) return "In reach of Rax";
+    const mime = this.mimeInReach;
+    if (mime) return "Beside " + mime.name;
     return s.course ? "Returning to Rax" : "Free flight";
   }
 
@@ -127,7 +144,7 @@ export class Cockpit {
     }
     if (id==="chart") { this.chart=!this.chart; return; }
     this.chart=false;
-    if (id==="enter") { if (s.docked || land(s)) this.enterRax(); return; }
+    if (id==="enter") { const mime=this.mimeInReach; if (mime) return this.openMime(mime); if (s.docked || land(s)) this.enterRax(); return; }
     if (id==="home") { if (!s.docked && !this.inReach) { s.course=!s.course; this.save(); } return; }
     if (id!=="main") return;
     if (s.docked) s.docked=false;
@@ -301,6 +318,7 @@ export class Cockpit {
     // From the seat the console stands under the sky (dash.mjs); its screen is the chart's door too.
     const dash=s.camera==="cockpit" ? drawDash(f,s,w,h,{inReach:this.inReach,entering:this.entering}) : null;
     if (dash) this.hits.push({id:"chart",...dash.screen});
+    this.drawMimeNames(scene,w,h,type);
     // The corner is the system's: AC's label keeps its place and its tap (back
     // to the prompt); where the ship is reads on the row under it.
     const m=6, top=this.label?20:m;
@@ -361,11 +379,27 @@ export class Cockpit {
     else if (s.docked) { act("main",say("space","A","lift off")); act("enter",say("f","X","enter rax")); }
     else if (this.inReach) act("main",say("space","A","land on rax"));
     else {
+      const mime=this.mimeInReach;
+      if (mime) act("enter",say("f","X","open "+mime.name+(mime.by?" by "+mime.by:"")));
       act("home",say("b","B",s.course?"cancel":"home"));
       if (!(s.camera==="cockpit" && dashLayout(w,h)))
         rows.push([{text:reading(s).range.toFixed(1)+"u  "+speed(s).toFixed(1)+"u/s",color:0x8a8f9e}]);
     }
     for (const hit of drawFoot(this.frame,{width:w,height:h,safeX:m,safeY:m,rows})) this.hits.push(hit);
+  }
+
+  // 🌌 The names of the MIMEs near the ship, beside their stars: the nearest few, the closest with whose it is.
+  drawMimeNames(scene,w,h,type) {
+    const f=this.frame;
+    let shown=0;
+    for (const {place,range,at:[x,y,depth]} of scene.mimes || []) {
+      if (shown>=6) break;
+      if (x<0 || y<0 || x>w-8 || y>h-12) continue;
+      const r=place.radius*scene.focal/depth, lx=Math.round(x+r+4), ly=Math.round(y-5);
+      shadowed(f,place.name,lx,ly,range<=REACH+place.radius?type.key:type.ink,type.shade);
+      if (!shown && place.by && range<8) shadowed(f,place.by,lx,ly+11,type.soft,type.shade);
+      shown++;
+    }
   }
 
   // What the hand holds down, for the legend to light: key names, and the pad's buttons as rax's badges name them.

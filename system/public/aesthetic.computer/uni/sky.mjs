@@ -2,7 +2,7 @@
 import { SPLAT_FLOATS } from "../lib/gpu-frame.mjs";
 import { RAD, rax, vector, clamp, bearing, difference, float, sway, wrap } from "./flight.mjs";
 import { emitField, emitRax, emitShip, drawCanopy } from "./solids.mjs";
-import { loadMimeSky } from "../../../../rax/mime-sky.mjs";
+import { loadPlaces, places, NAMED } from "./mimes.mjs";
 
 const limit=8192, stride=SPLAT_FLOATS;
 class Scene {
@@ -125,15 +125,10 @@ function starCatalog() {
   return stars;
 }
 const stars=starCatalog();
-// 🌌 The MIMEs (rax/mime-sky.mjs): the same stars rax sees at night, along the
-// same directions, in their authors' colours. For now they hang on the far
-// shell like the rest; each carries the distance it will stand at once the
-// MIMEs are places to fly to.
-let mimes=[];
-loadMimeSky().then(list => {
-  if(list) mimes=list.map(m => ({point:[m.x*1800,m.y*1800,m.z*1800],r:m.size*.75,alpha:m.bright?.96:.7,
-    color:[m.color>>16,(m.color>>8)&255,m.color&255],star:m}));
-});
+// 🌌 The MIMEs (rax/mime-sky.mjs, mimes.mjs): the stars rax sees at night,
+// standing out along the same directions at their own distances, so a ship can
+// fly to one. Each is a core in its author's colour inside a faint halo.
+loadPlaces();
 
 // What each universe colour gives the solids: a clear colour behind the sky
 // pass, star tones, four body colours, the ship, and how deep shade falls.
@@ -194,7 +189,15 @@ export function drawSky(frame,ship,orbit,gaze,w,h,now,{pilot=null}={}) {
   const [ex,ey,ez]=scene.eye;
   for(const {point:p,r,alpha,tone} of stars) scene.glow(ex+p[0],ey+p[1],ez+p[2],r,ink.stars[tone],alpha);
   const authored=ship.theme!=="light"; // (on the light sky the MIMEs wear its own dark ink)
-  for(const {point:p,r,alpha,color} of mimes) scene.glow(ex+p[0],ey+p[1],ez+p[2],r,authored?color:ink.stars[0],alpha);
+  scene.mimes=[];
+  for(const place of places.list) {
+    const [x,y,z]=place.at, color=authored?place.color:ink.stars[0], bright=place.star.bright;
+    scene.glow(x,y,z,place.radius*3.2,color,bright?.22:.12);
+    scene.glow(x,y,z,place.radius,color,bright?1:.8);
+    const range=Math.hypot(x-ex,y-ey,z-ez);
+    if(range<NAMED) { const at=scene.screen(x,y,z); if(at) scene.mimes.push({place,range,at}); }
+  }
+  scene.mimes.sort((a,b)=>a.range-b.range);
   emitField(scene,ink,now);
   emitRax(scene,ink);
   if(swing>.08) emitShip(scene,ship,ink,now,pilot);

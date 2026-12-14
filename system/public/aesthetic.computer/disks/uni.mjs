@@ -25,7 +25,7 @@ const padOf = (index,id) => {
 };
 const sheet = (send,action,value) => send({type:"rax:sheet",content:{action,value}});
 
-export async function boot({ gpuFrame, store, send, params=[] }) {
+export async function boot({ gpuFrame, store, send, jump, params=[] }) {
   const id = ++bootId;
   cockpit = null; atlas = null; sendAtlas = true; previous = 0; error = ""; warmed = false;
   pads.clear();
@@ -39,6 +39,7 @@ export async function boot({ gpuFrame, store, send, params=[] }) {
       save(ship) { store[flightKey] = ship; store.persist(flightKey,"session"); },
       // The room opens under this page, as it does under the prompt (lib/rax-sheet.mjs).
       visit: room => sheet(send,"visit",room || undefined),
+      open: address => jump(address), // 🌌 a MIME, opened from beside its star (uni/mimes.mjs)
       fullscreen: () => send({type:"fullscreen-enable"}),
     });
     cockpit.label = "uni";
