@@ -382,6 +382,41 @@ const chunkyLine = (text) => {
   return { letters, width: pen };
 };
 
+// A single static, pixel-lettered stripe on the west bank.
+function whistlegraphSign(pixels, width, height) {
+  const line = chunkyLine('whistlegraph.org');
+  const cols = line.width + 12, rows = 12;
+  const ink = [23, 16, 39, 255], yellow = [255, 224, 52, 255], pink = [255, 83, 142, 255];
+  const grid = Array.from({ length: rows }, () => Array(cols).fill(yellow));
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < 4; x++) {
+      const check = ((x >> 1) ^ (y >> 1)) & 1 ? ink : pink;
+      grid[y][x] = grid[y][cols - 1 - x] = check;
+    }
+  }
+  for (const letter of line.letters)
+    for (const [x, y] of letter) grid[10 - y][x + 6] = ink;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
+    pixels.set(grid[Math.floor(y * rows / height)][Math.floor(x * cols / width)], (y * width + x) * 4);
+}
+whistlegraphSign.still = true;
+whistlegraphSign.aspect = 76 / 12;
+
+// Put the west stones in the gallery clipper's 4.8 × 3.6 frame, then
+// restore their world coordinates. Looking west, right is negative Z.
+function westBankSign(stones, tri, texture) {
+  const local = ([x,y,z]) => [-z / 2.25, (y - 1.5) * 1.6 + .3, x];
+  const world = ([u,v,d]) => [d, (v - .3) / 1.6 + 1.5, -u * 2.25];
+  function* west() {
+    for (const [a,b,c] of stones) {
+      if (a[0] > -9 || Math.abs(a[2]) > 8) continue;
+      yield [local(a), local(b), local(c)];
+    }
+  }
+  drawBankArt(west(), (a,b,c,color,material) =>
+    tri(world(a),world(b),world(c),color,material), texture);
+}
+
 // Build status shares the input prompt's font and wraps on its six-pixel grid.
 function buildTextLines(builds, columns, now) {
   const WORDS = { asked: ['asking', THEME.verb], accepted: ['aesel has it', THEME.head], building: ['building', THEME.string], done: ['ready', 0x3fb950], failed: ['failed', 0xff6b6b], refused: ['not sent', 0xff6b6b], cancelled: ['cancelled', THEME.dim] };
@@ -1052,7 +1087,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // The bowl reserves +4 in raw U so elevated marble decks retain their own finish.
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
-  let tileMesh, artFace, returnStones;
+  const signKey = keyOf('fn:whistlegraph:228');
+  textures.register('whistlegraph', whistlegraphSign);
+  let tileMesh, artFace, signFace, returnStones;
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -1069,6 +1106,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (tiles) {
           tileMesh = tiles.mesh();
           artFace = screen(model(({ tri }) => drawBankArt(stones, tri, artKey)));
+          signFace = screen(model(({ tri }) => westBankSign(stones, tri, signKey)));
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
@@ -5770,6 +5808,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts));
         tileWall = (tileView || bowl) ? arenas.get(cutKind) : null;
         draw(arenas.get(cutKind));
+        if (bowl && signFace && textures.resolve(signKey) >= 0) draw(signFace);
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
         for (const c of cutsComing || []) {
