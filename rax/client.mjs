@@ -3616,7 +3616,7 @@ function connect(adopt = null) {
     if ((data.type === 'welcome' || data.type === 'episode-screen') && data.episodeScreen) studioMonitor.setTape(data.episodeScreen);
     if (data.type === 'episode-status') episodeStatus(data.text);
     if (data.type === 'said' && typeof data.text === 'string') {
-      chatLog = [...chatLog, { at: performance.now(), handle: data.handle || null, name: data.name || null,
+      chatLog = [...chatLog, { at: performance.now(), room, handle: data.handle || null, name: data.name || null,
         colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
       sfx.ringMove(data.seat === seat ? 5 : 8);
       // 💬 (this page's own line, taken by the room: said in the partition's chat too, with where its body stands in the lattice)

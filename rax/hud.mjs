@@ -1,6 +1,30 @@
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { HOLD_MS } from './controller.mjs';
 
+// Only a room-confirmed line can follow a body. Chat history can outlive a
+// room change, and the seat can be reused by a different player.
+export function overheadChat(chat, room, member, now) {
+  if (!room || !(member?.seat >= 0)) return null;
+  const line = chat?.lines?.findLast(l => l.room === room && l.seat === member.seat);
+  if (!line?.text || (line.handle || null) !== (member.handle || null) ||
+      (!line.handle && line.name !== member.name)) return null;
+  const age = now - line.at;
+  return age >= 0 && age < Math.min(12000, 4000 + line.text.length * 65) ? line.text : null;
+}
+
+export function speechRows(message, columns) {
+  columns = Math.max(1, Math.floor(columns));
+  const rows = [];
+  while (message.length > columns) {
+    const space = message.lastIndexOf(' ', columns);
+    const end = space > 0 ? space : columns;
+    rows.push(message.slice(0, end));
+    message = message.slice(end).trimStart();
+  }
+  if (message) rows.push(message);
+  return rows;
+}
+
 const codes = new Map();
 export function joinCode(url, correction = ErrorCorrectLevel.M) {
   if (!url) return null;

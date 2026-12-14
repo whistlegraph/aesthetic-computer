@@ -98,7 +98,7 @@ import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, overheadChat, speechRows } from './hud.mjs';
 import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, ticketRows, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
@@ -5406,6 +5406,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The sky is the clear colour alone: no banded dome (2026-11-03).
     lastEye = eye;
     const tags = [];
+    // The LIVE camera hides ordinary tags but follows its host's public speech.
+    const speaker = episodeCamera && globalThis.liveQR ? globalThis.station?.host : !bare && !mirrored ? seat : -1;
+    const speech = !xr && !replaying && orbit <= 0.5 && speaker >= 0 && chat?.lines?.length
+      ? overheadChat(chat, roomKey, members.find(m => m.seat === speaker), now) : null;
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
     roomSky = null;
@@ -7014,6 +7018,22 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (p.phones) glassOnly(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         }
         if (parts) castPart(shadowPoints(f.head), hx, hb, hz, headYaw, headLean, headSize, headTilt);
+        if (speech && !far && whole && headed && i === speaker) {
+          const [dx, dy, dz] = turnedPoint([0, 1.62 * headSize, 0], headYaw, headLean, headTilt);
+          const point = projector.project(hx + dx, hb + dy, hz + dz);
+          if (point && Math.abs(point.x) < 1 && Math.abs(point.y) < 1) {
+            const u = hud.unit, x = Math.round(point.x * W / 2);
+            const y = Math.round((point.y + .32 * headSize * projector.sy / point.depth) * H / 2) + 4 * u;
+            const rows = speechRows(speech, Math.min(34, ((W - 2 * hud.safeX) / u - 8) / 6));
+            const w = (Math.max(...rows.map(row => row.length)) * 6 + 7) * u;
+            const h = (rows.length * 11 + 4) * u;
+            markers.push({ id: 'own-speech', mesh: model(({ rect, text }) => {
+              rect(-x - w / 2, y, 0.000004, w, h, INK);
+              rect(-x - 2 * u, y - 2 * u, 0.000004, 4 * u, 2 * u, INK);
+              rows.forEach((row, k) => text(row, x, y + h - (5 + 11 * k) * u, 0, u, PAPER, true));
+            }) });
+          }
+        }
         if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
         if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
@@ -11652,7 +11672,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const rect = hudBounds(mesh, W, H), at = placeMarker(W, H, rect, blocked, hud.unit);
         if (!at) continue;
         for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= at.x - rect.x; mesh[i + 1] -= at.y - rect.y; }
+        const worldOnly = projector.worldOnly;
+        if (id === 'own-speech') projector.worldOnly = false;
         projector.overlay(mesh, W, H);
+        projector.worldOnly = worldOnly;
         blocked.push(at);
         nameBounds.push(at);
         textPlate(id, at);
