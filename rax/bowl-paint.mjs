@@ -326,6 +326,24 @@ export class BowlPaint {
 export class LocalBowlPaint extends BowlPaint {
   pending = new Map();
   previewRevision = 0;
+  // Decode before publishing. Never roll back a newer live mark or paint over
+  // a local spray preview while its server confirmation is in flight.
+  restore(rows) {
+    if (!Array.isArray(rows) || rows.length > total) return 0;
+    const saved = new BowlPaint();
+    for (const row of rows)
+      if (!Array.isArray(row) || !saved.apply(row)) return 0;
+    for (const [id, tile] of saved.tiles) {
+      const preview = this.pending.get(id);
+      const previous = preview ? preview.original : this.tiles.get(id);
+      if (previous && previous.rev >= tile.rev) continue;
+      if (preview) preview.original = tile;
+      else this.tiles.set(id, tile);
+    }
+    this.revision = Math.max(this.revision, saved.revision);
+    this.generation++;
+    return saved.revision;
+  }
   preview(at, point, color, seed, distance) {
     const last = this.last;
     const gap = last ? Math.hypot(last.x-point.x,last.y-point.y,last.z-point.z) : Infinity;

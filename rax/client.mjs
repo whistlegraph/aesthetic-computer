@@ -980,6 +980,22 @@ function chooseThird(value) {
   third = value;
 }
 let bowlPaint = null, platformPaint = null;
+function restoreBowl(socket, paint, snapshot) {
+  const url = new URL('.' + snapshot, socket.url);
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  // Deliver the parsed body in one callback. During entry a frame can be
+  // expensive to wait through between receiving headers and reading the body.
+  const request = new XMLHttpRequest();
+  request.open('GET', url);
+  request.responseType = 'json';
+  request.timeout = 10000;
+  request.onload = () => {
+    if (request.status !== 200 || socket !== ws || socket.readyState !== WebSocket.OPEN || paint !== bowlPaint) return;
+    const revision = paint.restore(request.response);
+    if (revision) socket.send(JSON.stringify({ type: 'bowl-restored', snapshot, revision }));
+  };
+  request.send(); // On failure the incremental stream simply keeps going.
+}
 let chalkStrokes = [[], []],
   chalkVersion = 0,
   chalkLocal = [], chalkPointer = null, chalkEdges = [],
@@ -3544,6 +3560,7 @@ function connect(adopt = null) {
       } else {
         if (!bowlPaint || data.reset) bowlPaint = new LocalBowlPaint();
         for (const row of data.tiles) if (Array.isArray(row)) bowlPaint.apply(row);
+        if (data.reset && data.snapshot) restoreBowl(socket, bowlPaint, data.snapshot);
       }
     }
     if (data.type === 'chalk-ops' && Array.isArray(data.ops)) {

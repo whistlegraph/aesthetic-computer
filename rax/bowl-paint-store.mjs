@@ -34,17 +34,25 @@ export class BowlPaintStore {
     this.map.epoch++; // The checkpoint is authoritative, including an intentionally empty roof.
     this.saved = this.map.revision;
   }
+  // Joiners and the disk checkpoint share one gzip job per map revision.
+  snapshot() {
+    const revision = this.map.revision;
+    if (this.cached?.revision === revision) return this.cached;
+    const rows = Array.from(this.map.tiles.keys(), id => this.map.packet(id));
+    const bytes = zip(JSON.stringify(rows), { level: 3 });
+    bytes.catch(() => { if (this.cached?.bytes === bytes) this.cached = null; });
+    return this.cached = { revision, bytes };
+  }
   save() {
     if (!this.path || this.saved === this.map.revision) return this.queue;
     const write = async () => {
       if (this.saved === this.map.revision) return;
-      const rev = this.map.revision;
-      const rows = Array.from(this.map.tiles.keys(), (id) => this.map.packet(id));
-      const bytes = await zip(JSON.stringify(rows), { level: 3 });
+      const { revision, bytes } = this.snapshot();
+      const compressed = await bytes;
       await mkdir(this.directory, { recursive: true });
-      await writeFile(this.path + '.tmp', bytes);
+      await writeFile(this.path + '.tmp', compressed);
       await rename(this.path + '.tmp', this.path);
-      this.saved = rev;
+      this.saved = revision;
     };
     this.queue = this.queue.catch(() => {}).then(write);
     return this.queue;

@@ -7,6 +7,28 @@ import { CLEAN_PAD, stageFurnitureBoxes } from '../stage-furniture.mjs';
 import { Match } from '../match.mjs';
 import { CFG, seatColor, STAGE_HALF, slabOf } from '../world.mjs';
 
+test('a late bowl snapshot preserves live edits and local previews and rejects partial data', () => {
+  const room = new BowlPaint(), local = new LocalBowlPaint();
+  for (const x of [0, 32, 64]) room.pixel(x, 0, 0xff0000, 255);
+  room.finish();
+  const rows = [0, 1, 2].map(id => room.packet(id));
+  assert.equal(local.restore([rows[0], [1, 1, 'broken']]), 0);
+  assert.equal(local.tiles.size, 0);
+  room.pixel(0, 0, 0x0000ff, 255);
+  room.finish();
+  local.apply(room.packet(0));
+  local.lastAt = 10;
+  local.pixel(32, 0, 0x00ff00, 255);
+  local.finish();
+  assert.equal(local.restore(rows), 1);
+  assert.equal(local.revision, 2);
+  assert.equal(local.tiles.size, 3);
+  assert.deepEqual(local.tiles.get(0).bytes, room.tiles.get(0).bytes);
+  assert.equal(local.tiles.get(1).bytes[1], 255);
+  local.expire(2000);
+  assert.deepEqual(local.tiles.get(1).bytes, room.tiles.get(1).bytes);
+});
+
 function sample(map, x, z) {
   const pixel = (n) => Math.floor(((n + PAINT_HALF) * PAINT_SIZE) / (2 * PAINT_HALF));
   const u = pixel(x),

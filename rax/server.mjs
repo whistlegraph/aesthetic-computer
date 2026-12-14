@@ -856,11 +856,15 @@ export function createRaxServer({
   }
   const paintCursors = new WeakMap();
   const paintInFlight = new WeakMap();
+  // A restart or a scrub invalidates every previous snapshot, even when a
+  // checkpoint happens to reuse the same tile revision numbers.
+  const paintBoot = randomUUID();
+  const paintPath = () => '/bowl-paint/' + paintBoot + '/' + paintStore.map.epoch + '/';
   function sendPaint(ws, map, cursors) {
     if (!map) return false;
     let cursor = cursors.get(map);
     if (!cursor || cursor.epoch !== map.epoch) {
-      cursor = { tiles: new Map(), revision: -1, scan: null, reset: true, epoch: map.epoch };
+      cursor = { tiles: new Map(), revision: -1, restored: 0, scan: null, reset: true, epoch: map.epoch };
       cursors.set(map, cursor);
     }
     if (!cursor.scan) {
@@ -874,14 +878,19 @@ export function createRaxServer({
       const next = cursor.scan.next();
       if (next.done) { cursor.scan = null; break; }
       const [id, tile] = next.value;
-      if (tile.rev === cursor.tiles.get(id)) continue;
+      if (tile.rev <= cursor.restored || tile.rev === cursor.tiles.get(id)) continue;
       const row = map.packet(id);
       rows.push(row);
       bytes += row[2].length;
       cursor.tiles.set(id, tile.rev);
     }
     if (!rows.length && !cursor.reset) return false;
-    send(ws, { type: map.square ? 'platform-paint' : 'bowl-paint', reset: cursor.reset, tiles: rows });
+    // Keep sending live tiles until the browser confirms a complete download.
+    // Old clients and failed downloads continue on the original paced stream.
+    if (cursor.reset && map === paintStore.map && map.tiles.size > rows.length)
+      cursor.snapshot = paintPath() + map.revision;
+    send(ws, { type: map.square ? 'platform-paint' : 'bowl-paint', reset: cursor.reset,
+      snapshot: cursor.reset ? cursor.snapshot : undefined, tiles: rows });
     cursor.reset = false;
     return true;
   }
@@ -1050,6 +1059,17 @@ export function createRaxServer({
       return;
     }
     const path = url.pathname.slice(prefix.length);
+    if (req.method === 'GET' && path.startsWith(paintPath()) && /^\d+$/.test(path.slice(paintPath().length))) {
+      const { revision, bytes } = paintStore.snapshot();
+      // Painting may have continued between the invitation and this request.
+      const cache = path === paintPath() + revision ? 'private, max-age=60, immutable' : 'no-store';
+      try {
+        const compressed = await bytes;
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip',
+          'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' }).end(compressed);
+      } catch { res.writeHead(503).end(); }
+      return;
+    }
     if (path === '/microphone-access' && req.method === 'GET') {
       const grant = /^Bearer ([a-f0-9-]{36})$/.exec(req.headers.authorization || '')?.[1];
       const allowed = grant && [...connections].some(m => m.ws.readyState === WebSocket.OPEN && m.micGrant === grant && microphoneAllowed(m));
@@ -2453,6 +2473,15 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
+      if (data?.type === 'bowl-restored') {
+        const map = room.match.bowlPaint, cursor = paintCursors.get(ws)?.get(map);
+        if (cursor?.snapshot && cursor.snapshot === data.snapshot && cursor.epoch === map.epoch &&
+            Number.isSafeInteger(data.revision) && data.revision > 0 && data.revision <= map.revision) {
+          cursor.restored = data.revision;
+          cursor.snapshot = null;
+        }
+        return;
+      }
       if (data?.type === 'input' && data.epoch !== undefined && data.epoch !== ws.movementEpoch) return;
       // 🎮 A pad touched, as it names itself: kept with the visit (walks.mjs).
       if (data?.type === 'reticle') {

@@ -6,7 +6,7 @@ import WebSocket from 'ws';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, HOME_ROOM } from '../world.mjs';
 import { SEA_PERIOD, WASH_AT } from '../bowl-ship.mjs';
-import { PAINT_TILE } from '../bowl-paint.mjs';
+import { LocalBowlPaint, PAINT_TILE } from '../bowl-paint.mjs';
 
 async function until(check) {
   const deadline = Date.now() + 5000;
@@ -45,6 +45,7 @@ test('movement acknowledgements and other clients keep up while a paint batch is
         }
         if (msg.type === 'bowl-paint') {
           if (msg.reset) { peer.tiles.clear(); peer.resets++; }
+          if (msg.snapshot) peer.snapshot = msg.snapshot;
           for (const [id, rev] of msg.tiles) peer.tiles.set(id, rev);
         }
       });
@@ -72,13 +73,27 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     assert.equal(player.receipts, 1);
     assert.equal(player.tiles.size, 1);
 
+    // A complete bowl is available before even the first paint pong. A
+    // second joiner can ignore this route and still get every tile as before.
+    const url = 'http://127.0.0.1:' + app.server.address().port + player.snapshot;
+    const response = await fetch(url);
+    assert.equal(response.headers.get('content-encoding'), 'gzip');
+    const local = new LocalBowlPaint();
+    const restored = local.restore(await response.json());
+    assert.equal(restored, map.revision);
+    assert.equal(local.tiles.size, 8);
+    for (const [id, tile] of map.tiles) assert.deepEqual(local.tiles.get(id).bytes, tile.bytes);
+    assert.equal(player.receipts, 1);
+
     // An already sent tile changes while the rest of the map is still pending.
     map.pixel(0, 0, 0xff00ff, 255);
     map.finish();
     const revision = map.tiles.get(0).rev;
+    player.ws.send(JSON.stringify({ type: 'bowl-restored', snapshot: player.snapshot, revision: restored }));
     player.holdPaint = false;
     player.ws.pong(player.heldPing);
-    await until(() => player.tiles.size >= 8 && player.tiles.get(0) === revision);
+    await until(() => player.tiles.get(0) === revision);
+    assert.equal(player.tiles.size, 1, 'restored tiles were skipped, only the changed tile arrived');
     assert.equal(player.resets, 1);
     // Joining rebuilds the room solids, so select the ship after both joins.
     if (!match.slab?.ship) match.slab = {...match.slab,ship:true};
@@ -95,6 +110,7 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     match.cleanBowl();
     await until(() => player.resets === 2 && fast.resets === 2);
     assert.equal(player.tiles.size, 0);
+    assert.equal((await fetch(url)).status, 404);
   } finally {
     for (const ws of sockets) ws.terminate();
     await app.close();
