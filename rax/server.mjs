@@ -128,6 +128,7 @@ const assets = new Map([
     'pair-number',
     'nade-throw',
     'pair-badge',
+    'guest-eye',
     'reticle',
     'pair-desk',
     'pair-view',
@@ -1525,6 +1526,7 @@ export function createRaxServer({
         : path === '/pair/device' ? await pairing.device(body?.code, ipOf(req))
         : path === '/pair' ? await pairing.approve(body?.code, body?.accessToken, ipOf(req))
         : await pairing.who(body?.accessToken, ipOf(req));
+      if (path === '/pair' && said.ok) { const colors = await colorsFor(said.handle).promise; if (colors) said.colors = colors; } // (🎨 "Paired as @handle" in its own colours, when AC has them)
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(said));
       return;
     }

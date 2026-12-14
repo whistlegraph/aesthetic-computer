@@ -2,10 +2,9 @@ import { loginCSS } from './styles.mjs';
 // Inline local assets: the hosted login never needs a development server.
 import { readFile, writeFile } from 'node:fs/promises';
 import { paintDroneBadge } from '../../../rax/pair-badge.mjs';
-import { symbolSquares } from '../../../rax/symbols.mjs';
+import { guestEyeSprite } from '../../../rax/guest-eye.mjs';
 import { glyphRows } from '../../../rax/handle-font.mjs';
-const sprite = [];
-symbolSquares('drone', 0x72f2ec, (x, y, ink) => sprite.push([x, y, ink]));
+const sprite = guestEyeSprite();
 const letters = Object.fromEntries(Object.entries(glyphRows).filter(([key]) => /^[a-zA-Z0-9?-]$/.test(key)));
 const badge = `const canvas = document.getElementById('rax-pair-drone');
 if (canvas) (${paintDroneBadge})(canvas, canvas.dataset.name, ${JSON.stringify(letters)}, ${JSON.stringify(sprite)});`;

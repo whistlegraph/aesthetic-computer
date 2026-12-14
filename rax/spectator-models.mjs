@@ -1,4 +1,5 @@
 // Rax actor geometry shared by the browser renderer, Quest feed and AC OS.
+import { EYE_STOPS, eyeGlint, eyeGold } from './guest-eye.mjs';
 // Emit local coordinates through the host's box and quad primitives.
 export const COLORS = [
   0xff593b, 0x69bfff, 0xffd23f, 0x5ad17a, 0xc77dff, 0xff8fc7, 0x3fe0d0,
@@ -103,29 +104,8 @@ export function drawBody(box, p, color) {
 // bright sky, a dark horizon, and the warm bounce from the ground below.
 export const EYE_RADIUS = .18;
 export function drawGuestEye({ quad }, segments = 28, paint = null) {
-  const stops = [
-    [0, 0x100e24], [.27, 0x080619], [.32, 0x21143b],
-    [.33, 0x005e79], [.42, 0x25f2dd], [.53, 0x027698], [.55, 0x132039],
-    [.59, 0xfffce0], [.65, 0xffeab3], [.68, 0x632608], [.72, 0xffa60a],
-  ];
-  const metal = [
-    [-1, 0xfff597], [-.86, 0xffac0d], [-.61, 0x9d3b05], [-.32, 0xffba12],
-    [-.16, 0xffdc48], [-.04, 0x9b4207], [.04, 0x672308], [.15, 0xec8105],
-    [.38, 0xffbd0b], [.69, 0xffe253], [.9, 0xfff7ae], [1, 0xfffcdf],
-  ];
-  const gold = (x, y, z) => {
-    const h = Math.min(1, y * .95 - x * .27 + z * .14);
-    let i = 1;
-    while (metal[i][0] < h) i++;
-    const [low, a] = metal[i-1], [high, b] = metal[i];
-    const t = (h - low) / (high - low);
-    const shine = Math.pow(Math.max(0, -.59*x + .48*y + .65*z), 32);
-    const channel = shift => {
-      const c = ((a >> shift) & 255) * (1-t) + ((b >> shift) & 255) * t;
-      return Math.round(c + (255-c) * shine);
-    };
-    return (channel(16) << 16) | (channel(8) << 8) | channel(0);
-  };
+  const stops = EYE_STOPS.map(([angle, ink]) => [angle, ink]); // (guest-eye.mjs: the badge paints the same eye)
+  const gold = eyeGold;
   const bands = Math.ceil(segments / 2);
   for (let i = 1; i <= bands; i++) stops.push([.72 + (Math.PI - .72) * i / bands]);
   let previous;
@@ -135,7 +115,7 @@ export function drawGuestEye({ quad }, segments = 28, paint = null) {
       const a = i * 2 * Math.PI / segments;
       const x = Math.sin(angle) * Math.cos(a), y = Math.sin(angle) * Math.sin(a), z = Math.cos(angle);
       const point = [x * EYE_RADIUS, y * EYE_RADIUS, z * EYE_RADIUS];
-      const glint = z > .9 && (Math.hypot(x + .19, y - .19) < .115 || Math.hypot(x - .23, y + .14) < .05);
+      const glint = eyeGlint(x, y, z);
       let color = glint ? 0xffffff : ink ?? gold(x, y, z);
       if (paint) {
         const [nx,ny,nz] = paint.normal;

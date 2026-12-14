@@ -1,7 +1,7 @@
 // A scan starts authentication. Confirming the matching screen authorizes it.
 import { accountToken, finishPairLogin, signInToPair } from './account.mjs';
 import { CODE } from './pair-number.mjs';
-import { symbolSquares } from './symbols.mjs';
+import { guestEyeSprite } from './guest-eye.mjs';
 import { paintDroneBadge } from './pair-badge.mjs';
 import { glyphRows } from './handle-font.mjs';
 
@@ -30,11 +30,26 @@ function forget() {
   sessionStorage.removeItem('rax-pair-login');
   sessionStorage.removeItem('rax-pair-signed');
 }
-function finish(message) {
+function finish(...message) {
   forget();
   drone.hidden = check.hidden = true;
   button.hidden = number.hidden = true;
-  status.textContent = message;
+  status.replaceChildren(...message);
+}
+// @handle in its owner's own colours, a letter each, the @ included
+// (/api/handle-colors via the server); plain when they are not to hand.
+function coloured(handle, colors) {
+  const text = '@' + handle;
+  if (!Array.isArray(colors) || colors.length !== text.length) return text;
+  const span = document.createElement('span');
+  span.append(...Array.from(text, (c, i) => {
+    const letter = document.createElement('span');
+    const { r, g, b } = colors[i];
+    letter.style.color = `rgb(${r},${g},${b})`;
+    letter.textContent = c;
+    return letter;
+  }));
+  return span;
 }
 async function start() {
   const query = new URLSearchParams(location.search);
@@ -91,9 +106,7 @@ async function start() {
 
   const scan = await post('./pair/scan', { code });
   if (!scan.screen) return finish(why[scan.error] || retry);
-  const sprite = [];
-  symbolSquares('drone', 0x72f2ec, (x, y, ink) => sprite.push([x, y, ink]));
-  paintDroneBadge(drone, scan.drone, glyphRows, sprite);
+  paintDroneBadge(drone, scan.drone, glyphRows, guestEyeSprite());
   const login = async () => {
     if (callback) return finish('Sign-in ended. Scan the screen again.');
     status.textContent = 'Opening Aesthetic Computer login…';
@@ -116,8 +129,8 @@ async function start() {
     button.disabled = true;
     try {
       const result = await post('./pair', { code, accessToken: token });
-      finish(result.ok ? 'Paired as @' + result.handle + '. You can play on your screen.' :
-        why[result.error] || 'Pairing ended. Scan the screen again.');
+      if (result.ok) finish('Paired as ', coloured(result.handle, result.colors), '.');
+      else finish(why[result.error] || 'Pairing ended. Scan the screen again.');
     } catch { finish('Couldn’t reach Rax. Check your screen before scanning again.'); }
   };
 }

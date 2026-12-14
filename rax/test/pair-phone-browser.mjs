@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { glyphRows } from '../handle-font.mjs';
-import { symbolSquares } from '../symbols.mjs';
+import { guestEyeSprite } from '../guest-eye.mjs';
 
 const base = 'https://rax.ac', hi = 'https://hi.aesthetic.computer';
+const JO = [{ r: 255, g: 89, b: 59 }, { r: 105, g: 191, b: 255 }, { r: 90, g: 209, b: 122 }];
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -35,16 +36,17 @@ try {
       if (url.pathname === '/pair/device') return route.fulfill({ json: mode === 'device'
         ? { url: hi + '/activate?user_code=ABCD-EFGH' } : { mode } });
       if (url.pathname === '/pair') approvals++;
-      return route.fulfill({ json: { ok: true, handle: 'jo' } });
+      return route.fulfill({ json: { ok: true, handle: 'jo', colors: url.pathname === '/pair' ? JO : undefined } });
     }
     const path = url.pathname.slice(1);
     if (path === 'client.mjs') return route.fulfill({ body: '', contentType: 'text/javascript' });
-    const file = path === 'system/public/aesthetic.computer/lib/gamepad.mjs' ? '../../' + path
+    const file = path.startsWith('system/public/') ? '../../' + path
       : path === 'handle-font.mjs' ? '../../system/public/aesthetic.computer/lib/pixel-font-data.mjs'
       : path === 'auth0.js' ? '../../system/public/aesthetic.computer/dep/auth0-spa-js.production.js'
       : '../' + ({ pair: 'pair.html', '': 'index.html' }[path] || path);
-    return route.fulfill({ contentType: file.endsWith('.html') ? 'text/html' : 'text/javascript',
-      body: await readFile(new URL(file, import.meta.url)) });
+    // (A module the page imports from outside rax/, xbox/live or system/public, is read from the repository root.)
+    const body = await readFile(new URL(file, import.meta.url)).catch(() => readFile(new URL('../../' + path, import.meta.url)));
+    return route.fulfill({ contentType: file.endsWith('.html') ? 'text/html' : 'text/javascript', body });
   });
 
   await page.goto(base + '/pair');
@@ -79,16 +81,30 @@ try {
     const { data } = ctx.getImageData(0, 0, c.width, c.height);
     return Array.from({ length: c.height / cell }, (_, y) => Array.from({ length: c.width / cell }, (_, x) => {
       const i = ((y * cell + 1) * c.width + x * cell + 1) * 4;
-      return data[i] << 16 | data[i + 1] << 8 | data[i + 2];
+      return [data[i] << 16 | data[i + 1] << 8 | data[i + 2], data[i + 3]];
     }));
   });
-  symbolSquares('drone', 0x72f2ec, (x, y, ink) => assert.equal(rows[3 + y][3 + x], ink));
+  // The golden eye, as the room draws it, with nothing behind the badge: the
+  // name is in the page's text colour and every other square is clear.
+  const ink = await badge.evaluate(c => getComputedStyle(c).color.match(/\d+/g).slice(0, 3).reduce((v, n) => v << 8 | +n, 0));
+  const eye = guestEyeSprite(), side = Math.max(...eye.map(([x, y]) => Math.max(x, y) + 1));
+  const height = Math.max(side, 12), drop = (height - side) / 2, top = Math.round((height - 10) / 2);
+  assert.equal(rows.length, height);
+  for (const [x, y, color] of eye) assert.deepEqual(rows[drop + y][x], [color, 255]);
   for (const [i, letter] of Array.from('nori').entries()) for (const [y, bits] of glyphRows[letter].entries())
-    for (let x = 0; x < 6; x++) assert.equal(rows[2 + y][15 + 6 * i + x], bits & (1 << x) ? 0xe7bedf : 0x141720);
+    for (let x = 0; x < 6; x++) {
+      const [color, alpha] = rows[top + y][side + 3 + 6 * i + x];
+      if (bits & (1 << x)) assert.deepEqual([color, alpha], [ink, 255]);
+      else assert.equal(alpha, 0);
+    }
   if (process.env.RAX_PAIR_CAPTURE) await page.screenshot({ path: process.env.RAX_PAIR_CAPTURE });
   assert.equal(approvals, 0);
   await button.click();
   await page.getByText('Paired as @jo.', { exact: false }).waitFor();
+  // Just the pairing, its handle in the owner's colours, a letter each.
+  assert.equal(await page.locator('#say').textContent(), 'Paired as @jo.');
+  assert.deepEqual(await page.locator('#say span span').evaluateAll(l => l.map(e => getComputedStyle(e).color)),
+    JO.map(({ r, g, b }) => `rgb(${r}, ${g}, ${b})`));
   assert.equal(approvals, 1);
   assert.equal(await badge.count(), 0);
   mode = 'device';
