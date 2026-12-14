@@ -19,7 +19,7 @@ import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRin
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, drawBankArt, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
-import { paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
+import { paintShip, oceanGrid, voyage, bowlLevel, DRAIN_AT, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
@@ -382,8 +382,9 @@ const chunkyLine = (text) => {
   return { letters, width: pen };
 };
 
-// A single static, pixel-lettered stripe on the west bank.
-function whistlegraphSign(pixels, width, height) {
+// Ink stamped on the west bank. Cutouts show the actual stones. Keep
+// the grain fixed in texture space so it never crawls as the water moves.
+function whistlegraphStamp(noise, soft) {
   const line = chunkyLine('whistlegraph.org');
   const cols = line.width + 12, rows = 12;
   const ink = [23, 16, 39, 255], yellow = [255, 224, 52, 255], pink = [255, 83, 142, 255];
@@ -396,11 +397,42 @@ function whistlegraphSign(pixels, width, height) {
   }
   for (const letter of line.letters)
     for (const [x, y] of letter) grid[10 - y][x + 6] = ink;
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
-    pixels.set(grid[Math.floor(y * rows / height)][Math.floor(x * cols / width)], (y * width + x) * 4);
+  let pigment, grain, lastLevel;
+  function stamp(pixels, width, height) {
+    // Below the lowest flecks the entire stamp is dry.
+    const level = stamp.level < 1.26 ? 0 : Math.round(stamp.level * 32) / 32;
+    if (pigment && level === lastLevel) return false;
+    lastLevel = level;
+    if (!pigment) {
+      pigment = new Uint8ClampedArray(pixels.length);
+      grain = new Float32Array(width * height);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = y * width + x, u = (x + .5) / width, v = (y + .5) / height;
+        const dye = grid[Math.floor(v * rows)][Math.floor(u * cols)];
+        const edge = Math.min(x, width-1-x, y, height-1-y);
+        const tooth = soft(x, y, 6, 4.2), fleck = noise(x, y, 2.3);
+        const wear = .04 + .56 * Math.max(0, 1-edge/3) + .21*v*v + .4*(tooth-.5);
+        // The heavier black impression holds even when the yellow lifts.
+        const letter = dye === ink && u > 4/cols && u < 1-4/cols;
+        grain[i] = letter ? 3*fleck - .85*wear : fleck - wear;
+        const coverage = .93 - .19*v + .2*(tooth-.5) + .1*(fleck-.5);
+        for (let c = 0; c < 3; c++) pigment[i*4+c] = 100 + (dye[c]-100)*coverage;
+      }
+    }
+    for (let y = 0; y < height; y++) {
+      const elevation = 3.75 - 2.25 * (y + .5) / height;
+      const wet = clamp((level + .24 - elevation) / .48, 0, 1);
+      for (let i = y * width; i < (y+1) * width; i++) {
+        const at = i * 4;
+        for (let c = 0; c < 3; c++) pixels[at+c] = pigment[at+c] * (1 - wet*.23);
+        pixels[at+3] = grain[i] < wet*.26 ? 0 : 255;
+      }
+    }
+  }
+  stamp.aspect = cols / rows;
+  stamp.level = 0;
+  return stamp;
 }
-whistlegraphSign.still = true;
-whistlegraphSign.aspect = 76 / 12;
 
 // Put the west stones in the gallery clipper's 4.8 × 3.6 frame, then
 // restore their world coordinates. Looking west, right is negative Z.
@@ -785,6 +817,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   textures.register('cloudbed',cloudTexture);
   textures.register('cloudhaze',cloudHazeTexture);
   textures.register('cliff', cliffTexture); // 🪨 the dive's rock (dive.mjs)
+  let bankStamp;
   // 🧵 Materials: small pictures made here, once, and laid over a model's faces (skin.mjs wearAll), multiplied by the face's own colour: so a thing keeps its colour and takes a surface. All near white, so nothing is darkened much.
   //   metal: brushed, streaks along it, a few scratches   cloth: a weave, two threads over two   flesh: mottled, with darker pores   bone: nearly plain, a fine grain
   {
@@ -799,6 +832,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       fn.still = true;
       textures.register(name, fn);
     };
+    bankStamp = whistlegraphStamp(noise, soft);
+    textures.register('whistlegraph', bankStamp);
     make('metal', (x, y) => { const row = noise(0, y, 1.3) * 46, grain = noise(x, y, 2.1) * 14, scratch = noise(0, y, 5.7) > 0.93 && noise(x >> 3, y, 3.3) > 0.4 ? -52 : 0, glint = noise(x, y, 9.1) > 0.985 ? 40 : 0, v = Math.max(120, Math.min(255, 196 + row + grain + scratch + glint)); return [v, v, Math.min(255, v + 6)]; });
     make('cloth', (x, y) => { const over = ((x >> 1) + (y >> 1)) % 2, thread = over ? (x % 2 ? 250 : 232) : (y % 2 ? 214 : 198), v = thread + noise(x, y, 1.7) * 12 - 6 + (soft(x, y, 16, 2.3) - 0.5) * 26; return [v, v, v]; });
     make('flesh', (x, y) => { const blotch = soft(x, y, 14, 1.1) * 0.6 + soft(x, y, 5, 3.9) * 0.4, pore = noise(x, y, 6.3) > 0.94 ? -70 : 0, vein = Math.abs(soft(x, y, 9, 7.7) - 0.5) < 0.035 ? -46 : 0, v = 178 + blotch * 77 + pore + vein; return [Math.min(255, v + 10), v * (0.8 + blotch * 0.2), v * (0.78 + blotch * 0.2)]; });
@@ -1088,7 +1123,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
   const signKey = keyOf('fn:whistlegraph:228');
-  textures.register('whistlegraph', whistlegraphSign);
   let tileMesh, artFace, signFace, returnStones;
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
     model((whole) => {
@@ -4820,6 +4854,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sky = [...rgb(orbit === 1 ? PALETTES[paletteFor()].sky : today ? today.horizon : PALETTES[paletteName].sky), 1];
     targetRinged = false;
     const ringTarget = (id) => { const on = !!lensNow && !!projector.marks && !!id && focusObject?.id === id; if (on) targetRinged = true; return on; };
+    // The rising pool soaks the ink immediately. Porous stone dries
+    // more slowly than the drain. Use ship time even after a camera cut.
+    const age = course?.wash.age ?? 0;
+    bankStamp.level = bowlLevel(age > DRAIN_AT ? DRAIN_AT + (age-DRAIN_AT)*.6 : age);
     currentArt = poolPainting;
     textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
     if (pendingGridSize) {
