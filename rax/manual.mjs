@@ -44,7 +44,7 @@ export const manual = {
         ['Steer on the string', 'A / D', 'Left stick left / right'],
         ['Duck on the crown', 'Hold C, Shift or Left Ctrl', 'Tap B to duck'],
         ['Lower from crown to string', 'Duck and press S', 'Duck and pull the left stick back'],
-        ['Watch the nearest (hunt, with a gun)', 'Caps Lock, a click with empty hands, or Tab with a gun; Tab releases', 'Tap RB and release'],
+        ['Watch the nearest (hunt, with a gun)', 'Caps Lock on foot, click as a drone, or Tab with a gun. Tab releases', 'Tap RB and release'],
         ['Previous / next target while locked', '[ / ]', 'D-pad left / right'],
         ['Enter a screen as a drone', 'F', 'X'],
         ['Warp to a targeted drone', 'B', 'B'],

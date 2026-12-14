@@ -136,7 +136,7 @@ export const LEGEND = {
     [['v', 'KeyV'], ['y', 'KeyY'], ' camera'],
     [['z', 'KeyZ'], ' or right button: zoom'],
     [['f', 'KeyF'], ['e', 'KeyE'], ' use / ', ['x', 'KeyX'], ' drop'],
-    [['caps', 'CapsLock'], ' or click: watch / ', ['tab', 'Tab'], ' hunt'],
+    [['caps', 'CapsLock'], ' watch / ', ['tab', 'Tab'], ' hunt'],
     [['g', 'KeyG'], ' build'],
     [['r', 'KeyR'], ' wrist / ', ['esc', 'Escape'], ' prompt'], // ⌚ (wrist.mjs: R goes in to the wrist's screen, the time and the last tape; Escape comes back out to playing, and only the next Escape is Escape)
     PLAIN_ROOF ? [['del', ['Delete', 'Backspace']], ' remove'] : [['del', ['Delete', 'Backspace']], ' remove / ', ['b', 'KeyB'], ' bike'], // (a plain roof has no bikes)
@@ -7701,9 +7701,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
         ? input === 'touch' ? 'tap the ring to build here' : pad ? '[RB] watch / then build' : '{g} build a bot here'
         : `only @${LAB_BUILDERS.join(' and @')} build here`;
       const touchTargeting = input === 'touch' && pointerSource !== 'mouse';
-      // 🖱️ (client.mjs clickTrack: the left button with empty hands, Tab over a gun; Caps Lock does it too and is on the key list. With no gun it is a watch and with one a hunt: 2026-12-12, @jeffrey.)
       const lockVerb = holding?.item === 'shoot' ? 'hunt' : 'watch', padLock = '[RB] ' + lockVerb;
-      const trackHint = holding?.item === 'shoot' ? '{tab} hunt nearest' : 'click: watch nearest';
+      const trackHint = holding?.item === 'shoot' ? '{tab} hunt nearest' : spectator ? 'click: watch nearest' : '{caps} watch nearest';
       const whose = (o) =>
         o.bay !== undefined ? bayOffer(o) : o.aimTarget ? touchTargeting ? 'tap to ' + lockVerb : pad ? padLock : trackHint : o.panel || o.screen
           ? input === 'touch' ? 'go in' : pad ? `${spectator ? '[X]' : '[RB]'} go in` : '{f} go in'
@@ -10645,7 +10644,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
     if (capsMode && (input === 'keys' || (input === 'touch' && pointerSource === 'mouse')) && !bare && !xr && !prompt.open) {
-      const { unit } = hud, spans = [{ cap: clickTrack ? (holding?.item === 'shoot' ? 'tab' : 'click') : 'caps' }, { text: holding?.item === 'shoot' ? ' hunt' : ' watch', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
+      const { unit } = hud, spans = [{ cap: clickTrack ? (spectator ? 'click' : 'tab') : 'caps' }, { text: holding?.item === 'shoot' ? ' hunt' : ' watch', color: 0xffd485 }]; // (an outlined key, not a filled one: 2026-12-03, @jeffrey: "less full thing")
       // (Its room is the key's own height and its shadow, and it is drawn at the top of it: it was drawn eight rows down in a room ten tall, so the key hung out under what it had asked for and whatever was placed next lay over it. 2026-12-05, @jeffrey: "should also fit within its proper region".)
       const w = Math.ceil(smallSpanWidth(spans, unit)), h = 11 * unit, box = hudPack.reserve('caps-mode', 'tc', w, h);
       if (box) projector.overlay(model(({ rect, small, text }) => drawSpans({ rect: flip(rect), small, text }, spans, box.x - W / 2 + w / 2, H / 2 - box.y - unit, unit, { tiny: true, shadow: INK })), W, H);

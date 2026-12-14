@@ -65,7 +65,29 @@ try {
   await page.waitForFunction(() => !!document.pointerLockElement);
   const state = () => page.evaluate(() => ({ lock: raxDebug().lock, click: raxDebug().clickLockMode, caps: raxDebug().keyboardLockEnabled }));
   const middle = async () => { await page.mouse.down({ button: 'middle' }); await page.mouse.up({ button: 'middle' }); await page.waitForTimeout(80); };
-  // The middle button turns tracking on, and it takes the nearest thing.
+  // Empty hands leave the camera alone, even with another player in reach.
+  assert.equal(await page.evaluate(() => rax.state().you.holding), null);
+  await page.mouse.click(320, 200);
+  assert.deepEqual(await state(), { lock: null, click: false, caps: false });
+  await middle();
+  assert.deepEqual(await state(), { lock: null, click: false, caps: false });
+  await caps(true);
+  assert.ok((await state()).lock);
+  await middle();
+  assert.equal((await state()).caps, true);
+  await caps(false);
+
+  // Expire the seat so the server doesn't give the drone an idle body to mirror.
+  const room = app.rooms.get(STAGE);
+  const member = [...room.sessions.values()].find(m => m.seat === localSeat);
+  Object.assign(member, { handle: 'pilot', drone: true, seatExpired: true });
+  room.assign();
+  await page.waitForFunction(() => raxDebug().seat < 0 && !raxDebug().watchOnly);
+  await page.mouse.click(320, 200);
+  assert.equal((await state()).click, true);
+  await page.mouse.click(320, 200);
+  assert.equal((await state()).click, false);
+  // The middle button also turns tracking on for a drone.
   await middle();
   let now = await state();
   assert.equal(now.click, true); assert.equal(now.caps, false); assert.ok(now.lock, 'a lock was taken');
@@ -88,7 +110,7 @@ try {
   now = await state();
   assert.equal(now.caps, false); assert.equal(now.click, false); assert.equal(now.lock, null);
   assert.deepEqual(errors, []);
-  console.log('A middle click tracks the nearest and lets go; Tab lets a lock go; a click turns Caps Lock tracking off.');
+  console.log('Empty-handed clicks leave tracking alone. Drones can still click to watch and release.');
 } finally {
   peer?.terminate();
   await browser?.close();

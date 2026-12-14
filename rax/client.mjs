@@ -1949,7 +1949,7 @@ function readCapsLock(event) {
   }
 }
 for (const type of ['keydown', 'keyup']) window.addEventListener(type, readCapsLock, true);
-// 🖱️ A click is Caps Lock for a keyboard that has none, or has it remapped (2026-12-12, @jeffrey: "can simply clicking be used to track nearest … if caps isnt available"): the middle button always, the left one when it has nothing else to do. A click again lets go. It is not stored: the key's own state is not the page's to set. Escape is not its way out, as a browser takes the mouse look with it.
+// Drone clicks toggle tracking without changing the keyboard's saved state.
 function clickTrack() {
   useControls('mouse');
   capsHeldUntil = 0;
@@ -5279,15 +5279,12 @@ document.addEventListener('mousedown', (e) => {
     else useQueued = true;
     return;
   }
-  // A click no longer opens the build prompt (jeffrey, 2026-11-08): Enter,
-  // or the pad's build button, does.
-  // 🖱️ With nothing else to do, the left button tracks the nearest as Caps Lock does (clickTrack).
-  if (locked() && e.button === 0 && clickTrackFree()) { e.preventDefault(); clickTrack(); }
+  if (seat < 0 && locked() && e.button === 0 && clickTrackFree()) { e.preventDefault(); clickTrack(); }
 });
 document.addEventListener('mousedown', (e) => {
   if (e.button !== 1 || !(locked() || freeCursor) || wristControls() || !clickTrackFree()) return;
   e.preventDefault(); // (no autoscroll)
-  clickTrack();
+  if (seat < 0 || heldKind() === 'shoot') clickTrack();
 });
 document.addEventListener('mouseup', (e) => {
   if (e.button === 0 && reelPointer === 'mouse') { endReelPointer(); return; }

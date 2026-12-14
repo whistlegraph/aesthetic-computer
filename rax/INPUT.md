@@ -215,14 +215,14 @@ Walk up the steps on the west side of the orange-rimmed trampoline northeast of 
 | Mouse | analog | Turn the eye. The pointer must be locked. |
 | Arrow keys | hold | Turn and tilt, including while reading the wrist. |
 | Space | press | Jump. Held in the air: climb a ledge. On a bike: go up. |
-| Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. With empty hands off the stage, and as a drone: watch the nearest target, as Caps Lock does. Press again to release. |
-| Middle mouse button | press | Watch or hunt the nearest target, as Caps Lock does. Press again to release. It does not fire. |
+| Left mouse button | press, hold | On the balloon stage, reach for the gun in view. With an item in hand, use it or fire it. An SMG repeats. Only a drone can left-click to watch the nearest target. Click again to release. |
+| Middle mouse button | press | Toggle tracking as a drone or with a gun. Empty-handed clicks leave tracking unchanged. It does not fire. |
 | Free mouse look control | Drag or double-click | Drag the mint brackets (the crosshair with a gun) to choose a spot. Double-click anywhere in the world to face that spot and resume mouse-look. |
 | Right mouse button | hold | Close the lens. |
 | Z | hold | Close the lens. |
 | Wheel, first person | latch | Close and open the lens. It stays where you leave it. |
 | Wheel, third person | analog | Move the camera in and out. |
-| Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. A keyboard with no Caps Lock uses the mouse buttons or Tab instead. The HUD calls it a watch with no gun in hand and a hunt with one. With the mouse free, a click off a target releases the lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
+| Caps Lock | on / off | On tracks the nearest eligible target. Targets can be offscreen, overhead or beyond pickup range. Equipped guns prefer balloons and other enemies. Your own held item is excluded. Off releases the keyboard lock. Drone pilots can also use either the left or middle mouse button. The HUD calls it a watch with no gun in hand and a hunt with one. With the mouse free, a click off a target releases the lock. Rax restores the last observed setting on reload and syncs with the next physical key event. |
 | F, E | press | Enter or leave a screen, interact, or use the item in hand. |
 | X, item in hand | press | Drop the item. Hold Use and press X to throw it. |
 | X, riding with empty hands | press | Drop the board. |
