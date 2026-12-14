@@ -24,7 +24,7 @@ export function mirrorAbout(target, source, n, offset) {
 // Keep the reflected scene sharp at low display density without expanding the
 // atlas used by individual paintings. Quantize sizes so small resizes reuse it.
 export function reflectionSize(width, height, tiles=false) {
-  // The six tiles occupy a small crop, even from the foot of the bank.
+  // All bank panels share one cropped target at the same pixel budget.
   if (tiles) return Math.max(width,height)>1280 ? [512,512] : [320,320];
   const longest = Math.max(1, width, height);
   const size = Math.max(512, Math.min(1024, Math.ceil(longest / 256) * 256));

@@ -139,19 +139,27 @@ export function glassMeshes() {
   return meshes;
 }
 
-// Six silvered stone faces share a vertical virtual mirror. Keep the
+// Twelve silvered stone faces share a vertical virtual mirror. Keep the
 // curved edges and grout, but give a standing player an upright reflection.
 // Place the virtual backing behind the uppermost row. A player walking
 // up the curved bank can cross the lower tiles' z while still facing it.
 const tilePlane = 13.65;
+// The crop and cut checks must include the outer corners of the stones,
+// which extend beyond the centers used to select whole panels.
+const bank = { w: 6, h: 4.2, near: 11 };
+export function cutsBankGlass(c) {
+  return c.xMin < bank.w/2 && c.xMax > -bank.w/2 && c.zMax > bank.near &&
+    c.zMin < tilePlane && c.yMin < bank.h && c.yMax > 0;
+}
 export function bankGlass() {
   const vertices=[], skin=[];
   function face(a,b,c) {
-    if(Math.abs(a[0])>1.1 || a[2]<11 || a[1]<.6 || a[1]>3.45) return;
+    if(Math.abs(a[0])>2.2 || a[2]<bank.near || a[1]<.6 || a[1]>3.5) return;
     skin.push(GLASS_SURFACE);
     for(const [x,y,z] of [a,b,c]) {
       vertices.push(x,y+.007,z-.012,1,1,1);
-      skin.push(x+2,y+.4);
+      // Keep the outer panels inside the shared glass shader's bevel.
+      skin.push(GLASS.w * (.5 + x/bank.w),y+.4);
     }
   }
   function mesh() {
@@ -180,10 +188,11 @@ export function glassCamera(target, source, crop = FULL, tiles=false) {
 export const FULL = Object.freeze([0, 0, 1, 1]);
 export function glassCrop(v, tiles=false) {
   const stretch = v.card ? v.stretch || 1 : 1, sx = v.sx * stretch, sy = v.sy * stretch, ox = v.shiftX || 0, oy = v.shiftY || 0;
-  const e = v.eye, r = v.right, u = v.up, f = v.forward, { w, h, thick } = GLASS;
+  const e = v.eye, r = v.right, u = v.up, f = v.forward, { w, h } = tiles ? bank : GLASS;
+  const depths = tiles ? [bank.near,tilePlane] : [-GLASS.thick/2,GLASS.thick/2];
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const across of [-w/2,w/2]) for (const cy of [0, h]) for (const d of [-thick/2,thick/2]) {
-    const [cx,cz] = tiles ? [across,12.8+Math.sign(d)*1.5] : panePoint(across,d);
+  for (const across of [-w/2,w/2]) for (const cy of [0, h]) for (const d of depths) {
+    const [cx,cz] = tiles ? [across,d] : panePoint(across,d);
     const dx = cx - e.x, dy = cy - e.y, dz = cz - e.z, depth = dx * f[0] + dy * f[1] + dz * f[2];
     if (depth < 0.05) return FULL;
     const px = ((dx * r[0] + dy * r[1] + dz * r[2]) / depth) * sx + ox, py = ((dx * u[0] + dy * u[1] + dz * u[2]) / depth) * sy + oy;

@@ -1,7 +1,7 @@
 // 🪞 The glass by the mat (glass.mjs): its cut, its camera, and its surface on the card.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GLASS, GLASS_STANDS, bankGlass, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
+import { GLASS, GLASS_STANDS, bankGlass, cutsBankGlass, BOWL_TABLET, FULL, glassBoxes, glassMeshes, glassCamera, glassDistance, glassCrop, beyondGlass, glassShader } from '../glass.mjs';
 import { aboveDeck, acrossPlane } from '../platform-material.mjs';
 import { mirrorCamera } from '../marble-mirror.mjs';
 import { Projector } from '../project.mjs';
@@ -10,16 +10,30 @@ import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 import { flagstones } from '../flagstones.mjs';
 import { BOWL_COURT, bowlHeight } from '../skate-bowl.mjs';
 
-test('the bank has six inset mirror faces with a shared upright view',()=>{
+test('twelve inset bank panels share one upright reflection across both outer edges',()=>{
   const tiles=bankGlass();
   flagstones(14,(x,z)=>bowlHeight(x,z,14),{court:BOWL_COURT,bankFace:tiles.face});
   const mesh=tiles.mesh(), skin=skinOf(mesh), centers=new Set();
+  const view={eye:{x:0,y:1.7,z:0},forward:[0,0,1],right:[1,0,0],up:[0,1,0],sx:1,sy:1.6};
+  const [cx,cy,hx,hy]=glassCrop(view,true);
+  assert.ok(hx<.4 && hy<.4,'crop stays local to the bank');
+  let left=0,right=0;
   for(let i=0;i<mesh.length;i+=18) {
     centers.add(mesh.slice(i,i+3).join());
     assert.equal(skin[i/18*7],GLASS_SURFACE);
-    assert.ok(mesh[i+2]>11 && Math.abs(mesh[i])<1.1);
+    for (let j=0;j<3;j++) {
+      const [x,y,z]=mesh.subarray(i+j*6,i+j*6+3);
+      left=Math.min(left,x);
+      right=Math.max(right,x);
+      assert.ok(z>11 && Math.abs(x/z-cx)<hx && Math.abs((y-view.eye.y)*view.sy/z-cy)<hy);
+      const u=skin[i/18*7+1+j*2];
+      assert.ok(u>GLASS.rim && u<GLASS.w-GLASS.rim,'no dark bevel over outer panels');
+    }
   }
-  assert.equal(centers.size,6);
+  assert.equal(centers.size,12);
+  assert.ok(left< -2.5 && right>2.5);
+  const cutAt=x=>cutsBankGlass({xMin:x-.05,xMax:x+.05,yMin:1,yMax:2,zMin:12,zMax:13});
+  assert.ok(cutAt(left) && cutAt(right) && !cutAt(4));
   const source=new Projector(), reflected=new Projector();
   source.camera({x:0,y:1.6,z:7},{x:0,y:1.6,z:13},1);
   glassCamera(reflected,source,glassCrop(source,true),true);

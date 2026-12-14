@@ -20,7 +20,7 @@ import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, WALK, POOL_SPEAKER } from './bowl-walk.mjs';
 import { paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
-import { GLASS, GLASS_STANDS, bankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
+import { GLASS, GLASS_STANDS, bankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
 import { drawBowlStroke } from './bowl-chalk.mjs';
 import { chalkForm, chalkSprite, writingPose, CHALK_AXIS_Y, CHALK_BUTT, CHALK_GRIP, CHALK_SCALE, CHALK_THUMB } from './chalk-tool.mjs';
 import { BANG_RADIUS } from './bang-nade.mjs';
@@ -5434,7 +5434,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       Math.abs(glassDistance(eye.x,eye.z)) > GLASS.thick && Math.hypot(eye.x - GLASS.x, eye.z - GLASS.z) < 90 &&
       !projector.unseen(glassMeshes().plain, GLASS.x, 0, GLASS.z, GLASS.yaw, 0, 1, 0);
     tileView = !blueprint && !!(tileMesh && !glassHere && ship && half===STAGE_HALF && !ledges &&
-      !cuts?.some(c=>c.xMin<2 && c.xMax>-2 && c.zMax>11 && c.zMin<14 && c.yMin<4.1 && c.yMax>0) &&
+      !cuts?.some(cutsBankGlass) &&
       !xr && projector.card && orbit===0 && globalThis.raxGlass!==false && eye.z<STAGE_HALF && eye.y<9 &&
       !projector.unseen(tileMesh,0,0,0,0,0,1,0));
     glassDrawing ||= tileView;
