@@ -1165,6 +1165,7 @@ let chatLog = []; // { at, handle, name, colors, text, vox }
 // It plays once as it arrives, from its speaker's mouth; the chip after the line in the chat plays it again (a press while it plays stops it).
 let voxLine = null; // { line, seat, words, wordIndex, voice (sfx.speech) }: the one line being said
 const liveComments = commentVoice(window);
+let muteLiveComments = false;
 document.addEventListener('visibilitychange', () => { if (document.hidden) liveComments.stop(); });
 const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
 function voxStop() { voxLine?.voice?.stop(); voxLine = null; }
@@ -3649,7 +3650,8 @@ function connect(adopt = null) {
       matClock.hear(data.tick,messageAt,messageAt-data.at,HZ*simulationRate,true);
     if ((data.type === 'welcome' || data.type === 'episode-screen') && data.episodeScreen) studioMonitor.setTape(data.episodeScreen);
     if (data.type === 'episode-status') episodeStatus(data.text);
-    if (data.type === 'said' && typeof data.text === 'string') {
+    if (data.type === 'said' && typeof data.text === 'string' &&
+        !(data.source === 'tiktok' && muteLiveComments)) {
       chatLog = [...chatLog, { at: performance.now(), room, handle: data.handle || null, name: data.name || null,
         source: data.source, colors: data.colors || null, seat: data.seat, text: data.text.slice(0, CHAT_MAX) }].slice(-8);
       if (data.source === 'tiktok' && seat >= 0 && selfMember?.handle === 'jeffrey' && sfx.ready && !voxLine)
@@ -8408,6 +8410,12 @@ function step(now, xr) {
   }
   replaySounds(replay?.held && !replay.whole ? again : null);
   const archived = episodePicture?.playback ? episodePicture.frame : null;
+  const inReplay = !!(plan.replaying || episodePicture?.playback);
+  if (inReplay && !muteLiveComments) {
+    liveComments.stop();
+    chatLog = chatLog.filter(line => line.source !== 'tiktok');
+  }
+  muteLiveComments = inReplay;
   const then = archived || (shown === null ? null : (replay?.log || replayLog).find((s) => s.tick >= shown) || (replay?.log || replayLog).at(-1));
   const shownPlayers = pictured ? Array.from({ length: snapshot?.players?.length || 0 }, (_, i) => {
     if (shown !== null) return replayBody(i, shown); // 🎞️ (everyone as they were)

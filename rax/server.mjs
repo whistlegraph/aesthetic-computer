@@ -1,4 +1,4 @@
-import { viewerName } from './tiktok-chat.mjs';
+import { freshComments, viewerName } from './tiktok-chat.mjs';
 import { emoteOf } from './emotes.mjs';
 import { PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
@@ -403,6 +403,7 @@ export function createRaxServer({
   // ⏱️ A film shot offline (rax/film/shoot.mjs --offline): the room's clock stops taking wall time and advances only by app.clock.step(ms), one frame at a time.
   let stepRequests = [], stepping = false;
   const rooms = new Map();
+  const freshComment = freshComments();
   // 🚪 Drones the keeper has sent away, by name (a browser's own, kept across its reconnects), until the server starts again (2026-12-03, @jeffrey: "can we kick siya drone? … close it").
   const barredDrones = new Set();
   // 📺 An FF1 runs rax twice: the page on the TV and a second, unseen one (2026-12-03: siya, then cuno). The unseen one, signed out and on the same
@@ -2691,7 +2692,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
             typeof data.text !== 'string' || typeof data.user !== 'string' || now - saidAt < 700) return;
         const user = viewerName(data.user);
         const text = data.text.replace(/[\p{C}\s]+/gu,' ').trim().slice(0,140);
-        if (!user || !text) return;
+        if (!user || !text || !freshComment(user, text, now)) return;
         saidAt = now;
         void chatFilter().then(clean => {
           if (room.tvEye?.ws !== ws || !room.sessions.has(ws)) return;

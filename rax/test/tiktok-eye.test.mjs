@@ -1,4 +1,4 @@
-import { viewerName } from '../tiktok-chat.mjs';
+import { freshComments, viewerName } from '../tiktok-chat.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
@@ -67,6 +67,7 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     assert.deepEqual(viewer.chat, [{type:'said', seat:-1, source:'tiktok', name:'TikTok @guest', text:'hi there'}]);
     await delay(720);
     send(tv, pose);
+    comment(tv); // A repeated row after the 700 ms rate limit cannot displace a new comment.
     tv.ws.send(JSON.stringify({ type:'tv-chat', user:'@👩🏿‍🎨🌊', text:'hello', handle:'jeffrey', colors:['red'] }));
     await wait(() => viewer.chat.length === 2);
     assert.deepEqual(viewer.chat[1], { type:'said', seat:-1, source:'tiktok', name:'TikTok @👩🏿‍🎨🌊', text:'hello' });
@@ -116,4 +117,13 @@ test('external labels keep joined emoji, scripts and flags without granting iden
   assert.equal(viewerName('👩🏿‍🎨'.repeat(30)), '👩🏿‍🎨'.repeat(24));
   assert.equal(viewerName('@@host\u202e!'), 'host');
   assert.equal(viewerName('\u200d\ufe0f\n @'), '');
+});
+
+test('reconnected cameras can only relay a recent comment once per viewer', () => {
+  const fresh = freshComments();
+  assert.ok(fresh('Alex', 'hi', 0));
+  assert.equal(fresh('alex', 'ＨＩ', 8000), false);
+  assert.ok(fresh('Blair', 'hi', 9000));
+  assert.ok(fresh('Alex', 'hello', 10000));
+  assert.ok(fresh('Alex', 'hi', 120000));
 });
