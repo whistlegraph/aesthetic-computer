@@ -14,6 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { browserServer } from "./browser.mjs";
 
 const PROTOCOL = "2025-06-18";
 // Thirty-odd servers start at once here; a healthy one can need most of 6 s.
@@ -27,9 +28,12 @@ function readJson(file) {
 
 // The servers Claude Code loads in `cwd`: user scope from ~/.claude.json, its
 // per-project entries for this directory, and the nearest .mcp.json above it.
-// Later scopes win on a name clash, as they do in Claude Code.
-export function mcpServers(cwd, { home = homedir() } = {}) {
+// Later scopes win on a name clash, as they do in Claude Code. Aesel's carried
+// browser (browser.mjs) comes first, so a configured "browser" replaces it.
+export function mcpServers(cwd, { home = homedir(), environment = {} } = {}) {
   const servers = {};
+  const browser = browserServer(environment);
+  if (browser) servers.browser = { ...browser, root: cwd };
   const add = (entries = {}, root = cwd) => {
     for (const [name, spec] of Object.entries(entries || {})) servers[name] = { ...spec, root };
   };
@@ -190,6 +194,9 @@ export class McpTools {
       `Discover tools for live data on these servers: ${servers.join(", ")}.`,
       "Check the relevant server before concluding a lookup is unavailable. Use {server} to list its tools or {tool} for an exact schema.",
     ];
+    if (this.routes.has("mcp__browser__goto")) {
+      discovery.push("To read or act on a web page, use browser__goto then browser__markdown, browser__tree, browser__click or browser__fill via mcp_call. The browser draws no pixels, so its screenshot shows text layout only.");
+    }
     if (this.routes.has("mcp__analytics__braincells_report")) {
       discovery.push("Braincells are Aesthetic Computer credits. For an @handle's balance, call analytics__braincells_report via mcp_call and read the matching topHolders entry. An unlisted handle has an unknown balance.");
     }

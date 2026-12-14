@@ -1,5 +1,6 @@
 import {fileURLToPath} from 'node:url';
 import {bothNames} from './env.mjs';
+import {browserServer} from './browser.mjs';
 
 // Bridge startup only needs process arguments, not the tool implementations.
 export const SERVER_NAME='ac';
@@ -18,8 +19,6 @@ export function mcpConfig(cwd,environment={}) {
   const server=file=>({command:process.execPath,...(Object.keys(env).length?{env}:{}),
     args:[fileURLToPath(new URL(file,import.meta.url)),'--cwd',cwd]});
   // The carried browser (browser.mjs) takes no --cwd and none of the harness env.
-  const browser={command:process.execPath,args:[fileURLToPath(new URL('./browser-mcp.mjs',import.meta.url))],
-    ...(process.versions.electron?{env:{ELECTRON_RUN_AS_NODE:'1'}}:{})};
-  const offline=(environment.AESEL_BROWSER??process.env.AESEL_BROWSER)==='off';
-  return {mcpServers:{'aesel-media':server('./media-mcp.mjs'),[SERVER_NAME]:server('./tools.mjs'),...(offline?{}:{[BROWSER_NAME]:browser})}};
+  const browser=browserServer(environment);
+  return {mcpServers:{'aesel-media':server('./media-mcp.mjs'),[SERVER_NAME]:server('./tools.mjs'),...(browser?{[BROWSER_NAME]:browser}:{})}};
 }
