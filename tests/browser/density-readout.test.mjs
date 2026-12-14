@@ -63,6 +63,9 @@ try {
     await page.waitForFunction(() =>
       document.querySelector('canvas[data-type="ui"]')?.width > 0 && window._firstRenderReceived);
   }
+  await page.route("**/rax/?embed=prompt", route => route.fulfill({
+    contentType: "text/html", body: "<!doctype html><title>Rax</title>",
+  }));
   await visit("prompt");
   assert.equal(await page.evaluate(() => acDensity()), 2);
   assert.equal(await page.evaluate(() => hasReadout()), false);
@@ -74,13 +77,21 @@ try {
     path: process.env.AC_SHOT_DIR + "/density.png", clip: {x: 0, y: 0, width: 720, height: 110},
   });
   await page.waitForFunction(() => !hasReadout());
+  // A queued zoom may arrive just after the prompt has returned. The game
+  // already painted that step, so even the uncovered prompt must stay blank.
+  await page.frameLocator('iframe[title="rax"]').locator("body").evaluate(() => {
+    parent.postMessage({ type: "rax:sheet:density", step: 1 }, location.origin);
+  });
+  await page.waitForFunction(() => acDensity() === 3);
+  await page.waitForTimeout(250);
+  assert.equal(await page.evaluate(() => hasReadout()), false, "duplicate Rax zoom");
   // The hidden AC page still handles zoom while Rax owns the display.
   await page.evaluate(() => {
     const sheet = window.acRaxSheet;
     window.acRaxSheet = { ...sheet, up: true };
-    window.acChangeDensity(1);
+    window.acChangeDensity(-1);
   });
-  await page.waitForFunction(() => acDensity() === 3);
+  await page.waitForFunction(() => acDensity() === 2);
   await page.waitForTimeout(250);
   assert.equal(await page.evaluate(() => hasReadout()), false);
   await page.evaluate(() => acChangeDensity(0));

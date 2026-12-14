@@ -5191,12 +5191,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   // The UI canvas stays at display resolution while the piece changes scale.
   let densityLabel = "", densityTimer, densityBounds;
-  function showDensity(value) {
+  function showDensity(value, readout) {
     if (!window.acElectron && !wholePixelDensity && !Platform.AestheticIOSApp) return;
     clearTimeout(densityTimer);
     // The Rax HUD owns this feedback while its sheet covers the prompt.
-    if (window.acRaxSheet?.up) {
+    if (!readout || window.acRaxSheet?.up) {
       densityLabel = "";
+      if (densityBounds) frameCached = false;
       return;
     }
     densityLabel = `${Number(value.toFixed(2))}x`;
@@ -5243,7 +5244,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     ctx.restore();
   }
 
-  function changeDensity(direction) {
+  function changeDensity(direction, { readout = true } = {}) {
     const current = density;
     let newDensity;
     
@@ -5256,9 +5257,9 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       newDensity = stepPixelDensity(current, direction, window.devicePixelRatio);
     }
     
-    showDensity(newDensity);
+    showDensity(newDensity, readout);
     if (newDensity === current) {
-      if (densityLabel) requestInputRender();
+      if (densityLabel || densityBounds) requestInputRender();
       return;
     }
 
@@ -5295,8 +5296,6 @@ async function boot(parsed, bpm = 60, resolution, debug) {
     // Trigger reframe to apply new density
     frame();
     densityShutter(newDensity > current ? 1 : -1); // 📷 heard, as a camera's is
-
-    console.log(`🔍 Density: ${newDensity}`);
   }
 
   // 📷 The density changed: two short clicks, like a shutter, brighter going
