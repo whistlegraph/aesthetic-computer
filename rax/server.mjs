@@ -5,6 +5,7 @@ import { MovementInput } from './movement-input.mjs';
 import { movementPeer } from '../lith/rax-movement-peer.mjs';
 import { timedMP3Blocks } from '../system/public/ac-radio/stream.mjs';
 import { stationFeeds } from '../system/public/aesthetic.computer/lib/station-feeds.mjs';
+import { POOL_PANEL } from './bowl-walk.mjs';
 import { DRONE_RESPAWN_MS, skyEntry, BARE_STAGE, PLAIN_ROOF } from './world.mjs';
 import { BASEMENT, cellarFixtures, STAIR, stairHeight, stairPassage } from './basement.mjs';
 import http from 'node:http';
@@ -199,7 +200,7 @@ const assets = new Map([
     'panel', // 🖼️ world panels, and the pieces on them
     'dock', // 🖥️ going in to a screen: its sums
     'pieces/keypad',
-    'pieces/tickets',
+    'pieces/tickets', 'pieces/pool-panel',
     'pieces/tower-dial',
     'ac-piece', // 🧩 real AC disks on world panels
     'prompt-layer', 'ac-window', // 🪟 whole AC pages on world panels
@@ -2136,6 +2137,10 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     };
     // 👥 Leaving with a hand still on a kiosk: the room is told it was let go.
     const pressing = new Map();
+    const sendPanels = () => send(ws, {
+      type: 'panels', kept: kiosks.of(key),
+      towerStation: BARE_STAGE ? room.poolStation ?? 'off' : store.data.towerStation ?? 'ac',
+    });
     // A landed or hovering drone can operate the face in front of it. A docked
     // camera stands back by the panel's size (dockPose), particularly at Notepat.
     const droneAtPanel = panel => {
@@ -2210,7 +2215,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (devRoom(key) && devRecent.length) send(ws, { type: 'dev-log', entries: devRecent });
       sendChalk(ws, room);
       sendWristFaces(ws, room);
-    send(ws, { type: 'panels', kept: kiosks.of(key), towerStation: store.data.towerStation ?? 'ac' }); // 🧩 where the room's pieces stand
+      sendPanels();
       sendPark(ws, key);
       sendTower(ws, key, member);
       send(ws, { type: 'arrival', yaw: position.yaw, pitch: position.pitch });
@@ -2385,7 +2390,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       send(ws, { type: 'dev-log', entries: devRecent });
     sendChalk(ws, room);
     sendWristFaces(ws, room);
-      send(ws, { type: 'panels', kept: kiosks.of(key), towerStation: store.data.towerStation ?? 'ac' }); // 🧩 where the room's pieces stand
+    sendPanels();
     sendPark(ws, key);
     sendTower(ws, key, member);
     send(ws, room.match.snapshot());
@@ -2833,10 +2838,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       if (data?.type === 'tower-station') {
-        if (key !== STAGE || room.match.stageScheme !== 'practice' || (member.seat < 0 && !droneAtPanel(TOWER_DIAL)) || !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
+        if (key !== STAGE || room.match.stageScheme !== 'practice' || (BARE_STAGE && !PLAIN_ROOF) ||
+            (member.seat < 0 && !droneAtPanel(BARE_STAGE ? POOL_PANEL : TOWER_DIAL)) ||
+            !['ac', 'kpbj', 'r8dio', 'off'].includes(data.station)) return;
         const now = Date.now();
         if (now - (member.tunedAt || 0) < 200) return;
         member.tunedAt = now;
+        // The bowl starts quiet each session. Leave the saved rooftop station alone.
+        if (BARE_STAGE) {
+          room.poolStation = data.station;
+          for (const client of room.clients.keys())
+            send(client, { type:'tower-station', towerStation:room.poolStation });
+          return;
+        }
         void store.transact(d => { d.towerStation = data.station; }).then(() => {
           for (const client of rooms.get(STAGE)?.clients.keys() || [])
             send(client, { type: 'tower-station', towerStation: store.data.towerStation });

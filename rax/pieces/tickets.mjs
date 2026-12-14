@@ -28,9 +28,9 @@ export function ticketQueue() {
       board = next;
       lastSecond = undefined;
     },
-    read(now) {
+    read(now, force = false) {
       const second = Math.floor(now / 1000);
-      if (!board || lastSecond === second) return;
+      if (!board || (!force && lastSecond === second)) return;
       lastSecond = second;
       const typical = [...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)] ?? 6 * minute;
       const left = current ? typical - (now - current.start) : 0;
@@ -50,8 +50,8 @@ export function ticketQueue() {
 }
 
 const colors = { working:'#71ebff', done:'#73efaa', failed:'#ff797c', stopped:'#ff967d' };
-export function paint({ screen, wipe, ink, text, queue }) {
-  const data = queue?.read(performance.now());
+export function paint({ screen, wipe, ink, text, queue, force }) {
+  const data = queue?.read(performance.now(), force);
   if (queue && !data) return false;
   const { tickets = [], waiting = 0 } = data || {};
   const w = screen.width, h = screen.height;

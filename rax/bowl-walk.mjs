@@ -13,6 +13,9 @@ import { bowlHeight, BOWL_SIDES } from './skate-bowl.mjs';
 const half = TOWER_TRAMPOLINE.half; // (world.mjs STAGE_HALF: the round roof's radius)
 // `railAt`: the rail's circle, a hand in from the deck's edge. `cells` and `posts`: how many boxes the deck and the rail are (a ring cannot be one box).
 export const WALK = Object.freeze({ inner: half, outer: half + 2.4, y: bowlHeight(half, 0, half), thick: .22, rail: 1, railAt: half + 2.15, cells: 192, posts: 256 });
+export const POOL_PANEL = Object.freeze({ x:WALK.railAt, z:0, y:WALK.y+WALK.rail+3.75, yaw:90,
+  w:10, h:7.5, cols:208, rows:156 });
+export const POOL_SPEAKER = Object.freeze({ x:POOL_PANEL.x, y:POOL_PANEL.y, z:POOL_PANEL.w/2 + 1.25 });
 // (A pad's middle is further from the coping than a body reaches to take a thing, hitboxes.mjs PICKUP: nothing is taken from the bowl.)
 export const PAD = Object.freeze({ radius: half + 1.2, half: .45, height: .12 });
 // What lies on the pads, one each, evenly round the ring from the north: a new name here is a new pad.

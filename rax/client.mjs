@@ -38,9 +38,9 @@ import { DRONE, NAME as BOP_NAME } from './bop.mjs';
 import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, altitude, floorAt, listFloors, rideSeconds, rideEase, CAR_PAD, roofOf, shutTicks, storeyOf, ROOF, aloft, roofWalls, atriumRoof } from './elevator.mjs';
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
-import { createPanel, createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
-import * as ticketsPiece from './pieces/tickets.mjs';
-import { WALK } from './bowl-walk.mjs';
+import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
+import { poolPiece } from './pieces/pool-panel.mjs';
+import { POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
 import * as keypad from './pieces/keypad.mjs';
@@ -333,29 +333,38 @@ const carPad = panels.mount({
   },
 });
 // The rooftop dial follows the world's saved station.
-let towerChannel = wristStations[0], towerSamples = null;
+let towerChannel = BARE_STAGE ? null : wristStations[0], towerSamples = null;
+const roomRadio = {
+  wallpaper: paintRozWallpaper,
+  stations: () => wristStations,
+  current: () => towerChannel,
+  waveform: () => towerSamples,
+  status: () => {
+    if (!towerChannel) return 'off';
+    const on = sfx.radios?.get('tower');
+    if (on?.channel === towerChannel && on.playing) return towerChannel.label;
+    return sfx.radioRetry?.get('tower' + towerChannel.id) > performance.now() ? 'retrying' : 'tuning';
+  },
+  tune: (id) => {
+    send({ type: 'tower-station', station: id ?? 'off', in: room });
+    sfx.ringBack?.();
+  },
+};
 const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
-  ...TOWER_DIAL, deep: .018,
-  host: {
-    radio: {
-      wallpaper: paintRozWallpaper,
-      stations: () => wristStations,
-      current: () => towerChannel,
-      waveform: () => towerSamples,
-      status: () => {
-        if (!towerChannel) return 'off';
-        const on = sfx.radios?.get('tower');
-        if (on?.channel === towerChannel && on.playing) return towerChannel.label;
-        return sfx.radioRetry?.get('tower' + towerChannel.id) > performance.now() ? 'retrying' : 'tuning';
-      },
-      tune: (id) => {
-        send({ type: 'tower-station', station: id ?? 'off', in: room });
-        sfx.ringBack?.();
-      },
-    },
+  ...TOWER_DIAL, deep: .018, host: { radio: roomRadio },
+});
+const pool = poolPiece({
+  ...roomRadio, clock: roomUTC,
+  signal() {
+    const station = towerChannel?.id === 'ac' ? 'rax-radio' : towerChannel?.id;
+    return { radioWave: sfx.radioWave(radioPreview(sfx.radios, null, towerChannel), performance.now(), 10),
+      radioNow: station && nowPlaying?.station === station ? nowPlaying : null };
   },
 });
+const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Panel', piece:pool, ...POOL_PANEL, crisp:true });
+poolPanel.hidden = true;
+const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
 // 🧩 Real AC pieces in the yard, to try them in the world: two `bleep`s side
 // by side on the lobby's front, west of the door, each under a sign that says
 // what it is. The disks are AC's own (ac-piece.mjs); they are kiosks: a
@@ -2252,7 +2261,12 @@ const YARD_TREES = PLANTERS.flatMap((p) => [
 // (Before a face: straight out from its middle and from a third of the way to either side, the least of the three.)
 const airBefore = (face, most) => {
   const out = direction((face.yaw || 0) + 180, face.pitch || 0), side = direction((face.yaw || 0) + 90);
-  return Math.min(...[-0.3, 0, 0.3].map((k) => airFrom({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y + out.y * .12, z: face.z + out.z * 0.12 + side.z * face.w * k }, out, most))) + 0.12;
+  // The rail stands beyond the old square room's wall. Check the actual
+  // bowl and its solids on the way out from this face and on the way in.
+  const clear = face === poolPanel
+    ? origin => surfaceHit(origin, out, most, solids(), (snapshot?.tick || 0) / HZ, half(), null, platformSlab(), fixedBoxes())?.t ?? most
+    : origin => airFrom(origin, out, most);
+  return Math.min(...[-0.3, 0, 0.3].map((k) => clear({ x: face.x + out.x * 0.12 + side.x * face.w * k, y: face.y + out.y * .12, z: face.z + out.z * 0.12 + side.z * face.w * k }))) + 0.12;
 };
 function goIn(id, face) {
   const zoomFrom = dock?.eye.zoom || 1;
@@ -2845,18 +2859,9 @@ const agentSurface = createAgentSurface({
 });
 // The room pairs a signed-in agent with this account's tab.
 let missionBoard = null;
-const ticketQueue = ticketsPiece.ticketQueue();
-// An inward-facing display above the side rail. Keep it out of shared
-// kiosk input, targeting and screen broadcasts.
-let ticketPanel;
 function setMissionBoard(board) {
   missionBoard = board;
-  ticketQueue.receive(board, performance.now());
-  if (board) ticketPanel ??= createPanel({
-    id:'aesel-tickets', piece:ticketsPiece, host:{ queue:ticketQueue },
-    x:WALK.railAt, z:0, y:WALK.y+WALK.rail+3.75, yaw:90,
-    w:10, h:7.5, cols:208, rows:156, crisp:true,
-  });
+  pool.receive(board, performance.now());
 }
 const agentFlight = createAgentFlight({ api: agentSurface.api, send });
 function placePath() {
@@ -8028,7 +8033,9 @@ function step(now, xr) {
     const ray = sight ? view.aimRay(sight.x, sight.y, true) : view.aimForward();
     const origin = ray ? view.aimOrigin() || aimer : aimer;
     const dir = ray || direction(yaw, pitch);
-    let nearest = wallDistance(origin, dir, 60, [], 0, half());
+    let nearest = !poolPanel.hidden && panelHit(poolPanel, origin, dir, 60)
+      ? surfaceHit(origin, dir, 60, [], 0, half(), null, platformSlab())?.t ?? 60
+      : wallDistance(origin, dir, 60, [], 0, half());
     for (const box of objectBoxes(solids(), worldTime)) {
       const distance = rayBox(origin, dir, box, nearest);
       if (distance < nearest) {
@@ -8256,9 +8263,11 @@ function step(now, xr) {
     phonesWereLinked = linkedNow;
     const inPhones = !!phonesNow?.linked;
     const wrist = (seat >= 0 && !hasWrist()) || feedCamera || !listening || !radioChannel || (phonesBody && !inPhones) ? null : seat >= 0 ? (player?.alive ? (inPhones ? player : view.wristSpeaker()) : null) : inPhones ? ownAt : ownAt?.alive ? { x: ownAt.x, y: ownAt.y - .55, z: ownAt.z } : null;
-    const nearTower = !feedCamera && listening && practiceHere() && !BARE_STAGE && Math.hypot(at.x - STAGE_SPEAKER.x,
-      at.y - STAGE_SPEAKER.y, at.z - STAGE_SPEAKER.z) < (sfx.radios?.has('tower') ? 35 : 30);
-    sfx.roomRadio('tower', nearTower ? STAGE_SPEAKER : null, towerChannel);
+    const speaker = BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER;
+    const nearTower = !feedCamera && listening && (BARE_STAGE ? atPool() : practiceHere()) &&
+      Math.hypot(at.x - speaker.x, at.y - speaker.y, at.z - speaker.z) < (sfx.radios?.has('tower') ? 35 : 30);
+    const volume = BARE_STAGE ? pool.volume : 1;
+    sfx.roomRadio('tower', nearTower && volume ? speaker : null, towerChannel, volume);
     // 🎧 In headphones the wrist radio is in both ears, louder and wider (sfx.mjs phones), and how loud it is there throws the head about (phones.mjs): told to the room with the commands.
     sfx.phones(inPhones);
     sfx.roomRadio('wrist', wristVolume ? wrist : null, radioChannel, wristVolume / 100);
@@ -8347,8 +8356,6 @@ function step(now, xr) {
   // 🖼️ The car's pad rides with the car; every panel's piece steps and paints.
   carPad.hidden = !hasCar() || !!scheme()?.ledges;
   towerDialPanel.hidden = BARE_STAGE || !practiceHere() || !!scheme()?.ledges; // (🪨 no radio on the bare roof)
-  // The dial, cone and antenna draw the same signed receiver samples this frame.
-  towerSamples = !towerDialPanel.hidden && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   // 🧩 The yard's pieces stand on the plaza only, and are asked for when it is first seen: by a body standing there or by a drone over it.
   const yardDistance = sky ? Math.hypot(sky.dx - (displayed || freecam).x, sky.dy - (displayed || freecam).y, sky.dz - (displayed || freecam).z) / focusZoom : Infinity;
   if (sky) void mountYard();
@@ -8357,6 +8364,8 @@ function step(now, xr) {
   carPad.y = CAR_PAD.y + lift;
   const orbit = orbitStep();
   const miniature = orbit >= 0.94;
+  poolPanel.hidden = miniature || !atPool();
+  towerSamples = (!towerDialPanel.hidden || !poolPanel.hidden) && sfx.radios?.get('tower')?.channel === towerChannel ? sfx.towerWave() : null;
   studioMonitor.show(monitorAsked && room === STAGE && !feedCamera && !miniature);
   if (xr && !xrTable && sheetOpen && !down && !held && !typing() && !radial.open) { // (🪑 on a table the hands are giants over the room: they touch nothing in it)
     const body = seat >= 0 ? displayed : freecam;
@@ -8374,10 +8383,6 @@ function step(now, xr) {
   // Away from the plaza the kiosks are scenery. Their pixels and frame cache
   // survive the crossing, while their input and sound stay in the plaza.
   const sceneryPanels = [];
-  if (missionBoard && room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0) && !miniature) {
-    ticketPanel.step();
-    sceneryPanels.push(ticketPanel);
-  }
   if (sky && room !== 'lobby') {
     for (const p of yardPanels) {
       if (!p.frame || (!miniature && yardDistance < 90 && now >= (p.nextSceneryFrame || 0))) {

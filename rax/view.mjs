@@ -16,7 +16,7 @@ import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { drawWalk, WALK } from './bowl-walk.mjs';
+import { drawWalk, WALK, POOL_SPEAKER } from './bowl-walk.mjs';
 import { paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
@@ -2359,6 +2359,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tri(point(rings[4], i), point(rings[4], i + 1), [0, 0, -.039 + excursion], 0xb7c4c8);
     }
   }));
+  const poolCabinet = model(({ box, small }) => {
+    box(0, 0, .35, 2.5, 7.56, .7, 0x202636, 0x171825, 0x41465a);
+    box(0, 0, -.01, 2.32, 7.35, .04, 0x101827);
+    small('POOL', 0, 2.88, -.05, .078, 0x68efff);
+    for (let i=0; i<4; i++) box(0, -2.65-i*.19, -.05, 1.57, .07, .05, 0x37455c);
+  });
   const skySlices = []; // (the live waveform on its way down to the needle)
   let sliceAt = -Infinity;
   const transportRing = model(({quad}) => {
@@ -5284,7 +5290,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     host.setPlatformPaint?.(combatRoof ? platformPaint : null);
     const radioSeen = practice && !xr && !reducedMotion?.matches
       ? { delay: linkRadio?.delay || 0, uneven: linkRadio?.uneven || 0, pressure: speakerPressure,
-        clock: radioClock(worldTime), origin: STAGE_SPEAKER } : null;
+        clock: radioClock(worldTime), origin: BARE_STAGE ? POOL_SPEAKER : STAGE_SPEAKER } : null;
     radioLook = radioSeen;
     const worldWaves = { ...projectRadio(projector, radioSeen), radio: radioSeen, sx: projector.sx, sy: projector.sy, lens: projector.lens };
     const qualityLevel = !xr && !parked && orbit <= 0 ? quality.level : 0;
@@ -11555,6 +11561,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     for (const p of panels) {
       const yaw = ((p.yaw || 0) * Math.PI) / 180;
       const pitch = ((p.pitch || 0) * Math.PI) / 180;
+      if (p.id === 'pool-panel') {
+        const {x,y,z} = POOL_SPEAKER;
+        draw(poolCabinet, x, y, z, yaw);
+        const cone = speakerCones[16 + Math.round(clamp(speakerPressure, -1, 1) * 16)];
+        draw(cone, x, y, z, yaw, 0, 4.6, 0, false);
+        draw(speakerCones[16], x, y+1.8, z, yaw, 0, 2.45);
+      }
       if (!p.texturedFace) {
         let kept = panelModels.get(p.id);
         if (!kept) panelModels.set(p.id, (kept = { frame: -1 }));
