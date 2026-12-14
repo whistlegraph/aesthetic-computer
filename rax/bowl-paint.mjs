@@ -69,6 +69,32 @@ export class BowlPaint {
     this.revision++;
     this.generation++;
   }
+  // Each breaker leaches color and shows more of the actual stone through
+  // the paint. The same pores hold pigment from one wave to the next.
+  weather() {
+    for (const [id, tile] of this.tiles) {
+      if (tile.settled) continue;
+      const b = tile.bytes;
+      let changed = false;
+      for (let i = 0; i < b.length; i += 4) {
+        const a = b[i + 3];
+        if (!a) continue;
+        const residue = 64 + Math.floor(32 * hash(id, i / 4, 17));
+        if (a > residue) {
+          b[i + 3] = Math.max(residue, Math.round(a * .72));
+          changed = true;
+        }
+        const r = b[i], g = b[i + 1], blue = b[i + 2];
+        if (Math.max(r, g, blue) - Math.min(r, g, blue) <= 80) continue;
+        const gray = .2126 * r + .7152 * g + .0722 * blue;
+        for (let k = i; k < i + 3; k++) b[k] = Math.round(b[k] * .7 + gray * .3);
+        changed = true;
+      }
+      if (changed) this.dirty.add(id);
+      else tile.settled = true;
+    }
+    this.finish();
+  }
   pixel(x, y, color, amount, mode = 'normal') {
     if (!amount || x < 0 || y < 0 || x >= PAINT_SIZE || y >= PAINT_SIZE) return;
     const id = keyOf(x, y);
@@ -98,6 +124,7 @@ export class BowlPaint {
       b[i + k] = Math.round((ink * sa + backdrop * remains) / a);
     }
     b[i + 3] = Math.round(a * 255);
+    tile.settled = false;
     this.dirty.add(id);
   }
   brush(x, z, radius, fn) {

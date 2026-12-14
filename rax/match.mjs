@@ -408,8 +408,9 @@ export class Match {
     return fallen;
   }
 
-  cleanBowl() {
-    this.bowlPaint.clear();
+  cleanBowl({ wave = false } = {}) {
+    if (wave) this.bowlPaint.weather();
+    else this.bowlPaint.clear();
     for (const it of this.items.values()) delete it.sprayTip;
     this.chalk.forEach((strokes, seat) => {
       const kept = strokes.filter(stroke => stroke[0]?.platform);
@@ -1897,11 +1898,10 @@ export class Match {
     this.tick++;
     const seaSeconds = this.slab?.ship ? this.now()/1000 : null;
     if (seaSeconds != null && this.bowlPaint) {
-      // One authoritative reset under the foam. A reconnect or first tick
-      // after a restart must not erase fresh marks from the same cycle.
+      // Weather the marble once under the foam, never on reconnect.
       const {cycle: wash, age} = tide(seaSeconds-WASH_AT);
       if (this.lastWash != null && wash > this.lastWash) {
-        this.cleanBowl();
+        this.cleanBowl({ wave: true });
         if (this.onWaveItems && this.stageScheme === 'practice') this.washAshore(wash, seaSeconds-age);
       }
       this.driftAshore(age);

@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BowlUploads } from '../bowl-texture.mjs';
 import { BowlPaint, LocalBowlPaint, PAINT_HALF, PAINT_SIZE, PAINT_TILE } from '../bowl-paint.mjs';
-import { CLEAN_PAD } from '../stage-furniture.mjs';
-import { roofBoxes, STAGE } from '../world.mjs';
+import { CLEAN_PAD, stageFurnitureBoxes } from '../stage-furniture.mjs';
 import { Match } from '../match.mjs';
 import { CFG, seatColor, STAGE_HALF, slabOf } from '../world.mjs';
 
@@ -15,6 +14,36 @@ function sample(map, x, z) {
   const id = Math.floor(v / PAINT_TILE) * (PAINT_SIZE / PAINT_TILE) + Math.floor(u / PAINT_TILE);
   return [...(map.tiles.get(id)?.bytes.slice(offset, offset + 4) || [0, 0, 0, 0])];
 }
+
+test('waves leave a stable tint on stone and fresh paint can cover it', () => {
+  const paint = new BowlPaint(), peer = new LocalBowlPaint();
+  paint.pixel(512, 512, 0xfa2440, 255);
+  paint.pixel(513, 512, 0x999999, 15);
+  paint.finish();
+  const [id] = paint.tiles.keys();
+  const original = paint.packet(id);
+  assert.ok(peer.apply(original));
+  paint.weather();
+  const [r,g,b,a] = sample(paint, 0, 0);
+  assert.ok(r > b && b > g && r - g < 0xfa - 0x24);
+  assert.ok(a > 160 && a < 200);
+  assert.equal(paint.epoch, 0);
+  assert.ok(peer.apply(paint.packet(id)));
+  assert.deepEqual(sample(peer,0,0), [r,g,b,a]);
+  assert.equal(peer.apply(original), false);
+  for (let i=0; i<20; i++) paint.weather();
+  const stain = sample(paint,0,0), rev = paint.revision;
+  assert.ok(stain[0] - stain[1] >= 55 && stain[3] >= 64 && stain[3] < 96);
+  assert.deepEqual(sample(paint,.03,0), [153,153,153,15], 'faint edges never darken');
+  assert.deepEqual(sample(paint,.06,0), [0,0,0,0]);
+  paint.weather();
+  assert.equal(paint.revision, rev, 'settled tiles stop sending updates');
+  paint.pixel(512,512,0x0044ff,255);
+  paint.finish();
+  assert.deepEqual(sample(paint,0,0), [0,68,255,255]);
+  paint.weather();
+  assert.equal(sample(paint,0,0)[3], a, 'new paint weathers again');
+});
 
 test('ragged chalk and blood mix in order with soft coverage, including at a tile seam', () => {
   const p = { x: 0, z: 0 },
@@ -215,13 +244,14 @@ test('landing on CLEAN erases the marble once and leaves platform paint in place
   const m = new Match();
   m.half = STAGE_HALF;
   m.setStageScheme('practice');
-  m.setWalls(roofBoxes(STAGE_HALF, STAGE));
+  m.setWalls([{ ...slabOf(STAGE_HALF), ship:false }, ...stageFurnitureBoxes().filter(b => b.fixture === 'cleanPad')]);
   m.bowlPaint = new BowlPaint();
   m.platformPaint = new BowlPaint(true);
   const seat = m.join();
   Object.assign(m.seats[seat].player, { x:CLEAN_PAD.x, z:CLEAN_PAD.z, y:CFG.eyeHeight + CLEAN_PAD.height + 1,
     vy:-1, vx:0, vz:0, onGround:false, sitting:false, skyEntry:false });
   m.bowlPaint.blood(0, 0, .5, 1);
+  m.bowlPaint.weather();
   m.platformPaint.blood(0, 0, .5, 1);
   for (let i=0; i<60; i++) m.step();
   assert.equal(m.bowlPaint.epoch, 1);

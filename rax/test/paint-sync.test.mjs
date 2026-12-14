@@ -84,6 +84,15 @@ test('movement acknowledgements and other clients keep up while a paint batch is
     if (!match.slab?.ship) match.slab = {...match.slab,ship:true};
     await until(() => match.lastWash !== undefined);
     seconds = nextWash + .1;
+    await until(() => map.tiles.get(0).rev > revision);
+    const aged = map.tiles.get(0).rev;
+    await until(() => [player, fast].every(peer => peer.tiles.get(0) === aged && peer.tiles.get(7) === aged));
+    assert.equal(player.resets, 1);
+    assert.equal(fast.resets, 1);
+    assert.equal(player.tiles.size, 8);
+    const arriving = connect(true);
+    await until(() => arriving.tiles.get(0) === aged && arriving.tiles.get(7) === aged);
+    match.cleanBowl();
     await until(() => player.resets === 2 && fast.resets === 2);
     assert.equal(player.tiles.size, 0);
   } finally {

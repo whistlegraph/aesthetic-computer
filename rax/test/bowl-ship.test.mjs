@@ -276,7 +276,7 @@ test('coasting feels the deck tilt and predicted commands replay on the same swe
   assert.ok(run(time).monowheel.speed<run(NaN).monowheel.speed);
 });
 
-test('one breaker clears shared marble and its chalk history once, preserving raised platforms', () => {
+test('each breaker weathers shared marble once, clears chalk history and preserves raised platforms', () => {
   const m=new Match();
   m.half=STAGE_HALF;
   m.setStageScheme('practice');
@@ -288,20 +288,23 @@ test('one breaker clears shared marble and its chalk history once, preserving ra
   m.chalk[0]=[[{x:0,y:0,z:0}],[{x:1,y:3,z:1,platform:'raised'}]];
   let time=start+WASH_AT-.1;
   m.now=()=>time*1000;
+  const old=m.bowlPaint.revision, raised=m.platformPaint.revision;
   m.step();
-  assert.ok(m.bowlPaint.tiles.size>0);
+  assert.equal(m.bowlPaint.revision,old);
   time+=.2;
   m.step();
-  assert.equal(m.bowlPaint.tiles.size,0);
-  assert.equal(m.bowlPaint.epoch,1);
-  assert.ok(m.platformPaint.tiles.size>0);
+  assert.ok(m.bowlPaint.tiles.size>0);
+  assert.equal(m.bowlPaint.revision,old+1);
+  assert.equal(m.bowlPaint.epoch,0);
+  assert.equal(m.platformPaint.revision,raised);
   assert.equal(m.takeChalk()[0].strokes[0][0].platform,'raised');
   m.bowlPaint.blood(0,0,.5,1);
+  const fresh=m.bowlPaint.revision;
   m.step();
-  assert.ok(m.bowlPaint.tiles.size>0);
+  assert.equal(m.bowlPaint.revision,fresh);
   time+=SEA_PERIOD;
   m.step();
-  assert.equal(m.bowlPaint.epoch,2);
+  assert.equal(m.bowlPaint.revision,fresh+1);
 });
 
 test('a crest overtops the rail and the receding water closes around the drain',()=>{

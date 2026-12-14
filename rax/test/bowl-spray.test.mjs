@@ -112,9 +112,12 @@ test('walk on, paint only reachable marble, release, wash and drop',()=>{
   step();
   assert.ok(!can.sprayTip);
   step(point);
+  const wet = coverage(m.bowlPaint);
   age=WASH_AT+.1;
   step();
-  assert.equal(m.bowlPaint.tiles.size,0);
+  const worn = coverage(m.bowlPaint);
+  assert.equal(worn.pixels,wet.pixels);
+  assert.ok(worn.opacity>0 && worn.opacity<wet.opacity);
   step(point);
   // A pass on the curved wall follows its actual elevation.
   Object.assign(m.seats[seat].player,{x:STAGE_HALF*.65,z:0,y:CFG.eyeHeight});
