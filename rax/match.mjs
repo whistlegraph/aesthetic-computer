@@ -780,7 +780,7 @@ export class Match {
     this.trampoline = mode === 'flying-heads' || !mat ? null : new Trampoline([],mat); // 🤸 (on the bare roof it is the mat sunk in the bowl's court: trampoline.mjs BOWL_TRAMPOLINE)
     this.chalking.fill(false);
     this.waves = mode === 'flying-heads';
-    if (mode !== 'practice' && mode !== TRAINING) this.bikes = this.bikes.filter(b => !isRideBoard(b));
+    if (mode !== TRAINING && (mode !== 'practice' || this.soccer)) this.bikes = this.bikes.filter(b => !isRideBoard(b));
     this.waveChangedAt = this.tick;
     for (const s of this.seats.filter(Boolean)) {
       const balloon = this.balloons?.balls.find(b => b.id === s.player.balloon);
@@ -1794,6 +1794,7 @@ export class Match {
   // One shared deck per body. Park just to the right of the walk into
   // the bowl, clear of the landing.
   parkBowlBoard(seat) {
+    if (this.soccer && this.stageScheme === 'practice') return;
     if (!BARE_STAGE || !PLAIN_ROOF || (this.stageScheme !== 'practice' && this.stageScheme !== TRAINING)) return;
     if (this.bikes.some(b => b.bowlSeat === seat)) return;
     this.bikes = this.bikes.filter(b => !b.washed);

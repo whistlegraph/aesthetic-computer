@@ -16,6 +16,8 @@ import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
+import { SERVE, GOAL } from './bowl-soccer.mjs';
+import { soccerCovers, soccerSockets } from './soccer-panels.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, drawBankArt, poolFaces, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawTanker, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
@@ -1124,6 +1126,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
   const signKey = keyOf('fn:whistlegraph:228');
   let tileMesh, artFace, dialFace, signFace, returnStones;
+  const drawCovers = soccerCovers();
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -1150,7 +1153,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
         // 🤸 (the court is open where the mat is sunk in it: trampoline.mjs BOWL_TRAMPOLINE, drawn by bowlTrampolineMat)
-        for (const [a, b, c, colors, uv] of bowl && BOWL_MAT ? holed(stones, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring) : stones) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
+        let court = stones;
+        if (bowl) {
+          if (BOWL_MAT) court = holed(court, BOWL_TRAMPOLINE.x, BOWL_TRAMPOLINE.z, BOWL_TRAMPOLINE.half + BOWL_TRAMPOLINE.ring);
+          for (const {x,z,r} of [SERVE, GOAL]) court = holed(court, x, z, r);
+          soccerSockets({quad});
+        }
+        for (const [a, b, c, colors, uv] of court) tri(a, b, c, colors, { texture: flagstoneMaterial, uv });
         if (bowl) drawWalk({ quad, tri }, { stone: masonryMaterial, deck: flagstoneMaterial, metal: MATERIAL.metal, tint }); // 🛤️ (the walkway round the lip, its rail and its pads: bowl-walk.mjs)
         if (bowl) {
           paintShip({box, quad});
@@ -5883,6 +5892,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts));
         tileWall = (tileView || bowl) ? arenas.get(cutKind) : null;
         draw(arenas.get(cutKind));
+        if (bowl && BARE_STAGE) drawCovers(draw, balls[0]?.panels);
         if (bowl && signFace && textures.resolve(signKey) >= 0) draw(signFace);
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.
@@ -6035,6 +6045,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const ballDt = ballSeen === null ? 0 : Math.min(0.1, (now - ballSeen) / 1000);
     ballSeen = now;
     for (const ball of balls) {
+      if (ball.panels && !['pop','play','drop'].includes(ball.panels.phase)) continue;
       const pace = Math.hypot(ball.vx, ball.vz);
       const angle = ((ballRoll.get(ball.id) || 0) + pace * ballDt / BALL.r) % (2 * Math.PI);
       ballRoll.set(ball.id, angle);

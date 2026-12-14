@@ -111,6 +111,7 @@ import { surfAt, waterSurface, voyage } from './bowl-ship.mjs';
 import { DIVE_ROOM, waterLevelIn, immersion } from './dive.mjs'; // 🤿 the cliff over deep water
 import { partition, crossing as partitionCrossing } from './partitions.mjs';
 import { partitionChat } from './partition-chat.mjs'; // 💬 a partition's chat, joined to one of AC's
+import { atServe } from './bowl-soccer.mjs';
 import { BallClock, ballAt, DISPENSER_WALL } from './ball.mjs';
 import { beatAt } from './object-language.mjs';
 let farShots = []; // 🌐 rounds in the rooms around (beyond)
@@ -312,6 +313,11 @@ let held = null;
 let crossing = null, crossedFrom = null, crossedAt = -Infinity;
 // ⚽ The park's ball as last heard, in this room's metres, and when.
 let balls = [];
+function pressSoccerPanel() {
+  if (seat < 0 || !practiceHere() || !atServe(player) || balls[0]?.panels?.phase !== 'ready' ||
+      typing() || dock || deckOut() || radial.open || chalkMode || down || replay || deathShow) return false;
+  return send({type:'soccer-open', in:room});
+}
 let sentSeq = 0; // The newest command handed to the socket.
 // 🏢 The tower as the server tells it here ({ count, top, here, yours }), the
 // ride in progress ({ from, to, handle, at }), and whether the top line is
@@ -2778,7 +2784,7 @@ if (query.has('debug'))
     holding: snapshot?.items?.find(it => it.holder === seat && seat >= 0)?.id,
     seat,
     builds: builds.rows(),
-    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme,
+    room, park, home, tower, ride, stageScheme: snapshot?.stageScheme, soccer: balls[0]?.panels,
     player: player ? { x: player.x, y: player.y, z: player.z, yaw: player.yaw, freeWalk: !!player.freeWalk, spinRate: player.spinRate, spinTurn: player.spinTurn } : null,
     sheetOpen, blueprint, orbitMix, audio:sfx.audio?.state, audible:sfx.ready,
     third, droneView, boomLength, wristEquipped:hasWrist(), deviceProgress: view.deviceProgress(), sprinting:!!gamepad?.sprinting,
@@ -3274,6 +3280,7 @@ function connect(adopt = null) {
   function receiveBalls(data) {
     const at = ballClock.sample(data.tick, simulationTime(performance.now()));
     if (at === null) return;
+    if (data.panels?.cue && !replay && !deathShow) sfx.soccer(data.panels.cue, data);
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || [])].map(b => ({ ...b, at }));
   }
   const lane = movement = movementChannel(socket, state => {
@@ -5302,6 +5309,8 @@ document.addEventListener('keydown', (e) => {
     if (!radial.open && !chalkMode) openSay();
     return;
   }
+  if ((e.key === '/' || e.code === 'KeyO') && !e.repeat && !e.altKey && !e.metaKey &&
+      !e.ctrlKey && !e.isComposing && pressSoccerPanel()) { e.preventDefault(); return; }
   if (prompt.open && radial.open && e.key.length === 1) radial.close();
   if (prompt.key(e)) {
     if (!prompt.open) radial.close();
@@ -7131,6 +7140,7 @@ function step(now, xr) {
     const panel = panelOf(dock.id);
     if (panel) panels.point({panel,...dock.cursor,t:dock.to.back});
   }
+  if (gamepad.use && pressSoccerPanel()) gamepad = { ...gamepad, use: false };
   // A and RT both hold a panel at its cursor until the last button lifts.
   if (!radial.open && !typing() && !chalkMode && panels.hot && (gamepad.select || gamepad.use)) {
     if (!padHolds) padHolds = panels.press();

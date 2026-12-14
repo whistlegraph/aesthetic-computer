@@ -1,0 +1,74 @@
+// Two real keyboard paths, including the sounds heard by a remote viewer.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chromium } from 'playwright';
+import { createRaxServer } from '../server.mjs';
+import { STAGE, CFG } from '../world.mjs';
+import { SERVE, GOAL, createBowlSoccer } from '../bowl-soccer.mjs';
+import { BALL } from '../ball.mjs';
+
+const app = createRaxServer({guests:true, listHandles:async()=>['tester'], verifyIdentity:async token=>({handle:token,sub:'account:'+token})});
+let browser;
+try {
+  await app.ready;
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  const base = 'http://127.0.0.1:'+app.server.address().port+'/?debug&gl=1';
+  browser = await chromium.launch({args:['--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  const errors = [];
+  async function join(extra) {
+    const page = await browser.newPage({viewport:process.env.SOCCER_CAPTURE && extra ? {width:720,height:480} : {width:320,height:200}, reducedMotion:'reduce'});
+    if (!extra) await page.addInitScript(()=>{ window.acTOKEN='tester'; });
+    page.on('pageerror', e=>{errors.push(e.message); console.error(e.message);});
+    await page.goto(base+extra);
+    await page.waitForFunction(()=>window.raxDebug?.().tick > 5);
+    await page.evaluate(() => {
+      void raxSfx.wake();
+      const soccer = raxSfx.soccer.bind(raxSfx);
+      window.cues = [];
+      raxSfx.soccer = (...args) => { cues.push(args[0]); soccer(...args); };
+    });
+    console.log('Connected', extra,await page.evaluate(()=>raxDebug().seat));
+    return page;
+  }
+  const viewer = await join('&film');
+  if (process.env.SOCCER_CAPTURE) await viewer.evaluate(()=>setInterval(()=>raxLook({x:0,y:6,z:-5,yaw:0,pitch:-42}),16));
+  const actor = await join('');
+  await actor.waitForFunction(()=>window.raxDebug().seat >= 0 && window.raxDebug().player?.x != null);
+  const seat = await actor.evaluate(()=>raxDebug().seat);
+  const room = app.rooms.get(STAGE);
+  const {match} = room;
+  const here = () => match.seats[seat].player;
+  match.now = () => 0; // dry court throughout the test
+  await actor.mouse.click(160,100);
+  await actor.keyboard.press('KeyO');
+  await actor.waitForTimeout(300);
+  assert.equal(room.bowlBall.panels.phase,'ready');
+  assert.equal(match.bikes.length,0);
+  if (process.env.SOCCER_CAPTURE) await viewer.screenshot({path:process.env.SOCCER_CAPTURE});
+  for (const key of ['Slash','KeyO']) {
+    if (key==='KeyO') room.bowlBall = createBowlSoccer(match);
+    Object.assign(here(), {x:SERVE.x,z:SERVE.z-1,y:CFG.eyeHeight,vx:0,vy:0,vz:0,onGround:true,skyEntry:false});
+    await actor.waitForFunction(({x,z})=>{
+      const {player,soccer} = raxDebug();
+      return soccer?.phase==='ready' && Math.hypot(player.x-x, player.z-z)<1.6 && player.y<2;
+    }, SERVE);
+    console.log(key, here().x, here().y, here().z);
+    await actor.keyboard.press(key);
+    await viewer.waitForFunction(()=>cues.includes('pop'), null, {timeout:15000});
+    await actor.waitForFunction(()=>raxDebug().soccer?.phase==='play');
+    assert.equal(room.bowlBall.panels.phase,'play');
+    Object.assign(room.bowlBall.ball,{x:GOAL.x+1.6,y:BALL.r,z:GOAL.z,vx:-2,vy:0,vz:0});
+    await viewer.waitForFunction(()=>cues.filter(c=>c==='pop').length===2,null,{timeout:15000});
+    for (const page of [actor,viewer]) {
+      await page.waitForFunction(()=>cues.length>=6);
+      const cues = await page.evaluate(()=>window.cues.splice(0));
+      assert.deepEqual(cues.filter(c=>c!=='kick'),['open','pop','net','goal','open','pop']);
+    }
+    console.log(key, 'opened the panel, scored and returned the ball for both clients');
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  await app.close();
+}

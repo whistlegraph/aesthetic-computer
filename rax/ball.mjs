@@ -266,6 +266,8 @@ export class BallClock {
 // ground it lies on, in the metres it was told in: another floor of the
 // tower is that much above or below the one looked from.
 export function ballAt(b, seconds) {
+  // A hatch carries the ball below the normal extrapolation floor.
+  if (b.panels && b.panels.phase !== 'play') return {x:b.x, y:b.y, z:b.z};
   const t = Math.max(0, Math.min(1, seconds)), ground = (b.g || 0) + BALL.r;
   const y = b.y + b.vy * t - (b.y > ground + 0.001 || b.vy ? (G * t * t) / 2 : 0);
   return { x: b.x + b.vx * t, y: Math.max(ground, y), z: b.z + b.vz * t };

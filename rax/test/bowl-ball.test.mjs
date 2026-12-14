@@ -5,8 +5,9 @@ import WebSocket from 'ws';
 
 const context = process.env.NODE_TEST_CONTEXT;
 delete process.env.NODE_TEST_CONTEXT;
-const { BALL, createBowlBall } = await import('../ball.mjs');
-const { CFG, STAGE_HALF } = await import('../world.mjs');
+const { createBowlSoccer, SERVE, GOAL } = await import('../bowl-soccer.mjs');
+const { BALL, createBowlBall, ballAt } = await import('../ball.mjs');
+const { CFG, STAGE, STAGE_HALF } = await import('../world.mjs');
 const { bowlHeight } = await import('../skate-bowl.mjs');
 const { createRaxServer } = await import('../server.mjs');
 const { originQuery } = await import('../spectator-state.mjs');
@@ -36,7 +37,7 @@ test('a kick climbs the bank, rolls back and floats through a wash', () => {
   assert.ok(sim.still());
 });
 
-test('a new player receives the shared ball on the production roof', {timeout:8000}, async () => {
+test('a new player sees the closed panel and an empty practice court', {timeout:8000}, async () => {
   const app = createRaxServer({guests:true,listHandles:async()=>[]});
   let ws;
   try {
@@ -51,9 +52,69 @@ test('a new player receives the shared ball on the production roof', {timeout:80
         if (msg.type === 'ball') resolve(msg);
       });
     });
-    assert.deepEqual([b.x,b.z],[3,-4]);
+    assert.deepEqual([b.x,b.z],[SERVE.x,SERVE.z]);
+    assert.deepEqual(b.panels,{phase:'ready',serve:0,goal:1});
+    assert.ok(b.y < -BALL.r);
+    const {match} = app.rooms.get(STAGE);
+    assert.equal(match.bikes.length,0);
+    assert.equal(match.onWaveItems,undefined);
+    for (const o of match.items.values()) assert.ok(Math.hypot(o.x,o.z) > STAGE_HALF);
   } finally {
     ws?.close();
     await app.close();
+  }
+});
+
+test('a nearby player releases one ball, a low kick scores and another hatch returns it', () => {
+  let bodies = [];
+  const game = createBowlSoccer({now:()=>0, ballBodies:()=>bodies});
+  const player = {x:SERVE.x,z:SERVE.z,y:CFG.eyeHeight,alive:true};
+  const b = game.ball;
+  assert.equal(game.open({...player,alive:false}),false);
+  assert.equal(game.open({...player,y:10}),false);
+  assert.equal(game.open({...player,x:-8}),false);
+  assert.equal(game.step(),false);
+  assert.ok(game.open(player));
+  assert.equal(game.open(player),false);
+  const cues = [];
+  function step() {
+    game.step();
+    const {cue, phase, goal, serve} = game.panels;
+    assert.ok(goal >= 0 && goal <= 1 && serve >= 0 && serve <= 1);
+    if (cue) cues.push(cue);
+    if (phase !== 'play') assert.equal(ballAt({...b,panels:game.panels}, .05).y, b.y);
+  }
+  for (let i=0; i<1200; i++) step();
+  assert.deepEqual(cues,['open','pop']);
+  assert.equal(game.panels.phase,'play');
+  assert.equal(game.panels.serve,0);
+  assert.equal(game.panels.goal,1);
+  assert.equal(b.y,BALL.r);
+  assert.equal(game.open(player),false);
+  Object.assign(b,{x:GOAL.x,y:1.1,z:GOAL.z,vx:9});
+  step();
+  assert.equal(game.panels.phase,'play');
+  for (let round=0; round<2; round++) {
+    Object.assign(b,{x:GOAL.x+1.45,y:BALL.r,z:GOAL.z,vx:0,vy:0,vz:0});
+    bodies = [{x:b.x+.55,y:CFG.eyeHeight,z:b.z,vx:-3,vz:0}];
+    step();
+    bodies = [];
+    let shut = false, emerged = false;
+    for (let i=0; i<180; i++) {
+      step();
+      if (game.panels.phase === 'scored') {
+        assert.equal(game.panels.goal,0);
+        assert.ok(b.y < -BALL.r);
+        shut = true;
+      }
+      if (game.panels.phase === 'pop' && b.y>0) {
+        assert.ok(shut && game.panels.serve === 1 && b.x === SERVE.x);
+        emerged = true;
+      }
+    }
+    assert.ok(emerged);
+    assert.deepEqual(cues.splice(-5),['kick','net','goal','open','pop']);
+    assert.equal(game.panels.goal,1);
+    assert.equal(game.panels.serve,0);
   }
 });

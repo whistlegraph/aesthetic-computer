@@ -22,7 +22,8 @@ import { Room, keepsSeat, microphoneAllowed } from './room.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
-import { createBowlBall, createDispenser, DISPENSER_WALL, MAX_BALLS, carry as carryBall, liftOf } from './ball.mjs';
+import { createBowlSoccer } from './bowl-soccer.mjs';
+import { createDispenser, DISPENSER_WALL, MAX_BALLS, carry as carryBall, liftOf } from './ball.mjs';
 import { readFileSync as readBall } from 'node:fs';
 import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from 'node:fs/promises';
 import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
@@ -165,7 +166,7 @@ const assets = new Map([
     'boss-shape', 'wrist-share', 'wrist', // ⌚ the screen on the wrist: where it is, how fine, and its pixels (view.mjs, client.mjs)
     'kidlisp-wall', 'roz-wallpaper',
     'screen-lod',
-    'ball',
+    'ball', 'bowl-soccer', 'soccer-panels',
     'bang-nade',
     'balloons', 'balloon-props', 'stage-flag',
     'weather',
@@ -2015,12 +2016,8 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         for (const map of [paintStore.map, platformStore.map])
           map.onStroke = (...args) => sendStroke(opened, map, ...args);
         if (BARE_STAGE && PLAIN_ROOF) {
-          opened.bowlBall = createBowlBall(opened.match);
-          store.waveItems = [];
-          opened.match.onWaveItems = items => {
-            store.waveItems = items;
-            builders.broadcast(STAGE);
-          };
+          opened.bowlBall = createBowlSoccer(opened.match);
+          opened.match.soccer = true;
           const mode = process.env.RAX_BOWL_WRIST;
           opened.match.wristMode = mode === 'pickup' || mode === 'off' ? mode : 'attached';
           opened.match.setObjects(store.objects(key));
@@ -2590,6 +2587,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.
       if (typeof data?.in === 'string' && data.in !== key) return;
+      if (data?.type === 'soccer-open') {
+        if (member.ready && member.seat >= 0 && room.clients.get(ws) === member.seat &&
+            room.match.stageScheme === 'practice') {
+          room.bowlBall?.open(room.match.seats[member.seat]?.player);
+        }
+        return;
+      }
       if (data?.type === 'bowl-wash-ready') {
         const cursor = paintCursors.get(ws)?.get(room.match.bowlPaint);
         if (cursor) {
@@ -3489,7 +3493,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       if (room.bowlBall) {
         if (active) {
           const b = room.bowlBall.ball;
-          visible.push({ id: 0, x: r(b.x), y: r(b.y), z: r(b.z), vx: r(b.vx), vy: r(b.vy), vz: r(b.vz) });
+          visible.push({ id: 0, panels: room.bowlBall.panels, x: r(b.x), y: r(b.y), z: r(b.z), vx: r(b.vx), vy: r(b.vy), vz: r(b.vz) });
           kicked = room.bowlBall.kicked;
         }
       } else for (const { b, id, at } of positions) {
