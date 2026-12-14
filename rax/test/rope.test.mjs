@@ -93,7 +93,7 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
   assert.equal(s.player.score,13);
   assert.ok(s.player.y > skyEntry(match.fresh(seat)).y - 1);
   assert.equal(skyEntry(match.fresh(seat)).vy, -3, 'ordinary arrivals still start gently');
-  assert.ok(s.player.vy <= -18, 'return at the speed of the dive');
+  assert.ok(s.player.vy <= -22, 'return at the speed of the dive');
   const start = match.tick;
   for (let i=0; i<3*HZ && !s.player.onGround; i++) {
     const before = s.player;

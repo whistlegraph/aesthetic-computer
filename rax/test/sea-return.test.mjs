@@ -11,7 +11,7 @@ test('a stale death notice and a late spawn never stall or jump the blend', () =
       const sampled = Math.floor(elapsed*20)/20 - 1.25;
       const target = elapsed < 1 ? sampled : elapsed < 1.35 ? -.25 : sampled+.08;
       const next = advanceCrossing(t, target, 1/hz);
-      assert.ok(next-t >= .959/hz && next-t <= 1.101/hz);
+      assert.ok(next-t >= .99999/hz && next-t <= 1.07501/hz);
       t = next;
     }
     assert.ok(t > .75 && t < .85);
@@ -52,7 +52,7 @@ test('stone and breath share one continuous sweep across lives', () => {
   assert.equal(returnMotion(0, 30).rush, 1);
   assert.equal(returnMotion(0, 30).bend, 1);
   assert.ok(returnMotion(0, 12.5).bend > .5);
-  assert.ok(returnMotion(0, 3).bend > .1);
+  assert.ok(returnMotion(0, 3).bend > .4);
   assert.ok(returnMotion(0, 15).rush < returnMotion(0, 30).rush);
   assert.deepEqual(returnMotion(0, 0), rest);
   assert.deepEqual(returnMotion(0, -1), rest);
@@ -98,7 +98,8 @@ test('entry streaks move in space and the spire grows from the impact', () => {
   const p = { x:2, y:12, z:-7, seat:2 };
   const air = dropLines(p, .4, -1, 0);
   assert.notDeepEqual(air, dropLines(p, .5, -1, 0));
-  assert.ok(air.every(line => line[1] > 8 && line[4] < 15));
+  assert.ok(air.every(line => line[1] > 6 && line[4] < 15));
+  assert.ok(air.some(line => line[1] < 7 && line[4] > line[1]));
   const peak = impact => Math.max(...dropLines(p, 1.8, impact, 0).map(line => line[4]));
   assert.ok(peak(.1) > 6 && peak(.98) < .2);
   const hit = dropLines(p, 1.8, .1, 0);

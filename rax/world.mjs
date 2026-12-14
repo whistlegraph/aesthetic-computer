@@ -578,7 +578,7 @@ export function spawnPoint(seat, half = WORLD) {
 
 // A fall returns the new body to open air above its normal landing spot.
 export const SKY_ENTRY_PITCH = -72;
-const DIVE_SPEED = 18;
+const DIVE_SPEED = 22;
 export function skyEntry(landing, reborn = false) {
   const entry = { ...landing, y: landing.y + 30, vy: -3, pitch: SKY_ENTRY_PITCH, onGround: false, skyEntry: true };
   return reborn ? { ...entry, reborn:true, vy:-DIVE_SPEED } : entry;
@@ -644,7 +644,7 @@ const easeDive = t => t*t*(3-2*t);
 function plunge(player, next) {
   const seconds = next.seaTicks * DT;
   const incoming = clamp(player.vy ?? 0, -48, 0);
-  const pull = 4 + (DIVE_SPEED - 4) * easeDive(Math.min(1, seconds / .7));
+  const pull = 4 + (DIVE_SPEED - 4) * easeDive(Math.min(1, seconds / .8));
   const target = clamp(incoming, -DIVE_SPEED, -pull);
   const drag = incoming < -DIVE_SPEED ? 3 : 7.5;
   next.vy = target + (incoming - target) * Math.exp(-drag * DT);

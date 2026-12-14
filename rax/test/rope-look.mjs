@@ -14,7 +14,7 @@ const app = createRaxServer({ guests: true, debugClock: !!process.env.RAX_WGPU, 
 app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
 const browser = await chromium.launch({ headless: process.env.RAX_HEADLESS === '1', ...(process.env.RAX_CHROME ? { executablePath: process.env.RAX_CHROME } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-webgpu', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 const errors = [];
-let snap = null, failed = false;
+let snap = null, failed = false, approach = null;
 try {
   const page = await (await browser.newContext({ viewport: { width: 480, height: 300 } })).newPage();
   // Exercise the same WebGPU passes on software-only test machines.
@@ -30,7 +30,12 @@ try {
     if (/validation error|INVALID_OPERATION|error while parsing WGSL/i.test(msg.text())) errors.push(msg.text().slice(0,600));
   });
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => { try { const data = JSON.parse(payload.toString()); if (data.type === 'snapshot') snap = data; } catch {} }));
+  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => { try { const data = JSON.parse(payload.toString()); if (data.type === 'snapshot') {
+    snap = data;
+    // A screenshot can take longer than the last few metres of the fall.
+    const player = snap.players.find(Boolean);
+    if (player?.skyEntry && player.reborn && !player.onGround) approach = player.vy;
+  } } catch {} }));
   await page.goto(`http://127.0.0.1:${app.server.address().port}/rax/?debug${process.env.RAX_GL ? "&gl" : ""}`);
   await page.locator('canvas#game').waitFor({ state: 'visible' });
   for (let k = 0; k < 400 && !snap?.players?.some(Boolean); k++) await delay(50);
@@ -38,7 +43,7 @@ try {
   await page.locator('canvas#game').click();
   const room = [...app.rooms.values()].find((r) => r.match.seats.some((s) => s?.player));
   // Leave enough frames for screenshots on software WebGPU.
-  if (process.env.RAX_WGPU) {
+  if (process.env.RAX_WGPU && !process.env.RAX_PACING) {
     for (let i=0; i<2; i++) {
       await page.keyboard.press('Shift+Backslash');
       await delay(600);
@@ -114,7 +119,7 @@ try {
       maxCross, maxScaleChange:worst(2), maxBend:worst(3), maxForm:worst(4),
       handoffMeters:-handoff[5], speed});
     assert.ok(changes.length > 20 && sweep.emitter && sweep.carried && sweep.continuous);
-    assert.ok(speed > 16 && speed < 21, 'keep falling through the first live pose');
+    assert.ok(speed > 19 && speed < 25, 'keep falling through the first live pose');
     assert.ok(handoff[5] < 0 && -handoff[5] < .1 + .028*handoff[0]*app.clock.rate(), 'no camera snap');
     assert.equal(worst(2), 0, 'fixed projection throughout the crossing');
     assert.equal(stuck+back, 0, 'the crossing advances on every new frame');
@@ -155,9 +160,7 @@ try {
       assert.ok(await page.evaluate(() => window.raxLens.seaBend > 0));
       await page.screenshot({ path: `${out}/${name}.png` });
     }
-    let approach = me().vy;
     for (let i=0; i<600/app.clock.rate() && !me().onGround; i++) {
-      approach = me().vy;
       await delay(20);
     }
     assert.ok(me().onGround && me().life === first+1 && !me().reborn,

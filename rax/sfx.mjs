@@ -830,8 +830,10 @@ export class Sfx {
     // Draw in to a muffled breath, then open up the air as the field
     // widens. Bend the same three partials down to the boom's octave.
     const landing = altitude == null ? 0 : 1-rush;
-    voice.band.frequency.setTargetAtTime(460 - 220*pull + 1950*rush, t, .07);
-    voice.breath.gain.setTargetAtTime(.28 + .48*pull + 1.65*rush + .38*landing, t, .06);
+    // Sweep the air up once more just above the paving, into the boom.
+    const sweep = altitude == null ? 0 : Math.max(0, 1-Math.abs(altitude-4)/4);
+    voice.band.frequency.setTargetAtTime(520 - 170*pull + 2600*rush + 470*landing + 1900*sweep, t, .045);
+    voice.breath.gain.setTargetAtTime(.38 + .7*pull + 2.25*rush + 1.25*landing + 1.05*sweep, t, .04);
     voice.throat.gain.setTargetAtTime(1 - .64*rush - .50*landing, t, .09);
     if (altitude != null) for (const tone of voice.tones) {
       tone.detune.setTargetAtTime(-1200*landing, t, .075);

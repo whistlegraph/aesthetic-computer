@@ -12,7 +12,7 @@ export function advanceCrossing(time, target, dt) {
   const error = target - (time + step);
   // The death notice runs on buffered world time, behind local movement.
   // A large correction here brakes the camera just before the handoff.
-  return time + step * (1 + Math.max(-.04, Math.min(.1, 5*error)));
+  return time + step * (1 + Math.max(0, Math.min(.075, 4*error)));
 }
 
 // The travelling front starts at the sternum. The articulated skin's
@@ -45,14 +45,14 @@ export function returnMotion(sunk, altitude = null) {
   const rush = air ? ease(altitude/30) : ease((sunk-.44)/.56);
   const pull = air ? 0 : ease(sunk/.44)*(1-rush);
   // Leave a little tension in the stone for the last few metres.
-  const bend = air ? .68*ease(altitude/25) + .32*ease(altitude/5) : ease((sunk-.12)/.68);
+  const bend = air ? .48*ease(altitude/25) + .52*ease(altitude/3.8) : ease((sunk-.08)/.62);
   return { pull, rush, bend };
 }
 
 // The leading edge crosses the court during the dissolve. As the hum
 // drops an octave it passes the coping, followed by a second, softer wave.
 export function waveRadius(mix, returning, rush) {
-  return 2 + 8*ease(returning && !mix ? 1 : mix) + (returning ? 14*(1-rush) : 0);
+  return 2 + 8*(returning && !mix ? 1 : mix) + (returning ? 14*(1-Math.sqrt(rush)) : 0);
 }
 
 // Use the same uneven wavefront for the surface and its loose particles.
@@ -128,8 +128,9 @@ export function seaVertexShader(wgsl) {
   const f = wgsl ? 'let' : 'float', pair = wgsl ? 'let' : 'vec2';
   const v = wgsl ? 'vec2f' : 'vec2';
   return `
-${wgsl ? 'fn bendSea(p:vec2f, invZ:f32) -> vec3f' :
-  'uniform vec3 up, east, seaEye; uniform vec2 scale, shift; uniform float seaBend, seaFront; vec3 bendSea(vec2 p, float invZ)'} {
+${wgsl ? 'fn bendSea(p:vec2f, tex:vec4f) -> vec3f' :
+  'uniform vec3 up, east, seaEye; uniform vec2 scale, shift; uniform float seaBend, seaFront; uniform int flagstone; vec3 bendSea(vec2 p, vec4 tex)'} {
+  ${f} invZ = tex.z;
   ${f} amount = ${wgsl ? 'layer.seaBend' : 'seaBend'};
   if (amount == 0. || invZ <= .014 || invZ >= 1.) { return ${v3}(p,0.); }
   ${pair} focal = ${wgsl ? 'layer.scale' : 'scale'};
@@ -142,13 +143,14 @@ ${wgsl ? 'fn bendSea(p:vec2f, invZ:f32) -> vec3f' :
   ${triple} point = ${v3}(xy,z);
   ${triple} world = ${wgsl ? 'layer.seaEye.xyz' : 'seaEye'} +
     ${v3}(dot(point,side),dot(point,vertical),dot(point,along));
-  // Fold the banks, coping and rail together. The centre stays open
-  // for the returning body and the swell dies out beyond the deck.
+  // Fold the banks, coping and rail together. Only the paving moves
+  // under the returning body. The swell dies out beyond the deck.
   ${f} r = length(world.xz);
-  ${f} bank = smoothstep(1.8,7.,r)*(1.-smoothstep(16.6,20.,r))
-    *(1.-smoothstep(5.5,9.,abs(world.y)))*smoothstep(1.,11.,z);
+  ${f} stone = step(0.,tex.w)*(1.-step(.5,abs(tex.w-${wgsl ? 'layer.flagstone' : 'float(flagstone)'})));
+  ${f} bank = mix(smoothstep(1.8,7.,r),1.,stone)*(1.-smoothstep(16.6,20.,r))
+    *(1.-smoothstep(5.5,9.,abs(world.y)))*smoothstep(1.,5.,z);
   if (bank <= 0.) { return ${v3}(p,0.); }
-  ${pair} n = world.xz/r;
+  ${pair} n = world.xz/max(.001,r);
   ${triple} radial = side*n.x + along*n.y;
   // A compression, a trough and a weaker overtone travel out across the stone.
   ${f} front = ${wgsl ? 'layer.seaEye.w' : 'seaFront'};
@@ -159,8 +161,16 @@ ${wgsl ? 'fn bendSea(p:vec2f, invZ:f32) -> vec3f' :
   ${f} ridge = n.x*(n.x*n.x-3.*n.y*n.y);
   ${f} lift = (2.8+1.15*ridge)*pulse - 1.25*(1.-smoothstep(0.,2.6,abs(d+3.)));
   ${f} spread = .72*sin(d)*pulse + .045*r*ridge;
-  ${triple} offset = amount*bank*(radial*spread + vertical*(lift+.07*r*ridge));
-  return ${v3}(origin + (xy+offset.xy)*focal/(z+offset.z), amount*bank*pulse);
+  // All corners of a paving stone carry the same grain band. Separate
+  // neighbouring tiles along their actual joints, then spring them home.
+  ${f} band = floor(tex.x*z/64.+.5);
+  ${f} seat = front + .45*r + .11*band;
+  ${f} loose = stone*smoothstep(3.,8.,seat)*(1.-smoothstep(24.,30.,seat));
+  ${f} bounce = sin(1.12*seat + 2.4*band + 3.*(1.-amount));
+  ${f} jump = loose*(.85+1.35*bounce);
+  ${triple} slide = (side*cos(band*2.4)+along*sin(band*2.4))*.41*loose;
+  ${triple} offset = amount*bank*(radial*spread + vertical*(lift+.07*r*ridge+jump) + slide);
+  return ${v3}(origin + (xy+offset.xy)*focal/max(.6,z+offset.z), amount*bank*max(pulse,.68*loose));
 }`;
 }
 
@@ -186,7 +196,38 @@ ${wgsl ? 'fn seaWire(ink:vec3f, edge:vec3f, width:vec3f, wave:f32) -> vec3f' :
 // as the scene's distance mask. The incoming view keeps its live depth.
 export function returnShader(wgsl) {
   const f = wgsl ? 'let' : 'float';
+  const pair = wgsl ? 'let' : 'vec2', v = wgsl ? 'vec2f' : 'vec2';
+  const c = wgsl ? 'vec3f' : 'vec3';
   return `
+// Three sheets pass the eye at different depths. The cells reset only
+// while invisible. Only the bubbles move, never the pixels behind them.
+${wgsl ? 'fn seaFoam(ray:vec2f, cycle:f32) -> f32' : 'float seaFoam(vec2 ray, float cycle)'} {
+  ${f} age = fract(cycle);
+  ${pair} grid = ray*(7.4-6.4*age) + ${v}(17.3,5.7)*floor(cycle);
+  ${pair} cell = floor(grid);
+  ${f} seed = fract(sin(dot(cell,${v}(17.7,43.3)))*4321.7);
+  ${f} phase = seed*31. + age*8.;
+  ${pair} centre = .5 + .4*fract(seed*${v}(11.,19.)) - .2 + .075*${v}(sin(phase),cos(phase*.8));
+  ${f} size = .026+.145*seed*seed*seed;
+  ${pair} delta = (fract(grid)-centre)*${v}(1.+.11*sin(phase),1.-.11*sin(phase))/size;
+  ${f} d = length(delta);
+  ${f} rim = 1.-smoothstep(.025,.25,abs(d-.82));
+  ${f} shine = 1.-smoothstep(.06,.38,length(delta-${v}(-.36,.48)));
+  return (.48*rim+shine+.09*(1.-smoothstep(.6,1.,d)))*smoothstep(0.,.16,age)*(1.-smoothstep(.78,1.,age));
+}
+${wgsl ? 'fn seaFlow(ink:vec3f, ray:vec2f, t:f32) -> vec3f' : 'vec3 seaFlow(vec3 ink, vec2 ray, float t)'} {
+  ${f} r = length(ray);
+  ${f} wake = smoothstep(0.,.13,t);
+  ${f} water = wake*(1.-smoothstep(.69,1.93,t));
+  ${f} cycle = 1.02*t+.16*t*t;
+  ${f} foam = seaFoam(ray,cycle)+seaFoam(ray,cycle+3.33)+seaFoam(ray,cycle+7.67);
+  ${f} beams = sin(11.*ray.x+4.*ray.y+2.6*t+sin(3.*ray.y-3.*t));
+  ${f} light = .43 + .57/(1.+3.*r*r) + .09*beams + .055*sin(19.*r-15.*t+beams);
+  ${f} glow = wake*(1.-smoothstep(1.18,2.75,t))*foam;
+  ${f} shaft = max(0.,beams)*max(0.,sin(5.*ray.x-4.*ray.y+t*3.));
+  return ink + water*shaft*light*${c}(.03,.16,.06) + water*light*${c}(.028,.42,.6)*(1.-ink) + glow*${c}(.72,1.,1.);
+}
+
 ${wgsl ? 'fn crossSea(p:vec2f, sky:vec3f, invZ:f32, phase:f32, motion:f32) -> vec3f' :
   'vec3 crossSea(vec2 p, vec3 sky, float invZ, float phase, float motion)'} {
   // Depth controls opacity only. Both views use the same screen pixel.
@@ -209,15 +250,15 @@ export function dropLines(p, age, impact, ground, form = 1) {
   const lines = [];
   const landed = impact >= 0;
   const t = landed ? impact : age;
-  const fade = landed ? (1-t)**2 : ease(age*3) * ease((p.y-ground-1.7)/3);
+  const fade = landed ? (1-t)**2 : ease(age*3) * ease((p.y-ground-1.7)/1.15);
   const x = p.x, z = p.z, y = landed ? ground : p.y;
   for (let i=0; i<32; i++) {
     const a = i*2.39996 + (p.seat ?? 0)*.7, u = (i*.618034 + t*(1.1 + i%5*.14))%1;
-    const r = landed ? .12 + (1-fade)*(.55+i%7*.32) : .42 + i%9*.17;
+    const r = landed ? .12 + (1-fade)*(.55+i%7*.32) : .42 + i%9*.17 + .16*Math.sin(13*t+i);
     const dx = Math.cos(a)*r, dz = Math.sin(a)*r;
-    const h = landed ? .045 + t*(1-t)*(2+i%5) : Math.max(ground-y+.04, u*5-3.7);
+    const h = landed ? .045 + t*(1-t)*(2+i%5) : Math.max(ground-y+.04, u*7-5.7);
     const envelope = fade*(landed ? ease(t*14) : ease(u*6)*ease((1-u)*6));
-    const len = (.07 + (i%4)**2*.087)*envelope;
+    const len = (.07 + (i%4)**2*(landed ? .087 : .15))*envelope;
     const kink = .14*Math.sin(19*t+i*27)*envelope;
     const base = [x+dx, y+h, z+dz];
     const tip = [x+dx+kink, y+h+len, z+dz-kink*.3];

@@ -117,13 +117,14 @@ try {
     }
     const floor = Math.min(...Array.from({length:86}, (_,i) => rms(.8 + i*.05,.05)));
     return {air:peak(0,.8), water:peak(.8,1.4), hum:[110,220,330,275].map(hz => amplitude(hz,1.5)),
-      travel:Math.max(...locations)-Math.min(...locations), floor, pull:rms(1.5,.25,true), rush:rms(2.6,.4,true), release:rms(4.5,.35,true),
+      travel:Math.max(...locations)-Math.min(...locations), floor, pull:rms(1.5,.25,true), rush:rms(2.6,.4,true), sweep:rms(4.1,.16,true), release:rms(4.5,.35,true),
       boom:peak(5,5.3), resonance:[55,110,165,330].map(hz => amplitude(hz,5.35)), after:peak(7.3,8)};
   });
   console.log('overboard scream, hum and landing', cry);
   assert.ok(cry.travel > 1, 'overtone moves across the listener');
   assert.ok(cry.air > .001 && cry.water > .001 && cry.floor > .01 && cry.after === 0);
   assert.ok(cry.rush > 2*cry.pull && cry.rush > 2*cry.release);
+  assert.ok(cry.sweep > 1.5*cry.release, 'air surges again as the last stones settle');
   assert.ok(cry.hum[0] > .08 && cry.hum[1] > .04 && cry.hum[2] > .02 && cry.hum[3] < cry.hum[2]/4);
   assert.ok(cry.boom > .12 && cry.boom < 1 && cry.resonance.every(x => x > .001));
   for (const fallback of [false, true]) {

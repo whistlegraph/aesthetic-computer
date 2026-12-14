@@ -3095,7 +3095,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   resize();
   let lastBalloonCut = -Infinity;
   let flashPulse = null;
-  let seaLife = null, seaTime = null, seaSky = null, entryGap = null;
+  let seaLife = null, seaTime = null, seaSky = null, entryGap = null, flowTime = 0;
   const drops = new Map();
   const cloudFalls = new Map();
   let fallCloudMeshes, fallWash = 0, fallWashAt = 0;
@@ -5109,6 +5109,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       !third && seat >= 0 && backend !== 'canvas2d' && me;
     const rawSink = crossing ? sinkPhase(me) : 0;
     const returning = crossing && me.reborn && me.skyEntry;
+    // Keep the wake moving even while the saved water frame dissolves.
+    const flowing = crossing && (me.seaTicks || me.drowned || returning) && !reducedMotion?.matches;
+    flowTime = flowing ? (flowTime ? flowTime + frameDt*simulationRate : (me.seaTicks || 1)/HZ) : 0;
     const dive = SINK_TICKS/HZ, seaHold = .25, skyOverlap = .325;
     const beforeSpawn = .78*dive + seaHold, crossTime = beforeSpawn + skyOverlap;
     let sunk = 0, saveSea = false, seaMix = 0;
@@ -5360,6 +5363,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (lensNow) {
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
+      lensNow.flow = flowTime;
       lensNow.calmSea = ship;
       lensNow.spray = lensSpray(!xr && !orbit && !readingDisplay && !seaTransit ? course : null, eye, windSeconds, waterLevel);
       if (roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: [eye.x, eye.y-waterLevel, eye.z, 1],

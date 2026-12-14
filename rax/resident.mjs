@@ -378,12 +378,12 @@ void main() {
   if (marks.z < -.5) depth = 1. + marks.z / 4194304.; // (🌌 a layer of the sky)
   vec3 colour = qc[ids[corner]];
   float w = 1. / max(1e-4, z[corner]);
-  vec3 bent = bendSea(mine, w);
+  vTex = vec4(0., 0., w, worn < -1.5 ? ${SMOOTH_SURFACE}. : -1.);
+  if (worn >= 0.) vTex = vec4(quv[ids[corner]] * w, w, worn);
+  vec3 bent = bendSea(mine, vTex);
   vWave = bent.z;
   gl_Position = vec4((bent.xy - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
   vColor = vec3(colour.r, colour.g + marks.x, colour.b + marks.y + (worn >= 0. ? 8. : 0.));
-  vTex = vec4(0., 0., w, worn < -1.5 ? ${SMOOTH_SURFACE}. : -1.);
-  if (worn >= 0.) vTex = vec4(quv[ids[corner]] * w, w, worn);
   vEdge = vec3(corner == 0 ? 1. : 0., corner == 1 ? 1. : 0., corner == 2 ? 1. : 0.);
   vAt = mine;
 }`;
@@ -512,13 +512,13 @@ fn residentDepth(z: f32) -> f32 {
   if (inst.marks.z < -.5) { depth = 1. + inst.marks.z / 4194304.; } // (🌌 a layer of the sky: 1 - layer / 0x400000, as the page writes it)
   let colour = qc[ids[corner]];
   let w = 1. / max(1e-4, z[corner]);
-  let bent = bendSea(mine, w);
+  out.tex = vec4f(0., 0., w, select(-1., ${SMOOTH_SURFACE}., worn < -1.5));
+  if (worn >= 0. || worn == ${OCEAN_SURFACE}.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
+  let bent = bendSea(mine, out.tex);
   out.wave = bent.z;
   out.position = vec4f((bent.xy - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
   // 🖼️ A textured face's blue is lifted by 8 and its place on the texture goes over its distance (project.mjs emit): u/z, v/z, 1/z, layer.
   out.color = vec3f(colour.r, colour.g + inst.marks.x, colour.b + inst.marks.y + select(0., 8., worn >= 0.));
-  out.tex = vec4f(0., 0., w, select(-1., ${SMOOTH_SURFACE}., worn < -1.5));
-  if (worn >= 0. || worn == ${OCEAN_SURFACE}.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }
   out.edge = vec3f(select(0., 1., corner == 0u), select(0., 1., corner == 1u), select(0., 1., corner == 2u));
   out.at = mine;
   return out;
