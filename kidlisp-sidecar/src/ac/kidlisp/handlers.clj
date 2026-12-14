@@ -203,35 +203,34 @@
                          :missingCodes missing}}))))))
 
 (defn list-codes
-  "GET /kidlisp?since=...&limit=...&sort=recent|hits&handle=...&codes=...
-   Returns {recent: [...], count, limit}. `handle` filter matched against
-   the author's handle — but this sidecar does not store handles; the
-   Node compat layer joins @handles from Mongo server-side."
+  "GET /kidlisp?since=...&limit=...&sort=recent|hits&author=<sub>&codes=...
+   Returns {recent: [...], count, limit}. This sidecar does not store
+   handles: the Node compat layer resolves a handle to its sub in Mongo
+   and passes it as `author`."
   [conn]
   (fn [req]
-    (let [{:strs [limit sort since]} (:query-params req)
+    (let [{:strs [limit sort since author]} (:query-params req)
           limit  (min 100000 (max 1 (Integer/parseInt (or limit "50"))))
           db     (d/db conn)
           since-inst (when (seq since) (java.util.Date/from (java.time.Instant/parse since)))
+          author (when (seq author) author)
           ;; Sort on [eid when hits] tuples and build entities only for the
           ;; rows returned. Building one per piece to sort them held the
-          ;; whole corpus in the heap on every list read.
+          ;; whole corpus in the heap on every list read. `author` (a
+          ;; :user/sub) narrows inside the query: a per-handle list used to
+          ;; pull every piece and filter in Node, and a burst of those ran
+          ;; this process out of heap on 2026-12-14.
           epoch  (java.util.Date. 0)
-          rows   (if since-inst
-                   (d/q '[:find ?e ?when ?hits
-                          :in $ ?since
-                          :where
-                          [?e :kidlisp/created-at ?when]
-                          [(> ?when ?since)]
-                          [(get-else $ ?e :kidlisp/hits 0) ?hits]]
-                        db since-inst)
-                   (d/q '[:find ?e ?when ?hits
-                          :in $ ?epoch
-                          :where
-                          [?e :kidlisp/code]
-                          [(get-else $ ?e :kidlisp/created-at ?epoch) ?when]
-                          [(get-else $ ?e :kidlisp/hits 0) ?hits]]
-                        db epoch))
+          where  (cond-> []
+                   author     (into '[[?u :user/sub ?sub]
+                                      [?e :kidlisp/author ?u]])
+                   true       (conj '[?e :kidlisp/code]
+                                    '[(get-else $ ?e :kidlisp/created-at ?epoch) ?when])
+                   since-inst (conj '[(> ?when ?since)])
+                   true       (conj '[(get-else $ ?e :kidlisp/hits 0) ?hits]))
+          in     (cond-> '[$ ?epoch] since-inst (conj '?since) author (conj '?sub))
+          args   (cond-> [db epoch] since-inst (conj since-inst) author (conj author))
+          rows   (apply d/q {:find '[?e ?when ?hits] :in in :where where} args)
           pieces (->> rows
                       (sort-by (case sort
                                  "hits" (fn [[_ _ hits]] (- hits))

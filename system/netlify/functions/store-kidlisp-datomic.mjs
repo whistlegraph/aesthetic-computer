@@ -417,12 +417,26 @@ export async function handler(event, context) {
         const since = q.since;
         const filterHandle = q.handle;
 
-        // When the caller narrows by handle, pull the full corpus from
-        // the sidecar before the JS-side filter. Otherwise a 2000-row
-        // "recent" window drops all of the user's older pieces (e.g.
-        // @jeffrey has 700+ pieces scattered through ~17K docs by date).
-        const sidecarLimit = filterHandle ? 100000 : clientLimit;
-        const res = await sidecar.listCodes({ limit: sidecarLimit, sort, since });
+        // A handle narrows inside the sidecar by its sub. Pulling the whole
+        // corpus (~17K pieces) to filter here ran the sidecar out of heap
+        // under a burst of per-handle lists on 2026-12-14.
+        let author = null;
+        if (filterHandle) {
+          const bare = filterHandle.replace(/^@/, "");
+          const row = await database.db
+            .collection("@handles")
+            .findOne({ handle: bare }, { projection: { _id: 1 } });
+          if (!row) {
+            await database.disconnect();
+            return respond(
+              200,
+              { recent: [], count: 0, limit: clientLimit },
+              NO_CACHE_HEADERS,
+            );
+          }
+          author = row._id;
+        }
+        const res = await sidecar.listCodes({ limit: clientLimit, sort, since, author });
         const pieces = res.recent || [];
 
         const handles = await handlesBySub(database, pieces.map((p) => p.user));

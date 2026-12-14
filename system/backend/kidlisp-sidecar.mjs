@@ -62,8 +62,9 @@ export const sidecar = {
     return r.body;
   },
 
-  async listCodes({ limit, sort, since } = {}) {
+  async listCodes({ limit, sort, since, author } = {}) {
     const qs = new URLSearchParams();
+    if (author) qs.set("author", author);
     if (limit) qs.set("limit", String(limit));
     if (sort)  qs.set("sort", sort);
     if (since) qs.set("since", since);
