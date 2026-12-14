@@ -1,7 +1,9 @@
 // 🛫 The idle flyover: a path with no corners that comes round.
+import { Projector } from '../project.mjs';
+import { WALK } from '../bowl-walk.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover, guestShot, homeDroneShot, raisedWatches, wristDirector, zoomDirector } from '../flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, liveGroupDirector, raisedWatches, wristDirector, zoomDirector } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -185,4 +187,53 @@ test('LIVE skips unavailable wearers and forgets missed releases and room change
   watches.update(1, true, 3000);
   watches.clear();
   assert.equal(watches.shot(3300, () => body), null);
+});
+
+test('LIVE fits moving pairs, a third player on the bank and their paint in the narrow frame', () => {
+  const view = new Projector();
+  for (const aspect of [240/427, 16/9]) {
+    const shoot = liveGroupDirector();
+    const cast = [{seat:0}, {seat:1}];
+    let wide = 0;
+    for (let frame = 0; frame < 720; frame++) {
+      const t = frame / 30;
+      const players = [
+        {x:9*Math.cos(t), y:1.7, z:9*Math.sin(t)},
+        {x:-8*Math.cos(t), y:1.7+2*Math.abs(Math.sin(t)), z:-8*Math.sin(t)},
+        {x:14, y:WALK.y+1.7, z:0},
+      ];
+      if (frame === 180) cast.push({seat:2});
+      const tip = {x:players[0].x-3, y:0, z:players[0].z};
+      const s = shoot(1000*t, cast, i => players[i], [{holder:0, sprayTip:tip}], WALK, aspect);
+      if (!s) continue;
+      wide++;
+      assert.ok(s.y > WALK.y && s.focalLength > 0);
+      view.camera(s, {x:s.lx,y:s.ly,z:s.lz}, aspect, 0, 2*Math.atan(12/s.focalLength)*180/Math.PI);
+      const fits = (x,y,z) => {
+        const pt = view.project(x,y,z);
+        assert.ok(pt && Math.abs(pt.x) < .9 && Math.abs(pt.y) < .9, 'safe margin at frame '+frame);
+      };
+      for (const {seat} of cast) {
+        const p = players[seat];
+        for (const offset of [-.35,.35]) {
+          fits(p.x+offset,p.y+.25,p.z);
+          fits(p.x,p.y-1.7,p.z+offset);
+        }
+      }
+      fits(tip.x,tip.y,tip.z);
+    }
+    assert.equal(wide, 600);
+  }
+});
+
+test('LIVE returns to the solo director when a partner leaves the bowl', () => {
+  const shoot = liveGroupDirector(), cast = [{seat:0},{seat:1}];
+  const a = {x:0,y:1.7,z:0}, b = {...a,x:2};
+  const take = (now, other) => shoot(now, cast, i => i ? other : a, [], WALK, 9/16);
+  assert.ok(take(0,b));
+  assert.equal(take(16,{...b,skyEntry:true}),null);
+  assert.equal(take(32,{...b,x:80}),null);
+  assert.equal(take(48,null),null);
+  assert.equal(shoot(64,cast.slice(0,1),()=>a,[],WALK,9/16),null);
+  assert.ok(take(80,b));
 });

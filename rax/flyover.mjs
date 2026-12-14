@@ -244,6 +244,62 @@ export function homeDroneShot(eye, peers, seconds) {
   return { x, y, z, lx: peer?.x ?? 0, ly: peer?.y ?? 2, lz: peer?.z ?? 0 };
 }
 
+// The LIVE operator picks a single lead by activity. Frame the whole bowl
+// group independently of that ranking, including a still partner watching
+// someone paint. Leave a short window for the operator's detail shots.
+export function liveGroupDirector() {
+  let prev;
+  return (now, cast, body, items, walk, aspect) => {
+    if (cast.length < 2) { prev = null; return null; }
+    const points = [];
+    let count = 0;
+    for (const {seat} of cast) {
+      const p = body(seat);
+      if (!p || p.skyEntry || p.drowned || !Number.isFinite(p.y) ||
+          !(Math.hypot(p.x, p.z) <= walk.outer + 1)) continue;
+      count++;
+      points.push({x:p.x, y:p.y, z:p.z, r:.5},
+        {x:p.x, y:p.y - (p.prone ? .2 : 1.5), z:p.z, r:.5});
+      const held = items?.find(it => it.holder === seat && (it.sprayTip || it.chalkTip));
+      const tip = held?.sprayTip || held?.chalkTip;
+      if (tip && !tip.air && Math.hypot(tip.x-p.x, tip.y-p.y, tip.z-p.z) < 5)
+        points.push({x:tip.x, y:tip.y, z:tip.z, r:.2});
+    }
+    if (count < 2) { prev = null; return null; }
+    const mid = axis => (Math.min(...points.map(p => p[axis])) + Math.max(...points.map(p => p[axis]))) / 2;
+    const dt = prev ? (now - prev.at) / 1000 : Infinity;
+    const cut = dt > .5 || dt < 0;
+    const follow = (a, b, rate) => cut ? b : b + (a-b)*Math.exp(-rate*dt);
+    const lx = follow(prev?.lx, mid('x'), 7), ly = follow(prev?.ly, mid('y'), 7), lz = follow(prev?.lz, mid('z'), 7);
+    const start = cut ? now : prev.start;
+    const age = (now - start) / 1000;
+    const side = cut ? Math.atan2(-lx, -lz) : prev.side;
+    const az = side + .55 * Math.sin(age * .15);
+    const span = Math.max(...points.map(p => Math.hypot(p.x-lx, p.y-ly, p.z-lz) + p.r));
+    const back = Math.max(.7 * span, follow(prev?.back, 3 + span, 4));
+    const rise = Math.max(walk.y + 1.6 - ly, .85 * back, span);
+    const x = lx + back*Math.sin(az), y = ly + rise, z = lz + back*Math.cos(az);
+    const focusDistance = Math.hypot(back, rise);
+    // Fit both axes of the 24 mm gate, including the nearer side of each
+    // body. Widen immediately at the edge, ease back in as players converge.
+    let lens = 55;
+    for (const p of points) {
+      const dx = p.x-lx, dy = p.y-ly, dz = p.z-lz;
+      const along = dx*Math.sin(az) + dz*Math.cos(az);
+      const across = dx*Math.cos(az) - dz*Math.sin(az);
+      const up = (dy*back - along*rise) / focusDistance;
+      const depth = focusDistance - (along*back + dy*rise) / focusDistance - p.r;
+      lens = Math.min(lens, 9.6 * depth * Math.max(1, aspect) / (Math.abs(across)+p.r),
+        9.6 * depth / (Math.min(1, aspect) * (Math.abs(up)+p.r)));
+    }
+    const focalLength = Math.min(lens, follow(prev?.focalLength, lens, 2));
+    prev = {at:now, start, side, lx, ly, lz, back, focalLength};
+    if (age % 24 >= 20) return null;
+    return {x,y,z,lx,ly,lz, yaw:Math.atan2(lx-x, lz-z)*180/Math.PI,
+      pitch:-Math.atan2(rise, back)*180/Math.PI, focalLength, focusDistance, aperture:8};
+  };
+}
+
 // A three-quarter view of the live group. A sphere around the group fits
 // even when the narrow side of the viewport changes on rotation.
 export function actionShot(snapshot, movingBalls, aspect) {

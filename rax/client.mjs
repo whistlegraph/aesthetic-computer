@@ -27,7 +27,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover, guestShot, homeDroneShot, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, liveGroupDirector, raisedWatches, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -1914,7 +1914,7 @@ function droneHit(from, to) {
 let freecamPlaced = false;
 let lookAt = 0, lookSaid = ''; // When and what this eye last told the room of itself.
 // 🛸 The devices out in this room, by their bodies' seats (server.mjs tellDevices; never this page's own), and when and what this page last said of its own.
-const liveWristShot = wristDirector(), zoomWristShot = wristDirector(), liveZoom = zoomDirector();
+const liveGroup = liveGroupDirector(), liveWristShot = wristDirector(), zoomWristShot = wristDirector(), liveZoom = zoomDirector();
 let devices = new Map(), deviceAt = 0, deviceSaid = '';
 // (`devicesDown`: whose was shot down, this page's own too, and until when by this page's clock.)
 const devicesDown = new Map(), deviceDownLeft = (who, now = performance.now()) => Math.max(0, (devicesDown.get(who) || 0) - now);
@@ -7541,7 +7541,7 @@ function step(now, xr) {
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
-  let wristShot = null, zoomShot = null;
+  let wristShot = null, zoomShot = null, groupShot = null;
   if (globalThis.liveSubjectSeat) {
     const host = globalThis.station?.host;
     const onAir = bowlGuest && !globalThis.liveStandby;
@@ -7561,9 +7561,14 @@ function step(now, xr) {
     if (zoomShot || wristShot) {
       ghostOf = globalThis.station.subject = zoomShot?.seat ?? wristShot.wristSeat;
       globalThis.livePOV = !wristShot;
+    } else if (onAir && ghostOf >= 0) {
+      const cast = members.filter(liveSubject);
+      groupShot = liveGroup(now, cast, i => shownBody(i, tick, now).p ?? snapshot.players[i],
+        snapshot.items, WALK, canvas.width / Math.max(1, canvas.height));
+      if (groupShot) globalThis.livePOV = false;
     }
   }
-  const mirrorBody = zoomShot?.seat ?? mirrorSeat;
+  const mirrorBody = zoomShot?.seat ?? (groupShot ? -1 : mirrorSeat);
   const useMirror = !wristShot && mirrorBody >= 0;
   if (player || useMirror || bowlGuest || gate || room !== STAGE) entryView = null;
   document.body.classList.toggle('body-mirror', ownMirror >= 0);
@@ -7581,7 +7586,7 @@ function step(now, xr) {
     }
   } else if (bowlGuest) {
     const subject = ghostOf >= 0 ? shownBody(ghostOf, tick, now).p : null;
-    spectatorShot = wristShot ?? (guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf));
+    spectatorShot = wristShot ?? groupShot ?? (guestShot(guestMode, subject, worldClock / 1000, half(), ghostOf));
     ({ yaw, pitch } = spectatorShot);
     Object.assign(freecam, { x: spectatorShot.x, y: spectatorShot.y, z: spectatorShot.z, yaw, pitch, vx: 0, vy: 0, vz: 0 });
     const shared = selfMember.guestView;
