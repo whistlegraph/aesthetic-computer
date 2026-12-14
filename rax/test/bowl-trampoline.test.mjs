@@ -197,7 +197,16 @@ test('the court is open where the mat is: no stone inside the pad, none lost out
   assert.ok(Math.abs(area(near(stones)) - area(near(cut)) - 20 * r * r * Math.sin(Math.PI / 20)) < 1e-6);
 });
 
-// The bowl also has permanent pad items. Count just the wave cargo.
+test('Origin leaves the walkway clear of wings, SMG and pickup pads', () => {
+  const store = new ObjectStore();
+  store.stageScheme = 'practice';
+  const ids = store.objects(STAGE).map(o => o.id);
+  assert.ok(!ids.includes('house-wings-stage'));
+  assert.ok(!ids.includes('house-smg-stage'));
+  assert.ok(!roof.some(box => box.walk === 'pad'));
+});
+
+// Count just the wave cargo.
 const cargo = items => Array.from(items).filter(o => o.id.startsWith('spray-wave-'));
 
 async function waveMatch() {
