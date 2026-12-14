@@ -1,4 +1,4 @@
-// One arc for the projection and the sound.
+// One arc for the stone and the sound.
 function ease(t) {
   t = Math.max(0, Math.min(1, t));
   return t*t*(3-2*t);
@@ -44,7 +44,7 @@ export function returnMotion(sunk, altitude = null) {
   const pull = air ? 0 : ease(sunk/.44)*(1-rush);
   // Leave a little tension in the stone for the last few metres.
   const bend = air ? .68*ease(altitude/25) + .32*ease(altitude/5) : ease((sunk-.12)/.68);
-  return { focal: 1 + .02*pull - .01*rush, pull, rush, bend };
+  return { pull, rush, bend };
 }
 
 // Recover each corner in the bowl's coordinates using the ocean basis.
@@ -93,61 +93,20 @@ ${wgsl ? 'fn bendSea(p:vec2f, invZ:f32) -> vec2f' :
 // Save the submerged view with sqrt(1 / (2*z)) in alpha, the same scale
 // as the scene's distance mask. The incoming view keeps its live depth.
 export function returnShader(wgsl) {
-  const scalar = wgsl ? 'let' : 'float', pair = wgsl ? 'let' : 'vec2';
-  const v = wgsl ? 'vec2f' : 'vec2', c = wgsl ? 'vec3f' : 'vec3';
-  const color = wgsl ? 'let' : 'vec3';
-  const fetch = uv => wgsl ? `textureSampleLevel(undertow, atmosphere, ${uv}, 0.)` :
-    `textureLod(undertow, turned(${uv}), 0.)`;
+  const f = wgsl ? 'let' : 'float';
   return `
-${wgsl ? 'fn fissure(ray:vec2f, z:f32, lane:f32, width:f32) -> vec3f' :
-  'vec3 fissure(vec2 ray, float z, float lane, float width)'} {
-  // Intersect the view ray with a slanted sheet of broken water. Each
-  // crack stays on its plane as the eye approaches and passes through.
-  ${scalar} hit = z / max(.15, 1. + lane*.24*ray.x - .13*ray.y);
-  ${pair} point = ray * max(0., hit);
-  ${scalar} y = point.y + lane*1.73;
-  ${scalar} chips = fract(sin(floor(y*12.)*53.17)*731.31)-.5;
-  ${scalar} seam = point.x + (.46 + .19*lane)*point.y + .32*sin(y*1.9)
-    + .13*sin(y*5.7) + .048*sin(y*15.) + .096*chips;
-  ${scalar} gap = width - abs(seam) - .12*sin(y*3.1+lane);
-  ${scalar} front = smoothstep(0., .6, hit);
-  ${scalar} distanceToEdge = abs(gap) / (.3 + .13*abs(hit));
-  ${scalar} shine = exp(-distanceToEdge*29.) + .23*exp(-distanceToEdge*4.);
-  return ${c}(mix(1., smoothstep(-.19,.19,gap), front), shine*front,
-    sign(seam)*front*(1.+chips)*exp(-distanceToEdge*1.6));
-}
-${wgsl ? 'fn crossSea(p:vec2f, ray:vec2f, sky:vec3f, invZ:f32, phase:f32, motion:f32) -> vec3f' :
-  'vec3 crossSea(vec2 p, vec2 ray, vec3 sky, float invZ, float phase, float motion)'} {
-  ${pair} axis = ${v}(.5,-.5);
-  ${pair} uv = ${v}(.5) + p*axis;
-  if (motion < .5) { return mix(${fetch('uv')}.rgb, sky, phase); }
-  ${scalar} travel = phase*11.;
-  ${scalar} pulse = 4.*phase*(1.-phase);
-  // The deck reaches the split before the horizon. Depth discontinuities
-  // in the live room cut real silhouettes into the parting water.
-  ${scalar} surface = smoothstep(.009,.034,invZ);
-  ${scalar} width = .03 + phase*1.85 + .63*surface;
-  ${color} a = fissure(ray, 5.-travel, -1., width);
-  ${color} b = fissure(ray, 7.5-travel, 0., width*1.22);
-  ${color} c = fissure(ray, 10.-travel, 1., width*1.47);
-  ${scalar} bend = pulse*(.018*a.z + .012*b.z + .008*c.z);
-  // Sample near and far separately. Warping one UV by its own depth
-  // would stretch the water across the silhouette as it moves.
-  ${pair} drift = (p*.09 + ${v}(.018,.105))*phase;
-  ${pair} distant = uv - axis*(drift*.03 + ${v}(bend,-bend*.45));
-  ${pair} closeUp = uv - axis*drift;
-  ${wgsl ? 'let' : 'vec4'} sea = ${fetch('distant')};
-  ${wgsl ? 'let' : 'vec4'} body = ${fetch('closeUp')};
-  // Fill the water revealed behind a departing surface with deep fog.
-  ${color} deep = mix(sea.rgb, ${c}(.013,.081,.12), smoothstep(.17,.36,sea.a));
-  ${scalar} foreground = smoothstep(.17,.36,body.a)*(1.-smoothstep(.25,.62,phase));
-  ${scalar} opening = a.x*(.24 + b.x*(.23 + .53*c.x));
-  ${scalar} cover = smoothstep(0.,.22,phase)*opening;
-  ${color} glow = ${c}(.16,.92,1.)*a.y + a.x*(${c}(.27,.52,1.)*b.y
-    + b.x*${c}(1.,.69,.32)*c.y);
-  ${color} water = deep + ${c}(.012,.088,.13)*a.x*pulse;
-  ${color} room = mix(water, sky, cover) + glow*pulse*.28;
-  return mix(room, body.rgb, foreground);
+${wgsl ? 'fn crossSea(p:vec2f, sky:vec3f, invZ:f32, phase:f32, motion:f32) -> vec3f' :
+  'vec3 crossSea(vec2 p, vec3 sky, float invZ, float phase, float motion)'} {
+  // Depth controls opacity only. Both views use the same screen pixel.
+  ${wgsl ? 'let uv = vec2f(.5) + p*vec2f(.5,-.5)' : 'vec2 uv = vec2(.5) + p*vec2(.5,-.5)'};
+  ${wgsl ? 'let sea = textureSampleLevel(undertow, atmosphere, uv, 0.)' :
+    'vec4 sea = textureLod(undertow, turned(uv), 0.)'};
+  if (motion < .5) { return mix(sea.rgb, sky, phase); }
+  // The deck emerges first. Nearer submerged silhouettes linger.
+  ${f} deck = smoothstep(.009,.034,invZ);
+  ${f} body = smoothstep(.17,.36,sea.a);
+  ${f} t = phase + .9*(deck-body)*phase*(1.-phase);
+  return mix(sea.rgb, sky, smoothstep(0.,1.,t));
 }`;
 }
 

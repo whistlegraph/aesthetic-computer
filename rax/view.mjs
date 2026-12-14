@@ -5221,13 +5221,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     } else { screenFrame = null; frameLayoutKey = ''; }
     const zoom = orbit <= 0 ? 1 + (nearZoom - 1) * (1 - wristK) : 1;
-    // Narrow along the sightline, open through the tear and restore the
-    // player's chosen field by touchdown. Keep the HUD and aim centred.
-    const motion = !reducedMotion?.matches && (sunk || returning)
-      ? returnMotion(sunk, returning ? me.y - CFG.eyeHeight : null) : null;
-    const seaFocal = motion?.focal ?? 1;
-    projector.sx *= zoom * seaFocal;
-    projector.sy *= zoom * seaFocal;
+    projector.sx *= zoom;
+    projector.sy *= zoom;
     // 📼 (No tape takes the picture any more, and nothing is painted round one: a death's own was drawn small in the middle of a dark set, with the room put away for it, until 2026-11-30. Every tape is on the wrist's screen now, in the room: wristTapeInset.)
     if (xr) {
       // 🪑 (The room on a table: the eye is over it, as far off as the head is from the table, times the room's smallness. immersive.mjs tableEye.)
@@ -5240,15 +5235,15 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Resolve the far globe into paper pixels before the canvas is enlarged.
     // Sample fine world edges at higher resolution as the lens closes. Keep
     // the HUD on its own grid and cap the existing GPU targets at 2×.
-    // Keep the render targets at their usual size through the FOV sweep.
-    const baseStretch = seaFocal === 1 ? projector.stretch
-      : lensWide(projector.sx / seaFocal, projector.sy / seaFocal, projector.lens);
-    const over = Math.min(2, Math.max(1 / baseStretch, Math.round(zoom * 2) / 2));
+    const over = Math.min(2, Math.max(1 / projector.stretch, Math.round(zoom * 2) / 2));
     // Project the previous sightline into the current wide texture. Sampling
     // toward it leaves a trail behind moving scenery. Use a fixed shutter time
     // so the same pan has the same exposure at different refresh rates.
     const inPlay = !!me && !camera && orbit <= 0;
-    const tracking = inPlay && !asleep && !xr && wristK < .01;
+    const seaTransit = !!(rawSink || returning);
+    const motion = seaTransit && !reducedMotion?.matches
+      ? returnMotion(sunk, returning ? me.y - CFG.eyeHeight : null) : null;
+    const tracking = inPlay && !seaTransit && !asleep && !xr && wristK < .01;
     const f = projector.forward, right = projector.right, up = projector.up;
     let smear = null, slide = null;
     // 🔎 (2026-12-03, @jeffrey: "we should consider our zoom level in our post processing alot": the lens closed on a thing, a small turn sweeps many pixels, so the most a smear may run is held in the screen's pixels and shortened as the lens closes; the colour split and the radio's boil are measured in the screen's pixels too, a little finer as it closes.)
@@ -5295,7 +5290,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, crossing:seaMix, seaFocal, seaBend:motion?.bend ?? 0, form:returning ? bodyForm(me.y-CFG.eyeHeight) : rawSink ? 0 : 1, eyeY:eye.y, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, crossing:seaMix, scaleY:projector.sy, seaBend:motion?.bend ?? 0, form:returning ? bodyForm(me.y-CFG.eyeHeight) : rawSink ? 0 : 1, eyeY:eye.y, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE && !ship;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;
@@ -5353,7 +5348,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (lensNow) {
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
-      lensNow.spray = lensSpray(!xr && !orbit && !readingDisplay ? course : null, eye, windSeconds, waterLevel);
+      lensNow.calmSea = ship;
+      lensNow.spray = lensSpray(!xr && !orbit && !readingDisplay && !seaTransit ? course : null, eye, windSeconds, waterLevel);
       if (roomKey === DIVE_ROOM) Object.assign(lensNow, { poolTime: windSeconds % (20 * Math.PI), poolEye: [eye.x, eye.y-waterLevel, eye.z, 1],
         poolR: projector.right, poolU: projector.up, poolF: projector.forward, poolBounds: [-CLIFF.half, CLIFF.half, CLIFF.lip, CLIFF.far] });
     }
@@ -6872,8 +6868,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
           else {
             const at = drop.at || p, ground = drop.at?.y ?? bowlHeight(p.x,p.z,half);
             const lines = dropLines(at, Math.max(0,age), impact, ground, form);
-            if (impact >= 0 && impact < .45 && lensNow && !lensNow.bang) {
-              // The boom displaces surfaces only as its front reaches them.
+            // Other players see the landing wave. Keep the returning view steady.
+            if (i !== seat && impact >= 0 && impact < .45 && lensNow && !lensNow.bang) {
               const dot = v => (at.x-eye.x)*v[0]+(at.y-eye.y)*v[1]+(at.z-eye.z)*v[2];
               worldWaves.bang = [dot(projector.right),dot(projector.up),dot(projector.forward),5*impact/.45];
               lensNow.bang = worldWaves.bang;

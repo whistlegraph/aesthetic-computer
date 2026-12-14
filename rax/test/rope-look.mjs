@@ -62,18 +62,18 @@ try {
   await page.evaluate(() => {
     const sfx = window.raxSfx, boom = sfx.landingBoom;
     window.booms = 0;
-    const sweep = window.sweep = { min:1, max:1, continuous:true, bend:0 };
+    const sweep = window.sweep = { min:Infinity, max:0, continuous:true, bend:0 };
     let voice, previous;
     window.framesSeen = [];
     function observe() {
       const lens = window.raxLens, now = sfx.screams?.get('own');
       if (lens) {
-        if (lens !== previous && (lens.seaFocal !== 1 || window.framesSeen.length)) {
-          window.framesSeen.push([performance.now(), lens.crossing, lens.seaFocal, lens.seaBend, lens.form, lens.eyeY]);
+        if (lens !== previous && (lens.seaBend > 0 || window.framesSeen.length)) {
+          window.framesSeen.push([performance.now(), lens.crossing, lens.scaleY, lens.seaBend, lens.form, lens.eyeY]);
         }
         previous = lens;
-        sweep.min = Math.min(sweep.min, lens.seaFocal);
-        sweep.max = Math.max(sweep.max, lens.seaFocal);
+        sweep.min = Math.min(sweep.min, lens.scaleY);
+        sweep.max = Math.max(sweep.max, lens.scaleY);
         sweep.bend = Math.max(sweep.bend, lens.seaBend);
         if (lens.form > .1 && lens.form < .8 && now?.source?.positionX) sweep.emitter = true;
         if (lens.crossing > .1 && now?.air) voice ??= now;
@@ -106,11 +106,11 @@ try {
     const stuck = changes.filter(s => s[1]===0).length;
     console.log('rendered frames', {n:times.length, median:times[times.length>>1], p95:times[Math.floor(times.length*.95)],
       max:times.at(-1), over50:times.filter(t=>t>50).length, back, stuck, cross:changes.length,
-      maxCross, maxFocal:worst(2), maxBend:worst(3), maxForm:worst(4),
+      maxCross, maxScaleChange:worst(2), maxBend:worst(3), maxForm:worst(4),
       handoffMeters:-handoff[5]});
     assert.ok(changes.length > 20 && sweep.emitter && sweep.carried && sweep.continuous);
     assert.ok(handoff[5] < 0 && handoff[5] > -.15, 'no camera snap on the first live pose');
-    assert.ok(worst(2) < .005, 'no sudden zoom');
+    assert.equal(worst(2), 0, 'fixed projection throughout the crossing');
     assert.equal(stuck+back, 0, 'the crossing advances on every new frame');
     assert.ok(maxCross < .042 && worst(4) < .12, 'no jumps in blend or body growth');
   } else {
@@ -162,9 +162,11 @@ try {
     await page.screenshot({ path: `${out}/land.png` });
     await page.waitForFunction(() => window.booms > 0, null, {timeout:3000});
     assert.equal(await page.evaluate(() => window.booms), 1);
-    const sweep = await page.evaluate(() => ({...window.sweep, end:window.raxLens.seaFocal, settled:window.raxLens.seaBend}));
+    const sweep = await page.evaluate(() => ({...window.sweep, end:window.raxLens.scaleY, settled:window.raxLens.seaBend}));
     console.log('lens and breath', sweep);
-    assert.ok(sweep.max > 1.01 && sweep.max <= 1.02 && sweep.min >= .99 && sweep.min < 1 && sweep.end === 1 && sweep.continuous && sweep.carried);
+    assert.ok(sweep.min > 0 && sweep.continuous && sweep.carried);
+    assert.equal(sweep.max, sweep.min, 'fixed projection from splash to landing');
+    assert.equal(sweep.end, sweep.min);
     assert.equal(sweep.bend, 1);
     assert.equal(sweep.settled, 0);
   }

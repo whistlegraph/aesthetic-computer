@@ -44,16 +44,12 @@ test('the moving sound source stays on the leading tip of the light', () => {
   }
 });
 
-test('lens and breath share one continuous sweep across lives', () => {
-  const rest = { focal:1, pull:0, rush:0, bend:0 };
+test('stone and breath share one continuous sweep across lives', () => {
+  const rest = { pull:0, rush:0, bend:0 };
   assert.deepEqual(returnMotion(0), rest);
-  for (let i=0; i<=100; i++) {
-    for (const {focal} of [returnMotion(i/100), returnMotion(0,i*.3)])
-      assert.ok(focal >= .99 && focal <= 1.02);
-  }
-  assert.ok(returnMotion(.44).focal > 1);
+  assert.equal(returnMotion(.44).pull, 1);
   assert.deepEqual(returnMotion(1), returnMotion(0, 30));
-  assert.ok(returnMotion(0, 30).focal < 1);
+  assert.equal(returnMotion(0, 30).rush, 1);
   assert.equal(returnMotion(0, 30).bend, 1);
   assert.ok(returnMotion(0, 12.5).bend > .5);
   assert.ok(returnMotion(0, 3).bend > .1);

@@ -26,18 +26,18 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, warble, saveSea, crossing, still, seaBend, eyeX=0})=>{
+      window.picture = ({bang, depth, warble, saveSea, crossing, still, seaBend, eyeX=0, offset=0, water=0, calmSea=false})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
-        for(let x=4;x<128;x+=8) {
+        for(let x=4+offset;x<128;x+=8) {
           tri([x,0],[x+3,0],[x,96]); tri([x,96],[x+3,0],[x+3,96]);
         }
         for(let i=2;i<host.scene.triangleCount*12;i+=4) {
           host.scene.uvs[i] = depth > 0 ? 1/depth : 0;
           host.scene.uvs[i+1] = -1;
         }
-        const lens = {saveSea, crossing, still, seaBend, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
+        const lens = {water,calmSea,saveSea, crossing, still, seaBend, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
         // Aim down at the bowl from twelve metres above its centre.
         const metal = {layer:-1, east:[1,0,0], up:[0,0,-1], seaEye:[eyeX,12,0], shift:[0,0],lamp:[0,0,-1]};
         host.present({metal,clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
@@ -83,11 +83,11 @@ try {
     if (backend !== 'Canvas') {
       // Identical striped pictures. Change only the distance of one side
       // of the crossing at a time. A flat screen wipe cannot pass this.
-      const cross = async (sea, sky, still = false) => PNG.sync.read(Buffer.from(
-        (await page.evaluate(([sea,sky,still]) => {
+      const cross = async (sea, sky, still = false, offset = 4, phase = .34) => PNG.sync.read(Buffer.from(
+        (await page.evaluate(([sea,sky,still,offset,phase]) => {
           window.picture({depth:sea, saveSea:true});
-          return window.picture({depth:sky, crossing:.34, still});
-        }, [sea,sky,still])).split(',')[1], 'base64')).data;
+          return window.picture({depth:sky, crossing:phase, still, offset});
+        }, [sea,sky,still,offset,phase])).split(',')[1], 'base64')).data;
       const difference = (a,b) => a.reduce((n,v,i) => n + Number(Math.abs(v-b[i]) > 20), 0);
       // Hold the projection fixed and move the striped mesh through the bend.
       const bent = async (depth,eyeX=0) => PNG.sync.read(Buffer.from((await page.evaluate(
@@ -104,6 +104,17 @@ try {
       assert(rim > 1000, backend+' fold the outer walkway too: '+rim);
       assert.deepEqual(await bent(12,30), (await frame(null,12)).data, backend+' leave the ocean still at the same depth');
       assert.deepEqual((await earFrame([])).data, silent.data, backend+' release the bend');
+      // Aligned stripes must stay put throughout the dissolve, even at different depths.
+      const stripes = (await frame(null,60)).data;
+      for (const phase of [.1,.34,.55,.8]) {
+        const blend = await cross(1,25,false,0,phase);
+        assert.equal(difference(stripes,blend),0,backend+' shifted the captured image at '+phase);
+      }
+      // Fog may darken the stripes. Their edges must stay on the same pixels.
+      const wet = PNG.sync.read(Buffer.from((await page.evaluate(() =>
+        window.picture({depth:1,water:1,calmSea:true}))).split(',')[1], 'base64')).data;
+      assert(wet.some((v,i) => i%4===0 && v < stripes[i]-4),backend+' underwater fog');
+      assert.equal(wet.filter((v,i) => i%4===0 && (v>90)!==(stripes[i]>90)).length,0,backend+' underwater wobble');
       const distant = await cross(60,80);
       assert(difference(distant, await cross(1,80)) > 300, backend+' submerged depth');
       assert(difference(distant, await cross(60,25)) > 300, backend+' incoming depth');

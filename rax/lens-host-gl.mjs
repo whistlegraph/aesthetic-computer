@@ -296,7 +296,7 @@ uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan, squint, filmGrain;
 uniform float water;
 uniform sampler2D undertow;
-uniform vec2 crossing;
+uniform vec3 crossing;
 uniform vec4 spray;
 ${dropletShader(false)}
 uniform vec4 poolEye, poolR, poolU, poolF, poolBounds;
@@ -559,7 +559,7 @@ void main() {
     drops = bead(glass,spray,4.3) + bead(glass,spray,10.7);
     ndc += drops.xy * wide / aspect;
   }
-  if (water > 0.) {
+  if (water > 0. && crossing.z == 0.) {
     ndc += water * vec2(.014 * sin(ndc.y * 13. + time * 2.1) + .005 * sin(ndc.x * 9. - time), .009 * cos(ndc.x * 11. + time * 1.9));
   }
   float poolMix = 0.;
@@ -810,7 +810,7 @@ void main() {
   if (crossing.x != 0.) {
     float invZ = nearness(within ? sharpAt : farAt, within);
     if (crossing.x < 0.) { outColor = vec4(rgb, sqrt(.5*invZ)); return; }
-    rgb = crossSea(screen, straight, rgb, invZ, crossing.x, crossing.y);
+    rgb = crossSea(screen, rgb, invZ, crossing.x, crossing.y);
   }
   outColor=vec4(rgb,1.);
 }`;
@@ -1167,7 +1167,7 @@ export class LensScene3DGL {
       gl.deleteTexture(this.undertow);
       this.undertow = null;
     }
-    gl.uniform2f(u.crossing, this.undertow ? l.crossing : 0, Number(!l.still));
+    gl.uniform3f(u.crossing, this.undertow ? l.crossing : 0, Number(!l.still), Number(!!l.calmSea));
     gl.uniform4f(u.spray, l.spray?.[0] || 0, l.spray?.[1] || 0, l.spray?.[2] || 0, 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
@@ -1202,7 +1202,7 @@ export class LensScene3DGL {
       const target = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.undertow, 0);
-      gl.uniform2f(u.crossing, -1, 0);
+      gl.uniform3f(u.crossing, -1, 0, Number(!!l.calmSea));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.deleteFramebuffer(target);
