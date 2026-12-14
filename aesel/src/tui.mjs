@@ -71,7 +71,7 @@ import {ownKeyBackends} from './open-key.mjs';
 import { GENRES, genreFor } from "./genres.mjs";
 import { NetworkChat } from "./network-chat.mjs";
 import { Inbox } from "./inbox.mjs";
-import { raxLoop } from "./rax-loop.mjs";
+import { raxLoop, ticketPrompt, TICKET_GATHER_MS, FRESH_TICKET_TOKENS } from "./rax-loop.mjs";
 import { LivePiece, pieceDirectory } from "./live.mjs";
 import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
@@ -853,6 +853,10 @@ const memories = sessionMemory({ session, sessionId: slabSession.sessionId, priv
 const inbox = new Inbox({ sessionId: slabSession.sessionId });
 const missions = raxLoop({ session, inbox, provider: () => backend.id, notify(text) {
   if (!closing) { addEntry("notice", text); redraw(); }
+}, watch(board) {
+  // This terminal's own view of the queue: tasks, helpers, tokens.
+  state.raxBoard = board.active || board.waiting.length ? board : null;
+  if (!closing) redraw();
 } });
 // The pro frame's shape, read from layouts/pro.json under ~/.config/aesel's
 // override, and followed while the session runs — see layout.mjs.
@@ -3354,12 +3358,15 @@ async function commandPerformance(rest) {
 // like a command rather than becoming a prompt.
 let inputBatchTimer=null,lastSubmittedInputAt=0,drainingInput=false;
 function drainQueue() {
-  if (turnRecovery.active || recoveryPaused || drainingInput || state.update?.kind === "installing" || state.busy || ['connecting','offline','reconnecting'].includes(state.status) || hostOffline || !state.queued.length || desktopHandoff || finishing || reifyPending) return;
+  if (ticketGather) { clearTimeout(ticketGather); ticketGather = null; }
+  if (turnRecovery.active || recoveryPaused || drainingInput || ticketsStarting || state.update?.kind === "installing" || state.busy || ['connecting','offline','reconnecting'].includes(state.status) || hostOffline || !state.queued.length || desktopHandoff || finishing || reifyPending) return;
   // An inbox line was never typed: it was shown when it arrived, stays out of
   // the history, and goes to the engine on its own rather than in a batch.
   if (state.queued[0]?.inbox) {
+    // Rax tickets waiting together leave together: one turn, one deploy.
+    if (state.queued[0].ticketId) return void startTickets();
     const next = state.queued.shift();
-    return void startTurn(next.text, { from: next.from, ticketId: next.ticketId }).catch((error) => {
+    return void startTurn(next.text, { from: next.from }).catch((error) => {
       addEntry("error", errorText(error));
       redraw();
     });
@@ -3396,13 +3403,65 @@ function receiveInbox(message) {
   } else if (state.busy || !["ready", "failed"].includes(state.status) || turnRecovery.active || recoveryPaused || reifyPending) {
     state.queued.push(line);
     addEntry("notice", `Queued · inbox from ${from}`);
+  } else if (line.ticketId) {
+    // Tickets often come in a burst; wait a moment so the burst shares a turn.
+    state.queued.push(line);
+    clearTimeout(ticketGather);
+    ticketGather = setTimeout(() => { ticketGather = null; drainQueue(); }, TICKET_GATHER_MS);
+    ticketGather.unref?.();
   } else {
-    startTurn(line.text, { from, ticketId: line.ticketId }).catch((error) => {
+    startTurn(line.text, { from }).catch((error) => {
       addEntry("error", errorText(error));
       redraw();
     });
   }
   redraw();
+}
+
+// Take every queued Rax ticket at once. A thread that has grown large starts
+// fresh first: tickets are independent, and each command re-reads the whole
+// thread, so a long one makes every ticket after it slower and costlier.
+let ticketGather = null, ticketsStarting = false;
+async function startTickets() {
+  const lines = state.queued.filter((line) => line.inbox && line.ticketId);
+  if (!lines.length) return;
+  state.queued = state.queued.filter((line) => !lines.includes(line));
+  ticketsStarting = true;
+  try {
+    const context = state.turnActivity?.lastInput || 0;
+    if (context > FRESH_TICKET_TOKENS && engine?.threadId && backend.id !== "ac") await freshTicketThread(context);
+  } finally { ticketsStarting = false; }
+  if (lines.length > 1) addEntry("notice", `Rax loop · ${lines.length} tickets in one turn`);
+  await startTurn(ticketPrompt(lines), { from: lines[0].from, ticketIds: lines.map((line) => line.ticketId) })
+    .catch((error) => { addEntry("error", errorText(error)); redraw(); });
+}
+
+// A new provider thread for the next tickets. The terminal keeps its entries,
+// queue, piece and session; the old thread is archived the way /new archives.
+async function freshTicketThread(context) {
+  if (state.busy || liveOperation || manualPublishInFlight || autopublish.running || live.sending) return false;
+  const previousEngine = engine, previousHandoff = handoff, previousArchive = archivedConversation;
+  let candidate;
+  state.busy = true; state.status = "starting"; redraw();
+  try {
+    await transcriptPending;
+    await replaceWork({
+      archive: () => archiveThread(captureDesktop()),
+      prepare: async () => { handoff = ""; archivedConversation = []; },
+      connect: async () => { candidate = openEngine(); await candidate.connect(); return candidate; },
+      discard: async () => candidate?.close(),
+      restore: async () => { handoff = previousHandoff; archivedConversation = previousArchive; },
+      accept: async (next) => { engine = next; previousEngine.close(); },
+    });
+    rememberThreadId(backend.id, engine.threadId, state.sessionId);
+    slabSession.connected(engine.threadId, backend.id);
+    addEntry("notice", `Rax loop · fresh thread (the last one had grown to ${Math.round(context / 1000)}k tokens)`);
+    saveDesktopIdle();
+    return true;
+  } catch (error) {
+    addEntry("notice", `Rax loop · kept the long thread · ${errorText(error)}`);
+    return false;
+  } finally { state.busy = false; state.status = "ready"; redraw(); }
 }
 
 function enqueueUserMessage(text) {
@@ -3979,13 +4038,13 @@ function inboxReport() {
 
 // Hand a line to the engine. A typed line was shown and remembered on the way
 // in; an inbox line was shown when it arrived and is nobody's to recall with ↑.
-async function startTurn(text, { from = "", recovery = false, ticketId } = {}) {
+async function startTurn(text, { from = "", recovery = false, ticketIds } = {}) {
   if (!recovery && recoveryPaused) missions.board.finish("stopped");
-  if (ticketId) {
+  if (ticketIds?.length) {
     // Reserve the turn before the asynchronous account check. Another ticket
     // arriving during that check belongs in the queue.
     state.busy = true;
-    missions.board.begin(ticketId);
+    missions.board.begin(ticketIds);
   }
   if(!recovery){turnRecovery.reset();recoveryPaused=false;recoveryRequest={text,from,accepted:false,submitted:false};}
   let accountError = null;

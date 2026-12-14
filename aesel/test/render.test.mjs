@@ -811,3 +811,19 @@ test("GPT and Claude model labels distinguish maker, version and name in the sta
     assert.equal(new Set(inks).size, 3);
   }
 });
+
+test("ticketRows lists the running batch, its helpers and the waiting tickets", async () => {
+  const { ticketRows } = await import("../src/render.mjs");
+  const id = (c) => "rax-" + c.repeat(16);
+  const rows = ticketRows({
+    active: { status: "working", helpers: 2, names: ["Nova", "Kepler"], tokens: 1_250_000, since: 1000, tickets: [{ id: id("a"), task: "even decals" }, { id: id("b"), task: "say buffer" }] },
+    waiting: [{ id: id("c"), task: "donkey in queue" }, { id: id("d"), task: "summaries" }, { id: id("e"), task: "fifth" }],
+  }, 80, 5, false, 1000 + 125_000);
+  assert.match(rows[0], /rax · 2 working · 3 queued · 1\.3M tokens · 2 helpers \(Nova, Kepler\)/);
+  assert.match(rows[1], /› aaaaaa even decals +2m$/);
+  assert.match(rows[2], /› bbbbbb say buffer/);
+  assert.match(rows[3], /○ cccccc donkey in queue/);
+  assert.match(rows.at(-1), /\+2 more/);
+  assert.ok(rows.length <= 5);
+  assert.deepEqual(ticketRows(null, 80, 5, false), []);
+});

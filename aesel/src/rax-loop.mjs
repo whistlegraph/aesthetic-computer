@@ -5,13 +5,13 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { RAX_AGENT_URL } from "./rax-link.mjs";
 
-export function raxLoop({ session, inbox, notify, provider = () => "aesel", machine = hostname().split(".")[0], connect = () => new WebSocket(RAX_AGENT_URL) }) {
+export function raxLoop({ session, inbox, notify, watch = () => {}, provider = () => "aesel", machine = hostname().split(".")[0], connect = () => new WebSocket(RAX_AGENT_URL) }) {
   const flag = join(inbox.dir, "rax-loop");
   let socket, retry, pulse, delay = 1000, status = "off", owner;
   let publish;
   const board = missionBoard(data => {
     if (owner && owner === account()) publish?.(data);
-  }, machine.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 24), provider);
+  }, machine.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 24), provider, watch);
   function report(value) {
     if (status !== value) notify("Rax loop · " + value);
     status = value;
@@ -80,11 +80,10 @@ export function raxLoop({ session, inbox, notify, provider = () => "aesel", mach
         const ticket = m.id.slice(0, 6);
         const key = "rax-" + m.id;
         const fresh = !inbox.seen.has(key);
-        if (fresh) board.enqueue(key);
-        const ok = inbox.accept({
-          id: key, from: "rax:@jeffrey",
-          text: `Rax ticket ${ticket}. ${m.task}\nWork only on this Rax request. For a code change, test the affected behavior, commit only that change, deploy with ac-deploy rax --push and verify production. Report the ticket number and outcome. Keep normal approval checks. If unclear, ask before deploying.`,
-        });
+        if (fresh) board.enqueue(key, m.task);
+        // The working rules are added when the turn starts (ticketPrompt), so
+        // tickets that queue up together can share one turn and one deploy.
+        const ok = inbox.accept({ id: key, from: "rax:@jeffrey", text: `Rax ticket ${ticket}. ${m.task}` });
         if (!ok && fresh) board.reject(key);
         send({ type: "lane:ack", id: m.id, ok });
       }
@@ -105,7 +104,7 @@ export function raxLoop({ session, inbox, notify, provider = () => "aesel", mach
       if (!existsSync(flag)) return;
       start();
       for (const line of queue) {
-        if (owner && line.ticketId && inbox.seen.has(line.ticketId)) board.enqueue(line.ticketId);
+        if (owner && line.ticketId && inbox.seen.has(line.ticketId)) board.enqueue(line.ticketId, ticketTask(line.text));
       }
     },
     close(restarting) {
@@ -116,16 +115,60 @@ export function raxLoop({ session, inbox, notify, provider = () => "aesel", mach
   };
 }
 
+// The rules a ticket turn works under. One ticket keeps the old contract; a
+// batch shares one turn, folds context-only tickets into the work they
+// describe, hands independent tickets to helpers and deploys once.
+const OLD_RULE = /\nWork only on this Rax request\.[^]*$/;
+export const TICKET_GATHER_MS = 3000;
+export const FRESH_TICKET_TOKENS = 60000;
+
+export function ticketTask(text = "") {
+  return /Rax ticket [a-f0-9]{6}\. ([^\n]*)/.exec(String(text))?.[1] || "";
+}
+
+export function ticketPrompt(lines) {
+  const texts = lines.map(line => String(line.text || "").replace(OLD_RULE, "").trim());
+  if (texts.length === 1) {
+    return `${texts[0]}\nWork only on this Rax request. For a code change, test the affected behavior, commit only that change, deploy with ac-deploy rax --push and verify production. Report the ticket number and outcome. Keep normal approval checks. If unclear, ask before deploying.`;
+  }
+  return [
+    `${texts.length} Rax tickets arrived together. Handle them as one batch:`,
+    ...texts.map((text, i) => `${i + 1}. ${text}`),
+    "",
+    "- A ticket that only adds context (\"read my last chats\", \"also…\") is context for the tickets around it, not separate work.",
+    "- Tickets that touch the same files become one change.",
+    "- When two or more tickets are independent, spawn one helper agent per independent ticket and run them in parallel. Give each helper its ticket, the files it owns and these rules: test the change, commit only its own paths, do not deploy, report the commit. Keep the shared or risky ticket yourself.",
+    "- Test each change and commit each ticket on its own. After every commit has landed, deploy once with ac-deploy rax --push and verify production.",
+    "- Report every ticket number with its outcome. Keep normal approval checks. If one ticket is unclear, ask about that one and finish the others.",
+  ].join("\n");
+}
+
 // Only the listening account's own ticket IDs and measured turn counters leave
-// the terminal. Keep prompts, command lines, thread IDs and results local.
-function missionBoard(send, machine, provider) {
+// the terminal. Keep prompts, command lines, thread IDs and results local:
+// task text reaches only `watch`, which draws this terminal's own queue.
+function missionBoard(send, machine, provider, watch = () => {}) {
   const waiting = new Set(), recent = [], workers = new Set();
-  const names = new Map();
+  const names = new Map(), tasks = new Map();
   let active, timer, previous;
   function updateHelpers() {
     active.helpers = workers.size;
     active.names = [...workers].map(id => names.get(id)).filter(Boolean).slice(0, 3);
     changed();
+  }
+  // The first ticket of a batch carries the batch's counters, so a total over
+  // the board never counts one turn twice.
+  function rows() {
+    if (!active) return [];
+    const { ids, since, ...lead } = active;
+    return ids.map((id, i) => i ? { id, agent: lead.agent, status: lead.status } : { id, ...lead });
+  }
+  function view() {
+    const task = id => tasks.get(id) || "";
+    return {
+      waiting: [...waiting].map(id => ({ id, task: task(id) })),
+      active: active ? { ...active, names: [...(active.names || [])], tickets: active.ids.map(id => ({ id, task: task(id) })) } : null,
+      recent: recent.map(r => ({ ...r, task: task(r.id) })),
+    };
   }
   function flush() {
     clearTimeout(timer);
@@ -137,16 +180,20 @@ function missionBoard(send, machine, provider) {
     }
     send({
       type: "lane:tickets", machine, agent: provider(), waiting: waiting.size,
-      tickets: [ ...(active ? [active] : []), ...queued, ...recent ].slice(0, 5),
+      tickets: [ ...rows(), ...queued, ...recent.map(({ since, ...r }) => r) ].slice(0, 5),
     });
+    watch(view());
   }
   function changed() {
     timer ||= setTimeout(flush, 150);
   }
   function finish(status) {
     if (!active) return;
-    recent.unshift({ ...active, status, helpers: 0, names: [] });
+    const done = rows().map(row => ({ ...row, status, helpers: 0, names: [] }));
+    recent.unshift(...done);
     recent.length = Math.min(recent.length, 5);
+    const keep = new Set([...waiting, ...recent.map(r => r.id)]);
+    for (const id of tasks.keys()) if (!keep.has(id)) tasks.delete(id);
     active = null;
     workers.clear();
     names.clear();
@@ -154,21 +201,30 @@ function missionBoard(send, machine, provider) {
   }
   return {
     flush,
+    view,
     clear() {
       clearTimeout(timer);
       timer = active = null;
       waiting.clear();
       workers.clear();
       names.clear();
+      tasks.clear();
       recent.length = 0;
+      watch(view());
     },
     waiting: id => waiting.has(id),
-    enqueue(id) { waiting.add(id); changed(); },
-    reject(id) { waiting.delete(id); changed(); },
-    begin(id) {
-      if (!waiting.delete(id)) return;
+    enqueue(id, task) {
+      if (typeof task === "string" && task) tasks.set(id, task);
+      waiting.add(id);
+      changed();
+    },
+    reject(id) { waiting.delete(id); tasks.delete(id); changed(); },
+    // One ticket or a batch of them; IDs that are not waiting are ignored.
+    begin(ids) {
+      const taken = [].concat(ids).filter(id => waiting.delete(id));
+      if (!taken.length) return;
       previous = null;
-      active = { id, agent: provider(), status: "working", helpers: 0 };
+      active = { ids: taken, agent: provider(), status: "working", helpers: 0, since: Date.now() };
       changed();
     },
     started() {

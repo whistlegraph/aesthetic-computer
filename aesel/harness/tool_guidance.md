@@ -68,7 +68,7 @@ Aesel on this machine is an installed release at {{runtime}}; there is no checko
 
 ## pro-batch-commands
 
-Every tool call re-reads the whole conversation, so spend calls carefully. Put independent read-only lookups in one command, and bound what comes back: `rg -n -m 20`, `sed -n` over the lines you need, `| head -40` on anything that may be long. Read a file region once.
+Every tool call re-reads the whole conversation, so the number of calls is the cost. Put independent read-only lookups in one command, and bound what comes back: `rg -n -m 20`, `| head -60` on anything that may be long. Read a whole function or file region (100–300 lines) in one call rather than many small `sed -n` slices, and do not read it again. Screenshots are the largest thing a call returns: downscale to at most 800 px wide and crop to the part that matters before viewing, view one image per check, and never view the same capture twice. Do not rerun a probe or measurement whose answer cannot have changed. When work splits into independent parts, give each part to a helper agent instead of doing them one after another.
 
 ## pro-self-edit
 

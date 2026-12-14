@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Inbox } from "../src/inbox.mjs";
-import { raxLoop } from "../src/rax-loop.mjs";
+import { raxLoop, ticketPrompt, ticketTask } from "../src/rax-loop.mjs";
 
 test("Rax tickets require a listening session, deduplicate and stop on account change", async t => {
   const slabHome = mkdtempSync(join(tmpdir(), "rl-"));
@@ -99,4 +99,60 @@ test("only a ticket turn drives the listener board, including retry, helpers and
   assert.equal(sent.at(-1).tickets[0].helpers, 0);
   assert.deepEqual(sent.at(-1).tickets.map(t => t.status), ["done", "stopped"]);
   assert.doesNotMatch(JSON.stringify(sent), /private/);
+});
+
+test("queued tickets share one prompt, keep the old single-ticket rule and fold old footers", () => {
+  const stamp = "[inbox from rax:@jeffrey · 2026-12-13 16:06] ";
+  const old = "\nWork only on this Rax request. For a code change, test the affected behavior, commit only that change, deploy with ac-deploy rax --push and verify production. Report the ticket number and outcome. Keep normal approval checks. If unclear, ask before deploying.";
+  const one = ticketPrompt([{ text: stamp + "Rax ticket e49135. even decals" + old }]);
+  assert.equal(one.match(/Work only on this Rax request/g).length, 1);
+  const many = ticketPrompt([
+    { text: stamp + "Rax ticket e49135. even decals" + old },
+    { text: stamp + "Rax ticket 037b52. read my last chats" },
+    { text: stamp + "Rax ticket 2c8358. keep the say buffer" },
+  ]);
+  assert.match(many, /^3 Rax tickets arrived together/);
+  assert.match(many, /1\. .*e49135\. even decals\n2\. .*037b52.*\n3\. .*2c8358/);
+  assert.doesNotMatch(many, /Work only on this Rax request/);
+  assert.match(many, /helper agent per independent ticket/);
+  assert.match(many, /deploy once with ac-deploy rax --push/);
+  assert.equal(ticketTask(stamp + "Rax ticket 2c8358. keep the say buffer"), "keep the say buffer");
+});
+
+test("a batch drives the board as one turn, counts tokens once and shows tasks only locally", async t => {
+  const slabHome = mkdtempSync(join(tmpdir(), "rl-batch-"));
+  const inbox = new Inbox({ slabHome, sessionId: "test" });
+  await inbox.open();
+  const sent = [], views = [];
+  let socket;
+  const loop = raxLoop({
+    inbox, notify() {}, watch: v => views.push(v), session: { read: () => ({ user: { handle: "jeffrey", sub: "a" } }) },
+    provider: () => "codex", machine: "local",
+    connect: () => socket = { readyState: 1, send: s => sent.push(JSON.parse(s)), close() {} },
+  });
+  t.after(async () => { loop.close(false); await inbox.close(); rmSync(slabHome, { recursive: true }); });
+  const { board } = loop;
+  loop.start();
+  const read = data => socket.onmessage({ data: JSON.stringify(data) });
+  await read({ type: "lane:listening", handle: "jeffrey" });
+  const ids = ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc"];
+  for (const [i, id] of ids.entries()) await read({ type: "lane:mission", id, task: `secret task ${i}` });
+  board.flush();
+  assert.deepEqual(views.at(-1).waiting.map(w => w.task), ["secret task 0", "secret task 1", "secret task 2"]);
+  board.begin(ids.slice(0, 2).map(id => "rax-" + id));
+  board.started();
+  board.worker({ type: "collabAgentToolCall", tool: "spawnAgent", receiverThreadIds: ["h1"] }, false);
+  board.usage({ metered: true, tokens: 900 });
+  board.flush();
+  const shown = sent.at(-1);
+  assert.equal(shown.waiting, 1);
+  assert.deepEqual(shown.tickets.map(t => t.status), ["working", "working", "queued"]);
+  assert.equal(shown.tickets.reduce((n, t) => n + (t.tokens || 0), 0), 900);
+  assert.equal(shown.tickets[0].helpers, 1);
+  assert.equal(views.at(-1).active.tickets.length, 2);
+  assert.equal(views.at(-1).active.tickets[1].task, "secret task 1");
+  board.finish("done");
+  assert.equal(sent.at(-1).tickets.filter(t => t.status === "done").length, 2);
+  assert.doesNotMatch(JSON.stringify(sent), /secret/);
+  assert.equal(views.at(-1).active, null);
 });

@@ -618,6 +618,38 @@ export function planRows(plan, width, room, useColor, now = Date.now()) {
   })];
 }
 
+// The Rax loop's queue as this terminal sees it: the tickets in the running
+// turn, its helpers and measured tokens, then what is waiting behind it.
+export function ticketRows(board, width, room, useColor, now = Date.now()) {
+  if (!board || (!board.active && !board.waiting?.length)) return [];
+  const active = board.active?.tickets || [], waiting = board.waiting || [];
+  const helpers = board.active?.helpers || 0, names = board.active?.names || [];
+  const head = [
+    'rax',
+    active.length ? `${active.length} ${board.active.status || 'working'}` : '',
+    waiting.length ? `${waiting.length} queued` : '',
+    board.active?.tokens ? `${compactCount(board.active.tokens)} tokens` : '',
+    helpers ? `${helpers} helper${helpers === 1 ? '' : 's'}${names.length ? ` (${names.join(', ')})` : ''}` : '',
+  ].filter(Boolean).join(' · ');
+  const rows = [paint(useColor, 'muted', clipText(head, width))];
+  const age = board.active?.since ? planAge(now - board.active.since).replace(' ago', '') : '';
+  const line = (mark, tone, ticket, tail = '') => paint(useColor, tone, clipText(`${mark} ${ticket.id.slice(4, 10)} ${ticket.task || ''}`.trimEnd(), Math.max(8, width - textWidth(tail))))
+    + (tail ? paint(useColor, 'muted faint', tail) : '');
+  const space = Math.max(1, room - 1);
+  const shownActive = active.slice(0, Math.max(1, space - Math.min(waiting.length, 2)));
+  shownActive.forEach((ticket, i) => rows.push(line('›', 'highlight', ticket, i === 0 && age ? `  ${age}` : '')));
+  const left = Math.max(0, space - shownActive.length);
+  const shownWaiting = waiting.slice(0, waiting.length > left ? Math.max(0, left - 1) : left);
+  for (const ticket of shownWaiting) rows.push(line('○', 'text', ticket));
+  const hidden = active.length - shownActive.length + waiting.length - shownWaiting.length;
+  if (hidden > 0) rows.push(paint(useColor, 'muted', `  +${hidden} more`));
+  return rows;
+}
+
+function compactCount(n) {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+}
+
 function planAge(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 5) return 'now';
@@ -1509,6 +1541,9 @@ export function renderFrame(state, columns = 80, rows = 24, useColor = true) {
   const plan = !state.about && !state.settings ? planRows(state.plan, contentWidth, Math.max(2, Math.floor(height / 4)), useColor, now) : [];
   for (const row of plan) unruled.add(row);
   provisional.unshift(...plan);
+  const tickets = !state.about && !state.settings ? ticketRows(state.raxBoard, contentWidth, Math.max(2, Math.floor(height / 4)), useColor, now) : [];
+  for (const row of tickets) unruled.add(row);
+  provisional.unshift(...tickets);
   const drawer=drawerRows(state,width,height,useColor);
   const availableRows=Math.max(0,transcriptRows-drawer.length-provisional.length);
   // On a fresh thread the score is set like a newspaper page in whatever room
