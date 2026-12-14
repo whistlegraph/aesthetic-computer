@@ -14,7 +14,7 @@
 //   udp   the datagram lane (movement-channel.mjs): unordered, never sent
 //         again. Up, a copy of each batch of commands (`up`); down, this body's
 //         correction while the socket lags (`fixIn`), the other bodies every
-//         tick (`bodiesIn`), balls (`ballsIn`). `first` counts the others' ticks
+//         tick (`bodiesIn`), balls (`ballsIn`), whole snapshots (`snapsIn`). `first` counts the others' ticks
 //         it brought before the socket did, `lead` by how much on average,
 //         `stale` the ones it brought after; `wsFirst` the ones the socket won.
 //   fix   how far the server's word moved this body from where it was
@@ -29,7 +29,7 @@ export const WIRE_REPORT_MS = 5000, WIRE_PANEL_MS = 1000, LATE_MS = 25;
 class Tally {
   constructor(at, up) {
     Object.assign(this, { at, up, late: [], frames: 0, long: 0, ws: 0, clump: 0, quiet: 0, own: 0, wire: 0,
-      fixIn: 0, bodiesIn: 0, ballsIn: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
+      fixIn: 0, bodiesIn: 0, ballsIn: 0, snapsIn: 0, first: 0, wsFirst: 0, lead: 0, stale: 0,
       fixes: 0, fixSum: 0, fixMax: 0, fixUdp: 0, delay: 0, guessed: 0 });
   }
   read(now, open, up) {
@@ -38,7 +38,7 @@ class Tally {
     return {
       ms: Math.round(now - this.at), frames: this.frames, long: this.long,
       ws: this.ws, late50: q(0.5), late95: q(0.95), lateMax: q(1), clump: this.clump, quiet: Math.round(this.quiet), own: this.own, wire: this.wire,
-      udp: open ? 1 : 0, up: Math.max(0, up - this.up), fixIn: this.fixIn, bodiesIn: this.bodiesIn, ballsIn: this.ballsIn,
+      udp: open ? 1 : 0, up: Math.max(0, up - this.up), fixIn: this.fixIn, bodiesIn: this.bodiesIn, ballsIn: this.ballsIn, snapsIn: this.snapsIn,
       first: this.first, wsFirst: this.wsFirst, lead: this.first ? Math.round(this.lead / this.first) : 0, stale: this.stale,
       fixes: this.fixes, fixCm: this.fixes ? Math.round((this.fixSum / this.fixes) * 100) : 0, fixMaxCm: Math.round(this.fixMax * 100), fixUdp: this.fixUdp,
       delay: Math.round(this.delay), guessed: this.guessed,
@@ -104,7 +104,7 @@ export class WireWatch {
       if (by === -1) this.each((t) => t.stale++);
       else if (by === undefined) { this.bodyTicks.set(tick, at); this.trim(tick); }
     }
-    this.each((t) => { if (kind === 'fix') t.fixIn++; else if (kind === 'bodies') t.bodiesIn++; else t.ballsIn++; });
+    this.each((t) => { if (kind === 'fix') t.fixIn++; else if (kind === 'bodies') t.bodiesIn++; else if (kind === 'snapshot') t.snapsIn++; else t.ballsIn++; });
   }
   trim(tick) {
     if (this.bodyTicks.size < 240) return;
@@ -145,7 +145,7 @@ export class WireWatch {
 
 // The server's side: a row as a page sent it, kept only if it is one.
 export const WIRE_NUMBERS = ['ms', 'frames', 'long', 'ws', 'late50', 'late95', 'lateMax', 'clump', 'quiet', 'own', 'wire',
-  'rtcAttempts', 'rtcOpens', 'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'first', 'wsFirst', 'lead', 'stale',
+  'rtcAttempts', 'rtcOpens', 'udp', 'up', 'fixIn', 'bodiesIn', 'ballsIn', 'snapsIn', 'first', 'wsFirst', 'lead', 'stale',
   'fixes', 'fixCm', 'fixMaxCm', 'fixUdp', 'delay', 'guessed', 'rtt', 'srvSent', 'srvDropped', 'srvQueued'];
 const AGENTS = ['app', 'safari', 'chrome', 'firefox', 'other'];
 const RTC_STATES = new Set(['idle', 'unsupported', 'requesting', 'negotiating', 'open', 'retry', 'fallback', 'closed']);

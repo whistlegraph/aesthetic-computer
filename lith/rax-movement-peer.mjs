@@ -53,6 +53,12 @@ export async function movementPeer({ offer, input, closed, onEnd }) {
         try { dc.send(text); counts.sent++; counts.bytes += bytes; } catch { close('send'); }
       },
       // What went out since the last asking, and what the budget held back (rax/wire.mjs).
+      // 📦 A whole snapshot, every tick, ahead of the socket (geckos-style): newest wins on the page, so a lost one is
+      // only replaced 16 ms later. Outside the budget above; the channel's own queue is the limit, and a full one drops it.
+      snapshot(text) {
+        if (ended || dc.readyState !== 'open' || dc.bufferedAmount > 4096) { counts.dropped++; return; }
+        try { dc.send(text); counts.sent++; counts.bytes += Buffer.byteLength(text); } catch { close('send'); }
+      },
       take() {
         const taken = { ...counts };
         counts.sent = counts.dropped = counts.bytes = 0;

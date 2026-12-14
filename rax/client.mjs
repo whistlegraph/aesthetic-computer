@@ -3298,6 +3298,15 @@ function connect(adopt = null) {
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || [])].map(b => ({ ...b, at }));
   }
   const lane = movement = movementChannel(socket, state => {
+    // 📦 A whole snapshot off the datagram lane, ahead of the socket: the same handler takes it, and its copy on the
+    // socket, coming later, is dropped there as not newer (so a backlog after a Wi-Fi stall is only parsed, not applied).
+    if (state.snapshot) {
+      if (socket !== ws || socket.readyState !== WebSocket.OPEN || state.epoch !== movementEpoch || state.room !== room ||
+          state.snapshot.type !== 'snapshot' || !Number.isSafeInteger(state.snapshot.tick)) return false;
+      wire.datagram('snapshot', state.snapshot.tick, performance.now());
+      socket.onmessage({ parsed: state.snapshot });
+      return true; // (it carries this body's correction too, the 'fix' a lagging socket used to need)
+    }
     if (state.ball) {
       if (socket === ws && socket.readyState === WebSocket.OPEN && state.epoch === movementEpoch &&
           state.room === room && state.ball.type === 'ball' && Number.isSafeInteger(state.ball.tick)) {
@@ -3339,7 +3348,7 @@ function connect(adopt = null) {
   socket.onmessage = (e) => {
     if (socket !== ws) return;
     const messageAt = performance.now();
-    const data = JSON.parse(e.data);
+    const data = e.parsed ?? JSON.parse(e.data); // (parsed: a snapshot off the datagram lane)
     if (data.type === 'aesel-tickets') { setMissionBoard(data.board); return; }
     if (agentFlight.hear(data)) return;
     if (data.type === 'movement-offer') { void lane.offer(data.sdp, data.attempt); return; }

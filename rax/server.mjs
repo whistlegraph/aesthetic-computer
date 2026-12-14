@@ -39,6 +39,8 @@ import { kioskPlan } from './kiosks-plan.mjs';
 import { isArena, LEDGES } from './bop.mjs';
 import { handleColors } from './handle-style.mjs';
 import { BowlPaintStore } from './bowl-paint-store.mjs';
+// 📦 The most a snapshot may be and still go down the datagram lane whole (2026-12-14: 964 bytes in a quiet room).
+const SNAPSHOT_DATAGRAM = 1150;
 import { ObjectStore } from './object-store.mjs';
 import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
@@ -3753,9 +3755,13 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         const snap = JSON.stringify(state);
         tapes.frame(key, room.match, snap, room.members, room.tapeBalls, episode, eyes);
         const rows = lanes.size ? bodyRows(state) : null; // 📡 where everyone is, once for the room (net.mjs)
+        // 📦 (One datagram is about 1.2 KB before it splits; a bigger snapshot rides the socket alone.)
+        const datagram = snap.length <= SNAPSHOT_DATAGRAM ? snap : null;
         for (const [ws, seat] of room.clients) {
-          sendText(ws, snap);
           const lane = ws.movementPeer;
+          if (datagram && lane?.snapshot && ws.movementEpoch)
+            lane.snapshot('{"epoch":' + ws.movementEpoch + ',"room":' + JSON.stringify(key) + ',"snapshot":' + datagram + '}');
+          sendText(ws, snap);
           if (!lane?.ready()) continue;
           // This body's correction while the socket lags. Replay, room events
           // and the full snapshot still consume the ordered stream.
