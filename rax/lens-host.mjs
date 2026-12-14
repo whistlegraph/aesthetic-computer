@@ -1,4 +1,4 @@
-import { returnShader } from './sea-return.mjs';
+import { returnShader, seaVertexShader } from './sea-return.mjs';
 import { outlineShader } from './outline.mjs';
 import { strokeWGSL } from './hud-strokes.mjs';
 // 🔭 The lens, done to the finished picture on the card.
@@ -38,7 +38,7 @@ export const TEXTURE_SIZE = 256, TEXTURE_LAYERS = 64;
 // (zoom: 1 for the whole picture; for the middle one, drawn larger, how many times.)
 const world = `
 // ✨ (After zoom, what metal shines by; see metallic. metal: the texture layer that is metal this frame, -1 for none. scale, shift: a place in the picture is a tangent off the eye's line times scale, plus shift. up, lamp: the world's up and the way to the sun or moon, as the eye has them (x right, y up, z ahead). sky: its colour, and in its fourth number how strong the lamp is.)
-struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, glassCrop: vec4f, seaEye: vec4f }
+struct Layer { zoom: f32, metal: f32, scale: vec2f, up: vec3f, shiftX: f32, lamp: vec3f, shiftY: f32, sky: vec4f, detailCenter: vec2f, asleep: f32, roof: f32, zenith: vec4f, east: vec4f, portalHead: vec4f, portalFoot: vec4f, portalMap: vec4f, flagstone: f32, daylight: f32, blueprint: f32, seaBend: f32, glassCrop: vec4f, seaEye: vec4f }
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pixel: sampler;
 @group(0) @binding(2) var pictures: texture_2d_array<f32>;
@@ -49,9 +49,10 @@ struct Scales { each: array<vec4f, ${TEXTURE_LAYERS}> }
 @group(0) @binding(6) var deckPigment: texture_2d<f32>;
 @group(0) @binding(7) var<uniform> deckRows: array<vec4f,36>;
 struct Vertex { @builtin(position) position: vec4f, @location(0) color: vec3f, @location(1) tex: vec4f, @location(2) at: vec2f, @location(3) edge: vec3f }
+${seaVertexShader(true)}
 @vertex fn vertex(@builtin(vertex_index) id: u32, @location(0) position: vec3f, @location(1) color: vec3f, @location(2) tex: vec4f) -> Vertex {
   var out: Vertex;
-  out.position = vec4f((position.xy - layer.detailCenter) * layer.zoom, position.z * .5 + .5, 1.);
+  out.position = vec4f((bendSea(position.xy, tex.z) - layer.detailCenter) * layer.zoom, position.z * .5 + .5, 1.);
   if (position.z < -.5) { out.position = vec4f(2., 2., 2., 1.); } // the HUD's: not in the world's picture
   out.color = color;
   out.tex = tex;
@@ -1196,8 +1197,8 @@ export class LensScene3D extends WebGPUOskiewarScene3D {
     if (deckRows && stoneLayer>=0) device.queue.writeBuffer(this.deckBuffer,0,deckRows);
     const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null;
     const shine = [m ? m.layer : -1, l.sx * l.wide, l.sy * l.wide, ...(m?.up || [0, 1, 0]), m?.shift[0] || 0, ...(m?.lamp || [0, 1, 0]), m?.shift[1] || 0, clear[0], clear[1], clear[2], m?.power || 0];
-    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), 0]));
-    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), 0]));
+    device.queue.writeBuffer(this.layers[0].zoom, 0, new Float32Array([1, ...shine, 0, 0, Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), 0]));
+    device.queue.writeBuffer(this.layers[1].zoom, 0, new Float32Array([fovea ? 1 / fovea : 1, ...shine, ...(l.detailCenter || [0, 0]), Number(!!l.asleep), roofLayer, ...(m?.zenith || clear.slice(0, 3)), Number(mirrorReady), ...(m?.east || [-1,0,0]), stoneLayer, ...(portal || [0,0,0,0,0,0,0,0,0,0,0,0]), flagstoneLayer, Number(!!l.daylight), Number(!!l.blueprint), l.seaBend || 0, ...glassCrop, ...(m?.seaEye || [0,0,0]), 0]));
     const stencil = this.shadows ? { stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard' } : {};
     const residents = !worldOnly && !!this.resident?.flush();
     const encoder = device.createCommandEncoder();

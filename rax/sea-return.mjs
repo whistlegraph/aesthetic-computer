@@ -8,7 +8,40 @@ export function returnMotion(sunk, altitude = null) {
   const air = altitude != null;
   const rush = air ? ease(altitude/30) : ease((sunk-.44)/.56);
   const pull = air ? 0 : ease(sunk/.44)*(1-rush);
-  return { focal: 1 + .34*pull - .18*rush, pull, rush };
+  // Leave a little tension in the stone for the last few metres.
+  const bend = air ? .68*ease(altitude/25) + .32*ease(altitude/5) : ease((sunk-.12)/.68);
+  return { focal: 1 + .34*pull - .18*rush, pull, rush, bend };
+}
+
+// Displace the actual triangle corners before rasterization. Both streams
+// use eye-space metres so a prop, its paint and the bank beneath it follow
+// the same curve, even when the prop becomes resident midway through.
+export function seaVertexShader(wgsl) {
+  const f = wgsl ? 'let' : 'float', pair = wgsl ? 'let' : 'vec2';
+  const v = wgsl ? 'vec2f' : 'vec2';
+  return `
+${wgsl ? 'fn bendSea(p:vec2f, invZ:f32) -> vec2f' :
+  'uniform vec2 scale, shift; uniform float seaBend; vec2 bendSea(vec2 p, float invZ)'} {
+  ${f} amount = ${wgsl ? 'layer.seaBend' : 'seaBend'};
+  if (amount == 0. || invZ <= .014 || invZ >= 1.) { return p; }
+  ${pair} focal = ${wgsl ? 'layer.scale' : 'scale'};
+  ${pair} origin = ${wgsl ? 'vec2f(layer.shiftX, layer.shiftY)' : 'shift'};
+  ${f} z = 1./invZ;
+  ${pair} xy = (p-origin)*z/focal;
+  ${f} r = length(xy);
+  // A helical pinch travels up the banks. Twist the centre farther
+  // than the rim, leaving the distant sea and the player's face alone.
+  ${f} k = amount*smoothstep(1.,5.,z)*(1.-smoothstep(42.,70.,z))
+    *(1.-smoothstep(19.,36.,r));
+  ${f} core = 1./(1.+.012*r*r);
+  ${f} angle = k*(1.85*core + .015*z);
+  ${pair} turn = ${v}(cos(angle),sin(angle));
+  ${pair} q = xy*turn.x + ${v}(-xy.y,xy.x)*turn.y;
+  ${pair} n = q/max(2.,r);
+  ${f} pleat = n.x*(n.x*n.x-3.*n.y*n.y);
+  ${f} radius = 1. + k*(.18 - .66*core + .29*pleat);
+  return origin + q*radius*invZ*focal;
+}`;
 }
 
 // Save the submerged view with sqrt(1 / (2*z)) in alpha, the same scale
@@ -67,7 +100,7 @@ ${wgsl ? 'fn crossSea(p:vec2f, ray:vec2f, sky:vec3f, invZ:f32, phase:f32, motion
   ${color} glow = ${c}(.16,.92,1.)*a.y + a.x*(${c}(.27,.52,1.)*b.y
     + b.x*${c}(1.,.69,.32)*c.y);
   ${color} water = deep + ${c}(.012,.088,.13)*a.x*pulse;
-  ${color} room = mix(water, sky, cover) + glow*pulse*.86;
+  ${color} room = mix(water, sky, cover) + glow*pulse*.28;
   return mix(room, body.rgb, foreground);
 }`;
 }

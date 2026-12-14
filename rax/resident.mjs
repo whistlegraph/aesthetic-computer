@@ -22,6 +22,7 @@
 // (2026-12-04, @jeffrey: "perhaps we need to adopt a streaming geometry kind
 // of model so despite geometric complexity we can have consistent performance".)
 
+import { seaVertexShader } from './sea-return.mjs';
 import { NEAR, SHARE } from './planet.mjs';
 import { SKIN_FLOATS, SMOOTH_SURFACE, OCEAN_SURFACE } from './skin.mjs';
 
@@ -275,6 +276,7 @@ export const RESIDENT_VERTEX_GL = `#version 300 es
 precision highp float;
 precision highp int;
 uniform highp sampler2D shapeData;
+${seaVertexShader(false)}
 uniform vec4 frame[5]; // range, split, thin0, thin1, thin2
 uniform vec4 inst[5]; // three rows of the turn to the eye, marks, lens
 uniform float zoom;
@@ -374,8 +376,8 @@ void main() {
   float depth = residentDepth(z[corner]);
   if (marks.z < -.5) depth = 1. + marks.z / 4194304.; // (🌌 a layer of the sky)
   vec3 colour = qc[ids[corner]];
-  gl_Position = vec4((mine - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
   float w = 1. / max(1e-4, z[corner]);
+  gl_Position = vec4((bendSea(mine, w) - detailCenter) * zoom, depth, 1.); // (the page's depth as it is: WebGL's picture runs -1 to 1, WebGPU's 0 to 1)
   vColor = vec3(colour.r, colour.g + marks.x, colour.b + marks.y + (worn >= 0. ? 8. : 0.));
   vTex = vec4(0., 0., w, worn < -1.5 ? ${SMOOTH_SURFACE}. : -1.);
   if (worn >= 0.) vTex = vec4(quv[ids[corner]] * w, w, worn);
@@ -506,9 +508,9 @@ fn residentDepth(z: f32) -> f32 {
   var depth = residentDepth(z[corner]);
   if (inst.marks.z < -.5) { depth = 1. + inst.marks.z / 4194304.; } // (🌌 a layer of the sky: 1 - layer / 0x400000, as the page writes it)
   let colour = qc[ids[corner]];
-  out.position = vec4f((mine - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
-  // 🖼️ A textured face's blue is lifted by 8 and its place on the texture goes over its distance (project.mjs emit): u/z, v/z, 1/z, layer.
   let w = 1. / max(1e-4, z[corner]);
+  out.position = vec4f((bendSea(mine, w) - layer.detailCenter) * layer.zoom, depth * .5 + .5, 1.);
+  // 🖼️ A textured face's blue is lifted by 8 and its place on the texture goes over its distance (project.mjs emit): u/z, v/z, 1/z, layer.
   out.color = vec3f(colour.r, colour.g + inst.marks.x, colour.b + inst.marks.y + select(0., 8., worn >= 0.));
   out.tex = vec4f(0., 0., w, select(-1., ${SMOOTH_SURFACE}., worn < -1.5));
   if (worn >= 0. || worn == ${OCEAN_SURFACE}.) { out.tex = vec4f(quv[ids[corner]] * w, w, worn); }

@@ -4,11 +4,14 @@ import { dropLines, returnMotion } from '../sea-return.mjs';
 import { Sfx } from '../sfx.mjs';
 
 test('lens and breath share one continuous sweep across lives', () => {
-  const rest = { focal:1, pull:0, rush:0 };
+  const rest = { focal:1, pull:0, rush:0, bend:0 };
   assert.deepEqual(returnMotion(0), rest);
   assert.ok(returnMotion(.44).focal > 1);
   assert.deepEqual(returnMotion(1), returnMotion(0, 30));
   assert.ok(returnMotion(0, 30).focal < 1);
+  assert.equal(returnMotion(0, 30).bend, 1);
+  assert.ok(returnMotion(0, 12.5).bend > .5);
+  assert.ok(returnMotion(0, 3).bend > .1);
   assert.ok(returnMotion(0, 15).rush < returnMotion(0, 30).rush);
   assert.deepEqual(returnMotion(0, 0), rest);
   assert.deepEqual(returnMotion(0, -1), rest);

@@ -1,4 +1,4 @@
-import { returnShader } from './sea-return.mjs';
+import { returnShader, seaVertexShader } from './sea-return.mjs';
 import { outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
@@ -38,6 +38,7 @@ const WORLD_VERTEX = `#version 300 es
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;
 layout(location = 2) in vec4 tex;
+${seaVertexShader(false)}
 uniform float zoom;
 uniform vec2 detailCenter;
 out vec3 vColor;
@@ -45,7 +46,7 @@ out vec4 vTex;
 out vec2 vAt;
 out vec3 vEdge;
 void main() {
-  gl_Position = vec4((position.xy - detailCenter) * zoom, position.z, 1.);
+  gl_Position = vec4((bendSea(position.xy, tex.z) - detailCenter) * zoom, position.z, 1.);
   if (position.z < -.5) gl_Position = vec4(2., 2., 2., 1.); // the HUD's: not in the world's picture
   vColor = color;
   vTex = tex;
@@ -814,7 +815,7 @@ void main() {
   outColor=vec4(rgb,1.);
 }`;
 
-const WORLD_NAMES = ['blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
+const WORLD_NAMES = ['seaBend', 'blueprint', 'zoom', 'detailCenter', 'portalHead', 'portalFoot', 'portalMap', 'pictures', 'scales', 'daylight', 'asleep', 'roof', 'mirrorReady', 'mirrorPicture','bowlPigment','deckPigment','stone','flagstone','glassCrop','deckRows[0]', 'zenith', 'metal', 'scale', 'shift', 'up', 'east', 'lamp', 'seaEye', 'sky'];
 function program(gl, vertex, fragment, names) {
   const made = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -1070,6 +1071,7 @@ export class LensScene3DGL {
       // ✨ What metal shines by (lens-host.mjs `present`: the same numbers).
       const m = lens && metal && (metal.seaEye || metal.layer >= 0 || roofLayer >= 0) ? metal : null, w = P.at;
       gl.uniform4fv(w.glassCrop, glassCrop);
+      gl.uniform1f(w.seaBend, l.seaBend || 0);
       gl.uniform3fv(w.seaEye, m?.seaEye || [0,0,0]);
       gl.uniform1i(w.mirrorReady, mirrorReady ? 1 : 0); gl.uniform1i(w.roof, roofLayer); gl.uniform3fv(w.zenith, m?.zenith || clear.slice(0, 3));
       if (portal) {

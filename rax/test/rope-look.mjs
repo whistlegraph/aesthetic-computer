@@ -62,13 +62,14 @@ try {
   await page.evaluate(() => {
     const sfx = window.raxSfx, boom = sfx.landingBoom;
     window.booms = 0;
-    const sweep = window.sweep = { min:1, max:1, continuous:true };
+    const sweep = window.sweep = { min:1, max:1, continuous:true, bend:0 };
     let voice;
     function observe() {
       const lens = window.raxLens, now = sfx.screams?.get('own');
       if (lens) {
         sweep.min = Math.min(sweep.min, lens.seaFocal);
         sweep.max = Math.max(sweep.max, lens.seaFocal);
+        sweep.bend = Math.max(sweep.bend, lens.seaBend);
         if (lens.crossing > .1 && now?.air) voice ??= now;
         if (voice && lens.crossing === 0 && lens.seaFocal < .96) sweep.carried = now === voice;
         if (voice && lens.seaFocal < .96 && now !== voice) sweep.continuous = false;
@@ -113,6 +114,11 @@ try {
   console.log('returned above the bowl at', me().y.toFixed(2));
   const back = await portrait('return');
   assert.ok(!back.has(0x052344) && !back.has(0x380c28), 'live portrait returns');
+  for (const [name, amount] of [['twist',.78], ['unwind',.32]]) {
+    await page.waitForFunction(limit => window.raxLens.seaBend < limit, amount, {timeout:8000/app.clock.rate()});
+    assert.ok(await page.evaluate(() => window.raxLens.seaBend > 0));
+    await page.screenshot({ path: `${out}/${name}.png` });
+  }
   let approach = me().vy;
   for (let i=0; i<600/app.clock.rate() && !me().onGround; i++) {
     approach = me().vy;
@@ -126,9 +132,11 @@ try {
   await page.screenshot({ path: `${out}/land.png` });
   await page.waitForFunction(() => window.booms > 0, null, {timeout:3000});
   assert.equal(await page.evaluate(() => window.booms), 1);
-  const sweep = await page.evaluate(() => ({...window.sweep, end:window.raxLens.seaFocal}));
+  const sweep = await page.evaluate(() => ({...window.sweep, end:window.raxLens.seaFocal, settled:window.raxLens.seaBend}));
   console.log('lens and breath', sweep);
   assert.ok(sweep.max > 1.23 && sweep.min < .88 && sweep.end === 1 && sweep.continuous && sweep.carried);
+  assert.equal(sweep.bend, 1);
+  assert.equal(sweep.settled, 0);
 } catch (e) { failed = true; console.error(e); }
 finally { await browser.close(); app.server.close(); }
 console.log(errors.length ? 'page errors:\n' + [...new Set(errors)].join('\n') : 'no page errors');

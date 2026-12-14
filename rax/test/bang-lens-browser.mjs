@@ -26,7 +26,7 @@ try {
         await host.ready;
       } else host = await (await import('./lens-host-gl.mjs')).LensScene3DGL.create(canvas);
       host.resize(128,96);
-      window.picture = ({bang, depth, warble, saveSea, crossing, still})=>{
+      window.picture = ({bang, depth, warble, saveSea, crossing, still, seaBend})=>{
         host.beginFrame();
         const tri = (a,b,c,ink=180)=>host.scene.triangle(...a,0,...b,0,...c,0,ink,ink,ink,128,96);
         tri([0,0],[128,0],[0,96],4); tri([0,96],[128,0],[128,96],4);
@@ -37,7 +37,7 @@ try {
           host.scene.uvs[i] = depth > 0 ? 1/depth : 0;
           host.scene.uvs[i+1] = -1;
         }
-        const lens = {saveSea, crossing, still, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
+        const lens = {saveSea, crossing, still, seaBend, sx:1,sy:1,wide:1,lens:0,fovea:.5,over:2,glaze:0,dof:0,mist:0,time:1,unit:1/128,bang,warble,warbleBass:[.8,.9,0,0]};
         host.present({clear:[0,0,0,1],lens: backend === 'Canvas' ? null : lens, worldWaves:lens});
         return host.canvas.toDataURL();
       };
@@ -87,6 +87,16 @@ try {
           return window.picture({depth:sky, crossing:.34, still});
         }, [sea,sky,still])).split(',')[1], 'base64')).data;
       const difference = (a,b) => a.reduce((n,v,i) => n + Number(Math.abs(v-b[i]) > 20), 0);
+      // Hold the projection fixed and move the striped mesh through the bend.
+      const bent = async depth => PNG.sync.read(Buffer.from((await page.evaluate(
+        depth => window.picture({depth,seaBend:1}), depth)).split(',')[1], 'base64')).data;
+      for (const depth of [.5,80]) {
+        assert.deepEqual(await bent(depth), (await frame(null,depth)).data, backend+' near and far stay fixed');
+      }
+      const bank = await bent(12);
+      assert(difference(bank, (await frame(null,12)).data) > 1000, backend+' warped geometry');
+      assert(difference(bank, await bent(6)) > 1000, backend+' depth-dependent twist');
+      assert.deepEqual((await earFrame([])).data, silent.data, backend+' release the bend');
       const distant = await cross(60,80);
       assert(difference(distant, await cross(1,80)) > 300, backend+' submerged depth');
       assert(difference(distant, await cross(60,25)) > 300, backend+' incoming depth');
