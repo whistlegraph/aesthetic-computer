@@ -126,17 +126,37 @@ export function ticketTask(text = "") {
   return /Rax ticket [a-f0-9]{6}\. ([^\n]*)/.exec(String(text))?.[1] || "";
 }
 
-export function ticketPrompt(lines) {
+// Tickets are typed one thought at a time, so a short one ("with all the
+// kidlisp enemies", "and dont make them so huge") often finishes the ticket
+// before it. The last few tickets ride along with every prompt, even after a
+// fresh thread, so a follow-up is read with the request it amends.
+export const RECENT_TICKETS = 5;
+export const RECENT_TICKET_MS = 45 * 60 * 1000;
+
+function earlier(recent) {
+  const list = [].concat(recent || []).filter(r => r?.ticket && r?.task).slice(-RECENT_TICKETS);
+  if (!list.length) return "";
+  return [
+    "Earlier Rax tickets, oldest first, for context only:",
+    ...list.map(r => `- ${r.ticket}: ${r.task}`),
+    "A ticket that only makes sense next to one of these (it starts with \"and\", \"also\", \"with\", \"so\", \"when\", names no subject of its own, or corrects one) amends that ticket: read the two together and change that ticket's work. Do not treat it alone, and say which ticket it amends.",
+    "",
+  ].join("\n");
+}
+
+export function ticketPrompt(lines, recent = []) {
   const texts = lines.map(line => String(line.text || "").replace(OLD_RULE, "").trim());
+  const context = earlier(recent);
   if (texts.length === 1) {
-    return `${texts[0]}\nWork only on this Rax request. For a code change, test the affected behavior, commit only that change, deploy with ac-deploy rax --push and verify production. Report the ticket number and outcome. Keep normal approval checks. If unclear, ask before deploying.`;
+    return `${context}${texts[0]}\nWork only on this Rax request${context ? " and the earlier ticket it amends, if any" : ""}. For a code change, test the affected behavior, commit only that change, deploy with ac-deploy rax --push and verify production. Report the ticket number and outcome. Keep normal approval checks. If unclear, ask before deploying.`;
   }
   return [
+    ...(context ? [context.trimEnd(), ""] : []),
     `${texts.length} Rax tickets arrived together. Handle them as one batch:`,
     ...texts.map((text, i) => `${i + 1}. ${text}`),
     "",
     "- A ticket that only adds context (\"read my last chats\", \"also…\") is context for the tickets around it, not separate work.",
-    "- Tickets that touch the same files become one change.",
+    "- Tickets that touch the same files become one change. A follow-up and the ticket it amends stay with the same worker.",
     "- When two or more tickets are independent, spawn one helper agent per independent ticket and run them in parallel. Give each helper its ticket, the files it owns and these rules: test the change, commit only its own paths, do not deploy, report the commit. Keep the shared or risky ticket yourself.",
     "- Test each change and commit each ticket on its own. After every commit has landed, deploy once with ac-deploy rax --push and verify production.",
     "- Report every ticket number with its outcome. Keep normal approval checks. If one ticket is unclear, ask about that one and finish the others.",

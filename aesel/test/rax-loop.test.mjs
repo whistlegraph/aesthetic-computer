@@ -156,3 +156,25 @@ test("a batch drives the board as one turn, counts tokens once and shows tasks o
   assert.doesNotMatch(JSON.stringify(sent), /secret/);
   assert.equal(views.at(-1).active, null);
 });
+
+test("a follow-up ticket is read with the tickets before it", () => {
+  const stamp = "[inbox from rax:@jeffrey · 2026-12-13 20:49] ";
+  const recent = [
+    { ticket: "091073", task: "can we also bring in a red button behind glass panel u can press to bring on the enemy wave" },
+  ];
+  const one = ticketPrompt([{ text: stamp + "Rax ticket f26e2b. with all the kidlisp enemies" }], recent);
+  assert.match(one, /^Earlier Rax tickets, oldest first, for context only:\n- 091073: can we also bring in a red button/);
+  assert.match(one, /amends that ticket: read the two together/);
+  assert.match(one, /f26e2b\. with all the kidlisp enemies\nWork only on this Rax request and the earlier ticket it amends, if any\./);
+  const alone = ticketPrompt([{ text: stamp + "Rax ticket f26e2b. with all the kidlisp enemies" }]);
+  assert.doesNotMatch(alone, /Earlier Rax tickets/);
+  assert.match(alone, /Work only on this Rax request\. For a code change/);
+  const many = ticketPrompt([
+    { text: stamp + "Rax ticket 5c515e. words over head on colored backgrounds" },
+    { text: stamp + "Rax ticket 439bce. and dont make them so huge" },
+  ], recent);
+  assert.match(many, /^Earlier Rax tickets[^]*\n\n2 Rax tickets arrived together/);
+  assert.match(many, /A follow-up and the ticket it amends stay with the same worker/);
+  const lots = Array.from({ length: 9 }, (_, i) => ({ ticket: "00000" + i, task: "t" + i }));
+  assert.equal(ticketPrompt([{ text: "Rax ticket abcdef. x" }], lots).match(/^- /gm).length, 5);
+});

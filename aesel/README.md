@@ -351,6 +351,11 @@ works through tickets in order with its usual approvals. Code changes call
 for tests, a scoped Rax release and live verification. Outcomes appear here.
 
 Use `/rax loop` for status and `/rax loop off` to stop listening.
+Start Aesel with `AESEL_RAX_LOOP=1` to listen from launch, as on a
+host started over ssh.
+
+Each ticket turn also sees the last five tickets, so a short follow-up
+("and dont make them so huge") is read with the request it amends.
 In Rax, `aesel status` and `aesel stop` work while connected.
 The signed-in keeper's addressed requests stay out of public chat even
 when the loop is off. Missed messages are never replayed.

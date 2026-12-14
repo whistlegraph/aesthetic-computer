@@ -71,7 +71,7 @@ import {ownKeyBackends} from './open-key.mjs';
 import { GENRES, genreFor } from "./genres.mjs";
 import { NetworkChat } from "./network-chat.mjs";
 import { Inbox } from "./inbox.mjs";
-import { raxLoop, ticketPrompt, TICKET_GATHER_MS, FRESH_TICKET_TOKENS } from "./rax-loop.mjs";
+import { raxLoop, ticketPrompt, ticketTask, TICKET_GATHER_MS, FRESH_TICKET_TOKENS, RECENT_TICKETS, RECENT_TICKET_MS } from "./rax-loop.mjs";
 import { LivePiece, pieceDirectory } from "./live.mjs";
 import { exampleConfig, resolveProfile } from "./profile.mjs";
 import { BOTTOM_ROWS, Layout, STATUS_FACTS } from "./layout.mjs";
@@ -877,6 +877,8 @@ async function openInbox(){
   try {
     slabSession.inboxSocket(await inbox.open());
     missions.resume(state.queued);
+    // AESEL_RAX_LOOP=1 starts listening at launch, for a host started over ssh.
+    if (process.env.AESEL_RAX_LOOP === "1") missions.start();
   } catch (error) {
     addEntry("notice", `Inbox socket unavailable · ${errorText(error)} · messages.jsonl still drains`);
     redraw();
@@ -3419,9 +3421,10 @@ function receiveInbox(message) {
 }
 
 // Take every queued Rax ticket at once. A thread that has grown large starts
-// fresh first: tickets are independent, and each command re-reads the whole
-// thread, so a long one makes every ticket after it slower and costlier.
-let ticketGather = null, ticketsStarting = false;
+// fresh first, because each command re-reads the whole thread and a long one
+// makes every ticket after it slower and costlier. The last few tickets are
+// kept here, outside the thread, so a follow-up still finds its parent.
+let ticketGather = null, ticketsStarting = false, recentTickets = [];
 async function startTickets() {
   const lines = state.queued.filter((line) => line.inbox && line.ticketId);
   if (!lines.length) return;
@@ -3432,7 +3435,15 @@ async function startTickets() {
     if (context > FRESH_TICKET_TOKENS && engine?.threadId && backend.id !== "ac") await freshTicketThread(context);
   } finally { ticketsStarting = false; }
   if (lines.length > 1) addEntry("notice", `Rax loop · ${lines.length} tickets in one turn`);
-  await startTurn(ticketPrompt(lines), { from: lines[0].from, ticketIds: lines.map((line) => line.ticketId) })
+  const now = Date.now();
+  const prompt = ticketPrompt(lines, recentTickets.filter((r) => now - r.at < RECENT_TICKET_MS));
+  for (const line of lines) {
+    const ticket = /^Rax ticket ([a-f0-9]{6})\./m.exec(String(line.text || "").replace(/^\[[^\]]*\]\s*/, ""))?.[1]
+      || String(line.ticketId || "").replace(/^rax-/, "").slice(0, 6);
+    recentTickets.push({ ticket, task: ticketTask(line.text), at: now });
+  }
+  recentTickets = recentTickets.slice(-RECENT_TICKETS);
+  await startTurn(prompt, { from: lines[0].from, ticketIds: lines.map((line) => line.ticketId) })
     .catch((error) => { addEntry("error", errorText(error)); redraw(); });
 }
 
