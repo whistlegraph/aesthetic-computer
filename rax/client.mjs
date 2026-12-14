@@ -1179,14 +1179,15 @@ async function voxPlay(line) {
   voxStop();
   const my = voxLine = { line, seat: line.seat, words: line.vox.words, tokens: voxTokenize(line.text), wordIndex: -1, voice: null };
   const url = line.vox.audio;
-  const host = line.seat >= 0 && line.handle?.toLowerCase() === 'jeffrey';
-  const key = host ? 'arp:' + url : url;
+  // Let the speaker hear one voice. Other seats and LIVE keep the harmony.
+  const harmonize = line.seat >= 0 && line.seat !== seat && line.handle?.toLowerCase() === 'jeffrey';
+  const key = harmonize ? 'arp:' + url : url;
   try {
     if (!sfx.ready) throw new Error('no sound yet');
     if (!voxBuffers.has(key)) {
       voxBuffers.set(key, fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('voice ' + r.status)))
         .then(b => sfx.audio.decodeAudioData(b)).then(buffer => {
-          if (host) for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate);
+          if (harmonize) for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate);
           return buffer;
         }));
       if (voxBuffers.size > 12) voxBuffers.delete(voxBuffers.keys().next().value);
