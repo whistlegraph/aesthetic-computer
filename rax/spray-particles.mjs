@@ -1,0 +1,96 @@
+// Visual spray only. The room still owns the paint deposited on the bowl.
+import { bowlHeight } from './skate-bowl.mjs';
+
+export class SprayCloud {
+  constructor(random = Math.random) {
+    this.random = random;
+    this.nozzles = new Map();
+    this.grains = [];
+  }
+
+  clear() {
+    this.nozzles.clear();
+    this.grains.length = 0;
+  }
+
+  emit(now, id, start, tip, radius, ink, wind, half) {
+    const random = this.random;
+    const pressure = Math.max(0, Math.min(1, tip.pressure ?? 1));
+    if (!pressure) return;
+    const prev = this.nozzles.get(id);
+    const continuous = prev && now >= prev.time && now - prev.time <= 200;
+    const from = continuous ? prev.start : start;
+    const air = !!tip.air;
+    const aim = continuous && !!prev.tip.air === air ? prev.tip : tip;
+    let born = continuous ? prev.next : now - 16;
+    const period = 1000 / (180 + 320 * pressure);
+    // Distribute births between frames. Once released, each grain keeps its
+    // own launch point and direction even if the hand turns or drops the can.
+    for (; born <= now; born += period) {
+      const k = continuous && now > prev.time ? (now - born) / (now - prev.time) : 0;
+      const x = start[0] + k * (from[0] - start[0]);
+      const y = start[1] + k * (from[1] - start[1]);
+      const z = start[2] + k * (from[2] - start[2]);
+      const dx = tip.x + k * (aim.x - tip.x) - x;
+      const dy = tip.y + k * (aim.y - tip.y) - y;
+      const dz = tip.z + k * (aim.z - tip.z) - z;
+      const range = Math.hypot(dx, dy, dz);
+      if (range < .001) continue;
+      // A disk perpendicular to the stream, including straight up or down.
+      const yaw = Math.atan2(dx, dz), s = Math.sin(yaw), c = Math.cos(yaw);
+      const a = random() * 2 * Math.PI, r = radius * random() ** .7;
+      const u = r * Math.cos(a), v = r * Math.sin(a);
+      const reach = air ? .58 + .42 * random() : 1;
+      const travelX = (dx + c*u - s*v*dy/range) * reach;
+      const travelZ = (dz - s*u - c*v*dy/range) * reach;
+      const travelY = air ? (dy + v*Math.hypot(dx,dz)/range) * reach
+        : bowlHeight(x + travelX, z + travelZ, half) - y;
+      const flight = (.045 + range / (18 + random() * 12)) * reach;
+      const tail = air ? 0 : random() < .24 ? .13 + random() * .24 : 0;
+      this.grains.push({
+        born, flight, tail, air, x, y, z, ink,
+        dx: travelX, dy: travelY, dz: travelZ,
+        size: (.008 + .014 * random()) * (.7 + .3 * pressure),
+        vx: wind.x * .32 + Math.cos(a) * .62,
+        vy: .55 + random() * .65 + wind.y * .08,
+        vz: wind.z * .32 + Math.sin(a) * .62,
+      });
+    }
+    this.nozzles.set(id, { time: now, next: born, start, tip });
+  }
+
+  // Sample ballistic paths by age so low frame rates and stereo views see
+  // the same motion. Return the live count and retire spent grains in place.
+  draw(now, half, box) {
+    for (const [id, nozzle] of this.nozzles) {
+      if (nozzle.time !== now) this.nozzles.delete(id);
+    }
+    let live = 0;
+    for (const g of this.grains) {
+      const age = (now - g.born) / 1000;
+      if (age < 0 || age >= g.flight + g.tail) continue;
+      const t = Math.min(1, age / g.flight);
+      const bounce = Math.max(0, age - g.flight);
+      const drift = g.air ? age * t : bounce;
+      const x = g.x + g.dx*t + g.vx*drift;
+      const z = g.z + g.dz*t + g.vz*drift;
+      let y = g.y + g.dy*t;
+      let size = g.size * (.68 + 1.15*t);
+      if (g.air) {
+        y += (g.vy - .85) * drift - 2.4 * age * age;
+        size *= 1 - t*t;
+      } else if (bounce) {
+        const lift = bounce * (g.vy - 3.4*bounce);
+        if (lift <= 0) continue;
+        y = bowlHeight(x, z, half) + lift;
+        size *= 1 - bounce/g.tail;
+      } else {
+        y += 2.4*g.flight*g.flight*t*(1-t);
+      }
+      this.grains[live++] = g;
+      box(x, y, z, size, size, size, g.ink.color, g.ink.side, g.ink.top);
+    }
+    this.grains.length = live;
+    return live;
+  }
+}

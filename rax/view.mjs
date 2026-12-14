@@ -14,6 +14,7 @@ import { BOARD_ASSETS, boardMeshes, boardObject, boardSource } from './board-mod
 import { BankReflection, BANK_LAYER } from './bank-reflection.mjs';
 import { mirrorCamera } from './marble-mirror.mjs';
 import { sprayRadius } from './bowl-paint.mjs';
+import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
 import { drawWalk, WALK, POOL_SPEAKER } from './bowl-walk.mjs';
@@ -2275,16 +2276,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return { lattice: SMOKE_GRAINS.map((grain) => SMOKE.levels.map((d) => smokePicture(n, lobes, inks, d, grain))), clear: Array.from({ length: SMOKE_STEPS }, (_, k) => smokeClear(n, lobes, inks, SMOKE_FADE ** k, 20)) };
   };
   const smokes = [], smokeModels = [0x2b2d36, 0x3d404c, 0x565a68, 0x1d1f26, 0x6b3a3f].map((c, n) => smokeModel(c, n));
-  const aerosols = new Map();
-  function aerosolFor(ink) {
-    if (!aerosols.has(ink)) {
-      const mist = smokeModel(mixInk(ink, 0xffffff, .18), 5, mixInk(ink, 0xffffff, .5));
-      mist.aerosol = true;
-      aerosols.set(ink, mist);
-    }
-    return aerosols.get(ink);
-  }
-  let mistAt = -Infinity;
+  const sprayCloud = new SprayCloud();
   // 🦷 An enemy with a body of its own (enemies.mjs): its KidLisp, compiled once for each stage of it, and drawn as a built thing is.
   const enemyBodies = new Map();
   // 😠 Its sprite for the crosshair (enemies.mjs `face`): its own if it has one, or else its body.
@@ -5973,20 +5965,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (nadeArcDots && !bare) for (const point of nadeArcDots) {
       draw(shotMesh(tracer), point.x, point.y, point.z, 0, 0, .6, 0, false);
     }
-    // (A puff is flat on the picture, whichever way the eye looks: all of them lie in planes that never cross, so one hides another cleanly. 2026-11-29)
-    // Mirror targets are opaque. Use the stippled particle mesh there while
-    // keeping the transparent, depth-sorted wisps for the direct view.
-    let reflectedMist = 0;
-    const reflectMist = (aerosol,x,y,z,size,roll,density) => {
-      if (!(glassDrawing || mirrorDrawing || bankDrawing || deckReceiver) || density < .02) return;
-      const f = glassDrawing || mirrorDrawing ? mirrorView.forward : deckReceiver ? deckView.forward : projector.forward;
-      const yaw = Math.atan2(-f[0],-f[2]), pitch = Math.asin(clamp(f[1],-1,1));
-      const mesh = aerosol.lattice[0][smokeLevel(density)];
-      if (!mesh.length) return;
-      reflect(mesh,x,y,z,yaw,pitch,size,roll);
-      reflectedMist++;
-    };
     const faceYaw = Math.atan2(-projector.forward[0], -projector.forward[2]), facePitch = Math.asin(Math.max(-1, Math.min(1, projector.forward[1])));
+    const sprayHalf = shotSlab?.round || STAGE_HALF;
     const gripOf = new Map(), writingHands = new Map();
     let chalkHudForm=null, grinding=false;
     let muzzleGlint = null, gunSight = null, punchHands = null;
@@ -6170,52 +6150,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const ring=model(({quad})=>{
               const edge=(i,r)=>{
                 const a=i*Math.PI/8, x=sprayAim.x+Math.cos(a)*size*r, z=sprayAim.z+Math.sin(a)*size*r;
-                return [x,bowlHeight(x,z,shotSlab?.round || STAGE_HALF)+.018,z];
+                return [x,bowlHeight(x,z,sprayHalf)+.018,z];
               };
               for (let i=0;i<16;i++) quad(edge(i,1),edge(i,.74),edge(i+1,.74),edge(i+1,1),ink);
             });
             draw(ring,0,0,0,0,0,1,0,false);
           }
           if (tip && !blueprint) {
-            const aerosol = aerosolFor(ink), shine = mixInk(ink, 0xffffff, .55);
             const start=gripPoint({...at,yaw,pitch,roll},[0,.353,.032]);
-            // Overlapping wisps widen from the nozzle. On impact the
-            // mist rolls away with the same wind as the rest of the smoke.
-            const pressure=tip.pressure ?? 1;
-            const radius=sprayRadius(Math.hypot(tip.x-holder.x,tip.y-holder.y,tip.z-holder.z),pressure);
-            for (let i=0;i<14;i++) {
-              const t=(i+(now*.006)%1)/14, a=t*12+now*.005, w=radius*t*t;
-              const x=start[0]+(tip.x-start[0])*t+.2*w*Math.sin(a);
-              const y=start[1]+(tip.y-start[1])*t+.2*w*Math.cos(a);
-              const z=start[2]+(tip.z-start[2])*t+.2*w*Math.sin(2*a);
-              const wide=.066+radius*t*1.5;
-              const depth=(x-eye.x)*projector.forward[0]+(y-eye.y)*projector.forward[1]+(z-eye.z)*projector.forward[2];
-              const thin=(.16-.105*t)*pressure;
-              if (projector.card) {
-                reflectMist(aerosol,x,y,z,wide,a,thin);
-                smokeShown.push([depth,aerosol.clear[smokeStepOf(thin)],x,y,z,wide,a]);
-              }
-              else draw(aerosol.lattice[0][smokeLevel(thin)],x,y,z,faceYaw,facePitch,wide,a);
-            }
-            if (now-mistAt>=58 && smokes.length<220) {
-              mistAt=now;
-              const a=now*.041, size=.18+radius*.82;
-              smokes.push(smokePuff({x:tip.x,y:tip.y+.35*size,z:tip.z,
-                vx:.56*Math.cos(a),vy:.28,vz:.56*Math.sin(a),spin:.8*Math.sin(a),
-                born:now,life:1.45,size,heat:.19,rate:1.45,floor:tip.y,
-                model:aerosol,opacity:.38*pressure}));
-            }
-            const plume=model(({tri})=>{
-              for(let n=0;n<48;n++) {
-                const t=(n*.618+now*.0034)%1, a=n*2.4, r=t*t*(.03+.09*(n%7)/6);
-                const x=start[0]+(tip.x-start[0])*t+r*Math.sin(a);
-                const y=start[1]+(tip.y-start[1])*t+r*Math.cos(a);
-                const z=start[2]+(tip.z-start[2])*t+r*Math.sin(2*a);
-                const w=.002+.012*t;
-                tri([x-w,y,z-w],[x,y+w,z+w],[x+w,y-w,z],n%4 ? ink : shine);
-              }
-            });
-            draw(plume,0,0,0,0,0,1,0,false);
+            const radius=sprayRadius(Math.hypot(tip.x-holder.x,tip.y-holder.y,tip.z-holder.z),tip.pressure);
+            const wind=airAt(weather,tip.x+(place?.x || 0),tip.y,tip.z+(place?.z || 0),windSeconds,{day:sun(phase())});
+            sprayCloud.emit(now,object.id,start,tip,radius,
+              {color:ink,side:tint(ink,.76),top:mixInk(ink,0xffffff,.42)},wind,sprayHalf);
           }
           continue;
         }
@@ -7561,6 +7507,18 @@ export async function createView(canvas, onSubmit, onRainHits) {
         }
       }
     }
+    // One opaque mesh for all cans. Each reflection sees the same grains.
+    let aerosol = 0, reflectedMist = 0;
+    if (blueprint || roomKey !== STAGE) sprayCloud.clear();
+    else if (sprayCloud.grains.length) {
+      const cloud = model(({box}) => {
+        aerosol = sprayCloud.draw(now, sprayHalf, box);
+      });
+      if (aerosol) {
+        draw(cloud,0,0,0,0,0,1,0,false);
+        if (glassDrawing || mirrorDrawing || bankDrawing || deckReceiver) reflectedMist = aerosol;
+      }
+    }
     // 🌫️ The smoke is stepped here, in the air as it is where each puff is (as the drones feel it), in steps no longer than a twentieth of a second; a page that was away does not catch up.
     {
       const passed = Math.min(0.1, Math.max(0, (now - smokeAt) / 1000)), steps = Math.ceil(passed / 0.05) || 0, dt = steps ? passed / steps : 0;
@@ -7569,18 +7527,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (let i = smokes.length - 1; i >= 0; i--) {
         const s = smokes[i];
         if (now < s.born) continue;
-        if (s.model.aerosol) {
-          if (roomKey!==STAGE || now-s.born>=1000*s.life) { smokes.splice(i,1); continue; }
-          s.floor=bowlHeight(s.x,s.z,shotSlab?.round || STAGE_HALF);
-        }
         for (let n = 0; n < steps; n++) smokeStep(s, dt, airAt(weather, s.x + (place?.x || 0), s.y, s.z + (place?.z || 0), clock, { day }));
         if (smokeGone(s)) { smokes.splice(i, 1); continue; }
         // (It sways a little and does not turn right over, so its light side stays up; it is drawn as wide as it is.)
         const wide = 1.7 * s.size, far = Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z), thin = smokeDensity(s) * (s.opacity ?? 1) * (0.75 + 0.5 * Math.abs(s.spin) / 0.8), roll = Math.sin(s.age * 0.5 + s.spin * 9) * 0.3;
-        if (s.model.aerosol) {
-          if (blueprint) continue;
-          if (projector.card) reflectMist(s.model,s.x,s.y,s.z,wide,roll,thin);
-        }
         if (projector.card) smokeShown.push([(s.x - eye.x) * projector.forward[0] + (s.y - eye.y) * projector.forward[1] + (s.z - eye.z) * projector.forward[2], s.model.clear[smokeStepOf(thin)], s.x, s.y, s.z, wide, roll]);
         else draw(s.model.lattice[wide > SMOKE_NEAR * far ? 1 : 0][smokeLevel(thin)], s.x, s.y, s.z, faceYaw, facePitch, wide, roll);
       }
@@ -11952,7 +11902,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // Local inspection only; no telemetry, labels or DOM overlays.
     canvas.raxStats = {
-      reflectedMist, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol:smokes.filter(s=>s.model.aerosol).length,
+      reflectedMist, lensPaint:!!lensMark, wash:course?.wash, spray:spraying, pigment:paintedBowl?.tiles?.size, wetPaint:paintedBowl?.pending?.size, aerosol,
       ...(scenery ? { scenery } : {}),
       backend: xr ? 'webxr' : backend,
       glass: now - glassShown < 100 ? { triangles: mirrorSurface.scene.triangleCount, at: Math.round(glassShown) } : null, // 🪞 (the glass's second drawing, when it was drawn this frame: glass.mjs)
