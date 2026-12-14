@@ -5897,9 +5897,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       for (let i = 0, j = 0; i < base.length; i += 18, j += 3) {
         const diffuse = Math.max(0, lx * ballNormals[j] + ly * ballNormals[j+1] + lz * ballNormals[j+2]);
         const light = 0.19 + day * 0.25 + diffuse * (0.17 + day * 0.32);
-        litBall[i+3] = base[i+3] * light * (0.82 + 0.18 * day);
-        litBall[i+4] = base[i+4] * light * (0.9 + 0.1 * day);
-        litBall[i+5] = base[i+5] * light;
+        // One face normal per triangle, one RGB triplet per vertex.
+        for (let k = i; k < i + 18; k += 6) {
+          litBall[k+3] = base[k+3] * light * (0.82 + 0.18 * day);
+          litBall[k+4] = base[k+4] * light * (0.9 + 0.1 * day);
+          litBall[k+5] = base[k+5] * light;
+        }
       }
       draw(litBall, x, y, z, yaw, roll, 1, 0, true, filmActors ? litBall.slice() : litBall);
       if (casting && Math.hypot(x-eye.x, z-eye.z) < shadowReach * zoom) ballCasters.push(x, y, z);
@@ -9975,6 +9978,20 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
     // 📟 Not down, but worth a word: one line where the outage's log goes.
     // 📐 Sized as the corner's place is (2026-12-09, @jeffrey: "update prompt corner labels arent responsive like the … coords"): small letters in a split, when the corner's are small, or when the line runs into what stands on its right (the invite's code); in small letters and still too long, a row a clause. It stayed in the large face at every size, and "update ready · waiting for a quiet room" ran under the code.
+    const soccer = balls[0]?.panels;
+    if (soccer?.scheme === 'soccer' && !offline && !prompt.open && !bare && !wristOpen) {
+      const {winner} = soccer;
+      const handle = members.find(m => m.seat === winner)?.handle;
+      const who = handle ? '@' + handle : 'P' + (winner + 1);
+      const title = winner != null ? (winner === seat ? 'You win!' : who + ' wins!')
+        : soccer.phase === 'play' || soccer.phase === 'pop' ? 'First to kick it back in wins' : 'No goal';
+      const unit = Math.min(hud.unit * 2, Math.max(1, Math.floor((W - 2 * hud.safeX) / (smallWidth(title) + 6))));
+      hudOverlay('soccer', model(({rect, small}) => {
+        const width = (smallWidth(title) + 6) * unit, top = H/2 - hud.safeY - 27 * hud.unit;
+        flip(rect)(-width/2, top-10*unit, .000002, width, 12*unit, 0x10161f);
+        small(title, 0, top, 0, unit, winner == null ? 0x9effe2 : 0xffd35c);
+      }), W, H);
+    }
     if (wire && !offline && !prompt.open) {
       const { unit } = hud;
       const safeX = hud.safeX, safeY = hud.safeY;

@@ -43,11 +43,14 @@ export function createBowlSoccer(match) {
   const park = () => Object.assign(ball, { x:x+s*depth, y:y+c*depth, z, vx: 0, vy: 0, vz: 0 });
   park();
   let phase = 'ready', age = 0, opening = 0, cue, entry, cleared = false;
+  let lastTouch = null, winner = null;
   const change = next => { phase = next; age = 0; };
   return {
     ball,
     get kicked() { return cue === 'kick'; },
-    get panels() { return { phase, serve:opening, goal:opening, ...(cue && {cue}) }; },
+    get panels() { return { phase, serve:opening, goal:opening,
+      ...(phase !== 'ready' && phase !== 'open' && {scheme:'soccer', winner}),
+      ...(cue && {cue}) }; },
     open(p) {
       if (phase !== 'ready' || !atServe(p)) return false;
       change('open');
@@ -71,7 +74,10 @@ export function createBowlSoccer(match) {
         }
       } else if (phase === 'play') {
         const moving = physics.step();
-        if (physics.kicked) cue = 'kick';
+        if (physics.kicked) {
+          lastTouch = physics.kicker ?? null;
+          cue = 'kick';
+        }
         // The launch must leave the stone before a return can score.
         const distance = (ball.x-x)*s + (ball.y-y)*c;
         const downhill = (ball.x-x)*c - (ball.y-y)*s;
@@ -80,6 +86,7 @@ export function createBowlSoccer(match) {
             insideSocket(downhill,ball.z-z,BALL.r)) {
           entry = { x: ball.x, y: ball.y, z: ball.z };
           Object.assign(ball, {vx:0, vy:0, vz:0});
+          winner = lastTouch;
           change('drop');
           cue = 'net';
         }
@@ -93,7 +100,8 @@ export function createBowlSoccer(match) {
       } else if (phase === 'close') {
         opening = 1 - ease(age / ticks(.3));
         if (!opening) { change('scored'); cue = 'goal'; }
-      } else if (phase === 'scored' && age >= ticks(.55)) {
+      } else if (phase === 'scored' && age >= ticks(winner === null ? .55 : 2.4)) {
+        lastTouch = winner = null;
         cleared = false;
         park();
         change('open');

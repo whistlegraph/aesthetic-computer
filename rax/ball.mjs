@@ -133,7 +133,7 @@ function meet(origin, dir, max, boxes) {
 // edge and how far down (the ball rolls off the slab and falls there).
 export function createBall({ neighbours, boxes = () => [], bodies = () => [], below = () => null, start = BALL, bowlAge = null } = {}) {
   const ball = { room: start.room, x: start.x, y: BALL.r, z: start.z, vx: 0, vy: 0, vz: 0, crossings: 0 };
-  let kicked = false;
+  let kicked = false, kicker;
   const still = () => ball.y <= BALL.r + 0.001 && !ball.vx && !ball.vy && !ball.vz;
   // A body meets the ball as a wall that moves: the ball leaves with the
   // body's speed and half as much again, and a little of it goes up.
@@ -162,18 +162,20 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
     if (p.kickSteps) {
       for (let i = 0; i < p.kickSteps.length - 1; i++) {
         const step = p.kickSteps[i];
-        if (step.life === p.life && kick(step, dx, dz, true)) return;
+        if (step.life === p.life && kick(step, dx, dz, true)) { kicker = p.seat; return; }
       }
     }
-    kick(p, dx, dz);
+    if (kick(p, dx, dz)) kicker = p.seat;
   };
   return {
     ball,
     still,
     get kicked() { return kicked; },
+    get kicker() { return kicker; },
     // One tick of the world's clock. True when the ball is somewhere new.
     step() {
       kicked = false;
+      kicker = undefined;
       const near = neighbours(ball.room) || {};
       for (const p of bodies(ball.room)) contact(p, 0, 0);
       for (const [side, axis, sign] of SIDES)

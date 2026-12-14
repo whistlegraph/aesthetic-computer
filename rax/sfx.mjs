@@ -2086,21 +2086,25 @@ export class Sfx {
     this.voice(1200, 0.06, { volume: 0.04, type: 'square' });
     this.voice(600, 0.25, { slide: 0.5, volume: 0.04, at: 0.04 });
   }
-  soccer(cue, {x, z}) {
-    const place = {x, y:.2, z};
+  soccer(cue, {x, y = .2, z, vx = 0, vy = 0, vz = 0, panels}) {
+    const place = {x, y, z};
     if (cue === 'kick') {
-      this.voice(168, .16, {place, volume:.15, slide:.38, type:'sine'});
-      this.voice(720, .04, {place, volume:.045, slide:.25});
+      const hit = Math.min(1, Math.hypot(vx, vy, vz) / 12);
+      this.voice(135 + 55*hit, .18, {place, volume:.08 + .12*hit, slide:.42, type:'sine'});
+      this.voice(370, .085, {place, volume:.025 + .04*hit, slide:.56});
+      this.voice(1250, .032, {place, volume:.015 + .035*hit, slide:.28});
     } else if (cue === 'open') {
       this.voice(110, .36, {place, volume:.05, slide:2.3});
     } else if (cue === 'pop') {
+      this.voice(106, .17, {place, volume:.14, slide:.52, type:'sine'});
       this.voice(190, .21, {place, volume:.12, slide:3.8, type:'sine'});
     } else if (cue === 'net') {
       this.voice(450, .28, {place, volume:.095, slide:.16});
     } else if (cue === 'goal') {
       this.voice(98, .12, {place, volume:.13, slide:.48});
+      if (panels?.winner == null) return;
       [523.25, 659.25, 784, 1046.5].forEach((hz,i) =>
-        this.voice(hz, .34, {place, at:.04 + i*.085, volume:.09}));
+        this.voice(hz, .4, {at:.04 + i*.085, volume:.052, type:'sine'}));
     }
   }
   bounce() {

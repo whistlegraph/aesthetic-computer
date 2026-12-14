@@ -132,3 +132,39 @@ test('a nearby player releases one ball, a kick up the wall scores and the same 
     assert.equal(game.panels.serve,1);
   }
 });
+
+test('each serve starts a new race and only the final kick wins', () => {
+  let bodies = [];
+  const game = createBowlSoccer({now:()=>0, ballBodies:()=>bodies});
+  const advance = phase => {
+    for (let i=0; i<360 && game.panels.phase !== phase; i++) game.step();
+    assert.equal(game.panels.phase, phase);
+  };
+  const shot = () => Object.assign(game.ball,{x:-9,y:BALL.r,z:GOAL.z,vx:0,vy:0,vz:0});
+  const kick = seat => {
+    shot();
+    bodies = [{seat,x:-8,y:CFG.eyeHeight,z:GOAL.z,life:1,
+      kickSteps:[{life:1,x:-8.45,y:CFG.eyeHeight,z:GOAL.z,vx:-6,vz:0},{}]}];
+    game.step();
+    assert.ok(game.kicked);
+    bodies = [];
+  };
+  assert.ok(game.open({alive:true,x:-10.2,y:CFG.eyeHeight,z:SERVE.z}));
+  assert.equal(game.panels.scheme, undefined);
+  advance('pop');
+  assert.equal(game.panels.scheme, 'soccer');
+  advance('play');
+  kick(1);
+  kick(0);
+  advance('drop');
+  assert.equal(game.panels.winner, 0);
+  advance('scored');
+  assert.equal(game.panels.winner, 0);
+  advance('pop');
+  assert.equal(game.panels.winner, null);
+  advance('play');
+  shot();
+  Object.assign(game.ball,{vx:-10,vy:2});
+  advance('scored');
+  assert.equal(game.panels.winner, null);
+});
