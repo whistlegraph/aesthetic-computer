@@ -99,7 +99,11 @@ export function episodeInk(width, height, graphics, rect) {
   const letters = (text) => Array.from(text.replaceAll('’', "'"), (c) => glyphs[c] || glyphs['?']);
   const measure = (text) => letters(text).reduce((sum, ch) => sum + ch[4], 0);
   const words = graphics.text.split(/\s+/);
-  const unit = Math.min(height / 75, width / 92);
+  // Only live speech carries a word index. Match the reel's line captions
+  // (film/overlay.mjs captionShape) before deciding where to wrap.
+  const sung = Number.isInteger(graphics.said);
+  const unit = sung ? 2 * Math.max(1, Math.round(Math.min(width, height) / 360))
+    : Math.min(height / 75, width / 92);
   const maxWidth = width * 0.87;
   let lines = [graphics.text];
   if (words.length > 1 && measure(graphics.text) * unit > maxWidth) {
@@ -116,7 +120,6 @@ export function episodeInk(width, height, graphics, rect) {
   const size = Math.min(unit, maxWidth / Math.max(...lines.map(measure)));
   const blockHeight = lines.length * 10 * size;
   // 🗣️ A line said aloud in the room (client.mjs voxLine) carries `said`, the index of the word being spoken: it sits low, under the arms, and its words take their colours one by one.
-  const sung = Number.isInteger(graphics.said);
   const center = graphics.closeUp ? 0.91 : sung ? 0.86 : 0.68;
   const top = Math.min(height * center - blockHeight / 2, height * 0.98 - blockHeight);
   const plain = subtitleInks[graphics.speaker] ?? 0xfff9ee;

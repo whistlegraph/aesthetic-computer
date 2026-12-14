@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { voiceFrom, voiceLine } from '../vox-line.mjs';
 import { voxWordAt, voxTokenize, voxWords } from '../../system/public/aesthetic.computer/lib/vox.mjs';
 import { episodeInk } from '../episode-hud.mjs';
+import { captionShape } from '../film/overlay.mjs';
 
 const text = 'hello there rax';
 const alignment = {
@@ -46,4 +47,20 @@ test('a sung subtitle plates the word being said and greys the words to come', (
     inks.add(color);
   });
   for (const ink of [0xff9a76, 0xfffdf4, 0x8d8798, 0x4d431f]) assert.ok(inks.has(ink));
+});
+
+test('spoken chat uses the reel line scale without resizing episode dialogue', () => {
+  for (const [width, height] of [[1080, 1920], [1280, 720], [390, 800], [320, 180]]) {
+    const letterSize = (graphics) => {
+      const strokes = [];
+      episodeInk(width, height, { text: 'watch this.', ...graphics }, (x, y, w, h, color) => {
+        assert(x >= 0 && x + w <= width && y >= 0 && y + h <= height);
+        if (color !== 0x16101c) strokes.push(h);
+      });
+      return Math.min(...strokes);
+    };
+    const reel = captionShape('watch this.', width, height).size;
+    for (const said of [-1, 0, 1]) assert.equal(letterSize({ said }), reel);
+    assert.equal(letterSize({}), Math.min(height / 75, width / 92));
+  }
 });
