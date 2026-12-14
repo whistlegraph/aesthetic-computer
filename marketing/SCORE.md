@@ -22,6 +22,11 @@ cast — it only stays useful if it stays current.
 Consumers so far: `grants/restless-egg-2026/video/gen-felt.mjs` (felt ensemble),
 `marketing/bin/gen-promo.mjs` (campaigns), pop cover prompts.
 
+## Rax LIVE
+
+[Cutting clips from Rax](rax-clips/README.md) covers what to mark during play,
+how to find a moment in a replay, and how to compare two edits before posting.
+
 ## Tooling index
 - `bin/gen-promo.mjs` — gpt-image-2.5-sunburst campaign entrypoint (jeffrey refs on by default)
 - `bin/capture-ac-platter.mjs` + `bin/build-ac-platter.py` — real AC screen captures → contact-sheet platter (laptop-screen refs for gens)
