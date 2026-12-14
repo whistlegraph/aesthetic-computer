@@ -146,15 +146,16 @@ const isSkateboard = b => (Array.isArray(b) ? b[0] : b?.id)?.startsWith('skatebo
 // still steps to the side, and an ollie keeps the rider on the deck.
 export const jumpsOffBoard = (p, cmd) =>
   p.monowheel?.type === 'skateboard' && !!cmd.bike && !!cmd.jumpPressed && !!(cmd.buttons & 1);
-export const STEP_ON = { reach: 0.55, clear: 0.95 };
+export const STEP_ON = { reach: 0.55, clear: 0.95, swim: 1.15 };
 export function steppedOn(bikes, p, allowed, tick) {
-  if (!p?.onGround || !Math.hypot(p.vx || 0, p.vz || 0)) return null;
-  let best = null, near = STEP_ON.reach;
+  const swimming = p?.swimming && !p.seaTicks;
+  if ((!p?.onGround && !swimming) || !Math.hypot(p.vx || 0, p.vz || 0)) return null;
+  let best = null, near = swimming ? STEP_ON.swim : STEP_ON.reach;
   for (const b of bikes || []) {
     if (!isSkateboard(b) || (allowed && !allowed(b))) continue;
     const [, x, y, z, , rider, recent] = Array.isArray(b) ? b :
       [b.id, b.x, b.y, b.z, b.yaw, b.rider, tick - b.lidAt < 60 ? 0 : -1];
-    if (rider >= 0 || recent >= 0 || Math.abs(y - p.y) >= .7) continue;
+    if (rider >= 0 || recent >= 0 || Math.abs(y - p.y) >= (swimming ? 2.2 : .7)) continue;
     const d = Math.hypot(x - p.x, z - p.z);
     if (d < near) { near = d; best = b; }
   }
@@ -164,7 +165,7 @@ export function steppedOn(bikes, p, allowed, tick) {
 export const mountTarget = (bikes, p, allowed, tick) =>
   steppedOn(bikes, p, allowed, tick) || boardable(bikes, p, allowed);
 // (Whether a body is clear of every free skateboard: one it has just got off is not stepped on again until it has been.)
-export const clearOfBoards = (bikes, p) => !(bikes || []).some((b) => isSkateboard(b) && b[5] < 0 && Math.hypot(b[1] - p.x, b[3] - p.z) < STEP_ON.clear);
+export const clearOfBoards = (bikes, p) => !(bikes || []).some((b) => isSkateboard(b) && b[5] < 0 && Math.hypot(b[1] - p.x, b[3] - p.z) < (p.swimming ? STEP_ON.swim + .4 : STEP_ON.clear));
 
 // Where a bike may be ridden: not in a game's side-on arena or the inner sea,
 // and not under a low roof (the cellar's). Judged where the body stands

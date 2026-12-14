@@ -40,7 +40,7 @@ test('wave colors rotate and stay distinct even with a can in every hand',()=>{
       }
     }
     m.washAshore(cycle+1,(cycle+1)*SEA_PERIOD);
-    assert.equal(m.items.size,held.size);
+    assert.deepEqual([...m.items.keys()],cans.map(can=>can.id));
   }
   assert.equal(held.size,MAX_PLAYERS);
 });

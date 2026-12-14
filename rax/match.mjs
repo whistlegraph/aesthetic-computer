@@ -10,7 +10,7 @@ import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { sprayEye } from './flyover.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, voyage, WASH_AT, bowlLevel, drainCurrent, drainStrength, drainSurface } from './bowl-ship.mjs';
+import { tide, voyage, WASH_AT, bowlLevel, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -422,13 +422,13 @@ export class Match {
     });
   }
 
-  // The backwash carries things down the far bank. Only unclaimed wave
-  // objects wash away. Held cans and ridden boards keep their identities.
+  // Leave loose cargo at the grate until a fresh batch of its kind arrives.
+  // Held cans and ridden boards keep their identities.
   washAshore(cycle, seconds) {
-    this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
-    const cans = (this.waveItems || []).filter(o => this.items.get(o.id)?.holder >= 0);
-    const angle = Math.PI - voyage(seconds).spin * Math.PI / 180;
     const board = cycle % 2 === 0;
+    if (board) this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
+    const cans = (this.waveItems || []).filter(o => board || this.items.get(o.id)?.holder >= 0);
+    const angle = Math.PI - voyage(seconds).spin * Math.PI / 180;
     const sprays = board ? null : waveSprays(cycle, cans);
     const drops = [];
     // A spectator-only bowl can still get a drifting deck. Players already
@@ -465,60 +465,54 @@ export class Match {
       const lift = (1-t*t)*(.34 + .055*Math.sin(age*6 + lane));
       item.x = x;
       item.z = z;
-      item.y = bowlHeight(x,z,this.half) + lift + (board ? CFG.eyeHeight : 0);
+      // Pickup runs before drainDrops. Keep the incoming cargo at its
+      // visible height while the scripted backwash is still moving it.
+      const water = bowlLevel(WASH_AT + age) - (board ? .08 : .21);
+      item.y = Math.max(bowlHeight(x,z,this.half) + lift, water) + (board ? CFG.eyeHeight : 0);
       if (board) item.yaw = item.home.yaw + 130*(1-t);
       item.drifting = t < 1;
     }
     if (age >= 7.45) this.backwash = null;
   }
 
-  // Only the temporary cargo delivered by the breakers can go down the
-  // drain. Resolve pickups and mounts first, then move what is still loose.
+  // Resolve pickups and mounts first. Float the rest, then slow the spiral
+  // at the grate so the decks settle just outside the cans.
   drainDrops(age) {
-    const flow = drainStrength(age);
-    if (!flow) return;
     const level = bowlLevel(age);
+    if (!level) return;
+    const flow = drainStrength(age);
     const sweep = (item, board) => {
       const base = board ? CFG.eyeHeight : 0;
       const y = item.y - base;
-      if (y < -.5 || y > level || item.drifting || item.backAt || item.awayUntil) return false;
-      const current = drainCurrent(age,item.x,item.z);
-      if (!current) return false;
-      if (board) {
-        delete item.coast;
-        item.yaw -= current.turn*DT*180/Math.PI;
-      } else {
-        // Water brakes a thrown can. Keep the house timer from teleporting
-        // it home halfway through the spiral.
+      if (y < -.5 || y > level + .1 || item.backAt || item.awayUntil ||
+          bowlHeight(item.x,item.z,this.half) >= level) return;
+      if (board) delete item.coast;
+      else {
         item.vx *= .90;
         item.vz *= .90;
-        item.lyingSince = 0;
       }
-      item.x += current.x*DT;
-      item.z += current.z*DT;
-      const r = Math.hypot(item.x,item.z);
+      const current = drainCurrent(age,item.x,item.z);
+      if (current) {
+        const r = Math.hypot(item.x,item.z);
+        const dt = DT * clamp((r - (board ? 1.1 : .45))*3,0,1);
+        // Decks parked on the bank have farther to travel than wave cargo.
+        const pull = r > 4 ? (1-4/r)*flow*.12 : 0;
+        item.x += (current.x - pull*item.x)*dt;
+        item.z += (current.z - pull*item.z)*dt;
+        if (board) item.yaw -= current.turn*dt*180/Math.PI;
+      }
       const bed = bowlHeight(item.x,item.z,this.half);
-      const surface = drainSurface(level,flow,r);
-      const lift = Math.max(0,surface-bed-(board ? .08 : .21));
-      const target = bed + lift*clamp((r-.5)/1.2,0,1);
+      const water = board ? boardWaterline(age,item.x,item.z) :
+        drainSurface(level,flow,Math.hypot(item.x,item.z)) - .21;
       item.vy = 0;
-      item.y = base + y + clamp(target-y,-3*DT,1.8*DT)*flow;
-      // A newly dropped object above the grate must sink to it first.
-      if (r >= .5 || item.y > base + .05) return false;
-      item.y = base - (.5-r)*(board ? .6 : 1.3);
-      return r < .14;
+      item.y = base + Math.max(bed,water);
     };
     for (const b of this.bikes) {
-      if (b.washed && b.rider < 0 && sweep(b,true)) this.bikes = this.bikes.filter(other=>other!==b);
+      if ((b.washed || b.bowlSeat != null) && b.rider < 0) sweep(b,true);
     }
-    const lost = [];
-    for (const {id} of this.waveItems) {
+    for (const {id} of this.waveItems || []) {
       const can = this.items.get(id);
-      if (can && can.holder < 0 && sweep(can,false)) lost.push(id);
-    }
-    if (lost.length) {
-      this.waveItems = this.waveItems.filter(o=>!lost.includes(o.id));
-      this.onWaveItems?.(this.waveItems);
+      if (can && can.holder < 0) sweep(can,false);
     }
   }
 
@@ -1405,7 +1399,7 @@ export class Match {
     for (const s of this.seats) if (s?.player && s.player.wings !== undefined && !this.worn(s.player.seat, 'wings')) { delete s.player.wings; endWings(s.player); } // (🦋 wings only with a bag on: not brought in from another room)
     for (const s of this.seats) if (s?.player && (s.player.phones !== undefined || s.player.loud !== undefined) && !this.worn(s.player.seat, 'phones')) { delete s.player.phones; delete s.player.loud; } // (🎧 and loud only with a pair on)
     for (const it of this.items.values()) {
-      if (it.issuing || it.drifting) continue;
+      if (it.issuing) continue;
       if (it.stageSlot != null || (it.kind==='chalk' && this.waves)) {
         if (it.holder < 0 && !it.awayUntil && it.rackAt == null && it.x === it.home.x && it.z === it.home.z && Math.abs(it.y - it.shelf) < .09) it.y = waveDeck;
         it.shelf = waveDeck;
@@ -1432,7 +1426,7 @@ export class Match {
       }
       // 🔫 A house gun (armory.mjs) left lying away from its slot goes back to
       // it; 🎒 a thing carried in from another room, left lying, goes home there.
-      if ((it.house || it.carried) && it.holder < 0 && !(it.wearer >= 0)) {
+      if ((it.house || it.carried) && it.holder < 0 && !(it.wearer >= 0) && !it.id.startsWith('spray-wave-')) {
         const away = it.carried || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.05 || Math.abs(it.y - (it.shelf || 0)) > 0.01;
         if (!away) it.lyingSince = 0;
         else if (!it.lyingSince) it.lyingSince = this.tick;
@@ -1598,11 +1592,14 @@ export class Match {
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
           if (!q.alive || (bag ? this.worn(q.seat, it.kind) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
-          // A diver can reach the court without standing on it. Keep the height check below.
+          // Reach floating cans from the waterline as well as from below.
           const diving = this.slab?.ship && q.swimming && !q.seaTicks;
           if ((it.kind === 'wrist' || it.kind === 'spraypaint') && ((!q.onGround && !diving) || q.bike)) continue;
-          if ((raised || it.kind === 'wrist' || it.kind === 'spraypaint') && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
-          if (Math.hypot(q.x - it.x, q.z - it.z) < PICKUP.reach) {
+          const swimming = diving && it.kind === 'spraypaint';
+          if (swimming) {
+            if (it.y < q.y - CFG.eyeHeight - PICKUP.under || it.y > q.y + PICKUP.under) continue;
+          } else if ((raised || it.kind === 'wrist' || it.kind === 'spraypaint') && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
+          if (Math.hypot(q.x - it.x, q.z - it.z) < (swimming ? 1.5 : PICKUP.reach)) {
             if (it.kind === 'wrist') it.wearer = q.seat;
             else if (it.kind === 'phones') { it.wearer = q.seat; q.phones = it.tint; }
             else if (bag) { it.wearer = q.seat; q.wings = it.hp; }
@@ -1779,7 +1776,7 @@ export class Match {
   }
 
   // One shared deck per body. Park just to the right of the walk into
-  // the bowl, clear of the landing and out of the drain's wave cargo.
+  // the bowl, clear of the landing.
   parkBowlBoard(seat) {
     if (!BARE_STAGE || !PLAIN_ROOF || (this.stageScheme !== 'practice' && this.stageScheme !== TRAINING)) return;
     if (this.bikes.some(b => b.bowlSeat === seat)) return;
@@ -2251,7 +2248,7 @@ export class Match {
       this.stepPracticeDrone();
       this.stepBullets();
       this.stepBikes(seaSeconds);
-      if (seaSeconds != null && this.stageScheme === 'practice' && this.waveItems)
+      if (seaSeconds != null && this.stageScheme === 'practice')
         this.drainDrops(tide(seaSeconds).age);
       if (this.waves) this.stepHeads();
       if (officePlayers.length) {

@@ -5,7 +5,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, bowlLevel, drainCurrent, drainStrength, drainSurface } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, bowlLevel, drainCurrent, drainStrength, drainSurface, boardWaterline } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -713,7 +713,12 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   // 🤸 The bowl's sunk mat (trampoline.mjs BOWL_TRAMPOLINE): to a body on foot the floor under it is a pit, so the cloth is what the feet meet. A wheel, a bike and a body dropped in from the sky find the court's own floor there.
   const pit = trampoline?.geometry.pit && !player.skyEntry ? trampoline.geometry : null;
   const inPit = p => !!pit && !riding && Math.hypot(p.x - pit.x, p.z - pit.z) < pit.half;
-  const roofAt = p => inPit(p) ? -pit.pit : slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
+  const roofAt = p => {
+    if (inPit(p)) return -pit.pit;
+    const bed = slab?.round ? bowlHeight(p.x, p.z, slab.round) : 0;
+    return sea && riding && player.monowheel?.type === 'skateboard' ?
+      Math.max(bed,boardWaterline(sea.wash.age,p.x,p.z)) : bed;
+  };
   // ✂️ (A cut through the floor is a hole in it: cuts.mjs.)
   const groundAt = p => poolRoom ? water.bottom : slab && (!onSlab(slab, p.x, p.z) || (slab.holes && holeAt(slab, p.x, p.z, roofAt(p)))) ? ABYSS : roofAt(p);
   // pmove's +X strafe faces the other way from a +Z-looking Three camera.
@@ -737,6 +742,7 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
     // 🏃 A skateboard got on at a run keeps the run (2026-12-13, @jeffrey: "can the skateboard be ridden byt just running over it"): it rolls off at the body's own speed along the way it is headed. (A monowheel is stood on where it is parked, at rest.)
     const rad = yaw * Math.PI / 180, speed = boardType(board) === 'skateboard' ? Math.max(-SKATE.top, Math.min(SKATE.top, (player.vx || 0) * Math.sin(rad) + (player.vz || 0) * Math.cos(rad))) : 0;
     return clearFootwork({...player, x,y,z,yaw, pitch:0, vx:0,vy:0,vz:0, sitting:false, bike:true, onGround:true,
+      ...(player.swimming && {swimming:false, poolJump:false}),
       monowheel:{type:boardType(board),speed, lean:0, charge:0, turbo:false, roll:0}});
   }
   if (riding && !wheel) {
