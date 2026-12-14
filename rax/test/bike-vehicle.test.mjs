@@ -84,10 +84,10 @@ test('the room releases the skateboard and agrees with the predicted jump withou
   g.half = STAGE_HALF;
   g.setWalls([{ ...slabOf(STAGE_HALF), round: STAGE_HALF }]);
   const seat = g.join(), p = g.seats[seat].player;
-  const board = g.bikes.find(b => b.id === 'skateboard-1');
+  const board = { id:'skateboard-wave-1', x:0, y:CFG.eyeHeight, z:0, yaw:0, rider:seat, lidAt:-999 };
+  g.bikes.push(board);
   Object.assign(p, { x: board.x, y: CFG.eyeHeight, z: board.z, yaw: 0, onGround: true,
     bike: true, monowheel: { type: 'skateboard', speed: 6, roll: 0 }, vx: 0, vy: 0, vz: 6 });
-  board.rider = seat;
   const jump = cmd(1, { bike: true, buttons: 1, jumpPressed: true });
   const predicted = move(p, jump, g.objects, 0, g.walls, false, g.open, g.half);
   g.input(seat, [jump]);

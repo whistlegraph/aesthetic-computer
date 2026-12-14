@@ -25,6 +25,7 @@ export const SKATE = {
   top: 45, // m/s (100 mph): the most the board is ever taken to go
   roll: .1, // m/s² rolling resistance
   drag: .06, // per second, the rest of the friction
+  looseDrag: .55, // per second on the wheels after the rider steps off
   flickOut: .7, flickIn: .35, // the stick up past flickOut, from under flickIn, is a kick (2026-12-06, @jeffrey: "if you keep pushing stick up from neutral then up on board it should keep kicking")
   // 💥 A wipe-out at speed hurts (landing.mjs landingDamage, head level): from about 28 mph, and past the fifties it is the end.
   slam: 8, // m/s a wall takes from the board in one step: a slam, and the rider is off their feet
@@ -175,7 +176,8 @@ export function skateDrive(p, cmd, dt, grade = 0, half = 0, feet, seaUp) {
   const h = half && p.onGround && r <= half ? bowlHeight(p.x, p.z, half) : 0, riding = Math.abs(feet - h) < .05 && !!half && p.onGround && r <= half;
   if (p.onGround) {
     const v = Math.abs(speed);
-    speed -= Math.sign(speed) * Math.min(v, (SKATE.roll + SKATE.drag * v) * dt);
+    const drag = SKATE.drag + (p.riderless ? SKATE.looseDrag : 0);
+    speed -= Math.sign(speed) * Math.min(v, (SKATE.roll + drag * v) * dt);
     // The stick along the way it rolls: through a bank that pumps (the knees
     // loading the transition); against it, the board powerslides to a stop.
     const along = pumpingBack ? fwd : fwd * Math.sign(speed);

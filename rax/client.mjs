@@ -12,7 +12,7 @@ import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck } from './episode-deck.mjs';
 import { voxTokenize, voxWordAt } from './vox.mjs';
-import { skateRoll, skateRollEnd } from './skate-sfx.mjs';
+import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
 import { DEVICE, deviceUnfold, outsideView, scoreNote } from './device.mjs';
 import { sightFrame, heardBodies } from './sound-sight.mjs';
@@ -8086,16 +8086,13 @@ function step(now, xr) {
     : voxLine?.voice && !xr && sheetOpen && sheetShown && !down ? { text: voxLine.line.text, speaker: voxLine.line.handle ? '@' + voxLine.line.handle : 'someone', said: voxLine.wordIndex } : null;
   announceEpisode(episodeHud);
   currentTake = feedCamera ? crew?.take : null;
-  // 🛹 Every ridden skateboard in the room rolls on its four wheels where it is (skate-sfx.mjs); your own as predicted.
-  if (connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut()) {
-    const riders = episodePicture?.paused ? [] : crew ? [...(episodePicture.players || snapshot.players), ...crew.cast] : snapshot?.players || [];
-    for (let i = 0; i < riders.length; i++) {
-      const q = i === seat && player && !episodePicture?.playback ? player : riders[i];
-      if (q?.alive && q.monowheel?.type === 'skateboard') { try {
-        const mic = episodePicture?.microphone;
-        skateRoll(sfx, mic ? 'camera-' + i : i, q, q.y - CFG.eyeHeight, mic, episodePicture?.rate ?? 1);
-      } catch (error) { console.warn('🛹 skate sound', error); } } // (a sound never stops the frame)
-    }
+  // 🛹 The wheels stay with the board when its rider jumps off.
+  if (connected && !down && sheetOpen && !document.hidden && !dock && !replay && !deckOut() && !episodePicture?.paused) {
+    const riders = crew ? [...(episodePicture.players || snapshot.players), ...crew.cast] : snapshot?.players || [];
+    try {
+      skateRoom(sfx, crew ? episodePicture.frame.bikes : snapshot?.bikes, riders, seat,
+        episodePicture?.playback ? null : player, CFG.eyeHeight, episodePicture?.microphone, episodePicture?.rate);
+    } catch (error) { console.warn('🛹 skate sound', error); }
   }
   skateRollEnd(sfx);
   // 🚁 Every drone in the room hums where it is, and says what it is doing (drone-sfx.mjs).

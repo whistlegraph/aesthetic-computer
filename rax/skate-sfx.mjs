@@ -89,7 +89,27 @@ export function skateClack(sfx, tail, nose) {
   sfx.voice(95,.09,{place:{x:tail.x,y:tail.y,z:tail.z},volume:.05,type:'sine',slide:.6});
 }
 
-// `p`: a body riding a skateboard (its `monowheel` state); `ground`: the board's floor height under it.
+// Keep the same wheels, bearings and deck playing across a dismount.
+// While a predicted jump is ahead of the room, use the last ridden frame.
+export function skateRoom(sfx, bikes, riders, seat, player, eyeHeight, mic, rate) {
+  if (!sfx.ready) return;
+  for (let i = 0; i < riders.length; i++) {
+    const predicted = i === seat && player?.monowheel?.type === 'skateboard';
+    const q = predicted ? player : riders[i];
+    if (!q?.alive || q.monowheel?.type !== 'skateboard') continue;
+    const row = bikes?.find(b => b[5] === i);
+    const id = row?.[0] ?? i;
+    skateRoll(sfx, mic ? 'camera-' + id : id, q, q.y - eyeHeight, mic, rate);
+  }
+  for (const row of bikes || []) {
+    const [id, x, y, z, yaw, rider, , coast] = row;
+    if (rider >= 0 || !coast || !Number.isFinite(coast.speed)) continue;
+    const deck = { x, z, yaw, onGround: coast.onGround, monowheel: coast, riderless: true };
+    skateRoll(sfx, mic ? 'camera-' + id : id, deck, y - eyeHeight, mic, rate);
+  }
+}
+
+// `p`: a rider or an empty rolling deck. `ground`: the board's floor height under it.
 export function skateRoll(sfx, key, p, ground, microphone = null, rate = 1) {
   if (!sfx.ready || !sfx.audio?.createPanner) return;
   if (![p.x, p.z, p.yaw, ground].every(Number.isFinite)) return; // (off the edge, nothing under it: no wheel sounds)
@@ -136,7 +156,7 @@ export function skateRoll(sfx, key, p, ground, microphone = null, rate = 1) {
   }
   set(b.deck.band.frequency, 105 + 3 * Math.min(v, 30) + (ride.crouched ? -18 : 0), t, .1);
   set(b.deck.gain.gain, contact * Math.min(1, v / 8) * (ride.crouched ? .1 : .06) * (1 + Math.abs(lean) * .5), t, contact ? .06 : .02);
-  if (sightOpen()) heard('board:' + key, 'board', mid, contact * Math.min(1, v / 8), { owner: key, can: true }); // 👂
+  if (sightOpen()) heard('board:' + key, 'board', mid, contact * Math.min(1, v / 8), { owner: p.riderless ? null : p.seat ?? key, can: true }); // 👂
   const at = b.spots[0];
   if (p.onGround && !b.ground) {
     skateClack(sfx, at, b.spots[2]);
@@ -151,7 +171,7 @@ export function skateRoll(sfx, key, p, ground, microphone = null, rate = 1) {
   b.ground = !!p.onGround; b.stroke = stroke; b.flip = ride.flip || 0; b.bail = ride.bail || 0;
 }
 
-// After the frame's asks: a board nobody rides now goes quiet and is let go.
+// Fade and release stopped decks and boards that left the room.
 export function skateRollEnd(sfx) {
   if (!boards.size) return;
   const t = sfx.audio?.currentTime || 0;

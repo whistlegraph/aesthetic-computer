@@ -124,7 +124,7 @@ export const lidAt = (since) => (since < 0 || since >= LID_TICKS ? 0 : since < 1
 export const HOP_FROM = 5, HOP_TO = 27, HOP_HIGH = 0.85;
 export function hopAt(bike, seat) {
   const since = bike?.[6] ?? -1;
-  if (!bike || bike[7] === undefined || since < 0 || since >= HOP_TO) return null;
+  if (!bike || !Number.isFinite(bike[7]) || since < 0 || since >= HOP_TO) return null;
   const t = Math.max(0, (since - HOP_FROM) / (HOP_TO - HOP_FROM)), e = t * t * (3 - 2 * t);
   return { x: bike[7] + (seat.x - bike[7]) * e, y: bike[8] + (seat.y - bike[8]) * e + Math.sin(Math.PI * t) * HOP_HIGH, z: bike[9] + (seat.z - bike[9]) * e };
 }

@@ -8,7 +8,7 @@ import { chromium, webkit } from 'playwright';
 
 const dir = new URL('../', import.meta.url);
 const shared = ['/xbox/live/object-lisp.mjs', '/system/public/aesthetic.computer/lib/pmove.mjs',
-  '/system/public/aesthetic.computer/lib/chunky-font.mjs'];
+  '/system/public/aesthetic.computer/lib/chunky-font.mjs', '/system/public/aesthetic.computer/lib/pixel-font-data.mjs'];
 const server = createServer(async (req, res) => {
   if (/^\/[\w-]+\.mjs$/.test(req.url) || shared.includes(req.url)) {
     res.setHeader('Content-Type', 'application/javascript');
@@ -17,9 +17,9 @@ const server = createServer(async (req, res) => {
   } else if (req.url === '/scream.mp3') {
     res.setHeader('Content-Type', 'audio/mpeg');
     res.end(await readFile(new URL('scream.mp3', dir)));
-  } else if (req.url === '/sounds/board-rev.wav') {
+  } else if (req.url === '/sounds/board-rev.wav' || req.url === '/sounds/park-wheels.wav') {
     res.setHeader('Content-Type', 'audio/wav');
-    res.end(await readFile(new URL('sounds/board-rev.wav', dir)));
+    res.end(await readFile(new URL(req.url.slice(1), dir)));
   } else res.end('<!doctype html><title>RAX audio</title>');
 });
 server.listen(0, '127.0.0.1');
@@ -30,6 +30,32 @@ try {
     await chromium.launch({ headless: true, ...(existsSync('/Applications/Google Chrome.app') ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:' + server.address().port);
+  const coast = await page.evaluate(async () => {
+    const { skateRoom, skateRollEnd } = await import('/skate-sfx.mjs');
+    const rate = 24000, audio = new OfflineAudioContext(2, 2 * rate, rate);
+    const sfx = { ready: true, audio, environmentOutput: () => audio.destination };
+    const rider = { alive:true, x:0, y:1.7, z:-1, yaw:0, onGround:true, monowheel:{ type:'skateboard', speed:6 } };
+    const row = ['skateboard-wave-1', 0, 1.7, -1, 0, 0, 0];
+    const frame = (riders, player) => {
+      skateRoom(sfx, [row], riders, 0, player, 1.7);
+      skateRollEnd(sfx);
+    };
+    frame([rider], rider);
+    const changes = [
+      [.2, () => frame([rider], {alive:true})], // jump predicted before the server releases the deck
+      [.5, () => { row[5] = -1; row[1] = 2; row[7] = {speed:4, onGround:true, slope:0}; frame([]); }],
+      [1, () => { row[7].speed = .4; frame([]); }],
+      [1.5, () => { row.length = 7; frame([]); }],
+    ].map(([t, fn]) => audio.suspend(t).then(() => { fn(); return audio.resume(); }));
+    const [buffer] = await Promise.all([audio.startRendering(), ...changes]);
+    const rms = (ch, t) => Math.sqrt(buffer.getChannelData(ch).subarray(t*rate, (t+.1)*rate)
+      .reduce((sum, x) => sum + x*x, 0) / (.1*rate));
+    return { jump:rms(1,.38), left:rms(0,.8), right:rms(1,.8), slow:rms(1,1.35), stopped:rms(1,1.85) };
+  });
+  assert(coast.jump > .001 && coast.right > .0001 && coast.right > coast.left * 2);
+  assert(coast.slow > 0 && coast.slow < coast.right * .5);
+  assert.equal(coast.stopped, 0);
+  console.log('skateboard dismount', coast);
   const cry = await page.evaluate(async () => {
     const { Sfx, fallDepth } = await import('/sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(1, 8 * rate, rate);

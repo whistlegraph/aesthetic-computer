@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Match } from '../match.mjs';
 import { CFG, HZ, slabOf, STAGE_HALF } from '../world.mjs';
 import { bowlHeight } from '../skate-bowl.mjs';
+import { hopAt } from '../bike.mjs';
 
 function dismount(speed, { z = 0, yaw = 0, height = 0, vy = 0, jump = false, walls = [], round = STAGE_HALF } = {}) {
   const match = new Match();
@@ -32,17 +33,27 @@ test('jumping off or stepping aside leaves the deck rolling in its original dire
     const row = match.snapshot().bikes.find(b => b[0] === board.id);
     assert.equal(row[5], -1);
     assert.equal(row[1], 0);
-    assert.ok(row[3] * Math.sign(speed) > 5 && Math.abs(row[3]) < 6, 'rolls with some friction');
+    assert.ok(row[3] * Math.sign(speed) > 4 && Math.abs(row[3]) < 5, 'coasts with empty-board drag');
+    assert.ok(row[7].onGround && row[7].speed * Math.sign(speed) > 3 && Math.abs(row[7].speed) < 3.5);
     assert.equal(row[2], CFG.eyeHeight);
+    for (let i = 0; i < 5 * HZ; i++) match.step();
+    assert.ok(Math.abs(board.z) > 8 && Math.abs(board.z) < 9);
+    assert.equal(board.coast, undefined);
+    assert.equal(match.snapshot().bikes.find(b => b[0] === board.id).length, 7, 'stopped board drops its voice');
   }
 });
 
 test('an airborne board retains its arc and rolls on after landing', () => {
   const { match, board } = dismount(4, { height: 1, vy: 5 });
   assert.ok(board.y > CFG.eyeHeight + 1);
+  const row = () => match.snapshot().bikes.find(b => b[0] === board.id);
+  assert.equal(hopAt(row(), {}), null);
+  assert.equal(row()[7].onGround, false);
+  assert.equal(row()[7].speed, 4);
   for (let i = 0; i < HZ; i++) match.step();
   assert.ok(Math.abs(board.y - CFG.eyeHeight) < .01);
   assert.ok(board.z > 3);
+  assert.equal(row()[7].onGround, true);
 });
 
 test('walking onto the coasting deck gives control back to the rider', () => {
@@ -57,6 +68,7 @@ test('walking onto the coasting deck gives control back to the rider', () => {
     match.step();
   }
   assert.equal(board.rider, seat);
+  assert.equal(typeof match.snapshot().bikes.find(b => b[0] === board.id)[7], 'number', 'hop replaces coast');
   assert.ok(board.x > .3 && Math.abs(board.z - z) < .01);
 });
 
@@ -87,7 +99,7 @@ test('an empty deck rolls back down the bowl without pumping itself higher', () 
     match.step();
     peak = Math.max(peak, board.y - CFG.eyeHeight);
   }
-  assert.ok(peak > 2 && peak < 2.17, String(peak));
+  assert.ok(peak > 1.5 && peak < 1.75, String(peak));
   assert.ok(board.z < 9);
 });
 

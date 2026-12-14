@@ -105,6 +105,20 @@ function coastingBoard(b, rider) {
   };
 }
 
+function bikeRow(b, tick) {
+  const round = v => Math.round(v * 100) / 100;
+  const since = tick - b.lidAt;
+  const row = [b.id, round(b.x), round(b.y), round(b.z), Math.round(b.yaw), b.rider, since < 60 ? since : -1];
+  if (b.rider >= 0 && b.from && since < 60) row.push(...b.from.map(round));
+  // Only an empty rolling deck needs its own sound state. A rider's
+  // speed and contact are already in the player snapshot.
+  if (b.rider < 0 && b.coast) {
+    const { speed, slope } = b.coast.monowheel;
+    row.push({ speed: round(speed), slope: round(slope || 0), onGround: b.coast.onGround });
+  }
+  return row;
+}
+
 export class Match {
   constructor() {
     this.tick = 0;
@@ -2866,7 +2880,7 @@ export class Match {
       winner: this.winner,
       players: this.seats.map((s,i) => s && { ...s.player, wrist:this.hasWrist(i), kills: s.kills || 0, deaths: s.deaths || 0 }),
       // 🛵 [id, x, y, z, yaw, rider's seat or -1, ticks since its cabin was let go or -1] of each bike in the room.
-      ...(this.bikes.length ? { bikes: this.bikes.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw), b.rider, this.tick - b.lidAt < 60 ? this.tick - b.lidAt : -1, ...(b.rider >= 0 && b.from && this.tick - b.lidAt < 60 ? b.from.map((v) => Math.round(v * 100) / 100) : [])]) } : {}),
+      ...(this.bikes.length ? { bikes: this.bikes.map(b => bikeRow(b, this.tick)) } : {}),
       // 👹 [id, x, y, z, yaw] of each head in the air, and the wave they are. (🩹 One that takes more than one hit carries [kind, stage, age, bite seat or null, hits left, hits it took whole] after: view.mjs bars it.)
       ...(this.waves ? { heads: this.heads.map((h) => [h.id, Math.round(h.x * 100) / 100, Math.round(h.y * 100) / 100, Math.round(h.z * 100) / 100, Math.round(h.yaw), ...((h.max || 0) > 1 ? [h.kind || 'head', h.stage || 0, h.bite ? 1 : Math.min(1, (this.tick - h.born) / HZ), h.bite ? h.bite.seat : null, h.boss ? h.hp : h.shots, h.max] : h.bite ? [h.kind || 'head', h.stage || 0, 1, h.bite.seat] : this.tick - h.born < HZ * 0.4 ? [h.kind || 'head', h.stage || 0, (this.tick - h.born) / HZ] : h.kind ? [h.kind, h.stage || 0] : [])]), wave: this.wave, left: this.heads.length + this.headsOwed + (this.bossOwed ? 1 : 0), ...(this.heads.some((h) => h.boss) ? { boss: (({ kind, stage, hp, max }) => ({ kind, stage, hp, max }))(this.heads.find((h) => h.boss)) } : this.bossOwed ? { bossNext: this.bossOwed } : {}), ...(this.heads.some((h) => h.tier === 'elite') ? { elite: (({ kind, shots, max }) => ({ kind, stage: 0, hp: shots, max }))(this.heads.find((h) => h.tier === 'elite')) } : {}), armed: this.wave > 0 || this.openingWaveAt !== null || this.hasHeldGun(), waveCount: this.openingWaveAt === null ? 0 : Math.max(0, Math.ceil((this.openingWaveAt - this.tick) / HZ)) } : {}),
       // 🩸 (All the stains, every two seconds and whenever one was just made: the events carry them as they happen, this is for whoever was not here.)
