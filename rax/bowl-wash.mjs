@@ -84,8 +84,8 @@ export function paintDrain({quad,tri}) {
 
 // Use radial tangents to light the steep face and the run-up on the bank.
 // The moving texture follows the water up the face and over the rail.
-function surfaceRow(row,a,course) {
-  const u=Math.sin(a), v=Math.cos(a), angle=a-course.spin*Math.PI/180;
+function surfaceRow(row,angle,course) {
+  const a=angle+course.spin*Math.PI/180, u=Math.sin(a), v=Math.cos(a);
   const dx=.5*Math.sin(angle), dz=.5*Math.cos(angle);
   for(let i=0;i<row.length;i++) {
     const {p,foam}=row[i], before=row[Math.max(0,i-1)].p, after=row[Math.min(row.length-1,i+1)].p;
@@ -146,7 +146,7 @@ export function sprayLens() {
     previous={x,y,z};
     let hit=0;
     if(r<=WALK.outer) {
-      const angle=course.spin*Math.PI/180, along=z*Math.cos(angle)-x*Math.sin(angle);
+      const {angle}=course.wash, along=z*Math.cos(angle)+x*Math.sin(angle);
       const age=course.wash.age-arrival(along);
       const h=r>WALK.inner?WALK.y:bowlHeight(x,z,WALK.inner);
       hit=smooth((age-.08)/.25)*smooth((1.25-age)/.64)*smooth((3.2+2*smooth(along/16)-y+h)/1.8);
@@ -173,9 +173,9 @@ export function sprayLens() {
 // Mist from the rushing front stays close to the surface as it crosses
 // the banks. Short bright bursts sit inside a broader, slower veil.
 export function washMist(course,emit) {
-  const t=course.wash.age, bow=-course.spin*Math.PI/180;
+  const t=course.wash.age, front=course.wash.angle;
   if(t<4.55 || t>13) return;
-  const c=Math.cos(bow), s=Math.sin(bow);
+  const c=Math.cos(front), s=Math.sin(front);
   for(let i=0;i<136;i++) {
     const age=(t*.5+i*.75487766)%1, burst=i%3===0;
     const x=15*Math.sin(17.3*i)+age*.74;
@@ -192,13 +192,13 @@ export function washMist(course,emit) {
 // Wind shears spray from the moving lip. At the rail the plumes
 // continue into the bowl as the crest breaks against the hull.
 export function spindrift(course,emit) {
-  const t=course.wash.age, bow=-course.spin*Math.PI/180;
+  const t=course.wash.age, front=course.wash.angle;
   if(t<1 || t>7.5) return;
   for(let i=0;i<128;i++) {
     const age=(t+i*.618034)%1.25, launch=t-age;
     const a=1.27*Math.sin(17.31*i), wave=breaker(launch,a);
     if(wave.height<2 || wave.crest<WALK.outer-6) continue;
-    const x=Math.sin(bow+a), z=Math.cos(bow+a), lip=Math.max(WALK.outer,wave.crest);
+    const x=Math.sin(front+a), z=Math.cos(front+a), lip=Math.max(WALK.outer,wave.crest);
     const level=openWater(course,lip*x,lip*z)+breakerRise(wave,lip);
     const r=lip-age*(6+2*Math.sin(7*i));
     const y=level+age*(3.4+2*Math.cos(15*i))-4.9*age*age;
@@ -208,14 +208,14 @@ export function spindrift(course,emit) {
 }
 
 export function paintWash({quad,tri},course,shaded=false,dye=null) {
-  const t=course.wash.age, bow=-course.spin*Math.PI/180;
+  const t=course.wash.age, front=course.wash.angle;
   if(t>=WASH_END) return;
-  // Steepen the approaching face as it reaches the bow. Its base disappears
+  // Steepen the approaching face as it reaches the rim. Its base disappears
   // below the sea plane on both sides. Whitecaps follow the broken ridge.
   if(t<8) {
     let prev;
     for(let i=-56;i<=56;i++) {
-      const a=i/56*1.48, angle=bow+a, x=Math.sin(angle),z=Math.cos(angle);
+      const a=i/56*1.48, angle=front+a, x=Math.sin(angle),z=Math.cos(angle);
       const wave=breaker(t,a), {crest,height}=wave;
       const row=[];
       for(const d of [-9,-6,-4,-2.5,-1.2,-.5,0,.65,1.7,3,5,8,12,17,23]) {
@@ -227,7 +227,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
         const foam=smooth(height/5)*(.2*f+.12*froth*f+.78*Math.exp(-delta*delta/2.4));
         row.push({p:[x*r,y,z*r],ink,foam});
       }
-      if(shaded) surfaceRow(row,a,course);
+      if(shaded) surfaceRow(row,angle,course);
       strip(quad,prev,row); prev=row;
     }
   }
@@ -240,7 +240,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
   const depth=.34*remaining*remaining;
   let prev;
   for(let i=0;i<=96;i++) {
-    const a=turn*i/96, angle=a+bow, x=Math.sin(angle),z=Math.cos(angle);
+    const a=turn*i/96, angle=a+front, x=Math.sin(angle),z=Math.cos(angle);
     const row=[];
     for(let j=0;j<court.length;j++) {
       const r=court[j],h=heights[j],u=x*r,v=z*r;
@@ -261,7 +261,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
       const base=shade(3.7+foam), ink=wet && dye ? dye.shade(u,v,base) : base;
       row.push({p:[u,y,v],ink,dyed:ink!==base,foam:.25+.128*foam+.08*spill,dry:wet===0 || y<h});
     }
-    if(shaded) surfaceRow(row,a,course);
+    if(shaded) surfaceRow(row,angle,course);
     strip(quad,prev,row); prev=row;
   }
   // Lace on the advancing front. Each fleck runs with the water rather
@@ -270,10 +270,10 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
     const x=16*Math.sin(i*17.34), z=WALK.outer-(t-5)*6.1+.72*Math.cos(i*31+t*2);
     const r=Math.hypot(x,z);
     if(r>WALK.outer) continue;
-    const a=bow+Math.atan2(x,z), p=point(a,r,0);
+    const a=front+Math.atan2(x,z), p=point(a,r,0);
     const h=r>WALK.inner?WALK.y:bowlHeight(p[0],p[2],WALK.inner);
     const y=h+.91+.28*Math.sin(i*21+t*3)+2.5*Math.exp(-((t-5.55)**2)/1.7)*Math.max(0,z/WALK.outer)**3;
-    const w=.05+.15*Math.cos(i*3.85)**2, c=Math.cos(bow), s=Math.sin(bow);
+    const w=.05+.15*Math.cos(i*3.85)**2, c=Math.cos(front), s=Math.sin(front);
     quad([p[0]-w*c,y,p[2]+w*s],[p[0],y+.055,p[2]+.04],[p[0]+w*c,y,p[2]-w*s],
       [p[0],y-.025,p[2]-.04],i%4?0xc9fff2:0xffffff);
   }
@@ -297,7 +297,7 @@ export function paintWash({quad,tri},course,shaded=false,dye=null) {
     if(start<4.65 || start>6.6) continue;
     const a=Math.sin(37*i)*.78, r=WALK.outer-age*(4+2*Math.cos(i*17));
     const y=WALK.y+1+age*(4+2*Math.sin(i*13))-5*age*age-2*a*a;
-    const p=point(a+bow,r,y), w=.025+.06*Math.cos(i*9)**2;
+    const p=point(a+front,r,y), w=.025+.06*Math.cos(i*9)**2;
     tri([p[0]-w,y,p[2]],[p[0],y+w*2,p[2]+w],[p[0]+w,y,p[2]-w],0xd6fff5);
   }
 }

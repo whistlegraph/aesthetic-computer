@@ -15,6 +15,10 @@ export function voyage(seconds) {
 }
 const RAD=Math.PI/180;
 export const SEA_PERIOD = 60;
+// Successive breakers sweep the whole compass, independently of the
+// route. Keep each front fixed in sea space while the tub turns under it.
+const bearingStep = Math.PI*(3-Math.sqrt(5));
+const incoming = cycle => (cycle*bearingStep)%(2*Math.PI);
 export const WASH_AT = 10;
 export const DRAIN_AT = 20;
 export const WASH_END = 40;
@@ -90,8 +94,10 @@ function passage(t) {
     const surge=w.height*Math.sin((w.w+w.k*w.z*speed)*t)/(1+(w.k*waterlineRadius)**2);
     x+=w.x*surge; z+=w.z*surge;
   }
-  const hit=tide(t+epoch).age-5;
-  z-=1.55*Math.exp(-((hit-1.5)**2)/6);
+  const {age,cycle}=tide(t+epoch), bearing=incoming(cycle);
+  const shove=1.55*Math.exp(-((age-6.5)**2)/6)*smooth(age/2);
+  x-=shove*Math.sin(bearing);
+  z-=shove*Math.cos(bearing);
   return [x,z];
 }
 const rate=15, pressureCache=new Map(), motionCache=new Map();
@@ -108,12 +114,13 @@ function pressure(tick) {
     }
     heights.push(height);
   }
-  const age=tide(t+epoch).age;
-  // The steep breaker strikes the outside of the bow. The water retained
+  const {age,cycle}=tide(t+epoch), bearing=incoming(cycle);
+  // The steep breaker lifts the side it strikes. The water retained
   // on deck then weighs down the tub until it drains.
   const impact=Math.exp(-((age-4.83)**2)/.85);
   const load=smooth((age-5)/2)*retained(age);
-  const sample={heights,impact,load};
+  const tilt=.119*impact-.012*load;
+  const sample={heights,impact,load,tiltX:tilt*Math.sin(bearing),tiltZ:tilt*Math.cos(bearing)};
   if(pressureCache.size>=256) pressureCache.delete(pressureCache.keys().next().value);
   pressureCache.set(tick,sample);
   return sample;
@@ -124,7 +131,7 @@ function floatAt(tick) {
   if(motionCache.has(tick)) return motionCache.get(tick);
   let lift=0,sx=0,sz=0,vy=0,vx=0,vz=0;
   for(let ago=120;ago>=0;ago--) {
-    const {heights,impact,load}=pressure(tick-ago);
+    const {heights,impact,load,tiltX,tiltZ}=pressure(tick-ago);
     let force=0, mx=0,mz=0;
     for(let i=0;i<columns.length;i++) {
       const {x,z,draft}=columns[i];
@@ -134,8 +141,8 @@ function floatAt(tick) {
     }
     const torque=4/(columns.length*waterlineRadius*waterlineRadius);
     vy+=(3.25*(force/columns.length+1.08*impact-.38*load)-2.12*vy)/rate;
-    vx+=(4.7*mx*torque-2.18*vx)/rate;
-    vz+=(4.7*(mz*torque+.119*impact-.012*load)-2.18*vz)/rate;
+    vx+=(4.7*(mx*torque+tiltX)-2.18*vx)/rate;
+    vz+=(4.7*(mz*torque+tiltZ)-2.18*vz)/rate;
     lift+=vy/rate; sx+=vx/rate; sz+=vz/rate;
   }
   const pose={lift,sx,sz,vy,vx,vz};
@@ -144,8 +151,15 @@ function floatAt(tick) {
   return pose;
 }
 function adrift(t) {
-  const spin=(t*.36+16*Math.sin(t/97)+7*Math.sin(t/41+1.3)+3.4*Math.sin(t/9))%360;
-  const drift=passage(t), wash=tide(t+epoch);
+  const drift=passage(t), wash=tide(t+epoch), bearing=incoming(wash.cycle);
+  // A glancing blow adds or opposes the prevailing current. Differences
+  // of consecutive cosines sum the previous turns without replaying them.
+  const before=-16*Math.cos(bearing-bearingStep/2);
+  const after=-16*Math.cos(bearing+bearingStep/2);
+  const turn=9+after-before, progress=smooth((wash.age-4.5)/10);
+  const spin=(t*.55+16*Math.sin(t/97)+7*Math.sin(t/41+1.3)+3.4*Math.sin(t/9)
+    +9*wash.cycle+before+turn*progress)%360;
+  wash.angle=bearing-spin*RAD;
   const angle=spin*RAD, ca=Math.cos(angle), sa=Math.sin(angle);
   const waves=swells.map(({w,k,x,z,height,sharp})=>{
     const phase=w*t+k*(x*drift[0]+z*(t*speed+drift[1]));
@@ -163,7 +177,8 @@ function adrift(t) {
   // A wide shot tracks the route while the vessel drifts within the frame.
   const dx=drift[0]-5*Math.sin(t/53), dz=drift[1]-2.5*Math.sin(t/71+2);
   const sway=[dx*ca-dz*sa,dz*ca+dx*sa];
-  const rates=[a.vx+f*(b.vx-a.vx),a.vy+f*(b.vy-a.vy),a.vz+f*(b.vz-a.vz)];
+  const rx=a.vx+f*(b.vx-a.vx), rz=a.vz+f*(b.vz-a.vz);
+  const rates=[rx*ca-rz*sa,a.vy+f*(b.vy-a.vy),rz*ca+rx*sa];
   return {spin,drift,sway,heave:-lift,pitch,roll,right,up,forward,wash,waves,rates,
     ripples:[drift[0]+(t*.55)%(20*Math.PI),drift[1]+(t*(speed+1.25))%(20*Math.PI)]};
 }
@@ -257,7 +272,7 @@ export function waterSurface(course,x,z,y=0) {
   if(r<13) return seaLevel(course,x,z);
   const level=openWater(course,x,z), t=course.wash.age;
   if(t>=8 || r<WALK.outer) return level;
-  const a=Math.atan2(x,z)+course.spin*RAD;
+  const a=Math.atan2(x,z)-course.wash.angle;
   const wave=breaker(t,Math.atan2(Math.sin(a),Math.cos(a)));
   return level+Math.max(0,breakerRise(wave,r));
 }

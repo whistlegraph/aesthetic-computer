@@ -436,7 +436,7 @@ export class Match {
     const chalk = cycle % 2 === 0;
     const kind = chalk ? 'chalk' : 'spraypaint';
     const cargo = (this.waveItems || []).filter(o => o.item !== kind || this.items.get(o.id)?.holder >= 0);
-    const angle = Math.PI - voyage(seconds).spin * Math.PI / 180 + .35*Math.sin(cycle*2.4);
+    const angle = Math.PI + voyage(seconds).wash.angle + .35*Math.sin(cycle*2.4);
     const drops = [];
     // Keep the spectator deck on its own path, opposite the chalk.
     if (chalk) this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);

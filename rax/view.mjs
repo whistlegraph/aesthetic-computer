@@ -5137,7 +5137,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (orbit > 0) {
       // A late frame or a resumed tab should advance at most one visible step.
       if (spinAt !== null) orbitAngle += Math.min(50, Math.max(0, now - spinAt)) * (1 - landed) / 3200;
-      const a = orbitAngle;
+      // Orbit in the sea frame so the turning bowl moves under the camera.
+      const a = orbitAngle + (course ? course.spin * Math.PI / 180 : 0);
       // Open on the whole bowl, bank over the rim, then settle at eye level.
       const spawnCourt = roof && roomKey === STAGE && BARE_STAGE;
       const height = roof ? half * 2.4 : PLANET * 10, reach = roof ? half * 3.5 : PLANET;

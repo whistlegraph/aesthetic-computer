@@ -152,6 +152,50 @@ test('open sea normals follow the physical water and the mesh meets a swimmer',(
   assert.equal(mesh.update(voyage(start+36),{x:0,z:15}),vertices);
 });
 
+test('breakers sweep the rim and the same side rises, sprays and lifts swimmers',()=>{
+  const quadrants=new Set();
+  for(let i=0;i<8;i++) {
+    const at=t=>voyage(start+i*SEA_PERIOD+t);
+    const c=at(3.5), a=c.wash.angle, x=Math.sin(a), z=Math.cos(a);
+    quadrants.add(Math.round(a/(Math.PI/2)) & 3);
+    const rise=waterSurface(c,25*x,25*z)-openWater(c,25*x,25*z);
+    assert.ok(rise>12);
+    assert.equal(waterSurface(c,-25*x,-25*z),openWater(c,-25*x,-25*z));
+    let top=-Infinity, dot, surface;
+    paintWash({quad:(...args)=>{
+      for(const [u,y,v] of args.slice(0,4)) if(y>top) {
+        top=y;
+        dot=(u*x+v*z)/Math.hypot(u,v);
+        surface=waterSurface(c,u,v);
+      }
+    }},c,true);
+    assert.ok(top>7 && dot>.75);
+    assert.ok(Math.abs(surface-top)<1e-6);
+    const hit=at(5.5), b=hit.wash.angle;
+    assert.ok(hit.up[0]*Math.sin(b)+hit.up[2]*Math.cos(b)>0);
+    const eye={x:14*Math.sin(b),y:WALK.y+1.5,z:14*Math.cos(b)};
+    assert.ok(sprayLens()(hit,eye,5.5,0)?.[1]>.5);
+    assert.equal(sprayLens()(hit,{...eye,x:-eye.x,z:-eye.z},5.5,0),undefined);
+  }
+  assert.equal(quadrants.size,4);
+});
+
+test('cross seas spin the bowl both ways without dragging the crest or snapping on replay',()=>{
+  const delta=(a,b)=>((b-a+900)%360+360)%360-180;
+  const turns=[];
+  const first=voyage(start+SEA_PERIOD+8);
+  for(let i=0;i<6;i++) {
+    const at=t=>voyage(start+i*SEA_PERIOD+t);
+    const hit=at(4.5), crossing=at(9);
+    turns.push(delta(hit.spin,at(14.5).spin));
+    const seaAngle=c=>c.wash.angle*180/Math.PI+c.spin;
+    assert.ok(Math.abs(delta(seaAngle(hit),seaAngle(crossing)))<1e-8);
+    assert.ok(Math.abs(delta(at(-.001).spin,at(.001).spin))<.005);
+  }
+  assert.ok(Math.max(...turns)>25 && Math.min(...turns)<-10);
+  assert.deepEqual(voyage(start+SEA_PERIOD+8),first);
+});
+
 test('ordinary swell moves between breakers without looping at the wash boundary',()=>{
   const heights=[], surf=[];
   for(let i=0;i<300;i++) {
