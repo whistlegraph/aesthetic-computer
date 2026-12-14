@@ -48,7 +48,7 @@ try {
     await page.keyboard.press('Backquote');
   }
   // Keep an overtopping wave out of this run.
-  const calm = Date.UTC(2026, 11, 13) + 30000;
+  const calm = Date.UTC(2026, 11, 13) + 45000;
   room.match.now = () => calm;
   const portrait = async name => {
     const {width, height, data} = PNG.sync.read(await page.screenshot({path: `${out}/${name}.png`}));
@@ -100,16 +100,22 @@ try {
     const times = steps.map(s => s[0]).sort((a,b) => a-b);
     const changes = steps.filter((s,i) => seen[i][1] && seen[i+1][1]);
     const worst = k => Math.max(...steps.map(s=>Math.abs(s[k])));
-    const handoff = steps.find((s,i) => seen[i][4] === 0 && seen[i+1][4] > 0);
+    const firstLive = steps.findIndex((s,i) => seen[i][4] === 0 && seen[i+1][4] > 0);
+    const handoff = steps[firstLive];
+    // Measure over time, not a fixed frame count on a variable refresh display.
+    const b = seen[firstLive+1];
+    const a = seen.findLast(f => (b[0]-f[0])*app.clock.rate() >= 180);
+    const speed = 1000*(a[5]-b[5])/(b[0]-a[0])/app.clock.rate();
     const maxCross = Math.max(...changes.map(s=>s[1]));
     const back = changes.filter(s => s[1]<0).length;
     const stuck = changes.filter(s => s[1]===0).length;
     console.log('rendered frames', {n:times.length, median:times[times.length>>1], p95:times[Math.floor(times.length*.95)],
       max:times.at(-1), over50:times.filter(t=>t>50).length, back, stuck, cross:changes.length,
       maxCross, maxScaleChange:worst(2), maxBend:worst(3), maxForm:worst(4),
-      handoffMeters:-handoff[5]});
+      handoffMeters:-handoff[5], speed});
     assert.ok(changes.length > 20 && sweep.emitter && sweep.carried && sweep.continuous);
-    assert.ok(handoff[5] < 0 && handoff[5] > -.15, 'no camera snap on the first live pose');
+    assert.ok(speed > 16 && speed < 21, 'keep falling through the first live pose');
+    assert.ok(handoff[5] < 0 && -handoff[5] < .1 + .028*handoff[0]*app.clock.rate(), 'no camera snap');
     assert.equal(worst(2), 0, 'fixed projection throughout the crossing');
     assert.equal(stuck+back, 0, 'the crossing advances on every new frame');
     assert.ok(maxCross < .042 && worst(4) < .12, 'no jumps in blend or body growth');
@@ -156,7 +162,7 @@ try {
     }
     assert.ok(me().onGround && me().life === first+1 && !me().reborn,
       `expected landing on life ${first+1}, got life ${me().life} at y=${me().y} vy=${me().vy} reborn=${me().reborn}`);
-    assert.ok(approach < 0 && approach > -4, `soft approach: ${approach}`);
+    assert.ok(approach < -24 && approach > -32, `full speed to touchdown: ${approach}`);
     console.log('last downward speed before landing', (-approach).toFixed(2), 'm/s');
     await delay(140/app.clock.rate());
     await page.screenshot({ path: `${out}/land.png` });

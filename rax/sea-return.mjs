@@ -10,7 +10,9 @@ export function advanceCrossing(time, target, dt) {
   if (time == null) return target;
   const step = Math.min(.1, Math.max(0, dt));
   const error = target - (time + step);
-  return time + step * (1 + Math.max(-.25, Math.min(.25, 5*error)));
+  // The death notice runs on buffered world time, behind local movement.
+  // A large correction here brakes the camera just before the handoff.
+  return time + step * (1 + Math.max(-.04, Math.min(.1, 5*error)));
 }
 
 // The travelling front starts at the sternum. The articulated skin's

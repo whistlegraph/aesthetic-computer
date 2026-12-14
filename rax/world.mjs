@@ -578,8 +578,10 @@ export function spawnPoint(seat, half = WORLD) {
 
 // A fall returns the new body to open air above its normal landing spot.
 export const SKY_ENTRY_PITCH = -72;
-export function skyEntry(landing) {
-  return { ...landing, y: landing.y + 30, vy: -3, pitch: SKY_ENTRY_PITCH, onGround: false, skyEntry: true };
+const DIVE_SPEED = 18;
+export function skyEntry(landing, reborn = false) {
+  const entry = { ...landing, y: landing.y + 30, vy: -3, pitch: SKY_ENTRY_PITCH, onGround: false, skyEntry: true };
+  return reborn ? { ...entry, reborn:true, vy:-DIVE_SPEED } : entry;
 }
 
 export function spawn(seat, life = 1, half = WORLD) {
@@ -636,14 +638,16 @@ function wheelLand(before, next, half) {
 export const SWIM_TICKS = Math.round(.4 * HZ), SINK_TICKS = Math.round(1.25 * HZ);
 export const sinkPhase = p => clamp(((p?.seaTicks || 0) - SWIM_TICKS) / SINK_TICKS, 0, 1);
 
-// One descent through splashdown and loss of control. Drag takes the edge
-// off a fast fall while the downward pull builds underneath it.
+// A swimmer can still leap out during the surface stroke. A falling
+// player carries their speed until the downward pull catches up.
 const easeDive = t => t*t*(3-2*t);
 function plunge(player, next) {
   const seconds = next.seaTicks * DT;
-  const target = -4 - 14 * easeDive(Math.min(1, seconds / .7));
   const incoming = clamp(player.vy ?? 0, -48, 0);
-  next.vy = incoming + (target - incoming) * (1 - Math.exp(-7.5 * DT));
+  const pull = 4 + (DIVE_SPEED - 4) * easeDive(Math.min(1, seconds / .7));
+  const target = clamp(incoming, -DIVE_SPEED, -pull);
+  const drag = incoming < -DIVE_SPEED ? 3 : 7.5;
+  next.vy = target + (incoming - target) * Math.exp(-drag * DT);
   next.y = player.y + (incoming + next.vy) * .5 * DT;
   // Tilt into the light across the end of the surface stroke.
   if (seconds <= .2) return;
@@ -852,10 +856,10 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   };
   lastObstacles = cfg.obstacles;
   const body = { ...player, onGround: grounded };
-  // After the light, ease the fall out over the last few metres of deck.
+  // Ease toward terminal speed in the air. Contact with the deck ends
+  // the descent, with no altitude-dependent braking above it.
   if (body.reborn && body.skyEntry && body.vy < 0 && slab?.ship) {
-    const gap = Math.max(0, feet - cfg.groundY);
-    body.vy = Math.max(body.vy, -1 - 3.5 * gap);
+    cfg.gravity *= Math.max(0, 1 + body.vy / 32);
   }
   if (sea && afloat && !poolRoom && !body.frozen) {
     // Apply drag relative to the water before pmove handles collisions.

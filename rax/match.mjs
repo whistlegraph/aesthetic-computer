@@ -1964,8 +1964,7 @@ export class Match {
           // 🪂 A death that was watched is played where the body fell, and only then is the body dropped from the sky at its spawn (2026-12-06, @jeffrey: "it needs to play ur death THEN drop u to spawn"; before, the eye fell from heaven on to the death's own place first).
           const dropIn = (p.fell || s.deathWatched) && !this.arena;
           s.deathWatched = false;
-          p = { ...(dropIn ? skyEntry(fresh) : fresh), score: p.score, respawnTick: this.tick };
-          if (s.player.drowned) p.reborn = true;
+          p = { ...(dropIn ? skyEntry(fresh, s.player.drowned) : fresh), score: p.score, respawnTick: this.tick };
           if (!dropIn && !this.arena) p.sitting = true;
           s.last = {};
         }

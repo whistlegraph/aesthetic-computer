@@ -22,7 +22,7 @@ test('a fast fall flows through splashdown and the last surface stroke', () => {
       assert.ok(before.vy < -18 && p.vy < .85 * before.vy);
       assert.ok(Math.abs((p.y-before.y)*HZ - before.vy) < 1.5);
     }
-    assert.ok(p.vy < -7 && p.y < before.y, 'no pause near the surface');
+    assert.ok(p.vy <= -18 && p.y < before.y, 'keep dive speed through the surface');
     if (p.seaTicks > SWIM_TICKS/2) {
       assert.ok(p.pitch < before.pitch && before.pitch - p.pitch < 6);
       assert.ok(Math.abs(p.vy - before.vy) < .6);
@@ -74,6 +74,8 @@ test('the sea pulls an idle player straight under without crouching', () => {
 
 test('one drowning, a short hold in the light, then a new life above the bowl', () => {
   const match = new Match();
+  // Keep an overtopping wave from turning the landing into a swim.
+  match.now = () => Date.UTC(2026, 11, 13) + 45000;
   match.half = STAGE_HALF;
   match.setWalls(walls);
   const seat = match.join(), s = match.seats[seat];
@@ -90,20 +92,23 @@ test('one drowning, a short hold in the light, then a new life above the bowl', 
   assert.equal(s.player.life,p.life+1);
   assert.equal(s.player.score,13);
   assert.ok(s.player.y > skyEntry(match.fresh(seat)).y - 1);
-  let fastest = 0, approach;
+  assert.equal(skyEntry(match.fresh(seat)).vy, -3, 'ordinary arrivals still start gently');
+  assert.ok(s.player.vy <= -18, 'return at the speed of the dive');
+  const start = match.tick;
   for (let i=0; i<3*HZ && !s.player.onGround; i++) {
-    approach = s.player.vy;
-    fastest = Math.min(fastest, approach);
+    const before = s.player;
     tick();
+    if (!s.player.onGround) assert.ok(s.player.vy <= before.vy, 'no braking above the deck');
+    else assert.ok(before.vy < -25 && before.vy > -32, 'land at cruising speed');
   }
-  assert.ok(fastest < -25 && approach > -2 && approach < 0);
+  assert.ok(match.tick-start < 1.4*HZ);
   assert.ok(s.player.onGround && !s.player.reborn && !s.player.skyEntry);
   assert.equal(s.deaths,1);
 });
 
 test('the plunge stays on time with stalled and batched input', () => {
   const match = new Match();
-  match.now = () => Date.UTC(2026, 11, 13) + 30000;
+  match.now = () => Date.UTC(2026, 11, 13) + 45000;
   match.half = STAGE_HALF;
   match.setWalls(walls);
   const seat = match.join(), s = match.seats[seat];

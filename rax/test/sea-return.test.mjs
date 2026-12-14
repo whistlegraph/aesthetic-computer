@@ -11,7 +11,7 @@ test('a stale death notice and a late spawn never stall or jump the blend', () =
       const sampled = Math.floor(elapsed*20)/20 - 1.25;
       const target = elapsed < 1 ? sampled : elapsed < 1.35 ? -.25 : sampled+.08;
       const next = advanceCrossing(t, target, 1/hz);
-      assert.ok(next > t && next-t <= 1.251/hz);
+      assert.ok(next-t >= .959/hz && next-t <= 1.101/hz);
       t = next;
     }
     assert.ok(t > .75 && t < .85);

@@ -5113,12 +5113,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (!returning) sunk = clamp(1+(seaTime+seaHold)/dive,0,1);
       if (!returning && seaTime >= -beforeSpawn && seaLife !== me.life) {
         seaLife = me.life;
-        seaSky = skyEntry(spawn(seat, me.life+1, half));
+        seaSky = skyEntry(spawn(seat, me.life+1, half), true);
         entryGap = null;
         saveSea = true;
       } else if (seaLife != null) {
         seaMix = clamp((beforeSpawn+seaTime)/crossTime, .001, 1);
-        const previewY = seaSky.y - 3*seaTime + 4*Math.min(0,seaTime)**2;
+        const previewY = seaSky.y + seaSky.vy*seaTime;
         if (!returning) {
           eye = { ...seaSky, y:reducedMotion?.matches ? seaSky.y : previewY };
           aim = along(eye, direction(eye.yaw, eye.pitch), 100);
