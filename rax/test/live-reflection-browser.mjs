@@ -62,6 +62,31 @@ window.markSample = () => {
   }
   return marks.map(n => Math.round(n*100));
 };
+window.captionSample = (first, host = 0, seconds = .2) => {
+  globalThis.liveQR = {};
+  globalThis.station = { host };
+  const player = { ...spawn(0), alive:true, x:0, y:1.7, z:0, yaw:0, pitch:0, skyEntry:false };
+  const member = { seat:0, handle:'jeffrey' };
+  const line = { ...member, room:STAGE, text:'hello there', vox:{ words:[{w:'hello',s:0,e:.4}] } };
+  const overlay = Projector.prototype.overlay, captions = [];
+  Projector.prototype.overlay = function(mesh, w, h) {
+    if (!this.worldOnly && mesh.length) {
+      const ys = [];
+      for (let i = 1; i < mesh.length; i += 6) ys.push(h/2 - mesh[i]);
+      captions.push({ top:Math.min(...ys)/h, height:Math.max(...ys)-Math.min(...ys), vertices:mesh.length });
+    }
+    return overlay.apply(this, arguments);
+  };
+  try {
+    view.render({ camera:first ? null : {x:0,y:1.7,z:-9,yaw:0,pitch:0}, roomKey:STAGE, half:STAGE_HALF, roof:true,
+      players:[player], members:[member], watchOnly:true, seat:first ? 0 : -1, me:first ? player : null,
+      mirrored:first, episodeCamera:true, bare:true, shadows:false, windSeconds:0, sunAt:.34,
+      chat:{lines:[line], vox:{line, word:0, seconds}}, episodeHud:{text:line.text, speaker:'@jeffrey', said:0} });
+  } finally {
+    Projector.prototype.overlay = overlay;
+  }
+  return captions;
+};
 window.shirtSample = async (handle, pitch, live) => {
   globalThis.liveQR = live ? {} : null;
   const camera = { x: 0, y: 1.05, z: -1.15, yaw: 0, pitch: 0 };
@@ -112,6 +137,17 @@ try {
     'no permanent back badge while playing on LIVE');
   assert.deepEqual(await page.evaluate(() => shirtSample('someone', 0, false)), { faces: printed.faces, uv: [] },
     'same geometry, no print for a matching display name, seat and palette');
+  const [first, third, other, pause] = await page.evaluate(() =>
+    [captionSample(true), captionSample(false), captionSample(true, 1), captionSample(true, 0, .5)]);
+  assert.equal(first.length, 1, 'one host caption, no lower subtitle');
+  assert.equal(third.length, 1);
+  assert.equal(other.length, 1);
+  assert.deepEqual(pause, [], 'the caption clears between words');
+  assert.notEqual(first[0].top, third[0].top, 'third person still tracks the projected head');
+  assert.equal(first[0].height, third[0].height);
+  assert.equal(first[0].vertices, third[0].vertices);
+  assert.ok(first[0].top > 0 && first[0].top < .5 && third[0].top < .5);
+  assert.ok(other[0].top > .75 && other[0].height < first[0].height, 'other seats keep their lower subtitles');
   assert.deepEqual(await page.evaluate(() => markSample()), [50,100], 'only the two frames between fall and return carry the mark');
 } finally {
   await browser?.close();

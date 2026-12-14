@@ -4764,7 +4764,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const W = layoutWidth, H = layoutHeight;
     let clockInk = null;
     const markers = [], markerObstacles = [], nameBounds = [];
-    let speechPlaced = false;
+    let speechAnchor = null, speechPlaced = false;
     const encounterPanels = [];
     let lockedHead = null, lockedBracket = null, bracketInk = null;
     let cornerHint = null, offerAt = null;
@@ -5584,7 +5584,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The LIVE camera hides ordinary tags but follows its host's public speech.
     const liveCamera = episodeCamera && !!globalThis.liveQR;
     const speaker = liveCamera ? globalThis.station?.host : !bare && !mirrored ? seat : -1;
-    const speech = !xr && !replaying && orbit <= 0.5 && speaker >= 0 && chat?.vox
+    const speech = !xr && !replaying && (liveCamera || orbit <= 0.5) && speaker >= 0 && chat?.vox
       ? overheadChat(chat, roomKey, members.find(m => m.seat === speaker)) : null;
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
@@ -7216,25 +7216,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const [dx, dy, dz] = turnedPoint([0, 1.62 * headSize, 0], headYaw, headLean, headTilt);
           const point = projector.project(hx + dx, hb + dy, hz + dz);
           if (point && Math.abs(point.x) < 1 && Math.abs(point.y) < 1) {
-            const u = hud.unit, x = Math.round(point.x * W / 2);
-            const y = Math.round((point.y + .32 * headSize * projector.sy / point.depth) * H / 2) + 4 * u;
-            const columns = Math.max(3, Math.floor((W * .45 / u - 4) / 6));
-            const rows = speechRows(speech.text, columns);
-            if (rows.length > 2) {
-              rows.length = 2;
-              rows[1] = rows[1].slice(0, columns - 3) + '...';
-            }
-            const w = (Math.max(...rows.map(smallWidth)) + 4) * u;
-            const h = (rows.length * 9 + 2) * u;
-            markers.push({ id: 'own-speech', mesh: model(({ rect, small }) => {
-              rect(-x - w / 2 - u, y - u, 0.000006, w, h, speech.shade);
-              rect(-x - w / 2, y, 0.000004, w, h, speech.back);
-              rows.forEach((row, k) => {
-                const top = y + h - (2 + 9 * k) * u;
-                small(row, x + u, top - u, 0.000002, u, speech.shade);
-                small(row, x, top, 0, u, PAPER);
-              });
-            }) });
+            speechAnchor = { point, headSize };
           }
         }
         if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
@@ -7618,6 +7600,34 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(mesh, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, false, recorded);
         bodyFlip = null;
       }
+    }
+    // A LIVE shot through the host's eyes has no head to project. Anchor
+    // the same word above center until the host is visible again.
+    if (speech && (speechAnchor || liveCamera)) {
+      const point = speechAnchor?.point ?? { x: 0, y: .3, depth: 1 };
+      const unit = Math.max(1, Math.round(Math.min(W / 120, H / 90)));
+      markSpeech(point, speechAnchor?.headSize ?? 0, liveCamera ? { ...hud, unit } : hud);
+    }
+    function markSpeech(point, headSize, hud) {
+      const u = hud.unit, x = Math.round(point.x * W / 2);
+      const y = Math.round((point.y + .32 * headSize * projector.sy / point.depth) * H / 2) + 4 * u;
+      const columns = Math.max(3, Math.floor((liveCamera ? (W - 2 * hud.safeX) / u - 6 : W * .45 / u - 4) / 6));
+      const rows = speechRows(speech.text, columns);
+      if (rows.length > 2) {
+        rows.length = 2;
+        rows[1] = rows[1].slice(0, columns - 3) + '...';
+      }
+      const w = (Math.max(...rows.map(smallWidth)) + 4) * u;
+      const h = (rows.length * 9 + 2) * u;
+      markers.push({ id: 'own-speech', mesh: model(({ rect, small }) => {
+        rect(-x - w / 2 - u, y - u, 0.000006, w, h, speech.shade);
+        rect(-x - w / 2, y, 0.000004, w, h, speech.back);
+        rows.forEach((row, k) => {
+          const top = y + h - (2 + 9 * k) * u;
+          small(row, x + u, top - u, 0.000002, u, speech.shade);
+          small(row, x, top, 0, u, PAPER);
+        });
+      }) });
     }
     projector.ringed = false;
     glassHold = false;
@@ -11883,7 +11893,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const blocked = [...hudPack.taken, ...markerObstacles, ...(screenFrame ? [screenFrame] : [])];
       if (clockInk) blocked.push(clockInk);
       for (const { id, mesh } of markers) {
-        const rect = hudBounds(mesh, W, H), at = placeMarker(W, H, rect, blocked, hud.unit);
+        const rect = hudBounds(mesh, W, H);
+        const at = placeMarker(W, H, rect, blocked, hud.unit) ??
+          (liveCamera && id === 'own-speech' ? placeMarker(W, H, rect, [], hud.unit) : null);
         if (!at) continue;
         for (let i = 0; i < mesh.length; i += 6) { mesh[i] -= at.x - rect.x; mesh[i + 1] -= at.y - rect.y; }
         const worldOnly = projector.worldOnly;
