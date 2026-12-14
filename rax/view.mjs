@@ -5141,7 +5141,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const a = orbitAngle + (course ? course.spin * Math.PI / 180 : 0);
       // Open on the whole bowl, bank over the rim, then settle at eye level.
       const spawnCourt = roof && roomKey === STAGE && BARE_STAGE;
-      const height = roof ? half * 2.4 : PLANET * 10, reach = roof ? half * 3.5 : PLANET;
+      // Start above even a player still waiting at the sky spawn.
+      const height = spawnCourt ? half * 4 : roof ? half * 2.4 : PLANET * 10;
+      const reach = roof ? half * 3.5 : PLANET;
       const tan = aspect < 1 ? Math.min(Math.sqrt(3), 1 / aspect) : 1;
       const natural = (roof ? half / Math.hypot(height, reach) : PLANET / Math.sqrt(height * (height + 2 * PLANET))) * layoutHeight / (2 * tan);
       const uncover = Math.min(1, landing / .38);

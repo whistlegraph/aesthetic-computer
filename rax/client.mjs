@@ -174,6 +174,7 @@ let gridAwaited = hosted;
 const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
 if (hosted) { view.canvas.style.visibility = 'hidden'; setTimeout(showWorld, 3000); }
 let sheetOpen = !hosted, blueprint = false;
+let revealTrip = null;
 let chartClip = '';
 const listeningToWorld = () => sheetOpen || (blueprint && !away);
 const paperTint = document.createElement('div');
@@ -2736,6 +2737,8 @@ async function capture(fromTapButton = false) {
 // fetch what stands in it so the world shows it from the first frame
 // (2026-11-03). The socket's state replaces this when it joins.
 async function peekRoom() {
+  // Origin changes continuously. Its first picture comes from /play.
+  if (room === STAGE) return;
   try {
     const peeking = room;
     const r = await fetch(new URL(`./room?room=${encodeURIComponent(room)}`, import.meta.url), { cache: 'no-store' });
@@ -6633,7 +6636,7 @@ let bareAt = 0, sheetShown = !hosted;
 let lastBody = null;
 let orbitMix = hosted ? 1 : 0;
 function orbitStep() {
-  if (!hosted || blueprint || reducedMotion.matches || (sheetOpen && room === STAGE)) return orbitMix = 0;
+  if (!hosted || blueprint || reducedMotion.matches) return orbitMix = 0;
   return orbitMix = sameOriginHost()?.acRaxSheet?.cornerWeight ?? (sheetOpen ? 0 : 1);
 }
 // 🧊 Stalls (stalls.mjs): gaps in the picture and what filled them, reported
@@ -6895,7 +6898,9 @@ function step(now, xr) {
   down = netDown(now);
   try { (tvWindow().raxPadTints ??= {})[localSeat] = selfMember?.handle ? ownPadColour : undefined; } catch {} // 🎨 this view's player's pad colour, for the strip that names every pad (view.mjs)
   // 📡 (And with no signal: the screen is up in place of the world. A pad is still heard there, for START; a flight in is not begun under it, so the first picture cuts straight in; a socket ten seconds in opening is given up, and the server asked again.)
-  signal = signalStep(signal, { now, wanted: sheetOpen && !!ws && !parked && !ws.left && !held && !xr && !film, open: ws?.readyState === WebSocket.OPEN, closed: ws?.readyState === WebSocket.CLOSED, pictured: !!snapshot, online: navigator.onLine !== false });
+  // A socket without a first snapshot still needs the offline fallback.
+  const awaitingPicture = revealTrip != null && !snapshot;
+  signal = signalStep(signal, { now, wanted: sheetOpen && !!ws && !parked && !ws.left && !held && !xr && !film, open: !awaitingPicture && ws?.readyState === WebSocket.OPEN, closed: ws?.readyState === WebSocket.CLOSED, pictured: !!snapshot, online: navigator.onLine !== false });
   if (signal.shown !== (canvas.dataset.signal === 'none')) canvas.dataset.signal = signal.shown ? 'none' : 'found'; // (said on the canvas, for a test or a script to read)
   if (signal.shown) {
     flightStarted = null;
@@ -8877,8 +8882,9 @@ function step(now, xr) {
     orbit: xr ? 0 : orbit,
     cornerEntry: hosted,
     cornerScale,
-    // (Before the seat is given back, the flight in aims at where this body last stood here, looking where it looked: it used to aim at the room's spawn and jump to the real place, and the real facing, as it landed.)
-    flyTo: seat < 0 && hosted && sheetOpen ? gate ? { ...freecam, yaw } : lastBody?.room === room ? { ...lastBody } : spawn(lastSeat >= 0 ? lastSeat : 0, 1, half()) : null,
+    // Origin already supplies a sky or spectator camera. A ground spawn here
+    // would send the eye down to the floor and snap it back up at handoff.
+    flyTo: seat < 0 && hosted && sheetOpen && room !== STAGE ? gate ? { ...freecam, yaw } : lastBody?.room === room ? { ...lastBody } : spawn(lastSeat >= 0 ? lastSeat : 0, 1, half()) : null,
     jobs,
     builds: sheetOpen ? buildRows() : [],
     worldTime: archived ? episodePicture.tick / HZ : worldTime,
@@ -8905,6 +8911,11 @@ function step(now, xr) {
   };
   if (!then && scene.items?.length) scene.items = sampleWaveItems(history, tick, scene.items);
   view.render(scene);
+  // The host can peel back the corner once this frame has been drawn.
+  if (revealTrip != null && (connected || signal.shown)) {
+    toHost({ type: 'rax:sheet:ready', trip: revealTrip });
+    revealTrip = null;
+  }
   // The profiler belongs to the world. Let its pixels through both
   // translucent layers without copying them into Prompt's frame buffer.
   if ((blueprint && statsShown) || chartClip) {
@@ -8981,10 +8992,8 @@ function changeSheet(open, live = false) {
   parked = false;
   last = performance.now();
   debt = 0;
-  // Wait for the host to uncover the game. Otherwise the entire descent
-  // can finish behind the paper before the first visible frame.
-  if (hosted && open && !sheetShown && coldBowl()) entryView = skyEntry(spawn(0,1,half()));
-  else if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
+  // Join while the paper is still down. The camera follows its progress.
+  if (!ws || ws.readyState === WebSocket.CLOSED || ws.left) connect();
   if (!open) return;
   if (!(seat >= 0 && player)) shownAt = performance.now();
   canvas.focus();
@@ -9050,14 +9059,13 @@ if (hosted) {
     // The HUD shows only between the paper's full drop and the start of its
     // return, so nothing pops in or out mid-fade (2026-11-03).
     // (The room no longer scales with the crosshair's hover blink.)
-    if (e.data.phase === 'opened') {
-      sheetShown = true;
-      if (sheetOpen && entryView && coldBowl()) connect();
-    }
-    if ('open' in e.data) changeSheet(e.data.open === true, e.data.blueprint === true);
-    else { syncMic(); headset.show(sheetOpen && sheetShown); }
+    if (e.data.phase === 'opened') sheetShown = true;
+    if ('open' in e.data) {
+      revealTrip = e.data.open ? e.data.trip : null;
+      changeSheet(e.data.open === true, e.data.blueprint === true);
+    } else { syncMic(); headset.show(sheetOpen && sheetShown); }
   });
-  toHost({ type: 'rax:sheet:hello', chart: true });
+  toHost({ type: 'rax:sheet:hello', chart: true, liveEntry: true });
   toHost({ type: 'rax:sheet:place', path: placePath() });
 } else {
   connect();
