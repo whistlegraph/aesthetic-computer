@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { glyphRows } from '../handle-font.mjs';
-import { joinCode } from '../hud.mjs';
+import { raxMarkTiny } from '../rax-mark.mjs';
+import { joinCode, joinPatchNight } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
 import { shirtCode, backPatchEdge, createTextures, keyOf, nameOf, parseName, tierOf } from '../textures.mjs';
 
@@ -39,20 +39,20 @@ test('the shirt QR keeps its modules and an opaque, palette-matched border', () 
       for (let c = 0; c < 3; c++) assert.equal(pixels[i+c], color);
     }
   }
-  for (let x = 40; x <= 50; x++) assert.ok(pixels[at(x, 70)] >= pixels[at(x - 1, 70)]);
+  for (let x = 46; x <= 50; x++) assert.ok(pixels[at(x, 70)] >= pixels[at(x - 1, 70)]);
   assert.ok(pixels[at(45, 70)] > 40 && pixels[at(45, 70)] < 120);
   assert.ok(pixels[at(0, 70) + 2] > 150);
   assert.ok(pixels[at(0, 170)] > 150);
-  // On the 225px print the QR ends at row 164. The next four
-  // modules belong to its border, then the five rows of lowercase ink.
+  const rgb = (x, y) => {
+    const i = at(x, y);
+    return (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2];
+  };
   const checkAddress = () => {
-    for (const [i, ch] of [...'rax.ac'].entries()) {
-      for (let row = 0; row < 5; row++) for (let col = 0; col < 5; col++) {
-        const index = at(61 + 18 * i + 3 * col, 192 + 4 * row);
-        const lit = glyphRows[ch][row + 3] & (1 << col);
-        assert.equal(pixels[index] === 255 && pixels[index + 1] === 255 && pixels[index + 2] === 255, !!lit);
-      }
-    }
+    assert.deepEqual([rgb(42, 100), rgb(182, 100), rgb(112, 177), rgb(112, 47)], joinPatchNight.sides);
+    // The 225px shirt fits the corner mark in 4 by 3 pixel cells.
+    const mark = raxMarkTiny({ suffix: '.ac' });
+    for (const { x, y, color } of mark.pixels)
+      assert.equal(rgb(69 + 4 * x, 190 + 3 * y), parseInt(color.slice(1), 16));
   };
   checkAddress();
   t.tick(1);

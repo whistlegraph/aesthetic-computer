@@ -21,7 +21,8 @@
 // The GPU side is the host's (lens-host.mjs `texture(layer, picture)`), and
 // the loaders are passed in, so this runs under node for its tests.
 
-import { glyphRows } from './handle-font.mjs';
+import { joinPatchNight, joinPatchQr, labelFuzz } from './hud.mjs';
+import { raxMarkTiny } from './rax-mark.mjs';
 
 const names = [], keys = new Map();
 export const keyOf = (name) => {
@@ -53,8 +54,8 @@ export function parseName(name) {
   return { kind: 'unknown', ref: head, still: true, size };
 }
 
-// The shirt maps a square in rest space. Twelve modules of cloth on each
-// side leave room for the curved flanks and a four-module quiet zone.
+// The shirt maps a square in rest space. The lower margin holds
+// the HUD mark just above the bottom row of the torso mesh.
 export const SHIRT = { width: .54, center: 1.05, margin: 12 };
 export function shirtCode(cells) {
   const span = cells.length + 2 * SHIRT.margin;
@@ -74,28 +75,44 @@ export function shirtCode(cells) {
   return paint;
 }
 
-// Print the address in the cloth below the QR's four-module margin.
-// Outline the pixel letters so they also work on a pale shirt.
-function shirtAddress(pixels, w, h, span) {
-  const label = 'rax.ac', unit = w / span;
-  const dx = unit * .6, dy = unit * .8;
-  const left = (w - (label.length * 6 - 1) * dx) / 2;
-  const top = h - (SHIRT.margin - 4) * h / span + unit;
-  for (const pad of [Math.round(unit * .4), 0]) {
-    for (let i = 0; i < label.length; i++) {
-      const rows = glyphRows[label[i]];
-      for (let row = 3; row <= 7; row++) for (let col = 0; col < 5; col++) {
-        if (!(rows[row] & (1 << col))) continue;
-        const x = left + (6 * i + col) * dx, y = top + (row - 3) * dy;
-        for (let v = Math.round(y) - pad; v < Math.round(y + dy) + pad; v++) {
-          for (let u = Math.round(x) - pad; u < Math.round(x + dx) + pad; u++) {
-            const at = 4 * (v * w + u);
-            pixels[at] = pixels[at + 1] = pixels[at + 2] = pad ? 0 : 255;
-          }
-        }
-      }
+// Rasterize the HUD invite in module coordinates once per shirt colour.
+function shirtBadge(pixels, w, h, size) {
+  const span = size + 2 * SHIRT.margin;
+  const qr = joinPatchQr({ length: size }), mark = raxMarkTiny({ suffix: '.ac' });
+  const { plate, sides } = joinPatchNight;
+  const left = SHIRT.margin - qr.marginX - 1, top = SHIRT.margin - qr.margin - 1;
+  // The waist tapers. Inset the label and shorten its rows to keep
+  // all of the mark on the rear faces, clear of the hips.
+  const label = top + qr.size + 2.5;
+  const rect = (x, y, width, height, ink) => {
+    if (y >= label) {
+      x = (qr.width + 2) * .1 + x * .8;
+      width *= .8;
+      y = label + (y - label) * .6;
+      height *= .6;
     }
-  }
+    const x0 = Math.round((left + x) * w / span), x1 = Math.round((left + x + width) * w / span);
+    const y0 = Math.round(y * h / span), y1 = Math.round((y + height) * h / span);
+    for (let v = y0; v < y1; v++) for (let u = x0; u < x1; u++) {
+      const i = (v * w + u) * 4;
+      pixels[i] = ink >> 16; pixels[i + 1] = (ink >> 8) & 255; pixels[i + 2] = ink & 255;
+    }
+  };
+  const frame = (y, rows) => {
+    rect(0, y + 1, 1, rows, sides[0]);
+    rect(qr.width + 1, y + 1, 1, rows, sides[1]);
+    rect(1, y + rows + 1, qr.width, 1, sides[2]);
+    rect(1, y, qr.width, 1, sides[3]);
+  };
+  frame(top, qr.size);
+  const rows = mark.h + 2, inset = (qr.width - mark.w) / 2;
+  frame(label, rows);
+  rect(1, label + 1, qr.width, rows, plate);
+  const quiet = [[inset - 1, 1, inset + mark.w + 2, rows]];
+  for (const [x, y, n, ink] of labelFuzz(qr.width, rows, { plate, sides, quiet }))
+    rect(1 + x, label + 1 + y, n, 1, ink);
+  for (const p of mark.pixels)
+    rect(1 + inset + p.x, label + 2 + p.y, 1, 1, parseInt(p.color.slice(1), 16));
 }
 
 // Fade the two outer white modules into the shirt. All pixels must
@@ -119,7 +136,7 @@ export function backPatchEdge(size, torsoInk) {
         }
       }
     }
-    shirtAddress(pixels, w, h, span);
+    shirtBadge(pixels, w, h, size);
   };
 }
 

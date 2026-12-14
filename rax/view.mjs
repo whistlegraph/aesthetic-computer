@@ -99,7 +99,7 @@ import { emoteArm, emoteWeight } from './emotes.mjs';
 import { breathe as spineBreathe, bend as spineBend, newSpine, girdle } from './spine.mjs';
 import { trickHints, trickResult, backflipPose, firstPersonFlip, flipEye, unbankSight, TRICK_SHOWN_MS } from './trick-hud.mjs';
 import { fallDepth } from './sfx.mjs';
-import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, overheadChat, speechRows } from './hud.mjs';
+import { drawEyeAvatar, eyeAvatarWidth, heldControlHints, joinCode, compactQr, joinPatchQr, joinPatchNight, drawQr, labelFuzz, hudLayout, createPack, fitHudScreen, placeMarker, billboardInk, overheadChat, speechRows } from './hud.mjs';
 import { placeSpans, topLeft, footRows, clockSpans, fitTopRight, ticketRows, colourRow, legendSpanRows } from './hud-strips.mjs';
 import { wristOf, tableEye, SLATE_LIFT, handOutline, fistOf } from './immersive.mjs';
 import { glyphs as chunky } from './chunky-font.mjs';
@@ -9106,8 +9106,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
             const labelFoot = captionTop - captionH - (fits ? 2 * unit : 0);
             // 🌗 By day the label is a pale plate with dark letters (2026-12-06, @jeffrey: "needs a light mode … rn it looks too dark behind"), and the frames' four colours are deeper there. The night's four moved off the plain cyan and gold toward the mark's own neon.
             // 📺 One flat plate under glitch fuzz (hud.mjs labelFuzz), no longer fading to near black at its top; each letter's shadow is its own colour turned down, a glitch's ghost, not black (2026-12-10, @jeffrey: "i dont like the black fade or edge having black … it should be more like glitch fuzz / raxfuzz").
-            const plate = day ? 0xf3eafd : 0x200c32;
-            const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866];
+            const plate = day ? 0xf3eafd : joinPatchNight.plate;
+            const [sideL, sideR, sideUnder, sideOver] = day ? [0x0fae8a, 0xe6368f, 0x6a45e6, 0xe59a00] : joinPatchNight.sides;
             const letter = day ? 0x1a1326 : PAPER, ghost = c => daylight ? (day ? 0xffffff : 0) : mixInk(plate, c, day ? .3 : .35);
             const deep = c => daylight ? letter : day ? (Math.round((c >> 16 & 255) * .68) << 16) | (Math.round((c >> 8 & 255) * .68) << 8) | Math.round((c & 255) * .68) : c; // (a neon reads on the pale plate two thirds as bright)
             const codeLeft = left;

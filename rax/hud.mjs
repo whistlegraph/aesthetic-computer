@@ -68,6 +68,9 @@ export function drawQr(rect, cells, left, top, { module, size, width = size, mar
   });
 }
 
+// The shirt carries the night version of the corner invite.
+export const joinPatchNight = { plate: 0x200c32, sides: [0x4df0c0, 0xff5fb4, 0x8f6bff, 0xffd866] };
+
 // 📺 The join card's label is glitch fuzz on a flat plate, not a plate fading to black (2026-12-10, @jeffrey: "i dont like the black fade or edge having black … it should be more like glitch fuzz / raxfuzz"). Its static is dashes, as a wrist's face skizzes (wrist.mjs wristSkizz), with now and then a row torn across. Away from the letters a dash is one of the frame's four colours turned down, or a fleck of snow; in `quiet`, the boxes round the letters, only the plate's own near tones, so the letters keep their contrast.
 // `cols` by `rows`: the label inside its frame. `quiet`: [x0, y0, x1, y1] in its cells, rows counted down from the top, ends exclusive. `frame`: which static. → [[x, y, w, colour]], one row each.
 const mixInk = (a, b, k) => { // (view.mjs has its own, the same)
