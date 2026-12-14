@@ -28,6 +28,10 @@ export const HZ = 60;
 export const DT = 1 / HZ;
 export const DEBUG_RATES = Object.freeze([1, 0.5, 0.25, 0.125]);
 export const INTERP_TICKS = 6;
+// 🔔 How many ticks an event is still news. The page drops older ones, so a snapshot carries only these (2026-12-14: the last 32 rode every snapshot
+// at 60 Hz however old, 3.4 KB of a 3.2 KB snapshot in a quiet room). Each event is still in that many snapshots in a row, so a lost or late one
+// does not lose it.
+export const EVENT_TICKS = 15;
 // 🏃 How far a body may run ahead of the server's word, in commands: four
 // seconds. The client predicts this many unanswered, and the server runs
 // this many that arrive late, so the two give out at the same moment.

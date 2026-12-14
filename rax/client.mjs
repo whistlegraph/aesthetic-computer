@@ -50,7 +50,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { BARE_STAGE, HZ, DT, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
@@ -1458,6 +1458,7 @@ async function pollRelease() {
 }
 void pollRelease();
 let parked = false; // The client closed the room's socket itself (back on the curtain).
+let sentAway = false; // 🚪 Told to keep out (4003/4005), as an FF1 artwork copy is once its own game window joins: nothing is left to show, so no frame is drawn (2026-12-14: it kept drawing at full rate under the game, 150% CPU and the GPU pinned).
 // 🧊 The picture is held through an outage (2026-12-06, @jeffrey: "when rax shuts down can my angle and such stay / like representationally so the image doesnt really change but it can go through its breakdown effects"). The socket closing under a body emptied the room at once and stood the eye at the seat's spawn, so the breakdown played over another picture. `stale`: the room whose last word is still drawn, from the close until that room's next welcome. `outageLook`: { room, yaw, pitch, at }, where the eye looked then, for the body set down after (kept for the tab, since a release loads the page again).
 let stale = null, outageLook = (() => { try { const was = JSON.parse(sessionStorage.getItem('rax-look') || 'null'); return was && [was.yaw, was.pitch, was.at].every(Number.isFinite) ? was : null; } catch { return null; } })();
 function keepLook() {
@@ -3907,7 +3908,7 @@ function connect(adopt = null) {
         } catch {}
         if (lockOn) selectTarget(null);
       }
-      if (data.tick - event.tick > 15) continue;
+      if (data.tick - event.tick > EVENT_TICKS) continue;
       dealt.push(event);
       const currentDecals = event.id > (data.decalStartId || 0);
       if (event.type === 'frag' && (event.cloudFall || data.players[event.seat]?.cloudFall)) {
@@ -4053,7 +4054,7 @@ function connect(adopt = null) {
     agentFlight.reset(); // (the room ends an agent's lane with the socket)
     setMicIdentity(null);
     restartAt = 0;
-    if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; return; } // (🚪 sent away by the keeper: no coming back on its own)
+    if (e?.code === 4003 || e?.code === 4005) { sfx.quiet(); document.title = 'rax · closed'; ws = null; sentAway = true; return; } // (🚪 sent away by the keeper: no coming back on its own)
     sfx.quiet();
     notepatScreen.leave();
     if (parked || socket.left) {
@@ -6828,6 +6829,7 @@ function frame(now, xr) {
   if (wireWatched && wireFrameAt !== null) wire.frame(now - wireFrameAt, wireWork, now);
   wireFrameAt = wireWatched ? now : null;
   if (away && !sheetOpen) return; // Unseen under another piece: no step, no draw.
+  if (sentAway) return; // Sent away: no step, no draw.
   // 🌙 Under a prompt nobody has touched for a few seconds the room holds its
   // last picture (idle-sleep.mjs). The host still hears that the room is
   // there, so its page does not wear away (lib/decay.mjs).
