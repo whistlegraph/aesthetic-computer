@@ -2409,7 +2409,33 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   const cleanPad = model(({box}) => buildCleanPad(box));
   const cleanLabel = model(({small}) => small('CLEAN', 0, 0, 0, .055, 0x183e48));
-  const schemePedestal = model(({box}) => buildSchemeSwitch(box));
+  const schemePedestal = model(({box}) => buildSchemeSwitch(box, schemeSwitchFor('practice', BARE_STAGE)));
+  // The clear guard sits in front of the plunger. Its edges and two
+  // diagonal glints leave the centre visible on every renderer.
+  const waveButtons = [false, true].map(pressed => model(({ box, quad, tri }) => {
+    for (let i = -4; i <= 4; i++) {
+      const x = i * .074;
+      quad([x-.039,.267,-.018],[x,.267,-.018],[x+.039,.314,-.018],[x,.314,-.018],0xffc22a);
+    }
+    const ring = (i, r, z) => [Math.cos(i*Math.PI/10)*r, Math.sin(i*Math.PI/10)*r, z];
+    const face = pressed ? -.037 : -.075;
+    for (let i = 0; i < 20; i++) {
+      const light = i < 10;
+      quad(ring(i,.21,-.017),ring(i+1,.21,-.017),ring(i+1,.175,-.032),ring(i,.175,-.032),light ? 0xb3c3d4 : 0x657791);
+      quad(ring(i,.17,-.032),ring(i+1,.17,-.032),ring(i+1,.147,face),ring(i,.147,face),light ? 0xff755b : 0x9c0b21);
+      tri([0,0,face],ring(i,.147,face),ring(i+1,.147,face),pressed ? 0x8b1529 : 0xff202c);
+    }
+    for (const side of [-1,1]) {
+      box(side*.242,0,-.06,.016,.458,.088,0xb9f8ff,0x739bb3);
+      box(0,side*.225,-.06,.47,.012,.088,0xd8fcff,0x739bb3);
+      box(side*.15,.236,-.08,.085,.035,.055,0x96aeb9,0x374756);
+      box(side*.37,0,-.021,.028,.15,.012,pressed ? 0xff4233 : 0xffcc45);
+    }
+    for (const x of [-.201, -.148, .04]) {
+      const y = x < 0 ? .018 : -.192, w = x === -.201 ? .027 : .012;
+      quad([x,y,-.105],[x+w,y,-.105],[x+w+.114,y+.152,-.105],[x+.114,y+.152,-.105],0xc9f7ff);
+    }
+  }));
   const schemeSigns = new Map(SCHEME_ROWS.map(active => [active.mode, model(({box, small}) => {
     box(0, 0, .006, .91, .545, .01, 0x182b31);
     for (const row of SCHEME_ROWS) {
@@ -6027,7 +6053,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let chalkHudForm=null, grinding=false;
     let muzzleGlint = null, gunSight = null, punchHands = null;
     const poses = new Map(items?.map(it => [it.id, it]));
-    // 🪨 The bare roof (world.mjs BARE_STAGE): nothing of the stage is drawn on it, only the disc.
+    // The bowl keeps the wave switch and decks, without the tower's other furnishings.
     if (roomKey === STAGE && BARE_STAGE && BOWL_MAT) draw(bowlTrampolineMat(trampoline ?? []),0,0,0,0,0,1,0,false); // 🤸 (the mat sunk in the bowl's court)
     if (!(roomKey === STAGE && BARE_STAGE) && towerMat && trampoline != null) {
       draw(towerTrampolineMat(trampoline),0,0,0,0,0,1,0,false);
@@ -6036,13 +6062,14 @@ export async function createView(canvas, onSubmit, onRainHits) {
       if (casting) casters.push(trampolineShadow, TRAMPOLINE.x, 0, TRAMPOLINE.z, 0, 1);
     }
     if (balloons && (roomKey !== STAGE || practice) && !(roomKey === STAGE && BARE_STAGE)) drawBalloons(draw, balloons, now - lastBalloonCut);
-    if (roomKey === STAGE && !BARE_STAGE && stageScheme!==TRAINING) {
-      const {x,y,z,face} = schemeSwitchFor(stageScheme);
+    if (roomKey === STAGE && stageScheme!==TRAINING) {
+      const {x,y,z,face} = schemeSwitchFor(stageScheme,BARE_STAGE);
       draw(schemePedestal,x,y-SCHEME_SWITCH.y,z);
-      draw(schemeSigns.get(stageScheme) || schemeSigns.get('practice'),x,y,z+face+.025,Math.PI);
+      if (BARE_STAGE) draw(waveButtons[Number(combatRoof)],x,y,z+face-.105,Math.PI);
+      else draw(schemeSigns.get(stageScheme) || schemeSigns.get('practice'),x,y,z+face+.025,Math.PI);
     }
-    if (roomKey === STAGE && !BARE_STAGE) {
-      drawOffice(draw,eye);
+    if (roomKey === STAGE) {
+      if (!BARE_STAGE) drawOffice(draw,eye);
       if (combatRoof) {
         const boards = wavePlatforms(wave,waveElapsed);
         if(boards!==stoneBoards){for(const b of boards)stoneCoordinates(b,deckRows);stoneBoards=boards;}

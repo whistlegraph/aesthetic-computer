@@ -386,3 +386,51 @@ test('the current collects a loose player deck without losing it or its seat', a
   assert.equal(m.bikes[0].bowlSeat,seat);
   assert.ok(Math.hypot(deck.x,deck.z)<1.3 && deck.y===CFG.eyeHeight);
 });
+
+test('the walkway button starts shared Flying Heads waves until the last player falls', async () => {
+  const { WAVE_BUTTON: panel } = await import('../stage-furniture.mjs');
+  const m = new Match(), store = new ObjectStore();
+  m.half = H;
+  m.refreshWaveWalls = () => m.setWalls(roofBoxes(H, STAGE, m.stageScheme, m.wave, m.tick - m.waveChangedAt));
+  m.stageChanged = () => {
+    m.refreshWaveWalls();
+    store.stageScheme = m.stageScheme;
+    store.combatSlots = m.waves ? [0, 1] : null;
+    m.setObjects(store.objects(STAGE));
+  };
+  m.setStageScheme('practice');
+  const a = m.join(), b = m.join(), s = m.seats[a];
+  const pose = { x: panel.x, y: panel.y, z: panel.z + 1.42, yaw: 180, pitch: 0, alive: true, bike: false, onGround: true };
+  const press = { use: true, stageScheme: 'flying-heads' };
+  for (const [changes, cmd] of [
+    [{}, { use: true }], [{}, { ...press, repeatUse: true }], [{}, { ...press, stageScheme: 'tower-trampoline' }],
+    [{ alive: false }, press], [{ bike: true }, press], [{ x: panel.x + .35 }, press],
+    [{ z: panel.z + 4 }, press], [{ z: panel.z - .5, yaw: 0 }, press],
+  ]) {
+    Object.assign(s.player, pose, changes);
+    m.useItem(s, cmd);
+    assert.equal(m.stageScheme, 'practice');
+  }
+  Object.assign(s.player, pose);
+  m.setWalls([...roof, { type: 'box', xMin: panel.x - .5, xMax: panel.x + .5, yMin: panel.y - 1,
+    yMax: panel.y + 1, zMin: panel.z + .6, zMax: panel.z + .7 }]);
+  m.useItem(s, press);
+  assert.equal(m.stageScheme, 'practice');
+  m.setWalls(roof);
+  m.useItem(s, press);
+  assert.equal(m.stageScheme, 'flying-heads');
+  assert.equal(m.openingWaveAt, m.tick + 3 * HZ);
+  const deck = m.walls.find(w => w.wavePlatform === 'deck');
+  for (const i of [a, b]) assert.equal(m.seats[i].player.y, deck.yMax + CFG.eyeHeight);
+  for (let i = 0; i < 3 * HZ; i++) m.step();
+  assert.equal(m.wave, 1);
+  assert.ok(m.heads.length);
+  m.damage(a, 150, -1);
+  m.step();
+  assert.equal(m.stageScheme, 'flying-heads');
+  m.damage(b, 150, -1);
+  m.step();
+  assert.equal(m.stageScheme, 'practice');
+  assert.ok(!m.walls.some(w => w.wavePlatform));
+  assert.equal(m.bikes.length, 2);
+});

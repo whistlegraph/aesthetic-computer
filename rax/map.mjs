@@ -17,8 +17,8 @@
 // A shape may carry a `color` (0xrrggbb) and a `label`.
 import { BLOCK, LOBBY, blockAt, parseBlock, toWorld } from './geography.mjs';
 import { STOREY, ATRIUM, SLAB, LEG, CAR, CAR_HEIGHT, CAR_WALL, CAR_Z, altitude, storeyOf, roofOf, carWalls, lobbyWalls, ROOF, roofNumber, roofWalls } from './elevator.mjs';
-import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, STAGE_FLAG, STAGE_RADIO, CLOCK, TOWER_DROP, PLAIN_ROOF, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
-import { NADE_TABLE, GEAR_TABLE, SCHEME_SWITCH } from './stage-furniture.mjs';
+import { TILE_COLORS, WORLD, STAGE, STAGE_RACK, STAGE_FLAG, STAGE_RADIO, CLOCK, TOWER_DROP, PLAIN_ROOF, BARE_STAGE, halfOf, roofBoxes, cityBoxes, bodyBox, seatColor, LAB, PLATFORM_DEPTH } from './world.mjs';
+import { NADE_TABLE, GEAR_TABLE, schemeSwitchFor } from './stage-furniture.mjs';
 import { BALLOON_NOZZLE } from './balloons.mjs';
 import { ENEMIES } from './enemies.mjs';
 import { BASEMENT, DEPTH } from './basement.mjs';
@@ -122,7 +122,7 @@ export function stageShapes(half = halfOf(STAGE), practice = true, wave = 0, ela
 export function stageMap(half = halfOf(STAGE), practice = true, wave = 0, elapsedTicks) {
   const shapes = stageShapes(half, practice, wave, elapsedTicks), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
   const least = (k) => Math.min(...stands.map((s) => s[k])), most = (k) => Math.max(...stands.map((s) => s[k]));
-  const fixtures = { schemeSwitch: SCHEME_SWITCH };
+  const fixtures = { schemeSwitch: schemeSwitchFor('practice', BARE_STAGE) };
   if (practice) Object.assign(fixtures, {
     nadeTable: { x: NADE_TABLE.x, y: NADE_TABLE.height, z: NADE_TABLE.z },
     gearTable: { x: GEAR_TABLE.x, y: GEAR_TABLE.height, z: GEAR_TABLE.z }, // 🎧

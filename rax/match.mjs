@@ -812,9 +812,11 @@ export class Match {
     if (this.stageScheme && c.use && !c.repeatUse && !c.drop && !p.bike) {
       const f = direction(p.yaw, p.pitch);
       const mode = c.stageScheme ?? (this.stageScheme === 'practice' ? 'flying-heads' : null);
-      const panelAvailable = !BARE_STAGE && this.stageScheme !== TRAINING;
-      if (mode && mode !== TRAINING && panelAvailable && reachesSchemeSwitch(p, f, this.stageScheme)) {
-        const panel = schemeSwitchFor(this.stageScheme);
+      const panelAvailable = BARE_STAGE
+        ? this.stageScheme === 'practice' && c.stageScheme === 'flying-heads'
+        : this.stageScheme !== TRAINING;
+      if (mode && mode !== TRAINING && panelAvailable && reachesSchemeSwitch(p, f, this.stageScheme, BARE_STAGE)) {
+        const panel = schemeSwitchFor(this.stageScheme,BARE_STAGE);
         if (c.stageScheme && schemeScreenRow(panel,p,f)?.mode !== mode) return;
         const limit = (panel.z + panel.face - p.z) / f.z;
         const boxes = [...this.walls, ...objectBoxes(this.objects, this.tick / HZ)];

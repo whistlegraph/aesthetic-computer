@@ -362,8 +362,11 @@ export const stagePractice = (room, scheme) => room === STAGE && (scheme == null
 export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsedTicks) {
   if (room === STAGE && BARE_STAGE) {
     // 🛤️ (the bare roof is its block and, round the bowl's lip, the walkway: bowl-walk.mjs; and on the court by the mat, the glass: glass.mjs)
-    if (!bareRoofs.has(half)) bareRoofs.set(half, slabOf(half).round ? [slabOf(half), ...shipBoxes, ...walkBoxes(), ...glassBoxes()] : officeRoof(half));
-    return bareRoofs.get(half);
+    if (!bareRoofs.has(half)) {
+      const floor = slabOf(half).round ? [slabOf(half), ...shipBoxes, ...walkBoxes(), ...glassBoxes()] : officeRoof(half);
+      bareRoofs.set(half, [...floor, ...stageFurnitureBoxes(false, true)]);
+    }
+    if (practice !== 'flying-heads' && practice !== false) return bareRoofs.get(half);
   }
   if (room === STAGE) {
     if (practice === 'tower-trampoline') {
@@ -378,7 +381,10 @@ export function roofBoxes(half = WORLD, room, practice = true, wave = 0, elapsed
       if (!practiceRoofs.has(half)) practiceRoofs.set(half, [...officeRoof(half), ...stageFurnitureBoxes()]);
       return practiceRoofs.get(half);
     }
-    if (!combatRoofs.has(half)) combatRoofs.set(half, { base:[...officeRoof(half), ...stageFurnitureBoxes(false)], frames:new WeakMap() });
+    if (!combatRoofs.has(half)) combatRoofs.set(half, {
+      base: BARE_STAGE ? bareRoofs.get(half) : [...officeRoof(half), ...stageFurnitureBoxes(false)],
+      frames: new WeakMap(),
+    });
     const { base, frames } = combatRoofs.get(half), decks = wavePlatforms(wave, elapsedTicks);
     if (!frames.has(decks)) frames.set(decks,[...base, ...decks]);
     return frames.get(decks);

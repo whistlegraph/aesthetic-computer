@@ -853,12 +853,13 @@ const practiceHere = () => stagePractice(room, snapshot?.stageScheme);
 let pendingScheme = null;
 function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
   if (room !== STAGE || seat < 0 || !player?.alive || player.bike || !sheetOpen || dock || typing() || radial.open || wristControls()) return null;
-  const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage);
+  const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage,BARE_STAGE);
   if (Math.hypot(player.x-screen.x,player.z-screen.z) > screen.reach + .6) return null;
+  if (BARE_STAGE && stage !== 'practice') return null;
   const row = schemeScreenRow(screen,eye,ray);
-  if (!row || BARE_STAGE || stage === 'drone-training') return null;
+  if (!row || stage === 'drone-training') return null;
   const turn = tapAngles(player,row.at,0,0), aim = direction(turn.yaw,turn.pitch);
-  if (!reachesSchemeSwitch(player,aim,stage)) return null;
+  if (!reachesSchemeSwitch(player,aim,stage,BARE_STAGE)) return null;
   const distance=Math.hypot(row.at.x-player.x,row.at.y-player.y,row.at.z-player.z);
   if ([...fixedBoxes(),...objectBoxes(solids(),(snapshot?.tick || 0)/HZ)].some(b =>
     b.fixture !== 'schemeSwitch' && rayBox(player,aim,b,distance) < distance-.01)) return null;

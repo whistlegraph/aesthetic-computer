@@ -1,3 +1,4 @@
+import { WALK } from './bowl-walk.mjs';
 import { TRAINING } from './drone-training.mjs';
 import { TOWER_TRAMPOLINE, TRAMPOLINE_STEPS, TRAMPOLINE_POSTS } from './trampoline.mjs';
 // Stage furniture is built from the same local boxes for rendering and collision.
@@ -22,17 +23,20 @@ export const STAGE_CLOUD_TOP = -22, STAGE_CLOUD_BOTTOM = -34;
 const standingScreenY = 1.7;
 // Face on the south side of the pedestal, in world metres.
 export const SCHEME_SWITCH = Object.freeze({ x: -5.5, y: standingScreenY, z: -3.5, face: .20, reach: 2.5 });
+// At the south rail, beside the wing pad, facing into the bowl.
+export const WAVE_BUTTON = Object.freeze({ ...SCHEME_SWITCH, x: -2, y: WALK.y + standingScreenY, z: .65 - WALK.railAt, face: .322 });
 const raisedSwitch = Object.freeze({ ...SCHEME_SWITCH, y: SCHEME_SWITCH.y + TOWER_TRAMPOLINE.height });
-export const schemeSwitchFor = mode => mode === 'tower-trampoline' ? raisedSwitch : SCHEME_SWITCH;
-export function buildSchemeSwitch(box) {
+export const schemeSwitchFor = (mode, bare = false) => bare ? WAVE_BUTTON : mode === 'tower-trampoline' ? raisedSwitch : SCHEME_SWITCH;
+export function buildSchemeSwitch(box, panel = SCHEME_SWITCH) {
   box(0, .08, 0, .76, .16, .66, 0x576273);
   const housingY = SCHEME_SWITCH.y + .04, housingBottom = housingY - .305;
   box(0, (.16 + housingBottom) / 2, 0, .46, housingBottom - .16, .4, 0x3d4855);
   box(0, housingY, -.02, .95, .61, .32, 0x352a43);
-  box(0, SCHEME_SWITCH.y, .165, .66, .20, .07, 0xa64a58);
+  if (panel === WAVE_BUTTON) box(0, standingScreenY + .034, .1865, .926, .58, .093, 0x172132, 0x4c5a6a, 0x8498ab);
+  else box(0, SCHEME_SWITCH.y, .165, .66, .20, .07, 0xa64a58);
 }
-export function reachesSchemeSwitch(p, facing, mode) {
-  const panel = schemeSwitchFor(mode);
+export function reachesSchemeSwitch(p, facing, mode, bare = false) {
+  const panel = schemeSwitchFor(mode, bare);
   if (!p || facing.z >= -.001) return false;
   const t = (panel.z + panel.face - p.z) / facing.z;
   return t >= 0 && t <= panel.reach &&
@@ -197,7 +201,7 @@ export function buildDispenser(box) {
   box(0, 0.94, 0, 0.18, 0.12, 0.18, 0xffeb9d);
 }
 
-export function stageFurnitureBoxes(practice = true) {
+export function stageFurnitureBoxes(practice = true, bare = false) {
   const boxes = [];
   function place(fixture, build, ox, oy, oz, yaw = 0, platform = false) {
     const radians = yaw * Math.PI / 180, c = Math.cos(radians), s = Math.sin(radians);
@@ -208,8 +212,8 @@ export function stageFurnitureBoxes(practice = true) {
       boxes.push({ type: 'box', fixture, ...(platform && { platform:true }), xMin: cx-rx, xMax: cx+rx, yMin: oy+y-h/2, yMax: oy+y+h/2, zMin: cz-rz, zMax: cz+rz });
     });
   }
-  const panel = schemeSwitchFor(practice);
-  place('schemeSwitch', buildSchemeSwitch, panel.x, panel.y - SCHEME_SWITCH.y, panel.z);
+  const panel = schemeSwitchFor(practice, bare);
+  place('schemeSwitch', box => buildSchemeSwitch(box, panel), panel.x, panel.y - SCHEME_SWITCH.y, panel.z);
   if (practice !== true && practice !== 'practice') return boxes;
   place('cleanPad', buildCleanPad, CLEAN_PAD.x, 0, CLEAN_PAD.z, 0, true);
   boxes.push(...TRAMPOLINE_STEPS, ...TRAMPOLINE_POSTS);
@@ -235,6 +239,12 @@ export function schemeScreenRow(screen, eye, ray) {
   if (t < 0) return null;
   const x = eye.x + t * ray.x, y = eye.y + t * ray.y;
   if (Math.abs(x-screen.x) > .47 || Math.abs(y-screen.y) > .28) return null;
+  if (screen === WAVE_BUTTON) {
+    // One glass-covered switch in the bowl. The old menu's other rows
+    // aren't targets here, even if requested by a stale client.
+    if (Math.hypot(x-screen.x, y-screen.y) > .21) return null;
+    return { mode: 'flying-heads', label: 'Waves', at: { x, y, z: screen.z + screen.face } };
+  }
   const offset = y-screen.y;
   const row = SCHEME_ROWS.reduce((best,r) => Math.abs(r.offset-offset) < Math.abs(best.offset-offset) ? r : best);
   return {...row, at:{x, y, z:screen.z + screen.face}};
