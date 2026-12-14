@@ -6,6 +6,9 @@ import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
+// Water layers overlap for seconds at a time. Trim the sources so other
+// sounds sharing the environmental bus keep their level.
+const SURF_GAIN = .5, BREAKER_GAIN = .4, DRAIN_GAIN = .2;
 // Each ten-percent step raises the watch's confirmation by two semitones.
 export const wristBlipHz = volume => 523.25 * 2 ** (Math.min(100, Math.max(0, volume)) / 60);
 const GORE_VOICES = 14; // 🩸 gore's sounds at once, at most (goreOut)
@@ -91,7 +94,7 @@ export function ambientMix(s = {}) {
   // At sea the same two noise bands carry the rolling low end of a
   // swell and a much shorter, brighter wash as the crest passes.
   const afloat=Number.isFinite(s.surf), swell=unit(s.surf);
-  const cityGain = afloat ? .005+.021*swell : (0.003 + 0.005 * passing) * (0.45 + 0.55 * day) * (1 - ease(height / 40)) * (1 - 0.5 * open * blow);
+  const cityGain = afloat ? SURF_GAIN*(.005+.021*swell) : (0.003 + 0.005 * passing) * (0.45 + 0.55 * day) * (1 - ease(height / 40)) * (1 - 0.5 * open * blow);
   // The diffuse rush underneath the player's directional movement air.
   const going = unit(hold(s.speed, [0, 200]) / 14), falling = unit(hold(s.fall, [0, 200]) / 25), rushed = Math.max(going * going, falling);
   const rushGain = 0.012 * rushed, rushFreq = CABIN_DEEP + (CABIN_FAST - CABIN_DEEP) * rushed;
@@ -109,11 +112,11 @@ export function ambientMix(s = {}) {
   const droneGain = (0.0035 + 0.002 * (1 - day)) * (1 + 0.3 * tension) * (0.85 + 0.15 * drift);
   return {
     tension: hold(tension, R.tension),
-    wind: { gain: hold(windGain+.012*swell, R.gain), freq: hold(windFreq+420*swell, R.wind), q: hold(0.6 + 0.5 * gusty, R.q) },
+    wind: { gain: hold(windGain+SURF_GAIN*.012*swell, R.gain), freq: hold(windFreq+420*swell, R.wind), q: hold(0.6 + 0.5 * gusty, R.q) },
     whistle: { gain: hold(whistleGain, R.gain), freq: hold(whistleFreq, R.whistle), q: hold(whistleQ, R.q), pan: hold(s.side, [-0.8, 0.8], 0) },
     city: { gain: hold(cityGain, R.gain), freq: hold(afloat ? 115+140*swell : 110 + 60 * day, R.city) },
     rush: { gain: hold(rushGain, R.gain), freq: hold(rushFreq, R.rush) },
-    rain: { gain: hold(rainGain+.006*swell*swell, R.gain), freq: hold(rainFreq-1400*swell, R.rain) },
+    rain: { gain: hold(rainGain+SURF_GAIN*.006*swell*swell, R.gain), freq: hold(rainFreq-1400*swell, R.rain) },
     drone: { gain: hold(afloat ? 0 : droneGain, R.gain), freq: hold(droneFreq, R.drone) },
     rub: { gain: hold(0.006 * tension * tension, R.gain), freq: hold(droneFreq / Math.SQRT2, [26, 70]) },
   };
@@ -1583,8 +1586,8 @@ export class Sfx {
     if (!this.ready || wash.age<1 || wash.age>10 || this.heardWave===wash.cycle) return;
     this.heardWave=wash.cycle;
     const t=this.audio.currentTime, bus=this.environmentOutput();
-    this.wet(bus,t,12-wash.age,{from:170,to:620,attack:Math.max(.06,5-wash.age),q:.55,volume:.11,wobble:1.7});
-    this.wet(bus,t+Math.max(0,4.6-wash.age),6,{from:2400,to:430,attack:.34,q:.5,volume:.055});
+    this.wet(bus,t,12-wash.age,{from:170,to:620,attack:Math.max(.06,5-wash.age),q:.55,volume:.11*BREAKER_GAIN,wobble:1.7});
+    this.wet(bus,t+Math.max(0,4.6-wash.age),6,{from:2400,to:430,attack:.34,q:.5,volume:.055*BREAKER_GAIN});
   }
   drain({age}) {
     const left = WASH_END - age;
@@ -1595,7 +1598,7 @@ export class Sfx {
     // Air gets into the grate as the remaining water thins.
     const progress = (age - DRAIN_AT) / (WASH_END - DRAIN_AT);
     const flow = Math.sin(Math.PI * progress), air = progress ** 3;
-    const strength = (flow + .65 * air) * unit(left / .8);
+    const strength = DRAIN_GAIN * (flow + .65 * air) * unit(left / .8);
     const pitch = (190 + 300 * air) * (.8 + .4 * Math.random());
     this.nextDrain = t + .13 + .08 * Math.random();
     const out = this.drainOut ??= this.positionedOutput({x:0, y:.02, z:0}, 6, this.environmentOutput());

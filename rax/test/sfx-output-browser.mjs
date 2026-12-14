@@ -8,6 +8,8 @@ import { chromium, webkit } from 'playwright';
 
 const dir = new URL('../', import.meta.url);
 const shared = ['/xbox/live/object-lisp.mjs', '/system/public/aesthetic.computer/lib/pmove.mjs',
+  '/system/public/aesthetic.computer/dep/@akamfoad/qr/qr.mjs',
+  '/system/public/aesthetic.computer/lib/hud-pack.mjs', '/system/public/aesthetic.computer/lib/gamepad.mjs',
   '/system/public/aesthetic.computer/lib/chunky-font.mjs', '/system/public/aesthetic.computer/lib/pixel-font-data.mjs'];
 const server = createServer(async (req, res) => {
   if (/^\/[\w-]+\.mjs$/.test(req.url) || shared.includes(req.url)) {
@@ -56,6 +58,20 @@ try {
   assert(coast.slow > 0 && coast.slow < coast.right * .5);
   assert.equal(coast.stopped, 0);
   console.log('skateboard dismount', coast);
+  const breaker = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const rate = 24000, audio = new OfflineAudioContext(2, 2 * rate, rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.pulseAir = audio.destination;
+    Object.defineProperty(sfx, 'ready', { get: () => true });
+    sfx.breaker({age:5, cycle:1});
+    const samples = (await audio.startRendering()).getChannelData(0);
+    return Math.sqrt(samples.reduce((sum,x) => sum+x*x,0) / samples.length);
+  });
+  assert(breaker > .002 && breaker < .013);
+  console.log('wave crash', breaker);
+
   const drain = await page.evaluate(async () => {
     const { Sfx } = await import('/sfx.mjs');
     const { DRAIN_AT, WASH_END } = await import('/bowl-ship.mjs');
@@ -74,7 +90,8 @@ try {
     return {full:rms(0), flowing:rms(.32), last:rms(.91), empty:rms(1.5)};
   });
   assert.equal(drain.full, 0);
-  assert(drain.flowing > .001 && drain.last > .0001);
+  assert(drain.flowing > .0004 && drain.flowing < .0025);
+  assert(drain.last > .00005 && drain.last < .0008);
   assert.equal(drain.empty, 0);
   console.log('bowl drain', drain);
   const cry = await page.evaluate(async () => {

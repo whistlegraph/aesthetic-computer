@@ -24,6 +24,10 @@ test('at sea the surf brightens over a crest and replaces the traffic hum',()=>{
   const low=ambientMix({...base,surf:.1}),high=ambientMix({...base,surf:1});
   check(low,'trough'); check(high,'crest');
   assert.equal(low.drone.gain,0);
+  const dry=ambientMix(base);
+  assert.ok(Math.abs(high.city.gain-.013)<1e-6);
+  assert.ok(Math.abs(high.wind.gain-dry.wind.gain-.006)<1e-6);
+  assert.ok(Math.abs(high.rain.gain-dry.rain.gain-.003)<1e-6);
   for(const band of ['wind','city','rain']) assert.ok(high[band].gain>low[band].gain);
   assert.ok(high.wind.freq>low.wind.freq);
   assert.deepEqual(ambientMix({...base,surf:NaN}),ambientMix(base));
