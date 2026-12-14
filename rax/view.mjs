@@ -3426,14 +3426,21 @@ export async function createView(canvas, onSubmit, onRainHits) {
       }
     }
   }
-  function drawGoldEye(shot, eye, seconds, paint) {
+  function goldEyeMesh(detail, paint) {
+    const meshes = paint?.meshes ?? guestEye;
+    return meshes[detail] ||= model(pen => drawGuestEye(pen, detail, paint));
+  }
+  function drawGoldEye(shot, eye, seconds, paint, reflectionOnly = false) {
     const { x, y, z, yaw, pitch } = shot;
     const dx = eye.x - x, dy = eye.y - y, dz = eye.z - z;
     const distance = Math.hypot(dx, dy, dz);
     if (distance <= .55) return false;
-    const detail = distance < 3 ? 32 : distance < 10 ? 20 : 12;
-    const meshes = paint?.meshes ?? guestEye;
-    const mesh = meshes[detail] ||= model(pen => drawGuestEye(pen, detail, paint));
+    const detail = distance < 3 && !reflectionOnly ? 32 : distance < 10 ? 20 : 12;
+    const mesh = goldEyeMesh(detail, paint);
+    if (reflectionOnly) {
+      reflect(mesh, x, y, z, yaw * Math.PI / 180, -pitch * Math.PI / 180, 1, 0);
+      return false;
+    }
     draw(mesh, x, y, z, yaw * Math.PI / 180, -pitch * Math.PI / 180, 1, 0, false);
 
     // The glint rides the upper left of the sphere as the viewer moves.
@@ -5407,7 +5414,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     lastEye = eye;
     const tags = [];
     // The LIVE camera hides ordinary tags but follows its host's public speech.
-    const speaker = episodeCamera && globalThis.liveQR ? globalThis.station?.host : !bare && !mirrored ? seat : -1;
+    const liveCamera = episodeCamera && !!globalThis.liveQR;
+    const speaker = liveCamera ? globalThis.station?.host : !bare && !mirrored ? seat : -1;
     const speech = !xr && !replaying && orbit <= 0.5 && speaker >= 0 && chat?.lines?.length
       ? overheadChat(chat, roomKey, members.find(m => m.seat === speaker), now) : null;
     // 🌍 The block underfoot, then every open block around it where it
@@ -7419,9 +7427,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
         drawGoldEye(tvEye, eye, windSeconds)) {
       tags.push({ guestEye: true, tiktok: true, label: 'TikTok', x: tvEye.x, y: tvEye.y, z: tvEye.z });
     }
+    // The broadcast omits its own network echo. Reflect the actual lens pose
+    // without putting a sphere, glint or name in front of the camera.
+    const liveReflection = liveCamera && roomKey === STAGE && !replaying &&
+      (glassDrawing || mirrorDrawing || bankDrawing || deckReceiver);
+    if (liveReflection) {
+      reflect(goldEyeMesh(20), eye.x, eye.y, eye.z, Math.atan2(f[0], f[2]),
+        -Math.atan2(f[1], Math.hypot(f[0], f[2])), 1, 0);
+    }
     // Guests using the same shot share one visible eye. It faces exactly
     // where their camera looks and never enters the list of piloted drones.
-    if (roomKey === STAGE && !watchOnly && self?.seat >= 0 && !replaying && !episodeCamera) {
+    if (liveReflection || (roomKey === STAGE && !watchOnly && self?.seat >= 0 && !replaying && !episodeCamera)) {
       const shown = new Map();
       for (const m of members) {
         if (!m.guestView || m.seat >= 0 || m.handle) continue;
@@ -7430,7 +7446,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (!shown.has(key)) {
           const body = subject === seat ? me : players[subject];
           const shot = guestShot(mode, body?.alive ? body : null, windSeconds, half, subject);
-          shown.set(key, drawGoldEye(shot, eye, windSeconds, eyePaint.get(key)) ? shot : null);
+          shown.set(key, drawGoldEye(shot, eye, windSeconds, eyePaint.get(key), liveCamera) ? shot : null);
         }
         const shot = shown.get(key);
         if (shot) tags.push({ guestEye: true, label: m.name || 'guest', x: shot.x, y: shot.y, z: shot.z });
