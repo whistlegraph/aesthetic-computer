@@ -224,7 +224,7 @@ function trackText(value) {
   return (value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-');
 }
-export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
+export function wristPiece({ press = () => {}, hover = () => {}, radioWallpaper = true } = {}) {
   // `items`: [{ id, label }]; `tab`: the open one's id; `scores`: [{ name, k, d, color, own }] or null; `face`: the wrist's own picture (paintWrist's, for the replay tab's map); `time`: { h, m }.
   // `scoresOf`: whose they are, the list's heading ('room', or 'rax' for everyone the server keeps); `scorePage`: which page of them is open (it goes round: past the last is the first).
   let data = { items: [], tab: null, scores: null, face: null, time: null }, buttons = [], at = null, down = null, hovered = null, scoresSig = '';
@@ -239,7 +239,7 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
     get buttons() { return buttons.map((b) => ({ ...b, on: b.id === data.tab || !!b.selected, over: !!wristHit([b], at) })); },
     get pointer() { return at; },
     // What its picture depends on, as a word: the face is made again only when this changes.
-    sig: (now = performance.now()) => `${data.theme || 'night'}|${data.tab === 'radio' ? rozFrame(now)+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? (data.radioNow.loading ? 'loading' : data.radioNow.title || '') + '/' + (data.radioNow.artist || '') : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${data.tab === 'xyz' ? data.xyz?.join(',') : ''}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${scoresSig}|${data.tab === 'scores' ? `${data.lifetimeDeaths ?? ''}/${data.scoresOf || ''}/${data.scorePage || 0}` : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
+    sig: (now = performance.now()) => `${data.theme || 'night'}|${data.tab === 'radio' ? (radioWallpaper ? rozFrame(now) : '')+':'+(data.warningLights||0) : ''}|${data.playback || ''}|${data.radioStatus || ''}|${data.radioWave?.revision || 0}|${data.radioNow ? (data.radioNow.loading ? 'loading' : data.radioNow.title || '') + '/' + (data.radioNow.artist || '') : ''}|${data.caption || ''}|${!!data.overlayCursor}|${data.tab}|${data.tab === 'xyz' ? data.xyz?.join(',') : ''}|${buttons.map((b) => b.id + b.label + (b.selected ? '*' : '')).join(',')}|${data.overlayCursor ? wristHit(buttons, at)?.id || '-' : at ? `${at.x.toFixed(2)},${at.y.toFixed(2)}` : '-'}|${down}|${data.time ? `${data.time.h}:${data.time.m}` : ''}|${scoresSig}|${data.tab === 'scores' ? `${data.lifetimeDeaths ?? ''}/${data.scoresOf || ''}/${data.scorePage || 0}` : ''}|${data.tab === 'replay' && data.face?.kind === 'tape' ? data.face.progress?.toFixed(2) : ''}`,
     boot() { buttons = wristMenu(data.items || []); },
     paint({ wipe, ink, write, box, screen, text }) {
       const W = screen.width, H = screen.height, px = (fx) => ((fx + 1) / 2) * W, py = (fy) => ((1 - fy) / 2) * H, size = Math.max(1, Math.round(W / 175)), lh = text.height(size) + 2 * size;
@@ -249,7 +249,7 @@ export function wristPiece({ press = () => {}, hover = () => {} } = {}) {
       const words = (color, value, x, y, scale = size) => ink(...rgbOf(color)).write(value, { x, y, size: scale });
       const foot = Math.floor(py(-0.46));
       wipe(...rgbOf(palette.ground));
-      if (data.tab === 'radio') {
+      if (radioWallpaper && data.tab === 'radio') {
         paintRozWallpaper(screen);
         if (data.theme && data.theme !== 'night') ink(...rgbOf(palette.ground), light ? 233 : 165).box(0, 0, W, H);
       }

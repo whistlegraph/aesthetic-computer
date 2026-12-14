@@ -368,7 +368,7 @@ const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
   ...TOWER_DIAL, deep: .018, host: { radio: roomRadio },
 });
-// Share the public slides, never the panel's personal controls or tickets.
+// Only the north bank mural displays public slides.
 const gallery = poolSlides();
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC,
@@ -377,7 +377,7 @@ const pool = poolPiece({
     return { radioWave: sfx.radioWave(radioPreview(sfx.radios, null, towerChannel), performance.now(), 10),
       radioNow: station && nowPlaying?.station === station ? nowPlaying : null };
   },
-}, gallery);
+});
 const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Panel', piece:pool, ...POOL_PANEL, crisp:true });
 poolPanel.hidden = true;
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);

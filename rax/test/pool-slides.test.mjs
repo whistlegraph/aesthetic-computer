@@ -29,7 +29,7 @@ test('public Mime boards interleave artists and media without following post URL
   }),[urls[1],urls[4]]);
 });
 
-test('a failed refresh keeps the last good image and never flashes the controls', async () => {
+test('a failed refresh keeps the last good bank image', async () => {
   let count=0;
   const gallery = poolSlides(async () => ++count === 1 ? [a] : [],async url=>url);
   gallery(0,208,156);
@@ -59,7 +59,7 @@ test('UTC controls slide order, failed images are skipped, and frames are cached
   assert.equal(calls.length,3);
 });
 
-test('collection failure falls back to controls and retries once a minute', async () => {
+test('collection failure leaves the bank bare and retries once a minute', async () => {
   let count = 0;
   const gallery = poolSlides(async () => { if (++count === 1) throw Error('offline'); return [b]; }, async url=>url);
   const show = utc => gallery(utc,208,156);
@@ -72,23 +72,14 @@ test('collection failure falls back to controls and retries once a minute', asyn
   assert.equal(show(60001),b);
 });
 
-test('the idle wall shows art and aiming restores radio and ticket controls', () => {
-  const slides = [24,65].map(c=>new Uint8ClampedArray(208*156*4).fill(c));
-  let time=0, station;
-  const piece = poolPiece({clock:()=>time,stations:()=>[{id:'ac',label:'ac'}],
-    current:()=>null,tune:id=>station=id,status:()=>'off',signal:()=>({})},
-    utc=>slides[utc/8000]);
+test('the radio stays on a plain background when idle and after leaving a tab', () => {
+  let station;
+  const piece = poolPiece({clock:()=>0,stations:()=>[{id:'ac',label:'ac'}],
+    current:()=>null,tune:id=>station=id,status:()=>'off',signal:()=>({})});
   const panel = createPanel({piece,cols:208,rows:156});
   panel.step();
-  assert.deepEqual(panel.pixels,slides[0]);
-  panel.step();
-  assert.equal(panel.frame,1);
-  time=8000;
-  panel.step();
-  assert.deepEqual(panel.pixels,slides[1]);
-  panel.act('move',50,75);
-  panel.step();
-  assert.notDeepEqual(panel.pixels,slides[1]);
+  assert.equal(piece.surface,'radio');
+  assert.deepEqual([...panel.pixels.slice(0,4)], [16,32,58,255]);
   panel.act('touch',50,75);
   panel.act('lift',50,75);
   panel.step();
@@ -98,8 +89,6 @@ test('the idle wall shows art and aiming restores radio and ticket controls', ()
   const tickets=panel.pixels.slice();
   panel.act('move',-1,-1);
   panel.step();
-  assert.deepEqual(panel.pixels,slides[1]);
-  panel.act('move',12,12);
-  panel.step();
+  assert.equal(piece.surface,'tickets');
   assert.deepEqual(panel.pixels,tickets);
 });

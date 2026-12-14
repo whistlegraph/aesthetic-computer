@@ -17,7 +17,6 @@ import { sprayRadius } from './bowl-paint.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK, sprayInk } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { paintRozWallpaper, rozFrame } from './roz-wallpaper.mjs';
 import { drawWalk, drawBankArt, poolFaces, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { BowlDye, drawTanker, paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { DYE_LAYER, paintShip, oceanGrid, voyage, bowlLevel, DRAIN_AT, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
@@ -1124,7 +1123,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   const marbleSkin = (corners,bowl=false) => ({ texture: roofMaterial, uv: corners.map(([x,,z]) => [x / 15 + (bowl?4:0), z / 15]) });
   // (✂️ `cut`: boxes taken out of it, cuts.mjs; `only`: just what was in them, the piece that falls away.)
   const signKey = keyOf('fn:whistlegraph:228');
-  let tileMesh, artFace, dialFace, slideFace, signFace, returnStones;
+  let tileMesh, artFace, dialFace, signFace, returnStones;
   const buildArena = (p, W = WORLD, walled = true, tower = true, bowl = false, cut = null, only = false) =>
     model((whole) => {
       const { box, quad, tri } = cut?.length ? cutMesh(whole, cut, only) : whole;
@@ -1146,8 +1145,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         if (tiles) {
           tileMesh = tiles.mesh();
           artFace = screen(model(({ tri }) => faces.mural(tri, artKey)));
-          slideFace = screen(model(({ tri }) => faces.dial(tri, slideKey)));
-          dialFace = screen(model(({ tri }) => faces.dial(tri, dialKey, true)));
+          dialFace = screen(model(({ tri }) => faces.dial(tri, dialKey)));
           signFace = screen(model(({ tri }) => westBankSign(stones, tri, signKey)));
         }
         if (bowl) returnStones ??= stoneSeeds(stones);
@@ -2469,7 +2467,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tri(point(rings[4], i), point(rings[4], i + 1), [0, 0, -.039 + excursion], 0xb7c4c8);
     }
   }));
-  // The bank fits each slide. The east wall uses its full-bleed crop.
+  // The north bank fits each slide. The east wall stays on the controls.
   function exhibit(name) {
     let uploaded;
     const paint = (pixels,w,h) => {
@@ -2484,19 +2482,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
     return paint;
   }
   const artKey = keyOf(`fn:pool-art:${POOL_PANEL.cols}`), paintArt = exhibit('pool-art');
-  const slideKey = keyOf(`fn:pool-slide:${POOL_PANEL.cols}`), paintSlide = exhibit('pool-slide');
   const dialKey = keyOf('fn:pool-dial:32');
   let dialTab, dialFrame;
-  const paintDial = (pixels,width,height) => {
-    const now = performance.now();
-    const frame = dialTab === 'radio' ? rozFrame(now) : dialTab;
-    if (frame === dialFrame) return false;
-    dialFrame = frame;
-    if (dialTab === 'radio') paintRozWallpaper({pixels,width,height},now);
-    else {
-      const ground = dialTab === 'tickets' ? [16,20,36,255] : [16,32,58,255];
-      for (let i=0;i<pixels.length;i+=4) pixels.set(ground,i);
-    }
+  const paintDial = pixels => {
+    if (dialTab === dialFrame) return false;
+    dialFrame = dialTab;
+    const ground = dialTab === 'tickets' ? [16,20,36,255] : [16,32,58,255];
+    for (let i=0;i<pixels.length;i+=4) pixels.set(ground,i);
   };
   paintDial.aspect = 4/3;
   textures.register('pool-dial', paintDial);
@@ -4893,8 +4885,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const age = course?.wash.age ?? 0;
     bankStamp.level = bowlLevel(age > DRAIN_AT ? DRAIN_AT + (age-DRAIN_AT)*.6 : age);
     paintArt.image = poolPainting;
-    dialTab = typeof poolSurface === 'string' ? poolSurface : null;
-    paintSlide.image = dialTab ? null : poolSurface;
+    dialTab = poolSurface;
     textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
     if (pendingGridSize) {
       host.resize(...pendingGridSize);
@@ -11802,10 +11793,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
         draw(cone, x, y, z, yaw, pitch, 4.6*scale, 0, false);
         const {up} = panelAxes(p);
         draw(speakerCones[16], x+rise*up[0], y+rise*up[1], z+rise*up[2], yaw, pitch, 2.45*scale);
-        if (paintSlide.image && slideFace) {
-          if (textures.resolve(slideKey) >= 0) draw(slideFace,0,0,0);
-          continue;
-        }
         if (dialFace && textures.resolve(dialKey) >= 0) draw(dialFace,0,0,0);
       }
       if (!p.texturedFace) {

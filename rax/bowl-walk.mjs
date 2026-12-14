@@ -155,14 +155,11 @@ export function poolFaces() {
       tri(...points,0xffffff,{texture,uv:corners.map(uv)});
     }
   }
-  function dial(tri, texture, controls = false) {
+  function dial(tri, texture) {
     const {normal, across, up} = POOL_INSET;
     const {x,y,z,w,h} = POOL_PANEL;
     const dot = (p,axis) => (p[0]-x)*axis[0]+(p[1]-y)*axis[1]+(p[2]-z)*axis[2];
-    // Continue the control wallpaper at its original pitch out to the grout.
-    const uv = controls
-      ? p => [.5-dot(p,across)/w, .5-dot(p,up)/h]
-      : project(radio, p => [-dot(p,across),dot(p,up)]);
+    const uv = p => [.5-dot(p,across)/w, .5-dot(p,up)/h];
     for (const corners of radio) {
       const points = corners.map(p => p.map((v,i) => v-POOL_INSET.depth/2*normal[i]));
       tri(...points,0xffffff,{texture,uv:corners.map(uv)});

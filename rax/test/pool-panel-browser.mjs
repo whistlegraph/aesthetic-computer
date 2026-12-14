@@ -111,9 +111,8 @@ try {
   other.send({ type:'look', x:POOL_PANEL.x-2, y:POOL_PANEL.y, z:0, yaw:90 });
   other.send({ type:'tower-station', station:'off' });
   await page.waitForFunction(() => !raxSfx.radios.has('tower'));
-  assert.equal(reads,1,'the billboard and wall share one painting download');
-  // The green centre matches the TV exactly. Only the bank mural
-  // should show the red margins of a portrait or panoramic painting.
+  assert.equal(reads,1,'the bank mural downloads the painting once');
+  // The bank mural should retain the margins of portrait and panoramic art.
   for (const [width,height] of [[8,12],[16,6]]) {
     const probe = 'https://aesthetic.computer/media/paintings/test'+width+'.png';
     const img = new PNG({width,height});
@@ -123,7 +122,7 @@ try {
     }
     await page.route(probe, route => route.fulfill({headers,contentType:'image/png',body:PNG.sync.write(img)}));
     const result = await page.evaluate(async ({probe,cols,rows}) => {
-      const {poolSlides,poolPiece} = await import('./pieces/pool-panel.mjs');
+      const {poolSlides} = await import('./pieces/pool-panel.mjs');
       const slides = poolSlides(async () => [probe]);
       let bank;
       for (let i=0; i<80 && !bank; i++) {
@@ -131,12 +130,9 @@ try {
         if (!bank) await new Promise(resolve => setTimeout(resolve,25));
       }
       if (!bank) throw Error('Missing test slide');
-      const pixels = new Uint8ClampedArray(bank.length);
-      poolPiece({clock:()=>0}, slides).paint({screen:{width:cols,height:rows,pixels}});
-      return { full:pixels.every((v,i) => v===[0,255,0,255][i%4]),
-        margins:bank.some((v,i) => i%4===0 && v===255) };
+      return bank.some((v,i) => i%4===0 && v===255);
     }, {probe,...POOL_PANEL});
-    assert.deepEqual(result, {full:true,margins:true}, probe);
+    assert.ok(result, probe);
   }
   // Browsers may report Escape as a key, a pointer unlock, or both.
   for (const key of [true,false]) {

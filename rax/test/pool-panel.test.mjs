@@ -49,25 +49,21 @@ test('the screen and speaker fit inside one flagstone, clear of the grout and wa
   });
   assert.equal(centers.size,1);
   assert.ok(edges.length > 8, 'irregular outline follows the curved, split bank edges');
-  for (const controls of [false,true]) {
-    let count = 0;
-    faces.dial((a,b,c,ink,{texture,uv}) => {
-      assert.equal(texture,77);
-      for (const [i,v] of [b,c].entries()) {
-        const point = [-local(v,across),local(v,up)];
-        const [u,t] = uv[i+1];
-        const [x,y] = edges[count][i];
-        assert.ok(Math.hypot(point[0]-x,point[1]-y)<1e-9,'glass reaches each stone edge');
-        const d = local(v,through);
-        assert.ok(d>0 && d<POOL_INSET.depth,'controls sit ahead of the picture and the stone');
-        if (controls) {
-          assert.ok(Math.abs(u-(.5+x/p.w))<1e-9 && Math.abs(t-(.5-y/p.h))<1e-9);
-        } else assert.ok(u>=0 && t>=0 && u<=1 && t<=1,'no image wrap');
-      }
-      count++;
-    },77,controls);
-    assert.equal(count,edges.length);
-  }
+  let count = 0;
+  faces.dial((a,b,c,ink,{texture,uv}) => {
+    assert.equal(texture,77);
+    for (const [i,v] of [b,c].entries()) {
+      const point = [-local(v,across),local(v,up)];
+      const [u,t] = uv[i+1];
+      const [x,y] = edges[count][i];
+      assert.ok(Math.hypot(point[0]-x,point[1]-y)<1e-9,'glass reaches each stone edge');
+      const d = local(v,through);
+      assert.ok(d>0 && d<POOL_INSET.depth,'controls sit ahead of the stone');
+      assert.ok(Math.abs(u-(.5+x/p.w))<1e-9 && Math.abs(t-(.5-y/p.h))<1e-9);
+    }
+    count++;
+  },77);
+  assert.equal(count,edges.length);
 
   for (const height of [-p.h/2,p.h/2]) {
     for (const side of [-p.w/2,p.w*3/4]) {

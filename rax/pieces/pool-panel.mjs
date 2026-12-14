@@ -68,20 +68,14 @@ async function readSlide(url, w, h) {
   function fit(art) {
     try {
       const aw = art.displayWidth || art.width, ah = art.displayHeight || art.height;
-      // One decode serves both surfaces. Preserve the full work on the
-      // bank and crop symmetrically to fill the glass on the wall TV.
-      const draw = scale => {
-        const width = Math.max(1, Math.round(aw*scale)), height = Math.max(1, Math.round(ah*scale));
-        ctx.fillStyle = '#100d17';
-        ctx.fillRect(0,0,w,h);
-        ctx.imageSmoothingEnabled = scale < 1;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(art, (w-width)>>1, (h-height)>>1, width, height);
-        return ctx.getImageData(0,0,w,h).data;
-      };
-      const fit = Math.min(w/aw, h/ah), fill = Math.max(w/aw, h/ah);
-      const bank = draw(fit);
-      return { bank, wall:fit === fill ? bank : draw(fill) };
+      const scale = Math.min(w/aw, h/ah);
+      const width = Math.max(1, Math.round(aw*scale)), height = Math.max(1, Math.round(ah*scale));
+      ctx.fillStyle = '#100d17';
+      ctx.fillRect(0,0,w,h);
+      ctx.imageSmoothingEnabled = scale < 1;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(art, (w-width)>>1, (h-height)>>1, width, height);
+      return ctx.getImageData(0,0,w,h).data;
     } finally { art.close(); }
   }
   if (blob.type === 'image/webp' && typeof ImageDecoder === 'function' &&
@@ -104,7 +98,7 @@ async function readSlide(url, w, h) {
 }
 
 // Decode serially, current slot first. Keep the last good picture during
-// a refresh so a slow or broken preview never flashes the controls.
+// a refresh, even when a preview fails to load.
 export function poolSlides(files = mimeSlides, read = readSlide) {
   let frames = [], refreshing = false, retry = 0;
   const index = (utc, count) => Math.floor(utc/interval) % count;
@@ -127,25 +121,21 @@ export function poolSlides(files = mimeSlides, read = readSlide) {
       }
     } catch { /* retry transient failures */ } finally { refreshing = false; }
   }
-  return (utc, w, h, surface = 'bank') => {
+  return (utc, w, h) => {
     if (!refreshing && utc >= retry) void refresh(utc,w,h);
     for (let n=0; n<frames.length; n++) {
       const image = frames[(index(utc,frames.length)+n) % frames.length];
-      if (image) {
-        const frame = typeof image === 'function' ? image(utc) : image;
-        return frame[surface] ?? frame;
-      }
+      if (image) return typeof image === 'function' ? image(utc) : image;
     }
     return null;
   };
 }
 
-export function poolPiece(radio, slide = typeof document === 'undefined' ? null : poolSlides()) {
-  let shown = null, aimed = false;
+export function poolPiece(radio) {
   const queue = ticketQueue();
   let tab = 'radio', privateFeed = false, returning = false, volume = 100;
   let dirty = true, next = 0;
-  const face = wristPiece({ press(id) {
+  const face = wristPiece({ radioWallpaper:false, press(id) {
     if (id.startsWith('tune:')) {
       const station = id.slice(5);
       radio.tune(station === radio.current()?.id ? null : station);
@@ -156,7 +146,7 @@ export function poolPiece(radio, slide = typeof document === 'undefined' ? null 
     }
   }});
   return {
-    get surface() { return shown ?? tab; },
+    get surface() { return tab; },
     get volume() { return volume / 100; },
     receive(board, now) {
       queue.receive(board, now);
@@ -169,9 +159,6 @@ export function poolPiece(radio, slide = typeof document === 'undefined' ? null 
     },
     act(api) {
       const e = api.event;
-      const here = e.x >= 0 && e.y >= 0;
-      if (here !== aimed) dirty = true;
-      aimed = here;
       if (tab === 'tickets') {
         if (e.is('touch')) returning = back(e.x,e.y);
         if (e.is('lift')) {
@@ -185,19 +172,6 @@ export function poolPiece(radio, slide = typeof document === 'undefined' ? null 
       }
     },
     paint(api) {
-      // Looking away returns the wall to the exhibition. Aim or dock
-      // to use the original radio, clock and personal ticket controls.
-      if (!aimed && slide) {
-        const { width, height, pixels } = api.screen;
-        const image = slide(radio.clock(), width, height, 'wall');
-        if (image) {
-          if (shown === image) return false;
-          pixels.set(image);
-          shown = image;
-          return;
-        }
-      }
-      if (shown) { shown = null; dirty = true; }
       if (tab === 'tickets') {
         const changed = paintTickets({ ...api, queue, force:dirty });
         dirty = false;
