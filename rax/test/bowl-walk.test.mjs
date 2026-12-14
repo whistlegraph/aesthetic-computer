@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../match.mjs';
 import { HZ, CFG, move, spawn, surfaceHit, slabOf, STAGE, STAGE_HALF } from '../world.mjs';
-import { BOWL_LIP, bowlHeight } from '../skate-bowl.mjs';
+import { flagstones } from '../flagstones.mjs';
+import { BOWL_LIP, BOWL_COURT, bowlHeight } from '../skate-bowl.mjs';
 import { PICKUP } from '../hitboxes.mjs';
 import { houseSmg, houseRox, wingsFor, phonesFor } from '../armory.mjs';
-import { WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
+import { drawBankArt, WALK, PAD, PADS, PAD_ITEMS, onPad, walkBoxes, walkTop } from '../bowl-walk.mjs';
 
 // (A test's own roof is square and furnished, world.mjs BARE_STAGE: the bare roof's solids are put together here as roofBoxes does there.)
 const slab = { ...slabOf(STAGE_HALF), round: STAGE_HALF, shaftInset: .6 }, roof = [slab, ...walkBoxes()];
@@ -82,4 +83,22 @@ test('a body steps up on to a pad and takes what is there; a body at the coping 
   assert.ok(p.onGround && Math.abs(feet(p) - pad.y) < 1e-6, 'stepped up');
   stand(p.x, p.z, pad.y);
   assert.equal(gun.holder, seat);
+});
+
+test('Mime covers a continuous 4:3 patch on the bank opposite the mirror', () => {
+  const stones = flagstones(STAGE_HALF,(x,z)=>bowlHeight(x,z,STAGE_HALF),{court:BOWL_COURT});
+  let area = 0, near = -Infinity, far = Infinity;
+  drawBankArt(stones, (a,b,c,ink,{texture,uv}) => {
+    assert.equal(texture,77);
+    area += Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]))/2;
+    for (const [i,[x,y,z]] of [a,b,c].entries()) {
+      const [u,v] = uv[i];
+      assert.ok(u >= -1e-6 && u <= 1.000001 && v >= -1e-6 && v <= 1.000001);
+      assert.ok(Math.abs(x - (u-.5)*4.8) < 1e-6 && Math.abs(y - (3.907-v*3.6)) < 1e-6);
+      near = Math.max(near,z);
+      far = Math.min(far,z);
+    }
+  },77);
+  assert.ok(near < -11 && far < -13.5 && near-far > 2);
+  assert.ok(Math.abs(area-4.8*3.6)<.01);
 });

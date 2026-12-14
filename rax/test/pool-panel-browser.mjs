@@ -50,14 +50,14 @@ try {
     }`,
   }));
   // One public slide, with a different colour in each corner.
-  const url = 'https://aesthetic.computer/media/@dreamdealer/painting/2026.1.png';
+  const url = 'https://aesthetic.computer/media/paintings/abc.png';
   const art = new PNG({ width:4, height:3 });
   for (let y=0; y<3; y++) for (let x=0; x<4; x++)
     art.data.set([x<2 ? 255 : 0, x>=2 ? 255 : 0, y===2 ? 255 : 0, 255], 4*(4*y+x));
   const headers = { 'Access-Control-Allow-Origin':'*' };
   let reads = 0;
-  await page.route('**/media-collection?for=%40dreamdealer/painting', route =>
-    route.fulfill({headers,json:{files:[url]}}));
+  await page.route('**/api/mime?board=**', route =>
+    route.fulfill({headers,json:{threads:[{op:{media:{kind:'painting',code:'abc'}}}]}}));
   await page.route(url, route => {
     reads++;
     return route.fulfill({headers,contentType:'image/png',body:PNG.sync.write(art)});
@@ -65,9 +65,9 @@ try {
   await page.goto('http://' + host + '/?debug&film&gl=1&room=' + STAGE);
   await page.waitForFunction(() => window.raxDebug?.().tick > 5 && raxDebug().panels.includes('pool-panel'));
   const look = await page.evaluate(() =>
-    setInterval(() => raxLook({x:0,y:1.7,z:0,yaw:0,pitch:20}), 16));
+    setInterval(() => raxLook({x:0,y:1.7,z:0,yaw:180,pitch:2}), 16));
   // The billboard must be legible from the bowl floor, upright and unmirrored.
-  const corners = [[330,200,255,0,0], [390,200,0,255,0], [330,246,255,0,255], [390,246,0,255,255]];
+  const corners = [[341,222,255,0,0], [379,222,0,255,0], [341,258,255,0,255], [379,258,0,255,255]];
   let visible = false;
   for (let i=0; !visible && i<12; i++) {
     await page.waitForTimeout(200);
@@ -75,7 +75,8 @@ try {
     visible = corners.every(([x,y,...rgb]) => rgb.every((c,k) =>
       Math.abs(shot.data[(y*shot.width+x)*4+k] - c) < 80));
   }
-  assert.ok(visible, 'public painting above the north rail');
+  if (process.env.ART_CAPTURE) await page.screenshot({path:process.env.ART_CAPTURE});
+  assert.ok(visible, 'public Mime on the bank opposite the mirror');
   assert.equal(await page.evaluate(() => raxDebug().focus), null);
   await page.evaluate(id => clearInterval(id), look);
   await page.evaluate(({x,y,z,w}) => {

@@ -122,3 +122,36 @@ export function drawWalk({ quad, tri }, { stone, deck, metal, tint }) {
     }
   });
 }
+
+// Opposite the mirror (+z), project one upright image across the actual
+// bank triangles, including the bevels. Clip in elevation, preserving the
+// stones' depth. The surface stays rideable and has no separate collider.
+export function drawBankArt(stones, tri, texture) {
+  const half = 2.4, low = .3, high = 3.9;
+  function clip(poly, axis, limit, sign) {
+    const out = [];
+    let prev = poly.at(-1);
+    for (const p of poly) {
+      const inside = sign * (p[axis] - limit) >= 0;
+      if (inside !== (sign * (prev[axis] - limit) >= 0)) {
+        const t = (limit-prev[axis]) / (p[axis]-prev[axis]);
+        out.push(prev.map((x,i) => x + (p[i]-x)*t));
+      }
+      if (inside) out.push(p);
+      prev = p;
+    }
+    return out;
+  }
+  for (const [a,b,c] of stones) {
+    if (a[2] > -9 || Math.abs(a[0]) > half + 2) continue;
+    let poly = clip([a,b,c], 0, -half, 1);
+    poly = clip(poly, 0, half, -1);
+    poly = clip(poly, 1, low, 1);
+    poly = clip(poly, 1, high, -1);
+    if (poly.length < 3) continue;
+    const face = poly.map(([x,y,z]) => [x,y+.007,z+.012]);
+    const uv = poly.map(([x,y]) => [.5+x/(half*2), (high-y)/(high-low)]);
+    for (let i=1; i<poly.length-1; i++)
+      tri(face[0],face[i],face[i+1],0xffffff,{texture,uv:[uv[0],uv[i],uv[i+1]]});
+  }
+}
