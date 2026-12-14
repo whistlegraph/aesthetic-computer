@@ -90,10 +90,43 @@ try {
     return {full:rms(0), flowing:rms(.32), last:rms(.91), empty:rms(1.5)};
   });
   assert.equal(drain.full, 0);
-  assert(drain.flowing > .0004 && drain.flowing < .0025);
-  assert(drain.last > .00005 && drain.last < .0008);
+  assert(drain.flowing > .0004 && drain.flowing < .0025, JSON.stringify(drain));
+  assert(drain.last > .00005 && drain.last < .0008, JSON.stringify(drain));
   assert.equal(drain.empty, 0);
   console.log('bowl drain', drain);
+  const crossing = await page.evaluate(async () => {
+    const { Sfx } = await import('/sfx.mjs');
+    const rate = 24000, audio = new OfflineAudioContext(2, 3.6 * rate, rate);
+    const sfx = new Sfx();
+    sfx.audio = audio;
+    sfx.pulseAir = audio.destination;
+    Object.defineProperty(sfx, 'ready', { get: () => true });
+    // Replay the same gulp to isolate direction and distance.
+    function gulp() {
+      const random = Math.random;
+      let seed = 23;
+      Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      try { sfx.drain({age:30}); } finally { Math.random = random; }
+    }
+    // Join while the listener is still at the origin, then walk across the
+    // grate. Allow one gulp per stop for the HRTF filter to settle.
+    gulp();
+    const steps = [-2,-2,2,2,6,6].map((x, i) => audio.suspend(.6 + .5*i).then(() => {
+      audio.listener.positionX.value = x;
+      audio.listener.positionY.value = .45;
+      gulp();
+      return audio.resume();
+    }));
+    const [buffer] = await Promise.all([audio.startRendering(), ...steps]);
+    // Above the pipe rumble, the listener’s head shadows the splashes.
+    return [1.1, 2.1, 3.1].map(t => [0,1].map(ch => Math.sqrt(
+      buffer.getChannelData(ch).subarray(t*rate,(t+.45)*rate)
+        .reduce((sum,x,i,data) => sum+(x-(data[i-1]||0))**2,0) / (.45*rate))));
+  });
+  const [[westL,westR],[eastL,eastR],[farL]] = crossing;
+  assert(westR > 1.2*westL && eastL > 1.2*eastR, JSON.stringify(crossing));
+  assert(farL > 0 && farL < .45*eastL, JSON.stringify(crossing));
+  console.log('crossing the drain', crossing);
   const cry = await page.evaluate(async () => {
     const { Sfx, fallDepth } = await import('/sfx.mjs');
     const rate = 24000, audio = new OfflineAudioContext(1, 8 * rate, rate);

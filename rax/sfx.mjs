@@ -1,6 +1,6 @@
 import { takeoffCards, hzOf } from './device.mjs';
 import { WALK } from './bowl-walk.mjs';
-import { SHIP_SEA, DRAIN_AT, WASH_END } from './bowl-ship.mjs';
+import { SHIP_SEA, DRAIN_AT, WASH_END, bowlLevel, drainStrength, drainSurface } from './bowl-ship.mjs';
 import { CFG, sinkPhase } from './world.mjs';
 import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
@@ -1594,17 +1594,34 @@ export class Sfx {
     if (!this.ready || age <= DRAIN_AT || left < .08) return;
     const t = this.audio.currentTime;
     if (t < this.nextDrain) return;
-    // Short overlapping gulps follow the flow, even on joining mid-drain.
-    // Air gets into the grate as the remaining water thins.
-    const progress = (age - DRAIN_AT) / (WASH_END - DRAIN_AT);
-    const flow = Math.sin(Math.PI * progress), air = progress ** 3;
-    const strength = DRAIN_GAIN * (flow + .65 * air) * unit(left / .8);
-    const pitch = (190 + 300 * air) * (.8 + .4 * Math.random());
-    this.nextDrain = t + .13 + .08 * Math.random();
-    const out = this.drainOut ??= this.positionedOutput({x:0, y:.02, z:0}, 6, this.environmentOutput());
-    this.wet(out, t, Math.min(.54, left), {from:pitch*3, to:pitch, q:.85,
-      attack:.07, volume:.09*strength, wobble:5+6*air});
-    this.thump(out, t, Math.min(.115, left), pitch*.48, pitch*1.27, (.009+.035*air)*strength);
+    // The listener can still be at the origin on the first frame. In that
+    // case positionedOutput returns the dry bus. Never cache it as the grate.
+    const bus = this.environmentOutput();
+    const out = this.drainOut ?? this.positionedOutput({x:0, y:.02, z:0}, 2, bus);
+    if (out !== bus) this.drainOut = out;
+
+    // Deep water muffles the pipe. As the funnel exposes the grate, the
+    // rush breaks into brighter splashes and smaller pockets of air.
+    const flow = drainStrength(age), depth = drainSurface(bowlLevel(age),flow,0);
+    const air = 1 / (1 + 3*depth), strength = DRAIN_GAIN * Math.sqrt(flow);
+    this.nextDrain = t + .11 + .12*Math.random() + .05*air;
+    const throat = (150 + 260*air) * (.85 + .3*Math.random());
+    this.wet(out, t, Math.min(.5,left), {from:throat*1.65, to:throat, q:.8,
+      attack:.045, volume:.11*strength, wobble:3 + 5*Math.random()});
+    this.wet(out, t, Math.min(.25,left), {from:1900+2500*air, to:730, q:.95,
+      attack:.014, volume:(.021+.025*air)*strength});
+
+    // A gulp releases a short irregular cluster. Smaller bubbles resonate
+    // higher and die away faster, with a slight rise as they surface.
+    const count = 2 + Math.floor(Math.random()*3);
+    let delay = .008;
+    for (let i=0; i<count && delay+.02<left; i++) {
+      const hz = throat * (.65 + Math.random()**2 * (2+air));
+      const duration = Math.min(.095, 23/hz, left-delay);
+      this.thump(out,t+delay,duration,hz,hz*(1.08+.23*Math.random()),
+        (.012+.007*Math.random())*strength);
+      delay += .012+.038*Math.random();
+    }
   }
   canRattle(strength) {
     if (!this.ready || !(strength>0)) return;
