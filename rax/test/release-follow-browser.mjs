@@ -24,6 +24,14 @@ try {
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'speechSynthesis', { value: {
+      speak(line) {
+        sessionStorage.spoken = JSON.stringify([...JSON.parse(sessionStorage.spoken || '[]'), line.text]);
+      },
+    } });
+  });
+  const spoken = () => page.evaluate(() => JSON.parse(sessionStorage.spoken || '[]'));
   let scene = 'a', active = true, loads = 0, updateAt = 0, reloadAt = 0;
   page.on('request', request => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads++; });
   // Leave top-level navigation on the real local origin so Chromium grants its socket access.
@@ -32,7 +40,9 @@ try {
     const body = (await response.text()).replace('const loadedPage =', `document.querySelector('meta[name="rax-build"]').content = ${JSON.stringify(scene)}; const loadedPage =`);
     await route.fulfill({ response, body });
   });
-  await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4, lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
+  await page.route('**/health', route => route.fulfill({ json: { ...initial, pageBuild: scene, phase: 4,
+    commit: { message: 'Rax 123abc: ' + (scene === 'a' ? 'old news' : 'the banks now rise') },
+    lifecycle: { ...initial.lifecycle, build: scene, updateAt } } }));
   await page.route('**/release-window', route => route.fulfill({ json: { active, reset: 0, reloadAt } }));
   await page.route(/\/view\.mjs\?v=/, async route => {
     const response = await route.fetch();
@@ -41,6 +51,7 @@ try {
   await page.goto(base + '/?console=ff1&debug', {waitUntil: 'domcontentloaded'});
   const joined = () => page.waitForFunction(() => window.raxDebug?.().tick > 4 && !!window.releaseShown);
   await joined();
+  await page.keyboard.press('Shift');
   const room = [...app.rooms.values()].find(room => room.clients.size);
   const socket = [...room.clients.keys()][0];
   socket.send(JSON.stringify({ type: 'restart', seconds: 5 }));
@@ -51,18 +62,25 @@ try {
   scene = 'b';
   updateAt = Date.now() + 1600;
   await page.waitForFunction(() => releaseShown.wire?.includes('update ready'));
+  assert.deepEqual(await spoken(), []);
   assert.equal(loads, 1);
   active = false;
   reloadAt = Date.now() + 2200;
   await page.waitForFunction(() => document.querySelector('meta[name="rax-build"]').content === 'b');
   await joined();
   await page.waitForFunction(() => releaseShown.wire === 'rax updated');
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => !!sessionStorage.spoken);
+  assert.deepEqual(await spoken(), ['New in Rax. the banks now rise.']);
   assert.equal(loads, 2);
   await page.reload();
   await joined();
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.raxDebug().audible);
+  assert.deepEqual(await spoken(), ['New in Rax. the banks now rise.']);
   assert.equal(await page.evaluate(() => rax.state().lifecycle.updateAt), updateAt);
   assert.deepEqual(errors, []);
-  console.log('FF1 reconnect, shared release deadline and reload passed');
+  console.log('FF1 reconnect, shared release deadline, one voice announcement and ordinary reload passed');
 } finally {
   await browser?.close();
   await app.close();

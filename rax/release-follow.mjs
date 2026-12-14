@@ -1,6 +1,19 @@
 // The document and /health carry the same build id. Keep one reload receipt per pane
 // so a stale page cannot keep reloading itself or ring the arrival cue on an ordinary launch.
 const key = 'rax:page-reload';
+
+// /health carries the public subject of the served commit. Only read Rax
+// subjects, without the ticket number, and prefer a complete short clause.
+export function releaseLine(message) {
+  const note = typeof message === 'string' && message.match(/^rax(?:\s+[a-f0-9]{6})?:\s*(.+)/i)?.[1];
+  if (!note) return '';
+  let text = note.split(/[.!?;](?:\s|$)|\s+[—–]\s+/)[0].trim().replace(/\s+/g, ' ');
+  const brief = s => s.length <= 90 && s.split(' ').length <= 16;
+  if (!brief(text)) text = text.split(/, | and /)[0];
+  if (!text || !brief(text) || /https?:\/\//i.test(text)) return '';
+  return 'New in Rax. ' + text + '.';
+}
+
 export class ReleaseFollower {
   constructor(build, storage, now = Date.now) {
     this.build = build;

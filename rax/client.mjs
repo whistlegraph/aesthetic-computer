@@ -90,7 +90,7 @@ import { kick } from './rumble.mjs';
 import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
-import { ReleaseFollower, WorldCues } from './release-follow.mjs';
+import { ReleaseFollower, WorldCues, releaseLine } from './release-follow.mjs';
 import { SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
 import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
@@ -1243,6 +1243,21 @@ function logNet(text, flags = {}) {
 const loadedPage = document.querySelector('meta[name="rax-build"]');
 const bootRevision = loadedPage?.dataset.version || null;
 const release = new ReleaseFollower(loadedPage?.content, sessionStorage);
+let announceUntil = release.updated ? performance.now() + 30000 : 0;
+function announceUpdate() {
+  if (performance.now() >= announceUntil) { announceUntil = 0; return; }
+  if (release.target || !servedCommit?.message || voxLine) return;
+  try {
+    const synth = window.speechSynthesis;
+    if (synth?.speaking || synth?.pending) return;
+    announceUntil = 0;
+    const text = releaseLine(servedCommit.message);
+    if (!text || !synth || !window.SpeechSynthesisUtterance) return;
+    const line = new SpeechSynthesisUtterance(text);
+    line.lang = 'en-US';
+    synth.speak(line);
+  } catch { announceUntil = 0; } // The update chime still works without a system voice.
+}
 let worldCues = new WorldCues(), cueHost = null;
 let cueTimer;
 function receiveTimeline(state) {
@@ -1347,7 +1362,7 @@ async function pollRelease() {
     if (health) {
       if (!cueHost || cueHost === location.host) receiveTimeline(health.lifecycle);
       release.observe(health.pageBuild);
-      if (!release.target) {
+      if (health.pageBuild === release.build) {
         servedVersion = health.version?.slice(0, 7);
         servedCommit = health.commit;
       }
@@ -7407,8 +7422,10 @@ function step(now, xr) {
     activeSeconds += Math.min(0.1, elapsed);
   const connected = ws?.readyState === WebSocket.OPEN && snapshot && stale !== room;
   const pictured = connected || (snapshot && stale === room); // 🧊 (an outage: the room as last seen is still drawn)
-  if (sfx.ready && connected && !secondPlayer)
+  if (sfx.ready && connected && !secondPlayer) {
     worldCues.schedule(roomUTC(), (ready, delay) => sfx.releaseCue(ready, delay));
+    if (announceUntil) announceUpdate();
+  }
   const restartIn = worldCues.stopAt ? worldCues.stopAt - worldClock : restartAt - now;
   const startedAgo = worldClock - worldCues.startAt;
   let spectatorShot = null;

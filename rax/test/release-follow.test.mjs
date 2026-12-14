@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ReleaseFollower } from '../release-follow.mjs';
+import { ReleaseFollower, releaseLine } from '../release-follow.mjs';
+
+test('the voice reads a short Rax change without ticket IDs or extra sentences', () => {
+  assert.equal(releaseLine('Rax 8ded25: a voice now announces updates. Deploy details.'), 'New in Rax. a voice now announces updates.');
+  assert.equal(releaseLine('Rax: the water is clearer and ' + 'other details '.repeat(9)), 'New in Rax. the water is clearer.');
+  assert.equal(releaseLine('Rax: lift the banks, coping and outer rail into three crests during the return'),
+    'New in Rax. lift the banks, coping and outer rail into three crests during the return.');
+  for (const message of [null, '', 'Aesel: new version', 'Rax: https://example.com', 'Rax: ' + 'word '.repeat(25)])
+    assert.equal(releaseLine(message), '');
+});
 
 const storage = () => {
   const records = new Map();
