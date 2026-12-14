@@ -733,6 +733,7 @@ let boostWasDown = false, debugStep = -1, debugLabel = '', fullLabel = '';
 let boostPressure = 0, chaseMix = 0;
 let droneRoll = 0; // radians your own drone is rolled over
 let ownLostFans=0;
+let tvEye = null;
 let beyond = new Map(), drones = new Map(), myEye = null, droneView = false; // droneView: looking on, from behind your own drone
 // The eye a little behind and above your own drone, along the way it looks.
 let droneBoom = 1.6;
@@ -2918,6 +2919,7 @@ function travel(to, chosen = true, receipt = null, riding = null, at = null, ack
   }
   passage = receipt;
   beyond = new Map(); // (the next room tells them in its own metres)
+  tvEye = null;
   farShots = [];
   drones = new Map();
   crashed = null; warp = null;
@@ -3442,6 +3444,10 @@ function connect(adopt = null) {
     // 👀 Who walks the rooms around this one, in this room's metres.
     if (data.type === 'beyond') {
       const now = performance.now(), simNow = simulationTime(now), next = new Map();
+      if (data.tvEye) {
+        const [x, y, z, yaw, pitch] = data.tvEye;
+        tvEye = { x, y, z, yaw, pitch, at: now, from: tvEye ? droneAt(tvEye, now) : null };
+      } else tvEye = null;
       // 🌐 Rounds flying in the rooms around (a shot carried on over a seam), flown on here between words.
       farShots = (data.shots || []).map(([id, x, y, z, vx, vy, vz]) => ({ id: `far-${id}`, x, y, z, vx, vy, vz, at: simNow }));
       for (const [id, name, seat, x, y, z, yaw, pitch, vx, vz, boat, bike, colors, monowheel] of data.people) {
@@ -8468,6 +8474,7 @@ function step(now, xr) {
     seam: { crossingFrom: crossing?.from ?? (now - crossedAt < 400 ? crossedFrom : null), shown: query.get('seams') !== '0' }, // 🫧 the fences on the lines between rooms are drawn (cyan, amber while between two rooms); ?seams=0 hides them
     weather, windSeconds: worldClock / 1000,
     filmingEye: feedCamera?.id,
+    tvEye: sheetOpen && tvEye && now - tvEye.at < 1200 && !archived ? droneAt(tvEye, now) : null,
     eyes: [...(crew?.cameras || []),
       ...(episodePicture?.playback ? episodePicture.frame.eyes || [] : []),
       ...(sheetOpen && !episodePicture?.playback && drones.size ? [...drones.values()].filter((d) => now - d.at < 1500).map((d) => droneAt(d, now)) : []),

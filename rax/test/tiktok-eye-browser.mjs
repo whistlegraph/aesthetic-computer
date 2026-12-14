@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { chromium } from 'playwright-core';
+import { PNG } from 'pngjs';
+import WebSocket from 'ws';
+import { createRaxServer } from '../server.mjs';
+import { originQuery } from '../spectator-state.mjs';
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const app = createRaxServer({ cameraKeys: [publicKey], guests: true, listHandles: async () => [] });
+// A white note with cyan and red edges on a dark tile in the world, away from the HUD.
+function hasBadge(bytes) {
+  const { data, width, height } = PNG.sync.read(bytes);
+  const at = (x, y) => 4*(width*y+x);
+  for (let y=Math.floor(height/4); y<height*3/4; y++) {
+    for (let x=Math.floor(width/4); x<width*3/4; x++) {
+      const i = at(x, y);
+      if (data[i] > 80 || data[i+1] < 165 || data[i+2] < 165) continue;
+      let white=0, dark=0, red=0, cyan=0;
+      for (let r=y-1; r<y+11; r++) for (let c=x-6; c<x+6; c++) {
+        const j = at(c,r);
+        const a=data[j], b=data[j+1], d=data[j+2];
+        if (a<20 && b<20 && d<30) dark++;
+        if (a>165 && b>165 && d>165) white++;
+        if (a>165 && b<110 && d<110) red++;
+        if (a<80 && b>165 && d>165) cyan++;
+      }
+      if (dark>65 && white>15 && red>8 && cyan>8) return true;
+    }
+  }
+  return false;
+}
+let browser, ws, timer;
+try {
+  await app.ready;
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const host = '127.0.0.1:' + app.server.address().port;
+  browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage({viewport:{width:1000,height:660}});
+  const errors = [];
+  page.on('pageerror', e => { errors.push(e.message); console.log(e.message.slice(0,120)); });
+  await page.goto('http://' + host + '/?debug&room=origin');
+  await page.waitForFunction(() => window.raxDebug?.().player?.y < 3, null, { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  ws = new WebSocket('ws://' + host + '/play?' + originQuery + '&camera=tiktok');
+  let proof, pose, ready = false;
+  ws.on('message', raw => {
+    const m = JSON.parse(raw);
+    if (!m.cameraChallenge) return;
+    ready = true;
+    proof = sign(null, Buffer.from('rax:tiktok:' + m.cameraChallenge), privateKey).toString('base64');
+  });
+  await once(ws, 'open');
+  timer = setInterval(() => {
+    if (!ready || !pose) return;
+    ws.send(JSON.stringify({type:'tv-eye', proof, pose}));
+    proof = undefined;
+  }, 100);
+  async function expectBadge(visible, width) {
+    const deadline = Date.now() + 30000;
+    do {
+      await page.waitForTimeout(400);
+      const image = await page.screenshot();
+      if (hasBadge(image) === visible) {
+        if (process.env.EYE_PREVIEW) {
+          await writeFile(process.env.EYE_PREVIEW+'-'+width+'.png', image);
+        }
+        return;
+      }
+    } while (Date.now() < deadline);
+    assert.fail(visible ? 'missing camera badge at '+width : 'camera badge still visible after close');
+  }
+  for (const [width,height] of [[1000,660],[390,800]]) {
+    await page.setViewportSize({width,height});
+    const p = await page.evaluate(() => { raxLook({yaw:0,pitch:0}); return raxDebug().player; });
+    pose = [p.x,2.85,p.z+4.5,180,0];
+    await expectBadge(true, width);
+  }
+  clearInterval(timer);
+  ws.close();
+  await once(ws, 'close');
+  await expectBadge(false, 'closed');
+  assert.deepEqual(errors, []);
+} finally {
+  clearInterval(timer);
+  ws?.close();
+  await browser?.close();
+  await app.close();
+}

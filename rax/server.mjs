@@ -54,7 +54,7 @@ import { DIVE_ROOM, diveSpawn } from './dive.mjs';
 import { handsValid, headValid } from './immersive.mjs';
 import { nativeScene } from './native-scene.mjs';
 import { nativeLive } from './native-live.mjs';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, randomUUID, verify as verifySignature } from 'node:crypto';
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { AgentLane } from './agent-lane.mjs';
@@ -288,7 +288,15 @@ const assets = new Map([
 
 // 🧵 The addresses a split screen's other views are loaded from (pair-desk.mjs `viewOrigin`): rax.ac under another name, to the browser a place of its own.
 const VIEW_HOST = /^p[2-4]\.rax\.ac$/;
+// Verification keys for the two broadcast cameras. No platform credential
+// or account login is needed to show the lens.
+const tvCameraKeys = [
+  'MCowBQYDK2VwAyEACF3QLpylOpihVzh/YVxxUDX7vGlX+IQE3L/2KhtgRDw=',
+  'MCowBQYDK2VwAyEA3uyOU7ot+/ySvlGBljpbL5qMMCtVBeh809saDhwM1wc=',
+].map(key => createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }));
+
 export function createRaxServer({
+  cameraKeys = tvCameraKeys,
   prefix = '',
   // The mount it answered at before a rename: pages are sent on to `prefix`
   // and sockets are taken as if they had asked there.
@@ -1995,6 +2003,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     const webAccount = !nativeAccount && url.searchParams.get('account') === '1';
     // 🎬 watch=1 looks on without ever taking a seat (a film's camera).
     const watching = url.searchParams.get('watch') === '1';
+    let cameraChallenge = watching && key === STAGE && url.searchParams.get('camera') === 'tiktok'
+      ? randomBytes(24).toString('hex') : null;
+    let cameraVerified = false;
     // 🚪 wait=1 stands at the door: a walker near a seam opens the next
     // room ahead of the step and says who they are, and is seated only when
     // they hand in the passage (an `arrive` message). So the step over the
@@ -2350,6 +2361,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     };
     send(ws, {
       type: 'welcome', lifecycle, epoch: Date.now(),
+      ...(cameraChallenge && { cameraChallenge }),
       eye: (member.eye ||= randomUUID().slice(0, 8)), // 🚁 its drone's name among the rest, to leave its own undrawn
       seat: member.seat,
       role: member.seat < 0 ? 'spectator' : 'player',
@@ -2558,6 +2570,21 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         diagnostics.emit('client.sample', { ...fields, session: ws.diagnosticSession,
           buildIds: Array.isArray(data.buildIds) ? data.buildIds.slice(0, 12).filter((id) =>
             ws.diagnosticJobs.has(id) && Date.now() - ws.diagnosticJobs.get(id) <= 300000) : [] });
+        return;
+      }
+      // A TV lens only supplies a pose. It is never a seat or a drone.
+      if (data?.type === 'tv-eye') {
+        if (!watching || key !== STAGE || member.seat >= 0) return;
+        if (cameraChallenge) {
+          const challenge = Buffer.from('rax:tiktok:' + cameraChallenge);
+          cameraChallenge = null;
+          if (typeof data.proof !== 'string' || data.proof.length !== 88) return;
+          const signature = Buffer.from(data.proof, 'base64');
+          cameraVerified = cameraKeys.some(k => verifySignature(null, challenge, k, signature));
+        }
+        if (!cameraVerified || !Array.isArray(data.pose) || data.pose.length !== 5 ||
+            !data.pose.every(n => Number.isFinite(n) && Math.abs(n) <= 50000)) return;
+        room.tvEye = { ws, at: Date.now(), pose: data.pose };
         return;
       }
       // Share a camera selection only. A guest never drives a physical eye.
@@ -3424,9 +3451,12 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       // PvP across an open block seam uses the same safety as a local opponent.
       here.room.match.nearOpponent = here.centre ? seen.length > 0 : seen.some(([, , , x, y, z]) =>
         Math.abs(x) <= SPAN && Math.abs(z) <= SPAN && Math.abs(y) <= SPAN);
-      if (!seen.length && !drones.length && !shots.length && !here.room.beyondSeen) continue; // (nobody, and it was said)
-      here.room.beyondSeen = seen.length + drones.length + shots.length;
-      const word = JSON.stringify({ type: 'beyond', people: seen, drones, ...(shots.length ? { shots } : {}) });
+      const tv = here.room.tvEye;
+      if (tv && (tv.ws.readyState !== WebSocket.OPEN || Date.now() - tv.at > 1200)) here.room.tvEye = null;
+      const tvEye = here.room.tvEye?.pose;
+      if (!seen.length && !drones.length && !shots.length && !tvEye && !here.room.beyondSeen) continue; // (nobody, and it was said)
+      here.room.beyondSeen = seen.length + drones.length + shots.length + (tvEye ? 1 : 0);
+      const word = JSON.stringify({ type: 'beyond', people: seen, drones, ...(tvEye && { tvEye }), ...(shots.length ? { shots } : {}) });
       for (const ws of here.room.clients.keys()) sendText(ws, word);
     }
   };

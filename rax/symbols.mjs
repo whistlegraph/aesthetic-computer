@@ -9,6 +9,18 @@
 export const AXIS = { x: 0xff6b6b, y: 0x6fdc6f, z: 0x6aa8ff };
 export const SYMBOL_INKS = { o: 0xffffff, k: 0x10131c, r: 0xff5a5f, b: 0x3b6cff, y: 0xffe066, g: 0x8b90a0, w: 0x966034, p: 0xff78c8, c: 0x41f8f9, t: 0x287592, a: 0xf2a34c, m: 0xc34e77, n: 0x343451, l: 0xafeee4 }; // (w: a shotgun's wood; p: an SMG's stripe)
 export const SYMBOLS = {
+  tiktok: [
+    '.....coo..',
+    '.....coor.',
+    '.....cooor',
+    '.....co.ro',
+    '..cc.cor.r',
+    '.coo.cor..',
+    'co.r.cor..',
+    'co..coor..',
+    '.ooooor...',
+    '..rrrr....',
+  ],
   // a gun, from its side: to be taken up
   gun: ['........', '#######g', '#######.', '.##k#...', '.##.....', '.##.....', '........', '........'],
   // 🔫 Each gun as its picture at the foot of the screen has it, small (2026-11-29, @jeffrey: "can the yellow icons be different per gun too … just like the side graphics"): the pistol's slide over a raked grip; the SMG's square body, a stub of barrel, its pink stripe and the long magazine under it; the shotgun's long barrel over its tube, the pump, and a wooden stock falling away behind.
