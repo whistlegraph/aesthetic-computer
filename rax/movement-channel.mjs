@@ -84,7 +84,7 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
             if (channel !== dc || state === 'open') return;
             clearTimeout(timer);
             state = 'open';
-            reason = undefined; // (an earlier refusal, ineligible before the seat, no longer holds)
+            if (reason === 'ineligible') reason = undefined; // (refused before the seat came, not a failure of the lane; a real one, why it last dropped, stays)
             opens++;
             // A flapping connection must not reset its own retry budget.
             timer = setTimeout(() => { failures = 0; }, 30000);
