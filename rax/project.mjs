@@ -64,6 +64,31 @@ function piecesOf(v) {
   return balls;
 }
 
+function outside(pieces, c, m, pr, scaleX, scaleY, shiftX, shiftY, near) {
+  const px = pieces[c], py = pieces[c + 1], pz = pieces[c + 2], rr = pieces[c + 3] * pr;
+  const vz = px * m[8] + py * m[9] + pz * m[10] + m[11];
+  let out = vz + rr < near;
+  if (!out) {
+    const vx = (px * m[0] + py * m[1] + pz * m[2] + m[3]) * scaleX + shiftX * vz, vy = (px * m[4] + py * m[5] + pz * m[6] + m[7]) * scaleY + shiftY * vz;
+    const dx = Math.abs(vx) - vz, dy = Math.abs(vy) - vz, nx = 1 - (vx < 0 ? -shiftX : shiftX), ny = 1 - (vy < 0 ? -shiftY : shiftY);
+    out = (dx > 0 && dx * dx > rr * rr * (scaleX * scaleX + nx * nx)) || (dy > 0 && dy * dy > rr * rr * (scaleY * scaleY + ny * ny)); // (unseen's own test, a piece at a time)
+  }
+  return out;
+}
+
+// On the card, skip only the largest hidden run. At most one extra
+// draw and no change to the mesh, instance, skin, or triangle order.
+const MIN_SKIP = 512;
+function trimArena(resident, pieces, m, scale, sx, sy, ox, oy) {
+  let start = 0, skip = 0, count = 0;
+  for (let c = 0; c <= pieces.length; c += 4) {
+    if (c < pieces.length && outside(pieces, c, m, scale, sx, sy, ox, oy, NEAR)) continue;
+    if (c - start > count) { skip = start; count = c - start; }
+    start = c + 4;
+  }
+  if (count / 4 * CHUNK >= MIN_SKIP) resident.skip(skip / 4 * CHUNK, count / 4 * CHUNK);
+}
+
 export class Projector {
   constructor(scene) {
     this.scene = scene;
@@ -745,6 +770,10 @@ export class Projector {
         this.resident.scene === this.scene && vertices.byteOffset === 0 && vertices.byteLength === vertices.buffer.byteLength &&
         !(this.skyLayer && skin) &&
         this.resident.add(vertices, m, lift, (this.ringed && this.marks ? 4 : 0) + (this.kept && this.marks ? 2 : 0), this, skin, skin && !ocean ? this.worn(skin) : null, this.skyLayer || 0, ocean)) {
+      if (fixed && vertices.length >= MIN_SKIP * 18) {
+        const pieces = piecesOf(vertices), stretch = this.stretch || 1;
+        if (pieces) trimArena(this.resident, pieces, m, Math.abs(scale), this.sx * stretch, this.sy * stretch, this.shiftX || 0, this.shiftY || 0);
+      }
       // The grid surrounds the viewer out to the horizon. Use the full
       // depth range without rescanning every vertex for a bounding box.
       if (ocean) this.nearest = Math.min(this.nearest, SPLIT);
@@ -763,14 +792,7 @@ export class Projector {
     const pr = pieces ? Math.abs(scale) : 0;
     for (let i = 0; i < vertices.length; i += 18) {
       if (pieces && i % (CHUNK * 18) === 0) {
-        const c = (i / (CHUNK * 18)) * 4, px = pieces[c], py = pieces[c + 1], pz = pieces[c + 2], rr = pieces[c + 3] * pr;
-        const vz = px * m[8] + py * m[9] + pz * m[10] + m[11];
-        let out = vz + rr < near;
-        if (!out) {
-          const vx = (px * m[0] + py * m[1] + pz * m[2] + m[3]) * scaleX + shiftX * vz, vy = (px * m[4] + py * m[5] + pz * m[6] + m[7]) * scaleY + shiftY * vz;
-          const dx = Math.abs(vx) - vz, dy = Math.abs(vy) - vz, nx = 1 - (vx < 0 ? -shiftX : shiftX), ny = 1 - (vy < 0 ? -shiftY : shiftY);
-          out = (dx > 0 && dx * dx > rr * rr * (scaleX * scaleX + nx * nx)) || (dy > 0 && dy * dy > rr * rr * (scaleY * scaleY + ny * ny)); // (unseen's own test, a piece at a time)
-        }
+        const out = outside(pieces, i / (CHUNK * 18) * 4, m, pr, scaleX, scaleY, shiftX, shiftY, near);
         if (out) { i += CHUNK * 18 - 18; continue; }
       }
       for (let j = 0; j < 3; j++) {

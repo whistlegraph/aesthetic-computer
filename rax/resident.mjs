@@ -60,6 +60,7 @@ export class Resident {
     this.frameNo = 0;
     this.count = 0;
     this.instances = new Float32Array(INSTANCE_FLOATS * 256);
+    this.gaps = [];
     this.draws = []; // [record, …] for this frame, in order
     this.frameData = new Float32Array(20);
     this.frameBuffer = device?.createBuffer ? device.createBuffer({ size: this.frameData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }) : null;
@@ -126,11 +127,19 @@ export class Resident {
     v[at + 12] = lift; v[at + 13] = blue; v[at + 14] = sky ? -sky : k.skinned ? 1 : 0; v[at + 15] = k.tris; // (a skin begins after the shape's last face)
     const stretch = p.card ? p.stretch || 1 : 1;
     v[at + 16] = p.sx * stretch; v[at + 17] = p.sy * stretch; v[at + 18] = p.shiftX || 0; v[at + 19] = p.shiftY || 0;
+    this.gaps[this.count] = null;
     this.draws.push(k);
     this.last = k; // (the record of the shape just taken: project.mjs keeps its box there)
     this.count++;
     this.faces += k.tris;
     return true;
+  }
+  // A hidden run on the last instance. Keep the full shape's face count
+  // in the instance so both shaders still find its texture coordinates.
+  skip(first, count) {
+    const end = Math.min(this.last.tris, first + count);
+    this.gaps[this.count - 1] = {first, end};
+    this.faces -= end - first;
   }
   upload(shape, k, skin = null, worn = null) {
     const bytes = shape.byteLength + (skin ? k.tris * SKIN_FLOATS * 4 : 0);
@@ -191,7 +200,10 @@ export class Resident {
     for (let i = 0; i < this.draws.length; i++) {
       const k = this.draws[i];
       pass.setBindGroup(2, k.group);
-      pass.draw(k.tris * 6, 1, 0, i); // (six corners a face: what is left of it past the near plane is at most two)
+      const gap = this.gaps[i];
+      if (gap?.first) pass.draw(gap.first * 6, 1, 0, i);
+      const from = gap?.end || 0;
+      if (from < k.tris) pass.draw((k.tris - from) * 6, 1, from * 6, i); // (six corners a face: what is left of it past the near plane is at most two)
     }
   }
   destroy() { for (const k of [...this.live]) this.drop(k); this.frameBuffer?.destroy(); this.instanceBuffer?.destroy(); }
@@ -246,7 +258,10 @@ export class ResidentGL extends Resident {
       const k = this.draws[i];
       gl.bindTexture(gl.TEXTURE_2D, k.buffer);
       gl.uniform4fv(at['inst[0]'], this.instances, i * INSTANCE_FLOATS, INSTANCE_FLOATS);
-      gl.drawArrays(gl.TRIANGLES, 0, k.tris * 6);
+      const gap = this.gaps[i];
+      if (gap?.first) gl.drawArrays(gl.TRIANGLES, 0, gap.first * 6);
+      const from = gap?.end || 0;
+      if (from < k.tris) gl.drawArrays(gl.TRIANGLES, from * 6, (k.tris - from) * 6);
     }
     gl.activeTexture(gl.TEXTURE0);
   }

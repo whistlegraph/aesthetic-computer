@@ -3781,7 +3781,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let slowDevice = false;
   let tileWall = null, tileView = false, glassDrawing = false, glassHold = false, glassAlone = false, glassSide = 1, glassShown = -Infinity, glassFrame = GLASS_FULL; // (`glassAlone`: the shape at hand is in the glass and nowhere else)
   const glassOnly = (made, x = 0, y = 0, z = 0, yaw = 0, pitch = 0, scale = 1, roll = 0) => {
-    const wall = made === tileWall;
+    const wall = tileView && made === tileWall;
     const kept = beyondGlass(made, glassSide, x, y, z, yaw, pitch, scale, roll, tileView, wall);
     if (kept) mirrorView.draw(kept, x, y, z, yaw, pitch, scale, roll, wall);
   };
@@ -3835,7 +3835,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (filmActors) filmActors.push([recorded, x, y, z, yaw, pitch, scale, roll]);
     reflect(made,x,y,z,yaw,pitch,scale,roll);
     if (roomRec) roomRec.push([made, x, y, z, yaw, pitch, scale, roll]);
-    projector.draw(made, x, y, z, yaw, pitch, scale, roll);
+    projector.draw(made, x, y, z, yaw, pitch, scale, roll, made === tileWall);
     if (casting && staticShadow && !pitch && !roll && boxesOf(made)) casters.push(made, x, y, z, yaw, scale);
   };
   // Raised screens render the recorded world from its own camera. Distant
@@ -5637,7 +5637,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         // ✂️ With boxes cut out of it (cuts.mjs), the room is built again without them, once for each set of cuts.
         const cutKind = cuts?.length ? `${kind}:cut:${cutKey(cuts)}` : kind;
         if (!arenas.has(cutKind)) arenas.set(cutKind, buildArena(PALETTES[paletteName], half, !!scheme, !(orbit > 0.02), bowl, cuts));
-        tileWall = tileView ? arenas.get(cutKind) : null;
+        tileWall = (tileView || bowl) ? arenas.get(cutKind) : null;
         draw(arenas.get(cutKind));
         if (tileView) projector.draw(tileMesh,0,0,0,0,0,1,0);
         // 🚧 A cut the room is warned of stands cordoned off, its bars blinking, faster in its last three seconds; when its tick comes what was in it falls away.

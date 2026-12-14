@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Projector } from '../project.mjs';
-import { Resident } from '../resident.mjs';
+import { Resident, ResidentGL } from '../resident.mjs';
 import { setSkin, SKIN_FLOATS, GLASS_SURFACE, OCEAN_SURFACE, SMOOTH_SURFACE } from '../skin.mjs';
 import { OskiewarScene3D } from '../../xbox/live/scene3d.mjs';
 
@@ -142,4 +142,40 @@ test('a texture that is not ready draws its tint, unflagged', () => {
   setSkin(face, new Float32Array([7, 0, 0, 1, 0, 1, 1]));
   p.draw(face);
   assert.ok(scene.vertices[5] < 1.5);
+});
+
+test('fixed arena skips a hidden run on both cards without shifting the skin or next instance', () => {
+  const {scene, p} = setup();
+  const resident = new Resident(null, scene);
+  resident.ready = true;
+  resident.store = record => { record.buffer = {}; };
+  Object.assign(p, { resident, card: true, textures: () => 1 });
+  const faces = 32 + 512 + 33, mesh = new Float32Array(faces * 18), skin = new Float32Array(faces * 7);
+  for (let i = 0; i < faces; i++) {
+    const z = i >= 32 && i < 544 ? -4 : 4;
+    mesh.set(corners([[-1, 0, z], [0, 1, z], [0, 0, z]], RGB), i * 18);
+    skin.set([1, 0, 0, 1, 0, 1, 1], i * 7);
+  }
+  setSkin(mesh, skin);
+  function frame() {
+    scene.beginFrame();
+    resident.begin();
+    p.draw(mesh, 0, 0, 0, 0, 0, 1, 0, true);
+  }
+  for (let i = 0; i < 5; i++) frame();
+  assert.equal(resident.faces, 65);
+  assert.equal(resident.instances[15], faces, 'texture data begins after the full mesh');
+  p.draw(mesh, 0, 0, 10, 0, 0, 1, 0, true);
+  assert.equal(resident.faces, faces + 65);
+  const expected = [[0, 32 * 6], [544 * 6, 33 * 6], [0, faces * 6]];
+  const gpu = [], gl = [];
+  resident.encode({setBindGroup() {}, draw(count, n, first, instance) { gpu.push([first, count, instance]); }});
+  assert.deepEqual(gpu, expected.map(([first,count], i) => [first, count, i === 2 ? 1 : 0]));
+  resident.gl = { uniform4fv() {}, uniform1i() {}, activeTexture() {}, bindSampler() {}, bindTexture() {},
+    drawArrays(mode, first, count) { gl.push([first, count]); } };
+  ResidentGL.prototype.draw.call(resident, {});
+  assert.deepEqual(gl, expected);
+  p.camera({x:0,y:0,z:-10}, {x:0,y:0,z:0}, 1);
+  frame();
+  assert.equal(resident.faces, faces, 'an old crop cannot survive a camera move');
 });

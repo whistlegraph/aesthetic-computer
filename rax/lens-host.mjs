@@ -382,7 +382,14 @@ fn filmBlur(at: vec2f, px: vec2f, within: bool, depth: f32) -> vec3f {
 }
 // 🎥 glide: how the eye's own travel moves what is here, for each unit of nearness (the fragment's, from u.slide).
 fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
-  var c = look(at, within);
+  // Tighten the blend between enlarged world texels. The cubic stays
+  // between its neighbors and uses the original single color sample.
+  // Keep depth, the shutter and the HUD on their original coordinates.
+  let size = vec2f(select(textureDimensions(picture), textureDimensions(middle), within));
+  let phase = fract(at * size - .5);
+  let weight = clamp((1. - px * size) * 1.6, vec2f(0.), vec2f(1.));
+  let offset = (smoothstep(vec2f(0.), vec2f(1.), phase) - phase) * weight / size;
+  var c = look(select(at + offset, at, u.reading > .5), within);
   var n = 1.;
   // (What is near the thing looked at is as sharp as it is: only past a band round the focus does a thing begin to soften. And the picture softens toward its edges whatever is there, as an eye's does. 2026-11-28: it had no band and everything but the one distance was soft.)
   let depth = nearness(at, within);
@@ -392,7 +399,12 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   var turn = (u.blur + glide * depth) * carried * held * select(1., 1. / max(u.fovea, .0001), within);
   let stroke = length(turn / max(px, vec2f(.00001)));
   if (stroke > u.reach) { turn *= u.reach / stroke; }
-  let travel = min(stroke, u.reach);
+  // The play lens measures blur in output pixels. Shorten its radius
+  // on small grids, where a few pixels can cover an entire face.
+  let rows = size.y / select(select(1., .5, u.fovea > 0.), max(u.fovea, .0001), within);
+  let blurScale = mix(.55, 1., smoothstep(320., 720., rows));
+  turn *= blurScale;
+  let travel = min(stroke, u.reach) * blurScale;
   let off = max(0., abs(depth - u.focus) - .1 / max(1., u.dof));
   // 🌫️ (Far off, whatever the focus, the air softens a thing by up to a pixel and a half: in 1/z everything past the focus lies together, so the focus alone left the far world as hard as the near.)
   // (The cleared sky, and what is past the stored root's reach (the moon, the stars), is neither softened nor coloured itself: so it is not spread over what stands before it, a thing's own edge is softened into the sky from the thing's side, and the moon keeps its white.)
@@ -400,14 +412,14 @@ fn soft(at: vec2f, px: vec2f, within: bool, rim: f32, glide: vec2f) -> vec3f {
   if (u.bokeh > 0.) { return mix(filmBlur(at, px, within, depth), u.haze, mist * mix(.85, .3, min(1., u.dof))); }
   let blurred = mist * 1.5;
   let sharp = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
-  let coc = min(5. + 3. * max(0., u.dof - 1.), (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
+  let coc = blurScale * min(5. + 3. * max(0., u.dof - 1.), (sharp + blurred) * u.dof); // (it was at most three pixels and four times the difference; but nobody ever saw either: see below)
   // 🌫️ (Where the air is all of the softening, a look that lands on something nearer counts for nothing, so a far thing never takes a near one's edge: the hands and the near world keep their outlines against the distance.)
   let share = blurred / max(sharp + blurred, 1e-4);
   // Luminance-only unsharp mask inside the focus band. Roll off near hard
   // outlines and while the shutter is smearing the image.
   let acuity = min(1., u.dof) * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
   if (u.qualityLevel < 2. && acuity > .01 && mist < .3 && depth > .000001 && masked(at, within) < .5) {
-    let tap = select(1. / vec2f(textureDimensions(picture)), 1. / vec2f(textureDimensions(middle)), within);
+    let tap = 1. / size;
     let low = .25 * (look(at + vec2f(tap.x, 0.), within) + look(at - vec2f(tap.x, 0.), within)
       + look(at + vec2f(0., tap.y), within) + look(at - vec2f(0., tap.y), within));
     let high = dot(c / n - low, vec3f(.2126, .7152, .0722));

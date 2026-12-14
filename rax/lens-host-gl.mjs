@@ -384,7 +384,14 @@ vec3 filmBlur(vec2 p, vec2 px, bool within, float depth) {
   return mix(back / nb, front / max(nf, 1e-4), clamp(nf / float(taps), 0., 1.));
 }
 vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
-  vec3 c = look(p, within);
+  // Tighten the blend between enlarged world texels. The cubic stays
+  // between its neighbors and uses the original single color sample.
+  // Keep depth, the shutter and the HUD on their original coordinates.
+  vec2 size = vec2(within ? textureSize(middle, 0) : textureSize(picture, 0));
+  vec2 phase = fract(p * size - .5);
+  vec2 weight = clamp((1. - px * size) * 1.6, 0., 1.);
+  vec2 offset = (smoothstep(vec2(0.), vec2(1.), phase) - phase) * weight / size;
+  vec3 c = look(reading > .5 ? p : p + offset, within);
   float n = 1.;
   float depth = nearness(p, within);
   // 🎥 The turn and the travel, each thing by its own distance; the body and the hands carried (2026-12-03: lens-host.mjs soft).
@@ -393,19 +400,24 @@ vec3 soft(vec2 p, vec2 px, bool within, float rim, vec2 glide) {
   vec2 turn = (blur + glide * depth) * carried * held * (within ? 1. / max(fovea, .0001) : 1.);
   float stroke = length(turn / max(px, vec2(.00001)));
   if (stroke > reach) turn *= reach / stroke;
-  float travel = min(stroke, reach);
+  // The play lens measures blur in output pixels. Shorten its radius
+  // on small grids, where a few pixels can cover an entire face.
+  float rows = size.y / (within ? max(fovea, .0001) : (fovea > 0. ? .5 : 1.));
+  float blurScale = mix(.55, 1., smoothstep(320., 720., rows));
+  turn *= blurScale;
+  float travel = min(stroke, reach) * blurScale;
   float off = max(0., abs(depth - focus) - .1 / max(1., dof));
   float fog = air(p, within) * step(1e-6, depth);
   if (bokeh > 0.) return mix(filmBlur(p, px, within, depth), haze, fog * mix(.85, .3, min(1., dof)));
   float blurred = fog * 1.5;
   float sharpness = off * 5. + smoothstep(.62, 1.3, rim) * 3.2;
-  float coc = min(5. + 3. * max(0., dof - 1.), (sharpness + blurred) * dof);
+  float coc = blurScale * min(5. + 3. * max(0., dof - 1.), (sharpness + blurred) * dof);
   float share = blurred / max(sharpness + blurred, 1e-4);
   // Luminance-only unsharp mask inside the focus band. Roll off near hard
   // outlines and while the shutter is smearing the image.
   float acuity = min(1., dof) * (1. - smoothstep(.05, .40, coc)) * (1. - smoothstep(0., 2., travel));
   if (qualityLevel < 2. && acuity > .01 && fog < .3 && depth > .000001 && masked(p, within) < .5) {
-    vec2 tap = within ? 1. / vec2(textureSize(middle, 0)) : 1. / vec2(textureSize(picture, 0));
+    vec2 tap = 1. / size;
     vec3 low = .25 * (look(p + vec2(tap.x, 0.), within) + look(p - vec2(tap.x, 0.), within)
       + look(p + vec2(0., tap.y), within) + look(p - vec2(0., tap.y), within));
     float high = dot(c / n - low, vec3(.2126, .7152, .0722));

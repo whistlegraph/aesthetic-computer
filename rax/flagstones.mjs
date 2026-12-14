@@ -98,6 +98,12 @@ export function flagstones(half, heightAt, { court = half, size = 1.3, stone, co
     return [Math.sin(a) * most, Math.cos(a) * most];
   });
   const triangles = [];
+  // Group adjacent stones in radial strips. A view from the court
+  // leaves a long contiguous stretch of the bank behind the camera.
+  if (court < half) {
+    const sector = p => Math.floor(Math.atan2(p.u, p.v) * 12 / Math.PI);
+    seeds.sort((a, b) => sector(a) - sector(b) || (a.u*a.u + a.v*a.v) - (b.u*b.u + b.v*b.v));
+  }
   for (const seed of seeds) {
     const R = size * 2.2;
     let poly = [[seed.u - R, seed.v - R], [seed.u - R, seed.v + R], [seed.u + R, seed.v + R], [seed.u + R, seed.v - R]];

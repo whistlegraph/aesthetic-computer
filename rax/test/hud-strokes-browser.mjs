@@ -34,17 +34,18 @@ try {
       const target=device?.createTexture({size:[128,96],format:host.format,
         usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
       if(target) host.outputView=target.createView();
-      window.render=async scale=>{
+      window.render=async (scale, edge=null)=>{
         host.beginFrame();
         const scene=host.scene;
         const corners=[[-.25,-.5],[.25,-.5],[-.25,.5],[-.25,.5],[.25,-.5],[.25,.5]];
         corners.forEach(([x,y],i)=>{
-          scene.vertices.set([x,y,.5,.3,.3,4.3],i*6);
+          scene.vertices.set([x,y,.5,.3,.3,edge ? .3 : 4.3],i*6);
           scene.uvs.set([0,0,.5,-1],i*4);
         });
         scene.triangleCount=2;
-        host.present({hudRuns:[],strokes,clear:[0,0,0,1],lens:{sx:1,sy:1,wide:1,lens:0,over:1,
-          hudWidth:64,baseWidth:128,fovea:0,worldScale:scale,ring:[1,0,1,1],glaze:0}});
+        host.present({hudRuns:[],strokes:edge ? null : strokes,clear:[0,0,0,1],lens:{sx:1,sy:1,wide:1,lens:0,over:1,
+          hudWidth:64,baseWidth:128,fovea:0,worldScale:scale,ring:edge ? null : [1,0,1,1],
+          qualityLevel:edge ? 3 : 0,glaze:0,...edge}});
         window.geometry=host.frameGeometry;
         if (!device) return canvas.toDataURL();
         const read=device.createBuffer({size:128*96*4,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
@@ -74,6 +75,21 @@ try {
       assert(pink(46,40)&&pink(47,40)&&!pink(45,40)&&!pink(48,40),msg+' HUD stencil width');
       assert.deepEqual(await page.evaluate(()=>{const {world,hud,strokes}=window.geometry;return {world,hud,strokes}}),{world:2,hud:0,strokes:2});
       console.log(msg+' passed');
+    }
+    // Remove the strokes and stencil mark to sample the world edge itself.
+    // At 2x enlargement plain bilinear gives 25% and 75% coverage.
+    for (const [scale,edge] of [[.5,{smooth:true}],[1,{smooth:true}],[.5,{}],[.5,{blur:[-.03,0]}]]) {
+      const frame=await page.evaluate(args=>window.render(...args),[scale,edge]);
+      const pixels=typeof frame==='string' ? PNG.sync.read(Buffer.from(frame.split(',')[1],'base64')).data : frame;
+      const red=x=>pixels[4*(48*128+x)], step=red(52);
+      assert(step>70 && step<80 && red(44)===0,backend+' flat colors');
+      if (edge.blur) {
+        assert(red(48)>0 && red(48)<step && red(50)===step,backend+' short motion trail on a small grid');
+      } else if (edge.smooth && scale<1) {
+        assert(red(47)>0 && red(47)<step*.2 && red(48)>step*.8 && red(48)<step,backend+' sharper blended edge');
+      } else {
+        assert(red(47)===0 && red(48)===step,backend+' native and nearest edges');
+      }
     }
     await page.close();
   }
