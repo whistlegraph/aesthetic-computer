@@ -95,3 +95,36 @@ test('a bowl seat stays first-person through idle and leaves on disconnect',()=>
   room.remove(screen.ws);
   assert.equal(room.match.seats.filter(Boolean).length,0);
 });
+
+test('the signed-in host retains both active and parked seats without input', () => {
+  const room = new Room(() => {});
+  const host = room.add({}, true);
+  Object.assign(host, { ready: true, handle: 'Jeffrey', signedIn: true, accountId: 'artist' });
+  room.assign(host.handle);
+  const seat = host.seat;
+  assert.ok(seat >= 0);
+  const later = Date.now() + 86400000;
+  room.expireIdleSeats(later);
+  assert.equal(host.seat, seat);
+  host.drone = true;
+  room.park(host);
+  room.expireIdleSeats(later);
+  assert.equal(room.parked.get('jeffrey')?.seat, seat);
+  assert.ok(!host.seatExpired);
+  room.remove(host.ws);
+  room.expireIdleSeats(later);
+  assert.equal(room.parked.size, 0);
+});
+
+test('neither a name nor another signed-in account keeps a timed seat', () => {
+  for (const handle of ['jeffrey', 'guest']) {
+    const room = new Room(() => {});
+    const user = room.add({}, true);
+    Object.assign(user, { ready: true, handle, signedIn: handle === 'guest', accountId: handle === 'guest' ? 'other' : null });
+    room.assign(handle);
+    assert.ok(user.seat >= 0);
+    room.expireIdleSeats(Date.now() + 86400000);
+    assert.equal(user.seat, -1);
+    assert.ok(user.seatExpired);
+  }
+});

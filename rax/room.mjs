@@ -7,6 +7,10 @@ import { SEAT_IDLE_MS } from './net.mjs'; // 🪑 (the page counts down to the s
 // held by the newest of them.
 export const microphoneAllowed = r => !!(r.ready && r.signedIn && r.micAccount && r.micAccount === r.accountId && r.handle?.toLowerCase() === 'jeffrey');
 
+// The artist can leave the controls untouched during a broadcast. Only a
+// connected account can keep the body here, never the TV's watch socket.
+export const keepsSeat = r => !!(r.ready && r.signedIn && r.accountId && r.handle?.toLowerCase() === 'jeffrey');
+
 export class Room {
   // `guests`: seat a session with no handle too. The server turns it off, so
   // only a handle holds a body and the rest look on.
@@ -82,12 +86,13 @@ export class Room {
       if (r.seat < 0 || now - r.lastSeatInputAt < SEAT_IDLE_MS) continue;
       // A connected bowl player stays in first person even when still.
       // The shared console has its own timed seat rotation.
-      if (this.key === STAGE && !r.ff1) continue;
+      if ((this.key === STAGE && !r.ff1) || keepsSeat(r)) continue;
       expired.add(this.person(r));
       this.send(r.ws, { type: 'seat-idle' });
     }
     for (const [person, body] of this.parked) {
       if (now - body.lastInputAt < SEAT_IDLE_MS) continue;
+      if (person === 'jeffrey' && [...this.connections].some(keepsSeat)) continue;
       this.unpark(person);
       expired.add(person);
     }

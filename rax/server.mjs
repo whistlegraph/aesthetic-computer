@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { attachSocketRoute } from '../lith/socket-routing.mjs';
-import { Room, microphoneAllowed } from './room.mjs';
+import { Room, keepsSeat, microphoneAllowed } from './room.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
@@ -714,7 +714,7 @@ export function createRaxServer({
     for (const [roomKey, room] of rooms) for (const key of [...room.parked.keys()]) {
       if (typeof key !== 'string') continue;
       const at = `${roomKey}\n${key}`;
-      const here = [...connections].some((c) => c.ready && (c.handle?.toLowerCase() || c.owner) === key && (c.seat >= 0 || (c.look && now - c.look.at < 15000)));
+      const here = [...connections].some((c) => c.ready && (c.handle?.toLowerCase() || c.owner) === key && (keepsSeat(c) || c.seat >= 0 || (c.look && now - c.look.at < 15000)));
       if (here) { awaySince.delete(at); continue; }
       if (!awaySince.has(at)) { awaySince.set(at, now); continue; }
       if (now - awaySince.get(at) < AWAY_MS) continue;
