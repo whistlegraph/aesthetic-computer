@@ -2066,6 +2066,7 @@ export class Match {
         if (c) {
           s.ack = c.seq;
           s.last = c;
+          if (c.focusZoom) s.zoomTick = this.tick;
           if (c.aimRaise && this.held(p.seat)?.kind === 'shoot') p.aimRaise = c.aimRaise;
           else if (p.aimRaise) delete p.aimRaise;
           if (c.raxRadio !== undefined) p.raxRadio = this.hasWrist(p.seat) ? c.raxRadio : 0;

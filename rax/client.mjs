@@ -27,7 +27,7 @@ import { edgeAt, SPAN, groundsOf, cellOf, wrap } from './park.mjs';
 import { airAt, sun } from './air.mjs';
 import { balloonRadii } from './balloons.mjs';
 import { startRaxAudience } from './rax-audience.mjs';
-import { actionShot, flyover, guestShot, homeDroneShot, sprayEye, wristDirector } from './flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, sprayEye, wristDirector, zoomDirector } from './flyover.mjs';
 import { PLANET } from './planet.mjs';
 import { phase as skyPhase, sunTimes } from './sky.mjs';
 import { rideable, boardable, vehicleGauge, mountTarget, steppedOn, clearOfBoards } from './bike.mjs';
@@ -1902,7 +1902,7 @@ function droneHit(from, to) {
 let freecamPlaced = false;
 let lookAt = 0, lookSaid = ''; // When and what this eye last told the room of itself.
 // 🛸 The devices out in this room, by their bodies' seats (server.mjs tellDevices; never this page's own), and when and what this page last said of its own.
-const liveWristShot = wristDirector();
+const liveWristShot = wristDirector(), zoomWristShot = wristDirector(), liveZoom = zoomDirector();
 let devices = new Map(), deviceAt = 0, deviceSaid = '';
 // (`devicesDown`: whose was shot down, this page's own too, and until when by this page's clock.)
 const devicesDown = new Map(), deviceDownLeft = (who, now = performance.now()) => Math.max(0, (devicesDown.get(who) || 0) - now);
@@ -3507,6 +3507,10 @@ function connect(adopt = null) {
       return;
     }
     // 🛸 Whose device is out behind them here, and where (device.mjs): drawn off that body's arm by the view, hummed by drone-sfx. Not a drone: it is in no list a sight, a lock or a round reads.
+    if (data.type === 'tv-zoom') {
+      if (globalThis.liveSubjectSeat) liveZoom.update(data.list, performance.now());
+      return;
+    }
     if (data.type === 'devices') {
       const now = performance.now(), next = new Map();
       for (const [who, x, y, z, yaw, pitch] of data.list || []) if (who !== seat && [who, x, y, z, yaw, pitch].every(Number.isFinite)) next.set(who, { seat: who, x, y, z, yaw, pitch, at: now });
@@ -7513,18 +7517,25 @@ function step(now, xr) {
   const mirrorSeat = bowlGuest ? -1 : ownMirror >= 0 ? ownMirror : ghostOf;
   // The TikTok operator installs its subject picker and mirror cuts above.
   // Override both during a wrist shot, including the spatial audio subject.
-  let wristShot = null;
+  let wristShot = null, zoomShot = null;
   if (globalThis.liveSubjectSeat) {
     const host = globalThis.station?.host;
-    const active = bowlGuest && !globalThis.liveStandby && host >= 0 && !deviceDownLeft(host, now) &&
+    const onAir = bowlGuest && !globalThis.liveStandby;
+    const active = onAir && host >= 0 && !deviceDownLeft(host, now) &&
       members.some(m => m.seat === host && m.handle === 'jeffrey' && liveSubject(m));
     wristShot = liveWristShot(active && devices.get(host), snapshot?.players[host], now);
-    if (wristShot) {
-      ghostOf = globalThis.station.subject = host;
-      globalThis.livePOV = false;
+    zoomShot = liveZoom.shot(now, i => onAir && members.some(m => m.seat === i && liveSubject(m)));
+    if (zoomShot) {
+      const i = zoomShot.seat;
+      wristShot = zoomWristShot(zoomShot.outside && !deviceDownLeft(i, now) && devices.get(i), snapshot.players[i], now, true);
+    }
+    if (zoomShot || wristShot) {
+      ghostOf = globalThis.station.subject = zoomShot?.seat ?? host;
+      globalThis.livePOV = !wristShot;
     }
   }
-  const useMirror = !wristShot && mirrorSeat >= 0;
+  const mirrorBody = zoomShot?.seat ?? mirrorSeat;
+  const useMirror = !wristShot && mirrorBody >= 0;
   if (player || useMirror || bowlGuest || gate || room !== STAGE) entryView = null;
   document.body.classList.toggle('body-mirror', ownMirror >= 0);
   if (useMirror) {
@@ -7533,7 +7544,7 @@ function step(now, xr) {
       followSaid = { ws, on: true, auto: true };
       send({ type: 'follow', on: true, auto: true });
     }
-    const body = snapshot && shownBody(mirrorSeat, playback.tick ?? snapshot.tick, now).p;
+    const body = snapshot && shownBody(mirrorBody, playback.tick ?? snapshot.tick, now).p;
     if (body) {
       freecam = { ...freecam, x: body.x, y: body.y, z: body.z, vx: 0, vy: 0, vz: 0 };
       yaw = body.yaw;
@@ -7868,6 +7879,8 @@ function step(now, xr) {
       seq: ++seq,
       yaw: freeWalk || player?.monowheel ? (yaw + boomOrbit + 360) % 360 : yaw,
       ...(freeWalk && { freeWalk: true }),
+      ...(room === STAGE && focusZoom > 1.05 && sheetOpen && !document.hidden && !dock && !xr && !replay &&
+        !wristControls() && { focusZoom: Math.round(focusZoom * 100) / 100 }),
       ...(third && !xr && { outside: true }), // 🧭 (seen from the drone behind: a push made mid-spin goes the way the drone points, not the way the body has turned: spin.mjs)
       ...(!third && !xr && !wristControls() && aimRaise > 0 && { aimRaise: Math.round(aimRaise * 100) / 100 }),
       pitch,
@@ -8615,7 +8628,7 @@ function step(now, xr) {
     // stands in the car while it runs rides with it.
     players: crew ? [...(episodePicture.players || shownPlayers), ...episodePicture.cast] : lift ? shownPlayers.map((p) => (p && inCar(p) ? { ...p, y: p.y + lift } : p)) : shownPlayers,
     // 🎞️ (In the replay this body is where it was then, looking where it looked, and alive: seen from behind.)
-    me: useMirror ? shownPlayers[mirrorSeat] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
+    me: useMirror ? shownPlayers[mirrorBody] : feedCamera ? null : shown !== null && replay?.whole && shownPlayers.some((p) => p?.alive) ? { ...shownPlayers.find((p) => p?.alive), alive: true } // 📼 (a whole game: over whoever is alive in it)
       : shown !== null && shownPlayers[seat] ? { ...shownPlayers[seat], alive: true }
       : seat >= 0 && player ? { ...displayed, wrist:hasWrist(), y: displayed.y + lift, yaw: outside ? yaw : yaw + spinTurn, pitch: player.sinkPitch != null && !xr ? player.pitch : pitch, spinTurn: outside ? spinTurn : 0, // 🌀 (a spin turns the body off its aim, and through its own eye the eye with it; from outside the camera stays on the aim and the view turns the body: spin.mjs)
           ...(((freeWalk && player.freeWalk) || player.monowheel) && { yaw: player.yaw, pitch: player.pitch, lookYaw: yaw, lookPitch: pitch }), duck: !!player.duck, crouchT: player.crouchT, onGround: player.onGround, vy: player.vy }
@@ -8646,7 +8659,7 @@ function step(now, xr) {
       ? vehicleGauge(seat < 0 ? freecam : player, seat < 0) || (seat >= 0 && player?.alive && player.spinRate ? { spin: spinRpm(player) } : null) : null,
     spinAim: spinTurn && !outside ? -spinTurn : null, // 🌀 where the aim is from where the spinning eye looks, degrees to the left: the drift cursor
     sticks: null, // (the whole pad drawn top right was too much: the controls' own caps light instead, LS and RS among them)
-    seat: useMirror ? mirrorSeat : feedCamera ? -1 : seat,
+    seat: useMirror ? mirrorBody : feedCamera ? -1 : seat,
     // (🏢 In the office the camera is the body's own eye: a camera on a boom behind it would be the other side of a wall.)
     third: outside,
     scheme: scheme(),
@@ -8754,7 +8767,7 @@ function step(now, xr) {
     wristPiece: (deckOut() || worn || (hasWrist() && player?.alive && !xr && (view.wearerFaceVisible() || members.length>1 || roomSpectators))) ? wristMenuNow() : null, // 🧩 (the menu's piece, painted on the face: wrist.mjs wristPiece)
     docked: !!dock,
     zoomClickAge: !third && !wristControls() ? now - wheelClickAt : Infinity,
-    nearZoom: now - takeoverAt < 620 ? 1 - .18 * (1 - (now - takeoverAt) / 620) ** 2 : useMirror || crashed || spectatorShot || wristControls() ? 1 : focusZoom,
+    nearZoom: zoomShot ? zoomShot.zoom : now - takeoverAt < 620 ? 1 - .18 * (1 - (now - takeoverAt) / 620) ** 2 : useMirror || crashed || spectatorShot || wristControls() ? 1 : focusZoom,
     wristMagnification,
     scanner: droneLens,
     steady: Math.max(0, Math.min(1, (rtCurve.at(-1) ?? 0) / TRIGGER_BREAK)), // 🫳 (a trigger part squeezed steadies the hand)

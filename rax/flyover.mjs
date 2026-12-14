@@ -30,11 +30,48 @@ const TOWER_HALF = 11; // the tower's footprint and a drone's width of air round
 export const solidAt = (x, y, z, roof) =>
   (Math.abs(x) < 8.6 && z > 0.9 && z < 8.6 && y < 12.5) || (Math.abs(x) < 8.8 && Math.abs(z) < 8.8 && y > 11.5 && y < roof + 1);
 
+// Take a new zoom for up to five seconds. Hold one lens at a time so
+// simultaneous zooms do not flicker. A long hold gets occasional revisits.
+export function zoomDirector() {
+  const lenses = new Map();
+  let current = null;
+  return {
+    update(list, now) {
+      const held = new Set();
+      for (const [seat, zoom, outside] of list) {
+        held.add(seat);
+        let lens = lenses.get(seat);
+        if (!lens || now - lens.at >= 500) {
+          lens = { seat, next: now };
+          lenses.set(seat, lens);
+        }
+        Object.assign(lens, { zoom, outside, at: now });
+      }
+      for (const seat of lenses.keys()) if (!held.has(seat)) lenses.delete(seat);
+    },
+    shot(now, eligible) {
+      for (const [seat, lens] of lenses) {
+        if (now - lens.at >= 500 || !eligible(seat)) lenses.delete(seat);
+      }
+      if (current && lenses.get(current.seat) === current && now < current.until) return current;
+      current = null;
+      for (const lens of lenses.values()) {
+        if (lens.next <= now && (!current || lens.next < current.next)) current = lens;
+      }
+      if (current) {
+        current.until = now + (current.until ? 4000 : 5000);
+        current.next = now + 24000;
+      }
+      return current;
+    },
+  };
+}
+
 // A LIVE cut borrows only the camera pose the room already sees. Take the
 // launch, then give the director most of each lap for the other players.
 export function wristDirector() {
   let seat = -1, start = 0, last = 0, shot = null;
-  return (device, body, now) => {
+  return (device, body, now, selected = false) => {
     if (!device || !body?.alive || body.wrist === false || now - device.at >= DEVICE_FRESH_MS) {
       seat = -1;
       shot = null;
@@ -53,7 +90,7 @@ export function wristDirector() {
     }
     const elapsed = now - start, dt = now - last;
     last = now;
-    if (elapsed >= 5000 && elapsed % 24000 >= 4000) {
+    if (!selected && elapsed >= 5000 && elapsed % 24000 >= 4000) {
       shot = null;
       return null;
     }

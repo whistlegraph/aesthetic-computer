@@ -3543,6 +3543,19 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     if (++deviceTick % 4) return;
     const fresh = Date.now() - DEVICE_FRESH_MS;
     for (const room of rooms.values()) {
+      // Only the verified LIVE camera needs lens changes. Keep these out
+      // of player snapshots and tapes, and expire a stalled input stream.
+      const tv = room.tvEye;
+      if (tv && Date.now() - tv.at < 1200) {
+        const zooms = [];
+        for (const m of room.sessions.values()) {
+          const s = room.match.seats[m.seat];
+          if (s?.player.alive && s.last.focusZoom && room.match.tick - s.zoomTick < HZ / 2)
+            zooms.push([m.seat, s.last.focusZoom, !!s.last.outside]);
+        }
+        if (zooms.length || room.zoomTold) sendText(tv.ws, JSON.stringify({ type: 'tv-zoom', list: zooms }));
+        room.zoomTold = zooms.length;
+      }
       const list = [];
       for (const m of room.sessions.values())
         if (m.device?.at > fresh && room.match.hasWrist(m.seat) && room.match.seats[m.seat]?.player?.alive) list.push([m.seat, m.device.x, m.device.y, m.device.z, m.device.yaw, m.device.pitch]);

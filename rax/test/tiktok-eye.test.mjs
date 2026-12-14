@@ -16,12 +16,13 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     await app.ready;
     app.server.listen(0, '127.0.0.1');
     await once(app.server, 'listening');
-    const connect = async (suffix = '') => {
-      const ws = new WebSocket('ws://127.0.0.1:' + app.server.address().port + '/play?' + originQuery + suffix);
+    const connect = async (suffix = '', query = originQuery) => {
+      const ws = new WebSocket('ws://127.0.0.1:' + app.server.address().port + '/play?' + query + suffix);
       sockets.push(ws);
       const peer = {ws, chat:[]};
       ws.on('message', raw => {
         const msg = JSON.parse(raw);
+        if (msg.type === 'tv-zoom') peer.zooms = msg.list;
         if (msg.type === 'said') peer.chat.push(msg);
         if (msg.type === 'welcome' || msg.type === 'beyond') peer[msg.type] = msg;
       });
@@ -69,6 +70,24 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     await wait(() => !viewer.beyond.tvEye);
     send(tv, [4, 3, 2, 1, 0]);
     await wait(() => viewer.beyond.tvEye?.[0] === 4);
+    const player = await connect('', originQuery.replace('&watch=1', ''));
+    assert.ok(player.welcome.seat >= 0);
+    const zoom = (seq, focusZoom) => player.ws.send(JSON.stringify({ type: 'input', commands: [
+      { seq, focusZoom, outside: true, fwd: 0, right: 0, yaw: 0, pitch: 0 },
+    ] }));
+    send(tv, pose);
+    zoom(1, 50);
+    await wait(() => tv.zooms?.length);
+    assert.deepEqual(tv.zooms, [[player.welcome.seat, 2.5, true]]);
+    assert.equal(viewer.zooms, undefined);
+    assert.equal(fake.zooms, undefined);
+    assert.equal(player.zooms, undefined);
+    zoom(2, 1);
+    await wait(() => tv.zooms?.length === 0);
+    zoom(3, 1.8);
+    await wait(() => tv.zooms?.length);
+    send(tv, pose);
+    await wait(() => tv.zooms?.length === 0); // no more inputs
     tv.ws.close();
     await wait(() => !viewer.beyond.tvEye);
   } finally {

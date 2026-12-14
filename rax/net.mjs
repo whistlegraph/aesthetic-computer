@@ -1,4 +1,5 @@
 import { clamp, move, HZ, WORLD, MAX_HALF } from './world.mjs';
+import { MAX_FOCUS_ZOOM } from './screen-lod.mjs';
 import { boardType } from './monowheel.mjs';
 
 // Only input crosses the authority boundary: never client positions, damage or dt.
@@ -19,6 +20,8 @@ export function command(raw) {
     pitch: clamp(raw.pitch, -85, 85),
     ...(raw.freeWalk === true ? { freeWalk: true } : {}),
     ...(raw.outside === true ? { outside: true } : {}),
+    ...(Number.isFinite(raw.focusZoom) && raw.focusZoom > 1.05 &&
+      { focusZoom: Math.min(raw.focusZoom, MAX_FOCUS_ZOOM) }),
     ...(Number.isFinite(raw.aimRaise) && raw.aimRaise > 0 && { aimRaise: clamp(raw.aimRaise, 0, 1) }),
     buttons,
     ...(raw.rag === true ? { rag: true } : {}),

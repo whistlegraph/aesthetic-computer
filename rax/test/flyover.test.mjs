@@ -1,7 +1,7 @@
 // 🛫 The idle flyover: a path with no corners that comes round.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionShot, flyover, guestShot, homeDroneShot, wristDirector } from '../flyover.mjs';
+import { actionShot, flyover, guestShot, homeDroneShot, wristDirector, zoomDirector } from '../flyover.mjs';
 
 test('the tour comes round, never jumps, never goes under the ground, and is never asked to fly absurdly fast', () => {
   const tour = flyover(33);
@@ -122,4 +122,29 @@ test('the wrist follows live poses smoothly and drops lost devices immediately',
   assert.equal(choose({ ...d, at: 1700 }, { ...host, wrist: false }, 1700), null);
   assert.equal(choose({ ...d, at: 1800 }, { ...host, alive: false }, 1800), null);
   assert.equal(choose({ ...d, at: 1900, seat: 3, x: 4 }, host, 1900).x, 4);
+});
+
+test('LIVE follows any zooming player, keeps one shot and hands off on release', () => {
+  const live = zoomDirector();
+  const take = (at, list) => {
+    live.update(list, at);
+    return live.shot(at, i => i !== 2);
+  };
+  const first = [0, 1.8, false], second = [3, 2, true];
+  assert.equal(take(0, [[2, 2, false]]), null, 'no idle or absent players');
+  assert.equal(take(100, [first]).seat, 0);
+  assert.equal(take(200, [second, [0, 2.5, false]]).zoom, 2.5);
+  assert.equal(take(300, [second]).outside, true);
+  assert.equal(take(400, []), null);
+  assert.equal(take(500, [first]).seat, 0);
+  assert.equal(live.shot(1000, () => true), null, 'lost feed');
+});
+
+test('long zooms share time with each other and the regular director', () => {
+  const live = zoomDirector();
+  for (let now = 0; now <= 24000; now += 100) {
+    live.update([[3, 2, false], [0, 1.5, false]], now);
+    const shot = live.shot(now, () => true);
+    assert.equal(shot?.seat, now < 5000 || now === 24000 ? 3 : now < 10000 ? 0 : undefined);
+  }
 });
