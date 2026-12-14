@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import WebSocket from 'ws';
+import { PNG } from 'pngjs';
 import { createRaxServer } from '../server.mjs';
 import { PROTOCOL, STAGE } from '../world.mjs';
 import { POOL_PANEL, POOL_SPEAKER } from '../bowl-walk.mjs';
@@ -48,8 +49,35 @@ try {
       emit(buffer, 0, buffer.duration, Date.now()+90);
     }`,
   }));
+  // One public slide, with a different colour in each corner.
+  const url = 'https://aesthetic.computer/media/@dreamdealer/painting/2026.1.png';
+  const art = new PNG({ width:4, height:3 });
+  for (let y=0; y<3; y++) for (let x=0; x<4; x++)
+    art.data.set([x<2 ? 255 : 0, x>=2 ? 255 : 0, y===2 ? 255 : 0, 255], 4*(4*y+x));
+  const headers = { 'Access-Control-Allow-Origin':'*' };
+  let reads = 0;
+  await page.route('**/media-collection?for=%40dreamdealer/painting', route =>
+    route.fulfill({headers,json:{files:[url]}}));
+  await page.route(url, route => {
+    reads++;
+    return route.fulfill({headers,contentType:'image/png',body:PNG.sync.write(art)});
+  });
   await page.goto('http://' + host + '/?debug&film&gl=1&room=' + STAGE);
   await page.waitForFunction(() => window.raxDebug?.().tick > 5 && raxDebug().panels.includes('pool-panel'));
+  const look = await page.evaluate(() =>
+    setInterval(() => raxLook({x:0,y:1.7,z:0,yaw:0,pitch:20}), 16));
+  // The billboard must be legible from the bowl floor, upright and unmirrored.
+  const corners = [[330,200,255,0,0], [390,200,0,255,0], [330,246,255,0,255], [390,246,0,255,255]];
+  let visible = false;
+  for (let i=0; !visible && i<12; i++) {
+    await page.waitForTimeout(200);
+    const shot = PNG.sync.read(await page.screenshot());
+    visible = corners.every(([x,y,...rgb]) => rgb.every((c,k) =>
+      Math.abs(shot.data[(y*shot.width+x)*4+k] - c) < 80));
+  }
+  assert.ok(visible, 'public painting above the north rail');
+  assert.equal(await page.evaluate(() => raxDebug().focus), null);
+  await page.evaluate(id => clearInterval(id), look);
   await page.evaluate(({x,y,z,w}) => {
     raxSfx.wake();
     setInterval(() => raxLook({x:x-2,y,z:z+w/4,yaw:90,pitch:0}), 16);
@@ -73,8 +101,9 @@ try {
   other.send({ type:'look', x:POOL_PANEL.x-2, y:POOL_PANEL.y, z:0, yaw:90 });
   other.send({ type:'tower-station', station:'off' });
   await page.waitForFunction(() => !raxSfx.radios.has('tower'));
+  assert.equal(reads,1,'the billboard and wall share one painting download');
   assert.deepEqual(errors,[]);
-  console.log('Pool Panel aim, dock, shared tuning, speaker position and shutdown passed.');
+  console.log('Billboard, Pool Panel aim, dock, shared tuning, speaker position and shutdown passed.');
 } finally {
   for (const ws of sockets) ws.close();
   await browser?.close();

@@ -17,7 +17,7 @@ import { sprayRadius } from './bowl-paint.mjs';
 import { SprayCloud } from './spray-particles.mjs';
 import { BOWL_SIDES, BOWL_COURT, BOWL_LIP, bowlHeight, footing, bowlRay, bowlRings, SPRAY_INK } from './skate-bowl.mjs';
 import { flagstones, holed } from './flagstones.mjs';
-import { drawWalk, WALK, POOL_INSET, POOL_SPEAKER } from './bowl-walk.mjs';
+import { drawWalk, WALK, POOL_INSET, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { paintDrain, paintWash, spindrift, washMist, seaMist, sprayLens, WASH_END } from './bowl-wash.mjs';
 import { paintShip, oceanGrid, voyage, seaLegs, skyFrame, fromDeck, seaEye, waterSurface, stabilize } from './bowl-ship.mjs';
 import { GLASS, GLASS_STANDS, bankGlass, cutsBankGlass, bowlMirror, glassMeshes, glassDistance, glassCamera, glassCrop, beyondGlass, FULL as GLASS_FULL, glassTeeth, shardsFrom, stepShards, shardMesh } from './glass.mjs'; // 🪞 the glass by the mat
@@ -2354,6 +2354,29 @@ export async function createView(canvas, onSubmit, onRainHits) {
       tri(point(rings[4], i), point(rings[4], i + 1), [0, 0, -.039 + excursion], 0xb7c4c8);
     }
   }));
+  // One textured quad for the whole painting, even when every pixel differs.
+  const artKey = keyOf(`fn:pool-art:${POOL_PANEL.cols}`);
+  let currentArt, uploadedArt;
+  const paintArt = (pixels, w, h) => {
+    if (!currentArt || currentArt === uploadedArt) return false;
+    if (w === POOL_PANEL.cols && h === POOL_PANEL.rows) pixels.set(currentArt);
+    else carryPixels(currentArt, POOL_PANEL.cols, POOL_PANEL.rows, pixels, w, h);
+    uploadedArt = currentArt;
+  };
+  paintArt.aspect = POOL_PANEL.cols / POOL_PANEL.rows;
+  textures.register('pool-art', paintArt);
+  const artWidth = 9.6, artHeight = artWidth / paintArt.aspect;
+  const artFrame = model(({ box }) => {
+    // Two uprights land on the north rail, clear of the walkway.
+    for (const x of [-2, 2]) box(x, -.36, .12, .15, .8, .16, 0x607088, 0x354255, 0xbacada);
+    box(0, artHeight/2, .13, artWidth+.28, artHeight+.28, .22, 0x1a1d29, 0x384155, 0x8a97af);
+    box(0, -.13, .04, artWidth+.36, .055, .31, 0x8a97af, 0x445266, 0xc6d5e7);
+  });
+  const artFace = screen(model(({ quad }) => {
+    const x = artWidth/2;
+    quad([x,0,0], [-x,0,0], [-x,artHeight,0], [x,artHeight,0], 0xffffff,
+      { texture: artKey, uv: [[0,1],[1,1],[1,0],[0,0]] });
+  }));
   const poolGrille = model(({ box, small }) => {
     small('POOL', 0, 2.88, -.05, .078, 0x68efff);
     for (let i=0; i<4; i++) box(0, -2.65-i*.19, -.05, 1.57, .07, .05, 0x37455c);
@@ -4290,6 +4313,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     corner = false,
     screens = [],
     screenPrograms = new Map(),
+    poolPainting = null,
     panels = [], // 🖼️ world panels (panel.mjs): { id, x, y, z, yaw, w, h, deep, cols, rows, pixels, frame, cursor: { x, y, down } | null }
     bare = false, // Behind the prompt's curtain: no panel, hint or legend.
     half = WORLD, // 📐 This room's half-width (world.mjs halfOf).
@@ -4708,6 +4732,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     sky = [...rgb(orbit === 1 ? PALETTES[paletteFor()].sky : today ? today.horizon : PALETTES[paletteName].sky), 1];
     targetRinged = false;
     const ringTarget = (id) => { const on = !!lensNow && !!projector.marks && !!id && focusObject?.id === id; if (on) targetRinged = true; return on; };
+    currentArt = poolPainting;
     textures.tick(performance.now()); // 🖼️ step what runs, send what changed (before anything asks for a layer)
     if (pendingGridSize) {
       host.resize(...pendingGridSize);
@@ -11534,6 +11559,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
         s.model = gridModel(px, cols, rows, span, tall, base, glass);
       }
       draw(s.model, s.x, y, s.z, yaw);
+    }
+    if (poolPainting && textures.resolve(artKey) >= 0) {
+      const bottom = WALK.y + WALK.rail + .72, z = WALK.railAt - .24;
+      draw(artFrame, 0, bottom, z);
+      draw(artFace, 0, bottom, z);
     }
     // 🖼️ World panels (panel.mjs): a piece's pixels on a rectangle in the
     // room, drawn as a standing screen's are, on a slab. Where the aim meets

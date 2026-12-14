@@ -41,7 +41,7 @@ import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, alt
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
-import { poolPiece } from './pieces/pool-panel.mjs';
+import { poolPiece, poolSlides } from './pieces/pool-panel.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
@@ -356,6 +356,8 @@ const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
   ...TOWER_DIAL, deep: .018, host: { radio: roomRadio },
 });
+// Share the public slides, never the panel's personal controls or tickets.
+const gallery = poolSlides();
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC,
   signal() {
@@ -363,7 +365,7 @@ const pool = poolPiece({
     return { radioWave: sfx.radioWave(radioPreview(sfx.radios, null, towerChannel), performance.now(), 10),
       radioNow: station && nowPlaying?.station === station ? nowPlaying : null };
   },
-});
+}, gallery);
 const poolPanel = panels.mount({ id:'pool-panel', label:'Pool Panel', piece:pool, ...POOL_PANEL, crisp:true });
 poolPanel.hidden = true;
 const atPool = () => room === STAGE && platformSlab()?.ship && !park?.neighbours && !(tower?.here?.number > 0);
@@ -8817,6 +8819,7 @@ function step(now, xr) {
     screens: sceneScreens,
     screenPrograms,
     notepatVoices: notepatScreen.voices,
+    poolPainting: poolPanel.hidden ? null : gallery(roomUTC(), POOL_PANEL.cols, POOL_PANEL.rows),
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
     bare: !!feedCamera || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
     held: {
