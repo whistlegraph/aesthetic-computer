@@ -5,7 +5,7 @@ import { headUp } from './trick-hud.mjs';
 import { TOWER_TRAMPOLINE, BOWL_TRAMPOLINE, trampolineContact, trampolineHeight } from './trampoline.mjs';
 import { bowlHeight, bowlRay, SPRAY_REACH, footing, strideScale, limitBankStep } from './skate-bowl.mjs';
 import { walkBoxes, railStop } from './bowl-walk.mjs';
-import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, bowlLevel } from './bowl-ship.mjs';
+import { SHIP_SEA, shipBoxes, voyage, seaCurrent, waterSurface, bowlLevel, drainCurrent, drainStrength, drainSurface } from './bowl-ship.mjs';
 import { glassBoxes } from './glass.mjs';
 import { isRideBoard, boardType, advancePipe, wheelDrive, wheelGrade, wheelMotion, WHEEL_RADIUS } from './monowheel.mjs';
 import { skateDrive, skateLand, advanceBowl, skateSteps, skatePop, skateWall, SKATE } from './skateboard.mjs';
@@ -864,7 +864,9 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   if (sea && afloat && !poolRoom && !body.frozen) {
     // Apply drag relative to the water before pmove handles collisions.
     // Its velocity lerp multiplies the incoming velocity by hVelDecay.
-    const current=seaCurrent(sea,body.x,body.z), drag=1/cfg.hVelDecay-1;
+    const drain=body.y>=0 && body.swimming && drainCurrent(sea.wash.age,body.x,body.z);
+    const current=drain || seaCurrent(sea,body.x,body.z);
+    const drag=(1/cfg.hVelDecay-1)*(drain ? .32 : 1);
     body.vx+=current.x*drag;
     body.vz+=current.z*drag;
   }
@@ -1031,7 +1033,8 @@ export function move(player, cmd, objects = [], time = 0, fixed = [], flat = fal
   delete next.climb;
   // The deck separates a temporary swimming pool from the open sea.
   const outside = slab?.ship && (next.y < 0 || Math.hypot(next.x,next.z) > half);
-  const level = sea && !outside && !riding && !next.balloon && !next.skyEntry ? bowlLevel(sea.wash.age) : 0;
+  const pool = sea && !outside && !riding && !next.balloon && !next.skyEntry ? bowlLevel(sea.wash.age) : 0;
+  const level = pool && drainSurface(pool,drainStrength(sea.wash.age),Math.hypot(next.x,next.z));
   const bed = level > 0 ? bowlHeight(next.x,next.z,slab.round) : 0;
   const inBowl = level > bed + CFG.eyeHeight - .48;
   const surface = inBowl ? {level, bottom:bed} :

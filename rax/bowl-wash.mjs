@@ -1,7 +1,7 @@
 // The wave and drain are in the same deck coordinates as the skaters.
 import { OCEAN_SURFACE } from './skin.mjs';
 import { bowlHeight, bowlRings } from './skate-bowl.mjs';
-import { openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, WASH_END } from './bowl-ship.mjs';
+import { openWater, breaker, breakerRise, hullRadius, seaLevel, bowlLevel, drainStrength, drainSurface, washRadius, WASH_END } from './bowl-ship.mjs';
 import { WALK } from './bowl-walk.mjs';
 
 const turn=2*Math.PI;
@@ -183,7 +183,7 @@ export function paintWash({quad,tri},course,shaded=false) {
   // As the head falls the banks empty first, leaving a shrinking vortex.
   const level=bowlLevel(t), settling=smooth((t-10)/3);
   const remaining=Math.max(0,Math.min(1,(WASH_END-t)/8));
-  const radius=WALK.outer*remaining**.78;
+  const radius=washRadius(t), flow=drainStrength(t);
   const depth=.34*remaining*remaining;
   let prev;
   for(let i=0;i<=96;i++) {
@@ -201,7 +201,7 @@ export function paintWash({quad,tri},course,shaded=false) {
       const wet=surge*retreat*smooth((WASH_END-t)*1.4);
       const film=h+Math.max(.066,pool/(1+h));
       // As the splash settles, intersect the level surface with the banks.
-      const fill=level+.018*(whirl+.4*ripples);
+      const fill=drainSurface(level,flow,r)+.018*(whirl+.4*ripples);
       const sheet=Math.max(fill,film-settling*h);
       const y=wet*(sheet+.83*edge+spill)+(1-wet)*(h-.075);
       const foam=4.7*edge+1.1*whirl+.64*ripples+2.6*(1-retreat);
@@ -229,8 +229,8 @@ export function paintWash({quad,tri},course,shaded=false) {
     for(let i=0;i<=42;i++) {
       const f=(i+1)/43, r=.12+f*f*Math.min(radius*.86,8);
       const a=arm*turn/6-1.5*Math.log(r)-t*1.6;
-      const y=Math.max(level,depth*(1-.85*Math.exp(-r*r*3)))+.085;
-      const w=(.018+.073*f)*smooth((t-7)/2)*smooth((WASH_END-t)/2)*(1-.8*smooth(level));
+      const y=Math.max(drainSurface(level,flow,r),depth*(1-.85*Math.exp(-r*r*3)))+.085;
+      const w=(.018+.073*f)*smooth((t-7)/2)*smooth((WASH_END-t)/2)*(1-.8*smooth(level)*(1-flow));
       const pair=[point(a,r-w,y),point(a,r+w,y)];
       if(last && Math.sin(i*.72+arm*5+t*5)>-.55)
         quad(last[0],last[1],pair[1],pair[0],shade(7.5+1.7*Math.sin(arm+i*.42+t*3)));

@@ -21,6 +21,23 @@ export const WASH_END = 40;
 const retained = age => smooth((WASH_END-age)/(WASH_END-DRAIN_AT));
 // Once the front has crossed the court, hold a pool until the drain catches up.
 export const bowlLevel = age => 2.55*smooth((age-9)/3)*retained(age);
+export const washRadius = age => WALK.outer * Math.min(1,Math.max(0,(WASH_END-age)/8))**.78;
+export const drainStrength = age => smooth((age-DRAIN_AT)/5)*smooth((WASH_END-age)/2);
+// The free surface dips over the grate. Keep the depression shallower than
+// the remaining water as the pool turns into a film.
+export const drainSurface = (level, strength, r) =>
+  level - Math.min(.32,level*.65)*strength/(1+2*r*r);
+
+// Swirl with the foam in deck coordinates. Cap the angular speed
+// inside the grate so crossing the centre never kicks a swimmer sideways.
+export function drainCurrent(age,x,z) {
+  const flow=drainStrength(age);
+  if (!flow) return null;
+  const r=Math.hypot(x,z);
+  if (r>=WALK.inner || r>washRadius(age) || bowlHeight(x,z,WALK.inner)>=bowlLevel(age)) return null;
+  const pull=flow*(.27+.65/(1+r))/Math.max(.35,r), turn=flow*3.2/(1+r);
+  return {x:-pull*x-turn*z, z:-pull*z+turn*x, turn};
+}
 export function tide(seconds) {
   const t = seconds - epoch, cycle = Math.floor(t / SEA_PERIOD);
   return { cycle, age: t - cycle * SEA_PERIOD };
@@ -227,7 +244,7 @@ export function waterSurface(course,x,z,y=0) {
   const r=Math.hypot(x,z);
   if(y>=0 && r<WALK.inner) {
     const level=bowlLevel(course.wash.age);
-    if(level>bowlHeight(x,z,WALK.inner)) return level;
+    if(level>bowlHeight(x,z,WALK.inner)) return drainSurface(level,drainStrength(course.wash.age),r);
   }
   if(r<13) return seaLevel(course,x,z);
   const level=openWater(course,x,z), t=course.wash.age;

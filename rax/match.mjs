@@ -10,7 +10,7 @@ import { skateTip, skateWheelSpots, surfaceBank } from './skateboard-model.mjs';
 import { sprayEye } from './flyover.mjs';
 import { bowlHeight, bowlChalkPoint, BOWL_CHALK_REACH, SPRAY_REACH, SPRAY_INK } from './skate-bowl.mjs';
 import { GLASS, GLASS_HEAL, GLASS_SMASH, glassAt, glassNormal, glassPoint } from './glass.mjs';
-import { tide, voyage, WASH_AT } from './bowl-ship.mjs';
+import { tide, voyage, WASH_AT, bowlLevel, drainCurrent, drainStrength, drainSurface } from './bowl-ship.mjs';
 import { WALK, walkTop } from './bowl-walk.mjs';
 import { WHEEL_BAYS, boardType, isRideBoard, wheelGrade } from './monowheel.mjs';
 import { itemHand, nadePower, nadeLaunch, ITEM_GRAVITY, NADE_FUSE_SECONDS } from './nade-throw.mjs';
@@ -467,6 +467,56 @@ export class Match {
       item.drifting = t < 1;
     }
     if (age >= 7.45) this.backwash = null;
+  }
+
+  // Only the temporary cargo delivered by the breakers can go down the
+  // drain. Resolve pickups and mounts first, then move what is still loose.
+  drainDrops(age) {
+    const flow = drainStrength(age);
+    if (!flow) return;
+    const level = bowlLevel(age);
+    const sweep = (item, board) => {
+      const base = board ? CFG.eyeHeight : 0;
+      const y = item.y - base;
+      if (y < -.5 || y > level || item.drifting || item.backAt || item.awayUntil) return false;
+      const current = drainCurrent(age,item.x,item.z);
+      if (!current) return false;
+      if (board) {
+        delete item.coast;
+        item.yaw -= current.turn*DT*180/Math.PI;
+      } else {
+        // Water brakes a thrown can. Keep the house timer from teleporting
+        // it home halfway through the spiral.
+        item.vx *= .90;
+        item.vz *= .90;
+        item.lyingSince = 0;
+      }
+      item.x += current.x*DT;
+      item.z += current.z*DT;
+      const r = Math.hypot(item.x,item.z);
+      const bed = bowlHeight(item.x,item.z,this.half);
+      const surface = drainSurface(level,flow,r);
+      const lift = Math.max(0,surface-bed-(board ? .08 : .21));
+      const target = bed + lift*clamp((r-.5)/1.2,0,1);
+      item.vy = 0;
+      item.y = base + y + clamp(target-y,-3*DT,1.8*DT)*flow;
+      // A newly dropped object above the grate must sink to it first.
+      if (r >= .5 || item.y > base + .05) return false;
+      item.y = base - (.5-r)*(board ? .6 : 1.3);
+      return r < .14;
+    };
+    for (const b of this.bikes) {
+      if (b.washed && b.rider < 0 && sweep(b,true)) this.bikes = this.bikes.filter(other=>other!==b);
+    }
+    const lost = [];
+    for (const {id} of this.waveItems) {
+      const can = this.items.get(id);
+      if (can && can.holder < 0 && sweep(can,false)) lost.push(id);
+    }
+    if (lost.length) {
+      this.waveItems = this.waveItems.filter(o=>!lost.includes(o.id));
+      this.onWaveItems?.(this.waveItems);
+    }
   }
 
   // What to send since last time: whole seats first, then point ops.
@@ -2166,6 +2216,8 @@ export class Match {
       this.stepPracticeDrone();
       this.stepBullets();
       this.stepBikes(seaSeconds);
+      if (seaSeconds != null && this.stageScheme === 'practice' && this.waveItems)
+        this.drainDrops(tide(seaSeconds).age);
       if (this.waves) this.stepHeads();
       if (officePlayers.length) {
         this.officePatrol.step(officePlayers, this.tick, this.officeCover, (soldier, p, dir) => {

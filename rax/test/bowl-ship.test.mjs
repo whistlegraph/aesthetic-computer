@@ -351,6 +351,22 @@ test('the bowl holds swimmers through the old drain time, then returns them to t
   assert.ok(waterSurface(full,0,0)>waterSurface(voyage(start+28),0,0));
 });
 
+test('the drain lowers the surface and carries swimmers around and inward, but they can swim free',()=>{
+  const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true},...shipBoxes,...walkBoxes()];
+  const course=voyage(start+26);
+  assert.ok(waterSurface(course,0,0)<waterSurface(course,0,4)-.2);
+  const swim=fwd=>{
+    let p={...spawn(0),x:0,z:4,y:3.03,onGround:false,swimming:true};
+    for(let i=20*HZ;i<=26*HZ;i++) {
+      p=move(p,{seq:i,yaw:0,pitch:0,fwd,right:0,buttons:0},[],i/HZ,walls,false,null,STAGE_HALF,null,null,start+i/HZ);
+    }
+    return p;
+  };
+  const drift=swim(0), escape=swim(1);
+  assert.ok(drift.swimming && drift.x < -1 && Math.hypot(drift.x,drift.z)<3.8);
+  assert.ok(!escape.swimming && escape.z>10);
+});
+
 test('delayed socket snapshots and UDP corrections replay the same swimming height',()=>{
   const walls=[{...slabOf(STAGE_HALF),round:STAGE_HALF,ship:true}];
   const commands=Array.from({length:18},(_,i)=>({seq:i+1,fwd:1,right:0,buttons:0,yaw:0,pitch:0}));
@@ -387,6 +403,7 @@ test('the match and a joining client agree on swimming during the drain',()=>{
   const actual=m.snapshot().players[seat];
   const predicted=reconcile(p,commands,0,[],0,walls,false,null,STAGE_HALF,null,null,[],time*1000).player;
   assert.ok(actual.swimming && predicted.swimming && !actual.seaTicks);
+  assert.ok(actual.x<-.1 && Math.abs(actual.x-predicted.x)<.01);
   assert.ok(Math.abs(actual.y-predicted.y)<.01 && Math.abs(actual.z-predicted.z)<.01);
 });
 
