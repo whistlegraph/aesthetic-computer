@@ -63,13 +63,19 @@ try {
     const sfx = window.raxSfx, boom = sfx.landingBoom;
     window.booms = 0;
     const sweep = window.sweep = { min:1, max:1, continuous:true, bend:0 };
-    let voice;
+    let voice, previous;
+    window.framesSeen = [];
     function observe() {
       const lens = window.raxLens, now = sfx.screams?.get('own');
       if (lens) {
+        if (lens !== previous && (lens.seaFocal !== 1 || window.framesSeen.length)) {
+          window.framesSeen.push([performance.now(), lens.crossing, lens.seaFocal, lens.seaBend, lens.form, lens.eyeY]);
+        }
+        previous = lens;
         sweep.min = Math.min(sweep.min, lens.seaFocal);
         sweep.max = Math.max(sweep.max, lens.seaFocal);
         sweep.bend = Math.max(sweep.bend, lens.seaBend);
+        if (lens.form > .1 && lens.form < .8 && now?.source?.positionX) sweep.emitter = true;
         if (lens.crossing > .1 && now?.air) voice ??= now;
         if (voice && lens.crossing === 0 && lens.seaFocal < .96) sweep.carried = now === voice;
         if (voice && lens.seaFocal < .96 && now !== voice) sweep.continuous = false;
@@ -86,57 +92,81 @@ try {
   Object.assign(body, { x: 0, z: -21, y: 8, vx: 0, vy: 0, vz: 0, onGround: false, skyEntry:false, pitch:0 });
   const first = body.life;
   const me = () => snap.players.find(Boolean);
-  for (let i=0;i<1200 && !(me()?.z < -20 && me().y < 4);i++) await delay(10);
-  let falling = await portrait('fall');
-  for (let i=0; i<6 && !(falling.get(0xffe066) > 80) && !me().swimming; i++) {
-    falling = await portrait('fall');
+  if (process.env.RAX_PACING) {
+    // No screenshots or polling of the canvas during this run.
+    await page.waitForFunction(() => window.booms > 0, null, {timeout:20000});
+    const {framesSeen:seen, sweep} = await page.evaluate(() => ({framesSeen:window.framesSeen, sweep:window.sweep}));
+    const steps = seen.slice(1).map((b,i) => b.map((v,k) => v-seen[i][k]));
+    const times = steps.map(s => s[0]).sort((a,b) => a-b);
+    const changes = steps.filter((s,i) => seen[i][1] && seen[i+1][1]);
+    const worst = k => Math.max(...steps.map(s=>Math.abs(s[k])));
+    const handoff = steps.find((s,i) => seen[i][4] === 0 && seen[i+1][4] > 0);
+    const maxCross = Math.max(...changes.map(s=>s[1]));
+    const back = changes.filter(s => s[1]<0).length;
+    const stuck = changes.filter(s => s[1]===0).length;
+    console.log('rendered frames', {n:times.length, median:times[times.length>>1], p95:times[Math.floor(times.length*.95)],
+      max:times.at(-1), over50:times.filter(t=>t>50).length, back, stuck, cross:changes.length,
+      maxCross, maxFocal:worst(2), maxBend:worst(3), maxForm:worst(4),
+      handoffMeters:-handoff[5]});
+    assert.ok(changes.length > 20 && sweep.emitter && sweep.carried && sweep.continuous);
+    assert.ok(handoff[5] < 0 && handoff[5] > -.15, 'no camera snap on the first live pose');
+    assert.equal(stuck+back, 0, 'the crossing advances on every new frame');
+    assert.ok(maxCross < .042 && worst(4) < .12, 'no jumps in blend or body growth');
+  } else {
+    for (let i=0;i<1200 && !(me()?.z < -20 && me().y < 4);i++) await delay(10);
+    let falling = await portrait('fall');
+    for (let i=0; i<6 && !(falling.get(0xffe066) > 80) && !me().swimming; i++) {
+      falling = await portrait('fall');
+    }
+    assert.ok(falling.get(0xffe066) > 80, 'yellow scream face');
+    for (let i=0;i<200 && !me()?.swimming;i++) await delay(50);
+    assert.ok(me().swimming && !me().rope);
+    console.log('in the sea:', 'swimming', !!me().swimming, 'rope', JSON.stringify(me().rope));
+    let drowning = await portrait('swim');
+    if (!(drowning.get(0x83faff) > 80)) drowning = await portrait('swim');
+    assert.ok(drowning.get(0x83faff) > 80 && drowning.get(0xffffff) >= 16, 'cyan scream and bubbles');
+    await page.waitForFunction(() => window.raxLens?.crossing > .32, null, {timeout:8000});
+    const lens = await page.evaluate(() => ({...window.raxLens, tones:window.raxSfx.screams?.get('own')?.tones?.length}));
+    assert.equal(lens.tones, 3, 'the underwater voice is humming');
+    console.log(lens.backend, 'crossing', lens.crossing, 'at', me().seaTicks/HZ, 'seconds');
+    if (process.env.RAX_WGPU || process.env.RAX_GL) assert.equal(lens.backend, process.env.RAX_WGPU ? 'webgpu' : 'webgl2');
+    assert.ok(lens.crossing < .72 && me().seaTicks > SWIM_TICKS && me().seaTicks < SWIM_TICKS + SINK_TICKS);
+    assert.equal(await page.locator('[data-rax-sea-light]').count(),0);
+    await page.screenshot({ path: `${out}/sink.png` });
+    await page.waitForFunction(() => window.raxLens?.crossing > .58, null, {timeout:8000});
+    await page.screenshot({ path: `${out}/through.png` });
+    for (let i=0;i<400 && me().life===first;i++) await delay(50);
+    await page.waitForFunction(() => window.raxLens?.crossing === 0, null, {timeout:8000});
+    assert.ok(me().life===first+1 && me().skyEntry);
+    console.log('returned above the bowl at', me().y.toFixed(2));
+    const back = await portrait('return');
+    assert.ok(!back.has(0x052344) && !back.has(0x380c28), 'live portrait returns');
+    await page.waitForFunction(() => window.raxLens?.form > .44, null, {timeout:8000});
+    await page.screenshot({ path: `${out}/forming.png` });
+    for (const [name, amount] of [['twist',.78], ['unwind',.32]]) {
+      await page.waitForFunction(limit => window.raxLens.seaBend < limit, amount, {timeout:8000/app.clock.rate()});
+      assert.ok(await page.evaluate(() => window.raxLens.seaBend > 0));
+      await page.screenshot({ path: `${out}/${name}.png` });
+    }
+    let approach = me().vy;
+    for (let i=0; i<600/app.clock.rate() && !me().onGround; i++) {
+      approach = me().vy;
+      await delay(20);
+    }
+    assert.ok(me().onGround && me().life === first+1 && !me().reborn,
+      `expected landing on life ${first+1}, got life ${me().life} at y=${me().y} vy=${me().vy} reborn=${me().reborn}`);
+    assert.ok(approach < 0 && approach > -4, `soft approach: ${approach}`);
+    console.log('last downward speed before landing', (-approach).toFixed(2), 'm/s');
+    await delay(140/app.clock.rate());
+    await page.screenshot({ path: `${out}/land.png` });
+    await page.waitForFunction(() => window.booms > 0, null, {timeout:3000});
+    assert.equal(await page.evaluate(() => window.booms), 1);
+    const sweep = await page.evaluate(() => ({...window.sweep, end:window.raxLens.seaFocal, settled:window.raxLens.seaBend}));
+    console.log('lens and breath', sweep);
+    assert.ok(sweep.max > 1.23 && sweep.min < .88 && sweep.end === 1 && sweep.continuous && sweep.carried);
+    assert.equal(sweep.bend, 1);
+    assert.equal(sweep.settled, 0);
   }
-  assert.ok(falling.get(0xffe066) > 80, 'yellow scream face');
-  for (let i=0;i<200 && !me()?.swimming;i++) await delay(50);
-  assert.ok(me().swimming && !me().rope);
-  console.log('in the sea:', 'swimming', !!me().swimming, 'rope', JSON.stringify(me().rope));
-  let drowning = await portrait('swim');
-  if (!(drowning.get(0x83faff) > 80)) drowning = await portrait('swim');
-  assert.ok(drowning.get(0x83faff) > 80 && drowning.get(0xffffff) >= 16, 'cyan scream and bubbles');
-  await page.waitForFunction(() => window.raxLens?.crossing > .32, null, {timeout:8000});
-  const lens = await page.evaluate(() => ({...window.raxLens, tones:window.raxSfx.screams?.get('own')?.tones?.length}));
-  assert.equal(lens.tones, 3, 'the underwater voice is humming');
-  console.log(lens.backend, 'crossing', lens.crossing, 'at', me().seaTicks/HZ, 'seconds');
-  if (process.env.RAX_WGPU || process.env.RAX_GL) assert.equal(lens.backend, process.env.RAX_WGPU ? 'webgpu' : 'webgl2');
-  assert.ok(lens.crossing < .72 && me().seaTicks > SWIM_TICKS && me().seaTicks < SWIM_TICKS + SINK_TICKS);
-  assert.equal(await page.locator('[data-rax-sea-light]').count(),0);
-  await page.screenshot({ path: `${out}/sink.png` });
-  await page.waitForFunction(() => window.raxLens?.crossing > .58, null, {timeout:8000});
-  await page.screenshot({ path: `${out}/through.png` });
-  for (let i=0;i<400 && me().life===first;i++) await delay(50);
-  await page.waitForFunction(() => window.raxLens?.crossing === 0, null, {timeout:8000});
-  assert.ok(me().life===first+1 && me().skyEntry);
-  console.log('returned above the bowl at', me().y.toFixed(2));
-  const back = await portrait('return');
-  assert.ok(!back.has(0x052344) && !back.has(0x380c28), 'live portrait returns');
-  for (const [name, amount] of [['twist',.78], ['unwind',.32]]) {
-    await page.waitForFunction(limit => window.raxLens.seaBend < limit, amount, {timeout:8000/app.clock.rate()});
-    assert.ok(await page.evaluate(() => window.raxLens.seaBend > 0));
-    await page.screenshot({ path: `${out}/${name}.png` });
-  }
-  let approach = me().vy;
-  for (let i=0; i<600/app.clock.rate() && !me().onGround; i++) {
-    approach = me().vy;
-    await delay(20);
-  }
-  assert.ok(me().onGround && me().life === first+1 && !me().reborn,
-    `expected landing on life ${first+1}, got life ${me().life} at y=${me().y} vy=${me().vy} reborn=${me().reborn}`);
-  assert.ok(approach < 0 && approach > -4, `soft approach: ${approach}`);
-  console.log('last downward speed before landing', (-approach).toFixed(2), 'm/s');
-  await delay(140/app.clock.rate());
-  await page.screenshot({ path: `${out}/land.png` });
-  await page.waitForFunction(() => window.booms > 0, null, {timeout:3000});
-  assert.equal(await page.evaluate(() => window.booms), 1);
-  const sweep = await page.evaluate(() => ({...window.sweep, end:window.raxLens.seaFocal, settled:window.raxLens.seaBend}));
-  console.log('lens and breath', sweep);
-  assert.ok(sweep.max > 1.23 && sweep.min < .88 && sweep.end === 1 && sweep.continuous && sweep.carried);
-  assert.equal(sweep.bend, 1);
-  assert.equal(sweep.settled, 0);
 } catch (e) { failed = true; console.error(e); }
 finally { await browser.close(); app.server.close(); }
 console.log(errors.length ? 'page errors:\n' + [...new Set(errors)].join('\n') : 'no page errors');

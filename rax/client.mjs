@@ -8374,7 +8374,7 @@ function step(now, xr) {
   const spinTurn = seat >= 0 && player?.alive && !player.bike && shown === null && !plan.replaying ? (player.spinTurn || 0) + (player.spinRate ? (1 - clamp(debt / DT, 0, 1)) * player.spinSide * player.spinRate * DT : 0) : 0; // 🌀 (between two steps the turn is carried on, so the eye does not step: spin.mjs)
   const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && hasWrist() /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
   view.render({
-    frameAt: now, blueprint: !sheetOpen && !xr,
+    frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
     fullscreenInsets, matPhase,
     reveal: deathView?.reveal || null, deathRise: deathShow && showPhase(deathShow, now) === 'watch' ? { left: riseLeft(deathShow, now), of: SHOW.watch } : null, blare: wristBlare, ears: phonesEars || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && window.raxWarble) || null, // (🌊 window.raxWarble = { left, right, bass, debug: true }: a warble to look at, here only)
     filmSample: sample,

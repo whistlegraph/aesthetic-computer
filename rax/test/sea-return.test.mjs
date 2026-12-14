@@ -1,7 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dropLines, returnMotion } from '../sea-return.mjs';
+import { advanceCrossing, bodyForm, chest, dropLines, emitter, materialize, returnMotion } from '../sea-return.mjs';
 import { Sfx } from '../sfx.mjs';
+
+test('a stale death notice and a late spawn never stall or jump the blend', () => {
+  for (const hz of [60, 144]) {
+    let t = advanceCrossing(null, -1.25, 0);
+    for (let i=1; i<=2*hz; i++) {
+      const elapsed = i/hz;
+      const sampled = Math.floor(elapsed*20)/20 - 1.25;
+      const target = elapsed < 1 ? sampled : elapsed < 1.35 ? -.25 : sampled+.08;
+      const next = advanceCrossing(t, target, 1/hz);
+      assert.ok(next > t && next-t <= 1.251/hz);
+      t = next;
+    }
+    assert.ok(t > .75 && t < .85);
+  }
+});
+
+test('the pose grows out from the chest, then returns to the original skin', () => {
+  const pose = [.1,chest,0, .2,0,0, 1.4,chest,0];
+  const skin = pose.map(() => .2);
+  const at = form => {
+    const P = pose.slice(), C = skin.slice();
+    materialize(P,C,form);
+    return {P,C};
+  };
+  assert.deepEqual(at(bodyForm(30)).P, [0,chest,0, 0,chest,0, 0,chest,0]);
+  const half = at(.5);
+  assert.equal(half.P[0], pose[0]);
+  assert.equal(half.P[4], chest);
+  assert.ok(half.C[4] > skin[4]);
+  assert.ok(at(.999).P[6] > 1.399);
+  assert.deepEqual(at(bodyForm(9)), {P:pose,C:skin});
+});
+
+test('the moving sound source stays on the leading tip of the light', () => {
+  const p = { x:3, y:21, z:-8, seat:1 };
+  for (const form of [.1,.4,.9]) {
+    const {x,y,z} = emitter(p,form);
+    const tip = dropLines(p,.5,-1,0,form).at(-12);
+    assert.deepEqual(tip.slice(3,6), [x,y,z]);
+  }
+});
 
 test('lens and breath share one continuous sweep across lives', () => {
   const rest = { focal:1, pull:0, rush:0, bend:0 };

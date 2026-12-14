@@ -485,7 +485,7 @@ import {
   HORIZON, HZ, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
-import { dropLines, returnMotion } from './sea-return.mjs';
+import { advanceCrossing, bodyForm, chest, dropLines, growth, materialize, returnMotion } from './sea-return.mjs';
 import { ALPHABET, PALETTE, FRAMES } from './aesel-guide-sprite.mjs';
 
 // The guide's standing pose, trimmed to its ink and batched into horizontal runs.
@@ -2032,8 +2032,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
     }
   }
   // (The skin as it is drawn this frame: every corner set from its point. Drawn at where the body stands, turned as the trunk is.)
-  const fleshMade = (fl) => {
+  const fleshMade = (fl, form = 1) => {
     fleshWrite(fl);
+    if (form < 1) materialize(fl.P, fl.C, form);
     const out = fl.made, map = fl.map, P = fl.P, C = fl.C;
     for (let v = 0, o = 0; v < map.length; v++, o += 6) {
       const id = map[v] * 3;
@@ -3087,7 +3088,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   resize();
   let lastBalloonCut = -Infinity;
   let flashPulse = null;
-  let seaLife = null;
+  let seaLife = null, seaTime = null, seaSky = null, entryGap = null;
   const drops = new Map();
   const cloudFalls = new Map();
   let fallCloudMeshes, fallWash = 0, fallWashAt = 0;
@@ -4097,7 +4098,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   });
   let episodePlate = null;
   function render({
-    blueprint = false, frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
+    blueprint = false, simulationRate = 1, frameAt = null, // the frame's own time (the browser's, the one the body was sampled at): the camera is eased by it
     filmSample = null,
     xr = null, headset = false, headsetControls = null,
     players = [],
@@ -4726,7 +4727,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     let through = false; // The third-person camera, looking through what hides you.
     // 🎥 The camera is eased by the frame's own time, the one the body it follows was put at (2026-12-06, @jeffrey: "in the free 3rd person / non aiming camera can we make sure the movement is always smooth / no skips … when i run toward myself i see it stutter at times"). It went by the clock at the moment the drawing began, which is later than the frame by however long the step took, a different amount each frame: the body moved a steady sixth of a metre a frame at a run and the camera anything from a twelfth to a quarter, so the body swelled and shrank as it came.
     const camNow = frameAt ?? now;
-    camDt = Math.max(0, Math.min(0.1, (camNow - (camAt || camNow)) / 1000)); camAt = camNow;
+    const frameDt = Math.max(0, (camNow - (camAt || camNow)) / 1000);
+    camDt = Math.min(.1, frameDt); camAt = camNow;
     if (!me) chalkEyeBend = 0;
     // 🛸 The device goes out as the picture goes behind the body and docks as it comes back to the eye (device.mjs). The picture stays behind the body until it has docked: the camera comes in with it. (`deviceCam`: how far out of the head the camera is; 1 where there is no device, on a bike and in a headset, which are as they were.)
     const deviceFlies = equipped && !!me && seat >= 0 && !xr && (!me.bike || !!me.monowheel) && !(devicesDown?.get(seat) > 0); // (🛹 on a board and a monowheel it flies as on foot: the view from behind is the device's there too; the cabin bike is as it was) // (shot down, there is none: it is gone at once, not docked, and a camera that is behind the body anyway is as it was before the device)
@@ -5097,22 +5099,41 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // sinking, look down from above the spawn the room will give it.
     const crossing = ship && !blueprint && !xr && !orbit && !replaying && !camera &&
       !third && seat >= 0 && backend !== 'canvas2d' && me;
-    const sunk = crossing ? sinkPhase(me) : 0;
-    const tearStart = .22, seaHold = .25, skyOverlap = .325;
-    const beforeSpawn = (1-tearStart)*SINK_TICKS/HZ + seaHold, crossTime = beforeSpawn + skyOverlap;
-    const saveSea = sunk >= tearStart && seaLife !== me.life;
-    let seaMix = 0;
-    if (saveSea) seaLife = me.life;
-    else if (sunk >= tearStart && seaLife === me.life) {
-      const until = me.drowned ? clamp(me.respawnAt/HZ - worldTime, 0, seaHold) : (1-sunk)*SINK_TICKS/HZ + seaHold;
-      seaMix = Math.max(.001, (beforeSpawn-until)/crossTime);
-      eye = skyEntry(spawn(seat, me.life+1, half));
-      if (!reducedMotion?.matches) eye.y += 3*until + 4*until*until;
-      aim = along(eye, direction(eye.yaw, eye.pitch), 100);
-    } else if (crossing && me.reborn && seaLife != null && me.life === seaLife+1) {
-      seaMix = Math.min(1, (beforeSpawn + Math.max(0, worldTime-me.respawnTick/HZ))/crossTime);
-      if (seaMix === 1) { seaMix = 0; seaLife = null; }
-    } else seaLife = null;
+    const rawSink = crossing ? sinkPhase(me) : 0;
+    const returning = crossing && me.reborn && me.skyEntry;
+    const dive = SINK_TICKS/HZ, seaHold = .25, skyOverlap = .325;
+    const beforeSpawn = .78*dive + seaHold, crossTime = beforeSpawn + skyOverlap;
+    let sunk = 0, saveSea = false, seaMix = 0;
+    if (rawSink || (returning && seaLife === me.life-1)) {
+      const target = returning ? worldTime-me.respawnTick/HZ :
+        me.drowned ? worldTime-me.respawnAt/HZ : -(1-rawSink)*dive-seaHold;
+      seaTime = advanceCrossing(seaTime, target, frameDt*simulationRate);
+      if (!returning) sunk = clamp(1+(seaTime+seaHold)/dive,0,1);
+      if (!returning && seaTime >= -beforeSpawn && seaLife !== me.life) {
+        seaLife = me.life;
+        seaSky = skyEntry(spawn(seat, me.life+1, half));
+        entryGap = null;
+        saveSea = true;
+      } else if (seaLife != null) {
+        seaMix = clamp((beforeSpawn+seaTime)/crossTime, .001, 1);
+        const previewY = seaSky.y - 3*seaTime + 4*Math.min(0,seaTime)**2;
+        if (!returning) {
+          eye = { ...seaSky, y:reducedMotion?.matches ? seaSky.y : previewY };
+          aim = along(eye, direction(eye.yaw, eye.pitch), 100);
+        } else if (seaMix === 1) {
+          seaMix = 0;
+          seaLife = seaTime = null;
+        } else if (!reducedMotion?.matches) {
+          // The first live pose can already be several ticks into the fall.
+          // Close that gap over the remaining blend without changing aim.
+          entryGap ??= { height:previewY-eye.y, start:seaTime };
+          const k = (skyOverlap-seaTime)/(skyOverlap-entryGap.start);
+          const lift = entryGap.height*k*k*(3-2*k);
+          eye = { ...eye, y:eye.y+lift };
+          aim = { ...aim, y:aim.y+lift };
+        }
+      }
+    } else seaLife = seaTime = null;
     const freeLook = !xr && !scheme?.camera && orbit <= 0;
     // 🤸 In first person a flip turns the view with the body (2026-12-03, @jeffrey: "rotate camera in first person"): a backflip up and over backwards, a sideflip rolling the way it leaps.
     const flyer = !third && !xr && orbit <= 0 && me?.alive ? me : null;
@@ -5202,7 +5223,6 @@ export async function createView(canvas, onSubmit, onRainHits) {
     const zoom = orbit <= 0 ? 1 + (nearZoom - 1) * (1 - wristK) : 1;
     // Narrow along the sightline, open through the tear and restore the
     // player's chosen field by touchdown. Keep the HUD and aim centred.
-    const returning = crossing && me.reborn && me.skyEntry;
     const motion = !reducedMotion?.matches && (sunk || returning)
       ? returnMotion(sunk, returning ? me.y - CFG.eyeHeight : null) : null;
     const seaFocal = motion?.focal ?? 1;
@@ -5275,7 +5295,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, crossing:seaMix, seaFocal, seaBend:motion?.bend ?? 0, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, crossing:seaMix, seaFocal, seaBend:motion?.bend ?? 0, form:returning ? bodyForm(me.y-CFG.eyeHeight) : rawSink ? 0 : 1, eyeY:eye.y, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE && !ship;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;
@@ -6835,6 +6855,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const far = n >= inRoom ? beyond[n - inRoom] : null, i = far ? far.seat : n;
       let p = far || (i === seat && me ? me : players[i]);
       if (!p?.alive) continue;
+      const form = !far && showDrops && p.reborn && p.skyEntry ? bodyForm(p.y-CFG.eyeHeight) : 1;
       if (!far && showDrops) {
         let drop = drops.get(i);
         if (p.skyEntry && !drop) {
@@ -6850,7 +6871,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (impact >= 1 || (!drop.at && !p.skyEntry)) drops.delete(i);
           else {
             const at = drop.at || p, ground = drop.at?.y ?? bowlHeight(p.x,p.z,half);
-            const lines = dropLines(at, Math.max(0,age), impact, ground);
+            const lines = dropLines(at, Math.max(0,age), impact, ground, form);
+            if (impact >= 0 && impact < .45 && lensNow && !lensNow.bang) {
+              // The boom displaces surfaces only as its front reaches them.
+              const dot = v => (at.x-eye.x)*v[0]+(at.y-eye.y)*v[1]+(at.z-eye.z)*v[2];
+              worldWaves.bang = [dot(projector.right),dot(projector.up),dot(projector.forward),5*impact/.45];
+              lensNow.bang = worldWaves.bang;
+            }
             draw(wireMesh(lines,eye,impact < 0 ? .0025 : .004,1),0,0,0,0,0,1,0,false);
           }
         }
@@ -6907,6 +6934,12 @@ export async function createView(canvas, onSubmit, onRainHits) {
           parts.push({points, start, end, x, y, z, yaw, pitch, scale, roll});
         };
         const drawPart = (made, x, y, z, yaw, pitch = 0, scale = 1, roll = 0) => {
+          if (form < 1) {
+            const dx=x-p.x, dy=y-base-chest, dz=z-p.z;
+            const k = growth(form, Math.hypot(dx,dy,dz));
+            if (!k) return;
+            x=p.x+dx*k; y=base+chest+dy*k; z=p.z+dz*k; scale*=k;
+          }
           draw(made, x, y, z, yaw, pitch, scale, roll, false);
           if (parts) castPart(shadowPoints(made), x, y, z, yaw, pitch, scale, roll);
         };
@@ -6957,7 +6990,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         fleshBreathe(flesh, rig, base, now, Math.max(0, -(p.pitch || 0)) * Math.PI / 180);
         // ⌚ (Out of its own eye on the way in to its wrist, a body has its head: the eye is no longer in it. Not while the eye is still within the head's own reach.)
         const headed = i === seat && !far && (wristIn > 0 || deviceCam < 1) && !!me ? Math.hypot(eye.x - me.x, eye.y - me.y, eye.z - me.z) > 0.42 : whole; // (⌚ in first person and in third alike: with the eye in at its own wrist, a body's head is not drawn while the eye is within its reach. From behind, the eye came in through the head and the face was behind it, 2026-11-29)
-        if (!whole && !headed && !writing && !xr && !wristIn && p.pitch < -48 && !replaying && nearZoom < 1.1) {
+        if (!seaMix && !whole && !headed && !writing && !xr && !wristIn && p.pitch < -48 && !replaying && nearZoom < 1.1) {
           const visible = Math.min(1, (-p.pitch - 48) / 30), depth = 0.21;
           const drop = depth * (1.43 - 0.43 * visible) / projector.sy;
           const fwd = projector.forward, up = projector.up;
@@ -6966,7 +6999,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           bankDrawing = false; mirrorDrawing = false; // The camera-space chin is only for the direct first-person view.
           const hold = glassHold; glassHold = true;
           draw(f.lowerFace, eye.x + depth * fwd[0] - drop * up[0], eye.y + depth * fwd[1] - drop * up[1],
-            eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible / projector.sy);
+            eye.z + depth * fwd[2] - drop * up[2], Math.atan2(-fwd[0], -fwd[2]), Math.asin(fwd[1]), visible * growth(form,.66) / projector.sy);
           glassHold = hold;
           bankDrawing=bankWasDrawing; mirrorDrawing = reflecting; deckReceiver=stoneReceiver;
         }
@@ -7002,17 +7035,19 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const [nx, nb, nz] = headOnNeck(p.x, base, p.z, { yaw: trunkYaw, lean: rig.lean, tilt: rig.tilt }, { yaw: headYaw, lean: headLean, tilt: headTilt });
         let hx = nx + (warp?.x || 0), hb = nb + (warp?.y || 0), hz = nz + (warp?.z || 0);
         if (loose) [hx, hb, hz, headYaw, headLean, headTilt] = loose.blendFrame(loose.head, hx, hb, hz, headYaw, headLean, headTilt);
-        if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt, false);
+        const headSize = growth(form, .51);
+        hb += chest*(1-headSize);
+        if (headed) draw(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
         // 🪞 The head is left out only for the eye that is in it. The glass sees the body from somewhere else, so there it keeps its head (and its eyes and phones) while the camera comes in to land. (2026-12-12, @jeffrey: "why does my head disappear when drone is close / if watching in mirror / while it is landing it pops off.")
         else if ((whole || tileView) && glassDrawing && !glassHold) {
-          glassOnly(f.head, hx, hb, hz, headYaw, headLean, 1, headTilt);
-          glassOnly(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
-          if (p.phones) glassOnly(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt);
+          glassOnly(f.head, hx, hb, hz, headYaw, headLean, headSize, headTilt);
+          glassOnly(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, headSize, headTilt);
+          if (p.phones) glassOnly(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         }
-        if (parts) castPart(shadowPoints(f.head), hx, hb, hz, headYaw, headLean, 1, headTilt);
+        if (parts) castPart(shadowPoints(f.head), hx, hb, hz, headYaw, headLean, headSize, headTilt);
         if (p.wings !== undefined && !(p.bike && !p.monowheel)) wornWings(p, far ? `far:${far.name || i}` : i, base, trunkYaw, rig.lean, now, !whole, writing?.weight || 0, rig.tilt);
-        if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, 1, headTilt);
-        if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, 1, headTilt, false);
+        if (headed) draw(eyeFor(p, i, now, face), hx, hb, hz, headYaw, headLean, headSize, headTilt);
+        if (headed && p.phones) draw(phonesModel(model, p.phones), hx, hb, hz, headYaw, headLean, headSize, headTilt, false);
         // 🌊 …and the air about each cup is pushed by what plays in it (lens-host.mjs u.warble): this page's own ears side by side, anyone else's by the loudness the room passes on.
         if (headed && p.phones && !xr) {
           const own = (p.seat ?? i) === seat && earsEased, c = Math.cos(headYaw), sn = Math.sin(headYaw);
@@ -7368,7 +7403,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             if (mine && !raised) { const c = wristCorners(pose).map(point => projector.project(...point, EYE_NEAR)); wornSpots = c.every(Boolean) ? c : null; }
           }
         }
-        const mesh = fleshMade(flesh);
+        const mesh = fleshMade(flesh, form);
         if (parts) {
           const skin = (start, end) => castPart(flesh.P, flesh.ox, flesh.oy, flesh.oz, flesh.yaw, 0, 1, 0, start, end);
           skin(0, TRUNK_COUNT * 3);

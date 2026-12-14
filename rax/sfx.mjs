@@ -2,7 +2,7 @@ import { takeoffCards, hzOf } from './device.mjs';
 import { WALK } from './bowl-walk.mjs';
 import { SHIP_SEA } from './bowl-ship.mjs';
 import { CFG, sinkPhase } from './world.mjs';
-import { returnMotion } from './sea-return.mjs';
+import { bodyForm, emitter, returnMotion } from './sea-return.mjs';
 // One master gain over every voice and noise, so the world sits level with
 // the prompt's own sounds (2026-11-03). Tune here, not per sound.
 const MASTER = 1.8;
@@ -768,6 +768,10 @@ export class Sfx {
     holdGain(gain.gain, t);
     const end = t + (release ?? (voice.tones ? .32 : .05));
     gain.gain.linearRampToValueAtTime(0, end);
+    if (voice.spark) {
+      holdGain(voice.spark.gain, t);
+      voice.spark.gain.linearRampToValueAtTime(0, end);
+    }
     for (const source of voice.tones || [src]) source.stop(end);
     voice.air?.stop(end);
   }
@@ -781,7 +785,7 @@ export class Sfx {
   }
   // The hum and breath share one envelope from splash through touchdown.
   // Keep the oscillators running across the change of lives.
-  seaHum(key, at, sunk, altitude = null) {
+  seaHum(key, at, sunk, altitude = null, falling = null) {
     this.screams ||= new Map();
     let voice = this.screams.get(key);
     if (!voice?.tones) {
@@ -812,7 +816,12 @@ export class Sfx {
       breath.gain.value = .28;
       air.connect(band).connect(breath).connect(gain);
       air.start(t, Math.random());
-      tones[0].onended = () => { gain.disconnect(); if (out !== this.output) out.disconnect(); };
+      tones[0].onended = () => {
+        gain.disconnect();
+        if (out !== this.output) out.disconnect();
+        voice.spark?.disconnect();
+        if (voice.source && voice.source !== this.output) voice.source.disconnect();
+      };
       voice = { tones, gain, out, throat, air, band, breath };
       this.screams.set(key, voice);
     }
@@ -826,6 +835,26 @@ export class Sfx {
     voice.throat.gain.setTargetAtTime(1 - .64*rush - .50*landing, t, .09);
     if (altitude != null) for (const tone of voice.tones) {
       tone.detune.setTargetAtTime(-1200*landing, t, .075);
+    }
+    // Send a little of the existing overtone and air to the moving
+    // filament. The fundamental stays centred through the handoff.
+    if (falling) {
+      const form = bodyForm(altitude), tip = emitter(falling, form);
+      if (!voice.spark && form < 1 && validPoint(tip)) {
+        voice.spark = this.audio.createGain();
+        voice.spark.gain.value = 0;
+        voice.source = this.positionedOutput(tip, 2);
+        voice.tones[2].connect(voice.spark);
+        voice.band.connect(voice.spark);
+        voice.spark.connect(voice.source);
+      }
+      if (voice.spark) {
+        voice.spark.gain.setTargetAtTime(.022 * MASTER * Math.sin(Math.PI*form)**2, t, .035);
+        if (voice.source.positionX && validPoint(tip)) {
+          for (const axis of ['x','y','z'])
+            voice.source['position'+axis.toUpperCase()].setTargetAtTime(tip[axis], t, .018);
+        }
+      }
     }
     if (at && voice.out.positionX) {
       voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
@@ -842,7 +871,7 @@ export class Sfx {
   }
   waterCry(key, p) {
     if (p?.alive && p.reborn && p.skyEntry && this.ready)
-      return this.seaHum(key, key === 'own' ? null : p, 1, p.y - CFG.eyeHeight);
+      return this.seaHum(key, key === 'own' ? null : p, 1, p.y - CFG.eyeHeight, p);
     if (p?.alive && p.swimming && p.seaTicks && this.ready)
       return this.seaHum(key, key === 'own' ? null : p, sinkPhase(p));
     if (p?.drowned && this.ready && this.screams?.get(key)?.tones)
