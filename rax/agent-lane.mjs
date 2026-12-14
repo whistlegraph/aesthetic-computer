@@ -37,19 +37,30 @@ function say(ws, type, content = {}) {
   try { ws.send(JSON.stringify({ type, ...content })); return true; } catch { return false; }
 }
 
-// The mission socket carries a small, replaceable status strip. Never forward
-// its raw frames, prompts or results to a tab or the room broadcast.
+// Use only the keeper's own addressed Rax chat for queue titles. Never
+// forward prompts, results or arbitrary text from the mission socket.
+function ticketSummary(task) {
+  const text = task.replace(/\s+/g, ' ').trim();
+  const title = text.replace(/^(?:(?:can|could|would) (?:you|we) |please )+/i, '')
+    .replace(/[?.!]+$/, '').trim() || text;
+  if (title.length <= 48) return title;
+  const cut = title.lastIndexOf(' ', 45);
+  return title.slice(0, cut >= 24 ? cut : 45) + '...';
+}
+
 const phases = new Set(['queued', 'working', 'approval', 'retrying', 'paused', 'done', 'failed', 'stopped']);
 const label = s => typeof s === 'string' && /^[a-z\d_-]{1,24}$/i.test(s);
 const count = n => Number.isSafeInteger(n) && n >= 0;
-function ticketBoard(m) {
+function ticketBoard(m, summaries) {
   if (!label(m.machine) || !label(m.agent) || !count(m.waiting) ||
       !Array.isArray(m.tickets) || m.tickets.length > 5) return null;
   const tickets = [];
   for (const t of m.tickets) {
     if (typeof t?.id !== 'string' || !/^rax-[a-f0-9]{16}$/.test(t.id) || !phases.has(t.status)) return null;
+    const summary = summaries.get(t.id.slice(4));
     tickets.push({
       id: t.id.slice(4, 10), status: t.status,
+      ...(summary && { summary }),
       ...(label(t.agent) && { agent: t.agent }),
       ...(count(t.helpers) && { helpers: t.helpers }),
       ...(Array.isArray(t.names) && { names: t.names.filter(label).slice(0, 3) }),
@@ -108,7 +119,7 @@ export class AgentLane {
       if (m.type === 'lane:missions') {
         if (!this.keeps(who.handle)) return this.end(lane, 'Keeper only', 4403);
         if (this.missions) return this.end(lane, 'Another session is listening', 4409);
-        this.missions = Object.assign(lane, { state: 'missions', sub: who.sub, pending: new Map() });
+        this.missions = Object.assign(lane, { state: 'missions', sub: who.sub, pending: new Map(), summaries: new Map() });
         this.touch(lane);
         return say(lane.ws, 'lane:listening', { handle: who.handle });
       }
@@ -126,7 +137,7 @@ export class AgentLane {
     if (lane === this.missions) {
       if (m.type === 'lane:ping') { this.touch(lane); return say(lane.ws, 'lane:pong'); }
       if (m.type === 'lane:tickets') {
-        const board = ticketBoard(m);
+        const board = ticketBoard(m, lane.summaries);
         if (!board) return;
         lane.board = board;
         for (const member of this.tabsOf(lane.sub)) this.syncTickets(member);
@@ -163,6 +174,11 @@ export class AgentLane {
     const finish = result => {
       if (!lane.pending.delete(id)) return;
       this.timers.clearTimeout(timer);
+      if (result === 'queued') {
+        // Keep only recent titles, keyed by the full ID for this listener.
+        lane.summaries.set(id, ticketSummary(task));
+        if (lane.summaries.size > 64) lane.summaries.delete(lane.summaries.keys().next().value);
+      }
       note(`Ticket ${id.slice(0, 6)} ${result}`);
     };
     const timer = this.timers.setTimeout(() => finish('delivery unknown'), 8000);

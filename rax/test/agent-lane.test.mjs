@@ -283,3 +283,40 @@ test('only the verified keeper can deliver an addressed ticket to one session', 
   assert.match(to(ws).at(-1).text, /Loop off/);
   assert.equal(watcher.closed.code, 1000);
 });
+
+test('queue titles follow the full acknowledged Rax ID and expire with the listener', async () => {
+  const { lane, to } = guestSetup();
+  const member = { ws: new Socket(), signedIn: true, handle: 'amy', accountId: ACCOUNTS.a.sub };
+  async function listen() {
+    const watcher = new Socket();
+    lane.attach(watcher);
+    watcher.say({ type: 'lane:missions', token: 'a' });
+    await tick();
+    return watcher;
+  }
+  const watcher = await listen();
+  function request(task, ok = true) {
+    lane.mission(member, 'aesel ' + task);
+    const { id } = watcher.last();
+    watcher.say({ type: 'lane:ack', id, ok });
+    return 'rax-' + id;
+  }
+  const first = request('Could we please show   summaries in the queue?');
+  const second = request('fix the alignment of the top right text on phones with a display cutout');
+  const rejected = request('do not display', false);
+  const collision = first.slice(0, -1) + (first.endsWith('0') ? '1' : '0');
+  function update(socket) {
+    socket.say({ type: 'lane:tickets', agent: 'codex', machine: 'desk', waiting: 1,
+      tickets: [second, first, collision, rejected].map((id, i) => ({
+        id, status: i ? 'done' : 'working', summary: 'spoofed',
+      })) });
+    lane.syncTickets(member);
+    return to(member.ws).at(-1).board.tickets.map(t => t.summary);
+  }
+  const titles = update(watcher);
+  assert.match(titles[0], /^fix the alignment.*\.\.\.$/);
+  assert(titles[0].length <= 48);
+  assert.deepEqual(titles.slice(1), ['show summaries in the queue', undefined, undefined]);
+  watcher.close();
+  assert(update(await listen()).every(title => title === undefined));
+});

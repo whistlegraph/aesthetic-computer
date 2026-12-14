@@ -246,3 +246,26 @@ test('the ticket strip keeps its ID visible, fits a narrow screen and reports on
   }
   assert.deepEqual(ticketRows(null), []);
 });
+
+test('queue summaries stay readable with their ticket status and measured spend', async () => {
+  const { ticketRows } = await import('../hud-strips.mjs');
+  const board = { agent: 'codex', machine: 'desk', waiting: 1, tickets: [
+    { id: '100001', status: 'working', summary: 'show summaries in the queue', tokens: 456 },
+    { id: '100002', status: 'queued', summary: 'move the guide' },
+    { id: '100003', status: 'done', summary: 'fix layout', tokens: 100 },
+    { id: '100004', status: 'failed' },
+  ] };
+  for (const width of [80, 96, 210, 400]) {
+    const rows = ticketRows(board, width, s => s.length * 5, 0);
+    for (const row of rows) {
+      assert(row.wide <= width);
+      assert.equal(row.wide, row.parts.map(p => p.t).join(' ').length * 5);
+    }
+    const text = rows.flatMap(r => r.parts.map(p => p.t)).join(' ');
+    assert.match(text, /100001 working.*show.*100002 queued.*move.*100003 done.*fix layout.*100004 failed/);
+    if (width === 400) {
+      assert(text.includes('show summaries in the queue'));
+      assert(text.includes('456 tok') && text.includes('100 tok'));
+    }
+  }
+});

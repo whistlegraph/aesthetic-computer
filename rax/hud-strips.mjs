@@ -129,8 +129,8 @@ export function cornerCard({ unit = 1, height, safeX, safeY, rise = 14 }) {
     name: { x: safeX, y: height - safeY - ROW * unit } };
 }
 
-// A ticket's first row stays put. The second gives the worker and its meter.
-// On a phone, cycle the detail in groups that fit instead of clipping the clock.
+// Keep request titles beside their IDs. On a phone give the title its own
+// line if needed, and cycle the worker details in groups that fit.
 export function ticketRows(board, available, measure, second) {
   if (!board) return [];
   const { tickets, machine, waiting } = board;
@@ -155,6 +155,27 @@ export function ticketRows(board, available, measure, second) {
   const host = part(machine, 0xb5caff);
   const tag = part('aesel', 0xffabed);
   if (!ticket) return groups([tag, part('listening', 0x69edac), agent, host]).slice(0, 2);
+  function addTitle(lines, title) {
+    if (!title || !lines.length) return;
+    let line = lines.at(-1);
+    const room = available - line.wide - 5;
+    if (measure(title) > room && room < measure(title.slice(0, 18))) {
+      line = { wide: 0, parts: [] };
+    }
+    const gap = line.wide ? 5 : 0;
+    const limit = available - line.wide - gap;
+    if (measure(title) > limit) {
+      let end = title.length - 1;
+      while (end && measure(title.slice(0, end) + '...') > limit) end--;
+      if (!end) return;
+      const space = title.lastIndexOf(' ', end);
+      title = title.slice(0, space >= end / 2 ? space : end) + '...';
+    }
+    const label = part(title, 0xe1d5ff);
+    if (!line.wide) lines.push(line);
+    line.parts.push(label);
+    line.wide += gap + label.w;
+  }
   const id = part(ticket.id, 0xffffff);
   const state = part(ticket.status, ink[ticket.status] || 0xffd56b);
   const status = groups([id, state]);
@@ -163,6 +184,7 @@ export function ticketRows(board, available, measure, second) {
     status[0].parts.unshift(tag);
     status[0].wide += tag.w + 5;
   }
+  addTitle(status, ticket.summary);
   const details = [agent, host];
   if (ticket.helpers) details.push(part('+' + ticket.helpers + ' sub', 0x98e5ff));
   for (const name of ticket.names || []) details.push(part(name, 0x98e5ff));
@@ -174,14 +196,24 @@ export function ticketRows(board, available, measure, second) {
     status[0].parts.push(p);
     status[0].wide += 5 + p.w;
   }
-  const more = [...status.slice(1), ...groups(details.filter(p => !status[0].parts.includes(p)))];
-  const others = groups(tickets.slice(1).map(t => {
+  const more = groups(details.filter(p => !status[0].parts.includes(p)));
+  const rows = [...status];
+  if (more.length) rows.push(more[Math.floor(second / 3) % more.length]);
+  const others = tickets.slice(1).map(t => {
     const brief = t.id + ' ' + t.status;
     const spent = t.tokens == null ? '' : ' ' + t.tokens.toLocaleString('en-US') + ' tok';
     return part(measure(brief + spent) <= available ? brief + spent : brief, ink[t.status] || 0xffd56b);
-  }));
-  const rows = [status[0]];
-  if (more.length) rows.push(more[Math.floor(second / 3) % more.length]);
-  if (others.length) rows.push(others[Math.floor(second / 3) % others.length]);
+  });
+  if (tickets.slice(1).some(t => t.summary)) {
+    others.forEach((brief, i) => {
+      const t = tickets[i + 1];
+      const lines = groups(brief.w <= available ? [brief] : [part(t.id), part(t.status, brief.c)]);
+      addTitle(lines, t.summary);
+      rows.push(...lines);
+    });
+  } else {
+    const lines = groups(others);
+    if (lines.length) rows.push(lines[Math.floor(second / 3) % lines.length]);
+  }
   return rows;
 }
