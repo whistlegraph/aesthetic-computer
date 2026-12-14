@@ -2514,7 +2514,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       alive = false;
       probe();
     }, 10000);
-    let movementInput, movementAsked = false, fastWindow = 0, fastCount = 0;
+    let movementInput, movementAttempt = 0, movementAt = -Infinity, fastWindow = 0, fastCount = 0;
     ws.on('error', () => ws.terminate());
     function receive(raw, fast = false) {
       const now = performance.now();
@@ -2545,21 +2545,45 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         if (Number.isSafeInteger(data.seen) && data.seen >= 0 && data.seen <= room.match.tick)
           ws.movementSeen = Math.max(ws.movementSeen ?? 0, data.seen);
       } else if (data?.type === 'movement-open') {
-        // (A seat always may; a signed-in drone may while few lanes are open, for the bodies it watches. Refused, it can ask again later.)
-        if (!movementRTC || movementAsked || !member.ready || (member.seat < 0 && !(member.handle && lanes.size < LANE_DRONES))) return;
-        movementAsked = true;
-        movementInput = new MovementInput();
+        // Older pages send one untagged request. Only a newer attempt on
+        // this socket can replace a peer. Bound allocation independently
+        // of the browser's retry policy.
+        const attempt = data.attempt ?? 1;
+        if (!movementRTC || !Number.isSafeInteger(attempt) || attempt <= movementAttempt) return;
+        const refused = reason => send(ws, { type: 'movement-unavailable', attempt, reason });
+        if (now - movementAt < 2500) return refused('cooldown');
+        if (!member.ready) return refused('not-ready');
+        if (member.seat < 0 && !member.handle) return refused('ineligible');
+        if (member.seat < 0 && !lanes.has(ws) && lanes.size >= LANE_DRONES) return refused('capacity');
+        movementAttempt = attempt;
+        movementAt = now;
+        ws.movementPeer?.close();
+        ws.movementPeer = null;
+        ws.movementSeen = undefined;
+        // The sequence window belongs to the seat and survives peer loss.
+        movementInput ??= new MovementInput();
+        lanes.add(ws);
+        let ended = false;
+        const closed = () => ended || movementAttempt !== attempt || ws.readyState !== WebSocket.OPEN;
+        const onEnd = reason => {
+          if (closed()) return;
+          ended = true;
+          lanes.delete(ws);
+          ws.movementPeer = null;
+          refused(reason);
+        };
         void movementPeer({
-          offer: sdp => send(ws, { type: 'movement-offer', sdp }),
-          input: packet => receive(packet, true),
-          closed: () => ws.readyState !== WebSocket.OPEN,
+          offer: sdp => { if (!closed()) send(ws, { type: 'movement-offer', attempt: data.attempt, sdp }); },
+          input: packet => { if (!closed()) receive(packet, true); },
+          closed, onEnd,
         }).then(peer => {
-          if (ws.readyState === WebSocket.OPEN && peer) { ws.movementPeer = peer; lanes.add(ws); }
-          else peer?.close();
-        }).catch(() => {}); // RTC is optional; /play continues.
+          if (closed()) peer?.close();
+          else if (peer) ws.movementPeer = peer;
+          else onEnd('server');
+        }).catch(() => onEnd('server'));
         return;
       } else if (data?.type === 'movement-answer') {
-        ws.movementPeer?.answer(data.sdp);
+        if ((data.attempt ?? 1) === movementAttempt) ws.movementPeer?.answer(data.sdp);
         return;
       }
       // 🧵 Said in a room this socket has since left (the word crossed the move on the wire): not this room's to hear.

@@ -58,14 +58,29 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
       return false;
     }, werift.RTCPeerConnection);
     watcher.ws.on('word', (data) => {
-      if (data.type === 'movement-offer') void lane.offer(data.sdp);
+      if (data.type === 'movement-offer') void lane.offer(data.sdp, data.attempt);
+      if (data.type === 'movement-unavailable') lane.unavailable(data.attempt, data.reason);
       if (data.type === 'snapshot') {
         tracks.snapshot(data, ownSeat);
         wire.socket(data.tick, performance.now(), 60, data.players.some((p, i) => p && i !== ownSeat));
       }
     });
-    watcher.ws.send(JSON.stringify({ type: 'movement-open' }));
+    lane.start(true);
     await until(() => lane.status().open, 12000);
+    // Lose the server peer while keeping the authoritative socket open.
+    const room = [...app.rooms.values()].find(r => [...r.clients.values()].includes(ownSeat));
+    const socket = [...room.clients].find(([, seat]) => seat === ownSeat)[0];
+    const original = socket.movementPeer;
+    original.close();
+    await until(() => lane.status().rtcState === 'retry');
+    const before = watcher.seen.snaps.length;
+    await until(() => watcher.seen.snaps.length >= before + 3);
+    assert.equal(watcher.ws.readyState, WebSocket.OPEN);
+    assert.equal(lane.status().open, false);
+    await until(() => lane.status().open, 18000);
+    assert.notEqual(socket.movementPeer, original);
+    assert.equal(lane.status().rtcAttempts, 2);
+    assert.equal(lane.status().rtcOpens, 2);
     // The walker walks.
     const epoch = walker.seen.welcome.movementEpoch;
     let seq = 0;
@@ -81,7 +96,7 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     assert.equal(tracks.track(ownSeat), undefined);
     // Five seconds of the wire, sent up as the page does, and read back.
     wire.lane(lane.status());
-    const row = wire.report.read(performance.now(), true, 0);
+    const row = wire.tick(performance.now() + 5000);
     row.ms = Math.max(1000, row.ms);
     watcher.ws.send(JSON.stringify({ type: 'wire-pace', ...row, agent: 'other' }));
     const got = await until(async () => null, 300).catch(() => null);
@@ -93,6 +108,10 @@ test('a watcher hears another body by datagram, and its wire row reaches /wire',
     assert.ok(r.srvSent > 0, 'the server counted what it sent down the lane');
     assert.equal(wireData.pages[0].lane, 'open');
     assert.equal(wireData.lanes, 1);
+    assert.equal(wireData.pages[0].rtcState, 'open');
+    assert.equal(wireData.pages[0].rtcAttempts, 2);
+    assert.equal(wireData.pages[0].rtcOpens, 2);
+    assert.ok(['peer-closed', 'channel-closed', 'ice-failed'].includes(r.rtcReason));
     assert.equal(r.first + r.stale + r.wsFirst >= r.bodiesIn - 1, true, 'every datagram was first, stale, or beaten');
     console.log('wire row', JSON.stringify({ ws: r.ws, bodiesIn: r.bodiesIn, carried, first: r.first, wsFirst: r.wsFirst, lead: r.lead, stale: r.stale, srvSent: r.srvSent, srvDropped: r.srvDropped }));
     void got;

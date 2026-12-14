@@ -3268,7 +3268,6 @@ function connect(adopt = null) {
     if (at === null) return;
     balls = data.type === 'balls-away' ? [] : [data, ...(data.others || [])].map(b => ({ ...b, at }));
   }
-  let requestedMovement = false;
   const lane = movement = movementChannel(socket, state => {
     if (state.ball) {
       if (socket === ws && socket.readyState === WebSocket.OPEN && state.epoch === movementEpoch &&
@@ -3314,17 +3313,14 @@ function connect(adopt = null) {
     const data = JSON.parse(e.data);
     if (data.type === 'aesel-tickets') { setMissionBoard(data.board); return; }
     if (agentFlight.hear(data)) return;
-    if (data.type === 'movement-offer') { void lane.offer(data.sdp); return; }
+    if (data.type === 'movement-offer') { void lane.offer(data.sdp, data.attempt); return; }
+    if (data.type === 'movement-unavailable') { lane.unavailable(data.attempt, data.reason); return; }
     if (data.movementEpoch && ['welcome', 'role', 'arrival'].includes(data.type)) {
       movementEpoch = data.movementEpoch || 0;
       ballClock = new BallClock();
       predictionTick = -1;
       prediction = null;
-      // (A seat always gets the lane; a signed-in drone may too, for the bodies it watches: the server says no by not answering, so a later word asks again.)
-      if (movementEpoch && !lane.status().open && typeof RTCPeerConnection === 'function' && (!requestedMovement || data.seat >= 0)) {
-        requestedMovement = true;
-        socket.send(JSON.stringify({ type: 'movement-open' }));
-      }
+      lane.start(data.seat >= 0);
     }
     if (data.type==='training-reply') {
       if (data.message === 'Training started' && wristTab === 'train') stowDeck();

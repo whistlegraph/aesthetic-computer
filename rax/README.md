@@ -318,6 +318,12 @@ timings exclude GPU completion and display latency; they are not a speedup claim
 
 Set `RAX_RTC=1` on the Rax server to negotiate an unordered WebRTC data channel when a player takes a seat. Install the server dependency with `npm ci --prefix lith`. The host needs a reachable UDP port in 21000–21127 per peer. On a multihomed public server, set `RAX_RTC_BIND` to the assigned public IPv4 address to advertise only that interface. A host behind one-to-one NAT can advertise its public IP with `RAX_RTC_ADDRESS` and forward the same port range. The browser initiates ICE checks against the server. Networks that block UDP keep playing over WebSocket.
 
+The browser retries a lost channel after 3, 8, 20 and 60 seconds. A brief
+disconnect gets five seconds to recover first. After four retries the page
+continues over WebSocket. Thirty seconds of stable service restores the retry
+budget. A spectator who is ineligible waits for a seat. Each negotiation
+carries an attempt number so stale offers and answers cannot reopen a peer.
+
 Both paths carry sequence-numbered inputs. The UDP copy can arrive first and includes the preceding command when it fits. The server runs a continuous sequence under the same movement budget and drops duplicates. When the browser reports that the ordered snapshot is more than three ticks behind, the server sends fresh local movement state up to 20 times per second. Each seat change invalidates older UDP packets.
 
 The server also sends the other bodies over UDP on every tick, or on every second tick when more than four are sent. Each body is a 13-number row: seat, step, position, velocity, yaw, pitch, crouch, flags and life. The page receives the eight bodies nearest to it (`net.mjs` `bodyRows`, `BodyTracks`). Each body has its own track. A datagram extends a track only past the newest tick in it. The snapshot for the same tick replaces the datagram's entry. A lost TCP packet therefore does not hold up the other bodies. Corrections and bodies share a 24 KiB/s application payload budget per player, with a 7,000-byte burst allowance. A signed-in drone can also open the lane while 48 or fewer lanes are open. Complete snapshots, events, inventory and replay continue over WebSocket.
@@ -326,7 +332,14 @@ Run `node rax/test/movement-channel-browser.mjs` for a local impaired-link playt
 
 ### The wire (`wire.mjs`)
 
-Each page measures its lanes and sends a `wire-pace` row every five seconds. The row contains numbers only. The ` panel shows the last second as the `wire` group:
+`GET /wire` and `window.raxMovement()` expose the current `rtcState`, the
+last failure in `rtcReason`, and cumulative `rtcAttempts` and `rtcOpens` per
+socket. An open lane with an earlier failure indicates recovery. An idle
+lane has not requested a peer. A request with no response reports
+`no-offer`, while `timeout` means a negotiation did not finish.
+These reports exclude SDP, network addresses and browser error text.
+
+Each page measures its lanes and sends a `wire-pace` row every five seconds. The row contains numeric measures and fixed status labels. The ` panel shows the last second as the `wire` group:
 
 | row | meaning |
 | --- | --- |

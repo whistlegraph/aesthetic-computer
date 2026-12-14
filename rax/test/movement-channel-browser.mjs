@@ -88,7 +88,14 @@ try {
   const ordered = await walk();
   assert.equal(ordered.received, afterClose);
   if (delayMs >= 60) assert.ok(dual.pendingMedian < ordered.pendingMedian, JSON.stringify({dual,ordered}));
-  console.log(JSON.stringify({protocol, delayMs, maxLead, dual, stalled, silent, ordered}));
+  await page.evaluate(() => { window.dropMovement = false; });
+  await page.waitForFunction(() => raxMovement().open && raxMovement().rtcOpens >= 2, null, {timeout:20000});
+  const recovered = await walk();
+  assert.ok(recovered.sent > ordered.sent);
+  assert.equal(socket.readyState, WebSocket.OPEN);
+  assert.equal(recovered.rtcAttempts, 2);
+  console.log(JSON.stringify({protocol, delayMs, maxLead, dual, stalled, silent, ordered, recovered}));
+  await page.close();
 } finally {
   await browser.close();
   await app.close();

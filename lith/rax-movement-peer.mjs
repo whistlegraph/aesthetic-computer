@@ -1,5 +1,5 @@
 // Server-authoritative WebRTC negotiated on the player's existing /play socket.
-export async function movementPeer({ offer, input, closed }) {
+export async function movementPeer({ offer, input, closed, onEnd }) {
   const { RTCPeerConnection } = await import('werift');
   if (closed()) return;
   const peer = new RTCPeerConnection({
@@ -13,20 +13,21 @@ export async function movementPeer({ offer, input, closed }) {
   let credit = burst, budgetAt = performance.now();
   const counts = { sent: 0, dropped: 0, bytes: 0 };
   let ended = false, answered = false;
-  const timeout = setTimeout(close, 12000);
+  const timeout = setTimeout(() => close('timeout'), 12000);
   timeout.unref?.();
-  function close() {
+  function close(reason = 'peer-closed') {
     if (ended) return;
     ended = true;
     clearTimeout(timeout);
     void peer.close().catch(() => {});
+    onEnd?.(reason);
   }
   try {
     const dc = peer.createDataChannel('rax-movement', { ordered: false, maxRetransmits: 0 });
     dc.onopen = () => clearTimeout(timeout);
-    dc.onclose = close;
-    dc.onerror = close;
-    peer.connectionStateChange.subscribe(state => { if (state === 'failed') close(); });
+    dc.onclose = () => close('channel-closed');
+    dc.onerror = () => close('channel-error');
+    peer.connectionStateChange.subscribe(state => { if (state === 'failed') close('ice-failed'); });
     dc.onmessage = ({ data }) => {
       if (!ended && !closed() && typeof data === 'string' && data.length <= 1200) input(data);
     };
@@ -39,7 +40,7 @@ export async function movementPeer({ offer, input, closed }) {
         answered = true;
         // ICE learns the browser's return address from its connectivity checks.
         const passive = sdp.split(/\r?\n/).filter(line => !/^a=(candidate:|remote-candidates:)/i.test(line)).join('\r\n');
-        void peer.setRemoteDescription({ type: 'answer', sdp: passive }).catch(close);
+        void peer.setRemoteDescription({ type: 'answer', sdp: passive }).catch(() => close('answer'));
       },
       ready: () => !ended && dc.readyState === 'open' && dc.bufferedAmount < 8192,
       send(text) {
@@ -49,7 +50,7 @@ export async function movementPeer({ offer, input, closed }) {
         if (ended) return;
         if (bytes > credit) { counts.dropped++; return; }
         credit -= bytes;
-        try { dc.send(text); counts.sent++; counts.bytes += bytes; } catch { close(); }
+        try { dc.send(text); counts.sent++; counts.bytes += bytes; } catch { close('send'); }
       },
       // What went out since the last asking, and what the budget held back (rax/wire.mjs).
       take() {
@@ -59,5 +60,5 @@ export async function movementPeer({ offer, input, closed }) {
       },
       close,
     };
-  } catch (error) { close(); throw error; }
+  } catch (error) { close('server'); throw error; }
 }

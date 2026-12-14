@@ -1,40 +1,115 @@
-// The ordered socket owns this peer and carries every command. The data channel
-// can deliver a copy early. Neither its loss nor negotiation delays gameplay.
+// The ordered socket carries every command throughout negotiation and recovery.
+// Each request has its own generation so late offers and callbacks die with it.
+const RETRY_MS = [3000, 8000, 20000, 60000];
 export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnection) {
-  let peer, channel, closed = false;
-  let previous, previousEpoch;
+  let peer, channel, timer, disconnected, previous, previousEpoch;
+  let state = 'idle', reason, attempt = 0, failures = 0, opens = 0, seated = false;
   const counts = { sent: 0, received: 0 };
+  function release() {
+    clearTimeout(timer);
+    clearTimeout(disconnected);
+    timer = disconnected = undefined;
+    const old = peer;
+    peer = channel = previous = previousEpoch = null;
+    old?.close();
+  }
   function close() {
-    closed = true;
-    peer?.close();
-    peer = channel = null;
+    state = 'closed';
+    release();
+  }
+  function fail(why) {
+    if (state === 'closed' || state === 'retry' || state === 'fallback') return;
+    release();
+    reason = why;
+    if (socket.readyState !== 1) return close();
+    if (why === 'ineligible' || failures >= RETRY_MS.length) {
+      state = 'fallback';
+      return;
+    }
+    state = 'retry';
+    timer = setTimeout(request, RETRY_MS[failures++]);
+  }
+  function request() {
+    if (state === 'closed' || socket.readyState !== 1) return close();
+    if (!Peer) { state = 'unsupported'; return; }
+    state = 'requesting';
+    timer = setTimeout(() => fail('no-offer'), 15000);
+    try { socket.send(JSON.stringify({ type: 'movement-open', attempt: ++attempt })); }
+    catch { fail('signaling'); }
   }
   return {
-    async offer(sdp) {
-      if (closed || peer || !Peer) return;
+    start(isSeated) {
+      const promoted = isSeated && !seated;
+      seated = isSeated;
+      if (state === 'idle' || (promoted && (state === 'fallback' || state === 'retry'))) {
+        clearTimeout(timer);
+        failures = 0;
+        request();
+      }
+    },
+    unavailable(id, why) {
+      if (id !== attempt || !['requesting', 'negotiating', 'open'].includes(state)) return;
+      // A denial for the spectator seat may arrive after the promotion.
+      fail(why === 'ineligible' && seated ? 'not-ready' : why);
+    },
+    async offer(sdp, id) {
+      // Untagged offers are supported for the first handshake with an older server.
+      if (!Peer || (id == null ? attempt > 1 : id !== attempt) ||
+          !(state === 'requesting' || (state === 'idle' && id == null))) return;
+      clearTimeout(timer);
+      state = 'negotiating';
+      timer = setTimeout(() => fail('timeout'), 15000);
+      let pc;
       try {
-        const pc = peer = new Peer({ iceServers: [] });
+        pc = peer = new Peer({ iceServers: [] });
+        pc.onconnectionstatechange = pc.oniceconnectionstatechange = () => {
+          if (peer !== pc) return;
+          const states = [pc.connectionState, pc.iceConnectionState];
+          if (states.includes('failed')) return fail('ice-failed');
+          if (states.includes('closed')) return fail('peer-closed');
+          if (states.includes('disconnected')) {
+            disconnected ??= setTimeout(() => fail('disconnected'), 5000);
+          } else {
+            clearTimeout(disconnected);
+            disconnected = undefined;
+          }
+        };
         pc.ondatachannel = ({ channel: dc }) => {
-          if (closed || channel || dc.label !== 'rax-movement' || dc.ordered || dc.maxRetransmits !== 0) {
+          if (peer !== pc || channel || dc.label !== 'rax-movement' || dc.ordered || dc.maxRetransmits !== 0) {
             dc.close();
             return;
           }
           channel = dc;
-          dc.onmessage = ({ data }) => {
-            if (closed || typeof data !== 'string' || data.length > 8192) return;
-            let state;
-            try { state = JSON.parse(data); } catch { return; }
-            if (state && onState(state)) counts.received++;
+          dc.onopen = () => {
+            if (channel !== dc || state === 'open') return;
+            clearTimeout(timer);
+            state = 'open';
+            opens++;
+            // A flapping connection must not reset its own retry budget.
+            timer = setTimeout(() => { failures = 0; }, 30000);
           };
+          dc.onclose = () => { if (channel === dc) fail('channel-closed'); };
+          dc.onerror = () => { if (channel === dc) fail('channel-error'); };
+          dc.onmessage = ({ data }) => {
+            if (channel !== dc || typeof data !== 'string' || data.length > 8192) return;
+            let packet;
+            try { packet = JSON.parse(data); } catch { return; }
+            if (packet && onState(packet)) counts.received++;
+          };
+          if (dc.readyState === 'open') dc.onopen();
         };
         await pc.setRemoteDescription({ type: 'offer', sdp });
-        await pc.setLocalDescription(await pc.createAnswer());
-        if (!closed && socket.readyState === 1)
-          socket.send(JSON.stringify({ type: 'movement-answer', sdp: pc.localDescription.sdp }));
-      } catch { close(); }
+        if (peer !== pc) return;
+        const answer = await pc.createAnswer();
+        if (peer !== pc) return;
+        await pc.setLocalDescription(answer);
+        if (peer !== pc) return;
+        if (socket.readyState !== 1) return close();
+        socket.send(JSON.stringify({ type: 'movement-answer', attempt: id, sdp: pc.localDescription.sdp }));
+      } catch { if (!pc || peer === pc) fail('negotiation'); }
     },
     input(epoch, room, commands, seen) {
-      if (closed || channel?.readyState !== 'open' || channel.bufferedAmount > 4096) return;
+      if (channel?.readyState !== 'open' || channel.bufferedAmount > 4096) return;
       const pack = batch => JSON.stringify({ type: 'input', epoch, in: room, seen, commands: batch });
       let text = pack(commands);
       if (previousEpoch === epoch && previous?.seq === commands[0].seq - 1 && commands.length < 12) {
@@ -44,9 +119,9 @@ export function movementChannel(socket, onState, Peer = globalThis.RTCPeerConnec
       previous = commands.at(-1);
       previousEpoch = epoch;
       if (text.length > 1200) return;
-      try { channel.send(text); counts.sent++; } catch { close(); }
+      try { channel.send(text); counts.sent++; } catch { fail('send'); }
     },
-    status: () => ({ open: channel?.readyState === 'open', ...counts }),
+    status: () => ({ open: channel?.readyState === 'open', ...counts, rtcState: state, rtcReason: reason, rtcAttempts: attempt, rtcOpens: opens }),
     close,
   };
 }
