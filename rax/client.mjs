@@ -11,6 +11,7 @@ import { skateCamera, ollieGesture } from './skateboard.mjs';
 import { rebuilt, cutsDone, cutsComing } from './cuts.mjs';
 import { episodeGraphics, episodeAnnouncer } from './episode-hud.mjs';
 import { episodeDeck, liveRadios } from './episode-deck.mjs';
+import { voxArp } from './vox-arp.mjs';
 import { voxTokenize, voxWordAt } from './vox.mjs';
 import { skateRoom, skateRollEnd } from './skate-sfx.mjs';
 import { droneSound } from './drone-sfx.mjs';
@@ -1148,7 +1149,7 @@ let chatLog = []; // { at, handle, name, colors, text, vox }
 // 🗣️ A line said aloud (2026-12-12, @jeffrey: "so what i enter is what i say"): the room sends a voiced handle's line back with its audio and word times (server.mjs `voiced`, vox-line.mjs).
 // It plays once as it arrives, from its speaker's mouth; the chip after the line in the chat plays it again (a press while it plays stops it).
 let voxLine = null; // { line, seat, words, wordIndex, voice (sfx.speech) }: the one line being said
-const voxBuffers = new Map(); // its audio's address → Promise<AudioBuffer>
+const voxBuffers = new Map(); // playback style + audio address → Promise<AudioBuffer>
 function voxStop() { voxLine?.voice?.stop(); voxLine = null; }
 const voxMouth = (at) => {
   const p = at === seat ? player : snapshot?.players?.[at];
@@ -1160,18 +1161,24 @@ async function voxPlay(line) {
   voxStop();
   const my = voxLine = { line, seat: line.seat, words: line.vox.words, tokens: voxTokenize(line.text), wordIndex: -1, voice: null };
   const url = line.vox.audio;
+  const host = line.seat >= 0 && line.handle?.toLowerCase() === 'jeffrey';
+  const key = host ? 'arp:' + url : url;
   try {
     if (!sfx.ready) throw new Error('no sound yet');
-    if (!voxBuffers.has(url)) {
-      voxBuffers.set(url, fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('voice ' + r.status))).then(b => sfx.audio.decodeAudioData(b)));
+    if (!voxBuffers.has(key)) {
+      voxBuffers.set(key, fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('voice ' + r.status)))
+        .then(b => sfx.audio.decodeAudioData(b)).then(buffer => {
+          if (host) for (let i = 0; i < buffer.numberOfChannels; i++) voxArp(buffer.getChannelData(i), buffer.sampleRate);
+          return buffer;
+        }));
       if (voxBuffers.size > 12) voxBuffers.delete(voxBuffers.keys().next().value);
     }
-    const buffer = await voxBuffers.get(url);
+    const buffer = await voxBuffers.get(key);
     if (voxLine !== my) return;
     my.voice = sfx.speech(buffer, voxMouth(my.seat));
     if (!my.voice) voxLine = null;
   } catch (error) {
-    voxBuffers.delete(url);
+    voxBuffers.delete(key);
     if (voxLine === my) voxLine = null;
   }
 }

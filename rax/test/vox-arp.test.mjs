@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { voxArp } from '../vox-arp.mjs';
+
+function level(samples, rate, hz) {
+  const amp = f => samples.reduce((sum, x, i) => sum + x * f(i * 2 * Math.PI * hz / rate), 0);
+  return Math.hypot(amp(Math.sin), amp(Math.cos)) * 2 / samples.length;
+}
+
+test('a steady vowel gains G, B, D, G in order while the original voice remains dominant', () => {
+  for (const rate of [24000, 44100, 48000]) {
+    const vowel = Float32Array.from({ length: rate }, (_, i) => .24 * Math.sin(2 * Math.PI * 117 * i / rate));
+    assert.equal(voxArp(vowel, rate), vowel);
+    assert.equal(vowel.length, rate);
+    const pitches = [196, 246.94, 293.66, 392];
+    for (const [step, hz] of pitches.entries()) {
+      const region = vowel.slice((step + .14) * rate / 8, (step + .94) * rate / 8);
+      const levels = pitches.map(note => level(region, rate, note));
+      assert.equal(pitches[levels.indexOf(Math.max(...levels))], hz);
+      assert.ok(levels[step] > .007);
+      assert.ok(level(region, rate, 117) > .18);
+    }
+  }
+});
+
+test('no time stretch, independent calls, quiet pauses, headroom at full scale', () => {
+  const samples = new Float32Array(48000);
+  for (let i = 12000; i < 24000; i++) samples[i] = Math.sin(2 * Math.PI * 185 * i / 48000);
+  const pitched = voxArp(samples.slice(), 48000);
+  assert.deepEqual(pitched, voxArp(samples.slice(), 48000));
+  assert.equal(pitched.length, samples.length);
+  assert.ok(pitched.every(x => Math.abs(x) < .891));
+  assert.ok(pitched.slice(0, 11400).every(x => !x));
+  assert.ok(pitched.slice(25000).every(x => Math.abs(x) < .0001));
+  assert.ok(pitched.slice(12000, 12100).some(x => Math.abs(x) > .5));
+  assert.ok(voxArp(new Float32Array(48000), 48000).every(x => !x));
+});
+
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+test('only seated host playback gets the harmony, exactly once across replays', async () => {
+  const client = readFileSync(new URL('../client.mjs', import.meta.url), 'utf8');
+  const source = client.slice(client.indexOf('let voxLine = null;'), client.indexOf('function voxFrame()'));
+  let passes = 0, plays = 0;
+  const playback = runInNewContext(source + '\nvoxPlay', {
+    seat: -1, player: null, snapshot: null, voxTokenize: () => [],
+    fetch: () => Promise.resolve({ok:true, arrayBuffer: () => new ArrayBuffer(1)}),
+    sfx: { ready: true, audio: { decodeAudioData: () => Promise.resolve({
+      numberOfChannels: 1, sampleRate: 48000, getChannelData: () => new Float32Array(1000),
+    }) }, speech: () => { plays++; return { stop() {} }; } },
+    voxArp: () => passes++,
+  });
+  const line = { handle: 'jeffrey', seat: 0, vox: { audio: 'same-url', words: [] }, text: 'hello' };
+  await playback({ ...line, seat: -1 });
+  await playback({ ...line, handle: 'viewer' });
+  assert.equal(passes, 0);
+  await playback(line);
+  await playback({ ...line });
+  assert.equal(passes, 1);
+  assert.equal(plays, 4);
+});
