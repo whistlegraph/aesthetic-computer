@@ -1,6 +1,6 @@
 // On a direct visit the game owns the page. Give the real AC prompt the
 // foreground without replacing the canvas, audio context or room socket.
-export function promptLayer({resume,cover,enter,grid,toggleChart}) {
+export function promptLayer({resume,cover,enter,grid,toggleChart,independentDensity = false}) {
   const origin = /^(localhost|127\.0\.0\.1|aesthetic\.computer)$/.test(location.hostname)
     ? location.origin : 'https://aesthetic.computer';
   let frame, open = false, piece = false, previous, chartBox = null, paperGrid;
@@ -30,20 +30,22 @@ export function promptLayer({resume,cover,enter,grid,toggleChart}) {
   };
   function close(room) {
     open = false;
+    if (independentDensity) grid(null);
     update();
     resume(room);
   }
   // The hidden Prompt pauses its frame loop. Retain its pixel size on
   // resize until it wakes up and reports the new measured paper edges.
   window.addEventListener('resize',()=>{
-    if (!open && paperGrid) grid({...paperGrid, width:undefined, height:undefined});
+    if (!open && paperGrid && !independentDensity) grid({...paperGrid, width:undefined, height:undefined});
   });
   window.addEventListener('message',e=>{
     if (!frame || e.source!==frame.contentWindow || e.origin!==origin || e.data?.type!=='rax:prompt') return;
     const {action,value}=e.data;
     if ((action==='ready' || action==='grid') && value?.pixel > 0 && value.width > 1 && value.height > 1) {
       paperGrid = value;
-      grid(value);
+      // A direct app window owns its zoom while the preloaded prompt sleeps.
+      if (open || !independentDensity) grid(value);
     }
     if (action==='toggle-chart' && open && !piece) toggleChart();
     if (action==='ready') { send(); if (open) { sendChart(); frame.contentWindow.focus(); } }
@@ -65,6 +67,7 @@ export function promptLayer({resume,cover,enter,grid,toggleChart}) {
       history.pushState({raxPrompt:true},'', '/prompt');
     }
     open = true;
+    if (independentDensity && paperGrid) grid(paperGrid);
     enter();
     update();
   }

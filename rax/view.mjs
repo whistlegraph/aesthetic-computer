@@ -2696,7 +2696,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
   let lensFull = 0; // how full of triangles the last frame was, 0 to 1: the lens halves edges less finely when it runs high
   // 🔬 Standing alone, a rax pixel is as many CSS pixels as an AC pixel: the
   // AC page's own density (`ac-density`, the prompt's ⌘± and the Mac app's),
-  // else its default, 1 on a desktop and 2 on a phone or tablet
+  // else its default, 2 in the Linux app or on a handheld and 1 elsewhere
   // (bios.mjs). Under the prompt the page lays the grid itself.
   const savedDensity = () => {
     let saved;
@@ -2711,6 +2711,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       return Math.max(0.5, Math.min(8, Math.min(tv.innerWidth, tv.innerHeight) / 360));
     }
     if (iphoneDisplay) return iphonePixelSize;
+    if (window.acElectron?.platform === 'linux') return 2;
     return tablet || matchMedia('(pointer: coarse)').matches ? 2 : 1;
   };
   const frameChart = createFrameChart();
@@ -3211,9 +3212,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pixelScale = scale;
   }
   const observer = new ResizeObserver(resize);
-  // 🔬 The picture's own density when no prompt lays the grid: each step up is
-  // a quarter more pixels across, each step down a fifth fewer; 0 is as it came.
-  // Steps are the AC page's: half a CSS pixel; up is sharper (smaller pixels).
+  let densityUntil = 0;
+  // Start the timer on the first frame after a resize, even on slow GPUs.
+  function showDensity() { densityUntil = Infinity; }
+  // When no prompt lays the grid, up is sharper and zero restores the default.
   function setDensity(by) {
     const dpr = devicePixelRatio || 1;
     const pixels = Math.round(acDensity() * dpr);
@@ -3223,6 +3225,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
       else localStorage.setItem('ac-density', String(next));
     } catch {}
     resize();
+    showDensity();
     return acDensity();
   }
   // An AC page in another tab or window changed it: follow.
@@ -12136,6 +12139,25 @@ export async function createView(canvas, onSubmit, onRainHits) {
       worldWaves.unit = 1 / (layoutWidth * Math.sqrt(zoom));
       if (lensNow) Object.assign(lensNow, { warble: worldWaves.warble, warbleBass: worldWaves.warbleBass });
     }
+    // Draw in the last HUD pass, including when the prompt canvas is hidden.
+    if (now < densityUntil && !xr && !episodeCamera) {
+      if (densityUntil === Infinity) densityUntil = now + 1200;
+      const value = Number((grid?.pixel ?? pixelScale).toFixed(2)) + 'x';
+      const label = W >= smallWidth('Density ' + value) + 10 ? 'Density ' : '';
+      const width = smallWidth(label + value) + 10;
+      const unit = Math.min(Math.max(1, Math.round(2 / pixelScale)), W / width, H / 18);
+      const w = width * unit, h = 15 * unit;
+      const left = Math.round((W - w) / 2) - W / 2;
+      const top = H / 2 - Math.round(Math.min(hud.safeY, H - h));
+      const m = model(({ rect, small }) => {
+        // The clock and stats use depth zero. Cover their ink as well.
+        rect(-left - w, top - h, -.000006, w, h, 0x120e1b);
+        const y = top - 4 * unit, z = -.000008;
+        if (label) small(label, left + (5 + smallWidth(label) / 2) * unit, y, z, unit, PAPER);
+        small(value, left + w - (5 + smallWidth(value) / 2) * unit, y, z, unit, 0xffabe8);
+      });
+      hudOverlay('density', m, W, H, false);
+    }
     if (targetRinged && lensNow) lensNow.ring = [...rgb(0x00ffff), 1];
     if (daylight && !xr) {
       monotoneLayers(host.scene, projector.hudRuns, stats ? hudStrokes : null);
@@ -12278,6 +12300,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The host's pixel grid: { pixel, left, top } (CSS pixels per buffer
     // pixel, and where the prompt's canvas starts); null to stand alone.
     density: setDensity,
+    showDensity,
     toggleDaylight() {
       daylight = !daylight;
       daylightHintUntil = performance.now() + 1600;
@@ -12323,6 +12346,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     grid(g) {
       const next = g && g.pixel > 0 ? { pixel: g.pixel, left: g.left || 0, top: g.top || 0, width: g.width, height: g.height, safeTop: g.safeTop || 0, safeRight: g.safeRight || 0, safeBottom: g.safeBottom || 0 } : null;
       if (JSON.stringify(next) === JSON.stringify(grid)) return;
+      if (grid && next && next.pixel !== grid.pixel && !paperParked) showDensity();
       grid = next;
       if (!grid) canvas.style.cssText = '';
       resize();

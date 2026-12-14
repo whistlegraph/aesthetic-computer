@@ -169,6 +169,7 @@ try {
 // on the corner block. Behind the curtain the world keeps drawing, bare of
 // its HUD. A cold preview is silent. Returning keeps the seat and sound.
 const hosted = query.get('embed') === 'prompt' && window.parent !== window;
+const nativePane = !!(window.acElectron || query.has('desktop') || window.webkit?.messageHandlers || /\bElectron\//.test(navigator.userAgent));
 // 🫥 Under the prompt's paper the world is not shown until the prompt has said where its pixels are. Before that it does not know it lies under a paper, and its first frame was the open world from orbit, brighter than the parked one: a flash over the whole prompt as it loaded (2026-11-29). The canvas comes up two frames after the grid, or after three seconds if no grid comes.
 let gridAwaited = hosted;
 const showWorld = () => { if (!gridAwaited) return; gridAwaited = false; requestAnimationFrame(() => requestAnimationFrame(() => { view.canvas.style.visibility = ''; })); };
@@ -2770,6 +2771,7 @@ if (raxDebug) window.raxSeatIdle = () => { seatIdleAt = performance.now(); seatI
 if (raxDebug) window.raxSeatQuiet = (ms) => { seatActiveAt = Date.now() - ms; return true; }; // (?debug: the seat as if untouched for so long, for a test to see the countdown; the room's own clock is the test's to set)
 if (query.has('debug'))
   window.raxDebug = () => ({
+    heldControls: CONTROL_KEYS.filter(code => keys.has(code)),
     episode: snapshot?.episode?.take, episodeWatching: showDeck.watching, episodePlayback: showDeck.playingTape, episodeSeconds: showDeck.elapsed == null ? null : showDeck.elapsed / HZ,
     gyro: gyro.status(),
     holding: snapshot?.items?.find(it => it.holder === seat && seat >= 0)?.id,
@@ -5131,7 +5133,32 @@ function lookGain(e) {
   return TRACKPAD_GAIN * 0.14 * (1 + 0.9 * smooth(speed / 2.5));
 }
 if (raxDebug) window.raxPointer = () => (window.raxPointerKind || pointerKind);
+// One step here means larger pixels, matching the AC View menu.
+function changeDensity(step) {
+  if (hosted) {
+    view.showDensity(); // Also acknowledge reset and steps at a limit.
+    toHost({ type: 'rax:sheet:density', step });
+  } else {
+    view.density(-step);
+    sfx.shutter?.(-step);
+  }
+}
+if (!hosted && nativePane) window.acChangeDensity = changeDensity;
+
+// Take app shortcuts before chat, focused controls, and the movement keys.
+if (hosted || nativePane) window.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+  const step = e.key === '=' || e.key === '+' ? 1 : e.key === '-' ? -1 : e.key === '0' ? 0 : null;
+  if (step === null) return;
+  e.preventDefault();
+  e.stopPropagation();
+  void sfx.wake();
+  changeDensity(step);
+}, true);
+
 document.addEventListener('keydown', (e) => {
+  // Ctrl arrives before +/−/0. Don't send a duck tap or show its hint.
+  if ((hosted || nativePane) && (e.key === 'Control' || ((e.ctrlKey || e.metaKey) && e.key === 'Shift'))) return;
   if (e.isTrusted && !e.repeat && CONTROL_KEYS.includes(e.code)) useControls('mouse');
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
   // ❓ ? is the crib sheet (2026-12-06, @jeffrey: "entering '?' … could bring up a responsive cribsheet"): every key, as the wrist lists them, without going in to the wrist. Escape, spent on it, puts it away.
@@ -5153,21 +5180,6 @@ document.addEventListener('keydown', (e) => {
     if (headset.controls?.modes.includes(mode)) { e.preventDefault(); void headset.enter(mode); return; }
   }
   void sfx.wake();
-  // ⌘+ / ⌘− / ⌘0 under the prompt: its pixel density is ours (we lay our
-  // pixels on its grid), so hand them up and the new grid comes back down.
-  if (hosted && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
-    e.preventDefault();
-    keys.clear(); toHost({ type: 'rax:sheet:density', step: e.key === '0' ? 0 : e.key === '-' ? -1 : 1 });
-    return;
-  }
-  // A standalone desktop pane changes its own pixel grid. Browsers keep their zoom shortcuts.
-  const nativePane = query.has('desktop') || window.webkit?.messageHandlers || /\bElectron\//.test(navigator.userAgent);
-  if (!hosted && nativePane && (e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-', '0'].includes(e.key)) {
-    e.preventDefault();
-    const step = e.key === '0' ? 0 : e.key === '-' ? -1 : 1;
-    keys.clear(); view.density?.(-step); sfx.shutter?.(-step); // (⌘+ is larger pixels, as it is under the prompt: a step down in density)
-    return;
-  }
   if (down && e.code !== 'Escape') {
     e.preventDefault();
     return;
@@ -5310,7 +5322,7 @@ document.addEventListener('keydown', (e) => {
   }
   // 🔬 Standing alone, [ and ] make the picture chunkier or sharper (as View held with the d-pad's up and down does on a pad).
   if (!hosted && !dock && !lockOn && (e.code === 'BracketLeft' || e.code === 'BracketRight') && !typing() && !e.metaKey && !e.ctrlKey) {
-    view.density?.(e.code === 'BracketRight' ? 1 : -1);
+    changeDensity(e.code === 'BracketRight' ? -1 : 1);
     e.preventDefault();
     return;
   }
@@ -7072,9 +7084,7 @@ function step(now, xr) {
   }
   // 🔬 View held, up and down on the d-pad make the picture sharper or chunkier, live (2026-11-29: they did it bare; controller.mjs `density`. Bare, in the car they ride a floor, and in the $ they move): under the prompt the density is the page's (lib/rax-sheet.mjs), which clicks like a shutter as it changes.
   if (gamepad.density && !prompt.open && !radial.open) {
-    const step = gamepad.density;
-    if (hosted) toHost({ type: 'rax:sheet:density', step: -step });
-    else { view.density?.(step); sfx.shutter?.(step); }
+    changeDensity(-gamepad.density);
   }
   // VIEW (back) fills the screen with the room, and gives it back.
   // 📏 View tapped behind a body steps the camera's distance (2026-12-06: L3 was that, and is the jump now); anywhere else it fills the screen, as it did.
@@ -9003,6 +9013,7 @@ function changeSheet(open, live = false) {
   }
 }
 const paper = !hosted && promptLayer({
+  independentDensity: nativePane,
   grid: g => view.grid(g),
   toggleChart: toggleStats,
   enter: () => changeSheet(false,true),

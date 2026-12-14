@@ -127,7 +127,9 @@ Flick left, right, left on the stick or on A and D to spin. Each flick to the op
 
 The spin turns the body and the eye. It does not turn the aim: the legs and a shot go where the aim points. A mark on a ring around the centre shows the aim, and the top of the ring is the direction of the eye.
 
-Hold one direction during the spin to drift along the aim. Hold duck to brake: B on the pad, or C, Shift or left Ctrl on the keys.
+Hold one direction during the spin to drift along the aim. Hold duck to brake with B on the pad or C or Shift on the keys.
+
+In the AC app and under the prompt, Ctrl or Cmd with +, − or 0 enlarges pixels, shrinks them or resets the density. The top of the screen briefly shows the new density. Left Ctrl works as a duck key only in a standalone browser.
 
 Hold J to go limp. Release J to straighten and swim or stand. A third quick tap of B after the lay does the same and holds it. Tap B again to stand.
 
