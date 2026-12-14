@@ -50,7 +50,7 @@ import * as keypad from './pieces/keypad.mjs';
 import * as towerDial from './pieces/tower-dial.mjs';
 import { paintRozWallpaper } from './roz-wallpaper.mjs';
 import { schemeFor } from './schemes.mjs';
-import { BARE_STAGE, HZ, DT, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
+import { BARE_STAGE, HZ, DT, EVENT_TICKS, CFG, DEBUG_RATES, PROTOCOL, HORIZON, move, spawn, clamp, CHALK, playURL, ONE_ROOM, HOME_ROOM, PLAZA, PLAZA_WORD, placeFor, servedFrom, worldPlace, slabOf, slabOut, slabEdge, roofBoxes, muzzleOf, TOWER_DROP, FALL_Y, skyEntry, SKY_ENTRY_PITCH, CLOCK, BILLBOARD, STAGE, stagePractice, STAGE_SPEAKER, TOWER_DIAL, inTowerOffice, inOffice, inLab, LAB, LAB_BAYS } from './world.mjs';
 import { reconcile, movementCorrection, roomTimeAtTick, interpolate, tapeFrame, sampleBalloons, sampleSkateboards, sampleWaveItems, command as wireCommand, commandActive, DEVICE_REBUILD_MS, BodyTracks } from './net.mjs';
 import { WireWatch } from './wire.mjs';
 import { Rounds } from './rounds.mjs';
@@ -3908,7 +3908,7 @@ function connect(adopt = null) {
         } catch {}
         if (lockOn) selectTarget(null);
       }
-      if (data.tick - event.tick > 15) continue;
+      if (data.tick - event.tick > EVENT_TICKS) continue;
       dealt.push(event);
       const currentDecals = event.id > (data.decalStartId || 0);
       if (event.type === 'frag' && (event.cloudFall || data.players[event.seat]?.cloudFall)) {
