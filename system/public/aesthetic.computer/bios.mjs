@@ -2469,10 +2469,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   const REFRAME_DELAY = 0; // Instant reframe (was 80ms)
   let curReframeDelay = REFRAME_DELAY;
   let lastGap = undefined;
-  // Desktop browsers share Electron's starting pixel size. Touch iPads
-  // can advertise a Macintosh user agent and keep the handheld density.
+  // Touch iPads can advertise a Macintosh user agent. Keep their handheld density.
   const ipadAsMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
-  const defaultDensity = iphoneDisplay ? iphonePixelSize : window.acElectron || (Platform.Desktop && !ipadAsMac) ? 1 : 2;
+  const desktopDensity = window.acElectron?.platform === "linux" ? 2 : 1;
+  const defaultDensity = iphoneDisplay ? iphonePixelSize
+    : window.acElectron || (Platform.Desktop && !ipadAsMac) ? desktopDensity : 2;
   // 🖥️ In the Mac app a pixel is a whole number of the screen's own pixels,
   // never under one CSS pixel: whole sizes on a 1× screen, and halves too on
   // a Retina one (1.5, 2.5…), each a step of ⌘+ ⌘− (2026-12-10, @jeffrey:
@@ -5187,6 +5188,44 @@ async function boot(parsed, bpm = 60, resolution, debug) {
 
   const DENSITY_DEFAULT = defaultDensity; // ⌘0 returns here.
 
+  // The UI canvas stays at display resolution while the piece changes scale.
+  let densityLabel = "", densityTimer, densityBounds;
+  function showDensity(value) {
+    if (!window.acElectron && !wholePixelDensity && !Platform.AestheticIOSApp) return;
+    densityLabel = `${Number(value.toFixed(2))}×`;
+    clearTimeout(densityTimer);
+    densityTimer = setTimeout(() => {
+      densityLabel = "";
+      // A static piece may have cached its last frame with the label visible.
+      frameCached = false;
+      requestInputRender();
+    }, 1200);
+    frameCached = false;
+  }
+
+  function paintDensity(ctx, dpi) {
+    const width = ctx.canvas.width / dpi, height = ctx.canvas.height / dpi;
+    ctx.save();
+    ctx.font = "bold 16px monospace";
+    const prefix = "Density ";
+    const w = Math.ceil(ctx.measureText(prefix + densityLabel).width) + 28;
+    const scale = Math.min(1, width / (w + 8), height / 44);
+    const x = Math.round((width - w * scale) / 2), y = Math.round(10 * scale);
+    densityBounds = [x - 1, y - 1, w * scale + 2, 34 * scale + 2];
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.beginPath();
+    ctx.roundRect(0, 0, w, 34, 8);
+    ctx.fillStyle = "rgba(18, 14, 27, 0.94)";
+    ctx.fill();
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fff";
+    ctx.fillText(prefix, 14, 18);
+    ctx.fillStyle = "#ffabe8";
+    ctx.fillText(densityLabel, 14 + ctx.measureText(prefix).width, 18);
+    ctx.restore();
+  }
+
   function changeDensity(direction) {
     const current = density;
     let newDensity;
@@ -5200,7 +5239,11 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       newDensity = stepPixelDensity(current, direction, window.devicePixelRatio);
     }
     
-    if (newDensity === current) return;
+    showDensity(newDensity);
+    if (newDensity === current) {
+      if (densityLabel) requestInputRender();
+      return;
+    }
 
     // Update module-level density variable
     density = newDensity;
@@ -23123,6 +23166,12 @@ async function boot(parsed, bpm = 60, resolution, debug) {
         uiContextScaled = true;
       }
 
+      // Erase the previous readout before repainting any UI underneath it.
+      if (densityBounds) {
+        uiCtx.clearRect(...densityBounds);
+        densityBounds = null;
+      }
+
       // Combine clear operations for better performance
       // Modified to avoid clearing overlay areas - label overlay is typically at (6,6) with small dimensions
       if (content.label) {
@@ -23188,6 +23237,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
 
       if (debug && frameCached && content.loading !== true && !splitPeer && currentPiece !== "aesthetic.computer/disks/split") UI.cached(uiCtx); // Pause icon.
+      if (densityLabel) paintDensity(uiCtx, dpi);
 
       if (content.aeselPreview && !content.loading && !freezeFrameFrozen) {
         window.dispatchEvent(new CustomEvent("aesel-preview", {detail: {...content.aeselPreview, kind: "painted"}}));
