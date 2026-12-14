@@ -36,7 +36,8 @@ export function buildSchemeSwitch(box, panel = SCHEME_SWITCH) {
   else box(0, SCHEME_SWITCH.y, .165, .66, .20, .07, 0xa64a58);
 }
 export function reachesSchemeSwitch(p, facing, mode, bare = false) {
-  const panel = schemeSwitchFor(mode, bare);
+  if (bare) return false;
+  const panel = schemeSwitchFor(mode);
   if (!p || facing.z >= -.001) return false;
   const t = (panel.z + panel.face - p.z) / facing.z;
   return t >= 0 && t <= panel.reach &&
@@ -202,6 +203,7 @@ export function buildDispenser(box) {
 }
 
 export function stageFurnitureBoxes(practice = true, bare = false) {
+  if (bare) return [];
   const boxes = [];
   function place(fixture, build, ox, oy, oz, yaw = 0, platform = false) {
     const radians = yaw * Math.PI / 180, c = Math.cos(radians), s = Math.sin(radians);

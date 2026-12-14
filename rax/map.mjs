@@ -122,8 +122,8 @@ export function stageShapes(half = halfOf(STAGE), practice = true, wave = 0, ela
 export function stageMap(half = halfOf(STAGE), practice = true, wave = 0, elapsedTicks) {
   const shapes = stageShapes(half, practice, wave, elapsedTicks), stands = shapes.filter((s) => s.k === 'box' && s.role !== 'street');
   const least = (k) => Math.min(...stands.map((s) => s[k])), most = (k) => Math.max(...stands.map((s) => s[k]));
-  const fixtures = { schemeSwitch: schemeSwitchFor('practice', BARE_STAGE) };
-  if (practice) Object.assign(fixtures, {
+  const fixtures = BARE_STAGE ? {} : { schemeSwitch: schemeSwitchFor('practice') };
+  if (practice && !BARE_STAGE) Object.assign(fixtures, {
     nadeTable: { x: NADE_TABLE.x, y: NADE_TABLE.height, z: NADE_TABLE.z },
     gearTable: { x: GEAR_TABLE.x, y: GEAR_TABLE.height, z: GEAR_TABLE.z }, // 🎧
     flagpole: STAGE_FLAG,

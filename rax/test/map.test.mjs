@@ -192,15 +192,15 @@ test('the stage is on the map: every box a body or a head is stopped by there, u
   assert.deepEqual(worldMap({ geography, tower }).stage, { ...stage, wave: 0, left: 0, bodies: [], heads: [] });
 });
 
-test('the bare Origin map has the wave switch on the ship; the furnished stage includes its fixtures', () => {
+test('the bare Origin map has no wave switch; the furnished stage includes its fixtures', () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT; delete env.RAX_FULL_ROOF;
   const stageRoles = (full) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { stageMap } from ${JSON.stringify(new URL('../map.mjs', import.meta.url).href)}; console.log(JSON.stringify(stageMap().shapes.map((s) => s.role)))`],
     { env: { ...env, RAX_FULL_STAGE: full ? '1' : '0' }, encoding: 'utf8' }));
   const bare = stageRoles(false);
-  assert.deepEqual([...new Set(bare)], ['roof', 'fixture', 'schemeSwitch']);
-  assert.equal(bare.filter(role => role === 'schemeSwitch').length, 4);
+  assert.deepEqual([...new Set(bare)], ['roof', 'fixture']);
+  assert.equal(bare.filter(role => role === 'schemeSwitch').length, 0);
   const roles = stageRoles(true);
   const fixtures = ['office', 'cleanPad', 'flagpole', 'rack', 'dispenser', 'radio', 'nadeTable', 'gearTable', 'schemeSwitch', 'trampolineStep', 'trampolinePost'];
   for (const feature of fixtures) assert.ok(roles.includes(feature), feature);

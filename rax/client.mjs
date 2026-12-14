@@ -42,7 +42,7 @@ import { towerSides, storeyWindows, carWalls, lobbyWalls, inCar, clearOfCar, alt
 import { createNotepatScreen } from './notepat-screen.mjs';
 import { kioskPlan, kioskSigns, KIOSK_DEEP } from './kiosks-plan.mjs';
 import { createPanels, panelAxes, panelHit, fingertipHit, PANEL_REACH } from './panel.mjs';
-import { poolPiece, poolSlides } from './pieces/pool-panel.mjs';
+import { poolPiece } from './pieces/pool-panel.mjs';
 import { WALK, POOL_PANEL, POOL_SPEAKER } from './bowl-walk.mjs';
 import { dockPose, boxStandoff, boxMiddle, bearingFrom, glide, smooth, cursorStep, rates } from './dock.mjs';
 import { PLANTERS } from './elevator.mjs'; // (the courtyard's trees, for where an eye may stand)
@@ -375,8 +375,6 @@ const towerDialPanel = panels.mount({
   id: 'tower-dial', label: 'rax radio', piece: towerDial,
   ...TOWER_DIAL, deep: .018, host: { radio: roomRadio },
 });
-// Only the north bank mural displays public slides.
-const gallery = poolSlides();
 const pool = poolPiece({
   ...roomRadio, clock: roomUTC,
   signal() {
@@ -871,10 +869,10 @@ let slabFor = null, slabKept = NO_BOXES, slabRoom = null, slabGlassGone = false;
 const practiceHere = () => stagePractice(room, snapshot?.stageScheme);
 let pendingScheme = null;
 function schemeScreenChoice(eye = player, ray = direction(yaw,pitch)) {
+  if (BARE_STAGE) return null;
   if (room !== STAGE || seat < 0 || !player?.alive || player.bike || !sheetOpen || dock || typing() || radial.open || wristControls()) return null;
   const stage = snapshot?.stageScheme, screen = schemeSwitchFor(stage,BARE_STAGE);
   if (Math.hypot(player.x-screen.x,player.z-screen.z) > screen.reach + .6) return null;
-  if (BARE_STAGE && stage !== 'practice') return null;
   const row = schemeScreenRow(screen,eye,ray);
   if (!row || stage === 'drone-training') return null;
   const turn = tapAngles(player,row.at,0,0), aim = direction(turn.yaw,turn.pitch);
@@ -8945,7 +8943,6 @@ function step(now, xr) {
     screenPrograms,
     notepatVoices: notepatScreen.voices,
     poolSurface: poolPanel.hidden ? null : pool.surface,
-    poolPainting: poolPanel.hidden ? null : gallery(roomUTC(), POOL_PANEL.cols, POOL_PANEL.rows),
     panels: panels.list.filter((p) => !p.hidden).concat(sceneryPanels),
     bare: !!feedCamera || !!xr || orbit > 0 || !sheetOpen || !sheetShown || down || !!film || !!idleShot,
     held: {
