@@ -2,8 +2,8 @@
 import { raxMark } from './rax-mark.mjs';
 import { THEME } from './highlight.mjs';
 
-// `grace`: a socket this long in opening is no signal (a usual one opens well inside it, and never sees the screen). `cut`: how long the screen takes to tear off the world's first picture. `stuck`: a socket this long in opening is given up and asked for again.
-export const SIGNAL = { grace: 1200, cut: 260, stuck: 10000 };
+// Delay the offline screen on initial connection, then fade it out on recovery.
+export const SIGNAL = { grace: 1200, cut: 420, stuck: 10000 };
 
 // The rule, one frame to the next. `wanted`: the page is looking for a room (its sheet open, not left on purpose, not between two rooms). `open`: the socket is. `pictured`: there is a picture of the room to draw (its first snapshot, or the last one held through an outage: that has the shutdown's own breakdown, client.mjs `stale`).
 // → { since, shown, cutAt }: when the wait began, whether the screen is up, and when it last gave way to a picture.
@@ -47,25 +47,39 @@ const dimmed = (c, k) => (((c >> 16 & 255) * k) << 16) | (((c >> 8 & 255) * k) <
 
 // 🖼️ The screen, W by H of the HUD's pixels, `unit` of them to a HUD pixel, from the top left with y down. → { rects, words, key }: `rects` is five numbers a rectangle (x, y, w, h, colour), later ones over earlier; `words` are { text, x, y, unit, color, small }, x their middle and y their top; `key` changes when the picture does (thirty times a second; four, `mild`).
 // The mark stands whole most of the time, a column now and then falling out of it and growing back, its X's three axes running out to the edges in dashes that walk outward (looking); a few times a second for a moment it storms: rows tear sideways in bands, red and blue pull off it, rows drop to dark. A bar rolls slowly down and torn bands of static cross the whole of it. All of it is runs and dashes: static a pixel at a time is too slow for a television's main thread (the wrist's face found that).
-// `mild` (motion reduced): the mark whole and still, thin static. `cut` (0 to 1, with a world behind): only what is left of the screen as it tears off, in slabs.
+// During recovery a single dark layer fades off the first live picture.
+const ease = x => x*x*(3-2*x);
+export const signalOpacity = cut => 1 - ease(Math.max(0, Math.min(1, cut)));
+
+// Keep the room visible through short dropouts and let the last distortion
+// settle over the first live frames. Audio and wrist timing stay independent.
+export function signalStrength() {
+  let level = 0, restored = null;
+  return (loss, now, reduced) => {
+    if (reduced) { level = 0; restored = null; return 0; }
+    if (loss > 0) {
+      restored = null;
+      level = .2 * ease(loss);
+    } else if (level) {
+      restored ??= now;
+      const remaining = signalOpacity((now - restored) / SIGNAL.cut);
+      if (!remaining) level = 0;
+      return level * remaining;
+    }
+    return level;
+  };
+}
 export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, cut = null, line = '' }) {
   const u = Math.max(1, unit), frame = Math.floor(now / (mild ? 250 : 33)), t = Math.max(0, now - since) / 1000;
   const rects = [], words = [];
   const rect = (x, y, w, h, c) => { if (w > 0 && h > 0) rects.push(Math.round(x), Math.round(y), Math.round(w), Math.round(h), c); };
   const cell = Math.max(u, Math.floor(Math.min(W * 0.55 / MARK.w, H * 0.30 / MARK.h) / u) * u);
   const mw = MARK.w * cell, mh = MARK.h * cell, mx = Math.round((W - mw) / 2 / u) * u, my = Math.round((H * 0.36 - mh / 2) / u) * u;
-  const going = cut === null ? 0 : Math.min(1, Math.max(0, cut));
   if (cut !== null) {
-    if (mild) return { rects, words, key: 'cut' };
-    // (the cut: slabs of the dark still over the world, each sliding off its own way and gone at its own moment)
-    const slabs = 14, sh = Math.ceil(H / slabs);
-    for (let s = 0; s < slabs; s++) {
-      const leaves = 0.15 + 0.7 * hash(7, s, 1);
-      if (going >= leaves) continue;
-      const way = hash(7, s, 2) < 0.5 ? -1 : 1, slid = way * (going / leaves) ** 2 * W * 0.6;
-      rect(slid, s * sh, W, sh, s % 3 ? GROUND : BAND);
-    }
-  } else if (!mild) {
+    if (!mild && cut < 1) rect(0, 0, W, H, GROUND);
+    return { rects, words, key: 'fade:' + W + ':' + H + ':' + rects.length };
+  }
+  if (!mild) {
     const barH = Math.round(H * 0.16), by = ((now / 7000) % 1) * (H + barH) - barH;
     rect(0, by, W, barH, BAR); rect(0, by + barH - u, W, u, BAR_EDGE);
     for (let b = 0; b < 3; b++) { // (torn bands: where they are changes six times a second)
@@ -74,16 +88,16 @@ export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, 
     }
   }
   // The mark. A column falls out of it (a second in six or so, each at its own time) and is back after; a band of rows tears aside; a row drops to dark.
-  const storm = cut !== null || (!mild && hash(Math.floor(now / 420), 1, 21) < 0.28);
-  const burst = mild || !storm ? 0 : cut !== null ? 2 + Math.round(going * 6) : 1 + Math.floor(hash(Math.floor(frame / 3), 2, 22) * 2);
-  const hop = !mild && cut === null && storm && hash(Math.floor(frame / 3), 3, 23) < 0.15 ? (Math.floor(hash(frame, 4, 24) * 3) - 1) * cell : 0;
+  const storm = !mild && hash(Math.floor(now / 420), 1, 21) < 0.28;
+  const burst = mild || !storm ? 0 : 1 + Math.floor(hash(Math.floor(frame / 3), 2, 22) * 2);
+  const hop = !mild && storm && hash(Math.floor(frame / 3), 3, 23) < 0.15 ? (Math.floor(hash(frame, 4, 24) * 3) - 1) * cell : 0;
   const tearOf = (row) => {
     if (mild) return 0;
-    const f = Math.floor(frame / 3), band = Math.floor(row / 2), p = cut !== null ? 0.5 + going * 0.5 : storm ? 0.45 : 0.03;
-    return hash(f, band, 31) < p ? Math.round((hash(f, band, 32) - 0.5) * (cut !== null ? 14 : storm ? 6 : 2)) * cell : 0;
+    const f = Math.floor(frame / 3), band = Math.floor(row / 2), p = storm ? 0.45 : 0.03;
+    return hash(f, band, 31) < p ? Math.round((hash(f, band, 32) - 0.5) * (storm ? 6 : 2)) * cell : 0;
   };
-  const dark = (row) => !mild && hash(Math.floor(frame / 3), row, 33) < (cut !== null ? going : storm ? 0.15 : 0.02);
-  if (cut === null) {
+  const dark = (row) => !mild && hash(Math.floor(frame / 3), row, 33) < (storm ? 0.15 : 0.02);
+  {
     // The axes, out of the X: x and z along its two strokes, y level through its middle, each a row of squares, every other one lit, the lit ones walking outward and dimmer as they go.
     const step = mild ? 0 : Math.floor(now / 240), side = Math.max(u, Math.round(cell / 2 / u) * u), at = (cx, cy) => [mx + cx * cell + hop, my + cy * cell + hop];
     const ray = ([x, y], dx, dy, color) => {
@@ -97,12 +111,12 @@ export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, 
     ray(at(X_RIGHT, 0), 1, -1, AXES.z); ray(at(X_LEFT, MARK.h), -1, 1, AXES.z);
     ray([mx + X_RIGHT * cell + hop, my + X_MID * cell + hop + Math.round((cell - side) / 2)], 1, 0, AXES.y);
   }
-  if (cut === null || going < 0.6) for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     if (pass < 2 && !burst) continue;
     for (let cx = 0; cx < MARK.cols.length; cx++) {
       const pixels = MARK.cols[cx];
       if (!pixels) continue;
-      const period = 8 + 10 * hash(0, cx, 41), fall = mild || cut !== null ? -1 : ((t / period + hash(0, cx, 42)) % 1) * period; // (seconds into this column's turn: it falls for the first of them, is gone a moment, and is back)
+      const period = 8 + 10 * hash(0, cx, 41), fall = mild ? -1 : ((t / period + hash(0, cx, 42)) % 1) * period; // (seconds into this column's turn: it falls for the first of them, is gone a moment, and is back)
       const dropped = fall >= 0 && fall < 1.1 ? Math.floor(fall * fall * 26) * cell : 0;
       if (fall >= 1.1 && fall < 1.5) continue;
       for (const p of pixels) {
@@ -114,13 +128,13 @@ export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, 
     }
   }
   // Static: dashes, a HUD pixel high. More of them inside the bar.
-  const dashes = cut !== null ? Math.round(40 * (1 - going)) : Math.round(Math.min(150, Math.max(24, (W * H) / (u * u) / 1800)) * (mild ? 0.3 : 1));
+  const dashes = Math.round(Math.min(150, Math.max(24, (W * H) / (u * u) / 1800)) * (mild ? 0.3 : 1));
   for (let n = 0; n < dashes; n++) {
     const x = Math.floor(hash(frame, n, 51) * W / u) * u, y = Math.floor(hash(frame, n, 52) * H / u) * u, long = (1 + Math.floor(hash(frame, n, 53) * 7)) * u;
     const v = mild ? 0x30 : 0x28 + Math.floor(hash(frame, n, 54) * 0x90), tinted = !mild && hash(frame, n, 55) < 0.06;
     rect(x, y, long, u, tinted ? [0xe5322d, 0x2fbf3a, 0x3a5bff][n % 3] : (v << 16) | (v << 8) | Math.min(255, v + 12));
   }
-  if (cut === null) {
+  {
     const big = Math.min(3 * u, W / 58, H / 80);
     let y = my + mh + cell;
     const row = (tokens, size) => {
@@ -149,5 +163,5 @@ export function noSignalFrame({ W, H, unit = 1, now, since = now, mild = false, 
       row(line.split(', ').map((text, i) => [i ? ', ' + text : text, i ? THEME.head : THEME.verb]), size);
     }
   }
-  return { rects, words, key: `${frame}:${W}:${H}:${u}:${cut === null ? line : 'c' + Math.round(going * 100)}` };
+  return { rects, words, key: `${frame}:${W}:${H}:${u}:${line}` };
 }

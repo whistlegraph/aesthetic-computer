@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SIGNAL, signalStep, signalCut, retryIn, signalLine, noSignalFrame } from '../no-signal.mjs';
+import { signalStrength, signalOpacity, SIGNAL, signalStep, signalCut, retryIn, signalLine, noSignalFrame } from '../no-signal.mjs';
 
 const run = (frames, from = { since: null, shown: false, cutAt: null }) => frames.reduce((s, f) => signalStep(s, { wanted: true, open: false, closed: false, pictured: false, online: true, ...f }), from);
 
@@ -88,10 +88,25 @@ test('motion reduced: the mark stands still and whole, with thin static', () => 
   assert.ok(a.rects.length / 5 < 300);
 });
 
-test('the cut is slabs that are all gone by its end, and nothing at all with motion reduced', () => {
+test('recovery fades one continuous layer, and nothing at all with motion reduced', () => {
   const cut = (k, mild = false) => noSignalFrame({ W: 640, H: 360, now: 7, cut: k, mild });
-  assert.ok(cut(0).rects.length > 0);
+  for (const t of [0, .25, .5, .75]) {
+    assert.equal(cut(t).rects.length, 5);
+    assert.deepEqual(cut(t).rects.slice(0,4), [0,0,640,360]);
+    assert.ok(signalOpacity(t) > signalOpacity(t+.25));
+  }
   assert.equal(cut(0).words.length, 0);
   assert.equal(cut(1).rects.length, 0);
   assert.equal(cut(0.2, true).rects.length, 0);
+});
+
+test('room distortion is mild, eases back to zero and respects reduced motion', () => {
+  const strength = signalStrength();
+  assert.equal(strength(0, 0), 0);
+  assert.equal(strength(.5, 3000), .1);
+  assert.equal(strength(1, 6000), .2);
+  assert.equal(strength(0, 6100), .2);
+  assert.equal(strength(0, 6100 + SIGNAL.cut/2), .1);
+  assert.equal(strength(0, 6100 + SIGNAL.cut), 0);
+  assert.equal(strength(1, 7200, true), 0);
 });

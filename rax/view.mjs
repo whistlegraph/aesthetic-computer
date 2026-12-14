@@ -106,7 +106,7 @@ import { glyphs as chunky } from './chunky-font.mjs';
 import { VOX_ICON_H, VOX_INKS, voxIconBoxes } from './vox.mjs';
 import { unifontLine } from './unifont.mjs';
 import { glide } from './dock.mjs';
-import { noSignalFrame, GROUND as SIGNAL_GROUND } from './no-signal.mjs';
+import { signalOpacity, noSignalFrame, GROUND as SIGNAL_GROUND } from './no-signal.mjs';
 import { cursorOver, cursorCells, INKS as cursorInks } from './ac/lib/cursor-shape.mjs';
 
 // The HUD cannot sample the world behind it. Draw the shared cursor's solid
@@ -9978,7 +9978,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // Offline: no panel over the room. The top-left text spits the
     // connection's log a letter at a time under the corner block, as a
     // machine going down and coming back up would (2026-11-15).
-    if (noSignal?.cut != null && !xr) projector.overlay(noSignalMesh(noSignal, hud.unit, now), W, H); // 📡 (what is left of the no-signal screen, tearing off the first picture)
+    if (noSignal?.cut != null && !xr)
+      projector.overlay(noSignalMesh(noSignal, hud.unit, now), W, H, false, signalOpacity(noSignal.cut));
     if (!offline) netSince = null;
     if (offline) {
       const { unit } = hud;

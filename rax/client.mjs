@@ -95,7 +95,7 @@ import { trickResult } from './trick-hud.mjs';
 import { flutterLevel } from './wings.mjs';
 import { PHONES, easeLoud, phonesLink } from './phones.mjs';
 import { ReleaseFollower, WorldCues, releaseLine } from './release-follow.mjs';
-import { SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
+import { signalStrength, SIGNAL, signalStep, signalCut, signalLine, retryIn } from './no-signal.mjs';
 import { createPairDesk, ff1Player, secondPlayer, localSeat, leaveSplit, splitFlight, splitLanded, tvWindow, splitActive, updateSplit, playerPads, padBrowser, playerLocal as localStorage, playerSession as sessionStorage } from './pair-desk.mjs';
 import { pickGoreSounds } from './gore.mjs';
 // 🐌 KidLisp is some thirty modules deep (its runtime and AC's graphics): it
@@ -1343,6 +1343,7 @@ function decayOf(now) {
   return Math.min(1, (now - downSince) / 5000);
 }
 // 📉 And with no word from the server the card breaks the picture by its depth (lens-host.mjs `lost`; 2026-12-06, @jeffrey: "when there is no word from the server / we should see visual spatial glitching on a post process shader using the depth of the scene"): 0 to 1 over six seconds, from the wire's first quiet (0.4 s, as the 'no word' line counts it) through a closed socket to the room's next welcome, and off at once then.
+const roomDistortion = signalStrength();
 let lostSince = null;
 function lostOf(now) {
   const quiet = sheetOpen && (down || stale === room || (ws?.readyState === WebSocket.OPEN && connection.lastSnapshot !== null && now - connection.lastSnapshot > 400 && !held));
@@ -8584,6 +8585,8 @@ function step(now, xr) {
   const deathView = deathShow ? showCamera(deathShow, now, shown !== null ? replayBody(seat, shown) : null) : null;
   const spinTurn = seat >= 0 && player?.alive && !player.bike && shown === null && !plan.replaying ? (player.spinTurn || 0) + (player.spinRate ? (1 - clamp(debt / DT, 0, 1)) * player.spinSide * player.spinRate * DT : 0) : 0; // 🌀 (between two steps the turn is carried on, so the eye does not step: spin.mjs)
   const outside = !xr && outsideView({ chosen: third, down: seat >= 0 && deviceDownLeft(seat, now) > 0, sit: player?.sitting && tick - player.respawnTick < HZ * .65, fixed: fixedCamera(), dead: seat >= 0 && player?.alive === false }) && hasWrist() /* (🚁 a drone is never behind a body: the body's choice does not carry into it) */ && !(platformSlab() && (inOffice(player, half()) || (room === STAGE && inTowerOffice(player)))); // (☠️ down: the camera steps back, so the body is seen to come apart before it stands again)
+  const loss = lostOf(now);
+  sfx.down(decayOf(now));
   const scene = {
     frameAt: now, simulationRate, blueprint: !sheetOpen && !xr,
     fullscreenInsets, matPhase,
@@ -8848,11 +8851,11 @@ function step(now, xr) {
     netLog,
     connected: !down, // connecting counts; a dead or long-silent socket shows the log
     offline: sheetOpen && down, outageAge: worldCues.stopAt ? Math.max(0, worldClock - worldCues.stopAt) : null,
-    // 📡 (the screen in place of the world; or, for a quarter of a second after, what is left of it over the first picture)
+    // 📡 (the screen in place of the world; or, briefly after, the fade over the first picture)
     noSignal: signal.shown ? { since: signal.since, mild: reducedMotion.matches, hint: sheetShown, line: signalLine({ tries: connectAttempts - openedAfter + healthTries, seconds: (now - signal.since) / 1000, online: navigator.onLine !== false }) }
       : signalCut(signal, now) !== null && !reducedMotion.matches ? { cut: signalCut(signal, now) } : null,
-    decay: (() => { const g = decayOf(now); sfx.down(g); return g; })(),
-    silence: lostOf(now), wristSkizz: (skizzNow = skizzOf(now, lostOf(now))), wristHeld: wristOut && down && stale === room && sheetOpen && sheetShown && !xr && !film && !idleShot, // (⌚ `bare` hides the wrist with the panels; not one that was up when the room went)
+    silence: roomDistortion(loss, now, reducedMotion.matches),
+    wristSkizz: (skizzNow = skizzOf(now, loss)), wristHeld: wristOut && down && stale === room && sheetOpen && sheetShown && !xr && !film && !idleShot, // (⌚ `bare` hides the wrist with the panels; not one that was up when the room went)
     asleep,
     warpStrength: reducedMotion.matches ? 0 : warpStrength,
     flight: reducedMotion.matches ? 0 : flight,
