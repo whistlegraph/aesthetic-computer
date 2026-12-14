@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { glyphRows } from '../handle-font.mjs';
 import { joinCode } from '../hud.mjs';
 import { ErrorCorrectLevel } from '../qr.mjs';
 import { shirtCode, backPatchEdge, createTextures, keyOf, nameOf, parseName, tierOf } from '../textures.mjs';
@@ -42,10 +43,23 @@ test('the shirt QR keeps its modules and an opaque, palette-matched border', () 
   assert.ok(pixels[at(45, 70)] > 40 && pixels[at(45, 70)] < 120);
   assert.ok(pixels[at(0, 70) + 2] > 150);
   assert.ok(pixels[at(0, 170)] > 150);
+  // On the 225px print the QR ends at row 164. The next four
+  // modules belong to its border, then the five rows of lowercase ink.
+  const checkAddress = () => {
+    for (const [i, ch] of [...'rax.ac'].entries()) {
+      for (let row = 0; row < 5; row++) for (let col = 0; col < 5; col++) {
+        const index = at(61 + 18 * i + 3 * col, 192 + 4 * row);
+        const lit = glyphRows[ch][row + 3] & (1 << col);
+        assert.equal(pixels[index] === 255 && pixels[index + 1] === 255 && pixels[index + 2] === 255, !!lit);
+      }
+    }
+  };
+  checkAddress();
   t.tick(1);
   assert.equal(sent.length, 1);
   t.finish('shirtqr', backPatchEdge(cells.length, 0x00ff00));
   t.tick(2);
+  checkAddress();
   assert.equal(sent.length, 2);
   assert.ok(pixels[at(0, 70) + 1] > 150);
   assert.ok(pixels[at(0, 70) + 2] < 2);

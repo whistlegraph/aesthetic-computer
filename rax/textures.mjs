@@ -21,6 +21,8 @@
 // The GPU side is the host's (lens-host.mjs `texture(layer, picture)`), and
 // the loaders are passed in, so this runs under node for its tests.
 
+import { glyphRows } from './handle-font.mjs';
+
 const names = [], keys = new Map();
 export const keyOf = (name) => {
   if (!keys.has(name)) { keys.set(name, names.length); names.push(name); }
@@ -72,6 +74,30 @@ export function shirtCode(cells) {
   return paint;
 }
 
+// Print the address in the cloth below the QR's four-module margin.
+// Outline the pixel letters so they also work on a pale shirt.
+function shirtAddress(pixels, w, h, span) {
+  const label = 'rax.ac', unit = w / span;
+  const dx = unit * .6, dy = unit * .8;
+  const left = (w - (label.length * 6 - 1) * dx) / 2;
+  const top = h - (SHIRT.margin - 4) * h / span + unit;
+  for (const pad of [Math.round(unit * .4), 0]) {
+    for (let i = 0; i < label.length; i++) {
+      const rows = glyphRows[label[i]];
+      for (let row = 3; row <= 7; row++) for (let col = 0; col < 5; col++) {
+        if (!(rows[row] & (1 << col))) continue;
+        const x = left + (6 * i + col) * dx, y = top + (row - 3) * dy;
+        for (let v = Math.round(y) - pad; v < Math.round(y + dy) + pad; v++) {
+          for (let u = Math.round(x) - pad; u < Math.round(x + dx) + pad; u++) {
+            const at = 4 * (v * w + u);
+            pixels[at] = pixels[at + 1] = pixels[at + 2] = pad ? 0 : 255;
+          }
+        }
+      }
+    }
+  }
+}
+
 // Fade the two outer white modules into the shirt. All pixels must
 // stay opaque because this texture replaces the fabric on these faces.
 export function backPatchEdge(size, torsoInk) {
@@ -93,6 +119,7 @@ export function backPatchEdge(size, torsoInk) {
         }
       }
     }
+    shirtAddress(pixels, w, h, span);
   };
 }
 
