@@ -1,3 +1,4 @@
+import { viewerName } from './tiktok-chat.mjs';
 import { emoteOf } from './emotes.mjs';
 import { PARTITIONS, latticeCentre, sightOffset, roundRouter } from './partitions.mjs';
 import { readFace } from './wrist-share.mjs';
@@ -2624,17 +2625,17 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         return;
       }
       // Only the current signed camera can relay a public TikTok comment.
-      // Never give an external name a Rax handle, a seat or a voice.
+      // Never give an external name a Rax handle, a seat or a player's voice.
       if (data?.type === 'tv-chat') {
         if (!cameraVerified || room.tvEye?.ws !== ws || Date.now() - room.tvEye.at > 1200 ||
             typeof data.text !== 'string' || typeof data.user !== 'string' || now - saidAt < 700) return;
-        const user = data.user.replace(/[^a-zA-Z0-9._]/g, '').slice(0,24);
+        const user = viewerName(data.user);
         const text = data.text.replace(/[\p{C}\s]+/gu,' ').trim().slice(0,140);
         if (!user || !text) return;
         saidAt = now;
         void chatFilter().then(clean => {
           if (room.tvEye?.ws !== ws || !room.sessions.has(ws)) return;
-          const message = { type: 'said', seat: -1, name: 'TikTok @' + clean(user), text: clean(text) };
+          const message = { type: 'said', seat: -1, source: 'tiktok', name: 'TikTok @' + clean(user), text: clean(text) };
           for (const client of room.clients.keys()) send(client, message);
         });
         return;

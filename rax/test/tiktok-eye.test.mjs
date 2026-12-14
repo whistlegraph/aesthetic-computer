@@ -1,3 +1,4 @@
+import { viewerName } from '../tiktok-chat.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
@@ -55,7 +56,13 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     comment(tv);
     await wait(() => viewer.chat.length);
     await delay(80);
-    assert.deepEqual(viewer.chat, [{type:'said', seat:-1, name:'TikTok @guest', text:'hi there'}]);
+    assert.deepEqual(viewer.chat, [{type:'said', seat:-1, source:'tiktok', name:'TikTok @guest', text:'hi there'}]);
+    await delay(720);
+    send(tv, pose);
+    tv.ws.send(JSON.stringify({ type:'tv-chat', user:'@👩🏿‍🎨🌊', text:'hello', handle:'jeffrey', colors:['red'] }));
+    await wait(() => viewer.chat.length === 2);
+    assert.deepEqual(viewer.chat[1], { type:'said', seat:-1, source:'tiktok', name:'TikTok @👩🏿‍🎨🌊', text:'hello' });
+    assert.deepEqual(tv.chat, viewer.chat);
     send(tv, [null, 1, 2, 3, 4]);
     await delay(180);
     assert.deepEqual(viewer.beyond.tvEye, pose);
@@ -68,4 +75,11 @@ test('only a signed TV camera has a gold eye, with no seat or drone', {timeout: 
     for (const ws of sockets) ws.close();
     await app.close();
   }
+});
+
+test('external labels keep joined emoji, scripts and flags without granting identity', () => {
+  assert.equal(viewerName('@星 🌍 🇯🇵'), '星 🌍 🇯🇵');
+  assert.equal(viewerName('👩🏿‍🎨'.repeat(30)), '👩🏿‍🎨'.repeat(24));
+  assert.equal(viewerName('@@host\u202e!'), 'host');
+  assert.equal(viewerName('\u200d\ufe0f\n @'), '');
 });
