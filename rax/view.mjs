@@ -90,7 +90,7 @@ import { airAt, sun, heading } from './air.mjs';
 import { projectRadio, radioFalloff, radioClock } from './radio-field.mjs';
 import { createCloudBed, cloudTexture, cloudHazeTexture, cloudImmersion, cloudWisps } from './stage-clouds.mjs';
 import { smokeCloud, cloudCap, mistCap, SMOKE, puff as smokePuff, step as smokeStep, density as smokeDensity, gone as smokeGone, level as smokeLevel, cover as smokeCover, screenAt, through as smokeThrough } from './smoke.mjs';
-import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, vitalLift, standOf, headOnNeck, turnedPoint } from './gait.mjs';
+import { kickingLeg, LEG as LEG_BONES, jointOf, newRig, stepRig, stepVitals, vitalLift, treadOf, standOf, headOnNeck, turnedPoint } from './gait.mjs';
 import { inkReplayStamp, packBodyPose, unpackBodyPose } from './reel-format.mjs';
 import { monotoneLayers } from './outline.mjs';
 import { LOOK_FOV, LOOK_LENS, SKY_SCALE, Projector, screen } from './project.mjs';
@@ -4847,6 +4847,10 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const headCamera = !third && !xr && !camera && !orbit && !wristIn && !deckIn && me.alive && !me.bike && !reducedMotion?.matches;
         // Carry the gaze with the balancing neck. Translate the sightline
         // and the eye together so the sea never steers the player.
+        if (headCamera && me.swimming) {
+          const tread = treadOf(pose, me, waterAt(me), seat);
+          if (tread) origin.y += .62 * tread.lift * (1 - raised);
+        }
         const steadyHead = headCamera && pose.bank?.balance;
         if (steadyHead) {
           const weight = (1-raised)*(1-pose.slide);
@@ -7015,7 +7019,9 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const setBack = !whole ? 1 : i === seat && !far && !replaying && deviceOut > 0 && deviceCam < 1 ? 1 - lens.rise : 0;
         if (setBack) { const a = direction(p.yaw), r = direction(p.yaw - 90), back = (EYE_AHEAD + tuck + Math.sin(rig.lean * 0.55) * CFG.eyeHeight) * setBack, aside = Math.sin(rig.tilt * 0.6) * CFG.eyeHeight * setBack; p = { ...p, x: p.x - a.x * back - r.x * aside, z: p.z - a.z * back - r.z * aside }; }
         // 😱 Falling off the roof it flails, for as long as it screams (the same word as the scream's: client.mjs, past the roof's own block and falling fast): the legs run on the air and the arms are thrown up over the head and beat, each on its own count.
-        const swimmingUnder = p.swimming && p.y < waterAt(p);
+        const surface = p.swimming ? waterAt(p) : -Infinity;
+        const swimmingUnder = p.swimming && p.y < surface;
+        const tread = p.swimming && treadOf(rig, p, surface, i);
         const flail = !cloudStage && roof && !p.bike && p.y < -2.6 && (p.vy ?? 0) < -8;
         // 🦶 Where it stands (gait.mjs standOf): the trunk's foot, once it has bobbed, dipped and come down to its stride, and its two legs, each to a foot that is where it was put down. (On a bike, or flailing, it has no gait.)
         const wall = Number.isFinite(p.climbYaw) && !p.bike ? direction(p.climbYaw) : null;
@@ -7024,7 +7030,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
           rig = {...rig, lean:rig.lean + writing.lean, tilt:rig.tilt + writing.tilt};
           base -= writing.sink;
         }
-        const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY);
+        const stand = standOf(rig, p, base, now, i, !!p.bike || flail || !!wall, floorY, tread);
         if (i===seat && !far && !asleep && p.alive && rig.gait.strike && rig.gait.heardAt!==now) {
           rig.gait.heardAt=now;
           onFootfall?.(rig.gait.strike);
@@ -7213,6 +7219,13 @@ export async function createView(canvas, onSubmit, onRainHits) {
           const shoulder = onTrunk(0.27 * side, 1.27), S = [shoulder.x, shoulder.y, shoulder.z], hang = ARM[0] + ARM[1] - 0.05;
           const to = [S[0] - Math.sin(trunkYaw) * Math.sin(armPitch) * hang + right.x * 0.04 * side, S[1] - Math.cos(armPitch) * hang, S[2] - Math.cos(trunkYaw) * Math.sin(armPitch) * hang + right.z * 0.04 * side];
           const pole = (swimmingUnder || flail) ? [right.x * side, 0.2, right.z * side] : [-ahead.x + right.x * 0.5 * side, 0.1, -ahead.z + right.z * 0.5 * side];
+          // Scull just below the surface. A raised watch or grip still takes priority.
+          if (tread) {
+            to[0] += (S[0] + right.x * side * tread.out + ahead.x * tread.forward - to[0]) * tread.weight;
+            to[1] += (S[1] - tread.down - to[1]) * tread.weight;
+            to[2] += (S[2] + right.z * side * tread.out + ahead.z * tread.forward - to[2]) * tread.weight;
+            pole[1] -= .8 * tread.weight;
+          }
           if (skating) {
             const lift = .08 * side * (p.monowheel.lean || 0);
             to[0] = S[0] + right.x * side * .34 + ahead.x * .13;
@@ -7249,7 +7262,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
             // 🖥️ (In at a screen they go down out of the picture, as the gun does, and come back up as the eye leaves it: 2026-11-30, @jeffrey: the arm was drawn over the screen.)
             const lowered = docked || (deviceOut > 0 && (side === 1 || deviceOut >= DEVICE.eye)); // (🎬 and while the device goes out or comes back, device.mjs BEATS: down out of the picture before the picture leaves the eye, so it does not leave them hanging in it; back up once it is on the arm)
             rig[side === 1 ? 'readyR' : 'readyL'] = ready = (rig[side === 1 ? 'readyR' : 'readyL'] || 0) + ((lowered ? 0 : 1) - (rig[side === 1 ? 'readyR' : 'readyL'] || 0)) * Math.min(1, (rig.dt || 0.016) * (lowered ? 14 : 7));
-            ready *= 1 - up;
+            ready *= (1 - up) * (1 - (tread?.weight || 0));
             // (Placed from the eye the picture is drawn through and the way it looks, which move every frame: from the body's own yaw and pitch, which come in steps, the hands jerked against a smooth picture.)
             const fw = projector.forward, rt = projector.right, at0 = projector.eye, step = Math.sin(rig.phase * 2 + (side === 1 ? 0 : 1.3)) * rig.amp * 0.014;
             const held = [at0.x + fw[0] * 0.46 + rt[0] * 0.31 * side, at0.y - 0.42 + fw[1] * 0.46 + step, at0.z + fw[2] * 0.46 + rt[2] * 0.31 * side], low = [right.x * side, -0.8, right.z * side];

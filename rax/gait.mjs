@@ -277,12 +277,31 @@ export function stepGait(g, b, dt) {
   return g;
 }
 
+// Tread at the surface. The eye and skeleton sample the same slow rise,
+// while the water physics, collision shape and dive depth stay unchanged.
+export function treadOf(r, p, surface, seat) {
+  if (!p.swimming || p.boat || p.bike || p.onGround || p.alive === false) return null;
+  const height = p.y - surface;
+  const mix = Math.min(1, (height - .06) / .28, (.93 - height) / .27,
+    (1.65 - Math.hypot(r.vf, r.vs)) / 1.25);
+  if (!(mix > 0)) return null;
+  const weight = mix * mix * (3 - 2 * mix);
+  const phase = TAU * r.at / 3200 + seat * 2.4;
+  const sweep = Math.sin(2 * phase), press = Math.cos(2 * phase);
+  return {
+    weight, sweep, press,
+    lift: weight * (.085 * Math.sin(phase) + .012 * sweep),
+    out: .14 + .14 * sweep, forward: .39 - .09 * sweep, down: .16 + .075 * press,
+  };
+}
+
 // 🧍 Where a body stands this frame: its `base` (the trunk's foot, once it has bobbed, dipped and sunk) and its two legs, left then right, each a hip, a knee and an ankle ([x, y, z]), the shoe's yaw, whether the foot is down, and how far over the ground the ankle is. `base` in is the ground under it; `seed` puts one body's breathing out of step with the next. A body on a bike, or flailing, has no gait: `legs` is null and the page draws them its own way.
-export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) {
+export function standOf(r, p, base, now, seed = 0, loose = false, floor = base, tread = null) {
   const bank = r.bank;
   const g = r.gait, run = Math.max(0, Math.min(1, (0.5 - g.duty) / 0.15));
   // (A walk is highest over the planted foot; a run is highest between two footfalls.)
   base += r.dip - .085*r.cutLoad + (r.ground ? (Math.abs(Math.cos(r.phase)) * 0.055 * (1 - run) - Math.cos(2 * r.phase) * 0.03 * run) * r.amp : 0) + Math.sin(r.breathPhase === undefined ? now / 900 + seed : TAU * r.breathPhase) * (0.012 + (r.excitement || 0) * 0.01) * (1 - 0.7 * r.amp);
+  if (tread) base += tread.lift;
   if (loose) { g.set = false; g.strike = g.lastPulse = null; g.sink = 0; return { base, legs: null }; }
   // Let the hips give before solving the legs, leaving planted soles fixed.
   if (bank?.balance) base -= bank.balance.sink*(1-r.slide);
@@ -326,6 +345,15 @@ export function standOf(r, p, base, now, seed = 0, loose = false, floor = base) 
       let d = Math.hypot(want[0] - h[0], want[2] - h[1]);
       if (d > REACH * 0.97) { const s = (REACH * 0.97) / d; want[0] = h[0] + (want[0] - h[0]) * s; want[2] = h[1] + (want[2] - h[1]) * s; d = REACH * 0.97; }
       want[1] = Math.min(y - 0.12, Math.max(want[1], y - Math.sqrt(REACH * REACH - d * d)));
+    }
+    if (tread) {
+      // Each heel folds back as the opposite foot presses down.
+      const side = i ? 1 : -1;
+      const back = -.095 + side * .14 * tread.sweep;
+      const apart = side * .085;
+      want[0] += (hip[0] + ahead.x * back + right.x * apart - want[0]) * tread.weight;
+      want[1] += (y - .51 + side * .095 * tread.press - want[1]) * tread.weight;
+      want[2] += (hip[2] + ahead.z * back + right.z * apart - want[2]) * tread.weight;
     }
     let shoeYaw = f.yaw;
     if (r.slide > 0) {

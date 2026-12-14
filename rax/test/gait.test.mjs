@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { move, spawn, CFG, HZ, STEP_GRIP, GRIP, gripped, strode } from '../world.mjs';
 import { pmove, newState } from '../../system/public/aesthetic.computer/lib/pmove.mjs';
-import { newRig, stepRig, stepVitals, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
+import { newRig, stepRig, stepVitals, treadOf, standOf, stepOf, stanceOf, dutyOf, LEG } from '../gait.mjs';
 
 const N = (n, c) => Array.from({ length: n }, (_, i) => (typeof c === 'function' ? c(i) : c));
 const SCENES = {
@@ -285,4 +285,47 @@ test('contacts and snare stay on the pulse as effort changes, across frame rates
     if (speed===1) assert.equal(snares,0);
     else assert.ok(Math.abs(beats-snares)<=1);
   }
+});
+
+test('an idle swimmer bobs, sculls and alternates kicks at the surface without moving the simulation', () => {
+  const surface = 2.55;
+  const p = Object.freeze({ ...spawn(0), y: surface + .48, swimming: true, onGround: false });
+  const span = values => Math.max(...values) - Math.min(...values);
+  for (const fps of [30, 60, 144]) {
+    const r = newRig(p, 0);
+    const trunk = [], hands = [], feet = [];
+    for (let frame = 0; frame <= 4 * fps; frame++) {
+      const now = frame * 1000 / fps;
+      stepRig(r, p, now);
+      const t = treadOf(r, p, surface, 0);
+      assert.equal(t.weight, 1);
+      const base = p.y - CFG.eyeHeight;
+      const body = standOf(r, p, base, now, 0, false, base, t);
+      trunk.push(body.base);
+      hands.push(t.out);
+      assert.ok(Math.hypot(t.out, t.down, t.forward) < .58, 'hand stays in reach');
+      feet.push(body.legs[0].ankle[1] - body.legs[1].ankle[1]);
+      for (const {hip, knee, ankle} of body.legs) {
+        const length = (a, b) => Math.hypot(...a.map((x, i) => x - b[i]));
+        assert.ok(Math.abs(length(hip, knee) - LEG[0]) < 1e-6);
+        assert.ok(Math.abs(length(knee, ankle) - LEG[1]) < 1e-6);
+      }
+      if (frame) assert.ok(Math.abs(body.base - trunk[frame-1]) * fps < .3);
+    }
+    assert.ok(span(trunk) > .14 && span(trunk) < .22);
+    assert.ok(span(hands) > .26);
+    assert.ok(Math.min(...feet) < -.17 && Math.max(...feet) > .17);
+  }
+});
+
+test('idle swimmer motion fades into a stroke and stops underwater, on boats and on land', () => {
+  const p = {x:0, y:.48, z:0, yaw:0, swimming:true, onGround:false};
+  const r = stepRig(newRig(p, 0), p, 0);
+  for (const change of [{swimming:false}, {boat:true}, {onGround:true}, {y:-.02}, {y:1.2}])
+    assert.equal(treadOf(r, {...p, ...change}, 0, 0), null);
+  assert.notEqual(treadOf(r, p, 0, 0).lift, treadOf(r, p, 0, 1).lift);
+  r.vf = 1;
+  assert.ok(treadOf(r, p, 0, 0).weight < .6);
+  r.vf = 2;
+  assert.equal(treadOf(r, p, 0, 0), null);
 });
