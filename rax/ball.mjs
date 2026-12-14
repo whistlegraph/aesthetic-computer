@@ -5,7 +5,9 @@
 // speed, the same way a walker does, and where no block is open it comes
 // back off the line. Everyone within a block of it is told where it is, in
 // their own room's metres, so it is seen rolling over a seam from both sides.
-import { DT, CFG, reflect } from './world.mjs';
+import { bowlHeight, footing } from './skate-bowl.mjs';
+import { boardWaterline, tide } from './bowl-ship.mjs';
+import { DT, CFG, reflect, STAGE, STAGE_HALF } from './world.mjs';
 import { SPAN } from './park.mjs';
 import { carDoor, rideEase, shutTicks, aloft } from './elevator.mjs';
 
@@ -63,6 +65,45 @@ export function createDispenser(world) {
 const G = 22, BOUNCE = 0.55, ROLL = 0.6, REACH = 0.4 + BALL.r, KICK = 1.5, LOFT = 0.35;
 const SIDES = [['east', 'x', 1], ['west', 'x', -1], ['north', 'z', 1], ['south', 'z', -1]];
 
+// The roof has one shared ball. The coping returns it to the court.
+export function createBowlBall(match) {
+  return createBall({ neighbours: () => null, bodies: () => match.ballBodies(),
+    start: { room: STAGE, x: 3, z: -4 }, bowlAge: () => tide(match.now()/1000).age });
+}
+
+const floatAt = (b, age) => boardWaterline(age, b.x, b.z) + BALL.r * .6;
+function rollInBowl(b, age) {
+  const radius = Math.hypot(b.x, b.z), limit = STAGE_HALF - BALL.r;
+  if (radius > limit) {
+    const x = b.x/radius, z = b.z/radius;
+    b.x = x * limit; b.z = z * limit;
+    const outward = b.vx*x + b.vz*z;
+    if (outward > 0) {
+      b.vx -= (1 + BOUNCE)*outward*x;
+      b.vz -= (1 + BOUNCE)*outward*z;
+    }
+  }
+  const floor = bowlHeight(b.x, b.z, STAGE_HALF) + BALL.r;
+  const water = floatAt(b, age);
+  if (b.y > Math.max(water, floor)) return true;
+  b.y = Math.max(water, floor);
+  if (water > floor) {
+    b.vy = Math.max(0, b.vy);
+    b.vx *= .96; b.vz *= .96;
+  } else {
+    const { dx, dz } = footing(b.x, b.z, STAGE_HALF);
+    const len = Math.hypot(dx, 1, dz);
+    const approach = (b.vx*dx + b.vz*dz - b.vy) / len;
+    if (approach > 0) {
+      const v = reflect({x:b.vx,y:b.vy,z:b.vz}, {x:-dx/len,y:1/len,z:-dz/len},
+        approach > 1.5 ? BOUNCE : 0, 1 - ROLL*DT);
+      b.vx = v.x; b.vy = v.y; b.vz = v.z;
+    }
+  }
+  if (b.y === BALL.r && Math.hypot(b.vx, b.vz) < .08) b.vx = b.vz = 0;
+  return true;
+}
+
 // Where a ray first meets a box grown by the ball's radius: { t, normal }.
 function meet(origin, dir, max, boxes) {
   let best = null;
@@ -90,7 +131,7 @@ function meet(origin, dir, max, boxes) {
 // boxes(room) → what is solid there; bodies(room) → the players standing there;
 // below(room) → { room, dy } for a floor of the tower: what lies under its
 // edge and how far down (the ball rolls off the slab and falls there).
-export function createBall({ neighbours, boxes = () => [], bodies = () => [], below = () => null, start = BALL } = {}) {
+export function createBall({ neighbours, boxes = () => [], bodies = () => [], below = () => null, start = BALL, bowlAge = null } = {}) {
   const ball = { room: start.room, x: start.x, y: BALL.r, z: start.z, vx: 0, vy: 0, vz: 0, crossings: 0 };
   let kicked = false;
   const still = () => ball.y <= BALL.r + 0.001 && !ball.vx && !ball.vy && !ball.vz;
@@ -141,7 +182,8 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
       // somewhere new every tick though it lies still on the car's floor.
       const riding = ball.ride;
       if (riding && ++riding.ran >= riding.shut) delete ball.ride;
-      if (still()) return !!riding;
+      const age = bowlAge?.();
+      if (still() && (!bowlAge || floatAt(ball, age) <= BALL.r)) return !!riding || kicked;
       ball.vy -= G * DT;
       const speed = Math.hypot(ball.vx, ball.vy, ball.vz);
       const solid = riding ? [...boxes(ball.room), carDoor()] : boxes(ball.room);
@@ -158,6 +200,7 @@ export function createBall({ neighbours, boxes = () => [], bodies = () => [], be
           ball.vx = v.x; ball.vy = v.y; ball.vz = v.z;
         }
       }
+      if (bowlAge) return rollInBowl(ball, age);
       if (ball.y <= BALL.r) {
         ball.y = BALL.r;
         ball.vy = ball.vy < -1.5 ? -ball.vy * BOUNCE : 0;

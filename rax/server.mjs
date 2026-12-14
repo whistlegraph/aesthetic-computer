@@ -22,7 +22,7 @@ import { Room, keepsSeat, microphoneAllowed } from './room.mjs';
 import { GeographyStore, fromWorld, BLOCK, LOTS, lot, blockAt, blockId, blockIndex, parseBlock, isGrounds } from './geography.mjs';
 import { edgeAt, landing, SPAN, wrap, onLap } from './park.mjs';
 import { createHorde, ZOMBIE } from './horde.mjs';
-import { createDispenser, DISPENSER_WALL, MAX_BALLS, carry as carryBall, liftOf } from './ball.mjs';
+import { createBowlBall, createDispenser, DISPENSER_WALL, MAX_BALLS, carry as carryBall, liftOf } from './ball.mjs';
 import { readFileSync as readBall } from 'node:fs';
 import { mkdir as mkdirBall, writeFile as writeBall, rename as renameBall } from 'node:fs/promises';
 import { MAX_FOCUS_ZOOM, OBJECT_PROXY_DISTANCE } from './screen-lod.mjs';
@@ -2014,6 +2014,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         for (const map of [paintStore.map, platformStore.map])
           map.onStroke = (...args) => sendStroke(opened, map, ...args);
         if (BARE_STAGE && PLAIN_ROOF) {
+          opened.bowlBall = createBowlBall(opened.match);
           store.waveItems = [];
           opened.match.onWaveItems = items => {
             store.waveItems = items;
@@ -3466,17 +3467,29 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
     if (stopped) keepBall(); // come to rest
     else if (moved && Date.now() - ballKeptAt > 5000) keepBall();
     ballRolling = moved;
-    if (!moved && ++ballTick % 30 && !stopped) return; // at rest: twice a second, for whoever just came
+    const stage = rooms.get(STAGE);
+    const active = stage?.bowlBall && stage.match.stageScheme === 'practice';
+    const rolling = active && stage.bowlBall.step();
+    const due = moved || stopped || ++ballTick % 30 === 0;
+    const changed = stage?.bowlBall && (rolling || stage.ballMoving || !!active !== seeingBalls.has(stage));
+    if (stage?.bowlBall) stage.ballMoving = rolling;
+    if (!due && !changed) return;
     const positions = satellite
       ? (Date.now() - farBallsHeard.at < 1500 ? farBallsHeard.balls : []).map((b, id) => ({ b, id: b.id ?? id, at: cellOf(b.room) }))
       : dispenser.balls.map(({ ball: b }, id) => ({ b, id, at: cellOf(b.room) }));
     const r = n => Math.round(n * 1000) / 1000;
     for (const [key, room] of rooms) {
       const here = cellOf(key);
-      if (!here || !room.clients.size) continue;
+      if (!room.clients.size || (!room.bowlBall && (!here || !due))) continue;
       const visible = [];
       let kicked = false;
-      for (const { b, id, at } of positions) {
+      if (room.bowlBall) {
+        if (active) {
+          const b = room.bowlBall.ball;
+          visible.push({ id: 0, x: r(b.x), y: r(b.y), z: r(b.z), vx: r(b.vx), vy: r(b.vy), vz: r(b.vz) });
+          kicked = room.bowlBall.kicked;
+        }
+      } else for (const { b, id, at } of positions) {
         if (!at || overlaid(at, here)) continue;
         const bi = wrap(at.i - here.i), bj = wrap(at.j - here.j);
         if (Math.abs(bi) > 2 || Math.abs(bj) > 2) continue;
