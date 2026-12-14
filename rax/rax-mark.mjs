@@ -185,3 +185,18 @@ export function raxMarkSVG({ unit = 4, em = false, label = 'rax', shadow = '#000
     `style="${size}" shape-rendering="crispEdges" role="img" aria-label="${label}">` +
     `<style>${raxMarkCSS(shadow || 'transparent')}</style>${shade}${face}</svg>`;
 }
+
+// A broadcast gets one short mark after the host falls. Joining a feed,
+// switching seats or cutting to an archive must never trigger it.
+export function broadcastMark() {
+  let seat = -1, alive = false, fell = null;
+  return (host, player, now) => {
+    if (host !== seat || !player || player.alive) fell = null;
+    else if (alive && player.alive === false) fell = now;
+    seat = host;
+    alive = !!player?.alive;
+    if (fell === null) return 0;
+    const t = Math.max(0, Math.min(1, (now - fell) / 1600));
+    return Math.sin(Math.PI * t) ** 2 * (t < 1 ? 1 : 0);
+  };
+}

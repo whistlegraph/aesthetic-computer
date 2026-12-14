@@ -359,7 +359,7 @@ import { WRIST, scoreList, wristCrosshair, TAPE_COLS, WRIST_MENU_COLS, RAISED_ME
 import { NEAR as EYE_NEAR, depthAt } from './planet.mjs';
 import { chatLayout, chatColors, drawChatLabel, drawChatLetters } from './chat-label.mjs';
 import { handleInk, smallWidth, textInkWidth, textIconTop, textSet } from './paint.mjs';
-import { raxMarkTiny } from './rax-mark.mjs';
+import { broadcastMark, raxMarkTiny } from './rax-mark.mjs';
 import { DIVE_ROOM, CLIFF, immersion, waterLevelIn, paintDive, cliffTexture } from './dive.mjs'; // 🤿 the cliff over deep water
 import { ballOf } from './planet.mjs';
 import { PARTITIONS, partition, latticeCentre, sightOffset } from './partitions.mjs';
@@ -3111,6 +3111,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     pixelScale = 1,
     paperLeft = 0, paperRight = 0, paperTop = 0, paperBottom = 0,
     grid = null; // The host's pixel grid, when the prompt is the paper over us.
+  const streamMark = broadcastMark();
   const joinBrand = raxMarkTiny({ suffix: '.ac' });
   const STRIP_DEBUG = new URLSearchParams(location.search).has('debug'); // (🎮 the FF1 strip's pads in full: maker, wire, charge)
   const SERVED_HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !new URLSearchParams(location.search).has('invite'); // (?invite: show it anyway, to look at) // 🏠 a rax being worked on, from this machine
@@ -7134,7 +7135,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
         const beat = Math.sin(rig.phase);
         const twist = beat * 0.11 * rig.amp + rig.hip * 0.3, trunkYaw = yaw - twist + headLead * .3 * Math.PI / 180;
         // 🧸 The trunk and the limbs are one skin (fleshFor, above): posed here, given each limb's joints below, drawn once they all are. (Through its own eye too: looking down, its chest and belly are under it.)
-        const printed = inviteCode && member?.handle?.toLowerCase() === 'jeffrey' && backend !== 'canvas2d';
+        const printed = !liveCamera && inviteCode && member?.handle?.toLowerCase() === 'jeffrey' && backend !== 'canvas2d';
         const flesh = fleshFor(`${far ? `far:${far.name || i}` : i}:${f.key}${printed ? ':qr' : ''}`, f, printed);
         if (printed && backPatchInk !== f.torsoInk) {
           backPatchInk = f.torsoInk;
@@ -11885,6 +11886,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
         textPlate(id, at);
       }
       drawWorldNames?.(blocked);
+    }
+    const hostSeat = liveCamera && !xr && !replaying && roomKey === STAGE ? speaker : -1;
+    const markAlpha = streamMark(hostSeat, hostSeat >= 0 ? players[hostSeat] : null, frameAt ?? now);
+    if (markAlpha >= 1/16) {
+      const u = Math.min(Math.max(1, Math.round(W / 125)), W / 32, H / 40);
+      const left = -Math.round(joinBrand.w * u / 2), top = Math.floor(.36 * H);
+      const mark = model(({ rect }) => {
+        const paint = flip(rect);
+        for (const p of joinBrand.pixels) {
+          const x = left + p.x*u, y = top - (1+p.y)*u;
+          paint(x+u, y-u, .000002, u, u, INK);
+          paint(x, y, 0, u, u, parseInt(p.color.slice(1), 16));
+        }
+      });
+      const worldOnly = projector.worldOnly;
+      projector.worldOnly = false;
+      projector.overlay(mark, W, H, false, markAlpha);
+      projector.worldOnly = worldOnly;
     }
     // Controls yield to the current frame's target, names, interaction panels and HUD.
     const showTargetNav = (lockedOn || docked) && !bare && !radial && !xr && !prompt?.open &&
