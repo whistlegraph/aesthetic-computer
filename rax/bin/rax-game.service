@@ -8,11 +8,4 @@ StartLimitBurst=3
 Restart=on-failure
 RestartSec=5s
 Environment=WAYLAND_DISPLAY=wayland-0
-# The VIZIO tops out at 60 Hz in every mode. At 3840 × 2160 the Radeon is
-# shared with the artwork player and Rax fell to 37–45 fps at 60% scale;
-# at 1920 × 1080 it held 59–60 at full scale (2026-12-14). The artwork
-# gets 4K back when the game window stops. "-" keeps a missing output
-# from blocking the game.
-ExecStartPre=-/usr/bin/wlr-randr --output HDMI-A-1 --mode 1920x1080@60.000000Hz
 ExecStart=%h/.local/bin/ff1-rax-game
-ExecStopPost=-/usr/bin/wlr-randr --output HDMI-A-1 --mode 3840x2160@60.000000Hz
