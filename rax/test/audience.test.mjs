@@ -20,7 +20,7 @@ test('Rax qualifies foreground controls once, including the first input during s
     performance: { now: () => time },
     addEventListener: (name, cb) => { events[name] = cb; },
   };
-  const parent = win.parent = win.top = { location: new URL('https://aesthetic.computer/') };
+  const parent = win.parent = win.top = { document: { referrer: 'https://www.example.org/private?q=secret' }, location: new URL('https://aesthetic.computer/') };
   let open = false, socket = {}, ready = false, time = 0;
   const frame = startRaxAudience(win, { open: () => open, socket: () => socket,
     send: message => { if (ready) sent.push(message); return ready; } });
@@ -37,6 +37,7 @@ test('Rax qualifies foreground controls once, including the first input during s
   win.navigator.globalPrivacyControl = true; click(); win.navigator.globalPrivacyControl = false;
   ready = true; time += 500; frame([]);
   assert.deepEqual(sent.map(m => m.interacted), [false]);
+  assert.equal(sent[0].referrerHost, 'example.org');
   ready = false; click(); ready = true; time += 500; frame([]);
   click(); frame([]);
   assert.deepEqual(sent.map(m => m.interacted), [false, true]);
@@ -47,10 +48,16 @@ test('Rax qualifies foreground controls once, including the first input during s
   frame([], { rays: [], jump: true });
   assert.equal(sent.length, 5);
   assert.deepEqual(sent.at(-1), { type: 'audience', version: 1, interacted: true });
+  for (const referrer of ['https://127.0.0.1/private', 'file:///private', 'https://a.internal/']) {
+    win.document.referrer = referrer;
+    socket = {}; click();
+    assert.equal(sent.at(-1).referrerHost, undefined);
+  }
+  assert.equal(sent.length, 8);
   for (const flags of ['?film', '?ac-automation']) {
     socket = {}; win.location.search = flags; click(); frame([]);
   }
-  assert.equal(sent.length, 5);
+  assert.equal(sent.length, 8);
 });
 
 test('the production socket and report deduplicate guest profiles and handles and exclude unqualified connections', async t => {
@@ -62,7 +69,7 @@ test('the production socket and report deduplicate guest profiles and handles an
   await app.ready;
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const url = new URL('http://127.0.0.1:' + app.server.address().port);
-  const cli = () => JSON.parse(execFileSync(process.execPath, ['rax/walks-cli.mjs', '--json', '--audience', '--hours', '24'],
+  const cli = (summary = true) => JSON.parse(execFileSync(process.execPath, ['rax/walks-cli.mjs', '--json', ...(summary ? ['--audience'] : []), '--hours', '24'],
     { env: { ...process.env, RAX_STATE_DIR: dir }, encoding: 'utf8' }));
   let token;
   async function visit({ signed, input = true, headers = {}, flags = '' } = {}) {
@@ -83,7 +90,7 @@ test('the production socket and report deduplicate guest profiles and handles an
         send({ type: 'account', accessToken: 'test' });
         await message('presence', m => m.self?.handle === 'Player');
       }
-      send({ type: 'audience', version: 1, interacted: false });
+      send({ type: 'audience', version: 1, interacted: false, country: 'FR', referrerHost: signed ? 'https://bad.example/path' : 'example.org' });
       if (input) for (let i = 0; i < 2; i++) send({ type: 'audience', version: 1, interacted: true, handle: 'spoof' });
       ws.close(); await once(ws, 'close');
     } finally { await messages.return(); ws.terminate(); }
@@ -91,10 +98,13 @@ test('the production socket and report deduplicate guest profiles and handles an
   try {
     for (const path of ['/rax-audience.mjs', '/visit-model.mjs']) assert.equal((await fetch(new URL(path, url))).status, 200);
     assert.equal(cli().connectionsWithInput, null);
-    await visit(); await visit(); await visit({ signed: true }); await visit({ signed: true });
-    await visit({ input: false }); await visit({ headers: { dnt: '1' } });
+    await visit({ headers: { 'cf-ipcountry': 'DK' } }); await visit(); await visit({ signed: true }); await visit({ signed: true });
+    await visit({ input: false }); await visit({ headers: { dnt: '1', 'cf-ipcountry': 'US' } });
     await visit({ headers: { 'user-agent': 'HeadlessChrome' } }); await visit({ flags: '&watch=1' });
   } finally { await app.close(); }
+  const { visits } = cli(false);
+  assert.deepEqual(visits.map(v => v.country).filter(Boolean), ['DK']);
+  assert.deepEqual(visits.map(v => v.referrerHost).filter(Boolean), Array(3).fill('example.org'));
   const report = cli();
   assert.equal(report.measuredConnections, 5);
   assert.equal(report.connectionsWithInput, 4);

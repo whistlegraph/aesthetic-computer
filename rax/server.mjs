@@ -43,7 +43,7 @@ import { Builders, GUEST_BUILDS } from './builders.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { framePaceRow, stallRow } from './stalls.mjs';
 import { wireRow, wireSummary } from './wire.mjs';
-import { automatedVisit } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
+import { automatedVisit, visitReferrer } from '../system/public/aesthetic.computer/lib/visit-model.mjs';
 import { createWalks } from './walks.mjs';
 import { ScoreStore } from './scores.mjs';
 import { originEpisode, lines as episodeLines } from './origin-episode.mjs';
@@ -2636,7 +2636,9 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       }
       if (data?.type === 'audience') {
         if (audienceAllowed && !waiting && !watching && data.version === 1 && typeof data.interacted === 'boolean')
-          walks.observe(key, member, data.interacted);
+          walks.observe(key, member, data.interacted,
+            typeof data.referrerHost === 'string' && data.referrerHost.length <= 253 &&
+            visitReferrer(data.referrerHost) === data.referrerHost ? data.referrerHost : null);
         return;
       }
       if (data?.type === 'frame-pace') {

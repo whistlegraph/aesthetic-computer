@@ -125,14 +125,16 @@ export function createWalks({ directory, now = Date.now, keepDays = 35, flushMs 
         if (++v.count >= FRAME) seal(v);
       }
     },
-    observe(key, member, interacted) {
+    observe(key, member, interacted, referrerHost = null) {
       if (!directory) return;
       const v = visitFor(key, member);
       if (v.interacted || (v.seen && !interacted)) return;
+      const first = !v.seen;
       v.seen = true;
       v.interacted = interacted;
       // Attribute at input time. A later login on this socket never relabels it.
       write({ e: interacted ? 'control' : 'seen', v: v.id,
+        ...(first && { country: member.country || null, referrerHost }),
         ...(interacted && member.accountId && member.handle ? { handle: member.handle.toLowerCase() }
           : interacted && member.ready && member.droneName && !member.signedIn ? { drone: member.droneName, g: member.owner.slice(0, 8) } : {}) });
     },
@@ -236,6 +238,10 @@ export function readWalks(lines, motion = new Map()) {
       start: row.t, end: row.t, left: false, distance: 0, ticks: 0 }));
     v.end = Math.max(v.end, row.t);
     if (row.e === 'enter') v.room = row.room;
+    if ((row.e === 'seen' || row.e === 'control') && 'country' in row) {
+      v.country = row.country;
+      v.referrerHost = row.referrerHost;
+    }
     if (row.e === 'who') {
       if (row.drone) v.drone = row.drone;
       if (row.surface) v.surface = row.surface;

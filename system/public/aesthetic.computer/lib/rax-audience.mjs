@@ -1,7 +1,13 @@
-import { automatedVisit, visitSurface } from "./visit-model.mjs";
+import { automatedVisit, visitReferrer, visitSurface } from "./visit-model.mjs";
 
-// The socket already identifies the Rax guest or signed-in player. Send only
-// whether the foreground world was seen or received an intentional control.
+// Use the page that hosts the prompt, never the iframe's embedding URL.
+function referral(win) {
+  try {
+    const url = new URL(win.top.document.referrer);
+    if (url.protocol === "https:" || url.protocol === "http:") return visitReferrer(url.href);
+  } catch {}
+  return null;
+}
 export function startRaxAudience(win, { open, socket, send }) {
   let current, seen = false, interacted = false, pending = false, nextCheck = 0;
   const doc = win.document;
@@ -27,7 +33,9 @@ export function startRaxAudience(win, { open, socket, send }) {
       return;
     }
     pending ||= input;
-    if ((!seen || pending) && send({ type: "audience", version: 1, interacted: pending })) {
+    if (seen && !pending) return;
+    const referrerHost = !seen && referral(win);
+    if (send({ type: "audience", version: 1, interacted: pending, ...(referrerHost && { referrerHost }) })) {
       seen = true;
       interacted = pending;
     }

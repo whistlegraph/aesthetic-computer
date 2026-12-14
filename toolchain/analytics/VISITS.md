@@ -105,8 +105,12 @@ gamepad control, or deliberate XR control. This covers the open prompt sheet
 and standalone Rax. A background scene, room preload, simulated movement,
 film camera or connection alone supplies no input evidence. Text fields and
 Rax's chat and prompt editors are excluded. The client respects AC automation
-flags, DNT, GPC and tracking opt-out. The walk index records only the seen and control milestones and the existing
-identity at first input. Neither milestone contains key values or coordinates.
+flags, DNT, GPC and tracking opt-out. The walk index records foreground and control
+milestones and the identity at first input. The first eligible foreground observation also records
+the connection country from CF-IPCountry and the referring hostname of the
+top-level document, when available. Neither a raw IP nor a full URL is stored
+in the walk index. Missing sources are unknown. The same 35-day retention
+applies. Neither milestone contains key values or coordinates.
 
 Counts use event time. A connection with both observations counts once.
 Distinct signed-in handles and distinct guest profiles collapse repeat
