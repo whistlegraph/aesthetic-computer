@@ -20,6 +20,8 @@
 //   node toolchain/domains/domain.mjs cf adopt nom.games   create the CF zone
 //   node toolchain/domains/domain.mjs cf add nom.games api add a host to it
 //   node toolchain/domains/domain.mjs cf list nom.games    show the CF records
+//   node toolchain/domains/domain.mjs cf rm nom.games api.nom.games [type]
+//                                                    delete a host's records
 //   node toolchain/domains/domain.mjs ns nom.games         registrar nameservers
 //   node toolchain/domains/domain.mjs ns nom.games a.ns b.ns   repoint them
 //   node toolchain/domains/domain.mjs dns nom.games        registrar DNS records
@@ -255,8 +257,23 @@ async function cmdCf([action, domain, ...rest]) {
     }
     return;
   }
+  if (action === "rm") {
+    // The full record name, so a typo can never match the apex or a sibling.
+    const [name, type] = rest;
+    if (!domain || !name) return console.error("Usage: cf rm <domain> <full name> [type]");
+    const zone = await cf.zone(domain);
+    if (!zone) return console.error(`${domain} is not a Cloudflare zone.`);
+    const doomed = (await cf.records(zone.id)).filter((r) =>
+      r.name === name && (!type || r.type === type.toUpperCase()));
+    if (!doomed.length) return console.error(`No ${type || ""} record named ${name}.`);
+    for (const r of doomed) {
+      await cf.deleteRecord(zone.id, r.id);
+      console.log(`🗑  ${r.type.padEnd(6)} ${r.name} ${r.content}`);
+    }
+    return;
+  }
   console.error("Usage: cf adopt <domain> [host…] | cf add <domain> <host> | " +
-    "cf list <domain>");
+    "cf list <domain> | cf rm <domain> <full name> [type]");
 }
 
 const commands = {

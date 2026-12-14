@@ -8,7 +8,7 @@
 //   /accounts                      — the account a new zone is created under
 //   /zones?name={d}                — find a zone by name
 //   /zones                         — adopt a domain (returns its nameservers)
-//   /zones/{id}/dns_records        — list and create records
+//   /zones/{id}/dns_records        — list, create and delete records
 //
 // Credentials resolve automatically through the shared vault service registry.
 // Accept a scoped API token or the existing email + Global API Key pair.
@@ -101,6 +101,9 @@ export const registrationStatus = async (accountId, domain) => must(await call("
 
 export const updateRecord = async (zoneId, recordId, changes) => must(await call("PATCH",
   `/zones/${zoneId}/dns_records/${recordId}`, changes), "update record");
+
+export const deleteRecord = async (zoneId, recordId) => must(await call("DELETE",
+  `/zones/${zoneId}/dns_records/${recordId}`), "delete record");
 
 // `host` is the bare domain for the apex, or a bare label like "midi".
 export async function createRecord(zoneId, host, content,

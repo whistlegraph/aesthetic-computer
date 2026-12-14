@@ -270,7 +270,6 @@ const CHECKS = [
   { group: "Production", label: "aesthetic.computer (lith)", scope: "prod", critical: true, run: () => http("https://aesthetic.computer") },
   { group: "Production", label: "assets CDN (DO Spaces)",    scope: "prod", critical: true, run: () => http("https://assets.aesthetic.computer") },
   { group: "Production", label: "oven (OTA builds)",         scope: "prod", run: () => http("https://oven.aesthetic.computer") },
-  { group: "Production", label: "ai.aesthetic.computer",     scope: "prod", run: () => http("https://ai.aesthetic.computer") },
   { group: "Production", label: "help (aa bridge)",          scope: "prod", run: () => http("https://help.aesthetic.computer") },
 
   // Deploy provenance — reachability says a box answers, not that it answers
