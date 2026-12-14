@@ -1,4 +1,4 @@
-import { handleInk, INK, PAPER } from './paint.mjs';
+import { handleInk, INK, PAPER, ticketFaces } from './paint.mjs';
 import { symbolSquares } from './symbols.mjs';
 
 const segmenter = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -25,10 +25,14 @@ export function chatLayout(line, columns, compact = false) {
     indent += glyph.width;
   }
   const room = columns - indent, rows = [[]];
+  // Keep the receipt text and speech indices intact. Only the first word
+  // of Aesel's successful queue acknowledgement gets the HUD stub.
+  const queued = line.seat === -1 && line.name === 'Aesel' && !line.handle && !line.source &&
+    /^Ticket [0-9a-f]{6} queued$/.test(line.text);
   let used = 0;
   for (const [index, word] of line.text.split(' ').entries()) {
     if (!word) continue;
-    const letters = cells(word);
+    const letters = queued && index === 0 ? [{ ch: '🎟', width: 2, ticket: true }] : cells(word);
     const width = letters.reduce((sum, g) => sum + g.width, 0);
     if (used && used + 1 + width > room) { rows.push([]); used = 0; }
     if (used) used++;
@@ -118,7 +122,15 @@ export function drawChatLabel({ rect, text, unit }, label, colors, x, y) {
 }
 
 export function drawChatLetters({ rect, text, unit }, letters, x, y, color, colors) {
-  for (const [i, { ch, width }] of letters.entries()) {
+  for (const [i, { ch, width, ticket }] of letters.entries()) {
+    if (ticket) {
+      for (const { left, right, y: row, h } of ticketFaces) {
+        rect(x + (left + 1) * unit, y + (row - 1) * unit, 0.000002, (right - left) * unit, h * unit, INK);
+        rect(x + left * unit, y + row * unit, 0, (right - left) * unit, h * unit, 0xffd56b);
+      }
+      x += width * 6 * unit;
+      continue;
+    }
     const dots = width > 1 && glyph(ch);
     const ink = colors ? handleInk(colors, i) : color;
     if (dots?.length) {

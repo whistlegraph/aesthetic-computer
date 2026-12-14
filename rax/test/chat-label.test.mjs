@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatLayout, chatColors, chatGlyphCache, drawChatLabel } from '../chat-label.mjs';
+import { chatLayout, chatColors, chatGlyphCache, drawChatLabel, drawChatLetters } from '../chat-label.mjs';
 import { PAPER } from '../paint.mjs';
 
 test('only TikTok comments replace the prefix with the icon and reserve its width', () => {
@@ -81,5 +81,29 @@ test('compact chat previews leave room for others and reopen without losing text
     }
     const short = { handle: 'jeffrey', text: 'hi' };
     assert.deepEqual(chatLayout(short, columns, true).rows, chatLayout(short, columns).rows);
+  }
+});
+
+test('Aesel queue receipts use the two-cell ticket stub and keep the ID and status', () => {
+  const line = { seat: -1, name: 'Aesel', text: 'Ticket 2dc89a queued' };
+  for (const columns of [12, 24, 64]) {
+    const { rows, indent } = chatLayout(line, columns);
+    const words = rows.flat();
+    assert.deepEqual(words.map(run => run.letters.map(g => g.ch).join('')), ['🎟', '2dc89a', 'queued']);
+    assert.deepEqual(words.map(run => run.index), [0, 1, 2]);
+    assert.equal(words[0].width, 2);
+    assert.ok(words.every(run => indent + run.offset + run.width <= columns));
+  }
+  const dots = [];
+  const pen = { unit: 2, rect: (...args) => dots.push(args), text: () => assert.fail('font fallback') };
+  const stub = chatLayout(line, 24).rows[0][0];
+  assert.equal(drawChatLetters(pen, stub.letters, 4, 10, PAPER), 28);
+  assert.ok(dots.some(([x, y, z, w, , ink]) => x === 4 && y === 10 && z === 0 && w === 22 && ink === 0xffd56b));
+  assert.ok(dots.every(([x, , , w]) => x >= 4 && x + w <= 28));
+  assert.equal(line.text, 'Ticket 2dc89a queued');
+  for (const other of [{ seat: 0 }, { handle: 'guest' }, { name: 'else' }, { source: 'tiktok' },
+    { text: 'Ticket 2dc89a not queued' }, { text: 'Ticket 2dc89a delivery unknown' }]) {
+    const first = chatLayout({ ...line, ...other }, 64).rows[0][0];
+    assert.equal(first.letters.map(g => g.ch).join(''), 'Ticket');
   }
 });
