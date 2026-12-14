@@ -30,7 +30,7 @@ test('wave colors rotate and stay distinct even with a can in every hand',()=>{
   const held=new Map();
   for (let cycle=1;cycle<=31;cycle+=2) {
     m.washAshore(cycle,cycle*SEA_PERIOD);
-    const cans=m.snapshot().items;
+    const cans=m.snapshot().items.filter(o=>o.kind==='spraypaint');
     assert.equal(cans.length,held.size+3);
     assert.equal(new Set(cans.map(can=>can.sprayColor)).size,cans.length);
     for (const can of cans) {
@@ -41,7 +41,7 @@ test('wave colors rotate and stay distinct even with a can in every hand',()=>{
       }
     }
     m.washAshore(cycle+1,(cycle+1)*SEA_PERIOD);
-    assert.deepEqual([...m.items.keys()],cans.map(can=>can.id));
+    assert.deepEqual([...m.items.values()].filter(o=>o.kind==='spraypaint').map(o=>o.id),cans.map(can=>can.id));
   }
   assert.equal(held.size,MAX_PLAYERS);
 });

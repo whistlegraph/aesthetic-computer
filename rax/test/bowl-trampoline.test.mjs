@@ -260,6 +260,57 @@ test('a handover adds no board and leaving keeps another player on a borrowed bo
   assert.equal(m.bikes.length,0);
 });
 
+test('chalk arrives with the water, floats, draws, and stays out of Flying Heads', async () => {
+  const {m,store,advance} = await waveMatch();
+  const {sampleWaveItems} = await import('../net.mjs');
+  const {CHALK_COLORS} = await import('../bowl-chalk.mjs');
+  const sticks = () => [...m.items.values()].filter(o=>o.kind==='chalk');
+  const seat = m.join();
+  advance(0,-.1);
+  assert.equal(sticks().length,0);
+  advance(0,3);
+  const [stick,second,third] = sticks();
+  assert.equal(sticks().length,3);
+  assert.equal(new Set(sticks().map(o=>o.chalkColor)).size,3);
+  assert.ok(sticks().every(o=>CHALK_COLORS.includes(o.chalkColor) && o.drifting && o.y>2.49));
+  const a = m.snapshot(), x = stick.x;
+  advance(0,3+1/HZ);
+  const b = m.snapshot();
+  const shown = sampleWaveItems([a,b],a.tick+.5).find(o=>o.id===stick.id);
+  assert.ok(Math.abs(shown.x-(x+stick.x)/2)<1e-6);
+  Object.assign(m.seats[seat].player,body(stick.x+1.2,stick.z),{y:3.03,swimming:true,onGround:false});
+  advance(0,3+2/HZ);
+  assert.equal(stick.holder,seat);
+  advance(0,10);
+  for (let i=10*HZ+1;i<=30*HZ;i++) advance(0,i/HZ);
+  assert.ok(Math.hypot(second.x,second.z)<.55 && second.y<.05);
+  m.addChalk(seat,{x:3,y:0,z:0},stick);
+  assert.equal(m.chalk[seat].at(-1).at(-1).color,stick.chalkColor);
+  const left = stick.chalkLeft;
+  assert.ok(left>0 && left<1);
+  advance(1,9);
+  assert.equal(cargo(m.snapshot().items).length,3);
+  assert.equal(sticks().length,3);
+  advance(2,9);
+  assert.equal(sticks().length,4);
+  assert.equal(m.items.get(stick.id),stick);
+  assert.equal(stick.chalkLeft,left);
+  assert.equal(stick.holder,seat);
+  assert.ok(!m.items.has(second.id) && !m.items.has(third.id));
+  const firstColors = [stick,second,third].map(o=>o.chalkColor);
+  assert.ok(sticks().filter(o=>o!==stick).every(o=>!firstColors.includes(o.chalkColor)));
+  stick.chalkLeft = .0001;
+  m.addChalk(seat,{x:3.5,y:0,z:0},stick);
+  assert.equal(stick.holder,-1);
+  for (let i=1;i<=4*HZ;i++) advance(2,9+i/HZ);
+  assert.equal(stick.chalkLeft,0);
+  assert.ok(stick.awayUntil>m.tick);
+  advance(4,9);
+  assert.ok(!m.items.has(stick.id));
+  store.stageScheme = 'flying-heads';
+  assert.ok(!store.objects(STAGE).some(o=>o.item==='chalk'));
+});
+
 test('breakers deliver cans without duplicating or taking player skateboards', async () => {
   const wave = await waveMatch(), {m,store,advance} = wave;
   advance(0,-.1);

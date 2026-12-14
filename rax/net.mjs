@@ -243,14 +243,16 @@ export function sampleSkateboards(history, tick) {
   });
 }
 
-const looseCan = it => it.kind === 'spraypaint' && it.holder < 0 && !it.away && it.id.startsWith('spray-wave-');
-const canDistance = (a,b) => Math.hypot(b.x-a.x, b.y-a.y, b.z-a.z);
+export const waveArt = it => (it.kind === 'spraypaint' && it.id.startsWith('spray-wave-')) ||
+  (it.kind === 'chalk' && it.id.startsWith('chalk-wave-'));
+const looseWaveItem = it => waveArt(it) && it.holder < 0 && !it.away;
+const itemDistance = (a,b) => Math.hypot(b.x-a.x, b.y-a.y, b.z-a.z);
 export function sampleWaveItems(history, tick, items = history.at(-1)?.items) {
-  if (!items?.some(looseCan) || tick >= history.at(-1)?.tick) return items;
+  if (!items?.some(looseWaveItem) || tick >= history.at(-1)?.tick) return items;
   return items.map(it => {
-    if (!looseCan(it)) return it;
+    if (!looseWaveItem(it)) return it;
     const [a,b,t] = loosePose(history, tick, it,
-      snap => snap.items?.find(o => o.id === it.id && looseCan(o)), canDistance);
+      snap => snap.items?.find(o => o.id === it.id && looseWaveItem(o)), itemDistance);
     if (a === it) return it;
     return { ...it, x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t, z: a.z+(b.z-a.z)*t };
   });

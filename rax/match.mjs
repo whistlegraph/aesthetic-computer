@@ -37,11 +37,11 @@ import {
  HORIZON, FALL_Y, skyEntry, sinkPhase, SWIM_TICKS, muzzleOf, muzzleAt, onSlab, LAB, LAB_BAYS, LAB_OPEN, BARE_STAGE } from './world.mjs';
 import { airAt } from './air.mjs';
 import { CLEAN_PAD, schemeSwitchFor, schemeScreenRow, stageModes, reachesSchemeSwitch, tableNade, STAGE_CLOUD_BOTTOM, WAVE_PLATFORM_TICKS, wavePlatformTop, paintPlatformAt, platformPaintPoint, platformTopRay } from './stage-furniture.mjs';
-import { command, commandActive, deviceBox } from './net.mjs';
+import { command, commandActive, deviceBox, waveArt } from './net.mjs';
 import { burstBang } from './bang-nade.mjs';
 import { BalloonDispenser, rayBalloon } from './balloons.mjs';
 import { objectBoxes } from './objects.mjs';
-import { RACK_RETURN_SECONDS, waveSprays } from './armory.mjs';
+import { RACK_RETURN_SECONDS, chalkFor, waveSprays } from './armory.mjs';
 import { actorRay, bossCollider } from './boss-shape.mjs';
 import { ENEMIES, bellStrike, bossFor, kiteStroke, waveOf } from './enemies.mjs';
 import { clearFootwork } from './footwork.mjs';
@@ -104,6 +104,8 @@ function coastingBoard(b, rider) {
     monowheel: { type: 'skateboard', speed, roll, slope, h, pipe, escape },
   };
 }
+
+const floatDepth = item => item.kind === 'chalk' ? .04 : .21;
 
 function bikeRow(b, tick) {
   // A slow current can move a loose deck just a few mm per tick.
@@ -351,7 +353,7 @@ export class Match {
       if (stick.chalkLeft <= 1e-8) {
         this.emit('dust', { at });
         Object.assign(stick, { chalkLeft:0, holder:-1, grab:null, x:stick.home.x, y:-50, z:stick.home.z,
-          spin:0, vx:0, vy:0, vz:0, thrownBy:-1, lyingSince:0, awayUntil:this.tick+3*HZ });
+          spin:0, vx:0, vy:0, vz:0, thrownBy:-1, lyingSince:0, awayUntil:waveArt(stick) ? Number.MAX_SAFE_INTEGER : this.tick+3*HZ });
         delete stick.chalkTip;
       }
     }
@@ -428,33 +430,33 @@ export class Match {
     });
   }
 
-  // Leave loose cargo at the grate until a fresh batch of its kind arrives.
-  // Held cans and ridden boards keep their identities.
+  // Alternate chalk and spray paint. Only replace loose gear of the incoming kind.
   washAshore(cycle, seconds) {
-    const board = cycle % 2 === 0;
-    if (board) this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
-    const cans = (this.waveItems || []).filter(o => board || this.items.get(o.id)?.holder >= 0);
-    const angle = Math.PI - voyage(seconds).spin * Math.PI / 180;
-    const sprays = board ? null : waveSprays(cycle, cans);
+    const chalk = cycle % 2 === 0;
+    const kind = chalk ? 'chalk' : 'spraypaint';
+    const cargo = (this.waveItems || []).filter(o => o.item !== kind || this.items.get(o.id)?.holder >= 0);
+    const angle = Math.PI - voyage(seconds).spin * Math.PI / 180 + .35*Math.sin(cycle*2.4);
     const drops = [];
-    // A spectator-only bowl can still get a drifting deck. Players already
-    // have a full set, so a breaker must not add another one.
-    const lanes = board ? (this.count ? [] : [0]) : [-1, 0, 1];
-    for (const lane of lanes) {
-      const a = angle + lane*.62 + .35*Math.sin(cycle*2.4);
+    // Keep the spectator deck on its own path, opposite the chalk.
+    if (chalk) this.bikes = this.bikes.filter(b => !b.washed || b.rider >= 0);
+    if (chalk && !this.count) {
+      const id = `skateboard-wave-${cycle}`, radius = 4.5 + 1.2*Math.sin(cycle);
+      const home = {x:Math.sin(angle)*radius, z:Math.cos(angle)*radius, y:CFG.eyeHeight, yaw:angle*180/Math.PI + 90};
+      this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999, washed:true});
+      drops.push({id, a:angle, radius, lane:0, board:true});
+    }
+    const batch = chalk ? chalkFor(STAGE) : waveSprays(cycle, cargo);
+    const start = chalk ? (cycle / 2 * 3) % batch.length : 0;
+    for (const lane of [-1, 0, 1]) {
+      const a = angle + lane*.62 + (chalk ? Math.PI : 0);
       const radius = 4.5 + 1.2*Math.sin(cycle + lane*2);
       const x = Math.sin(a)*radius, z = Math.cos(a)*radius;
-      const id = board ? `skateboard-wave-${cycle}` : `spray-wave-${cycle}-${lane+1}`;
-      if (board) {
-        const home = {x, z, y:CFG.eyeHeight, yaw:a*180/Math.PI + 90};
-        this.bikes.push({id, ...home, home, rider:-1, vy:0, lidAt:-999, washed:true});
-      } else {
-        cans.push({...sprays[lane+1], id, x, z});
-      }
-      drops.push({id, a, radius, lane, board});
+      const id = `${chalk ? 'chalk' : 'spray'}-wave-${cycle}-${lane+1}`;
+      cargo.push({...batch.at((start+lane+1) % batch.length), id, x, z});
+      drops.push({id, a, radius, lane, board:false});
     }
-    this.waveItems = cans;
-    this.onWaveItems?.(cans);
+    this.waveItems = cargo;
+    this.onWaveItems?.(cargo);
     this.backwash = drops;
   }
 
@@ -473,7 +475,7 @@ export class Match {
       item.z = z;
       // Pickup runs before drainDrops. Keep the incoming cargo at its
       // visible height while the scripted backwash is still moving it.
-      const water = bowlLevel(WASH_AT + age) - (board ? .08 : .21);
+      const water = bowlLevel(WASH_AT + age) - (board ? .08 : floatDepth(item));
       item.y = Math.max(bowlHeight(x,z,this.half) + lift, water) + (board ? CFG.eyeHeight : 0);
       if (board) item.yaw = item.home.yaw + 130*(1-t);
       item.drifting = t < 1;
@@ -482,7 +484,7 @@ export class Match {
   }
 
   // Resolve pickups and mounts first. Float the rest, then slow the spiral
-  // at the grate so the decks settle just outside the cans.
+  // at the grate so the decks settle just outside the paint and chalk.
   drainDrops(age) {
     const level = bowlLevel(age);
     if (!level) return;
@@ -511,7 +513,7 @@ export class Match {
       }
       const bed = bowlHeight(item.x,item.z,this.half);
       const water = board ? boardWaterline(age,item.x,item.z) :
-        drainSurface(level,flow,Math.hypot(item.x,item.z)) - .21;
+        drainSurface(level,flow,Math.hypot(item.x,item.z)) - floatDepth(item);
       item.vy = 0;
       item.y = base + Math.max(bed,water);
     };
@@ -519,8 +521,8 @@ export class Match {
       if ((b.washed || b.bowlSeat != null) && b.rider < 0) sweep(b,true);
     }
     for (const {id} of this.waveItems || []) {
-      const can = this.items.get(id);
-      if (can && can.holder < 0) sweep(can,false);
+      const item = this.items.get(id);
+      if (item && item.holder < 0) sweep(item,false);
     }
   }
 
@@ -1436,7 +1438,7 @@ export class Match {
       }
       // 🔫 A house gun (armory.mjs) left lying away from its slot goes back to
       // it; 🎒 a thing carried in from another room, left lying, goes home there.
-      if ((it.house || it.carried) && it.holder < 0 && !(it.wearer >= 0) && !it.id.startsWith('spray-wave-')) {
+      if ((it.house || it.carried) && it.holder < 0 && !(it.wearer >= 0) && !waveArt(it)) {
         const away = it.carried || Math.hypot(it.x - it.home.x, it.z - it.home.z) > 0.05 || Math.abs(it.y - (it.shelf || 0)) > 0.01;
         if (!away) it.lyingSince = 0;
         else if (!it.lyingSince) it.lyingSince = this.tick;
@@ -1536,7 +1538,7 @@ export class Match {
             const v = reflect({ x: it.vx, y: it.vy, z: it.vz }, hit.normal, 0.42, 0.85);
             Object.assign(it, { vx: v.x, vy: v.y, vz: v.z });
             // As the pool empties, gravity alone mustn't spin up resting cans.
-            if (sp > G * DT || !it.id.startsWith('spray-wave-'))
+            if (sp > G * DT || !waveArt(it))
               it.spin = (it.spin || 0) * 0.7 + sp * 0.4;
             if (sp > 3) this.emit('bounce', { item: it.id, at: { x: it.x, y: it.y, z: it.z } });
           } else Object.assign(it, along(it, dir, travel));
@@ -1604,13 +1606,14 @@ export class Match {
         for (const o of this.seats.filter(Boolean)) {
           const q = o.player, bag = it.wearer === -1;
           if (!q.alive || (bag ? this.worn(q.seat, it.kind) : this.held(q.seat)) || this.tick < (it.cool[q.seat] || 0)) continue;
-          // Reach floating cans from the waterline as well as from below.
+          // Reach floating paint and chalk from the waterline as well as from below.
+          const paintTool = it.kind === 'spraypaint' || waveArt(it);
           const diving = this.slab?.ship && q.swimming && !q.seaTicks;
-          if ((it.kind === 'wrist' || it.kind === 'spraypaint') && ((!q.onGround && !diving) || q.bike)) continue;
-          const swimming = diving && it.kind === 'spraypaint';
+          if ((it.kind === 'wrist' || paintTool) && ((!q.onGround && !diving) || q.bike)) continue;
+          const swimming = diving && paintTool;
           if (swimming) {
             if (it.y < q.y - CFG.eyeHeight - PICKUP.under || it.y > q.y + PICKUP.under) continue;
-          } else if ((raised || it.kind === 'wrist' || it.kind === 'spraypaint') && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
+          } else if ((raised || it.kind === 'wrist' || paintTool) && Math.abs(it.y - (q.y - CFG.eyeHeight)) >= PICKUP.under) continue;
           if (Math.hypot(q.x - it.x, q.z - it.z) < (swimming ? 1.5 : PICKUP.reach)) {
             if (it.kind === 'wrist') it.wearer = q.seat;
             else if (it.kind === 'phones') { it.wearer = q.seat; q.phones = it.tint; }
