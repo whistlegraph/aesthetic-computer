@@ -1197,6 +1197,7 @@ function voxFrame() {
   const t = v.voice.time();
   if (t < 0 || !chatLog.includes(v.line)) return voxStop();
   v.wordIndex = voxWordAt(v.words, t);
+  v.seconds = t;
   const mouth = voxMouth(v.seat);
   if (mouth) v.voice.at(mouth);
 }
@@ -8735,7 +8736,7 @@ function step(now, xr) {
       text: chat.text,
       cursor: chat.cursor,
       lines: chatLog.filter((l) => chat.open || now - l.at < CHAT_SHOWN_MS || voxLine?.line === l),
-      vox: voxLine && { line: voxLine.line, word: voxLine.wordIndex, loading: !voxLine.voice }, // 🗣️ (the line being said, and which of its words)
+      vox: voxLine && { line: voxLine.line, word: voxLine.wordIndex, seconds: voxLine.seconds, loading: !voxLine.voice }, // 🗣️ (the line being said, and which of its words)
       lift: liftLine && chat.open,
     },
     tower: hasCar() ? { ...(tower || { here: null }), count: standing(), lift, screen: carScreen(rideNow) } : null,

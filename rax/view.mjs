@@ -5491,8 +5491,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
     // The LIVE camera hides ordinary tags but follows its host's public speech.
     const liveCamera = episodeCamera && !!globalThis.liveQR;
     const speaker = liveCamera ? globalThis.station?.host : !bare && !mirrored ? seat : -1;
-    const speech = !xr && !replaying && orbit <= 0.5 && speaker >= 0 && chat?.lines?.length
-      ? overheadChat(chat, roomKey, members.find(m => m.seat === speaker), now) : null;
+    const speech = !xr && !replaying && orbit <= 0.5 && speaker >= 0 && chat?.vox
+      ? overheadChat(chat, roomKey, members.find(m => m.seat === speaker)) : null;
     // 🌍 The block underfoot, then every open block around it where it
     // stands: one continuous ground.
     roomSky = null;
@@ -7112,13 +7112,17 @@ export async function createView(canvas, onSubmit, onRainHits) {
           if (point && Math.abs(point.x) < 1 && Math.abs(point.y) < 1) {
             const u = hud.unit, x = Math.round(point.x * W / 2);
             const y = Math.round((point.y + .32 * headSize * projector.sy / point.depth) * H / 2) + 4 * u;
-            const rows = speechRows(speech, Math.min(34, ((W - 2 * hud.safeX) / u - 8) / 6));
+            const rows = speechRows(speech.text, Math.min(34, ((W - 2 * hud.safeX) / u - 8) / 6));
             const w = (Math.max(...rows.map(row => row.length)) * 6 + 7) * u;
             const h = (rows.length * 11 + 4) * u;
             markers.push({ id: 'own-speech', mesh: model(({ rect, text }) => {
-              rect(-x - w / 2, y, 0.000004, w, h, INK);
-              rect(-x - 2 * u, y - 2 * u, 0.000004, 4 * u, 2 * u, INK);
-              rows.forEach((row, k) => text(row, x, y + h - (5 + 11 * k) * u, 0, u, PAPER, true));
+              rect(-x - w / 2 - u, y - u, 0.000006, w, h, speech.shade);
+              rect(-x - w / 2, y, 0.000004, w, h, speech.back);
+              rows.forEach((row, k) => {
+                const top = y + h - (4 + 11 * k) * u;
+                text(row, x + u, top - u, 0.000002, u, speech.shade, true);
+                text(row, x, top, 0, u, PAPER, true);
+              });
             }) });
           }
         }

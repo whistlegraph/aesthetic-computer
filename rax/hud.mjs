@@ -1,15 +1,24 @@
 import { qrcode, ErrorCorrectLevel } from './qr.mjs';
 import { HOLD_MS } from './controller.mjs';
+import { tint } from './paint.mjs';
 
-// Only a room-confirmed line can follow a body. Chat history can outlive a
-// room change, and the seat can be reused by a different player.
-export function overheadChat(chat, room, member, now) {
-  if (!room || !(member?.seat >= 0)) return null;
-  const line = chat?.lines?.findLast(l => l.room === room && l.seat === member.seat);
-  if (!line?.text || (line.handle || null) !== (member.handle || null) ||
+// Playback owns the caption, even when an older chat line is replayed.
+// The chat highlight holds through pauses, but overhead words end with the sound.
+export function overheadChat(chat, room, member) {
+  const vox = chat?.vox, line = vox?.line;
+  if (!room || !(member?.seat >= 0) || !line || vox.loading || line.room !== room ||
+      line.seat !== member.seat || !chat.lines?.includes(line) ||
+      (line.handle || null) !== (member.handle || null) ||
       (!line.handle && line.name !== member.name)) return null;
-  const age = now - line.at;
-  return age >= 0 && age < Math.min(12000, 4000 + line.text.length * 65) ? line.text : null;
+  const word = line.vox?.words?.[vox.word];
+  if (typeof word?.w !== 'string' || !word.w.trim() || !(vox.seconds >= word.s && vox.seconds < word.e)) return null;
+
+  // Match film/overlay.mjs: half the darkest handle ink, then a hard shadow.
+  const colors = line.colors?.length ? line.colors : member.colors;
+  const light = c => .3 * c.r + .59 * c.g + .11 * c.b;
+  const deep = colors?.length && colors.reduce((a, c) => light(c) < light(a) ? c : a);
+  const back = tint(deep ? (deep.r << 16) | (deep.g << 8) | deep.b : 0x80d9ff, .5);
+  return { text: word.w, back, shade: tint(back, .3) };
 }
 
 export function speechRows(message, columns) {
