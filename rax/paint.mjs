@@ -123,13 +123,7 @@ export const rgb = (color) => [
 // The @ is index zero, even when the handle follows a prefix.
 export function handleInk(colors, index) {
   const saved = colors?.[index];
-  if (saved) return (saved.r << 16) | (saved.g << 8) | saved.b;
-  // Same dark-theme fallback hues as AC's shared web handle renderer.
-  const hue = ((330 + index * 47) % 360) / 60, c = 0.476, m = 0.482;
-  const h = c * (1 - Math.abs((hue % 2) - 1));
-  const [r, g, b] = hue < 1 ? [c, h, 0] : hue < 2 ? [h, c, 0] : hue < 3 ? [0, c, h]
-    : hue < 4 ? [0, h, c] : hue < 5 ? [h, 0, c] : [c, 0, h];
-  return (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+  return saved ? (saved.r << 16) | (saved.g << 8) | saved.b : PAPER;
 }
 const tones = new Map();
 export const tint = (color, light) => {

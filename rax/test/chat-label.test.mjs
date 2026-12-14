@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chatLayout, chatColors, chatGlyphCache, drawChatLabel } from '../chat-label.mjs';
-import { handleInk } from '../paint.mjs';
+import { PAPER } from '../paint.mjs';
 
 test('only TikTok comments replace the prefix with the icon and reserve its width', () => {
   const line = { source: 'tiktok', name: 'TikTok @🧑🏽‍🎨🇯🇵❤️', text: 'hello' };
@@ -25,10 +25,19 @@ test('AC colors start at @ and follow handles across seat changes', () => {
   drawChatLabel(paint, chatLayout(line, 24), chatColors(line, members), 0, 0);
   assert.deepEqual(inks, [['@', 0x04174d], ['A', 0xc86e14]]);
   assert.equal(chatColors({ ...line, colors }, []), colors);
-  inks.length = 0;
-  drawChatLabel(paint, chatLayout(line, 24), chatColors(line, []), 0, 0);
-  assert.deepEqual(inks, [['@', handleInk([], 0)], ['A', handleInk([], 1)]]);
   assert.deepEqual(chatColors({ ...line, source: 'tiktok' }, members), []);
+});
+
+test('unconfigured handles and TikTok names use the default text color throughout', () => {
+  for (const line of [
+    { handle: 'Ab', text: 'hi' },
+    { source: 'tiktok', name: 'TikTok @Ab', text: 'hi' },
+  ]) {
+    const inks = [];
+    const pen = { unit: 1, rect() {}, text(ch, x, y, z, unit, ink) { if (!z) inks.push([ch, ink]); } };
+    drawChatLabel(pen, chatLayout(line, 24), chatColors(line, []), 0, 0);
+    assert.deepEqual(inks, [['@', PAPER], ['A', PAPER], ['b', PAPER]]);
+  }
 });
 
 test('wrapped graphemes retain their speech index and measured word offset', () => {
