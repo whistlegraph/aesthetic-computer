@@ -57,6 +57,7 @@ import { Rounds } from './rounds.mjs';
 import { LocalPresentation, SnapshotClock, RemoteEase, SeatClocks, HeadPresentation, predictsMovement, VolumeHud } from './presentation.mjs';
 import { trackMotion } from './hop-preview.mjs';
 import { MicMeter, openFF1Mic } from './mic-meter.mjs';
+import { VoiceAsk, WakeListener } from './voice-ask.mjs';
 import { Prompt } from './prompt.mjs';
 import { objectBoxes } from './objects.mjs';
 import { bodyBox, direction, rayBox, airSprayPoint, wallDistance, surfaceHit, wallsOf, SIDES, cityBoxes, droneSolidHit, DRONE_RESPAWN_MS, along, SCREEN, WORLD, halfOf, stepLifts, PLAIN_ROOF, seatColor } from './world.mjs';
@@ -2906,7 +2907,7 @@ const agentSurface = createAgentSurface({
   act: {
     look: (at) => { noteSeatControl(); if (Number.isFinite(at.yaw)) yaw = at.yaw; if (Number.isFinite(at.pitch)) pitch = at.pitch; inputAt = performance.now(); },
     press: (what) => { if (what === 'use') useQueued = true; else if (what === 'drop') dropQueued = true; else if (what === 'jump') queueJump(); },
-    say: (text) => episodeCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) }),
+    say: (text) => episodeCommand(text) || voiceCommand(text) || send({ type: 'say', text: text.slice(0, CHAT_MAX) }),
     elevator: (to) => send({ type: 'elevator', to }),
     signIn: () => askAccount('account'),
     drone: () => takeDrone(),
@@ -5233,7 +5234,7 @@ document.addEventListener('keydown', (e) => {
       const text = chat.text.trim();
       const taking = liftLine && /^(?:take|claim)\s+#?(\d{1,6})$/i.exec(text);
       if (taking) send({ type: 'take-floor', number: Number(taking[1]) });
-      else if (text && !episodeCommand(text)) send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
+      else if (text && !episodeCommand(text) && !voiceCommand(text)) send(liftLine ? { type: 'elevator', to: text.replace(/^(?:floor|go)\s+/i, '') } : { type: 'say', text });
       chat.text = '';
       chat.cursor = 0;
       chat.open = false;
@@ -6486,7 +6487,31 @@ const macDesktop = /\bAestheticMac\b/.test(navigator.userAgent) ||
   (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2);
 const macMic = macDesktop && !ff1Player ? new MicMeter() : null;
 let micGrant = null, micEvents = null, micLevel = null, micCaption = null, micPageHidden = false;
+// 🎙️ Hands-free Aesel (voice-ask.mjs): `/voice` in chat, for the keeper. "aesel …" and a pause makes a ticket.
+const aeselNote = text => { chatLog = [...chatLog, { at: performance.now(), room, handle: null, name: 'Aesel', seat: -1, text }].slice(-8); };
+let voiceCaption = null;
+const voiceAsk = ff1Player ? null : new VoiceAsk({
+  native: macMic && window.webkit?.messageHandlers?.acCaptions ? macMic : null,
+  listener: new WakeListener({
+    onWake: () => { sfx.aeselHeard(); voiceCaption = { text: 'aesel', until: performance.now() + 8000 }; },
+    onHeard: ask => { voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 8000 }; },
+    onAsk: ask => {
+      sfx.aeselTaken();
+      voiceCaption = { text: 'aesel ' + ask, until: performance.now() + 3000 };
+      send({ type: 'say', text: ('aesel ' + ask).slice(0, CHAT_MAX), voice: true });
+    },
+    onCancel: () => { sfx.aeselLetGo(); voiceCaption = null; },
+  }),
+});
+function voiceCommand(text) {
+  const asked = /^\/voice(?:\s+(.*))?$/i.exec(text.trim());
+  if (!asked || !voiceAsk) return false;
+  void sfx.wake();
+  aeselNote(voiceAsk.command(asked[1] || ''));
+  return true;
+}
 function setMicIdentity(member) {
+  if (member) voiceAsk?.allow(member.handle?.toLowerCase() === 'jeffrey'); // (kept between rooms: a reconnect does not cut an ask short)
   const grant = member?.handle?.toLowerCase() === 'jeffrey' ? member.micGrant : null;
   if (micGrant === (grant || null)) return;
   macMic?.setEnabled(false);
@@ -6499,12 +6524,14 @@ const micVisible = () => !!micGrant && sheetOpen && sheetShown && !document.hidd
 // The native Rax frame may verify this session with its own server before opening the microphone.
 Object.defineProperty(window, 'raxMicrophoneGrant', {value: () => micVisible() ? micGrant : null});
 window.addEventListener('storage', e => {
+  if (e.key === null || e.key === 'session-aesthetic' || e.key.startsWith('@@auth0spajs@@')) voiceAsk?.allow(false);
   if (!micGrant || (e.key !== null && e.key !== 'session-aesthetic' && !e.key.startsWith('@@auth0spajs@@'))) return;
   if (e.oldValue === e.newValue && e.key !== null) return;
   setMicIdentity(null);
   ws?.close(4000, 'account changed');
 });
 function syncMic() {
+  voiceAsk?.show(!document.hidden && !micPageHidden);
   const visible = micVisible();
   macMic?.setVisible(visible);
   if (macMic && macMic.enabled !== !!micGrant) macMic.setEnabled(!!micGrant);
@@ -6519,6 +6546,7 @@ function syncMic() {
 function acceptCaption(detail) {
   const text = typeof detail?.text === 'string' ? detail.text.trim() : '';
   if (micVisible() && text) micCaption = {text, until:performance.now()+6500};
+  voiceAsk?.caption(detail);
 }
 window.addEventListener('ac:caption', ({detail}) => acceptCaption(detail));
 window.addEventListener('blur', () => { if (micTalkAt) { micTalkAt = 0; macMic?.talk(false); } });
@@ -8810,11 +8838,11 @@ function step(now, xr) {
     worldPosition: hudPosition(here, body ? lift : 0, sky),
     battery,
     outputVolume,
-    micLevel: !micVisible() ? null : macMic ? macMic.read(now) : micLevel,
-    micHint: micVisible() ? macMic?.hint : null,
+    micLevel: !micVisible() ? (voiceAsk?.on && !voiceAsk.native ? voiceAsk.level : null) : macMic ? macMic.read(now) : micLevel,
+    micHint: (micVisible() && macMic?.hint) || voiceAsk?.hint || null,
     droneBoost: manualFlight ? boostPressure : 0,
     droneChase: chaseMix,
-    micCaption: micCaption && now < micCaption.until ? micCaption.text : null,
+    micCaption: voiceCaption && now < voiceCaption.until ? voiceCaption.text : micCaption && now < micCaption.until ? micCaption.text : null,
     consoleMode,
     version: servedVersion, commit: servedCommit, deployPhase: worldCues.phaseAt ? (worldClock < worldCues.phaseAt ? worldCues.previousPhase : worldCues.phase) : deployPhase, phaseSynced: worldCues.phaseAt > 0, stageAge: stageSince === null ? null : performance.now() - stageSince,
     objects,

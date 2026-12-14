@@ -29,6 +29,21 @@ export class MicMeter {
     on = !!(on && this.enabled && this.visible);
     if (this.talking === on) return;
     this.talking = on;
+    this.tellCaptions();
+  }
+
+  // 🎙️ Or all the time, for hands-free Aesel (voice-ask.mjs): the app feeds its recogniser only while
+  // someone is speaking, so the quiet costs nothing (2026-12-14).
+  always = false;
+  captionsOn = false;
+  hearAlways(on) {
+    this.always = !!on;
+    this.tellCaptions();
+  }
+  tellCaptions() {
+    const on = !!((this.talking || this.always) && this.enabled && this.visible);
+    if (this.captionsOn === on) return;
+    this.captionsOn = on;
     captions(on);
   }
 
@@ -45,6 +60,7 @@ export class MicMeter {
     this.enabled = !!enabled;
     if (!enabled) { this.talk(false); this.stop(); this.hint = null; this.tries = 0; }
     else if (this.visible) void this.start();
+    this.tellCaptions();
   }
 
   setVisible(visible) {
@@ -52,6 +68,7 @@ export class MicMeter {
     this.visible = visible;
     if (visible && this.enabled) void this.start();
     else { this.talk(false); this.stop(); }
+    this.tellCaptions();
   }
 
   start() {

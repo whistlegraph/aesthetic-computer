@@ -1,0 +1,144 @@
+// 🎙️ Hands-free Aesel (voice-ask.mjs): the wake word, the pause, and what becomes an ask.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { WakeListener, VoiceAsk, PAUSE_MS, WAKE_WAIT_MS } from '../voice-ask.mjs';
+
+function setup() {
+  const timers = [], got = [];
+  const listener = new WakeListener({
+    onWake: () => got.push('wake'), onAsk: ask => got.push('ask: ' + ask), onCancel: () => got.push('cancel'),
+    timers: {
+      setTimeout: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
+      clearTimeout: t => { if (t) t.live = false; },
+    },
+  });
+  const pause = () => timers.filter(t => t.live).forEach(t => { t.live = false; t.fn(); });
+  const waits = () => timers.filter(t => t.live).map(t => t.ms);
+  return { listener, got, pause, waits };
+}
+
+test('speech without the wake word asks nothing', () => {
+  const { listener, got, waits } = setup();
+  listener.hear('so the frame rate looks fine today');
+  listener.hear('so the frame rate looks fine today', true);
+  assert.deepEqual(got, []);
+  assert.deepEqual(waits(), []);
+});
+
+test('the wake word chimes once, and the words after it go after the pause', () => {
+  const { listener, got, pause, waits } = setup();
+  listener.hear('okay Aesel');
+  assert.deepEqual(got, ['wake']);
+  assert.deepEqual(waits(), [WAKE_WAIT_MS]);
+  listener.hear('okay Aesel make the');
+  listener.hear('okay Aesel, make the sky pink');
+  assert.deepEqual(got, ['wake']);
+  assert.deepEqual(waits(), [PAUSE_MS]);
+  pause();
+  assert.deepEqual(got, ['wake', 'ask: make the sky pink']);
+  // The same stretch goes on: only what follows is new.
+  listener.hear('okay Aesel, make the sky pink thanks');
+  assert.deepEqual(got, ['wake', 'ask: make the sky pink']);
+  listener.hear('okay Aesel, make the sky pink thanks easel add rain');
+  pause();
+  assert.deepEqual(got.slice(2), ['wake', 'ask: add rain']);
+});
+
+test('mishearings of the name wake it too', () => {
+  for (const said of ['easel fix it', 'Esel fix it', 'a sel fix it', "Aesel's fix it", 'a cell fix it']) {
+    const { listener, got, pause } = setup();
+    listener.hear(said);
+    pause();
+    assert.deepEqual(got, ['wake', 'ask: fix it'], said);
+  }
+});
+
+test('a final result sends at once; nothing after the name, or "never mind", lets go', () => {
+  const { listener, got } = setup();
+  listener.hear('aesel open the door', true);
+  assert.deepEqual(got, ['wake', 'ask: open the door']);
+  const s = setup();
+  s.listener.hear('aesel');
+  s.pause();
+  assert.deepEqual(s.got, ['wake', 'cancel']);
+  const n = setup();
+  n.listener.hear('aesel never mind');
+  n.pause();
+  assert.deepEqual(n.got, ['wake', 'cancel']);
+});
+
+test('a recogniser that ends mid-ask still sends it', () => {
+  const { listener, got, waits } = setup();
+  listener.hear('aesel spawn a balloon');
+  listener.end();
+  assert.deepEqual(got, ['wake', 'ask: spawn a balloon']);
+  assert.deepEqual(waits(), []);
+});
+
+test('only printable words, and no more than a chat line', () => {
+  const { listener, got, pause } = setup();
+  listener.hear('aesel ' + 'café '.repeat(60));
+  pause();
+  const ask = got[1].slice(5);
+  assert.match(ask, /^[ -~]+$/);
+  assert(ask.length <= 130);
+});
+
+test('voice stays off until asked, is the keeper\'s alone, and listens through the Mac app where it can', () => {
+  const store = new Map(), always = [];
+  const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+  const native = { hearAlways: on => always.push(on) };
+  const voice = new VoiceAsk({ listener: new WakeListener(), native, storage });
+  assert.equal(voice.on, false);
+  assert.match(voice.command(''), /keeper/);
+  assert.equal(voice.on, false);
+  voice.allow(true);
+  assert.equal(voice.on, true);
+  assert.equal(store.get('rax:voice'), 'on');
+  assert.equal(always.at(-1), true);
+  voice.show(false);
+  assert.equal(always.at(-1), false);
+  voice.show(true);
+  assert.equal(voice.command('off'), 'Voice off');
+  assert.equal(always.at(-1), false);
+  assert.equal(store.has('rax:voice'), false);
+});
+
+test('a browser that cannot hear on the device waits for /voice cloud', async () => {
+  const started = [];
+  class Recognition { start() { started.push(this); } abort() {} }
+  globalThis.SpeechRecognition = Recognition;
+  try {
+    const voice = new VoiceAsk({ listener: new WakeListener(), storage: null });
+    voice.allow(true);
+    voice.command('on');
+    await new Promise(r => setImmediate(r));
+    assert.equal(started.length, 0);
+    assert.match(voice.hint, /cloud/);
+    voice.command('cloud');
+    await new Promise(r => setImmediate(r));
+    assert.equal(started.length, 1);
+    assert.equal(started[0].continuous, true);
+    voice.command('off');
+  } finally { delete globalThis.SpeechRecognition; }
+});
+
+test('an on-device recogniser is asked to hear on the device', async () => {
+  const started = [];
+  class Recognition {
+    processLocally = false;
+    static available = async ({ processLocally }) => processLocally ? 'available' : 'unavailable';
+    start() { started.push(this); }
+    abort() {}
+  }
+  globalThis.SpeechRecognition = Recognition;
+  try {
+    const voice = new VoiceAsk({ listener: new WakeListener(), storage: null });
+    voice.allow(true);
+    voice.command('on');
+    await new Promise(r => setImmediate(r));
+    assert.equal(started.length, 1);
+    assert.equal(started[0].processLocally, true);
+    voice.command('off');
+  } finally { delete globalThis.SpeechRecognition; }
+});

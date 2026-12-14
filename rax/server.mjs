@@ -63,6 +63,7 @@ import { createHash, createPublicKey, randomBytes, randomUUID, verify as verifyS
 import { verifyAccount } from '../aesel/src/account-access.mjs';
 import { deviceAuthorization } from './pair-device.mjs';
 import { AgentLane } from './agent-lane.mjs';
+import { AeselQueue, STATUSES as QUEUE_STATUSES } from './aesel-queue.mjs';
 import { voiceLine, VOICED } from './vox-line.mjs';
 import { validReticle } from './reticle.mjs';
 import { createPairing, ipOf, jsonBody } from './pairing.mjs';
@@ -139,7 +140,7 @@ const assets = new Map([
     'paint',
     'project',
     'presentation',
-    'mic-meter',
+    'mic-meter', 'voice-ask',
     'hop-preview',
     'net', 'movement-channel',
     'world', 'drone-training', 'drone-parts', 'scheme-scroll', 'scheme-line', 'office-furniture', 'office-props', 'stage-furniture', 'stage-clouds', 'skate-bowl', 'bowl-ship', 'bowl-wash', 'cuts', 'rope', 'bowl-walk', 'bowl-tablet', 'bowl-groove', 'glass', 'flagstones', 'bowl-paint', 'spray-particles', 'bowl-texture', 'platform-material', 'bowl-chalk', 'chalk-tool', 'chalk-trail', 'ride-geometry', 'marble-mirror', 'bank-reflection',
@@ -1087,8 +1088,10 @@ export function createRaxServer({
     showDeviceCode: (ws, pair) => send(ws, { type: 'pair', ...pair }),
   });
   // Prefer the most recently controlled tab of the verified account, newest on a tie.
+  const aeselQueue = new AeselQueue({ stateDir }); // 🎫 the keeper's "aesel …" lines, kept (aesel-queue.mjs)
   const agentLane = new AgentLane({
     stateDir,
+    queue: aeselQueue,
     verify: async (token) => {
       const account = await verifyOnce(token).catch(() => null);
       return account?.sub ? { sub: account.sub, handle: handleOf(account) } : null;
@@ -1310,6 +1313,32 @@ export function createRaxServer({
         if (!made) return say(400, { error: 'Nothing done: give a box of a fair size ({x,y,z,w,h,d}), and no more than eight of a kind stand at once' });
       }
       return say(200, { room: key, tick: room.match.tick, hz: HZ, made, removed, cuts: room.match.cuts, adds: room.match.adds });
+    }
+    // 🎫 The keeper's Aesel queue (aesel-queue.mjs), for Aesel to pull and settle. The keeper's AC token is the key and a page is refused, as on /cut.
+    // GET /aesel/queue[?status=waiting|open|claimed|done|failed|dropped|all] · GET /aesel/queue/<id>
+    // POST /aesel/queue { task } · POST /aesel/queue/<id> { action: claim|done|failed|drop|open, by?, note? }
+    if (path === '/aesel/queue' || path.startsWith('/aesel/queue/')) {
+      const say = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+      const token = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
+      const account = !req.headers.origin && token ? await verifyOnce(token).catch(() => null) : null;
+      if (handleOf(account)?.toLowerCase() !== keeper) return say(403, { error: 'Only the keeper reads the Aesel queue' });
+      const id = path.slice('/aesel/queue/'.length);
+      if (req.method === 'GET' && !id) {
+        const status = url.searchParams.get('status') || 'waiting';
+        if (!['waiting', 'all', ...QUEUE_STATUSES].includes(status)) return say(400, { error: 'status is waiting, all, ' + QUEUE_STATUSES.join(', ') });
+        return say(200, { tickets: aeselQueue.list(status) });
+      }
+      if (req.method === 'GET') return aeselQueue.get(id) ? say(200, { ticket: aeselQueue.get(id) }) : say(404, { error: 'No such ticket' });
+      if (req.method !== 'POST') return say(405, { error: 'GET or POST' });
+      const ask = await jsonBody(req);
+      if (!id) {
+        const ticket = aeselQueue.add({ task: ask?.task, from: handleOf(account), source: 'api' });
+        if (!ticket) return say(400, { error: 'Give a task of printable words, or settle some of the queue first' });
+        agentLane.offer(ticket);
+        return say(201, { ticket });
+      }
+      const { ticket, error, code } = aeselQueue.settle(id, ask?.action, { by: ask?.by, note: ask?.note });
+      return error ? say(code, { error }) : say(200, { ticket });
     }
     if (path === '/frame-error' && req.method === 'POST') {
       if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host && req.headers.origin !== 'https://' + req.headers.host) {
@@ -2898,12 +2927,14 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
         room.match.emote(member.seat, data.type === 'emote' ? data.name : emoteOf(data.text), data.type === 'emote' ? data.seconds : undefined);
         return;
       }
-      if (data?.type === 'say' && member.seat >= 0 && typeof data.text === 'string') {
+      // 🎫 An "aesel …" line is the keeper's ask of Aesel (agent-lane.mjs), seated or not; `voice` says it was spoken (voice-ask.mjs).
+      if (data?.type === 'say' && typeof data.text === 'string' && (member.seat >= 0 || /^\s*aesel\s/i.test(data.text))) {
         if (now - saidAt < 700) return;
         saidAt = now;
         const text = data.text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
         if (!text) return;
-        if (agentLane.mission(member, text)) return;
+        if (agentLane.mission(member, text, { source: data.voice === true ? 'voice' : 'chat', room: key })) return;
+        if (member.seat < 0) return;
         void chatFilter().then((clean) => {
           if (!room.sessions.has(ws)) return;
           const who = room.public(member);
@@ -3885,6 +3916,7 @@ const ROOM_CONNECTIONS = MAX_PLAYERS * 2;
       for (const ws of agentWss.clients) ws.terminate();
       await new Promise((resolve) => agentWss.close(resolve));
       await agentLane.saved;
+      await aeselQueue.saved;
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => builderWss.close(resolve));
       await Promise.all([paintStore.save(),platformStore.save()]);

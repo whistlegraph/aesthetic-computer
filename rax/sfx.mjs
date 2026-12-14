@@ -507,6 +507,21 @@ export class Sfx {
     o.start(t);
     o.stop(t + duration + 0.02);
   }
+  // 🎙️ Aesel heard its name (voice-ask.mjs; 2026-12-14, @jeffrey: "it should play a chord / little series of tones whenever it hears aesel"): a major seventh rolled upward, then the ask taken (a fifth up) or let go (a step down). Fixed notes only, so nothing here can be other than finite.
+  aeselHeard() {
+    [523.25, 659.25, 783.99, 987.77].forEach((hz, i) => {
+      this.voice(hz, 0.5 - i * 0.06, { volume: 0.03, type: 'triangle', at: i * 0.06 });
+      this.voice(hz * 2, 0.22, { volume: 0.008, type: 'sine', at: i * 0.06 });
+    });
+  }
+  aeselTaken() {
+    this.voice(783.99, 0.14, { volume: 0.03, type: 'triangle' });
+    this.voice(1174.66, 0.3, { volume: 0.03, type: 'triangle', at: 0.09 });
+  }
+  aeselLetGo() {
+    this.voice(523.25, 0.12, { volume: 0.025, type: 'triangle' });
+    this.voice(466.16, 0.22, { volume: 0.025, type: 'triangle', at: 0.1 });
+  }
   matRebound(speed, load) {
     const a = this.audio, now = a.currentTime;
     const strength = Math.min(1, speed / 32), duration = .22 + strength * .26;

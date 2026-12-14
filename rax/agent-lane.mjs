@@ -84,8 +84,9 @@ export class AgentLane {
   // sendTab: (ws, data) → the server's own send to a tab.
   // guestsOf: (drone) → [{ ws }], the signed-out screens flying under that name (lower case).
   // keeps: (handle) → whether that handle is the keeper, who alone may read a guest.
-  constructor({ verify, tabsOf, sendTab, stateDir, guestsOf = () => [], keeps = () => false, timers = { setTimeout, clearTimeout } } = {}) {
-    Object.assign(this, { verify, tabsOf, sendTab, guestsOf, keeps, timers });
+  // queue: the keeper's lasting Aesel queue (aesel-queue.mjs). Without one an addressed line lives only as long as the socket.
+  constructor({ verify, tabsOf, sendTab, stateDir, queue = null, guestsOf = () => [], keeps = () => false, timers = { setTimeout, clearTimeout } } = {}) {
+    Object.assign(this, { verify, tabsOf, sendTab, guestsOf, keeps, timers, queue });
     this.lanes = new Set();
     this.byTab = new Map(); // tab socket → the lane flying it
     this.doing = new Map(); // call id → { lane, id, timer }
@@ -159,7 +160,10 @@ export class AgentLane {
         if (this.missions) return this.end(lane, 'Another session is listening', 4409);
         this.missions = Object.assign(lane, { state: 'missions', sub: who.sub, pending: new Map() });
         this.touch(lane);
-        return say(lane.ws, 'lane:listening', { handle: who.handle });
+        say(lane.ws, 'lane:listening', { handle: who.handle });
+        // 🎫 What was asked while nobody listened is handed over now, oldest first.
+        for (const ticket of this.queue?.list('open').slice(0, 20) || []) this.deliver(lane, ticket);
+        return;
       }
       if (m.drone !== undefined) {
         if (typeof m.drone !== 'string' || !DRONE.test(m.drone)) return this.end(lane, 'Bad hello', 4400);
@@ -177,6 +181,8 @@ export class AgentLane {
       if (m.type === 'lane:tickets') {
         const board = ticketBoard(m, this.summaries, lane.sub);
         if (!board) return;
+        lane.machine = board.machine;
+        this.settleFromBoard(m.tickets, board.machine);
         lane.ticketIds = m.tickets.map(t => t.id);
         lane.board = board;
         for (const member of this.tabsOf(lane.sub)) this.syncTickets(member);
@@ -195,31 +201,65 @@ export class AgentLane {
 
   // Use the socket's verified account, never a name or ID supplied in chat.
   // The receipt goes to that socket alone. No replay across reconnects.
-  mission(member, text) {
+  mission(member, text, { source = 'chat', room = null } = {}) {
     const lane = this.missions;
     if (!member.signedIn || !member.accountId || !this.keeps(member.handle)) return false;
     const match = /^aesel\s+(.+)$/i.exec(text);
     if (!match) return false;
     const ws = member.ws;
     const note = text => this.sendTab(ws, { type: 'said', seat: -1, name: 'Aesel', text });
-    if (!lane || member.accountId !== lane.sub) {
-      note('Loop off. Use /rax loop on in Aesel.');
+    const live = lane && member.accountId === lane.sub;
+    const task = match[1].trim();
+    const waiting = () => this.queue ? ` · ${this.queue.list('open').length} waiting` : '';
+    if (/^status$/i.test(task)) { note((live ? 'Listening' : 'Loop off') + waiting()); return true; }
+    if (/^stop$/i.test(task)) {
+      if (!live) note('Loop off' + waiting());
+      else { note('Stopped listening'); this.end(lane, 'Stopped in Rax'); }
       return true;
     }
-    const task = match[1].trim();
-    if (/^status$/i.test(task)) { note('Listening'); return true; }
-    if (/^stop$/i.test(task)) { note('Stopped listening'); this.end(lane, 'Stopped in Rax'); return true; }
-    const id = token();
+    // 🎫 Kept first, then handed over: a line said while Aesel is away waits in the queue.
+    const ticket = this.queue?.add({ task, from: member.handle, source, room });
+    if (!live) {
+      note(ticket ? `Ticket ${ticket.id.slice(0, 6)} saved for Aesel` : 'Loop off. Use /rax loop on in Aesel.');
+      return true;
+    }
+    this.deliver(lane, ticket || { id: token(), task }, note);
+    return true;
+  }
+
+  // Hand one ticket to the listening Aesel; `note` tells the asker what became of it.
+  deliver(lane, { id, task }, note = () => {}) {
+    if (lane.pending.has(id)) return;
     const finish = result => {
       if (!lane.pending.delete(id)) return;
       this.timers.clearTimeout(timer);
-      if (result === 'queued') this.rememberTitle(lane, id, ticketSummary(task));
-      note(`Ticket ${id.slice(0, 6)} ${result}`);
+      if (result === 'queued') {
+        this.rememberTitle(lane, id, ticketSummary(task));
+        this.queue?.settle(id, 'claim', { by: lane.machine || 'aesel' });
+      }
+      note(`Ticket ${id.slice(0, 6)} ${result}${result !== 'queued' && this.queue?.get(id) ? ' · kept in the queue' : ''}`);
     };
     const timer = this.timers.setTimeout(() => finish('delivery unknown'), 8000);
     lane.pending.set(id, finish);
     if (!say(lane.ws, 'lane:mission', { id, task })) finish('not queued');
-    return true;
+  }
+
+  // A ticket made over HTTP goes straight to a listening Aesel too.
+  offer(ticket) {
+    if (this.missions && ticket) this.deliver(this.missions, ticket);
+  }
+
+  // 🎫 The listener's board says what became of each ticket; the queue keeps it.
+  settleFromBoard(rows, machine) {
+    if (!this.queue) return;
+    const action = { working: 'claim', approval: 'claim', retrying: 'claim', paused: 'claim', done: 'done', failed: 'failed', stopped: 'drop' };
+    const status = { claim: 'claimed', done: 'done', failed: 'failed', drop: 'dropped' };
+    for (const row of rows) {
+      const ticket = this.queue.get(row.id.slice(4)), act = action[row.status];
+      if (!ticket || !act || ticket.status === status[act]) continue;
+      if (act === 'claim' && ticket.status !== 'open') continue; // (a settled ticket is not taken up again by an old board)
+      this.queue.settle(ticket.id, act, { by: machine, ...(row.status === 'stopped' && { note: 'stopped in Aesel' }) });
+    }
   }
 
   find(lane) {
