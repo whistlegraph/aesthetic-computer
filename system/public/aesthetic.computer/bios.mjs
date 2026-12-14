@@ -1,4 +1,5 @@
 import { createWindowColorReporter } from "./lib/native-window-color.mjs";
+import { glyphs as densityGlyphs, ascent as densityAscent } from "./lib/chunky-font.mjs";
 import { mimeWheel } from "./lib/mime-wheel.mjs";
 import { sheetPointer } from "./lib/sheet-pointer.mjs?v=viewport-2";
 import { createRolloutOverlay } from "./lib/rollout-overlay.mjs?v=hash-2";
@@ -5192,8 +5193,13 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   let densityLabel = "", densityTimer, densityBounds;
   function showDensity(value) {
     if (!window.acElectron && !wholePixelDensity && !Platform.AestheticIOSApp) return;
-    densityLabel = `${Number(value.toFixed(2))}×`;
     clearTimeout(densityTimer);
+    // The Rax HUD owns this feedback while its sheet covers the prompt.
+    if (window.acRaxSheet?.up) {
+      densityLabel = "";
+      return;
+    }
+    densityLabel = `${Number(value.toFixed(2))}x`;
     densityTimer = setTimeout(() => {
       densityLabel = "";
       // A static piece may have cached its last frame with the label visible.
@@ -5204,25 +5210,36 @@ async function boot(parsed, bpm = 60, resolution, debug) {
   }
 
   function paintDensity(ctx, dpi) {
-    const width = ctx.canvas.width / dpi, height = ctx.canvas.height / dpi;
+    // Match the Rax HUD's MatrixChunky8 face. Work in backing pixels so
+    // even a fractional display scale cannot split a stroke across pixels.
+    const { width, height } = ctx.canvas;
+    const advance = text => [...text].reduce((n, ch) => n + densityGlyphs[ch][4], 0);
+    const prefix = advance("Density " + densityLabel) + 9 <= width ? "Density " : "";
+    const w = advance(prefix + densityLabel) + 9;
+    const unit = Math.min(Math.round(2 * dpi), Math.floor(width / w), Math.floor(height / 19));
+    if (unit < 1) return;
+    const x = Math.round((width - w * unit) / 2), y = 4 * unit;
+    densityBounds = [x / dpi, y / dpi, w * unit / dpi, 15 * unit / dpi];
     ctx.save();
-    ctx.font = "bold 16px monospace";
-    const prefix = "Density ";
-    const w = Math.ceil(ctx.measureText(prefix + densityLabel).width) + 28;
-    const scale = Math.min(1, width / (w + 8), height / 44);
-    const x = Math.round((width - w * scale) / 2), y = Math.round(10 * scale);
-    densityBounds = [x - 1, y - 1, w * scale + 2, 34 * scale + 2];
+    ctx.resetTransform();
     ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    ctx.beginPath();
-    ctx.roundRect(0, 0, w, 34, 8);
-    ctx.fillStyle = "rgba(18, 14, 27, 0.94)";
-    ctx.fill();
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#fff";
-    ctx.fillText(prefix, 14, 18);
-    ctx.fillStyle = "#ffabe8";
-    ctx.fillText(densityLabel, 14 + ctx.measureText(prefix).width, 18);
+    ctx.scale(unit, unit);
+    ctx.fillStyle = "#120e1b";
+    ctx.fillRect(0, 0, w, 15);
+    let left = 5;
+    for (const text of [prefix, densityLabel]) {
+      ctx.fillStyle = text === prefix ? "#fff" : "#ffabe8";
+      for (const ch of text) {
+        const [cols, rows, dx, dy, step, bits] = densityGlyphs[ch];
+        const top = 4 + densityAscent - rows - dy;
+        for (let row = 0; row < rows; row++) {
+          for (let col = 0; col < cols; col++) {
+            if (bits[row] & (128 >> col)) ctx.fillRect(left + dx + col, top + row, 1, 1);
+          }
+        }
+        left += step;
+      }
+    }
     ctx.restore();
   }
 
@@ -23237,7 +23254,7 @@ async function boot(parsed, bpm = 60, resolution, debug) {
       }
 
       if (debug && frameCached && content.loading !== true && !splitPeer && currentPiece !== "aesthetic.computer/disks/split") UI.cached(uiCtx); // Pause icon.
-      if (densityLabel) paintDensity(uiCtx, dpi);
+      if (densityLabel && !window.acRaxSheet?.up) paintDensity(uiCtx, dpi);
 
       if (content.aeselPreview && !content.loading && !freezeFrameFrozen) {
         window.dispatchEvent(new CustomEvent("aesel-preview", {detail: {...content.aeselPreview, kind: "painted"}}));
