@@ -2619,20 +2619,16 @@ async function route($, text) {
     if (openExternalFromIframe(nelaUrl)) return true;
     jump(`out:${nelaUrl}`);
     return true;
-  } else if (slug === "aesel" || slug === "aesel") {
-    jump("aesel");
+  } else if (/^aesel(?:[:~]|$)/i.test(slug) || slug === "cli" || slug === "terminal") {
+    const aeselUrl = "https://aesel.app";
+    if (openExternalFromIframe(aeselUrl)) return true;
+    jump(`out:${aeselUrl}`);
     return true;
   } else if (slug === "menuband") {
     // 🎹 Jump to Menu Band
     const menuBandUrl = "https://menuband.app";
     if (openExternalFromIframe(menuBandUrl)) return true;
     jump(`out:${menuBandUrl}`);
-    return true;
-  } else if (slug === "cli" || slug === "terminal") {
-    // 🎨 The terminal editor answers to what people actually type looking for
-    // it. `aesel` itself needs no branch — it is a piece, and the ordinary
-    // loader finds it.
-    jump("out:https://aesel.app");
     return true;
   } else if (slug === "desktop" || slug === "app" || slug === "electron") {
     // 💻 Jump to Desktop app download page

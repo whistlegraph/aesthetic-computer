@@ -1225,15 +1225,12 @@
     handle @mainspa {
         @retired_aesel_desk path /aesel/try /aesel/try/*
         redir @retired_aesel_desk https://aesel.app/ 308
-        # The guide's static directory shares the piece slug.
-        @aesel_tui {
+        # Keep the old piece addresses separate from /aesel/key.html and assets.
+        @aesel_piece {
             host aesthetic.computer www.aesthetic.computer
-            path /aesel /aesel/
+            path /aesel /aesel/ /aesel:* /aesel~*
         }
-        handle @aesel_tui {
-            rewrite * /aesel~tui
-            import lith_proxy
-        }
+        redir @aesel_piece https://aesel.app/ 302
         # Assets → DO Spaces CDN. The bucket root maps directly to
         # assets.aesthetic.computer (no /assets/ prefix exists in the
         # bucket), so we use handle_path to strip the matched /assets/

@@ -13575,10 +13575,9 @@ async function makeFrame({ data: { type, content } }) {
           currentText !== "sign" &&
           currentText !== "jas" &&
           currentText !== "nopaint" && // owns Enter/Escape and locks input while saving
-          // numrank keeps Backspace/Enter for gameplay, and aesel for its
-          // typing line (Enter sends, Backspace deletes); Escape still leaves.
+          // numrank keeps Backspace/Enter for gameplay. Escape still leaves.
           !(
-            (currentText === "numrank" || /^aesel(?:[:~]|$)/.test(currentText || "")) &&
+            currentText === "numrank" &&
             (data.key === "Backspace" || data.key === "Enter")
           ) &&
           currentPath !== "aesthetic.computer/disks/prompt"
