@@ -40,7 +40,7 @@ const fin = (v, or = 0) => (typeof v === 'number' && v - v === 0 ? v : or);
 const hold = (v, [lo, hi], or = lo) => Math.max(lo, Math.min(hi, fin(v, or)));
 const unit = (v, or = 0) => hold(v, [0, 1], or);
 
-// Zero starts the voice at the lip. Null releases it, with a short tail in water.
+// Zero starts the voice at the lip. At splashdown waterCry takes over.
 export function fallDepth(p, drop, ship = false) {
   if (!p?.alive) return null;
   if (ship && p.seaTicks) return sinkPhase(p) || null;
@@ -757,7 +757,7 @@ export class Sfx {
     this.noise(0.085, { place: at, volume: 0.13, from: 3400, to: 520 });
     this.voice(280, 0.12, { place: at, type: 'sine', slide: 0.22, volume: 0.13 });
   }
-  stopScream(key) {
+  stopScream(key, release) {
     if (!this.screams) return;
     if (key === undefined) { for (const id of this.screams.keys()) this.stopScream(id); return; }
     const voice = this.screams.get(key);
@@ -765,8 +765,9 @@ export class Sfx {
     this.screams.delete(key);
     const { src, gain } = voice, t = this.audio.currentTime;
     holdGain(gain.gain, t);
-    gain.gain.linearRampToValueAtTime(0, t + 0.05);
-    src.stop(t + 0.05);
+    const end = t + (release ?? (voice.tones ? .14 : .05));
+    gain.gain.linearRampToValueAtTime(0, end);
+    for (const source of voice.tones || [src]) source.stop(end);
   }
   waterAt(wet) {
     if (!this.wetGain || wet === this.lastWater) return;
@@ -776,7 +777,48 @@ export class Sfx {
     this.wetGain.gain.setTargetAtTime(0.7 * wet, t, 0.06);
     this.dryGain.gain.setTargetAtTime(1 - wet, t, 0.06);
   }
+  // Let the shout close into a voiced, gently descending "mmm". One
+  // envelope per swimmer, including the brief wait below the surface.
+  seaHum(key, at) {
+    this.screams ||= new Map();
+    let voice = this.screams.get(key);
+    if (!voice?.tones) {
+      this.stopScream(key, .34);
+      const a = this.audio, t = a.currentTime;
+      const gain = a.createGain(), out = this.positionedOutput(at, 8);
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(.105 * MASTER, t + .38);
+      gain.gain.setTargetAtTime(.073 * MASTER, t + .48, .52);
+      gain.connect(out);
+      const tones = [1, .52, .23].map((level, i) => {
+        const o = a.createOscillator(), partial = a.createGain();
+        o.frequency.setValueAtTime(147 * (i+1), t);
+        o.frequency.exponentialRampToValueAtTime(110 * (i+1), t + .55);
+        partial.gain.value = level;
+        o.connect(partial).connect(gain);
+        o.start(t);
+        return o;
+      });
+      tones[0].onended = () => { gain.disconnect(); if (out !== this.output) out.disconnect(); };
+      voice = { tones, gain, out };
+      this.screams.set(key, voice);
+    }
+    if (at && voice.out.positionX) {
+      voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
+    }
+    return true;
+  }
+  landingBoom(place) {
+    // The impact bends below the hum. Its harmonics hang in the spire.
+    this.noise(.16, { place, volume:.045, from:2400, to:100 });
+    this.voice(145, .32, { place, type:'sine', volume:.14, slide:.29 });
+    for (const [i, hz] of [55,110,165,330].entries()) {
+      this.voice(hz, 1.65 + i*.15, { place, type:'sine', volume:.095/(1+i), at:.024 + i*.012 });
+    }
+  }
   waterCry(key, p) {
+    if (p?.alive && p.swimming && p.seaTicks && this.ready) return this.seaHum(key, key === 'own' ? null : p);
+    if (p?.drowned && this.screams?.get(key)?.tones) return true;
     const voice = this.screams?.get(key);
     if (!voice || !p?.alive || !p.swimming) return false;
     const t = this.audio.currentTime;
@@ -784,15 +826,25 @@ export class Sfx {
     return t - voice.wetAt < 1.4;
   }
   otherFalls(players, ownSeat, drop, ship = false) {
+    for (const i of this.skyDrops?.keys() || []) {
+      if (!ship || !players?.[i]) this.skyDrops.delete(i);
+    }
     for (const key of this.screams?.keys() || []) {
       if (key !== 'own' && (key === ownSeat || !players?.[key])) this.stopScream(key);
     }
     for (let i = 0; i < (players?.length || 0); i++) {
-      if (i === ownSeat || !players[i]) continue;
       const p = players[i];
+      if (ship && p?.alive && p.skyEntry) {
+        (this.skyDrops ??= new Map()).set(i, p.life);
+      } else if (this.skyDrops?.has(i)) {
+        if (ship && p?.alive && p.onGround && this.skyDrops.get(i) === p.life)
+          this.landingBoom(i === ownSeat ? null : p);
+        this.skyDrops.delete(i);
+      }
+      if (i === ownSeat || !p) continue;
       const depth = fallDepth(p, drop, ship);
       if (depth !== null) this.fallScream(depth, i, p, -p.vy, !!p.swimming);
-      else if (this.screams?.has(i) && !this.waterCry(i, p)) this.stopScream(i);
+      else if (!this.waterCry(i, p)) this.stopScream(i);
     }
   }
   fallScream(depth, key = 'own', at = null, speed = 8, sinking = false) {
@@ -803,6 +855,8 @@ export class Sfx {
       if (key === 'own') this.fallbackCry = null;
       return false;
     }
+    if (sinking) return this.seaHum(key, at);
+    if (this.screams?.get(key)?.tones) this.stopScream(key);
     this.loadScream();
     if (!this.screamBuffer) {
       if (key === 'own') this.fallbackCry ??= { transpose: Math.random() * 9 - 4, phase: Math.floor(Math.random() * 8) };
@@ -836,14 +890,6 @@ export class Sfx {
       voice.out.positionX.value = at.x; voice.out.positionY.value = at.y; voice.out.positionZ.value = at.z;
     }
     const age = t - voice.started, d = unit(depth), rush = unit((speed - 8) / 32);
-    if (sinking) {
-      // Break the vowel into uneven gulps. Water already filters the listener.
-      const bubbles = (.5 + .5 * Math.sin(41*age + 1.8*Math.sin(13*age))) ** 2;
-      voice.src.playbackRate.setTargetAtTime(voice.pitch * (.81 - .4*d + .21*bubbles), t, .018);
-      if (age >= voice.attack)
-        voice.gain.gain.setTargetAtTime(MASTER * (.035 + .34*bubbles) * (1-d*d), t, .012);
-      return true;
-    }
     const bend = voice.contour === 0 ? .30 * Math.sin(Math.min(age * 3, Math.PI)) :
       voice.contour === 1 ? .15 * Math.sin(age * 11) * Math.exp(-age * .7) : -.22 * Math.exp(-age * 3);
     voice.src.playbackRate.setTargetAtTime(voice.pitch * (1.06 + bend - .40 * d + .07 * rush), t, .065);

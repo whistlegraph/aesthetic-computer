@@ -482,9 +482,10 @@ import {
   clamp,
   PLATFORM_DEPTH,
   TOWER_DROP,
-  HORIZON, HZ, sinkPhase, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
+  HORIZON, HZ, SINK_TICKS, sinkPhase, spawn, skyEntry, KICK, slabOf, eyeHeightOf, besideWall, STAGE_HALF, STAGE, TOWER_OFFICE, stagePractice, STAGE_RADIO, STAGE_SPEAKER, STAGE_RACK, STAGE_FLAG, surfaceHit, annexOf, liftAt, PLAIN_ROOF, BARE_STAGE, LAB_OPEN, TOWER_TOP, ESCAPE_DROP, ESCAPE_WIDE, ESCAPE_STEPS, ESCAPE_RAIL, ESCAPE_RUN, CLOCK, OFFICE_DOOR, OFFICE_WALL, inOffice, LAB, LAB_BAYS, labStair, inLab, labBuilder, LAB_BUILDERS,
 } from './world.mjs';
 
+import { dropLines } from './sea-return.mjs';
 import { ALPHABET, PALETTE, FRAMES } from './aesel-guide-sprite.mjs';
 
 // The guide's standing pose, trimmed to its ink and batched into horizontal runs.
@@ -524,6 +525,7 @@ const shadowInk = (label) =>
 // The old cursor's three expressions, shared with the live portrait.
 const startled = ['...........', '...........', '..#.....#..', '...........', '...........', '...........', '...........', '...#####...', '...........', '...........', '...........'];
 const gasp = ['...........', '..##...##..', '..##...##..', '...........', '...........', '....###....', '...#...#...', '...#...#...', '....###....', '...........', '...........'];
+const humming = ['...........', '...........', '.#..#.#..#.', '..##...##..', '...........', '...........', '...........', '...#####...', '...........', '...........', '...........'];
 const screamEyes = ['...........', '.###...###.', '.#.#...#.#.', '.###...###.', '...........'];
 const screamOpen = [...screamEyes, '..#######..', '..#.....#..', '..#.....#..', '..#.....#..', '..#######..', '...........'];
 const screamRound = [...screamEyes, '...#####...', '..#.....#..', '..#.....#..', '..#.....#..', '...#####...', '...........'];
@@ -534,7 +536,7 @@ function screamFace(depth, now) {
 function drawCryPortrait(px, depth, wet, now, still) {
   const beat = still ? 0 : now;
   const shake = still || wet || depth < .18 ? 0 : Math.floor(beat / 60) % 2 ? 1 : -1;
-  const rows = screamFace(wet ? 1 : depth, beat);
+  const rows = wet && depth > .08 ? humming : screamFace(wet ? 1 : depth, beat);
   const ink = wet ? 0x83faff : 0xffe066;
   px(0, 0, 24, 24, wet ? 0x052344 : 0x380c28, .000003);
   for (let r = 0; r < rows.length; r++) {
@@ -3085,32 +3087,8 @@ export async function createView(canvas, onSubmit, onRainHits) {
   resize();
   let lastBalloonCut = -Infinity;
   let flashPulse = null;
-  // The light starts below the sightline. It fills the frame before the
-  // server changes lives, then clears to reveal the bowl from above.
-  let seaLight;
-  function showSeaLight(body, time) {
-    const t = sinkPhase(body);
-    const reveal = body?.reborn ? clamp(1 - (time - body.respawnTick/HZ)/.65, 0, 1) : 0;
-    if (!t && !reveal) {
-      if (seaLight) { seaLight.remove(); seaLight = null; }
-      return;
-    }
-    if (!seaLight) {
-      seaLight = document.createElement('div');
-      seaLight.setAttribute('aria-hidden','true');
-      seaLight.dataset.raxSeaLight = '';
-      seaLight.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1';
-      document.body.append(seaLight);
-    }
-    const y = 50 + 100 * (1 - clamp(-(body.pitch || 0)/87, 0, 1));
-    const size = 3 + 20*t*t + 205 * t**7;
-    const fade = reveal || Math.min(1, t * 3);
-    seaLight.style.opacity = reducedMotion?.matches ? (reveal || t*t) : fade*fade*(3-2*fade);
-    seaLight.style.background = reveal || t >= 1 || reducedMotion?.matches ? '#efffff' :
-      `radial-gradient(circle ${size}vmax at 50% ${y}%, #efffff 46%, #acfffbe6 60%, #41cee5a6 76%, transparent 138%),
-       radial-gradient(circle at 50% ${y}%, #1d8eac45, #00112bc9)`;
-  }
-
+  let seaLife = null;
+  const drops = new Map();
   const cloudFalls = new Map();
   let fallCloudMeshes, fallWash = 0, fallWashAt = 0;
   const eyePaint = new Map();
@@ -5115,6 +5093,26 @@ export async function createView(canvas, onSubmit, onRainHits) {
         aim[k]+=(me[k]+dir[k]*12-aim[k])*blend;
       }
     }
+    // Capture the sea just as the gaze settles. While the body finishes
+    // sinking, look down from above the spawn the room will give it.
+    const crossing = ship && !blueprint && !xr && !orbit && !replaying && !camera &&
+      !third && seat >= 0 && backend !== 'canvas2d' && me;
+    const sunk = crossing ? sinkPhase(me) : 0;
+    const tearStart = .22, seaHold = .25, skyOverlap = .325;
+    const beforeSpawn = (1-tearStart)*SINK_TICKS/HZ + seaHold, crossTime = beforeSpawn + skyOverlap;
+    const saveSea = sunk >= tearStart && seaLife !== me.life;
+    let seaMix = 0;
+    if (saveSea) seaLife = me.life;
+    else if (sunk >= tearStart && seaLife === me.life) {
+      const until = me.drowned ? clamp(me.respawnAt/HZ - worldTime, 0, seaHold) : (1-sunk)*SINK_TICKS/HZ + seaHold;
+      seaMix = Math.max(.001, (beforeSpawn-until)/crossTime);
+      eye = skyEntry(spawn(seat, me.life+1, half));
+      if (!reducedMotion?.matches) eye.y += 3*until + 4*until*until;
+      aim = along(eye, direction(eye.yaw, eye.pitch), 100);
+    } else if (crossing && me.reborn && seaLife != null && me.life === seaLife+1) {
+      seaMix = Math.min(1, (beforeSpawn + Math.max(0, worldTime-me.respawnTick/HZ))/crossTime);
+      if (seaMix === 1) { seaMix = 0; seaLife = null; }
+    } else seaLife = null;
     const freeLook = !xr && !scheme?.camera && orbit <= 0;
     // 🤸 In first person a flip turns the view with the body (2026-12-03, @jeffrey: "rotate camera in first person"): a backflip up and over backwards, a sideflip rolling the way it leaps.
     const flyer = !third && !xr && orbit <= 0 && me?.alive ? me : null;
@@ -5268,7 +5266,7 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (seats?.[side]) seats[side].quality = worldScale;
     lensNow = projector.card ? { squint: !xr && !deckIn && !docked && !third && me?.alive && !camera?.focalLength ? Math.max(0, Math.min(1,(nearZoom-1)/1.5)) : 0, daylight, darkOutline, asleep, qualityLevel, worldScale, readingDisplay, screenBounds, ...worldWaves, flight: hyperspace, blur: smear, slide, pivot, reach: smearMost / layoutWidth, unit: 1 / (layoutWidth * Math.sqrt(zoom)), chroma: headset || ff1Player ? 0 : TRY.chroma ?? CHROMA, focus: camera?.focusDistance ?? (inPlay ? focusFar : 0), dof: camera?.aperture > 0 ? Math.min(6, (2.8 / camera.aperture) * (camera.focalLength || 30) / 30) : inPlay ? 1 - wristK : 0, bokeh: camera?.aperture > 0 ? filmCircle(camera.focalLength || 30, camera.aperture) : 0, lost: silence > 0 ? (reducedMotion?.matches ? [silence * .5, 0] : [silence, 1]) : null, idle: idleEffect, sx: projector.sx, sy: projector.sy, wide: projector.stretch, lens: projector.lens, over, hudWidth: layoutWidth, baseWidth: layoutWidth * worldFine, smooth: worldFine > 1, fovea: parked || headset ? 0 : FOVEA, aa: orbit > 0.6 ? 2 : AA, dither: Math.max(0, (orbit - 0.6) / 0.4), grain: headset ? 0 : ff1Player ? GRAIN * 0.6 : GRAIN } : null;
     if (daylight && lensNow) Object.assign(lensNow, { glaze: 0, grain: 0, dither: 0, chroma: 0, idle: 0, scan: 0, dof: 0, blur: null });
-    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
+    if (globalThis.raxSfx) globalThis.raxLens = lensNow && { backend, crossing:seaMix, daylight, darkOutline, blur: lensNow.blur, focus: lensNow.focus, dof: lensNow.dof, bokeh: lensNow.bokeh, focalLength: camera?.focalLength, fovea: lensNow.fovea, flight: hyperspace, card: !!projector.card }; // (?debug: what the lens is told this frame, for a test to read)
     const cloudStage = roomKey === STAGE && !ship;
     if (!cloudStage) { cloudFalls.clear(); fallWash = 0; }
     let cloudDepth = cloudStage ? cloudImmersion(eye.y) : 0;
@@ -5317,7 +5315,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     if (fallWash > 0 && !xr) grade += ` saturate(${1 - fallWash * .8}) contrast(${1 - fallWash}) brightness(${1 + fallWash * (today?.day ? .64 : -.25)})`;
     const waterLevel = waterAt(eye);
     const submerged = immersion(waterLevel, eye.y);
-    showSeaLight(ship && !blueprint && !xr && !orbit && !replaying && seat >= 0 ? me : null, worldTime);
+    if (lensNow && (saveSea || seaMix)) {
+      lensNow.saveSea = saveSea;
+      lensNow.crossing = seaMix;
+      lensNow.still = !!reducedMotion?.matches;
+    }
     if (lensNow) {
       lensNow.time = outageAge === null ? windSeconds : outageAge / 1000;
       lensNow.water = submerged;
@@ -6810,6 +6812,11 @@ export async function createView(canvas, onSubmit, onRainHits) {
     filmActors = filmSample?.actors;
     const riders = new Map(farHands.filter((h) => Number.isInteger(h.ride) && h.hands.length).map((h) => [h.ride, h])); // 🧍 by the seat each rides in
     const inRoom = Math.max(players.length, seat + 1);
+    const showDrops = ship && !replaying && !blueprint && !xr && !reducedMotion?.matches;
+    for (const [i, drop] of drops) {
+      const p = i === seat && me ? me : players[i];
+      if (!showDrops || !p?.alive || p.life !== drop.life || worldTime < drop.start) drops.delete(i);
+    }
     let glassSelf = false; // 🪞 (this body is drawn through its own eye: the glass has it whole, after)
     for (let n = 0; n < inRoom + beyond.length; n++) {
       projector.ringed = false;
@@ -6818,12 +6825,24 @@ export async function createView(canvas, onSubmit, onRainHits) {
       const far = n >= inRoom ? beyond[n - inRoom] : null, i = far ? far.seat : n;
       let p = far || (i === seat && me ? me : players[i]);
       if (!p?.alive) continue;
-      const transport = worldTime - p.respawnTick / HZ;
-      if (!far && !replaying && transport >= 0 && transport < .76) {
-        const t = transport / .76, floor = p.y - eyeHeightOf(p);
-        for (let k = 0; k < 3; k++) {
-          const phase = (t + k / 3) % 1, radius = (.3 + .6 * Math.sin(phase * Math.PI)) * (1 - t*t);
-          draw(transportRing, p.x, floor + .05 + phase * 2.2, p.z, t * 1.8, 0, radius, 0, false);
+      if (!far && showDrops) {
+        let drop = drops.get(i);
+        if (p.skyEntry && !drop) {
+          drop = {life:p.life, start:worldTime};
+          drops.set(i,drop);
+        }
+        if (drop) {
+          if (p.onGround && !drop.at) {
+            drop.at = {x:p.x, y:p.y-eyeHeightOf(p), z:p.z, seat:i};
+            drop.landed = worldTime;
+          }
+          const age = worldTime-drop.start, impact = drop.at ? (worldTime-drop.landed)/.95 : -1;
+          if (impact >= 1 || (!drop.at && !p.skyEntry)) drops.delete(i);
+          else {
+            const at = drop.at || p, ground = drop.at?.y ?? bowlHeight(p.x,p.z,half);
+            const lines = dropLines(at, Math.max(0,age), impact, ground);
+            draw(wireMesh(lines,eye,impact < 0 ? .0025 : .004,1),0,0,0,0,0,1,0,false);
+          }
         }
       }
       if (!far && xr && xr.rideSeat === i) continue; // (🧍 the headset rides in this body's head: it is not drawn round the eye)

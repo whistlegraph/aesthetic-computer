@@ -10,21 +10,43 @@ import { HZ, SWIM_TICKS, SINK_TICKS } from '../world.mjs';
 
 const out = process.argv[2] || new URL('../../tmp/rax/', import.meta.url).pathname;
 await mkdir(out, { recursive: true });
-const app = createRaxServer({ guests: true, prefix: '/rax' });
+const app = createRaxServer({ guests: true, debugClock: !!process.env.RAX_WGPU, prefix: '/rax' });
 app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
 const browser = await chromium.launch({ headless: process.env.RAX_HEADLESS === '1', ...(process.env.RAX_CHROME ? { executablePath: process.env.RAX_CHROME } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-webgpu', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 const errors = [];
 let snap = null, failed = false;
 try {
   const page = await (await browser.newContext({ viewport: { width: 480, height: 300 } })).newPage();
+  // Exercise the same WebGPU passes on software-only test machines.
+  if (process.env.RAX_WGPU) await page.route('**/lens-host.mjs*', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/if \(info\.isFallbackAdapter .*\) \{/, 'if (false) {');
+    await route.fulfill({ response, body });
+  });
+  if (process.env.RAX_WGPU) await page.addInitScript(() => {
+    localStorage.setItem('rax-stats', '1');
+  });
+  page.on('console', msg => {
+    if (/validation error|INVALID_OPERATION|error while parsing WGSL/i.test(msg.text())) errors.push(msg.text().slice(0,600));
+  });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => { try { const data = JSON.parse(payload.toString()); if (data.type === 'snapshot') snap = data; } catch {} }));
-  await page.goto(`http://127.0.0.1:${app.server.address().port}/rax/`);
+  await page.goto(`http://127.0.0.1:${app.server.address().port}/rax/?debug${process.env.RAX_GL ? "&gl" : ""}`);
   await page.locator('canvas#game').waitFor({ state: 'visible' });
   for (let k = 0; k < 400 && !snap?.players?.some(Boolean); k++) await delay(50);
   await delay(3000);
   await page.locator('canvas#game').click();
   const room = [...app.rooms.values()].find((r) => r.match.seats.some((s) => s?.player));
+  // Leave enough frames for screenshots on software WebGPU.
+  if (process.env.RAX_WGPU) {
+    for (let i=0; i<2; i++) {
+      await page.keyboard.press('Shift+Backslash');
+      await delay(600);
+      for (let n=0; n<40 && app.clock.rate() !== .5**(i+1); n++) await delay(50);
+    }
+    assert.equal(app.clock.rate(), .25);
+    await page.keyboard.press('Backquote');
+  }
   // Keep an overtopping wave out of this run.
   const calm = Date.UTC(2026, 11, 13) + 30000;
   room.match.now = () => calm;
@@ -37,42 +59,56 @@ try {
     }
     return colors;
   };
+  await page.evaluate(() => {
+    const sfx = window.raxSfx, boom = sfx.landingBoom;
+    window.booms = 0;
+    sfx.landingBoom = function(at) {
+      if (at === null) window.booms++;
+      return boom.call(this, at);
+    };
+  });
   const body = room.match.seats.find((s) => s?.player).player;
   Object.assign(body, { x: 0, z: -21, y: 8, vx: 0, vy: 0, vz: 0, onGround: false, skyEntry:false, pitch:0 });
   const first = body.life;
   const me = () => snap.players.find(Boolean);
-  for (let i=0;i<100 && !(me()?.z < -20 && me().y < 4);i++) await delay(10);
-  const falling = await portrait('fall');
+  for (let i=0;i<1200 && !(me()?.z < -20 && me().y < 4);i++) await delay(10);
+  let falling = await portrait('fall');
+  for (let i=0; i<6 && !(falling.get(0xffe066) > 80) && !me().swimming; i++) {
+    falling = await portrait('fall');
+  }
   assert.ok(falling.get(0xffe066) > 80, 'yellow scream face');
   for (let i=0;i<200 && !me()?.swimming;i++) await delay(50);
   assert.ok(me().swimming && !me().rope);
   console.log('in the sea:', 'swimming', !!me().swimming, 'rope', JSON.stringify(me().rope));
-  const drowning = await portrait('swim');
+  let drowning = await portrait('swim');
+  if (!(drowning.get(0x83faff) > 80)) drowning = await portrait('swim');
   assert.ok(drowning.get(0x83faff) > 80 && drowning.get(0xffffff) >= 16, 'cyan scream and bubbles');
-  const glow = page.locator('[data-rax-sea-light]');
-  await page.waitForFunction(() => {
-    const light = document.querySelector('[data-rax-sea-light]');
-    const y = light?.style.background.match(/vmax(?: at 50% ([\d.]+)%)?,/);
-    return y && Number(y[1] ?? 50) <= 90 && Number(light.style.opacity) >= .75;
-  }, null, {timeout:5000});
-  assert.ok(me().seaTicks >= SWIM_TICKS && me().seaTicks < SWIM_TICKS + SINK_TICKS && !me().climb);
-  console.log('light visible after', me().seaTicks/HZ, 'seconds in the sea');
+  await page.waitForFunction(() => window.raxLens?.crossing > .32, null, {timeout:8000});
+  const lens = await page.evaluate(() => ({...window.raxLens, tones:window.raxSfx.screams?.get('own')?.tones?.length}));
+  assert.equal(lens.tones, 3, 'the underwater voice is humming');
+  console.log(lens.backend, 'crossing', lens.crossing, 'at', me().seaTicks/HZ, 'seconds');
+  if (process.env.RAX_WGPU || process.env.RAX_GL) assert.equal(lens.backend, process.env.RAX_WGPU ? 'webgpu' : 'webgl2');
+  assert.ok(lens.crossing < .72 && me().seaTicks > SWIM_TICKS && me().seaTicks < SWIM_TICKS + SINK_TICKS);
+  assert.equal(await page.locator('[data-rax-sea-light]').count(),0);
   await page.screenshot({ path: `${out}/sink.png` });
   for (let i=0;i<400 && me().life===first;i++) await delay(50);
-  await glow.waitFor({state:'detached', timeout:5000});
+  await page.waitForFunction(() => window.raxLens?.crossing === 0, null, {timeout:8000});
   assert.ok(me().life===first+1 && me().skyEntry);
   console.log('returned above the bowl at', me().y.toFixed(2));
   const back = await portrait('return');
   assert.ok(!back.has(0x052344) && !back.has(0x380c28), 'live portrait returns');
   let approach = me().vy;
-  for (let i=0; i<300 && !me().onGround; i++) {
+  for (let i=0; i<600/app.clock.rate() && !me().onGround; i++) {
     approach = me().vy;
     await delay(20);
   }
   assert.ok(me().onGround && me().life === first+1 && !me().reborn);
   assert.ok(approach < 0 && approach > -4, `soft approach: ${approach}`);
   console.log('last downward speed before landing', (-approach).toFixed(2), 'm/s');
+  await delay(140/app.clock.rate());
   await page.screenshot({ path: `${out}/land.png` });
+  await page.waitForFunction(() => window.booms > 0, null, {timeout:3000});
+  assert.equal(await page.evaluate(() => window.booms), 1);
 } catch (e) { failed = true; console.error(e); }
 finally { await browser.close(); app.server.close(); }
 console.log(errors.length ? 'page errors:\n' + [...new Set(errors)].join('\n') : 'no page errors');

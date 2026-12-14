@@ -1,3 +1,4 @@
+import { returnShader } from './sea-return.mjs';
 import { outlineShader } from './outline.mjs';
 import { strokeVertexGL, strokeFragmentGL } from './hud-strokes.mjs';
 // 🔭 The lens host again, for a card with no WebGPU (Xbox Edge, older phones).
@@ -293,6 +294,8 @@ in vec2 at;
 uniform vec2 detailCenter;
 uniform float sx, sy, wide, lens, fovea, idle, dither, time, glaze, height, focus, dof, mist, scan, squint, filmGrain;
 uniform float water;
+uniform sampler2D undertow;
+uniform vec2 crossing;
 uniform vec4 spray;
 ${dropletShader(false)}
 uniform vec4 poolEye, poolR, poolU, poolF, poolBounds;
@@ -338,6 +341,7 @@ float masked(vec2 p, bool within) { return within ? textureLod(middleMask, turne
 float rooted(vec2 p, bool within) { vec4 m = within ? textureLod(middleMask, turned(p), 0.) : textureLod(farMask, turned(p), 0.); return m.g + m.a / 255.; }
 float nearness(vec2 p, bool within) { float g = rooted(p, within); return 2. * g * g; }
 ${outlineShader(false)}
+${returnShader(false)}
 float air(vec2 p, bool within) {
   vec4 m = within ? textureLod(middleAir, turned(p), 0.) : textureLod(farAir, turned(p), 0.);
   float g = m.g + m.a / 255.;
@@ -534,6 +538,11 @@ void main() {
   if (blueprint) {
     outColor = vec4(look(.5 + ndc*vec2(.5,-.5),false), 1.);
     return;
+  }
+  vec3 cut = vec3(0.);
+  if (crossing.x > 0.) {
+    cut = tearField(screen, crossing.x);
+    ndc.x += cut.y * crossing.y;
   }
   vec4 drops = vec4(0.);
   if (spray.y > 0.) {
@@ -790,6 +799,9 @@ void main() {
   }
   rgb = mix(rgb,vec3(.034,.29,.31),poolMix) + vec3(.76,.92,.79)*poolGlint;
   rgb = rgb*(1.-drops.z) + vec3(.86,.96,1.)*drops.w;
+  if (crossing.x > 0.) {
+    rgb = crossSea(screen, rgb, cut, crossing.x, crossing.y);
+  }
   outColor=vec4(rgb,1.);
 }`;
 
@@ -846,7 +858,7 @@ export class LensScene3DGL {
     gl.bindVertexArray(null);
     this.hudProgram = program(gl, HUD_VERTEX, HUD_FRAGMENT, []);
     this.lensProgram = program(gl, LENS_VERTEX, LENS_FRAGMENT, ['blueprint', 'daylight', 'darkOutline', 'lost', 'hudPixel', 'sx', 'sy', 'wide', 'lens', 'fovea', 'detailCenter', 'idle', 'dither', 'filmGrain', 'scan', 'squint', 'ring', 'screenBounds', 'glassBounds', 'reading', 'qualityLevel', 'flight', 'radio', 'radioSource', 'radioProject', 'bang', 'warble[0]', 'warbleBass', 'pivot', 'reach', 'unit', 'chroma', 'slide', 'time', 'glaze', 'height', 'shade',
-      'blur', 'focus', 'dof', 'bokeh', 'water', 'spray', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
+      'blur', 'focus', 'dof', 'bokeh', 'water', 'undertow', 'crossing', 'spray', 'poolEye', 'poolR', 'poolU', 'poolF', 'poolBounds', 'haze', 'mist', 'picture', 'middle', 'pictureLit', 'middleLit', 'farMask', 'middleMask', 'farAir', 'middleAir']);
     // The stream (place and colour) and, for the world's shapes, where each corner lies on its texture.
     this.scene.uvs = new Float32Array(this.scene.maxTriangles * 12);
     this.buffer = gl.createBuffer();
@@ -979,6 +991,7 @@ export class LensScene3DGL {
     target.canvas = { width: TEXTURE_SIZE, height: TEXTURE_SIZE };
     target.scene = replayScene(this.scene);
     target.layers = [{}, {}];
+    target.undertow = null;
     target.outputFrame = gl.createFramebuffer();
     return {
       scene: target.scene, size: target.canvas, flipY: true,
@@ -1139,6 +1152,11 @@ export class LensScene3DGL {
     for (const key of ['poolEye', 'poolBounds']) gl.uniform4fv(u[key], l[key] || [0,0,0,0]);
     for (const key of ['poolR', 'poolU', 'poolF']) gl.uniform4f(u[key], ...(l[key] || [0,0,0]), key === 'poolR' ? l.poolTime || 0 : 0);
     gl.uniform1f(u.water, l.water || 0);
+    if (this.undertow && !l.crossing) {
+      gl.deleteTexture(this.undertow);
+      this.undertow = null;
+    }
+    gl.uniform2f(u.crossing, this.undertow ? l.crossing : 0, Number(!l.still));
     gl.uniform4f(u.spray, l.spray?.[0] || 0, l.spray?.[1] || 0, l.spray?.[2] || 0, 0);
     gl.uniform2f(u.lost, l.lost?.[0] || 0, l.lost?.[1] || 0);
     gl.uniform1f(u.reading, l.readingDisplay ? 1 : 0);
@@ -1154,7 +1172,8 @@ export class LensScene3DGL {
     const shown = aa > 1 || l.smooth ? this.smooth : this.sampler; // (🫧 and a world drawn coarser than the buffer, read between its pixels)
     [[u.picture, this.layers[0].picture, shown], [u.middle, this.layers[1].picture, shown], [u.pictureLit, this.layers[0].picture, this.sampler],
       [u.middleLit, this.layers[1].picture, this.sampler], [u.farMask, this.layers[0].mask, shown], [u.middleMask, this.layers[1].mask, shown],
-      [u.farAir, this.layers[0].mask, this.smooth], [u.middleAir, this.layers[1].mask, this.smooth]].forEach(([at, texture, sampler], unit) => {
+      [u.farAir, this.layers[0].mask, this.smooth], [u.middleAir, this.layers[1].mask, this.smooth],
+      [u.undertow, this.undertow || this.layers[0].picture, this.smooth]].forEach(([at, texture, sampler], unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.bindSampler(unit, sampler);
@@ -1162,6 +1181,11 @@ export class LensScene3DGL {
     });
     gl.bindVertexArray(this.noArray);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (l.saveSea && !this.outputFrame && !this.undertow) {
+      this.undertow = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.undertow);
+      gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, 0, 0, this.canvas.width, this.canvas.height, 0);
+    }
     if (strokes?.count && !this.outputFrame) {
       const {made,at}=this.strokeProgram;
       gl.useProgram(made);
@@ -1176,7 +1200,7 @@ export class LensScene3DGL {
       gl.bufferSubData(gl.ARRAY_BUFFER,0,strokes.data,0,strokes.count*16);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,strokes.count);
     }
-    for (let unit = 0; unit < 8; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
+    for (let unit = 0; unit < 9; unit++) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindSampler(unit, null); }
     if (hudCount) {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -1213,6 +1237,7 @@ export class LensScene3DGL {
   }
   releaseLayers() {
     const { gl } = this;
+    gl.deleteTexture(this.undertow || null);
     for (const layer of this.layers) { gl.deleteTexture(layer.picture || null); gl.deleteTexture(layer.mask || null); gl.deleteRenderbuffer(layer.depth || null); gl.deleteFramebuffer(layer.frame || null); }
   }
   setPlatformPaint(source) {

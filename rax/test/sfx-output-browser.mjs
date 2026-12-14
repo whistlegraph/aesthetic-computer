@@ -32,7 +32,7 @@ try {
   await page.goto('http://127.0.0.1:' + server.address().port);
   const cry = await page.evaluate(async () => {
     const { Sfx, fallDepth } = await import('/sfx.mjs');
-    const rate = 24000, audio = new OfflineAudioContext(1, 6 * rate, rate);
+    const rate = 24000, audio = new OfflineAudioContext(1, 8 * rate, rate);
     const sfx = new Sfx();
     sfx.audio = audio;
     sfx.output = audio.destination;
@@ -41,24 +41,41 @@ try {
     for (let i = 0; i < 200 && !sfx.screamBuffer; i++) await new Promise(resolve => setTimeout(resolve, 10));
     const p = {alive:true, x:17, y:7, z:0, vy:3};
     if (!sfx.fallScream(fallDepth(p, 100, true), 'own', null, -p.vy)) throw Error('missing fall sample');
-    const events = [.8, 2.3].map(t => audio.suspend(t).then(() => {
-      if (!sfx.waterCry('own', {...p, swimming:true})) sfx.fallScream(null);
-      return audio.resume();
-    }));
     const { SWIM_TICKS, SINK_TICKS, HZ } = await import('/world.mjs');
-    for (let tick=1; tick<=SINK_TICKS; tick++) events.push(audio.suspend(3+tick/HZ).then(() => {
+    const events = [audio.suspend(.8).then(() => {
+      if (!sfx.waterCry('own', {...p, swimming:true, seaTicks:1})) throw Error('missing hum');
+      return audio.resume();
+    })];
+    for (let tick=1; tick<=SINK_TICKS; tick++) events.push(audio.suspend(.8+(SWIM_TICKS+tick)/HZ).then(() => {
       const depth = fallDepth({...p, swimming:true, seaTicks:SWIM_TICKS+tick}, 100, true);
       sfx.fallScream(depth, 'own', null, 7, true);
       return audio.resume();
     }));
-    events.push(audio.suspend(5.55).then(() => { sfx.fallScream(null); return audio.resume(); }));
+    events.push(audio.suspend(2.5).then(() => {
+      if (!sfx.waterCry('own', {drowned:true})) throw Error('hum cut short');
+      return audio.resume();
+    }));
+    events.push(audio.suspend(2.7).then(() => { sfx.fallScream(null); return audio.resume(); }));
+    events.push(audio.suspend(5).then(() => { sfx.landingBoom(null); return audio.resume(); }));
     const [rendered] = await Promise.all([audio.startRendering(), ...events]);
     const data = rendered.getChannelData(0);
     const peak = (a,b) => data.subarray(a*rate,b*rate).reduce((v,x) => Math.max(v,Math.abs(x)),0);
-    return {air:peak(0,.8), water:peak(.8,2), swim:peak(2.5,3), sink:peak(3.1,5), after:peak(5.7,6)};
+    const amplitude = (hz, start) => {
+      let x = 0, y = 0;
+      for (let i=0; i<rate; i++) {
+        const angle = i*2*Math.PI*hz/rate, v = data[start*rate+i];
+        x += v*Math.cos(angle);
+        y += v*Math.sin(angle);
+      }
+      return 2*Math.hypot(x,y)/rate;
+    };
+    return {air:peak(0,.8), water:peak(.8,1.4), hum:[110,220,330,275].map(hz => amplitude(hz,1.5)),
+      gap:peak(2.9,5), boom:peak(5,5.3), resonance:[55,110,165,330].map(hz => amplitude(hz,5.2)), after:peak(7.3,8)};
   });
-  console.log('overboard scream', cry);
-  assert.ok(cry.air > .001 && cry.water > .001 && cry.swim === 0 && cry.sink > .001 && cry.after === 0);
+  console.log('overboard scream, hum and landing', cry);
+  assert.ok(cry.air > .001 && cry.water > .001 && cry.gap === 0 && cry.after === 0);
+  assert.ok(cry.hum[0] > .08 && cry.hum[1] > .04 && cry.hum[2] > .02 && cry.hum[3] < .001);
+  assert.ok(cry.boom > .12 && cry.boom < 1 && cry.resonance.every(x => x > .001));
   for (const fallback of [false, true]) {
     const result = await page.evaluate(async (fallback) => {
       const { Sfx, SpatialTones } = await import('/sfx.mjs');
